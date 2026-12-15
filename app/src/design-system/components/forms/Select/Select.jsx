@@ -6,7 +6,7 @@ import './Select.css'
 // width controls the menu. The trigger can size to its content or fill a Field.
 export function Select({
   value, onChange, options = [], placeholder = 'Select…', size = 'md', variant = 'secondary',
-  search = false, searchPlaceholder, disabled = false, width, ariaLabel, className = '', ...props
+  search = false, searchPlaceholder, disabled = false, width, align = 'start', ariaLabel, className = '', ...props
 }) {
   const p = usePopover()
   const choices = options.map(o => typeof o === 'string' ? { value: o, label: o } : o)
@@ -27,7 +27,7 @@ export function Select({
         <Icon name="chevronDown" className="sel-caret" />
       </button>
       {p.open && (
-        <Menu anchor={p.anchor} onClose={p.close} items={items} search={search} label={ariaLabel}
+        <Menu anchor={p.anchor} align={align} onClose={p.close} items={items} search={search} label={ariaLabel}
           placeholder={searchPlaceholder ?? (ariaLabel ? ariaLabel + '…' : 'Search…')} width={width ?? 220} />
       )}
     </>

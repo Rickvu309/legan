@@ -18,7 +18,12 @@ const globals = new URLSearchParams(location.search).get('globals') || ''
 const initial = globals.split(';').includes('theme:dark') ? 'dark' : 'light'
 
 document.documentElement.dataset.leganTheme = initial
-addons.setConfig({ theme: themes[initial] })
+addons.setConfig({
+  theme: themes[initial],
+  layoutCustomisations: {
+    showPanel: ({ storyId }, visible) => storyId?.startsWith('introduction-composition--') ? false : visible,
+  },
+})
 addons.register('legan/theme', api => {
   function sync({ globals }) {
     if (!themes[globals?.theme]) return

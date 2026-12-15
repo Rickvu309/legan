@@ -1,8 +1,9 @@
 import { useId, useLayoutEffect, useState } from 'react'
 import {
-  Button, Checkbox, CodeBlock, Collection, Collapse, Field, FormDialog, Frame, GroupHead, Icon, Inline,
-  Input, IssueRow, Row, SegmentedControl, Select, Stack, StatusIcon, Tabs, Text, useDesignSystem,
+  Button, Checkbox, CodeBlock, Collection, Frame, Icon, Inline, IssueRow, Row,
+  SegmentedControl, Stack, Tabs, Text, useDesignSystem,
 } from '../index.js'
+import { EditIssue, groupIssues, IssueGroups, useIssueExample } from './IssueExample.jsx'
 import './Composition.css'
 
 const layers = [
@@ -80,37 +81,9 @@ function IssuesPage({ navigation, sidebar, issues, open }) {
   },
 ]
 
-const examples = [
-  { id: 'MKT-1', title: 'Draft the launch email', status: 'in-progress', priority: 'high', assignee: 'ln', due: 'Jan 15', labels: [{ name: 'Email', color: 'var(--email)' }] },
-  { id: 'MKT-2', title: 'Review the pricing page', status: 'in-progress', priority: 'medium', assignee: 'mv', due: 'Jan 16' },
-  { id: 'MKT-3', title: 'Prepare the launch brief', status: 'todo', priority: 'low', assignee: 'hp', due: 'Jan 18', labels: [{ name: 'Brief', color: 'var(--pending)' }] },
-  { id: 'MKT-4', title: 'Confirm the release date', status: 'todo', priority: 'none', assignee: null, due: 'Jan 19' },
-]
-const statuses = [{ value: 'in-progress', label: 'In progress' }, { value: 'todo', label: 'Todo' }, { value: 'done', label: 'Done' }]
 const views = [{ id: 'all', label: 'All issues' }, { id: 'in-progress', label: 'In progress' }, { id: 'todo', label: 'Todo' }]
 const formats = [{ id: 'preview', label: 'Preview' }, { id: 'code', label: 'Code' }]
 const storyHref = id => './?path=/story/' + id
-
-function EditIssue({ issue, onSave, onClose }) {
-  const [title, setTitle] = useState(issue.title || '')
-  const [status, setStatus] = useState(issue.status || 'todo')
-  const [error, setError] = useState('')
-  return (
-    <FormDialog title={issue.id ? 'Edit ' + issue.id : 'New issue'} width={420} onClose={onClose}
-      submitLabel={issue.id ? 'Save changes' : 'Create issue'}
-      onSubmit={() => {
-        if (!title.trim()) { setError('Enter an issue title.'); return }
-        onSave({ ...issue, title: title.trim(), status })
-      }}>
-      <Field label="Title" required error={error}>
-        <Input autoFocus value={title} placeholder="Issue title" onChange={e => { setTitle(e.target.value); setError('') }} />
-      </Field>
-      <Field label="Status">
-        <Select variant="field" options={statuses} value={status} onChange={setStatus} />
-      </Field>
-    </FormDialog>
-  )
-}
 
 function Preview({ layer, example, local, theme }) {
   const { issues, selected, toggle, edit, view, changeView, folded, fold } = example
@@ -144,17 +117,7 @@ function Preview({ layer, example, local, theme }) {
       <Collection as="section" title="My issues" tabs={views} value={view} onChange={changeView}
         actions={<Button kind="ghost" icon="plus" onClick={() => edit({ status: view === 'all' ? 'todo' : view })}>New issue</Button>}
         tools={selected.length > 0 && <Button kind="ghost" className="comp-clear" onClick={example.clear} aria-label={`Clear selection, ${selected.length} selected`}><span>{selected.length}<span className="comp-selected-label"> selected</span></span><Icon name="close" size={10} /></Button>}>
-        {statuses.map(({ value, label }) => {
-          const rows = shown.filter(issue => issue.status === value)
-          if (!rows.length) return null
-          return <div key={value}>
-            <GroupHead label={label} glyph={<StatusIcon status={value} />} count={rows.length}
-              open={!folded[value]} onToggle={() => fold(value)} />
-            <Collapse open={!folded[value]}>
-              {rows.map(issue => <IssueRow key={issue.id} {...issue} {...selection(issue)} />)}
-            </Collapse>
-          </div>
-        })}
+        <IssueGroups groups={groupIssues(shown)} folded={folded} fold={fold} selection={selection} />
         {!shown.length && <div className="comp-no-results">No issues in this view.</div>}
       </Collection>
     </Frame>
@@ -164,30 +127,20 @@ function Preview({ layer, example, local, theme }) {
 function useExample(snapshot) {
   const [value, setValue] = useState(snapshot?.value ?? 'atoms')
   const [format, setFormat] = useState(snapshot?.format ?? 'preview')
-  const [issues, setIssues] = useState(snapshot?.issues ?? examples)
-  const [selected, setSelected] = useState(snapshot?.selected ?? ['MKT-1'])
+  const list = useIssueExample({ snapshot })
+  const { issues, selected, folded } = list
   const [view, changeView] = useState(snapshot?.view ?? 'all')
-  const [folded, setFolded] = useState(snapshot?.folded ?? {})
-  const [editing, edit] = useState(null)
   useLayoutEffect(() => {
     if (snapshot) Object.assign(snapshot, { value, format, issues, selected, view, folded })
   }, [snapshot, value, format, issues, selected, view, folded])
 
-  function save(issue) {
-    setIssues(rows => issue.id
-      ? rows.map(row => row.id === issue.id ? issue : row)
-      : [...rows, { ...issue, id: 'MKT-' + (rows.length + 1), priority: 'none', assignee: null }])
-    if (view !== 'all' && view !== issue.status) changeView('all')
-    setFolded(old => ({ ...old, [issue.status]: false }))
-    edit(null)
-  }
   return {
-    value, setValue, format, setFormat,
-    issues, selected, view, changeView, folded, edit, editing, save,
-    fold: key => setFolded(old => ({ ...old, [key]: !old[key] })),
-    toggle: id => setSelected(old => old.includes(id) ? old.filter(item => item !== id) : [...old, id]),
-    clear: () => setSelected([]),
-    reset: () => { setIssues(examples); setSelected(['MKT-1']); changeView('all'); setFolded({}) },
+    ...list, value, setValue, format, setFormat, view, changeView,
+    save: issue => {
+      list.save(issue)
+      if (view !== 'all' && view !== issue.status) changeView('all')
+    },
+    reset: () => { list.reset(); changeView('all') },
   }
 }
 
@@ -249,40 +202,5 @@ export function IssuePreview() {
       <Preview layer="templates" example={example} />
       {example.editing && <EditIssue issue={example.editing} onSave={example.save} onClose={() => example.edit(null)} />}
     </div>
-  )
-}
-
-export function SharedSelection() {
-  const [selected, setSelected] = useState(true)
-  const issue = examples[0]
-  const props = { selected, onSelect: setSelected, selecting: true }
-  return (
-    <Stack className="comp-shared" gap={5}>
-      <Inline justify="between">
-        <h1>Shared selection</h1>
-        <Text role="status" tone="muted">{selected ? '1 selected' : 'None selected'}</Text>
-      </Inline>
-      <section aria-label="Checkbox">
-        <h2>Checkbox</h2>
-        <Inline as="label" className="comp-atom-label">
-          <Checkbox label="Select MKT-1" checked={selected} onChange={setSelected} />
-          MKT-1
-        </Inline>
-      </section>
-      <section aria-label="Row">
-        <h2>Row</h2>
-        <Row {...props} title={issue.title} selectLabel="Select MKT-1" />
-      </section>
-      <section aria-label="Issue row">
-        <h2>Issue row</h2>
-        <IssueRow {...props} {...issue} />
-      </section>
-      <section aria-label="Collection">
-        <h2>Collection</h2>
-        <Collection as="section" title="My issues">
-          <IssueRow {...props} {...issue} />
-        </Collection>
-      </section>
-    </Stack>
   )
 }

@@ -23,7 +23,7 @@ export default {
   id: 'components-forms-select',
   component: Select,
   args: {
-    value: 'none', options: ENVIRONMENTS, placeholder: 'Select…', size: 'md', variant: 'secondary',
+    value: 'none', options: ENVIRONMENTS, placeholder: 'Select…', size: 'md', variant: 'secondary', align: 'start',
     search: false, disabled: false, ariaLabel: 'Environment', onChange: fn(),
   },
   argTypes: {
@@ -36,6 +36,7 @@ export default {
     search: { description: 'Adds a type-to-filter field to the Menu.' },
     searchPlaceholder: { control: 'text', description: 'Placeholder of the search field.' },
     disabled: { control: 'boolean' },
+    align: { control: 'inline-radio', options: ['start', 'end'], description: 'Match the left or right edge of the menu to the trigger.' },
     width: { control: 'number', description: 'Menu width in px (220 by default).' },
     ariaLabel: { control: 'text', description: 'Names the picker for assistive tech.' },
     className: { table: { disable: true } },
@@ -45,7 +46,11 @@ export default {
     return <Select {...args} onChange={(v, o) => { updateArgs({ value: v }); args.onChange(v, o) }} />
   },
   parameters: { layout: 'padded', docs: { description: { component: 'A pill that opens a Menu anchored 4px below it. The chosen option is checked; the trigger keeps its hover look while open.' } } },
-  decorators: [Story => <div style={{ minHeight: 280 }}><Story /></div>],
+  decorators: [(Story, { args }) => (
+    <div style={{ minHeight: 280, display: 'flex', alignItems: 'flex-start', justifyContent: args.align }}>
+      <Story />
+    </div>
+  )],
 }
 
 export const Playground = {}
@@ -67,12 +72,18 @@ export const Placeholder = { args: { value: undefined, placeholder: 'Choose…' 
 export const Disabled = { args: { value: 'staging', disabled: true } }
 
 export const Interactive = {
-  args: { value: 'opus', options: MODELS, ariaLabel: 'Model' },
+  args: { value: 'opus', options: MODELS, ariaLabel: 'Model', align: 'end' },
   play: async ({ canvasElement, args }) => {
     const trigger = within(canvasElement).getByRole('button', { name: /^Model:/ })
     await expect(trigger).toHaveTextContent('Opus 5.5')
     await userEvent.click(trigger)
     await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    const menu = await screen.findByRole('menu', { name: 'Model' })
+    const edge = args.align === 'end' ? 'right' : 'left'
+    await waitFor(() => {
+      const offset = menu.getBoundingClientRect()[edge] - trigger.getBoundingClientRect()[edge]
+      expect(Math.abs(offset)).toBeLessThanOrEqual(1)
+    })
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /Haiku 5\.5/ }))
     await expect(args.onChange).toHaveBeenCalledWith('haiku', expect.objectContaining({ label: 'Haiku 5.5' }))
     await waitFor(() => expect(trigger).toHaveTextContent('Haiku 5.5'))

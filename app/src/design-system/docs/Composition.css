@@ -7,7 +7,8 @@
   min-width: 0;
   container: composition / inline-size;
 }
-.comp-overview { max-width: 1000px; margin: auto; }
+.comp-overview, .composition-guide > .comp { max-width: 1000px; margin: auto; }
+.composition-guide .comp-heading { margin-bottom: var(--space-4); gap: var(--space-2); flex-wrap: wrap; }
 .comp-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-6); }
 .comp-heading h1 { color: var(--heading); font-variation-settings: var(--optical-title); font-size: var(--text-3xl); line-height: 1.18; letter-spacing: -.02em; font-weight: var(--weight-semibold); }
 .comp-steps { justify-content: space-between; margin-bottom: var(--space-5); }
@@ -79,13 +80,4 @@
 }
 
 .comp-open:hover { text-decoration: underline; text-underline-offset: 3px; }
-.comp-notes h2, .comp-shared h1 { font-size: var(--text-xl); line-height: 1.25; font-weight: var(--weight-semibold); letter-spacing: -.015em; }
-.comp-shared { width: min(100%, 760px); margin: var(--space-6) auto; }
-.comp-shared > section { display: grid; grid-template-columns: 114px minmax(0, 1fr); gap: var(--space-3); align-items: center; border-top: 1px solid var(--rule); padding-top: var(--space-5); }
-.comp-shared h2 { color: var(--muted); font-size: var(--text-sm); font-weight: var(--weight-normal); }
-.comp-shared .comp-atom-label { margin-inline-start: 18px; }
-.comp-shared .panel { margin: 0; background: var(--raised); }
-@container composition (max-width: 560px) {
-  .comp-shared > section { grid-template-columns: minmax(0, 1fr); }
-  .comp-shared h1 { font-size: var(--text-lg); }
-}
+.comp-notes h2 { font-size: var(--text-xl); line-height: 1.25; font-weight: var(--weight-semibold); letter-spacing: -.015em; }

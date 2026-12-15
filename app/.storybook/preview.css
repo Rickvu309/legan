@@ -16,7 +16,11 @@ body { background: var(--panel); }
   max-width: 100%; min-width: 0;
 }
 
-.sbdocs.sbdocs-wrapper:has(.comp-overview) {
+.composition-guide { height: 100%; overflow: auto; }
+.composition-guide, .sbdocs.sbdocs-wrapper:has(.comp-overview) {
   padding: clamp(24px, 4vw, 48px) clamp(12px, 4vw, 40px) var(--space-12);
   background: var(--raised);
+}
+@media (max-width: 540px) {
+  .composition-guide { padding-bottom: var(--space-2); }
 }
