@@ -142,7 +142,7 @@ function Preview({ layer, example, local, theme }) {
   return (
     <Frame className="comp-frame">
       <Collection as="section" title="My issues" tabs={views} value={view} onChange={changeView}
-        actions={<Button kind="primary" icon="plus" onClick={() => edit({ status: view === 'all' ? 'todo' : view })}>New issue</Button>}
+        actions={<Button kind="ghost" icon="plus" onClick={() => edit({ status: view === 'all' ? 'todo' : view })}>New issue</Button>}
         tools={selected.length > 0 && <Button kind="ghost" className="comp-clear" onClick={example.clear} aria-label={`Clear selection, ${selected.length} selected`}><span>{selected.length}<span className="comp-selected-label"> selected</span></span><Icon name="close" size={10} /></Button>}>
         {statuses.map(({ value, label }) => {
           const rows = shown.filter(issue => issue.status === value)

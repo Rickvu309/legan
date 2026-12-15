@@ -1,5 +1,8 @@
 import { Fragment, createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { returnTarget } from '../layers.js'
+import { reduced } from '../modality.js'
+import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 import { copyText } from '../../foundations/clipboard.js'
 import { Button } from '../../components/actions/Button/Button.jsx'
 import { Icon } from '../../icons/Icon.jsx'
@@ -35,12 +38,14 @@ function Host({ children }) {
       setDialogs(d => [...d, { id, render, close: () => setDialogs(x => x.filter(y => y.id !== id)) }])
     },
     closeDialog: () => setDialogs(d => d.slice(0, -1)),
-    toast: (message, { action, onAction, tone = 'success', duration = 4000 } = {}) => {
+    toast: (message, { action, onAction, tone = 'success', duration = action || tone === 'error' ? 8000 : 4000 } = {}) => {
       const id = ++nextId.current
-      setToasts(t => [...t, { id, message, action, onAction, tone, duration }])
+      const trigger = returnTarget()
+      setToasts(t => [...t, { id, message, action, onAction, tone, duration, trigger }])
     },
   }), [])
   const [hover, setHover] = useState(false)
+  const [focused, setFocused] = useState(false)
   const [hidden, setHidden] = useState(() => document.hidden)
   useLayoutEffect(() => {
     hosts.add(api)
@@ -56,9 +61,11 @@ function Host({ children }) {
       {children}
       {dialogs.map(d => <Fragment key={d.id}>{d.render(d.close)}</Fragment>)}
       {createPortal(
-        <div className="toasts" aria-live="polite" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+        <div className="toasts" aria-live="polite" onFocus={() => setFocused(true)}
+          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false) }}
+          onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
           {toasts.map(item => (
-            <Toast key={item.id} item={item} paused={hover || hidden}
+            <Toast key={item.id} item={item} paused={hover || focused || hidden}
               remove={() => setToasts(items => items.filter(t => t.id !== item.id))} />
           ))}
         </div>, document.body)}
@@ -68,15 +75,16 @@ function Host({ children }) {
 
 function Toast({ item, paused, remove }) {
   const [leaving, setLeaving] = useState(false)
+  const box = useRef(null)
   const left = useRef(item.duration)
   const onRemove = useRef(remove)
   onRemove.current = remove
   useLayoutEffect(() => {
     if (leaving) {
-      const timer = setTimeout(() => onRemove.current(), 180)
+      const timer = setTimeout(() => onRemove.current(), reduced() ? 0 : 180)
       return () => clearTimeout(timer)
     }
-    if (paused) return
+    if (paused || !Number.isFinite(left.current)) return
     const start = Date.now()
     const timer = setTimeout(() => setLeaving(true), left.current)
     return () => {
@@ -84,10 +92,15 @@ function Toast({ item, paused, remove }) {
       left.current = Math.max(800, left.current - (Date.now() - start))
     }
   }, [paused, leaving])
+  function dismiss() {
+    if (box.current.contains(document.activeElement)) item.trigger?.focus({ preventScroll: true })
+    setLeaving(true)
+  }
   return (
-    <div className="toast" data-tone={item.tone} data-leaving={leaving || undefined} inert={leaving || undefined}>
+    <div ref={box} className="toast" data-tone={item.tone} data-leaving={leaving || undefined} inert={leaving || undefined}>
       <Icon name={item.tone === 'error' ? 'alertCircle' : 'checkCircle'} /><span>{item.message}</span>
-      {item.action && <Button kind="ghost" size="sm" onClick={() => { item.onAction?.(); setLeaving(true) }}>{item.action}</Button>}
+      {item.action && <Button kind="ghost" size="sm" onClick={() => { dismiss(); item.onAction?.() }}>{item.action}</Button>}
+      <IconButton icon="close" size="sm" label="Dismiss notification" side="top" onClick={dismiss} />
     </div>
   )
 }

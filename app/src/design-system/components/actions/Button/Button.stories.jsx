@@ -9,8 +9,9 @@ export default {
   component: Button,
   args: { children: 'Create issue', kind: 'primary', size: 'md', onClick: fn() },
   argTypes: {
+    type: { control: 'select', options: ['button', 'submit', 'reset'] },
     children: { description: 'Label. Sentence case, two to four words.' },
-    kind: { control: 'inline-radio', options: ['primary', 'secondary', 'ghost', 'danger'], description: 'primary for the one main action, secondary for the rest, ghost in headers, danger to delete.' },
+    kind: { control: 'inline-radio', options: ['primary', 'secondary', 'ghost', 'danger'], description: 'Use one primary action per view.' },
     size: { control: 'inline-radio', options: ['sm', 'md', 'lg'], description: 'sm 24px, md 28px (default), lg 40px.' },
     icon: { control: 'text', description: 'Icon name shown before the label.' },
     kbd: { control: 'text', description: 'Keyboard shortcut shown after the label.' },

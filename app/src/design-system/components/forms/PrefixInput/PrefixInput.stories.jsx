@@ -13,7 +13,7 @@ export default {
     prefix: { control: 'text', description: 'Fixed text before the value' },
     suffix: { control: 'text', description: 'Fixed text after the value' },
     icon: { control: 'select', options: ['', ...Object.keys(icons)], description: 'Icon at the start' },
-    value: { control: false, description: 'Controlled value' },
+    value: { control: false, table: { type: { summary: 'string' } }, description: 'Controlled value.' },
     defaultValue: { control: 'text', description: 'Starting value when uncontrolled' },
     placeholder: { control: 'text' },
     clearable: { control: 'boolean', description: 'Shows a clear button while there is text; Escape also clears' },

@@ -3,5 +3,8 @@
 .toast { pointer-events: auto; display: flex; align-items: center; gap: var(--space-2-5); min-height: 40px; padding: var(--space-2) var(--space-2) var(--space-2) 14px; border-radius: var(--r-panel); background: var(--raised); box-shadow: var(--shadow-menu); font-size: var(--text-sm); max-width: min(420px, 100%); overflow-wrap: anywhere; transition: opacity var(--duration-slow) var(--ease-out), transform var(--duration-slow) var(--ease-out); }
 @starting-style { .toast { opacity: 0; transform: translateY(100%); } }
 .toast[data-leaving] { opacity: 0; transform: translateY(6px) scale(.97); transition-duration: .18s; }
-.toast > .ico { color: var(--accent); }
+.toast > .ico { color: var(--muted); }
+.toast > span:not(.ico) { min-width: 0; }
+.toast .icon-btn { flex: none; }
+.toast .btn { margin-inline-start: var(--space-1); }
 .toast[data-tone=error] > .ico { color: var(--error-text); }

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { expect, userEvent, within } from 'storybook/test'
 import { Icon } from '../../icons/Icon.jsx'
 import { Collapse } from '../../components/disclosure/Collapse/Collapse.jsx'
 import { Frame } from '../../templates/Frame/Frame.jsx'
@@ -9,18 +10,27 @@ export default {
   title: 'Organisms/Layout/Sidebar',
   id: 'layout-sidebar',
   component: Sidebar,
+  args: { id: 'story', label: 'Home' },
+  argTypes: {
+    id: { control: false, description: 'Storage key for width and visibility.' },
+    label: { control: 'text' },
+    initial: { control: false, table: { type: { summary: 'number' }, defaultValue: { summary: '244' } } },
+    min: { control: false, table: { type: { summary: 'number' }, defaultValue: { summary: '180' } } },
+    max: { control: false, table: { type: { summary: 'number' }, defaultValue: { summary: '360' } } },
+    children: { control: false, table: { type: { summary: 'ReactNode' } } },
+  },
   parameters: { layout: 'fullscreen', docs: { description: { component: 'Resizable, hideable sidebar: drag the right edge (180 to 360px); drag past the minimum and let go to hide it, or press [. While hidden, the Panel header shows a toggle: hover to peek, click to dock. Arrow keys on the focused edge, double-click to reset. Width and hidden state are remembered per id. Items are 28px, 1px apart; section heads hover full width and their caret only darkens.' } } },
 }
 
 const NAV = [['home', 'Home'], ['initiatives', 'Initiatives'], ['projects', 'Projects'], ['views', 'Views'], ['automations', 'Automations']]
 
-function SidebarDemo() {
+function SidebarDemo(args) {
   const [current, setCurrent] = useState('projects')
   const [open, setOpen] = useState(true)
   return (
     <Frame style={{ height: 420 }}>
-      <Sidebar id="story" label="Home">
-        <div className="side-head"><span className="side-title">Home</span></div>
+      <Sidebar {...args}>
+        <div className="side-head"><span className="side-title">{args.label}</span></div>
         <button className="nav-item" aria-current={current === 'issues' ? 'page' : undefined} onClick={() => setCurrent('issues')}><Icon name="issues" />Issues</button>
         <button className="side-section" aria-expanded={open} onClick={() => setOpen(o => !o)}>Workspace <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} /></button>
         <Collapse open={open}>{NAV.map(([id, label]) => <button key={id} className="nav-item" aria-current={current === id ? 'page' : undefined} onClick={() => setCurrent(id)}><Icon name={id} />{label}</button>)}</Collapse>
@@ -30,5 +40,17 @@ function SidebarDemo() {
   )
 }
 
-export const Playground = { render: SidebarDemo }
-export const Navigation = { render: SidebarDemo }
+export const Playground = { render: args => <SidebarDemo {...args} /> }
+export const Navigation = {
+  ...Playground,
+  args: { id: 'story-navigation' },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const expand = c.queryByRole('button', { name: 'Expand navigation sidebar' })
+    if (expand) await userEvent.click(expand)
+    const items = expand ? within(document.body) : c
+    const views = await items.findByRole('button', { name: 'Views' })
+    await userEvent.click(views)
+    await expect(within(c.getByRole('main')).getByText('Views')).toBeVisible()
+  },
+}

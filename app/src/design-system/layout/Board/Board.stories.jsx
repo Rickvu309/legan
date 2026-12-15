@@ -108,7 +108,7 @@ export default {
     count: { description: 'Cards in the column. Derive it from the same records you render.' },
     glyph: { control: false, description: 'Icon before the title, usually a StatusIcon.' },
     onMore: { description: 'Shows the round more button. Receives the click event; anchor a Menu to its currentTarget.' },
-    menuOpen: { control: false, description: 'Set while the options Menu is open; the more button reports aria-expanded and keeps its hover look.' },
+    menuOpen: { control: false, table: { type: { summary: 'boolean' } }, description: 'Keeps column actions visible while the menu is open.' },
     onAdd: { description: 'Shows the round add button and is called when it is clicked.' },
     addLabel: { description: 'Tooltip of the add button; its accessible name is "<addLabel> to <title>".' },
     empty: { control: 'text', description: 'Shown in place of cards when the column has none.' },

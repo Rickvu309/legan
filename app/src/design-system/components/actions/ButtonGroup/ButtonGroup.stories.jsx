@@ -1,10 +1,25 @@
 import { useState } from 'react'
-import { expect, fn, userEvent, within } from 'storybook/test'
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { ButtonGroup } from './ButtonGroup.jsx'
 import { Button } from '../Button/Button.jsx'
 import { IconButton } from '../IconButton/IconButton.jsx'
+import { Stack } from '../../primitives/Stack/Stack.jsx'
+import { Text } from '../../primitives/Text/Text.jsx'
+import { useHotkey } from '../../../hooks/useHotkey.js'
+import { copyWithToast } from '../../../overlays/OverlayHost/OverlayHost.jsx'
 
-const Stack = ({ children }) => <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 12 }}>{children}</div>
+function ViewGroup({ onClick, ...args }) {
+  const [view, setView] = useState('List')
+  return (
+    <ButtonGroup {...args}>
+      {['List', 'Board', 'Timeline'].map(label => (
+        <Button key={label} aria-pressed={view === label} onClick={() => { setView(label); onClick(label) }}>
+          {label}
+        </Button>
+      ))}
+    </ButtonGroup>
+  )
+}
 
 export default {
   title: 'Molecules/Actions/Button group',
@@ -16,23 +31,11 @@ export default {
     size: { control: 'inline-radio', options: ['sm', 'md', 'lg'], description: 'Child height: sm 24px, md 28px (default), lg 32px.' },
     attached: { control: 'boolean', description: 'Joins the children into one pill with hairline dividers. false spaces them 4px apart.' },
     ariaLabel: { control: 'text', description: 'Names the group for screen readers.' },
-    onClick: { description: 'Story helper: receives the clicked button name.' },
+    onClick: { table: { disable: true } },
     className: { table: { disable: true } },
   },
-  render: ({ onClick, ...args }) => {
-    const Demo = () => {
-      const [view, setView] = useState('List')
-      return (
-        <ButtonGroup {...args}>
-          {['List', 'Board', 'Timeline'].map(v => (
-            <Button key={v} aria-pressed={view === v} onClick={() => { setView(v); onClick(v) }}>{v}</Button>
-          ))}
-        </ButtonGroup>
-      )
-    }
-    return <Demo />
-  },
-  parameters: { layout: 'padded', docs: { description: { component: 'Linear’s joined buttons: one white pill, each segment flat, a hairline divider between neighbours. Use for a set of related actions or a small view switch.' } } },
+  render: args => <ViewGroup {...args} />,
+  parameters: { layout: 'padded', docs: { description: { component: 'Group related buttons in a toolbar.' } } },
 }
 
 export const Playground = {
@@ -44,32 +47,57 @@ export const Playground = {
   },
 }
 
+function IssuePager({ onClick, ...args }) {
+  const issues = ['Approve the brief', 'Review pricing', 'Send the email']
+  const [index, setIndex] = useState(1)
+  function move(step) {
+    const next = index + step
+    if (next < 0 || next >= issues.length) return
+    setIndex(next)
+    onClick(step < 0 ? 'previous' : 'next')
+  }
+  useHotkey('k', () => move(-1))
+  useHotkey('j', () => move(1))
+  const id = 'MKT-' + (index + 17)
+  return (
+    <Stack>
+      <ButtonGroup {...args}>
+        <IconButton icon="arrowLeft" label="Previous issue" keys="K" disabled={!index} onClick={() => move(-1)} />
+        <IconButton icon="arrowRight" label="Next issue" keys="J" disabled={index === issues.length - 1} onClick={() => move(1)} />
+        <IconButton icon="copy" label="Copy issue ID" onClick={() => { onClick('copy'); copyWithToast(id, 'Issue ID copied') }} />
+      </ButtonGroup>
+      <Text role="status">{id} {issues[index]}</Text>
+    </Stack>
+  )
+}
+
 export const IconActions = {
   args: { ariaLabel: 'Issue actions' },
-  render: ({ onClick, ...args }) => (
-    <ButtonGroup {...args}>
-      <IconButton icon="arrowLeft" label="Previous issue" keys="K" onClick={() => onClick('previous')} />
-      <IconButton icon="arrowRight" label="Next issue" keys="J" onClick={() => onClick('next')} />
-      <IconButton icon="link" label="Copy link" onClick={() => onClick('copy')} />
-      <IconButton icon="more" label="More actions" onClick={() => onClick('more')} />
-    </ButtonGroup>
-  ),
+  render: args => <IssuePager {...args} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.tab()
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(c.getByRole('status')).toHaveTextContent('MKT-19'))
+    await expect(c.getByRole('button', { name: 'Next issue' })).toBeDisabled()
+    await userEvent.click(c.getByRole('button', { name: 'Previous issue' }))
+    await expect(c.getByRole('status')).toHaveTextContent('MKT-18')
+  },
 }
 
 export const Sizes = {
-  render: ({ onClick, ...args }) => (
-    <Stack>
-      {['sm', 'md', 'lg'].map(size => (
-        <ButtonGroup key={size} {...args} size={size} ariaLabel={`Size ${size}`}>
-          <Button icon="filter">Filter</Button>
-          <Button icon="display">Display</Button>
-          <Button icon="more" aria-label="More" />
-        </ButtonGroup>
-      ))}
-      <ButtonGroup {...args} attached={false} ariaLabel="Detached">
-        <Button icon="filter">Filter</Button>
-        <Button icon="display">Display</Button>
-      </ButtonGroup>
+  render: args => (
+    <Stack align="start" gap={3}>
+      {['sm', 'md', 'lg'].map(size => <ViewGroup {...args} key={size} size={size} ariaLabel={size} />)}
+      <ViewGroup {...args} attached={false} ariaLabel="Detached" />
     </Stack>
   ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const boards = c.getAllByRole('button', { name: 'Board' })
+    for (const button of boards) {
+      await userEvent.click(button)
+      await expect(button).toHaveAttribute('aria-pressed', 'true')
+    }
+  },
 }

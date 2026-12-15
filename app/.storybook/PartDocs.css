@@ -74,7 +74,7 @@
   border-end-start-radius: var(--r-panel); border-end-end-radius: var(--r-panel);
 }
 .reference-control { display: grid; gap: var(--space-1-5); min-width: 0; grid-auto-columns: minmax(0, 1fr); }
-.reference-control > span { font: var(--text-xs)/1.4 var(--font-mono); color: var(--muted); }
+.reference-control > label { font: var(--text-xs)/1.4 var(--font-mono); color: var(--muted); }
 .reference-control .toggle { margin-block: var(--space-1-5); }
 .reference-props, .reference-related { border-top: 1px solid var(--rule); }
 .reference-lab + details { margin-top: var(--space-5); }
@@ -95,10 +95,9 @@
 .reference-props dt code { font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .reference-props dt small { display: block; color: var(--muted); font: var(--weight-normal) var(--text-xs)/1.5 var(--font-sans); }
 .reference-props dd { overflow-wrap: anywhere; }
-.reference-props dd p { max-inline-size: 72ch; }
-.reference-type { color: var(--muted); font-size: var(--text-xs); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); }
-.reference-props p + .reference-type { margin-block-start: var(--space-1); }
-.reference-type span { overflow-wrap: anywhere; }
+.reference-props dd p { max-inline-size: 68ch; color: var(--muted); font-size: var(--text-xs); margin-block-start: var(--space-1); }
+.reference-type { color: var(--body); font-size: var(--text-xs); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); }
+.reference-type span { margin-inline-start: auto; color: var(--muted); overflow-wrap: anywhere; }
 .reference-related h2 { margin-block-end: var(--space-3); }
 .part-related { display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: baseline; padding-block: var(--space-1); border-top: 1px solid var(--rule); }
 .part-related h3 { font: var(--weight-medium) var(--text-xs)/1.4 var(--font-sans); color: var(--muted); }

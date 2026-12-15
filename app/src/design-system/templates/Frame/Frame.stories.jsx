@@ -18,9 +18,9 @@ export default {
   parameters: { layout: 'fullscreen', docs: { description: { component: 'Persistent navigation around a page. Pass destinations as navigation, a Sidebar as sidebar and a Panel or Collection as children.' } } },
   args: { showSidebar: true, narrow: false },
   argTypes: {
-    showSidebar: { control: 'boolean', description: 'Story option for a page with its own navigation.' },
-    narrow: { control: 'boolean', description: 'Constrain the example to a 480px frame to try the navigation drawer.' },
-    navigation: { control: false, description: 'Rail props including current and items.' },
+    showSidebar: { control: 'boolean', table: { category: 'Example' } },
+    narrow: { control: 'boolean', table: { category: 'Example' } },
+    navigation: { control: false, table: { type: { summary: 'Rail props' } } },
     sidebar: { control: false, description: 'Navigation slot. Supply a unique Sidebar id to persist width and visibility.' },
     children: { control: false, description: 'The current page.' },
   },

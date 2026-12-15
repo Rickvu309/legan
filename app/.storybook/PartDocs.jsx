@@ -13,6 +13,12 @@ const examples = import.meta.glob('./examples/*.jsx', { eager: true, import: 'de
 const sources = import.meta.glob('./examples/*.jsx', { eager: true, query: '?raw', import: 'default' })
 const modes = [{ id: 'example', label: 'Example' }, { id: 'code', label: 'Code' }, { id: 'playground', label: 'Playground' }]
 
+// CSF expands export names into title case. Keep hand-written labels and acronyms intact.
+function storyLabel({ name, moduleExport }) {
+  if (moduleExport?.name) return name
+  return name.replace(/\bUrl\b/g, 'URL').replace(/ (?:[A-Z][a-z]+)\b/g, word => word.toLowerCase())
+}
+
 function ReferenceHeader({ story, statement }) {
   const parts = story.title.split('/')
   const name = parts.pop()
@@ -28,8 +34,7 @@ function ReferenceHeader({ story, statement }) {
       <Inline justify="between" gap={2} wrap>
         <h1 className="reference-title">{name}</h1>
         {statement && <div className="part-import">
-          <code hidden>{statement}</code>
-          <Button size="sm" icon="copy" onClick={() => copyWithToast(statement, 'Import copied')}>Copy import</Button>
+          <Button size="sm" icon="copy" title={statement} onClick={() => copyWithToast(statement, 'Import copied')}>Copy import</Button>
         </div>}
       </Inline>
     </header>
@@ -72,7 +77,7 @@ function Foundation({ stories }) {
       <ReferenceHeader story={stories[0]} />
       {stories.length > 1 && (
         <Tabs label="Examples" value={current.id} onChange={select} variant="line" panelId={group}
-          tabs={stories.map(s => ({ id: s.id, label: s.name }))} />
+          tabs={stories.map(s => ({ id: s.id, label: storyLabel(s) }))} />
       )}
       <div id={group} role={stories.length > 1 ? 'tabpanel' : undefined}
         aria-labelledby={stories.length > 1 ? group + '-' + current.id : undefined}>
@@ -105,13 +110,13 @@ function Examples({ stories }) {
           {samples.map(s => (
             <div className="reference-variant" key={s.id}>
               <div inert aria-hidden="true"><Component {...s.initialArgs} /></div>
-              <StoryLink id={s.id}>{s.name}</StoryLink>
+              <StoryLink id={s.id}>{storyLabel(s)}</StoryLink>
             </div>
           ))}
         </div>
       )}
       {rest.length > 0 && <div className="reference-more">
-        {rest.map(s => <StoryLink key={s.id} id={s.id}>{s.name}<Icon name="chevronRight" size={10} /></StoryLink>)}
+        {rest.map(s => <StoryLink key={s.id} id={s.id}>{storyLabel(s)}<Icon name="chevronRight" size={10} /></StoryLink>)}
       </div>}
     </nav>
   )
@@ -119,9 +124,9 @@ function Examples({ stories }) {
 
 function Reference({ part, stories }) {
   const { channel } = useContext(DocsContext)
-  const file = part.exports.map(name => './examples/' + name + '.jsx').find(name => examples[name])
+  const file = './examples/' + part.example
   const Example = examples[file]
-  const code = sources[file]?.replace("'../../src/design-system'", "'../../design-system'").trim()
+  const code = sources[file].replace(/(from\s+['"])\.\.\/\.\.\/src\/design-system(?=['"])/g, '$1../../design-system').trim()
   const [mode, chooseMode] = useState('example')
   const [selected, select] = useState(stories[0].id)
   const [revision, reset] = useState(0)
@@ -147,12 +152,12 @@ function Reference({ part, stories }) {
               <Example />
             </div>
           )}
-          {mode === 'code' && <CodeBlock code={code} filename={file.split('/').at(-1)} language="jsx" />}
+          {mode === 'code' && <CodeBlock code={code} filename={part.example} language="jsx" />}
           {mode === 'playground' && (
             <div className="reference-play" key={current.id}>
               <Inline gap={2} wrap justify="between" className="reference-choice">
                 {stories.length > 1 && <Select value={current.id} onChange={select} ariaLabel="State"
-                  options={stories.map(s => ({ value: s.id, label: s.name }))} />}
+                  options={stories.map(s => ({ value: s.id, label: storyLabel(s) }))} />}
                 <StoryLink id={current.id}>Open story <Icon name="arrowRight" /></StoryLink>
               </Inline>
               <StoryPreview story={current} key={revision} />

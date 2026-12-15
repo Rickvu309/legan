@@ -20,7 +20,7 @@ export default {
     items: { description: 'Destinations with id, label, icon or glyph, optional href, shortcut keys and unread state.' },
     current: { control: 'select', options: ['home', 'inbox', 'work', 'reviews', 'settings'] },
     footer: { description: 'Destinations pinned to the bottom of the rail.' },
-    workspace: { description: 'Optional workspace name, initials, ref, expanded state and menu trigger.' },
+    workspace: { control: false, table: { type: { summary: 'Workspace' } }, description: 'Name, initials and menu trigger.' },
   },
   decorators: [Story => <div style={{ height: 400, display: 'flex', background: 'var(--shell)' }}><Story /></div>],
   render: function Example(args) {

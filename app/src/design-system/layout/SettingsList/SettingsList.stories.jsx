@@ -1,5 +1,8 @@
 import { useState } from 'react'
-import { expect, fn, userEvent, within } from 'storybook/test'
+import { FormDialog } from '../../templates/FormDialog/FormDialog.jsx'
+import { Field } from '../../components/forms/Field/Field.jsx'
+import { Input } from '../../components/forms/Input/Input.jsx'
+import { expect, fn, screen, userEvent, within } from 'storybook/test'
 import { SettingsSection, SettingsCard, SettingsRow } from './SettingsList.jsx'
 import { PrefixInput } from '../../components/forms/PrefixInput/PrefixInput.jsx'
 import { Select } from '../../components/forms/Select/Select.jsx'
@@ -51,7 +54,7 @@ function Workspace({ onRename }) {
         <SettingsCard>
           <SettingsRow label="First month of the fiscal year" description="Used when grouping projects and issues quarterly, half-yearly, and yearly"
             control={<Select value={month} onChange={setMonth} options={MONTHS} ariaLabel="First month of the fiscal year" />} />
-          <SettingsRow label="Region" description={<>Set when a workspace is created and cannot be changed. <a href="#region">Read more ↗</a></>} control="United States" />
+          <SettingsRow label="Region" description="Set when you create the workspace." control="United States" />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Member onboarding">
@@ -80,7 +83,36 @@ export const Playground = {
 }
 
 export const Row = {
-  render: args => <Page><SettingsCard><SettingsRow {...args} control={<Button>Edit</Button>} /></SettingsCard></Page>,
+  render: function EditName(args) {
+    const [name, setName] = useState('Minh Corp')
+    const [draft, setDraft] = useState(null)
+    const close = () => setDraft(null)
+    return (
+      <Page>
+        <SettingsCard>
+          <SettingsRow {...args} description={args.description || name}
+            control={<Button onClick={() => setDraft(name)}>Edit</Button>} />
+        </SettingsCard>
+        {draft !== null && (
+          <FormDialog title="Workspace name" onClose={close} disabled={!draft.trim()} submitLabel="Save"
+            onSubmit={() => { setName(draft.trim()); close() }}>
+            <Field label="Name" required>
+              <Input value={draft} onChange={event => setDraft(event.target.value)} />
+            </Field>
+          </FormDialog>
+        )}
+      </Page>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Edit' }))
+    const input = await screen.findByRole('textbox', { name: 'Name' })
+    await userEvent.clear(input)
+    await expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await userEvent.type(input, 'Studio{Enter}')
+    await expect(await c.findByText('Studio')).toBeVisible()
+  },
 }
 
 export const LockedRows = {

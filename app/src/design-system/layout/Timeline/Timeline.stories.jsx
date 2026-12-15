@@ -11,8 +11,8 @@ export default {
     columns: { control: 'object', description: 'Equal-width column labels across the track: months or quarters.' },
     todayPercent: { control: { type: 'range', min: 0, max: 100 }, description: 'Where today falls across the track, 0-100. Omit to hide the line.' },
     children: { control: false, description: 'TimelineRow elements, each holding TimelineBar and MilestoneMarker.' },
-    onBarClick: { description: 'Story helper: receives the clicked project name.' },
-    onMilestoneClick: { description: 'Story helper: receives the clicked milestone name.' },
+    onBarClick: { table: { disable: true } },
+    onMilestoneClick: { table: { disable: true } },
     className: { table: { disable: true } },
   },
   render: ({ onBarClick, onMilestoneClick, ...args }) => (

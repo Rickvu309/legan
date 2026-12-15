@@ -1,5 +1,10 @@
-import { useState } from 'react'
-import { expect, fn, userEvent, within } from 'storybook/test'
+import { useRef, useState } from 'react'
+import { Button } from '../../actions/Button/Button.jsx'
+import { Stack, Inline } from '../../primitives/Stack/Stack.jsx'
+import { Text } from '../../primitives/Text/Text.jsx'
+import { usePopover } from '../../../overlays/Popover/Popover.jsx'
+import { Menu } from '../../../overlays/Menu/Menu.jsx'
+import { expect, fn, screen, userEvent, within } from 'storybook/test'
 import { Composer } from './Composer.jsx'
 import { Select } from '../Select/Select.jsx'
 import { IconButton } from '../../actions/IconButton/IconButton.jsx'
@@ -47,7 +52,7 @@ export default {
     onChange: { description: 'Called with the new text on every keystroke.' },
     onSubmit: { description: 'Called with (text, { mode }) on the send button or ⌘↵ / Ctrl+↵.' },
     placeholder: { control: 'text' },
-    modes: { control: false, description: '[{ id, label, icon }] shown as pills above the card.' },
+    modes: { control: false, table: { type: { summary: '{ id, label, icon? }[]' } } },
     mode: { control: 'text', description: 'Controlled mode id; defaults to the first mode.' },
     onModeChange: { description: 'Called with the picked mode id.' },
     footerLeft: { control: false, description: 'Controls at the bottom left, such as environment and model pickers.' },
@@ -62,22 +67,64 @@ export default {
   decorators: [Story => <div style={{ maxWidth: 700, margin: '40px auto' }}><Story /></div>],
 }
 
-export const Playground = {}
+function WriteMessage({ context = false, attachments = false, ...args }) {
+  const [messages, setMessages] = useState([])
+  const [files, setFiles] = useState([])
+  const picker = useRef(null)
+  const menu = usePopover()
+  function send(text, meta) {
+    args.onSubmit(text, meta)
+    setMessages(current => [...current, { text, files }])
+    setFiles([])
+  }
+  function attach(name) {
+    setFiles(current => current.includes(name) ? current : [...current, name])
+  }
+  return (
+    <Stack gap={3}>
+      <div role="log" aria-label={context ? 'Prompts' : 'Messages'}>
+        {messages.map(({ text, files }, index) => (
+          <Stack key={index} gap={1} padding={2}>
+            <Text>{text}</Text>
+            {files.map(name => <Text key={name} tone="muted" size="xs">{name}</Text>)}
+          </Stack>
+        ))}
+      </div>
+      {files.length > 0 && (
+        <Inline wrap>
+          {files.map(name =>
+            <Button key={name} icon="close" size="sm" aria-label={'Remove ' + name}
+              onClick={() => setFiles(files.filter(file => file !== name))}>{name}</Button>
+          )}
+        </Inline>
+      )}
+      <Composer {...args} onSubmit={send}
+        footerLeft={context && <WorkFooter />}
+        footerRight={context ? (
+          <IconButton ref={menu.ref} icon="plus" label="Add context" aria-haspopup="menu"
+            aria-expanded={menu.open} onClick={menu.toggle} disabled={args.disabled} />
+        ) : attachments && (
+          <IconButton icon="attach" label="Attach files" size="sm" onClick={() => picker.current.click()} disabled={args.disabled} />
+        )} />
+      {attachments && <input hidden multiple type="file" aria-label="Choose files" ref={picker} onChange={e => {
+        for (const file of e.target.files) attach(file.name)
+        e.target.value = ''
+      }} />}
+      {menu.open && <Menu label="Add context" anchor={menu.anchor} onClose={menu.close} items={
+        ['Q1 launch brief', 'Pricing FAQ', 'Release notes'].map(label => ({
+          label, icon: 'docRow', checked: files.includes(label),
+          onSelect: () => files.includes(label) ? setFiles(files.filter(file => file !== label)) : attach(label),
+        }))
+      } />}
+    </Stack>
+  )
+}
+
+export const Playground = { render: args => <WriteMessage {...args} /> }
 
 export const PromptWork = {
   args: { modes: MODES },
-  render: function Render(args) {
-    const [text, setText] = useState('')
-    const [mode, setMode] = useState('code')
-    return (
-      <Composer {...args} value={text} mode={mode}
-        onChange={v => { setText(v); args.onChange(v) }}
-        onModeChange={m => { setMode(m); args.onModeChange(m) }}
-        onSubmit={(v, meta) => { args.onSubmit(v, meta); setText('') }}
-        footerLeft={<WorkFooter />}
-        footerRight={<IconButton icon="plus" label="Add context" size="md" />} />
-    )
-  },
+  render: args => <WriteMessage {...args} context />,
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     const input = c.getByRole('textbox', { name: 'What would you like to build?' })
@@ -87,10 +134,14 @@ export const PromptWork = {
     await expect(args.onModeChange).toHaveBeenCalledWith('chat')
     await expect(c.getByRole('radio', { name: 'Chat' })).toHaveAttribute('aria-checked', 'true')
     await expect(c.getByRole('radio', { name: 'Code' })).toHaveAttribute('aria-checked', 'false')
+    await userEvent.click(c.getByRole('button', { name: 'Add context' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Q1 launch brief' }))
+    await expect(c.getByRole('button', { name: 'Remove Q1 launch brief' })).toBeVisible()
     await userEvent.type(input, 'Add a dark mode toggle')
     await expect(send).toBeEnabled()
     await userEvent.click(send)
     await expect(args.onSubmit).toHaveBeenCalledWith('Add a dark mode toggle', { mode: 'chat' })
+    await expect(c.getByRole('log')).toHaveTextContent('Q1 launch brief')
     await expect(input).toHaveValue('')
     await expect(send).toBeDisabled()
   },
@@ -98,13 +149,16 @@ export const PromptWork = {
 
 export const CommentBox = {
   args: { variant: 'comment', placeholder: 'Leave a comment...', submitLabel: 'Comment' },
-  render: args => <Composer {...args} footerRight={<IconButton icon="attach" label="Attach files" size="sm" />} />,
+  render: args => <WriteMessage {...args} attachments />,
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     const input = c.getByRole('textbox', { name: 'Leave a comment...' })
+    await userEvent.upload(c.getByLabelText('Choose files'), new File(['Q1'], 'Brief.txt', { type: 'text/plain' }))
+    await expect(c.getByRole('button', { name: 'Remove Brief.txt' })).toBeVisible()
     await userEvent.type(input, 'Looks good to me')
     await userEvent.keyboard('{Control>}{Enter}{/Control}')
     await expect(args.onSubmit).toHaveBeenCalledWith('Looks good to me', expect.anything())
+    await expect(c.getByRole('log')).toHaveTextContent('Brief.txt')
     await expect(input).toHaveValue('')
     // whitespace alone never sends
     await userEvent.type(input, '   ')

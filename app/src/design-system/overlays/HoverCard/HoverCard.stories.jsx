@@ -29,14 +29,14 @@ export const Playground = {
           <Inline gap={2}>
             <StatusIcon status="in-review" />
             <Text variant="card-id" tone="muted">MKT-1</Text>
-            <Badge size="sm" tone="accent">In Review</Badge>
+            <Badge size="sm" tone="neutral">In review</Badge>
           </Inline>
           <Text size="sm" weight="medium" tone="heading">Draft the Q1 launch email</Text>
           <Text size="xs" tone="muted">Announce the Q1 launch to 248 active customers on Jan 15.</Text>
         </Stack>
       }
     >
-      <Button kind="secondary">Hover or focus MKT-1</Button>
+      <Button href="./?path=/story/pages--issue" target="_top">MKT-1</Button>
     </HoverCard>
   ),
 }
@@ -45,7 +45,7 @@ export const Dismiss = {
   render: Playground.render,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const btn = c.getByRole('button', { name: 'Hover or focus MKT-1' })
+    const btn = c.getByRole('link', { name: 'MKT-1' })
     await userEvent.hover(btn)
     const body = within(document.body)
     await expect(await body.findByRole('tooltip')).toHaveTextContent('Draft the Q1 launch email')

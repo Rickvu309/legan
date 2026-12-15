@@ -1,7 +1,10 @@
 import { useArgs } from 'storybook/preview-api'
 import { useState } from 'react'
-import { expect, waitFor, fn, userEvent, within } from 'storybook/test'
+import { expect, waitFor, fn, screen, userEvent, within } from 'storybook/test'
 import { IssueRow } from './IssueRow.jsx'
+import { FormDialog } from '../../templates/FormDialog/FormDialog.jsx'
+import { Input } from '../../components/forms/Input/Input.jsx'
+import { Field } from '../../components/forms/Field/Field.jsx'
 import { Menu } from '../../overlays/Menu/Menu.jsx'
 import { STATUSES, StatusIcon } from '../../components/data-display/Status/Status.jsx'
 import { PRIORITIES, PriorityIcon } from '../../components/data-display/Priority/Priority.jsx'
@@ -17,21 +20,34 @@ export default {
   argTypes: {
     priority: { control: 'select', options: PRIORITIES.map(p => p.id) },
     status: { control: 'select', options: STATUSES.map(s => s.id) },
+    progress: { control: false, table: { type: { summary: '{ done, total }' } } },
+    due: { control: false, table: { type: { summary: 'string' } } },
     onProperty: { description: 'Receives the property key and the button to anchor its Menu.' },
-    assignee: { description: 'Pass a person, a provider id, or null for unassigned. Omit to hide.' },
-    labels: { description: 'Resolved labels with name and color. The row never reads the store.' },
+    assignee: { control: false, table: { type: { summary: 'Person | string | null' } }, description: 'Omit to hide. Pass null for unassigned.' },
+    labels: { control: false, table: { type: { summary: '{ name, color }[]' } } },
   },
   decorators: [Story => <div style={{ width: 'min(820px, 100%)' }}><Story /></div>],
   render: function Example(args) {
     const [, updateArgs] = useArgs()
     const [menu, setMenu] = useState(null)
+    const [title, edit] = useState(null)
     const options = menu?.key === 'status' ? STATUSES : PRIORITIES
+    const close = () => edit(null)
     return <>
       <IssueRow {...args}
+        onOpen={() => { args.onOpen(); edit(args.title) }}
         onSelect={next => { updateArgs({ selected: next }); args.onSelect(next) }}
         onProperty={(key, anchor) => { setMenu({ key, anchor }); args.onProperty(key, anchor) }} />
+      {title !== null && (
+        <FormDialog title={'Edit ' + args.id} submitLabel="Save" onClose={close} disabled={!title.trim()}
+          onSubmit={() => { updateArgs({ title: title.trim() }); close() }}>
+          <Field label="Title" required>
+            <Input value={title} onChange={event => edit(event.target.value)} />
+          </Field>
+        </FormDialog>
+      )}
       {menu && <Menu anchor={menu.anchor} onClose={() => setMenu(null)} items={options.map(item => ({
-        ...item, checked: item.id === args[menu.key],
+        ...item, radio: true, checked: item.id === args[menu.key],
         iconNode: menu.key === 'status' ? <StatusIcon status={item.id} /> : <PriorityIcon priority={item.id} />,
         onSelect: () => updateArgs({ [menu.key]: item.id }),
       }))} />}
@@ -64,5 +80,11 @@ export const ChangeStatus = {
     await waitFor(() => expect(status).toHaveAccessibleDescription('Done'))
     await expect(args.onOpen).not.toHaveBeenCalled()
     await waitFor(() => expect(c.getByRole('checkbox')).not.toBeChecked())
+    await userEvent.click(c.getByRole('button', { name: args.title }))
+    const field = await screen.findByRole('textbox', { name: 'Title' })
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Review the Q1 brief{Enter}')
+    await expect(await c.findByRole('button', { name: 'Review the Q1 brief' })).toBeVisible()
+    await expect(status).toHaveAccessibleDescription('Done')
   },
 }

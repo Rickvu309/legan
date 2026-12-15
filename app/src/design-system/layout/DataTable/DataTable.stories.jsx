@@ -85,10 +85,10 @@ export default {
   argTypes: {
     label: { control: 'text', description: 'Accessible name for the table.' },
     minWidth: { control: 'number', description: 'Minimum table width. Smaller containers scroll horizontally.' },
-    groups: { control: false, description: 'Sections supply id, label, rows and optional open, onToggle and actions. Set keepEmpty to retain a new group before it has records.' },
+    groups: { control: false, table: { type: { summary: 'RowGroup[]' } }, description: 'Sections with a label, rows and an optional toggle.' },
     stackOnNarrow: { control: 'boolean', description: 'Below 600px, show each record with its column labels and a reachable action menu.' },
     showActions: { control: 'boolean', description: 'Also reveal the row menu on hover and keyboard focus.' },
-    rowActions: { control: false, description: 'Returns menu items for a record. Open with a right-click, Shift+F10 or the touch button.' },
+    rowActions: { control: false, table: { type: { summary: '(row) => MenuItem[]' } } },
     columns: { control: false, description: 'Column specs: { key, label, width, align: left | right, sortable, render(row, index) }.' },
     rows: { control: false, description: 'Rows in display order; the table does not sort them.' },
     rowKey: { control: false, description: 'Field (or function) giving each row a stable key and selection id. Default "id".' },

@@ -1,26 +1,41 @@
+import { useState } from 'react'
 import { expect, fn, userEvent, within, screen } from 'storybook/test'
+import { copyWithToast } from '../OverlayHost/OverlayHost.jsx'
+import { Inline, Stack } from '../../components/primitives/Stack/Stack.jsx'
+import { Text } from '../../components/primitives/Text/Text.jsx'
 import { Menu } from './Menu.jsx'
 import { usePopover } from '../Popover/Popover.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
 import { StatusIcon, STATUSES } from '../../components/data-display/Status/Status.jsx'
 import { PriorityIcon, PRIORITIES } from '../../components/data-display/Priority/Priority.jsx'
 
-const ITEMS = onSelect => [
-  { header: 'Status' },
-  ...STATUSES.map(s => ({ id: s.id, label: s.label, iconNode: <StatusIcon status={s.id} />, checked: s.id === 'todo', onSelect: () => onSelect(s.id) })),
-  { separator: true },
-  { id: 'priority', label: 'Priority', icon: 'priorityHigh', submenu: PRIORITIES.map(p => ({ id: p.id, label: p.label, iconNode: <PriorityIcon priority={p.id} />, onSelect: () => onSelect(p.id) })) },
-  { id: 'copy', label: 'Copy link', icon: 'link', shortcut: '⌘ L', onSelect: () => onSelect('copy') },
-  { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => onSelect('delete') },
-]
-
-function Demo({ search, onSelect }) {
+function StatusPicker({ onSelect, ...args }) {
   const p = usePopover()
+  const [status, setStatus] = useState('todo')
+  const [priority, setPriority] = useState('high')
+  const items = [
+    ...STATUSES.map(s => ({
+      ...s, radio: true, checked: s.id === status,
+      onSelect: () => { setStatus(s.id); onSelect(s.id) },
+    })),
+    { separator: true },
+    { id: 'priority', label: 'Priority', icon: 'priorityHigh', submenu: PRIORITIES.map(item => ({
+      ...item, radio: true, checked: item.id === priority,
+      onSelect: () => { setPriority(item.id); onSelect(item.id) },
+    })) },
+  ]
   return (
-    <>
-      <Button ref={p.ref} aria-expanded={p.open} onClick={p.toggle}>Change status</Button>
-      {p.open && <Menu anchor={p.anchor} onClose={p.close} items={ITEMS(onSelect)} search={search} placeholder="Change status…" width={220} />}
-    </>
+    <Stack gap={3}>
+      <Inline gap={2} role="status" wrap>
+        <PriorityIcon priority={priority} />
+        <Text variant="id" tone="muted">MKT-17</Text>
+        <StatusIcon status={status} />
+        <Text>{STATUSES.find(item => item.id === status).label}</Text>
+        <Text size="xs" tone="muted">{PRIORITIES.find(item => item.id === priority).label}</Text>
+      </Inline>
+      <Button ref={p.ref} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>Change status</Button>
+      {p.open && <Menu {...args} anchor={p.anchor} onClose={p.close} items={items} />}
+    </Stack>
   )
 }
 
@@ -28,21 +43,24 @@ export default {
   title: 'Molecules/Overlays/Menu',
   id: 'overlays-menu',
   component: Menu,
-  args: { search: true, onSelect: fn() },
+  args: { search: true, placeholder: 'Change status…', width: 220, onSelect: fn() },
   argTypes: {
-    create: { control: false, description: 'Optional inline creation. Pass label, placeholder, onCreate(name) and keepOpen.' },
-    search: { description: 'Adds a type-to-filter field; the first match is active.' },
-    onSelect: { description: 'Story helper: receives the chosen item id.' },
-    items: { control: false, description: '[{ id, label, icon | iconNode, shortcut, checked, danger, disabled, submenu, keepOpen, onSelect } | { separator } | { header }]' },
-    anchor: { control: false, description: 'Trigger element (from usePopover).' }, onClose: { control: false },
+    search: { control: 'boolean', description: 'Filter items as you type.' },
+    placeholder: { control: 'text', if: { arg: 'search' } },
+    width: { control: { type: 'range', min: 184, max: 400, step: 4 } },
+    onSelect: { table: { disable: true } },
+    inline: { control: false, table: { type: { summary: 'boolean' } }, description: 'Render in place without moving focus.' },
+    create: { control: false, table: { type: { summary: '{ label, onCreate, keepOpen? }' } } },
+    items: { control: false, table: { type: { summary: 'MenuItem[]' } }, description: 'Actions, dividers, headings and submenus.' },
+    anchor: { control: false, table: { type: { summary: 'Element' } } },
+    onClose: { control: false },
   },
-  render: args => <Demo {...args} />,
-  parameters: { layout: 'padded', docs: { description: { component: 'Anchored 4px from its trigger and scaled in from it. 32px rows, type to filter, arrows and Enter, Esc closes, submenus open to the side. Opened from the keyboard it appears at once.' } } },
-  decorators: [Story => <div style={{ minHeight: 360 }}><Story /></div>],
+  render: args => <StatusPicker {...args} />,
+  parameters: { docs: { description: { component: 'Choose a status or open the priority submenu.' } } },
 }
 
 export const Playground = {}
-export const WithSearch = {}
+export const WithSearch = { name: 'With search' }
 export const Plain = { args: { search: false } }
 export const FilterAndChoose = {
   play: async ({ canvasElement, args }) => {
@@ -50,24 +68,27 @@ export const FilterAndChoose = {
     await userEvent.type(await screen.findByPlaceholderText('Change status…'), 'done')
     await userEvent.keyboard('{Enter}')
     await expect(args.onSelect).toHaveBeenCalledWith('done')
+    await expect(within(canvasElement).getByRole('status')).toHaveTextContent('Done')
   },
 }
 
 export const NestedKeyboard = {
   render: function Example({ onSelect }) {
     const p = usePopover()
-    return <>
-      <Button ref={p.ref} onClick={p.toggle}>Actions</Button>
+    const [team, setTeam] = useState('Design')
+    return <Stack align="center">
+      <Text role="status">MKT-17 {team}</Text>
+      <Button ref={p.ref} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>Actions</Button>
       {p.open && <Menu anchor={p.anchor} onClose={p.close} items={[
         { header: 'Actions' },
         { label: 'Archive', disabled: true },
         { label: 'Move to', submenu: [
           { label: 'Engineering', disabled: true },
-          { label: 'Marketing', onSelect: () => onSelect('Marketing') },
+          { label: 'Marketing', onSelect: () => { setTeam('Marketing'); onSelect('Marketing') } },
         ] },
-        { label: 'Copy', onSelect: () => onSelect('Copy') },
+        { label: 'Copy', onSelect: () => { copyWithToast('MKT-17', 'Issue ID copied'); onSelect('Copy') } },
       ]} />}
-    </>
+    </Stack>
   },
   play: async ({ canvasElement, args }) => {
     const trigger = within(canvasElement).getByRole('button', { name: 'Actions' })
@@ -89,16 +110,33 @@ export const NestedKeyboard = {
   },
 }
 
-export const CreateOption = {
-  render: function Example({ onSelect }) {
-    const p = usePopover()
-    return <>
-      <Button ref={p.ref} onClick={p.toggle}>Apply labels</Button>
+function LabelPicker({ onSelect }) {
+  const p = usePopover()
+  const [labels, setLabels] = useState(['Email'])
+  const [active, setActive] = useState([])
+  function toggle(label) {
+    setActive(values => values.includes(label) ? values.filter(item => item !== label) : [...values, label])
+    onSelect(label)
+  }
+  return (
+    <Stack align="center">
+      <Button ref={p.ref} onClick={p.toggle} aria-haspopup="menu" aria-expanded={p.open}>Apply labels</Button>
+      <Text role="status" tone="muted" size="xs">{active.join(', ') || 'No labels'}</Text>
       {p.open && <Menu anchor={p.anchor} onClose={p.close} placeholder="Find labels" width={250}
-        items={[{ id: 'email', label: 'Email' }]}
-        create={{ label: 'Create label', placeholder: 'Label name', keepOpen: true, onCreate: onSelect }} />}
-    </>
-  },
+        items={labels.map(label => ({
+          label, checked: active.includes(label), keepOpen: true, onSelect: () => toggle(label),
+        }))}
+        create={{ label: 'Create label', placeholder: 'Label name', keepOpen: true, onCreate: name => {
+          setLabels(values => [...values, name])
+          toggle(name)
+        } }} />}
+    </Stack>
+  )
+}
+
+export const CreateOption = {
+  name: 'Create option',
+  render: args => <LabelPicker {...args} />,
   play: async ({ canvasElement, args }) => {
     const trigger = within(canvasElement).getByRole('button', { name: 'Apply labels' })
     await userEvent.click(trigger)
@@ -110,6 +148,8 @@ export const CreateOption = {
     await expect(field).toHaveAccessibleName('Label name')
     await userEvent.type(field, 'Launch{Enter}')
     await expect(args.onSelect).toHaveBeenCalledWith('Launch')
+    await expect(screen.getByRole('menuitemcheckbox', { name: 'Launch' })).toBeChecked()
+    await expect(within(canvasElement).getByRole('status')).toHaveTextContent('Launch')
     await expect(field).toHaveValue('')
     await expect(field).toHaveFocus()
     await userEvent.keyboard('{Escape}')

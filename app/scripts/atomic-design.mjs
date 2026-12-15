@@ -42,12 +42,17 @@ export function inspectModule(source) {
   const program = parse(source, { sourceType: 'module', plugins: ['jsx'], createImportExpressions: true }).program
   const meta = program.body.find(node => node.type === 'ExportDefaultDeclaration')?.declaration
   const field = name => literal(meta?.properties?.find(p => !p.computed && (p.key?.name || p.key?.value) === name)?.value)
-  const imports = [], controls = [], reexports = []
+  const imports = [], controls = [], reexports = [], bindings = []
   function visit(node) {
     if (!node?.type) return
     const line = node.loc.start.line
     if (['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(node.type) && node.source) {
       imports.push({ path: literal(node.source), line })
+      if (node.type === 'ImportDeclaration') {
+        for (const specifier of node.specifiers) {
+          if (specifier.imported) bindings.push({ path: literal(node.source), name: specifier.imported.name ?? specifier.imported.value })
+        }
+      }
       if (node.type === 'ExportNamedDeclaration') {
         reexports.push({ path: literal(node.source), names: node.specifiers.map(s => s.exported.name ?? s.exported.value) })
       }
@@ -74,7 +79,7 @@ export function inspectModule(source) {
     }
   }
   visit(program)
-  return { storyTitle: field('title'), storyId: field('id'), imports, controls, reexports }
+  return { storyTitle: field('title'), storyId: field('id'), imports, controls, reexports, bindings, hasDefault: !!meta }
 }
 
 export function localPath(file, specifier, src) {
@@ -169,4 +174,27 @@ export function checkLayers({ ds, files, parts, read, report, inspect = f => ins
   return Object.fromEntries([...catalog.values()].map(({ title, uses, usedBy, ...meta }) => [
     title, { ...meta, uses: [...uses].sort(inputs), usedBy: [...usedBy].sort(order) },
   ]))
+}
+
+// A component family may export several parts (Skeleton, SkeletonRow, etc.).
+// Require one live, copyable example that imports a member of that family.
+export function attachExamples(catalog, examples) {
+  const unused = new Set(examples.keys())
+  const entry = '../../src/design-system'
+  for (const [title, part] of Object.entries(catalog)) {
+    const matches = part.exports.map(name => name + '.jsx').filter(file => examples.has(file))
+    if (matches.length !== 1) throw new Error(`${title} needs one example in .storybook/examples. Found ${matches.length}.`)
+    const file = matches[0]
+    const { imports, bindings, hasDefault } = inspectModule(examples.get(file))
+    if (!hasDefault) throw new Error(`${file} needs a default export`)
+    if (imports.some(dep => dep.path !== entry && dep.path !== 'react')) {
+      throw new Error(`${file} must be usable from a page with only React and the design system`)
+    }
+    if (!bindings.some(dep => dep.path === entry && part.exports.includes(dep.name))) {
+      throw new Error(`${file} must import a public part of ${title}`)
+    }
+    part.example = file
+    unused.delete(file)
+  }
+  if (unused.size) throw new Error('Unmatched examples: ' + [...unused].join(', '))
 }

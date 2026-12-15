@@ -21,7 +21,7 @@ export default {
     trailing: { control: 'text', description: 'Node at the end of the row (a shortcut, a count).' },
     chevron: { description: 'Shows a caret on hover, for rows that open a menu.' },
     onClick: { description: 'Makes the row a button with the Row hover overlay.' },
-    disabled: { description: 'Disables an interactive row.' },
+    disabled: { control: 'boolean' },
     className: { table: { disable: true } },
   },
   parameters: { docs: { description: { component: 'Group related properties under a muted heading. The inspector puts 4px between 28px rows. Pass onClick to open a picker and placeholder to explain how to set an empty value.' } } },

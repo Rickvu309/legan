@@ -46,8 +46,7 @@
   display: flex; align-items: center; gap: var(--space-2);
   min-height: var(--control-lg); padding: var(--space-1) var(--space-2-5); border-radius: var(--r-item);
 }
-.overview-pages, .overview-foundations, .overview-index > p { padding-block: var(--space-5); }
-.overview-pages .ico { color: var(--muted); }
+.overview-foundations, .overview-index > p { padding-block: var(--space-5); }
 .overview-foundations a { flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-1); text-align: center; }
 .overview-swatch { display: inline-flex; align-items: center; gap: var(--space-1); height: var(--space-8); color: var(--heading); }
 .swatch-typography { font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: -.04em; }

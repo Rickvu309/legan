@@ -1,74 +1,114 @@
 import { useState } from 'react'
-import { expect, fn, userEvent, within } from 'storybook/test'
+import { useArgs } from 'storybook/preview-api'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { SelectionBar } from './SelectionBar.jsx'
-import { Checkbox } from '../../components/forms/Checkbox/Checkbox.jsx'
+import { IssueRow } from '../../layout/IssueRow/IssueRow.jsx'
+import { Menu } from '../Menu/Menu.jsx'
+import { Button } from '../../components/actions/Button/Button.jsx'
+import { Stack } from '../../components/primitives/Stack/Stack.jsx'
+import { STATUSES, statusLabel } from '../../components/data-display/Status/Status.jsx'
+import { PRIORITIES, priorityLabel } from '../../components/data-display/Priority/Priority.jsx'
+import { toast } from '../OverlayHost/OverlayHost.jsx'
 
-const ACTIONS = on => [
-  { id: 'status', label: 'Status', icon: 'statusTodo', shortcut: 'S', onClick: () => on('status') },
-  { id: 'priority', label: 'Priority', icon: 'priorityHigh', shortcut: 'P', onClick: () => on('priority') },
-  { id: 'assignee', label: 'Assignee', icon: 'user', shortcut: 'A', onClick: () => on('assignee') },
-  { id: 'label', label: 'Label', icon: 'tag', shortcut: 'L', onClick: () => on('label') },
-  { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onClick: () => on('delete') },
+const issues = [
+  { id: 'MKT-1', title: 'Draft the launch announcement', priority: 'high', status: 'in-review' },
+  { id: 'MKT-2', title: 'Record the walkthrough', priority: 'medium', status: 'in-progress' },
+  { id: 'MKT-3', title: 'Update the pricing page', priority: 'low', status: 'todo' },
+  { id: 'MKT-4', title: 'Plan the customer webinar', priority: 'none', status: 'backlog' },
 ]
+
+function BulkEdit({ count, onCount, onAction, onClear, ...args }) {
+  const [rows, setRows] = useState(issues)
+  const [selected, setSelected] = useState([])
+  const [menu, setMenu] = useState(null)
+  // A count change from Controls selects the first N rows. A click keeps the exact IDs.
+  const picked = selected.length === count ? selected : rows.slice(0, count).map(row => row.id)
+  function select(ids) {
+    setSelected(ids)
+    onCount(ids.length)
+  }
+  function change(value) {
+    const { key } = menu
+    setRows(rows.map(row => picked.includes(row.id) ? { ...row, [key]: value } : row))
+    onAction(key, value)
+  }
+  function remove() {
+    const previous = rows
+    setRows(rows.filter(row => !picked.includes(row.id)))
+    select([])
+    onAction('delete')
+    toast(picked.length === 1 ? 'Issue deleted' : picked.length + ' issues deleted', {
+      action: 'Undo', onAction: () => { setRows(previous); select(picked) },
+    })
+  }
+  const actions = [
+    { id: 'status', label: 'Status', icon: 'statusTodo', onClick: event => setMenu({ key: 'status', anchor: event.currentTarget }) },
+    { id: 'priority', label: 'Priority', icon: 'priorityHigh', onClick: event => setMenu({ key: 'priority', anchor: event.currentTarget }) },
+    { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onClick: remove },
+  ]
+  return (
+    <Stack gap={3} style={{ width: 'min(560px, 100%)' }}>
+      <Stack gap={0}>
+        {rows.map(issue =>
+          <IssueRow key={issue.id} {...issue} selecting selected={picked.includes(issue.id)}
+            aria-label={issue.id + ', ' + statusLabel(issue.status) + ', ' + priorityLabel(issue.priority)}
+            role="group" onSelect={checked => select(checked ? [...picked, issue.id] : picked.filter(id => id !== issue.id))} />
+        )}
+        {!rows.length && <Button onClick={() => setRows(issues)}>Restore issues</Button>}
+      </Stack>
+      <Stack align="center">
+        <SelectionBar {...args} count={picked.length} actions={actions}
+          onClear={() => { select([]); onClear() }} />
+      </Stack>
+      {menu && <Menu anchor={menu.anchor} onClose={() => setMenu(null)}
+        items={(menu.key === 'status' ? STATUSES : PRIORITIES).map(item => ({
+          ...item, radio: true, checked: rows.every(row => !picked.includes(row.id) || row[menu.key] === item.id),
+          onSelect: () => change(item.id),
+        }))} />}
+    </Stack>
+  )
+}
 
 export default {
   title: 'Organisms/Overlays/Selection bar',
   id: 'overlays-selectionbar',
   component: SelectionBar,
-  parameters: { docs: { description: { component: 'Linear\'s bulk-action bar. While one or more rows are Selected it floats at the bottom center with the count, a clear button (Escape also clears) and the actions. inline renders it in place for previews.' } } },
+  parameters: { docs: { description: { component: 'Apply an action to the selected rows. Escape clears the selection.' } } },
   args: { count: 3, inline: true, onClear: fn(), onAction: fn() },
   argTypes: {
-    count: { control: { type: 'number', min: 0 }, description: 'How many rows are selected; 0 hides the bar' },
-    actions: { control: false, description: '[{ id, label, icon, shortcut, danger, disabled, onClick }]' },
-    inline: { control: 'boolean', description: 'Render in place instead of fixed to the bottom of the viewport' },
-    noun: { control: 'text', description: 'Word after the count' },
-    onClear: { table: { disable: true } },
+    count: { control: { type: 'number', min: 0, max: issues.length }, description: 'Hidden at zero.' },
+    actions: { control: false, table: { type: { summary: 'Action[]' } } },
+    inline: { control: 'boolean', description: 'Place the bar beside the list.' },
+    noun: { control: 'text' },
+    onClear: { control: false },
     onAction: { table: { disable: true } },
     className: { table: { disable: true } },
   },
-  render: ({ onAction, ...args }) => <SelectionBar {...args} actions={ACTIONS(onAction)} />,
+  render: function Example(args) {
+    const [, updateArgs] = useArgs()
+    return <BulkEdit {...args} onCount={count => updateArgs({ count })} />
+  },
 }
 
 export const Playground = {}
-
 export const SingleSelected = { args: { count: 1 } }
-
-const ISSUES = [
-  { id: 'MKT-1', title: 'Draft the launch announcement' },
-  { id: 'MKT-2', title: 'Record the Work view walkthrough' },
-  { id: 'MKT-3', title: 'Update pricing page copy' },
-  { id: 'MKT-4', title: 'Plan the customer webinar' },
-]
-
 export const Interactive = {
-  args: { inline: true },
-  render: function Render({ onAction, onClear, inline }) {
-    const [picked, setPicked] = useState(new Set(['MKT-1', 'MKT-2', 'MKT-3']))
-    const flip = id => setPicked(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
-    return (
-      <div style={{ width: 'min(420px, 100%)', display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-          {ISSUES.map(i => (
-            <li key={i.id} style={{ display: 'flex', alignItems: 'center', gap: 10, height: 36, padding: '0 8px', borderRadius: 8, fontSize: 13, color: 'var(--heading)', background: picked.has(i.id) ? 'var(--selected)' : undefined }}>
-              <Checkbox checked={picked.has(i.id)} onChange={() => flip(i.id)} label={i.title} />
-              <span style={{ color: 'var(--caption)' }}>{i.id}</span>{i.title}
-            </li>
-          ))}
-        </ul>
-        <div style={{ minHeight: 40 }}>
-          <SelectionBar inline={inline} count={picked.size} actions={ACTIONS(onAction)} onClear={() => { setPicked(new Set()); onClear() }} />
-        </div>
-      </div>
-    )
-  },
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     const bar = c.getByRole('toolbar', { name: 'Bulk actions' })
     await expect(bar).toHaveTextContent('3 selected')
     await userEvent.click(within(bar).getByRole('button', { name: 'Priority' }))
-    await expect(args.onAction).toHaveBeenCalledWith('priority')
-    await userEvent.click(within(bar).getByRole('button', { name: 'Clear selection' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Urgent' }))
+    await expect(args.onAction).toHaveBeenCalledWith('priority', 'urgent')
+    await expect(c.getAllByRole('group', { name: /Urgent$/ })).toHaveLength(3)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(c.queryByRole('toolbar')).toBeNull())
     await expect(args.onClear).toHaveBeenCalledTimes(1)
-    await expect(c.queryByRole('toolbar', { name: 'Bulk actions' })).toBeNull()
+    await userEvent.click(c.getByRole('checkbox', { name: 'Select MKT-2' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Delete' }))
+    await expect(c.queryByText('Record the walkthrough')).toBeNull()
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(c.getByRole('checkbox', { name: 'Select MKT-2' })).toBeChecked())
+    await expect(c.getByRole('toolbar')).toHaveTextContent('1 selected')
   },
 }

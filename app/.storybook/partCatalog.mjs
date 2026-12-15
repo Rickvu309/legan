@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { toId } from 'storybook/internal/csf'
-import { checkLayers, partDirectories } from '../scripts/atomic-design.mjs'
+import { attachExamples, checkLayers, partDirectories } from '../scripts/atomic-design.mjs'
 import { vesselRing, vesselBody } from '../src/design-system/foundations/brand.js'
 import { readThemes } from '../scripts/token-contract.mjs'
 
@@ -11,6 +11,7 @@ const id = 'virtual:legan-parts'
 const themeId = 'virtual:legan-themes'
 const ds = fileURLToPath(new URL('../src/design-system', import.meta.url))
 
+const exampleDir = fileURLToPath(new URL('./examples', import.meta.url))
 const tokensFile = join(ds, 'tokens', 'tokens.css')
 
 // Storybook puts brandImage in an <img>, which cannot reach the page's web fonts,
@@ -70,6 +71,13 @@ export function partCatalog() {
         read: f => readFileSync(f, 'utf8'),
         report: (file, line, message) => this.error(`${relative(ds, file)}:${line} ${message}`),
       })
+      const examples = new Map()
+      for (const file of readdirSync(exampleDir).filter(name => name.endsWith('.jsx'))) {
+        const path = join(exampleDir, file)
+        this.addWatchFile(path)
+        examples.set(file, readFileSync(path, 'utf8'))
+      }
+      attachExamples(catalog, examples)
       for (const [title, meta] of Object.entries(catalog)) meta.id = toId(meta.id || title, 'docs')
       return 'export default ' + JSON.stringify(catalog)
     },

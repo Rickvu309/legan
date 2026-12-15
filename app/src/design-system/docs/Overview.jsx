@@ -18,11 +18,25 @@ const foundations = [
   ['radius-and-elevation', 'Radius and elevation'], ['motion', 'Motion'], ['motion-lab', 'Motion lab'], ['icons', 'Icons'],
 ]
 const pages = [
-  ['my-issues', 'My issues', 'issues'], ['marketing-board', 'Board', 'views'], ['issue', 'Issue detail', 'issue'],
-  ['inbox', 'Inbox', 'railInbox'], ['projects', 'Projects', 'projects'], ['project-detail', 'Project detail', 'project'],
-  ['documents', 'Documents', 'documents'], ['document-detail', 'Document', 'file'], ['teams', 'Teams', 'teams'],
-  ['members', 'Members', 'members'], ['reviews', 'Reviews', 'railReviews'], ['work', 'Work', 'railWorkbench'],
-  ['search', 'Search', 'search'], ['settings', 'Settings', 'railSettings'], ['empty-workspace', 'Empty workspace', 'home'],
+  ['Issues', [
+    ['my-issues', 'My issues'], ['marketing-issues', 'Team issues'], ['marketing-board', 'Board'], ['issue', 'Issue detail'],
+  ]],
+  ['Workspace', [
+    ['inbox', 'Inbox'], ['work', 'Work'], ['reviews', 'Reviews'], ['search', 'Search'],
+    ['documents', 'Documents'], ['document-detail', 'Document detail'], ['projects', 'Projects'], ['project-detail', 'Project detail'],
+    ['initiatives', 'Initiatives'], ['initiative-detail', 'Initiative detail'], ['views', 'Views'], ['automations', 'Automations'],
+    ['members', 'Members'], ['teams', 'Teams'],
+  ]],
+  ['Settings', [
+    ['settings', 'Workspace'], ['settings-account', 'Account'], ['settings-labels', 'Labels'],
+    ['settings-members', 'Members'], ['settings-teams', 'Teams'], ['settings-templates', 'Templates'],
+  ]],
+  ['Getting started', [['sign-in', 'Sign in'], ['empty-workspace', 'Empty workspace']]],
+  ['Workflows', [
+    ['select-issues', 'Select issues'], ['filter-issues', 'Filter issues'], ['schedule-issue', 'Schedule issue'],
+    ['project-dates', 'Project dates'], ['create-label', 'Create label'], ['manage-label-group', 'Manage label group'],
+    ['create-team', 'Create team'], ['edit-profile', 'Edit profile'], ['change-theme', 'Change theme'],
+  ]],
 ]
 
 function Specimen() {
@@ -75,27 +89,24 @@ function Index({ view, query }) {
       {foundations.map(([token, name]) => <FoundationLink key={token} token={token} name={name} />)}
     </nav>
   )
-  if (view === 'pages') return (
-    <nav className="overview-links overview-pages" aria-label="Pages">
-      {pages.map(([slug, name, icon]) => <StoryLink key={slug} id={'pages--' + slug}><Icon name={icon} />{name}</StoryLink>)}
-    </nav>
-  )
-  const matches = parts.filter(part => [part.title, ...part.exports].some(contains))
+  const sections = view === 'pages' ? pages.map(([name, entries]) => {
+    const prefix = name === 'Workflows' ? 'pages-workflows--' : 'pages--'
+    return [name, entries.filter(([id, label]) => [name, id, label].some(contains))
+      .map(([id, label]) => ({ id: prefix + id, name: label }))]
+  }) : groups.map(group => [group, parts.filter(part =>
+    part.group === group && [part.title, ...part.exports].some(contains))])
+  const visible = sections.filter(([, items]) => items.length)
   return (
-    <nav className="overview-index" aria-label="Components">
-      {!matches.length && <p role="status">No matching components</p>}
-      {groups.map(group => {
-        const items = matches.filter(part => part.group === group)
-        if (!items.length) return null
-        return (
-          <section key={group}>
-            <h3>{group}</h3>
-            <div className="overview-links">
-              {items.map(part => <StoryLink key={part.id} id={part.id}>{part.name}</StoryLink>)}
-            </div>
-          </section>
-        )
-      })}
+    <nav className="overview-index" aria-label={view === 'pages' ? 'Pages' : 'Components'}>
+      {!visible.length && <p role="status">No matching {view}</p>}
+      {visible.map(([group, items]) => (
+        <section key={group}>
+          <h3>{group}</h3>
+          <div className="overview-links">
+            {items.map(item => <StoryLink key={item.id} id={item.id}>{item.name}</StoryLink>)}
+          </div>
+        </section>
+      ))}
     </nav>
   )
 }
@@ -114,10 +125,10 @@ export function Overview() {
       </header>
       <Specimen />
       <div className="overview-browser">
-        <Tabs label="Browse" variant="line" tabs={views} value={view} onChange={select} panelId={panel} />
-        {view === 'components' && (
-          <PrefixInput icon="search" size="sm" clearable bare aria-label="Filter components"
-            value={query} onChange={setQuery} placeholder="Filter components" />
+        <Tabs label="Browse" variant="line" tabs={views} value={view} onChange={next => { select(next); setQuery('') }} panelId={panel} />
+        {view !== 'foundations' && (
+          <PrefixInput icon="search" size="sm" clearable bare aria-label={'Filter ' + view}
+            value={query} onChange={setQuery} placeholder={'Filter ' + view} />
         )}
       </div>
       <div role="tabpanel" id={panel} aria-labelledby={panel + '-' + view}>

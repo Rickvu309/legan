@@ -10,10 +10,10 @@ import { parseArgs } from 'node:util'
 import { waitForPreview } from './story-probe.mjs'
 
 // Reuse a build for focused checks: node scripts/check-stories.mjs --only '^templates-' --theme dark
-const { values: { only, theme, a11y, capture }, positionals } = parseArgs({
+const { values: { only, theme, a11y, capture, narrow }, positionals } = parseArgs({
   options: {
     a11y: { type: 'boolean' }, only: { type: 'string' }, theme: { type: 'string', default: 'light' },
-    capture: { type: 'string' },
+    capture: { type: 'string' }, narrow: { type: 'boolean' },
   },
   allowPositionals: true,
 })
@@ -109,6 +109,78 @@ async function settleVisuals() {
     animation.playState === 'running' && animation.effect.getComputedTiming().endTime <= 500)
   await Promise.allSettled(transitions.map(animation => animation.finished))
   await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+}
+
+// Run after play at desktop width. An internal board or diff can scroll, the document should fit.
+async function checkNarrowPreview(id, inventory) {
+  const widthError = name => {
+    const width = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth)
+    return width > innerWidth + 1 ? name + ' is ' + width + 'px wide at ' + innerWidth + 'px' : ''
+  }
+  const error = widthError('Preview')
+  if (error) return error
+  if (id === 'foundations-layout--spacing') {
+    const samples = [...document.querySelectorAll('.spec-bar')]
+    if (!samples.length || samples.some(bar => bar.getBoundingClientRect().width !== parseFloat(bar.nextElementSibling.textContent))) {
+      return 'Spacing samples must match their CSS pixel values'
+    }
+  }
+  const frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+  if (inventory) {
+    const tabs = document.querySelectorAll('.overview-browser [role=tab]')
+    if (tabs.length !== Object.keys(inventory).length) return 'Missing Overview tabs'
+    for (const tab of tabs) {
+      const name = tab.textContent
+      tab.click()
+      await frame()
+      const panel = document.getElementById(tab.getAttribute('aria-controls'))
+      const links = [...panel.querySelectorAll('nav a')].map(a => new URL(a.href).searchParams.get('path')?.split('/').at(-1))
+      if (widthError(name)) return widthError(name)
+      const missing = inventory[name].filter(entry => !links.includes(entry))
+      const extra = links.filter(entry => !inventory[name].includes(entry))
+      if (missing.length || extra.length) return name + ' links differ from the catalog: ' + [...missing, ...extra].join(', ')
+    }
+    tabs[0].click()
+    await frame()
+  }
+  const lab = document.querySelector('.reference-lab')
+  if (!lab) return ''
+  async function open(name, selector) {
+    const tab = [...lab.querySelectorAll('.reference-toolbar [role=tab]')].find(t => t.textContent === name)
+    if (!tab) return 'Missing tab ' + name
+    tab.click()
+    const deadline = Date.now() + 3000
+    do {
+      await frame()
+      if (lab.querySelector(selector)) return widthError(name)
+    } while (Date.now() < deadline)
+    return 'Empty ' + name
+  }
+
+  // Capture the actual Copy actions in this disposable browser, leaving the system clipboard alone.
+  let copied
+  const prior = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { copied = text } } })
+  try {
+    document.querySelector('.part-import button')?.click()
+    if (!/^import \{ [\w, ]+ \} from ['"]\.\.\/\.\.\/design-system['"]$/.test(copied)) return 'Missing public import'
+    const codeError = await open('Code', '.cblock-file')
+    if (codeError) return codeError
+    lab.querySelector('button[aria-label="Copy code"]')?.click()
+    if (!copied?.includes('export default') || !copied.includes('../../design-system') || copied.includes('../../src/design-system')) {
+      return 'Code does not copy a page-ready example'
+    }
+    const storyError = await open('Playground', '.sb-story > :not(style)')
+    if (storyError) return storyError
+    const reset = lab.querySelector('.reference-toolbar > button')
+    if (!reset) return 'Missing Reset'
+    reset.click()
+    await frame()
+    return open('Example', '.reference-sample > *')
+  } finally {
+    if (prior) Object.defineProperty(navigator, 'clipboard', prior)
+    else delete navigator.clipboard
+  }
 }
 
 async function checkAccessibility() {
@@ -212,6 +284,12 @@ try {
     const { default: axe } = await import('axe-core')
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: axe.source, worldName })
   }
+  const all = Object.values(index.entries)
+  const inventory = {
+    Components: all.filter(e => e.type === 'docs' && /^(Atoms|Molecules|Organisms|Templates)\//.test(e.title)).map(e => e.id),
+    Foundations: all.filter(e => e.type === 'docs' && e.title.startsWith('Foundations/')).map(e => e.id),
+    Pages: all.filter(e => e.type === 'story' && e.title.startsWith('Pages/')).map(e => e.id),
+  }
   for (const entry of [...stories, ...docs]) {
     const { id, type, title } = entry
     const url = new URL('/iframe.html', `http://127.0.0.1:${port}`)
@@ -220,7 +298,7 @@ try {
     const r = await waitForPreview(cdp.evalJS, entry)
     const missing = r.links?.filter(target => !index.entries[target])
     if (missing?.length) r.error = 'Broken Storybook links: ' + missing.join(', ')
-    if (r.hasImport === false && /^(Atoms|Molecules|Organisms|Templates)\//.test(title)) r.error = 'Missing public import'
+    if (r.hasReference === false && /^(Atoms|Molecules|Organisms|Templates)\//.test(title)) r.error = 'Missing component reference'
     if ((a11y || capture) && !r.error && !r.play && !r.timeout) {
       await cdp.evalJS(`(${settleVisuals})()`)
     }
@@ -242,6 +320,17 @@ try {
       }
       await writeFile(capture, png)
       console.log(`Captured ${width}×${height} PNG at ${viewport.width}×${viewport.height} CSS pixels, ${scale}× density: ${resolve(capture)}`)
+    }
+    if (narrow && !title.startsWith('Pages/') && !r.error && !r.play && !r.timeout) {
+      const metrics = { ...viewport, deviceScaleFactor: scale, mobile: false }
+      await cdp.send('Emulation.setDeviceMetricsOverride', { ...metrics, width: 320 })
+      try {
+        await cdp.evalJS(`(${settleVisuals})()`)
+        const expected = id === 'introduction-overview--docs' ? inventory : null
+        r.error = await cdp.evalJS(`(${checkNarrowPreview})(${JSON.stringify(id)},${JSON.stringify(expected)})`)
+      } finally {
+        await cdp.send('Emulation.setDeviceMetricsOverride', metrics)
+      }
     }
     if (id === 'introduction-overview--docs' && !r.error && !r.timeout) {
       r.error = await checkFonts(cdp, url.origin)

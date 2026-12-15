@@ -1,6 +1,6 @@
 # Legan design system
 
-Open **Introduction → Overview** in Storybook. Open Atoms, toggle the checkbox and follow the same choice through Row, IssueRow and Collection. The Pages step opens the working My issues screen with demo data. The [glossary](GLOSSARY.md) defines the terms used in stories and [decision records](docs/adr).
+Open **Introduction → Overview** to inspect the issue list, find a component or open a page. **Composition** follows a checkbox through Row, IssueRow and Collection. The [glossary](GLOSSARY.md) defines the terms used in stories and [decision records](docs/adr).
 
 ## Choose a layer
 
@@ -20,7 +20,7 @@ For records with shared columns, reuse [DataTable](layout/DataTable/DataTable.js
 
 ## Use a part
 
-Open a component’s Docs tab in Storybook. **Copy import** gives you the public names. **Uses** and **Used by** show direct dependencies between shared parts. The [Storybook catalog](../../.storybook/partCatalog.mjs) reads the same graph that the harness checks.
+In Docs, try the **Example**, copy its **Code** or adjust props in **Playground**. **Related components** shows direct dependencies. The [Storybook catalog](../../.storybook/partCatalog.mjs) reads the same graph that the harness checks.
 
 Pages, the shell and sign-in import the [public entry](index.js). It also sets the CSS cascade order.
 
@@ -61,8 +61,9 @@ Other variants include `editor-heading`, `section`, `caption` and `card-id`. For
 3. Use semantic tokens for color, type, spacing and motion. Add color roles to both themes. Document a new role in [Specimens](docs/Specimens.jsx), which reads computed values in the current theme. For regular text, add the intended backgrounds to [textSurfaces](tokens/contrast.js). Foundations → Color → Contrast and the token check use those pairs.
 4. Export the part in [index.js](index.js) and show it in the [local styleguide](../styleguide/Styleguide.jsx).
 5. Give the story a literal title such as `Molecules/Layout/Row`. Keep the existing `id` when reorganizing an established story. The title declares the layer and the ID keeps links stable.
-6. Include a CSF3 `Playground`, named states and prop descriptions. Keep controlled values in sync with Controls via `useArgs`. Use `fn()` to report events. Exercise the keyboard path in `play` with role and name queries.
-7. Add cross-component tests to [Workflows](../pages/Workflows.stories.jsx). [StoryPage](../pages/StoryPage.jsx) resets the workspace and opens the route. Storybook provides the theme and overlay host.
+6. Add one [live example](../../.storybook/examples) named for a public export. Import from `../../src/design-system` and React. The Code tab displays that file with the import path adjusted for a page.
+7. Include a CSF3 `Playground`, named states and `argTypes` for props that cannot be inferred. Put story-only controls in the `Example` table category. Mount stateful demos as child components and test keyboard interactions in `play`.
+8. Add cross-component tests to [Workflows](../pages/Workflows.stories.jsx). [StoryPage](../pages/StoryPage.jsx) resets the workspace and opens the route. Storybook provides the theme and overlay host.
 
 ## Verify
 
@@ -80,7 +81,7 @@ npm run check:a11y -- --theme dark
 npm run check:parity
 ```
 
-For a focused run against an existing build, use `node scripts/check-stories.mjs --theme dark --only '^(templates-|pages-workflows-)'`. Omit `--only` to render every story and documentation page in that theme. The runner checks public imports, internal links and the font Chromium actually used in the manager and preview. The accessibility check covers the Overview, Playgrounds, Foundations stories and workspace pages. Use `npm run check:a11y -- --only layout-board` to inspect all the board states. See the [harness guide](../../../docs/LEGAN-HARNESS-RULES.md) for details.
+For a focused run against an existing build, use `node scripts/check-stories.mjs --theme dark --only '^(templates-|pages-workflows-)'`. Omit `--only` to render every story and documentation page in that theme. The runner checks types, links and rendered fonts. `npm run test:stories` also passes `--narrow` to check 320px layouts, the reference tabs and both copy actions. The accessibility check covers the Overview, Playgrounds, Foundations stories and workspace pages. Use `npm run check:a11y -- --only layout-board` to inspect all the board states. See the [harness guide](../../../docs/LEGAN-HARNESS-RULES.md) for details.
 
 ### Capture a screen
 

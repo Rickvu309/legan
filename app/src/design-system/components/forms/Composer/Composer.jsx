@@ -39,7 +39,7 @@ export function Composer({
         <Textarea bare autoSize ref={area} className="composer-input" rows={minRows} value={text} placeholder={placeholder}
           aria-label={placeholder || 'Message'} disabled={disabled}
           onChange={e => set(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit() } }} />
+          onKeyDown={e => { if (!e.nativeEvent.isComposing && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit() } }} />
         <div className="composer-foot">
           {footerLeft && <div className="composer-left">{footerLeft}</div>}
           <div className="composer-right">

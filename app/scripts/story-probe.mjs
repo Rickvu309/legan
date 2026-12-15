@@ -31,7 +31,20 @@ async function readPreview({ id, type, timeout, settle }) {
     if (!docs?.innerText.trim()) return { error: 'Empty documentation page' }
     const links = [...docs.querySelectorAll('a[href]')].map(a => new URL(a.href).searchParams.get('path'))
       .filter(path => /^\/(story|docs)\//.test(path)).map(path => path.split('/')[2])
-    return { links, hasImport: !!docs.querySelector('.part-import code') }
+    if (/\|\s*:?-{3,}:?\s*\|/.test(docs.innerText)) return { error: 'Markdown table rendered as text' }
+    const ids = [...docs.querySelectorAll('[id]')].map(node => node.id).filter(Boolean)
+    if (new Set(ids).size !== ids.length) return { error: 'Duplicate DOM IDs in documentation' }
+    const reference = docs.querySelector('.reference-lab')
+    if (reference) {
+      if (!reference.querySelector('.reference-sample > *')) return { error: 'Missing live example' }
+      const props = docs.querySelectorAll('.reference-props dt')
+      if (!props.length) return { error: 'Missing component properties' }
+      for (const prop of props) {
+        const type = prop.nextElementSibling?.querySelector('.reference-type code')?.textContent.trim()
+        if (!type || /^(unknown|other|undefined|any)$/.test(type)) return { error: 'Missing type for ' + prop.textContent }
+      }
+    }
+    return { links, hasReference: !!reference }
   }
   return {}
 }

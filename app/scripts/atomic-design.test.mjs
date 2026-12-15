@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkLayers, inspectModule, localPath } from './atomic-design.mjs'
+import { attachExamples, checkLayers, inspectModule, localPath } from './atomic-design.mjs'
 
 const ds = '/src/design-system'
 const atom = ds + '/components/forms/Input'
@@ -89,4 +89,21 @@ test('native text editing and copied control classes cannot bypass shared UI', (
     <Row /><Button /><div className="row-detail" />{'<input />'}
   </>`)
   assert.deepEqual(controls.map(c => c.component), ['Textarea', 'Input', 'Button', 'Chip', 'Panel'])
+})
+
+test('every part has one example that can be copied from its public API', () => {
+  const title = 'Atoms/Forms/Input'
+  const check = entries => {
+    const catalog = { [title]: { exports: ['Input', 'Textarea'] } }
+    attachExamples(catalog, new Map(entries))
+    return catalog[title].example
+  }
+  const source = "import { Textarea } from '../../src/design-system'; export default () => <Textarea />"
+  const entry = ['Input.jsx', source]
+  assert.equal(check([entry]), 'Input.jsx')
+  assert.throws(() => check([]), /Found 0/)
+  assert.throws(() => check([entry, ['Textarea.jsx', source]]), /Found 2/)
+  assert.throws(() => check([entry, ['Other.jsx', source]]), /Unmatched examples/)
+  assert.throws(() => check([['Input.jsx', source.replace('Textarea', 'Button')]]), /must import a public part/)
+  assert.throws(() => check([['Input.jsx', "import { fn } from 'storybook/test'; " + source]]), /usable from a page/)
 })
