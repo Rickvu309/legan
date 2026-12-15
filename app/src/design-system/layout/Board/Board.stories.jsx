@@ -92,7 +92,7 @@ export default {
     onAdd: { description: 'Shows the round add button and is called when it is clicked.' },
     addLabel: { description: 'Tooltip of the add button; its accessible name is "<addLabel> to <title>".' },
     empty: { control: 'text', description: 'Shown in place of cards when the column has none.' },
-    width: { control: { type: 'number', min: 240, max: 400, step: 4 }, description: 'Column width in px (324 by default). Never wider than the board.' },
+    width: { control: { type: 'number', min: 240, max: 400, step: 2 }, description: 'Column width in px. The default fits a 324px card.' },
     children: { table: { disable: true } }, className: { table: { disable: true } },
   },
   parameters: {

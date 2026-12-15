@@ -1,11 +1,12 @@
+.menu-inline, .popover.menu-popup { padding: 7px 0; }
 .menu-inline {
   max-width: 100%; background: var(--raised); border-radius: var(--r-menu);
-  padding: var(--space-1-5) 0; box-shadow: var(--shadow-menu);
+  box-shadow: var(--shadow-menu);
 }
-.menu-search { display: flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 14px; margin: -6px 0 var(--space-1-5); border-bottom: .5px solid var(--separator); }
+.menu-search { display: flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 14px; margin: -7px 0 var(--space-1-5); border-bottom: .5px solid var(--separator); }
 .menu-search input { flex: 1; min-width: 0; font-size: var(--text-sm); }
 .menu-search input::placeholder { color: var(--caption); }
-.menu-item { font-weight: var(--weight-normal); display: flex; align-items: center; gap: var(--space-2-5); width: calc(100% - 12px); margin: 0 var(--space-1-5); height: var(--menu-item-height); padding: 0 var(--space-2); border-radius: var(--r-item); font-size: var(--text-sm); color: var(--heading); cursor: default; white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+.menu-item { font-weight: var(--weight-normal); display: flex; align-items: center; gap: var(--space-2-5); width: calc(100% - 12px); margin: 0 var(--space-1-5); height: var(--menu-item-height); padding: 0 var(--space-3) 0 var(--space-2); border-radius: var(--r-item); font-size: var(--text-sm); color: var(--heading); cursor: default; white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .menu-item .ico { color: var(--muted); }
 .menu-item.active, .menu-item:focus-visible { background: var(--hover-raised); outline: none; transition-duration: var(--speed-highlight-in); }
 .menu-item .trail { margin-left: auto; display: flex; align-items: center; gap: var(--space-1-5); color: var(--caption); font-size: var(--text-xs); }
@@ -17,4 +18,8 @@
 .menu-item .trail:empty { display: none; }
 .menu-item .ico { min-width: 14px; }
 .menu-list { outline: none; }
+:is(.menu-list, .menu-search) .kbd {
+  height: auto; min-width: 18px; padding: var(--space-0-5); font-weight: var(--weight-regular);
+  border: 1px solid var(--separator); background: transparent; box-shadow: none;
+}
 .menu-item-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

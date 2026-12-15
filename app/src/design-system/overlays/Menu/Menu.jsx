@@ -21,7 +21,7 @@ function titleOf(item) {
 
 // The search field or menu keeps DOM focus. Active descendants can move past disabled rows and headings.
 export function Menu({
-  anchor, onClose, items = [], create, search = !!create, placeholder = 'Search…', align, side, width = 184, footer, className,
+  anchor, onClose, items = [], create, search = !!create, placeholder = 'Search…', align, side, width = 240, footer, className,
   label, parent, onComplete = onClose, searchShortcut, emptyItem, inline = false,
 }) {
   const id = useId()
@@ -169,7 +169,7 @@ export function Menu({
   )
   if (inline) return <div className={'menu-inline ' + (className || '')} style={{ width }}>{content}</div>
   return (
-    <Popover anchor={anchor} onClose={onClose} align={align} side={side} width={width} className={className} role="presentation">
+    <Popover anchor={anchor} onClose={onClose} align={align} side={side} width={width} className={'menu-popup ' + (className || '')} role="presentation">
       {content}
     </Popover>
   )

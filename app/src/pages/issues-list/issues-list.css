@@ -77,22 +77,18 @@
 
 /* Board: Board, BoardColumn, BoardCard and BoardHiddenRail from the design system; this only adds drag and drop and card chips */
 .il-boardwrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.il-board { flex: 1; min-height: 0; gap: 8px; }
-.il-drop { flex: none; display: flex; border-radius: var(--r-card); transition: box-shadow .12s; }
+.il-board { flex: 1; min-height: 0; }
+.il-drop { flex: none; display: flex; max-width: 100%; scroll-snap-align: start; border-radius: var(--r-card); transition: box-shadow .12s; }
 .il-drop > .board-col { flex: 1; }
-.il-drop.over > .board-col { background: var(--accent-tint); }
-.il-drop.over { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent), transparent 70%); }
-.il-drag { border-radius: var(--r-card); }
+.il-drop.over > .board-col { background: var(--current); }
+.il-drop.over { box-shadow: 0 0 0 1px var(--selected-edge); }
+.il-drag { border-radius: var(--r-item); }
 .il-drag .board-card { cursor: pointer; }
 .il-drag .board-card.dragging { opacity: .45; transform: none; }
 [data-focus=key] .il-drag .board-card.il-focused { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent), transparent 40%), var(--shadow-control); }
 .il-drag .board-card-title .list-status { margin-right: 0; }
-.il-bchip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--field); font-size: 12px; color: var(--muted); white-space: nowrap; transition: background .12s, color .12s; }
-.il-bchip:hover { background: var(--hover-control); color: var(--heading); }
 .il-bchip-sq { width: 26px; padding: 0; justify-content: center; }
 .il-bproj { color: var(--pending); }
-.il-bdot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.il-bring { flex: none; }
 .il-hidden { width: 176px; padding-top: 6px; padding-right: 8px; }
 .il-board-foot { flex: none; height: 40px; }
 

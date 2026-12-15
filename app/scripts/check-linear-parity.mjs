@@ -98,6 +98,67 @@ const evaluate = async expr => {
   return r.result.value
 }
 
+// Measure the composed page. A demo can look right while a page wrapper
+// changes a column width, or a real key binding still opens a different menu.
+async function boardAndMenus({ board, overlays }) {
+  const issues = []
+  const element = selector => {
+    const node = document.querySelector(selector)
+    if (!node) throw new Error('Missing ' + selector + ' on the marketing board')
+    return node
+  }
+  const rect = selector => element(selector).getBoundingClientRect()
+  const check = (what, actual, expected) => {
+    if (Math.abs(actual - expected) > .5) issues.push(what + ' is ' + actual + 'px, expected ' + expected + 'px')
+  }
+  const first = rect('.board-col')
+  const card = rect('.board-card')
+  const title = rect('.board-card-title')
+  check('column width', first.width, board.columnWidth)
+  check('column pitch', rect('.il-drop:nth-child(2) .board-col').left - first.left, board.columnPitch)
+  check('column header', rect('.board-col-head').height, board.columnHeadHeight)
+  check('card width', card.width, board.card.width)
+  check('card radius', parseFloat(getComputedStyle(element('.board-card')).borderRadius), board.card.radius)
+  check('card inset', title.left - card.left, board.card.padding)
+  check('title gap', title.top - rect('.board-card-top').bottom, board.card.idToTitle)
+  check('chip gap', rect('.board-card-chips').top - title.bottom, board.card.titleToChips)
+  check('card chip', rect('.board-card-chips .chip').height, board.card.chipHeight)
+  check('hidden column', rect('.board-hidden-chip').height, board.hiddenColumns.itemHeight)
+
+  const key = (key, code, ctrlKey = false) => document.activeElement.dispatchEvent(
+    new KeyboardEvent('keydown', { key, code, ctrlKey, bubbles: true, cancelable: true }))
+  async function settle() {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const animations = document.getAnimations().filter(a => a.effect.getComputedTiming().endTime <= 500)
+    await Promise.allSettled(animations.map(a => a.finished))
+  }
+  const trigger = element('.board-col-btn[aria-haspopup=menu]')
+  trigger.click()
+  await settle()
+  if (trigger.getAttribute('aria-expanded') !== 'true') issues.push('column options missing expanded state')
+  const menu = rect('.menu-popup')
+  check('menu width', menu.width, overlays.menu.width)
+  check('space below trigger', menu.top - trigger.getBoundingClientRect().bottom, overlays.anchorGap)
+  check('menu item', rect('.menu-item').height, overlays.menu.rowHeight)
+  key('Escape', 'Escape')
+  await settle()
+  if (document.querySelector('.menu-popup')) issues.push('column options remained open after Escape')
+
+  key('k', 'KeyK', true)
+  await settle()
+  const command = rect('.cmdm')
+  const expected = overlays.commandMenu
+  for (const field of ['width', 'height', 'top', 'left']) check('command menu ' + field, command[field], expected[field])
+  check('command search', rect('.cmdm-input').height, expected.inputHeight)
+  check('command group', rect('.cmdm-heading').height, expected.groupLabelHeight)
+  check('command item', rect('.cmdm-item').height, expected.rowHeight)
+  check('keycap', rect('.cmdm-keys .kbd').height, overlays.kbd.height)
+  key('Escape', 'Escape')
+  await settle()
+  if (document.querySelector('.cmdm')) issues.push('command menu remained open after Escape')
+  return issues
+}
+
 // Linear parity and brand checks, run inside a Pages story.
 const parity = `(() => {
   const T = ${JSON.stringify(T)}, B = ${JSON.stringify(spec.brand)}
@@ -288,6 +349,11 @@ try {
       try {
         await evaluate('document.fonts ? document.fonts.ready.then(() => 1) : 1')
         const p = await evaluate(parity)
+        if (s.id === 'pages--marketing-board') {
+          const measured = { board: spec.measured.board, overlays: spec.measured.overlays }
+          const issues = await evaluate(`(${boardAndMenus})(${JSON.stringify(measured)})`)
+          p.rhythm.push(...issues)
+        }
         r.info = p.info
         for (const k of ['frame', 'rhythm', 'brand', 'integrity']) for (const msg of p[k]) r.problems.push([k, msg])
       } catch (e) { r.problems.push(['parity', 'probe failed: ' + e.message.split('\n')[0]]) }

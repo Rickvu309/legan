@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
-  Avatar, Banner, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, Icon, Menu, PriorityIcon, ProgressRing, StatusIcon,
+  Avatar, Banner, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, Icon, Menu, PriorityIcon, priorityLabel, ProgressRing, StatusIcon, statusLabel,
 } from '../../design-system'
 import { useStore } from '../../lib/store.js'
 
@@ -19,10 +19,10 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
   const prop = kind => e => { e.stopPropagation(); onProp(kind, e.currentTarget, issue) }
   const myLabels = props.labels ? (issue.labels || []).map(id => labels.find(l => l.id === id)).filter(Boolean) : []
   const chips = [
-    props.priority && <button key="p" className="il-bchip il-bchip-sq" aria-label="Priority" onClick={prop('priority')}><PriorityIcon priority={issue.priority || 'none'} /></button>,
-    project && <button key="pr" className="il-bchip" onClick={prop('project')}><Icon name="project" className="il-bproj" />{project.name}</button>,
-    kids.length > 0 && <ProgressRing key="k" done={done} total={kids.length} size="sm" pill className="il-bring" />,
-    ...myLabels.map(l => <button key={'l' + l.id} className="il-bchip" onClick={prop('labels')}><span className="il-bdot" style={{ background: l.color }} />{l.name}</button>),
+    props.priority && <Chip key="p" as="button" className="il-bchip-sq" aria-label="Priority" aria-description={priorityLabel(issue.priority || 'none')} onClick={prop('priority')}><PriorityIcon priority={issue.priority || 'none'} /></Chip>,
+    project && <Chip key="pr" as="button" onClick={prop('project')}><Icon name="project" className="il-bproj" /><span>{project.name}</span></Chip>,
+    kids.length > 0 && <ProgressRing key="k" done={done} total={kids.length} size="sm" pill />,
+    ...myLabels.map(l => <Chip key={'l' + l.id} as="button" dot={l.color} onClick={prop('labels')}><span>{l.name}</span></Chip>),
     props.labels && issue.draft && <Chip key="d" icon="draftDoc">Draft</Chip>,
   ].filter(Boolean)
   return (
@@ -36,7 +36,7 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
         parent={parent?.title}
         assignee={props.owner ? issue.assignee : null}
         glyph={props.status
-          ? <button className="list-cell list-status halo" aria-label="Status" onClick={prop('status')}><StatusIcon status={issue.status} /></button>
+          ? <button type="button" className="list-cell list-status halo" aria-label="Status" aria-description={statusLabel(issue.status)} onClick={prop('status')}><StatusIcon status={issue.status} /></button>
           : null}
         title={issue.title}
         chips={chips.length ? chips : null}
@@ -97,7 +97,7 @@ export function Board({ groups, grouping, props, cols, onCols, hiddenCount, onSh
             onDrop={e => { e.preventDefault(); setOver(null); const did = e.dataTransfer.getData('text/plain') || drag; setDrag(null); if (did) { record(did, e); onMove(did, g) } }}>
             <BoardColumn title={g.label} count={g.count} glyph={<GroupGlyph g={g} />} addLabel="Add issue…"
               onMore={e => { const el = e.currentTarget; setMenu(m => m?.key === g.key ? null : { key: g.key, g, anchor: el }) }}
-              onAdd={() => onAdd(g)}
+              menuOpen={menu?.key === g.key} onAdd={() => onAdd(g)}
               empty="No issues">
               {g.items.map(i => (
                 <Card key={i.id} issue={i} parent={i.parent ? issues.find(x => x.id === i.parent) : null} kids={issues.filter(x => x.parent === i.id)}
@@ -120,7 +120,7 @@ export function Board({ groups, grouping, props, cols, onCols, hiddenCount, onSh
           <b>{hiddenTotal} {hiddenTotal === 1 ? 'issue' : 'issues'}</b> hidden by display options
         </Banner>
       )}
-      {menu && <Menu anchor={menu.anchor} align="end" width={168} onClose={() => setMenu(null)} items={[{ id: 'hide', label: 'Hide column', onSelect: () => hide(menu.g) }, { id: 'add', label: 'Add issue…', onSelect: () => onAdd(menu.g) }]} />}
+      {menu && <Menu label={menu.g.label + ' column options'} anchor={menu.anchor} align="end" onClose={() => setMenu(null)} items={[{ id: 'hide', label: 'Hide column', onSelect: () => hide(menu.g) }, { id: 'add', label: 'Add issue…', onSelect: () => onAdd(menu.g) }]} />}
     </div>
   )
 }

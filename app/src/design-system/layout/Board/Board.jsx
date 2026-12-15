@@ -47,7 +47,7 @@ export function BoardCard({ id, parent, assignee, status, glyph, title, chips, f
           {id && <Text variant="card-id" tone="muted" className="board-card-id">{id}</Text>}
           {parent && <><Icon name="caretRight" className="board-card-sep" /><span className="board-card-parent">{parent}</span></>}
           <span className="spacer" />
-          {assignee && <Avatar id={assignee} size={16} />}
+          {assignee && <Avatar id={assignee} size={18} />}
         </div>
       )}
       <div className="board-card-title">

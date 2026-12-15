@@ -77,7 +77,10 @@ const sizes = [
   ['--row-height', 'List and table rows'],
   ['--row-indent', 'One level of nesting'],
   ['--rail-width', 'Workspace navigation'],
+  ['--board-column-width', 'Maximum board column width', true],
+  ['--board-column-header', 'Board column header'],
   ['--menu-item-height', 'Menu options'],
+  ['--command-item-height', 'Command results'],
   ['--control-sm', 'Compact controls'],
   ['--control-md', 'Buttons and tabs'],
   ['--control-lg', 'Large controls'],
@@ -89,7 +92,7 @@ const radii = [
 ]
 const shadows = [
   ['--shadow-knob', 'Switch'], ['--shadow-control', 'Control'], ['--shadow-tile', 'Tile'],
-  ['--shadow-card', 'Card'], ['--shadow-card-hover', 'Card hover'], ['--shadow-float', 'Floating item'], ['--shadow-menu', 'Menu'], ['--shadow-dialog', 'Dialog'],
+  ['--shadow-card', 'Card'], ['--shadow-card-hover', 'Card hover'], ['--shadow-float', 'Floating item'], ['--shadow-menu', 'Menu'], ['--shadow-command', 'Command menu'], ['--shadow-dialog', 'Dialog'],
 ]
 const typeNames = type.flatMap(([size, weight]) => ['--text-' + size, '--weight-' + weight])
 const sizeNames = sizes.map(([name]) => name)
@@ -214,8 +217,8 @@ function Measurements({ rows, names, duration = false }) {
   const max = duration ? Math.max(...names.map(token => parseFloat(values[token]) || 0), 1) : null
   return (
     <div className="spec-list">
-      {rows.map(([token, note]) => (
-        <CopySample className="spec-spacing" key={token} value={variable(token)}>
+      {rows.map(([token, note, wide]) => (
+        <CopySample className={wide ? 'spec-spacing spec-wide' : 'spec-spacing'} key={token} value={variable(token)}>
           <b>{token}</b>
           <span className="spec-bar" style={{ width: duration ? (parseFloat(values[token]) || 0) / max * 100 + '%' : variable(token) }} />
           <code>{values[token]}</code>

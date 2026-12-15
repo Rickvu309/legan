@@ -43,7 +43,7 @@ export default {
   title: 'Molecules/Overlays/Menu',
   id: 'overlays-menu',
   component: Menu,
-  args: { search: true, placeholder: 'Change status…', width: 220, onSelect: fn() },
+  args: { search: true, placeholder: 'Change status…', width: 240, onSelect: fn() },
   argTypes: {
     search: { control: 'boolean', description: 'Filter items as you type.' },
     placeholder: { control: 'text', if: { arg: 'search' } },
