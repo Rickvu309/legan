@@ -232,7 +232,12 @@ async function launchCdp() {
     '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0',
     // CDP alone doubles the PNG but Chromium still rounds glyph advances on
     // the host pixel grid. Match the browser scale before loading any fonts.
-    ...(capture ? [`--force-device-scale-factor=${scale}`, '--disable-lcd-text', '--force-color-profile=srgb'] : []),
+    ...(capture ? [
+      `--force-device-scale-factor=${scale}`, '--disable-lcd-text', '--force-color-profile=srgb',
+      '--hide-scrollbars', // Match Playwright's capture profile, independent of OS scrollbar chrome.
+      // With no physical mouse, headless Linux can render the touch-only row controls.
+      '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
+    ] : []),
     `--user-data-dir=${userDataDir}`, `--window-size=${viewport.width},${viewport.height}`, 'about:blank',
   ], { stdio: ['ignore', 'pipe', 'pipe'] })
   const wsUrl = await new Promise((ok, bad) => {
@@ -344,6 +349,9 @@ try {
     }
     if (capture && !r.error && !r.play && !r.timeout) {
       if (!await cdp.evalJS(fontProbe)) throw new Error(`Cannot capture ${id}. ${typography.family} failed to load.`)
+      if (!await cdp.evalJS("matchMedia('(hover: hover) and (pointer: fine)').matches")) {
+        throw new Error('Chromium did not emulate a desktop pointer with hover support')
+      }
       const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' })
       const png = Buffer.from(data, 'base64')
       // PNG IHDR dimensions are in device pixels. A CSS-sized screenshot
