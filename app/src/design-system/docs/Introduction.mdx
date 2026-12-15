@@ -16,8 +16,8 @@ Pages import UI only from `src/design-system`. Mount `<OverlayHost>` once at the
 
 ## Sections
 
-- **Introduction**: overview and the Linear-to-Legan [Domain model](?path=/docs/introduction-domain-model--docs).
-- **Foundations**: color, typography, layout and spacing, radius and elevation, motion tokens, the interactive **Motion lab**, and 191 icons. Tokens live in `tokens/tokens.css`.
+- **Introduction**: overview, the Linear-to-Legan [Domain model](?path=/docs/introduction-domain-model--docs), and [Harness and parity](?path=/docs/introduction-harness-and-parity--docs).
+- **Foundations**: color, typography, layout and spacing, radius and elevation, motion tokens (including Linear's asymmetric `0ms`/`150ms` hover speeds and FLIP curves), the interactive **Motion lab** (`useFlip`, `useDelayedPending`, sliding pills), and 191 icons. Tokens live in `tokens/tokens.css`.
 - **Components**:
   - *Actions*: `Button`, `IconButton`, `SplitButton`, `ButtonGroup`.
   - *Forms*: `Input`, `PrefixInput`, `Select`, `FilterBar`, `Composer` (Prompt & Comment), `Checkbox`, `Toggle`.
@@ -34,7 +34,7 @@ Pages import UI only from `src/design-system`. Mount `<OverlayHost>` once at the
 - Copy is short and in sentence case, with no em dashes.
 - Hover uses the overlay tokens `--hover-row` for rows and `--hover-control` for controls. The hover color always reads darker than the surface under it.
 - Controls share one 8px edge inside the panel. A control stays 2px inside any rounded surface.
-- Motion uses Linear's ease-out curves and stays under 320ms. Actions started from the keyboard never animate (`[data-instant]`). Exits are shorter than entrances.
+- Motion uses Linear's ease-out curves and stays under 320ms. Hover fades in at `0ms` and out at `150ms`. Actions started from the keyboard never animate (`[data-instant]`). Exits are shorter than entrances.
 - The focus ring is 1px and shows only after Tab or arrow-key navigation.
 - Tooltips wait 1s before they appear. Once one is open, its neighbours open at once.
 

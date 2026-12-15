@@ -31,19 +31,23 @@ export const RADII = [['--r-item', 'Item 8'], ['--r-card', 'Card 10'], ['--r-pan
 export const SHADOWS = [['--shadow-control', 'Control'], ['--shadow-menu', 'Menu and tooltip'], ['--shadow-dialog', 'Dialog']]
 export const EASES = [
   ['--ease-quad-out', 'Hover, fade, micro-interactions', '100 to 150ms'],
-  ['--ease-out', 'Enter, exit, press', '160 to 250ms'],
-  ['--ease-quart-out', 'Card and popover settle', '200ms'],
+  ['--ease-cubic-out', 'Diff sidebar and compact panels', '150ms'],
+  ['--ease-out', 'Enter, exit, press, sliding pills', '160 to 250ms'],
+  ['--ease-quart-out', 'Card, popover and FLIP reorder settle', '200ms'],
   ['--ease-expo-out', 'Command menu and dialogs', '220ms'],
+  ['--ease-list-shift', 'List row insertion and sibling FLIP shift', '300ms'],
   ['--ease-cubic-in-out', 'Toggle, tab glide, reorder', '200ms'],
   ['--ease-in-out', 'Moving on screen (board drop)', '260ms'],
   ['--ease-drawer', 'Panels and drawers', '320ms'],
   ['--ease-spring-gentle', 'Sheets and smooth settle', '280ms'],
 ]
 export const DURATIONS = [
+  ['--speed-highlight-in', 0, 'Hover-in on rows, nav items, menus and buttons'],
   ['--duration-instant', 80, 'Tooltip and toolbar fade'],
   ['--duration-fast', 100, 'Micro hover and opacity fade'],
+  ['--speed-highlight-out', 150, 'Hover-out decay after pointer leaves'],
   ['--duration-base', 150, 'Buttons, rows, borders and fills'],
-  ['--duration-medium', 200, 'Popovers, cards and tabs'],
+  ['--duration-medium', 200, 'Popovers, cards, sliding pills and FLIP'],
   ['--duration-slow', 250, 'Dialogs, toasts and drops'],
   ['--duration-drawer', 320, 'Sidebars, peek and drawers'],
 ]

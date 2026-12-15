@@ -14,7 +14,7 @@ npm run storybook
 
 Open http://localhost:6006. The Pages stories load the React app with demo data. Components, Foundations, Layout and Overlays use the same design system as the app.
 
-The browser checks use the `agent-browser` CLI and Chromium. With both installed, run `npm run test:stories` to build Storybook and run the stories and interaction tests. Run `npm run demo` to check the app and generate both offline HTML files locally.
+The browser checks (`test:stories`, `check:ui`, `check:parity`) drive headless Chromium directly over CDP (using Playwright's cached Chromium or `CHROME=/path/to/chrome`). Run `npm run test:stories` to build Storybook and verify every story and interaction test. Run `npm run demo` to check the app and generate both offline HTML files locally.
 
 The embedded Inter fonts use the [SIL Open Font License](app/ref/Inter-OFL.txt). The original canvas exports used by the icon extraction script stay local and are optional for Storybook.
 
@@ -69,7 +69,7 @@ Each directory under [app/src/pages](app/src/pages) owns its routes in `index.js
 - [Design system](app/src/design-system) holds tokens, components, layout, overlays and their stories. The [style guide](app/src/styleguide) presents them at `#/design-system`.
 - [Storybook configuration](app/.storybook) sets up the preview. [Page stories](app/src/pages/Pages.stories.jsx) exercise the app with demo data.
 - [Scripts](app/scripts) check tokens, icons, harness lint rules, Linear geometry/brand parity, pages and stories, and extract icons from local design references.
-- [Research and specs](docs) holds the extracted Linear 2026 architecture, domain schema, grid and ratios, color system, keyboard/action registry, interactive flow specs, and Legan harness rules.
+- [Research and specs](docs) holds the extracted Linear 2026 architecture, domain schema, complete component catalog, motion deep dive, grid and ratios, color system, keyboard/action registry, interactive flow specs, and Legan harness rules.
 
 ## Commands (in `app/`)
 
