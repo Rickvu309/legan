@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { resetAuth } from '../auth/Auth.jsx'
 import { App } from '../App.jsx'
 import { reset, startFresh, update } from '../lib/store.js'
@@ -14,6 +14,14 @@ function Page({ path, fresh, signedOut }) {
     update(s => ({ session: { ...s.session, signedIn: !signedOut } }))
     navigate(initialPage(path), { replace: true })
   })
+  useLayoutEffect(() => {
+    // Keep app links in the preview. Storybook defaults links to _parent, which
+    // replaces the manager and discards the current workspace on a hash change.
+    const base = document.querySelector('base[target="_parent"]')
+    if (!base || window.parent === window) return
+    base.target = '_self'
+    return () => { base.target = '_parent' }
+  }, [])
   return <App />
 }
 

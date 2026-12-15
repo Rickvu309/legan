@@ -107,6 +107,33 @@ async function checkInputPreview(cdp, origin, id) {
   return 'Timed out waiting for the input playground in the catalog'
 }
 
+// Storybook's default <base target="_parent"> can turn a hash link into a
+// top-level navigation. This can only be reproduced inside the real manager.
+async function checkPageNavigation(cdp, origin, id) {
+  await cdp.send('Page.navigate', { url: origin + '/?path=/story/' + id })
+  const end = Date.now() + 15000
+  let opened = false
+  while (Date.now() < end) {
+    const state = await cdp.evalJS(`(() => {
+      if (location.pathname.startsWith('/iframe')) return 'escaped'
+      const preview = document.getElementById('storybook-preview-iframe')?.contentWindow
+      if (preview?.__STORYBOOK_ADDONS_CHANNEL__?.last('storyRendered')?.[0] !== '${id}') return
+      const frame = preview.document
+      if (${opened}) return frame.querySelector('textarea[aria-label="Title"]')?.value
+      if (frame.querySelectorAll('.ws-pin-picker [role="menuitemcheckbox"]').length !== 2) return
+      const link = [...frame.querySelectorAll('a')].find(a => a.textContent.trim() === 'Demo')
+      if (!link) return
+      link.click()
+      return 'opened'
+    })()`).catch(() => null)
+    if (state === 'escaped') return 'Document link replaced the Storybook manager'
+    if (state === 'Demo') return ''
+    if (state === 'opened') opened = true
+    await new Promise(ok => setTimeout(ok, 50))
+  }
+  return opened ? 'Document did not retain its title in the preview' : 'Picker did not open inside Storybook'
+}
+
 function findChrome() {
   if (process.env.CHROME && existsSync(process.env.CHROME)) return process.env.CHROME
   const cache = join(homedir(), '.cache', 'ms-playwright')
@@ -473,6 +500,9 @@ try {
     }
     if (id === 'components-forms-input--playground' && !capture && !r.error && !r.play && !r.timeout) {
       r.error = await checkInputPreview(cdp, url.origin, id)
+    }
+    if (id === 'pages-workflows--pin-documents' && !capture && !r.error && !r.play && !r.timeout) {
+      r.error = await checkPageNavigation(cdp, url.origin, id)
     }
     if (id === 'pages--issue' && !capture && !r.error && !r.play && !r.timeout) {
       r.error = await checkPreviewRetry(cdp, url)
