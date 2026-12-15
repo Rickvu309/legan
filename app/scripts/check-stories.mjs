@@ -354,10 +354,40 @@ async function launchCdp() {
   return { send, evalJS, close }
 }
 
+// Reproduce the first request for a changed stylesheet during deployment.
+// Use a separate navigation so the ordinary story checks still see real errors.
+let missNextSheet = false
+async function checkPreviewRetry(cdp, url) {
+  const probe = new URL(url)
+  probe.searchParams.set('embed', 'true')
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
+  try {
+    missNextSheet = true
+    await cdp.send('Page.navigate', { url: probe.href })
+    const end = Date.now() + 10000
+    while (Date.now() < end) {
+      if (!missNextSheet && await cdp.evalJS(`performance.getEntriesByType('navigation')[0]?.type === 'reload'
+        && window.__STORYBOOK_ADDONS_CHANNEL__?.last('storyRendered')?.[0] === 'pages--issue'
+        && !!document.querySelector('#storybook-root main')`).catch(() => false)) return ''
+      await new Promise(ok => setTimeout(ok, 50))
+    }
+    return missNextSheet ? 'Missing preview stylesheet request' : 'Preview did not recover from a missing stylesheet'
+  } finally {
+    missNextSheet = false
+    await cdp.send('Network.setCacheDisabled', { cacheDisabled: false })
+  }
+}
+
 const server = createServer(async (req, res) => {
   const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
   const file = join(root, path === '/' ? 'index.html' : path)
   if (!file.startsWith(root + sep)) { res.writeHead(403); res.end(); return }
+  if (missNextSheet && path.startsWith('/assets/StoryPage-') && path.endsWith('.css')) {
+    missNextSheet = false
+    res.writeHead(404)
+    res.end()
+    return
+  }
   try {
     const body = await readFile(file)
     res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' })
@@ -436,6 +466,9 @@ try {
     }
     if (id === 'components-forms-input--playground' && !capture && !r.error && !r.play && !r.timeout) {
       r.error = await checkInputPreview(cdp, url.origin, id)
+    }
+    if (id === 'pages--issue' && !capture && !r.error && !r.play && !r.timeout) {
+      r.error = await checkPreviewRetry(cdp, url)
     }
     const problem = r.error || r.play || r.timeout
     if (problem) failed.push({ id, type, ...r })

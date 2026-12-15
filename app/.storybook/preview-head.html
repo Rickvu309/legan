@@ -1,0 +1,44 @@
+<style>
+  html[data-preview-retry] .sb-errordisplay { display: none; }
+  html[data-preview-retry] .sb-show-errordisplay > .sb-preparing-story { display: flex; }
+</style>
+<script>
+  // During a rollout the catalog can reference a bundle that is no longer
+  // available. Give the preview one retry, leaving the manager in place.
+  (() => {
+    const key = 'legan:preview-retry'
+    const root = document.documentElement
+    function retry(entry = false) {
+      if (root.hasAttribute('data-preview-retry')) return
+      try {
+        if (Date.now() - Number(sessionStorage.getItem(key)) < 60000) return
+      } catch {
+        return
+      }
+      root.setAttribute('data-preview-retry', '')
+      const current = location.href
+      setTimeout(() => {
+        root.removeAttribute('data-preview-retry')
+        // Another selection may have rendered while the request failed.
+        if (location.href !== current || (!entry && document.body?.classList.contains('sb-show-main'))) return
+        try {
+          sessionStorage.setItem(key, String(Date.now()))
+        } catch {
+          return
+        }
+        location.reload()
+      }, 1000)
+    }
+
+    // The initial script or stylesheet can fail before Vite starts.
+    window.addEventListener('error', ({ target }) => {
+      if (!target?.matches?.('script[type=module][src], link[rel=stylesheet][href]')) return
+      if ((target.src || target.href).startsWith(new URL('./assets/iframe-', location.href).href)) retry(true)
+    }, true)
+
+    window.addEventListener('vite:preloadError', ({ payload }) => {
+      const failedImport = /failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module/i
+      if (payload?.message?.startsWith('Unable to preload CSS') || failedImport.test(payload?.message)) retry()
+    })
+  })()
+</script>
