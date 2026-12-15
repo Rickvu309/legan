@@ -10,10 +10,14 @@ import { Editor, newBlock, toSections } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
 import { documentContent } from './documentPages.js'
 import { toggleDocumentPin, toggleHomePin } from './DocumentPins.jsx'
-import { canEditDocument, documentRole, documentScope, documentTeam } from './documentState.js'
+import { canEditDocument, deleteSnapshot, documentRole, documentScope, documentTeam, restoreSnapshot } from './documentState.js'
 import { saveWord } from './documentWord.js'
 import { PickButton, WsDialog, docUrl, longDate, nowTime, slug, TODAY_SHORT } from '../common.jsx'
 
+const documentIds = () => {
+  const { documents, deletedDocuments } = getState()
+  return [...documents.map(d => d.id), ...deletedDocuments.map(entry => entry.doc.id)]
+}
 const cloneBlocks = bl => bl.map(b => ({ ...b, id: uid('b'), ...(b.rows ? { rows: b.rows.map(r => [...r]) } : {}) }))
 const bodyKey = bl => JSON.stringify(bl.map(({ id, ...rest }) => rest))
 const touch = () => ({ updated: TODAY_SHORT, group: 'week', touched: Date.now(), saved: nowTime() })
@@ -298,7 +302,7 @@ export function DocPage({ params, query, documentId }) {
   const addPage = () => {
     flush()
     const parentId = ensure(titleRef.current, pending.current || [newBlock()])
-    const nid = slug('untitled', getState().documents.map(d => d.id))
+    const nid = slug('untitled', documentIds())
     const body = [newBlock()]
     const src = getState().documents.find(d => d.id === parentId)
     insert('documents', { id: nid, title: 'Untitled', owner: me, pinned: false, revision: 1, visibility: src?.visibility || 'Restricted', parent: parentId, team: src?.team, project: src?.project, draft: true, body, revisions: [{ n: 1, who: me, date: longDate(TODAY_SHORT), body: cloneBlocks(body) }], ...touch() }, true)
@@ -319,7 +323,7 @@ export function DocPage({ params, query, documentId }) {
     { id: 'dup', label: 'Duplicate', onSelect: () => {
       flush()
       const latest = getState().documents.find(d => d.id === id)
-      const nid = slug(doc.title + ' copy', documents.map(d => d.id))
+      const nid = slug(doc.title + ' copy', documentIds())
       insert('documents', { id: nid, title: doc.title + ' copy', pinned: false, owner: me, revision: 1, visibility: 'Restricted', draft: true, body: cloneBlocks(latest.body), revisions: [{ n: 1, who: me, date: longDate(TODAY_SHORT), body: cloneBlocks(latest.body) }], ...touch() }, true)
       toast('Document duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
     } },
@@ -457,24 +461,21 @@ export function DocPage({ params, query, documentId }) {
 }
 
 export function deleteDocument(id) {
-  const state = getState()
-  const doc = state.documents.find(d => d.id === id)
-  if (!doc || !canEditDocument(doc, state.session.me)) return
-  const children = state.documents.filter(d => d.parent === id).map(d => d.id)
-  const projects = state.projects.filter(p => p.resources?.includes(id)).map(p => p.id)
+  const entry = deleteSnapshot(getState(), id)
+  if (!entry) return
   update(s => ({
+    deletedDocuments: entry.personal ? [entry, ...s.deletedDocuments] : s.deletedDocuments,
     documents: s.documents.filter(d => d.id !== id).map(d => d.parent === id ? { ...d, parent: undefined } : d),
     pins: s.pins.filter(x => x !== id),
     library: s.library.filter(row => row.doc !== id),
-    projects: s.projects.map(p => projects.includes(p.id) ? { ...p, resources: p.resources.filter(x => x !== id) } : p),
+    projects: s.projects.map(p => entry.projects.includes(p.id) ? { ...p, resources: p.resources.filter(x => x !== id) } : p),
   }))
-  toast('Document deleted', { action: 'Undo', onAction: () => {
-    if (getState().session.workspace !== state.session.workspace || getState().documents.some(d => d.id === id)) return
-    update(s => ({
-      documents: [doc, ...s.documents.map(d => children.includes(d.id) && !d.parent ? { ...d, parent: id } : d)],
-      pins: state.pins.includes(id) ? [...s.pins, id] : s.pins,
-      library: [...s.library, ...state.library.filter(row => row.doc === id)],
-      projects: s.projects.map(p => projects.includes(p.id) ? { ...p, resources: [...p.resources, id] } : p),
-    }))
-  } })
+  toast('Document deleted', { replaceKey: entry, action: 'Undo', onAction: () => restoreDocument(entry) })
+}
+
+export function restoreDocument(entry) {
+  const changes = restoreSnapshot(getState(), entry)
+  if (!changes) return false
+  update(changes)
+  return true
 }

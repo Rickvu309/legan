@@ -694,3 +694,11 @@ input.ws-mname { font-weight: 400; }
 .ws-doc-page:hover { background: var(--hover-row); }
 .ws-doc-page .ico { color: var(--muted); }
 .ws-pv .proplist-icon { width: auto; min-width: 16px; }
+
+@media (max-width: 380px) {
+  .ws-deleted-title span { display: none; }
+}
+.ws-deleted-empty { display: grid; place-items: center; min-height: 100%; padding: var(--space-4); color: var(--muted); text-align: center; font-size: var(--text-sm); font-weight: var(--weight-normal); }
+.ws-deleted { list-style: none; margin: 0; padding: 0 var(--space-4); }
+.ws-deleted li { display: flex; align-items: center; gap: var(--space-2); min-height: var(--row-height); border-bottom: .5px solid var(--separator); }
+.ws-deleted li > span:not(.ico) { flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }

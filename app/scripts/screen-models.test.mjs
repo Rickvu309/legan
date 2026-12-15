@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { issueDefaults } from '../src/pages/issue/creation.js'
 import { detachIssue } from '../src/pages/issue/lifecycle.js'
 import { canAgentRead, issueIdSource, reviewIndex } from '../src/pages/issue/fields.js'
-import { documentRole, canEditDocument, documentsForTab, documentScope } from '../src/pages/workspace/documents/documentState.js'
+import { documentRole, canEditDocument, documentsForTab, documentScope, deleteSnapshot, recentDeletions, restoreSnapshot } from '../src/pages/workspace/documents/documentState.js'
 import { projectsWithProgress } from '../src/pages/workspace/projectProgress.js'
 import { draftDiff, diffBodies } from '../src/pages/reviews/revisions.js'
 import { matchingRows } from '../src/pages/org/viewRules.js'
@@ -174,4 +174,33 @@ test('an automation uses stable source IDs, excludes private imports and opens t
   const empty = runAutomation(workspace, { ...a, sources: ['project:removed'] }, { id: 'run-2' })
   assert.equal(empty.reviews, undefined)
   assert.equal(empty.automationRuns.weekly[0].items, 0)
+})
+
+test('private document recovery respects membership, expiry, relationships and repeated restores', () => {
+  const s = {
+    ...state, session: { me: 'me', workspace: 'demo' }, deletedDocuments: [],
+    documents: [...documents, { id: 'page', parent: 'draft', owner: 'me' }],
+    pins: ['brief', 'draft', 'manual'], library: [{ id: 'slot', doc: 'draft' }],
+    projects: [{ id: 'launch', resources: ['draft'] }],
+  }
+  const entry = deleteSnapshot(s, 'draft', 0)
+  assert.equal(entry.personal, true)
+  assert.equal(deleteSnapshot(s, 'brief'), null)
+  assert.equal(deleteSnapshot(s, 'manual'), null)
+  assert.equal(deleteSnapshot({ ...s, documents: [{ ...documents[1], team: 'mkt' }] }, 'draft').personal, false)
+  const deleted = {
+    ...s, documents: [{ id: 'page', owner: 'me' }], deletedDocuments: [entry],
+    pins: ['brief', 'manual'], library: [], projects: [{ id: 'launch', resources: [] }],
+  }
+  assert.equal(recentDeletions(deleted, 1).length, 1)
+  assert.deepEqual(recentDeletions(deleted, 30 * 86400000), [])
+  assert.equal(restoreSnapshot(deleted, entry, 31 * 86400000), null)
+  assert.equal(restoreSnapshot({ ...deleted, session: { me: 'me', workspace: 'other' } }, entry, 1), null)
+  assert.equal(restoreSnapshot({ ...deleted, session: { me: 'ln', workspace: 'demo' } }, entry, 1), null)
+  const next = { ...deleted, ...restoreSnapshot(deleted, entry, 1) }
+  assert.deepEqual(next.pins, s.pins)
+  assert.deepEqual(next.library, s.library)
+  assert.deepEqual(next.projects, s.projects)
+  assert.equal(next.documents[1].parent, 'draft')
+  assert.equal(restoreSnapshot(next, entry, 2), null)
 })

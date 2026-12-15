@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { pageLink } from '../../pageLink.js'
-import { copyWithToast, Input, Avatar, Button, Collapse, Crumbs, Dialog, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, Icon, IconButton, Menu, Collection, ColumnHeader, openDialog, registerIcons, toast, useHotkey, usePopover } from '../../../design-system'
+import { copyWithToast, Input, Avatar, Button, Collapse, Crumbs, Dialog, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, Icon, IconButton, Menu, Collection, ColumnHeader, Panel, openDialog, registerIcons, toast, useHotkey, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { getState, patch, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { MenuButton, TODAY_SHORT, dayOf, docUrl, dv, projectOrTeam, sortBy } from '../common.jsx'
 import { DocumentPinPicker, toggleDocumentPin, toggleHomePin } from './DocumentPins.jsx'
-import { activityTime, canEditDocument, documentsForTab } from './documentState.js'
-import { deleteDocument, openShareDialog } from './Doc.jsx'
+import { activityTime, canEditDocument, documentsForTab, recentDeletions } from './documentState.js'
+import { deleteDocument, openShareDialog, restoreDocument } from './Doc.jsx'
 
 registerIcons({
   pinnedDocument: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><rect x="2.5" y="1.5" width="9" height="11" rx="1.5"/><path d="M5.2 4h.5M5.2 7h3.6M5.2 9.5h3.6"/></svg>',
@@ -94,8 +94,9 @@ function TitleMenu({ allowPins }) {
     <>
       <IconButton ref={p.ref} icon="more" label="Documents menu" aria-haspopup="menu" aria-expanded={p.open || editing}
         pressed={p.open || editing} onClick={() => editing ? setEditing(false) : p.toggle()} />
-      {p.open && <Menu anchor={p.anchor} onClose={p.close} width={200} items={[
+      {p.open && <Menu anchor={p.anchor} onClose={p.close} width={264} items={[
         ...(allowPins ? [{ id: 'pins', label: 'Edit pins', onSelect: () => setEditing(true) }] : []),
+        { id: 'deleted', label: 'View recently deleted documents', onSelect: () => navigate('/documents/recently-deleted') },
         { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(pageLink(), 'Link copied') },
       ]} />}
       {editing && <DocumentPinPicker anchor={p.anchor} onClose={() => setEditing(false)} />}
@@ -325,5 +326,30 @@ export function Documents({ query, path, team }) {
         label={rowMenu.remind ? 'Remind me' : rowMenu.doc.title}
         items={rowMenu.remind ? reminderItems(rowMenu.doc) : docMenuItems(documents.find(x => x.id === rowMenu.doc.id) || rowMenu.doc, pinsHome)} />}
     </Collection>
+  )
+}
+
+export function DeletedDocuments() {
+  const deleted = recentDeletions(useStore())
+  const back = useRef(null)
+  const restore = entry => {
+    if (restoreDocument(entry)) {
+      toast('Document restored', { replaceKey: entry, action: 'Open', onAction: () => navigate('/document/' + entry.doc.id) })
+      back.current?.focus({ preventScroll: true })
+    }
+  }
+  return (
+    <Panel title={<span className="ws-deleted-title">Recently deleted<span> documents</span></span>}
+      actions={<IconButton ref={back} icon="close" label="Back to documents" onClick={() => navigate('/documents')} />}>
+      {deleted.length ? <ul className="ws-deleted">
+        {deleted.map(entry => (
+          <li key={entry.doc.id}>
+            <Icon name="docRow" />
+            <span title={entry.doc.title}>{entry.doc.title}</span>
+            <Button kind="ghost" size="sm" aria-label={'Restore ' + entry.doc.title} onClick={() => restore(entry)}>Restore</Button>
+          </li>
+        ))}
+      </ul> : <div className="ws-deleted-empty">Deleted private documents appear here</div>}
+    </Panel>
   )
 }

@@ -4,7 +4,7 @@ import { useStore, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { availableTeam } from '../org/teamState.js'
 import { getRoute, navigate } from '../../lib/router.js'
-import { Documents } from './documents/Documents.jsx'
+import { DeletedDocuments, Documents } from './documents/Documents.jsx'
 import { DocPage as DocPageBase } from './documents/Doc.jsx'
 import { WorkspaceHome, openSwitchWorkspace, workspaceMenu } from './Home.jsx'
 import { Initiatives } from './Initiatives.jsx'
@@ -47,6 +47,7 @@ export function Host() {
 
 export const routes = [
   { path: '/documents', area: 'home', layout: 'home', Component: Documents },
+  { path: '/documents/recently-deleted', area: 'home', layout: 'home', Component: DeletedDocuments },
   { path: '/library', area: 'home', layout: 'home', Component: Documents },
   { path: '/team/:id/documents', area: 'home', layout: 'home', Component: TeamCollection },
   { path: '/team/:id/projects', area: 'home', layout: 'home', Component: TeamCollection },

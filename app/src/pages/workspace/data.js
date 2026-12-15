@@ -147,7 +147,7 @@ export const data = state => {
   }
 
   return {
-    documents: [...documents, ...extra],
+    documents: [...documents, ...extra], deletedDocuments: [],
     projects, initiatives, library, updates, drafts,
     pins: ['q1-brief', 'client-handbook', 'invoice-policy'],
     workspaceSnapshots: {},
@@ -160,6 +160,6 @@ export const data = state => {
 
 export function fresh(state) {
   const { id, name, initials } = state.workspace
-  return { library: [], updates: [], drafts: {}, pins: [], workspaceSnapshots: {},
+  return { library: [], updates: [], drafts: {}, pins: [], deletedDocuments: [], workspaceSnapshots: {},
     workspaces: [{ id, name, initials }, ...state.workspaces.filter(w => w.id !== id && w.id === 'personal')] }
 }

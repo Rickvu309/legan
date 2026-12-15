@@ -38,10 +38,13 @@ function Host({ children }) {
       setDialogs(d => [...d, { id, render, close: () => setDialogs(x => x.filter(y => y.id !== id)) }])
     },
     closeDialog: () => setDialogs(d => d.slice(0, -1)),
-    toast: (message, { action, onAction, tone = 'success', duration = action || tone === 'error' ? 8000 : 4000 } = {}) => {
+    toast: (message, { action, onAction, replaceKey, tone = 'success', duration = action || tone === 'error' ? 8000 : 4000 } = {}) => {
       const id = ++nextId.current
       const trigger = returnTarget()
-      setToasts(t => [...t, { id, message, action, onAction, tone, duration, trigger }])
+      setToasts(items => {
+        const keep = replaceKey == null ? items : items.filter(item => item.replaceKey !== replaceKey)
+        return [...keep, { id, message, action, onAction, replaceKey, tone, duration, trigger }]
+      })
     },
   }), [])
   const [hover, setHover] = useState(false)

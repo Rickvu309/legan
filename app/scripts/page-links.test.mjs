@@ -12,7 +12,7 @@ test('a shared page opens the intended record without running a workflow', () =>
     ['/workspace?tab=documents', 'workspace-home'], ['/library', 'library'], ['/inbox/n1', 'inbox-issue'],
     ['/workbench', 'work'], ['/search?q=launch', 'search-results'], ['/settings/audit?q=MKT-1', 'settings'],
     ['/settings/labels', 'settings-labels'], ['/automation/weekly-launch-digest', 'automation-detail'],
-    ['/documents', 'documents'], ['/project/q1-launch', 'project-detail'], ['/initiative/q1-growth', 'initiative-detail'],
+    ['/documents', 'documents'], ['/documents/recently-deleted', 'documents'], ['/project/q1-launch', 'project-detail'], ['/initiative/q1-growth', 'initiative-detail'],
     ['/review/MKT-1?view=recipients', 'review-detail'], ['/person/mv', 'member-profile'],
     ['/view/due-this-week', 'saved-view'], ['/agent', 'agent-profile'], ['/workbench/run-q1-check', 'work-session'],
   ]) {

@@ -72,3 +72,27 @@ export const WorkspacePinsAreIndependent = {
     await expect(c.getAllByRole('link', { name: /Q1 launch brief/ })).toHaveLength(2)
   },
 }
+
+export const RecoverPrivateDocument = {
+  ...page('/documents', { fresh: true }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'New document' }))
+    await userEvent.type(await c.findByRole('textbox', { name: 'Title' }), 'Workshop notes')
+    await userEvent.click(c.getAllByRole('link', { name: 'Documents' }).at(-1))
+    const row = await c.findByRole('link', { name: 'Workshop notes' })
+    row.focus()
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    await waitFor(() => expect(row).not.toBeInTheDocument())
+    await userEvent.click(c.getByRole('button', { name: 'Documents menu' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'View recently deleted documents' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Restore Workshop notes' }))
+    await expect(await c.findByText('Deleted private documents appear here')).toBeVisible()
+    await expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    await expect(c.getByRole('button', { name: 'Back to documents' })).toHaveFocus()
+    await userEvent.click(c.getByRole('button', { name: 'Back to documents' }))
+    await userEvent.click(await c.findByRole('link', { name: 'Workshop notes' }))
+    await expect(await c.findByRole('textbox', { name: 'Title' })).toHaveValue('Workshop notes')
+  },
+}
