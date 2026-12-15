@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Icon } from '../../icons/Icon.jsx'
+import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 import { useInstant } from '../modality.js'
 import { exitGhost } from '../exit.js'
 import { getLastAnchor } from '../Popover/Popover.jsx'
@@ -21,9 +21,9 @@ export function Dialog({ onClose, width = 540, title, children, footer, classNam
     // a dialog opened from a menu item: the menu is gone, so return focus to the menu's trigger
     const prev = opener?.isConnected && opener !== document.body ? opener : getLastAnchor()
     if (!ref.current?.contains(document.activeElement)) ref.current?.querySelector('input,textarea,button:not([aria-label=Close])')?.focus()
-    const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close.current?.() } }
-    document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('keydown', key); if (prev?.isConnected) prev.focus?.() }
+    const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close.current?.() } }
+    window.addEventListener('keydown', key, true)
+    return () => { window.removeEventListener('keydown', key, true); if (prev?.isConnected) prev.focus?.() }
   }, [])
   return createPortal(
     <div ref={scrim} className="scrim" data-instant={instant || undefined} onMouseDown={e => { if (e.target === e.currentTarget) onClose?.() }}>
@@ -31,7 +31,7 @@ export function Dialog({ onClose, width = 540, title, children, footer, classNam
         {title !== undefined && (
           <div className="dialog-head">
             <div className="dialog-title">{title}</div>
-            <button className="icon-btn sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+            <IconButton icon="close" size="sm" label="Close" onClick={onClose} />
           </div>
         )}
         {children}

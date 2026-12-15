@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../../icons/Icon.jsx'
+import { Button } from '../../components/actions/Button/Button.jsx'
+import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 import './DatePicker.css'
 
 /* ---------- DatePicker: Linear's due date picker. Type a phrase, pick a preset or a day. ---------- */
@@ -125,8 +127,8 @@ export function DatePicker({ value, onChange, presets = DEFAULT_PRESETS, minDate
       <div className="dpick-cal">
         <div className="dpick-head">
           <span className="dpick-month" aria-live="polite">{MONTHS[month.getMonth()]} {month.getFullYear()}</span>
-          <button type="button" className="dpick-nav" aria-label="Previous month" onClick={() => shift(-1)}><Icon name="back" /></button>
-          <button type="button" className="dpick-nav" aria-label="Next month" onClick={() => shift(1)}><Icon name="chevronRight" /></button>
+          <IconButton size="sm" icon="back" label="Previous month" className="dpick-nav" onClick={() => shift(-1)} />
+          <IconButton size="sm" icon="chevronRight" label="Next month" className="dpick-nav" onClick={() => shift(1)} />
         </div>
         <div className="dpick-grid" role="grid" aria-label={`${MONTHS[month.getMonth()]} ${month.getFullYear()}`}>
           {HEAD.map((h, i) => <span key={h} className={'dpick-wd' + (i > 4 ? ' is-weekend' : '')} aria-hidden="true">{h}</span>)}
@@ -144,7 +146,7 @@ export function DatePicker({ value, onChange, presets = DEFAULT_PRESETS, minDate
       {selected && (
         <div className="dpick-foot">
           <span className="dpick-foot-value">Due {formatDate(selected, today)}</span>
-          <button type="button" className="dpick-clear" onClick={clear}><Icon name="close" size={10} />Clear</button>
+          <Button kind="ghost" size="sm" icon="close" className="dpick-clear" onClick={clear}>Clear</Button>
         </div>
       )}
     </div>

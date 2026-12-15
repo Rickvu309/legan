@@ -54,5 +54,5 @@ button.tline-bar:active { filter: brightness(.97); }
 button.tline-ms:hover svg { transform: scale(1.15); }
 button.tline-ms:hover { color: var(--heading); }
 button.tline-ms.is-done:hover { color: var(--accent-hover); }
-.tline-ms-label { position: absolute; left: 50%; bottom: calc(100% + 2px); transform: translateX(-50%); padding: 2px 6px; border-radius: 4px; background: var(--ink); color: #fff; font-size: 11px; font-weight: 500; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .12s; }
+.tline-ms-label { position: absolute; left: 50%; bottom: calc(100% + 2px); transform: translateX(-50%); padding: 2px 6px; border-radius: 4px; background: var(--ink); color: var(--on-accent); font-size: 11px; font-weight: 500; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .12s; }
 .tline-ms:hover .tline-ms-label, .tline-ms:focus-visible .tline-ms-label { opacity: 1; }

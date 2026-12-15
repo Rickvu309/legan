@@ -1,4 +1,5 @@
 import { Icon } from '../../icons/Icon.jsx'
+import { Divider } from '../../components/primitives/Divider/Divider.jsx'
 import { Tooltip } from '../Tooltip/Tooltip.jsx'
 import { useHotkey } from '../../hooks/useHotkey.js'
 import './SelectionBar.css'
@@ -19,7 +20,7 @@ export function SelectionBar({ count = 0, actions = [], onClear, inline = false,
           </Tooltip>
         )}
       </span>
-      {actions.length > 0 && <span className="selbar-div" aria-hidden="true" />}
+      {actions.length > 0 && <Divider orientation="vertical" className="selbar-div" />}
       <div className="selbar-actions">
         {actions.map(a => {
           const btn = (

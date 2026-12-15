@@ -16,7 +16,7 @@
 .board-card.interactive { cursor: default; }
 .board-card.interactive:hover { background: var(--hover-raised); }
 .board-card.selected { background: var(--accent-tint); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent), transparent 55%), var(--shadow-control); }
-.board-card.selected.interactive:hover { background: color-mix(in srgb, var(--accent-tint), #0D1016 3%); }
+.board-card.selected.interactive:hover { background: color-mix(in srgb, var(--accent-tint), var(--ink) 3%); }
 .board-card.dragging { box-shadow: var(--shadow-menu); transform: rotate(1.5deg) scale(1.02); cursor: grabbing; }
 [data-focus=key] .board-card.interactive:focus-visible { outline-offset: 1px; }
 

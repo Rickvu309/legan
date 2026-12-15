@@ -1,0 +1,5 @@
+/* Field molecule: label + control + hint/error */
+.fld { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.fld-label { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
+.fld-req { color: var(--error); font-size: var(--text-xs); line-height: 1; }
+.fld-help { margin: 0; }

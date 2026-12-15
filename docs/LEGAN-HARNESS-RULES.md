@@ -48,7 +48,7 @@ registerIcons({ libMail: '<svg …same path as mail…>' })
 
 ### `check-harness.mjs` (`node scripts/check-harness.mjs`)
 
-This is the design system and UX lint suite. It has 14 rules, uses plain Node ESM with no dependencies, and runs in about 0.4s.
+This is the design system and UX lint suite. It has 16 rules, uses plain Node ESM with no dependencies, and runs in about 0.4s.
 
 ```
 node scripts/check-harness.mjs                     errors fail (exit 1), warnings print
@@ -108,13 +108,35 @@ check-harness: failed (14 rules, 2 error(s), 16 warning(s))
 
 #### `ds/entry-only-imports` (error)
 
-**Why:** pages import UI only from the design system entry. The entry is the public API, and its import order is the CSS cascade order. A deep import skips both. The rule flags any file in `src/pages/` that imports from `design-system/{components,layout,overlays,icons,hooks,foundations,tokens}/…`.
+**Why:** pages import UI only from the design system entry. The entry is the public API, and its import order is the CSS cascade order. A deep import skips both. The rule flags any file in `src/pages/` that imports from `design-system/{components,layout,overlays,icons,hooks,foundations,tokens,provider}/…`.
 
 ```js
 // Bad
 import { Menu } from '../../design-system/overlays/Menu/Menu.jsx'
 // Good
 import { Menu } from '../../design-system'
+```
+
+#### `ds/no-app-imports` (error)
+
+**Why:** `src/design-system/` is an extractable atomic UI package. If any atom or organism imports app state (`src/lib/store.js`), routes, shell or pages, the design system cannot be reused or tested in isolation. Workspace entities (people, agent, labels, theme) enter through `<DesignSystemProvider>`.
+
+```js
+// Bad (inside src/design-system/)
+import { useStore } from '../../../../lib/store.js'
+// Good
+import { useDesignSystem } from '../../../provider/DesignSystemProvider.jsx'
+```
+
+#### `ds/no-raw-hex-in-css` (error)
+
+**Why:** every color in design-system component CSS must flow through semantic tokens in `tokens/tokens.css` so Light and Dark themes (`[data-theme="dark"]`) work automatically with zero hardcoded swatches. Raw hex values outside `tokens/tokens.css` break theming.
+
+```css
+/* Bad */
+.btn.primary { color: #fff; }
+/* Good */
+.btn.primary { color: var(--on-accent); }
 ```
 
 #### `ds/complete-part-trio` (error)

@@ -22,7 +22,7 @@
 .dtable-row > .dtable-td { transition: background .12s ease; }
 .dtable-row:hover > .dtable-td { background: var(--hover-row); }
 .dtable-row.selected > .dtable-td { background: var(--selected); }
-.dtable-row.selected:hover > .dtable-td { background: color-mix(in srgb, var(--selected), #0D1016 3%); }
+.dtable-row.selected:hover > .dtable-td { background: color-mix(in srgb, var(--selected), var(--ink) 3%); }
 .dtable-row.interactive { cursor: default; }
 [data-focus=key] .dtable-row:focus-visible { outline-offset: -1px; }
 

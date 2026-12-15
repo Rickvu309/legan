@@ -47,7 +47,7 @@
 .mlab-card-meta small { font-size: 12px; color: var(--muted); }
 
 .mlab-demo-card { width: 96px; height: 56px; border-radius: var(--r-menu); background: var(--raised); box-shadow: var(--shadow-menu); }
-.mlab-demo-tip { padding: 4px 8px; border-radius: 6px; background: var(--ink); color: #fff; font-size: 12px; }
+.mlab-demo-tip { padding: 4px 8px; border-radius: 6px; background: var(--ink); color: var(--on-accent); font-size: 12px; }
 .mlab-demo-text { font-size: 13px; font-weight: 500; }
 .mlab-demo-pulse { position: relative; display: grid; place-items: center; width: 40px; height: 40px; }
 .mlab-demo-pulse > .mlab-k-pulse { position: absolute; inset: 0; border-radius: 50%; background: var(--accent-tint); box-shadow: inset 0 0 0 1px var(--selected); }

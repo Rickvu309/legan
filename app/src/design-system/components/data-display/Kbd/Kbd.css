@@ -1,3 +1,3 @@
 .kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 17px; padding: 0 4px; border-radius: 4px; font-size: 11px; font-weight: 500; line-height: 1; color: var(--muted); box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .18); }
-.kbd.on-accent { color: #fff; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .4); }
+.kbd.on-accent { color: var(--on-accent); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .4); }
 .kbd.plain { box-shadow: none; background: rgba(0, 0, 0, .05); }

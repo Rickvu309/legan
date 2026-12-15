@@ -1,0 +1,27 @@
+/* Text atom: strict typography scale + semantic color roles */
+.txt { font-family: var(--font-sans); line-height: var(--leading-normal); }
+.txt-2xs { font-size: var(--text-2xs); line-height: 1.25; }
+.txt-xs { font-size: var(--text-xs); line-height: 1.35; }
+.txt-sm { font-size: var(--text-sm); line-height: 1.4; }
+.txt-md { font-size: var(--text-md); line-height: 1.45; }
+.txt-lg { font-size: var(--text-lg); line-height: 1.35; }
+.txt-xl { font-size: var(--text-xl); line-height: 1.25; letter-spacing: -.015em; }
+.txt-2xl { font-size: var(--text-2xl); line-height: 1.22; letter-spacing: -.015em; }
+.txt-3xl { font-size: var(--text-3xl); line-height: 1.18; letter-spacing: -.02em; }
+
+.txt-w-regular { font-weight: var(--weight-regular); }
+.txt-w-normal { font-weight: var(--weight-normal); }
+.txt-w-medium { font-weight: var(--weight-medium); }
+.txt-w-semibold { font-weight: var(--weight-semibold); }
+
+.txt-heading { color: var(--heading); }
+.txt-body { color: var(--body); }
+.txt-muted { color: var(--muted); }
+.txt-caption { color: var(--caption); }
+.txt-accent { color: var(--accent); }
+.txt-error { color: var(--error); }
+.txt-inherit { color: inherit; }
+
+.txt-mono { font-family: var(--font-mono); }
+.txt-tabular { font-variant-numeric: tabular-nums; }
+.txt-trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

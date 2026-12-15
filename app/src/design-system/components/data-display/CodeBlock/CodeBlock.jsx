@@ -1,7 +1,7 @@
 // CodeBlock: Linear's editor code block. 12px padding, 1.4em lines, monospace, optional line numbers and a Copy button
 // that confirms with "Copied". InlineCode is the inline `code` span for prose.
 import { useEffect, useRef, useState } from 'react'
-import { Icon } from '../../../icons/Icon.jsx'
+import { Button } from '../../actions/Button/Button.jsx'
 import './CodeBlock.css'
 
 export function CodeBlock({ code = '', language, lineNumbers = false, copyable = true, filename, className = '' }) {
@@ -27,9 +27,9 @@ export function CodeBlock({ code = '', language, lineNumbers = false, copyable =
         </figcaption>
       )}
       {copyable && (
-        <button type="button" className={`cblock-copy${copied ? ' done' : ''}`} onClick={copy} aria-label={copied ? 'Copied' : 'Copy code'}>
-          <Icon name={copied ? 'check' : 'copy'} /><span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
-        </button>
+        <Button type="button" kind="ghost" size="sm" icon={copied ? 'check' : 'copy'} className={`cblock-copy${copied ? ' done' : ''}`} onClick={copy} aria-label={copied ? 'Copied' : 'Copy code'}>
+          <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
+        </Button>
       )}
       <pre className="cblock-pre" data-language={language}>
         <code className={`cblock-code${lineNumbers ? ' numbered' : ''}`}>

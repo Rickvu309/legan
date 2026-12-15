@@ -20,9 +20,7 @@
 .dpick-cal { padding: 6px 12px 4px; border-top: .5px solid var(--separator); margin-top: 6px; }
 .dpick-head { display: flex; align-items: center; gap: 2px; height: 28px; margin-bottom: 2px; }
 .dpick-month { flex: 1; font-size: 12px; font-weight: 500; color: var(--heading); padding-left: 2px; }
-.dpick-nav { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: var(--muted); transition: background .12s, color .12s; }
-.dpick-nav:hover { background: var(--hover-control); color: var(--heading); }
-.dpick-nav:active { background: var(--press); }
+.icon-btn.dpick-nav { width: 24px; height: 24px; border-radius: var(--r-sm); }
 
 .dpick-grid { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 2px; }
 .dpick-wd { display: flex; align-items: center; justify-content: center; height: 24px; font-size: 11px; color: var(--caption); }
@@ -34,10 +32,10 @@
 .dpick-day.is-outside { color: var(--caption); opacity: .6; }
 .dpick-day.is-today { color: var(--accent); font-weight: 600; }
 .dpick-day.is-today::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: currentColor; }
-.dpick-day.is-selected, .dpick-day.is-selected:hover:not(:disabled) { background: var(--accent); color: #fff; border-radius: 6px; font-weight: 500; opacity: 1; }
+.dpick-day.is-selected, .dpick-day.is-selected:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); border-radius: 6px; font-weight: 500; opacity: 1; }
 .dpick-day:disabled { color: var(--caption); opacity: .35; cursor: default; }
 
 .dpick-foot { display: flex; align-items: center; gap: 8px; height: 32px; margin-top: 4px; padding: 0 6px 0 14px; border-top: .5px solid var(--separator); }
 .dpick-foot-value { flex: 1; font-size: 12px; color: var(--muted); }
-.dpick-clear { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--muted); transition: background .12s, color .12s; }
-.dpick-clear:hover { background: var(--hover-control); color: var(--heading); }
+.btn.dpick-clear { height: 24px; padding: 0 8px; border-radius: var(--r-sm); color: var(--muted); }
+.btn.dpick-clear:hover { color: var(--heading); }

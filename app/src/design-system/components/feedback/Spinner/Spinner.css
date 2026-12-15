@@ -1,0 +1,11 @@
+/* Spinner atom */
+.spin-atom { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.spin-muted { color: var(--muted); }
+.spin-accent { color: var(--accent); }
+.spin-inherit { color: inherit; }
+.spin-track { stroke: currentColor; opacity: .2; }
+.spin-arc { stroke: currentColor; transform-origin: 8px 8px; animation: spin-rot .75s linear infinite; }
+@keyframes spin-rot { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .spin-arc { animation: none !important; opacity: .75; }
+}

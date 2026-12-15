@@ -33,6 +33,7 @@ function Host() {
   const { path } = useRoute()
   toggleCommand = v => setCmd(typeof v === 'boolean' ? v : o => !o)
   useHotkey('mod+k', () => signedIn && setCmd(o => !o), { allowInInput: true, global: true })
+  useHotkey('shift+?', () => actions.shortcuts?.(), { enabled: signedIn })
   useHotkey('c', () => actions.newIssue?.(), { enabled: signedIn })
   // chords the command menu shows, so they work from any page
   useHotkey('n p', () => actions.newProject?.(), { enabled: signedIn })

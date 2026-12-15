@@ -8,7 +8,7 @@
 // The rulebook, with good and bad examples for each rule, is docs/LEGAN-HARNESS-RULES.md.
 // Exceptions live in EXCEPTIONS below, each with a reason, an expiry date and who approved it (as in app/AGENTS.md).
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { basename, dirname, join, relative, sep } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const rootArg = process.argv.indexOf('--root')
@@ -136,11 +136,32 @@ rule('copy/no-em-dash', 'error', 'app/AGENTS.md: copy is short, sentence case, n
   }
 })
 
-const DEEP = /(?:from\s*|import\s*\(\s*|import\s+)['"]((?:\.\.?\/)+design-system\/(?:components|layout|overlays|icons|hooks|foundations|tokens)\/[^'"]*)['"]/g
+const DEEP = /(?:from\s*|import\s*\(\s*|import\s+)['"]((?:\.\.?\/)+design-system\/(?:components|layout|overlays|icons|hooks|foundations|tokens|provider)\/[^'"]*)['"]/g
 rule('ds/entry-only-imports', 'error', 'Pages import UI only from the design-system entry, so the entry stays the public API and the CSS cascade order holds.', report => {
   for (const f of pageCode) {
     const code = stripJsComments(read(f))
     for (const m of code.matchAll(DEEP)) report(f, lineAt(code, m.index), `deep import '${m[1]}'; import from '${m[1].slice(0, m[1].indexOf('design-system') + 'design-system'.length)}'`)
+  }
+})
+
+const REL_IMPORT = /(?:from\s*|import\s*\(\s*|import\s+)['"](\.[^'"]*)['"]/g
+rule('ds/no-app-imports', 'error', 'Design-system code is a self-contained atomic package and never imports app state, stores, shell or pages outside src/design-system/. Pass workspace data via DesignSystemProvider.', report => {
+  for (const f of dsCode.filter(f => !f.endsWith('.stories.jsx'))) {
+    const code = stripJsComments(read(f))
+    for (const m of code.matchAll(REL_IMPORT)) {
+      const target = resolve(dirname(f), m[1])
+      if (target !== DS && !under(target, DS)) report(f, lineAt(code, m.index), `design-system imports outside its boundary ('${m[1]}'); inject app data through DesignSystemProvider instead`)
+    }
+  }
+})
+
+const RAW_HEX = /#[0-9a-f]{3,8}\b/gi
+rule('ds/no-raw-hex-in-css', 'error', 'Design-system CSS consumes semantic tokens from tokens.css so Light and Dark themes work everywhere without hardcoded colors.', report => {
+  const tokensFile = join(DS, 'tokens', 'tokens.css')
+  for (const f of dsCss) {
+    if (f === tokensFile) continue
+    const text = stripCssComments(read(f)).replace(/url\([^)]*\)/g, m => ' '.repeat(m.length))
+    for (const m of text.matchAll(RAW_HEX)) report(f, lineAt(text, m.index), `raw hex color ${m[0]}; use a semantic token from tokens/tokens.css`)
   }
 })
 

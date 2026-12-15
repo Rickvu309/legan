@@ -1,44 +1,60 @@
-/* Legan design tokens: color, radius, shadow, hover and motion. Every other style reads these. */
+/* Legan Atomic Design Tokens
+ * Tier 1: Primitive scales (spacing, typography, radii, z-index, motion)
+ * Tier 2: Semantic roles (Light default + [data-theme="dark"] LCH Linear neutrals + Legan Green)
+ */
 :root {
-  --accent: #288164;
-  --accent-hover: #207056;
-  --selected: #DDEAE5;
-  --review: #44BC58;
-  --email: #43987C;
-  --ink: #0D1016;
-  --body: #2F2F31;
-  --muted: #5C5C5E;
-  --caption: #626467;
-  --heading: #1B1B1B;
-  --panel: #F9F9FA;
-  --shell: #EFEFF0;
-  --raised: #FFFFFF;
-  --rule: #E2E2E2;
-  --error: #F34E52;
-  --destructive: #8E2730;
-  --pending: #F0BF00;
-  --accent-tint: #ECF2EF;
-  --separator: #E8E8E8;
-  --status: #95A2B3;
-  --pressed: #ECECED;
-  --current: #E1E1E2;
-  --hover-raised: #F0F0F1;
-  --row-highlight: #F2F2F3;
-  /* hover overlays: translucent, so they always read darker than whatever surface they sit on */
-  --hover-row: rgba(13, 16, 22, .04);
-  --hover-control: rgba(13, 16, 22, .07);
-  --press: rgba(13, 16, 22, .1);
-  --destructive-hover: #7A2029;
-  --hairline: rgba(0, 0, 0, .09);
-  --field: #D3D3D3;
-  --r-menu: 12px;
-  --r-dialog: 21px;
+  /* ---- Tier 1: Primitive Scales ---- */
+  --font-sans: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 15px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --text-3xl: 32px;
+
+  --leading-tight: 1.23;
+  --leading-normal: 1.45;
+  --leading-relaxed: 1.6;
+
+  --weight-regular: 400;
+  --weight-normal: 450;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  --space-0: 0px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  --r-xs: 3px;
+  --r-sm: 4px;
+  --r-md: 6px;
   --r-item: 8px;
   --r-card: 10px;
   --r-panel: 12px;
-  --shadow-control: 0 3px 6px -2px rgba(0, 0, 0, .02), 0 1px 1px rgba(0, 0, 0, .04);
-  --shadow-menu: 0 0 0 .5px rgba(0, 0, 0, .12), 0 4px 16px -2px rgba(0, 0, 0, .10), 0 2px 4px rgba(0, 0, 0, .04);
-  --shadow-dialog: 0 0 0 .5px rgba(0, 0, 0, .1), 0 16px 48px -8px rgba(0, 0, 0, .18), 0 4px 12px rgba(0, 0, 0, .06);
+  --r-menu: 12px;
+  --r-dialog: 21px;
+  --r-pill: 9999px;
+
+  --z-base: 1;
+  --z-sticky: 10;
+  --z-dropdown: 50;
+  --z-popover: 60;
+  --z-modal: 70;
+  --z-toast: 80;
+  --z-tooltip: 90;
+
+  /* Motion curves & durations (Linear 2026 empirical scale) */
   --ease-out: cubic-bezier(.23, 1, .32, 1);
   --ease-quad-out: cubic-bezier(.25, .46, .45, .94);
   --ease-cubic-out: cubic-bezier(.215, .61, .355, 1);
@@ -49,6 +65,7 @@
   --ease-in-out: cubic-bezier(.77, 0, .175, 1);
   --ease-drawer: cubic-bezier(.32, .72, 0, 1);
   --ease-spring-gentle: cubic-bezier(.43, .07, .59, .94);
+
   --speed-highlight-in: 0s;
   --speed-highlight-out: 150ms;
   --duration-instant: 80ms;
@@ -57,4 +74,100 @@
   --duration-medium: 200ms;
   --duration-slow: 250ms;
   --duration-drawer: 320ms;
+
+  /* ---- Tier 2: Semantic Roles (Light Theme) ---- */
+  --accent: #288164;
+  --accent-hover: #207056;
+  --selected: #DDEAE5;
+  --accent-tint: #ECF2EF;
+  --on-accent: #FFFFFF;
+
+  --review: #44BC58;
+  --email: #43987C;
+  --pending: #F0BF00;
+  --error: #F34E52;
+  --destructive: #8E2730;
+  --destructive-hover: #7A2029;
+  --status: #95A2B3;
+
+  --ink: #0D1016;
+  --heading: #1B1B1B;
+  --body: #2F2F31;
+  --muted: #5C5C5E;
+  --caption: #626467;
+
+  --shell: #EFEFF0;
+  --panel: #F9F9FA;
+  --raised: #FFFFFF;
+
+  --rule: #E2E2E2;
+  --separator: #E8E8E8;
+  --field: #D3D3D3;
+  --hairline: rgba(0, 0, 0, .09);
+  --control-off: #CFCFD3;
+  --tree-line: #D4D4D7;
+  --scrim: rgba(13, 16, 22, .24);
+  --selection-bg: rgba(40, 129, 100, .2);
+
+  /* Hover & selection overlays: translucent, so they always contrast with any surface */
+  --hover-row: rgba(13, 16, 22, .04);
+  --hover-control: rgba(13, 16, 22, .07);
+  --press: rgba(13, 16, 22, .1);
+  --pressed: #ECECED;
+  --current: #E1E1E2;
+  --hover-raised: #F0F0F1;
+  --row-highlight: #F2F2F3;
+
+  --shadow-control: 0 3px 6px -2px rgba(0, 0, 0, .02), 0 1px 1px rgba(0, 0, 0, .04);
+  --shadow-menu: 0 0 0 .5px rgba(0, 0, 0, .12), 0 4px 16px -2px rgba(0, 0, 0, .10), 0 2px 4px rgba(0, 0, 0, .04);
+  --shadow-dialog: 0 0 0 .5px rgba(0, 0, 0, .1), 0 16px 48px -8px rgba(0, 0, 0, .18), 0 4px 12px rgba(0, 0, 0, .06);
+}
+
+/* ---- Tier 2: Semantic Roles (Dark Theme — Linear 2026 LCH neutrals + Legan Green) ---- */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --accent: #36A67F;
+  --accent-hover: #2E926F;
+  --selected: #16332A;
+  --accent-tint: #132822;
+  --on-accent: #FFFFFF;
+
+  --review: #4CC366;
+  --email: #4EB392;
+  --pending: #F2C94C;
+  --error: #F25C62;
+  --destructive: #C84550;
+  --destructive-hover: #DF5560;
+  --status: #8A96A8;
+
+  --ink: #F7F8F8;
+  --heading: #F7F8F8;
+  --body: #D0D6E0;
+  --muted: #8A8F98;
+  --caption: #767B84;
+
+  --shell: #08090A;
+  --panel: #101113;
+  --raised: #191B1F;
+
+  --rule: #23252A;
+  --separator: #1E2025;
+  --field: #2E3138;
+  --hairline: rgba(255, 255, 255, .08);
+  --control-off: #3E4149;
+  --tree-line: #2C2F36;
+  --scrim: rgba(0, 0, 0, .55);
+  --selection-bg: rgba(54, 166, 127, .28);
+
+  --hover-row: rgba(255, 255, 255, .045);
+  --hover-control: rgba(255, 255, 255, .08);
+  --press: rgba(255, 255, 255, .12);
+  --pressed: #22252B;
+  --current: #262930;
+  --hover-raised: #21242A;
+  --row-highlight: #16181D;
+
+  --shadow-control: 0 1px 2px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .03);
+  --shadow-menu: 0 0 0 .5px rgba(255, 255, 255, .1), 0 8px 28px -4px rgba(0, 0, 0, .55), 0 2px 6px rgba(0, 0, 0, .35);
+  --shadow-dialog: 0 0 0 .5px rgba(255, 255, 255, .1), 0 24px 64px -12px rgba(0, 0, 0, .7), 0 6px 16px rgba(0, 0, 0, .4);
 }

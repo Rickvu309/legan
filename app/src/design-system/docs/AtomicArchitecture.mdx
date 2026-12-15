@@ -1,0 +1,42 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Introduction/Atomic architecture" />
+
+# Atomic Design Architecture
+
+Legan is structured as a strict, standalone **5-tier Atomic Design System** with zero coupling to application state and full Light / Dark theme parity (switch themes anytime using the **Theme** toggle in Storybook's top toolbar).
+
+## Dependency Flow (Strict Unidirectional)
+
+Every layer may only import from layers below it. `src/design-system/` has **zero** imports from `src/lib/`, `src/pages/`, `src/shell/`, or `src/data/`, enforced by the `ds/no-app-imports` harness rule.
+
+```
+Tokens (3 tiers: Primitives → Semantic Light/Dark → Motion)
+  ↓
+Atoms (Text, Stack, Inline, Divider, Icon, Button, IconButton, Input, Textarea, Checkbox, Toggle, Badge, Chip, Kbd, Avatar, StatusIcon, PriorityIcon, ProgressRing, Sparkline, Spinner, Skeleton, LeganLogo)
+  ↓
+Molecules (Field, PrefixInput, Select, SplitButton, ButtonGroup, Tabs, SegmentedControl, HealthBadge, MentionChip, RelationChip, ResourceLink, CodeBlock, Banner, Callout, Collapse, Tooltip, Popover, HoverCard, EmptyState)
+  ↓
+Organisms (Composer, FilterBar, Menu, ContextMenu, CommandMenu, Dialog, DisplayPopover, SelectionBar, ShortcutSheet, DatePicker, Board, DataTable, PropertyList, ActivityTimeline, SettingsList, DocumentCard, DiffView, WorkSession, Timeline)
+  ↓
+Templates & Pages (Panel, Crumbs, Sidebar, Rail, 22 real Linear-faithful App Pages)
+```
+
+## 1. Three-Tier Token Architecture (`tokens/tokens.css`)
+
+- **Tier 1, Primitive Scales:** 4px spacing grid (`--space-0` through `--space-12`), typography scale (`--text-2xs` through `--text-3xl`, `--leading-*`, `--weight-*`, `--font-sans`/`--font-mono`), radius scale (`--r-xs` through `--r-pill`), z-index layers (`--z-base` through `--z-tooltip`), and Linear's empirical motion scale (`--speed-highlight-in: 0s`, `--speed-highlight-out: 150ms`, `--duration-*`, `--ease-*`).
+- **Tier 2, Semantic Roles (Light + `[data-theme="dark"]`):** Surface triad (`--shell`, `--panel`, `--raised`), text roles (`--heading`, `--body`, `--muted`, `--caption`, `--on-accent`), lines (`--rule`, `--separator`, `--field`, `--hairline`, `--control-off`, `--tree-line`), translucent hover overlays (`--hover-row`, `--hover-control`, `--press`), and Legan Green brand & signal roles (`--accent`, `--accent-hover`, `--selected`, `--accent-tint`).
+- **Zero raw hex colors in components:** Enforced by the `ds/no-raw-hex-in-css` harness rule so every component works identically in Light and Dark mode.
+
+## 2. Standalone Context Provider (`DesignSystemProvider`)
+
+Atoms that optionally resolve entity IDs (`Avatar`, `AvatarStack`, `usePerson`, `LabelChip`) read from `<DesignSystemProvider people={...} agent={...} labels={...} theme="light|dark">`, never from the app store. Any component can also receive `person` or `label` objects directly without a provider.
+
+## 3. Automated Atomic Enforcement (`npm run check:harness`)
+
+16 static lint rules + 247 headless Chromium story and Linear parity checks enforce:
+- **Zero app-layer imports inside `src/design-system/`** (`ds/no-app-imports`)
+- **Zero raw hex colors in design-system component CSS** (`ds/no-raw-hex-in-css`)
+- **Entry-only imports from pages** (`ds/entry-only-imports`)
+- **Complete part trios & index exports** (`ds/complete-part-trio`, `ds/exported-from-index`)
+- **Translucent hover overlays, keyboard-only focus rings, at-or-under 350ms motion cap, and 3-rule brand adaptation** (Legan logo, Work, Legan Green).

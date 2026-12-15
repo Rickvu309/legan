@@ -283,7 +283,7 @@ export function Person({ params }) {
             </span>
           </div>
           <div className="ofact"><span className="k">Joined</span><span>{info.joined || 'Oct 2026'}</span></div>
-          <div className="ofact"><span className="k">Reports to</span><span>{manager ? <a href={'#/person/' + manager.id}>{manager.name}</a> : '—'}</span></div>
+          <div className="ofact"><span className="k">Reports to</span><span>{manager ? <a href={'#/person/' + manager.id}>{manager.name}</a> : 'None'}</span></div>
           <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 27, marginBottom: 9 }}>Teams</div>
           {mine.length === 0 && <div style={{ fontSize: 13, color: 'var(--muted)' }}>Not in any team.</div>}
           {mine.map(t => (

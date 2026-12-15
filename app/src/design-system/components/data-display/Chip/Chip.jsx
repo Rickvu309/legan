@@ -1,6 +1,6 @@
 import { forwardRef } from 'react'
 import { Icon } from '../../../icons/Icon.jsx'
-import { useStore } from '../../../../lib/store.js'
+import { useDesignSystem } from '../../../provider/DesignSystemProvider.jsx'
 import './Chip.css'
 
 export const Chip = forwardRef(function Chip({ dot, icon, children, as = 'span', className = '', ...rest }, ref) {
@@ -14,8 +14,9 @@ export const Chip = forwardRef(function Chip({ dot, icon, children, as = 'span',
   )
 })
 
-export function LabelChip({ id }) {
-  const label = useStore(s => s.labels).find(l => l.id === id)
+export function LabelChip({ id, label: direct }) {
+  const { labels } = useDesignSystem()
+  const label = direct || labels.find(l => l.id === id)
   if (!label) return null
   return <Chip dot={label.color}>{label.name}</Chip>
 }

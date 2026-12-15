@@ -28,7 +28,7 @@ Run these from `app/` before committing or deploying:
 ```sh
 npm run check:tokens   # every CSS custom property used is defined in tokens.css
 npm run check:icons    # one SVG drawing per icon name
-npm run check:harness  # 14 static brand, CSS, architecture and Storybook lint rules
+npm run check:harness  # 16 static brand, CSS, atomic architecture and Storybook lint rules
 npm run check:parity   # headless Chromium render, play tests and Linear parity checks
 ```
 
@@ -38,15 +38,17 @@ npm run check:parity   # headless Chromium render, play tests and Linear parity 
 2. **`brand/no-workbench-copy`**: blocks `"Workbench"` in visible UI text (must be `"Work"`).
 3. **`copy/no-em-dash`**: keeps interface copy short and free of em dashes.
 4. **`ds/entry-only-imports`**: pages import UI only from `src/design-system`, never internal subfolders.
-5. **`ds/complete-part-trio`**: every design system part ships with implementation, styles and Storybook stories.
-6. **`ds/exported-from-index`**: every part is re-exported from `src/design-system/index.js`.
-7. **`ds/glossary-names`**: prevents deprecated pre-glossary component and hover token names.
-8. **`css/no-raw-hover-color`**: hover and active styles use translucent overlay tokens (`--hover-row`, `--hover-control`, `--press`).
-9. **`css/no-bare-focus-outline`**: focus rings appear only under `[data-focus=key]` or `:focus-visible`.
-10. **`css/motion-duration-cap`**: interactive transitions stay at or under `350ms`.
-11. **`css/no-global-class-collision`**: reserves shared class names (`.btn`, `.row`, `.side`, `.panel`, `.menu`, `.dialog`).
-12. **`icons/valid-icon-references`**: verifies every `<Icon name="..." />` exists in `icons.js`.
-13. **`stories/csf3-structure`**: every component story file exports a `Playground` story.
-14. **`stories/accessible-queries`**: Storybook `play` tests query by accessible role, label or text instead of `.querySelector`.
+5. **`ds/no-app-imports`**: `src/design-system/` is standalone and never imports app stores, shell or pages; workspace data enters through `DesignSystemProvider`.
+6. **`ds/no-raw-hex-in-css`**: design-system CSS outside `tokens/tokens.css` uses semantic tokens only, keeping Light and Dark mode intact.
+7. **`ds/complete-part-trio`**: every design system part ships with implementation, styles and Storybook stories.
+8. **`ds/exported-from-index`**: every part is re-exported from `src/design-system/index.js`.
+9. **`ds/glossary-names`**: prevents deprecated pre-glossary component and hover token names.
+10. **`css/no-raw-hover-color`**: hover and active styles use translucent overlay tokens (`--hover-row`, `--hover-control`, `--press`).
+11. **`css/no-bare-focus-outline`**: focus rings appear only under `[data-focus=key]` or `:focus-visible`.
+12. **`css/motion-duration-cap`**: interactive transitions stay at or under `350ms`.
+13. **`css/no-global-class-collision`**: reserves shared class names (`.btn`, `.row`, `.side`, `.panel`, `.menu`, `.dialog`).
+14. **`icons/valid-icon-references`**: verifies every `<Icon name="..." />` exists in `icons.js`.
+15. **`stories/csf3-structure`**: every component story file exports a `Playground` story.
+16. **`stories/accessible-queries`**: Storybook `play` tests query by accessible role, label or text instead of `.querySelector`.
 
 Full specs and architecture blueprints live in the repository's `docs/` folder.

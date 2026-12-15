@@ -141,6 +141,7 @@ function Body({ section, id, query }) {
     case 'billing': return id === 'plan' ? <PlanDetails /> : <Billing />
     case 'security': return <Security />
     case 'audit': return <AuditLog query={query} />
+    case 'projects': return id === 'statuses' ? <FeaturePage id="project-statuses" /> : id === 'updates' ? <FeaturePage id="project-updates" /> : <FeaturePage id="project-statuses" />
     default:
       if (FEATURES[section]) return <FeaturePage id={section} />
       return (

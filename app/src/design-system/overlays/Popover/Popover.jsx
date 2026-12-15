@@ -53,8 +53,8 @@ export function Popover({ anchor, onClose, align, side, gap, width, className = 
     }
     const key = e => { if (e.key === 'Escape') { e.stopPropagation(); onClose?.() } }
     document.addEventListener('mousedown', down, true)
-    document.addEventListener('keydown', key, true)
-    return () => { document.removeEventListener('mousedown', down, true); document.removeEventListener('keydown', key, true) }
+    window.addEventListener('keydown', key, true)
+    return () => { document.removeEventListener('mousedown', down, true); window.removeEventListener('keydown', key, true) }
   }, [anchor, onClose])
   return createPortal(
     <div ref={ref} className={'popover ' + className} style={{ ...pos, width, ...style }} role="dialog" data-instant={instant || undefined}>{children}</div>,

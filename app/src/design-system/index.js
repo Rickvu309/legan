@@ -6,9 +6,17 @@ import './foundations/motion.css'
 import './layout/List/List.css'
 import './components/forms/Input/Input.css'
 
+// Provider (decouples design system from app state; supports Light/Dark theme)
+export { DesignSystemProvider, useDesignSystem } from './provider/DesignSystemProvider.jsx'
+
 // Icons
 export { Icon, registerIcons } from './icons/Icon.jsx'
 export { icons } from './icons/icons.js'
+
+// Components — primitives (Atoms)
+export { Text } from './components/primitives/Text/Text.jsx'
+export { Stack, Inline } from './components/primitives/Stack/Stack.jsx'
+export { Divider } from './components/primitives/Divider/Divider.jsx'
 
 // Components — actions
 export { Button } from './components/actions/Button/Button.jsx'
@@ -17,6 +25,8 @@ export { SplitButton } from './components/actions/SplitButton/SplitButton.jsx'
 export { ButtonGroup } from './components/actions/ButtonGroup/ButtonGroup.jsx'
 
 // Components — forms
+export { Input, Textarea } from './components/forms/Input/Input.jsx'
+export { Field } from './components/forms/Field/Field.jsx'
 export { Toggle } from './components/forms/Toggle/Toggle.jsx'
 export { Checkbox } from './components/forms/Checkbox/Checkbox.jsx'
 export { Select } from './components/forms/Select/Select.jsx'
@@ -48,6 +58,7 @@ export { Collapse } from './components/disclosure/Collapse/Collapse.jsx'
 export { EmptyState, EmptyChord } from './components/feedback/EmptyState/EmptyState.jsx'
 export { EmptyIllustration, EMPTY_ILLUSTRATIONS } from './components/feedback/EmptyState/EmptyIllustrations.jsx'
 export { Skeleton, SkeletonRow, SkeletonCard } from './components/feedback/Skeleton/Skeleton.jsx'
+export { Spinner } from './components/feedback/Spinner/Spinner.jsx'
 export { Banner } from './components/feedback/Banner/Banner.jsx'
 export { Callout } from './components/feedback/Callout/Callout.jsx'
 
@@ -75,6 +86,7 @@ export { ContextMenu } from './overlays/ContextMenu/ContextMenu.jsx'
 export { Dialog } from './overlays/Dialog/Dialog.jsx'
 export { OverlayHost, openDialog, closeDialog, toast, useOverlay } from './overlays/OverlayHost/OverlayHost.jsx'
 export { Tooltip } from './overlays/Tooltip/Tooltip.jsx'
+export { HoverCard } from './overlays/HoverCard/HoverCard.jsx'
 export { CommandMenu, CommandShortcut } from './overlays/CommandMenu/CommandMenu.jsx'
 export { ShortcutSheet } from './overlays/ShortcutSheet/ShortcutSheet.jsx'
 export { DisplayPopover } from './overlays/DisplayPopover/DisplayPopover.jsx'

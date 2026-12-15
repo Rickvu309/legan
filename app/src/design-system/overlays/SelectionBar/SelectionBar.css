@@ -5,7 +5,7 @@
 .selbar-count { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 4px 0 10px; margin-right: 2px; border-radius: 8px; font-size: 12px; font-weight: 500; color: var(--heading); white-space: nowrap; box-shadow: inset 0 0 0 1px var(--field); border: 0; font-variant-numeric: tabular-nums; }
 .selbar-clear { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 5px; color: var(--muted); transition: background .12s, color .12s; }
 .selbar-clear:hover { background: var(--hover-control); color: var(--heading); }
-.selbar-div { width: 1px; height: 20px; margin: 0 6px; background: var(--separator); flex: none; }
+.div-vertical.selbar-div { align-self: auto; height: 20px; margin: 0 6px; }
 .selbar-actions { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .selbar-act { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: 8px; font-size: 12px; font-weight: 500; color: var(--body); white-space: nowrap; transition: background .12s, color .12s; }
 .selbar-act:hover { background: var(--hover-control); color: var(--heading); }

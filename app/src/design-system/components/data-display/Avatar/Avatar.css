@@ -1,2 +1,2 @@
-.avatar { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; font-weight: 500; flex: none; letter-spacing: 0; user-select: none; }
-.avatar.ws { border-radius: 6px; background: var(--ink); }
+.avatar { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--on-accent); font-weight: 500; flex: none; letter-spacing: 0; user-select: none; }
+.avatar.ws { border-radius: 6px; background: var(--ink); color: var(--panel); }

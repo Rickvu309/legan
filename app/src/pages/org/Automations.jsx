@@ -181,7 +181,7 @@ export function Automations() {
                     <span className="cell">{a.trigger}</span>
                     <span className="cell"><Who id={a.owner} /></span>
                     <span className="num">{a.runs}</span>
-                    <span className={'num' + (a.lastRun && a.lastRun !== '—' ? '' : ' never')}>{a.lastRun && a.lastRun !== '—' ? a.lastRun : 'Never'}</span>
+                    <span className={'num' + (a.lastRun && a.lastRun !== 'Never' ? '' : ' never')}>{a.lastRun || 'Never'}</span>
                     <span className="orow-actions" onClick={e => e.stopPropagation()}><AutoMenuButton a={a} /></span>
                   </div>
                 ))}
@@ -401,7 +401,7 @@ export function AutomationForm({ query }) {
       const existing = new Set(state.automations.map(a => a.id))
       let id = slug(fields.name), n = 2
       while (existing.has(id)) id = slug(fields.name) + '-' + n++
-      insert('automations', { id, owner: state.session.me, description: fields.instructions.length > 70 ? fields.instructions.slice(0, 67).trimEnd() + '…' : fields.instructions, runs: 0, lastRun: '—', nextRun: f.next, paused: false, rulesSince: null, ...fields })
+      insert('automations', { id, owner: state.session.me, description: fields.instructions.length > 70 ? fields.instructions.slice(0, 67).trimEnd() + '…' : fields.instructions, runs: 0, lastRun: 'Never', nextRun: f.next, paused: false, rulesSince: null, ...fields })
       update(s => ({ automationRuns: { ...s.automationRuns, [id]: [] } }))
       toast(`Created “${fields.name}”`)
       navigate('/automation/' + id)

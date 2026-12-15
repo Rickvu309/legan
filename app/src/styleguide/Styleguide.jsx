@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import {
   ActivityItem, ActivityTimeline, ApprovalCard, Avatar, AvatarStack, Badge, Banner, Board, BoardCard, BoardColumn, BoardHiddenRail,
   Button, ButtonGroup, Callout, Checkbox, Chip, CodeBlock, Collapse, CommandMenu, Composer, ContextMenu, DataTable, DatePicker, Dialog,
-  DiffView, DisplayPopover, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, FilterBar, GroupHead, HealthBadge, Icon, IconButton,
-  InlineCode, Kbd, LabelChip, LeganLogo, MentionChip, Menu, MilestoneMarker, PrefixInput, PriorityIcon, ProgressRing, PropertyList,
+  DiffView, DisplayPopover, Divider, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, Field, FilterBar, GroupHead, HealthBadge, HoverCard, Icon, IconButton,
+  Inline, InlineCode, Input, Kbd, LabelChip, LeganLogo, MentionChip, Menu, MilestoneMarker, PrefixInput, PriorityIcon, ProgressRing, PropertyList,
   PropertyRow, PropertySection, RelationChip, ResourceLink, RunStep, SegmentedControl, Select, SelectionBar, SettingsCard, SettingsRow,
-  SettingsSection, ShortcutSheet, Skeleton, SkeletonRow, Sparkline, SplitButton, StatusIcon, Tabs, Timeline, TimelineBar, TimelineRow,
+  SettingsSection, ShortcutSheet, Skeleton, SkeletonRow, Sparkline, Spinner, SplitButton, Stack, StatusIcon, Tabs, Text, Textarea, Timeline, TimelineBar, TimelineRow,
   Toggle, Tooltip, WorkSessionItem, WorkspaceAvatar, icons, openDialog, priorityLabel, statusLabel, toast, usePopover, STATUSES, PRIORITIES,
 } from '../design-system'
 import { COLORS, ColorGroup, TypeScale, SpacingTable, Radii, Shadows, Easings, IconGrid } from '../design-system/docs/Specimens.jsx'
@@ -13,7 +13,7 @@ import './styleguide.css'
 
 const SECTIONS = [
   ['foundations', 'Foundations', [['color', 'Color'], ['type', 'Typography'], ['layout', 'Layout and spacing'], ['shape', 'Radius and elevation'], ['motion', 'Motion'], ['icons', 'Icons']]],
-  ['components', 'Components', [['buttons', 'Buttons and groups'], ['fields', 'Fields, select and composer'], ['chips', 'Tabs, chips and badges'], ['identity', 'Avatars and mark'], ['status', 'Status, priority and health'], ['code', 'Code, mentions and links'], ['menus', 'Menus, filters and pickers'], ['dialogs', 'Dialogs, commands and bars'], ['lists', 'Lists, boards and tables'], ['work', 'Work, diff and timeline'], ['empty', 'Empty states and feedback']]],
+  ['components', 'Components', [['atoms', 'Atoms and primitives'], ['buttons', 'Buttons and groups'], ['fields', 'Fields, select and composer'], ['chips', 'Tabs, chips and badges'], ['identity', 'Avatars and mark'], ['status', 'Status, priority and health'], ['code', 'Code, mentions and links'], ['menus', 'Menus, filters and pickers'], ['dialogs', 'Dialogs, commands and bars'], ['lists', 'Lists, boards and tables'], ['work', 'Work, diff and timeline'], ['empty', 'Empty states and feedback']]],
   ['pages', 'Pages', [['pages', 'Real pages']]],
 ]
 
@@ -94,7 +94,12 @@ export function Styleguide() {
   const [model, setModel] = useState('sonnet')
   const [cmdOpen, setCmdOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
   const body = useRef(null)
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+  }, [theme])
 
   useEffect(() => {
     const els = [...body.current.querySelectorAll('.sg-section')]
@@ -124,6 +129,7 @@ export function Styleguide() {
         <header className="panel-head">
           <div className="panel-title">Design system</div>
           <div className="spacer" />
+          <SegmentedControl label="Theme" options={[{ id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]} value={theme} onChange={setTheme} />
           <a className="btn ghost md" href="?in#/issues"><Icon name="arrowRight" />Open the app</a>
         </header>
         <div className="panel-body sg-body" ref={body}>
@@ -161,6 +167,22 @@ export function Styleguide() {
             <Card><IconGrid /></Card>
           </Section>
 
+          <Section id="atoms" title="Atoms and primitives" text="Foundational typography, 4px spacing layout primitives, dividers and loading indicators.">
+            <div className="sg-grid">
+              <Card title="Text scale"><Stack gap={2}>
+                <Text variant="heading">Heading text</Text>
+                <Text variant="body">Primary body copy at 13px with optical line height.</Text>
+                <Text variant="muted">Muted metadata and secondary helper copy.</Text>
+                <Inline gap={3}><Text variant="caption">Caption 12px</Text><Text variant="mono">MKT-92</Text><Text variant="body" tone="accent" weight="medium">Legan Green</Text></Inline>
+              </Stack></Card>
+              <Card title="Stack, Inline, Divider and Spinner"><Stack gap={3}>
+                <Inline gap={2}><Badge tone="accent">Atom</Badge><Divider orientation="vertical" style={{ height: 14 }} /><Text variant="muted">Strict 4px grid</Text><Divider orientation="vertical" style={{ height: 14 }} /><Spinner size={14} label="Syncing" /><Text variant="caption">Syncing…</Text></Inline>
+                <Divider label="or" />
+                <Inline gap={2}><Spinner size={12} /><Spinner size={14} tone="accent" /><Spinner size={18} tone="heading" /></Inline>
+              </Stack></Card>
+            </div>
+          </Section>
+
           <Section id="buttons" title="Buttons and groups" text="Pills at 28px. Press scales to .97; an open menu keeps its button in the hover state.">
             <div className="sg-grid">
               <Card title="Kinds"><div className="sg-row"><Button kind="primary">Create issue</Button><Button>Share</Button><Button kind="ghost" icon="plus">New issue</Button><Button kind="danger">Delete</Button><Button disabled>Disabled</Button></div></Card>
@@ -175,13 +197,19 @@ export function Styleguide() {
 
           <Section id="fields" title="Fields, select and composer">
             <div className="sg-grid">
-              <Card title="Inputs and prefix fields"><div className="sg-stack"><input className="input" placeholder="Issue title" /><PrefixInput prefix="legan.app/" defaultValue="minhcorp" /><PrefixInput icon="search" placeholder="Filter by name…" clearable /><input className="input error" defaultValue="lan@" aria-invalid="true" /></div></Card>
+              <Card title="Inputs, Field and prefix fields"><Stack gap={3}>
+                <Field label="Issue title" description="Keep it short and actionable" required><Input placeholder="Draft Q1 launch email" /></Field>
+                <PrefixInput prefix="legan.app/" defaultValue="minhcorp" />
+                <PrefixInput icon="search" placeholder="Filter by name…" clearable />
+                <Field label="Work email" error="Enter a valid email address"><Input invalid defaultValue="lan@" /></Field>
+                <Textarea rows={2} placeholder="Add a short description…" />
+              </Stack></Card>
               <Card title="Select, toggle and checkbox"><div className="sg-stack">
                 <div className="sg-row"><Select value={model} onChange={setModel} options={[{ value: 'sonnet', label: 'Legan Fast' }, { value: 'opus', label: 'Legan Deep' }]} /><Toggle checked={toggle} onChange={setToggle} label="Notifications" /><Checkbox checked={check} onChange={setCheck} label="Select" /></div>
                 <span className="sg-note">Space toggles them; keyboard changes skip animation.</span>
               </div></Card>
             </div>
-            <Card title="Composer"><Composer variant="prompt" placeholder="What would you like to work on?" modes={[{ id: 'chat', label: 'Chat', icon: 'comment' }, { id: 'code', label: 'Work', icon: 'work' }]} mode="chat" onSubmit={t => toast('Sent: ' + t)} /></Card>
+            <Card title="Composer"><Composer variant="prompt" placeholder="What would you like to work on?" modes={[{ id: 'chat', label: 'Chat', icon: 'agent' }, { id: 'code', label: 'Work', icon: 'railWorkbench' }]} mode="chat" onSubmit={t => toast('Sent: ' + t)} /></Card>
           </Section>
 
           <Section id="chips" title="Tabs, chips and badges">
@@ -212,7 +240,7 @@ export function Styleguide() {
             <div className="sg-grid">
               <Card title="Mentions and resource links"><div className="sg-stack">
                 <div className="sg-row"><MentionChip kind="person" label="Lan Nguyen" avatarId="ln" /><MentionChip kind="issue" label="MKT-1" /><MentionChip kind="project" label="Q1 launch" /><InlineCode>--accent</InlineCode></div>
-                <div className="sg-row"><ResourceLink title="PR #3545" subtitle="Merged" icon="branch" tone="review" /><ResourceLink title="Launch brief" subtitle="Document" icon="documents" /></div>
+                <div className="sg-row"><ResourceLink title="PR #3545" subtitle="Merged" icon="railReviews" tone="review" /><ResourceLink title="Launch brief" subtitle="Document" icon="documents" /></div>
               </div></Card>
               <Card title="Code block"><CodeBlock language="jsx" code={'import { Button, CommandMenu } from \'../../design-system\''} /></Card>
             </div>
@@ -220,11 +248,14 @@ export function Styleguide() {
 
           <Section id="menus" title="Menus, filters and pickers" text="Anchored to the trigger with a 4px gap, 32px rows, type to filter, arrows and Enter, Esc closes.">
             <div className="sg-grid">
-              <Card title="Menu and context menu"><div className="sg-row">
+              <Card title="Menu, context menu and hover card"><div className="sg-row">
                 <MenuDemo />
                 <ContextMenu items={[{ id: 'copy', label: 'Copy link', icon: 'link', shortcut: '⌘ L', onSelect: () => toast('Copied') }, { id: 'del', label: 'Delete', icon: 'trash', danger: true }]}>
                   <Button kind="secondary">Right-click me</Button>
                 </ContextMenu>
+                <HoverCard content={<Stack gap={1}><Inline gap={2}><StatusIcon status="in-review" /><Text variant="mono">MKT-1</Text></Inline><Text variant="body" weight="medium">Draft the Q1 launch email</Text><Text variant="caption">Assigned to Lan Nguyen</Text></Stack>}>
+                  <Button kind="ghost">Hover for peek</Button>
+                </HoverCard>
               </div></Card>
               <Card title="Filter bar"><FilterBar filters={[{ id: 'st:ip', field: 'Status', operator: 'is', value: 'In Progress' }]} availableFilters={[{ id: 'priority', label: 'Priority', icon: 'priorityHigh', defaultValue: 'High' }]} onAdd={() => toast('Filter added')} onRemove={() => toast('Filter removed')} onToggleOperator={() => toast('Operator toggled')} onClear={() => toast('Cleared')} /></Card>
               <Card title="Date picker"><DatePicker inline value={null} onChange={() => toast('Date picked')} /></Card>

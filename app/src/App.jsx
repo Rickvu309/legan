@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useRoute, match, navigate } from './lib/router.js'
 import { useStore } from './lib/store.js'
-import { OverlayHost, EmptyState, Button, Panel } from './design-system'
+import { DesignSystemProvider, OverlayHost, EmptyState, Button, Panel } from './design-system'
 import { Rail, HomeSidebar } from './shell/Shell.jsx'
 import { Auth } from './auth/Auth.jsx'
 import { actions } from './shell/actions.js'
@@ -34,6 +34,11 @@ function NotFound() {
 
 export function App() {
   const signedIn = useStore(s => s.session.signedIn)
+  const people = useStore(s => s.people)
+  const agent = useStore(s => s.agent)
+  const labels = useStore(s => s.labels)
+  const themePref = useStore(s => s.settings?.preferences?.theme)
+  const theme = themePref === 'Dark' ? 'dark' : themePref === 'Light' ? 'light' : undefined
   const { path, query } = useRoute()
   const isAuth = path.startsWith('/auth') || path === '/login' || path === '/signup'
   const isSystem = path === '/design-system'
@@ -44,23 +49,27 @@ export function App() {
     if (signedIn && (isAuth || path === '/')) navigate('/issues', { replace: true })
   }, [signedIn, isAuth, isSystem, path])
 
-  if (isSystem) return <OverlayHost><Styleguide /></OverlayHost>
-  if (!signedIn || isAuth) return <OverlayHost><Auth /></OverlayHost>
+  const wrap = node => (
+    <DesignSystemProvider people={people} agent={agent} labels={labels} theme={theme}>
+      <OverlayHost>{node}</OverlayHost>
+    </DesignSystemProvider>
+  )
+
+  if (isSystem) return wrap(<Styleguide />)
+  if (!signedIn || isAuth) return wrap(<Auth />)
 
   const hit = resolve(path)
   const Component = hit?.route.Component || actions.NotFound || NotFound
   const layout = hit?.route.layout || 'home'
   const area = hit?.route.area || 'home'
   const page = <Component params={hit?.params || {}} query={query} path={path} />
-  return (
-    <OverlayHost>
-      {layout === 'bare' ? page : (
-        <div className="app">
-          <Rail area={area} />
-          {layout === 'home' && <HomeSidebar />}
-          {page}
-        </div>
-      )}
-    </OverlayHost>
+  return wrap(
+    layout === 'bare' ? page : (
+      <div className="app">
+        <Rail area={area} />
+        {layout === 'home' && <HomeSidebar />}
+        {page}
+      </div>
+    )
   )
 }

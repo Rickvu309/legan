@@ -1,6 +1,6 @@
 /* The app rail (48px icon column). */
 .rail { width: 48px; flex: none; display: flex; flex-direction: column; align-items: center; padding-top: 18px; position: relative; }
-.rail-ws { width: 24px; height: 24px; border-radius: 6px; background: var(--ink); color: #fff; font-size: 10px; display: flex; align-items: center; justify-content: center; margin-bottom: 16.5px; }
+.rail-ws { width: 24px; height: 24px; border-radius: 6px; background: var(--ink); color: var(--panel); font-size: 10px; display: flex; align-items: center; justify-content: center; margin-bottom: 16.5px; }
 .rail-item { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: var(--muted); margin-bottom: 6px; position: relative; transition: transform .16s var(--ease-out); }
 .rail-item:hover { background: var(--hover-control); color: var(--heading); }
 .rail-item[aria-current=page] { background: var(--current); color: var(--body); }

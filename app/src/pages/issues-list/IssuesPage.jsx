@@ -242,7 +242,8 @@ export function IssuesPage({ mode, params, query }) {
   useHotkey('a', keyMenu('assignee'), { enabled: live })
   useHotkey('l', keyMenu('labels'), { enabled: live })
   useHotkey('d', keyMenu('due'), { enabled: live })
-  useHotkey('p', e => keyMenu(e?.shiftKey ? 'project' : 'priority')(), { enabled: live })
+  useHotkey('p', keyMenu('priority'), { enabled: live })
+  useHotkey('shift+p', keyMenu('project'), { enabled: live })
   useHotkey('f', () => setPop('filter'))
   useHotkey('alt+f', () => { const id = targetId(); if (id && live) toggleFav(selIds.length ? selIds : [id]) })
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../../icons/Icon.jsx'
+import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 import { Kbd } from '../../components/data-display/Kbd/Kbd.jsx'
 import { useInstant } from '../modality.js'
 import './ShortcutSheet.css'
@@ -54,7 +55,7 @@ export function ShortcutSheet({ open, onClose, title = 'Keyboard shortcuts', gro
       role="dialog" aria-modal={inline ? undefined : 'true'} aria-label={title}>
       <div className="shsheet-head">
         <h2 className="shsheet-title">{title}</h2>
-        {!inline && <button className="icon-btn sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>}
+        {!inline && <IconButton icon="close" size="sm" label="Close" onClick={onClose} />}
       </div>
       {searchable && (
         <label className="shsheet-search">

@@ -19,14 +19,14 @@ function norm(e) {
 
 addEventListener('keydown', e => {
   if (e.defaultPrevented) return
-  const typing = e.target.closest?.('input,textarea,[contenteditable=true],select')
+  const typing = e.target instanceof Element ? e.target.closest('input,textarea,[contenteditable=true],select') : null
   const modal = document.querySelector('.scrim, .popover, [role="dialog"][aria-modal="true"]')
   const k = norm(e)
   const seq = pending && Date.now() - pendingAt < 1200 ? pending + ' ' + k : null
   const list = [...handlers].reverse()
   for (const h of list) {
     if (typing && !h.allowInInput) continue
-    if (modal && !h.inOverlay && !modal.contains(e.target) && h.global !== true) continue
+    if (modal && !h.inOverlay && !(e.target instanceof Node && modal.contains(e.target)) && h.global !== true) continue
     if (h.keys.includes(seq) || h.keys.includes(k)) {
       e.preventDefault(); pending = null; h.run(e); return
     }
