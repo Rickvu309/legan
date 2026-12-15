@@ -43,7 +43,7 @@ export function Overview() {
           <a className="s-stat" href="#/settings/members">
             <div className="k"><Icon name="members" />Members</div>
             <div className="n">{people.length}</div>
-            <div className="d">{admins} admin<span className="dot">·</span>{open} seat{open === 1 ? '' : 's'} open</div>
+            <div className="d">{admins} admin · {open} seat{open === 1 ? '' : 's'} open</div>
           </a>
           <a className="s-stat" href="#/settings/teams">
             <div className="k"><Icon name="teams" />Teams</div>

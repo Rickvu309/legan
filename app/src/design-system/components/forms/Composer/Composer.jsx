@@ -19,7 +19,17 @@ export function Composer({
   const [ownMode, setOwnMode] = useState(mode ?? modes?.[0]?.id)
   const currentMode = mode ?? ownMode
   const area = useRef(null)
+  const modesRef = useRef(null)
+  const modesMounted = useRef(false)
+  const [modeThumb, setModeThumb] = useState(null)
   const minRows = rows ?? (variant === 'comment' ? 1 : 2)
+
+  useLayoutEffect(() => {
+    const active = modesRef.current?.querySelector('[aria-checked=true]')
+    if (!active) { setModeThumb(null); return }
+    setModeThumb({ x: active.offsetLeft, w: active.offsetWidth, animate: modesMounted.current })
+    modesMounted.current = true
+  }, [currentMode, modes?.length])
 
   // grow with the text, up to 12 lines, then scroll
   useLayoutEffect(() => {
@@ -41,7 +51,14 @@ export function Composer({
   return (
     <div className={`composer ${variant} ${className}`} data-disabled={disabled || undefined}>
       {modes?.length > 0 && (
-        <div className="composer-modes" role="radiogroup" aria-label="Mode">
+        <div ref={modesRef} className="composer-modes" role="radiogroup" aria-label="Mode">
+          {modeThumb && (
+            <span
+              aria-hidden="true"
+              className={'composer-mode-thumb' + (modeThumb.animate ? ' moving' : '')}
+              style={{ transform: `translateX(${modeThumb.x}px)`, width: modeThumb.w }}
+            />
+          )}
           {modes.map(m => (
             <button key={m.id} type="button" role="radio" aria-checked={m.id === currentMode}
               className="composer-mode" disabled={disabled} onClick={() => pickMode(m.id)}>

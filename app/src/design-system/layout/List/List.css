@@ -1,8 +1,8 @@
 /* List rows and group heads: <div className="group-head">, <div className="row"> with .id, .title, .date */
 .group-head { display: flex; align-items: center; gap: 8px; height: 36px; margin: 0 8px; padding: 0 14px 0 12px; background: var(--shell); border-radius: 8px; font-size: 13px; color: var(--heading); }
 .group-head .count { color: var(--caption); }
-.row { display: flex; align-items: center; gap: 10px; height: 44px; margin: 0 8px; padding: 0 20px 0 36px; border-radius: 8px; font-size: 13px; cursor: default; position: relative; }
-.row:hover { background: var(--row-highlight); }
+.row { display: flex; align-items: center; gap: 10px; height: 44px; margin: 0 8px; padding: 0 20px 0 36px; border-radius: 8px; font-size: 13px; cursor: default; position: relative; transition: background var(--speed-highlight-out) var(--ease-quad-out); }
+.row:hover { background: var(--row-highlight); transition-duration: var(--speed-highlight-in); }
 .row.selected { background: var(--selected); }
 .row.selected:hover { background: color-mix(in srgb, var(--selected), #0D1016 3%); }
 .row .id { color: var(--muted); width: 66px; flex: none; }

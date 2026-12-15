@@ -1,5 +1,5 @@
 /* CommandMenu: ⌘K palette. Raised card, borderless search, grouped 40px rows */
-.cmdm-scrim { position: fixed; inset: 0; z-index: 60; background: rgba(13, 16, 22, .12); display: flex; align-items: flex-start; justify-content: center; padding: 0 16px; animation: fade .15s ease; }
+.cmdm-scrim { position: fixed; inset: 0; z-index: 60; background: transparent; display: flex; align-items: flex-start; justify-content: center; padding: 0 16px; }
 .cmdm { position: relative; margin-top: 13vh; width: 720px; max-width: 100%; max-height: min(460px, 70vh); display: flex; flex-direction: column; background: var(--raised); border-radius: var(--r-menu); box-shadow: var(--shadow-dialog); overflow: hidden; animation: zoom .18s var(--ease-out); }
 .cmdm-inline { margin-top: 0; width: 640px; max-height: 440px; box-shadow: var(--shadow-menu); animation: none; }
 .cmdm-scrim[data-instant] .cmdm { animation: none; }
@@ -11,10 +11,10 @@
 .cmdm-crumbs + .cmdm-input { height: 42px; }
 .cmdm-input::placeholder { color: var(--caption); opacity: .8; }
 
-.cmdm-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 6px; scroll-padding: 6px; }
+.cmdm-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 6px; scroll-padding: 6px; scrollbar-width: thin; }
 .cmdm-heading { padding: 10px 12px 6px; font-size: 12px; color: var(--caption); }
-.cmdm-item { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border-radius: var(--r-item); font-size: 13px; color: var(--heading); cursor: default; white-space: nowrap; }
-.cmdm-item.active { background: var(--hover-raised); }
+.cmdm-item { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border-radius: var(--r-item); font-size: 13px; color: var(--heading); cursor: default; white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out); }
+.cmdm-item.active { background: var(--hover-raised); transition-duration: var(--speed-highlight-in); }
 .cmdm-item.danger { color: var(--destructive); }
 .cmdm-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; flex: none; color: var(--muted); }
 .cmdm-item.danger .cmdm-icon { color: inherit; }

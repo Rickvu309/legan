@@ -53,7 +53,7 @@ function History({ runs, selectedId }) {
             <IconButton icon="asSearch14" label="Find chat" keys="Ctrl F" onClick={() => setFinding(true)} />
           </>
         )}
-        <IconButton icon="compose" label="New chat" keys="C" kind="secondary" onClick={() => navigate('/workbench')} />
+        <IconButton icon="compose" label="New chat" keys="C" kind="tinted" onClick={() => navigate('/workbench')} />
       </div>
       {display.open && (
         <Menu anchor={display.anchor} onClose={display.close} align="end" width={200}

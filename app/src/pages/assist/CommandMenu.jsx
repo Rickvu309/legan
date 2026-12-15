@@ -3,7 +3,6 @@ import { Avatar, CommandMenu as Palette, Icon, LeganLogo, STATUSES, StatusIcon, 
 import { actions } from '../../shell/actions.js'
 import { getRoute, navigate } from '../../lib/router.js'
 import { patch, useStore } from '../../lib/store.js'
-import { openNewProject } from '../workspace/Projects.jsx'
 import { contextIssue } from './AgentPanel.jsx'
 
 // Linear's ⌘K: grouped commands with chord shortcuts, and nested pages (Change status…, Open issue…) with a breadcrumb.
@@ -69,7 +68,7 @@ export function CommandMenu({ onClose }) {
       { id: 'new-issue', group: 'Issues', label: 'Create new issue…', icon: 'plus', shortcut: 'C', onSelect: () => actions.newIssue?.() },
       { id: 'open-issue', group: 'Issues', label: 'Open issue…', icon: 'issues', placeholder: 'Search issues…',
         children: issues.map(i => ({ id: i.id, label: `${i.id}  ${i.title}`, keywords: [i.description], iconNode: <StatusIcon status={i.status} />, onSelect: () => navigate('/issue/' + i.id) })) },
-      { id: 'new-project', group: 'Projects', label: 'Create new project…', icon: 'project', shortcut: 'N then P', onSelect: openNewProject },
+      { id: 'new-project', group: 'Projects', label: 'Create new project…', icon: 'project', shortcut: 'N then P', onSelect: () => actions.newProject?.() },
       { id: 'open-project', group: 'Projects', label: 'Open project…', icon: 'projects', placeholder: 'Search projects…',
         children: projects.map(p => ({ id: p.id, label: p.name, icon: 'project', onSelect: () => navigate('/project/' + p.id) })) },
       { id: 'new-doc', group: 'Documents', label: 'Create new document…', icon: 'file', shortcut: 'N then D', onSelect: () => navigate('/document/new') },

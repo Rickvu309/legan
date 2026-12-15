@@ -13,7 +13,7 @@ import './styleguide.css'
 
 const SECTIONS = [
   ['foundations', 'Foundations', [['color', 'Color'], ['type', 'Typography'], ['layout', 'Layout and spacing'], ['shape', 'Radius and elevation'], ['motion', 'Motion'], ['icons', 'Icons']]],
-  ['components', 'Components', [['buttons', 'Buttons and groups'], ['fields', 'Fields, select and composer'], ['chips', 'Tabs, chips and badges'], ['identity', 'Avatars and mark'], ['status', 'Status, priority and health'], ['code', 'Code, mentions and links'], ['menus', 'Menus, filters and pickers'], ['dialogs', 'Dialogs, commands and bars'], ['lists', 'Lists, boards and tables'], ['work', 'Work, diff and timeline'], ['empty', 'Empty states, banners and skeletons']]],
+  ['components', 'Components', [['buttons', 'Buttons and groups'], ['fields', 'Fields, select and composer'], ['chips', 'Tabs, chips and badges'], ['identity', 'Avatars and mark'], ['status', 'Status, priority and health'], ['code', 'Code, mentions and links'], ['menus', 'Menus, filters and pickers'], ['dialogs', 'Dialogs, commands and bars'], ['lists', 'Lists, boards and tables'], ['work', 'Work, diff and timeline'], ['empty', 'Empty states and feedback']]],
   ['pages', 'Pages', [['pages', 'Real pages']]],
 ]
 

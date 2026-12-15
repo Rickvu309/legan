@@ -3,8 +3,10 @@
 // 1. hover-contrast: every :hover background must read darker than the surface under it.
 // 2. edge: a control may not touch or cross the rounded edge of the surface that contains it.
 // Exceptions live in EXCEPTIONS below, each with a reason, an expiry date and who approved it.
-import { execFileSync } from 'node:child_process'
-import { resolve } from 'node:path'
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
 
 const file = resolve(process.argv[2] || 'dist/index.html')
 const session = 'legan-check-ui'
@@ -18,7 +20,60 @@ const EXCEPTIONS = [
   // { check: 'edge', match: '.some-class', reason: '...', expires: '2027-03-01', approvedBy: 'Quan' },
 ]
 
-const ab = (...args) => execFileSync('agent-browser', ['--session', session, ...args], { encoding: 'utf8', maxBuffer: 1 << 24 }).trim()
+function findChrome() {
+  if (process.env.CHROME) return process.env.CHROME
+  const base = join(homedir(), '.cache/ms-playwright')
+  const dirs = existsSync(base) ? readdirSync(base).filter(d => d.startsWith('chromium_headless_shell-')).sort().reverse() : []
+  for (const d of dirs) {
+    const bin = join(base, d, 'chrome-headless-shell-linux64/chrome-headless-shell')
+    if (existsSync(bin)) return bin
+  }
+  throw new Error('chrome-headless-shell not found (install agent-browser or set CHROME=/path/to/chrome-headless-shell)')
+}
+
+async function createCdpDriver() {
+  const userDir = join(process.env.TMPDIR || '/tmp', `legan-check-ui-${process.pid}`)
+  const chrome = spawn(findChrome(), [
+    '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--hide-scrollbars',
+    '--window-size=1440,900', '--user-data-dir=' + userDir, 'about:blank',
+  ], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const wsUrl = await new Promise((ok, no) => {
+    let buf = ''
+    chrome.stderr.on('data', d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) ok(m[1]) })
+    chrome.once('exit', code => no(new Error(`chrome exited (${code})\n${buf}`)))
+  })
+  const port = new URL(wsUrl).port
+  const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json())
+  const ws = new WebSocket(targets.find(t => t.type === 'page').webSocketDebuggerUrl)
+  await new Promise((ok, no) => { ws.addEventListener('open', ok, { once: true }); ws.addEventListener('error', no, { once: true }) })
+  let seq = 0
+  const pending = new Map()
+  ws.addEventListener('message', ev => {
+    const m = JSON.parse(ev.data)
+    if (m.id && pending.has(m.id)) {
+      const p = pending.get(m.id); pending.delete(m.id)
+      m.error ? p.no(new Error(m.error.message)) : p.ok(m.result)
+    }
+  })
+  const send = (method, params = {}) => new Promise((ok, no) => { const id = ++seq; pending.set(id, { ok, no }); ws.send(JSON.stringify({ id, method, params })) })
+  await send('Page.enable')
+  await send('Runtime.enable')
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+  return {
+    async open(url) { await send('Page.navigate', { url }); await new Promise(r => setTimeout(r, 700)) },
+    async eval(expression) {
+      const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
+      return r.result?.value
+    },
+    async close() {
+      try { await Promise.race([send('Browser.close'), new Promise(r => setTimeout(r, 2000))]) } catch {}
+      try { ws.close() } catch {}
+      if (chrome.exitCode === null) chrome.kill('SIGTERM')
+      rmSync(userDir, { recursive: true, force: true })
+    },
+  }
+}
 
 const probe = `(() => {
   const parse = c => {
@@ -110,23 +165,26 @@ const probe = `(() => {
   return JSON.stringify(out)
 })()`
 
-ab('set', 'viewport', '1440', '900')
+const browser = await createCdpDriver()
 const found = new Map()
-for (const route of ROUTES) {
-  ab('open', `file://${file}?in#${route}`)
-  execFileSync('sleep', ['0.6'])
-  for (const v of JSON.parse(JSON.parse(ab('eval', probe)))) {
-    const key = v.check + ' ' + (v.rule || v.el) + ' ' + v.el
-    if (EXCEPTIONS.some(x => x.check === v.check && key.includes(x.match) && x.expires >= new Date().toISOString().slice(0, 10))) continue
-    if (!found.has(key)) found.set(key, { ...v, route })
+let documentCheck
+try {
+  for (const route of ROUTES) {
+    await browser.open(`file://${file}?in#${route}`)
+    const res = await browser.eval(probe)
+    for (const v of JSON.parse(res)) {
+      const key = v.check + ' ' + (v.rule || v.el) + ' ' + v.el
+      if (EXCEPTIONS.some(x => x.check === v.check && key.includes(x.match) && x.expires >= new Date().toISOString().slice(0, 10))) continue
+      if (!found.has(key)) found.set(key, { ...v, route })
+    }
   }
-}
-// Cover the debounce boundary and page splits with a temporary edit in this browser session.
-ab('open', `file://${file}?in#/document/q1-brief`)
-const documentCheck = ab('eval', `(async () => {
+  // Cover the debounce boundary and page splits with a temporary edit in this browser session.
+  await browser.open(`file://${file}?in#/document/q1-brief`)
+  documentCheck = await browser.eval(`(async () => {
     const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
     await frame()
     const paragraph = document.querySelector('.ws-editor [data-block].p')
+    if (!paragraph) return 'Missing .ws-editor [data-block].p'
     const text = 'Kiểm tra bản in. '.repeat(800) + 'End of document'
     const id = paragraph.dataset.block
     paragraph.textContent = text
@@ -145,8 +203,10 @@ const documentCheck = ab('eval', `(async () => {
     if (!document.querySelector('.ws-editor') || copy() !== text) return 'Reading lost the most recent edit'
     return 'ok'
   })()`)
-ab('close')
-if (JSON.parse(documentCheck) !== 'ok') throw new Error(documentCheck)
+} finally {
+  await browser.close()
+}
+if (documentCheck !== 'ok') throw new Error(documentCheck)
 
 if (found.size) {
   console.error(`check-ui: ${found.size} problem(s)\n`)

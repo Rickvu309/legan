@@ -34,9 +34,9 @@ export function ShortcutSheet({ open, onClose, title = 'Keyboard shortcuts', gro
     if (!open || inline) return
     const opener = document.activeElement
     if (!box.current?.contains(document.activeElement)) (box.current?.querySelector('input') ?? box.current)?.focus()
-    const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close.current?.() } }
-    document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('keydown', key); if (opener?.isConnected) opener.focus?.() }
+    const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close.current?.() } }
+    window.addEventListener('keydown', key, true)
+    return () => { window.removeEventListener('keydown', key, true); if (opener?.isConnected) opener.focus?.() }
   }, [open, inline])
 
   const shown = useMemo(() => {

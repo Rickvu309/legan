@@ -83,10 +83,10 @@ export function Teams() {
       <div className="omembers">
         <div className="otools">
           <div className="otools-search"><PrefixInput icon="search" value={q} onChange={setQ} placeholder="Filter by name…" aria-label="Filter by name" clearable /></div>
-          <Select value={member} onChange={setMember} options={MEMBERSHIP} ariaLabel="Show" size="lg" />
+          <Select value={member} onChange={setMember} options={MEMBERSHIP} ariaLabel="Show" size="md" />
           <div className="spacer" />
-          <Button size="lg" onClick={exportCsv}>Export CSV</Button>
-          <Button size="lg" kind="primary" onClick={openNewTeam}>Create team</Button>
+          <Button size="md" onClick={exportCsv}>Export CSV</Button>
+          <Button size="md" kind="primary" onClick={openNewTeam}>Create team</Button>
         </div>
         <div role="table" aria-label="Teams">
           <div className="otbl-head omem-head" role="row" style={{ gridTemplateColumns: GRID }}>
@@ -264,12 +264,12 @@ export function TeamHome({ params, query }) {
       toolbar={<>
         <Tabs tabs={[{ id: 'overview', label: 'Overview' }, { id: 'documents', label: 'Documents' }, { id: 'automations', label: 'Automations' }]} value={tab} onChange={setTab} />
         <div className="spacer" />
-        <span style={{ display: 'flex', gap: 2, marginRight: -5 }}><Button ref={add.ref} icon="plus" onClick={add.toggle}>Add</Button>
-        <Button onClick={() => actions.askLegan?.(`What is happening in ${team.name}?`, { team: team.id })}>Ask Legan</Button></span>
+        <span style={{ display: 'flex', gap: 6, marginRight: -5 }}><Button ref={add.ref} icon="plus" onClick={add.toggle}>Add</Button>
+        <Button icon="agent" onClick={() => actions.askLegan?.(`What is happening in ${team.name}?`, { team: team.id })}>Agent</Button></span>
         {add.open && <Menu anchor={add.anchor} onClose={add.close} align="end" items={[
           { id: 'issue', label: 'New issue', icon: 'issues', shortcut: 'C', onSelect: () => actions.newIssue?.({ team: team.id }) },
           { id: 'doc', label: 'New document', icon: 'documents', onSelect: () => navigate('/document/new') },
-          { id: 'project', label: 'New project', icon: 'projects', onSelect: () => navigate('/projects') },
+          { id: 'project', label: 'New project', icon: 'projects', onSelect: () => actions.newProject ? actions.newProject() : navigate('/projects') },
         ]} />}
       </>}>
       <div className="oteam">

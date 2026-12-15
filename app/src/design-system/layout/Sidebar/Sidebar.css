@@ -5,13 +5,13 @@
 .side.wide { width: 480px; }
 .side-head { display: flex; align-items: center; height: 60px; padding: 0 0 0 8px; gap: 8px; flex: none; }
 .side-title { font-size: 13px; font-weight: 500; color: var(--heading); flex: 1; min-width: 0; }
-.nav-item { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 6px; color: var(--muted); font-size: 13px; margin-bottom: 1px; width: 100%; white-space: nowrap; }
-.nav-item:hover { background: var(--hover-row); color: var(--heading); }
+.nav-item { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 6px; color: var(--muted); font-size: 13px; margin-bottom: 1px; width: 100%; white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+.nav-item:hover { background: var(--hover-row); color: var(--heading); transition-duration: var(--speed-highlight-in); }
 .nav-item[aria-current=page] { background: var(--current); color: var(--heading); }
 .nav-item .ico { color: var(--muted); width: 14px !important; }
 .nav-item .count { margin-left: auto; color: var(--caption); font-size: 12px; }
-.side-section { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; margin-top: 18px; margin-bottom: 2px; font-size: 12px; color: var(--muted); border-radius: 6px; width: 100%; transition: background .12s ease, color .12s ease; }
-.side-section:hover { background: var(--hover-row); color: var(--heading); }
+.side-section { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; margin-top: 18px; margin-bottom: 2px; font-size: 12px; color: var(--muted); border-radius: 6px; width: 100%; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+.side-section:hover { background: var(--hover-row); color: var(--heading); transition-duration: var(--speed-highlight-in); }
 .side-section:active { background: var(--hover-control); }
 .side-section .ico { color: var(--status); transition: color .12s ease, transform .22s var(--ease-out); }
 .side-section:hover .ico, .side-section:focus-visible .ico { color: var(--heading); }

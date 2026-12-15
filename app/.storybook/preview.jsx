@@ -20,7 +20,7 @@ export default {
     options: {
       storySort: {
         order: [
-          'Introduction', ['Introduction', 'Domain model', 'Harness and parity'],
+          'Introduction', ['Overview', 'Domain model', 'Harness and parity'],
           'Foundations', ['Color', 'Typography', 'Layout', 'Radius and elevation', 'Motion', 'Motion lab', 'Icons'],
           'Components', ['Actions', 'Forms', 'Navigation', 'Data display', 'Feedback', 'Disclosure', 'Brand'],
           'Layout',

@@ -32,11 +32,11 @@ export function Queue({ current, tab }) {
   useHotkey('enter', e => { if (idle(e) && cursor && !e.target.closest?.('a,button')) navigate('/review/' + cursor) })
 
   return (
-    <Sidebar id="reviews" label="Reviews" className="wide rv-queue" initial={480} min={300} max={600}>
+    <Sidebar id="reviews" label="Reviews" className="rv-queue" initial={260} min={244} max={420}>
       <div className="side-head">
         <span className="side-title">Reviews</span>
         <IconButton ref={display.ref} icon="rvDisplay" label="Display options" pressed={display.open} onClick={display.toggle} />
-        <IconButton icon="rvCompose" label="Ask Legan to draft" kind="secondary" onClick={() => actions.askLegan ? actions.askLegan('Draft a message for review') : navigate('/workbench')} />
+        <IconButton icon="rvCompose" label="Ask Legan to draft" kind="tinted" onClick={() => actions.askLegan ? actions.askLegan('Draft a message for review') : navigate('/workbench')} />
       </div>
       {display.open && (
         <Menu anchor={display.ref.current} onClose={display.close} width={200} items={[

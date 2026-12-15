@@ -1,5 +1,5 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import { MotionLab, CurveRacers, DurationScale, KeyframeCards, PointerVsKeyboard } from './MotionLab.jsx'
+import { MotionLab, CurveRacers, DurationScale, KeyframeCards, LinearTechniques, PointerVsKeyboard } from './MotionLab.jsx'
 
 export default {
   title: 'Foundations/Motion lab',
@@ -37,6 +37,17 @@ export const Keyframes = {
     await userEvent.click(flash)
     await userEvent.click(flash)
     await expect(flash).toHaveAttribute('data-plays', '2')
+  },
+}
+
+export const ProductionTechniques = {
+  render: () => <LinearTechniques />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Insert row' }))
+    await expect(c.getByText('MKT-95')).toBeInTheDocument()
+    await userEvent.click(c.getByRole('radio', { name: 'Board' }))
+    await expect(c.getByRole('radio', { name: 'Board' })).toHaveAttribute('aria-checked', 'true')
   },
 }
 

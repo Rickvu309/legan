@@ -19,13 +19,13 @@ export function seed() {
       { id: 'tn', name: 'Thao Nguyen', first: 'Thao', initials: 'TN', color: '#407087', email: 'thao@minhcorp.vn', title: 'Client partner', role: 'Member', teams: ['cl', 'ops'], online: false, lastSeen: '2 hours ago', localTime: '8:55 AM' },
     ],
     // The agent is a member too: "Legan · drafts only".
-    agent: { id: 'legan', name: 'Legan', handle: 'legan', title: 'Agent · drafts only', teams: ['mkt', 'cl', 'fin'] },
+    agent: { id: 'legan', name: 'Legan', handle: 'legan', title: 'Agent · drafts only', joined: 'Oct 2026', teams: ['mkt', 'cl', 'fin'] },
 
     teams: [
-      { id: 'mkt', name: 'Marketing', key: 'MKT', icon: 'teamMarketing', description: 'Launches, campaigns and customer email', lead: 'ln', members: ['ln', 'mv', 'hp'], joined: true, pinned: true },
-      { id: 'cl', name: 'Client work', key: 'CL', icon: 'teamClient', description: 'Meetings, summaries and client follow-ups', lead: 'tn', members: ['tn', 'mv', 'ln'], joined: true, pinned: true },
-      { id: 'fin', name: 'Finance', key: 'FIN', icon: 'teamClient', description: 'Invoices, reminders and budgets', lead: 'hp', members: ['hp', 'mv'], joined: true, pinned: false },
-      { id: 'ops', name: 'Operations', key: 'OPS', icon: 'teamClient', description: 'Vendors, office and internal policies', lead: 'tn', members: ['mv', 'tn'], joined: true, pinned: false },
+      { id: 'mkt', name: 'Marketing', key: 'MKT', icon: 'teamMarketing', description: 'Launches, campaigns and customer email', lead: 'ln', members: ['ln', 'mv', 'hp'], joined: true, pinned: true, created: 'Oct 12' },
+      { id: 'cl', name: 'Client work', key: 'CL', icon: 'teamClient', description: 'Meetings, summaries and client follow-ups', lead: 'tn', members: ['tn', 'mv', 'ln'], joined: true, pinned: true, created: 'Oct 18' },
+      { id: 'fin', name: 'Finance', key: 'FIN', icon: 'teamClient', description: 'Invoices, reminders and budgets', lead: 'hp', members: ['hp', 'mv'], joined: true, pinned: false, created: 'Nov 4' },
+      { id: 'ops', name: 'Operations', key: 'OPS', icon: 'teamClient', description: 'Vendors, office and internal policies', lead: 'tn', members: ['mv', 'tn'], joined: true, pinned: false, created: 'Nov 15' },
     ],
 
     labels: [

@@ -63,7 +63,7 @@ export function Account() {
 
       <SettingsSection title="Workspace access">
         <SettingsCard>
-          <SettingsRow label={ws.name} description={myTeams.join(', ') || 'No teams yet'} control={<Badge>{me.role}</Badge>} />
+          <SettingsRow label={ws.name} description={myTeams.join(', ') || 'No teams yet'} control={<Badge tone={me.role === 'Admin' ? 'accent' : 'neutral'}>{me.role}</Badge>} />
         </SettingsCard>
       </SettingsSection>
 

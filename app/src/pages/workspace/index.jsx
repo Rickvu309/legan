@@ -4,19 +4,20 @@ import { Documents } from './documents/Documents.jsx'
 import { DocPage as DocPageBase } from './documents/Doc.jsx'
 import { WorkspaceHome, openSwitchWorkspace, workspaceMenu } from './Home.jsx'
 import { Initiatives } from './Initiatives.jsx'
-import { Projects } from './Projects.jsx'
+import { Projects, openNewProject } from './Projects.jsx'
 import { InitiativePage, ProjectPage } from './Detail.jsx'
 
 const DocPage = props => <DocPageBase key={props.params.id || 'new'} {...props} />
 
 actions.workspaceMenu = workspaceMenu
+actions.newProject = openNewProject
 
 // Shortcuts shown in the workspace menu: G then S, G then K, O then W.
 let pending = null, pendingAt = 0
 addEventListener('keydown', e => {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
   if (e.target.closest?.('input,textarea,select,[contenteditable]')) return
-  if (document.querySelector('.scrim')) return
+  if (document.querySelector('.scrim, [role="dialog"][aria-modal="true"]')) return
   const k = e.key.toLowerCase()
   if (k.length !== 1) return
   if (pending && Date.now() - pendingAt < 1200) {

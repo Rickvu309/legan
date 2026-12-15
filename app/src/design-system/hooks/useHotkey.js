@@ -20,7 +20,7 @@ function norm(e) {
 addEventListener('keydown', e => {
   if (e.defaultPrevented) return
   const typing = e.target.closest?.('input,textarea,[contenteditable=true],select')
-  const modal = document.querySelector('.scrim, .popover')
+  const modal = document.querySelector('.scrim, .popover, [role="dialog"][aria-modal="true"]')
   const k = norm(e)
   const seq = pending && Date.now() - pendingAt < 1200 ? pending + ' ' + k : null
   const list = [...handlers].reverse()

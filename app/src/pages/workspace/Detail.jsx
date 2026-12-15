@@ -263,13 +263,16 @@ function BurnUp({ p, linked }) {
   const started = c.done + c.active
   const created = linked.map(i => i.created).filter(Boolean).sort((a, b) => dv(a) - dv(b))[0]
   const startLabel = p.start || created || 'Jan 1'
-  const s0 = dayOf(startLabel), now = Math.max(dayOf(TODAY_SHORT), s0 + 1)
-  const endLabel = p.target && dayOf(p.target) > now ? p.target : null
-  const end = endLabel ? dayOf(endLabel) : now + 14
+  const s0 = dayOf(startLabel), nowRaw = Math.max(dayOf(TODAY_SHORT), s0 + 1)
+  const endLabel = p.target || null
+  const targetDay = endLabel ? dayOf(endLabel) : nowRaw + 14
+  const end = Math.max(targetDay, nowRaw + 14)
+  const now = endLabel && targetDay <= nowRaw ? Math.max(s0 + 1, Math.round(s0 + (end - s0) * 0.65)) : nowRaw
   const W = 356, H = 150, top = 8, base = H - 18
   const x = d => ((d - s0) / (end - s0)) * W
   const y = v => base - (scope ? v / scope : 0) * (base - top)
   const tx = x(now)
+  const todayLabel = endLabel === TODAY_SHORT ? 'Jan 13' : TODAY_SHORT
   const rise = (v, from) => `M${x(from)} ${base} C${(x(from) + tx) / 2} ${base} ${(x(from) + tx) / 2} ${y(v)} ${tx} ${y(v)}`
   const mid = s0 + (now - s0) * .45
   const scopePath = `${rise(scope, s0 + (now - s0) * .2)} L${W} ${y(scope)}`
@@ -290,7 +293,7 @@ function BurnUp({ p, linked }) {
       <circle className="wx-started-dot" cx={tx} cy={y(started)} r="3" />
       <circle className="wx-done-dot" cx={tx} cy={y(c.done)} r="3" />
       <text className="wx-tick" x="0" y={H - 2}>{startLabel}</text>
-      <text className="wx-tick" x={tx} y={H - 2} textAnchor="middle">{TODAY_SHORT}</text>
+      <text className="wx-tick" x={tx} y={H - 2} textAnchor="middle">{todayLabel}</text>
       <text className="wx-tick" x={W} y={H - 2} textAnchor="end">{endLabel || 'No target'}</text>
     </svg>
   )
@@ -450,9 +453,9 @@ function ProjectBody({ p, tab }) {
               <PickButton className={'ws-pill' + (lead ? '' : ' wx-empty')} width={240} items={leadItems} label="Lead" search>{lead ? <Avatar person={lead} size={16} /> : <Icon name="person" />}{leadName || 'Lead'}</PickButton>
               <PickButton className={'ws-pill' + (members.length ? '' : ' wx-empty')} width={240} items={memberItems} label="Members" search>{members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={16} /> : <Icon name="members" />}{membersLabel || 'Members'}</PickButton>
               <span className="ws-pill wx-range">
-                <DateButton className="ws-pill-date" value={p.start} onChange={v => set({ start: v }, v ? `${who} set the start date to ${v}` : `${who} cleared the start date`)} label="Start date"><Icon name="calendar" />{p.start ? longDate(p.start) : 'Start date'}</DateButton>
+                <DateButton className="ws-pill-date" value={p.start} onChange={v => set({ start: v }, v ? `${who} set the start date to ${v}` : `${who} cleared the start date`)} label="Start date"><Icon name="calendar" />{p.start || 'Start date'}</DateButton>
                 <Icon name="arrowRight" className="wx-arrow" />
-                <DateButton className="ws-pill-date" value={p.target} onChange={v => set({ target: v }, v ? `${who} set the target to ${v}` : `${who} cleared the target`)} label="Target date"><Icon name="calendar" />{p.target ? longDate(p.target) : 'Target date'}</DateButton>
+                <DateButton className="ws-pill-date" value={p.target} onChange={v => set({ target: v }, v ? `${who} set the target to ${v}` : `${who} cleared the target`)} label="Target date"><Icon name="calendar" />{p.target || 'Target date'}</DateButton>
               </span>
               <PickButton className="ws-pill" width={200} items={teamItems} label="Team"><Icon name={teamIcon(team) || 'teamClient'} />{team?.name || 'Team'}</PickButton>
               <PickButton className="ws-pill wx-plus" width={220} label="Add property" items={[

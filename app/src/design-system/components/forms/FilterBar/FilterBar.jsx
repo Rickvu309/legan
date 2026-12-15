@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import { Icon } from '../../../icons/Icon.jsx'
 import { Menu } from '../../../overlays/Menu/Menu.jsx'
 import { usePopover } from '../../../overlays/Popover/Popover.jsx'
+import { useFlip } from '../../../hooks/useFlip.js'
 import './FilterBar.css'
 
 // the operator button flips between the positive and negative form
@@ -13,6 +14,8 @@ const NEXT_OPERATOR = { 'is': 'is not', 'is not': 'is', 'includes': 'does not in
 // onAdd(filter, definition, option) gets a ready-to-insert filter; onToggleOperator(id, nextOperator); onRemove(id); onClear()
 export function FilterBar({ filters = [], availableFilters = [], onAdd, onRemove, onToggleOperator, onClear, className = '' }) {
   const p = usePopover()
+  const barRef = useRef(null)
+  useFlip(barRef, [filters.map(f => f.id).join(',')], { duration: 200 })
   const items = useMemo(() => availableFilters.map(def => {
     const add = option => onAdd?.({
       id: `${def.id}:${option ? option.value : def.defaultValue}`,
@@ -29,14 +32,14 @@ export function FilterBar({ filters = [], availableFilters = [], onAdd, onRemove
   }), [availableFilters, onAdd])
 
   return (
-    <div className={'fbar ' + className} role="toolbar" aria-label="Filters">
-      <button ref={p.ref} type="button" className={'fbar-add' + (filters.length ? ' compact' : '')}
+    <div ref={barRef} className={'fbar ' + className} role="toolbar" aria-label="Filters">
+      <button ref={p.ref} type="button" data-flip-key="_add" className={'fbar-add' + (filters.length ? ' compact' : '')}
         aria-haspopup="menu" aria-expanded={p.open} aria-label={filters.length ? 'Add filter' : 'Filter'}
         disabled={!availableFilters.length} onClick={p.toggle}>
         <Icon name="filter" />{!filters.length && 'Filter'}
       </button>
       {filters.map(f => (
-        <div key={f.id} className="fbar-pill" role="group" aria-label={`${f.field} filter`}>
+        <div key={f.id} data-flip-key={f.id} className="fbar-pill" role="group" aria-label={`${f.field} filter`}>
           <span className="fbar-field">{f.fieldIcon && <Icon name={f.fieldIcon} />}{f.field}</span>
           <button type="button" className="fbar-seg fbar-op" title={`Change to “${NEXT_OPERATOR[f.operator] ?? f.operator}”`}
             onClick={() => onToggleOperator?.(f.id, NEXT_OPERATOR[f.operator] ?? f.operator)}>{f.operator}</button>

@@ -49,8 +49,19 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
     if (!open || inline) return
     const opener = document.activeElement
     input.current?.focus()
-    return () => { if (opener?.isConnected) opener.focus?.() }
-  }, [open, inline])
+    const onWinKey = e => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault()
+      e.stopPropagation()
+      setStack(s => {
+        if (s.length) { setQ(''); return s.slice(0, -1) }
+        onClose?.()
+        return s
+      })
+    }
+    window.addEventListener('keydown', onWinKey, true)
+    return () => { window.removeEventListener('keydown', onWinKey, true); if (opener?.isConnected) opener.focus?.() }
+  }, [open, inline, onClose])
 
   const page = stack[stack.length - 1]
   const level = page ? page.children : items

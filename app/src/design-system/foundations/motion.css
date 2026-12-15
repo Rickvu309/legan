@@ -1,14 +1,17 @@
 /* Shared keyframes, keyboard-instant layers, exit copies and reduced motion. Easing tokens live in tokens.css. */
 @keyframes pop { from { opacity: 0; transform: scale(.96); } }
 @keyframes fade { from { opacity: 0; } }
-@keyframes zoom { from { opacity: 0; transform: scale(.96); } }
+@keyframes zoom { from { opacity: 0; transform: scale(.97) translateY(4px); } }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
-@keyframes tip { from { opacity: 0; transform: scale(.97); } }
+@keyframes tip { from { opacity: 0; transform: scale(.97) translateY(2px); } }
+@keyframes row-insert { from { clip-path: inset(0 0 100% 0); opacity: 0; } to { clip-path: inset(0); opacity: 1; } }
+@keyframes blur-reveal { from { opacity: 0; transform: translateX(-8px); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes check-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes shimmer { from { background-position: 200% center; } to { background-position: -200% center; } }
 @keyframes pulse-ring { 0% { opacity: 0; transform: scale(.8); } 70% { opacity: 1; } 100% { opacity: 0; transform: scale(1); } }
 @keyframes highlight-flash { 0% { background-color: transparent; } 35% { background-color: var(--accent-tint); } 100% { background-color: transparent; } }
 /* layers opened from the keyboard appear at once */
-[data-instant], [data-instant] .dialog { animation: none !important; }
+[data-instant], [data-instant] .dialog, [data-instant] .cmdm, [data-instant] .shsheet { animation: none !important; }
 /* exits play on a detached copy that never takes clicks */
 .exit-ghost, .exit-ghost * { animation: none !important; transition: none !important; pointer-events: none !important; }
 

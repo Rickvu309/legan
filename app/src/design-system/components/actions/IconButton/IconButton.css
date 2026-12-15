@@ -1,5 +1,5 @@
-.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 9999px; color: var(--muted); flex: none; transition: background .12s, color .12s, transform .16s var(--ease-out); }
-.icon-btn:hover { color: var(--heading); background: var(--hover-control); }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 9999px; color: var(--muted); flex: none; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out), transform var(--duration-medium) var(--ease-out); }
+.icon-btn:hover { color: var(--heading); background: var(--hover-control); transition-duration: var(--speed-highlight-in), var(--speed-highlight-in), var(--duration-medium); }
 .icon-btn.secondary { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); }
 .icon-btn.secondary:hover { background: var(--hover-raised); }
 .icon-btn.tinted { background: var(--panel); box-shadow: inset 0 0 0 .5px var(--hairline); }

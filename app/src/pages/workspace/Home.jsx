@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Avatar, Button, Checkbox, EmptyState, Icon, IconButton, Tabs, Menu, openDialog, toast, usePopover, Panel } from '../../design-system'
+import { Avatar, Button, Checkbox, EmptyState, HealthBadge, Icon, IconButton, Tabs, Menu, openDialog, toast, usePopover, Panel } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { getState, startFresh, update, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
@@ -185,7 +185,7 @@ export function WorkspaceHome() {
       <div className="spacer" />
       <Button ref={add.ref} kind="secondary" icon="plus" onClick={add.toggle} aria-expanded={add.open}>Add</Button>
       {add.open && <Menu anchor={add.anchor} onClose={add.close} items={addItems} width={200} align="end" />}
-      <Button kind="secondary" onClick={() => (actions.askLegan ? actions.askLegan(`Summarize ${ws.name}`) : navigate('/workbench'))}>Ask Legan</Button>
+      <Button kind="secondary" icon="agent" onClick={() => (actions.askLegan ? actions.askLegan(`Summarize ${ws.name}`) : navigate('/workbench'))}>Agent</Button>
     </>
   )
 
@@ -230,7 +230,7 @@ export function WorkspaceHome() {
               <div className="ws-feed">
                 {feed.map(({ u, p }) => (
                   <a key={u.id} className="ws-feed-row" href={'#/project/' + p.id}>
-                    <b>{p.name}</b><span className="wx-h"><Health value={u.health} gap={10} /></span>
+                    <b>{p.name}</b><span className="wx-h"><HealthBadge state={u.health} /></span>
                     <span className="wx-a"><Avatar id={u.who} size={18} />{people.find(x => x.id === u.who)?.name}</span><span className="wx-d">{u.date}</span>
                     <span className="wx-s">{u.summary}</span>
                   </a>

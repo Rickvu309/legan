@@ -84,6 +84,8 @@ export { exitGhost, useExit } from './overlays/exit.js'
 
 // Hooks
 export { useHotkey } from './hooks/useHotkey.js'
+export { useFlip } from './hooks/useFlip.js'
+export { useDelayedPending } from './hooks/useDelayedPending.js'
 
 import './foundations/utilities.css'
 import './foundations/interaction.css'

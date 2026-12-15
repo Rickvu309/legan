@@ -41,12 +41,16 @@
   --shadow-dialog: 0 0 0 .5px rgba(0, 0, 0, .1), 0 16px 48px -8px rgba(0, 0, 0, .18), 0 4px 12px rgba(0, 0, 0, .06);
   --ease-out: cubic-bezier(.23, 1, .32, 1);
   --ease-quad-out: cubic-bezier(.25, .46, .45, .94);
+  --ease-cubic-out: cubic-bezier(.215, .61, .355, 1);
   --ease-quart-out: cubic-bezier(.165, .84, .44, 1);
   --ease-expo-out: cubic-bezier(.16, 1, .3, 1);
+  --ease-list-shift: cubic-bezier(.28, .48, .04, 1);
   --ease-cubic-in-out: cubic-bezier(.65, 0, .35, 1);
   --ease-in-out: cubic-bezier(.77, 0, .175, 1);
   --ease-drawer: cubic-bezier(.32, .72, 0, 1);
   --ease-spring-gentle: cubic-bezier(.43, .07, .59, .94);
+  --speed-highlight-in: 0s;
+  --speed-highlight-out: 150ms;
   --duration-instant: 80ms;
   --duration-fast: 100ms;
   --duration-base: 150ms;

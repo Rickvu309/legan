@@ -86,10 +86,10 @@ export function Members({ query = {} }) {
       <div className="omembers">
         <div className="otools">
           <div className="otools-search"><PrefixInput icon="search" value={q} onChange={setQ} placeholder="Search by name or email" aria-label="Search by name or email" clearable /></div>
-          <Select value={role} onChange={setRole} options={STATUS_OPTIONS} ariaLabel="Show" size="lg" />
+          <Select value={role} onChange={setRole} options={STATUS_OPTIONS} ariaLabel="Show" size="md" />
           <div className="spacer" />
-          <Button size="lg" onClick={exportCsv}>Export CSV</Button>
-          <Button size="lg" kind="primary" onClick={() => openInvite()}>Invite</Button>
+          <Button size="md" onClick={exportCsv}>Export CSV</Button>
+          <Button size="md" kind="primary" onClick={() => openInvite()}>Invite</Button>
         </div>
         <div role="table" aria-label="Members">
           <div className="otbl-head omem-head" role="row" style={{ gridTemplateColumns: GRID }}>
@@ -113,7 +113,7 @@ export function Members({ query = {} }) {
                 <span className="cell" />
                 <span className="cell muted">Application</span>
                 <span className="cell muted">{teamCount(agent.teams?.length)}</span>
-                <span className="cell muted" />
+                <span className="cell muted">{agent.joined || 'Oct 2026'}</span>
                 <span className="cell muted">Today</span>
               </div>
             )}
@@ -126,7 +126,7 @@ export function Members({ query = {} }) {
                 <span className="cell">{i.email}</span>
                 <span className="cell muted">{i.role}</span>
                 <span className="cell muted">{teamCount(i.teams.length)}</span>
-                <span className="cell muted" />
+                <span className="cell muted">{agent.joined || 'Oct 2026'}</span>
                 <span className="cell"><Badge>Pending</Badge></span>
               </div>
             ))}

@@ -6,7 +6,7 @@
 .il-scroll > .empty { height: 100%; padding-bottom: 96px; }
 .il-list { padding-bottom: 90px; }
 
-.icon-btn.secondary[aria-pressed=true] { background: var(--raised); color: var(--heading); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .5); }
+.icon-btn.secondary[aria-pressed=true] { background: var(--raised); color: var(--heading); box-shadow: inset 0 0 0 1px var(--field); }
 .il-agent { padding: 0 10px; }
 .il-star { width: 24px; height: 24px; margin-left: 2px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--muted); }
 .il-star:hover { color: var(--heading); background: var(--hover-control); }
@@ -33,7 +33,7 @@
 
 /* Rows */
 .il-row { gap: 0; padding-right: 20px; user-select: none; }
-.il-row.focused { background: var(--row-highlight); box-shadow: inset 2px 0 0 var(--accent); }
+.il-row.focused { background: var(--row-highlight); }
 .il-row.selected.focused { background: var(--selected); }
 .il-row .il-id { width: var(--idw, 50px); margin-right: 10px; white-space: nowrap; overflow: hidden; }
 .il-right { display: flex; align-items: center; gap: 4px; margin-left: 12px; flex: none; }
@@ -71,12 +71,12 @@
 /* Empty art */
 
 /* Side panels */
-.il-side { width: 380px; flex: none; margin: -2px 8px 8px 0; background: #fff; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--rule); padding: 12px 16px 16px; overflow: auto; }
+.il-side { width: 380px; flex: none; margin: -2px 8px 8px 0; background: var(--raised); border-radius: var(--r-panel); box-shadow: inset 0 0 0 1px var(--rule); padding: 12px 16px 16px; overflow: auto; }
 .il-ins-head { display: flex; align-items: center; gap: 4px; height: 28px; margin: -2px -6px 0 0; }
 .il-ins-title { flex: 1; font-size: 15px; font-weight: 600; color: var(--heading); }
 .il-picks { display: grid; grid-template-columns: 120px 120px 1fr; margin-top: 12px; }
 .il-pick-label { font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
-.il-pick-btn { height: 28px; padding: 0 12px; background: #fff; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .4); }
+.il-pick-btn { height: 28px; padding: 0 12px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--field); }
 .il-chart { position: relative; height: 280px; margin-top: 20px; background: var(--panel); border-radius: 8px; }
 .il-chart-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; padding-top: 104px; gap: 6px; }
 .il-chart-empty b { font-size: 15px; font-weight: 600; color: var(--heading); }
@@ -118,15 +118,15 @@
 .il-drag { border-radius: var(--r-card); }
 .il-drag .board-card { cursor: pointer; }
 .il-drag .board-card.dragging { opacity: .45; transform: none; }
-.il-drag .board-card.il-focused { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent), transparent 40%), var(--shadow-control); }
+[data-focus=key] .il-drag .board-card.il-focused { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent), transparent 40%), var(--shadow-control); }
 .il-drag .board-card-title .list-status { margin-right: 0; }
 .il-bchip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--field); font-size: 12px; color: var(--muted); white-space: nowrap; transition: background .12s, color .12s; }
-.il-bchip:hover { background: color-mix(in srgb, var(--raised), #0D1016 7%); color: var(--heading); }
+.il-bchip:hover { background: var(--hover-control); color: var(--heading); }
 .il-bchip-sq { width: 26px; padding: 0; justify-content: center; }
 .il-bproj { color: var(--pending); }
 .il-bdot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .il-bring { flex: none; }
-.il-hidden { width: 200px; padding-top: 6px; }
+.il-hidden { width: 176px; padding-top: 6px; padding-right: 8px; }
 .il-board-foot { flex: none; height: 40px; }
 
 /* Display options: DisplayPopover inside a Popover; Sub-grouping slots in right after Grouping and Ordering */

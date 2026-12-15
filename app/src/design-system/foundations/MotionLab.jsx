@@ -1,4 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { SegmentedControl } from '../components/navigation/SegmentedControl/SegmentedControl.jsx'
+import { useFlip } from '../hooks/useFlip.js'
+import { useDelayedPending } from '../hooks/useDelayedPending.js'
 import './MotionLab.css'
 
 // Linear's motion system, measured from linear.app (Dec 2026), as something you can play with.
@@ -167,12 +170,86 @@ export function PointerVsKeyboard() {
   )
 }
 
+export function LinearTechniques() {
+  const [view, setView] = useState('list')
+  const [rows, setRows] = useState([
+    { id: 'MKT-1', title: 'Draft the Q1 launch email' },
+    { id: 'MKT-82', title: 'Review the launch FAQ' },
+    { id: 'MKT-84', title: 'Prepare the audience survey' },
+    { id: 'FIN-32', title: 'Follow up on invoice 1042' },
+  ])
+  const seq = useRef(95)
+  const listRef = useRef(null)
+  useFlip(listRef, [rows.map(r => r.id).join(',')], { duration: 300, easing: 'cubic-bezier(.28, .48, .04, 1)', insertAnimation: true })
+
+  const [busy, setBusy] = useState(false)
+  const [runKind, setRunKind] = useState(null)
+  const showLoader = useDelayedPending(busy, { delay: 100, minDuration: 500 })
+  const simulate = (ms, label) => {
+    setRunKind(label)
+    setBusy(true)
+    setTimeout(() => setBusy(false), ms)
+  }
+
+  const insertRow = () => {
+    const n = seq.current++
+    setRows(r => [{ id: `MKT-${n}`, title: `Inserted row ${n}` }, ...r.slice(0, 4)])
+  }
+  const shuffleRows = () => setRows(r => [...r.slice(1), r[0]])
+
+  return (
+    <section className="mlab-section" aria-label="Linear production techniques">
+      <header className="mlab-head">
+        <div>
+          <h3>Linear production techniques</h3>
+          <p>Four details extracted from Linear's bundles: asymmetric hover (0ms in, 150ms out), sliding pill indicator, WAAPI FLIP row shifts with clip-path insert, and anti-flicker delayed loaders (100ms delay, 500ms min hold).</p>
+        </div>
+      </header>
+      <div className="mlab-tech-grid">
+        <div className="mlab-tech">
+          <div className="mlab-tech-head">
+            <strong>Asymmetric hover + FLIP row shift</strong>
+            <div className="mlab-tech-acts">
+              <button type="button" className="btn secondary sm" onClick={insertRow}>Insert row</button>
+              <button type="button" className="btn secondary sm" onClick={shuffleRows}>Shift order</button>
+            </div>
+          </div>
+          <div ref={listRef} className="mlab-flip-list">
+            {rows.map(r => (
+              <div key={r.id} data-flip-key={r.id} className="mlab-flip-row">
+                <code>{r.id}</code>
+                <span>{r.title}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="mlab-tech">
+          <div className="mlab-tech-head">
+            <strong>Sliding pill + anti-flicker loader</strong>
+          </div>
+          <div className="mlab-tech-stack">
+            <SegmentedControl label="View mode" options={[{ id: 'list', label: 'List' }, { id: 'board', label: 'Board' }, { id: 'timeline', label: 'Timeline' }]} value={view} onChange={setView} />
+            <div className="mlab-tech-acts">
+              <button type="button" className="btn secondary sm" onClick={() => simulate(60, 'fast')}>60ms fast op (no flash)</button>
+              <button type="button" className="btn secondary sm" onClick={() => simulate(240, 'slow')}>240ms slow op (500ms hold)</button>
+            </div>
+            <output className="mlab-pk-log" data-source={showLoader ? 'pointer' : undefined}>
+              {showLoader ? 'Loading indicator visible (minimum 500ms hold)' : runKind === 'fast' && !busy ? 'Fast op finished in 60ms with zero spinner flash' : 'Idle'}
+            </output>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export function MotionLab() {
   return (
     <div className="mlab">
       <CurveRacers />
       <DurationScale />
       <KeyframeCards />
+      <LinearTechniques />
       <PointerVsKeyboard />
     </div>
   )
