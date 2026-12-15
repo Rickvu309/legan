@@ -1,6 +1,6 @@
-# Legan
+# Legan Design System
 
-A private AI agent for professionals. This folder holds the Legan design system and the real app built from it.
+[Legan.app](https://legan.app) hosts the design system in Storybook. The React app supplies interactive examples for the Pages stories. Storybook is the only production deployment.
 
 ## Storybook
 
@@ -18,7 +18,24 @@ The browser checks use the `agent-browser` CLI and Chromium. With both installed
 
 The embedded Inter fonts use the [SIL Open Font License](app/ref/Inter-OFL.txt). The original canvas exports used by the icon extraction script stay local and are optional for Storybook.
 
-## Generated offline files
+## Publishing to Legan.app
+
+Push commits directly to `main` and deploy manually. A push alone does not publish the site. There is no CI or pull request step.
+
+From `app/`, use a clean checkout of the commit you want to publish. Authenticate Wrangler with the Cloudflare account that owns `legan.app` if needed.
+
+```sh
+git push origin main
+npm run deploy
+```
+
+The deploy command rebuilds Storybook and uploads only `app/storybook-static/` to the `legan-storybook` Worker. The [Cloudflare configuration](app/wrangler.jsonc) binds it to the root domain. Check the introduction and a Pages story after publishing.
+
+## Future direction
+
+The planned LeganDS CLI will help developers implement the design system. As the product grows, the repository will evolve into a modular monolith using ts-packwerk. Neither tool is required for Storybook.
+
+## Local offline exports
 
 | File | What it is |
 | --- | --- |
@@ -27,22 +44,31 @@ The embedded Inter fonts use the [SIL Open Font License](app/ref/Inter-OFL.txt).
 
 Both open offline in any browser.
 
-## Folders
+## Finding your way around
 
-```
-app/                       the code (Vite + React)
-  .storybook/              Storybook config (Legan theme, overlays, a11y)
-  src/design-system/       the design system, one folder per part, each with its stories (see its README)
-    tokens/  foundations/  icons/  components/  layout/  overlays/  hooks/
-  src/styleguide/          the design system page (#/design-system)
-  src/pages/               the real pages: issues, issue, workspace, org, assist, reviews, settings
-  src/shell/  src/lib/     app frame (rail, sidebar, panel), store and router
-  src/auth/                sign in and sign up
-  src/data/                seed data and the empty workspace
-  ref/fonts.css            embedded Inter fonts used by Storybook and the app
-  scripts/check-ui.mjs     browser checks for hover contrast, edges and icon centering
-  AGENTS.md                how to build a page, and the rules with what enforces them
-```
+Start with the [glossary map](GLOSSARY-MAP.md) for product and design terminology. The [page guide](app/AGENTS.md) lists routes and interaction rules. The [design system guide](app/src/design-system/README.md) explains how to add a reusable component and its stories.
+
+### Product areas
+
+Each directory under [app/src/pages](app/src/pages) owns its routes in `index.jsx` and its demo and empty workspace data in `data.js`. The app discovers both files automatically. Keep records that several areas build on in [the shared seed](app/src/data/seed.js).
+
+| Area | What lives there |
+| --- | --- |
+| [issue](app/src/pages/issue) | Create and edit an issue, manage sub-issues, comments and attachments |
+| [issues-list](app/src/pages/issues-list) | Browse the same issues in lists and boards, filter and group them |
+| [workspace](app/src/pages/workspace) | Workspace home, initiatives, projects and updates |
+| [workspace/documents](app/src/pages/workspace/documents) | Document library, editor, reading and layout views, pagination and Word export |
+| [org](app/src/pages/org) | Members, teams, saved views, automations and access restrictions |
+| [assist](app/src/pages/assist) | Inbox, Workbench, agent runs, search and command menu |
+| [reviews](app/src/pages/reviews) | Review queue, approval decisions and delivery outcomes |
+| [settings](app/src/pages/settings) | Personal and workspace settings, connections, billing and security |
+
+### Shared code
+
+- [App.jsx](app/src/App.jsx) connects page routes to the [shell](app/src/shell) and [sign-in flow](app/src/auth). The [store and router](app/src/lib) manage session state and navigation.
+- [Design system](app/src/design-system) holds tokens, components, layout, overlays and their stories. The [style guide](app/src/styleguide) presents them at `#/design-system`.
+- [Storybook configuration](app/.storybook) sets up the preview. [Page stories](app/src/pages/Pages.stories.jsx) exercise the app with demo data.
+- [Scripts](app/scripts) check tokens, icons, pages and stories, and extract icons from local design references.
 
 ## Commands (in `app/`)
 
@@ -50,6 +76,8 @@ app/                       the code (Vite + React)
 | --- | --- |
 | `npm run dev` | Dev server at http://localhost:5173 (`?in` signs in, `?in&fresh` opens an empty workspace) |
 | `npm run storybook` | Storybook for the design system at http://localhost:6006 |
+| `npm run build-storybook` | Builds the static Storybook site locally |
+| `npm run deploy` | Builds and publishes Storybook to https://legan.app |
 | `npm run test:stories` | Builds Storybook and renders every story, failing on errors or failing interaction tests |
 | `npm run check:ui` | Runs the UI checks against a fresh build |
 | `npm run demo` | Checks, then exports both HTML files to this folder |
