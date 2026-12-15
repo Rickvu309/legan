@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { expect, fn, userEvent, within, screen } from 'storybook/test'
-import { DatePicker, formatDate } from './DatePicker.jsx'
-import { Popover, usePopover } from '../Popover/Popover.jsx'
+import { expect, fn, userEvent, within, screen, waitFor } from 'storybook/test'
+import { DatePicker, DatePopover, formatDate } from './DatePicker.jsx'
+import { usePopover } from '../Popover/Popover.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
 
 function Controlled({ value: initial = null, onChange, ...args }) {
@@ -15,17 +15,15 @@ function InPopover({ onChange, ...args }) {
   return (
     <>
       <Button ref={p.ref} icon="calendar" aria-expanded={p.open} onClick={p.toggle}>{value ? formatDate(value) : 'Set due date'}</Button>
-      {p.open && (
-        <Popover anchor={p.anchor} onClose={p.close} width={256}>
-          <DatePicker {...args} inline={false} value={value} onChange={d => { setValue(d); onChange?.(d); p.close() }} />
-        </Popover>
-      )}
+      {p.open && <DatePopover {...args} anchor={p.anchor} onClose={p.close} confirm={false} value={value}
+        onChange={d => { setValue(d); onChange?.(d) }} />}
     </>
   )
 }
 
 export default {
-  title: 'Overlays/DatePicker',
+  title: 'Organisms/Overlays/Date picker',
+  id: 'overlays-datepicker',
   component: DatePicker,
   args: { inline: true, value: null, onChange: fn(), onClear: fn() },
   argTypes: {
@@ -33,11 +31,13 @@ export default {
     onChange: { description: 'Called with the picked Date, or null when cleared.' },
     onClear: { description: 'Called after Clear.' },
     presets: { control: false, description: 'Quick dates: [{ label, date: today => Date }]. Defaults to Tomorrow, Next Monday, In 1 week, End of month.' },
+    confirm: { control: 'boolean', description: 'Stage a calendar choice until Set date, Enter or double-click.' },
+    today: { control: 'text', description: 'Optional reference day for a demo workspace. Defaults to the local day.' },
     minDate: { control: 'text', description: 'Days before this are disabled (Date or ISO day).' },
     inline: { control: 'boolean', description: 'true draws its own card; false leaves the frame to a surrounding Popover.' },
     className: { table: { disable: true } },
   },
-  render: args => <Controlled {...args} />,
+  render: args => <Controlled key={String(args.value)} {...args} />,
   decorators: [Story => <div style={{ minHeight: 460 }}><Story /></div>],
   parameters: { layout: 'padded', docs: { description: { component: 'Linear’s due date picker: type a phrase (“tomorrow”, “fri”, “in 2 weeks”, “dec 20”), pick a quick date, or a day on the month grid. Weekends are shaded, the selected day is Legan Green, Clear removes the date.' } } },
 }
@@ -83,3 +83,32 @@ export const Interactive = {
 }
 
 export const WithMinDate = { args: { minDate: new Date() } }
+
+export const ConfirmDate = {
+  args: { value: '2028-02-28', today: '2028-02-21', confirm: true },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const day = name => c.getByRole('button', { name })
+    day('February 28, 2028').focus()
+    await userEvent.keyboard('{ArrowRight}')
+    await waitFor(() => expect(day('February 29, 2028')).toHaveFocus())
+    await userEvent.keyboard(' ')
+    await expect(day('February 29, 2028')).toHaveAttribute('aria-pressed', 'true')
+    await expect(args.onChange).not.toHaveBeenCalled()
+    await userEvent.keyboard('{ArrowRight}')
+    await waitFor(() => expect(day('March 1, 2028')).toHaveFocus())
+    await userEvent.keyboard('{Enter}')
+    await expect(args.onChange).toHaveBeenLastCalledWith(new Date(2028, 2, 1))
+    await userEvent.click(day('Clear'))
+    await expect(args.onChange).toHaveBeenLastCalledWith(null)
+  },
+}
+
+export const InvalidDate = {
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    await userEvent.type(c.getByRole('textbox', { name: 'Due date' }), '2027-02-29{Enter}')
+    await expect(c.getByRole('button', { name: 'No matching date' })).toBeDisabled()
+    await expect(args.onChange).not.toHaveBeenCalled()
+  },
+}

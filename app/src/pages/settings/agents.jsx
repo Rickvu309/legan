@@ -1,7 +1,7 @@
 import { useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { Button, LeganLogo } from '../../design-system'
-import { Page, Section, Card, Row, Go, Val, SToggle, Select, MenuRow, Bar, setIn } from './kit.jsx'
+import { Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, LeganLogo } from '../../design-system'
+import { Page, Go, Val, MenuRow, Bar, setIn } from './kit.jsx'
 import { PLANS } from './billing.jsx'
 
 export const SOURCES = ['Linked only', 'Linked and team files']
@@ -13,31 +13,31 @@ export function Agents() {
   const set = c => setIn('agent', c)
   return (
     <Page title="Agents" sub="Agents prepare private drafts. A person approves every send.">
-      <Section title="Installed agents">
-        <Card>
-          <Row to="/settings/agents/legan" label="Legan" help="Emails, summaries and project updates from linked items.">
+      <SettingsSection className="s-section" title="Installed agents">
+        <SettingsCard flush>
+          <SettingsRow href="#/settings/agents/legan" label="Legan" description="Emails, summaries and project updates from linked items.">
             <Val>{a.enabled ? 'Enabled' : 'Paused'}</Val><Go />
-          </Row>
+          </SettingsRow>
           <MenuRow label="Who can assign work" help="Only members of teams Legan has joined." value={a.assigners} width={200}
             items={['Team members', 'Admins only', 'Anyone'].map(v => ({ id: v, label: v, checked: a.assigners === v, onSelect: () => set({ assigners: v }) }))} />
-        </Card>
-      </Section>
-      <Section title="Usage">
-        <Card>
-          <Row label="Drafts this month" help={`${a.draftsUsed} of ${limit} included in the ${plan} plan`}>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection className="s-section" title="Usage">
+        <SettingsCard flush>
+          <SettingsRow label="Drafts this month" description={`${a.draftsUsed} of ${limit} included in the ${plan} plan`}>
             <Bar value={(a.draftsUsed / limit) * 100} />
-          </Row>
-          <Row label="Share draft feedback" help="Helps improve suggestions. Never used to train models.">
-            <SToggle checked={a.feedback} onChange={v => set({ feedback: v })} label="Share draft feedback" />
-          </Row>
-        </Card>
-      </Section>
-      <Section title="Rules for every agent">
-        <Card>
-          <Row to="/settings/security" label="Read linked items" help="Only issues, documents and files linked to the work"><Val>{a.sources}</Val></Row>
-          <Row label="Send email" help="For 50+ recipients, a second person checks the list first."><Val>Approval required</Val></Row>
-        </Card>
-      </Section>
+          </SettingsRow>
+          <SettingsRow label="Share draft feedback" description="Helps improve suggestions. Never used to train models.">
+            <Toggle size="lg" checked={a.feedback} onChange={v => set({ feedback: v })} label="Share draft feedback" />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection className="s-section" title="Rules for every agent">
+        <SettingsCard flush>
+          <SettingsRow href="#/settings/security" label="Read linked items" description="Only issues, documents and files linked to the work"><Val>{a.sources}</Val></SettingsRow>
+          <SettingsRow label="Send email" description="For 50+ recipients, a second person checks the list first."><Val>Approval required</Val></SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
     </Page>
   )
 }
@@ -59,8 +59,8 @@ export function AgentSetup() {
         <Button className="tail" style={{ width: 142, marginTop: -6 }} onClick={() => navigate('/workbench')}>Test with a brief</Button>
       </div>
 
-      <Section title="Access" style={{ marginTop: 38.6 }}>
-        <Card>
+      <SettingsSection className="s-section" title="Access" style={{ marginTop: 38.6 }}>
+        <SettingsCard flush>
           <MenuRow label="Teams" help="Legan can take work in these teams." value={picked.join(', ') || 'No teams'} width={220}
             items={live.map(t => ({
               id: t.id, label: t.name, checked: a.teams.includes(t.id), keepOpen: true,
@@ -70,18 +70,18 @@ export function AgentSetup() {
             items={SOURCES.map(v => ({ id: v, label: v, checked: a.sources === v, onSelect: () => set({ sources: v }) }))} />
           <MenuRow label="Send through" help="Drafts go out from the approver’s mailbox." value={a.sendThrough === 'Drafts only' ? 'Drafts only' : 'Gmail'} width={220}
             items={[{ id: 'Gmail', label: 'Gmail' }, { id: 'Drafts only', label: 'Drafts only, never send' }].map(o => ({ ...o, checked: (a.sendThrough === 'Drafts only' ? 'Drafts only' : 'Gmail') === o.id, onSelect: () => set({ sendThrough: o.id }) }))} />
-        </Card>
-      </Section>
+        </SettingsCard>
+      </SettingsSection>
 
-      <Section title="Review and sending">
-        <Card>
-          <Row label="Approver" help="Approves the message and sends it.">
-            <Select value={a.approver} options={['Issue owner', 'Team lead', 'Any admin']} onChange={v => set({ approver: v })} label="Approver" width={126} />
-          </Row>
-          <Row label="Second reviewer for 50+ recipients" help="Checks the recipient list before the owner sends."><Val strong>Always on</Val></Row>
-          <Row label="Send on a schedule" help="An approved message must be sent immediately."><Val strong>Blocked</Val></Row>
-        </Card>
-      </Section>
+      <SettingsSection className="s-section" title="Review and sending">
+        <SettingsCard flush>
+          <SettingsRow label="Approver" description="Approves the message and sends it.">
+            <Select variant="field" value={a.approver} options={['Issue owner', 'Team lead', 'Any admin']} onChange={v => set({ approver: v })} ariaLabel="Approver" style={{ width: 126 }} width={160} />
+          </SettingsRow>
+          <SettingsRow label="Second reviewer for 50+ recipients" description="Checks the recipient list before the owner sends."><Val strong>Always on</Val></SettingsRow>
+          <SettingsRow label="Send on a schedule" description="An approved message must be sent immediately."><Val strong>Blocked</Val></SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
     </Page>
   )
 }

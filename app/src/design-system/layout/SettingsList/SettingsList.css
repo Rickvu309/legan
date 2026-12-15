@@ -1,19 +1,40 @@
 /* Settings pages: a titled section holds Raised cards of rows, each row a label on the left and its control on the right. */
-.setlist-section { display: flex; flex-direction: column; gap: 12px; }
-.setlist-section + .setlist-section { margin-top: 40px; }
-.setlist-head { padding: 0 15px; display: flex; flex-direction: column; gap: 2px; }
-.setlist-title { font-size: 13px; font-weight: 500; color: var(--heading); line-height: 20px; }
-.setlist-desc { font-size: 12px; color: var(--muted); line-height: 18px; }
+.setlist-section { display: flex; flex-direction: column; gap: var(--space-3); }
+.setlist-section + .setlist-section { margin-top: var(--space-10); }
+.setlist-head { padding: 0 15px; display: flex; flex-direction: column; gap: var(--space-0-5); }
+.setlist-title { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); line-height: 20px; }
+.setlist-desc { font-size: var(--text-xs); color: var(--muted); line-height: 18px; }
 .setlist-card { background: var(--raised); border-radius: var(--r-card); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); padding: 0 15px; }
-.setlist-row { display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 12px 0; }
+.setlist-row { display: flex; align-items: center; gap: var(--space-4); min-height: 64px; padding: var(--space-3) 0; }
 .setlist-row + .setlist-row { box-shadow: 0 -1px 0 var(--separator); }
 .setlist-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.setlist-label { font-size: 13px; font-weight: 500; color: var(--heading); line-height: 19px; }
+.setlist-label { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); line-height: 19px; }
 .setlist-note { font-size: 12.5px; color: var(--muted); line-height: 18px; }
-.setlist-note a { color: var(--heading); font-weight: 500; }
-.setlist-control { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-.setlist-value { font-size: 13px; color: var(--body); padding-right: 2px; }
-.setlist-locked { font-size: 13px; color: var(--caption); padding-right: 12px; }
-.setlist-row.is-disabled .setlist-label { color: var(--caption); font-weight: 400; }
+.setlist-note a { text-decoration: underline; text-underline-offset: 2px; color: var(--heading); font-weight: var(--weight-medium); }
+.setlist-control { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; }
+.setlist-value { font-size: var(--text-sm); color: var(--body); padding-right: var(--space-0-5); }
+.setlist-locked { font-size: var(--text-sm); color: var(--caption); padding-right: var(--space-3); }
+.setlist-row.is-disabled .setlist-label { color: var(--caption); font-weight: var(--weight-regular); }
 .setlist-row.is-disabled .setlist-note { color: var(--caption); }
-.setlist-row.is-danger .setlist-label { color: var(--destructive); }
+.setlist-row.is-danger .setlist-label { color: var(--error-text); }
+
+/* Flush cards carry their own edge-to-edge actions and inset separators. */
+.setlist-card.is-flush { padding: 0; overflow: hidden; }
+.setlist-card.is-flush > .setlist-row { position: relative; min-height: 65px; padding: 0 var(--space-4); box-shadow: none; }
+.setlist-card.is-flush > .setlist-row + .setlist-row::before { content: ""; position: absolute; inset: 0 var(--space-4) auto; height: .5px; background: var(--separator); }
+.setlist-card.is-flush .setlist-label { display: flex; align-items: center; gap: var(--space-2); line-height: 16px; }
+.setlist-card.is-flush .setlist-note { margin-top: var(--space-0-5); font-size: var(--text-xs); line-height: 15px; font-weight: var(--weight-medium); }
+.setlist-card.is-flush .setlist-control { gap: var(--space-3); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); }
+.setlist-row.is-compact, .setlist-card.is-flush > .setlist-row.is-compact { min-height: var(--space-12); }
+a.setlist-row, button.setlist-row { width: 100%; text-align: left; }
+a.setlist-row[href]:hover, button.setlist-row:enabled:hover { background: var(--hover-raised); }
+
+.setlist-card { container: settings-card / inline-size; }
+@container settings-card (max-width: 480px) {
+  .setlist-row { flex-wrap: wrap; gap: var(--space-2); }
+  .setlist-card.is-flush > .setlist-row { padding-block: var(--space-3); }
+  .setlist-text { flex-basis: min(100%, 140px); overflow-wrap: anywhere; }
+  .setlist-control { flex-shrink: 1; max-width: 100%; flex-wrap: wrap; justify-content: flex-start; overflow-wrap: anywhere; }
+  .setlist-control:has(input:not([type=checkbox]), textarea) { flex-basis: 100%; }
+  .setlist-control > * { max-width: 100%; }
+}

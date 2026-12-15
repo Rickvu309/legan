@@ -1,7 +1,9 @@
+import { Input } from '../../components/forms/Input/Input.jsx'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../../icons/Icon.jsx'
 import { Kbd } from '../../components/data-display/Kbd/Kbd.jsx'
+import { useLayer } from '../layers.js'
 import { useInstant } from '../modality.js'
 import './CommandMenu.css'
 
@@ -45,23 +47,8 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
 
   // every open starts at the root with an empty query
   useEffect(() => { if (open) { setStack([]); setQ(''); setActive(0) } }, [open])
-  useEffect(() => {
-    if (!open || inline) return
-    const opener = document.activeElement
-    input.current?.focus()
-    const onWinKey = e => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
-      e.preventDefault()
-      e.stopPropagation()
-      setStack(s => {
-        if (s.length) { setQ(''); return s.slice(0, -1) }
-        onClose?.()
-        return s
-      })
-    }
-    window.addEventListener('keydown', onWinKey, true)
-    return () => { window.removeEventListener('keydown', onWinKey, true); if (opener?.isConnected) opener.focus?.() }
-  }, [open, inline, onClose])
+  const panelRef = useRef(null)
+  useLayer(panelRef, { active: open && !inline, modal: true, onDismiss: onClose, initialFocus: input })
 
   const page = stack[stack.length - 1]
   const level = page ? page.children : items
@@ -88,6 +75,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
     onClose?.()
   }
   const onKey = e => {
+    if (e.nativeEvent.isComposing) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       if (!flat.length) return
@@ -111,7 +99,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const optionId = i => `${id}-opt-${i}`
   let index = -1
   const panel = (
-    <div className={'cmdm' + (inline ? ' cmdm-inline' : '') + (className ? ' ' + className : '')}
+    <div ref={panelRef} className={'cmdm' + (inline ? ' cmdm-inline' : '') + (className ? ' ' + className : '')}
       role="dialog" aria-modal={inline ? undefined : 'true'} aria-label="Command menu"
       data-instant={(!inline && instant) || undefined}
       onKeyDown={onKey} onMouseDown={e => { if (e.target !== input.current) e.preventDefault() }}>
@@ -120,7 +108,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
           {chips.map((c, i) => <span key={i} className="cmdm-chip">{c}</span>)}
         </div>
       )}
-      <input ref={input} className="cmdm-input" value={q} onChange={e => setQ(e.target.value)}
+      <Input bare ref={input} className="cmdm-input" value={q} onChange={e => setQ(e.target.value)}
         placeholder={page?.placeholder ?? placeholder} aria-label={page?.placeholder ?? placeholder}
         role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list"
         aria-activedescendant={flat.length ? optionId(active) : undefined} autoComplete="off" spellCheck={false} />

@@ -1,21 +1,19 @@
-/* App frame and sidebar: .app, .side, .side-head, .nav-item, .side-section, .nav-twisty */
-.app { display: flex; height: 100%; background: var(--shell); }
-
-.side { width: 244px; flex: none; display: flex; flex-direction: column; padding: 0 12px; overflow: auto; }
+/* Resizable navigation sidebar. */
+.side { width: 244px; flex: none; display: flex; flex-direction: column; padding: 0 var(--space-3); overflow: auto; }
 .side.wide { width: 480px; }
-.side-head { display: flex; align-items: center; height: 60px; padding: 0 0 0 8px; gap: 8px; flex: none; }
-.side-title { font-size: 13px; font-weight: 500; color: var(--heading); flex: 1; min-width: 0; }
-.nav-item { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 6px; color: var(--muted); font-size: 13px; margin-bottom: 1px; width: 100%; white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+.side-head { display: flex; align-items: center; height: 60px; padding: 0 0 0 var(--space-2); gap: var(--space-2); flex: none; }
+.side-title { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); flex: 1; min-width: 0; }
+.nav-item { display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-md); padding: 0 var(--space-2); border-radius: var(--r-md); color: var(--muted); font-size: var(--text-sm); margin-bottom: 1px; width: 100%; white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .nav-item:hover { background: var(--hover-row); color: var(--heading); transition-duration: var(--speed-highlight-in); }
 .nav-item[aria-current=page] { background: var(--current); color: var(--heading); }
 .nav-item .ico { color: var(--muted); width: 14px !important; }
-.nav-item .count { margin-left: auto; color: var(--caption); font-size: 12px; }
-.side-section { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; margin-top: 18px; margin-bottom: 2px; font-size: 12px; color: var(--muted); border-radius: 6px; width: 100%; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+.nav-item .count { margin-left: auto; color: var(--caption); font-size: var(--text-xs); }
+.side-section { display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-md); padding: 0 9px; margin-top: 18px; margin-bottom: var(--space-0-5); font-size: var(--text-xs); color: var(--muted); border-radius: var(--r-md); width: 100%; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .side-section:hover { background: var(--hover-row); color: var(--heading); transition-duration: var(--speed-highlight-in); }
 .side-section:active { background: var(--hover-control); }
 .side-section .ico { color: var(--status); transition: color .12s ease, transform .22s var(--ease-out); }
 .side-section:hover .ico, .side-section:focus-visible .ico { color: var(--heading); }
-.nav-twisty { display: inline-flex; padding: 4px; margin: -4px; color: var(--status); transition: color .12s ease; }
+.nav-twisty { display: inline-flex; padding: var(--space-1); margin: -4px; color: var(--status); transition: color .12s ease; }
 .nav-item:hover .nav-twisty { color: var(--muted); }
 .nav-twisty:hover { color: var(--heading) !important; }
 
@@ -36,11 +34,13 @@ body:has(.side-resize.dragging) { cursor: col-resize; user-select: none; }
 .side-closing .side-inner { opacity: .45; }
 [data-input=key] .side { transition: none; }
 /* Peek: while hidden, hovering the header toggle floats the sidebar over a dimmed page */
-.side-toggle { position: relative; z-index: 56; margin-left: -6px; }
-/* like Linear, the header toggle shows no hover pad; only its icon darkens */
-.side-toggle:hover, .side-toggle:active { background: none; }
-.side-peek-scrim { position: fixed; inset: 0 0 0 48px; z-index: 55; background: rgba(13, 16, 22, .22); animation: fade .2s ease; }
+.side-toggle { position: relative; z-index: calc(var(--z-peek) + 1); margin-left: -6px; }
+/* A desktop hover previews the sidebar. The compact toggle opens on press. */
+.side-toggle:not(.compact):hover, .side-toggle:not(.compact):active { background: none; }
+.side-peek-scrim { position: fixed; inset: 0 0 0 var(--rail-width); z-index: var(--z-peek); background: var(--scrim); animation: fade .2s ease; }
 /* the border sits on the outer box, which never scrolls, so content can't paint over it; the inner box scrolls */
-.side-peek { position: absolute; left: 0; top: 41px; bottom: 0; overflow: hidden; padding: 0; background: var(--panel); border: .5px solid rgba(13, 16, 22, .14); border-left: 0; border-bottom: 0; border-radius: 0 var(--r-panel) 0 0; box-shadow: 0 12px 32px -12px rgba(0, 0, 0, .18), 0 2px 6px rgba(0, 0, 0, .05); transition: none; animation: peek .24s var(--ease-drawer); }
+.side-peek { max-width: 100%; position: absolute; left: 0; top: 41px; bottom: 0; overflow: hidden; padding: 0; background: var(--panel); border: .5px solid var(--key-edge); border-left: 0; border-bottom: 0; border-radius: 0 var(--r-panel) 0 0; box-shadow: var(--shadow-float); transition: none; animation: peek .24s var(--ease-drawer); }
 @keyframes peek { from { opacity: 0; transform: translateX(-12px); } }
-.side-peek-body { height: 100%; overflow: auto; padding: 0 12px; display: flex; flex-direction: column; }
+.side-peek-body { height: 100%; overflow: auto; padding: 0 var(--space-3); display: flex; flex-direction: column; }
+.side-peek[aria-modal=true] { top: var(--space-2); bottom: var(--space-2); }
+.side-close { align-self: flex-end; margin-top: var(--space-2); }

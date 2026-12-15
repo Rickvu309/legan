@@ -1,18 +1,248 @@
-import { fn } from 'storybook/test'
+import { useState } from 'react'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
+import { Frame } from '../../templates/Frame/Frame.jsx'
 import { Panel, Crumbs } from './Panel.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
 import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 import { Tabs } from '../../components/navigation/Tabs/Tabs.jsx'
+import { Input } from '../../components/forms/Input/Input.jsx'
+import { EmptyState } from '../../components/feedback/EmptyState/EmptyState.jsx'
+import { Avatar } from '../../components/data-display/Avatar/Avatar.jsx'
+import { StatusIcon, statusLabel } from '../../components/data-display/Status/Status.jsx'
+import { PriorityIcon, PRIORITIES, priorityLabel } from '../../components/data-display/Priority/Priority.jsx'
+import { Stack, Inline } from '../../components/primitives/Stack/Stack.jsx'
+import { Text } from '../../components/primitives/Text/Text.jsx'
+import { IssueRow } from '../IssueRow/IssueRow.jsx'
+import { Menu } from '../../overlays/Menu/Menu.jsx'
+import { usePopover } from '../../overlays/Popover/Popover.jsx'
+import { Dialog } from '../../overlays/Dialog/Dialog.jsx'
+import { openDialog, toast } from '../../overlays/OverlayHost/OverlayHost.jsx'
 
-export default {
-  title: 'Layout/Panel',
-  component: Panel,
-  parameters: { layout: 'fullscreen', docs: { description: { component: 'The main content card: 44px header, 46px toolbar, scrolling body. Title text sits 18px in; tabs, tools and lists share one 8px edge.' } } },
-  decorators: [Story => <div className="app" style={{ height: 420 }}><Story /></div>],
+const ISSUES = [
+  { id: 'MKT-1', title: 'Draft the Q1 launch email', status: 'in-review', priority: 'urgent', assignee: 'mv', created: 3 },
+  { id: 'MKT-82', title: 'Review the launch FAQ', status: 'in-progress', priority: 'high', assignee: 'ln', created: 6 },
+  { id: 'MKT-84', title: 'Prepare the audience survey', status: 'todo', priority: 'high', assignee: 'mv', created: 7 },
+  { id: 'MKT-85', title: 'Prepare the webinar outline', status: 'todo', priority: 'medium', assignee: 'hp', created: 8 },
+  { id: 'MKT-96', title: 'Plan the spring newsletter', status: 'backlog', priority: 'low', assignee: 'ln', created: 9 },
+  { id: 'MKT-90', title: 'Pick the launch date', status: 'done', priority: 'medium', assignee: 'mv', created: 1 },
+]
+const VIEWS = {
+  all: { label: 'All issues', test: () => true },
+  active: { label: 'Active', test: i => ['todo', 'in-progress', 'in-review'].includes(i.status) },
+  backlog: { label: 'Backlog', test: i => i.status === 'backlog' },
+}
+const PRIORITY_RANK = Object.fromEntries(['urgent', 'high', 'medium', 'low', 'none'].map((id, i) => [id, i]))
+const ORDERS = {
+  priority: { label: 'Priority', compare: (a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] },
+  created: { label: 'Newest first', compare: (a, b) => b.created - a.created },
+  title: { label: 'Title', compare: (a, b) => a.title.localeCompare(b.title) },
 }
 
-const tools = <><Tabs tabs={[{ id: 'all', label: 'All issues' }, { id: 'active', label: 'Active' }]} value="all" onChange={fn()} /><span className="spacer" /><IconButton icon="filter" label="Filter" keys="F" kind="secondary" /><IconButton icon="display" label="Display" kind="secondary" /></>
+function NewIssueDialog({ close, onCreate }) {
+  const [title, setTitle] = useState('')
+  const submit = e => { e.preventDefault(); if (!title.trim()) return; onCreate(title.trim()); close() }
+  return (
+    <Dialog title="New issue" onClose={close} width={440}>
+      <form onSubmit={submit}>
+        <div className="dialog-body">
+          <Input autoFocus aria-label="Issue title" placeholder="Issue title" value={title} onChange={e => setTitle(e.target.value)} />
+        </div>
+        <div className="dialog-foot">
+          <Button kind="ghost" onClick={close}>Cancel</Button>
+          <Button kind="primary" type="submit" disabled={!title.trim()}>Create issue</Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
 
-export const Playground = { args: { title: 'Issues', actions: <Button kind="ghost" icon="plus">New issue</Button>, toolbar: tools, children: null } }
-export const WithToolbar = { args: { title: 'Issues', actions: <Button kind="ghost" icon="plus">New issue</Button>, toolbar: tools, children: null } }
-export const WithBreadcrumbs = { args: { title: <Crumbs items={[{ label: 'Marketing', to: '/team/mkt' }, { label: 'Issues' }]} />, actions: <Button kind="ghost" icon="plus">New issue</Button>, toolbar: tools } }
+// One issue opened from the list. The breadcrumb's parent link returns to the list.
+function IssueDetail({ issue }) {
+  return (
+    <Stack gap={4} padding={6} style={{ maxWidth: 640 }}>
+      <Text as="h2" variant="title" tone="heading">{issue.title}</Text>
+      <Inline gap={4} wrap>
+        <Inline gap={1.5}><StatusIcon status={issue.status} /><Text tone="muted">{statusLabel(issue.status)}</Text></Inline>
+        <Inline gap={1.5}><PriorityIcon priority={issue.priority} /><Text tone="muted">{priorityLabel(issue.priority)}</Text></Inline>
+        {issue.assignee && <Inline gap={1.5}><Avatar id={issue.assignee} size={16} /><Text tone="muted">Assigned</Text></Inline>}
+      </Inline>
+    </Stack>
+  )
+}
+
+// A working issues panel: tabs filter the list, Filter and Display change it,
+// New issue adds a record, and opening a record swaps the title for breadcrumbs.
+function IssuesPanel({ title = 'Issues', initialOpen = null, onCreate, onOpen }) {
+  const [issues, setIssues] = useState(ISSUES)
+  const [view, setView] = useState('all')
+  const [priorities, setPriorities] = useState([])
+  const [order, setOrder] = useState('priority')
+  const [showId, setShowId] = useState(true)
+  const [openId, setOpenId] = useState(initialOpen)
+  const [recent, setRecent] = useState(null)
+  const filterMenu = usePopover()
+  const displayMenu = usePopover()
+
+  const filtered = issues.filter(i => !priorities.length || priorities.includes(i.priority))
+  const visible = filtered.filter(VIEWS[view].test).sort(ORDERS[order].compare)
+  const tabs = Object.entries(VIEWS).map(([id, v]) => ({ id, label: v.label, count: filtered.filter(v.test).length }))
+  const open = issues.find(i => i.id === openId)
+
+  const togglePriority = id => setPriorities(list => list.includes(id) ? list.filter(x => x !== id) : [...list, id])
+  const create = name => {
+    const next = Math.max(...issues.map(i => Number(i.id.split('-')[1]))) + 1
+    const issue = { id: 'MKT-' + next, title: name, status: 'todo', priority: 'none', assignee: null, created: 100 + next }
+    setIssues(list => [issue, ...list])
+    setView('all')
+    setPriorities([])
+    setRecent(issue.id)
+    onCreate?.(issue)
+    toast(`Created ${issue.id}`)
+  }
+  const openIssue = id => { setOpenId(id); onOpen?.(id) }
+  // Crumbs renders real links. The story keeps navigation local instead of changing the iframe hash.
+  const followCrumb = e => {
+    if (!e.target.closest('.crumb a')) return
+    e.preventDefault()
+    setOpenId(null)
+  }
+
+  const filterLabel = priorities.length ? `Filter, ${priorities.length} active` : 'Filter'
+  const toolbar = open ? undefined : <>
+    <Tabs label="Issue views" tabs={tabs} value={view} onChange={setView} variant="compact" />
+    <span className="spacer" />
+    <IconButton ref={filterMenu.ref} icon="filter" label={filterLabel} kind={priorities.length ? 'tinted' : 'secondary'}
+      aria-haspopup="menu" aria-expanded={filterMenu.open} onClick={filterMenu.toggle} />
+    <IconButton ref={displayMenu.ref} icon="display" label="Display" kind="secondary"
+      aria-haspopup="menu" aria-expanded={displayMenu.open} onClick={displayMenu.toggle} />
+  </>
+
+  return (
+    <Panel as="section" aria-label={open ? open.id : title} onClickCapture={followCrumb}
+      title={open ? <Crumbs items={[{ label: title, to: '/issues' }, { label: open.id }]} /> : title}
+      actions={<Button kind="ghost" icon="plus" onClick={() => openDialog(close => <NewIssueDialog close={close} onCreate={create} />)}>New issue</Button>}
+      toolbar={toolbar}>
+      {open ? <IssueDetail issue={open} /> : visible.length ? (
+        <div role="list" aria-label={VIEWS[view].label} style={{ padding: 'var(--space-1) var(--space-2)' }}>
+          {visible.map(i => (
+            <IssueRow key={i.id} role="listitem" {...i} id={i.id} showId={showId} selected={recent === i.id}
+              onOpen={() => openIssue(i.id)} />
+          ))}
+        </div>
+      ) : (
+        <EmptyState icon="filter" title="No matching issues" text="Change the view or clear the priority filter.">
+          {priorities.length > 0 && <Button onClick={() => setPriorities([])}>Clear filter</Button>}
+        </EmptyState>
+      )}
+      {filterMenu.open && <Menu anchor={filterMenu.anchor} onClose={filterMenu.close} label="Filter by priority" width={200} items={[
+        { header: 'Priority' },
+        ...PRIORITIES.map(p => ({ id: p.id, label: p.label, iconNode: <PriorityIcon priority={p.id} />, checked: priorities.includes(p.id), keepOpen: true, onSelect: () => togglePriority(p.id) })),
+        { separator: true },
+        { id: 'clear', label: 'Clear filter', icon: 'close', disabled: !priorities.length, onSelect: () => setPriorities([]) },
+      ]} />}
+      {displayMenu.open && <Menu anchor={displayMenu.anchor} onClose={displayMenu.close} label="Display options" width={200} items={[
+        { header: 'Order by' },
+        ...Object.entries(ORDERS).map(([id, o]) => ({ id, label: o.label, radio: true, checked: order === id, onSelect: () => setOrder(id) })),
+        { separator: true },
+        { id: 'show-id', label: 'Show ID', checked: showId, keepOpen: true, onSelect: () => setShowId(s => !s) },
+      ]} />}
+    </Panel>
+  )
+}
+
+export default {
+  title: 'Organisms/Layout/Panel',
+  id: 'layout-panel',
+  component: Panel,
+  args: { title: 'Issues', onCreate: fn(), onOpen: fn() },
+  argTypes: {
+    title: { control: 'text', description: 'Header title. Pass Crumbs for a nested page.' },
+    actions: { control: false, description: 'Controls at the end of the header, such as New issue.' },
+    toolbar: { control: false, description: 'Optional 44px row for tabs, Filter and Display.' },
+    as: { control: false, description: 'Landmark element. Use main once per page; use section for a nested or repeated panel.' },
+    children: { table: { disable: true } }, className: { table: { disable: true } }, bodyClassName: { table: { disable: true } },
+    bodyRef: { table: { disable: true } }, style: { table: { disable: true } },
+    onCreate: { table: { category: 'Story events' }, description: 'Story helper: receives the issue New issue creates.' },
+    onOpen: { table: { category: 'Story events' }, description: 'Story helper: receives the id of the issue you open.' },
+  },
+  parameters: {
+    layout: 'fullscreen',
+    docs: { description: { component: 'The main content card: a 44px header with the title and actions, an optional 44px toolbar and a scrolling body. Try it: switch tabs, filter by priority, change the order, create an issue, then open one and use the breadcrumb to return.' } },
+  },
+  decorators: [Story => <Frame style={{ height: 460 }}><Story /></Frame>],
+  render: args => <IssuesPanel {...args} />,
+}
+
+export const Playground = {}
+
+export const WithToolbar = {
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const tab = name => c.getByRole('tab', { name: new RegExp('^' + name) })
+    const rows = () => within(c.getByRole('list')).getAllByRole('listitem')
+    await expect(tab('All issues')).toHaveTextContent('6')
+    await userEvent.click(tab('Active'))
+    await expect(rows()).toHaveLength(4)
+    await expect(tab('Active')).toHaveTextContent('4')
+
+    await userEvent.click(c.getByRole('button', { name: 'Filter' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'High' }))
+    await userEvent.keyboard('{Escape}')
+    await expect(rows()).toHaveLength(2)
+    await expect(tab('Active')).toHaveTextContent('2')
+    await expect(c.getByRole('button', { name: 'Filter, 1 active' })).toBeInTheDocument()
+    await userEvent.click(tab('Backlog'))
+    await expect(c.getByText('No matching issues')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Clear filter' }))
+    await expect(rows()).toHaveLength(1)
+
+    await userEvent.click(tab('All issues'))
+    await userEvent.click(c.getByRole('button', { name: 'Display' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Title' }))
+    await expect(rows()[0]).toHaveTextContent('Draft the Q1 launch email')
+    await expect(rows()[5]).toHaveTextContent('Review the launch FAQ')
+
+    await userEvent.click(c.getByRole('button', { name: 'New issue' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New issue' })
+    await expect(within(dialog).getByRole('button', { name: 'Create issue' })).toBeDisabled()
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Issue title' }), 'Book the launch venue{Enter}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New issue' })).not.toBeInTheDocument())
+    await expect(args.onCreate).toHaveBeenCalledWith(expect.objectContaining({ id: 'MKT-97', title: 'Book the launch venue' }))
+    await expect(tab('All issues')).toHaveTextContent('7')
+    await expect(rows().find(row => row.textContent.includes('Book the launch venue'))).toHaveAttribute('data-selected', 'true')
+  },
+}
+
+export const WithBreadcrumbs = {
+  args: { initialOpen: 'MKT-1' },
+  argTypes: { initialOpen: { table: { disable: true } } },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    await expect(c.getByRole('heading', { name: 'Draft the Q1 launch email' })).toBeVisible()
+    await expect(c.getByText('MKT-1', { selector: '[aria-current=page]' })).toBeInTheDocument()
+    await userEvent.click(c.getByRole('link', { name: 'Issues' }))
+    await expect(c.getAllByRole('listitem')).toHaveLength(6)
+    await userEvent.click(c.getByRole('button', { name: /Review the launch FAQ/ }))
+    await expect(args.onOpen).toHaveBeenCalledWith('MKT-82')
+    await expect(c.getByRole('heading', { name: 'Review the launch FAQ' })).toBeVisible()
+  },
+}
+
+// 320px is the narrowest supported width: the toolbar fits and every control stays reachable.
+export const Narrow = {
+  decorators: [Story => <div style={{ display: 'flex', width: 'min(320px, 100%)', height: 460 }}><Story /></div>],
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const panel = c.getByRole('region', { name: 'Issues' })
+    await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth)
+    const tools = c.getByRole('tablist', { name: 'Issue views' }).parentElement
+    await expect(tools.scrollWidth).toBeLessThanOrEqual(tools.clientWidth)
+    for (const name of ['New issue', 'Filter', 'Display']) {
+      const box = c.getByRole('button', { name }).getBoundingClientRect()
+      await expect(box.right).toBeLessThanOrEqual(panel.getBoundingClientRect().right)
+    }
+    c.getByRole('tab', { name: /^All issues/ }).focus()
+    await userEvent.keyboard('{ArrowRight}')
+    await expect(c.getByRole('tab', { name: /^Active/ })).toHaveAttribute('aria-selected', 'true')
+  },
+}

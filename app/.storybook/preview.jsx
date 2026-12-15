@@ -1,16 +1,40 @@
-import '../ref/fonts.css'
-import '../src/design-system'
+import { useSyncExternalStore } from 'react'
+import { DocsContainer } from '@storybook/addon-docs/blocks'
+import { create } from 'storybook/theming'
+import settings from 'virtual:legan-themes'
+import { GLOBALS_UPDATED, SET_GLOBALS } from 'storybook/internal/core-events'
 import './preview.css'
 import { DesignSystemProvider, OverlayHost } from '../src/design-system'
+import { PartDocs } from './PartDocs.jsx'
 import { seed } from '../src/data/seed.js'
 
 const demo = seed()
+const themes = { light: create(settings.light), dark: create(settings.dark) }
+
+// MDX pages have no story decorator. Use the same toolbar value and provider in both renderers.
+function LeganDocs({ context, children }) {
+  const { channel } = context
+  const theme = useSyncExternalStore(
+    listener => {
+      channel.on(GLOBALS_UPDATED, listener)
+      return () => channel.off(GLOBALS_UPDATED, listener)
+    },
+    () => channel.last(GLOBALS_UPDATED)?.[0]?.globals?.theme || channel.last(SET_GLOBALS)?.[0]?.globals?.theme || 'light',
+  )
+  return (
+    <DocsContainer context={context} theme={themes[theme]}>
+      <DesignSystemProvider people={demo.people} agent={demo.agent} labels={demo.labels} theme={theme}>
+        <OverlayHost>{children}</OverlayHost>
+      </DesignSystemProvider>
+    </DocsContainer>
+  )
+}
 
 export default {
   globalTypes: {
     theme: {
       name: 'Theme',
-      description: 'Light or dark Linear theme',
+      description: 'Legan color theme',
       toolbar: {
         icon: 'mirror',
         items: [
@@ -35,7 +59,8 @@ export default {
   tags: ['autodocs'],
   parameters: {
     layout: 'centered',
-    controls: { expanded: true, matchers: { color: /(background|color)$/i } },
+    docs: { container: LeganDocs, page: PartDocs },
+    controls: { expanded: true },
     backgrounds: {
       options: {
         panel: { name: 'Panel', value: 'var(--panel)' },
@@ -46,11 +71,12 @@ export default {
     options: {
       storySort: {
         order: [
-          'Introduction', ['Overview', 'Atomic architecture', 'Domain model', 'Harness and parity'],
+          'Introduction', ['Overview', 'Composition', 'Atomic architecture', 'Domain model', 'Harness and parity'],
           'Foundations', ['Color', 'Typography', 'Layout', 'Radius and elevation', 'Motion', 'Motion lab', 'Icons'],
-          'Components', ['Primitives', 'Actions', 'Forms', 'Navigation', 'Data display', 'Feedback', 'Disclosure', 'Brand'],
-          'Layout',
-          'Overlays',
+          'Atoms', ['Primitives', 'Actions', 'Forms', 'Data display', 'Feedback', 'Brand'],
+          'Molecules', ['Actions', 'Forms', 'Navigation', 'Data display', 'Feedback', 'Disclosure', 'Layout', 'Overlays'],
+          'Organisms', ['Forms', 'Layout', 'Overlays'],
+          'Templates',
           'Pages',
         ],
       },

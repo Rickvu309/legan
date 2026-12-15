@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore, update, getState } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { Button, Icon, EmptyState, Dialog, openDialog, toast } from '../../design-system'
-import { Page, Section, Card, Row, Bar, Dot, Select, download, csvCell, nameOf, logAudit, me, AutoInput } from './kit.jsx'
+import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, EmptyState, Dialog, openDialog, toast } from '../../design-system'
+import { Page, Bar, MetaGap, download, csvCell, nameOf, logAudit, me } from './kit.jsx'
 
 const FIELDS = ['Title', 'Description', 'Owner', 'Team', 'Due date', 'Priority', 'Skip column']
 const FINISHED = 'Jan 15, 2027, 9:14 AM ICT'
@@ -103,35 +103,34 @@ export function ImportPage() {
   return (
     <Page title="Import" sub={`Bring issues and documents into ${getState().workspace.name}. Imported items stay private until shared.`}>
       {job && (
-        <section className="s-section">
-          <h2 className="s-h2">{running ? 'Import in progress' : 'Last import'}</h2>
-          <Meta>{job.file}<Dot />{running ? 'Started' : 'Imported'} by {nameOf(job.startedBy)}<Dot />{job.started}</Meta>
-          <Card>
+        <SettingsSection className="s-section" title={running ? 'Import in progress' : 'Last import'}>
+          <Meta>{job.file}<MetaGap />{running ? 'Started' : 'Imported'} by {nameOf(job.startedBy)}<MetaGap />{job.started}</Meta>
+          <SettingsCard flush>
             <div className="s-steps">
               <Step icon="statusDone" title={`Uploaded ${job.file}`} sub={`${job.rows} rows`} />
               <Step icon="statusDone" title="Matched columns" sub={job.columns.join(', ')} />
               <Step icon={running ? 'statusInProgress' : 'statusDone'} title={`${running ? 'Creating' : 'Created'} issues in ${teamName}`} sub={`${job.created} of ${job.total} ${running ? 'created' : 'issues'}`}>
                 {running && <span className="bar"><Bar value={(job.created / job.total) * 100} /></span>}
               </Step>
-              {job.skipped.length > 0 && <Step last icon="sSkip" title={<>{job.skipped.length} row{job.skipped.length === 1 ? '' : 's'} skipped<span style={{ margin: '0 9px', color: 'var(--muted)' }}>·</span>Missing owner</>} onClick={() => navigate('/settings/import/results')} />}
+              {job.skipped.length > 0 && <Step last icon="sSkip" title={<>{job.skipped.length} row{job.skipped.length === 1 ? '' : 's'} skipped because the owner is missing</>} onClick={() => navigate('/settings/import/results')} />}
               <div className="s-stepfoot" style={{ margin: '19px -16px 0', padding: '12px 16px 16px' }}>
                 {running
                   ? <><Button style={{ width: 112 }} onClick={cancel}>Cancel import</Button><span>Agents can’t read imported items until they’re linked to work.</span></>
                   : <><Button onClick={() => navigate('/settings/import/results')}>View results</Button><span>Agents can’t read imported items until they’re linked to work.</span></>}
               </div>
             </div>
-          </Card>
-        </section>
+          </SettingsCard>
+        </SettingsSection>
       )}
 
-      <Section title="Import from" style={job ? { marginTop: 32.5 } : undefined}>
-        <Card>
-          <Row label="CSV file" help="Issues with title, owner, team and due date."><Button style={{ width: 100 }} onClick={() => fileRef.current?.click()}>Choose file</Button></Row>
-          <Row label="Google Sheets" help="Pick a sheet and match columns."><Button style={{ width: 100 }} onClick={sheets}>Connect</Button></Row>
-          <Row label="Another workspace" help="Move teams, issues and documents between workspaces."><Button style={{ width: 100 }} onClick={workspace}>Start</Button></Row>
-        </Card>
+      <SettingsSection className="s-section" title="Import from" style={job ? { marginTop: 32.5 } : undefined}>
+        <SettingsCard flush>
+          <SettingsRow label="CSV file" description="Issues with title, owner, team and due date."><Button style={{ width: 100 }} onClick={() => fileRef.current?.click()}>Choose file</Button></SettingsRow>
+          <SettingsRow label="Google Sheets" description="Pick a sheet and match columns."><Button style={{ width: 100 }} onClick={sheets}>Connect</Button></SettingsRow>
+          <SettingsRow label="Another workspace" description="Move teams, issues and documents between workspaces."><Button style={{ width: 100 }} onClick={workspace}>Start</Button></SettingsRow>
+        </SettingsCard>
         <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onFile} aria-label="Choose a CSV file" data-testid="import-file" />
-      </Section>
+      </SettingsSection>
     </Page>
   )
 }
@@ -151,7 +150,8 @@ function WorkspaceImport({ close }) {
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={go}>Send request</Button></>}>
       <div className="dialog-body" style={{ paddingTop: 0 }}>
         <div className="fl">Workspace URL</div>
-        <label className={'s-prefixed' + (err ? ' error' : '')} style={{ width: '100%' }}>legan.app/<AutoInput value={url} aria-label="Workspace URL" onChange={e => { setUrl(e.target.value); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); go() } }} spellCheck={false} /></label>
+        <PrefixInput prefix="legan.app/" autoFocus value={url} aria-label="Workspace URL" error={!!err}
+          onChange={v => { setUrl(v); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); go() } }} spellCheck={false} />
         {err ? <div className="s-err" style={{ padding: '8px 0 0' }}>{err}</div> : <div className="help">An admin of that workspace approves the move. Imported items stay private until shared.</div>}
       </div>
     </Dialog>
@@ -187,23 +187,23 @@ export function MapColumns() {
   }
 
   return (
-    <Page title="Map columns" sub={<>{draft.file}<Dot />{draft.rows.length} rows<Dot />Import to {team?.name}</>}>
+    <Page title="Map columns" sub={<>{draft.file}<MetaGap />{draft.rows.length} rows<MetaGap />Import to {team?.name}</>}>
       <div className="s-maphead s-mapgrid"><div>CSV column</div><div>First value</div><div>Issue field</div></div>
       {draft.headers.map((h, i) => (
         <div key={i} className="s-maprow s-mapgrid">
           <div>{h}</div>
           <div className="val" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingRight: 12 }}>{draft.rows[0]?.[i]}</div>
-          <div><Select value={map[i]} options={FIELDS} onChange={v => setMap(m => m.map((x, j) => j === i ? v : x))} label={`Field for ${h}`} width={160} /></div>
+          <div><Select variant="field" value={map[i]} options={FIELDS} onChange={v => setMap(m => m.map((x, j) => j === i ? v : x))} ariaLabel={`Field for ${h}`} style={{ width: 160 }} width={160} /></div>
         </div>
       ))}
-      <Card className="s-note-card">
+      <SettingsCard flush className="s-note-card">
         <Icon name={problem ? 'sSkip' : 'statusInProgress'} />
         <div>
           {problem ? <><div className="a">{problem}</div><div className="b">Pick a field for each column you want to bring in.</div></> :
             skipped.length > 0 ? <><div className="a">{skipped.length} row{skipped.length === 1 ? ' has' : 's have'} no owner</div><div className="b">We’ll import {total} private issue{total === 1 ? '' : 's'} and skip {skipped.length === 1 ? 'this row' : `these ${skipped.length} rows`}.</div></> :
             <><div className="a">Ready to import</div><div className="b">We’ll import {total} private issue{total === 1 ? '' : 's'}{ownerAt < 0 ? ' without owners' : ''}.</div></>}
         </div>
-      </Card>
+      </SettingsCard>
       <div className="s-actions" style={{ marginTop: 24 }}>
         <Button onClick={() => { update({ importDraft: null }); navigate('/settings/import') }}>Cancel</Button>
         <Button kind="primary" disabled={!!problem} onClick={start}>Start import</Button>
@@ -228,7 +228,7 @@ function CorrectRows({ close, count }) {
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={run}>Import {count} row{count === 1 ? '' : 's'}</Button></>}>
       <div className="dialog-body" style={{ paddingTop: 0 }}>
         <div className="fl">Owner for these rows</div>
-        <Select value={owner} options={people.map(p => ({ value: p.id, label: p.name }))} onChange={setOwner} label="Owner" width={220} />
+        <Select variant="field" value={owner} options={people.map(p => ({ value: p.id, label: p.name }))} onChange={setOwner} ariaLabel="Owner" style={{ width: 220 }} width={220} />
         <div className="help">The skipped rows were missing an owner. They’ll be imported as private issues owned by this person.</div>
       </div>
     </Dialog>
@@ -251,16 +251,16 @@ export function ImportResults() {
     toast('Downloaded skipped-rows.csv')
   }
   return (
-    <Page title={done ? 'Import complete' : 'Import in progress'} sub={<>{job.file}<Dot />{done ? job.finished : job.started}</>}>
+    <Page title={done ? 'Import complete' : 'Import in progress'} sub={<>{job.file}<MetaGap />{done ? job.finished : job.started}</>}>
       <div style={{ marginTop: 44.4, display: 'flex', flexDirection: 'column', gap: 14, padding: '0 16px' }}>
         <div className="s-result">
           <Icon name={done ? 'statusDone' : 'statusInProgress'} style={{ marginTop: 1 }} />
-          <div><div className="a">{created} private issue{created === 1 ? '' : 's'} created</div><div className="b">{teamName}<Dot />No agents were given access.</div></div>
+          <div><div className="a">{created} private issue{created === 1 ? '' : 's'} created</div><div className="b">{teamName}<MetaGap />No agents were given access.</div></div>
         </div>
         {n > 0 && (
           <div className="s-result">
             <Icon name="sSkip" style={{ marginTop: 1 }} />
-            <div><div className="a">{n} row{n === 1 ? '' : 's'} skipped<span style={{ margin: '0 9px', color: 'var(--muted)' }}>·</span>Missing owner</div><div className="b">Add an owner and import only the corrected rows.</div></div>
+            <div><div className="a">{n} row{n === 1 ? '' : 's'} skipped because the owner is missing</div><div className="b">Add an owner and import only the corrected rows.</div></div>
           </div>
         )}
       </div>

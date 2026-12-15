@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Input } from '../../components/forms/Input/Input.jsx'
+import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../../icons/Icon.jsx'
-import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
+import { Dialog } from '../Dialog/Dialog.jsx'
 import { Kbd } from '../../components/data-display/Kbd/Kbd.jsx'
-import { useInstant } from '../modality.js'
 import './ShortcutSheet.css'
 
 /* ---------- ShortcutSheet: Linear's keyboard shortcuts reference ---------- */
@@ -23,22 +22,9 @@ function Keys({ keys }) {
 const keyText = keys => (Array.isArray(keys) ? keys.join(' ') : String(keys))
 
 // groups: [{ title, items: [{ label, keys }] }]
-export function ShortcutSheet({ open, onClose, title = 'Keyboard shortcuts', groups = [], searchable = true, inline = false, className = '' }) {
+export function ShortcutSheet({ open, onClose, title = 'Keyboard shortcuts', groups = [], searchable = true, inline = false, footer, className = '' }) {
   const [q, setQ] = useState('')
-  const box = useRef(null)
-  const instant = useInstant()
-  const close = useRef(onClose)
-  close.current = onClose
-
   useEffect(() => { if (open) setQ('') }, [open])
-  useEffect(() => {
-    if (!open || inline) return
-    const opener = document.activeElement
-    if (!box.current?.contains(document.activeElement)) (box.current?.querySelector('input') ?? box.current)?.focus()
-    const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close.current?.() } }
-    window.addEventListener('keydown', key, true)
-    return () => { window.removeEventListener('keydown', key, true); if (opener?.isConnected) opener.focus?.() }
-  }, [open, inline])
 
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
@@ -50,20 +36,15 @@ export function ShortcutSheet({ open, onClose, title = 'Keyboard shortcuts', gro
 
   if (!open) return null
 
-  const sheet = (
-    <div ref={box} tabIndex={-1} className={'shsheet' + (inline ? ' shsheet-inline' : '') + (className ? ' ' + className : '')}
-      role="dialog" aria-modal={inline ? undefined : 'true'} aria-label={title}>
-      <div className="shsheet-head">
-        <h2 className="shsheet-title">{title}</h2>
-        {!inline && <IconButton icon="close" size="sm" label="Close" onClick={onClose} />}
-      </div>
+  const content = (
+    <>
       {searchable && (
         <label className="shsheet-search">
           <Icon name="search" />
-          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search shortcuts" aria-label="Search shortcuts" autoComplete="off" spellCheck={false} />
+          <Input bare type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search shortcuts" aria-label="Search shortcuts" autoComplete="off" spellCheck={false} />
         </label>
       )}
-      <div className="shsheet-body">
+      <div className={'shsheet-body' + (groups.length === 3 ? ' three' : '')}>
         {shown.map(g => (
           <section key={g.title} className="shsheet-group" aria-label={g.title}>
             <h3 className="shsheet-group-title">{g.title}</h3>
@@ -79,12 +60,20 @@ export function ShortcutSheet({ open, onClose, title = 'Keyboard shortcuts', gro
         ))}
         {shown.length === 0 && <div className="shsheet-empty" role="status">No shortcuts match “{q.trim()}”</div>}
       </div>
-    </div>
+      {footer && <div className="shsheet-footer">{footer}</div>}
+    </>
   )
 
-  if (inline) return sheet
-  return createPortal(
-    <div className="shsheet-scrim" data-instant={instant || undefined} onMouseDown={e => { if (e.target === e.currentTarget) onClose?.() }}>
-      {sheet}
-    </div>, document.body)
+  if (inline) return (
+    <section className={'shsheet shsheet-inline ' + className} aria-label={title}>
+      <h2 className="shsheet-title">{title}</h2>
+      {content}
+    </section>
+  )
+
+  return (
+    <Dialog title={title} onClose={onClose} width={760} className={'shsheet ' + className}>
+      {content}
+    </Dialog>
+  )
 }

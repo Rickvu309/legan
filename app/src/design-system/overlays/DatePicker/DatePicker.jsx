@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Input } from '../../components/forms/Input/Input.jsx'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons/Icon.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
 import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
+import { Popover } from '../Popover/Popover.jsx'
 import './DatePicker.css'
 
 /* ---------- DatePicker: Linear's due date picker. Type a phrase, pick a preset or a day. ---------- */
@@ -18,12 +20,17 @@ const weekday = d => (d.getDay() + 6) % 7
 const nextWeekday = (from, wd) => addDays(from, ((wd - weekday(from) + 7) % 7) || 7)
 const endOfMonth = d => new Date(d.getFullYear(), d.getMonth() + 1, 0)
 
-export function toDate(value) {
+function calendarDay(year, month, day) {
+  const date = new Date(year, month, day)
+  return date.getMonth() === month && date.getDate() === day ? date : null
+}
+
+export function toDate(value, today) {
   if (!value) return null
   if (value instanceof Date) return isNaN(value) ? null : startOfDay(value)
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
-  if (iso) return new Date(+iso[1], +iso[2] - 1, +iso[3])
-  return parseDate(value)
+  if (iso) return calendarDay(+iso[1], +iso[2] - 1, +iso[3])
+  return parseDate(value, today)
 }
 
 export const formatDate = (d, today = startOfDay(new Date())) =>
@@ -45,7 +52,7 @@ export function parseDate(text, today = startOfDay(new Date())) {
     const n = /^\d+$/.test(m[1]) ? +m[1] : 1
     if (m[2][0] === 'd') return addDays(today, n)
     if (m[2][0] === 'w') return addDays(today, n * 7)
-    return new Date(today.getFullYear(), today.getMonth() + n, today.getDate())
+    return moveMonth(today, n)
   }
   m = /^(next |this )?([a-z]{2,})$/.exec(t)
   if (m) {
@@ -61,13 +68,13 @@ export function parseDate(text, today = startOfDay(new Date())) {
     const [name, day] = /^\d/.test(m[1]) ? [m[2], +m[1]] : [m[1], +m[2]]
     const mo = MONTHS.findIndex(x => x.toLowerCase().startsWith(name))
     if (mo >= 0 && day >= 1 && day <= 31) {
-      let d = new Date(m[3] ? +m[3] : today.getFullYear(), mo, day)
-      if (!m[3] && d < today) d = new Date(today.getFullYear() + 1, mo, day)
-      return d
+      const year = m[3] ? +m[3] : today.getFullYear()
+      const date = calendarDay(year, mo, day)
+      return !m[3] && (!date || date < today) ? calendarDay(year + 1, mo, day) : date
     }
   }
   m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t) || /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t)
-  if (m) return t.includes('/') ? new Date(+m[3], +m[1] - 1, +m[2]) : new Date(+m[1], +m[2] - 1, +m[3])
+  if (m) return t.includes('/') ? calendarDay(+m[3], +m[1] - 1, +m[2]) : calendarDay(+m[1], +m[2] - 1, +m[3])
   return null
 }
 
@@ -78,77 +85,166 @@ export const DEFAULT_PRESETS = [
   { label: 'End of month', date: today => endOfMonth(today) },
 ]
 
-// value: Date | 'YYYY-MM-DD' | phrase | null. onChange(Date | null). presets: [{ label, date: today => Date }].
-// inline: true draws its own card; false leaves the frame to a Popover around it.
-export function DatePicker({ value, onChange, presets = DEFAULT_PRESETS, minDate, onClear, inline = true, className = '' }) {
-  const today = startOfDay(new Date())
-  const selected = useMemo(() => toDate(value), [value instanceof Date ? value.getTime() : value]) // eslint-disable-line
-  const min = useMemo(() => toDate(minDate), [minDate instanceof Date ? minDate.getTime() : minDate]) // eslint-disable-line
-  const [month, setMonth] = useState(() => { const d = selected || today; return new Date(d.getFullYear(), d.getMonth(), 1) })
-  const [query, setQuery] = useState('')
-  useEffect(() => { if (selected) setMonth(new Date(selected.getFullYear(), selected.getMonth(), 1)) }, [selected?.getTime()]) // eslint-disable-line
+function moveMonth(day, offset) {
+  const start = new Date(day.getFullYear(), day.getMonth() + offset, 1)
+  return addDays(start, Math.min(day.getDate(), endOfMonth(start).getDate()) - 1)
+}
 
-  const guess = query ? parseDate(query, today) : null
-  const blocked = d => !!min && d < min
-  const pick = d => { if (!d || blocked(d)) return; setQuery(''); onChange?.(d) }
-  const clear = () => { setQuery(''); onChange?.(null); onClear?.() }
+function Calendar({ selected, today, min, onPick, onConfirm, autoFocus }) {
+  const valid = date => min && date < min ? min : date
+  const [cursor, setCursor] = useState(() => valid(selected || today))
+  const grid = useRef(null)
+  const focus = useRef(autoFocus)
+  useLayoutEffect(() => {
+    if (!focus.current) return
+    focus.current = false
+    grid.current.querySelector('[tabindex="0"]')?.focus()
+  }, [cursor])
+  useLayoutEffect(() => {
+    setCursor(current => valid(selected || current))
+  }, [selected?.getTime(), min?.getTime()])
 
+  const month = new Date(cursor.getFullYear(), cursor.getMonth(), 1)
+  const label = MONTHS[month.getMonth()] + ' ' + month.getFullYear()
   const first = addDays(month, -weekday(month))
   const weeks = Math.ceil((weekday(month) + endOfMonth(month).getDate()) / 7)
-  const days = Array.from({ length: weeks * 7 }, (_, i) => addDays(first, i))
-  const shift = n => setMonth(m => new Date(m.getFullYear(), m.getMonth() + n, 1))
+  const shift = n => setCursor(valid(moveMonth(cursor, n)))
+  const navigate = (event, day) => {
+    if (event.altKey || event.metaKey || event.ctrlKey) return
+    const offsets = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 7, ArrowUp: -7, Home: -weekday(day), End: 6 - weekday(day) }
+    let next
+    if (Object.hasOwn(offsets, event.key)) next = addDays(day, offsets[event.key])
+    else if (event.key === 'PageUp' || event.key === 'PageDown') {
+      next = moveMonth(day, (event.key === 'PageUp' ? -1 : 1) * (event.shiftKey ? 12 : 1))
+    } else if (event.key === 'Enter' && onConfirm) {
+      event.preventDefault()
+      onConfirm(day)
+      return
+    } else return
+    event.preventDefault()
+    focus.current = true
+    setCursor(valid(next))
+  }
 
   return (
-    <div className={'dpick' + (inline ? ' is-inline' : '') + (className ? ' ' + className : '')}>
-      <div className="dpick-field">
-        <Icon name="calendar" className="dpick-field-icon" />
-        <input aria-label="Due date" placeholder="Try “next friday” or “in 2 weeks”…" value={query}
-          onChange={e => setQuery(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && guess) { e.preventDefault(); pick(guess) } }} />
+    <div className="dpick-cal">
+      <div className="dpick-head">
+        <span className="dpick-month" aria-live="polite">{label}</span>
+        <IconButton size="sm" icon="back" label="Previous month" className="dpick-nav" disabled={!!min && month <= min} onClick={() => shift(-1)} />
+        <IconButton size="sm" icon="chevronRight" label="Next month" className="dpick-nav" onClick={() => shift(1)} />
       </div>
-      {query && (
-        <button type="button" className="dpick-guess" disabled={!guess || blocked(guess)} onClick={() => pick(guess)}>
-          {guess ? <><span>{formatDate(guess, today)}</span><span className="dpick-guess-meta">{WEEKDAYS[weekday(guess)].replace(/^./, c => c.toUpperCase())}</span></> : <span className="dpick-guess-meta">No matching date</span>}
-        </button>
-      )}
-      {!query && presets.length > 0 && (
-        <div className="dpick-presets" role="group" aria-label="Quick dates">
-          {presets.map(p => {
-            const d = startOfDay(typeof p.date === 'function' ? p.date(today) : toDate(p.date))
-            return (
-              <button key={p.label} type="button" className={'dpick-preset' + (sameDay(d, selected) ? ' is-on' : '')}
-                disabled={blocked(d)} onClick={() => pick(d)}>
-                <span>{p.label}</span><span className="dpick-preset-meta">{formatDate(d, today)}</span>
-              </button>
-            )
-          })}
+      <div className="dpick-grid" role="grid" ref={grid} aria-label={label}>
+        <div role="row" className="dpick-week">
+          {HEAD.map((h, i) => <span role="columnheader" key={h} className={'dpick-wd' + (i > 4 ? ' is-weekend' : '')} aria-label={WEEKDAYS[i]}>{h}</span>)}
         </div>
-      )}
-      <div className="dpick-cal">
-        <div className="dpick-head">
-          <span className="dpick-month" aria-live="polite">{MONTHS[month.getMonth()]} {month.getFullYear()}</span>
-          <IconButton size="sm" icon="back" label="Previous month" className="dpick-nav" onClick={() => shift(-1)} />
-          <IconButton size="sm" icon="chevronRight" label="Next month" className="dpick-nav" onClick={() => shift(1)} />
-        </div>
-        <div className="dpick-grid" role="grid" aria-label={`${MONTHS[month.getMonth()]} ${month.getFullYear()}`}>
-          {HEAD.map((h, i) => <span key={h} className={'dpick-wd' + (i > 4 ? ' is-weekend' : '')} aria-hidden="true">{h}</span>)}
-          {days.map(d => (
-            <button key={d.getTime()} type="button"
-              className={'dpick-day' + (weekday(d) > 4 ? ' is-weekend' : '') + (d.getMonth() !== month.getMonth() ? ' is-outside' : '') +
-                (sameDay(d, today) ? ' is-today' : '') + (sameDay(d, selected) ? ' is-selected' : '')}
-              aria-label={`${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`} aria-pressed={sameDay(d, selected)}
-              disabled={blocked(d)} onClick={() => pick(d)}>
-              {d.getDate()}
-            </button>
-          ))}
-        </div>
+        {Array.from({ length: weeks }, (_, week) => (
+          <div role="row" key={week} className="dpick-week">
+            {HEAD.map((key, index) => {
+              const day = addDays(first, week * 7 + index)
+              const outside = day.getMonth() !== month.getMonth()
+              const chosen = sameDay(day, selected)
+              return (
+                <div key={key} role="gridcell" aria-selected={chosen}>
+                  {!(onConfirm && outside) && (
+                    <button type="button" tabIndex={sameDay(day, cursor) ? 0 : -1}
+                      className={'dpick-day' + (index > 4 ? ' is-weekend' : '') + (outside ? ' is-outside' : '') +
+                        (sameDay(day, today) ? ' is-today' : '') + (chosen ? ' is-selected' : '')}
+                      aria-label={`${MONTHS[day.getMonth()]} ${day.getDate()}, ${day.getFullYear()}`}
+                      aria-current={sameDay(day, today) ? 'date' : undefined} aria-pressed={chosen}
+                      disabled={!!min && day < min}
+                      onClick={() => { setCursor(day); onPick(day) }}
+                      onDoubleClick={onConfirm && (() => onConfirm(day))}
+                      onKeyDown={e => navigate(e, day)}>
+                      {day.getDate()}
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        ))}
       </div>
-      {selected && (
-        <div className="dpick-foot">
-          <span className="dpick-foot-value">Due {formatDate(selected, today)}</span>
-          <Button kind="ghost" size="sm" icon="close" className="dpick-clear" onClick={clear}>Clear</Button>
-        </div>
-      )}
     </div>
+  )
+}
+
+// Commit immediately by default. An issue menu can stage a date until Set date or Enter.
+export function DatePicker({
+  value, onChange, presets = DEFAULT_PRESETS, minDate, onClear, inline = true, confirm = false, today: reference, className = '',
+}) {
+  const today = toDate(reference) || startOfDay(new Date())
+  const current = toDate(value, today)
+  const min = toDate(minDate, today)
+  const [pending, setPending] = useState(null)
+  const [query, setQuery] = useState('')
+  const selected = confirm && pending ? pending : current
+  useLayoutEffect(() => { setPending(null) }, [current?.getTime()])
+  const guess = query ? parseDate(query, today) : null
+  const blocked = d => !d || (!!min && d < min)
+  const commit = d => {
+    if (blocked(d)) return
+    setQuery('')
+    setPending(null)
+    onChange?.(d)
+  }
+  const clear = () => { setQuery(''); setPending(null); onChange?.(null); onClear?.() }
+  const calendar = <Calendar selected={selected} today={today} min={min} onPick={confirm ? setPending : commit}
+    onConfirm={confirm ? commit : undefined} autoFocus={confirm && !inline} />
+
+  return (
+    <div className={'dpick' + (inline ? ' is-inline' : '') + (confirm ? ' is-confirm' : '') + (className ? ' ' + className : '')}>
+      {confirm ? <>
+        {calendar}
+        <div className="dpick-foot">
+          <Button kind="ghost" onClick={clear}>Clear</Button>
+          <Button kind="primary" onClick={() => commit(selected)} disabled={blocked(selected)}>Set date</Button>
+        </div>
+      </> : <>
+        <div className="dpick-field">
+          <Icon name="calendar" className="dpick-field-icon" />
+          <Input bare aria-label="Due date" placeholder="Try “next friday” or “in 2 weeks”…" value={query}
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); commit(guess) } }} />
+        </div>
+        {query && (
+          <button type="button" className="dpick-guess" disabled={blocked(guess)} onClick={() => commit(guess)}>
+            {guess ? <><span>{formatDate(guess, today)}</span><span className="dpick-guess-meta">{WEEKDAYS[weekday(guess)].replace(/^./, c => c.toUpperCase())}</span></>
+              : <span className="dpick-guess-meta">No matching date</span>}
+          </button>
+        )}
+        {!query && presets.length > 0 && (
+          <div className="dpick-presets" role="group" aria-label="Quick dates">
+            {presets.map(p => {
+              const d = toDate(typeof p.date === 'function' ? p.date(today) : p.date, today)
+              if (!d) return null
+              return (
+                <button key={p.label} type="button" className={'dpick-preset' + (sameDay(d, selected) ? ' is-on' : '')}
+                  disabled={blocked(d)} onClick={() => commit(d)}>
+                  <span>{p.label}</span><span className="dpick-preset-meta">{formatDate(d, today)}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+        {calendar}
+        {selected && (
+          <div className="dpick-foot">
+            <span className="dpick-foot-value">Due {formatDate(selected, today)}</span>
+            <Button kind="ghost" size="sm" icon="close" className="dpick-clear" onClick={clear}>Clear</Button>
+          </div>
+        )}
+      </>}
+    </div>
+  )
+}
+
+export function DatePopover({ anchor, onClose, label, onChange, confirm = true, ...props }) {
+  return (
+    <Popover anchor={anchor} onClose={onClose} width={confirm ? 316 : 256} label={label}>
+      <DatePicker {...props} inline={false} confirm={confirm} onChange={date => {
+        onChange?.(date)
+        onClose()
+      }} />
+    </Popover>
   )
 }

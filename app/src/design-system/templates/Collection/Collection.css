@@ -1,0 +1,11 @@
+.collection .panel-tools { container: collection-tools / inline-size; flex-wrap: wrap; min-height: var(--toolbar-height); height: auto; padding-bottom: var(--panel-gutter); }
+.collection .panel-tools > [role=tablist] { flex: none; max-width: 100%; flex-wrap: wrap; }
+.collection-tools { flex: none; max-width: 100%; margin-left: auto; }
+@container collection-tools (max-width: 315px) {
+  .collection .panel-tools > .tabs .tab { padding-inline: var(--space-1-5); font-size: var(--text-2xs); }
+}
+.collection .collection-body { display: flex; overflow: hidden; }
+.collection-main { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
+.collection-results { flex: 1; min-height: 0; overflow: auto; }
+.collection-results.is-contained { overflow: hidden; display: flex; flex-direction: column; }
+.collection-results > .empty { height: 100%; padding-bottom: min(12vh, 96px); }

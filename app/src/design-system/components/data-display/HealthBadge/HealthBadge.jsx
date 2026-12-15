@@ -25,11 +25,14 @@ function HealthIcon({ health }) {
   )
 }
 
-export function HealthBadge({ health = 'no-updates', showLabel = true, interactive = false, onClick, className = '', ...rest }) {
+export function HealthBadge({ health = 'no-updates', showLabel = true, dotSize, interactive = false, onClick, className = '', ...rest }) {
   const state = HEALTH_STATES.some(h => h.id === health) ? health : 'no-updates'
   const label = healthLabel(state)
   const cls = `hbadge is-${state}${interactive ? ' interactive' : ''}${showLabel ? '' : ' icon-only'} ${className}`
-  const body = <><span className={'hbadge-mark' + (interactive && !showLabel ? ' halo' : '')}><HealthIcon health={state} /></span>{showLabel && <span className="hbadge-label">{label}</span>}</>
+  const mark = dotSize
+    ? <span className="hbadge-dot" style={{ width: dotSize, height: dotSize }} />
+    : <HealthIcon health={state} />
+  const body = <><span className={'hbadge-mark' + (interactive && !showLabel ? ' halo' : '')}>{mark}</span>{showLabel && <span className="hbadge-label">{label}</span>}</>
   if (interactive) return <button type="button" className={cls} onClick={onClick} aria-label={showLabel ? undefined : `Health: ${label}`} {...rest}>{body}</button>
   return <span className={cls} role={showLabel ? undefined : 'img'} aria-label={showLabel ? undefined : `Health: ${label}`} {...rest}>{body}</span>
 }

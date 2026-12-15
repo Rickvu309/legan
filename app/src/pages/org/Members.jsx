@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
+import { copyWithToast, DataTable, Chip, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
@@ -14,12 +14,10 @@ const nameFromEmail = email => {
   return { first: cap(part[0] || email), initials: ((part[0]?.[0] || '') + (part[1]?.[0] || part[0]?.[1] || '')).toUpperCase() }
 }
 const joinAnd = list => list.length <= 1 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]
-const inviteAvatar = email => ({ id: email, name: email, initials: nameFromEmail(email).initials, color: '#6B6B6E' })
+const inviteAvatar = email => ({ id: email, name: email, initials: nameFromEmail(email).initials, color: 'var(--external-avatar)' })
 
 /* ---------------- Members table ---------------- */
 
-const COLS = [['name', 'Name'], ['email', 'Email'], ['role', 'Role'], ['teams', 'Teams'], ['joined', 'Joined'], ['seen', 'Last seen']]
-const GRID = '1fr 268px 140px 82px 82px 100px'
 const SEEN = { Online: 0, 'Today': 0, '2 hours ago': 1, Yesterday: 2 }
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All' },
@@ -42,7 +40,7 @@ export function Members({ query = {} }) {
   const meta = useStore(s => s.orgPeople)
   const me = useMe()
   const [q, setQ] = useState('')
-  const [sort, setSort] = useState({ by: 'name', dir: 1 })
+  const [sort, setSort] = useState({ key: 'name', dir: 'asc' })
   const [role, setRole] = useState('all')
   const [closed, setClosed] = useState({})
   const t = q.trim().toLowerCase()
@@ -50,15 +48,14 @@ export function Members({ query = {} }) {
 
   const rows = useMemo(() => {
     if (role === 'Agent' || role === 'Pending') return []
-    const val = p => ({ name: p.name, email: p.email, teams: p.teams.length, role: p.role, joined: joinedOf(p), seen: SEEN[p.lastSeen] ?? 5 })[sort.by]
+    const val = p => ({ name: p.name, email: p.email, teams: p.teams.length, role: p.role, joined: joinedOf(p), seen: SEEN[p.lastSeen] ?? 5 })[sort.key]
     return people
       .filter(p => (role === 'all' || p.role === role) && (!t || p.name.toLowerCase().includes(t) || p.email.toLowerCase().includes(t)))
-      .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * sort.dir })
+      .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * (sort.dir === 'asc' ? 1 : -1) })
   }, [people, t, sort, role, meta]) // eslint-disable-line
   const pending = useMemo(() => invites.filter(i => (role === 'all' || role === 'Pending' || i.role === role) && (!t || i.email.toLowerCase().includes(t))), [invites, t, role])
   const agentMatches = (role === 'all' || role === 'Agent') && agent && (!t || agent.name.toLowerCase().includes(t) || agent.handle.toLowerCase().includes(t))
 
-  const head = key => setSort(s => s.by === key ? { by: key, dir: -s.dir } : { by: key, dir: 1 })
   const toggle = id => setClosed(c => ({ ...c, [id]: !c[id] }))
   const exportCsv = () => {
     downloadCsv('members.csv', ['Name', 'Email', 'Role', 'Teams', 'Joined', 'Last seen'], [
@@ -81,6 +78,41 @@ export function Members({ query = {} }) {
     }))} />
   )
 
+  const section = (id, label, items) => ({ id, label, rows: items, open: !closed[id], onToggle: () => toggle(id) })
+  const sections = [
+    section('active', 'Active', rows.map(p => ({
+      ...p, href: '/person/' + p.id, detail: p.email.split('@')[0], joined: joinedOf(p), person: p,
+    }))),
+    section('app', 'Application', agentMatches ? [{
+      ...agent, href: '/agent', detail: agent.handle, role: 'Application', email: '', joined: agent.joined || 'Oct 2026', lastSeen: 'Today',
+    }] : []),
+    section('pending', 'Pending', pending.map(invite => ({
+      ...invite, href: '/invitation/' + invite.id, name: nameFromEmail(invite.email).first,
+      detail: 'Invited', pending: true, joined: invite.joined || '–',
+    }))),
+  ]
+  const columns = [
+    { key: 'name', label: 'Name', render: item => (
+      <span className="who">
+        {item.person || item.pending
+          ? <Avatar person={item.person || inviteAvatar(item.email)} size={24} />
+          : <LeganLogo size={24} />}
+        <span><span className="name">{item.name}</span><span className="muted sub">{item.detail}</span></span>
+      </span>
+    ) },
+    { key: 'email', label: 'Email', width: 268 },
+    { key: 'role', label: 'Role', width: 140, render: item => item.person
+      ? <MemberRole person={item.person} editable={me.role === 'Admin'} renderMenu={roleMenu} />
+      : <span className="muted">{item.role}</span> },
+    { key: 'teams', label: 'Teams', width: 82, render: item => teamCount(item.teams?.length) },
+    { key: 'joined', label: 'Joined', width: 82 },
+    { key: 'seen', label: 'Last seen', width: 112, render: item => item.pending
+      ? <Badge>Pending</Badge>
+      : <span className="omem-seen">{item.online
+        ? <><Badge dot aria-label="Online" />Online</>
+        : <span className="muted">{item.lastSeen}</span>}</span> },
+  ].map(column => ({ ...column, sortable: true }))
+
   return (
     <Panel title="Members">
       <div className="omembers">
@@ -91,80 +123,31 @@ export function Members({ query = {} }) {
           <Button size="md" onClick={exportCsv}>Export CSV</Button>
           <Button size="md" kind="primary" onClick={() => openInvite()}>Invite</Button>
         </div>
-        <div role="table" aria-label="Members">
-          <div className="otbl-head omem-head" role="row" style={{ gridTemplateColumns: GRID }}>
-            {COLS.map(([k, l]) => (
-              <button key={k} onClick={() => head(k)} aria-label={`Sort by ${l}`}>
-                {l}{sort.by === k && <Icon name="arrowRight" size={10} style={{ transform: sort.dir === 1 ? 'rotate(90deg)' : 'rotate(-90deg)' }} />}
-              </button>
-            ))}
-          </div>
-          {rows.length > 0 && <>
-            <GroupHead className="omem-gh" label="Active" count={rows.length} open={!closed.active} onToggle={() => toggle('active')} />
-            {!closed.active && rows.map(p => (
-              <MemberRow key={p.id} p={p} joined={joinedOf(p)} onOpen={() => navigate('/person/' + p.id)} roleMenu={roleMenu} editable={me.role === 'Admin'} />
-            ))}
-          </>}
-          {agentMatches && <>
-            <GroupHead className="omem-gh" label="Application" count={1} open={!closed.app} onToggle={() => toggle('app')} />
-            {!closed.app && (
-              <div className="otbl-row omem-row" role="row" tabIndex={0} style={{ gridTemplateColumns: GRID }} onClick={() => navigate('/agent')} onKeyDown={e => { if (e.key === 'Enter') navigate('/agent') }}>
-                <span className="cell who"><LeganLogo size={24} /><span><div className="name">{agent.name}</div><div className="muted sub">{agent.handle}</div></span></span>
-                <span className="cell" />
-                <span className="cell muted">Application</span>
-                <span className="cell muted">{teamCount(agent.teams?.length)}</span>
-                <span className="cell muted">{agent.joined || 'Oct 2026'}</span>
-                <span className="cell muted">Today</span>
-              </div>
-            )}
-          </>}
-          {pending.length > 0 && <>
-            <GroupHead className="omem-gh" label="Pending" count={pending.length} open={!closed.pending} onToggle={() => toggle('pending')} />
-            {!closed.pending && pending.map(i => (
-              <div key={i.id} className="otbl-row omem-row" role="row" tabIndex={0} style={{ gridTemplateColumns: GRID }} onClick={() => navigate('/invitation/' + i.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/invitation/' + i.id) }}>
-                <span className="cell who"><Avatar person={inviteAvatar(i.email)} size={24} /><span><div className="name">{nameFromEmail(i.email).first}</div><div className="muted sub">Invited</div></span></span>
-                <span className="cell">{i.email}</span>
-                <span className="cell muted">{i.role}</span>
-                <span className="cell muted">{teamCount(i.teams.length)}</span>
-                <span className="cell muted">{agent.joined || 'Oct 2026'}</span>
-                <span className="cell"><Badge>Pending</Badge></span>
-              </div>
-            ))}
-          </>}
-          {rows.length === 0 && pending.length === 0 && !agentMatches && <div style={{ padding: '32px 52px', fontSize: 13, color: 'var(--muted)' }}>No people match.</div>}
-        </div>
+        <DataTable stackOnNarrow label="Members" className="org-table org-people" minWidth={930} columns={columns}
+          groups={sections} sort={sort} onSort={setSort} onRowClick={item => navigate(item.href)} empty="No people match." />
       </div>
     </Panel>
   )
 }
 
-function MemberRow({ p, joined, onOpen, roleMenu, editable }) {
+function MemberRole({ person, editable, renderMenu }) {
   const pop = usePopover()
   return (
-    <div className="otbl-row omem-row" role="row" tabIndex={0} style={{ gridTemplateColumns: GRID }} onClick={onOpen} onKeyDown={e => { if (e.key === 'Enter') onOpen() }}>
-      <span className="cell who">
-        <Avatar person={p} size={24} />
-        <span><div className="name">{p.name}</div><div className="muted sub">{p.email.split('@')[0]}</div></span>
-      </span>
-      <span className="cell">{p.email}</span>
-      <span className="cell" onClick={e => e.stopPropagation()}>
-        <button ref={pop.ref} className="omem-role" aria-label={`Change role for ${p.name}`} disabled={!editable} onClick={pop.toggle}>
-          {p.role === 'Admin' ? <Badge tone="accent" style={{ borderRadius: 4 }}>Admin</Badge> : <span className="muted">{p.role}</span>}
-        </button>
-        {pop.open && roleMenu(p, pop.anchor, pop.close)}
-      </span>
-      <span className="cell">{teamCount(p.teams.length)}</span>
-      <span className="cell">{joined}</span>
-      <span className="cell omem-seen">
-        {p.online ? <><Badge dot aria-label="Online" />Online</> : <span className="muted">{p.lastSeen}</span>}
-      </span>
-    </div>
+    <>
+      <button type="button" ref={pop.ref} className="omem-role" aria-label={`${person.role}, change role for ${person.name}`}
+        aria-haspopup="menu" aria-expanded={pop.open} disabled={!editable} onClick={pop.toggle}>
+        {person.role === 'Admin' ? <Badge tone="accent">Admin</Badge> : <span className="muted">{person.role}</span>}
+      </button>
+      {pop.open && renderMenu(person, pop.anchor, pop.close)}
+    </>
   )
 }
 
 /* ---------------- Person ---------------- */
 
 export function Person({ params }) {
+  const labels = useStore(s => s.labels)
+  const [collapsed, setCollapsed] = useState({})
   const p = useStore(s => s.people.find(x => x.id === params.id))
   const people = useStore(s => s.people)
   const teams = useStore(s => s.teams)
@@ -195,13 +178,13 @@ export function Person({ params }) {
   const groups = ['in-progress', 'in-review', 'todo', 'backlog', 'done', 'canceled'].map(s => ({ id: s, items: list.filter(i => i.status === s && !i.parent) })).filter(g => g.items.length)
   const feed = Object.entries(activity).flatMap(([issueId, a]) => a.filter(x => x.who === p.id).map(x => ({ ...x, issueId })))
   const reviews = automations.filter(a => a.reviewer === p.id)
-  const copy = () => { try { navigator.clipboard?.writeText(p.email) } catch { /* clipboard unavailable */ } toast('Email copied') }
+  const copy = () => copyWithToast(p.email, 'Email copied')
 
   return (
     <Panel
       title={<Crumbs items={[{ label: 'Members', to: '/members' }, { label: p.name }]} />}
       actions={<>
-        <IconButton icon="detailsTop" label="Copy link" onClick={() => { try { navigator.clipboard?.writeText(location.href) } catch { /* clipboard unavailable */ } toast('Link copied') }} />
+        <IconButton icon="detailsTop" label="Copy link" onClick={() => copyWithToast(location.href, 'Link copied')} />
         <IconButton ref={menu.ref} icon="more" label="More" pressed={menu.open} onClick={menu.toggle} />
         {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[
           { id: 'assign', label: 'Assign an issue', icon: 'user', onSelect: () => actions.newIssue?.({ assignee: p.id }) },
@@ -213,10 +196,10 @@ export function Person({ params }) {
         <div style={{ overflow: 'auto', padding: '52px 60px 60px 70px' }}>
           <Avatar person={p} size={32} />
           <h1 style={{ fontSize: 24, fontWeight: 600, lineHeight: '29px', marginTop: 18, letterSpacing: '-.01em' }}>{p.name}</h1>
-          <div style={{ fontSize: 14, fontWeight: 400, lineHeight: '17px', color: 'var(--muted)', marginTop: 7 }}>{p.title}<span style={{ margin: '0 12px' }}>·</span>{p.email}</div>
+          <div style={{ fontSize: 14, fontWeight: 400, lineHeight: '17px', color: 'var(--muted)', marginTop: 7 }}>{p.title}, {p.email}</div>
           <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 15, display: 'flex', alignItems: 'center', height: 16 }}>
             <Icon name="orgDot" style={{ color: p.online ? 'var(--body)' : 'var(--status)', marginRight: 8 }} />{p.online ? 'Online' : `Last seen ${p.lastSeen.toLowerCase()}`}
-            <span style={{ margin: '0 12px' }}>·</span>{p.localTime} in Ho Chi Minh City
+            , {p.localTime} in Ho Chi Minh City
           </div>
           <div style={{ display: 'flex', gap: 20, marginTop: 24 }}>
             <Button style={{ width: 114 }} onClick={() => actions.newIssue?.({ assignee: p.id })}>Assign an issue</Button>
@@ -230,22 +213,15 @@ export function Person({ params }) {
             {tab !== 'activity' && groups.length === 0 && <div style={{ fontSize: 13, color: 'var(--muted)', padding: '24px 6px' }}>{tab === 'created' ? `${firstName(p)} has not created any issues.` : `Nothing is assigned to ${firstName(p)}.`}</div>}
             {tab !== 'activity' && groups.map((g, gi) => (
               <div key={g.id} style={{ marginTop: gi ? 12 : 0 }}>
-                <div className="opgh">
-                  <Icon name="caretDown" style={{ color: 'var(--status)', width: 5.4, marginRight: 19 }} />
-                  <StatusIcon status={g.id} /><span style={{ marginLeft: 9, fontWeight: 500 }}>{statusLabel(g.id)}</span><span className="count" style={{ marginLeft: 8, color: 'var(--caption)' }}>{g.items.length}</span>
-                  <button className="icon-btn sm" style={{ marginLeft: 'auto', marginRight: -4 }} aria-label={`New ${statusLabel(g.id)} issue`} onClick={() => actions.newIssue?.({ status: g.id, assignee: p.id })}><Icon name="plus" /></button>
-                </div>
-                {g.items.map(i => (
-                  <a key={i.id} href={'#/issue/' + i.id} className="oprow">
-                    <Icon name="more" size={14} style={{ color: 'var(--status)' }} />
-                    <span className="id">{i.id}</span>
-                    <span style={{ marginLeft: 10, display: 'inline-flex' }}><StatusIcon status={i.status} /></span>
-                    <span className="title">{i.title}</span>
-                    <span className="lab">{i.labels?.[0] && <span className="chip"><LabelText id={i.labels[0]} /></span>}</span>
-                    {i.assignee && <Avatar id={i.assignee} size={18} />}
-                    <span className="dt">{i.due}</span>
-                  </a>
-                ))}
+                <GroupHead label={statusLabel(g.id)} glyph={<StatusIcon status={g.id} />} count={g.items.length}
+                  open={!collapsed[g.id]} onToggle={() => setCollapsed(c => ({ ...c, [g.id]: !c[g.id] }))}
+                  addLabel="New issue" onAdd={() => actions.newIssue?.({ status: g.id, assignee: p.id })} />
+                <Collapse open={!collapsed[g.id]}>
+                  {g.items.map(i => (
+                    <IssueRow key={i.id} id={i.id} href={'#/issue/' + i.id} title={i.title} priority={i.priority || 'none'}
+                      status={i.status} labels={labels.filter(l => l.id === i.labels?.[0])} assignee={i.assignee} due={i.due} />
+                  ))}
+                </Collapse>
               </div>
             ))}
             {tab === 'activity' && (feed.length === 0
@@ -296,11 +272,6 @@ export function Person({ params }) {
       </div>
     </Panel>
   )
-}
-
-function LabelText({ id }) {
-  const name = useStore(s => s.labels.find(l => l.id === id)?.name)
-  return name || id
 }
 
 /* ---------------- Invite ---------------- */
@@ -361,23 +332,23 @@ function Invite({ close }) {
       <div className="odialog" style={{ padding: '24px 24px 0' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 24 }}>
           <h2 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-.005em' }}>Invite people</h2>
-          <button className="icon-btn sm" aria-label="Close" onClick={close}><Icon name="close" /></button>
+          <IconButton icon="close" size="sm" label="Close" onClick={close} />
         </div>
         <label className="olabel" htmlFor="invite-email" style={{ marginTop: 20 }}>Email</label>
-        <div className={'oemail'} style={error ? { boxShadow: 'inset 0 0 0 2px var(--error)' } : undefined}>
+        <div className="oemail" style={error ? { boxShadow: 'inset 0 0 0 2px var(--error)' } : undefined}>
           {chips.map(c => (
-            <span key={c} className="chip" style={{ height: 22 }}>{c}<button aria-label={`Remove ${c}`} onClick={() => setChips(chips.filter(x => x !== c))}><Icon name="close" size={10} /></button></span>
+            <Chip key={c} style={{ height: 22 }}>{c}<button aria-label={`Remove ${c}`} onClick={() => setChips(chips.filter(x => x !== c))}><Icon name="close" size={10} /></button></Chip>
           ))}
-          <input id="invite-email" ref={focus} value={text} onChange={e => { setText(e.target.value); setError('') }} onKeyDown={onKey} onBlur={() => { if (text.trim()) commit() }}
-            placeholder={chips.length ? '' : 'name@company.com'} aria-label="Email addresses" style={{ paddingLeft: chips.length ? 6 : 6 }} />
+          <Input bare id="invite-email" ref={focus} value={text} onChange={e => { setText(e.target.value); setError('') }} onKeyDown={onKey} onBlur={() => { if (text.trim()) commit() }}
+            placeholder={chips.length ? '' : 'name@company.com'} aria-label="Email addresses" aria-invalid={!!error} aria-describedby={error ? 'invite-error' : undefined} style={{ paddingLeft: 'var(--space-1-5)' }} />
         </div>
-        {error && <div className="operr">{error}</div>}
+        {error && <div className="operr" role="alert" id="invite-error">{error}</div>}
 
         <div className="olabel" style={{ marginTop: 22 }}>Role</div>
         {['Member', 'Guest', 'Admin'].map(r => {
           const off = r === 'Admin'
           return (
-            <button key={r} type="button" className={'orole' + (role === r ? ' sel' : '') + (off ? ' off' : '')} aria-pressed={role === r} disabled={off} onClick={() => setRole(r)}>
+            <button key={r} type="button" className="orole" aria-pressed={role === r} disabled={off} onClick={() => setRole(r)}>
               <b>{r}</b><span>{off ? 'Grant admin later in Settings › Members.' : ROLE_TEXT[r]}</span>
               {role === r && <Icon name="checkSel" />}
             </button>
@@ -390,12 +361,12 @@ function Invite({ close }) {
             const on = teamIds.includes(t.id)
             const flip = () => setTeamIds(xs => xs.includes(t.id) ? xs.filter(x => x !== t.id) : [...xs, t.id])
             return (
-              <div key={t.id} role="button" tabIndex={0} className="oteamopt" onClick={flip} onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip() } }}>
+              <label key={t.id} className="oteamopt">
                 <Checkbox checked={on} onChange={flip} label={t.name} />
                 <span style={{ width: 14, display: 'inline-flex', justifyContent: 'center', marginLeft: 0 }}><Icon name={t.icon} /></span>
                 <span style={{ marginLeft: -2, color: t.access === 'invite' && !on ? 'var(--body)' : undefined }}>{t.name}</span>
                 {t.access === 'invite' && <span className="tag"><Icon name="shield" />Invite only</span>}
-              </div>
+              </label>
             )
           })}
         </div>
@@ -451,7 +422,7 @@ export function Invitation({ params }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, height: 56, padding: '0 22px', borderBottom: '.5px solid var(--rule)' }}>
             <Avatar person={inviteAvatar(inv.email)} size={24} />
             <span style={{ fontSize: 14, fontWeight: 500 }}>{inv.email}</span>
-            <span className="opill" style={{ marginLeft: 'auto', height: 22, padding: '0 8px', background: '#fff', boxShadow: 'inset 0 0 0 .5px var(--field)', color: 'var(--muted)' }}>Pending</span>
+            <span className="opill" style={{ marginLeft: 'auto', height: 22, padding: '0 8px', background: 'var(--raised)', boxShadow: 'inset 0 0 0 .5px var(--field)', color: 'var(--muted)' }}>Pending</span>
           </div>
           <div style={{ padding: '0.5px 22px 0', display: 'grid', gridTemplateColumns: '148px 1fr', fontSize: 13, fontWeight: 500 }}>
             <span style={{ color: 'var(--muted)', fontSize: 13, lineHeight: '44px' }}>Role</span><span style={{ lineHeight: '44px' }}>{inv.role}</span>

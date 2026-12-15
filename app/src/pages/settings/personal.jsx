@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useStore, update, patch } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { Button, Avatar, Badge, WorkspaceAvatar, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Popover, usePopover, openDialog, toast } from '../../design-system'
-import { Page, TextField, setIn, initialsOf, AutoInput } from './kit.jsx'
-
-const AVATAR_COLORS = ['#647572', '#92653F', '#68628B', '#407087', '#43987C', '#BA6666', '#CD8654', '#7394B8', '#9C77C5', '#8A8F95']
+import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAvatar, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Popover, usePopover, openDialog, toast } from '../../design-system'
+import { Page, TextField, setIn, initialsOf } from './kit.jsx'
 
 function useMe() {
   const people = useStore(s => s.people)
@@ -40,12 +38,8 @@ export function Account() {
             {pop.open && (
               <Popover anchor={pop.anchor} onClose={pop.close} align="end" width={216}>
                 <div className="menu-label">Avatar color</div>
-                <div className="s-swatches s-pad" role="radiogroup" aria-label="Avatar color">
-                  {AVATAR_COLORS.map(c => (
-                    <button key={c} className="s-swatch" role="radio" aria-checked={me.color === c} aria-label={c} style={{ background: c }}
-                      onClick={() => { patch('people', me.id, { color: c }); pop.close() }} />
-                  ))}
-                </div>
+                <ColorSwatches autoFocus className="s-pad" label="Avatar color" colors={AVATAR_COLORS} value={me.color}
+                  onChange={color => patch('people', me.id, { color })} onCommit={pop.close} />
               </Popover>
             )}
           </>} />
@@ -70,7 +64,7 @@ export function Account() {
       <SettingsSection title="Sessions" description="Devices signed in to your account.">
         <SettingsCard>
           {sessions.map(s => (
-            <SettingsRow key={s.id} label={`${s.device} · ${s.place}`} description={s.note} control={s.current
+            <SettingsRow key={s.id} label={`${s.device} in ${s.place}`} description={s.note} control={s.current
               ? 'Current session'
               : <Button onClick={() => { update(st => ({ sessions: st.sessions.filter(x => x.id !== s.id) })); toast('Signed out of ' + s.device) }}>Sign out</Button>} />
           ))}
@@ -128,7 +122,7 @@ export function Preferences() {
       </SettingsSection>
       <SettingsSection title="Interface and theme">
         <SettingsCard>
-          {S('theme', 'Interface theme', ['System', 'Light'], 'Match your system or pick a theme.')}
+          {S('theme', 'Interface theme', ['System', 'Light', 'Dark'], 'Match your system or pick a theme.')}
           {S('language', 'Language', ['English', 'Tiếng Việt'], 'Applies to menus and notifications.')}
           {S('timeFormat', 'Time format', ['12-hour', '24-hour'], 'Used in activity, reminders and due dates.')}
         </SettingsCard>
@@ -223,7 +217,7 @@ function DeleteWorkspace({ close }) {
       <div className="dialog-body">
         This permanently deletes the workspace for all {count} member{people.length === 1 ? '' : 's'}, including its documents, issues, drafts and connections.
         <div className="fl">Type {ws.name} to confirm</div>
-        <AutoInput className="s-input" style={{ height: 32 }} placeholder="Workspace name" value={text} aria-label="Workspace name"
+        <Input autoFocus style={{ height: 32 }} placeholder="Workspace name" value={text} aria-label="Workspace name"
           onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); run() } }} spellCheck={false}
           />
         <div className="help">This action can’t be undone.</div>

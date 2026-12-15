@@ -1,31 +1,32 @@
 /* DiffView: a raised card, 36px file head, 12px mono lines at 20px, a two-number gutter and color-mix tints of --review and --error. */
 .diffv { border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); overflow: hidden; color: var(--body); }
-.diffv-head { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; padding: 0 12px; font-size: 13px; line-height: 16px; text-align: left; background: var(--raised); }
+.diffv-head { display: flex; align-items: center; gap: var(--space-2); width: 100%; height: 36px; padding: 0 var(--space-3); font-size: var(--text-sm); line-height: 16px; text-align: left; background: var(--raised); }
 .diffv.open .diffv-head { border-bottom: .5px solid var(--hairline); }
 button.diffv-head { transition: background .12s; }
 button.diffv-head:hover { background: var(--hover-raised); }
 .diffv-chev { color: var(--caption); }
 .diffv-file-icon { color: var(--muted); }
-.diffv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--heading);
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; }
-.diffv-status { flex: none; height: 18px; padding: 0 6px; border-radius: 9999px; font-size: 11px; line-height: 18px; color: var(--muted); background: var(--row-highlight); }
-.diffv-status.is-added { color: var(--accent); background: var(--accent-tint); }
-.diffv-status.is-deleted { color: var(--destructive); background: color-mix(in srgb, var(--error) 10%, transparent); }
-.diffv-counts { display: inline-flex; gap: 6px; margin-left: auto; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.diffv-plus { color: var(--accent); }
-.diffv-minus { color: var(--error); }
+.diffv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading);
+  font-family: var(--font-mono); font-size: var(--text-xs); }
+.diffv-status { flex: none; height: 18px; padding: 0 var(--space-1-5); border-radius: var(--r-pill); font-size: var(--text-2xs); line-height: 18px; color: var(--muted); background: var(--row-highlight); }
+.diffv-status.is-added { color: var(--accent-text); background: var(--accent-tint); }
+.diffv-status.is-deleted { color: var(--error-text); background: color-mix(in srgb, var(--error) 10%, transparent); }
+.diffv-counts { display: inline-flex; gap: var(--space-1-5); margin-left: auto; font-size: var(--text-xs); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+.diffv-plus { color: var(--accent-text); }
+.diffv-minus { color: var(--error-text); }
 
-.diffv-body { overflow-x: auto; padding: 4px 0; font: 400 12px/20px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; font-variant-ligatures: none; tab-size: 2; }
+.diffv-body { overflow-x: auto; padding: var(--space-1) 0; font: 400 12px/20px var(--font-mono); font-variant-ligatures: none; tab-size: 2; }
 .diffv-hunk { min-width: max-content; }
-.diffv-hunk + .diffv-hunk { margin-top: 4px; }
-.diffv-hunk-head { padding: 2px 12px 2px 88px; color: var(--caption); background: var(--panel); }
+.diffv-hunk + .diffv-hunk { margin-top: var(--space-1); }
+.diffv-hunk-head { padding: var(--space-0-5) var(--space-3) var(--space-0-5) 88px; color: var(--caption); background: var(--panel); }
 .diffv-line { display: grid; grid-template-columns: 36px 36px 16px 1fr; }
-.diffv-num { padding-right: 8px; text-align: right; color: var(--status); user-select: none; font-variant-numeric: tabular-nums; }
+.diffv-num { padding-right: var(--space-2); text-align: right; color: var(--muted); user-select: none; font-variant-numeric: tabular-nums; }
 .diffv-sign { color: var(--caption); user-select: none; }
-.diffv-text { padding-right: 16px; white-space: pre; color: var(--heading); }
+.diffv-text { padding-right: var(--space-4); white-space: pre; color: var(--heading); }
+.diffv-line:is(.is-add, .is-remove) .diffv-num { color: var(--body); }
 .diffv-line.is-add { background: color-mix(in srgb, var(--review) 12%, transparent); }
 .diffv-line.is-add .diffv-num { background: color-mix(in srgb, var(--review) 10%, transparent); }
-.diffv-line.is-add .diffv-sign { color: var(--accent); }
+.diffv-line.is-add .diffv-sign { color: var(--accent-text); }
 .diffv-line.is-remove { background: color-mix(in srgb, var(--error) 9%, transparent); }
 .diffv-line.is-remove .diffv-num { background: color-mix(in srgb, var(--error) 8%, transparent); }
-.diffv-line.is-remove .diffv-sign { color: var(--error); }
+.diffv-line.is-remove .diffv-sign { color: var(--error-text); }

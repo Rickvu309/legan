@@ -12,7 +12,8 @@ function Demo({ align, side }) {
 }
 
 export default {
-  title: 'Overlays/Popover',
+  title: 'Molecules/Overlays/Popover',
+  id: 'overlays-popover',
   component: Popover,
   args: { align: 'start', side: 'bottom' },
   argTypes: { align: { control: 'inline-radio', options: ['start', 'end'] }, side: { control: 'inline-radio', options: ['bottom', 'top', 'right'] } },

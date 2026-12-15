@@ -16,13 +16,12 @@ export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral',
       {tone !== 'neutral' && <span className={`reslink-dot is-${tone}`} role="img" aria-label={TONE_LABEL[tone] || tone} />}
     </>
   )
-  const name = [title, subtitle, TONE_LABEL[tone]].filter(Boolean).join(', ')
   return (
     <span className={`reslink${onRemove ? ' has-remove' : ''}${className ? ' ' + className : ''}`}>
       {href
-        ? <a className="reslink-main" href={href} target="_blank" rel="noreferrer" onClick={onClick} aria-label={name}>{body}</a>
+        ? <a className="reslink-main" href={href} target="_blank" rel="noreferrer" onClick={onClick}>{body}</a>
         : onClick
-          ? <button type="button" className="reslink-main" onClick={onClick} aria-label={name}>{body}</button>
+          ? <button type="button" className="reslink-main" onClick={onClick}>{body}</button>
           : <span className="reslink-main">{body}</span>}
       {onRemove && (
         <button type="button" className="reslink-remove" onClick={onRemove} aria-label={`Remove ${title}`}>

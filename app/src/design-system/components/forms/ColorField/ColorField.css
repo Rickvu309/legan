@@ -1,0 +1,8 @@
+.color-swatches { padding: var(--space-1); }
+.color-swatch { width: var(--control-sm); height: var(--control-sm); border-radius: 50%; display: grid; place-items: center; color: var(--on-fill); }
+.color-swatch[aria-checked=true] { box-shadow: 0 0 0 2px var(--raised), 0 0 0 3.5px var(--ink); }
+.color-swatch:enabled:hover { transform: scale(1.06); }
+.color-swatch:disabled, .color-native:disabled { opacity: .5; cursor: default; }
+.color-native { width: var(--control-lg); height: var(--control-lg); border: 0; border-radius: var(--r-item); padding: 0; background: none; cursor: pointer; }
+.color-field .color-hex { width: 120px; font-family: var(--font-mono); }
+.color-field .chip { margin-left: auto; }

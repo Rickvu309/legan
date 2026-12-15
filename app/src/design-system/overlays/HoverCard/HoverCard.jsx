@@ -1,72 +1,63 @@
-import { cloneElement, isValidElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { place } from '../Popover/Popover.jsx'
+import { useAnchorPosition } from '../Popover/Popover.jsx'
 import { useInstant } from '../modality.js'
 import './HoverCard.css'
 
-// Linear's PopoverPeek / WorkbenchHoverCard: hover-triggered preview card with a safe pointer bridge.
-// Opens after openDelay (300ms), stays open while pointer moves into the card, closes after closeDelay (120ms).
+// A read-only preview describes its trigger. Use a Popover for interactive content.
 export function HoverCard({
   children, content, side = 'bottom', align = 'start', gap = 6, width = 280,
   openDelay = 300, closeDelay = 120, disabled = false, className = '',
 }) {
-  const [open, setOpen] = useState(false)
-  const [pos, setPos] = useState({ left: -9999, top: -9999 })
-  const triggerRef = useRef(null)
-  const cardRef = useRef(null)
+  const [anchor, setAnchor] = useState(null)
+  const id = useId()
+  const card = useRef(null)
   const timer = useRef(null)
   const instant = useInstant()
-
-  const clear = () => { clearTimeout(timer.current); timer.current = null }
-  const scheduleOpen = () => {
-    if (disabled) return
+  const open = !!anchor && !disabled && !!content
+  const pos = useAnchorPosition(card, open ? anchor : null, { side, align, gap })
+  const clear = () => clearTimeout(timer.current)
+  function show(target, delay) {
     clear()
-    timer.current = setTimeout(() => setOpen(true), openDelay)
+    if (disabled || !target) return
+    if (!delay) setAnchor(target)
+    else timer.current = setTimeout(() => setAnchor(target), delay)
   }
-  const scheduleClose = () => {
+  function hide() {
     clear()
-    timer.current = setTimeout(() => setOpen(false), closeDelay)
+    timer.current = setTimeout(() => setAnchor(null), closeDelay)
   }
-
-  useEffect(() => () => clear(), [])
-
-  useLayoutEffect(() => {
-    if (!open || !triggerRef.current || !cardRef.current) return
-    const a = triggerRef.current.getBoundingClientRect()
-    setPos(place(a, { width: cardRef.current.offsetWidth, height: cardRef.current.offsetHeight }, { side, align, gap }))
-  }, [open, side, align, gap])
 
   useEffect(() => {
+    if (disabled) setAnchor(null)
+    return () => clearTimeout(timer.current)
+  }, [disabled])
+  useEffect(() => {
     if (!open) return
-    const onKey = e => { if (e.key === 'Escape') setOpen(false) }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
+    const dismiss = event => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      clear()
+      setAnchor(null)
+    }
+    window.addEventListener('keydown', dismiss, true)
+    return () => window.removeEventListener('keydown', dismiss, true)
   }, [open])
 
-  const triggerProps = {
-    ref: triggerRef,
-    onPointerEnter: scheduleOpen,
-    onPointerLeave: scheduleClose,
-    onFocus: () => !disabled && setOpen(true),
-    onBlur: scheduleClose,
-  }
-
+  const trigger = isValidElement(children) ? children : <span>{children}</span>
   return (
     <>
-      {isValidElement(children) ? cloneElement(children, triggerProps) : <span {...triggerProps}>{children}</span>}
-      {open && content && createPortal(
-        <div
-          ref={cardRef}
-          role="dialog"
-          className={'hcard ' + className}
-          style={{ ...pos, width }}
-          data-instant={instant || undefined}
-          onPointerEnter={clear}
-          onPointerLeave={scheduleClose}
-        >
+      <span style={{ display: 'contents' }}
+        onPointerEnter={event => show(event.currentTarget.firstElementChild, openDelay)}
+        onFocus={event => show(event.target, 0)} onPointerLeave={hide} onBlur={hide}>
+        {open ? cloneElement(trigger, { 'aria-describedby': [trigger.props['aria-describedby'], id].filter(Boolean).join(' ') }) : trigger}
+      </span>
+      {open && createPortal(
+        <div id={id} role="tooltip" ref={card} className={'hcard ' + className} style={{ ...pos, width }}
+          data-instant={instant || undefined} onPointerEnter={clear} onPointerLeave={hide}>
           {content}
-        </div>,
-        document.body,
+        </div>, document.body,
       )}
     </>
   )

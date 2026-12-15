@@ -44,7 +44,8 @@ function Modal({ onSelect, onClose, ...args }) {
 }
 
 export default {
-  title: 'Overlays/CommandMenu',
+  title: 'Organisms/Overlays/Command menu',
+  id: 'overlays-commandmenu',
   component: CommandMenu,
   args: { open: true, inline: true, placeholder: 'Type a command or search…', emptyText: 'No matching commands', onClose: fn(), onSelect: fn() },
   argTypes: {

@@ -5,7 +5,7 @@ export const actions = {
   newIssue: null,        // (opts?: { team, status, project, parent, mode: 'issue'|'chat'|'action' }) => void
   newProject: null,      // () => void, opens the new project dialog
   workspaceMenu: null,   // (popover) => element, opened from the rail avatar (render <Menu anchor={popover.anchor} onClose={popover.close} .../>)
-  homeMenu: null,        // (popover) => element, the "···" menu in the Home sidebar header
+  homeMenu: null,        // (popover) => element, the "More" menu in the Home sidebar header
   moreMenu: null,        // (popover) => element, the "More" item in the Home sidebar
   commandMenu: null,     // () => void, Cmd+K
   shortcuts: null,       // () => void, "?" help

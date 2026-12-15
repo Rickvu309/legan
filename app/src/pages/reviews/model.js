@@ -247,7 +247,7 @@ export function approveAudience(id) {
   commit(id, x => ({
     ...x, status: 'audience-approved',
     reviewers: x.reviewers.map(p => ({ ...p, decision: 'approved', at: time })),
-    log: [...(x.log || []), { id: uid('l'), state: 'ok', title: 'Lan Nguyen approved the audience', sub: `Revision ${x.rev} · ${s.included} included · ${s.unsub} excluded`, time, who: 'ln' }],
+    log: [...(x.log || []), { id: uid('l'), state: 'ok', title: 'Lan Nguyen approved the audience', sub: `Revision ${x.rev}, ${s.included} included, ${s.unsub} excluded`, time, who: 'ln' }],
   }))
   setIssue('MKT-92', { status: 'done' })
   activity(r.issue, 'ln', `approved the audience for revision ${r.rev}`, 'event', time)
@@ -269,7 +269,7 @@ export function returnToOwner(id, note) {
     }
   })
   activity(r.issue, 'ln', note, 'comment', time)
-  notify(r, 'ln', 'Lan requested changes · Audience', note, 'Changes requested')
+  notify(r, 'ln', 'Lan requested changes to the audience', note, 'Changes requested')
   setAs('mv')
   toast('Returned to Quân')
 }
@@ -278,7 +278,7 @@ export function approveAndSend(id) {
   const r = getState().reviews.find(x => x.id === id)
   const s = recipientStats(r)
   const t1 = stamp()
-  const approve = { id: uid('l'), state: 'ok', title: `Minh Quân Vũ approved revision ${r.rev}`, sub: `${s.included} recipients · From quan@minhcorp.vn`, time: t1, who: 'mv' }
+  const approve = { id: uid('l'), state: 'ok', title: `Minh Quân Vũ approved revision ${r.rev}`, sub: `${s.included} recipients from quan@minhcorp.vn`, time: t1, who: 'mv' }
   if (r.gmail === 'ok') {
     const t2 = stamp()
     commit(id, x => ({
@@ -324,7 +324,7 @@ export function retryFailed(id) {
   const t = stamp()
   commit(id, x => ({
     ...x, status: 'sent', failed: [], accepted: s.included, sentAt: withDate(t),
-    log: [...x.log, { id: uid('l'), state: 'ok', title: `Gmail accepted the remaining ${n} messages`, sub: `Total accepted is now ${s.included} · ${r.issue} marked done automatically`, time: t }],
+    log: [...x.log, { id: uid('l'), state: 'ok', title: `Gmail accepted the remaining ${n} messages`, sub: `Total accepted is now ${s.included}. ${r.issue} marked done automatically`, time: t }],
   }))
   finishIssue(r, `retried ${n} failed messages. All ${s.included} are accepted`, `Gmail accepted the remaining ${n} messages`)
   toast(`All ${n} retries accepted`)
@@ -338,7 +338,7 @@ export function sendSingle(id) {
   const to = r.email.to
   commit(id, x => ({
     ...x, status: 'sent', sentAt: withDate(t, 'Jan 15'),
-    log: [...(x.log || []), { id: uid('l'), state: 'ok', title: `Minh Quân Vũ approved revision ${x.rev}`, sub: `1 recipient · From quan@minhcorp.vn`, time: t }, { id: uid('l'), state: 'ok', title: `Gmail accepted 1 message`, sub: `${r.issue} marked done automatically`, time: stamp() }],
+    log: [...(x.log || []), { id: uid('l'), state: 'ok', title: `Minh Quân Vũ approved revision ${x.rev}`, sub: `1 recipient from quan@minhcorp.vn`, time: t }, { id: uid('l'), state: 'ok', title: `Gmail accepted 1 message`, sub: `${r.issue} marked done automatically`, time: stamp() }],
   }))
   finishIssue(r, `approved and sent the message to ${to.name}`, 'Gmail accepted 1 message')
   toast(r.id === 'FIN-32' ? 'Invoice reminder sent' : 'Meeting follow-up sent')
@@ -364,7 +364,7 @@ export function requestDocChanges(id, text) {
 /* digest */
 export function sendDigest(id) {
   const t = stamp()
-  commit(id, x => ({ ...x, status: 'sent', sentAt: `Monday, Jan 18 · ${t}`, log: [{ id: uid('l'), state: 'ok', title: 'Lan Nguyen approved the digest', sub: 'Marketing · 3 members', time: t }, { id: uid('l'), state: 'ok', title: 'Gmail accepted 3 messages', sub: 'Future drafts still require her review', time: stamp() }] }))
+  commit(id, x => ({ ...x, status: 'sent', sentAt: `Monday, Jan 18 at ${t}`, log: [{ id: uid('l'), state: 'ok', title: 'Lan Nguyen approved the digest', sub: 'Marketing, 3 members', time: t }, { id: uid('l'), state: 'ok', title: 'Gmail accepted 3 messages', sub: 'Future drafts still require her review', time: stamp() }] }))
   toast('Digest sent')
 }
 export function discardDigest(id) {

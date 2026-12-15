@@ -3,13 +3,11 @@
 .sg-side .nav-item { text-align: left; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sg-group { margin: 18px 0 4px; padding: 0 9px; font-size: 12px; color: var(--caption); }
 .sg-body { padding: 0 8px 120px; scroll-behavior: smooth; }
-.sg-hero { padding: 40px 10px 8px; max-width: 640px; }
-.sg-hero h1 { font-size: 32px; font-weight: 600; line-height: 40px; letter-spacing: -.02em; }
-.sg-hero p { margin-top: 10px; font-size: 14px; font-weight: 400; line-height: 22px; color: var(--muted); }
-.sg-hero code, .sg-spec code { font: 500 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--body); background: var(--hover-row); padding: 2px 5px; border-radius: 4px; }
+.sg-spec code { font: 500 12px/1 var(--font-mono); color: var(--body); background: var(--hover-row); padding: 2px 5px; border-radius: 4px; }
 
+.sg-composition { max-width: 1040px; }
 .sg-section { padding: 40px 10px 0; scroll-margin-top: 8px; }
-.sg-section h2 { font-size: 15px; font-weight: 600; line-height: 19px; color: var(--heading); }
+.sg-section > h2 { font-size: 15px; font-weight: 600; line-height: 19px; color: var(--heading); }
 .sg-lead { margin-top: 6px; max-width: 620px; font-size: 13px; font-weight: 400; line-height: 19px; color: var(--muted); }
 .sg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
 .sg-card { margin-top: 16px; background: var(--raised); border-radius: var(--r-card); box-shadow: inset 0 0 0 .7px var(--rule); }
@@ -20,14 +18,7 @@
 .sg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sg-stack { display: flex; flex-direction: column; gap: 10px; }
 .sg-inline { display: flex; align-items: center; gap: 12px; font-size: 13px; }
-.sg-inline .il-st, .sg-inline .il-pri { margin-right: 0; }
 .sg-note { font-size: 12px; font-weight: 400; color: var(--caption); }
-
-
-
-
-
-
 
 .sg-list { padding: 4px 0; }
 
@@ -38,5 +29,8 @@
 .sg-page b { font-size: 13px; font-weight: 600; }
 .sg-page small { font-size: 12px; font-weight: 400; color: var(--muted); }
 .sg-page > .ico { position: absolute; right: 16px; top: 18px; color: var(--caption); }
-.sg-row { gap: 0; padding-right: 20px; }
-.sg-row .id { width: 52px; margin-right: 10px; }
+
+@media (max-width: 480px) { .sg-open > span:not(.ico) { display: none; } }
+.sg-list .selbar { margin: var(--space-2); }
+.sg .btn[aria-pressed=true] { background: var(--pressed); }
+@media (prefers-reduced-motion: reduce) { .sg-body { scroll-behavior: auto; } }

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore, update, insert, remove, uid } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { Button, Icon, Avatar, EmptyState, Menu, usePopover, toast } from '../../design-system'
-import { Page, RowMenu, confirmDialog, me, nameOf, Dot } from './kit.jsx'
+import { Input, Button, Icon, Avatar, EmptyState, Menu, usePopover, toast } from '../../design-system'
+import { Page, SettingsTable, confirmDialog, me, nameOf, MetaGap } from './kit.jsx'
 
 const FIELDS = ['first name', 'last name', 'company', 'meeting day', 'deliverable', 'due date', 'project', 'amount', 'invoice number', 'sender']
 const TYPE_LABEL = { draft: 'Draft template', issue: 'Issue template' }
@@ -78,7 +78,7 @@ export function Templates() {
   const templates = useStore(s => s.templates)
   const teams = useStore(s => s.teams)
   const newMenu = usePopover()
-  const teamName = id => teams.find(t => t.id === id)?.name ?? '—'
+  const teamName = id => teams.find(t => t.id === id)?.name ?? 'No team'
 
   const dup = t => { insert('templates', { ...t, id: uid('tpl'), name: t.name + ' copy', owner: me().id, updated: 'Jan 15' }); toast('Template duplicated') }
   const del = t => confirmDialog({ title: `Delete “${t.name}”?`, confirm: 'Delete template', danger: true, body: 'Issues and drafts already made from it stay as they are.', onConfirm: () => { remove('templates', t.id); toast('Template deleted') } })
@@ -99,27 +99,22 @@ export function Templates() {
           { id: 'issue', label: 'Issue template', icon: 'issue', onSelect: () => navigate('/settings/templates/new?type=issue') },
         ]} />}
       </>}>
-      <div className="s-table s-templates" style={{ marginTop: 58 }}>
-        <div className="s-th"><div>Name</div><div>Team</div><div>Owner</div><div>Updated</div></div>
-        {templates.length === 0 && <div className="s-empty">No templates yet. Create one to reuse a draft or an issue.</div>}
-        {templates.length > 0 && groups.map(([label, type, list]) => (
-          <div key={type}>
-            <div className="s-gh" style={{ '--lbl': '105.6px' }}><span className="lbl">{label}</span><span className="count">{list.length}</span></div>
-            {list.map(t => (
-              <div key={t.id} className="s-tr" role="link" tabIndex={0} onClick={() => navigate('/settings/templates/' + t.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/settings/templates/' + t.id) }}>
-                <div className="name" style={{ paddingLeft: 7, gap: 11 }}>
-                  <span style={{ width: 14, display: 'inline-flex', justifyContent: 'center', color: 'var(--muted)' }}><Icon name={type === 'draft' ? 'file' : 'issue'} /></span>
-                  <span className="strong">{t.name}</span>
-                </div>
-                <div>{teamName(t.team)}</div>
-                <div className="name" style={{ gap: 8 }}><Avatar id={t.owner} size={18} /><span>{nameOf(t.owner)}</span></div>
-                <div>{t.updated}</div>
-                <RowMenu label={`Actions for ${t.name}`} items={menu(t)} />
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
+      <SettingsTable label="Templates" className="s-templates" rowActions={menu}
+        onRowClick={t => navigate('/settings/templates/' + t.id)}
+        groups={groups.map(([label, id, rows]) => ({ label, id, rows, keepEmpty: templates.length > 0 }))}
+        columns={[
+          { key: 'name', label: 'Name', width: 360, render: t => (
+            <a className="s-cell-title" href={'#/settings/templates/' + t.id}>
+              <Icon name={t.type === 'draft' ? 'file' : 'issue'} /><span>{t.name}</span>
+            </a>
+          ) },
+          { key: 'team', label: 'Team', width: 200, render: t => teamName(t.team) },
+          { key: 'owner', label: 'Owner', width: 240, render: t => (
+            <span className="s-cell-person"><Avatar id={t.owner} size={18} /><span>{nameOf(t.owner)}</span></span>
+          ) },
+          { key: 'updated', label: 'Updated' },
+        ]}
+        empty="No templates yet. Create one to reuse a draft or an issue." />
     </Page>
   )
 }
@@ -158,18 +153,18 @@ export function EditTemplate({ id, type }) {
     <Page title={isNew ? 'New template' : 'Edit template'}
       sub={<>
         <button ref={teamMenu.ref} type="button" className="pick" onClick={teamMenu.toggle} aria-haspopup="menu" aria-label="Change team">{teams.find(t => t.id === team)?.name ?? 'Team'}</button>
-        <Dot />{TYPE_LABEL[tType]}<Dot />{nameOf(ownerId)}
+        <MetaGap />{TYPE_LABEL[tType]}<MetaGap />{nameOf(ownerId)}
         {teamMenu.open && <Menu anchor={teamMenu.anchor} onClose={teamMenu.close} width={200} items={teams.filter(t => !t.archived).map(t => ({ id: t.id, label: t.name, checked: t.id === team, onSelect: () => setTeam(t.id) }))} />}
       </>}>
       <div className="s-form">
         <div className="grp">
           <label className="s-fl" htmlFor="tpl-name">Name</label>
-          <input id="tpl-name" autoFocus={isNew} className={'s-input full' + (err ? ' error' : '')} value={name} onChange={e => { setName(e.target.value); setErr('') }} spellCheck={false} />
+          <Input id="tpl-name" autoFocus={isNew} invalid={!!err} value={name} onChange={e => { setName(e.target.value); setErr('') }} spellCheck={false} />
           {err && <div className="s-err" style={{ padding: '6px 0 0' }}>{err}</div>}
         </div>
         <div className="grp">
           <label className="s-fl" htmlFor="tpl-subject">{isDraft ? 'Subject' : 'Issue title'}</label>
-          <input id="tpl-subject" className="s-input full" value={subject} onChange={e => setSubject(e.target.value)} spellCheck={false} />
+          <Input id="tpl-subject" value={subject} onChange={e => setSubject(e.target.value)} spellCheck={false} />
         </div>
         <div>
           <div className="s-fl" style={{ minHeight: 24, marginBottom: 5, marginTop: -4 }}>

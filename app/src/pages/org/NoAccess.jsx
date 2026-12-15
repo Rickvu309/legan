@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Icon, Avatar, toast, Panel, Crumbs } from '../../design-system'
+import { Input, Button, Icon, Avatar, toast, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update } from '../../lib/store.js'
 import { nowLabel } from './common.jsx'
@@ -41,11 +41,11 @@ export function NoAccess({ docTitle = 'this document', owner, team }) {
           </p>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 30, fontSize: 13, fontWeight: 500, color: 'var(--heading)' }}>
             <Avatar person={person} size={24} />
-            <span>{person?.name}<span style={{ margin: '0 9px' }}>·</span>Owner</span>
+            <span>{person?.name}, owner</span>
             {sent && <span style={{ marginLeft: 'auto', fontWeight: 400, color: 'var(--muted)' }}>Today at {sent.at}</span>}
           </div>
           {!sent && (
-            <input className="ofield" style={{ marginTop: 16, boxShadow: 'inset 0 0 0 1px var(--field)', background: '#fff', color: 'var(--heading)' }}
+            <Input style={{ marginTop: 16 }}
               value={note} onChange={e => setNote(e.target.value)} placeholder="Add a note (optional)" aria-label="Add a note"
               onKeyDown={e => { if (e.key === 'Enter') request() }} />
           )}

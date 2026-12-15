@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useRoute, match, navigate } from './lib/router.js'
 import { useStore } from './lib/store.js'
 import { DesignSystemProvider, OverlayHost, EmptyState, Button, Panel } from './design-system'
-import { Rail, HomeSidebar } from './shell/Shell.jsx'
+import { WorkspaceFrame, HomeSidebar } from './shell/Shell.jsx'
 import { Auth } from './auth/Auth.jsx'
 import { actions } from './shell/actions.js'
 import { Styleguide } from './styleguide/Styleguide.jsx'
@@ -65,11 +65,9 @@ export function App() {
   const page = <Component params={hit?.params || {}} query={query} path={path} />
   return wrap(
     layout === 'bare' ? page : (
-      <div className="app">
-        <Rail area={area} />
-        {layout === 'home' && <HomeSidebar />}
+      <WorkspaceFrame area={area} sidebar={layout === 'home' && <HomeSidebar />}>
         {page}
-      </div>
+      </WorkspaceFrame>
     )
   )
 }

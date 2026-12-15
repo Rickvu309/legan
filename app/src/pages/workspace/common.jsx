@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { Icon, IconButton, Avatar, Button, Menu, Popover, Dialog, usePopover, toast } from '../../design-system'
+import { HEALTH_STATES, HealthBadge, PRIORITIES, DatePopover, Icon, IconButton, Avatar, Menu, Popover, Dialog, usePopover } from '../../design-system'
 import { useStore } from '../../lib/store.js'
 import './icons.js'
 import './ws.css'
@@ -14,14 +13,10 @@ export const dv = s => {
   return (m === 11 ? 12 : 13 + m) * 100 + (parseInt(String(s).slice(4)) || 0)
 }
 export const longDate = s => (s ? s + ', ' + (String(s).startsWith('Dec') ? 2026 : 2027) : '')
-export const toIso = s => {
+const toIso = s => {
   const m = MON.indexOf(String(s).slice(0, 3)), d = parseInt(String(s).slice(4))
   if (m < 0 || !d) return ''
   return `${m === 11 ? 2026 : 2027}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-}
-export const fromIso = iso => {
-  const [, m, d] = iso.split('-').map(Number)
-  return m ? `${MON[m - 1]} ${d}` : ''
 }
 // The story clock starts at 8:55 AM on Jan 15 and moves with real minutes.
 const t0 = Date.now()
@@ -34,26 +29,18 @@ export const TODAY_SHORT = 'Jan 15'
 
 /* ---------- health, priority, status ---------- */
 
-export const HEALTH = [
-  { id: 'On track', color: '#288164' },
-  { id: 'At risk', color: '#E5A02D' },
-  { id: 'Off track', color: '#D4494F' },
-]
-export const healthColor = h => HEALTH.find(x => x.id === h)?.color || '#9AA0A6'
-export const healthRank = h => HEALTH.findIndex(x => x.id === h)
+// Project records store the display label. Components take the stable state id.
+export const HEALTH = HEALTH_STATES.filter(state => state.id !== 'no-updates').map(({ id, label }) => ({ id: label, health: id }))
+export const healthRank = value => HEALTH.findIndex(item => item.id === value)
+export const healthId = value => HEALTH[healthRank(value)]?.health || 'no-updates'
 
 export function Health({ value, gap = 12, size = 8 }) {
-  return (
-    <span className="ws-health" style={{ gap }}>
-      <i style={{ background: healthColor(value), width: size, height: size }} />
-      {value}
-    </span>
-  )
+  return <HealthBadge className="ws-health" health={healthId(value)} style={{ gap }} dotSize={size} />
 }
 
-export const PRIORITY_ICON = { urgent: 'priorityUrgent', high: 'priorityHigh', medium: 'priorityMedium', low: 'priorityLow', none: 'priorityNone' }
-export const PRIORITY_LABEL = { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low', none: 'No priority' }
-export const PRIORITY_RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 }
+export const PRIORITY_ICON = Object.fromEntries(PRIORITIES.map(p => [p.id, p.icon]))
+export const PRIORITY_LABEL = Object.fromEntries(PRIORITIES.map(p => [p.id, p.label]))
+export const PRIORITY_RANK = Object.fromEntries(PRIORITIES.map((p, i) => [p.id, p.id === 'none' ? PRIORITIES.length : i]))
 
 export const PROJECT_STATUS = [
   { id: 'planned', label: 'Planned', icon: 'statusBacklog' },
@@ -81,9 +68,6 @@ export function Ring({ pct }) {
 }
 
 export const pctOf = c => { const t = c ? c.done + c.active + c.todo : 0; return t ? Math.round(c.done / t * 100) : 0 }
-
-// Store health ("On track") to the HealthBadge state id ("on-track"). No health yet reads "No updates".
-export const healthId = h => ({ 'On track': 'on-track', 'At risk': 'at-risk', 'Off track': 'off-track' })[h] || 'no-updates'
 
 // Day of the story year for "Jan 15" (Dec 1, 2026 is day 1), for spacing dates on a chart.
 const MONTH_DAYS = [31, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30]
@@ -115,17 +99,12 @@ export const slug = (s, taken = []) => {
 export const projectOrTeam = (d, projects, teams) =>
   (d.project && projects.find(p => p.id === d.project)?.name) || teams.find(t => t.id === d.team)?.name || ''
 
-export const Dot = () => <i className="ws-sep">·</i>
+export const MetaGap = () => <span className="ws-sep" aria-hidden="true"> </span>
 
 export const firstName = p => (p?.first || p?.name?.split(' ').pop() || '')
 
 export function usePeople() { return useStore(s => s.people) }
 
-export function useSort(initial) {
-  const [sort, setSort] = useState(initial)
-  const toggle = key => setSort(s => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }))
-  return [sort, toggle, setSort]
-}
 export function sortBy(list, sort, getters) {
   const get = getters[sort.key]
   if (!get) return list
@@ -134,16 +113,6 @@ export function sortBy(list, sort, getters) {
     const x = get(a), y = get(b)
     return m * (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y)))
   })
-}
-
-export function SortHead({ id, sort, onSort, children, style, className = '' }) {
-  const on = sort.key === id
-  return (
-    <button className={'ws-th ' + className} style={style} onClick={() => onSort(id)} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
-      {children}
-      {on && <span className="ws-th-arrow"><Icon name="caretDown" style={{ transform: sort.dir === 'asc' ? 'rotate(180deg)' : undefined }} /></span>}
-    </button>
-  )
 }
 
 /* ---------- toolbar buttons ---------- */
@@ -186,7 +155,7 @@ export function WsDialog({ title, onClose, width = 540, top, children, label }) 
     <Dialog onClose={onClose} width={width} top={top} label={label || title} className="ws-dlg">
       <div className="ws-dhead">
         <div className="ws-dlg-title">{title}</div>
-        <button className="icon-btn sm" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+        <IconButton icon="close" size="sm" label="Close" onClick={onClose} />
       </div>
       {children}
     </Dialog>
@@ -207,7 +176,9 @@ export function PickButton({ items, children, className = '', width = 200, searc
   const p = usePopover()
   return (
     <>
-      <button type="button" ref={p.ref} className={'ws-pick ' + className} aria-haspopup="menu" aria-expanded={p.open} aria-label={label} disabled={disabled} onClick={p.toggle}>{children}</button>
+      <button type="button" ref={p.ref} className={'ws-pick ' + className} aria-haspopup="menu" aria-expanded={p.open} disabled={disabled} onClick={p.toggle}>
+        {label && <span className="sr-only">{label} </span>}{children}
+      </button>
       {p.open && <Menu anchor={p.anchor} onClose={p.close} items={items} width={width} search={search} placeholder={placeholder} align={align} />}
     </>
   )
@@ -215,32 +186,19 @@ export function PickButton({ items, children, className = '', width = 200, searc
 
 export function DateButton({ value, onChange, children, className = '', label }) {
   const p = usePopover()
-  const [v, setV] = useState('')
-  useEffect(() => { if (p.open) setV(toIso(value || '')) }, [p.open]) // eslint-disable-line
   return (
     <>
-      <button type="button" ref={p.ref} className={'ws-pick ' + className} aria-label={label} aria-expanded={p.open} onClick={p.toggle}>{children}</button>
-      {p.open && (
-        <Popover anchor={p.anchor} onClose={p.close} width={224}>
-          <div className="ws-datepop">
-            <input type="date" className="input" autoFocus value={v} min="2026-12-01" onChange={e => setV(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && v) { onChange(fromIso(v)); p.close() } }} />
-            <div className="ws-datepop-foot">
-              <Button size="sm" kind="ghost" onClick={() => { onChange(''); p.close() }}>Clear</Button>
-              <Button size="sm" kind="primary" disabled={!v} onClick={() => { onChange(fromIso(v)); p.close() }}>Set date</Button>
-            </div>
-          </div>
-        </Popover>
-      )}
+      <button type="button" ref={p.ref} className={'ws-pick ' + className} aria-description={value ? undefined : 'No date'}
+        aria-haspopup="dialog" aria-expanded={p.open} onClick={p.toggle}>
+        {label && <span className="sr-only">{label} </span>}{children}
+      </button>
+      {p.open && <DatePopover anchor={p.anchor} label={label} onClose={p.close}
+        value={toIso(value)} today={toIso(TODAY_SHORT)} minDate="2026-12-01"
+        onChange={date => onChange(date ? MON[date.getMonth()] + ' ' + date.getDate() : '')} />}
     </>
   )
 }
 
 /* ---------- misc ---------- */
-
-export function copyText(text, message = 'Link copied') {
-  try { navigator.clipboard?.writeText(text) } catch { /* ignore */ }
-  toast(message)
-}
 
 export const docUrl = id => location.origin + location.pathname + '#/document/' + id

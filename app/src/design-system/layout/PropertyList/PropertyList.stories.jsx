@@ -8,7 +8,8 @@ import { LabelChip } from '../../components/data-display/Chip/Chip.jsx'
 import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 
 export default {
-  title: 'Layout/PropertyList',
+  title: 'Organisms/Layout/Property list',
+  id: 'layout-propertylist',
   component: PropertyRow,
   subcomponents: { PropertyList, PropertySection },
   args: { icon: 'calendar', label: 'Due date', placeholder: 'Set due date', children: '', chevron: false, onClick: fn() },
@@ -23,7 +24,7 @@ export default {
     disabled: { description: 'Disables an interactive row.' },
     className: { table: { disable: true } },
   },
-  parameters: { docs: { description: { component: 'The issue inspector: muted section headings and 32px property rows. A row is a button when it opens a picker, with the light Row hover overlay; an empty value shows a Muted placeholder.' } } },
+  parameters: { docs: { description: { component: 'Group related properties under a muted heading. The inspector puts 4px between 28px rows. Pass onClick to open a picker and placeholder to explain how to set an empty value.' } } },
   decorators: [Story => <div style={{ width: 260, padding: 16, background: 'var(--panel)' }}><Story /></div>],
 }
 

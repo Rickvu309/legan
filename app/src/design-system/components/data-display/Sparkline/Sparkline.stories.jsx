@@ -5,7 +5,8 @@ const TONES = ['accent', 'review', 'pending', 'error', 'muted']
 const UP = [0, 0, 1, 1, 2, 4, 6, 13]
 
 export default {
-  title: 'Components/Data display/Sparkline',
+  title: 'Atoms/Data display/Sparkline',
+  id: 'components-data-display-sparkline',
   component: Sparkline,
   args: { data: UP, width: 44, height: 16, tone: 'accent', showDot: true },
   argTypes: {

@@ -14,7 +14,9 @@ export function exitGhost(el, parts, duration = 140) {
   const ghost = el.cloneNode(true)
   ghost.classList.add('exit-ghost')
   ghost.setAttribute('aria-hidden', 'true')
+  ghost.inert = true
   ghost.removeAttribute('id')
+  ghost.querySelectorAll('[id]').forEach(child => child.removeAttribute('id'))
   el.after(ghost)
   const runs = parts.map(([sel, frames], i) => {
     const target = sel ? ghost.querySelector(sel) : ghost
@@ -22,7 +24,7 @@ export function exitGhost(el, parts, duration = 140) {
     const kf = reduced() ? [{ opacity: from[i]?.opacity ?? 1 }, { opacity: 0 }] : [start, ...frames.slice(1)]
     return target?.animate(kf, { duration, easing: EASE_OUT, fill: 'forwards' })
   }).filter(Boolean)
-  Promise.all(runs.map(a => a.finished)).finally(() => ghost.remove())
+  Promise.allSettled(runs.map(a => a.finished)).finally(() => ghost.remove())
 }
 // const ref = useExit(parts, ms): attach to an element that should animate out when it unmounts
 export function useExit(parts, duration) {

@@ -1,40 +1,73 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { cloneElement, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Kbd } from '../../components/data-display/Kbd/Kbd.jsx'
 import './Tooltip.css'
 
-// <Tooltip label="Filter" keys="F"><button/></Tooltip>
 let tipClosedAt = 0
-// align: 'center' under the trigger (default) or 'start' to line up with its left edge
+const clamp = (v, max) => Math.max(8, Math.min(v, max - 8))
+
 export function Tooltip({ label, keys, children, side = 'bottom', align = 'center' }) {
-  const [rect, setRect] = useState(null)
-  const [instant, setInstant] = useState(false)
-  const pressed = useRef(false)
-  const timer = useRef(0)
-  const ref = useRef(null)
+  const [tip, setTip] = useState(null)
   const [pos, setPos] = useState(null)
+  const id = useId()
+  const ref = useRef(null)
+  const timer = useRef(0)
+  function hide() {
+    clearTimeout(timer.current)
+    if (tip) tipClosedAt = Date.now()
+    setTip(null)
+    setPos(null)
+  }
+  function show(target, keyboard) {
+    if (!target || tip) return
+    clearTimeout(timer.current)
+    const instant = keyboard || Date.now() - tipClosedAt < 400
+    timer.current = setTimeout(() => {
+      if (target.isConnected && target.getAttribute('aria-expanded') !== 'true') {
+        setTip({ rect: target.getBoundingClientRect(), instant })
+      }
+    }, instant ? 0 : 1000)
+  }
+  useEffect(() => () => clearTimeout(timer.current), [])
   useLayoutEffect(() => {
-    if (!rect || !ref.current) return
-    const b = ref.current.getBoundingClientRect()
-    if (side === 'right') { setPos({ left: rect.right + 8, top: rect.top + rect.height / 2 - b.height / 2 }); return }
-    let left = align === 'start' ? rect.left - 7 : rect.left + rect.width / 2 - b.width / 2
-    left = Math.min(Math.max(8, left), innerWidth - b.width - 8)
-    setPos({ left, top: side === "top" ? rect.top - b.height - 8 : rect.bottom + 8 })
-  }, [rect, side, align])
+    if (!tip || !ref.current) return
+    const { rect } = tip
+    const { offsetWidth: w, offsetHeight: h } = ref.current
+    let left = align === 'start' ? rect.left - 7 : rect.left + (rect.width - w) / 2
+    let top = rect.bottom + 8
+    if (side === 'right') {
+      left = rect.right + 8 + w <= innerWidth - 8 ? rect.right + 8 : rect.left - w - 8
+      top = rect.top + (rect.height - h) / 2
+    } else if ((side === 'top' && rect.top >= h + 16) || top + h > innerHeight - 8) {
+      top = rect.top - h - 8
+    }
+    setPos({ left: clamp(left, innerWidth - w), top: clamp(top, innerHeight - h) })
+    const key = e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hide() }
+    }
+    window.addEventListener('keydown', key, true)
+    window.addEventListener('scroll', hide, true)
+    window.addEventListener('resize', hide)
+    return () => {
+      window.removeEventListener('keydown', key, true)
+      window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('resize', hide)
+    }
+  }, [tip, side, align])
+
+  const child = tip && isValidElement(children)
+    ? cloneElement(children, { 'aria-describedby': [children.props['aria-describedby'], id].filter(Boolean).join(' ') })
+    : children
   return (
     <span style={{ display: 'contents' }}
-      onMouseOver={e => {
-        if (rect || pressed.current) return
-        const el = e.target.closest('button,a,[role=button]') || e.currentTarget.firstElementChild
-        const warm = Date.now() - tipClosedAt < 400
-        clearTimeout(timer.current)
-        timer.current = setTimeout(() => { setInstant(warm); setRect(el?.getBoundingClientRect()) }, warm ? 0 : 1000)
-      }}
-      onMouseOut={e => { if (e.currentTarget.contains(e.relatedTarget)) return; pressed.current = false; clearTimeout(timer.current); if (rect) tipClosedAt = Date.now(); setRect(null); setPos(null) }}
-      onMouseDown={() => { pressed.current = true; clearTimeout(timer.current); setRect(null); setPos(null) }}>
-      {children}
-      {rect && createPortal(
-        <div ref={ref} className={'tooltip' + (side === 'top' ? ' up' : side === 'right' ? ' tip-right' : '')} data-instant={instant || undefined} style={pos || { left: -999, top: -999, visibility: 'hidden' }}>
-          {label}{keys && keys.split(' ').map((k, i) => <span key={i} className="kbd">{k}</span>)}
+      onMouseEnter={e => show(e.currentTarget.firstElementChild, false)}
+      onFocus={e => { if (document.documentElement.dataset.focus === 'key') show(e.target, true) }}
+      onMouseLeave={hide} onMouseDown={hide} onBlur={hide}>
+      {child}
+      {tip && createPortal(
+        <div ref={ref} id={id} role="tooltip" className={'tooltip' + (side === 'top' ? ' up' : side === 'right' ? ' tip-right' : '')}
+          data-instant={tip.instant || undefined} style={pos || { visibility: 'hidden' }}>
+          {label}{keys && keys.split(' ').map((k, i) => <Kbd key={i}>{k}</Kbd>)}
         </div>, document.body)}
     </span>
   )

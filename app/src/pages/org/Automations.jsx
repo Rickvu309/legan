@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Button, IconButton, Icon, Avatar, Tabs, Checkbox, StatusIcon, PrefixInput, GroupHead, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
+import { DataTable, Field, Select, Input, Textarea, Button, IconButton, Icon, Avatar, Collection, Checkbox, StatusIcon, PrefixInput, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid, getState } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
@@ -41,29 +41,32 @@ const getRuns = id => getState().automationRuns?.[id] || []
 
 /* ---------------- List ---------------- */
 
-function AutoMenu({ a, anchor, onClose }) {
-  return (
-    <Menu anchor={anchor} onClose={onClose} align="end" items={[
-      { id: 'open', label: 'Open', icon: 'arrowRight', onSelect: () => navigate('/automation/' + a.id) },
-      { id: 'edit', label: 'Edit automation', icon: 'edit', onSelect: () => navigate('/automation/new?from=' + a.id) },
-      { id: 'pause', label: a.paused ? 'Resume' : 'Pause', icon: a.paused ? 'arrowRight' : 'clock', onSelect: () => a.paused ? toggleAutomationPause(a, false) : openPause(a) },
-      { separator: true },
-      { id: 'del', label: 'Delete automation', icon: 'trash', danger: true, onSelect: () => removeAutomation(a) },
-    ]} />
-  )
-}
-function AutoMenuButton({ a }) {
-  const p = usePopover()
-  return (
-    <>
-      <button ref={p.ref} className="icon-btn sm" aria-label={`More for ${a.name}`} onClick={e => { e.stopPropagation(); p.toggle() }}><Icon name="more" /></button>
-      {p.open && <AutoMenu a={a} anchor={p.anchor} onClose={p.close} />}
-    </>
-  )
-}
+const automationActions = a => [
+  { id: 'open', label: 'Open', icon: 'arrowRight', onSelect: () => navigate('/automation/' + a.id) },
+  { id: 'edit', label: 'Edit automation', icon: 'edit', onSelect: () => navigate('/automation/new?from=' + a.id) },
+  { id: 'pause', label: a.paused ? 'Resume' : 'Pause', icon: a.paused ? 'arrowRight' : 'clock', onSelect: () => a.paused ? toggleAutomationPause(a, false) : openPause(a) },
+  { separator: true },
+  { id: 'del', label: 'Delete automation', icon: 'trash', danger: true, onSelect: () => removeAutomation(a) },
+]
+
+const automationColumns = [
+  { key: 'name', label: 'Name', render: a => (
+    <span className="oauto-name">
+      <Icon name="orgAuto" />
+      <span style={{ minWidth: 0 }}>
+        <span>{a.name}{a.paused && <span className="opaused">Paused</span>}</span>
+        <span className="d">{a.description}</span>
+      </span>
+    </span>
+  ) },
+  { key: 'trigger', label: 'Trigger', width: 160 },
+  { key: 'owner', label: 'Owner', width: 162, render: a => <Who id={a.owner} /> },
+  { key: 'runs', label: 'Runs (30d)', align: 'right', width: 96 },
+  { key: 'lastRun', label: 'Last executed', align: 'right', width: 136, render: a =>
+    a.lastRun && a.lastRun !== 'Never' ? a.lastRun : <span className="muted">Never</span> },
+]
 
 const FEATURED = ['followups', 'triage', 'security']
-const AUTO_GRID = '1fr 160px 162px 96px 110px'
 
 export function Automations() {
   const automations = useStore(s => s.automations)
@@ -97,13 +100,14 @@ export function Automations() {
 
   const newAuto = () => navigate('/automation/new')
   const openTemplate = k => navigate('/automation/new?template=' + k)
+  const tabs = [{ id: 'mine', label: 'My automations' }, { id: 'all', label: 'All' }]
+  const search = (
+    <div style={{ width: 260, marginLeft: 12 }}>
+      <PrefixInput bare icon="search" value={q} onChange={setQ} placeholder="Find automations…" aria-label="Find automations" clearable />
+    </div>
+  )
   const tools = (
     <>
-      <Tabs tabs={[{ id: 'mine', label: 'My automations' }, { id: 'all', label: 'All' }]} value={tab} onChange={setTab} />
-      <div style={{ width: 260, marginLeft: 12 }}>
-        <PrefixInput bare icon="search" value={q} onChange={setQ} placeholder="Find automations…" aria-label="Find automations" clearable />
-      </div>
-      <div className="spacer" />
       <IconButton ref={filter.ref} icon="filter" label="Filter" kind="secondary" pressed={filter.open || status !== 'any'} onClick={filter.toggle} />
       <IconButton ref={display.ref} icon="display" label="Display" kind="secondary" pressed={display.open} onClick={display.toggle} />
       {filter.open && <Menu anchor={filter.anchor} onClose={filter.close} align="end" items={[
@@ -122,7 +126,7 @@ export function Automations() {
   )
 
   return (
-    <Panel title="Automations" actions={<Button kind="ghost" icon="plus" onClick={newAuto}>New automation</Button>} toolbar={tools}>
+    <Collection title="Automations" tabs={tabs} value={tab} onChange={setTab} search={search} actions={<Button kind="ghost" icon="plus" onClick={newAuto}>New automation</Button>} tools={tools}>
       <div className="oauto">
         <div className="oauto-explore">
           <span className="h">Explore templates</span>
@@ -157,40 +161,18 @@ export function Automations() {
             <Button onClick={() => actions.askLegan?.('Set up an automation for me')}>Ask Legan</Button>
           </OrgEmpty>
         ) : (
-          <div role="table" aria-label="Automations">
-            <div className="otbl-head oauto-head" role="row" style={{ gridTemplateColumns: AUTO_GRID }}>
-              <span>Name</span><span>Trigger</span><span>Owner</span><span className="num">Runs (30d)</span><span className="num">Last executed</span>
-            </div>
-            {shown.length === 0 && <div style={{ padding: '24px 38px', fontSize: 13, color: 'var(--muted)' }}>No automations match.</div>}
-            {groups.map(g => (
-              <div key={g.id}>
-                {group !== 'none' && (
-                  <GroupHead className="oauto-gh" label={g.label} count={g.items.length} glyph={g.icon && <Icon name={g.icon} />}
-                    open={!closed[g.id]} onToggle={() => setClosed(c => ({ ...c, [g.id]: !c[g.id] }))} onAdd={newAuto} addLabel="New automation…" />
-                )}
-                {!closed[g.id] && g.items.map(a => (
-                  <div key={a.id} className="oauto-row" role="row" tabIndex={0} style={{ gridTemplateColumns: AUTO_GRID }}
-                    onClick={() => navigate('/automation/' + a.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/automation/' + a.id) }}>
-                    <span className="nm">
-                      <Icon name="orgAuto" />
-                      <span style={{ minWidth: 0 }}>
-                        <span style={{ display: 'block' }}>{a.name}{a.paused && <span className="opaused">Paused</span>}</span>
-                        <span className="d" style={{ display: 'block' }}>{a.description}</span>
-                      </span>
-                    </span>
-                    <span className="cell">{a.trigger}</span>
-                    <span className="cell"><Who id={a.owner} /></span>
-                    <span className="num">{a.runs}</span>
-                    <span className={'num' + (a.lastRun && a.lastRun !== 'Never' ? '' : ' never')}>{a.lastRun || 'Never'}</span>
-                    <span className="orow-actions" onClick={e => e.stopPropagation()}><AutoMenuButton a={a} /></span>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
+          <DataTable stackOnNarrow label="Automations" className="org-table org-automations" minWidth={840}
+            columns={automationColumns} empty="No automations match."
+            onRowClick={a => navigate('/automation/' + a.id)} rowActions={automationActions}
+            groups={groups.map(g => ({
+              id: g.id, rows: g.items, label: g.label, glyph: g.icon && <Icon name={g.icon} />,
+              open: group === 'none' || !closed[g.id],
+              onToggle: () => setClosed(c => ({ ...c, [g.id]: !c[g.id] })),
+              onAdd: newAuto, addLabel: 'New automation…',
+            }))} />
         )}
       </div>
-    </Panel>
+    </Collection>
   )
 }
 
@@ -209,7 +191,7 @@ function Pause({ a, close }) {
       <div style={{ padding: '24px 24px 0' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h2 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-.005em', lineHeight: '21px' }}>Pause {a.name.toLowerCase()}?</h2>
-          <button className="icon-btn sm" aria-label="Close" onClick={close}><Icon name="close" /></button>
+          <IconButton icon="close" size="sm" label="Close" onClick={close} />
         </div>
         <p style={{ fontSize: 14, fontWeight: 400, color: 'var(--body)', lineHeight: '20px', marginTop: 18 }}>
           {nextDate ? `The ${nextDate} run and future runs will stop.` : 'Future runs will stop.'}{' '}
@@ -275,14 +257,14 @@ export function AutomationPage({ params }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
             <h1>{a.name}{a.paused && <span className="opaused" style={{ marginLeft: 12, verticalAlign: 4 }}>Paused</span>}</h1>
-            <div className="sub">{a.schedule} <span style={{ margin: '0 9px' }}>·</span> Reviewed by {reviewer?.name}</div>
+            <div className="sub">{a.schedule}. Reviewed by {reviewer?.name}</div>
           </div>
           <Button style={{ marginTop: 5 }} onClick={() => a.paused ? toggleAutomationPause(a, false) : openPause(a)}>{a.paused ? 'Resume' : 'Pause'}</Button>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 61 }}>
           <h2 style={{ fontSize: 16, fontWeight: 600, lineHeight: '20px' }}>Run history</h2>
-          <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--muted)' }}>{a.rulesSince ? `New rules active since ${a.rulesSince}` : 'Original rules'} · Earlier runs retained</span>
+          <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--muted)' }}>{a.rulesSince ? `New rules active since ${a.rulesSince}` : 'Original rules'}. Earlier runs retained</span>
         </div>
         <div style={{ marginTop: 23 }}>
           <div className="orun-head"><span>Started</span><span>Sources</span><span>Result</span><span>Output</span></div>
@@ -297,7 +279,7 @@ export function AutomationPage({ params }) {
           ))}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 44 }}>
-          <span style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted)' }}>Next run <span style={{ margin: '0 7px' }}>·</span> {a.paused ? 'Paused' : a.nextRun}</span>
+          <span style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted)' }}>Next run {a.paused ? 'Paused' : a.nextRun}</span>
           <Button onClick={() => navigate('/automation/new?from=' + a.id)}>Edit automation</Button>
         </div>
       </div>
@@ -323,9 +305,9 @@ function SourcesDialog({ value, close, onSave }) {
       <div className="dialog-body" style={{ paddingTop: 8 }}>
         <p className="ohint" style={{ marginBottom: 10 }}>Legan reads only what you choose here.</p>
         {options.map(o => (
-          <div key={o} role="button" tabIndex={0} className="oteamopt" style={{ height: 32 }} onClick={() => flip(o)} onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(o) } }}>
+          <label key={o} className="oteamopt" style={{ height: 32 }}>
             <Checkbox checked={sel.includes(o)} onChange={() => flip(o)} label={o} />{o}
-          </div>
+          </label>
         ))}
       </div>
     </Dialog>
@@ -363,8 +345,8 @@ function sample(form, state) {
   const next = open.slice(0, 2).map(i => `${first(i.assignee)} will ${i.title.charAt(0).toLowerCase() + i.title.slice(1)}${i.due ? ' by ' + i.due : ''}.`)
   if (next.length) lines.push('Next up, ' + next.join(' ').replace(/^(\w)/, c => c));
   return {
-    sourcesLine: `${label} · ${pool.length} linked ${pool.length === 1 ? 'issue' : 'issues'} · ${project ? 1 : 0} project ${project ? 'update' : 'updates'}`,
-    to: `${team?.name || 'Team'} · ${team?.members.length || 0} ${team?.members.length === 1 ? 'member' : 'members'}`,
+    sourcesLine: `${label}, ${pool.length} linked ${pool.length === 1 ? 'issue' : 'issues'}, ${project ? 1 : 0} project ${project ? 'update' : 'updates'}`,
+    to: `${team?.name || 'Team'}, ${team?.members.length || 0} ${team?.members.length === 1 ? 'member' : 'members'}`,
     subject: `${label} this week`,
     body: lines,
   }
@@ -378,7 +360,7 @@ export function AutomationForm({ query }) {
   const [fav, setFav] = useState(!!form.favorite)
   const people = state.people.filter(p => p.id)
   const reviewer = people.find(p => p.id === form.reviewer)
-  const trigger = usePopover(), rev = usePopover(), teamMenu = usePopover(), more = usePopover()
+  const teamMenu = usePopover(), more = usePopover()
   const team = state.teams.find(t => t.id === form.team)
   const result = useMemo(() => mode === 'test' ? sample(form, state) : null, [mode]) // eslint-disable-line
 
@@ -424,11 +406,11 @@ export function AutomationForm({ query }) {
         <div className="ocol">
           <h1>Test automation</h1>
           <div className="sub">Only you can see this sample. No draft or notification was created.</div>
-          <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 22, height: 16 }}>{result.sourcesLine.split(' · ').map((x, i) => <span key={i}>{i > 0 && <span style={{ margin: '0 9px' }}>·</span>}{x}</span>)}</div>
+          <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 22, height: 16 }}>{result.sourcesLine}</div>
           <div className="ocard" style={{ marginTop: 31, padding: '24px 24px 24px' }}>
             <div className="otest-meta">
               <span className="k">Reviewer</span><span>{reviewer?.name}</span>
-              <span className="k">To</span><span>{result.to.split(' · ')[0]}<span style={{ margin: '0 10px' }}>·</span>{result.to.split(' · ')[1]}</span>
+              <span className="k">To</span><span>{result.to}</span>
               <span className="k">Subject</span><span>{result.subject}</span>
             </div>
             <div style={{ borderTop: '.5px solid var(--rule)', margin: '28px 0 22px' }} />
@@ -437,7 +419,7 @@ export function AutomationForm({ query }) {
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 24 }}>
-            <span style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted)' }}>Next run <span style={{ margin: '0 7px' }}>·</span> {FREQ[form.frequency].long}</span>
+            <span style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted)' }}>Next run {FREQ[form.frequency].long}</span>
             <span style={{ display: 'flex', gap: 8 }}>
               <Button onClick={() => setMode('form')}>Edit</Button>
               <Button kind="primary" onClick={save}>{source ? 'Switch to new rules' : 'Create automation'}</Button>
@@ -454,48 +436,47 @@ export function AutomationForm({ query }) {
         <h1>{source ? 'New automation rules' : 'New automation'}</h1>
         <div className="sub" style={{ display: 'flex', alignItems: 'center' }}>
           {source ? (
-            <>{team?.name}<span style={{ margin: '0 9px' }}>·</span>A new version of {source.name}. The current rules stay active until you switch.</>
+            <>{team?.name}. A new version of {source.name}. The current rules stay active until you switch.</>
           ) : (
             <>
               <button type="button" ref={teamMenu.ref} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} onClick={teamMenu.toggle}>{team?.name}<Icon name="selectCaret" size={8} /></button>
-              <span style={{ margin: '0 9px' }}>·</span>Legan drafts, you review. Nothing is sent until the reviewer approves.
+              {' '}Legan saves a draft for approval before sending.
               {teamMenu.open && <Menu anchor={teamMenu.anchor} onClose={teamMenu.close} items={state.teams.map(t => ({ id: t.id, label: t.name, checked: t.id === form.team, onSelect: () => set({ team: t.id }) }))} />}
             </>
           )}
         </div>
 
-        <label className="olabel" htmlFor="auto-name" style={{ marginTop: 34 }}>Name</label>
-        <input id="auto-name" className={'ofield' + (errors.name ? ' err' : '')} style={{ height: 32 }} autoFocus value={form.name} onChange={e => { set({ name: e.target.value }); setErrors(x => ({ ...x, name: null })) }} placeholder="For example, Weekly launch digest" />
-        {errors.name && <div className="operr">{errors.name}</div>}
+        <Field label="Name" style={{ marginTop: 34 }} error={errors.name}>
+          <Input autoFocus value={form.name} placeholder="For example, Weekly launch digest"
+            onChange={e => { set({ name: e.target.value }); setErrors(x => ({ ...x, name: null })) }} />
+        </Field>
 
         <div className="ocard orows" style={{ marginTop: 24 }}>
           <div>
             <span><div className="t">Trigger</div><div className="d">{FREQ[form.frequency].schedule}</div></span>
-            <button type="button" ref={trigger.ref} className="oselect" onClick={trigger.toggle} aria-label="Trigger">{form.frequency}<Icon name="selectCaret" /></button>
-            {trigger.open && <Menu anchor={trigger.anchor} onClose={trigger.close} items={Object.keys(FREQ).map(k => ({ id: k, label: k, checked: k === form.frequency, onSelect: () => set({ frequency: k }) }))} />}
+            <Select variant="field" ariaLabel="Trigger" value={form.frequency} options={Object.keys(FREQ)}
+              style={{ width: 144 }} onChange={frequency => set({ frequency })} />
           </div>
           <div>
             <span><div className="t">Sources</div><div className="d">{form.sources}</div></span>
-            <Button type="button" onClick={() => openDialog(c => <SourcesDialog value={form.sources} close={c} onSave={v => set({ sources: v })} />)} style={{ width: 144, height: 28 }}>Edit sources</Button>
+            <Button onClick={() => openDialog(c => <SourcesDialog value={form.sources} close={c} onSave={v => set({ sources: v })} />)} style={{ width: 144, height: 28 }}>Edit sources</Button>
           </div>
           <div>
             <span><div className="t">Reviewer</div><div className="d">Only {firstName(reviewer)} can send the digest.</div></span>
-            <button type="button" ref={rev.ref} className="oselect" onClick={rev.toggle} aria-label="Reviewer">
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Avatar person={reviewer} size={18} />{reviewer?.name}</span><Icon name="selectCaret" />
-            </button>
-            {rev.open && <Menu anchor={rev.anchor} onClose={rev.close} items={people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: p.id === form.reviewer, onSelect: () => set({ reviewer: p.id }) }))} />}
+            <Select variant="field" ariaLabel="Reviewer" value={form.reviewer} style={{ width: 144 }}
+              onChange={reviewer => set({ reviewer })}
+              options={people.map(p => ({ value: p.id, label: p.name, iconNode: <Avatar person={p} size={18} /> }))} />
           </div>
         </div>
 
-        <label className="olabel" htmlFor="auto-ins" style={{ marginTop: 26 }}>Instructions</label>
-        <div className="ocard" style={{ padding: '20px 20px 18px', minHeight: 87, boxShadow: errors.instructions ? 'inset 0 0 0 1.5px var(--error)' : undefined }}>
-          <textarea id="auto-ins" className="textarea" rows={2} style={{ fontSize: 14, lineHeight: '22px', minHeight: 44 }} value={form.instructions}
-            onChange={e => { set({ instructions: e.target.value }); setErrors(x => ({ ...x, instructions: null })) }} placeholder="Tell Legan what to write and who it is for." />
-        </div>
-        {errors.instructions && <div className="operr">{errors.instructions}</div>}
+        <Field label="Instructions" style={{ marginTop: 26 }} error={errors.instructions}>
+          <Textarea bordered rows={2} className="auto-instructions" value={form.instructions}
+            onChange={e => { set({ instructions: e.target.value }); setErrors(x => ({ ...x, instructions: null })) }}
+            placeholder="Tell Legan what to write and who it is for." />
+        </Field>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 24 }}>
-          <Button type="button" onClick={cancel}>Cancel</Button>
+          <Button onClick={cancel}>Cancel</Button>
           <Button type="submit" kind="primary">Test automation</Button>
         </div>
       </form>

@@ -7,19 +7,28 @@ import { StatusIcon } from '../../components/data-display/Status/Status.jsx'
 import { Badge } from '../../components/data-display/Badge/Badge.jsx'
 
 export default {
-  title: 'Overlays/HoverCard',
+  title: 'Molecules/Overlays/Hover card',
+  id: 'overlays-hovercard',
   component: HoverCard,
+  parameters: { docs: { description: { component: 'Preview a record on hover or keyboard focus. Escape dismisses the description. Use Popover when a preview needs interactive controls.' } } },
+  args: { side: 'bottom', align: 'start', gap: 6, width: 280, openDelay: 60, closeDelay: 120, disabled: false },
+  argTypes: {
+    side: { control: 'select', options: ['bottom', 'top', 'right'] },
+    align: { control: 'select', options: ['start', 'end'] },
+    width: { control: { type: 'range', min: 200, max: 440, step: 20 } },
+    openDelay: { control: { type: 'number', min: 0, max: 800, step: 20 } },
+    closeDelay: { control: { type: 'number', min: 0, max: 800, step: 20 } },
+  },
 }
 
 export const Playground = {
-  render: () => (
-    <HoverCard
-      openDelay={60}
+  render: args => (
+    <HoverCard {...args}
       content={
         <Stack gap={2}>
           <Inline gap={2}>
             <StatusIcon status="in-review" />
-            <Text size="xs" mono tone="muted">MKT-1</Text>
+            <Text variant="card-id" tone="muted">MKT-1</Text>
             <Badge size="sm" tone="accent">In Review</Badge>
           </Inline>
           <Text size="sm" weight="medium" tone="heading">Draft the Q1 launch email</Text>
@@ -30,10 +39,23 @@ export const Playground = {
       <Button kind="secondary">Hover or focus MKT-1</Button>
     </HoverCard>
   ),
+}
+
+export const Dismiss = {
+  render: Playground.render,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const btn = c.getByRole('button', { name: 'Hover or focus MKT-1' })
     await userEvent.hover(btn)
-    await waitFor(() => expect(within(document.body).getByText('Draft the Q1 launch email')).toBeInTheDocument())
+    const body = within(document.body)
+    await expect(await body.findByRole('tooltip')).toHaveTextContent('Draft the Q1 launch email')
+    await userEvent.unhover(btn)
+    await waitFor(() => expect(body.queryByRole('tooltip')).not.toBeInTheDocument())
+    btn.focus()
+    await waitFor(() => expect(btn).toHaveAccessibleDescription(/Draft the Q1 launch email/))
+    await userEvent.keyboard('{Escape}')
+    await expect(btn).toHaveFocus()
+    await expect(btn).not.toHaveAttribute('aria-describedby')
+    await expect(body.queryByRole('tooltip')).not.toBeInTheDocument()
   },
 }

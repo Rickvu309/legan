@@ -1,0 +1,64 @@
+/* Reading pages, component docs and the overview share the same type and gutters. */
+.sbdocs.sbdocs-wrapper:has(:is(.guide, .reference, .comp-overview)) {
+  padding: clamp(24px, 4.5vw, 56px) clamp(16px, 5vw, 64px) var(--space-12);
+  background: var(--raised);
+}
+.sbdocs.sbdocs-wrapper .sbdocs-content:has(:is(.guide, .reference, .comp-overview)) {
+  width: 100%; max-width: 1000px; min-width: 0;
+}
+.guide, .reference, .comp-overview {
+  color: var(--body);
+  font: var(--weight-normal) var(--text-sm)/var(--leading-normal) var(--font-sans);
+  text-rendering: optimizeLegibility;
+  letter-spacing: normal;
+  min-width: 0;
+}
+.guide { max-width: 800px; margin-inline: auto; container: guide / inline-size; overflow-wrap: anywhere; }
+.guide-header h1, .reference-title {
+  font: var(--weight-semibold) var(--text-3xl)/1.18 var(--font-sans);
+  color: var(--heading);
+  font-variation-settings: var(--optical-title);
+  letter-spacing: -.02em;
+}
+.guide-header > p, .reference-lead {
+  color: var(--muted); font: var(--type-reading); max-inline-size: 70ch;
+  margin-block-start: var(--space-2); letter-spacing: var(--tracking-prose);
+  text-wrap: pretty;
+}
+.guide > h2 {
+  margin-block: var(--space-9) var(--space-3);
+  font: var(--weight-semibold) var(--text-xl)/1.3 var(--font-sans);
+  letter-spacing: -.015em;
+  color: var(--heading);
+}
+.guide > p, .guide > ul {
+  font: var(--type-reading); letter-spacing: var(--tracking-prose);
+  max-inline-size: 72ch; margin-block: var(--space-3); text-wrap: pretty;
+}
+.guide > ul { padding-inline-start: var(--space-5); }
+.guide li + li { margin-block-start: var(--space-2); }
+.guide :is(p, li) > code { font: var(--text-sm)/1.5 var(--font-mono); color: var(--heading); }
+.guide a { color: var(--body); text-decoration: underline; text-underline-offset: .16em; text-decoration-thickness: 1px; }
+.guide a:hover { color: var(--heading); }
+.guide-table {
+  width: 100%; margin-block: var(--space-4); border-collapse: collapse; text-align: start;
+  font-variant-numeric: tabular-nums;
+}
+.guide-table th, .guide-table td { padding: var(--space-3) var(--space-4) var(--space-3) 0; vertical-align: top; border-bottom: 1px solid var(--rule); text-align: start; }
+.guide-table th { font-weight: var(--weight-medium); }
+.guide-table thead { color: var(--muted); font-size: var(--text-xs); }
+.guide-table tbody th { color: var(--heading); width: 22%; }
+.guide-table td:last-child { padding-inline-end: 0; }
+.guide-table td:not(:last-child) { width: 32%; }
+.guide-cell-label { display: none; }
+@container guide (max-width: 540px) {
+  .guide-header h1 { font-size: var(--text-2xl); }
+  .guide-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .guide-table, .guide-table :is(tbody, tr, th, td) { display: block; }
+  .guide-table tr { padding-block: var(--space-3); border-bottom: 1px solid var(--rule); }
+  .guide-table tr:first-child { border-top: 1px solid var(--rule); }
+  .guide-table :is(td:not(:last-child), td:last-child, tbody th) { width: auto; border: 0; padding: 0; }
+  .guide-table tbody th { font-weight: var(--weight-semibold); font-size: var(--text-md); }
+  .guide-table td { display: grid; grid-template-columns: minmax(76px, 28%) minmax(0, 1fr); gap: var(--space-2); margin-top: var(--space-2); }
+  .guide-cell-label { display: block; color: var(--muted); font-size: var(--text-xs); }
+}

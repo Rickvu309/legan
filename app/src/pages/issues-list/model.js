@@ -1,5 +1,5 @@
 import { STATUSES, PRIORITIES } from '../../design-system'
-import { getState, update } from '../../lib/store.js'
+import { update } from '../../lib/store.js'
 
 export const ME = 'mv'
 export const TODAY_DAY = 13
@@ -246,10 +246,3 @@ export function applyToIssues(ids, changes) {
   const set = new Set(ids)
   update(s => ({ issues: s.issues.map(i => set.has(i.id) ? { ...i, ...(typeof changes === 'function' ? changes(i) : changes) } : i) }))
 }
-
-export function dueChanges(day) {
-  if (day == null) return { due: null, dueSort: null, dueFull: null }
-  return { due: 'Jan ' + day, dueSort: day, dueFull: null }
-}
-
-export const getIssue = id => getState().issues.find(i => i.id === id)

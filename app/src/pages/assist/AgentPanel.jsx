@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Dialog, Icon, IconButton, LeganLogo, Menu, openDialog, toast, usePopover } from '../../design-system'
+import { copyWithToast, Input, Button, Dialog, Icon, IconButton, LeganLogo, Menu, openDialog, toast, usePopover } from '../../design-system'
 import { getState, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
 import { ReplyPill, Thread, startTask, useConversation } from './chat.jsx'
@@ -47,7 +47,7 @@ export function RenameChat({ title, onSave, close }) {
   const save = () => { if (v.trim()) onSave(v.trim()); close() }
   return (
     <Dialog title="Rename chat" onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={save}>Save</Button></>}>
-      <div className="dialog-body"><input className="input" autoFocus value={v} onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } }} aria-label="Chat name" /></div>
+      <div className="dialog-body"><Input autoFocus value={v} onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } }} aria-label="Chat name" /></div>
     </Dialog>
   )
 }
@@ -89,8 +89,8 @@ function PanelBody({ st }) {
     { id: 'rename', label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: rename },
     { separator: true },
     { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
-      { id: 'link', label: 'Copy link', onSelect: () => { navigator.clipboard?.writeText(location.href.split('#')[0] + '#/workbench'); toast('Link copied') } },
-      { id: 'text', label: 'Copy conversation', disabled: !messages.length, onSelect: () => { navigator.clipboard?.writeText(transcript()); toast('Conversation copied') } },
+      { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(location.href.split('#')[0] + '#/workbench', 'Link copied') },
+      { id: 'text', label: 'Copy conversation', disabled: !messages.length, onSelect: () => copyWithToast(transcript(), 'Conversation copied') },
     ] },
     { separator: true },
     { id: 'model', label: 'Model', icon: 'asModel', trail: <span className="ap-model">{model}</span>, submenu: MODELS.map(m => ({ id: m, label: m, checked: m === model, onSelect: () => update({ agentModel: m }) })), submenuWidth: 200 },

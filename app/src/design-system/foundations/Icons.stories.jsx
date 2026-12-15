@@ -1,15 +1,30 @@
-import { IconGrid } from '../docs/Specimens.jsx'
+import { expect, userEvent, within } from 'storybook/test'
+import { Specimen, IconGrid } from '../docs/Specimens.jsx'
 import { Icon } from '../icons/Icon.jsx'
 import { icons } from '../icons/icons.js'
 
-const Box = ({ title, children }) => <div style={{ width: 880, background: 'var(--raised)', borderRadius: 10, boxShadow: 'inset 0 0 0 .7px var(--rule)', padding: 16, marginBottom: 12 }}>{title && <div style={{ fontSize: 12, color: 'var(--caption)', marginBottom: 12 }}>{title}</div>}{children}</div>
-
 export default {
+  parameters: { layout: 'padded', docs: { description: { component: 'Search by name. Choose an icon to copy the name to use with the Icon component.' } } },
   title: 'Foundations/Icons',
   component: Icon,
-  parameters: { docs: { description: { component: 'Icons traced from the Legan screens. Strokes stay 1px at any size. Click one to copy its name.' } } },
   argTypes: { name: { control: 'select', options: Object.keys(icons) }, size: { control: { type: 'range', min: 10, max: 48, step: 2 } }, color: { control: 'color' } },
 }
 
-export const All = { render: () => <Box><IconGrid /></Box> }
+export const All = { render: () => <Specimen><IconGrid /></Specimen> }
 export const Playground = { args: { name: 'issues', size: 24 } }
+
+export const Search = {
+  ...All,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const input = c.getByRole('textbox', { name: 'Search icons' })
+    await userEvent.type(input, 'IssUes')
+    await expect(c.getByRole('button', { name: 'Copy issues' })).toBeVisible()
+    await expect(c.queryByRole('button', { name: 'Copy search' })).toBeNull()
+    await userEvent.type(input, '404')
+    await expect(c.getByRole('status')).toHaveTextContent('No matching icons')
+    await userEvent.keyboard('{Escape}')
+    await expect(input).toHaveValue('')
+    await expect(c.getByRole('button', { name: 'Copy search' })).toBeVisible()
+  },
+}

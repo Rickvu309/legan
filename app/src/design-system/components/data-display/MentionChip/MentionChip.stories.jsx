@@ -2,7 +2,8 @@ import { expect, fn, userEvent, within } from 'storybook/test'
 import { MentionChip } from './MentionChip.jsx'
 
 export default {
-  title: 'Components/Data display/MentionChip',
+  title: 'Molecules/Data display/Mention chip',
+  id: 'components-data-display-mentionchip',
   component: MentionChip,
   args: { kind: 'person', avatarId: 'ln', label: 'Lan Nguyen', onClick: fn() },
   argTypes: {

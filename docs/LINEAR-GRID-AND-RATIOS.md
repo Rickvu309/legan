@@ -2,7 +2,7 @@
 
 Canonical engineering spec for Legan's Linear parity. Every number below was measured on 2026-12-15 from the live, signed-in Linear web app at 1440×900, DPR 1, light theme. Measurements use `getBoundingClientRect` and `getComputedStyle` over CDP in chrome-headless-shell. All values are CSS px unless marked otherwise.
 
-The machine-readable copy is [`app/scripts/linear-spec.json`](../app/scripts/linear-spec.json). [`app/scripts/check-linear-parity.mjs`](../app/scripts/check-linear-parity.mjs) loads its thresholds from that file.
+The [typography comparison](LINEAR-TYPOGRAPHY.md) covers the 2× public demo, including optical size, number spacing, word wrapping and screenshot density. The machine-readable copy is [`app/scripts/linear-spec.json`](../app/scripts/linear-spec.json). [`app/scripts/check-linear-parity.mjs`](../app/scripts/check-linear-parity.mjs) loads its thresholds from that file.
 
 Screens measured: My issues (board), a team's All issues (list with sub-issue tree), issue detail (AIR-82), project overview, a document, the Filter menu, the Issue options menu and the command menu (⌘K). The session was read-only: it only navigated, hovered, opened menus and pressed Esc.
 

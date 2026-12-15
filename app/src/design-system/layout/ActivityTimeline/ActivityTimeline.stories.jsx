@@ -1,13 +1,15 @@
+import { useState } from 'react'
 import { expect, fn, userEvent, within } from 'storybook/test'
 import { ActivityTimeline, ActivityItem } from './ActivityTimeline.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
-import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
+import { Composer } from '../../components/forms/Composer/Composer.jsx'
 import { AvatarStack } from '../../components/data-display/Avatar/Avatar.jsx'
 import { Chip } from '../../components/data-display/Chip/Chip.jsx'
 import { StatusIcon } from '../../components/data-display/Status/Status.jsx'
 
 export default {
-  title: 'Layout/ActivityTimeline',
+  title: 'Organisms/Layout/Activity timeline',
+  id: 'layout-activitytimeline',
   component: ActivityTimeline,
   subcomponents: { ActivityItem },
   args: { title: 'Activity', onUnsubscribe: fn() },
@@ -19,37 +21,57 @@ export default {
     onUnsubscribe: { table: { disable: true } },
   },
   parameters: { docs: { description: { component: 'An issue\'s Activity: compact event rows on a thin timeline (avatar, actor, action, time) and Raised comment cards with a header, a formatted body and reactions.' } } },
-  decorators: [Story => <div style={{ width: 620, padding: 16, background: 'var(--panel)' }}><Story /></div>],
+  decorators: [Story => <div style={{ width: 'min(620px, 100%)', padding: 'var(--space-4)', background: 'var(--panel)' }}><Story /></div>],
 }
 
-const headActions = onUnsubscribe => <><Button kind="ghost" size="sm" onClick={onUnsubscribe}>Unsubscribe</Button><AvatarStack ids={['mv', 'ln']} size={20} /></>
-const composer = (
-  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minHeight: 82, padding: '12px 14px', borderRadius: 'var(--r-card)', background: 'var(--raised)', boxShadow: '0 0 0 .5px var(--hairline), var(--shadow-control)', fontSize: 14, color: 'var(--caption)' }}>
-    Leave a comment…
-    <span style={{ display: 'flex', justifyContent: 'flex-end', gap: 4, marginTop: 'auto' }}><IconButton icon="attach" label="Attach a file" size="sm" /><IconButton icon="send" label="Comment" size="sm" /></span>
-  </div>
-)
+function Conversation({ onUnsubscribe, children, ...args }) {
+  const [subscribed, setSubscribed] = useState(true)
+  const [comments, setComments] = useState([])
+  const actions = <>
+    <Button kind="ghost" size="sm" onClick={() => {
+      if (subscribed) onUnsubscribe()
+      setSubscribed(!subscribed)
+    }}>{subscribed ? 'Unsubscribe' : 'Subscribe'}</Button>
+    <AvatarStack ids={subscribed ? ['mv', 'ln'] : ['ln']} size={20} />
+  </>
+  const footer = <Composer variant="comment" placeholder="Leave a comment" submitLabel="Comment"
+    onSubmit={message => setComments(previous => [...previous, message])} />
+  return (
+    <ActivityTimeline {...args} actions={actions} footer={footer}>
+      {children}
+      {comments.map((message, index) => <ActivityItem key={index} actor="mv" time="Just now"><p>{message}</p></ActivityItem>)}
+    </ActivityTimeline>
+  )
+}
+
+function Reactions() {
+  const [agreed, setAgreed] = useState(false)
+  const [resolved, setResolved] = useState(false)
+  return <>
+    <Chip as="button" aria-pressed={agreed} onClick={() => setAgreed(!agreed)}>Agree ({agreed ? 3 : 2})</Chip>
+    <Chip as="button" icon="check" aria-pressed={resolved} onClick={() => setResolved(!resolved)}>{resolved ? 'Resolved' : 'Resolve'}</Chip>
+  </>
+}
 
 export const Playground = {
-  render: ({ onUnsubscribe, ...args }) => (
-    <ActivityTimeline {...args} actions={headActions(onUnsubscribe)} footer={composer}>
+  render: args => (
+    <Conversation {...args}>
       <ActivityItem actor="mv" action="created the issue" time="5h ago" />
       <ActivityItem actor="legan" action="drafted Q1 launch email, revision 2" time="4h ago" />
-    </ActivityTimeline>
+    </Conversation>
   ),
 }
 
 export const EventsAndComments = {
-  render: ({ onUnsubscribe, ...args }) => (
-    <ActivityTimeline {...args} actions={headActions(onUnsubscribe)} footer={composer}>
+  render: args => (
+    <Conversation {...args}>
       <ActivityItem actor="mv" action="created the issue" time="Jan 3" />
       <ActivityItem icon={<StatusIcon status="in-review" />} actorName="Lan Nguyen" action={<>moved from In Progress to <strong>In Review</strong></>} time="Jan 4" />
-      <ActivityItem actor="ln" time="Jan 4" actions={<IconButton icon="more" label="Comment actions" size="sm" />}
-        reactions={<><Chip as="button" aria-label="Agree, 2 reactions">+1 2</Chip><Chip as="button" icon="check" aria-label="Mark resolved">Resolve</Chip></>}>
+      <ActivityItem actor="ln" time="Jan 4" reactions={<Reactions />}>
         <p>The draft reads well. Two things before we send it:</p>
         <ul>
           <li>Use the <strong>Jan 15</strong> date in the subject line.</li>
-          <li>Link the <a href="#/document/q1-brief">Q1 launch brief</a> instead of pasting it.</li>
+          <li>Link the <a href="./?path=/story/pages--document-detail" target="_top">Q1 launch brief</a> instead of pasting it.</li>
         </ul>
         <blockquote>Keep it under 150 words.</blockquote>
       </ActivityItem>
@@ -57,13 +79,19 @@ export const EventsAndComments = {
         <p>Updated the subject to <code>Q1 launch: Jan 15</code> and linked the brief. Revision 3 is ready for review.</p>
       </ActivityItem>
       <ActivityItem actor="mv" action="approved the draft" time="Jan 5" />
-    </ActivityTimeline>
+    </Conversation>
   ),
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     await expect(c.getByRole('article', { name: 'Comment by Lan Nguyen' })).toBeInTheDocument()
     await userEvent.click(c.getByRole('button', { name: 'Unsubscribe' }))
     await expect(args.onUnsubscribe).toHaveBeenCalled()
+    await expect(c.getByRole('button', { name: 'Subscribe' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Agree (2)' }))
+    await expect(c.getByRole('button', { name: 'Agree (3)' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.type(c.getByRole('textbox', { name: 'Leave a comment' }), 'Ready to send.')
+    await userEvent.click(c.getByRole('button', { name: 'Comment' }))
+    await expect(c.getByText('Ready to send.')).toBeVisible()
   },
 }
 

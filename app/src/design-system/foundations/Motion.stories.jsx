@@ -1,11 +1,9 @@
-import { COLORS, ColorGroup, TypeScale, SpacingTable, Radii, Shadows, Easings, DurationTokens, IconGrid } from '../docs/Specimens.jsx'
-
-const Box = ({ title, children }) => <div style={{ width: 880, background: 'var(--raised)', borderRadius: 10, boxShadow: 'inset 0 0 0 .7px var(--rule)', padding: 16, marginBottom: 12 }}>{title && <div style={{ fontSize: 12, color: 'var(--caption)', marginBottom: 12 }}>{title}</div>}{children}</div>
+import { Specimen, Easings, DurationTokens } from '../docs/Specimens.jsx'
 
 export default {
+  parameters: { layout: 'padded', docs: { description: { component: 'Choose a track to play the curve at a common speed. Select a duration to copy its CSS variable.' } } },
   title: 'Foundations/Motion',
-  parameters: { docs: { description: { component: 'Linear\'s easing curves and duration tokens, staying under 320ms. Keyboard actions never animate; exits are shorter than entrances. Click a track to play it.' } } },
 }
 
-export const Easing = { render: () => <Box title="Easing curves"><Easings /></Box> }
-export const Durations = { render: () => <Box title="Duration tokens"><DurationTokens /></Box> }
+export const Easing = { render: () => <Specimen title="Easing curves"><Easings /></Specimen> }
+export const Durations = { render: () => <Specimen title="Duration tokens"><DurationTokens /></Specimen> }

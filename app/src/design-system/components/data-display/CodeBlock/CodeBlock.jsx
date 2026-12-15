@@ -2,19 +2,21 @@
 // that confirms with "Copied". InlineCode is the inline `code` span for prose.
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../actions/Button/Button.jsx'
+import { copyText } from '../../../foundations/clipboard.js'
 import './CodeBlock.css'
 
 export function CodeBlock({ code = '', language, lineNumbers = false, copyable = true, filename, className = '' }) {
-  const [copied, setCopied] = useState(false)
+  const [status, setStatus] = useState('Copy')
+  const copied = status === 'Copied'
   const timer = useRef()
   useEffect(() => () => clearTimeout(timer.current), [])
   const lines = code.replace(/\n$/, '').split('\n')
 
   const copy = async () => {
-    try { await navigator.clipboard?.writeText(code) } catch { /* clipboard blocked; still confirm */ }
-    setCopied(true)
+    const success = await copyText(code)
+    setStatus(success ? 'Copied' : 'Copy failed')
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => setCopied(false), 1600)
+    timer.current = setTimeout(() => setStatus('Copy'), 1600)
   }
 
   const head = filename || language
@@ -27,8 +29,8 @@ export function CodeBlock({ code = '', language, lineNumbers = false, copyable =
         </figcaption>
       )}
       {copyable && (
-        <Button type="button" kind="ghost" size="sm" icon={copied ? 'check' : 'copy'} className={`cblock-copy${copied ? ' done' : ''}`} onClick={copy} aria-label={copied ? 'Copied' : 'Copy code'}>
-          <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
+        <Button type="button" kind="ghost" size="sm" icon={copied ? 'check' : 'copy'} className={`cblock-copy${copied ? ' done' : ''}`} onClick={copy} aria-label={status === 'Copy' ? 'Copy code' : status}>
+          <span aria-live="polite">{status}</span>
         </Button>
       )}
       <pre className="cblock-pre" data-language={language}>

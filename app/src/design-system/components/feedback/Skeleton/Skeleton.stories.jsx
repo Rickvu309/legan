@@ -1,7 +1,8 @@
 import { Skeleton, SkeletonRow, SkeletonCard } from './Skeleton.jsx'
 
 export default {
-  title: 'Components/Feedback/Skeleton',
+  title: 'Atoms/Feedback/Skeleton',
+  id: 'components-feedback-skeleton',
   component: Skeleton,
   args: { shape: 'line', width: 180 },
   argTypes: {
@@ -18,7 +19,7 @@ export default {
 export const Playground = {}
 export const Shapes = {
   render: () => (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
       <Skeleton width={160} />
       <Skeleton shape="circle" width={24} />
       <Skeleton shape="rect" width={120} height={56} />
@@ -30,5 +31,5 @@ export const ListRows = {
   render: () => <div style={{ padding: '8px 0', background: 'var(--panel)' }}>{['52%', '38%', '61%', '44%', '30%'].map((w, i) => <SkeletonRow key={i} titleWidth={w} />)}</div>,
 }
 export const BoardCards = {
-  render: () => <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: 320, padding: 8, borderRadius: 12, background: 'var(--shell)' }}><SkeletonCard /><SkeletonCard titleWidth="54%" /><SkeletonCard titleWidth="64%" /></div>,
+  render: () => <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: 'min(320px, 100%)', padding: 8, borderRadius: 12, background: 'var(--shell)' }}><SkeletonCard /><SkeletonCard titleWidth="54%" /><SkeletonCard titleWidth="64%" /></div>,
 }

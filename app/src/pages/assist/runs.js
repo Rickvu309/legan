@@ -20,13 +20,13 @@ function plan(state, prompt) {
   const steps = [
     {
       title: doc ? 'Read the ' + doc.title.replace(/^Q\d\s+/, '').toLowerCase() : 'Read your linked items',
-      detail: doc ? [doc.revision ? 'Revision ' + doc.revision : 'Latest version', '1 page'].join(' · ') : 'Only the issues and files you link',
+      detail: doc ? [doc.revision ? 'Revision ' + doc.revision : 'Latest version', '1 page'].join(', ') : 'Only the issues and files you link',
     },
     audience
-      ? { title: 'Checked the audience', detail: '260 contacts · 12 unsubscribed' }
+      ? { title: 'Checked the audience', detail: '260 contacts, 12 unsubscribed' }
       : { title: 'Checked the details', detail: 'Owners, dates and status' },
     { title: 'Preparing ' + noun, detail: doc ? 'Working from the approved brief' : 'Working from your sources' },
-    { title: 'Next up · Review', detail: issue?.reviewers?.length ? 'Lan checks the list. Only you can send.' : 'You check it. Only you can send.' },
+    { title: 'Review the draft', detail: issue?.reviewers?.length ? 'Lan checks the list. Only you can send.' : 'You check it. Only you can send.' },
   ]
   return { issue, doc, noun, steps }
 }
@@ -99,7 +99,7 @@ export function stopRun(id) {
 
 export function retryRun(id) {
   const run = getState().runs.find(r => r.id === id)
-  const first = run.steps.map((s, i) => ({ ...s, title: i === 3 ? 'Next up · Review' : s.title, state: i === 0 ? 'active' : 'todo' }))
+  const first = run.steps.map((s, i) => ({ ...s, title: i === 3 ? 'Review the draft' : s.title, state: i === 0 ? 'active' : 'todo' }))
   patchRun(id, { status: 'running', steps: first, started: Date.now(), startedAt: clock() })
   schedule(id)
 }

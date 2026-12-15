@@ -13,7 +13,8 @@ const RailIcon = ({ icon, label, unread, tone }) => (
 )
 
 export default {
-  title: 'Components/Data display/Badge',
+  title: 'Atoms/Data display/Badge',
+  id: 'components-data-display-badge',
   component: Badge,
   args: { children: 'Beta', tone: 'accent', size: 'md', dot: false },
   argTypes: {

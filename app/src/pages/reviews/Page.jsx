@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Avatar, Button, EmptyState, IconButton, Menu, usePopover, toast, Panel } from '../../design-system'
+import { copyWithToast, Avatar, Button, EmptyState, IconButton, Menu, usePopover, toast, Panel } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { Queue } from './Queue.jsx'
@@ -39,7 +39,7 @@ function Header({ r, as }) {
   const editable = r.creator === as && r.kind === 'email' && ['draft', 'waiting', 'audience-approved', 'changes-requested', 'recovered'].includes(r.status) && !r.local && !r.conflict
   const gmailSim = r.kind === 'email' && r.audience && ['draft', 'waiting', 'audience-approved'].includes(r.status) && r.creator === as
 
-  const copy = () => { navigator.clipboard?.writeText(location.href); toast('Link copied') }
+  const copy = () => copyWithToast(location.href, 'Link copied')
   const items = [
     { label: 'Copy link', icon: 'link', onSelect: copy },
     r.issue && { label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + r.issue) },
@@ -68,7 +68,7 @@ function Header({ r, as }) {
       {history.open && (
         <Menu anchor={history.ref.current} onClose={history.close} align="end" width={260} items={[
           { header: 'Revisions' },
-          ...revs.map(v => ({ label: `Revision ${v.n} · ${v.by === 'legan' ? 'Legan' : M.personName(v.by)} · ${v.at}`, checked: v.n === r.rev, onSelect: () => {
+          ...revs.map(v => ({ label: `Revision ${v.n}, ${v.by === 'legan' ? 'Legan' : M.personName(v.by)}, ${v.at}`, checked: v.n === r.rev, onSelect: () => {
             if (r.revisions.length < 2) { toast('This is the only revision'); return }
             navigate(`/review/${r.id}?view=compare&from=${v.n}`)
           } })),

@@ -4,7 +4,8 @@ const Row = ({ children }) => <div style={{ display: 'flex', flexWrap: 'wrap', a
 const TONES = ['accent', 'muted', 'review', 'pending', 'error']
 
 export default {
-  title: 'Components/Data display/ProgressRing',
+  title: 'Atoms/Data display/Progress ring',
+  id: 'components-data-display-progressring',
   component: ProgressRing,
   args: { value: 13, size: 'md', tone: 'pending', pill: false },
   argTypes: {

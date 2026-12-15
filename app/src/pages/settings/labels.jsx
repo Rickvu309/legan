@@ -1,10 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
-import { Button, Icon, Dialog, PrefixInput, openDialog, toast } from '../../design-system'
-import { Page, Select, RowMenu, confirmDialog, AutoInput } from './kit.jsx'
+import { Chip, Input, Select, Button, ColorField, Field, FormDialog, isHexColor, LABEL_COLORS, PrefixInput, openDialog, toast } from '../../design-system'
+import { Page, RowMenu, SettingsTable, confirmDialog } from './kit.jsx'
 
-const COLORS = ['#43987C', '#CD8654', '#BA6666', '#8A8F95', '#367E91', '#9C77C5', '#7394B8', '#96733E', '#D4A72C', '#5B8DEF', '#E57AA5', '#647572']
-const HEX = /^#[0-9a-fA-F]{6}$/
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
 function usageOf(label, meta, issues) {
@@ -19,16 +17,17 @@ function LabelDialog({ close, label }) {
   const meta = useStore(s => s.labelMeta)
   const [name, setName] = useState(label?.name ?? '')
   const [desc, setDesc] = useState(label ? meta[label.id]?.description ?? '' : '')
-  const [color, setColor] = useState(label?.color ?? COLORS[0])
-  const [hex, setHex] = useState(label?.color ?? COLORS[0])
+  const [draft, setDraft] = useState(label?.color ?? LABEL_COLORS[0])
   const [group, setGroup] = useState(label?.group ?? '')
-  const [err, setErr] = useState('')
-  const pick = c => { setColor(c); setHex(c) }
+  const [error, setError] = useState({})
   const submit = () => {
     const nm = name.trim()
-    if (!nm) return setErr('Enter a label name')
-    if (labels.some(l => l.id !== label?.id && l.name.toLowerCase() === nm.toLowerCase())) return setErr('A label with this name already exists')
-    if (!HEX.test(color)) return setErr('Enter a color like #43987C')
+    const color = draft.trim().toUpperCase()
+    const errors = {}
+    if (!nm) errors.name = 'Enter a label name'
+    else if (labels.some(l => l.id !== label?.id && l.name.toLowerCase() === nm.toLowerCase())) errors.name = 'A label with this name already exists'
+    if (!isHexColor(color)) errors.color = 'Enter a color like ' + LABEL_COLORS[0]
+    if (errors.name || errors.color) return setError(errors)
     if (label) {
       patch('labels', label.id, { name: nm, color, group: group || undefined })
       update(s => ({ labelMeta: { ...s.labelMeta, [label.id]: { ...s.labelMeta[label.id], description: desc.trim() } } }))
@@ -44,35 +43,26 @@ function LabelDialog({ close, label }) {
     close()
   }
   return (
-    <Dialog onClose={close} width={460} title={label ? 'Edit label' : 'New label'} className="s-dlg"
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={submit}>{label ? 'Save' : 'Create label'}</Button></>}>
-      <div className="dialog-body" style={{ paddingTop: 0 }}>
-        <div className="fl">Name</div>
-        <AutoInput className={'s-input' + (err && !name.trim() ? ' error' : '')} value={name} placeholder="Label name" aria-label="Label name"
-          onChange={e => { setName(e.target.value); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit() } }} />
-        <div className="fl">Description</div>
-        <input className="s-input" value={desc} placeholder="What is this label for?" aria-label="Description" onChange={e => setDesc(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit() } }} />
-        <div className="fl">Color</div>
-        <div className="s-swatches" role="radiogroup" aria-label="Color">
-          {COLORS.map(c => (
-            <button key={c} type="button" className="s-swatch" role="radio" aria-checked={color.toLowerCase() === c.toLowerCase()} aria-label={c} style={{ background: c }} onClick={() => pick(c)}>
-              {color.toLowerCase() === c.toLowerCase() && <Icon name="check" size={12} />}
-            </button>
-          ))}
-        </div>
-        <div className="s-hex">
-          <input type="color" value={HEX.test(color) ? color : '#43987C'} aria-label="Pick a color" onChange={e => pick(e.target.value.toUpperCase())} />
-          <input className="s-input" style={{ width: 120 }} value={hex} aria-label="Hex color" spellCheck={false}
-            onChange={e => { setHex(e.target.value); if (HEX.test(e.target.value)) setColor(e.target.value.toUpperCase()) }} />
-          <span className="chip" style={{ marginLeft: 'auto' }}><span className="dot" style={{ background: HEX.test(color) ? color : '#ccc' }} />{name.trim() || 'Label'}</span>
-        </div>
-        {groups.length > 0 && <>
-          <div className="fl">Group</div>
-          <Select value={group} options={[{ value: '', label: 'No group' }, ...groups.map(g => ({ value: g.id, label: g.name }))]} onChange={setGroup} label="Group" width={200} />
-        </>}
-        {err && <div className="s-err" style={{ padding: '10px 0 0' }}>{err}</div>}
-      </div>
-    </Dialog>
+    <FormDialog onClose={close} width={460} title={label ? 'Edit label' : 'New label'} className="s-dlg"
+      onSubmit={submit} submitLabel={label ? 'Save' : 'Create label'}>
+      <Field label="Name" error={error.name} required>
+        <Input autoFocus value={name} placeholder="Label name"
+          onChange={e => { setName(e.target.value); setError(old => ({ ...old, name: '' })) }} />
+      </Field>
+      <Field label="Description">
+        <Input value={desc} placeholder="What is this label for?" onChange={e => setDesc(e.target.value)} />
+      </Field>
+      <Field label="Color" error={error.color} required>
+        <ColorField value={draft} onChange={next => { setDraft(next); setError(old => ({ ...old, color: '' })) }}
+          preview={<Chip dot={isHexColor(draft) ? draft : 'var(--caption)'}>{name.trim() || 'Label'}</Chip>} />
+      </Field>
+      {groups.length > 0 && (
+        <Field label="Group">
+          <Select variant="field" value={group} options={[{ value: '', label: 'No group' }, ...groups.map(g => ({ value: g.id, label: g.name }))]}
+            onChange={setGroup} width={200} />
+        </Field>
+      )}
+    </FormDialog>
   )
 }
 
@@ -87,14 +77,12 @@ function GroupDialog({ close, group }) {
     close()
   }
   return (
-    <Dialog onClose={close} width={420} title={group ? 'Rename group' : 'New group'} className="s-dlg"
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!name.trim()} onClick={submit}>{group ? 'Save' : 'Create group'}</Button></>}>
-      <div className="dialog-body" style={{ paddingTop: 0 }}>
-        <div className="fl">Group name</div>
-        <AutoInput className="s-input" value={name} placeholder="Group name" aria-label="Group name" onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit() } }} />
-        <div className="help">Groups sit together in the label list. Put labels in a group from their edit dialog.</div>
-      </div>
-    </Dialog>
+    <FormDialog onClose={close} width={420} title={group ? 'Rename group' : 'New group'} className="s-dlg"
+      disabled={!name.trim()} onSubmit={submit} submitLabel={group ? 'Save' : 'Create group'}>
+      <Field label="Group name" required description="Choose a group in a label’s edit dialog to keep related labels together.">
+        <Input autoFocus value={name} placeholder="Group name" onChange={e => setName(e.target.value)} />
+      </Field>
+    </FormDialog>
   )
 }
 
@@ -134,22 +122,18 @@ export function Labels() {
     { separator: true },
     { id: 'delete', label: 'Delete label', icon: 'trash', danger: true, onSelect: () => del(l) },
   ]
-  const Row = l => {
-    const m = meta[l.id] || {}
-    return (
-      <div key={l.id} className="s-tr" role="button" tabIndex={0} onClick={() => edit(l)} onKeyDown={e => { if (e.key === 'Enter') edit(l) }}>
-        <div className="name" style={{ paddingLeft: 8, gap: 12 }}>
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: l.color, flex: 'none' }} />
-          <span className="strong">{l.name}</span>
-        </div>
-        <div>{m.description}</div>
-        <div>{usageOf(l, meta, issues)}</div>
-        <div>{m.applied ?? 'Never'}</div>
-        <div>{m.created ?? 'Jan 15'}</div>
-        <RowMenu label={`Actions for ${l.name}`} items={menu(l)} />
-      </div>
-    )
-  }
+  const columns = [
+    { key: 'name', label: 'Name', width: 300, sortable: true, render: label => (
+      <button type="button" className="s-cell-title" onClick={() => edit(label)}>
+        <span className="s-label-dot" style={{ background: label.color }} />
+        <span>{label.name}</span>
+      </button>
+    ) },
+    { key: 'description', label: 'Description', width: 400, render: l => meta[l.id]?.description },
+    { key: 'issues', label: 'Issues', width: 100, render: l => usageOf(l, meta, issues) },
+    { key: 'applied', label: 'Last applied', width: 130, render: l => meta[l.id]?.applied ?? 'Never' },
+    { key: 'created', label: 'Created', render: l => meta[l.id]?.created ?? 'Jan 15' },
+  ]
   const ungrouped = sorted.filter(l => !l.group || !groups.some(g => g.id === l.group))
 
   return (
@@ -160,31 +144,16 @@ export function Labels() {
       <div className="s-filterbar">
         <PrefixInput bare icon="search16" value={q} onChange={setQ} placeholder="Filter by name…" aria-label="Filter by name" clearable spellCheck={false} />
       </div>
-      <div className="s-table s-labels">
-        <div className="s-th">
-          <div className="sortable" role="button" tabIndex={0} aria-label={`Sort by name, ${dir === 1 ? 'A to Z' : 'Z to A'}`}
-            onClick={() => setDir(d => -d)} onKeyDown={e => { if (e.key === 'Enter') setDir(d => -d) }}>Name {dir === 1 ? '↓' : '↑'}</div>
-          <div>Description</div><div>Issues</div><div>Last applied</div><div>Created</div>
-        </div>
-        <div style={{ height: 0 }} />
-        {ungrouped.map(Row)}
-        {groups.map(g => {
-          const list = sorted.filter(l => l.group === g.id)
-          if (q && !list.length) return null
-          return (
-            <div key={g.id} style={{ marginTop: 8 }}>
-              <div className="s-gh" style={{ position: 'relative' }}>
-                {g.name} <span className="count">{list.length}</span>
-                <span style={{ position: 'absolute', right: 47, top: 2 }}>
-                  <GroupMenu g={g} />
-                </span>
-              </div>
-              {list.map(Row)}
-            </div>
-          )
-        })}
-        {sorted.length === 0 && <div className="s-empty">{q ? `No labels match “${q}”` : 'No labels yet'}</div>}
-      </div>
+      <SettingsTable label="Issue labels" columns={columns} rowActions={menu} onRowClick={edit}
+        sort={{ key: 'name', dir: dir === 1 ? 'asc' : 'desc' }} onSort={sort => setDir(sort.dir === 'asc' ? 1 : -1)}
+        groups={[
+          { id: 'ungrouped', rows: ungrouped },
+          ...groups.map(group => ({
+            id: group.id, label: group.name, keepEmpty: !q, actions: <GroupMenu g={group} />,
+            rows: sorted.filter(label => label.group === group.id),
+          })),
+        ]}
+        empty={q ? `No labels match “${q}”` : 'No labels yet'} />
     </Page>
   )
 }

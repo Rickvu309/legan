@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { expect, fn, screen, userEvent, within } from 'storybook/test'
+import { useArgs } from 'storybook/preview-api'
+import { expect, waitFor, fn, screen, userEvent, within } from 'storybook/test'
 import { FilterBar } from './FilterBar.jsx'
 import { StatusIcon, STATUSES } from '../../data-display/Status/Status.jsx'
 import { PriorityIcon, PRIORITIES } from '../../data-display/Priority/Priority.jsx'
@@ -19,26 +19,30 @@ const ACTIVE = [
 ]
 
 export default {
-  title: 'Components/Forms/FilterBar',
+  title: 'Organisms/Forms/Filter bar',
+  id: 'components-forms-filterbar',
   component: FilterBar,
   args: { filters: ACTIVE, availableFilters: AVAILABLE, onAdd: fn(), onRemove: fn(), onToggleOperator: fn(), onClear: fn() },
   argTypes: {
     filters: { control: false, description: '[{ id, field, fieldIcon, operator: "is" | "is not" | "includes", value, valueNode }]' },
     availableFilters: { control: false, description: '[{ id, label, icon, defaultValue, options: [{ value, label, icon | iconNode }] }]: what the Filter menu offers; options open as a submenu.' },
     onAdd: { description: 'Called with (filter, definition, option): filter is ready to insert, with id "definition:value".' },
+    onText: { description: 'Offer a text filter when the search has no matching fields.' },
+    onEdit: { description: 'Receives (id, value) from a filter with editable set to true.' },
     onRemove: { description: 'Called with the filter id from its × button.' },
     onToggleOperator: { description: 'Called with (id, nextOperator): is ↔ is not, includes ↔ does not include.' },
     onClear: { description: 'Called from Clear all.' },
     className: { table: { disable: true } },
   },
   render: function Render(args) {
-    const [filters, setFilters] = useState(args.filters)
+    const [, updateArgs] = useArgs()
+    const { filters } = args
     return (
-      <FilterBar {...args} filters={filters}
-        onAdd={(f, ...rest) => { setFilters(fs => fs.some(x => x.id === f.id) ? fs : [...fs, f]); args.onAdd(f, ...rest) }}
-        onRemove={id => { setFilters(fs => fs.filter(f => f.id !== id)); args.onRemove(id) }}
-        onToggleOperator={(id, op) => { setFilters(fs => fs.map(f => f.id === id ? { ...f, operator: op } : f)); args.onToggleOperator(id, op) }}
-        onClear={() => { setFilters([]); args.onClear() }} />
+      <FilterBar {...args}
+        onAdd={(f, ...rest) => { if (!filters.some(x => x.id === f.id)) updateArgs({ filters: [...filters, f] }); args.onAdd(f, ...rest) }}
+        onRemove={id => { updateArgs({ filters: filters.filter(f => f.id !== id) }); args.onRemove(id) }}
+        onToggleOperator={(id, op) => { updateArgs({ filters: filters.map(f => f.id === id ? { ...f, operator: op } : f) }); args.onToggleOperator(id, op) }}
+        onClear={() => { updateArgs({ filters: [] }); args.onClear() }} />
     )
   },
   parameters: { layout: 'padded', docs: { description: { component: 'The Filter button opens a searchable Menu of fields, each with a submenu of values. Every active filter is one pill: field, an operator you click to negate, the value, and ×.' } } },
@@ -61,13 +65,13 @@ export const Interactive = {
     await userEvent.hover(await screen.findByRole('menuitem', { name: 'Status' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'In Progress' }))
     await expect(args.onAdd).toHaveBeenCalledWith(expect.objectContaining({ id: 'status:in-progress', field: 'Status', operator: 'is', value: 'In Progress' }), expect.anything(), expect.anything())
-    const status = c.getByRole('group', { name: 'Status filter' })
+    const status = await c.findByRole('group', { name: 'Status filter' })
     await expect(status).toHaveTextContent('In Progress')
 
     // negate it
     await userEvent.click(within(status).getByRole('button', { name: 'is' }))
     await expect(args.onToggleOperator).toHaveBeenCalledWith('status:in-progress', 'is not')
-    await expect(within(status).getByRole('button', { name: 'is not' })).toBeInTheDocument()
+    await waitFor(() => expect(within(status).getByRole('button', { name: 'is not' })).toBeInTheDocument())
 
     // add a filter without options, then remove it
     await userEvent.click(c.getByRole('button', { name: 'Add filter' }))
@@ -75,12 +79,12 @@ export const Interactive = {
     await expect(c.getByRole('group', { name: 'Subscribed filter' })).toHaveTextContent('Yes')
     await userEvent.click(c.getByRole('button', { name: 'Remove Subscribed filter' }))
     await expect(args.onRemove).toHaveBeenCalledWith('subscribed:Yes')
-    await expect(c.queryByRole('group', { name: 'Subscribed filter' })).not.toBeInTheDocument()
+    await waitFor(() => expect(c.queryByRole('group', { name: 'Subscribed filter' })).not.toBeInTheDocument())
 
     // clear everything
     await userEvent.click(c.getByRole('button', { name: 'Clear all' }))
     await expect(args.onClear).toHaveBeenCalled()
-    await expect(c.queryAllByRole('group')).toHaveLength(0)
+    await waitFor(() => expect(c.queryAllByRole('group')).toHaveLength(0))
     await expect(c.getByRole('button', { name: 'Filter' })).toBeInTheDocument()
   },
 }

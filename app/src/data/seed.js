@@ -18,8 +18,8 @@ export function seed() {
       { id: 'hp', name: 'Hai Pham', first: 'Hai', initials: 'HP', color: '#68628B', email: 'hai@minhcorp.vn', title: 'Finance manager', role: 'Member', teams: ['fin', 'mkt'], online: false, lastSeen: 'Yesterday', localTime: '8:55 AM' },
       { id: 'tn', name: 'Thao Nguyen', first: 'Thao', initials: 'TN', color: '#407087', email: 'thao@minhcorp.vn', title: 'Client partner', role: 'Member', teams: ['cl', 'ops'], online: false, lastSeen: '2 hours ago', localTime: '8:55 AM' },
     ],
-    // The agent is a member too: "Legan · drafts only".
-    agent: { id: 'legan', name: 'Legan', handle: 'legan', title: 'Agent · drafts only', joined: 'Oct 2026', teams: ['mkt', 'cl', 'fin'] },
+    // The agent is a member too: "Legan (drafts only)".
+    agent: { id: 'legan', name: 'Legan', handle: 'legan', title: 'Agent (drafts only)', joined: 'Oct 2026', teams: ['mkt', 'cl', 'fin'] },
 
     teams: [
       { id: 'mkt', name: 'Marketing', key: 'MKT', icon: 'teamMarketing', description: 'Launches, campaigns and customer email', lead: 'ln', members: ['ln', 'mv', 'hp'], joined: true, pinned: true, created: 'Oct 12' },

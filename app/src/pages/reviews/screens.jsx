@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Avatar, Button, Icon, Dialog, openDialog, toast, useHotkey } from '../../design-system'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Tabs, Textarea, Input, Avatar, Button, Icon, Dialog, openDialog, toast, useHotkey } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { CONTACTS } from './data.js'
@@ -13,11 +13,7 @@ const byLine = r => r.revisions.find(v => v.n === r.rev)?.by === 'legan' ? 'Draf
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
 
 export const Title = ({ children }) => <h1 className="rv-title">{children}</h1>
-const Dot = () => <span className="dot">·</span>
-export const dots = children => (Array.isArray(children) ? children : [children]).flatMap((c, i) => typeof c === 'string'
-  ? c.split(' · ').flatMap((part, j) => j ? [<Dot key={`${i}-${j}`} />, part] : [part])
-  : [c])
-export const Sub = ({ children, light, big, loose }) => <div className={'rv-sub' + (light ? ' light' : '') + (big ? ' big' : '')} style={loose ? { marginTop: 17 } : undefined}><span>{dots(children)}</span></div>
+export const Sub = ({ children, light, big, loose }) => <div className={'rv-sub' + (light ? ' light' : '') + (big ? ' big' : '')} style={loose ? { marginTop: 17 } : undefined}><span>{children}</span></div>
 
 function Gap({ h = 30 }) { return <div style={{ height: h }} /> }
 
@@ -30,8 +26,8 @@ function Addr({ name, address }) {
 function toValue(r) {
   const to = r.email.to
   if (!to) return <span style={{ color: 'var(--caption)' }}>Choose a recipient</span>
-  if (to.audience) return dots(`${to.label} · ${recipientStats(r).included} recipients`)
-  if (to.count) return dots(`${to.label} · ${to.count}`)
+  if (to.audience) return `${to.label}, ${recipientStats(r).included} recipients`
+  if (to.count) return `${to.label}, ${to.count}`
   return <Addr name={to.name} address={to.address} />
 }
 
@@ -55,8 +51,8 @@ function Facts({ r }) {
   const s = recipientStats(r)
   return (
     <div className="rv-facts">
-      {r.brief && <a className="rv-fact" href={'#' + r.brief.to}><Icon name="docRow" /><span>{dots([r.brief.title, ' · Revision ', r.brief.rev])}</span></a>}
-      {r.audience && <a className="rv-fact" href={`#/review/${r.id}?view=recipients`}><Icon name="members" /><span>{dots([`${r.audience.label} · ${s.included} included · ${s.unsub} excluded`])}</span></a>}
+      {r.brief && <a className="rv-fact" href={'#' + r.brief.to}><Icon name="docRow" /><span>{r.brief.title}, revision {r.brief.rev}</span></a>}
+      {r.audience && <a className="rv-fact" href={`#/review/${r.id}?view=recipients`}><Icon name="members" /><span>{`${r.audience.label}, ${s.included} included, ${s.unsub} excluded`}</span></a>}
     </div>
   )
 }
@@ -87,8 +83,8 @@ function AskDialog({ close, r }) {
   return (
     <Dialog onClose={close} width={536} top={259} title={<span className="rv-dlg-title">Ask Legan to revise</span>}>
       <div style={{ padding: '22px 24px 32px' }}>
-        <div className="rv-sub" style={{ margin: 0 }}>{r.name ?? r.title} <span className="dot">·</span> Revision {r.rev}</div>
-        <textarea ref={ref} className="rv-text" rows={3} value={text} placeholder="What should change?" onChange={e => setText(e.target.value)}
+        <div className="rv-sub" style={{ margin: 0 }}>{r.name ?? r.title}, revision {r.rev}</div>
+        <Textarea bordered ref={ref} className="rv-text" rows={3} value={text} placeholder="What should change?" onChange={e => setText(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }}
           style={{ marginTop: 24, height: 98, borderRadius: 12, padding: '14px 14px', borderColor: 'var(--accent)', borderWidth: .7 }} />
         <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
@@ -118,7 +114,7 @@ function AddressDialog({ close, r }) {
   return (
     <Dialog onClose={close} width={440} title={<span className="rv-dlg-title">Enter an address</span>}>
       <div style={{ padding: '14px 24px 4px' }}>
-        <input ref={field} className={'input' + (err ? ' error' : '')} placeholder="name@company.com" value={v} onChange={e => { setV(e.target.value); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') submit() }} />
+        <Input ref={field} invalid={!!err} placeholder="name@company.com" value={v} onChange={e => { setV(e.target.value); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') submit() }} />
         <div style={{ minHeight: 18, marginTop: 8, fontSize: 12, color: 'var(--error)' }}>{err}</div>
       </div>
       <div className="dialog-foot"><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={submit}>Use this address</Button></div>
@@ -130,7 +126,7 @@ function ThreadDialog({ close, r }) {
   const reply = r.input.reply
   const msg = (who, init, when, text) => (
     <div style={{ display: 'flex', gap: 12, marginBottom: 18 }}>
-      <span className="avatar" style={{ width: 24, height: 24, background: '#647572', fontSize: 10 }}>{init}</span>
+      <Avatar person={{ name: who, initials: init }} size={24} />
       <div><div style={{ fontSize: 13, fontWeight: 600 }}>{who} <span style={{ fontWeight: 400, color: 'var(--muted)', marginLeft: 6 }}>{when}</span></div><div style={{ fontSize: 13, lineHeight: '20px', marginTop: 4, color: 'var(--body)', fontWeight: 400 }}>{text}</div></div>
     </div>
   )
@@ -138,7 +134,7 @@ function ThreadDialog({ close, r }) {
     <Dialog onClose={close} width={520} title={<span className="rv-dlg-title">Email thread</span>}>
       <div style={{ padding: '16px 24px 0' }}>
         {msg('Minh Quân Vũ', 'MV', 'Jan 12', 'Hi Lotus Hotels, invoice 1042 is attached. It is due on Jan 12.')}
-        {msg(reply.name, reply.initials, `${reply.date} · ${reply.time}`, reply.text)}
+        {msg(reply.name, reply.initials, `${reply.date} at ${reply.time}`, reply.text)}
       </div>
       <div className="dialog-foot"><Button kind="primary" onClick={close}>Done</Button></div>
     </Dialog>
@@ -165,7 +161,7 @@ export function Draft({ r }) {
   return (
     <>
       <Title>Private draft</Title>
-      <Sub>Revision {r.rev} · {byLine(r)}</Sub>
+      <Sub>Revision {r.rev} ({byLine(r)})</Sub>
       <Gap />
       <MailCard r={r} />
       <Facts r={r} />
@@ -183,9 +179,8 @@ export function Draft({ r }) {
 
 function Area({ value, onChange, focus, onKeyDown }) {
   const ref = useRef(null)
-  useLayoutEffect(() => { const el = ref.current; el.style.height = '24px'; el.style.height = el.scrollHeight + 'px' }, [value])
   useEffect(() => { if (focus) { ref.current.focus(); ref.current.setSelectionRange(value.length, value.length) } }, []) // eslint-disable-line
-  return <textarea ref={ref} rows={1} value={value} spellCheck={false} onChange={e => onChange(e.target.value)} onKeyDown={onKeyDown} />
+  return <Textarea bare autoSize ref={ref} rows={1} value={value} spellCheck={false} onChange={e => onChange(e.target.value)} onKeyDown={onKeyDown} />
 }
 
 export function EditDraft({ r }) {
@@ -203,7 +198,7 @@ export function EditDraft({ r }) {
   return (
     <>
       <Title>Edit draft</Title>
-      <Sub>Revision {r.rev} · Private</Sub>
+      <Sub>Revision {r.rev}, private</Sub>
       <Gap />
       <MailCard r={r}>
         {paras.map((p, i) => <Area key={i} value={p} focus={i === paras.length - 1} onKeyDown={keys} onChange={v => setParas(ps => ps.map((x, j) => j === i ? v : x))} />)}
@@ -230,7 +225,7 @@ export function Compare({ r, from }) {
   return (
     <>
       <Title>Compare revisions</Title>
-      <Sub light loose>{r.name ?? r.title} <span className="dot">·</span> Legan changed the {d.added.length || d.removed.length ? 'introduction' : 'wording'}</Sub>
+      <Sub light loose>{r.name ?? r.title}. Legan changed the {d.added.length || d.removed.length ? 'introduction' : 'wording'}</Sub>
       <Gap h={42} />
       {prompt && (
         <div style={{ display: 'flex', gap: 12 }}>
@@ -242,9 +237,9 @@ export function Compare({ r, from }) {
         </div>
       )}
       <div className="rv-cmp" style={{ marginTop: prompt ? 28 : 0 }}>
-        <div className="rv-card"><h4>Revision {fromN} <span className="dot">·</span> Original</h4>
+        <div className="rv-card"><h4>Revision {fromN} (original)</h4>
           <div className="rv-diff">{d.removed.length ? <><i>−</i><span>{d.removed.join(' ')}</span></> : <span className="empty">Nothing removed</span>}</div></div>
-        <div className="rv-card"><h4>Revision {toN} <span className="dot">·</span> {pending ? 'Proposed' : 'Current'}</h4>
+        <div className="rv-card"><h4>Revision {toN} ({pending ? 'proposed' : 'current'})</h4>
           <div className="rv-diff">{d.added.length ? <><i>+</i><span>{d.added.join(' ')}</span></> : <span className="empty">Nothing added</span>}</div></div>
       </div>
       {d.same.length > 0 && <div style={{ marginTop: 24 }}>
@@ -252,7 +247,7 @@ export function Compare({ r, from }) {
         <div style={{ fontSize: 14, color: 'var(--body)', fontWeight: 400, marginTop: 8, lineHeight: '21px' }}>{d.same.join(' ')}</div>
       </div>}
       <div className="rv-line" style={{ marginTop: 28 }}>
-        <div className="rv-who"><Icon name="statusDone" /><span><span className="t">Audience unchanged</span><small>{s.included} included <span className="dot">·</span> {s.unsub} excluded</small></span></div>
+        <div className="rv-who"><Icon name="statusDone" /><span><span className="t">Audience unchanged</span><small>{s.included} included, {s.unsub} excluded</small></span></div>
         <span style={{ display: 'flex', gap: 8 }}>
           {pending ? <>
             <Button onClick={() => { M.rejectProposal(r.id); go(r.id) }}>Keep revision {r.rev}</Button>
@@ -270,7 +265,7 @@ export function Waiting({ r }) {
   return (
     <>
       <Title>Waiting for Lan</Title>
-      <Sub light>Revision {r.rev} · Audience review</Sub>
+      <Sub light>Revision {r.rev}, audience review</Sub>
       <Gap />
       <MailCard r={r} />
       <div className="rv-line" style={{ marginTop: 28 }}>
@@ -292,8 +287,8 @@ function Summary({ r, children }) {
   return (
     <div className="rv-card rv-sum">
       <h3>{s.included} eligible recipients</h3>
-      <div className="l2">{r.audience.label} <span className="dot">·</span> {s.total} total <span className="dot">·</span> {s.unsub} unsubscribed</div>
-      <div className="l3">{r.audience.previous ? `Previously ${r.audience.previous} · ${({ 1: 'One', 2: 'Two', 3: 'Three' })[r.audience.removed.length] ?? r.audience.removed.length} more unsubscribed` : r.audience.snapshot}</div>
+      <div className="l2">{r.audience.label}, {s.total} total, {s.unsub} unsubscribed</div>
+      <div className="l3">{r.audience.previous ? `Previously ${r.audience.previous}, ${({ 1: 'One', 2: 'Two', 3: 'Three' })[r.audience.removed.length] ?? r.audience.removed.length} more unsubscribed` : r.audience.snapshot}</div>
       <Button onClick={() => go(r.id, 'recipients')}>View recipients</Button>
     </div>
   )
@@ -338,11 +333,11 @@ export function ReturnToOwner({ r }) {
   return (
     <>
       <Title>Request changes</Title>
-      <Sub loose>{r.name ?? r.title} <span className="dot">·</span> Revision {r.rev}</Sub>
+      <Sub loose>{r.name ?? r.title}, revision {r.rev}</Sub>
       <Gap h={22} />
       <Summary r={r} />
       <div className="rv-h2" style={{ marginTop: 28 }}>What needs to change?</div>
-      <textarea ref={ref} className="rv-text" value={note} placeholder="Tell Quân what to fix" onChange={e => setNote(e.target.value)}
+      <Textarea bordered ref={ref} className="rv-text" value={note} placeholder="Tell Quân what to fix" onChange={e => setNote(e.target.value)}
         onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') send() }}
         style={{ marginTop: 16, height: 140 }} />
       <Foot plain style={{ marginTop: 20 }}>
@@ -360,7 +355,7 @@ export function ReviewerDone({ r, as }) {
   return (
     <>
       <Title>{title}</Title>
-      <Sub loose>{r.name ?? r.title} <span className="dot">·</span> Revision {r.rev}{mine?.at ? ` · ${mine.at}` : ''}</Sub>
+      <Sub loose>{r.name ?? r.title}, revision {r.rev}{mine?.at ? `, ${mine.at}` : ''}</Sub>
       <Gap h={22} />
       {r.audience && <Summary r={r} />}
       {mine?.note && <div className="rv-who top" style={{ marginTop: 24 }}><Avatar id={as} size={20} /><span><span className="t">{personName(as)} requested changes</span><small style={{ fontWeight: 400 }}>{mine.note}</small></span></div>}
@@ -377,7 +372,7 @@ export function AudienceChanged({ r }) {
   return (
     <>
       <Title>The audience changed</Title>
-      <Sub light loose>Revision {r.rev} · Nothing sent</Sub>
+      <Sub light loose>Revision {r.rev}. Nothing sent</Sub>
       <Gap h={22} />
       <Summary r={r} />
       <div className="rv-who top" style={{ marginTop: 24 }}>
@@ -429,15 +424,14 @@ export function Recipients({ r }) {
   return (
     <>
       <Title>{r.audience.label}</Title>
-      <Sub light>{r.name ?? r.title} <span className="dot">·</span> Customer list from {r.audience.snapshot}</Sub>
+      <Sub light>{r.name ?? r.title}, customer list from {r.audience.snapshot}</Sub>
       <Gap h={44} />
       <div className="rv-line">
-        <div role="tablist" style={{ display: 'flex', gap: 6 }}>
-          {pills.map(([k, l]) => <button key={k} role="tab" className="rv-pill" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
-        </div>
-        <label className="rv-search"><Icon name="search16" /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a recipient" aria-label="Find a recipient" /></label>
+        <Tabs tabs={pills.map(([id, label]) => ({ id, label }))} value={tab} onChange={setTab}
+          label="Delivery" panelId="delivery-results" />
+        <label className="rv-search"><Icon name="search16" /><Input bare value={q} onChange={e => setQ(e.target.value)} placeholder="Find a recipient" aria-label="Find a recipient" /></label>
       </div>
-      <div className="rv-table" style={{ marginTop: 28 }}>
+      <div className="rv-table" style={{ marginTop: 28 }} role="tabpanel" id="delivery-results" aria-labelledby={`delivery-results-${tab}`}>
         <div className="rv-th"><span style={{ width: 208 }}>Name</span><span style={{ width: 310 }}>Address</span><span>Delivery</span></div>
         {shown.map(c => (
           <div className="rv-tr" key={c.id}><span className="rv-td" style={{ width: 208 }}>{c.name}</span><span className="rv-td" style={{ width: 310 }}>{c.address}</span><span className="rv-td">{status(c)}</span></div>
@@ -464,7 +458,7 @@ export function FinalReview({ r }) {
   return (
     <>
       <Title>Final review</Title>
-      <Sub>Revision {r.rev} · {byLine(r)}</Sub>
+      <Sub>Revision {r.rev} ({byLine(r)})</Sub>
       <Gap />
       <MailCard r={r} />
       <div className="rv-line" style={{ marginTop: 20 }}>
@@ -472,11 +466,11 @@ export function FinalReview({ r }) {
         <Button onClick={() => go(r.id, 'recipients')}>View recipients</Button>
       </div>
       <div className="rv-line" style={{ marginTop: 15 }}>
-        <div className="rv-who" style={{ gap: 12 }}><Avatar id="ln" size={24} /><span><span className="t">Lan Nguyen approved the audience</span><small>{dots([`Revision ${r.rev} · ${approval ? `Jan 15, ${approval.time} ICT` : ''}`])}</small></span></div>
+        <div className="rv-who" style={{ gap: 12 }}><Avatar id="ln" size={24} /><span><span className="t">Lan Nguyen approved the audience</span><small>{`Revision ${r.rev}${approval ? `, Jan 15 at ${approval.time} ICT` : ''}`}</small></span></div>
         <Icon name="statusDone" />
       </div>
       <Foot style={{ marginTop: 28, paddingTop: 20 }}>
-        <div className="rv-ask"><b>Send {s.included} separate emails?</b><span>From quan@minhcorp.vn <span className="dot">·</span> This can’t be undone.</span></div>
+        <div className="rv-ask"><b>Send {s.included} separate emails?</b><span>From quan@minhcorp.vn. This can’t be undone.</span></div>
         <span className="btns"><Button onClick={back}>Not now</Button><Button kind="primary" onClick={() => { M.approveAndSend(r.id); go(r.id) }}>Approve and send</Button></span>
       </Foot>
     </>
@@ -485,7 +479,7 @@ export function FinalReview({ r }) {
 
 /* ---------- 5.18 sent, 5.19 delivering, 5.20 partial, 5.21 retry ---------- */
 
-const ICON = { ok: 'statusDone', wait: 'statusInProgress', bad: 'rvAlertRed' }
+const ICON = { ok: 'statusDone', wait: 'statusInProgress', bad: 'alertCircle' }
 
 function Timeline({ log }) {
   return (
@@ -505,8 +499,8 @@ export function Sent({ r, as }) {
   const reviews = M.useReviews()
   const digest = r.kind === 'digest'
   const next = reviews.find(x => x.id !== r.id && x.creator === 'mv' && groupOf(x, 'mv') === 'ready')
-  const label = next ? (next.status === 'recovered' ? `Gmail reconnected · ${next.failure.label} ready for review` : `${next.title} ready for review`) : 'Nothing else is waiting for you'
-  const when = digest ? r.sentAt : r.sentAt?.replace(/^(\w+ \d+), (.*)$/, '$1, 2027 · $2')
+  const label = next ? (next.status === 'recovered' ? `Gmail reconnected. ${next.failure.label} ready for review` : `${next.title} ready for review`) : 'Nothing else is waiting for you'
+  const when = digest ? r.sentAt : r.sentAt?.replace(/^(\w+ \d+), (.*)$/, '$1, 2027 at $2')
   return (
     <>
       <Title>{digest ? 'Digest sent' : 'Email sent'}</Title>
@@ -516,7 +510,7 @@ export function Sent({ r, as }) {
       <div className="rv-h2" style={{ marginTop: 34 }}>Delivery history</div>
       <div style={{ marginTop: 26 }}><Timeline log={r.log} /></div>
       <Foot style={{ marginTop: 28 }}>
-        <span className="msg">{digest ? 'Future drafts still require Lan’s review.' : label.replace(' · ', '  ·  ')}</span>
+        <span className="msg">{digest ? 'Future drafts still require Lan’s review.' : label}</span>
         <span className="btns">
           {!digest && <Button onClick={() => openInfo(r.name ?? r.title, `Gmail accepted ${r.accepted || recipientStats(r).included || 1} separate messages from quan@minhcorp.vn on ${r.sentAt}. The delivery history is in ${r.id}.`)}>View in Gmail</Button>}
           <Button onClick={() => navigate(next ? '/review/' + next.id : '/reviews')}>{digest ? 'Back to reviews' : 'Next review'}</Button>
@@ -530,7 +524,7 @@ export function Delivering({ r }) {
   return (
     <>
       <Title>Checking delivery</Title>
-      <Sub light loose>{r.name ?? r.title} <span className="dot">·</span> Revision {r.rev}</Sub>
+      <Sub light loose>{r.name ?? r.title}, revision {r.rev}</Sub>
       <Gap h={63} />
       <Timeline log={r.log} />
       <div style={{ display: 'flex', gap: 8, marginTop: 24 }}>
@@ -549,7 +543,7 @@ export function Partial({ r }) {
   return (
     <>
       <Title>{plural(r.failed.length, 'message')} failed</Title>
-      <Sub light loose>{r.sentAt} <span className="dot">·</span> Gmail accepted {r.accepted} of {s.included} attempts.</Sub>
+      <Sub light loose>{r.sentAt}. Gmail accepted {r.accepted} of {s.included} attempts.</Sub>
       <Gap h={32} />
       <div className="rv-h2">Failed recipients</div>
       <div style={{ marginTop: 7, fontSize: 13, color: 'var(--muted)', fontWeight: 400 }}>Gmail temporarily rejected these messages. We skipped {s.unsub} unsubscribed contacts.</div>
@@ -575,7 +569,7 @@ export function RetryConfirm({ r }) {
   return (
     <>
       <Title>Retry {plural(n, 'message')}?</Title>
-      <Sub light loose>{r.name ?? r.title} <span className="dot">·</span> Revision {r.rev}</Sub>
+      <Sub light loose>{r.name ?? r.title}, revision {r.rev}</Sub>
       <Gap h={22} />
       <MailCard r={r} toOverride={`${n} failed recipients only`} />
       <div className="rv-who top" style={{ marginTop: 24 }}>
@@ -598,7 +592,7 @@ export function Offline({ r }) {
   return (
     <>
       <Title>{r.title}</Title>
-      <Sub light loose>{offline ? 'Offline' : 'Not synced'} <span className="dot">·</span> Saved on this device at {l.at}</Sub>
+      <Sub light loose>{offline ? 'Offline' : 'Not synced'}. Saved on this device at {l.at}</Sub>
       <Gap h={35} />
       <MailCard r={r} text={l.body} />
       <div className="rv-card rv-banner" style={{ marginTop: 16, borderRadius: 12 }}>
@@ -624,16 +618,16 @@ export function Conflict({ r }) {
   return (
     <>
       <Title>Choose an introduction</Title>
-      <Sub light loose>Back online <span className="dot">·</span> {r.name ?? r.title}</Sub>
+      <Sub light loose>Back online, {r.name ?? r.title}</Sub>
       <Gap h={54} />
       <div className="rv-cmp" style={{ alignItems: 'stretch' }}>
         {[
-          { h: 'On this device', meta: `Unsynced edits · You · ${c.mineAt}`, text: mine, btn: <Button kind="primary" onClick={() => { M.resolveConflict(r.id, 'mine'); go(r.id) }}>Keep my edits</Button> },
-          { h: 'Saved online', meta: `Revision ${c.onlineRev} · ${last?.by === 'legan' ? 'Legan' : 'You'} · ${last?.at}`, text: online, btn: <Button onClick={() => { M.resolveConflict(r.id, 'online'); go(r.id) }}>Use online copy</Button> },
+          { h: 'On this device', meta: `Your unsynced edits at ${c.mineAt}`, text: mine, btn: <Button kind="primary" onClick={() => { M.resolveConflict(r.id, 'mine'); go(r.id) }}>Keep my edits</Button> },
+          { h: 'Saved online', meta: `Revision ${c.onlineRev}, ${last?.by === 'legan' ? 'Legan' : 'You'}, ${last?.at}`, text: online, btn: <Button onClick={() => { M.resolveConflict(r.id, 'online'); go(r.id) }}>Use online copy</Button> },
         ].map(k => (
           <div className="rv-card" key={k.h} style={{ padding: '32px 20px 20px', display: 'flex', flexDirection: 'column', borderColor: 'var(--hairline)' }}>
             <div className="rv-h2" style={{ marginBottom: 14 }}>{k.h}</div>
-            <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', paddingBottom: 21, borderBottom: '1px solid var(--shell)' }}>{k.meta.split(' · ').join('  ·  ')}</div>
+            <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', paddingBottom: 21, borderBottom: '1px solid var(--shell)' }}>{k.meta}</div>
             <div style={{ fontSize: 14, lineHeight: '22px', fontWeight: 400, color: 'var(--body)', margin: '28px 0 24px', flex: 1 }}>{k.text}</div>
             <div>{k.btn}</div>
           </div>
@@ -656,16 +650,16 @@ export function NeedsInput({ r }) {
       <Gap h={34} />
       <div className="rv-two" style={{ gap: 0, gridTemplateColumns: '365px 1fr' }}>
         <div className="rv-fact" style={{ height: 'auto', alignItems: 'flex-start' }}>
-          <Icon name="docRow" /><span><b style={{ display: 'block', fontSize: 13, color: 'var(--heading)', fontWeight: 500 }}>{i.invoice.file}</b><span style={{ fontSize: 12, display: 'block', marginTop: 5 }}>{i.invoice.client} <span className="dot">·</span> {i.invoice.due}</span></span>
+          <Icon name="docRow" /><span><b style={{ display: 'block', fontSize: 13, color: 'var(--heading)', fontWeight: 500 }}>{i.invoice.file}</b><span style={{ fontSize: 12, display: 'block', marginTop: 5 }}>{i.invoice.client}, {i.invoice.due}</span></span>
         </div>
         <div className="rv-fact" style={{ height: 'auto', alignItems: 'flex-start' }}>
-          <Icon name="mail" /><span><b style={{ display: 'block', fontSize: 13, color: 'var(--heading)', fontWeight: 500 }}>Latest reply</b><span style={{ fontSize: 12, display: 'block', marginTop: 5 }}>{i.reply.name} <span className="dot">·</span> {i.reply.date}</span></span>
+          <Icon name="mail" /><span><b style={{ display: 'block', fontSize: 13, color: 'var(--heading)', fontWeight: 500 }}>Latest reply</b><span style={{ fontSize: 12, display: 'block', marginTop: 5 }}>{i.reply.name}, {i.reply.date}</span></span>
         </div>
       </div>
       <div style={{ display: 'flex', gap: 14, marginTop: 24 }}>
-        <span className="avatar" style={{ width: 24, height: 24, background: '#647572', fontSize: 10 }}>{i.reply.initials}</span>
+        <Avatar person={i.reply} size={24} />
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14, height: 24 }}><b style={{ fontSize: 14, fontWeight: 600 }}>{i.reply.name}</b><span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 500 }}>{i.reply.date} · {i.reply.time}</span></div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, height: 24 }}><b style={{ fontSize: 14, fontWeight: 600 }}>{i.reply.name}</b><span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 500 }}>{i.reply.date} at {i.reply.time}</span></div>
           <div style={{ fontSize: 14, fontWeight: 400, marginTop: 12, color: 'var(--body)' }}>“{i.reply.text}”</div>
           <button style={{ fontSize: 12, fontWeight: 500, color: 'var(--muted)', marginTop: 16, display: 'block' }} onClick={() => openDialog(close => <ThreadDialog close={close} r={r} />)}>Open email thread</button>
         </div>
@@ -706,7 +700,7 @@ export function SingleDraft({ r, title, sub }) {
         </div>}
       </div>
       <Foot style={{ marginTop: 20, paddingTop: 20 }}>
-        <div className="rv-ask"><b>Send to {to.name}?</b><span>From quan@minhcorp.vn <span className="dot">·</span> This can’t be undone.</span></div>
+        <div className="rv-ask"><b>Send to {to.name}?</b><span>From quan@minhcorp.vn. This can’t be undone.</span></div>
         <Button kind="primary" onClick={() => { M.sendSingle(r.id); go(r.id) }}>Approve and send</Button>
       </Foot>
     </>
@@ -718,10 +712,10 @@ export function Failed({ r }) {
   return (
     <>
       <Title>Email wasn’t sent</Title>
-      <Sub light>{f.label} <span className="dot">·</span> Revision {r.rev} saved {f.saved}</Sub>
+      <Sub light>{f.label}, revision {r.rev} saved {f.saved}</Sub>
       <Gap h={26} />
       <div className="rv-card rv-banner" style={{ borderRadius: 12, padding: '14px 16px 14px 16px' }}>
-        <Icon name="rvAlertRed" size={16} />
+        <Icon name="alertCircle" size={16} />
         <span className="m"><b style={{ fontWeight: 500 }}>{f.reason}</b><span>{f.detail}</span></span>
         <Button onClick={() => openInfo('Sign-in required', 'Your draft is saved. Reconnect Gmail to return to your message.', close => <><Button kind="ghost" onClick={close}>Not now</Button><Button kind="primary" onClick={() => { close(); openDialog(c2 => <ReconnectDialog close={c2} r={r} />) }}>Reconnect Gmail</Button></>)}>View draft</Button>
         <Button kind="primary" onClick={() => openDialog(close => <ReconnectDialog close={close} r={r} />)}>Reconnect Gmail</Button>
@@ -759,15 +753,15 @@ export function DocReview({ r }) {
       <Title>{r.title}</Title>
       <div className="rv-sub" style={{ marginTop: 18 }}>
         <Avatar id={done || changed ? 'mv' : r.creator} size={18} />
-        <span>{done ? `You approved revision ${r.doc.rev}` : changed ? 'You requested changes' : `${personName(r.creator)} requested your review`} <span className="dot" style={{ margin: '0 6px' }}>·</span> {done || changed ? mine.at : r.doc.requestedAt}</span>
+        <span>{done ? `You approved revision ${r.doc.rev}` : changed ? 'You requested changes' : `${personName(r.creator)} requested your review`}, {done || changed ? mine.at : r.doc.requestedAt}</span>
       </div>
       <Gap h={35} />
       <DocCard r={r} />
       <DocLinks r={r} />
       {asking && !changed && !done ? (
         <div style={{ marginTop: 48, borderTop: '1px solid var(--rule)', paddingTop: 16 }}>
-          <div className="rv-who" style={{ gap: 10, height: 36 }}><Avatar id="mv" size={18} /><b style={{ fontWeight: 600, color: 'var(--heading)' }}>Feedback for {owner}</b><span className="dot">·</span><b style={{ fontWeight: 600, color: 'var(--heading)' }}>Revision {r.doc.rev}</b></div>
-          <textarea ref={ref} className="rv-text" value={note} placeholder={`What should ${owner} change?`} onChange={e => setNote(e.target.value)}
+          <div className="rv-who" style={{ gap: 10, height: 36 }}><Avatar id="mv" size={18} /><b style={{ fontWeight: 600, color: 'var(--heading)' }}>Feedback for {owner}</b><b style={{ fontWeight: 600, color: 'var(--heading)' }}>Revision {r.doc.rev}</b></div>
+          <Textarea bordered ref={ref} className="rv-text" value={note} placeholder={`What should ${owner} change?`} onChange={e => setNote(e.target.value)}
             onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') send(); if (e.key === 'Escape') { e.stopPropagation(); setAsking(false) } }}
             style={{ marginTop: 12, height: 80, padding: '14px 14px', borderRadius: 12, borderColor: 'var(--accent)', borderWidth: .7 }} />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
@@ -793,7 +787,7 @@ export function DocOwner({ r }) {
   return (
     <>
       <Title>{title}</Title>
-      <Sub light loose>{r.doc.name} <span className="dot">·</span> Revision {r.doc.rev}</Sub>
+      <Sub light loose>{r.doc.name}, revision {r.doc.rev}</Sub>
       <Gap h={22} />
       <DocCard r={r} />
       <DocLinks r={r} />
@@ -813,10 +807,10 @@ export function Digest({ r, as }) {
   return (
     <>
       <Title>{r.title}</Title>
-      <Sub light loose>{d.date} <span className="dot">·</span> Private to {personName(r.owner)}</Sub>
+      <Sub light loose>{d.date}, private to {personName(r.owner)}</Sub>
       <Gap h={32} />
-      <div className="rv-card rv-mail" style={{ padding: '10px 24px 17px', borderColor: '#e8e8e8' }}>
-        {[['From', <Addr name={r.email.from} address={r.email.fromAddress} />], ['To', dots([`${r.email.to.label} · ${r.email.to.count}`])], ['Subject', r.email.subject]].map(([k, v]) => (
+      <div className="rv-card rv-mail" style={{ padding: '10px 24px 17px', borderColor: 'var(--separator)' }}>
+        {[['From', <Addr name={r.email.from} address={r.email.fromAddress} />], ['To', `${r.email.to.label}, ${r.email.to.count}`], ['Subject', r.email.subject]].map(([k, v]) => (
           <div className="rowf" style={{ height: 44 }} key={k}><span className="lab">{k}</span><span className="val">{v}</span></div>
         ))}
         <hr style={{ margin: '14px 0 22px' }} />
@@ -875,7 +869,7 @@ export function ReviewBody({ r, as, query }) {
   if (r.proposal || view === 'compare') return <Compare r={r} from={query.from} />
   if (view === 'edit' && editable) return <EditDraft r={r} />
   switch (r.status) {
-    case 'draft': return r.email.to?.audience ? <Draft r={r} /> : <SingleDraft r={r} title="Review invoice email" sub="Private draft · One recipient" />
+    case 'draft': return r.email.to?.audience ? <Draft r={r} /> : <SingleDraft r={r} title="Review invoice email" sub="Private draft, one recipient" />
     case 'waiting': return <Waiting r={r} />
     case 'changes-requested': return <AudienceChanged r={r} />
     case 'audience-approved': return <FinalReview r={r} />
@@ -884,7 +878,7 @@ export function ReviewBody({ r, as, query }) {
     case 'sent': return <Sent r={r} as={as} />
     case 'needs-input': return <NeedsInput r={r} />
     case 'failed': return <Failed r={r} />
-    case 'recovered': return <SingleDraft r={r} title="Review recovered draft" sub="Gmail reconnected · Nothing sent yet" />
+    case 'recovered': return <SingleDraft r={r} title="Review recovered draft" sub="Gmail reconnected. Nothing sent yet" />
     default: return <Simple title={r.title} sub={r.status} />
   }
 }

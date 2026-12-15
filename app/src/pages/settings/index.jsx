@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import './icons.js'
 import './settings.css'
-import { Icon, EmptyState, Button, useHotkey } from '../../design-system'
+import { Input, Sidebar, Frame, Panel, Icon, EmptyState, Button, useHotkey } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { Overview } from './overview.jsx'
@@ -81,7 +81,7 @@ function parentOf(section, id) {
   return null
 }
 
-function Sidebar({ section, id }) {
+function SettingsSidebar({ section, id }) {
   const teams = useStore(s => s.teams)
   const [q, setQ] = useState('')
   const input = useRef(null)
@@ -95,11 +95,11 @@ function Sidebar({ section, id }) {
   }, [t, teamItems])
   const first = groups[0]?.items[0]
   return (
-    <aside className="s-side" aria-label="Settings">
+    <Sidebar id="settings" className="s-side" label="Settings">
       <a href="#/issues" className="s-back" onClick={e => { e.preventDefault(); backToApp() }}><Icon name="back" />Back to app</a>
       <label className="s-search">
         <Icon name="search16" />
-        <input ref={input} value={q} placeholder="Search…" aria-label="Search settings" spellCheck={false}
+        <Input bare ref={input} value={q} placeholder="Search…" aria-label="Search settings" spellCheck={false}
           onChange={e => setQ(e.target.value)}
           onKeyDown={e => {
             if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (q) setQ(''); else input.current.blur() }
@@ -120,7 +120,7 @@ function Sidebar({ section, id }) {
         ))}
         {groups.length === 0 && <div className="s-none">No results for “{q}”</div>}
       </nav>
-    </aside>
+    </Sidebar>
   )
 }
 
@@ -164,12 +164,11 @@ function Settings({ params, query, path }) {
     else backToApp()
   })
   return (
-    <div className="s-app">
-      <Sidebar section={section} id={id} />
-      <main className="s-panel" ref={panel}>
+    <Frame className="s-app" sidebar={<SettingsSidebar section={section} id={id} />}>
+      <Panel bodyClassName="s-panel" bodyRef={panel}>
         <Body section={section} id={id} query={query} />
-      </main>
-    </div>
+      </Panel>
+    </Frame>
   )
 }
 

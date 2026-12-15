@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useStore, update, patch, insert, uid } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { Button, Icon, Avatar, Badge, EmptyState, LeganLogo, PrefixInput, Select as DSSelect, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
-import { Page, Select, RowMenu, confirmDialog, logAudit, download, csvCell, me, AutoInput } from './kit.jsx'
+import { copyWithToast, Input, Button, Icon, Avatar, Badge, EmptyState, LeganLogo, PrefixInput, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
+import { Page, SettingsTable, confirmDialog, logAudit, download, csvCell, me } from './kit.jsx'
 
 const JOINED = { mv: 'Oct 2026', ln: 'Oct 2026', hp: 'Nov 2026', tn: 'Dec 2026', legan: 'Oct 2026' }
 const TEAM_ICON = { mkt: 'teamMarketing', cl: 'teamClient', fin: 'finance', ops: 'teamOps' }
@@ -65,65 +65,52 @@ export function Members() {
     download('members.csv', rows.map(r => r.map(csvCell).join(',')).join('\n'))
     toast('Exported members.csv')
   }
-  const personMenu = p => [
-    { id: 'access', label: 'View access', icon: 'user', onSelect: () => navigate('/settings/members/' + p.id) },
-    { id: 'role', label: 'Change role', icon: 'edit', submenu: ['Admin', 'Member'].map(r => ({ id: r, label: r, checked: p.role === r, onSelect: () => changeRole(p, r) })) },
-    { id: 'copy', label: 'Copy email', icon: 'copy', onSelect: () => { navigator.clipboard?.writeText(p.email); toast('Email copied') } },
-    { separator: true },
-    { id: 'remove', label: 'Remove from workspace', icon: 'trash', danger: true, disabled: p.id === me().id, onSelect: () => removeMember(p) },
-  ]
+  const personMenu = p => p.id === 'legan'
+    ? [{ id: 'setup', label: 'Open agent setup', icon: 'agent', onSelect: () => navigate('/settings/agents/legan') }]
+    : [
+        { id: 'access', label: 'View access', icon: 'user', onSelect: () => navigate('/settings/members/' + p.id) },
+        { id: 'role', label: 'Change role', icon: 'edit', submenu: ['Admin', 'Member'].map(r => ({ id: r, label: r, checked: p.role === r, onSelect: () => changeRole(p, r) })) },
+        { id: 'copy', label: 'Copy email', icon: 'copy', onSelect: () => copyWithToast(p.email, 'Email copied') },
+        { separator: true },
+        { id: 'remove', label: 'Remove from workspace', icon: 'trash', danger: true, disabled: p.id === me().id, onSelect: () => removeMember(p) },
+      ]
 
+  const memberPath = p => p.id === 'legan' ? '/settings/agents/legan' : '/settings/members/' + p.id
+  const agentRow = {
+    id: 'legan', name: agent.name, username: agent.handle, role: 'Agent', lastSeen: 'Today',
+    teamCount: agentTeams.filter(id => teams.some(t => t.id === id && !t.archived)).length,
+  }
   return (
     <Page wide title="Members">
       <div className="s-tools">
         <Search value={q} onChange={setQ} placeholder="Search by name or email" />
-        <DSSelect value={role} options={opts(['All', 'Admins', 'Members', 'Agents'])} onChange={setRole} ariaLabel="Filter by role" width={160} />
+        <Select value={role} options={opts(['All', 'Admins', 'Members', 'Agents'])} onChange={setRole} ariaLabel="Filter by role" width={160} />
         <div className="grow" />
         <Button onClick={exportCsv}>Export CSV</Button>
         <Button kind="primary" onClick={() => navigate('/members?invite=1')}>Invite</Button>
       </div>
 
-      <div className="s-table s-members">
-        <div className="s-th"><div>Name</div><div>Email</div><div>Role</div><div>Teams</div><div>Joined</div><div>Last seen</div></div>
-        {list.length > 0 && <div className="s-gh"><span className="lbl">Active</span><span className="count">{list.length}</span></div>}
-        {list.map(p => (
-          <div key={p.id} className="s-tr gap" role="link" tabIndex={0} onClick={() => navigate('/settings/members/' + p.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/settings/members/' + p.id) }}>
-            <div className="name" style={{ paddingLeft: 4, gap: 10 }}>
-              <Avatar person={p} size={24} />
-              <div style={{ minWidth: 0 }}>
-                <div style={{ color: 'var(--body)', lineHeight: '16px' }}>{p.name}</div>
-                <div className="sub">{p.username ?? p.email.split('@')[0]}</div>
-              </div>
-            </div>
-            <div>{p.email}</div>
-            <div>{p.role === 'Admin' ? <Badge tone="accent">Admin</Badge> : p.role}</div>
-            <div>{plural(teamCount(p.id), 'team')}</div>
-            <div>{p.joined ?? JOINED[p.id] ?? 'Jan 2027'}</div>
-            <div>{p.online ? <><span className="s-online" />Online</> : p.lastSeen}</div>
-            <RowMenu label={`Actions for ${p.name}`} items={personMenu(p)} />
-          </div>
-        ))}
-        {showAgent && <>
-          <div className="s-gh"><span className="lbl">Agents</span><span className="count">1</span></div>
-          <div className="s-tr gap" role="link" tabIndex={0} onClick={() => navigate('/settings/agents/legan')} onKeyDown={e => { if (e.key === 'Enter') navigate('/settings/agents/legan') }}>
-            <div className="name" style={{ paddingLeft: 4, gap: 10 }}>
-              <span style={{ width: 24, display: 'inline-flex' }}><LeganLogo size={24} /></span>
-              <div>
-                <div style={{ color: 'var(--body)', lineHeight: '16px' }}>{agent.name}</div>
-                <div className="sub">{agent.handle}</div>
-              </div>
-            </div>
-            <div />
-            <div>Agent</div>
-            <div>{plural(agentTeams.filter(id => teams.some(t => t.id === id && !t.archived)).length, 'team')}</div>
-            <div>{JOINED.legan}</div>
-            <div>Today</div>
-            <RowMenu label="Actions for Legan" items={[{ id: 'setup', label: 'Open agent setup', icon: 'agent', onSelect: () => navigate('/settings/agents/legan') }]} />
-          </div>
-        </>}
-        {list.length === 0 && !showAgent && <div className="s-empty">No members match “{q}”</div>}
-        <div className="s-note" style={{ paddingTop: 28 }}>{people.length} of {seats} seats used</div>
-      </div>
+      <SettingsTable label="Members" className="s-members" rowActions={personMenu}
+        onRowClick={p => navigate(memberPath(p))}
+        groups={[
+          { id: 'active', label: 'Active', rows: list },
+          { id: 'agents', label: 'Agents', rows: showAgent ? [agentRow] : [] },
+        ]}
+        columns={[
+          { key: 'name', label: 'Name', width: 400, render: p => (
+            <a className="s-cell-title" href={'#' + memberPath(p)}>
+              {p.id === 'legan' ? <LeganLogo size={24} /> : <Avatar person={p} size={24} />}
+              <span>{p.name}<small>{p.username ?? p.email.split('@')[0]}</small></span>
+            </a>
+          ) },
+          { key: 'email', label: 'Email', width: 225 },
+          { key: 'role', label: 'Role', width: 112, render: p => p.role === 'Admin' ? <Badge tone="accent">Admin</Badge> : p.role },
+          { key: 'teams', label: 'Teams', width: 85, render: p => plural(p.teamCount ?? teamCount(p.id), 'team') },
+          { key: 'joined', label: 'Joined', width: 90, render: p => p.joined ?? JOINED[p.id] ?? 'Jan 2027' },
+          { key: 'lastSeen', label: 'Last seen', render: p => p.online ? <span><span className="s-online" />Online</span> : p.lastSeen },
+        ]}
+        empty={`No members match “${q}”`} />
+      <div className="s-note">{people.length} of {seats} seats used</div>
     </Page>
   )
 }
@@ -161,7 +148,7 @@ export function MemberAccess({ id }) {
       <SettingsSection>
         <SettingsCard>
           <SettingsRow label="Workspace role" description={role === 'Admin' ? 'Can manage members, billing and security.' : 'Can work in joined teams and review assigned drafts.'} control={
-            <DSSelect value={role} options={opts(['Admin', 'Member'])} onChange={setRole} ariaLabel="Workspace role" width={160} />
+            <Select value={role} options={opts(['Admin', 'Member'])} onChange={setRole} ariaLabel="Workspace role" width={160} />
           } />
         </SettingsCard>
       </SettingsSection>
@@ -172,7 +159,7 @@ export function MemberAccess({ id }) {
             const count = t.members.length + (on.has(t.id) && !t.members.includes(person.id) ? 1 : 0) - (!on.has(t.id) && t.members.includes(person.id) ? 1 : 0)
             return (
               <SettingsRow key={t.id} label={t.name}
-                description={priv ? 'Private · Invitation required' : `Workspace · ${plural(count, 'member')}`}
+                description={priv ? 'Private, invitation required' : `Workspace, ${plural(count, 'member')}`}
                 control={<Toggle checked={on.has(t.id)} onChange={() => flip(t.id)} label={`Member of ${t.name}`} />} />
             )
           })}
@@ -224,14 +211,14 @@ function TeamDialog({ close, team }) {
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={submit}>{team ? 'Save' : 'Create team'}</Button></>}>
       <div className="dialog-body" style={{ paddingTop: 0 }}>
         <div className="fl">Team name</div>
-        <AutoInput className={'s-input' + (err && !name.trim() ? ' error' : '')} value={name} placeholder="Team name" aria-label="Team name"
+        <Input autoFocus invalid={!!(err && !name.trim())} value={name} placeholder="Team name" aria-label="Team name"
           onChange={e => { setName(e.target.value); setErr(''); if (!touchedKey) setKey(autoKey(e.target.value)) }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit() } }} />
         {!team && <>
           <div className="fl">Key</div>
-          <input className="s-input" value={key} placeholder="Key" aria-label="Team key" maxLength={5}
+          <Input value={key} placeholder="Key" aria-label="Team key" maxLength={5}
             onChange={e => { setKey(e.target.value.toUpperCase()); setTouchedKey(true); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit() } }} />
           <div className="fl">Visibility</div>
-          <Select value={vis} options={['Workspace', 'Private']} onChange={setVis} label="Visibility" width={160} />
+          <Select variant="field" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" style={{ width: 160 }} width={160} />
         </>}
         {err && <div className="s-err" style={{ padding: '8px 0 0' }}>{err}</div>}
       </div>
@@ -279,41 +266,29 @@ export function Teams() {
     <Page wide title="Teams">
       <div className="s-tools">
         <Search value={q} onChange={setQ} placeholder="Filter by name…" />
-        <DSSelect value={view} options={opts(['Active', 'Archived', 'All'])} onChange={setView} ariaLabel="Show teams" width={160} />
+        <Select value={view} options={opts(['Active', 'Archived', 'All'])} onChange={setView} ariaLabel="Show teams" width={160} />
         <div className="grow" />
         <Button onClick={exportCsv}>Export CSV</Button>
         <Button kind="primary" onClick={() => openDialog(close => <TeamDialog close={close} />)}>Create team</Button>
       </div>
-      <div className="s-table s-teams">
-        <div className="s-th">
-          <div className="sortable" role="button" tabIndex={0} onClick={() => setDir(d => -d)} onKeyDown={e => { if (e.key === 'Enter') setDir(d => -d) }}>Name {dir === 1 ? '↓' : '↑'}</div>
-          <div>Description</div><div>Visibility</div><div>Members</div><div>Issues</div><div>Created</div>
-        </div>
-        {groups.map(([label, list]) => list.length > 0 || groups.length === 1 ? (
-          <div key={label}>
-            <div className="s-gh"><span className="lbl">{label}</span><span className="count">{list.length}</span></div>
-            {list.map(t => {
-              const m = metaOf(t, teamMeta, issues)
-              return (
-                <div key={t.id} className="s-tr" role="link" tabIndex={0} onClick={() => navigate('/team/' + t.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/team/' + t.id) }}>
-                  <div className="name" style={{ paddingLeft: 7, gap: 9 }}>
-                    <span style={{ width: 14, display: 'inline-flex', justifyContent: 'center', color: 'var(--muted)' }}><Icon name={TEAM_ICON[t.id] || 'teamClient'} /></span>
-                    <span><span className="strong">{t.name}</span><span style={{ color: 'var(--caption)', marginLeft: 8 }}>{t.key}</span></span>
-                  </div>
-                  <div>{t.description}</div>
-                  <div>{m.visibility}</div>
-                  <div>{t.members.length}</div>
-                  <div>{m.issues}</div>
-                  <div>{m.created}</div>
-                  <RowMenu label={`Actions for ${t.name}`} items={menu(t)} />
-                </div>
-              )
-            })}
-          </div>
-        ) : null)}
-        {rows.length === 0 && <div className="s-empty">No teams match “{q}”</div>}
-        <div className="s-note">Private teams are visible only to their members. Agents read a team’s items only when linked to the work.</div>
-      </div>
+      <SettingsTable label="Teams" rowActions={menu} onRowClick={t => navigate('/team/' + t.id)}
+        sort={{ key: 'name', dir: dir === 1 ? 'asc' : 'desc' }} onSort={sort => setDir(sort.dir === 'asc' ? 1 : -1)}
+        groups={groups.map(([label, rows]) => ({ id: label, label, rows }))}
+        columns={[
+          { key: 'name', label: 'Name', width: 344, sortable: true, render: t => (
+            <a className="s-cell-title" href={'#/team/' + t.id}>
+              <Icon name={TEAM_ICON[t.id] || 'teamClient'} /><span>{t.name}</span>
+              <span className="s-team-key">{t.key}</span>
+            </a>
+          ) },
+          { key: 'description', label: 'Description', width: 286 },
+          { key: 'visibility', label: 'Visibility', width: 120, render: t => metaOf(t, teamMeta, issues).visibility },
+          { key: 'members', label: 'Members', width: 92, render: t => t.members.length },
+          { key: 'issues', label: 'Issues', width: 82, render: t => metaOf(t, teamMeta, issues).issues },
+          { key: 'created', label: 'Created', render: t => metaOf(t, teamMeta, issues).created },
+        ]}
+        empty={q ? `No teams match “${q}”` : 'No teams in this view'} />
+      <div className="s-note">Private teams are visible only to their members. Agents read a team’s items only when linked to the work.</div>
     </Page>
   )
 }

@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { expect, fn, screen, userEvent, within } from 'storybook/test'
+import { useArgs } from 'storybook/preview-api'
+import { expect, waitFor, fn, screen, userEvent, within } from 'storybook/test'
 import { Select } from './Select.jsx'
 
 const ENVIRONMENTS = [
@@ -19,7 +19,8 @@ const ASSIGNEES = ['Alex Chen', 'Bea Novak', 'Chidi Okafor', 'Dana Reyes', 'Eli 
   .map(name => ({ value: name.toLowerCase().replace(' ', '-'), label: name, icon: 'user' }))
 
 export default {
-  title: 'Components/Forms/Select',
+  title: 'Molecules/Forms/Select',
+  id: 'components-forms-select',
   component: Select,
   args: {
     value: 'none', options: ENVIRONMENTS, placeholder: 'Select…', size: 'md', variant: 'secondary',
@@ -28,10 +29,10 @@ export default {
   argTypes: {
     value: { control: 'text', description: 'The chosen option value.' },
     onChange: { description: 'Called with (value, option) when a different option is picked.' },
-    options: { control: false, description: '[{ value, label, icon | iconNode, description, shortcut }]' },
+    options: { control: false, description: 'Strings or objects with value, label and optional icon, iconNode, description, shortcut or disabled.' },
     placeholder: { description: 'Shown when no option matches value.' },
     size: { control: 'inline-radio', options: ['sm', 'md', 'lg'], description: 'Control size: sm 24, md 28, lg 32.' },
-    variant: { control: 'inline-radio', options: ['secondary', 'ghost'], description: 'Raised white pill or bare text on the surface.' },
+    variant: { control: 'inline-radio', options: ['secondary', 'ghost', 'field'], description: 'Pill, plain trigger or bordered form field.' },
     search: { description: 'Adds a type-to-filter field to the Menu.' },
     searchPlaceholder: { control: 'text', description: 'Placeholder of the search field.' },
     disabled: { control: 'boolean' },
@@ -40,14 +41,18 @@ export default {
     className: { table: { disable: true } },
   },
   render: function Render(args) {
-    const [value, setValue] = useState(args.value)
-    return <Select {...args} value={value} onChange={(v, o) => { setValue(v); args.onChange(v, o) }} />
+    const [, updateArgs] = useArgs()
+    return <Select {...args} onChange={(v, o) => { updateArgs({ value: v }); args.onChange(v, o) }} />
   },
   parameters: { layout: 'padded', docs: { description: { component: 'A pill that opens a Menu anchored 4px below it. The chosen option is checked; the trigger keeps its hover look while open.' } } },
   decorators: [Story => <div style={{ minHeight: 280 }}><Story /></div>],
 }
 
 export const Playground = {}
+
+export const Field = {
+  args: { variant: 'field', value: 'System', options: ['System', 'Light', 'Dark'], ariaLabel: 'Interface theme' },
+}
 
 export const Searchable = {
   args: { value: 'bea-novak', options: ASSIGNEES, search: true, searchPlaceholder: 'Assign to…', ariaLabel: 'Assignee' },
@@ -68,9 +73,9 @@ export const Interactive = {
     await expect(trigger).toHaveTextContent('Opus 5.5')
     await userEvent.click(trigger)
     await expect(trigger).toHaveAttribute('aria-expanded', 'true')
-    await userEvent.click(await screen.findByRole('menuitem', { name: /Haiku 5\.5/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /Haiku 5\.5/ }))
     await expect(args.onChange).toHaveBeenCalledWith('haiku', expect.objectContaining({ label: 'Haiku 5.5' }))
-    await expect(trigger).toHaveTextContent('Haiku 5.5')
+    await waitFor(() => expect(trigger).toHaveTextContent('Haiku 5.5'))
     await expect(trigger).toHaveAttribute('aria-expanded', 'false')
   },
 }

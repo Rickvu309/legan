@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Icon, IconButton, RunStep, Tooltip, toast } from '../../design-system'
+import { copyWithToast, Input, Icon, IconButton, RunStep, Tooltip, toast } from '../../design-system'
 import { getState, uid } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { answer } from './match.js'
@@ -15,7 +15,6 @@ export function Cite({ c }) {
   )
 }
 
-const copy = text => { navigator.clipboard?.writeText(text); toast('Copied') }
 
 // The tool steps Legan "runs" before it answers, from what the reply cites.
 function stepsFor(prompt, reply) {
@@ -138,7 +137,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
           <div key={m.id} className="as-msg user">
             <div className="as-bubble">{m.text}</div>
             <MsgActions align="end" items={[
-              { icon: 'copy', label: 'Copy message', onClick: () => copy(m.text) },
+              { icon: 'copy', label: 'Copy message', onClick: () => copyWithToast(m.text) },
               // like Linear, Edit appears once the reply is done
               onEdit && !(stream && i === messages.length - 1) && { icon: 'edit', label: 'Edit message', onClick: () => onEdit(m) },
             ]} />
@@ -150,7 +149,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
             {m.cites?.length > 0 && <div className="as-cites">{m.cites.map(c => <Cite key={c.kind + c.id} c={c} />)}</div>}
             {m.task && <button type="button" className="as-suggest" onClick={() => onTask?.(m.task)}>Start this task</button>}
             <MsgActions items={[
-              { icon: 'copy', label: 'Copy message', onClick: () => copy(m.text) },
+              { icon: 'copy', label: 'Copy message', onClick: () => copyWithToast(m.text) },
               onBranch && { icon: 'asBranch', label: 'Branch chat from here', onClick: () => onBranch(i) },
               onReply && { icon: 'asReply', label: 'Reply', onClick: () => onReply(m) },
             ]} />
@@ -173,7 +172,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
   const ready = value.trim().length > 0
   return (
     <div className="as-reply-pill">
-      <input ref={inputRef} value={value} placeholder={placeholder} aria-label={placeholder.replace('…', '')}
+      <Input bare ref={inputRef} value={value} placeholder={placeholder} aria-label={placeholder.replace('…', '')}
         onChange={e => onChange(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy) onSend() } }} />
       <Tooltip label="Add to chat"><button ref={attachRef} type="button" className="as-circle plain" aria-label="Add to chat" aria-expanded={attachOpen} onClick={onAttach || (() => toast('Attach a file from the Work page'))}><Icon name="asPlusC" /></button></Tooltip>

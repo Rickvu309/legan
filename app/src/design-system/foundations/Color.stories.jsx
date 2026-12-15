@@ -1,10 +1,38 @@
-import { COLORS, ColorGroup, TypeScale, SpacingTable, Radii, Shadows, Easings, IconGrid } from '../docs/Specimens.jsx'
-
-const Box = ({ title, children }) => <div style={{ width: 880, background: 'var(--raised)', borderRadius: 10, boxShadow: 'inset 0 0 0 .7px var(--rule)', padding: 16, marginBottom: 12 }}>{title && <div style={{ fontSize: 12, color: 'var(--caption)', marginBottom: 12 }}>{title}</div>}{children}</div>
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { withTestClipboard } from '../docs/withTestClipboard.js'
+import { Specimen, COLORS, ColorGroup, ContrastPicker } from '../docs/Specimens.jsx'
 
 export default {
+  parameters: { layout: 'padded', docs: { description: { component: 'Switch themes to inspect each role. Choose a swatch to copy its CSS variable.' } } },
   title: 'Foundations/Color',
-  parameters: { docs: { description: { component: 'Neutral grays carry the product; jade marks action and selection only. Click a swatch to copy its token.' } } },
 }
 
-export const Palette = { render: () => <>{COLORS.map(([group, tokens]) => <Box key={group} title={group}><ColorGroup tokens={tokens} /></Box>)}</> }
+export const Palette = {
+  render: () => <>{COLORS.map(([group, tokens]) => <Specimen key={group} title={group}><ColorGroup tokens={tokens} /></Specimen>)}</>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const accent = await c.findByRole('button', { name: /^Copy --accent\s/ })
+    const color = getComputedStyle(canvasElement).getPropertyValue('--accent').trim()
+    await expect(color).not.toBe('')
+    await waitFor(() => expect(accent).toHaveTextContent(color))
+    await withTestClipboard(async user => {
+      await user.click(accent)
+      await expect(await navigator.clipboard.readText()).toBe('var(--accent)')
+    })
+  },
+}
+
+export const Contrast = {
+  render: () => <Specimen title="Text contrast"><ContrastPicker /></Specimen>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const result = c.getByRole('status')
+    await waitFor(() => expect(result).toHaveTextContent('Passes for body text'))
+    await userEvent.click(c.getByRole('button', { name: /^Text:/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: '--on-accent' }))
+    await waitFor(() => expect(result).toHaveTextContent('Too low for body text'))
+    await userEvent.click(c.getByRole('button', { name: '--caption' }))
+    await expect(result).toHaveTextContent('Passes for body text')
+    await expect(c.getByRole('button', { name: /^Text:/ })).toHaveTextContent('--caption')
+  },
+}

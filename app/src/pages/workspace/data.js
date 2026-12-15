@@ -155,7 +155,7 @@ export const data = state => {
     projects, initiatives, library, updates, drafts,
     pins: ['q1-brief', 'client-handbook', 'invoice-policy'],
     workspaces: [
-      { id: 'minhcorp', name: 'Minh Corp', initials: 'MC', note: 'Admin · 4 people' },
+      { id: 'minhcorp', name: 'Minh Corp', initials: 'MC', note: 'Admin, 4 people' },
       { id: 'personal', name: 'Personal', initials: 'MV', note: 'Only you' },
     ],
   }

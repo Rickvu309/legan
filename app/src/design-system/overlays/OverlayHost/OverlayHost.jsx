@@ -1,61 +1,93 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { copyText } from '../../foundations/clipboard.js'
+import { Button } from '../../components/actions/Button/Button.jsx'
 import { Icon } from '../../icons/Icon.jsx'
 import './OverlayHost.css'
 
-// Mount once at the root. Then openDialog(close => <Dialog …/>) and toast('Saved') work from anywhere.
-/* ---------- Global dialogs, toasts and tooltips ---------- */
-
 const Ctx = createContext(null)
-let api = null
-export const openDialog = (render) => api?.openDialog(render)
-export const closeDialog = () => api?.closeDialog()
-export const toast = (message, opts) => api?.toast(message, opts)
+const hosts = new Set()
+const current = () => [...hosts].at(-1)
+export const openDialog = render => current()?.openDialog(render)
+export const closeDialog = () => current()?.closeDialog()
+export const toast = (message, opts) => current()?.toast(message, opts)
+export async function copyWithToast(text, message = 'Copied') {
+  const copied = await copyText(text)
+  if (copied) toast(message)
+  else toast('Could not copy. Check clipboard access.', { tone: 'error' })
+  return copied
+}
+export const useOverlay = () => useContext(Ctx)
 
+// Pages carry a host of their own and can also render inside a Storybook decorator.
 export function OverlayHost({ children }) {
+  const host = useOverlay()
+  return host ? children : <Host>{children}</Host>
+}
+
+function Host({ children }) {
   const [dialogs, setDialogs] = useState([])
   const [toasts, setToasts] = useState([])
-  // mark as leaving first so the exit transition can play, then drop it
-  // toast timers pause while the pointer is over the stack or the tab is hidden
-  const timers = useRef({})
-  const pause = () => Object.values(timers.current).forEach(x => { clearTimeout(x.t); x.left -= Date.now() - x.start })
-  const resume = () => Object.entries(timers.current).forEach(([id, x]) => { x.start = Date.now(); x.t = setTimeout(() => dismiss(Number(id)), Math.max(800, x.left)) })
-  useEffect(() => {
-    const vis = () => (document.hidden ? pause() : resume())
-    document.addEventListener('visibilitychange', vis)
-    return () => document.removeEventListener('visibilitychange', vis)
-  }, []) // eslint-disable-line
-  const dismiss = id => {
-    delete timers.current[id]
-    setToasts(t => t.map(x => x.id === id ? { ...x, leaving: true } : x))
-    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 180)
-  }
-  const value = useMemo(() => ({
+  const nextId = useRef(0)
+  const api = useMemo(() => ({
     openDialog: render => {
-      const id = Math.random()
+      const id = ++nextId.current
       setDialogs(d => [...d, { id, render, close: () => setDialogs(x => x.filter(y => y.id !== id)) }])
     },
     closeDialog: () => setDialogs(d => d.slice(0, -1)),
-    toast: (message, { action, onAction, duration = 4000 } = {}) => {
-      const id = Math.random()
-      setToasts(t => [...t, { id, message, action, onAction }])
-      timers.current[id] = { left: duration, start: Date.now(), t: setTimeout(() => dismiss(id), duration) }
+    toast: (message, { action, onAction, tone = 'success', duration = 4000 } = {}) => {
+      const id = ++nextId.current
+      setToasts(t => [...t, { id, message, action, onAction, tone, duration }])
     },
   }), [])
-  api = value
+  const [hover, setHover] = useState(false)
+  const [hidden, setHidden] = useState(() => document.hidden)
+  useLayoutEffect(() => {
+    hosts.add(api)
+    const visibility = () => setHidden(document.hidden)
+    document.addEventListener('visibilitychange', visibility)
+    return () => {
+      hosts.delete(api)
+      document.removeEventListener('visibilitychange', visibility)
+    }
+  }, [api])
   return (
-    <Ctx.Provider value={value}>
+    <Ctx.Provider value={api}>
       {children}
-      {dialogs.map(d => <div key={d.id}>{d.render(d.close)}</div>)}
+      {dialogs.map(d => <Fragment key={d.id}>{d.render(d.close)}</Fragment>)}
       {createPortal(
-        <div className="toasts" aria-live="polite" onMouseEnter={pause} onMouseLeave={resume}>
-          {toasts.map(t => (
-            <div key={t.id} className="toast" data-leaving={t.leaving || undefined}>
-              <Icon name="checkCircle" /><span>{t.message}</span>
-              {t.action && <button className="btn ghost sm" onClick={() => { t.onAction?.(); dismiss(t.id) }}>{t.action}</button>}
-            </div>))}
+        <div className="toasts" aria-live="polite" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+          {toasts.map(item => (
+            <Toast key={item.id} item={item} paused={hover || hidden}
+              remove={() => setToasts(items => items.filter(t => t.id !== item.id))} />
+          ))}
         </div>, document.body)}
     </Ctx.Provider>
   )
 }
-export const useOverlay = () => useContext(Ctx)
+
+function Toast({ item, paused, remove }) {
+  const [leaving, setLeaving] = useState(false)
+  const left = useRef(item.duration)
+  const onRemove = useRef(remove)
+  onRemove.current = remove
+  useLayoutEffect(() => {
+    if (leaving) {
+      const timer = setTimeout(() => onRemove.current(), 180)
+      return () => clearTimeout(timer)
+    }
+    if (paused) return
+    const start = Date.now()
+    const timer = setTimeout(() => setLeaving(true), left.current)
+    return () => {
+      clearTimeout(timer)
+      left.current = Math.max(800, left.current - (Date.now() - start))
+    }
+  }, [paused, leaving])
+  return (
+    <div className="toast" data-tone={item.tone} data-leaving={leaving || undefined} inert={leaving || undefined}>
+      <Icon name={item.tone === 'error' ? 'alertCircle' : 'checkCircle'} /><span>{item.message}</span>
+      {item.action && <Button kind="ghost" size="sm" onClick={() => { item.onAction?.(); setLeaving(true) }}>{item.action}</Button>}
+    </div>
+  )
+}

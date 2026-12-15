@@ -46,8 +46,8 @@ export const data = () => ({
       started: 1799891520000,
       finished: 1799891536000,
       steps: [
-        { title: 'Read the launch brief', detail: 'Revision 3 · 1 page', state: 'done' },
-        { title: 'Checked the audience', detail: '260 contacts · 12 unsubscribed', state: 'done' },
+        { title: 'Read the launch brief', detail: 'Revision 3, 1 page', state: 'done' },
+        { title: 'Checked the audience', detail: '260 contacts, 12 unsubscribed', state: 'done' },
         { title: 'Prepared revision 2', detail: 'Shortened intro to one sentence as Lan requested', state: 'done' },
         { title: 'Ready for review', detail: 'Lan checks the list. Only you can send.', state: 'done' },
       ],
@@ -67,7 +67,7 @@ export const data = () => ({
       startedAt: '8:40 AM',
       messages: [
         { id: 'm1', role: 'user', text: 'What is blocking the Q1 launch before Jan 15?', time: '8:40 AM' },
-        { id: 'm2', role: 'assistant', text: 'Two sub-issues on MKT-1 remain open: Lan is confirming the 248 active recipients in MKT-92, and final approval on revision 2 sits with you in MKT-93.', time: '8:40 AM', elapsed: 4, steps: [{ title: 'Checked Q1 launch project', detail: '8 issues · 25% complete' }] },
+        { id: 'm2', role: 'assistant', text: 'Two sub-issues on MKT-1 remain open: Lan is confirming the 248 active recipients in MKT-92, and final approval on revision 2 sits with you in MKT-93.', time: '8:40 AM', elapsed: 4, steps: [{ title: 'Checked Q1 launch project', detail: '8 issues, 25% complete' }] },
       ],
       sources: [],
     },

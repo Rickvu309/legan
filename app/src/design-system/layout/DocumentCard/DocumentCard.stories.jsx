@@ -3,7 +3,8 @@ import { expect, fn, userEvent, within } from 'storybook/test'
 import { DocumentCard, DocumentCardGrid } from './DocumentCard.jsx'
 
 export default {
-  title: 'Layout/DocumentCard',
+  title: 'Molecules/Layout/Document card',
+  id: 'layout-documentcard',
   component: DocumentCard,
   subcomponents: { DocumentCardGrid },
   parameters: { docs: { description: { component: 'Linear\'s pinned document card: a tall Raised card with an icon, title, updated line, optional preview and visibility badge. It lifts on hover when it opens something. DocumentCardGrid is the soft well the pins sit in.' } } },

@@ -1,13 +1,27 @@
 import { Kbd } from './Kbd.jsx'
-
-const Row = ({ children }) => <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>{children}</div>
+import { Inline } from '../../primitives/Stack/Stack.jsx'
 
 export default {
-  title: 'Components/Data display/Shortcut',
+  title: 'Atoms/Data display/Shortcut',
+  id: 'components-data-display-shortcut',
   component: Kbd,
-  args: { children: 'K' },
-  argTypes: { tone: { control: 'inline-radio', options: ['', 'plain', 'on-accent'] } },
+  args: { children: 'K', kind: 'outlined' },
+  parameters: { docs: { description: { component: 'Label a keyboard shortcut. Use one Kbd per key and keep the shortcut next to its action.' } } },
+  argTypes: {
+    kind: { control: 'inline-radio', options: ['outlined', 'plain', 'on-accent'], mapping: { outlined: '' }, description: 'Match the keycap to the surrounding control.' },
+    children: { control: 'text', description: 'A single key name or modifier symbol.' },
+  },
 }
 
-export const Playground = {}
-export const Shortcuts = { render: () => <Row><Kbd>⌘</Kbd><Kbd>K</Kbd><span style={{ width: 12 }} /><Kbd>G</Kbd><Kbd>I</Kbd><span style={{ width: 12 }} /><Kbd kind="plain">Esc</Kbd></Row> }
+export const Playground = {
+  render: args => args.kind === 'on-accent'
+    ? <span style={{ display: 'inline-flex', padding: 'var(--space-2)', background: 'var(--accent)', color: 'var(--on-accent)', borderRadius: 'var(--r-md)' }}><Kbd {...args} /></span>
+    : <Kbd {...args} />,
+}
+export const Shortcuts = {
+  render: () => <Inline gap={5} wrap>
+    <Inline gap={1}><Kbd>⌘</Kbd><Kbd>K</Kbd></Inline>
+    <Inline gap={1}><Kbd>G</Kbd><Kbd>I</Kbd></Inline>
+    <Kbd kind="plain">Esc</Kbd>
+  </Inline>,
+}

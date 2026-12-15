@@ -3,7 +3,8 @@ import { Callout } from './Callout.jsx'
 const TONES = ['neutral', 'accent', 'review', 'pending', 'error']
 
 export default {
-  title: 'Components/Feedback/Callout',
+  title: 'Molecules/Feedback/Callout',
+  id: 'components-feedback-callout',
   component: Callout,
   args: { tone: 'accent', title: 'Drafts only', children: 'Legan writes the email and the audience list. Nothing is sent until a reviewer approves it.' },
   argTypes: {
@@ -14,7 +15,7 @@ export default {
     className: { table: { disable: true } },
   },
   parameters: { docs: { description: { component: "Linear's callout block for documents and descriptions: 6px radius, a faint wash and a hairline in the tone's color." } } },
-  decorators: [Story => <div style={{ width: 560 }}><Story /></div>],
+  decorators: [Story => <div style={{ width: 'min(560px, 100%)' }}><Story /></div>],
 }
 
 export const Playground = {}

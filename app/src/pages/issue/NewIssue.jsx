@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Dialog, Menu, Tooltip, openDialog, toast, Icon, Avatar, LeganLogo, StatusIcon, IconButton, SplitButton, STATUSES, PRIORITIES } from '../../design-system'
+import { Tabs, Input, Textarea, Dialog, Menu, Tooltip, openDialog, toast, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, STATUSES, PRIORITIES } from '../../design-system'
 import { useStore, getState, insert, update, uid } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
 import { actions } from '../../shell/actions.js'
 import './icons.js'
 import './issue.css'
-import { PriIcon, StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu, ListMenu } from './menus.jsx'
+import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
 import { me, clock, dueFields, nextIssueId } from './lib.js'
 
 let isOpen = false
@@ -63,13 +63,10 @@ function NewIssue({ opts, close }) {
   const shut = () => setPop(null)
 
   useEffect(() => {
+    if (document.activeElement?.closest('.ni-tabs') && document.documentElement.dataset.input === 'key') return
     const t = setTimeout(() => (mode === 'issue' ? title.current : prompt.current)?.focus(), 40)
     return () => clearTimeout(t)
   }, [mode])
-
-  const grow = el => { if (el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px' } }
-  useEffect(() => { grow(desc.current) }, [d.description, wide, mode])
-  useEffect(() => { grow(prompt.current) }, [text, wide, mode])
 
   const create = openAfter => {
     if (!d.title.trim()) { setError(true); title.current?.focus(); return }
@@ -137,13 +134,8 @@ function NewIssue({ opts, close }) {
     <Dialog width={wide ? 960 : 750} top={117} className={'ni' + (wide ? ' wide' : '')} label="New issue" onClose={close}>
       <div onKeyDown={onKey}>
         <div className="ni-head">
-          <div className="ni-tabs" role="tablist">
-            {TABS.map(t => (
-              <button key={t.id} role="tab" aria-selected={mode === t.id} className="ni-tab" onClick={() => { setMode(t.id); shut() }}>
-                <Icon name={t.icon} />{t.label}
-              </button>
-            ))}
-          </div>
+          <Tabs className="ni-tabs" variant="compact" label="Create" panelId="new-issue-body"
+            tabs={TABS} value={mode} onChange={next => { setMode(next); shut() }} />
           {!chat && <span className="ni-sep" />}
           {!chat && (
             <button className="ni-legan" aria-pressed={legan} onClick={() => setLegan(v => !v)} title="Legan drafts the first step">
@@ -157,15 +149,15 @@ function NewIssue({ opts, close }) {
           <IconButton className="s24" icon="isNwClose" label="Close" keys="Esc" onClick={close} />
         </div>
 
-        <div className="ni-body">
+        <div className="ni-body" role="tabpanel" id="new-issue-body" aria-labelledby={`new-issue-body-${mode}`}>
           {mode === 'issue' ? (
             <>
               <div className="ni-fields">
                 {parent && <div className="ni-parent">Sub-issue of {parent.id} {parent.title}</div>}
-                <input ref={title} className={'ni-title' + (error ? ' error' : '')} placeholder="Issue title" value={d.title} aria-label="Issue title"
+                <Input bare ref={title} className={'ni-title' + (error ? ' error' : '')} placeholder="Issue title" value={d.title} aria-label="Issue title"
                   onChange={e => { set('title', e.target.value); setError(false) }}
                   onKeyDown={e => { if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); desc.current?.focus() } }} />
-                <textarea ref={desc} className="ni-desc" rows={1} placeholder="Add description…" aria-label="Description" value={d.description}
+                <Textarea bare autoSize ref={desc} className="ni-desc" rows={1} placeholder="Add description…" aria-label="Description" value={d.description}
                   onChange={e => set('description', e.target.value)} />
               </div>
               {files.length > 0 && <div className="ni-files">{ctxChips.filter(c => c.icon === 'attach').map(c => <FileChip key={c.key} c={c} />)}</div>}
@@ -173,14 +165,14 @@ function NewIssue({ opts, close }) {
                 <button className="ni-chip on" onClick={e => open('team', e)}><Icon name="isCTeam" />{team?.key}</button>
                 <button className="ni-chip on" onClick={e => open('status', e)}><StatusIcon status={d.status} />{statusName(d.status)}</button>
                 <button className={'ni-chip' + (d.priority !== 'none' ? ' on' : '')} onClick={e => open('priority', e)}>
-                  {d.priority === 'none' ? <Icon name="isCPriority" /> : <PriIcon priority={d.priority} />}{d.priority === 'none' ? 'Priority' : priorityName(d.priority)}
+                  {d.priority === 'none' ? <Icon name="isCPriority" /> : <PriorityIcon priority={d.priority} />}{d.priority === 'none' ? 'Priority' : priorityName(d.priority)}
                 </button>
                 <button className={'ni-chip' + (assignee ? ' on' : '')} onClick={e => open('assignee', e)}>
                   {assignee ? <Avatar person={assignee} size={14} /> : <Icon name="isCAssignee" />}{assignee ? assignee.name : 'Assignee'}
                 </button>
                 <button className={'ni-chip' + (proj ? ' on' : '')} onClick={e => open('project', e)}><Icon name="isCProject" />{proj ? proj.name : 'Project'}</button>
                 <button className={'ni-chip' + (labelObjs.length ? ' on' : '')} onClick={e => open('labels', e)}>
-                  {labelObjs.length ? <span className="lm-dot" style={{ background: labelObjs[0].color }} /> : <Icon name="isCLabels" />}
+                  {labelObjs.length ? <span className="is-label-dot" style={{ background: labelObjs[0].color }} /> : <Icon name="isCLabels" />}
                   {labelObjs.length === 0 ? 'Labels' : labelObjs.length === 1 ? labelObjs[0].name : `${labelObjs.length} labels`}
                 </button>
                 {dueLabel && <button className="ni-chip on" onClick={e => open('due', e)}><Icon name="calendar" />{dueLabel}</button>}
@@ -197,7 +189,7 @@ function NewIssue({ opts, close }) {
           ) : (
             <>
               <div className="ni-fields">
-                <textarea ref={prompt} className="ni-prompt" rows={1} placeholder={PLACEHOLDER[mode]} aria-label={PLACEHOLDER[mode]} value={text}
+                <Textarea bare autoSize ref={prompt} className="ni-prompt" rows={1} placeholder={PLACEHOLDER[mode]} aria-label={PLACEHOLDER[mode]} value={text}
                   onChange={e => setText(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} />
               </div>
@@ -223,8 +215,8 @@ function NewIssue({ opts, close }) {
       </div>
 
       {pop?.kind === 'team' && (
-        <ListMenu anchor={pop.el} onClose={shut} title="Select team"
-          rows={teams.filter(t => t.joined).map(t => ({ id: t.id, label: t.name, icon: <Icon name="isCTeam" />, checked: t.id === d.team,
+        <Menu anchor={pop.el} onClose={shut} search width={272} placeholder="Select team"
+          items={teams.filter(t => t.joined).map(t => ({ id: t.id, label: t.name, icon: 'isCTeam', radio: true, checked: t.id === d.team,
             onSelect: () => setD(o => ({ ...o, team: t.id, project: projects.find(p => p.id === o.project)?.team === t.id ? o.project : null })) }))} />
       )}
       {pop?.kind === 'status' && <StatusMenu anchor={pop.el} onClose={shut} value={d.status} onPick={v => set('status', v)} />}

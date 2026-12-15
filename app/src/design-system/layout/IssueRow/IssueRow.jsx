@@ -1,0 +1,53 @@
+import { forwardRef } from 'react'
+import { Avatar, AvatarStack, usePerson } from '../../components/data-display/Avatar/Avatar.jsx'
+import { Chip } from '../../components/data-display/Chip/Chip.jsx'
+import { PriorityIcon, priorityLabel } from '../../components/data-display/Priority/Priority.jsx'
+import { ProgressRing } from '../../components/data-display/ProgressRing/ProgressRing.jsx'
+import { StatusIcon, statusLabel } from '../../components/data-display/Status/Status.jsx'
+import { Inline } from '../../components/primitives/Stack/Stack.jsx'
+import { Icon } from '../../icons/Icon.jsx'
+import { Row } from '../Row/Row.jsx'
+import { Text } from '../../components/primitives/Text/Text.jsx'
+import './IssueRow.css'
+
+// Omit a property to hide it. Null represents an empty value, such as an unassigned issue.
+export const IssueRow = forwardRef(function IssueRow({
+  id, title, showId = true, priority, status, progress, draft, labels = [], project,
+  reviewers, assignee, due, onProperty, className = '', ...row
+}, ref) {
+  const person = usePerson(assignee)
+  const owner = typeof assignee === 'object' ? assignee : person
+  function property(key, label, value, classes, content) {
+    if (!onProperty) return <span className={classes} title={value || label}>{content}</span>
+    return (
+      <button type="button" className={classes} data-property={key} aria-description={['status', 'priority', 'assignee'].includes(key) ? value : undefined}
+        onClick={e => onProperty(key, e.currentTarget)}>
+        <span className="sr-only">{label} </span>{content}
+      </button>
+    )
+  }
+  const leading = <>
+    {priority !== undefined && property('priority', 'Priority', priorityLabel(priority), 'list-cell list-priority halo sq',
+      <PriorityIcon priority={priority} />)}
+    {showId && <Text variant="id" tone="muted" className="id issue-key">{id}</Text>}
+    {status !== undefined && property('status', 'Status', statusLabel(status), 'list-cell list-status halo',
+      <StatusIcon status={status} />)}
+  </>
+  const trailing = (
+    <Inline as="span" gap={1} className="issue-meta">
+      {progress && <ProgressRing {...progress} size="sm" pill />}
+      {draft && <Chip icon="draftDoc">Draft</Chip>}
+      {labels.length > 0 && property('labels', 'Labels', labels.map(l => l.name).join(', '), 'issue-tags',
+        labels.map(l => <Chip key={l.id ?? l.name} dot={l.color}>{l.name}</Chip>))}
+      {project && property('project', 'Project', project, 'issue-tags', <Chip icon="project">{project}</Chip>)}
+      {reviewers?.length > 0 && <AvatarStack ids={reviewers} size={16} />}
+      {assignee !== undefined && property('assignee', 'Assignee', owner?.name ?? assignee ?? 'Unassigned', 'list-cell issue-owner',
+        assignee ? <Avatar person={owner} id={assignee} size={18} />
+          : <span className="issue-unassigned"><Icon name="user" size={11} /></span>)}
+      {due !== undefined && property('due', 'Due date', due || 'No due date', 'list-cell issue-due',
+        <span className="date">{due}</span>)}
+    </Inline>
+  )
+  return <Row ref={ref} data-id={id} className={'issue-row ' + className} title={title} selectLabel={'Select ' + id}
+    leading={leading} trailing={trailing} {...row} />
+})

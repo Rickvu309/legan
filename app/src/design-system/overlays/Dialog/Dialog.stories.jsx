@@ -1,3 +1,4 @@
+import { Input } from '../../components/forms/Input/Input.jsx'
 import { expect, fn, userEvent, within, screen, waitFor } from 'storybook/test'
 import { Dialog } from './Dialog.jsx'
 import { openDialog } from '../OverlayHost/OverlayHost.jsx'
@@ -5,12 +6,13 @@ import { Button } from '../../components/actions/Button/Button.jsx'
 
 const open = onSave => openDialog(close => (
   <Dialog title="Save view" onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={() => { onSave(); close() }}>Save</Button></>}>
-    <div className="dialog-body"><input className="input" autoFocus placeholder="View name" /></div>
+    <div className="dialog-body"><Input autoFocus placeholder="View name" /></div>
   </Dialog>
 ))
 
 export default {
-  title: 'Overlays/Dialog',
+  title: 'Organisms/Overlays/Dialog',
+  id: 'overlays-dialog',
   component: Dialog,
   args: { onSave: fn() },
   render: args => <Button onClick={() => open(args.onSave)}>Open dialog</Button>,

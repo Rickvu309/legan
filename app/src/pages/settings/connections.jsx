@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useStore, update } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { Button, Icon, LeganLogo, Dialog, Menu, usePopover, openDialog, toast } from '../../design-system'
-import { Page, Section, Card, Row, Go, Val, Dot, logAudit } from './kit.jsx'
+import { Input, SettingsSection, SettingsCard, SettingsRow, Button, Icon, LeganLogo, Dialog, Menu, usePopover, openDialog, toast } from '../../design-system'
+import { Page, Go, Val, MetaGap, logAudit } from './kit.jsx'
 
 const ICONS = { gmail: 'mail', drive: 'docRow', calendar: 'calendar' }
 
@@ -62,42 +62,42 @@ export function Connections() {
     <Page title="Connections" sub="Services Legan can read from or send through. A person approves every send.">
       <label className="s-bigsearch">
         <Icon name="search16" />
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search connections" aria-label="Search connections" spellCheck={false} />
+        <Input bare value={q} onChange={e => setQ(e.target.value)} placeholder="Search connections" aria-label="Search connections" spellCheck={false} />
       </label>
 
       {attention && (
-        <Section title="Needs attention" style={{ marginTop: 28.6 }}>
-          <Card>
+        <SettingsSection className="s-section" title="Needs attention" style={{ marginTop: 28.6 }}>
+          <SettingsCard flush>
             <div className="s-alert">
               <Icon name="mail" />
               <div className="main">
                 <div className="t">Gmail needs sign-in<span className="mail">{gmail.account}</span></div>
-                <div className="s">CL-16 · Meeting summary saved. Nothing was sent.</div>
+                <div className="s">CL-16 meeting summary saved. Nothing was sent.</div>
               </div>
               <Button kind="primary" onClick={reconnectGmail}>Reconnect</Button>
             </div>
-          </Card>
-        </Section>
+          </SettingsCard>
+        </SettingsSection>
       )}
 
       {enabled.length > 0 && (
-        <Section title="Enabled">
+        <SettingsSection className="s-section" title="Enabled">
           <div className="s-pair" style={{ gridTemplateColumns: 'repeat(2, 1fr)', gap: 12 }}>
             {enabled.map(c => <EnabledCard key={c.id} c={c} />)}
           </div>
-        </Section>
+        </SettingsSection>
       )}
 
       {available.length > 0 && (
-        <Section title="Available" style={{ marginTop: 42.6 }}>
-          <Card>
+        <SettingsSection className="s-section" title="Available" style={{ marginTop: 42.6 }}>
+          <SettingsCard flush>
             {available.map(c => (
-              <Row key={c.id} label={c.name} help={c.description} onClick={() => connect(c)}>
+              <SettingsRow key={c.id} label={c.name} description={c.description} onClick={() => connect(c)}>
                 <Val>Connect</Val><Go />
-              </Row>
+              </SettingsRow>
             ))}
-          </Card>
-        </Section>
+          </SettingsCard>
+        </SettingsSection>
       )}
 
       {!attention && enabled.length === 0 && available.length === 0 && <div className="s-empty">No connections match “{q}”</div>}
@@ -125,8 +125,8 @@ export function Gmail() {
   const connected = g.status === 'connected'
   const needs = g.status === 'needs-signin'
   const status = connected
-    ? <><span className="s-live" />Connected as {g.account}{g.reconnectedAt && <><Dot />Reconnected {g.reconnectedAt}</>}</>
-    : needs ? <><span className="s-live off" />Needs sign-in<Dot />{g.account}</>
+    ? <><span className="s-live" />Connected as {g.account}{g.reconnectedAt && <><MetaGap />Reconnected {g.reconnectedAt}</>}</>
+    : needs ? <><span className="s-live off" />Needs sign-in<MetaGap />{g.account}</>
     : <><span className="s-live off" />Not connected</>
 
   return (
@@ -140,8 +140,8 @@ export function Gmail() {
       </div>
 
       {connected && g.draftRestored && (
-        <Section>
-          <Card>
+        <SettingsSection className="s-section">
+          <SettingsCard flush>
             <div className="s-restored">
               <div className="top">
                 <Icon name="statusDone" />
@@ -149,37 +149,37 @@ export function Gmail() {
               </div>
               <div className="item">
                 <span style={{ width: 24, display: 'inline-flex' }}><LeganLogo size={24} /></span>
-                <div className="m"><div className="a">Send the meeting summary</div><div className="b">Client work<Dot />CL-16<Dot />Ready for review</div></div>
+                <div className="m"><div className="a">Send the meeting summary</div><div className="b">Client work<MetaGap />CL-16<MetaGap />Ready for review</div></div>
                 <span className="ago">4m ago</span>
                 <Button kind="ghost" className="later" onClick={() => { setStatusLater(); toast('Draft stays in Reviews') }}>Later</Button>
                 <Button kind="primary" className="review" onClick={() => navigate('/review/CL-16')}>Review draft</Button>
               </div>
             </div>
-          </Card>
-        </Section>
+          </SettingsCard>
+        </SettingsSection>
       )}
 
-      <Section title="Mailbox permissions">
-        <Card>
-          <Row label="Read linked threads" help="Only threads linked to an issue"><Val>Allowed</Val></Row>
-          <Row label={`Send from ${g.account}`} help="You approve each message before it leaves"><Val>Approval required</Val></Row>
-          <Row label="Delete or archive mail" help="Legan never changes your mailbox"><Val>Blocked</Val></Row>
-        </Card>
-      </Section>
+      <SettingsSection className="s-section" title="Mailbox permissions">
+        <SettingsCard flush>
+          <SettingsRow label="Read linked threads" description="Only threads linked to an issue"><Val>Allowed</Val></SettingsRow>
+          <SettingsRow label={`Send from ${g.account}`} description="You approve each message before it leaves"><Val>Approval required</Val></SettingsRow>
+          <SettingsRow label="Delete or archive mail" description="Legan never changes your mailbox"><Val>Blocked</Val></SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
 
-      <Section title="Connection">
-        <Card>
+      <SettingsSection className="s-section" title="Connection">
+        <SettingsCard flush>
           {connected ? (
-            <Row label="Disconnect Gmail" help="Drafts stay saved. Sending pauses until you reconnect.">
+            <SettingsRow label="Disconnect Gmail" description="Drafts stay saved. Sending pauses until you reconnect.">
               <Button onClick={() => openDialog(close => <DisconnectGmail close={close} account={g.account} />)}>Disconnect</Button>
-            </Row>
+            </SettingsRow>
           ) : (
-            <Row label={needs ? 'Sign in to Gmail' : 'Connect Gmail'} help="Drafts stay saved while sending is paused.">
+            <SettingsRow label={needs ? 'Sign in to Gmail' : 'Connect Gmail'} description="Drafts stay saved while sending is paused.">
               <Button kind="primary" onClick={reconnectGmail}>{needs ? 'Reconnect' : 'Connect'}</Button>
-            </Row>
+            </SettingsRow>
           )}
-        </Card>
-      </Section>
+        </SettingsCard>
+      </SettingsSection>
     </Page>
   )
 }

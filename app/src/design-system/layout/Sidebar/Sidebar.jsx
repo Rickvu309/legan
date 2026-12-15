@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Icon } from '../../icons/Icon.jsx'
-import { Tooltip } from '../../overlays/Tooltip/Tooltip.jsx'
+import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
+import { useLayer } from '../../overlays/layers.js'
 import { useExit } from '../../overlays/exit.js'
 import { useHotkey } from '../../hooks/useHotkey.js'
 import './Sidebar.css'
@@ -10,37 +10,37 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, Math.round(v)))
 const load = (key, fallback) => { try { const v = localStorage.getItem(key); return v == null ? fallback : JSON.parse(v) } catch { return fallback } }
 const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)) } catch {} }
 
-// Shared sidebar state, so the panel header can offer the toggle while a sidebar is hidden.
-// One entry per mounted sidebar id: { hidden, peek }.
-let state = {}
-const listeners = new Set()
-const emit = () => listeners.forEach(l => l())
-const setEntry = (id, patch) => { state = { ...state, [id]: { ...state[id], ...patch } }; emit() }
-const subscribe = l => { listeners.add(l); return () => listeners.delete(l) }
-const hiddenId = () => Object.keys(state).find(id => state[id]?.mounted && state[id]?.hidden)
-
-// For the panel header: the hidden sidebar (if any) and how to bring it back.
-export function useHiddenSidebar() {
-  const id = useSyncExternalStore(subscribe, hiddenId)
-  return id ? { id, show: () => setEntry(id, { hidden: false, peek: false }), peek: on => setEntry(id, { peek: on }) } : null
-}
+export const SidebarContext = createContext(null)
 
 // A resizable, hideable sidebar column.
 // Drag the right edge to resize (180 to 360px); drag it past the minimum and let go to hide it.
 // Focus the edge for arrow keys; double-click resets the width; [ toggles. Width and hidden state persist per id.
 // While hidden, the panel header shows a toggle: hover it to peek at the sidebar, click it to dock it again.
-export function Sidebar({ id, label, children, initial = 244, min = 180, max = 360, className = '' }) {
+export function Sidebar(props) {
+  return <ResizableSidebar key={props.id} {...props} />
+}
+
+function ResizableSidebar({ id, label, children, initial = 244, min = 180, max = 360, className = '' }) {
   const wKey = 'legan.sidebar.' + id, hKey = wKey + '.hidden'
   const [width, setWidth] = useState(() => clamp(load(wKey, initial), min, max))
   const [dragging, setDragging] = useState(false)
   const [closing, setClosing] = useState(false)
   const start = useRef(null)
-  const entry = useSyncExternalStore(subscribe, () => state[id])
-  const hidden = !!entry?.hidden, peek = !!entry?.peek
-
-  useEffect(() => { setEntry(id, { mounted: true, hidden: load(hKey, false), peek: false }); return () => setEntry(id, { mounted: false, peek: false }) }, [id]) // eslint-disable-line
-  useEffect(() => { if (entry?.mounted) save(hKey, hidden) }, [hidden]) // eslint-disable-line
-  useHotkey('[', () => setEntry(id, { hidden: !hidden, peek: false }))
+  const { compact, hasRail, setControl } = useContext(SidebarContext) || {}
+  const [collapsed, setCollapsed] = useState(() => load(hKey, false))
+  const [peek, setPeek] = useState(false)
+  const hidden = !!setControl && (compact || collapsed)
+  const dock = value => {
+    setCollapsed(!value)
+    save(hKey, !value)
+    setPeek(false)
+  }
+  useLayoutEffect(() => {
+    if (!hidden) return
+    setControl({ show: () => compact ? setPeek(true) : dock(true), peek: setPeek })
+    return () => setControl(null)
+  }, [hidden, compact, setControl, hKey])
+  useHotkey('[', () => compact ? setPeek(value => !value) : dock(hidden), { enabled: !!setControl, inOverlay: peek })
 
   const setW = v => { const w = clamp(v, min, max); setWidth(w); save(wKey, w) }
   const down = e => {
@@ -62,7 +62,7 @@ export function Sidebar({ id, label, children, initial = 244, min = 180, max = 3
     start.current = null
     setDragging(false)
     // hidden by dragging: keep the width it had before the drag for when it comes back
-    if (closing) { setClosing(false); setWidth(before); setEntry(id, { hidden: true, peek: false }) }
+    if (closing) { setClosing(false); setWidth(before); dock(false) }
     else save(wKey, width)
   }
   const key = e => {
@@ -71,6 +71,11 @@ export function Sidebar({ id, label, children, initial = 244, min = 180, max = 3
     else if (e.key === 'End') { e.preventDefault(); setW(max) }
   }
 
+  const drawer = hidden && peek && (
+    <Peek width={width} label={label} className={className} compact={compact} hasRail={hasRail}
+      onClose={() => setPeek(false)}>{children}</Peek>
+  )
+  if (compact) return drawer
   return (
     <>
       {/* the content keeps its width while the column closes, so text never re-wraps mid-animation; it fades as the column shrinks */}
@@ -82,44 +87,40 @@ export function Sidebar({ id, label, children, initial = 244, min = 180, max = 3
           aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} tabIndex={0}
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={() => setW(initial)} onKeyDown={key} />
       )}
-      {hidden && peek && <Peek id={id} width={width} label={label} className={className}>{children}</Peek>}
+      {drawer}
     </>
   )
 }
 
 // The floating sidebar shown while hidden: slides in from the left over a dimmed page, and leaves the same way.
-function Peek({ id, width, label, className, children }) {
+function Peek({ width, label, className, compact, hasRail, onClose, children }) {
   const exit = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]], ['.side-peek', [{ transform: 'translateX(0)' }, { transform: 'translateX(-12px)' }]]], 160)
+  const ref = useRef(null)
+  useLayer(ref, { modal: compact, onDismiss: onClose })
   return createPortal(
-    <div ref={exit} className="side-peek-scrim" onMouseDown={() => setEntry(id, { peek: false })}>
-      <aside className={'side side-peek ' + className} style={{ width }} aria-label={label}
-        onMouseDown={e => e.stopPropagation()} onClick={e => { if (e.target.closest('a[href]')) setEntry(id, { peek: false }) }}
-        onMouseLeave={e => { if (!e.relatedTarget?.closest?.('.side-toggle')) setEntry(id, { peek: false }) }}>
-        <div className="side-peek-body">{children}</div>
+    <div ref={exit} className="side-peek-scrim" style={{ left: hasRail ? 'var(--rail-width)' : 0 }}
+      onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+      <aside ref={ref} className={'side side-peek ' + className} style={{ width }} aria-label={label}
+        role={compact ? 'dialog' : undefined} aria-modal={compact || undefined} tabIndex={-1}
+        onClick={e => { if (e.target.closest('a[href], .nav-item')) onClose() }}
+        onMouseLeave={e => { if (!compact && !e.relatedTarget?.closest?.('.side-toggle, .popover')) onClose() }}>
+        <div className="side-peek-body">
+          {compact && <IconButton className="side-close" size="sm" icon="close" label="Close navigation" onClick={onClose} />}
+          {children}
+        </div>
       </aside>
     </div>, document.body)
 }
 
-// The toggle that appears at the start of the panel header while a sidebar is hidden.
 export function SidebarToggle() {
-  const side = useHiddenSidebar()
+  const { control: side, compact } = useContext(SidebarContext) || {}
   const timer = useRef(0)
-  useEffect(() => () => clearTimeout(timer.current), [])
-  useEffect(() => {
-    if (!side) return
-    const esc = e => { if (e.key === 'Escape') side.peek(false) }
-    document.addEventListener('keydown', esc)
-    return () => document.removeEventListener('keydown', esc)
-  }, [side?.id]) // eslint-disable-line
+  useEffect(() => () => clearTimeout(timer.current), [side])
   if (!side) return null
   return (
-    <Tooltip label="Expand navigation sidebar" keys="[" align="start">
-      <button className="icon-btn sm side-toggle" aria-label="Expand navigation sidebar"
-        onMouseEnter={() => { clearTimeout(timer.current); timer.current = setTimeout(() => side.peek(true), 250) }}
-        onMouseLeave={e => { clearTimeout(timer.current); if (!e.relatedTarget?.closest?.('.side-peek')) side.peek(false) }}
-        onClick={() => { clearTimeout(timer.current); side.show() }}>
-        <Icon name="sidebar" />
-      </button>
-    </Tooltip>
+    <IconButton icon="sidebar" size="sm" className={compact ? 'side-toggle compact' : 'side-toggle'} label="Expand navigation sidebar" keys="[" align="start"
+        onMouseEnter={() => { if (compact) return; clearTimeout(timer.current); timer.current = setTimeout(() => side.peek(true), 250) }}
+        onMouseLeave={e => { if (compact) return; clearTimeout(timer.current); if (!e.relatedTarget?.closest?.('.side-peek')) side.peek(false) }}
+        onClick={() => { clearTimeout(timer.current); side.show() }} />
   )
 }

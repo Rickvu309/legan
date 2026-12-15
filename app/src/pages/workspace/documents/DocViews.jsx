@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Icon, IconButton, Menu, usePopover } from '../../../design-system'
+import { Input, Icon, IconButton, Menu, usePopover } from '../../../design-system'
 import { useStore } from '../../../lib/store.js'
 import { documentContent, paginate, paper, px, types, typeStyle } from './documentPages.js'
 import './DocViews.css'
@@ -160,7 +160,7 @@ function PageControls({ number, total, go, mode, scale, zoom }) {
     <div className="dl-controls" role="group" aria-label="Page controls">
       {total > 1 && <IconButton icon="arrowLeft" label="Previous page" disabled={number === 1} onClick={() => go(number - 1)} />}
       <form className="dl-count" onSubmit={submitPage}>
-        {total === 1 ? 1 : <input aria-label="Page number" inputMode="numeric" value={pageInput ?? number}
+        {total === 1 ? 1 : <Input bare aria-label="Page number" inputMode="numeric" value={pageInput ?? number}
           style={{ width: Math.max(2, String(total).length) + 'ch' }}
           onFocus={e => e.target.select()} onBlur={() => setPageInput(null)}
           onChange={e => setPageInput(e.target.value.replace(/[^0-9]/g, ''))}

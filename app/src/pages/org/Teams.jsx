@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Button, IconButton, Icon, Avatar, Tabs, StatusIcon, Kbd, GroupHead, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
+import { copyWithToast, DataTable, Button, IconButton, Icon, Avatar, Tabs, StatusIcon, Kbd, PrefixInput, Select, Menu, Field, Input, FormDialog, Text, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, patch, insert, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
-import { OrgEmpty, Stack, useMe, firstName, useAutoFocus, downloadCsv } from './common.jsx'
+import { OrgEmpty, Stack, useMe, firstName, downloadCsv } from './common.jsx'
 import { openInvite } from './Members.jsx'
 
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'team'
@@ -25,7 +25,7 @@ function MembershipPill({ team, me }) {
     <span onClick={e => e.stopPropagation()}>
       {team.joined ? (
         <>
-          <button ref={p.ref} className="ojoined" aria-label={`Membership in ${team.name}`} onClick={p.toggle}><Icon name="orgJoined" size={10} />Joined</button>
+          <button ref={p.ref} className="ojoined" aria-haspopup="menu" aria-expanded={p.open} aria-label={`Joined, membership in ${team.name}`} onClick={p.toggle}><Icon name="orgJoined" size={10} />Joined</button>
           {p.open && <Menu anchor={p.anchor} onClose={p.close} items={[{ id: 'leave', label: 'Leave team', icon: 'arrowLeft', danger: true, onSelect: () => setMembership(team, me, false) }]} />}
         </>
       ) : (
@@ -37,7 +37,6 @@ function MembershipPill({ team, me }) {
 
 /* ---------------- Teams list ---------------- */
 
-const GRID = '260px 1fr 110px 92px 82px 72px'
 const MEMBERSHIP = [
   { value: 'any', label: 'Active' },
   { value: 'joined', label: 'Joined' },
@@ -51,20 +50,32 @@ export function Teams() {
   const me = useMe()
   const [q, setQ] = useState('')
   const [member, setMember] = useState('any')
-  const [sort, setSort] = useState({ by: 'name', dir: 1 })
+  const [sort, setSort] = useState({ key: 'name', dir: 'asc' })
   const [closed, setClosed] = useState(false)
   const head = usePopover()
 
   const counts = useMemo(() => Object.fromEntries(teams.map(t => [t.id, issues.filter(i => i.team === t.id).length])), [teams, issues])
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
-    const val = x => ({ name: x.name, description: x.description || '', visibility: visibility(x), members: x.members.length, issues: counts[x.id], created: x.created || '' })[sort.by]
+    const val = x => ({ name: x.name, description: x.description || '', visibility: visibility(x), members: x.members.length, issues: counts[x.id], created: x.created || '' })[sort.key]
     return teams
       .filter(x => (member === 'any' || (member === 'joined') === !!x.joined) && (!t || x.name.toLowerCase().includes(t) || x.key.toLowerCase().includes(t)))
-      .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * sort.dir })
+      .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * (sort.dir === 'asc' ? 1 : -1) })
   }, [teams, q, member, sort, counts])
-  const cols = [['name', 'Name'], ['description', 'Description'], ['visibility', 'Visibility'], ['members', 'Members'], ['issues', 'Issues'], ['created', 'Created']]
-  const sortBy = key => setSort(s => s.by === key ? { by: key, dir: -s.dir } : { by: key, dir: 1 })
+  const columns = [
+    { key: 'name', label: 'Name', width: 312, render: team => (
+      <span className="who">
+        <Icon name={team.icon} style={{ color: 'var(--muted)' }} />
+        <span className="name">{team.name}</span><span className="key">{team.key}</span>
+        <MembershipPill team={team} me={me} />
+      </span>
+    ) },
+    { key: 'description', label: 'Description', render: team => <span className="muted">{team.description}</span> },
+    { key: 'visibility', label: 'Visibility', width: 110, render: visibility },
+    { key: 'members', label: 'Members', width: 92, render: team => team.members.length },
+    { key: 'issues', label: 'Issues', width: 82, render: team => counts[team.id] || '-' },
+    { key: 'created', label: 'Created', width: 84, render: team => team.created || '-' },
+  ].map(column => ({ ...column, sortable: true }))
   const exportCsv = () => {
     downloadCsv('teams.csv', ['Name', 'Identifier', 'Description', 'Visibility', 'Members', 'Issues', 'Created'],
       shown.map(t => [t.name, t.key, t.description, visibility(t), t.members.length, counts[t.id], t.created || '']))
@@ -88,31 +99,10 @@ export function Teams() {
           <Button size="md" onClick={exportCsv}>Export CSV</Button>
           <Button size="md" kind="primary" onClick={openNewTeam}>Create team</Button>
         </div>
-        <div role="table" aria-label="Teams">
-          <div className="otbl-head omem-head" role="row" style={{ gridTemplateColumns: GRID }}>
-            {cols.map(([k, l]) => (
-              <button key={k} onClick={() => sortBy(k)} aria-label={`Sort by ${l}`}>
-                {l}{sort.by === k && <Icon name="arrowRight" size={10} style={{ transform: sort.dir === 1 ? 'rotate(90deg)' : 'rotate(-90deg)' }} />}
-              </button>
-            ))}
-          </div>
-          {shown.length > 0 && <GroupHead className="omem-gh" label={MEMBERSHIP.find(m => m.value === member).label} count={shown.length} open={!closed} onToggle={() => setClosed(c => !c)} />}
-          {!closed && shown.map(t => (
-            <div key={t.id} className="otbl-row omem-row team" role="row" tabIndex={0} style={{ gridTemplateColumns: GRID }} onClick={() => navigate('/team/' + t.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/team/' + t.id) }}>
-              <span className="cell who">
-                <Icon name={t.icon} style={{ color: 'var(--muted)' }} />
-                <span className="name">{t.name}</span><span className="key">{t.key}</span>
-                <MembershipPill team={t} me={me} />
-              </span>
-              <span className="cell muted">{t.description}</span>
-              <span className="cell">{visibility(t)}</span>
-              <span className="cell">{t.members.length}</span>
-              <span className="cell">{counts[t.id] || '-'}</span>
-              <span className="cell">{t.created || '-'}</span>
-            </div>
-          ))}
-          {shown.length === 0 && <div style={{ padding: '32px 52px', fontSize: 13, color: 'var(--muted)' }}>No teams match.</div>}
-        </div>
+        <DataTable stackOnNarrow label="Teams" className="org-table" minWidth={842} columns={columns} sort={sort} onSort={setSort}
+          groups={[{ id: member, label: MEMBERSHIP.find(m => m.value === member).label, rows: shown,
+            open: !closed, onToggle: () => setClosed(c => !c) }]}
+          onRowClick={team => navigate('/team/' + team.id)} empty="No teams match." />
       </div>
     </Panel>
   )
@@ -121,7 +111,6 @@ export function Teams() {
 /* ---------------- New team ---------------- */
 
 function NewTeam({ close }) {
-  const focus = useAutoFocus()
   const teams = useStore(s => s.teams)
   const people = useStore(s => s.people)
   const workspace = useStore(s => s.workspace)
@@ -133,7 +122,6 @@ function NewTeam({ close }) {
   const [access, setAccess] = useState('open')
   const [leadId, setLeadId] = useState(me.id)
   const [errors, setErrors] = useState({})
-  const leadMenu = usePopover()
   const lead = people.find(p => p.id === leadId)
 
   const onName = v => { setName(v); if (!keyTouched) setKey(autoKey(v)); setErrors(e => ({ ...e, name: null, key: null })) }
@@ -157,51 +145,36 @@ function NewTeam({ close }) {
     toast(`Created ${name.trim()}`, { action: 'Open', onAction: () => navigate('/team/' + id) })
   }
   return (
-    <Dialog onClose={close} width={516} top={165} label="New team">
-      <form className="odialog" onSubmit={ev => { ev.preventDefault(); create() }} style={{ padding: '24px 24px 0' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 24 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-.005em' }}>New team</h2>
-          <button type="button" className="icon-btn sm" aria-label="Close" onClick={close}><Icon name="close" /></button>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '300px 152px', columnGap: 16, marginTop: 20 }}>
-          <div>
-            <label className="olabel" htmlFor="team-name">Team name</label>
-            <input id="team-name" ref={focus} className={'ofield' + (errors.name ? ' err' : '')} value={name} onChange={e => onName(e.target.value)} />
-          </div>
-          <div>
-            <label className="olabel" htmlFor="team-key">Identifier</label>
-            <input id="team-key" className={'ofield' + (errors.key ? ' err' : '')} value={key} onChange={e => { setKeyTouched(true); setKey(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5)); setErrors(x => ({ ...x, key: null })) }} />
-          </div>
-          {(errors.name || errors.key) && <><div className="operr" style={{ marginTop: 0 }}>{errors.name}</div><div className="operr" style={{ marginTop: 0 }}>{errors.key}</div></>}
-        </div>
-        <label className="olabel" htmlFor="team-desc" style={{ marginTop: 22 }}>Description</label>
-        <input id="team-desc" className="ofield" value={desc} onChange={e => setDesc(e.target.value)} />
-
-        <div className="olabel" style={{ marginTop: 22 }}>Who can join</div>
-        <div style={{ margin: '0 -8px' }}>
-          {[['open', 'members', `Anyone in ${workspace.name}`], ['invite', 'shield', 'Invite only']].map(([k, icon, label]) => (
-            <button type="button" key={k} onClick={() => setAccess(k)} aria-pressed={access === k}
-              style={{ display: 'flex', alignItems: 'center', gap: 14, width: '100%', height: 35, padding: '0 16px 0 9px', borderRadius: 8, fontSize: 13, fontWeight: 500, color: 'var(--body)', background: access === k ? 'var(--selected)' : 'transparent' }}>
-              <Icon name={icon} style={{ color: 'var(--muted)', width: 14 }} />{label}
-              {access === k && <Icon name="checkSel" style={{ marginLeft: 'auto', color: 'var(--heading)' }} />}
-            </button>
-          ))}
-        </div>
-
-        <div className="olabel" style={{ marginTop: 16 }}>Team lead</div>
-        <button type="button" ref={leadMenu.ref} className="oselect" style={{ width: 240, borderRadius: 8 }} onClick={leadMenu.toggle}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Avatar person={lead} size={18} />{lead?.name}</span><Icon name="selectCaret" />
-        </button>
-        {leadMenu.open && <Menu anchor={leadMenu.anchor} onClose={leadMenu.close} width={240} items={people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: p.id === leadId, onSelect: () => setLeadId(p.id) }))} />}
-        <p style={{ fontSize: 12, fontWeight: 500, color: 'var(--muted)', marginTop: 22, paddingBottom: 20 }}>
-          {leadId === me.id ? 'You join when you create the team.' : `You and ${firstName(lead)} join when you create the team.`}
-        </p>
-      </form>
-      <div style={{ borderTop: '.5px solid var(--rule)', padding: '16px 24px 18px', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-        <Button kind="ghost" onClick={close}>Cancel</Button>
-        <Button kind="primary" onClick={create}>Create team</Button>
+    <FormDialog title="New team" onClose={close} width={516} top={165} submitLabel="Create team" onSubmit={create}>
+      <div className="org-team-fields">
+        <Field label="Team name" error={errors.name} required>
+          <Input id="team-name" autoFocus value={name} onChange={e => onName(e.target.value)} />
+        </Field>
+        <Field label="Identifier" error={errors.key} required>
+          <Input id="team-key" value={key} maxLength={5} onChange={e => {
+            setKeyTouched(true)
+            setKey(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+            setErrors(x => ({ ...x, key: null }))
+          }} />
+        </Field>
       </div>
-    </Dialog>
+      <Field label="Description">
+        <Input id="team-desc" value={desc} onChange={e => setDesc(e.target.value)} />
+      </Field>
+      <div role="group" aria-label="Who can join">
+        <Text size="xs" tone="heading">Who can join</Text>
+        {[['open', 'members', `Anyone in ${workspace.name}`], ['invite', 'shield', 'Invite only']].map(([k, icon, label]) => (
+          <button type="button" key={k} onClick={() => setAccess(k)} aria-pressed={access === k} className="org-access">
+            <Icon name={icon} />{label}
+            {access === k && <Icon name="checkSel" style={{ marginLeft: 'auto' }} />}
+          </button>
+        ))}
+      </div>
+      <Field label="Team lead" description={leadId === me.id ? 'You join when you create the team.' : `You and ${firstName(lead)} join when you create the team.`}>
+        <Select variant="field" style={{ width: 240 }} width={240} value={leadId} onChange={setLeadId}
+          options={people.map(p => ({ value: p.id, label: p.name, iconNode: <Avatar person={p} size={18} /> }))} />
+      </Field>
+    </FormDialog>
   )
 }
 export const openNewTeam = () => openDialog(c => <NewTeam close={c} />)
@@ -245,7 +218,7 @@ export function TeamHome({ params, query }) {
   const nothing = feed.length === 0 && upcoming.length === 0 && pinned.length === 0 && tprojects.length === 0
   const setTab = t => navigate(`/team/${team.id}${t === 'overview' ? '' : '?tab=' + t}`, { replace: true })
   const togglePin = () => { patch('teams', team.id, { pinned: !team.pinned }); toast(team.pinned ? 'Removed from sidebar' : 'Pinned to sidebar') }
-  const copy = () => { try { navigator.clipboard?.writeText(location.origin + '/#/team/' + team.id) } catch { /* clipboard unavailable */ } toast('Link copied') }
+  const copy = () => copyWithToast(location.origin + '/#/team/' + team.id, 'Link copied')
 
   return (
     <Panel
@@ -285,8 +258,8 @@ export function TeamHome({ params, query }) {
               { separator: true },
               { id: 'invite', label: 'Invite people', icon: 'plus', onSelect: openInvite },
             ]} />}
-            {lead && <><span>·</span><span>Lead {lead.name}</span></>}
-            <span>·</span><span>{team.key}</span>
+            {lead && <span>Lead {lead.name}</span>}
+            <span>{team.key}</span>
           </div>
         </div>
 
@@ -310,7 +283,7 @@ export function TeamHome({ params, query }) {
                     <Avatar id={a.who} size={24} />
                     <span style={{ minWidth: 0, flex: 1 }}>
                       <div className="tt">{name}{a.text}</div>
-                      <div className="ss">{[a.sub, a.sub2, a.ref].filter(Boolean).join('  ·  ')}</div>
+                      <div className="ss">{[a.sub, a.sub2, a.ref].filter(Boolean).join(', ')}</div>
                     </span>
                     <span className="tm">{a.time}</span>
                   </a>
@@ -323,7 +296,7 @@ export function TeamHome({ params, query }) {
               {upcoming.map(i => (
                 <a key={i.id} className="ocoming" href={'#/issue/' + i.id}>
                   <StatusIcon status={i.status} />
-                  <span style={{ flex: 1, minWidth: 0 }}><div className="tt">{i.title}</div><div className="ss">{i.id}  ·  {i.due}</div></span>
+                  <span style={{ flex: 1, minWidth: 0 }}><div className="tt">{i.title}</div><div className="ss">{i.id}, due {i.due}</div></span>
                   {i.assignee && <Avatar id={i.assignee} size={18} />}
                 </a>
               ))}
@@ -333,7 +306,7 @@ export function TeamHome({ params, query }) {
               {pinned.map(d => (
                 <a key={d.id} className="ocoming" href={'#/document/' + d.id} style={{ paddingBottom: 4 }}>
                   <Icon name="docRow" style={{ color: 'var(--muted)', marginTop: 1 }} />
-                  <span><div className="tt">{d.title}</div><div className="ss">{d.revision ? `Revision ${d.revision}  ·  ${d.updated}` : `Updated ${d.updated}`}</div></span>
+                  <span><div className="tt">{d.title}</div><div className="ss">{d.revision ? `Revision ${d.revision}, ${d.updated}` : `Updated ${d.updated}`}</div></span>
                 </a>
               ))}
               {tprojects.length > 0 && <>
@@ -341,7 +314,7 @@ export function TeamHome({ params, query }) {
                 {tprojects.map(p => (
                   <a key={p.id} className="ocoming" href={'#/project/' + p.id} style={{ paddingBottom: 4 }}>
                     <Icon name="project" style={{ color: 'var(--muted)', marginTop: 1 }} />
-                    <span style={{ flex: 1 }}><div className="tt">{p.name}</div><div className="ss">{p.health}  ·  {p.progress}%{p.target ? `  ·  Target ${p.target}` : ''}</div></span>
+                    <span style={{ flex: 1 }}><div className="tt">{p.name}</div><div className="ss">{p.health}, {p.progress}%{p.target ? `, target ${p.target}` : ''}</div></span>
                   </a>
                 ))}
               </>}

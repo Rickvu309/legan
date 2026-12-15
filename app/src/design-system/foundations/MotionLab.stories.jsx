@@ -4,7 +4,7 @@ import { MotionLab, CurveRacers, DurationScale, KeyframeCards, LinearTechniques,
 export default {
   title: 'Foundations/Motion lab',
   component: MotionLab,
-  parameters: { layout: 'padded', docs: { description: { component: 'Linear\'s motion system to play with: seven easing curves, six durations, the keyframe patterns and the keyboard-instant rule. Curves are literal values until tokens.css carries them.' } } },
+  parameters: { layout: 'padded', docs: { description: { component: 'Compare easing curves and durations from the current theme. Try the same interaction with a pointer and keyboard.' } } },
 }
 
 export const Playground = {
@@ -12,7 +12,7 @@ export const Playground = {
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Play all' }))
     await waitFor(() => expect(c.getByRole('button', { name: 'Play all' })).toHaveAttribute('data-done'))
-    const pop = c.getByRole('button', { name: 'Replay Pop' })
+    const pop = c.getByRole('button', { name: /^Replay Pop\b/ })
     await userEvent.click(pop)
     await expect(pop).toHaveAttribute('data-plays', '1')
   },
@@ -33,7 +33,7 @@ export const Keyframes = {
   render: () => <KeyframeCards />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const flash = c.getByRole('button', { name: 'Replay Highlight flash' })
+    const flash = c.getByRole('button', { name: /^Replay Highlight flash\b/ })
     await userEvent.click(flash)
     await userEvent.click(flash)
     await expect(flash).toHaveAttribute('data-plays', '2')

@@ -1,46 +1,97 @@
-import { useMemo, useState } from 'react'
-import { expect, fn, userEvent, within } from 'storybook/test'
-import { DataTable } from './DataTable.jsx'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { useArgs } from 'storybook/preview-api'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
+import { DataTable, ColumnHeader } from './DataTable.jsx'
 import { Icon } from '../../icons/Icon.jsx'
-import { Avatar } from '../../components/data-display/Avatar/Avatar.jsx'
-import { PriorityIcon } from '../../components/data-display/Priority/Priority.jsx'
+import { Avatar, usePerson } from '../../components/data-display/Avatar/Avatar.jsx'
+import { HealthBadge, HEALTH_STATES, healthLabel } from '../../components/data-display/HealthBadge/HealthBadge.jsx'
+import { PriorityIcon, priorityLabel } from '../../components/data-display/Priority/Priority.jsx'
 import { EmptyState } from '../../components/feedback/EmptyState/EmptyState.jsx'
+import { Button } from '../../components/actions/Button/Button.jsx'
 
+// Progress is the share of done issues, so every value matches its issue count.
 const PROJECTS = [
-  { id: 'q1-launch', name: 'Q1 launch', health: 'On track', priority: 'high', lead: 'ln', target: 'Jan 15', targetSort: 15, issues: 8, progress: 25 },
-  { id: 'q1-webinar', name: 'Q1 webinar', health: 'On track', priority: 'medium', lead: 'hp', target: 'Jan 19', targetSort: 19, issues: 4, progress: 50 },
-  { id: 'brand-voice', name: 'Brand voice refresh', health: 'On track', priority: 'low', lead: 'ln', target: 'Mar 2', targetSort: 61, issues: 8, progress: 75 },
-  { id: 'invoices', name: 'Invoice follow-ups', health: 'At risk', priority: 'high', lead: 'hp', target: 'Jan 31', targetSort: 31, issues: 4, progress: 25 },
-  { id: 'onboarding', name: 'Client onboarding guide', health: 'No updates', priority: 'none', lead: 'tn', target: 'Feb 14', targetSort: 45, issues: 3, progress: 0 },
+  { id: 'q1-launch', name: 'Q1 launch', health: 'on-track', priority: 'high', lead: 'ln', target: 'Jan 15', targetSort: 15, issues: 8, done: 2 },
+  { id: 'q1-webinar', name: 'Q1 webinar', health: 'on-track', priority: 'medium', lead: 'hp', target: 'Jan 19', targetSort: 19, issues: 4, done: 2 },
+  { id: 'brand-voice', name: 'Brand voice refresh', health: 'on-track', priority: 'low', lead: 'ln', target: 'Mar 2', targetSort: 61, issues: 8, done: 6 },
+  { id: 'invoices', name: 'Invoice follow-ups', health: 'at-risk', priority: 'high', lead: 'hp', target: 'Jan 31', targetSort: 31, issues: 4, done: 1 },
+  { id: 'onboarding', name: 'Client onboarding guide', health: 'no-updates', priority: 'none', lead: 'tn', target: 'Feb 14', targetSort: 45, issues: 3, done: 0 },
 ]
-const HEALTH_COLOR = { 'On track': 'var(--review)', 'At risk': 'var(--pending)' }
-const cell = { display: 'inline-flex', alignItems: 'center', gap: 8, verticalAlign: 'middle' }
+const progressOf = p => Math.round(p.done / p.issues * 100)
+const cell = { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', verticalAlign: 'middle' }
+
+function Lead({ id }) {
+  const person = usePerson(id)
+  return <span style={cell}><Avatar id={id} size={18} /><span className="sr-only">{person?.name}</span></span>
+}
 
 const COLUMNS = [
-  { key: 'name', label: 'Name', sortable: true, render: p => <span style={cell}><Icon name="project" color="var(--pending)" /><span style={{ fontWeight: 500 }}>{p.name}</span></span> },
-  { key: 'health', label: 'Health', width: 136, render: p => <span style={{ ...cell, color: 'var(--muted)' }}><span style={{ width: 10, height: 10, borderRadius: '50%', boxSizing: 'border-box', ...(HEALTH_COLOR[p.health] ? { background: HEALTH_COLOR[p.health] } : { border: '1px dashed var(--status)' }) }} />{p.health}</span> },
-  { key: 'priority', label: 'Priority', width: 88, sortable: true, render: p => <span style={{ ...cell, color: 'var(--muted)' }} aria-label={'Priority ' + p.priority}><PriorityIcon priority={p.priority} /></span> },
-  { key: 'lead', label: 'Lead', width: 64, render: p => <span style={cell}><Avatar id={p.lead} size={18} /></span> },
+  { key: 'name', label: 'Name', sortable: true, render: p => <span style={cell}><Icon name="project" color="var(--pending)" /><span style={{ fontWeight: 'var(--weight-medium)' }}>{p.name}</span></span> },
+  { key: 'health', label: 'Health', width: 136, render: p => <HealthBadge health={p.health} dotSize={10} /> },
+  { key: 'priority', label: 'Priority', width: 88, sortable: true, render: p => <span style={{ ...cell, color: 'var(--muted)' }} role="img" aria-label={'Priority: ' + priorityLabel(p.priority)}><PriorityIcon priority={p.priority} /></span> },
+  { key: 'lead', label: 'Lead', width: 64, render: p => <Lead id={p.lead} /> },
   { key: 'target', label: 'Target date', width: 104, sortable: true, render: p => <span style={{ color: 'var(--muted)' }}>{p.target}</span> },
   { key: 'issues', label: 'Issues', width: 72, align: 'right', sortable: true },
-  { key: 'progress', label: 'Status', width: 96, align: 'right', sortable: true, render: p => <span style={{ color: 'var(--muted)' }}>{p.progress}%</span> },
+  { key: 'progress', label: 'Progress', width: 96, align: 'right', sortable: true, render: p => <span style={{ color: 'var(--muted)' }}>{progressOf(p)}%</span> },
 ]
 const PRIORITY_RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 }
-const sortValue = (row, key) => key === 'priority' ? PRIORITY_RANK[row.priority] : key === 'target' ? row.targetSort : row[key]
+const sortValue = (row, key) => key === 'priority' ? PRIORITY_RANK[row.priority] : key === 'target' ? row.targetSort
+  : key === 'progress' ? progressOf(row) : key === 'name' ? row.name.toLowerCase() : row[key]
 function sortRows(rows, sort) {
-  if (!sort) return rows
-  const dir = sort.dir === 'asc' ? 1 : -1
-  return [...rows].sort((a, b) => { const x = sortValue(a, sort.key), y = sortValue(b, sort.key); return (x < y ? -1 : x > y ? 1 : 0) * dir })
+  if (!sort?.key) return rows
+  const dir = sort.dir === 'desc' ? -1 : 1
+  return [...rows].sort((a, b) => {
+    const x = sortValue(a, sort.key), y = sortValue(b, sort.key)
+    return ((x < y ? -1 : x > y ? 1 : 0) * dir) || a.name.localeCompare(b.name)
+  })
+}
+
+// Row actions change the record, so the result shows in the table, its groups and their counts.
+const healthActions = (row, setHealth) => [
+  { header: 'Health' },
+  ...HEALTH_STATES.map(h => ({ id: h.id, label: 'Mark ' + h.label.toLowerCase(), radio: true, checked: row.health === h.id, onSelect: () => setHealth(row, h.id) })),
+]
+
+// Records, sort, selection and health live in the story, as they would in a page.
+function useProjects(args, initialSort = null) {
+  const [projects, setProjects] = useState(PROJECTS)
+  const [sort, setSort] = useState(initialSort)
+  const [selected, setSelected] = useState(args.selectedIds || [])
+  const [moved, setMoved] = useState(null)
+  return {
+    projects, setProjects, sort, selected, moved,
+    rows: sortRows(projects, sort),
+    onSort: next => { setSort(next); args.onSort?.(next) },
+    onRowClick: (row, event) => { setSelected(s => s.includes(row.id) ? s.filter(x => x !== row.id) : [...s, row.id]); args.onRowClick?.(row, event) },
+    setHealth: (row, health) => { setProjects(list => list.map(p => p.id === row.id ? { ...p, health } : p)); setMoved({ name: row.name }) },
+  }
+}
+
+// A row that moves to another group remounts. Put keyboard focus back on it.
+function useRefocus(box, moved) {
+  useLayoutEffect(() => {
+    if (!moved) return
+    const row = [...box.current.querySelectorAll('tr.dtable-row')].find(tr => tr.textContent.includes(moved.name))
+    row?.focus({ preventScroll: true })
+  }, [box, moved])
 }
 
 export default {
-  title: 'Layout/DataTable',
+  title: 'Organisms/Layout/Data table',
+  id: 'layout-datatable',
   component: DataTable,
-  args: { columns: COLUMNS, rows: PROJECTS, rowKey: 'id', onRowClick: fn(), onSort: fn() },
+  subcomponents: { ColumnHeader },
+  args: { label: 'Projects', columns: COLUMNS, rows: PROJECTS, rowKey: 'id', stackOnNarrow: true, onRowClick: fn(), onSort: fn() },
   argTypes: {
+    label: { control: 'text', description: 'Accessible name for the table.' },
+    minWidth: { control: 'number', description: 'Minimum table width. Smaller containers scroll horizontally.' },
+    groups: { control: false, description: 'Sections supply id, label, rows and optional open, onToggle and actions. Set keepEmpty to retain a new group before it has records.' },
+    stackOnNarrow: { control: 'boolean', description: 'Below 600px, show each record with its column labels and a reachable action menu.' },
+    showActions: { control: 'boolean', description: 'Also reveal the row menu on hover and keyboard focus.' },
+    rowActions: { control: false, description: 'Returns menu items for a record. Open with a right-click, Shift+F10 or the touch button.' },
     columns: { control: false, description: 'Column specs: { key, label, width, align: left | right, sortable, render(row, index) }.' },
     rows: { control: false, description: 'Rows in display order; the table does not sort them.' },
-    rowKey: { control: 'text', description: 'Field (or function) giving each row a stable key and selection id. Default "id".' },
+    rowKey: { control: false, description: 'Field (or function) giving each row a stable key and selection id. Default "id".' },
     sort: { control: 'object', description: 'Current sort { key, dir: asc | desc }; shows the direction caret on that header.' },
     onSort: { description: 'Called with the next { key, dir } when a sortable header is clicked.' },
     onRowClick: { description: 'Makes rows pressable (click or Enter); called with (row, event).' },
@@ -48,38 +99,55 @@ export default {
     empty: { control: 'text', description: 'Shown in one full-width row when there are no rows.' },
     className: { table: { disable: true } },
   },
-  parameters: { layout: 'fullscreen', docs: { description: { component: 'A borderless table for Projects and Documents: caption-colored headers that sort on click, 44px rows with the Row hover overlay and the Selected tint.' } } },
-  decorators: [Story => <div style={{ padding: '8px 0', background: 'var(--panel)', minHeight: 360 }}><Story /></div>],
+  parameters: { layout: 'fullscreen', docs: { description: { component: 'A table for records that share columns, such as projects in Workspace and Settings. The page sorts the rows and owns selection and actions. Try it: sort by a header, select rows with a click or Enter, and right-click a row (or press Shift+F10) to change its health. Use ColumnHeader alone for custom layouts such as expandable document lists.' } } },
+  decorators: [Story => <div style={{ padding: 'var(--space-2) 0', background: 'var(--panel)', minHeight: 360 }}><Story /></div>],
 }
 
-export const Playground = {}
+// Sort, selection and the row menu all work. Sort and Selected ids stay in sync with Controls.
+export const Playground = {
+  args: { sort: { key: 'name', dir: 'asc' }, selectedIds: [] },
+  argTypes: { empty: { table: { disable: true } } },
+  render: function PlaygroundTable(args) {
+    const [, updateArgs] = useArgs()
+    const [projects, setProjects] = useState(PROJECTS)
+    const ids = [].concat(args.selectedIds || [])
+    return (
+      <DataTable {...args} rows={sortRows(projects, args.sort)} selectedIds={ids}
+        onSort={next => { updateArgs({ sort: next }); args.onSort(next) }}
+        onRowClick={(row, event) => { updateArgs({ selectedIds: ids.includes(row.id) ? ids.filter(x => x !== row.id) : [...ids, row.id] }); args.onRowClick(row, event) }}
+        rowActions={row => healthActions(row, (r, health) => setProjects(list => list.map(p => p.id === r.id ? { ...p, health } : p)))} />
+    )
+  },
+}
 
 export const Sortable = {
   args: { onRowClick: undefined },
   render: function Render(args) {
     const [sort, setSort] = useState({ key: 'name', dir: 'asc' })
-    const rows = useMemo(() => sortRows(args.rows, sort), [args.rows, sort])
-    return <DataTable {...args} rows={rows} sort={sort} onSort={s => { setSort(s); args.onSort(s) }} />
+    return <DataTable {...args} rows={sortRows(args.rows, sort)} sort={sort} onSort={s => { setSort(s); args.onSort(s) }} />
   },
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
-    const firstName = () => within(c.getAllByRole('row')[1]).getAllByRole('cell')[0].textContent.trim()
-    await expect(firstName()).toBe('Brand voice refresh')
+    const names = () => c.getAllByRole('row').slice(1).map(r => within(r).getAllByRole('cell')[0].textContent.trim())
+    await expect(names()[0]).toBe('Brand voice refresh')
     await userEvent.click(c.getByRole('button', { name: 'Issues' }))
     await expect(args.onSort).toHaveBeenLastCalledWith({ key: 'issues', dir: 'asc' })
     await expect(c.getByRole('columnheader', { name: 'Issues' })).toHaveAttribute('aria-sort', 'ascending')
-    await expect(firstName()).toBe('Client onboarding guide')
+    await expect(names()[0]).toBe('Client onboarding guide')
     await userEvent.click(c.getByRole('button', { name: 'Issues' }))
     await expect(args.onSort).toHaveBeenLastCalledWith({ key: 'issues', dir: 'desc' })
     await expect(c.getByRole('columnheader', { name: 'Issues' })).toHaveAttribute('aria-sort', 'descending')
+    await expect(names().slice(0, 2)).toEqual(['Brand voice refresh', 'Q1 launch'])
+    c.getByRole('button', { name: 'Progress' }).focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(names()).toEqual(['Client onboarding guide', 'Invoice follow-ups', 'Q1 launch', 'Q1 webinar', 'Brand voice refresh'])
   },
 }
 
 export const Selectable = {
   render: function Render(args) {
-    const [ids, setIds] = useState(['q1-webinar'])
-    const toggle = row => { setIds(s => s.includes(row.id) ? s.filter(x => x !== row.id) : [...s, row.id]); args.onRowClick(row) }
-    return <DataTable {...args} selectedIds={ids} onRowClick={toggle} />
+    const table = useProjects({ ...args, selectedIds: ['q1-webinar'] })
+    return <DataTable {...args} rows={table.rows} selectedIds={table.selected} onRowClick={table.onRowClick} />
   },
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
@@ -89,9 +157,88 @@ export const Selectable = {
     await expect(row).toHaveAttribute('data-selected', 'true')
     await userEvent.click(row)
     await expect(row).not.toHaveAttribute('data-selected')
+    const webinar = c.getByRole('row', { name: /Q1 webinar/ })
+    webinar.focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(webinar).not.toHaveAttribute('data-selected')
   },
 }
 
 export const Empty = {
-  args: { rows: [], empty: <EmptyState icon="projects" title="No projects" text="Projects you create show up here." /> },
+  args: { rows: [], onRowClick: undefined, onSort: undefined },
+  render: function EmptyTable(args) {
+    const [rows, setRows] = useState(args.rows)
+    const empty = <EmptyState icon="projects" title="No projects" text="Projects you create show up here.">
+      <Button kind="primary" icon="plus" onClick={() => setRows(PROJECTS.slice(0, 1))}>Add Q1 launch</Button>
+    </EmptyState>
+    return <DataTable {...args} rows={rows} empty={empty} />
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getByText('No projects')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Add Q1 launch' }))
+    await expect(c.getByRole('row', { name: /Q1 launch/ })).toBeVisible()
+  },
+}
+
+export const Grouped = {
+  render: function Render(args) {
+    const box = useRef(null)
+    const table = useProjects(args)
+    const [closed, setClosed] = useState([])
+    useRefocus(box, table.moved)
+    const groups = HEALTH_STATES.map(h => ({
+      id: h.id, label: h.label, rows: table.rows.filter(p => p.health === h.id), open: !closed.includes(h.id),
+      onToggle: () => setClosed(c => c.includes(h.id) ? c.filter(x => x !== h.id) : [...c, h.id]),
+    }))
+    return <div ref={box}><DataTable {...args} groups={groups} selectedIds={table.selected} onRowClick={table.onRowClick}
+      rowActions={row => healthActions(row, table.setHealth)} /></div>
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const group = name => c.getByRole('button', { name: new RegExp('^' + name) })
+    await expect(group('On track')).toHaveTextContent('3')
+    await expect(c.queryByRole('button', { name: /^Off track/ })).toBeNull()
+    await userEvent.click(group('On track'))
+    await expect(group('On track')).toHaveAttribute('aria-expanded', 'false')
+    await expect(c.queryByRole('row', { name: /Q1 launch/ })).toBeNull()
+    await userEvent.click(group('On track'))
+    const row = c.getByRole('row', { name: /Q1 launch/ })
+    row.focus()
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'Mark at risk' })).toBeVisible())
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Mark at risk' }))
+    await expect(group('On track')).toHaveTextContent('2')
+    await expect(group('At risk')).toHaveTextContent('2')
+    const atRisk = c.getByRole('rowgroup', { name: 'At risk' })
+    await waitFor(() => expect(within(atRisk).getByRole('row', { name: /Q1 launch/ })).toHaveFocus())
+    await expect(within(within(atRisk).getByRole('row', { name: /Q1 launch/ })).getByText('At risk')).toBeInTheDocument()
+  },
+}
+
+export const Narrow = {
+  args: { stackOnNarrow: true, minWidth: 870, showActions: true },
+  render: function NarrowTable(args) {
+    const table = useProjects(args)
+    return (
+      <div style={{ maxWidth: 320 }}>
+        <DataTable {...args} rows={table.rows} sort={table.sort} onSort={table.onSort} selectedIds={table.selected} onRowClick={table.onRowClick}
+          rowActions={row => healthActions(row, table.setHealth)} />
+      </div>
+    )
+  },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const table = c.getByRole('table', { name: 'Projects' })
+    await expect(table.parentElement.scrollWidth).toBeLessThanOrEqual(table.parentElement.clientWidth)
+    await userEvent.click(c.getByRole('button', { name: 'Issues' }))
+    await expect(c.getByRole('columnheader', { name: 'Issues' })).toHaveAttribute('aria-sort', 'ascending')
+    await expect(c.getAllByRole('row')[1]).toHaveTextContent('Client onboarding guide')
+    const more = c.getByRole('button', { name: 'More for Invoice follow-ups' })
+    await userEvent.click(more)
+    await expect(args.onRowClick).not.toHaveBeenCalled()
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Mark on track' }))
+    await expect(c.getByRole('row', { name: /Invoice follow-ups/ })).toHaveTextContent(healthLabel('on-track'))
+    await waitFor(() => expect(more).toHaveFocus())
+  },
 }

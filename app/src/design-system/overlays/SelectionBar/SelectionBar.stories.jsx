@@ -12,7 +12,8 @@ const ACTIONS = on => [
 ]
 
 export default {
-  title: 'Overlays/SelectionBar',
+  title: 'Organisms/Overlays/Selection bar',
+  id: 'overlays-selectionbar',
   component: SelectionBar,
   parameters: { docs: { description: { component: 'Linear\'s bulk-action bar. While one or more rows are Selected it floats at the bottom center with the count, a clear button (Escape also clears) and the actions. inline renders it in place for previews.' } } },
   args: { count: 3, inline: true, onClear: fn(), onAction: fn() },
@@ -45,7 +46,7 @@ export const Interactive = {
     const [picked, setPicked] = useState(new Set(['MKT-1', 'MKT-2', 'MKT-3']))
     const flip = id => setPicked(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
     return (
-      <div style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ width: 'min(420px, 100%)', display: 'flex', flexDirection: 'column', gap: 16 }}>
         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {ISSUES.map(i => (
             <li key={i.id} style={{ display: 'flex', alignItems: 'center', gap: 10, height: 36, padding: '0 8px', borderRadius: 8, fontSize: 13, color: 'var(--heading)', background: picked.has(i.id) ? 'var(--selected)' : undefined }}>

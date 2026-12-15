@@ -1,0 +1,68 @@
+import { useArgs } from 'storybook/preview-api'
+import { useState } from 'react'
+import { expect, waitFor, fn, userEvent, within } from 'storybook/test'
+import { IssueRow } from './IssueRow.jsx'
+import { Menu } from '../../overlays/Menu/Menu.jsx'
+import { STATUSES, StatusIcon } from '../../components/data-display/Status/Status.jsx'
+import { PRIORITIES, PriorityIcon } from '../../components/data-display/Priority/Priority.jsx'
+
+export default {
+  title: 'Organisms/Layout/Issue row',
+  component: IssueRow,
+  parameters: { docs: { description: { component: 'Use an issue row when a record has an identifier and editable properties. Omit a property to hide it. Select the checkbox to work on several issues and activate the title to open one.' } } },
+  args: {
+    id: 'MKT-1', title: 'Draft the Q1 launch email', priority: 'high', status: 'in-review',
+    progress: { done: 1, total: 3 }, draft: true, selected: false, onSelect: fn(), onOpen: fn(), onProperty: fn(),
+  },
+  argTypes: {
+    priority: { control: 'select', options: PRIORITIES.map(p => p.id) },
+    status: { control: 'select', options: STATUSES.map(s => s.id) },
+    onProperty: { description: 'Receives the property key and the button to anchor its Menu.' },
+    assignee: { description: 'Pass a person, a provider id, or null for unassigned. Omit to hide.' },
+    labels: { description: 'Resolved labels with name and color. The row never reads the store.' },
+  },
+  decorators: [Story => <div style={{ width: 'min(820px, 100%)' }}><Story /></div>],
+  render: function Example(args) {
+    const [, updateArgs] = useArgs()
+    const [menu, setMenu] = useState(null)
+    const options = menu?.key === 'status' ? STATUSES : PRIORITIES
+    return <>
+      <IssueRow {...args}
+        onSelect={next => { updateArgs({ selected: next }); args.onSelect(next) }}
+        onProperty={(key, anchor) => { setMenu({ key, anchor }); args.onProperty(key, anchor) }} />
+      {menu && <Menu anchor={menu.anchor} onClose={() => setMenu(null)} items={options.map(item => ({
+        ...item, checked: item.id === args[menu.key],
+        iconNode: menu.key === 'status' ? <StatusIcon status={item.id} /> : <PriorityIcon priority={item.id} />,
+        onSelect: () => updateArgs({ [menu.key]: item.id }),
+      }))} />}
+    </>
+  },
+}
+
+export const Playground = {}
+export const WideIdentifier = {
+  args: { id: 'GROWTH-126', title: 'Review the campaign report', progress: null, draft: false },
+  play: async ({ canvasElement, args }) => {
+    await document.fonts.ready
+    const key = within(canvasElement).getByText(args.id)
+    await expect(key.scrollWidth).toBeLessThanOrEqual(key.clientWidth)
+    await expect(getComputedStyle(key).fontFeatureSettings).toContain('tnum')
+  },
+}
+export const Selected = { args: { selected: true } }
+export const SubIssue = { args: { depth: 1, last: true, id: 'MKT-92', title: 'Confirm the recipients', status: 'todo', progress: null, draft: false } }
+export const ReadOnly = {
+  render: args => <IssueRow {...args} onSelect={undefined} onProperty={undefined} onOpen={undefined}
+    assignee="mv" due="Jan 15" labels={[{ name: 'Email', color: 'var(--email)' }]} />,
+}
+export const ChangeStatus = {
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const status = await c.findByRole('button', { name: 'Status' })
+    await userEvent.click(status)
+    await userEvent.click(await within(document.body).findByText('Done'))
+    await waitFor(() => expect(status).toHaveAccessibleDescription('Done'))
+    await expect(args.onOpen).not.toHaveBeenCalled()
+    await waitFor(() => expect(c.getByRole('checkbox')).not.toBeChecked())
+  },
+}

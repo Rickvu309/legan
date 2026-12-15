@@ -1,0 +1,2 @@
+.form-dialog { overscroll-behavior: contain; }
+.form-dialog > * { flex-shrink: 0; }

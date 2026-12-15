@@ -1,5 +1,5 @@
 // Banner: an inline notice with an optional action and dismiss, or (compact) the centered footer bar Linear shows under a board,
-// like "1 issue hidden by display options · Show options".
+// like "1 issue hidden by display options, Show options".
 import { Icon } from '../../../icons/Icon.jsx'
 import { IconButton } from '../../actions/IconButton/IconButton.jsx'
 import './Banner.css'

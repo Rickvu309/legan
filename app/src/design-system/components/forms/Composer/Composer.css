@@ -1,34 +1,22 @@
 /* Composer: Linear's Workbench prompt and issue comment box */
-.composer { display: flex; flex-direction: column; gap: 8px; width: 100%; }
-.composer-modes { position: relative; display: inline-flex; align-items: center; gap: 2px; padding-left: 2px; align-self: flex-start; }
-.composer-mode-thumb { position: absolute; top: 0; left: 0; height: 26px; border-radius: 9999px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); pointer-events: none; z-index: 0; }
-.composer-mode-thumb.moving { transition: transform var(--duration-medium) var(--ease-out), width var(--duration-medium) var(--ease-out); }
-[data-input=key] .composer-mode-thumb.moving { transition: none; }
-.composer-mode { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border-radius: 9999px; font-size: 12px; font-weight: 500; color: var(--muted); transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out), transform var(--duration-medium) var(--ease-out); }
-.composer-mode:hover { background: var(--hover-control); color: var(--heading); transition-duration: var(--speed-highlight-in), var(--speed-highlight-in), var(--duration-medium); }
-.composer-mode:active { transform: scale(.97); }
-.composer-mode[aria-checked=true] { color: var(--heading); }
-.composer-mode[aria-checked=true]:hover { background: var(--hover-row); }
-.composer-mode[aria-checked=true] .ico { color: var(--heading); }
-.composer-mode:disabled { opacity: .45; pointer-events: none; }
-
-.composer-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 12px 10px 16px; border-radius: var(--r-panel); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); cursor: text; transition: box-shadow .16s var(--ease-out); }
+.composer { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; }
+.composer-card { display: flex; flex-direction: column; gap: var(--space-2-5); padding: 14px var(--space-3) var(--space-2-5) var(--space-4); border-radius: var(--r-panel); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); cursor: text; transition: box-shadow .16s var(--ease-out); }
 .composer-card:focus-within { box-shadow: var(--shadow-menu); }
-.composer-input { display: block; width: 100%; resize: none; overflow-y: auto; font-size: 14px; line-height: 20px; color: var(--heading); background: none; }
+.composer-input { display: block; width: 100%; resize: none; max-height: 12lh; overflow-y: auto; font-size: var(--text-md); line-height: 20px; color: var(--heading); background: none; }
 .composer-input::placeholder { color: var(--caption); }
 .composer-input:disabled { cursor: default; }
 
-.composer-foot { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: default; }
-.composer-left { display: flex; align-items: center; gap: 4px; min-width: 0; margin-left: -6px; }
-.composer-right { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.composer-foot { display: flex; align-items: center; gap: var(--space-2); min-height: 28px; cursor: default; }
+.composer-left { display: flex; align-items: center; gap: var(--space-1); min-width: 0; margin-left: -6px; }
+.composer-right { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; }
 .composer-send { color: var(--heading); }
 .composer-send:disabled { opacity: .45; pointer-events: none; }
 .composer-send[aria-busy=true] .ico { animation: composer-busy 1s var(--ease-in-out) infinite alternate; }
 @keyframes composer-busy { to { opacity: .3; transform: translateY(-2px); } }
 
 /* comment: the compact box under an issue's activity */
-.composer.comment .composer-card { padding: 12px 10px 8px 16px; gap: 6px; }
-.composer.comment .composer-input { font-size: 13px; }
+.composer.comment .composer-card { padding: var(--space-3) var(--space-2-5) var(--space-2) var(--space-4); gap: var(--space-1-5); }
+.composer.comment .composer-input { font-size: var(--text-sm); }
 .composer.comment .composer-foot { min-height: 24px; }
 
 .composer[data-disabled] .composer-card { background: var(--panel); cursor: default; }

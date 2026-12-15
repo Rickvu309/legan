@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useInstant } from '../modality.js'
-import { exitGhost } from '../exit.js'
+import { useExit } from '../exit.js'
+import { useLayer, returnTarget } from '../layers.js'
 import './Popover.css'
 
 /* ---------- Popover: anchored like Linear (edge aligned to trigger, 4px gap) ---------- */
@@ -17,47 +18,67 @@ export function place(anchor, box, { align = 'start', side = 'bottom', gap = 4 }
   } else {
     x = align === 'end' ? anchor.right - box.width : anchor.left
     y = side === 'top' ? anchor.top - gap - box.height : anchor.bottom + gap
-    if (side === 'bottom' && y + box.height > vh - 8) y = Math.max(8, anchor.top - gap - box.height)
+    const above = anchor.top - gap - box.height
+    const below = anchor.bottom + gap
+    if (side === 'bottom' && y + box.height > vh - 8 && anchor.top > vh - anchor.bottom) y = above
+    if (side === 'top' && above < 8 && anchor.top < vh - anchor.bottom) y = below
   }
-  x = Math.min(Math.max(8, x), vw - box.width - 8)
-  y = Math.min(Math.max(8, y), vh - box.height - 8)
+  x = Math.max(8, Math.min(x, vw - box.width - 8))
+  y = Math.max(8, Math.min(y, vh - box.height - 8))
   // scale in from the point nearest the trigger
   const ox = Math.min(Math.max(0, (side === 'right' ? (x > anchor.left ? anchor.right : anchor.left) : (anchor.left + anchor.right) / 2) - x), box.width)
   const oy = Math.min(Math.max(0, (side === 'right' ? (anchor.top + anchor.bottom) / 2 : (y > anchor.top ? anchor.bottom : anchor.top)) - y), box.height)
   return { left: x, top: y, '--origin': `${Math.round(ox)}px ${Math.round(oy)}px` }
 }
 
-// the last trigger that opened a popover; a dialog opened from a menu returns focus here
-let lastAnchor = null
-export const getLastAnchor = () => lastAnchor
-
-export function Popover({ anchor, onClose, align, side, gap, width, className = '', children, style }) {
-  const ref = useRef(null)
-  if (anchor?.focus && !anchor.closest?.('.popover')) lastAnchor = anchor
-  const instant = useInstant()
+export function useAnchorPosition(ref, anchor, { align, side, gap }) {
   const [pos, setPos] = useState({ left: -9999, top: -9999 })
-  useLayoutEffect(() => () => exitGhost(ref.current, [[null, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.97)' }]]], 120), [])
   useLayoutEffect(() => {
-    if (!ref.current || !anchor) return
-    const a = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor
-    // offset sizes: the open animation scales the box, which would skew getBoundingClientRect
-    setPos(place(a, { width: ref.current.offsetWidth, height: ref.current.offsetHeight }, { align, side, gap }))
-  }, [anchor, align, side, gap])
+    const box = ref.current
+    if (!box || !anchor) return
+    const update = () => {
+      const rect = anchor.getBoundingClientRect?.() ?? anchor
+      setPos(place(rect, { width: box.offsetWidth, height: box.offsetHeight }, { align, side, gap }))
+    }
+    update()
+    const resize = new ResizeObserver(update)
+    resize.observe(box)
+    if (anchor instanceof Element) resize.observe(anchor)
+    const scroll = e => { if (!box.contains(e.target)) update() }
+    window.addEventListener('resize', update)
+    document.addEventListener('scroll', scroll, true)
+    return () => {
+      resize.disconnect()
+      window.removeEventListener('resize', update)
+      document.removeEventListener('scroll', scroll, true)
+    }
+  }, [ref, anchor, align, side, gap])
+  return pos
+}
+
+export function Popover({
+  anchor, onClose, align, side, gap, width, className = '', children, style, role = 'dialog', label,
+}) {
+  const ref = useExit([[null, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.97)' }]]], 120)
+  const instant = useInstant()
+  const [trigger] = useState(() => anchor?.tabIndex >= 0 ? anchor : returnTarget())
+  useLayer(ref, { onDismiss: onClose, trigger })
+  const pos = useAnchorPosition(ref, anchor, { align, side, gap })
   useEffect(() => {
     const down = e => {
-      if (!ref.current || ref.current.contains(e.target) || (anchor?.contains && anchor.contains(e.target))) return
-      // a popover opened from this one (a submenu) sits later in the page: clicking it is not an outside click
+      if (!ref.current || ref.current.contains(e.target) || anchor?.contains?.(e.target)) return
+      // A submenu is portalled after its parent.
       const inner = e.target.closest?.('.popover')
       if (inner && ref.current.compareDocumentPosition(inner) & Node.DOCUMENT_POSITION_FOLLOWING) return
       onClose?.()
     }
-    const key = e => { if (e.key === 'Escape') { e.stopPropagation(); onClose?.() } }
     document.addEventListener('mousedown', down, true)
-    window.addEventListener('keydown', key, true)
-    return () => { document.removeEventListener('mousedown', down, true); window.removeEventListener('keydown', key, true) }
-  }, [anchor, onClose])
+    return () => document.removeEventListener('mousedown', down, true)
+  }, [anchor, onClose, ref])
+  const name = label || anchor?.getAttribute?.('aria-label') || anchor?.textContent?.trim() || 'Options'
   return createPortal(
-    <div ref={ref} className={'popover ' + className} style={{ ...pos, width, ...style }} role="dialog" data-instant={instant || undefined}>{children}</div>,
+    <div ref={ref} className={'popover ' + className} style={{ ...pos, width, ...style }} role={role}
+      aria-label={role === 'dialog' ? name : undefined} data-instant={instant || undefined}>{children}</div>,
     document.body)
 }
 

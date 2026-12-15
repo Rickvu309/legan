@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Icon, IconButton, Badge, Menu, usePopover, useHotkey, Sidebar } from '../../design-system'
+import { Icon, IconButton, Tabs, Menu, usePopover, useHotkey, Sidebar } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { actions } from '../../shell/actions.js'
 import { useReviews, useAs, useUi, buildQueue, tabCount, iconOf, trailOf, ageLabel, setUi } from './model.js'
@@ -47,9 +47,9 @@ export function Queue({ current, tab }) {
           { label: 'Show done', checked: ui.showDone !== false, onSelect: () => setUi({ showDone: ui.showDone === false }) },
         ]} />
       )}
-      <div className="rv-tabs" role="tablist">
-        <button role="tab" className="rv-tab" aria-selected={tab === 'review'} onClick={() => setUi({ tab: 'review' })}>To review</button>
-        <button role="tab" className="rv-tab" aria-selected={tab === 'created'} onClick={() => setUi({ tab: 'created' })}>Created{created > 0 && <Badge size="sm" className="rv-tab-count">{created}</Badge>}</button>
+      <div className="rv-tabs">
+        <Tabs variant="sidebar" label="Reviews" value={tab} panelId="review-queue" onChange={tab => setUi({ tab })}
+          tabs={[{ id: 'review', label: 'To review' }, { id: 'created', label: 'Created', count: created || undefined }]} />
         <IconButton ref={filter.ref} icon="rvFilter" label="Filter" pressed={filter.open || (ui.kind && ui.kind !== 'all')} onClick={filter.toggle} />
       </div>
       {filter.open && (
@@ -60,7 +60,7 @@ export function Queue({ current, tab }) {
           { label: 'Document', icon: 'rvDocRow', checked: ui.kind === 'doc', onSelect: () => setUi({ kind: 'doc' }) },
         ]} />
       )}
-      <div className="rv-list">
+      <div className="rv-list" role="tabpanel" id="review-queue" aria-labelledby={`review-queue-${tab}`}>
         {groups.map(g => {
           const open = isOpen(g)
           return (

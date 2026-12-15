@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  copyWithToast, Input,
   Avatar, Badge, Button, Composer, DiffView, EmptyState, Icon, IconButton, LeganLogo, Menu, Panel, PriorityIcon, ResourceLink,
   RunStep, Select, Sidebar, StatusIcon, Tabs, WorkSessionItem, openDialog, priorityLabel, statusLabel, toast, useHotkey, usePopover,
 } from '../../design-system'
@@ -11,7 +12,6 @@ import { MODELS, RenameChat } from './AgentPanel.jsx'
 
 // Linear's Workbench, called Work in Legan. The route stays /workbench.
 
-const copy = text => { navigator.clipboard?.writeText(text); toast('Copied') }
 
 // What the sidebar row shows: a status mark and the live step or the outcome under the title.
 function sessionOf(r) {
@@ -41,7 +41,7 @@ function History({ runs, selectedId }) {
         {finding ? (
           <div className="as-find">
             <Icon name="asSearch14" />
-            <input autoFocus placeholder="Find chat…" aria-label="Find chat" value={q} onChange={e => setQ(e.target.value)}
+            <Input bare autoFocus placeholder="Find chat…" aria-label="Find chat" value={q} onChange={e => setQ(e.target.value)}
               onBlur={() => { if (!q) setFinding(false) }} onKeyDown={e => { if (e.key === 'Escape') closeFind() }} />
           </div>
         ) : (
@@ -71,9 +71,9 @@ function History({ runs, selectedId }) {
       <div className="as-sessions" role="list" aria-label="Chats">
         {list.map(r => {
           const s = sessionOf(r)
-          return <WorkSessionItem key={r.id} title={r.title} subtitle={s.sub} status={s.status} active={r.id === selectedId} onClick={() => navigate('/workbench/' + r.id)} />
+          return <div key={r.id} role="listitem"><WorkSessionItem title={r.title} subtitle={s.sub} status={s.status} active={r.id === selectedId} onClick={() => navigate('/workbench/' + r.id)} /></div>
         })}
-        {list.length === 0 && <div className="as-side-empty">{runs.length ? 'No matching chats' : 'No chats yet'}</div>}
+        {list.length === 0 && <div role="listitem" className="as-side-empty">{runs.length ? 'No matching chats' : 'No chats yet'}</div>}
       </div>
     </Sidebar>
   )
@@ -115,7 +115,7 @@ function NewChat({ initial = '' }) {
     { header: 'Documents' },
     ...docs.map(d => ({ id: d.id, label: d.title, icon: 'docLink', keepOpen: true, checked: sources.some(s => s.id === d.id), onSelect: () => toggleSource({ id: d.id, label: d.title, icon: 'docLink' }) })),
     { header: 'Issues' },
-    ...issues.slice(0, 8).map(i => ({ id: i.id, label: i.id + ' · ' + i.title, icon: 'issues', keepOpen: true, checked: sources.some(s => s.id === i.id), onSelect: () => toggleSource({ id: i.id, label: i.id, icon: 'issues' }) })),
+    ...issues.slice(0, 8).map(i => ({ id: i.id, label: i.id + ' ' + i.title, icon: 'issues', keepOpen: true, checked: sources.some(s => s.id === i.id), onSelect: () => toggleSource({ id: i.id, label: i.id, icon: 'issues' }) })),
   ]
   const projectSelect = (
     <Select key="project" variant="ghost" size="sm" ariaLabel="Project" placeholder="Project" value={project ?? 'none'} search={projects.length > 6}
@@ -195,7 +195,7 @@ function ActionThread({ run, issue, onBranch, onReply }) {
       <div className="as-stamp">Today {run.startedAt}</div>
       <div className="as-msg user">
         <div className="as-bubble">{run.prompt}</div>
-        <MsgActions align="end" items={[{ icon: 'copy', label: 'Copy message', onClick: () => copy(run.prompt) }, !running && { icon: 'edit', label: 'Edit message', onClick: () => onReply(run.prompt) }]} />
+        <MsgActions align="end" items={[{ icon: 'copy', label: 'Copy message', onClick: () => copyWithToast(run.prompt) }, !running && { icon: 'edit', label: 'Edit message', onClick: () => onReply(run.prompt) }]} />
       </div>
       {running ? (
         <div className="as-msg agent live">
@@ -210,7 +210,7 @@ function ActionThread({ run, issue, onBranch, onReply }) {
           {issue && !stopped && <IssueWidget issue={issue} link={link} />}
           {stopped && <button type="button" className="as-suggest" onClick={() => retryRun(run.id)}>Try again</button>}
           <MsgActions items={[
-            { icon: 'copy', label: 'Copy message', onClick: () => copy(answer) },
+            { icon: 'copy', label: 'Copy message', onClick: () => copyWithToast(answer) },
             { icon: 'asBranch', label: 'Branch chat from here', onClick: onBranch },
             { icon: 'asReply', label: 'Reply', onClick: () => onReply('') },
           ]} />
@@ -258,7 +258,7 @@ function Artifact({ run, issue, doc, onClose }) {
   const assignee = people.find(p => p.id === issue?.assignee)
   const check = running ? { icon: 'statusInProgress', label: 'Running' } : stopped ? { icon: 'close', label: 'Stopped' } : { icon: 'checkCircle', label: 'Passed' }
   return (
-    <aside className="panel as-art" aria-label="Artifact">
+    <Panel as="aside" className="as-art" bodyClassName="as-art-content" aria-label="Artifact">
       <div className="as-art-strip">
         <span className="as-art-tab">
           <Icon name="draftDoc" /><span className="as-art-name">{name}</span>
@@ -281,8 +281,8 @@ function Artifact({ run, issue, doc, onClose }) {
           <div className="as-art-overview">
             <h1>{name}</h1>
             <div className="as-art-meta">
-              {assignee && <><Avatar person={assignee} size={16} /><span>{assignee.name}</span><i>·</i></>}
-              {issue && <><code>{issue.id}</code><i>·</i></>}
+              {assignee && <><Avatar person={assignee} size={16} /><span>{assignee.name}</span></>}
+              {issue && <><code>{issue.id}</code></>}
               <span>{draft ? 'Revision ' + (draft.revision + (run.status === 'ready' ? 1 : 0)) : 'New draft'}</span>
             </div>
             <div className="as-art-props">
@@ -326,7 +326,7 @@ function Artifact({ run, issue, doc, onClose }) {
           </div>
         )}
       </div>
-    </aside>
+    </Panel>
   )
 }
 
@@ -387,8 +387,8 @@ function Session({ run }) {
               issue && { id: 'issue', label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + issue.id) },
               { separator: true },
               { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
-                { id: 'link', label: 'Copy link', onSelect: () => { navigator.clipboard?.writeText(location.href); toast('Link copied') } },
-                { id: 'text', label: 'Copy conversation', onSelect: () => copy(transcript()) },
+                { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(location.href, 'Link copied') },
+                { id: 'text', label: 'Copy conversation', onSelect: () => copyWithToast(transcript()) },
               ] },
               { id: 'model', label: 'Model', icon: 'asModel', trail: <span className="ap-model">{run.model || MODELS[0]}</span>, submenu: MODELS.map(m => ({ id: m, label: m, checked: m === (run.model || MODELS[0]), onSelect: () => patchRun(run.id, { model: m }) })), submenuWidth: 200 },
               { separator: true },

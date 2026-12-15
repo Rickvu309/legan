@@ -1,5 +1,5 @@
 {
-  "$comment": "Linear 2026 geometry measured from the live signed-in web app on 2026-12-15 at 1440x900, DPR 1, light theme, Inter Variable. Values are CSS px from getBoundingClientRect and getComputedStyle. Human-readable version: docs/LINEAR-GRID-AND-RATIOS.md. check-linear-parity.mjs reads `thresholds` and `brand`.",
+  "$comment": "Signed-in geometry measured at 1440x900, DPR 1. Typography rechecked in the live public Linear demo at 1440x900, DPR 2. Values are CSS px from getBoundingClientRect and getComputedStyle. See docs/LINEAR-GRID-AND-RATIOS.md and docs/LINEAR-TYPOGRAPHY.md.",
   "measuredAt": "2026-12-15",
   "viewport": { "width": 1440, "height": 900 },
   "measured": {
@@ -43,7 +43,8 @@
     "detail": {
       "issue": { "mainLeft": 361, "mainWidth": 610, "mainPaddingLeft": 24, "titleTop": 112, "inspectorLeft": 1014, "inspectorWidth": 363, "inspectorSectionGap": 33, "inspectorHeadingToFirstRow": 26, "propertyRow": { "height": 28, "pitch": 32, "radius": 9999, "paddingLeft": 6, "paddingRight": 10, "iconSize": 14, "iconToLabel": 14 }, "subIssueRow": { "height": 36 }, "activityLine": { "fontSize": 12, "lineHeight": 16.8, "pitch": 29 } },
       "project": { "mainWidth": 800, "centered": true, "iconButton": 36, "titleTop": 208, "propertyChip": { "height": 28, "gap": 8, "rowGap": 6 } },
-      "document": { "mainWidth": 800, "centered": true, "titleTop": 161 }
+      "document": { "mainWidth": 800, "demoReadingWidth": 840, "centered": true, "titleTop": 161 },
+      "initiative": { "titleTop": 208 }
     },
     "overlays": {
       "anchorGap": 4,
@@ -53,13 +54,30 @@
     },
     "typography": {
       "family": "Inter Variable",
-      "documentTitle": { "size": 24, "lineHeight": 32, "weight": 600, "letterSpacing": -0.16 },
+      "reference": {
+        "url": "https://linear.app/demo/team/ENG/active",
+        "scale": 2,
+        "version": "4.1",
+        "sha256": {
+          "InterVariable.woff2": "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3",
+          "InterVariable-Italic.woff2": "e564f652916db6c139570fefb9524a77c4d48f30c92928de9db19b6b5c7a262a"
+        },
+        "textRendering": "optimizelegibility",
+        "fontSmoothing": "antialiased",
+        "colors": {
+          "light": { "--panel": "#F9F9FA", "--heading": "#1B1B1B", "--body": "#2F2F31", "--muted": "#5C5C5E" },
+          "dark": { "--panel": "#121213", "--heading": "#FFFFFF", "--body": "#E3E4E6", "--muted": "#959597" }
+        }
+      },
+      "documentTitle": { "size": 24, "lineHeight": 32, "weight": 600, "letterSpacing": -0.16, "opticalSize": 32, "features": ["calt"] },
+      "editorHeading": { "size": 19, "lineHeight": 28, "weight": 600, "letterSpacing": 0.05, "features": ["calt"] },
       "pageTitle": { "size": 13, "lineHeight": 16, "weight": 500 },
       "sectionHeading": { "size": 15, "lineHeight": 23, "weight": 600 },
-      "body": { "size": 15, "lineHeight": 24, "weight": 450, "letterSpacing": -0.1 },
+      "body": { "size": 15, "lineHeight": 24, "weight": 450, "letterSpacing": -0.1, "features": ["calt"] },
+      "summary": { "size": 15, "lineHeight": 23, "weight": 450, "letterSpacing": -0.1, "features": ["calt"] },
       "ui": { "size": 13, "weight": 500 },
       "caption": { "size": 12, "lineHeight": 16.8, "weight": 450 },
-      "id": { "size": 13, "weight": 450, "letterSpacing": -0.26, "numeric": "proportional (Inter digits), tabular-nums on counts" },
+      "id": { "size": 13, "weight": 450, "letterSpacing": -0.26, "features": ["calt", "cpsp", "tnum"] },
       "count": { "size": 13, "weight": 450, "numeric": "tabular-nums" },
       "kbd": { "size": 12, "weight": 450 },
       "scale": { "micro": 11, "mini": 12, "small": 13, "regular": 15, "large": 18, "title3": 20, "title2": 24, "title1": 36 },

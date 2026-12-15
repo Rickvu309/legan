@@ -4,13 +4,29 @@ import { Stack, Inline } from '../Stack/Stack.jsx'
 import { Text } from '../Text/Text.jsx'
 
 export default {
-  title: 'Components/Primitives/Divider',
+  title: 'Atoms/Primitives/Divider',
+  id: 'components-primitives-divider',
   component: Divider,
+  args: { orientation: 'horizontal', tone: 'separator', label: '' },
+  argTypes: {
+    orientation: { control: 'radio', options: ['horizontal', 'vertical'] },
+    tone: { control: 'radio', options: ['separator', 'rule'] },
+    label: { control: 'text', description: 'Optional centered text for a horizontal divider.' },
+  },
+  parameters: { docs: { description: { component: 'Separate adjacent groups or place a label between two sections.' } } },
 }
 
 export const Playground = {
+  render: args => (
+    <div style={{ width: 'min(320px, 80vw)', display: 'flex', justifyContent: 'center', minHeight: 40, alignItems: 'center' }}>
+      <Divider {...args} />
+    </div>
+  ),
+}
+
+export const InContext = {
   render: () => (
-    <div style={{ width: 320 }}>
+    <div style={{ width: 'min(320px, 80vw)' }}>
       <Stack gap={3}>
         <Text tone="heading" weight="medium">Section one</Text>
         <Divider />

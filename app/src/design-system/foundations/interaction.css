@@ -1,5 +1,7 @@
 /* Press and hover rules every control shares. */
-.btn:active, .icon-btn:active, .tab:active, button.chip:active { transform: scale(.97); }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.btn, .icon-btn, .tab, button.chip):enabled:active { transform: scale(.96); }
+}
 /* monochrome icons darken on hover and go full ink while pressed; filled controls (.primary, .danger, .on-fill) keep their icons */
 :is(button, a, [role=button], [role=menuitem]):not(.primary, .danger, .on-fill):hover .ico { color: var(--heading); }
 .menu-item.active .ico { color: var(--heading); }

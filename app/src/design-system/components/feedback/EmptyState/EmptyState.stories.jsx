@@ -1,46 +1,108 @@
-import { expect, fn, userEvent, within } from 'storybook/test'
+import { useState } from 'react'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { EmptyState, EmptyChord } from './EmptyState.jsx'
 import { EmptyIllustration, EMPTY_ILLUSTRATIONS } from './EmptyIllustrations.jsx'
 import { Button } from '../../actions/Button/Button.jsx'
 import { Kbd } from '../../data-display/Kbd/Kbd.jsx'
 import { Icon } from '../../../icons/Icon.jsx'
+import { useHotkey } from '../../../hooks/useHotkey.js'
 
-const docs = <Button onClick={fn()}>Documentation</Button>
+// Each action creates the first record, the outcome a page shows next. `chord` keys are shown on the button and
+// bound as a shortcut (['N', 'I'] is N then I); an action without a label is a shortcut the copy mentions.
+function Fill({ actions = [], ...props }) {
+  const [created, setCreated] = useState([])
+  const empty = !created.length
+  const add = name => setCreated(list => [...list, name])
+  const shortcuts = actions.filter(a => a.hotkey || a.chord)
+  return (
+    <>
+      {shortcuts.map((a, i) => <Shortcut key={i} keys={a.hotkey ?? a.chord.join(' ').toLowerCase()} enabled={empty} run={() => add(a.created)} />)}
+      {empty ? (
+        <EmptyState {...props}>
+          {actions.filter(a => a.label).map((a, i) => (
+            <Button key={a.label} kind={i ? 'secondary' : 'primary'} onClick={() => add(a.created)}
+              aria-keyshortcuts={a.chord?.length === 1 ? a.chord[0] : undefined}>
+              {a.label}{a.chord && <EmptyChord keys={a.chord} kind={i ? '' : 'on-accent'} />}
+            </Button>
+          ))}
+        </EmptyState>
+      ) : (
+        <div style={{ display: 'grid', gap: 'var(--space-3)', justifyItems: 'start', maxWidth: 360, margin: '0 auto', padding: 'var(--space-10) var(--space-4)' }}>
+          <ul aria-label="Created" style={{ alignSelf: 'stretch', margin: 0, padding: 'var(--space-1) 0', listStyle: 'none', borderRadius: 'var(--r-card)', boxShadow: 'inset 0 0 0 .7px var(--rule)' }}>
+            {created.map((name, i) => <li key={i} style={{ padding: 'var(--space-1-5) var(--space-3)', fontSize: 'var(--text-sm)', color: 'var(--heading)' }}>{name}</li>)}
+          </ul>
+          <Button size="sm" onClick={() => setCreated([])}>Show empty state</Button>
+        </div>
+      )}
+    </>
+  )
+}
+
+function Shortcut({ keys, enabled, run }) {
+  useHotkey(keys, run, { enabled })
+  return null
+}
+
+const issueActions = [{ label: 'Create new issue', chord: ['C'], created: 'Untitled issue' }]
+
+// The story frame is the panel a page gives the empty state. `width` narrows it like a phone.
+const frame = width => Story => (
+  <div data-frame style={{ display: 'grid', width: width ?? '100%', maxWidth: '100%', minHeight: 440, margin: '0 auto', overflowX: 'auto', background: 'var(--panel)', boxShadow: width ? 'inset 0 0 0 .7px var(--rule)' : undefined }}>
+    <Story />
+  </div>
+)
+
+async function expectFits(canvasElement) {
+  const box = canvasElement.querySelector('[data-frame]')
+  await expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth)
+  const edge = box.getBoundingClientRect()
+  for (const el of box.querySelectorAll('h2, p, .btn, .empty-art')) {
+    const r = el.getBoundingClientRect()
+    await expect(r.left).toBeGreaterThanOrEqual(edge.left + 15.5)
+    await expect(r.right).toBeLessThanOrEqual(edge.right - 15.5)
+  }
+}
 
 export default {
-  title: 'Components/Feedback/Empty state',
+  title: 'Molecules/Feedback/Empty state',
+  id: 'components-feedback-empty-state',
   component: EmptyState,
   args: {
     illustration: 'issues',
     variant: 'feature',
     title: 'Active issues',
-    text: 'Active issues represent work that is currently in flight or should be worked on next. There are currently no active issues in this team. Once an issue moves to the Todo or In Progress state, it will show up here.',
+    text: 'Issues in Todo or In Progress show up here. This team has none right now.',
   },
   argTypes: {
     illustration: { control: 'select', options: [undefined, ...Object.keys(EMPTY_ILLUSTRATIONS)], description: 'A drawing name, or any node. Replaces the icon tile.' },
     variant: { control: 'inline-radio', options: ['feature', 'compact'], description: 'feature: title, body and actions. compact: drawing and one caption, centered.' },
     icon: { description: 'Icon for the tile, when there is no illustration.' },
     title: { description: 'Two to four words. In compact, the caption.' },
-    text: { description: 'What the page holds and how it fills up.' },
+    text: { description: 'What fills the page and how. One or two sentences.' },
     secondaryText: { control: false, description: 'A second paragraph, like a shortcut tip with inline keys.' },
-    children: { control: false, description: 'Actions: one primary, at most one secondary.' },
+    children: { control: false, description: 'Actions: one primary, at most one secondary. Each one must do something.' },
+    after: { control: false, description: 'Content below the actions, like recent searches.' },
   },
-  parameters: { layout: 'fullscreen', docs: { description: { component: 'One empty state for every page. Feature: Linear\'s isometric drawing, title, body and actions. Compact: drawing and one caption. Without an illustration it keeps the icon tile.' } } },
-  decorators: [Story => <div style={{ height: 520, background: 'var(--panel)' }}><Story /></div>],
+  parameters: { layout: 'fullscreen', docs: { description: { component: 'One empty state for every page. Feature: drawing, title, body and actions. Compact: drawing and a caption. Without an illustration it keeps the icon tile. In these stories each action creates a record, and its shortcut does the same.' } } },
+  decorators: [frame()],
 }
 
 export const Playground = {
-  args: { children: <><Button kind="primary" kbd="C" onClick={fn()}>Create new issue</Button>{docs}</> },
+  render: args => <Fill {...args} actions={issueActions} />,
 }
 
 export const ActiveIssues = {
-  args: { onCreate: fn() },
-  render: ({ onCreate, ...args }) => <EmptyState {...args}><Button kind="primary" kbd="C" onClick={onCreate}>Create new issue</Button>{docs}</EmptyState>,
-  play: async ({ canvasElement, args }) => {
+  render: args => <Fill {...args} actions={issueActions} />,
+  play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(c.getByRole('img', { name: 'Issue status discs' })).toBeInTheDocument()
     await userEvent.click(c.getByRole('button', { name: /Create new issue/ }))
-    await expect(args.onCreate).toHaveBeenCalled()
+    await expect(c.getByRole('listitem')).toHaveTextContent('Untitled issue')
+    await userEvent.click(c.getByRole('button', { name: 'Show empty state' }))
+    await expect(c.getByRole('heading', { name: 'Active issues' })).toBeInTheDocument()
+    await userEvent.keyboard('c')
+    await waitFor(() => expect(c.getByRole('listitem')).toHaveTextContent('Untitled issue'))
+    await userEvent.click(c.getByRole('button', { name: 'Show empty state' }))
   },
 }
 
@@ -48,8 +110,14 @@ export const Initiatives = {
   args: {
     illustration: 'initiatives',
     title: 'Initiatives',
-    text: 'Initiatives are larger, strategic product efforts that set the direction of your company. They are comprised of all projects that align with the goals of the initiative and allow you to monitor their progress at scale.',
-    children: <><Button kind="primary" onClick={fn()}>Create new initiative<EmptyChord keys={['N', 'I']} /></Button>{docs}</>,
+    text: 'Initiatives group the projects behind one firm-wide goal, so you can follow their progress together.',
+  },
+  render: args => <Fill {...args} actions={[{ label: 'Create new initiative', chord: ['N', 'I'], created: 'Untitled initiative' }]} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.keyboard('ni')
+    await waitFor(() => expect(c.getByRole('listitem')).toHaveTextContent('Untitled initiative'))
+    await userEvent.click(c.getByRole('button', { name: 'Show empty state' }))
   },
 }
 
@@ -57,62 +125,111 @@ export const Views = {
   args: {
     illustration: 'views',
     title: 'Views',
-    text: 'Create custom views using filters to show only the issues you want to see. You can save, share, and favorite these views for easy access and faster team collaboration.',
-    secondaryText: <>You can also save any existing view by clicking the <Icon name="views" size={14} /> icon or by pressing <Kbd>Alt</Kbd><Kbd>V</Kbd>.</>,
-    children: <><Button kind="primary" onClick={fn()}>Create new view</Button>{docs}</>,
+    text: 'Save a set of filters as a view to see only the issues you need. Share it or add it to favorites.',
+    secondaryText: <>To save the view you are on, click <Icon name="views" size={14} /> or press <span style={{ whiteSpace: 'nowrap' }}><Kbd>Alt</Kbd><Kbd>V</Kbd>.</span></>,
+  },
+  render: args => <Fill {...args} actions={[{ label: 'Create new view', created: 'Untitled view' }, { hotkey: 'alt+v', created: 'Saved view' }]} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.keyboard('{Alt>}v{/Alt}')
+    await waitFor(() => expect(c.getByRole('listitem')).toHaveTextContent('Saved view'))
+    await userEvent.click(c.getByRole('button', { name: 'Show empty state' }))
   },
 }
 
 export const ReviewsCompact = { args: { illustration: 'reviews', variant: 'compact', title: 'Nothing to review', text: undefined } }
 
-export const InboxCompact = { args: { illustration: 'inbox', variant: 'compact', title: 'No notification selected', text: undefined } }
+export const InboxCompact = { args: { illustration: 'inbox', variant: 'compact', title: 'All caught up', text: 'New notifications show up here' } }
 
 export const WorkEmpty = {
   args: {
     illustration: 'work',
     title: 'Work',
-    text: 'Hand Legan a task and it works through it here: drafting, checking sources and asking before anything leaves the workspace. Finished runs move to Reviews.',
-    children: <><Button kind="primary" kbd="W" onClick={fn()}>Start new work</Button>{docs}</>,
+    text: 'Give Legan a task. It drafts, checks sources and asks before anything leaves the workspace.',
   },
+  render: args => <Fill {...args} actions={[{ label: 'Start new work', chord: ['W'], created: 'Untitled task' }]} />,
 }
 
 export const Projects = {
   args: {
     illustration: 'projects',
     title: 'Projects',
-    text: 'Projects group issues toward one outcome with a lead, a target date and progress updates.',
-    children: <><Button kind="primary" onClick={fn()}>Create new project<EmptyChord keys={['N', 'P']} /></Button>{docs}</>,
+    text: 'A project collects the issues and documents behind one outcome, like a client launch.',
   },
+  render: args => <Fill {...args} actions={[{ label: 'Create new project', chord: ['N', 'P'], created: 'Untitled project' }]} />,
 }
 
 export const Documents = {
   args: {
     illustration: 'documents',
     title: 'Documents',
-    text: 'Drafts, memos and client files live here. Legan can write the first version from an issue or a thread.',
-    children: <><Button kind="primary" onClick={fn()}>Create new document</Button>{docs}</>,
+    text: 'Write briefs, notes and client letters next to your work. Legan reads linked documents when it drafts.',
   },
+  render: args => <Fill {...args} actions={[{ label: 'Create new document', chord: ['N', 'D'], created: 'Untitled document' }]} />,
 }
 
 export const IconTileLegacy = {
-  args: { illustration: undefined, variant: undefined, icon: 'issues', title: 'No issues yet', text: 'Add a task or client request. Legan drafts the first step.', children: <><Button kind="primary" kbd="C" onClick={fn()}>Create new issue</Button><Button onClick={fn()}>Ask Legan</Button></> },
+  name: 'Icon tile in a page section',
+  args: { illustration: undefined, variant: undefined, icon: 'issues', title: 'No issues yet', text: 'Add a task or client request. Legan drafts the first step.' },
+  render: args => <Fill {...args} actions={[...issueActions, { label: 'Ask Legan', created: 'Draft from Legan' }]} />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(c.getByRole('heading', { name: 'No issues yet' })).toBeInTheDocument()
-    await expect(c.getByRole('button', { name: /Create new issue/ })).toBeInTheDocument()
+    await userEvent.click(c.getByRole('button', { name: 'Ask Legan' }))
+    await expect(c.getByRole('listitem')).toHaveTextContent('Draft from Legan')
+    await userEvent.click(c.getByRole('button', { name: 'Show empty state' }))
   },
 }
 
+export const LongContentNarrow = {
+  name: 'Long content at 320px',
+  args: {
+    title: 'No matches for “Northwind Holdings quarterly compliance review”',
+    text: 'No issue links to https://clients.northwind.example/engagements/2026-q4-compliance-review yet. Create one from the link, or ask Legan to find related work.',
+  },
+  decorators: [frame(320)],
+  render: args => <Fill {...args} actions={[{ label: 'Create issue from this link', chord: ['C'], created: 'Northwind compliance review' }, { label: 'Ask Legan to find related work', created: 'Search by Legan' }]} />,
+  play: async ({ canvasElement }) => {
+    await expectFits(canvasElement)
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: /Create issue from this link/ }))
+    await expect(c.getByRole('listitem')).toHaveTextContent('Northwind compliance review')
+    await userEvent.click(c.getByRole('button', { name: 'Show empty state' }))
+  },
+}
+
+export const CompactNarrow = {
+  name: 'Compact at 320px',
+  args: { illustration: 'reviews', variant: 'compact', title: 'Nothing to review', text: 'Finished work from Legan waits here until you approve or return it' },
+  decorators: [frame(320)],
+  play: async ({ canvasElement }) => expectFits(canvasElement),
+}
+
+// Every drawing at the size it ships, on one artboard height so the names share a baseline
 export const AllIllustrations = {
   parameters: { layout: 'padded' },
   render: () => (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 160px)', gap: 16, padding: 24 }}>
-      {Object.keys(EMPTY_ILLUSTRATIONS).map(name => (
-        <div key={name} style={{ display: 'grid', placeItems: 'center', gap: 12, height: 180, borderRadius: 'var(--r-card)', boxShadow: 'inset 0 0 0 .7px var(--rule)' }}>
-          <EmptyIllustration name={name} />
-          <span style={{ fontSize: 12, color: 'var(--caption)' }}>{name}</span>
-        </div>
+    <ul aria-label="Empty state drawings" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))', gap: 'var(--space-3)', maxWidth: 744, margin: 0, padding: 0, listStyle: 'none' }}>
+      {Object.entries(EMPTY_ILLUSTRATIONS).map(([name, art]) => (
+        <li key={name} style={{ display: 'grid', gridTemplateRows: '160px auto', borderRadius: 'var(--r-card)', background: 'var(--panel)', boxShadow: 'inset 0 0 0 .7px var(--rule)' }}>
+          <div style={{ display: 'grid', placeItems: 'center' }}><EmptyIllustration name={name} /></div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', padding: 'var(--space-2) var(--space-3) var(--space-3)', fontSize: 'var(--text-xs)', lineHeight: '16px' }}>
+            <span style={{ color: 'var(--body)' }}>{name}</span>
+            <span style={{ color: 'var(--caption)', fontVariantNumeric: 'tabular-nums' }}>{art.w} × {art.h}</span>
+          </div>
+        </li>
       ))}
-    </div>
+    </ul>
   ),
+  play: async ({ canvasElement }) => {
+    const cells = within(canvasElement).getAllByRole('listitem')
+    await expect(cells).toHaveLength(Object.keys(EMPTY_ILLUSTRATIONS).length)
+    for (const cell of cells) {
+      const drawing = within(cell).getByRole('img')
+      const board = drawing.parentElement.getBoundingClientRect()
+      const art = drawing.getBoundingClientRect()
+      await expect(art.left - board.left).toBeGreaterThanOrEqual(12)
+      await expect(art.top - board.top).toBeGreaterThanOrEqual(12)
+    }
+  },
 }

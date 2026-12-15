@@ -1,4 +1,5 @@
-import { expect, userEvent, within } from 'storybook/test'
+import { expect, within } from 'storybook/test'
+import { withTestClipboard } from '../../../docs/withTestClipboard.js'
 import { CodeBlock, InlineCode } from './CodeBlock.jsx'
 
 const sample = `export function sendLaunchEmail(audience) {
@@ -7,7 +8,8 @@ const sample = `export function sendLaunchEmail(audience) {
 }`
 
 export default {
-  title: 'Components/Data display/CodeBlock',
+  title: 'Molecules/Data display/Code block',
+  id: 'components-data-display-codeblock',
   component: CodeBlock,
   args: { code: sample, language: 'js', filename: 'launch.js', lineNumbers: false, copyable: true },
   argTypes: {
@@ -19,7 +21,7 @@ export default {
     className: { table: { disable: true } },
   },
   parameters: { docs: { description: { component: "Linear's editor code block: 12px padding, 1.4em lines, monospace, and a Copy button on hover. InlineCode is the inline span for prose." } } },
-  decorators: [Story => <div style={{ width: 520 }}><Story /></div>],
+  decorators: [Story => <div style={{ width: 'min(520px, 100%)' }}><Story /></div>],
 }
 
 export const Playground = {}
@@ -38,7 +40,10 @@ export const Copyable = {
   args: { filename: undefined, language: 'sh', code: 'npm run test:stories' },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(c.getByRole('button', { name: 'Copy code' }))
-    await expect(await c.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+    await withTestClipboard(async user => {
+      await user.click(c.getByRole('button', { name: 'Copy code' }))
+      await expect(await c.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+      await expect(await navigator.clipboard.readText()).toBe('npm run test:stories')
+    })
   },
 }

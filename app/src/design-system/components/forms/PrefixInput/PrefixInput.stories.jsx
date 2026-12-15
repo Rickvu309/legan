@@ -4,7 +4,8 @@ import { PrefixInput } from './PrefixInput.jsx'
 import { icons } from '../../../icons/icons.js'
 
 export default {
-  title: 'Components/Forms/PrefixInput',
+  title: 'Molecules/Forms/Prefix input',
+  id: 'components-forms-prefixinput',
   component: PrefixInput,
   parameters: { docs: { description: { component: 'A text field with fixed text or an icon inside: Linear\'s URL slug field ("legan.app/ | quanvm") and its inline "Filter by name…" search. Controlled with value or uncontrolled with defaultValue; onChange(value, event).' } } },
   args: { prefix: 'legan.app/', suffix: '', icon: '', defaultValue: 'quanvm', placeholder: 'workspace', clearable: false, disabled: false, error: false, bare: false, size: 'md', 'aria-label': 'Workspace URL', onChange: fn(), onClear: fn() },
@@ -24,7 +25,7 @@ export default {
     onChange: { table: { disable: true } },
     onClear: { table: { disable: true } },
   },
-  decorators: [Story => <div style={{ width: 280 }}><Story /></div>],
+  decorators: [Story => <div style={{ width: 'min(280px, 100%)' }}><Story /></div>],
 }
 
 export const Playground = {}

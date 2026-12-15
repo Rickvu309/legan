@@ -8,7 +8,7 @@ const clamp = n => Math.min(100, Math.max(0, Number(n) || 0))
 // columns: ['Q1', 'Q2', …] or ['Jan', 'Feb', …], equal width. todayPercent: 0-100 across the track, omit to hide the line.
 export function Timeline({ columns = [], todayPercent, children, className = '' }) {
   const today = todayPercent == null ? null : clamp(todayPercent)
-  const cols = { gridTemplateColumns: `repeat(${columns.length || 1}, 1fr)` }
+  const cols = { gridTemplateColumns: `repeat(${columns.length || 1}, minmax(0, 1fr))` }
   return (
     <div className={'tline' + (className ? ' ' + className : '')} role="group" aria-label="Timeline">
       <div className="tline-head">
@@ -53,10 +53,10 @@ export function TimelineBar({ startPercent = 0, widthPercent = 10, label, progre
   const Tag = onClick ? 'button' : 'div'
   return (
     <Tag type={onClick ? 'button' : undefined} className={`tline-bar is-${tone}`} style={{ left: left + '%', width: width + '%' }}
-      onClick={onClick} aria-label={onClick ? `${label}${p != null ? `, ${Math.round(p)}% done` : ''}` : undefined}>
+      onClick={onClick}>
       {p != null && <span className="tline-bar-fill" style={{ width: p + '%' }} />}
       <span className="tline-bar-label">{label}</span>
-      {p != null && <span className="tline-bar-pct">{Math.round(p)}%</span>}
+      {p != null && <span className="tline-bar-pct">{Math.round(p)}%<span className="sr-only"> done</span></span>}
     </Tag>
   )
 }
@@ -66,7 +66,7 @@ export function MilestoneMarker({ percent = 0, label, completed = false, onClick
   const Tag = onClick ? 'button' : 'span'
   return (
     <Tag type={onClick ? 'button' : undefined} className={'tline-ms' + (completed ? ' is-done' : '')} style={{ left: clamp(percent) + '%' }}
-      onClick={onClick} aria-label={`Milestone ${label}${completed ? ', completed' : ''}`} title={label}>
+      onClick={onClick} role={onClick ? undefined : 'img'} aria-label={`Milestone ${label}${completed ? ', completed' : ''}`} title={label}>
       <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
         <path d="M6 .9 11.1 6 6 11.1.9 6Z" strokeWidth="1.4" strokeLinejoin="round" />
       </svg>

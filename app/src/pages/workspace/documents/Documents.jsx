@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Avatar, Button, Collapse, Dialog, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, Icon, IconButton, Menu, Tabs, openDialog, Panel, registerIcons, toast, useHotkey, usePopover } from '../../../design-system'
+import { copyWithToast, Input, Avatar, Button, Collapse, Dialog, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, Icon, IconButton, Menu, Collection, ColumnHeader, openDialog, registerIcons, toast, useHotkey, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { patch, remove, update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
-import { MenuButton, SortHead, TODAY_SHORT, copyText, dv, projectOrTeam, sortBy, useSort } from '../common.jsx'
+import { MenuButton, TODAY_SHORT, dv, projectOrTeam, sortBy } from '../common.jsx'
 import { PinsDialog } from '../Home.jsx'
 import { openShareDialog, togglePin } from './Doc.jsx'
 
@@ -29,7 +29,7 @@ function RenameDialog({ doc, close }) {
   const save = () => { if (title.trim()) { patch('documents', doc.id, { title: title.trim() }); toast('Document renamed') } close() }
   return (
     <Dialog title="Rename document" onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={save}>Save</Button></>}>
-      <div className="dialog-body"><input className="input" autoFocus value={title} onChange={e => setTitle(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } }} aria-label="Document title" /></div>
+      <div className="dialog-body"><Input autoFocus value={title} onChange={e => setTitle(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } }} aria-label="Document title" /></div>
     </Dialog>
   )
 }
@@ -43,8 +43,8 @@ export function docMenuItems(doc, pins) {
     { id: 'rename', label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: () => openDialog(close => <RenameDialog doc={doc} close={close} />) },
     { id: 'share', label: 'Share…', icon: 'user', onSelect: () => openShareDialog(doc.id) },
     { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
-      { id: 'link', label: 'Copy link', onSelect: () => copyText(url) },
-      { id: 'title', label: 'Copy title', onSelect: () => copyText(doc.title) },
+      { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(url, 'Link copied') },
+      { id: 'title', label: 'Copy title', onSelect: () => copyWithToast(doc.title, 'Title copied') },
     ] },
     { separator: true },
     { id: 'add', label: 'Add to', icon: 'plus', submenu: [
@@ -76,7 +76,7 @@ function TitleMenu({ onPins }) {
       <IconButton ref={p.ref} icon="more" label="Documents menu" pressed={p.open} onClick={p.toggle} />
       {p.open && <Menu anchor={p.anchor} onClose={p.close} width={200} items={[
         { id: 'pins', label: 'Edit pins', onSelect: onPins },
-        { id: 'link', label: 'Copy link', onSelect: () => copyText(location.origin + location.pathname + '#/documents') },
+        { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(location.origin + location.pathname + '#/documents', 'Link copied') },
       ]} />}
     </>
   )
@@ -99,7 +99,7 @@ export function Documents({ query, path }) {
   const isLibrary = path === '/library'
   const tab = isLibrary ? 'library' : (['recent', 'mine', 'shared'].includes(query.tab) ? query.tab : 'recent')
   const hasAny = documents.length > 0
-  const [sort, toggleSort, setSort] = useSort({ key: 'updated', dir: 'desc' })
+  const [sort, setSort] = useState({ key: 'updated', dir: 'desc' })
   const [group, setGroup] = useState('date')
   const [owners, setOwners] = useState([])
   const [closed, setClosed] = useState({})
@@ -150,7 +150,7 @@ export function Documents({ query, path }) {
   const open = d => navigate('/document/' + d.id)
   const newDoc = () => navigate('/document/new')
   const onKey = e => {
-    if (!visible.length) return
+    if (e.target !== e.currentTarget || !visible.length) return
     const i = visible.findIndex(d => d.id === sel?.id)
     if (e.key === 'ArrowDown') { e.preventDefault(); setSelected(visible[Math.min(visible.length - 1, i + 1)].id) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setSelected(visible[Math.max(0, i - 1)].id) }
@@ -179,7 +179,6 @@ export function Documents({ query, path }) {
   const choosePins = () => openDialog(close => <PinsDialog close={close} title="Pinned documents" isPinned={d => !!d.pinned} toggle={d => patch('documents', d.id, { pinned: !d.pinned })} />)
   const tools = (
     <>
-      <div className="spacer" />
       <MenuButton icon="filter" label="Filter" items={filterItems} active={owners.length > 0} />
       <MenuButton icon="display" label="Display" items={displayItems} />
     </>
@@ -187,7 +186,6 @@ export function Documents({ query, path }) {
 
   const title = <>Documents<TitleMenu onPins={choosePins} /></>
   const head = <Button kind="ghost" icon="plus" onClick={newDoc}>New document</Button>
-  const toolbar = <><Tabs tabs={tabs} value={tab} onChange={goTab} />{tools}</>
 
   const pinsHome = useStore(s => s.pins) || []
   const lib = tab === 'library'
@@ -208,18 +206,18 @@ export function Documents({ query, path }) {
   if (!base.length && !hasAny || (!base.length && tab !== 'library' && !owners.length)) {
     const mine = tab === 'mine', shared = tab === 'shared'
     return (
-      <Panel title={title} actions={head} toolbar={toolbar}>
+      <Collection title={title} actions={head} label="Documents" tabs={tabs} value={tab} onChange={goTab} tools={tools}>
         <EmptyState illustration="documents" variant="feature" title={mine ? 'No documents of yours yet' : shared ? 'Nothing shared with you yet' : 'Documents'}
           text={shared ? 'Documents others share with you appear here.' : 'Write briefs, notes and client letters next to your work. Legan reads the documents you link when it drafts.'}>
           <Button kind="primary" onClick={newDoc}>Create new document<EmptyChord keys={['N', 'D']} /></Button>
           <Button kind="secondary" onClick={() => (actions.askLegan ? actions.askLegan('Import a document') : navigate('/settings/import'))}>Import with Legan</Button>
         </EmptyState>
-      </Panel>
+      </Collection>
     )
   }
 
   return (
-    <Panel title={title} actions={head} toolbar={toolbar}>
+    <Collection title={title} actions={head} label="Documents" tabs={tabs} value={tab} onChange={goTab} tools={tools}>
       <div className={'ws-docs' + (lib ? ' lib' : '')}>
         {tab === 'recent' && (pinned ? (
           <DocumentCardGrid className="ws-dgrid">{pinnedDocs.map(d => <DocCard key={d.id} doc={d} onContextMenu={e => onCtx(e, d)} onHover={setHoverDoc} />)}</DocumentCardGrid>
@@ -231,20 +229,23 @@ export function Documents({ query, path }) {
             <Button kind="secondary" onClick={choosePins}>Choose documents</Button>
           </div>
         ))}
-        <div className="ws-list" ref={listRef} tabIndex={0} onKeyDown={onKey}>
-          <div className="ws-thead">
-            <SortHead id="name" sort={sort} onSort={toggleSort}>Name</SortHead>
-            <SortHead id="project" sort={sort} onSort={toggleSort}>Visibility</SortHead>
-            {lib && <SortHead id="owner" sort={sort} onSort={toggleSort}>Owner</SortHead>}
-            <SortHead id="updated" sort={sort} onSort={toggleSort}>{lib ? 'Updated' : 'Last activity'}</SortHead>
+        <div className="ws-list" role="table" aria-label={lib ? 'Library' : 'Documents'} ref={listRef} tabIndex={0} onKeyDown={onKey}>
+          <div className="ws-thead" role="row">
+            <ColumnHeader as="div" columnKey="name" sort={sort} onSort={setSort}>Name</ColumnHeader>
+            <ColumnHeader as="div" columnKey="project" sort={sort} onSort={setSort}>Visibility</ColumnHeader>
+            {lib && <ColumnHeader as="div" columnKey="owner" sort={sort} onSort={setSort}>Owner</ColumnHeader>}
+            <ColumnHeader as="div" columnKey="updated" sort={sort} onSort={setSort}>{lib ? 'Updated' : 'Last activity'}</ColumnHeader>
           </div>
-          {!sections.length && <div className="ws-nomatch">No documents match this filter.</div>}
           {sections.map(s => (
-            <section key={s.id || 'all'}>
+            <section role="rowgroup" key={s.id || 'all'}>
               {(s.id || lib) && (
-                <button className="ws-gh" aria-expanded={!closed[s.id]} onClick={() => setClosed(c => ({ ...c, [s.id]: !c[s.id] }))}>
-                  <Icon name="caretDown" className={'chev' + (closed[s.id] ? ' shut' : '')} /><span>{s.id}</span><i>{s.items.length}</i>
-                </button>
+                <div role="row" className="ws-group-heading">
+                  <div role="rowheader" aria-colspan={lib ? 4 : 3}>
+                    <button className="ws-gh" aria-expanded={!closed[s.id]} onClick={() => setClosed(c => ({ ...c, [s.id]: !c[s.id] }))}>
+                      <Icon name="caretDown" className={'chev' + (closed[s.id] ? ' shut' : '')} /><span>{s.id}</span><i>{s.items.length}</i>
+                    </button>
+                  </div>
+                </div>
               )}
               <Collapse open={!closed[s.id]}>{s.items.map(d => {
                 const owner = people.find(p => p.id === d.owner)
@@ -255,19 +256,20 @@ export function Documents({ query, path }) {
                 return (
                   <div key={d.id} role="row" className={'ws-row' + (sel?.id === d.id || rowMenu?.doc.id === d.id ? ' selected' : '')}
                     onClick={() => open(d)} onContextMenu={e => onCtx(e, d)} onMouseEnter={() => setHoverDoc(d.id)} onMouseLeave={() => setHoverDoc(null)}>
-                    <span className="wx-n"><Icon name={icon} /><a href={'#/document/' + d.id} onClick={e => e.stopPropagation()}>{d.title}</a></span>
-                    <span className="wx-w">{!lib && <Icon name={whereIcon} className={d.project ? 'ws-pj' : ''} />}{where}</span>
-                    {lib && <span className="wx-o"><Avatar person={owner} size={18} />{owner?.name}</span>}
-                    <span className="wx-d">{lib ? d.updated : lastActivity(d)}</span>
+                    <span role="cell" className="wx-n"><Icon name={icon} /><a href={'#/document/' + d.id} onClick={e => e.stopPropagation()}>{d.title}</a></span>
+                    <span role="cell" className="wx-w">{!lib && <Icon name={whereIcon} className={d.project ? 'ws-pj' : ''} />}{where}</span>
+                    {lib && <span role="cell" className="wx-o"><Avatar person={owner} size={18} />{owner?.name}</span>}
+                    <span role="cell" className="wx-d">{lib ? d.updated : lastActivity(d)}</span>
                   </div>
                 )
               })}</Collapse>
             </section>
           ))}
-          {lib && <div className="ws-libnote"><Icon name="shield" />Legan uses only the sources you link.</div>}
         </div>
+        {!sections.some(s => s.items.length) && <div className="ws-nomatch">No documents match this filter.</div>}
+        {lib && <div className="ws-libnote"><Icon name="shield" />Legan uses only the sources you link.</div>}
       </div>
       {rowMenu && <Menu anchor={{ left: rowMenu.x, right: rowMenu.x, top: rowMenu.y, bottom: rowMenu.y, width: 0, height: 0 }} onClose={() => setRowMenu(null)} width={232} items={docMenuItems(documents.find(x => x.id === rowMenu.doc.id) || rowMenu.doc, pinsHome)} />}
-    </Panel>
+    </Collection>
   )
 }

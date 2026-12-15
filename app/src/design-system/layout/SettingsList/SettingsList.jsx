@@ -1,9 +1,8 @@
 import './SettingsList.css'
 
-// Linear's settings layout: <SettingsSection title> → <SettingsCard> → <SettingsRow label description control />.
-export function SettingsSection({ title, description, children, className = '' }) {
+export function SettingsSection({ title, description, children, className = '', ...props }) {
   return (
-    <section className={'setlist-section ' + className} aria-label={typeof title === 'string' ? title : undefined}>
+    <section className={'setlist-section ' + className} aria-label={typeof title === 'string' ? title : undefined} {...props}>
       {(title || description) && (
         <div className="setlist-head">
           {title && <h2 className="setlist-title">{title}</h2>}
@@ -15,29 +14,35 @@ export function SettingsSection({ title, description, children, className = '' }
   )
 }
 
-export function SettingsCard({ children, className = '' }) {
-  return <div className={'setlist-card ' + className}>{children}</div>
+export function SettingsCard({ children, flush = false, className = '', ...props }) {
+  return <div className={`setlist-card${flush ? ' is-flush' : ''} ${className}`} {...props}>{children}</div>
 }
 
-// control: the part on the right (input, select, toggle, button) or a plain value string.
-// locked: true or a reason ('Available on Enterprise'); the row is greyed and the control replaced by the reason.
-export function SettingsRow({ label, description, control, children, locked, disabled = false, danger = false, htmlFor, className = '' }) {
+// Use href or onClick when the whole row is the action. Rows with an interactive control stay static.
+export function SettingsRow({
+  label, description, control, children, locked, disabled = false, danger = false, compact = false,
+  htmlFor, href, onClick, className = '', ...props
+}) {
   const off = disabled || !!locked
+  const Tag = href ? 'a' : onClick ? 'button' : 'div'
+  const Label = htmlFor && Tag === 'div' ? 'label' : 'span'
   const right = locked
     ? <span className="setlist-locked">{locked === true ? 'Available on Enterprise' : locked}</span>
     : (control ?? children)
-  const Label = htmlFor ? 'label' : 'span'
+  const classes = ['setlist-row', off && 'is-disabled', danger && 'is-danger', compact && 'is-compact', className]
   return (
-    <div className={`setlist-row${off ? ' is-disabled' : ''}${danger ? ' is-danger' : ''} ${className}`} aria-disabled={off || undefined}>
-      <div className="setlist-text">
-        <Label className="setlist-label" htmlFor={htmlFor}>{label}</Label>
+    <Tag {...props} className={classes.filter(Boolean).join(' ')} aria-disabled={off || undefined}
+      type={Tag === 'button' ? 'button' : undefined} disabled={Tag === 'button' && off || undefined}
+      href={off ? undefined : href} onClick={off ? undefined : onClick}>
+      <span className="setlist-text">
+        <Label className="setlist-label" htmlFor={Label === 'label' ? htmlFor : undefined}>{label}</Label>
         {description && <span className="setlist-note">{description}</span>}
-      </div>
+      </span>
       {right != null && (
-        <div className="setlist-control">
+        <span className="setlist-control" inert={off && !locked || undefined}>
           {typeof right === 'string' ? <span className="setlist-value">{right}</span> : right}
-        </div>
+        </span>
       )}
-    </div>
+    </Tag>
   )
 }

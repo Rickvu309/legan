@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react'
-import { Collapse, Sidebar, Icon, IconButton, WorkspaceAvatar, LeganLogo, Tooltip, Menu, usePopover, useHotkey } from '../design-system'
+import { Collapse, Sidebar, Icon, IconButton, Frame, LeganLogo, Menu, usePopover, useHotkey } from '../design-system'
 import { navigate, useRoute } from '../lib/router.js'
 import { useStore, update } from '../lib/store.js'
 import { actions } from './actions.js'
-import './shell.css'
 
 const RAIL = [
   { id: 'home', icon: 'railHome', label: 'Home', to: '/issues', keys: 'G H' },
@@ -13,36 +12,34 @@ const RAIL = [
   { id: 'search', icon: 'railSearch', label: 'Search', to: '/search', keys: '/' },
 ]
 
-export function Rail({ area }) {
+export function WorkspaceFrame({ area, children, sidebar }) {
   const ws = useStore(s => s.workspace)
   const pendingReviews = useStore(s => s.reviewsPending ?? 0)
   const unread = useStore(s => s.inboxUnread ?? 0)
   useHotkey('g h', () => navigate('/issues'))
+  useHotkey('g s', () => navigate('/settings'))
   useHotkey('g i', () => navigate('/inbox'))
   useHotkey('g w', () => navigate('/workbench'))
   useHotkey('g r', () => navigate('/reviews'))
   useHotkey('/', () => navigate('/search'))
   const wsMenu = usePopover()
+  const navigation = {
+    current: area,
+    workspace: { ...ws, ref: wsMenu.ref, expanded: wsMenu.open, onClick: wsMenu.toggle },
+    items: RAIL.map(item => ({
+      ...item, href: '#' + item.to,
+      unread: (item.id === 'inbox' && unread > 0) || (item.id === 'reviews' && pendingReviews > 0),
+    })),
+    footer: [
+      { id: 'settings', label: 'Settings', icon: 'railSettings', keys: 'G S', href: '#/settings' },
+      { id: 'agent', label: 'Legan agent', glyph: <LeganLogo size={18} />, href: '#/agent' },
+    ],
+  }
   return (
-    <nav className="rail" aria-label="Main">
-      <Tooltip label={ws.name} side="right">
-        <button ref={wsMenu.ref} className="rail-ws" aria-label="Workspace menu" aria-expanded={wsMenu.open} onClick={wsMenu.toggle}>{ws.initials}</button>
-      </Tooltip>
+    <Frame navigation={navigation} sidebar={sidebar}>
       {wsMenu.open && actions.workspaceMenu?.(wsMenu)}
-      {RAIL.map(r => (
-        <Tooltip key={r.id} label={r.label} keys={r.keys} side="right">
-          <a href={'#' + r.to} className="rail-item" aria-label={r.label} aria-current={area === r.id ? 'page' : undefined}>
-            <Icon name={r.icon} />
-            {r.id === 'reviews' && pendingReviews > 0 && <span className="badge-dot" />}
-            {r.id === 'inbox' && unread > 0 && <span className="badge-dot" />}
-          </a>
-        </Tooltip>
-      ))}
-      <div className="rail-bottom">
-        <Tooltip label="Settings" keys="G S" side="right"><a href="#/settings" className="rail-item" aria-label="Settings" aria-current={area === 'settings' ? 'page' : undefined}><Icon name="railSettings" /></a></Tooltip>
-        <Tooltip label="Legan agent" side="right"><a href="#/agent" className="rail-item" aria-label="Legan agent" aria-current={area === 'agent' ? 'page' : undefined}><LeganLogo size={18} /></a></Tooltip>
-      </div>
-    </nav>
+      {children}
+    </Frame>
   )
 }
 
@@ -60,7 +57,7 @@ export function HomeSidebar() {
   const menu = usePopover()
   const is = p => path === p || path.startsWith(p + '/') || (p === '/documents' && path.startsWith('/document/'))
   const pinned = teams.filter(t => t.pinned && t.joined).sort((a, b) => a.name.localeCompare(b.name))
-  // Sidebar layout (hidden items and folders) is edited from the "···" menu and "Customize sidebar".
+  // Sidebar layout (hidden items and folders) is edited from the "More" menu and "Customize sidebar".
   const side = useStore(s => s.sidebar) || { hidden: [], folders: [] }
   const [folderOpen, setFolderOpen] = useState({})
   const NAV = { documents: ['/documents', 'documents', 'Documents'], home: ['/workspace', 'home', 'Home'], initiatives: ['/initiatives', 'initiatives', 'Initiatives'], projects: ['/projects', 'projects', 'Projects'], views: ['/views', 'views', 'Views'], automations: ['/automations', 'automations', 'Automations'] }

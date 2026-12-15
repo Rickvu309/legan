@@ -2,7 +2,8 @@ import { expect, fn, userEvent, within } from 'storybook/test'
 import { Timeline, TimelineRow, TimelineBar, MilestoneMarker } from './Timeline.jsx'
 
 export default {
-  title: 'Layout/Timeline',
+  title: 'Organisms/Layout/Timeline',
+  id: 'layout-timeline',
   component: Timeline,
   subcomponents: { TimelineRow, TimelineBar, MilestoneMarker },
   args: { columns: ['Q1 2026', 'Q2 2026', 'Q3 2026', 'Q4 2026'], todayPercent: 54, onBarClick: fn(), onMilestoneClick: fn() },
@@ -16,17 +17,17 @@ export default {
   },
   render: ({ onBarClick, onMilestoneClick, ...args }) => (
     <Timeline {...args}>
-      <TimelineRow label="Client intake portal" sublabel="Ops · 3 milestones" icon="project">
+      <TimelineRow label="Client intake portal" sublabel="Ops, 3 milestones" icon="project">
         <TimelineBar startPercent={4} widthPercent={44} label="Client intake portal" progress={100} tone="review" onClick={() => onBarClick('Client intake portal')} />
         <MilestoneMarker percent={27} label="Discovery" completed onClick={() => onMilestoneClick('Discovery')} />
         <MilestoneMarker percent={38} label="Launch" completed onClick={() => onMilestoneClick('Launch')} />
       </TimelineRow>
-      <TimelineRow label="Matter review agent" sublabel="Work · 2 milestones" icon="agent">
+      <TimelineRow label="Matter review agent" sublabel="Work, 2 milestones" icon="agent">
         <TimelineBar startPercent={30} widthPercent={45} label="Matter review agent" progress={48} tone="accent" onClick={() => onBarClick('Matter review agent')} />
         <MilestoneMarker percent={53} label="Beta" completed onClick={() => onMilestoneClick('Beta')} />
         <MilestoneMarker percent={65} label="General availability" onClick={() => onMilestoneClick('General availability')} />
       </TimelineRow>
-      <TimelineRow label="Billing migration" sublabel="Finance · at risk" icon="finance">
+      <TimelineRow label="Billing migration" sublabel="Finance, at risk" icon="finance">
         <TimelineBar startPercent={58} widthPercent={36} label="Billing migration" progress={12} tone="pending" onClick={() => onBarClick('Billing migration')} />
         <MilestoneMarker percent={80} label="Data cutover" onClick={() => onMilestoneClick('Data cutover')} />
       </TimelineRow>
@@ -54,7 +55,7 @@ export const Interactive = {
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Milestone General availability' }))
     await expect(args.onMilestoneClick).toHaveBeenCalledWith('General availability')
-    await userEvent.click(c.getByRole('button', { name: 'Billing migration, 12% done' }))
+    await userEvent.click(c.getByRole('button', { name: 'Billing migration 12% done' }))
     await expect(args.onBarClick).toHaveBeenCalledWith('Billing migration')
   },
 }

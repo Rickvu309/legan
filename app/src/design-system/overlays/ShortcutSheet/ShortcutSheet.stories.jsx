@@ -42,7 +42,8 @@ function Modal({ onClose, ...args }) {
 }
 
 export default {
-  title: 'Overlays/ShortcutSheet',
+  title: 'Organisms/Overlays/Shortcut sheet',
+  id: 'overlays-shortcutsheet',
   component: ShortcutSheet,
   args: { open: true, inline: true, title: 'Keyboard shortcuts', searchable: true, groups: GROUPS, onClose: fn() },
   argTypes: {

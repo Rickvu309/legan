@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react'
-import { Avatar, Button, DataTable, EmptyChord, EmptyState, HealthBadge, Icon, ProgressRing, Sparkline, Tabs, openDialog, toast, useHotkey, Panel } from '../../design-system'
+import { PRIORITIES, Input, Textarea, Avatar, Button, DataTable, EmptyChord, EmptyState, HealthBadge, Icon, ProgressRing, Sparkline, Collection, openDialog, toast, useHotkey } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { getState, insert, uid, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { HEALTH, InfoButton, MenuButton, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_RANK, PROJECT_STATUS, PickButton, DateButton, WsDialog, dv, healthId, healthRank, pctOf, personItems, progressSeries, slug, sortBy } from './common.jsx'
 
-const PRIORITIES = ['none', 'urgent', 'high', 'medium', 'low']
 
 function NewProject({ close }) {
   const people = useStore(s => s.people)
@@ -42,14 +41,14 @@ function NewProject({ close }) {
     <WsDialog title="New project" onClose={close} width={720} top={128}>
       <div className="ws-pform">
         <div className="ws-ptile"><Icon name="project" /></div>
-        <input className={'ws-pname' + (error ? ' error' : '')} autoFocus placeholder="Project name" aria-label="Project name" value={f.name} onChange={e => { set({ name: e.target.value }); setError(false) }} onKeyDown={e => { if (e.key === 'Enter') create() }} />
+        <Input bare className={'ws-pname' + (error ? ' error' : '')} autoFocus placeholder="Project name" aria-label="Project name" value={f.name} onChange={e => { set({ name: e.target.value }); setError(false) }} onKeyDown={e => { if (e.key === 'Enter') create() }} />
         {error && <div className="ws-ferr">Enter a name for the project.</div>}
-        <input className="ws-psummary" placeholder="Add a short summary…" aria-label="Summary" value={f.summary} onChange={e => set({ summary: e.target.value })} />
+        <Input bare className="ws-psummary" placeholder="Add a short summary…" aria-label="Summary" value={f.summary} onChange={e => set({ summary: e.target.value })} />
         <div className="ws-pchips">
           <PickButton className="ws-pchip" width={180} items={PROJECT_STATUS.slice(0, 2).map(s => ({ id: s.id, label: s.label, icon: s.icon, checked: f.status === s.id, onSelect: () => set({ status: s.id }) }))}>
             <Icon name={PROJECT_STATUS.find(s => s.id === f.status).icon} />{PROJECT_STATUS.find(s => s.id === f.status).label}
           </PickButton>
-          <PickButton className="ws-pchip" width={180} items={PRIORITIES.map(p => ({ id: p, label: PRIORITY_LABEL[p], icon: PRIORITY_ICON[p], checked: f.priority === p, onSelect: () => set({ priority: p }) }))}>
+          <PickButton className="ws-pchip" width={180} items={PRIORITIES.map(({ id: p, label, icon }) => ({ id: p, label, icon, checked: f.priority === p, onSelect: () => set({ priority: p }) }))}>
             <Icon name={PRIORITY_ICON[f.priority]} />{f.priority === 'none' ? 'Priority' : PRIORITY_LABEL[f.priority]}
           </PickButton>
           <PickButton className="ws-pchip" width={220} items={personItems(people, f.lead, id => set({ lead: id, members: [...new Set([id, ...f.members])] }))}>
@@ -58,14 +57,14 @@ function NewProject({ close }) {
           <PickButton className="ws-pchip" width={220} items={people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: members.includes(p.id), keepOpen: true, disabled: p.id === f.lead, onSelect: () => set({ members: f.members.includes(p.id) ? f.members.filter(x => x !== p.id) : [...f.members, p.id] }) }))}>
             <Icon name="members" />{members.length} {members.length === 1 ? 'member' : 'members'}
           </PickButton>
-          <DateButton className="ws-pchip" value={f.target} onChange={v => set({ target: v })}>
+          <DateButton label="Target date" className="ws-pchip" value={f.target} onChange={v => set({ target: v })}>
             <Icon name="calendar" />{f.target ? `Target ${f.target}` : 'Target date'}
           </DateButton>
           <PickButton className="ws-pchip" width={200} items={teams.map(t => ({ id: t.id, label: t.name, icon: t.id === 'fin' ? 'finance' : t.icon, checked: f.team === t.id, onSelect: () => set({ team: t.id }) }))}>
             <Icon name={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} />{team?.name || 'Team'}
           </PickButton>
         </div>
-        <textarea className="ws-pdesc" rows={2} placeholder="Add a description…" aria-label="Description" value={f.description} onChange={e => set({ description: e.target.value })} />
+        <Textarea bare className="ws-pdesc" rows={2} placeholder="Add a description…" aria-label="Description" value={f.description} onChange={e => set({ description: e.target.value })} />
         <div className="ws-pres">
           <span className="wx-lbl">Resources</span>
           {f.resources.map(id => {
@@ -86,8 +85,8 @@ function NewProject({ close }) {
           ))}
           <div className="ws-pm wx-add">
             <Icon name="milestone" />
-            <input placeholder="Add a milestone" aria-label="Milestone name" value={ms.name} onChange={e => setMs({ ...ms, name: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addMs() } }} />
-            <DateButton className="ws-pm-date" value={ms.date} onChange={d => setMs({ ...ms, date: d })}>{ms.date || 'Date'}</DateButton>
+            <Input bare placeholder="Add a milestone" aria-label="Milestone name" value={ms.name} onChange={e => setMs({ ...ms, name: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addMs() } }} />
+            <DateButton label="Milestone date" className="ws-pm-date" value={ms.date} onChange={d => setMs({ ...ms, date: d })}>{ms.date || 'Date'}</DateButton>
           </div>
         </div>
         <div className="ws-dfoot wx-inset">
@@ -126,7 +125,7 @@ export function Projects() {
     { header: 'Status' },
     ...PROJECT_STATUS.map(s => ({ id: 's' + s.id, label: s.label, icon: s.icon, checked: fStatus.includes(s.id), keepOpen: true, onSelect: () => toggleIn(fStatus, setFStatus, s.id) })),
     { header: 'Health' },
-    ...HEALTH.map(h => ({ id: h.id, label: h.id, iconNode: <HealthBadge health={healthId(h.id)} showLabel={false} />, checked: fHealth.includes(h.id), keepOpen: true, onSelect: () => toggleIn(fHealth, setFHealth, h.id) })),
+    ...HEALTH.map(h => ({ id: h.id, label: h.id, iconNode: <HealthBadge health={h.health} showLabel={false} />, checked: fHealth.includes(h.id), keepOpen: true, onSelect: () => toggleIn(fHealth, setFHealth, h.id) })),
     { header: 'Lead' },
     ...people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: fLead.includes(p.id), keepOpen: true, onSelect: () => toggleIn(fLead, setFLead, p.id) })),
     ...(filtering ? [{ separator: true }, { id: 'clear', label: 'Clear filters', onSelect: () => { setFHealth([]); setFLead([]); setFStatus([]) } }] : []),
@@ -136,10 +135,8 @@ export function Projects() {
   }))
 
   const head = <Button kind="ghost" icon="plus" onClick={openNewProject}>New project</Button>
-  const toolbar = (
+  const tools = (
     <>
-      <Tabs tabs={[{ id: 'all', label: 'All projects' }]} value="all" onChange={() => {}} />
-      <div className="spacer" />
       <MenuButton icon="filter" label="Filter" items={filterItems} active={filtering} />
       <MenuButton icon="display" label="Display" items={[{ header: 'Ordering' }, ...orderItems]} />
       <InfoButton icon="details" label="Details" title="Details" rows={[['Projects', projects.length], ...HEALTH.map(h => [h.id, projects.filter(p => p.health === h.id).length])]} note="Open a project to see its updates, milestones and linked issues." />
@@ -148,13 +145,13 @@ export function Projects() {
 
   if (!projects.length) {
     return (
-      <Panel title="Projects" actions={head} toolbar={toolbar}>
+      <Collection title="Projects" actions={head} tabs={[{ id: 'all', label: 'All projects' }]} value="all" tools={tools}>
         <EmptyState illustration="projects" variant="feature" title="Projects"
           text="Projects are larger units of work with a clear outcome, such as a client launch you want to ship. They are made of issues and optional documents, and can be shared across teams.">
           <Button kind="primary" onClick={openNewProject}>Create new project<EmptyChord keys={['N', 'P']} /></Button>
           <Button kind="secondary" onClick={() => (actions.askLegan ? actions.askLegan('How do projects work in Legan?') : navigate('/workbench'))}>Documentation</Button>
         </EmptyState>
-      </Panel>
+      </Collection>
     )
   }
 
@@ -171,9 +168,9 @@ export function Projects() {
   ]
 
   return (
-    <Panel title="Projects" actions={head} toolbar={toolbar}>
+    <Collection title="Projects" actions={head} tabs={[{ id: 'all', label: 'All projects' }]} value="all" tools={tools}>
       <DataTable className="ws-dtable" columns={columns} rows={list} sort={sort.key === 'manual' ? null : sort} onSort={setSort}
         onRowClick={p => navigate('/project/' + p.id)} empty="No projects match. Clear a filter to see more." />
-    </Panel>
+    </Collection>
   )
 }

@@ -4,7 +4,8 @@ const List = ({ children }) => <div style={{ display: 'flex', flexDirection: 'co
 const Item = ({ children, label }) => <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>{children}{label}</div>
 
 export default {
-  title: 'Components/Data display/Status',
+  title: 'Atoms/Data display/Status icon',
+  id: 'components-data-display-status',
   component: StatusIcon,
   args: { status: 'in-review' },
   argTypes: { status: { control: 'select', options: STATUSES.map(s => s.id) } },

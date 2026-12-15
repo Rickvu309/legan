@@ -1,5 +1,5 @@
 import { getState, update, patch, insert, uid } from '../../lib/store.js'
-import { STATUSES, PRIORITIES } from '../../design-system'
+import { LABEL_COLORS, STATUSES, PRIORITIES } from '../../design-system'
 
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const MON = MONTHS.map(m => m.slice(0, 3))
@@ -99,11 +99,10 @@ export function setDue(ids, iso) {
 }
 
 export function createLabel(name) {
-  const palette = ['#43987C', '#CD8654', '#BA6666', '#8A8F95', '#367E91', '#9C77C5', '#7394B8', '#96733E']
   const labels = getState().labels
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'label'
   const id = labels.some(l => l.id === slug) ? uid('label') : slug
-  insert('labels', { id, name, color: palette[labels.length % palette.length] })
+  insert('labels', { id, name, color: LABEL_COLORS[labels.length % LABEL_COLORS.length] })
   return id
 }
 

@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useStore, update } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { Button, Icon, Dialog, openDialog, toast } from '../../design-system'
-import { Page, Section, Card, Row, Go, Val, Bar, Dot, setIn, download, logAudit, me, AutoInput } from './kit.jsx'
+import { Input, SettingsSection, SettingsCard, SettingsRow, Button, Icon, Dialog, openDialog, toast } from '../../design-system'
+import { Page, Go, Val, Bar, MetaGap, setIn, download, logAudit, me } from './kit.jsx'
 
 export const PLANS = {
   Free: { price: 0, seats: 3, drafts: 50, blurb: 'Up to 3 members and 50 agent drafts a month' },
@@ -45,7 +45,7 @@ function ChangePlan({ close }) {
           return (
             <button key={name} type="button" role="radio" aria-checked={pick === name} aria-disabled={blocked || undefined} className="s-plan" onClick={() => !blocked && setPick(name)}>
               <span className="s-radio" />
-              <div><div className="a">{name}{b.plan === name ? ' · Current' : ''}</div><div className="b">{blocked ? `Remove ${people - p.seats} member${people - p.seats === 1 ? '' : 's'} to switch. ${p.blurb}.` : p.blurb}</div></div>
+              <div><div className="a">{name}{b.plan === name ? ' (current)' : ''}</div><div className="b">{blocked ? `Remove ${people - p.seats} member${people - p.seats === 1 ? '' : 's'} to switch. ${p.blurb}.` : p.blurb}</div></div>
               <span className="p">{p.price ? `$${p.price}` : 'Free'}</span>
             </button>
           )
@@ -73,9 +73,9 @@ function PaymentDialog({ close }) {
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={save}>Save card</Button></>}>
       <div className="dialog-body" style={{ paddingTop: 0 }}>
         <div className="fl">Card number</div>
-        <AutoInput className="s-input" inputMode="numeric" autoComplete="cc-number" placeholder="1234 5678 9012 3456" value={num} aria-label="Card number" onChange={e => { setNum(e.target.value); setErr('') }} />
+        <Input autoFocus inputMode="numeric" autoComplete="cc-number" placeholder="1234 5678 9012 3456" value={num} aria-label="Card number" onChange={e => { setNum(e.target.value); setErr('') }} />
         <div className="fl">Expiry</div>
-        <input className="s-input" style={{ width: 120 }} autoComplete="cc-exp" placeholder="MM/YY" value={exp} aria-label="Expiry" maxLength={5} onChange={e => { setExp(e.target.value); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } }} />
+        <Input style={{ width: 120 }} autoComplete="cc-exp" placeholder="MM/YY" value={exp} aria-label="Expiry" maxLength={5} onChange={e => { setExp(e.target.value); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } }} />
         {err && <div className="s-err" style={{ padding: '8px 0 0' }}>{err}</div>}
       </div>
     </Dialog>
@@ -97,7 +97,7 @@ function EmailDialog({ close }) {
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={save}>Save</Button></>}>
       <div className="dialog-body" style={{ paddingTop: 0 }}>
         <div className="fl">Send invoices and receipts to</div>
-        <AutoInput className={'s-input' + (err ? ' error' : '')} value={v} aria-label="Billing email" onChange={e => { setV(e.target.value); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } }} />
+        <Input autoFocus invalid={!!err} value={v} aria-label="Billing email" onChange={e => { setV(e.target.value); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } }} />
         {err && <div className="s-err" style={{ padding: '8px 0 0' }}>{err}</div>}
       </div>
     </Dialog>
@@ -112,11 +112,11 @@ function InvoiceDialog({ close, inv, plan }) {
         <Button kind="primary" onClick={() => { download(`${inv.id}.txt`, `Legan invoice\nDate: ${inv.date}\nPlan: ${plan}\nAmount: ${money(inv.amount)}\nStatus: ${inv.status}\n`, 'text/plain'); toast('Receipt downloaded') }}>Download receipt</Button>
       </>}>
       <div className="dialog-body" style={{ paddingTop: 0 }}>
-        <div className="s-card" style={{ marginTop: 4 }}>
-          <Row label="Plan" compact><Val>{plan}</Val></Row>
-          <Row label="Amount" compact><Val>{money(inv.amount)}</Val></Row>
-          <Row label="Status" compact><Val>{inv.status}</Val></Row>
-        </div>
+        <SettingsCard flush style={{ marginTop: 4 }}>
+          <SettingsRow label="Plan" compact><Val>{plan}</Val></SettingsRow>
+          <SettingsRow label="Amount" compact><Val>{money(inv.amount)}</Val></SettingsRow>
+          <SettingsRow label="Status" compact><Val>{inv.status}</Val></SettingsRow>
+        </SettingsCard>
       </div>
     </Dialog>
   )
@@ -128,35 +128,35 @@ export function Billing() {
   const { b, plan, people, used, next } = usePlan()
   return (
     <Page title="Billing" sub={`${b.plan} plan for ${ws.name}, billed monthly.`}>
-      <Section title="Plan">
-        <Card>
-          <Row label={b.plan} help={plan.price ? `$${plan.price} per member per month` : 'Free for up to 3 members'}>
+      <SettingsSection className="s-section" title="Plan">
+        <SettingsCard flush>
+          <SettingsRow label={b.plan} description={plan.price ? `$${plan.price} per member per month` : 'Free for up to 3 members'}>
             <Button style={{ width: 108 }} onClick={() => openDialog(close => <ChangePlan close={close} />)}>Change plan</Button>
-          </Row>
-          <Row label="Seats" help={`${people} of ${plan.seats} used`}><Bar value={(people / plan.seats) * 100} /></Row>
-          <Row label="Agent drafts" help={`${used} of ${plan.drafts} included this month`}><Bar value={(used / plan.drafts) * 100} /></Row>
-          <Row label="Next invoice" help={b.renews || 'None scheduled'} compact={false}><Val strong>{money(next)}</Val></Row>
-        </Card>
-      </Section>
-      <Section title="Payment">
-        <Card>
-          <Row label="Payment method" help={b.paymentMethod} onClick={() => openDialog(close => <PaymentDialog close={close} />)}><Val strong>Update</Val><Go /></Row>
-          <Row label="Billing email" help="Invoices and receipts are sent here." onClick={() => openDialog(close => <EmailDialog close={close} />)}><Val strong>{b.billingEmail}</Val><Go /></Row>
-        </Card>
-      </Section>
-      <Section title="Invoices">
-        <Card>
+          </SettingsRow>
+          <SettingsRow label="Seats" description={`${people} of ${plan.seats} used`}><Bar value={(people / plan.seats) * 100} /></SettingsRow>
+          <SettingsRow label="Agent drafts" description={`${used} of ${plan.drafts} included this month`}><Bar value={(used / plan.drafts) * 100} /></SettingsRow>
+          <SettingsRow label="Next invoice" description={b.renews || 'None scheduled'} compact={false}><Val strong>{money(next)}</Val></SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection className="s-section" title="Payment">
+        <SettingsCard flush>
+          <SettingsRow label="Payment method" description={b.paymentMethod} onClick={() => openDialog(close => <PaymentDialog close={close} />)}><Val strong>Update</Val><Go /></SettingsRow>
+          <SettingsRow label="Billing email" description="Invoices and receipts are sent here." onClick={() => openDialog(close => <EmailDialog close={close} />)}><Val strong>{b.billingEmail}</Val><Go /></SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection className="s-section" title="Invoices">
+        <SettingsCard flush>
           {invoices.length === 0 && <div className="s-empty" style={{ padding: '28px 16px' }}>No invoices yet</div>}
           {invoices.map(inv => (
-            <div key={inv.id} className="s-invoice" style={{ borderTop: inv === invoices[0] ? 0 : '.5px solid #e6e6e7' }}>
+            <div key={inv.id} className="s-invoice" style={{ borderTop: inv === invoices[0] ? 0 : '.5px solid var(--separator)' }}>
               <div className="dt">{inv.date}</div>
               <div className="amt">{money(inv.amount)}</div>
               <div className="paid"><Icon name="statusDone" />{inv.status}</div>
-              <button type="button" className="btn ghost sm" style={{ marginRight: 6 }} onClick={() => openDialog(close => <InvoiceDialog close={close} inv={inv} plan={b.plan} />)}>View</button>
+              <Button kind="ghost" size="sm" style={{ marginRight: 6 }} onClick={() => openDialog(close => <InvoiceDialog close={close} inv={inv} plan={b.plan} />)}>View</Button>
             </div>
           ))}
-        </Card>
-      </Section>
+        </SettingsCard>
+      </SettingsSection>
     </Page>
   )
 }
@@ -166,20 +166,20 @@ export function PlanDetails() {
   const { b, plan, people, used, next } = usePlan()
   const open = Math.max(0, plan.seats - people)
   return (
-    <Page title={`${b.plan} plan`} sub={<>{ws.name}<Dot />Monthly billing<Dot />USD</>}>
-      <Card style={{ marginTop: 33 }}>
-        <Row label="Members" help={`${people} active seat${people === 1 ? '' : 's'} at $${plan.price} per member`}><Val strong>{money(next)}</Val></Row>
-        <Row label="Open seat" help={open ? `$${plan.seats * plan.price}/month total once the ${['', 'first', 'second', 'third', 'fourth', 'fifth'][plan.seats] ?? plan.seats + 'th'} member accepts.` : 'All seats are in use.'}><Val strong>{money(0)}</Val></Row>
-        <Row label="Next invoice" help={b.renews || 'None scheduled'}><Val strong>{money(next)}</Val></Row>
-      </Card>
-      <Section title="Usage this month" style={{ marginTop: 24.6 }} gap={8.6}>
-        <Card className="s-usage">
+    <Page title={`${b.plan} plan`} sub={<>{ws.name}<MetaGap />Monthly billing<MetaGap />USD</>}>
+      <SettingsCard flush style={{ marginTop: 33 }}>
+        <SettingsRow label="Members" description={`${people} active seat${people === 1 ? '' : 's'} at $${plan.price} per member`}><Val strong>{money(next)}</Val></SettingsRow>
+        <SettingsRow label="Open seat" description={open ? `$${plan.seats * plan.price}/month total once the ${['', 'first', 'second', 'third', 'fourth', 'fifth'][plan.seats] ?? plan.seats + 'th'} member accepts.` : 'All seats are in use.'}><Val strong>{money(0)}</Val></SettingsRow>
+        <SettingsRow label="Next invoice" description={b.renews || 'None scheduled'}><Val strong>{money(next)}</Val></SettingsRow>
+      </SettingsCard>
+      <SettingsSection className="s-section" title="Usage this month" style={{ marginTop: 24.6, gap: 8.6 }}>
+        <SettingsCard flush className="s-usage">
           <div className="l"><span>Member seats</span><span>{people} of {plan.seats}</span></div>
           <Bar full value={(people / plan.seats) * 100} />
           <div className="l"><span>Agent drafts</span><span>{used} of {plan.drafts}</span></div>
           <Bar full value={(used / plan.drafts) * 100} />
-        </Card>
-      </Section>
+        </SettingsCard>
+      </SettingsSection>
       <div className="s-actions" style={{ marginTop: 26 }}>
         <Button onClick={() => navigate('/settings/billing')}>Back to billing</Button>
         <Button kind="primary" onClick={() => navigate('/settings/members')}>Manage members</Button>

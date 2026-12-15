@@ -12,7 +12,8 @@ const TEXT = {
 }
 
 export default {
-  title: 'Components/Feedback/Banner',
+  title: 'Molecules/Feedback/Banner',
+  id: 'components-feedback-banner',
   component: Banner,
   args: { tone: 'accent', children: TEXT.accent, actionLabel: 'Try it', compact: false, onAction: fn() },
   argTypes: {

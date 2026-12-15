@@ -11,7 +11,8 @@ const ITEMS = [
 ]
 
 export default {
-  title: 'Components/Actions/SplitButton',
+  title: 'Molecules/Actions/Split button',
+  id: 'components-actions-splitbutton',
   component: SplitButton,
   args: { children: 'Create issue', variant: 'primary', size: 'md', menuItems: ITEMS, menuLabel: 'More options', onClick: fn(), onMenuClick: fn() },
   argTypes: {
@@ -35,7 +36,7 @@ export const Playground = {}
 export const Primary = { args: { variant: 'primary', icon: 'plus' } }
 export const Secondary = { args: { variant: 'secondary', children: 'Build' } }
 export const Danger = { args: { variant: 'danger', children: 'Delete', menuItems: [{ id: 'archive', label: 'Archive instead', icon: 'trash' }] } }
-export const Disabled = { args: { disabled: true } }
+export const Disabled = { args: { variant: 'secondary', disabled: true } }
 export const Sizes = { render: args => <Row><SplitButton {...args} size="sm">Small</SplitButton><SplitButton {...args} size="md">Medium</SplitButton><SplitButton {...args} size="lg">Large</SplitButton></Row> }
 export const WithMenu = {
   play: async ({ canvasElement, args }) => {

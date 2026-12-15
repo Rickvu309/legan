@@ -24,7 +24,8 @@ const hunks = [
 ]
 
 export default {
-  title: 'Layout/DiffView',
+  title: 'Organisms/Layout/Diff view',
+  id: 'layout-diffview',
   component: DiffView,
   args: { filename: 'campaigns/q1-launch/email.js', status: 'modified', hunks, collapsible: true, defaultOpen: true },
   argTypes: {
@@ -38,7 +39,7 @@ export default {
     className: { table: { disable: true } },
   },
   parameters: { docs: { description: { component: "Linear's unified diff card: file head with +N/-N, a two-number gutter, and soft green and red line tints." } } },
-  decorators: [Story => <div style={{ width: 640 }}><Story /></div>],
+  decorators: [Story => <div style={{ width: 'min(640px, 100%)' }}><Story /></div>],
 }
 
 export const Playground = {}

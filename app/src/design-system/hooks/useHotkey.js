@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { hasOpenLayer } from '../overlays/layers.js'
 
 // Global shortcuts. Keys: 'c', '/', 'mod+k', 'g i' (sequence), 'shift+?', 'escape'.
 // Ignored while typing in a field unless `allowInInput` is set.
@@ -17,21 +18,22 @@ function norm(e) {
   return parts.join('+')
 }
 
-addEventListener('keydown', e => {
-  if (e.defaultPrevented) return
+if (typeof window !== 'undefined') window.addEventListener('keydown', e => {
+  if (e.defaultPrevented || e.isComposing) return
+  if (['Enter', ' '].includes(e.key) && !e.metaKey && !e.ctrlKey && e.target.closest?.('button, a[href], [role=button]')) return
   const typing = e.target instanceof Element ? e.target.closest('input,textarea,[contenteditable=true],select') : null
-  const modal = document.querySelector('.scrim, .popover, [role="dialog"][aria-modal="true"]')
+  const modal = hasOpenLayer()
   const k = norm(e)
   const seq = pending && Date.now() - pendingAt < 1200 ? pending + ' ' + k : null
   const list = [...handlers].reverse()
   for (const h of list) {
     if (typing && !h.allowInInput) continue
-    if (modal && !h.inOverlay && !(e.target instanceof Node && modal.contains(e.target)) && h.global !== true) continue
+    if (modal && !h.inOverlay && !h.global) continue
     if (h.keys.includes(seq) || h.keys.includes(k)) {
       e.preventDefault(); pending = null; h.run(e); return
     }
   }
-  if (!typing && /^[a-z]$/.test(k)) { pending = k; pendingAt = Date.now() } else pending = null
+  if (!modal && !typing && /^[a-z]$/.test(k)) { pending = k; pendingAt = Date.now() } else pending = null
 })
 
 // useHotkey('c', () => ..., { allowInInput, inOverlay })
@@ -44,5 +46,5 @@ export function useHotkey(keys, run, opts = {}) {
     const h = { keys: key.split('|'), run: e => ref.current(e), ...opts }
     handlers.add(h)
     return () => handlers.delete(h)
-  }, [key, opts.enabled]) // eslint-disable-line
+  }, [key, opts.enabled, opts.allowInInput, opts.inOverlay, opts.global])
 }

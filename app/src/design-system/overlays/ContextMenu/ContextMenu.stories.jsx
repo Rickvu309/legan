@@ -27,7 +27,7 @@ function IssueRows({ onSelect, ...args }) {
   const [issues, setIssues] = useState(ISSUES)
   const setStatus = (id, status) => setIssues(list => list.map(i => i.id === id ? { ...i, status } : i))
   return (
-    <div role="list" aria-label="Issues" style={{ width: 520, borderRadius: 10, boxShadow: 'inset 0 0 0 .5px var(--hairline)', background: 'var(--raised)', overflow: 'hidden' }}>
+    <div role="list" aria-label="Issues" style={{ width: 'min(520px, 100%)', borderRadius: 10, boxShadow: 'inset 0 0 0 .5px var(--hairline)', background: 'var(--raised)', overflow: 'hidden' }}>
       {issues.map(issue => (
         <ContextMenu key={issue.id} {...args} items={actions(issue, onSelect, setStatus)}>
           <div role="listitem" tabIndex={0} aria-label={`${issue.id} ${issue.title}`}
@@ -44,7 +44,8 @@ function IssueRows({ onSelect, ...args }) {
 }
 
 export default {
-  title: 'Overlays/ContextMenu',
+  title: 'Organisms/Overlays/Context menu',
+  id: 'overlays-contextmenu',
   component: ContextMenu,
   args: { width: 220, search: false, disabled: false, onSelect: fn() },
   argTypes: {

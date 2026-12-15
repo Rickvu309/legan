@@ -1,10 +1,24 @@
-import { COLORS, ColorGroup, TypeScale, SpacingTable, Radii, Shadows, Easings, IconGrid } from '../docs/Specimens.jsx'
-
-const Box = ({ title, children }) => <div style={{ width: 880, background: 'var(--raised)', borderRadius: 10, boxShadow: 'inset 0 0 0 .7px var(--rule)', padding: 16, marginBottom: 12 }}>{title && <div style={{ fontSize: 12, color: 'var(--caption)', marginBottom: 12 }}>{title}</div>}{children}</div>
+import { expect, userEvent, within } from 'storybook/test'
+import { Specimen, TypeScale } from '../docs/Specimens.jsx'
 
 export default {
+  parameters: { layout: 'padded', docs: { description: { component: 'Inter Variable uses 450 for reading and metadata, 500 for navigation and row titles, and 600 for headings. Each sample uses Text. Choose a row to copy its size token.' } } },
   title: 'Foundations/Typography',
-  parameters: { docs: { description: { component: 'Inter 400, 500 and 600. Sentence case, short copy.' } } },
 }
 
-export const Scale = { render: () => <Box><TypeScale /></Box> }
+export const Scale = { render: () => <Specimen><TypeScale /></Specimen> }
+
+export const Compare = {
+  ...Scale,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const field = canvas.getByRole('textbox', { name: 'Preview text' })
+    await userEvent.type(field, 'Thiết kế 0123')
+    const samples = canvas.getAllByText('Thiết kế 0123')
+    await document.fonts.ready
+    const weights = samples.map(sample => getComputedStyle(sample).fontWeight)
+    await expect(weights).toEqual(expect.arrayContaining(['400', '450', '500', '600']))
+    await userEvent.click(canvas.getByRole('button', { name: 'Reset samples' }))
+    await expect(field).toHaveValue('')
+  },
+}

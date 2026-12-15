@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Icon, Avatar, LeganLogo, Button, EmptyState } from '../../design-system'
+import { Input, Icon, Avatar, LeganLogo, Button, EmptyState } from '../../design-system'
 import { useStore } from '../../lib/store.js'
 
 export function OrgEmpty({ icon, title, text, children }) {
@@ -38,7 +38,7 @@ export function SearchTools({ value, onChange, placeholder, children }) {
     <>
       <label className="otbl-tools-search">
         <Icon name="search" size={12} />
-        <input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
+        <Input bare value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
       </label>
       {children}
     </>

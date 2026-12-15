@@ -23,7 +23,7 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
     project && <button key="pr" className="il-bchip" onClick={prop('project')}><Icon name="project" className="il-bproj" />{project.name}</button>,
     kids.length > 0 && <ProgressRing key="k" done={done} total={kids.length} size="sm" pill className="il-bring" />,
     ...myLabels.map(l => <button key={'l' + l.id} className="il-bchip" onClick={prop('labels')}><span className="il-bdot" style={{ background: l.color }} />{l.name}</button>),
-    props.labels && issue.draft && <Chip key="d" icon="draftDoc" className="il-chip ic">Draft</Chip>,
+    props.labels && issue.draft && <Chip key="d" icon="draftDoc">Draft</Chip>,
   ].filter(Boolean)
   return (
     <div ref={cardRef} className="il-drag" draggable data-id={issue.id}

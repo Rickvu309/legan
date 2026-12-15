@@ -1,65 +1,33 @@
 /* Issue lists: My issues, team issues, board */
 
-.il-panel-body { display: flex; overflow: hidden; }
-.il-main { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
-.il-scroll { flex: 1; min-height: 0; overflow: auto; }
-.il-scroll > .empty { height: 100%; padding-bottom: 96px; }
 .il-list { padding-bottom: 90px; }
 
 .icon-btn.secondary[aria-pressed=true] { background: var(--raised); color: var(--heading); box-shadow: inset 0 0 0 1px var(--field); }
 .il-agent { padding: 0 10px; }
 .il-star { width: 24px; height: 24px; margin-left: 2px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--muted); }
 .il-star:hover { color: var(--heading); background: var(--hover-control); }
-.il-star.on { color: #C98A00; }
+.il-star.on { color: var(--favorite); }
 
 /* Filter strip */
-.il-strip { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px 4px; flex: none; }
+.il-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px 4px; flex: none; }
 .il-strip > .fbar { flex: 0 1 auto; min-width: 0; }
 .il-fdot { width: 9px; height: 9px; margin: 0 2px; border-radius: 50%; flex: none; }
-.il-ring { flex: none; margin-right: 2px; }
-.il-fchip { height: 24px; margin-top: 2px; cursor: pointer; }
-.il-fchip:hover { background: var(--hover-raised); color: var(--heading); }
-.il-ftext { padding: 0 8px; }
-.il-ftext input { font-size: 12px; font-weight: 500; color: var(--heading); min-width: 80px; }
 .il-strip-count { margin-right: 8px; font-size: 12px; font-weight: 400; color: var(--caption); }
 
 /* Groups */
 .il-gdot { width: 9px; height: 9px; border-radius: 50%; margin: 0 14px 0 3px; flex: none; }
-.il-subhead { display: flex; align-items: center; height: 30px; margin: 4px 8px 0; padding: 0 14px 0 28px; font-size: 12px; color: var(--muted); border-radius: 8px; cursor: pointer; }
+.il-subhead { display: flex; width: calc(100% - 16px); align-items: center; height: 30px; margin: 4px 8px 0; padding: 0 14px 0 28px; font-size: 12px; color: var(--muted); border-radius: 8px; cursor: pointer; }
 .il-subhead:hover { background: var(--row-highlight); }
 .il-subhead .list-caret { margin-right: 10px; }
 .il-subhead .ico:not(.list-caret) { margin-right: 8px; }
 .il-subhead .count { margin-left: 8px; color: var(--caption); }
 
-/* Rows */
-.il-row { gap: 0; padding-right: 20px; user-select: none; }
-.il-row.focused { background: var(--row-highlight); }
-.il-row.selected.focused { background: var(--selected); }
-.il-row .il-id { width: var(--idw, 50px); margin-right: 10px; white-space: nowrap; overflow: hidden; }
-.il-right { display: flex; align-items: center; gap: 4px; margin-left: 12px; flex: none; }
-.il-chips { display: flex; align-items: center; gap: 4px; border-radius: 9999px; }
-.il-chips:hover .il-chip { background: var(--hover-control); color: var(--heading); }
-.il-chip { padding: 0 8px 0 10px; gap: 8px; box-shadow: inset 0 0 0 .5px var(--field); }
-.il-chip .dot { width: 9px; height: 9px; }
-.il-chip.ic { padding-left: 8px; gap: 6px; }
-.il-list > .list-head:not(:first-child) { margin-top: 2px; }
-.il-list.my > .list-head:not(:first-child) { margin-top: 2px; }
-.il-own { margin-left: 4px; border-radius: 50%; }
-.il-own:hover { box-shadow: 0 0 0 3px rgba(0, 0, 0, .06); }
-.il-noown { width: 18px; height: 18px; border-radius: 50%; border: 1px dashed #B9BBBE; display: inline-flex; align-items: center; justify-content: center; color: var(--status); }
-.il-noown .ico { transform: scale(.8); }
-.il-due { width: 40px; margin-left: 24px; justify-content: flex-end; height: 20px; }
-.il-due:hover .date { color: var(--heading); }
-.il-reviewers { display: inline-flex; margin-right: 4px; }
-.il-check { position: absolute; left: 10px; top: 15px; width: 14px; height: 14px; opacity: 0; }
-.il-check .checkbox { pointer-events: none; }
-.il-check-hit { position: absolute; inset: -8px -6px; cursor: pointer; }
-.il-row:hover .il-check, .il-row.selected .il-check, .il-row.selecting .il-check, .il-row.focused .il-check { opacity: 1; }
+.il-list > .list-head:not(:first-child) { margin-top: var(--space-0-5); }
 
 /* Activity */
 .il-activity { padding: 6px 0 20px; }
 .il-act-row { gap: 10px; padding-left: 20px; }
-.il-act-row:hover { background: var(--row-highlight); }
+.il-act-row .title { display: flex; align-items: center; gap: var(--space-2-5); }
 .il-act-text { flex: none; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .il-act-text b { color: var(--heading); font-weight: 500; }
 .il-act-quote { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--caption); font-weight: 400; }
@@ -81,8 +49,8 @@
 .il-chart-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; padding-top: 104px; gap: 6px; }
 .il-chart-empty b { font-size: 15px; font-weight: 600; color: var(--heading); }
 .il-chart-empty span { font-size: 13px; font-weight: 500; color: var(--muted); }
-.il-chart-empty i { position: absolute; left: 16px; right: 16px; bottom: 26px; height: 1px; background: #E2E2E2; }
-.il-bars { position: absolute; left: 16px; right: 16px; top: 28px; bottom: 26px; display: flex; align-items: flex-end; justify-content: space-around; gap: 10px; border-bottom: 1px solid #DADADD; }
+.il-chart-empty i { position: absolute; left: 16px; right: 16px; bottom: 26px; height: 1px; background: var(--rule); }
+.il-bars { position: absolute; left: 16px; right: 16px; top: 28px; bottom: 26px; display: flex; align-items: flex-end; justify-content: space-around; gap: 10px; border-bottom: 1px solid var(--field); }
 .il-bar-col { position: relative; flex: 1; max-width: 64px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
 .il-bar-n { font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 4px; }
 .il-bar { width: 100%; min-height: 3px; display: flex; flex-direction: column-reverse; border-radius: 4px 4px 0 0; overflow: hidden; }
@@ -108,7 +76,6 @@
 .il-sep { height: .5px; background: var(--separator); margin: 8px 0; }
 
 /* Board: Board, BoardColumn, BoardCard and BoardHiddenRail from the design system; this only adds drag and drop and card chips */
-.il-scroll.board { overflow: hidden; display: flex; flex-direction: column; }
 .il-boardwrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .il-board { flex: 1; min-height: 0; gap: 8px; }
 .il-drop { flex: none; display: flex; border-radius: var(--r-card); transition: box-shadow .12s; }

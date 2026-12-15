@@ -5,7 +5,8 @@ import { RelationChip, RELATION_TYPES } from './RelationChip.jsx'
 const Stack = ({ children }) => <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4, maxWidth: 520 }}>{children}</div>
 
 export default {
-  title: 'Components/Data display/RelationChip',
+  title: 'Molecules/Data display/Relation chip',
+  id: 'components-data-display-relationchip',
   component: RelationChip,
   args: { type: 'parent', issueId: 'AIR-82', title: 'Asks what can be done with this', progress: { done: 0, total: 3 }, onClick: fn() },
   argTypes: {

@@ -1,42 +1,36 @@
 import { Meta } from '@storybook/addon-docs/blocks'
+import { Guide, GuideTable, StoryLink } from './Guide.jsx'
 
 <Meta title="Introduction/Atomic architecture" />
 
-# Atomic Design Architecture
+<Guide title="Atomic architecture" intro="If selecting an issue also opens it, where does the fix belong? Start with the smallest part that can reproduce the problem.">
 
-Legan is structured as a strict, standalone **5-tier Atomic Design System** with zero coupling to application state and full Light / Dark theme parity (switch themes anytime using the **Theme** toggle in Storybook's top toolbar).
+## Trace a selection
 
-## Dependency Flow (Strict Unidirectional)
+In <StoryLink id="introduction-composition--shared-selection">Shared selection</StoryLink>, clear the checkbox for MKT-1. The row and collection read the same selection. The issue keeps its status.
 
-Every layer may only import from layers below it. `src/design-system/` has **zero** imports from `src/lib/`, `src/pages/`, `src/shell/`, or `src/data/`, enforced by the `ds/no-app-imports` harness rule.
+<GuideTable label="Where a change belongs" columns={['Layer', 'Example', 'What it owns']} rows={[
+  ['Atom', <StoryLink id="components-forms-checkbox--docs">Checkbox</StoryLink>, 'Draws the check mark and reports a change when you press Space.'],
+  ['Molecule', <StoryLink id="molecules-layout-row--docs">Row</StoryLink>, 'Gives the checkbox and title separate actions. Fix a click that opens the row here.'],
+  ['Organism', <StoryLink id="organisms-layout-issue-row--docs">IssueRow</StoryLink>, 'Adds the issue ID, status, priority and assignee. Each property can open its own menu.'],
+  ['Template', <StoryLink id="templates-collection--docs">Collection</StoryLink>, 'Keeps the toolbar in place while results scroll. It can hold a list, table or board.'],
+  ['Page', <StoryLink id="pages--my-issues">My issues</StoryLink>, 'Chooses the records, remembers selected IDs and decides what a bulk edit changes.'],
+]} />
 
-```
-Tokens (3 tiers: Primitives → Semantic Light/Dark → Motion)
-  ↓
-Atoms (Text, Stack, Inline, Divider, Icon, Button, IconButton, Input, Textarea, Checkbox, Toggle, Badge, Chip, Kbd, Avatar, StatusIcon, PriorityIcon, ProgressRing, Sparkline, Spinner, Skeleton, LeganLogo)
-  ↓
-Molecules (Field, PrefixInput, Select, SplitButton, ButtonGroup, Tabs, SegmentedControl, HealthBadge, MentionChip, RelationChip, ResourceLink, CodeBlock, Banner, Callout, Collapse, Tooltip, Popover, HoverCard, EmptyState)
-  ↓
-Organisms (Composer, FilterBar, Menu, ContextMenu, CommandMenu, Dialog, DisplayPopover, SelectionBar, ShortcutSheet, DatePicker, Board, DataTable, PropertyList, ActivityTimeline, SettingsList, DocumentCard, DiffView, WorkSession, Timeline)
-  ↓
-Templates & Pages (Panel, Crumbs, Sidebar, Rail, 22 real Linear-faithful App Pages)
-```
+## Choose a starting point
 
-## 1. Three-Tier Token Architecture (`tokens/tokens.css`)
+- Use <StoryLink id="molecules-layout-row--docs">Row</StoryLink> for a title and optional details. Use <StoryLink id="layout-datatable--narrow">DataTable</StoryLink> to compare the same fields across records.
+- Use <StoryLink id="templates-frame--docs">Frame</StoryLink> for navigation around a page. Give its sidebar a unique ID so each area remembers its width.
+- Use <StoryLink id="templates-form-dialog--validate-and-save">FormDialog</StoryLink> for a short edit. The form handles submission. Your page validates the values and saves them.
 
-- **Tier 1, Primitive Scales:** 4px spacing grid (`--space-0` through `--space-12`), typography scale (`--text-2xs` through `--text-3xl`, `--leading-*`, `--weight-*`, `--font-sans`/`--font-mono`), radius scale (`--r-xs` through `--r-pill`), z-index layers (`--z-base` through `--z-tooltip`), and Linear's empirical motion scale (`--speed-highlight-in: 0s`, `--speed-highlight-out: 150ms`, `--duration-*`, `--ease-*`).
-- **Tier 2, Semantic Roles (Light + `[data-theme="dark"]`):** Surface triad (`--shell`, `--panel`, `--raised`), text roles (`--heading`, `--body`, `--muted`, `--caption`, `--on-accent`), lines (`--rule`, `--separator`, `--field`, `--hairline`, `--control-off`, `--tree-line`), translucent hover overlays (`--hover-row`, `--hover-control`, `--press`), and Legan Green brand & signal roles (`--accent`, `--accent-hover`, `--selected`, `--accent-tint`).
-- **Zero raw hex colors in components:** Enforced by the `ds/no-raw-hex-in-css` harness rule so every component works identically in Light and Dark mode.
+## Check what a change affects
 
-## 2. Standalone Context Provider (`DesignSystemProvider`)
+Open <StoryLink id="organisms-layout-issue-row--docs">IssueRow</StoryLink> and follow Row under Uses. Follow Used by to return. These links come from the components' direct imports.
 
-Atoms that optionally resolve entity IDs (`Avatar`, `AvatarStack`, `usePerson`, `LabelChip`) read from `<DesignSystemProvider people={...} agent={...} labels={...} theme="light|dark">`, never from the app store. Any component can also receive `person` or `label` objects directly without a provider.
+The first word of a Storybook title declares the layer. A part can import lower layers and peers as long as the imports form no cycle. If a row needs a menu, let the page pass a trigger or an action.
 
-## 3. Automated Atomic Enforcement (`npm run check:harness`)
+Import public components from `design-system` in a page. Inside the system, import the implementation directly. Supply workspace data through props or `DesignSystemProvider`.
 
-16 static lint rules + 247 headless Chromium story and Linear parity checks enforce:
-- **Zero app-layer imports inside `src/design-system/`** (`ds/no-app-imports`)
-- **Zero raw hex colors in design-system component CSS** (`ds/no-raw-hex-in-css`)
-- **Entry-only imports from pages** (`ds/entry-only-imports`)
-- **Complete part trios & index exports** (`ds/complete-part-trio`, `ds/exported-from-index`)
-- **Translucent hover overlays, keyboard-only focus rings, at-or-under 350ms motion cap, and 3-rule brand adaptation** (Legan logo, Work, Legan Green).
+Run `npm run check:harness -- --strict` after moving a component. The <StoryLink id="introduction-harness-and-parity--docs">verification guide</StoryLink> explains the other checks.
+
+</Guide>

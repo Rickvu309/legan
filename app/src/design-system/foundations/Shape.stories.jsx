@@ -1,8 +1,9 @@
-import { COLORS, ColorGroup, TypeScale, SpacingTable, Radii, Shadows, Easings, IconGrid } from '../docs/Specimens.jsx'
+import { Specimen, Radii, Shadows } from '../docs/Specimens.jsx'
 
-const Box = ({ title, children }) => <div style={{ width: 880, background: 'var(--raised)', borderRadius: 10, boxShadow: 'inset 0 0 0 .7px var(--rule)', padding: 16, marginBottom: 12 }}>{title && <div style={{ fontSize: 12, color: 'var(--caption)', marginBottom: 12 }}>{title}</div>}{children}</div>
+export default {
+  parameters: { layout: 'padded', docs: { description: { component: 'Choose a shape or shadow to copy its CSS variable.' } } },
+  title: 'Foundations/Radius and elevation',
+}
 
-export default { title: 'Foundations/Radius and elevation' }
-
-export const Radius = { render: () => <Box><Radii /></Box> }
-export const Elevation = { render: () => <Box><Shadows /></Box> }
+export const Radius = { render: () => <Specimen><Radii /></Specimen> }
+export const Elevation = { render: () => <Specimen><Shadows /></Specimen> }

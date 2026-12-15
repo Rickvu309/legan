@@ -1,8 +1,7 @@
 import { useState } from 'react'
-import { Menu, Dialog, openDialog, toast, Button, Icon, Toggle, Checkbox } from '../../design-system'
+import { IconButton, Menu, Dialog, Field, Input, FormDialog, openDialog, toast, Button, Icon, Toggle, Checkbox } from '../../design-system'
 import { useStore, update, uid } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { useAutoFocus } from './common.jsx'
 
 export const SIDEBAR_ITEMS = [
   { key: 'documents', label: 'Documents', icon: 'documents', to: '/documents' },
@@ -14,7 +13,6 @@ export const SIDEBAR_ITEMS = [
 ]
 
 function AddFolder({ close }) {
-  const focus = useAutoFocus()
   const [name, setName] = useState('')
   const [items, setItems] = useState([])
   const taken = useStore(s => s.sidebar)
@@ -29,29 +27,21 @@ function AddFolder({ close }) {
     toast(`Folder “${name.trim()}” added`)
   }
   return (
-    <Dialog onClose={close} width={440} top={180} title="Add folder"
-      footer={<>
-        <Button kind="ghost" onClick={close}>Cancel</Button>
-        <Button kind="primary" disabled={!ok} onClick={create}>Add folder</Button>
-      </>}>
-      <form className="dialog-body" style={{ paddingTop: 12 }} onSubmit={e => { e.preventDefault(); create() }}>
-        <label className="olabel" htmlFor="folder-name">Folder name</label>
-        <input id="folder-name" ref={focus} className="ofield" value={name} onChange={e => setName(e.target.value)} placeholder="For example, Planning" />
-        <div className="olabel" style={{ marginTop: 20 }}>Move to folder</div>
+    <FormDialog title="Add folder" onClose={close} width={440} top={180} submitLabel="Add folder" disabled={!ok} onSubmit={create}>
+      <Field label="Folder name" required>
+        <Input id="folder-name" autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="For example, Planning" />
+      </Field>
+      <div role="group" aria-label="Move to folder">
+        <div className="olabel">Move to folder</div>
         {free.length === 0 && <div className="ohint">Every sidebar item is already in a folder.</div>}
-        {free.map(i => {
-          const on = items.includes(i.key)
-          return (
-            <div key={i.key} className="oteamopt" style={{ height: 32 }} role="button" tabIndex={0}
-              onClick={() => flip(i.key)}
-              onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(i.key) } }}>
-              <Checkbox checked={on} onChange={() => flip(i.key)} label={i.label} />
-              <Icon name={i.icon} />{i.label}
-            </div>
-          )
-        })}
-      </form>
-    </Dialog>
+        {free.map(i => (
+          <label key={i.key} className="oteamopt" style={{ height: 32 }}>
+            <Checkbox checked={items.includes(i.key)} onChange={() => flip(i.key)} label={i.label} />
+            <Icon name={i.icon} />{i.label}
+          </label>
+        ))}
+      </div>
+    </FormDialog>
   )
 }
 
@@ -75,7 +65,7 @@ function Customize({ close }) {
         {sidebar.folders.map(f => (
           <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 10, height: 36, fontSize: 13, color: 'var(--heading)' }}>
             <Icon name="docRow" /><span style={{ flex: 1 }}>{f.name}</span>
-            <button className="icon-btn sm" aria-label={`Remove ${f.name}`} onClick={() => removeFolder(f.id)}><Icon name="trash" /></button>
+            <IconButton icon="trash" size="sm" label={`Remove ${f.name}`} onClick={() => removeFolder(f.id)} />
           </div>
         ))}
         <div style={{ marginTop: 12 }}>

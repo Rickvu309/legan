@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { Icon, Button, Menu, Dialog, PrefixInput, usePopover, openDialog, toast } from '../../design-system'
+import { DataTable, SettingsRow, IconButton, Icon, Button, Menu, Dialog, PrefixInput, usePopover, openDialog, toast } from '../../design-system'
 import { update, uid, getState } from '../../lib/store.js'
 
 export const NOW_LABEL = 'Jan 15, 2027'
@@ -50,102 +50,22 @@ export function Page({ title, sub, crumbs, wide, actions, children }) {
   )
 }
 
-export const Dot = () => <span className="dot">·</span>
-
-export function Section({ title, children, style, gap }) {
-  return (
-    <section className="s-section" style={style}>
-      {title && <h2 className="s-h2" style={gap != null ? { marginBottom: gap } : undefined}>{title}</h2>}
-      {children}
-    </section>
-  )
-}
-
-export const Card = ({ children, className = '', style }) => <div className={'s-card ' + className} style={style}>{children}</div>
-
-export function Row({ label, help, children, compact, to, onClick, className = '' }) {
-  const body = (
-    <>
-      <div className="s-text">
-        <div className="s-label">{label}</div>
-        {help && <div className="s-help">{help}</div>}
-      </div>
-      {children != null && <div className="s-end">{children}</div>}
-    </>
-  )
-  const cls = 's-row' + (compact ? ' compact' : '') + (className ? ' ' + className : '')
-  if (to) return <a className={cls} href={'#' + to}>{body}</a>
-  if (onClick) return <button type="button" className={cls} onClick={onClick}>{body}</button>
-  return <div className={cls}>{body}</div>
-}
+export const MetaGap = () => <span className="s-meta-gap" aria-hidden="true"> </span>
 
 export const Go = () => <Icon name="sChev" />
 export const Val = ({ children, strong }) => <span className={'s-val' + (strong ? ' strong' : '')}>{children}</span>
-
-export function SToggle({ checked, onChange, label }) {
-  return <button type="button" role="switch" aria-checked={!!checked} aria-label={label} className="s-toggle" onClick={() => onChange(!checked)}><i /></button>
-}
-
-export function Select({ value, options, onChange, width, label, className = '' }) {
-  const p = usePopover()
-  const opts = options.map(o => typeof o === 'string' ? { value: o, label: o } : o)
-  const cur = opts.find(o => o.value === value)
-  return (
-    <>
-      <button ref={p.ref} type="button" className={'s-select ' + className} aria-haspopup="menu" aria-expanded={p.open} aria-label={label} onClick={p.toggle} style={width ? { width } : undefined}>
-        <span>{cur?.label ?? value}</span><Icon name="selectCaret" />
-      </button>
-      {p.open && (
-        <Menu anchor={p.anchor} onClose={p.close} width={Math.max(width || 98, 160)}
-          items={opts.map(o => ({ id: String(o.value), label: o.label, checked: o.value === value, onSelect: () => onChange(o.value) }))} />
-      )}
-    </>
-  )
-}
 
 // A row whose value ("Linked only") opens a menu when the row is clicked.
 export function MenuRow({ label, help, value, items, width = 200, compact, chevron = true, search, placeholder }) {
   const p = usePopover()
   return (
     <>
-      <button ref={p.ref} type="button" className={'s-row' + (compact ? ' compact' : '')} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>
-        <div className="s-text">
-          <div className="s-label">{label}</div>
-          {help && <div className="s-help">{help}</div>}
-        </div>
-        <div className="s-end"><Val>{value}</Val>{chevron && <Go />}</div>
-      </button>
+      <SettingsRow ref={p.ref} label={label} description={help} compact={compact}
+        aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>
+        <Val>{value}</Val>{chevron && <Go />}
+      </SettingsRow>
       {p.open && <Menu anchor={p.anchor} onClose={p.close} align="end" width={width} items={items} search={search} placeholder={placeholder} />}
     </>
-  )
-}
-
-export function Field({ value, onCommit, placeholder, className = '', validate, prefix, label, maxLength, normalize }) {
-  const [v, setV] = useState(value)
-  const [err, setErr] = useState('')
-  const ref = useRef(null)
-  useEffect(() => { setV(value); setErr('') }, [value])
-  const commit = () => {
-    const next = normalize ? normalize(v) : v
-    if (next === value) { setErr(''); return }
-    const msg = validate?.(next)
-    if (msg) { setErr(msg); return }
-    setErr('')
-    onCommit(next)
-  }
-  const onKey = e => {
-    if (e.key === 'Enter') { e.preventDefault(); ref.current?.blur() }
-    else if (e.key === 'Escape') { e.stopPropagation(); setV(value); setErr(''); ref.current?.blur() }
-  }
-  const input = (
-    <input ref={ref} className={prefix ? '' : 's-input ' + className + (err ? ' error' : '')} value={v} placeholder={placeholder} aria-label={label} maxLength={maxLength}
-      onChange={e => setV(e.target.value)} onBlur={commit} onKeyDown={onKey} spellCheck={false} />
-  )
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-      {prefix ? <label className={'s-prefixed' + (err ? ' error' : '')}>{prefix}{input}</label> : input}
-      {err && <div className="s-err" style={{ padding: '6px 0 0' }}>{err}</div>}
-    </div>
   )
 }
 
@@ -154,7 +74,14 @@ export function TextField({ value, onCommit, validate, normalize, prefix, label,
   const [v, setV] = useState(value)
   const [err, setErr] = useState('')
   useEffect(() => { setV(value); setErr('') }, [value])
+  const cancel = useRef(false)
   const commit = () => {
+    if (cancel.current) {
+      cancel.current = false
+      setV(value)
+      setErr('')
+      return
+    }
     const next = normalize ? normalize(v) : v
     if (next === value) { setV(value); setErr(''); return }
     const msg = validate?.(next)
@@ -168,27 +95,24 @@ export function TextField({ value, onCommit, validate, normalize, prefix, label,
         onChange={x => { setV(x); if (err) setErr('') }} onBlur={commit}
         onKeyDown={e => {
           if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() }
-          else if (e.key === 'Escape') { e.stopPropagation(); setV(value); setErr(''); e.currentTarget.blur() }
+          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel.current = true; e.currentTarget.blur() }
         }} />
     </div>
   )
+}
+
+export function SettingsTable({ className = '', ...props }) {
+  return <DataTable minWidth={1068} showActions stackOnNarrow className={'s-table ' + className} {...props} />
 }
 
 export function RowMenu({ items, label = 'More actions' }) {
   const p = usePopover()
   return (
     <>
-      <button ref={p.ref} type="button" className="icon-btn more" aria-label={label} aria-haspopup="menu" aria-expanded={p.open} onClick={e => { e.stopPropagation(); p.toggle() }}><Icon name="more" /></button>
-      {p.open && <span style={{ display: 'contents' }} onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}><Menu anchor={p.anchor} onClose={p.close} align="end" items={items} width={200} /></span>}
+      <IconButton ref={p.ref} icon="more" size="sm" className="more" label={label} aria-haspopup="menu" aria-expanded={p.open} onClick={e => { e.stopPropagation(); p.toggle() }} />
+      {p.open && <span style={{ display: 'contents' }} onClick={e => e.stopPropagation()}><Menu anchor={p.anchor} onClose={p.close} align="end" items={items} width={200} /></span>}
     </>
   )
-}
-
-// Focus after the Dialog has moved focus to its first control.
-export function AutoInput(props) {
-  const r = useRef(null)
-  useEffect(() => { const t = setTimeout(() => r.current?.focus(), 0); return () => clearTimeout(t) }, [])
-  return <input ref={r} {...props} />
 }
 
 export function Bar({ value, full }) {

@@ -12,11 +12,13 @@ npm ci
 npm run storybook
 ```
 
-Open http://localhost:6006. The Pages stories load the React app with demo data. Components, Foundations, Layout and Overlays use the same design system as the app.
+Open http://localhost:6006 and start with **Introduction → Overview**. Open Atoms, toggle the checkbox, then follow it through a row, an issue, a collection and the working My issues screen. The first four steps share the same selection. The page has its own demo workspace.
 
-The browser checks (`test:stories`, `check:ui`, `check:parity`) drive headless Chromium directly over CDP (using Playwright's cached Chromium or `CHROME=/path/to/chrome`). Run `npm run test:stories` to build Storybook and verify every story and interaction test. Run `npm run demo` to check the app and generate both offline HTML files locally.
+Use Foundations for live token values. Browse Atoms, Molecules, Organisms and Templates for reusable parts. Pages → Workspace shows app screens and Pages → Workflows tests tasks across several parts.
 
-The embedded Inter fonts use the [SIL Open Font License](app/ref/Inter-OFL.txt). The original canvas exports used by the icon extraction script stay local and are optional for Storybook.
+The browser checks (`test:stories`, `check:ui`, `check:parity`) drive headless Chromium directly over CDP (using Playwright's cached Chromium or `CHROME=/path/to/chrome`). Run `npm run test:stories` to build Storybook and verify every story, interaction test and documentation page. Run `npm run demo` to check the app and generate both offline HTML files locally.
+
+Storybook and the local app share the self-hosted upright and italic [Inter Variable](https://rsms.me/inter/) fonts under the [SIL Open Font License](app/src/design-system/fonts/Inter-OFL.txt). See the [Linear typography comparison](docs/LINEAR-TYPOGRAPHY.md) for the measured settings and 2× PNG capture commands. The original canvas exports used by the icon extraction script stay local and are optional for Storybook.
 
 ## Publishing to Legan.app
 
@@ -66,7 +68,7 @@ Each directory under [app/src/pages](app/src/pages) owns its routes in `index.js
 ### Shared code
 
 - [App.jsx](app/src/App.jsx) connects page routes to the [shell](app/src/shell) and [sign-in flow](app/src/auth). The [store and router](app/src/lib) manage session state and navigation.
-- [Design system](app/src/design-system) holds tokens, components, layout, overlays and their stories. The [style guide](app/src/styleguide) presents them at `#/design-system`.
+- [Design system](app/src/design-system) holds tokens, controls, layouts, overlays, templates and their stories. The [style guide](app/src/styleguide) presents them at `#/design-system`.
 - [Storybook configuration](app/.storybook) sets up the preview. [Page stories](app/src/pages/Pages.stories.jsx) exercise the app with demo data.
 - [Scripts](app/scripts) check tokens, icons, harness lint rules, Linear geometry/brand parity, pages and stories, and extract icons from local design references.
 - [Research and specs](docs) holds the extracted Linear 2026 architecture, domain schema, complete component catalog, motion deep dive, grid and ratios, color system, keyboard/action registry, interactive flow specs, and Legan harness rules.
@@ -79,11 +81,13 @@ Each directory under [app/src/pages](app/src/pages) owns its routes in `index.js
 | `npm run storybook` | Storybook for the design system at http://localhost:6006 |
 | `npm run build-storybook` | Builds the static Storybook site locally |
 | `npm run deploy` | Builds and publishes Storybook to https://legan.app |
-| `npm run check:tokens` | Checks every `var(--token)` exists in `tokens.css` |
+| `npm run check:tokens` | Checks token references, alias cycles, theme coverage and text contrast in both themes |
 | `npm run check:icons` | Enforces one drawing per icon name |
-| `npm run check:harness` | Runs the 14 static brand, CSS, architecture, icon and Storybook lint rules |
-| `npm run check:parity` | Runs headless Chromium across every Storybook story, `play` test, and Linear geometry/brand parity check |
-| `npm run test:stories` | Builds Storybook and renders every story, failing on errors or failing interaction tests |
+| `npm run check:harness -- --strict` | Checks layer dependencies, shared control use, styling, naming, icons and stories |
+| `npm run test:contracts` | Tests the layer and token checks against valid and invalid examples |
+| `npm run check:a11y` | Checks rendered Playgrounds, Foundations, the Overview and workspace pages with axe. Add `-- --theme dark` for dark mode |
+| `npm run check:parity` | Checks the existing Storybook build in Chromium against measured workspace geometry and brand rules |
+| `npm run test:stories` | Builds Storybook and checks stories, interactions, documentation, public imports and internal links |
 | `npm run check:ui` | Runs the UI checks against a fresh build |
 | `npm run demo` | Checks, then exports both HTML files to this folder |
 | `npm run system` | Exports only `Legan Design System.html` |

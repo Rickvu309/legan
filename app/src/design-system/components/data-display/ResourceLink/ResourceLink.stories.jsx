@@ -13,7 +13,8 @@ const RESOURCES = [
 ]
 
 export default {
-  title: 'Components/Data display/ResourceLink',
+  title: 'Molecules/Data display/Resource link',
+  id: 'components-data-display-resourcelink',
   component: ResourceLink,
   args: { title: 'PR #3545', subtitle: 'Fix intake form validation', icon: 'connection', tone: 'review', onClick: fn() },
   argTypes: {
@@ -50,7 +51,7 @@ export const Removable = {
   },
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
-    await userEvent.click(c.getByRole('button', { name: 'Intake flow spec, Figma' }))
+    await userEvent.click(c.getByRole('button', { name: 'Intake flow spec Figma' }))
     await expect(args.onClick).toHaveBeenCalledWith('figma')
     await userEvent.click(c.getByRole('button', { name: 'Remove PR #3545' }))
     await expect(args.onRemove).toHaveBeenCalledWith('pr')

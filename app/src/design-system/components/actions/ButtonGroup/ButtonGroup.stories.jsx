@@ -7,7 +7,8 @@ import { IconButton } from '../IconButton/IconButton.jsx'
 const Stack = ({ children }) => <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 12 }}>{children}</div>
 
 export default {
-  title: 'Components/Actions/ButtonGroup',
+  title: 'Molecules/Actions/Button group',
+  id: 'components-actions-buttongroup',
   component: ButtonGroup,
   args: { size: 'md', attached: true, ariaLabel: 'Issue view', onClick: fn() },
   argTypes: {

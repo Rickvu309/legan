@@ -33,7 +33,8 @@ function WorkFooter() {
 }
 
 export default {
-  title: 'Components/Forms/Composer',
+  title: 'Organisms/Forms/Composer',
+  id: 'components-forms-composer',
   component: Composer,
   args: {
     variant: 'prompt', defaultValue: '', placeholder: 'What would you like to build?', submitLabel: 'Send',

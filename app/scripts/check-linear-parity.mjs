@@ -1,8 +1,8 @@
 // Renders every Storybook story in chrome-headless-shell over CDP and checks Linear parity on the Pages stories.
 //   node scripts/check-linear-parity.mjs [storybook-static]
 // Needs only Node 24 (built-in WebSocket) and chrome-headless-shell. Set CHROME to the binary if it is not in ~/.cache/ms-playwright.
-// 1. Every story: no uncaught error, no console error, no failed play() (same remount probe as check-stories.mjs).
-// 2. Pages/* at 1440x900: frame geometry, header rhythm, Legan brand (no "Workbench", no Linear blue, green primary),
+// 1. Every story: no uncaught error, no console error, no failed play() (same preview probe as check-stories.mjs).
+// 2. Pages/* at 1440x900: typography, frame geometry, header rhythm, Legan brand (no "Workbench", no Linear blue, green primary),
 //    visual integrity (no missing icon, no control within 2px of its rounded surface edge, no broken image).
 // Thresholds come from scripts/linear-spec.json (measured from Linear, see docs/LINEAR-GRID-AND-RATIOS.md).
 import { createServer } from 'node:http'
@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
+import { waitForPreview } from './story-probe.mjs'
 
 const root = resolve(process.argv[2] || 'storybook-static')
 const spec = JSON.parse(await readFile(new URL('./linear-spec.json', import.meta.url), 'utf8'))
@@ -96,19 +97,6 @@ const evaluate = async expr => {
   if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
   return r.result.value
 }
-const sleep = ms => new Promise(ok => setTimeout(ok, ms))
-
-// Listen on the preview channel, then remount so every event is seen (as check-stories.mjs does).
-const probe = id => `new Promise(done => {
-  const ch = window.__STORYBOOK_ADDONS_CHANNEL__, out = {}
-  const finish = () => setTimeout(() => done(out), ${T.settleMs})
-  ch.on('storyThrewException', e => { out.error = String(e && (e.message || e)) })
-  ch.on('storyErrored', e => { out.error = (e && (e.title + ': ' + e.description)) || 'errored' })
-  ch.on('playFunctionThrewException', e => { out.play = String(e && (e.message || e)) })
-  ch.on('storyRendered', finish)
-  ch.emit('forceRemount', { storyId: ${JSON.stringify(id)} })
-  setTimeout(() => { out.timeout = true; done(out) }, ${T.storyTimeoutMs})
-})`
 
 // Linear parity and brand checks, run inside a Pages story.
 const parity = `(() => {
@@ -135,6 +123,88 @@ const parity = `(() => {
   }
   const sw = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth)
   if (sw > innerWidth + T.horizontalOverflowTolerance) out.frame.push('page scrolls horizontally: ' + sw + 'px wide in a ' + innerWidth + 'px viewport')
+
+  // Type sits alongside geometry in the measured spec. Check the first visible
+  // example of each role so a large list reports each mismatch once.
+  const type = ${JSON.stringify(spec.measured.typography)}
+  const body = getComputedStyle(document.body)
+  if (body.textRendering !== type.reference.textRendering || body.webkitFontSmoothing !== type.reference.fontSmoothing) {
+    out.rhythm.push('body text rendering ' + body.textRendering + ', smoothing ' + body.webkitFontSmoothing)
+  }
+  for (const [selector, role] of [
+    ['.panel-title', type.pageTitle], ['.issue-row .title', type.ui], ['.issue-key', type.id],
+    ['.board-card-id', { ...type.id, size: type.caption.size, letterSpacing: -.24 }],
+    ['.iss-title', type.documentTitle], ['.ws-doc-title', type.documentTitle],
+    ['.ws-ptitle, .ws-dtitle', type.documentTitle], ['.ws-psub, .ws-dsummary', type.summary],
+    ['.iss-desc', type.body], ['.ws-doc-panel .ws-b.p', type.body], ['.ws-pdesc2, .ws-ddesc', type.body],
+    ['.ws-doc-panel .ws-b.wx-h', type.editorHeading], ['.actfeed-title', type.sectionHeading],
+    ['.actfeed-event', type.caption],
+    ['.issue-row .date', type.caption], ['.list-head:not(.s-table *) .count', type.count],
+    ['.s-table .list-head .count', { ...type.count, size: type.caption.size }], ['.board-col-count', type.count],
+  ]) {
+    const node = [...document.querySelectorAll(selector)].find(visible)
+    if (!node) continue
+    const css = getComputedStyle(node)
+    if (!css.fontFamily.split(',')[0].includes(type.family)) out.rhythm.push(selector + ' font ' + css.fontFamily)
+    if (role.opticalSize && css.fontVariationSettings !== '"opsz" ' + role.opticalSize) {
+      out.rhythm.push(selector + ' optical size ' + css.fontVariationSettings + ', want ' + role.opticalSize)
+    }
+    if (role.features) {
+      const features = css.fontFeatureSettings.split(',').map(f => f.trim().replaceAll('"', '')).sort()
+      if (features.join() !== [...role.features].sort().join()) {
+        out.rhythm.push(selector + ' font features ' + features.join() + ', want ' + role.features.join())
+      }
+      if (css.textRendering !== type.reference.textRendering) out.rhythm.push(selector + ' text rendering ' + css.textRendering)
+    }
+    if (parseFloat(css.fontSize) !== role.size || +css.fontWeight !== role.weight) {
+      out.rhythm.push(selector + ' ' + css.fontSize + '/' + css.fontWeight + ', want ' + role.size + 'px/' + role.weight)
+    }
+    if (role.letterSpacing != null && Math.abs((parseFloat(css.letterSpacing) || 0) - role.letterSpacing) > .01) {
+      out.rhythm.push(selector + ' tracking ' + css.letterSpacing + ', want ' + role.letterSpacing + 'px')
+    }
+    if (role.lineHeight && Math.abs((parseFloat(css.lineHeight) || 0) - role.lineHeight) > .1) {
+      out.rhythm.push(selector + ' line height ' + css.lineHeight + ', want ' + role.lineHeight + 'px')
+    }
+    if (role.numeric === 'tabular-nums' && !css.fontVariantNumeric.includes('tabular-nums')) {
+      out.rhythm.push(selector + ' must use tabular numbers')
+    }
+  }
+
+  for (const key of document.querySelectorAll('.issue-row .issue-key')) {
+    if (visible(key) && key.scrollWidth > key.clientWidth + 1) {
+      out.rhythm.push(name(key) + ' clips the issue ID')
+      break
+    }
+  }
+
+  // Measure from the top of the scrollable content so a story may focus a
+  // lower control without changing the result. Inline sizes can reflow.
+  const detail = ${JSON.stringify(spec.measured.detail)}
+  const editor = document.querySelector('.ws-doc-col .ws-editor')
+  if (editor) {
+    const width = editor.getBoundingClientRect().width
+    if (Math.abs(width - detail.document.demoReadingWidth) > 1) {
+      out.frame.push('document editor width ' + px(width) + 'px, want ' + detail.document.demoReadingWidth + 'px')
+    }
+  }
+  for (const [selector, target] of [
+    ['.iss-title', detail.issue], ['.ws-doc-title', detail.document],
+    ['.ws-ptitle', detail.project], ['.ws-dtitle', detail.initiative],
+  ]) {
+    const field = document.querySelector(selector)
+    if (!field) continue
+    const top = field.getBoundingClientRect().top + (field.closest('.panel-body')?.scrollTop ?? 0)
+    if (Math.abs(top - target.titleTop) > 1) out.rhythm.push(selector + ' top ' + px(top) + 'px, want ' + target.titleTop + 'px')
+  }
+  for (const [selector, height] of [
+    ['.issue-row', ${spec.measured.list.row.height}], ['.iss-sub', detail.issue.subIssueRow.height],
+    ['.iss-side .proplist-row', detail.issue.propertyRow.height],
+  ]) {
+    const row = [...document.querySelectorAll(selector)].find(visible)
+    if (row && Math.abs(row.getBoundingClientRect().height - height) > .5) {
+      out.rhythm.push(selector + ' height ' + px(row.getBoundingClientRect().height) + 'px, want ' + height + 'px')
+    }
+  }
 
   // header and toolbar rhythm
   for (const h of [...document.querySelectorAll('.panel-head')].filter(visible)) {
@@ -200,29 +270,17 @@ const parity = `(() => {
 
 const index = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'))
 const stories = Object.values(index.entries).filter(e => e.type === 'story' && (!only || only.test(e.id)))
-const SECTIONS = ['Foundations', 'Components', 'Layout', 'Overlays', 'Pages']
+const SECTIONS = ['Introduction', 'Foundations', 'Atoms', 'Molecules', 'Organisms', 'Templates', 'Pages']
 const sectionOf = s => s.title.split('/')[0]
 const results = []
 
-async function waitForStory(id) {
-  const deadline = Date.now() + T.storyTimeoutMs
-  while (Date.now() < deadline) {
-    try { if (await evaluate(`new URLSearchParams(location.search).get('id') === ${JSON.stringify(id)} && !!window.__STORYBOOK_ADDONS_CHANNEL__`)) return true } catch {}
-    await sleep(100)
-  }
-  return false
-}
-
 try {
+  if (!stories.length) throw new Error('No matching stories in ' + root)
   for (const s of stories) {
     errors = []
     const r = { id: s.id, section: sectionOf(s), problems: [] }
     await page('Page.navigate', { url: `${origin}/iframe.html?id=${encodeURIComponent(s.id)}&viewMode=story` })
-    let res = null
-    if (await waitForStory(s.id)) {
-      // the JS context can be replaced while navigation finishes; retry the probe in the new one
-      for (let tries = 0; !res && tries < 3; tries++) { try { res = await evaluate(probe(s.id)) } catch (e) { if (tries === 2) res = { error: 'could not run: ' + e.message.split('\n')[0] }; else await sleep(150) } }
-    } else res = { error: 'story never loaded' }
+    const res = await waitForPreview(evaluate, s, { timeout: T.storyTimeoutMs, settle: r.section === 'Pages' ? T.settleMs : 0 })
     if (res.error) r.problems.push(['render', res.error])
     if (res.play) r.problems.push(['play', res.play])
     if (res.timeout) r.problems.push(['render', 'storyRendered never fired'])

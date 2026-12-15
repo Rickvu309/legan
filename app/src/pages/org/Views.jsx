@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Button, IconButton, Icon, Avatar, Tabs, StatusIcon, Kbd, EmptyState, Menu, Dialog, openDialog, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system'
+import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Kbd, EmptyState, Menu, Field, Input, FormDialog, Select, Tabs, Inline, Chip, Text, openDialog, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
-import { OrgEmpty, Who, useMe, useAutoFocus } from './common.jsx'
+import { OrgEmpty, Who, useMe } from './common.jsx'
 
 const DAY = { Jan: 0, Feb: 31, Mar: 59, Apr: 90, May: 120, Jun: 151, Jul: 181, Aug: 212, Sep: 243, Oct: 273, Nov: 304, Dec: 334 }
 function dayOf(s) {
@@ -61,36 +61,39 @@ const removeView = v => {
 }
 const open = v => navigate(v.raw.href || v.raw.route || '/view/' + v.id)
 
-function ViewMenu({ view, anchor, onClose }) {
-  return (
-    <Menu anchor={anchor} onClose={onClose} align="end" items={[
-      { id: 'open', label: 'Open', icon: 'arrowRight', onSelect: () => open(view) },
-      { id: 'fav', label: view.favorite ? 'Remove from favorites' : 'Add to favorites', icon: 'star', onSelect: () => toggleFav(view) },
-      { id: 'copy', label: 'Copy link', icon: 'link', onSelect: () => { try { navigator.clipboard?.writeText(location.origin + '/#/view/' + view.id) } catch { /* clipboard unavailable */ } toast('Link copied') } },
-      { separator: true },
-      { id: 'del', label: 'Delete view', icon: 'trash', danger: true, onSelect: () => removeView(view) },
-    ]} />
-  )
-}
+const viewActions = view => [
+  { id: 'open', label: 'Open', icon: 'arrowRight', onSelect: () => open(view) },
+  { id: 'fav', label: view.favorite ? 'Remove from favorites' : 'Add to favorites', icon: 'star', onSelect: () => toggleFav(view) },
+  { id: 'copy', label: 'Copy link', icon: 'link', onSelect: () => {
+    const url = new URL(location.href)
+    url.hash = '/view/' + view.id
+    copyWithToast(url.href, 'Link copied')
+  } },
+  { separator: true },
+  { id: 'del', label: 'Delete view', icon: 'trash', danger: true, onSelect: () => removeView(view) },
+]
 
-function RowMenuButton({ view }) {
-  const p = usePopover()
-  return (
-    <>
-      <button ref={p.ref} className="icon-btn sm" aria-label={`More for ${view.name}`} onClick={e => { e.stopPropagation(); p.toggle() }}><Icon name="more" /></button>
-      {p.open && <ViewMenu view={view} anchor={p.anchor} onClose={p.close} />}
-    </>
-  )
-}
+const viewColumns = [
+  { key: 'name', label: 'Name', width: 346, render: view => (
+    <Inline as="span" gap={2.5}>
+      <Icon name="orgLayers" style={{ color: 'var(--muted)' }} />{view.name}
+      {view.favorite && <Icon name="star" style={{ color: 'var(--favorite)' }} />}
+    </Inline>
+  ) },
+  { key: 'filters', label: 'Filters', render: view => (
+    <Inline as="span" className="oview-filters" gap={1.5}>{view.filters.map(filter => <Chip key={filter}>{filter}</Chip>)}</Inline>
+  ) },
+  { key: 'owner', label: 'Owner', width: 152, render: view => <Who id={view.owner} inset={2} /> },
+  { key: 'shared', label: 'Shared with', width: 138 },
+  { key: 'updated', label: 'Updated', width: 96 },
+]
 
 function NewView({ close, kind }) {
-  const focus = useAutoFocus()
   const teams = useStore(s => s.teams)
   const [name, setName] = useState('')
   const [type, setType] = useState(kind)
   const [filters, setFilters] = useState([])
   const [shared, setShared] = useState('Only me')
-  const share = usePopover()
   const options = ['Only me', ...teams.filter(t => t.joined).map(t => t.name), 'Workspace']
   const create = () => {
     if (!name.trim()) return
@@ -100,28 +103,29 @@ function NewView({ close, kind }) {
     toast(`View “${name.trim()}” saved`, { action: 'Open', onAction: () => navigate('/view/' + id) })
   }
   return (
-    <Dialog onClose={close} width={500} top={150} title="New view"
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!name.trim()} onClick={create}>Save view</Button></>}>
-      <form className="dialog-body" style={{ paddingTop: 12 }} onSubmit={e => { e.preventDefault(); create() }}>
-        <label className="olabel" htmlFor="view-name">Name</label>
-        <input id="view-name" ref={focus} className="ofield" value={name} onChange={e => setName(e.target.value)} placeholder="For example, Due this week" />
-        <div className="olabel" style={{ marginTop: 20 }}>Show</div>
-        <Tabs tabs={[{ id: 'issues', label: 'Issues' }, { id: 'projects', label: 'Projects' }]} value={type} onChange={setType} />
-        {type === 'issues' && <>
-          <div className="olabel" style={{ marginTop: 20 }}>Filters</div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {FILTER_CHOICES.map(f => {
-              const on = filters.includes(f)
-              return <button type="button" key={f} className="chip" aria-pressed={on} style={on ? { background: 'var(--selected)', color: 'var(--heading)', boxShadow: 'inset 0 0 0 .5px var(--accent)' } : undefined}
-                onClick={() => setFilters(fs => fs.includes(f) ? fs.filter(x => x !== f) : [...fs, f])}>{f}</button>
-            })}
-          </div>
-        </>}
-        <div className="olabel" style={{ marginTop: 20 }}>Shared with</div>
-        <button type="button" ref={share.ref} className="oselect" style={{ width: 200 }} onClick={share.toggle}>{shared}<Icon name="selectCaret" /></button>
-        {share.open && <Menu anchor={share.anchor} onClose={share.close} items={options.map(o => ({ id: o, label: o, checked: o === shared, onSelect: () => setShared(o) }))} />}
-      </form>
-    </Dialog>
+    <FormDialog title="New view" onClose={close} width={500} top={150} submitLabel="Save view" disabled={!name.trim()} onSubmit={create}>
+      <Field label="Name" required>
+        <Input id="view-name" autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="For example, Due this week" />
+      </Field>
+      <div>
+        <Text size="xs" tone="heading" className="olabel">Show</Text>
+        <Tabs label="Show" tabs={[{ id: 'issues', label: 'Issues' }, { id: 'projects', label: 'Projects' }]} value={type} onChange={setType} />
+      </div>
+      {type === 'issues' && (
+        <div>
+          <Text size="xs" tone="heading" className="olabel">Filters</Text>
+          <Inline gap={1.5} wrap>
+            {FILTER_CHOICES.map(f => (
+              <Chip as="button" key={f} aria-pressed={filters.includes(f)}
+                onClick={() => setFilters(fs => fs.includes(f) ? fs.filter(x => x !== f) : [...fs, f])}>{f}</Chip>
+            ))}
+          </Inline>
+        </div>
+      )}
+      <Field label="Shared with">
+        <Select variant="field" style={{ width: 200 }} options={options} value={shared} onChange={setShared} />
+      </Field>
+    </FormDialog>
   )
 }
 export const newView = kind => openDialog(c => <NewView close={c} kind={kind || 'issues'} />)
@@ -143,11 +147,9 @@ export function Views({ query }) {
     return [...list].sort((a, b) => (Number(b.favorite) - Number(a.favorite)) || cmp(a, b))
   }, [views, kind, mine, order, me])
 
-  const tabs = <Tabs tabs={[{ id: 'issues', label: 'Issues' }, { id: 'projects', label: 'Projects' }]} value={kind} onChange={setKind} />
+  const tabs = [{ id: 'issues', label: 'Issues' }, { id: 'projects', label: 'Projects' }]
   const tools = (
     <>
-      {tabs}
-      <div className="spacer" />
       <IconButton ref={filter.ref} icon="filter" label="Filter" kind="secondary" pressed={filter.open || mine} onClick={filter.toggle} />
       <IconButton ref={display.ref} icon="display" label="Display" kind="secondary" pressed={display.open} onClick={display.toggle} />
       {filter.open && <Menu anchor={filter.anchor} onClose={filter.close} align="end" items={[
@@ -164,7 +166,7 @@ export function Views({ query }) {
   )
 
   return (
-    <Panel title="Views" actions={<Button kind="ghost" icon="plus" onClick={() => newView(kind)}>New view</Button>} toolbar={tools}>
+    <Collection title="Views" tabs={tabs} value={kind} onChange={setKind} actions={<Button kind="ghost" icon="plus" onClick={() => newView(kind)}>New view</Button>} tools={tools}>
       {shown.length === 0 && mine && views.some(v => v.kind === kind) ? (
         <OrgEmpty icon="orgLayers" title="No views of yours" text="Switch the owner filter to see every view.">
           <Button kind="primary" onClick={() => setMine(false)}>Show all views</Button>
@@ -179,30 +181,10 @@ export function Views({ query }) {
           <Button onClick={() => actions.askLegan?.('How do saved views work?')}>Documentation</Button>
         </EmptyState>
       ) : (
-        <div role="table" aria-label="Saved views">
-          <div className="otbl-head" role="row" style={{ gridTemplateColumns: '310px 380px 152px 138px 1fr', margin: '0 8px', padding: '0 0 0 36px', height: 28, borderBottom: 0 }}>
-            <span>Name</span><span>Filters</span><span>Owner</span><span>Shared with</span><span>Updated</span>
-          </div>
-          {shown.map(v => (
-            <div key={v.src + v.id} role="row" tabIndex={0} className="otbl-row" style={{ gridTemplateColumns: '310px 380px 152px 138px 1fr', margin: '0 8px', padding: '0 0 0 36px', height: 44, borderRadius: 8 }}
-              onClick={() => open(v)} onKeyDown={e => { if (e.key === 'Enter') open(v) }}>
-              <span className="cell name" style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-                <Icon name="orgLayers" style={{ color: 'var(--muted)' }} />{v.name}
-                {v.favorite && <Icon name="star" style={{ color: '#D9A400', marginLeft: 2 }} />}
-              </span>
-              <span className="cell" style={{ display: 'flex', gap: 6 }}>{v.filters.map(f => <span key={f} className="chip" style={{ fontWeight: 500 }}>{f}</span>)}</span>
-              <span className="cell"><Who id={v.owner} inset={2} /></span>
-              <span className="cell">{v.shared}</span>
-              <span className="cell">{v.updated}</span>
-              <span className="orow-actions" onClick={e => e.stopPropagation()}>
-                <button className="icon-btn sm" aria-label={v.favorite ? `Unfavorite ${v.name}` : `Favorite ${v.name}`} onClick={e => { e.stopPropagation(); toggleFav(v) }}><Icon name="star" /></button>
-                <RowMenuButton view={v} />
-              </span>
-            </div>
-          ))}
-        </div>
+        <DataTable stackOnNarrow label="Saved views" className="org-table org-views" minWidth={940} columns={viewColumns}
+          rows={shown} rowKey={view => view.src + view.id} onRowClick={open} rowActions={viewActions} />
       )}
-    </Panel>
+    </Collection>
   )
 }
 
@@ -237,20 +219,11 @@ export function ViewPage({ params }) {
     ? [...new Set(rows.map(r => r.assignee || 'none'))].map(id => ({ id, label: id, items: rows.filter(r => (r.assignee || 'none') === id) }))
     : [{ id: 'all', items: rows }]
   const row = i => view.kind === 'projects' ? (
-    <a key={i.id} href={'#/project/' + i.id} className="row" style={{ paddingLeft: 36 }}>
-      <Icon name="projects" />
-      <span className="title">{i.name}</span>
-      {i.lead && <Avatar id={i.lead} size={18} />}
-      <span className="date">{i.target}</span>
-    </a>
+    <Row key={i.id} href={'#/project/' + i.id} title={i.name} leading={<Icon name="projects" />}
+      trailing={<>{i.lead && <Avatar id={i.lead} size={18} />}<span className="date">{i.target}</span></>} />
   ) : (
-    <a key={i.id} href={'#/issue/' + i.id} className="row" style={{ paddingLeft: 36 }}>
-      <span className="id">{i.id}</span>
-      <StatusIcon status={i.status} />
-      <span className="title">{i.title}</span>
-      {i.assignee && <Avatar id={i.assignee} size={18} />}
-      <span className="date">{i.due}</span>
-    </a>
+    <IssueRow key={i.id} id={i.id} href={'#/issue/' + i.id} title={i.title}
+      status={i.status} assignee={i.assignee} due={i.due} />
   )
   return (
     <Panel
@@ -262,16 +235,13 @@ export function ViewPage({ params }) {
           { id: 'del', label: 'Delete view', icon: 'trash', danger: true, onSelect: () => { removeView(view); navigate('/views') } },
         ]} />}
       </>}
-      toolbar={<>{view.filters.map(f => <span key={f} className="chip" style={{ height: 28 }}>{f}</span>)}<span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12, lineHeight: '28px' }}>Shared with {view.shared}</span></>}>
+      toolbar={<>{view.filters.map(f => <Chip key={f} style={{ height: 28 }}>{f}</Chip>)}<span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12, lineHeight: '28px' }}>Shared with {view.shared}</span></>}>
       {rows.length === 0 ? (
         <OrgEmpty plain icon="orgLayers" title="Nothing matches" text={view.kind === 'projects' ? 'There are no projects yet.' : 'No issues match these filters right now.'} />
       ) : groups.map(g => (
         <div key={g.id}>
           {grouped && (
-            <div className="group-head" style={{ marginTop: 4 }}>
-              {g.id === 'none' ? <span>No owner</span> : <Who id={g.id} />}
-              <span className="count">{g.items.length}</span>
-            </div>
+            <GroupHead label={g.id === 'none' ? 'No owner' : <Who id={g.id} />} count={g.items.length} />
           )}
           {g.items.map(row)}
         </div>

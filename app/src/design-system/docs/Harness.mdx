@@ -1,54 +1,54 @@
 import { Meta } from '@storybook/addon-docs/blocks'
+import { Guide, GuideTable, StoryLink } from './Guide.jsx'
+import { CodeBlock } from '../components/data-display/CodeBlock/CodeBlock.jsx'
 
 <Meta title="Introduction/Harness and parity" />
 
-# Harness and Linear parity
+<Guide title="Layout and verification" intro="Check a change in the component, then in a page that uses it. Resize the page with a menu open and a row selected. Test the same action with the keyboard.">
 
-Legan uses Linear 2026 as its visual and behavioral source of truth, changing only the **Legan logo**, **Work** (in place of Workbench), and **Legan Green** (`#288164`). Every invariant below is enforced automatically by scripts in `app/scripts/`.
+## Desktop layout
 
-## Measured Linear 2026 grid (1440 × 900)
+These measurements use a 1440 × 900 viewport. The <StoryLink id="foundations-layout--docs">layout reference</StoryLink> shows the current CSS values.
 
-| Element | Measured value | Notes |
-| --- | --- | --- |
-| Rail | `48px` wide | `32px` icon buttons, `8px` radius, `6px` gap, `14px` icons |
-| Sidebar | `244px` wide | `28px` nav rows, `1px` vertical margin, `8px` radius |
-| Panel | `12px` radius, `8px` outer margin | `1px` hairline border, subtle control shadow |
-| Panel header and toolbar | `44px` each | `18px` title inset, `28px` pill tabs and icon buttons |
-| List group head and row | `36px` head, `44px` row | `24px` sub-issue indent step, single-line title truncation |
-| Board column and card | `342px` column, `324px` card | `8px` padding, `8px` radius, `6px` column gap |
-| Menus and popovers | `4px` anchor gap, `32px` rows | `12px` radius, `36px` top search field |
-| Command menu | `720 × 450px`, `12px` radius | `40px` search input, `46px` command rows |
-| Hover timing | `0s` fade-in, `150ms` fade-out | Instant pointer response with gentle release |
-| Focus ring | `1px` Accent outline | Keyboard navigation only (`[data-focus=key]`) |
+<GuideTable label="Desktop measurements in CSS pixels" columns={['Element', 'Size', 'Alignment']} rows={[
+  ['Rail', '48px wide', '32px buttons with a 6px gap and 14px icons.'],
+  ['Sidebar', '244px at first use', '28px items with 1px between them. The width follows the workspace preference.'],
+  ['Panel', '12px radius', '8px around the outer edges. The title starts 18px inside the panel.'],
+  ['Header and toolbar', '44px each', 'Center 28px controls in the row.'],
+  ['Issue list', '36px headings, 44px rows', 'Indent each level of sub-issues by 24px.'],
+  ['Board', '324px cards', '8px inside a card. Leave 6px between columns.'],
+  ['Menu', '32px rows', 'Open 4px from the trigger. Flip the menu if it would run off the screen.'],
+  ['Command menu', '720 × 450px', '40px search field and 46px result rows. Constrain the menu on small screens.'],
+]} />
+
+## Interaction checks
+
+- Compare the control's hover against the row beneath it. Use `--hover-row` for the row and `--hover-control` for its actions.
+- Tab through each action. Look for the 1px focus ring. Escape closes the topmost menu and returns focus to its trigger.
+- Use the <StoryLink id="foundations-color--contrast">contrast picker</StoryLink> in light and dark themes. Check text over translucent colors and images in context.
 
 ## Automated checks
 
-Run these from `app/` before committing or deploying:
+Run these commands in `app/`. The story test builds Storybook for the remaining browser checks.
 
-```sh
-npm run check:tokens   # every CSS custom property used is defined in tokens.css
-npm run check:icons    # one SVG drawing per icon name
-npm run check:harness  # 16 static brand, CSS, atomic architecture and Storybook lint rules
-npm run check:parity   # headless Chromium render, play tests and Linear parity checks
-```
+<CodeBlock language="sh" code={['npm run test:contracts', 'npm run check:tokens', 'npm run check:icons', 'npm run check:harness -- --strict', 'npm run check:ui', 'npm run test:stories', 'npm run check:a11y', 'npm run check:a11y -- --theme dark', 'npm run check:parity'].join('\n')} />
 
-### Static harness rules (`check:harness`)
+<GuideTable label="Interpreting a failure" columns={['Check', 'Where to look']} rows={[
+  ['Contracts', 'Check the failing example for an invalid dependency, incorrect font or missing theme role.'],
+  ['Tokens and icons', 'Follow the variable or icon name to its definition. Check aliases and contrast in both themes.'],
+  ['Harness', 'Read the reported import or line of CSS. A dependency cycle lists the full path.'],
+  ['UI', 'Open the named route at the reported width. Check the control, its parent and any nested action.'],
+  ['Stories', 'Use the story ID to reproduce an interaction, rendering or documentation error.'],
+  ['Accessibility', 'Inspect the named element, then repeat the interaction with the keyboard.'],
+  ['Parity', 'Compare the affected page with the measured Linear reference. Keep the Legan mark, green accent and Work label.'],
+]} />
 
-1. **`brand/no-linear-blue`**: blocks Linear's indigo accent in favor of Legan Green (`var(--accent)`).
-2. **`brand/no-workbench-copy`**: blocks `"Workbench"` in visible UI text (must be `"Work"`).
-3. **`copy/no-em-dash`**: keeps interface copy short and free of em dashes.
-4. **`ds/entry-only-imports`**: pages import UI only from `src/design-system`, never internal subfolders.
-5. **`ds/no-app-imports`**: `src/design-system/` is standalone and never imports app stores, shell or pages; workspace data enters through `DesignSystemProvider`.
-6. **`ds/no-raw-hex-in-css`**: design-system CSS outside `tokens/tokens.css` uses semantic tokens only, keeping Light and Dark mode intact.
-7. **`ds/complete-part-trio`**: every design system part ships with implementation, styles and Storybook stories.
-8. **`ds/exported-from-index`**: every part is re-exported from `src/design-system/index.js`.
-9. **`ds/glossary-names`**: prevents deprecated pre-glossary component and hover token names.
-10. **`css/no-raw-hover-color`**: hover and active styles use translucent overlay tokens (`--hover-row`, `--hover-control`, `--press`).
-11. **`css/no-bare-focus-outline`**: focus rings appear only under `[data-focus=key]` or `:focus-visible`.
-12. **`css/motion-duration-cap`**: interactive transitions stay at or under `350ms`.
-13. **`css/no-global-class-collision`**: reserves shared class names (`.btn`, `.row`, `.side`, `.panel`, `.menu`, `.dialog`).
-14. **`icons/valid-icon-references`**: verifies every `<Icon name="..." />` exists in `icons.js`.
-15. **`stories/csf3-structure`**: every component story file exports a `Playground` story.
-16. **`stories/accessible-queries`**: Storybook `play` tests query by accessible role, label or text instead of `.querySelector`.
+## Inspect one screen
 
-Full specs and architecture blueprints live in the repository's `docs/` folder.
+After a build, limit the check to one ID. The capture keeps the 1440 × 900 layout and writes a 2880 × 1800 PNG. Inspect it at full resolution to judge text edges.
+
+<CodeBlock language="sh" code={"node scripts/check-stories.mjs --only '^pages--issue$' --capture /tmp/legan-issue.png"} />
+
+Run `npm run check:a11y -- --only layout-board` for all board states. Pass `--theme dark` to repeat the check in dark mode.
+
+</Guide>

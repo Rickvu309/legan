@@ -25,10 +25,12 @@ function Demo({ search, onSelect }) {
 }
 
 export default {
-  title: 'Overlays/Menu',
+  title: 'Molecules/Overlays/Menu',
+  id: 'overlays-menu',
   component: Menu,
   args: { search: true, onSelect: fn() },
   argTypes: {
+    create: { control: false, description: 'Optional inline creation. Pass label, placeholder, onCreate(name) and keepOpen.' },
     search: { description: 'Adds a type-to-filter field; the first match is active.' },
     onSelect: { description: 'Story helper: receives the chosen item id.' },
     items: { control: false, description: '[{ id, label, icon | iconNode, shortcut, checked, danger, disabled, submenu, keepOpen, onSelect } | { separator } | { header }]' },
@@ -48,5 +50,69 @@ export const FilterAndChoose = {
     await userEvent.type(await screen.findByPlaceholderText('Change status…'), 'done')
     await userEvent.keyboard('{Enter}')
     await expect(args.onSelect).toHaveBeenCalledWith('done')
+  },
+}
+
+export const NestedKeyboard = {
+  render: function Example({ onSelect }) {
+    const p = usePopover()
+    return <>
+      <Button ref={p.ref} onClick={p.toggle}>Actions</Button>
+      {p.open && <Menu anchor={p.anchor} onClose={p.close} items={[
+        { header: 'Actions' },
+        { label: 'Archive', disabled: true },
+        { label: 'Move to', submenu: [
+          { label: 'Engineering', disabled: true },
+          { label: 'Marketing', onSelect: () => onSelect('Marketing') },
+        ] },
+        { label: 'Copy', onSelect: () => onSelect('Copy') },
+      ]} />}
+    </>
+  },
+  play: async ({ canvasElement, args }) => {
+    const trigger = within(canvasElement).getByRole('button', { name: 'Actions' })
+    await userEvent.click(trigger)
+    const menu = await screen.findByRole('menu', { name: 'Actions' })
+    await userEvent.keyboard('{ArrowUp}')
+    await expect(menu).toHaveAttribute('aria-activedescendant', screen.getByRole('menuitem', { name: 'Copy' }).id)
+    await userEvent.keyboard('{ArrowDown}{ArrowRight}')
+    await expect(await screen.findByRole('menu', { name: 'Move to' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowLeft}')
+    await expect(menu).toHaveFocus()
+    await userEvent.keyboard('{Enter}{Escape}')
+    await expect(menu).toHaveFocus()
+    await userEvent.keyboard('{ArrowRight}{Enter}')
+    await expect(args.onSelect).toHaveBeenCalledWith('Marketing')
+    await expect(args.onSelect).toHaveBeenCalledTimes(1)
+    await expect(screen.queryByRole('menu')).toBeNull()
+    await expect(trigger).toHaveFocus()
+  },
+}
+
+export const CreateOption = {
+  render: function Example({ onSelect }) {
+    const p = usePopover()
+    return <>
+      <Button ref={p.ref} onClick={p.toggle}>Apply labels</Button>
+      {p.open && <Menu anchor={p.anchor} onClose={p.close} placeholder="Find labels" width={250}
+        items={[{ id: 'email', label: 'Email' }]}
+        create={{ label: 'Create label', placeholder: 'Label name', keepOpen: true, onCreate: onSelect }} />}
+    </>
+  },
+  play: async ({ canvasElement, args }) => {
+    const trigger = within(canvasElement).getByRole('button', { name: 'Apply labels' })
+    await userEvent.click(trigger)
+    const field = await screen.findByRole('textbox', { name: 'Find labels' })
+    await userEvent.type(field, 'email')
+    await expect(screen.queryByText(/Create label/)).toBeNull()
+    await userEvent.clear(field)
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Create label' }))
+    await expect(field).toHaveAccessibleName('Label name')
+    await userEvent.type(field, 'Launch{Enter}')
+    await expect(args.onSelect).toHaveBeenCalledWith('Launch')
+    await expect(field).toHaveValue('')
+    await expect(field).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await expect(trigger).toHaveFocus()
   },
 }

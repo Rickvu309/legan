@@ -29,7 +29,8 @@ function useDisplay(args) {
 }
 
 export default {
-  title: 'Overlays/DisplayPopover',
+  title: 'Organisms/Overlays/Display popover',
+  id: 'overlays-displaypopover',
   component: DisplayPopover,
   args: {
     ...DEFAULTS, groupingOptions: GROUPING, orderingOptions: ORDERING, inline: true,
@@ -84,7 +85,7 @@ export const Board = { args: { view: 'board', grouping: 'assignee' } }
 
 export const InsidePopover = {
   args: { inline: false },
-  decorators: [Story => <div style={{ minHeight: 520, padding: '24px 24px 24px 360px' }}><Story /></div>],
+  decorators: [Story => <div style={{ minHeight: 520, width: 'min(412px, 100%)', padding: 'var(--space-6)', textAlign: 'right' }}><Story /></div>],
   render: function Render(args) {
     const p = usePopover()
     const props = useDisplay(args)

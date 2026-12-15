@@ -1,4 +1,4 @@
-import { Button, Icon, IconButton, LeganLogo, Menu, toast, usePopover, Crumbs, Panel } from '../../design-system'
+import { copyWithToast, Button, Icon, IconButton, LeganLogo, Menu, toast, usePopover, Crumbs, Panel } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
 
@@ -27,7 +27,7 @@ export function Agent() {
           items={[
             { id: 'wb', label: 'Open Work', icon: 'asChat', onSelect: () => navigate('/workbench') },
             { id: 'perm', label: 'Manage permissions', icon: 'shield', onSelect: () => navigate('/settings/agents') },
-            { id: 'copy', label: 'Copy link', icon: 'link', onSelect: () => { navigator.clipboard?.writeText(location.href); toast('Link copied') } },
+            { id: 'copy', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(location.href, 'Link copied') },
           ]} />
       )}
       <div className="as-profile">
@@ -44,7 +44,7 @@ export function Agent() {
           ))}
         </div>
         <div className="as-gmail">
-          <span>Gmail<i>·</i>{gmail === 'connected' ? `Connected as ${email}` : gmail === 'needs-signin' ? `Sign-in needed for ${email}` : 'Not connected'}</span>
+          <span>Gmail, {gmail === 'connected' ? `Connected as ${email}` : gmail === 'needs-signin' ? `Sign-in needed for ${email}` : 'Not connected'}</span>
           <Button onClick={() => navigate('/settings/connections/gmail')}>{gmail === 'connected' ? 'Manage Gmail' : gmail === 'needs-signin' ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>
         </div>
         <div className="as-profile-actions">

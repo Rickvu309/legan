@@ -45,7 +45,7 @@ export function CommandMenu({ onClose }) {
   const items = useMemo(() => {
     const out = []
     if (issue) {
-      const g = `${issue.id} · ${issue.title}`
+      const g = `${issue.id} ${issue.title}`
       const set = (changes, msg) => () => { patch('issues', issue.id, changes); toast(msg) }
       out.push(
         { id: 'status', group: g, label: 'Change status…', iconNode: <StatusIcon status={issue.status} />, shortcut: 'S', placeholder: 'Change status to…',
@@ -57,7 +57,7 @@ export function CommandMenu({ onClose }) {
           ] },
         { id: 'due', group: g, label: 'Set due date…', icon: 'calendar', shortcut: 'D', placeholder: 'Set due date…',
           children: [
-            ...DUE.map(d => ({ id: d.label, label: `${d.label} · ${d.due}` + mark(issue.due === d.due), icon: 'calendar', onSelect: set({ due: d.due, dueSort: d.sort, dueFull: d.due + ', 9:00 AM ICT' }, `${issue.id} due ${d.due}`) })),
+            ...DUE.map(d => ({ id: d.label, label: `${d.label} (${d.due})` + mark(issue.due === d.due), icon: 'calendar', onSelect: set({ due: d.due, dueSort: d.sort, dueFull: d.due + ', 9:00 AM ICT' }, `${issue.id} due ${d.due}`) })),
             { id: 'none', label: 'No due date' + mark(!issue.due), icon: 'close', onSelect: set({ due: null, dueSort: null, dueFull: null }, `Due date removed from ${issue.id}`) },
           ] },
         ...(getRoute().path === '/issue/' + issue.id ? [] : [{ id: 'open-ctx', group: g, label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + issue.id) }]),

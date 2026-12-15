@@ -13,6 +13,4 @@ coverage/
 /Legan Design System.html
 /archive/
 /app/ref/*
-!/app/ref/fonts.css
-!/app/ref/Inter-OFL.txt
 .wrangler/

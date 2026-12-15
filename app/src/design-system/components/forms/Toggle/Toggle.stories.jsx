@@ -1,26 +1,37 @@
-import { useState } from 'react'
-import { expect, fn, userEvent, within } from 'storybook/test'
+import { useArgs } from 'storybook/preview-api'
+import { expect, waitFor, fn, userEvent, within } from 'storybook/test'
 import { Toggle } from './Toggle.jsx'
 
 export default {
-  title: 'Components/Forms/Toggle',
+  title: 'Atoms/Forms/Toggle',
+  id: 'components-forms-toggle',
   component: Toggle,
-  args: { checked: true, label: 'Notifications', onChange: fn() },
+  args: { checked: true, label: 'Notifications', size: 'md', disabled: false, onChange: fn() },
+  parameters: { docs: { description: { component: 'Switch a setting on or off immediately. Use the larger size for settings rows.' } } },
+  argTypes: {
+    size: { control: 'radio', options: ['md', 'lg'] },
+    label: { control: 'text', description: 'Name the setting independently of its current value.' },
+    checked: { control: 'boolean' },
+    disabled: { control: 'boolean' },
+    onChange: { description: 'Receives the new boolean when the setting changes.' },
+  },
   render: function Render(args) {
-    const [on, setOn] = useState(args.checked)
-    return <Toggle {...args} checked={on} onChange={v => { setOn(v); args.onChange(v) }} />
+    const [, updateArgs] = useArgs()
+    return <Toggle {...args} onChange={v => { updateArgs({ checked: v }); args.onChange(v) }} />
   },
 }
 
 export const Playground = {}
 export const On = {}
 export const Off = { args: { checked: false } }
+export const Large = { args: { size: 'lg' } }
+export const Disabled = { args: { disabled: true } }
 export const Flip = {
   args: { checked: false },
   play: async ({ canvasElement, args }) => {
     const sw = within(canvasElement).getByRole('switch')
     await userEvent.click(sw)
-    await expect(sw).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => expect(sw).toHaveAttribute('aria-checked', 'true'))
     await expect(args.onChange).toHaveBeenCalledWith(true)
   },
 }

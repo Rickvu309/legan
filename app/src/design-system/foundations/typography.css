@@ -1,0 +1,26 @@
+/* Text and editable fields share the same roles. The font shorthand resets
+   variations and features, so set those axes after applying each font. */
+.type-title {
+  font: var(--type-title);
+  font-variation-settings: var(--optical-title);
+}
+.type-reading { font: var(--type-reading); }
+.type-title, .type-reading {
+  letter-spacing: var(--tracking-prose);
+  font-feature-settings: var(--features-prose);
+  text-rendering: optimizeLegibility;
+}
+.type-section { font: var(--type-section); }
+.type-editor-heading {
+  font: var(--type-editor-heading);
+  letter-spacing: var(--tracking-editor-heading);
+  font-feature-settings: var(--features-prose);
+}
+.type-caption { font: var(--type-caption); }
+.type-id, .type-card-id {
+  font: var(--weight-normal) var(--text-sm)/normal var(--font-sans);
+  letter-spacing: var(--tracking-id);
+  font-feature-settings: var(--features-id);
+  text-rendering: optimizeLegibility;
+}
+.type-card-id { font-size: var(--text-xs); }

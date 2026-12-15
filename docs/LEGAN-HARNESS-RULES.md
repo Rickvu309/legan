@@ -4,8 +4,8 @@ How Legan checks that its design system and app screens stay correct, on brand a
 
 | Layer | What it reads | Scripts | Speed |
 | --- | --- | --- | --- |
-| 1. Static harness and lint rules | Source files in `app/src/` | `check-tokens.mjs`, `check-icons.mjs`, `check-harness.mjs` | Under 1s |
-| 2. Runtime and visual parity | A built app or Storybook in a real browser | `check-ui.mjs`, `check-stories.mjs`, `check-linear-parity.mjs` (planned) | Minutes |
+| 1. Static harness and lint rules | Source files in `app/src/` | `check-tokens.mjs`, `check-icons.mjs`, `check-harness.mjs` | Seconds |
+| 2. Runtime and visual parity | A built app or Storybook in a real browser | `check-ui.mjs`, `check-stories.mjs`, `check-linear-parity.mjs` | Minutes |
 | 3. Brand and domain adaptation contract | People, helped by layers 1 and 2 | Review against Linear and the glossaries | Judgment |
 
 Every script lives in `app/scripts/`, needs no npm packages beyond the app's own, and exits non-zero when it fails. Run them from `app/`.
@@ -16,13 +16,15 @@ Rules come from [app/AGENTS.md](../app/AGENTS.md), [the design system README](..
 
 ## Layer 1: Static harness and lint rules
 
-These scripts read source text. They run in under a second and need no build or browser, so run them first and run them often.
+These scripts read source text. Run them before the build. They need no browser. Use `npm run test:contracts` to test the checks themselves with valid and invalid fixtures.
 
 ### `check-tokens.mjs` (`npm run check:tokens`)
 
 **Rule: every `var(--token)` names a token that exists.**
 
-An undefined custom property renders nothing, and the browser gives no warning. The script collects every definition (`--name:` in CSS, `'--name':` in a style object, `setProperty('--name')`) and every `var(--name)` use, then lists each use that has no definition.
+An undefined custom property renders nothing, and the browser gives no warning. The script collects every definition (`--name:` in CSS, `'--name':` in a style object, `setProperty('--name')`) and every `var(--name)` use, then lists each use that has no definition. Design system references need a definition inside the system. The theme check also reports cyclic aliases and differences between light and dark color roles.
+
+[Text and surface roles](../app/src/design-system/tokens/contrast.js) list the pairs for regular text. The script resolves aliases in each theme and tests opaque six-digit colors against a 4.5:1 minimum before rounding. The Contrast story in Foundations → Color uses the same pairs and reads the active theme from the browser. Check overlays, imagery and user content separately.
 
 ```css
 /* Bad: --hover-a was renamed, so this background renders nothing */
@@ -48,7 +50,7 @@ registerIcons({ libMail: '<svg …same path as mail…>' })
 
 ### `check-harness.mjs` (`node scripts/check-harness.mjs`)
 
-This is the design system and UX lint suite. It has 16 rules, uses plain Node ESM with no dependencies, and runs in about 0.4s.
+The suite uses the Babel parser to check imports, JSX and Storybook declarations. Use `--list` to see all current rules.
 
 ```
 node scripts/check-harness.mjs                     errors fail (exit 1), warnings print
@@ -63,10 +65,10 @@ Each finding prints as `file:line  severity  rule-id  message`. A summary of cou
 
 ```
 src/design-system/layout/Sidebar/Sidebar.css:15  error    css/no-raw-hover-color  .side-section:active { background: rgba(0, 0, 0, .06) } uses a raw color …
-check-harness: failed (14 rules, 2 error(s), 16 warning(s))
+check-harness: failed (18 rules, 2 error(s), 0 warning(s))
 ```
 
-**Severity.** An `error` fails the run. A `warning` prints but fails only under `--strict`. Two findings are warnings by default: a story file without a `Playground`, and `stories/accessible-queries`. Both are real departures from the README, but some existing stories still have them. Use `--strict` before a release, and once the backlog is cleared.
+**Severity.** An `error` fails the run. A `warning` prints but fails only under `--strict`. Two findings are warnings by default: a story file without a `Playground`, and `stories/accessible-queries`. Use `--strict` to keep the warning count at zero.
 
 #### `brand/no-linear-blue` (error)
 
@@ -95,20 +97,18 @@ check-harness: failed (14 rules, 2 error(s), 16 warning(s))
 { id: 'workbench', icon: 'railWorkbench', label: 'Work', to: '/workbench' }
 ```
 
-#### `copy/no-em-dash` (error)
+#### `copy/no-em-dash` and `copy/no-middle-dot` (error)
 
-**Why:** app/AGENTS.md says copy is short, in sentence case, with no em dashes. The rule flags `—` in code and copy in `src/design-system/**/*.{js,jsx,mdx}`. Code comments (`//`, `/* */`, `{/* */}`) may use em dashes.
+Keep sentences short. Separate related metadata with layout spacing, use commas in inline lists and write a second sentence when it helps. Both rules check the application and Storybook, including copyable examples, MDX pages and HTML entities.
 
 ```jsx
-// Bad
-<EmptyState title="No issues — yet" />
-// Good
 <EmptyState title="No issues yet" />
+<Inline gap={3}><Text>Marketing</Text><Text tone="muted">4 members</Text></Inline>
 ```
 
 #### `ds/entry-only-imports` (error)
 
-**Why:** pages import UI only from the design system entry. The entry is the public API, and its import order is the CSS cascade order. A deep import skips both. The rule flags any file in `src/pages/` that imports from `design-system/{components,layout,overlays,icons,hooks,foundations,tokens,provider}/…`.
+**Why:** pages import UI only from the design system entry. The entry is the public API, and its import order is the CSS cascade order. A deep import skips both. The rule checks application code, including the shell and sign-in. The local styleguide can also import documentation examples.
 
 ```js
 // Bad
@@ -128,9 +128,19 @@ import { useStore } from '../../../../lib/store.js'
 import { useDesignSystem } from '../../../provider/DesignSystemProvider.jsx'
 ```
 
+#### `ds/atomic-layers` (error)
+
+A literal story title declares the layer for a component folder. The first segment is Atoms, Molecules, Organisms or Templates. Templates live in `templates/`. Runtime code may use lower layers and peers if the graph stays acyclic. A part imports implementations directly. Importing the public entry, documentation or a story from a runtime part is an error.
+
+For example, IssueRow can import Row and Row can import Checkbox. A Checkbox that imports IssueRow would pull a complete work item into every selection control. Pass content into the smaller part or compose both parts at a higher layer.
+
+#### `ds/reuse-controls` (error)
+
+Use Input or Textarea for text entry. The `bare` option keeps the native editing behavior when the surrounding component draws the field. File, range, color and hidden inputs remain native. A native element in application code cannot claim a shared class such as `btn` or `row` to imitate the matching component.
+
 #### `ds/no-raw-hex-in-css` (error)
 
-**Why:** every color in design-system component CSS must flow through semantic tokens in `tokens/tokens.css` so Light and Dark themes (`[data-theme="dark"]`) work automatically with zero hardcoded swatches. Raw hex values outside `tokens/tokens.css` break theming.
+The rule checks CSS throughout `src/` for literal colors outside `tokens/tokens.css`. It covers hex and color functions such as `rgb()`, `hsl()` and `oklch()`, along with black and white keywords. Use a role defined for both themes.
 
 ```css
 /* Bad */
@@ -141,14 +151,14 @@ import { useDesignSystem } from '../../../provider/DesignSystemProvider.jsx'
 
 #### `ds/complete-part-trio` (error)
 
-**Why:** a part is one folder, `Name.jsx` + `Name.css` + `Name.stories.jsx`, so it is styled, documented and tested in one place (README, "Adding a part"). The rule checks every folder in `components/<group>/*`, `layout/*` and `overlays/*`. It reports:
+**Why:** a part is one folder, `Name.jsx` + `Name.css` + `Name.stories.jsx`, so it is styled, documented and tested in one place (README, "Adding a part"). The rule checks every folder in `components/<group>/*`, `layout/*`, `overlays/*` and `templates/*`. It reports:
 
 - A folder with neither a `.jsx` nor a `.css` entry.
 - A folder with no `*.stories.jsx`. The story file may have another name, such as `OverlayHost/Toast.stories.jsx`.
 - A part with no CSS file that uses class names no design system CSS defines. A part drawn only with SVG and shared classes, such as `Status`, `Priority` or `LeganLogo`, needs no CSS file.
 - A `.jsx` that imports `./X.css` when that file does not exist.
 
-A CSS-only part such as `Input` (`Input.css` + `Input.stories.jsx`) is valid.
+The shared Input and Textarea implementations live together with their styles and stories.
 
 #### `ds/exported-from-index` (error)
 
@@ -174,7 +184,7 @@ A story named `Empty` (`export const Empty = { args: { data: [] } }`) is the emp
 
 **Why:** hover and press colors come from tokens. Then a hover always reads darker than the surface under it, on any surface. The rule checks color properties (`background`, `color`, `border-*`, `outline`, `box-shadow`, `fill`, `stroke`) in `src/design-system/**/*.css` rules whose selector has `:hover` or `:active`.
 
-**Allowed:** `var(--hover-row)`, `var(--hover-control)`, `var(--hover-raised)`, `var(--press)`, any other token, `color-mix(in srgb, var(--surface), #0D1016 7%)` (raw ink mixed with a surface token, for an opaque control on a tinted row), and `color: #fff` on filled buttons.
+**Allowed:** `var(--hover-row)`, `var(--hover-control)`, `var(--hover-raised)`, `var(--press)`, any other token, `color-mix(in srgb, var(--surface), var(--ink) 7%)` for an opaque control on a tinted row, and `color: var(--on-accent)` on primary buttons.
 
 ```css
 /* Bad */
@@ -183,7 +193,7 @@ A story named `Empty` (`export const Empty = { args: { data: [] } }`) is the emp
 /* Good */
 .side-section:active { background: var(--press); }
 .btn.secondary:hover { background: var(--hover-raised); }
-.icon-btn.tinted:hover { background: color-mix(in srgb, var(--panel), #0D1016 6%); }
+.icon-btn.tinted:hover { background: color-mix(in srgb, var(--panel), var(--ink) 6%); }
 ```
 
 #### `css/no-bare-focus-outline` (error)
@@ -253,7 +263,7 @@ Input fields may show a focus state on click (`.input:focus { box-shadow: inset 
 
 #### `stories/csf3-structure` (error, warning for a missing Playground)
 
-**Why:** every part story file is CSF3, with a default export that has a `title`, then a `Playground` story with every prop on controls, then one story per state (README, "Storybook"). The rule accepts `export default { … }` and `const meta = { … }; export default meta`. A missing default export or `title` is an error. A missing `Playground` is a warning, and an error under `--strict`. `Foundations/*`, `Introduction/*` and `Docs/*` specimen stories need no `Playground`.
+**Why:** every part story file is CSF3, with a default export that has a `title`, then a `Playground` story with every prop on controls, then one story per state (README, "Storybook"). Use a literal title in `export default { … }` so the layer check can read it too. A missing default export or `title` is an error. A missing `Playground` is a warning, and an error under `--strict`. `Foundations/*`, `Introduction/*` and `Docs/*` specimen stories need no `Playground`.
 
 ```jsx
 export default { title: 'Components/Actions/Button', component: Button, args: { children: 'Save' } }
@@ -284,7 +294,7 @@ The `EXCEPTIONS` registry is checked too. An entry with a field missing, a bad d
 
 ## Layer 2: Runtime and visual parity harness
 
-Static rules can't see computed styles, stacking, layout or behaviour. This layer builds the app or Storybook and drives it in a real browser with `agent-browser`, at **1440×900**, the size of every design reference in `app/ref/png/`.
+Static rules can't see computed styles, stacking, layout or behaviour. This layer builds the app or Storybook and drives it in a real browser over the Chrome DevTools Protocol at **1440×900**, the size of every design reference in `app/ref/png/`.
 
 ### `check-ui.mjs` (`npm run check:ui`)
 
@@ -297,6 +307,8 @@ This script builds the app to `/tmp/legan-check-ui` and opens every main route s
 | `edge` | A control sits 2px or more inside the rounded surface (radius 6px or more) that holds it. Place it with the surface's padding, never a negative margin. | `.list-add { margin-right: -13px }` |
 | `missing-icon` | Every rendered `span.ico` has a drawing. | A renamed `railSettingsOld` |
 | `centered` | An icon-only round control keeps its icon within 1px of center. Scope parent rules with `>`. | `.list-head .ico { margin-right: 10px }` |
+| Narrow layout | At 390×844, profile fields and table controls stay within the screen. Stacked tables stay within their containers. | Unreachable actions, hidden inputs and clipped table rows |
+| Mobile editors | At 390px, long Vietnamese and English titles wrap in issues, documents, projects and initiatives. Toolbar actions stay within the viewport. | A one-line editor hiding the end of a title or a toolbar squeezing its content |
 | Document round trip | A long edit survives the page breaks in Layout view, zoom does not change pagination, and Reading keeps the latest edit. | Lost text at a page break |
 
 **Linear behaviour the runtime layer guards:**
@@ -304,25 +316,33 @@ This script builds the app to `/tmp/legan-check-ui` and opens every main route s
 - **Keyboard modality.** `html[data-focus=key]` exists only after Tab or arrow keys. `html[data-input=key|pointer]` tracks the last input. A layer opened from the keyboard renders with `data-instant` and skips its entrance animation (Popover, Dialog, CommandMenu, ShortcutSheet). Pointer presses never show the focus ring.
 - **Popover anchoring.** `place()` in `overlays/Popover/Popover.jsx` aligns the popover edge to its trigger with a **4px gap** (`gap = 4`). It flips above the trigger when there's no room below, and it keeps 8px from the viewport edge.
 - **Menus.** Rows are 32px, typing filters the list, Esc closes the top layer, Enter confirms and arrow keys move.
-- **Layout.** At 1440×900 the frame is Rail (48px) + Sidebar (218px default, resizable, hideable with `[`) + Panel (8px inset, `--r-panel` 12px). Compare positions, sizes, type and colors against `ref/dump/<code>.txt` and `ref/png/<code>.png`.
+- **Layout.** At 1440×900 the frame is Rail (48px) + Sidebar (244px default, resizable, hideable with `[`) + Panel (8px inset, `--r-panel` 12px). Compare positions, sizes, type and colors against `ref/dump/<code>.txt` and `ref/png/<code>.png`.
 
 Exceptions to a `check:ui` rule go in `EXCEPTIONS` in `scripts/check-ui.mjs`: `{ check, match, reason, expires, approvedBy }`.
 
 ### `check-stories.mjs` (`npm run test:stories`)
 
-This builds Storybook into `storybook-static/` and serves it locally on port 6007. It opens every story at 1440×900 and remounts it while it listens on the preview channel. The run fails if any story throws while rendering, any `play` test fails, or any story takes longer than 10s.
+This builds Storybook into `storybook-static/` and serves it on an available loopback port. It renders every story and documentation page at 1440×900 and listens to the preview channel. A render error, failed interaction, empty page, timeout or invalid Storybook link fails the run. Each shared part’s documentation must include a public import. The list of imports and direct dependencies comes from the same source graph as the layer check.
 
-### `check-linear-parity.mjs` (planned, not yet in `app/scripts/`)
+Chromium reports the actual fonts used for the wordmark, sidebar and overview heading. The [type contract](LINEAR-TYPOGRAPHY.md) also checks each bundled font’s digest. Use an existing build for a second theme, one lossless capture or a narrower set of story IDs.
 
-This script is planned and does not exist yet. It will compare each screen to its Linear reference by numbers, not by eye:
+```sh
+node scripts/check-stories.mjs --theme dark
+node scripts/check-stories.mjs --only '^pages--issue$' --capture /tmp/legan-issue.png
+node scripts/check-stories.mjs --only '^(templates-|pages-workflows-)'
+```
 
-- Element boxes from `ref/dump/<code>.txt` against the rendered DOM at 1440×900, within ±1px for position and size.
-- Linear grid ratios: the Rail/Sidebar/Panel split, 44px list rows, 36px group heads, 32px menu rows and the 28px md control height.
-- Type: size, weight and color per text role.
-- Popover gap (4px) and edge alignment, measured after opening each menu trigger.
-- Motion timing: computed `transition-duration` of 320ms or less on every interactive element.
+### Accessibility (`npm run check:a11y`)
 
-Until it lands, follow the screenshot comparison in app/AGENTS.md ("Checking your work").
+The browser runner loads axe in an isolated JavaScript context, waits for fonts and short transitions and checks the rendered DOM with WCAG 2.0 and 2.1 A and AA rules. By default it covers Introduction → Overview, every Playground, Foundations stories and Pages → Workspace. Run `npm run check:a11y -- --theme dark` to repeat the check in dark mode. An explicit `--only` regular expression replaces that selection, so `npm run check:a11y -- --only layout-board` also covers other board states and its docs.
+
+Each failure names the rule, affected entry and an example element. Check keyboard flows, focus order and assistive technology behavior by hand as well.
+
+### `check-linear-parity.mjs` (`npm run check:parity`)
+
+Run after building Storybook. The script checks browser errors and interactions across stories. For Pages it also checks frame dimensions, title positions, row heights, document width, type sizes, weight, line height, tracking, optical size, OpenType features, identifier clipping, control insets, brand colors, copy, icons and images against [the measured specification](../app/scripts/linear-spec.json).
+
+Use `ONLY='^pages' npm run check:parity` to focus on the workspace and workflows. Compare the rendered state with the source capture separately when local reference files are available.
 
 ---
 
@@ -373,8 +393,9 @@ const EXCEPTIONS = [
 Storybook is the deliverable. Deployment is manual from `main`, with no CI and no pull requests (see [AGENTS.md](../AGENTS.md)). Run each step from `app/` in this order, and stop at the first failure.
 
 1. **Sync.** `git pull --ff-only origin main`, then check that `git status` shows only the changes you mean to ship.
-2. **Static harness.** These take under 2s together:
+2. **Static harness.** Run the contract tests and source checks.
    ```
+   npm run test:contracts
    npm run check:tokens
    npm run check:icons
    node scripts/check-harness.mjs --strict
@@ -384,6 +405,9 @@ Storybook is the deliverable. Deployment is manual from `main`, with no CI and n
    ```
    npm run check:ui
    npm run test:stories
+   npm run check:a11y
+   npm run check:a11y -- --theme dark
+   npm run check:parity
    ```
    `check:ui` must print `check-ui: ok`, and `test:stories` must print `N/N stories passed`.
 4. **Look at it.** Run `npm run storybook`. Open Introduction, a changed part's Playground, and the Pages story for every screen you touched. Check the exact state the user will see (hover, open menu, selected row, empty state) against `ref/png/<code>.png` at 1440×900.
@@ -391,6 +415,6 @@ Storybook is the deliverable. Deployment is manual from `main`, with no CI and n
 6. **Exceptions.** In `check-harness.mjs` and `check-ui.mjs`, no exception is expired or near expiry without a plan, and each one has a reason and an approver.
 7. **Commit and push.** Commit to `main` with a message that says what changed and how it was checked, then run `git push origin main`.
 8. **Deploy.** Run `npm run deploy`. It builds `storybook-static/` and runs `wrangler deploy` with `wrangler.jsonc` (custom domain `legan.app`).
-9. **Verify live.** Open https://legan.app. Load Introduction and one story from each section (Foundations, Components, Layout, Overlays, Pages). Confirm the new change is there, and that the browser console shows no errors.
+9. **Verify live.** Open https://legan.app. Load Introduction and one story from each section (Foundations, Atoms, Molecules, Organisms, Templates, Pages). Confirm the new change is there, and that the browser console shows no errors.
 
 The demo app (`npm run demo`) and the offline HTML exports stay local and are never deployed.

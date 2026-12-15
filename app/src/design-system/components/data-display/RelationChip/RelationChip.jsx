@@ -14,7 +14,6 @@ export const RELATION_TYPES = {
 // progress: { done, total } shows the parent's sub-issue ring (0/3), as Linear does next to "Sub-issue of".
 export function RelationChip({ type = 'related', issueId, title, progress, onClick, onRemove, className = '' }) {
   const t = RELATION_TYPES[type] || RELATION_TYPES.related
-  const name = `${t.label} ${issueId}${title ? ' ' + title : ''}`
   const body = (
     <>
       <span className="relchip-kind"><Icon name={t.icon} className="relchip-icon" />{t.label}</span>
@@ -25,7 +24,7 @@ export function RelationChip({ type = 'related', issueId, title, progress, onCli
   return (
     <span className={`relchip is-${type} ${className}`}>
       {onClick
-        ? <button type="button" className="relchip-main" onClick={onClick} aria-label={name}>{body}</button>
+        ? <button type="button" className="relchip-main" onClick={onClick}>{body}</button>
         : <span className="relchip-main">{body}</span>}
       {progress && <ProgressRing done={progress.done} total={progress.total} size="sm" pill className="relchip-progress" />}
       {onRemove && (

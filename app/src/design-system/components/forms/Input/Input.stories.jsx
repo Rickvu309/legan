@@ -1,10 +1,12 @@
-import { expect, userEvent, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { Input, Textarea } from './Input.jsx'
 
 export default {
-  title: 'Components/Forms/Input',
+  title: 'Atoms/Forms/Input',
+  id: 'components-forms-input',
   component: Input,
-  parameters: { docs: { description: { component: 'Atomic text input and textarea controls with forwardRef, sizes, pill variant, and invalid states.' } } },
+  subcomponents: { Textarea },
+  parameters: { docs: { description: { component: 'Use Input for one line and Textarea for multiple lines. With autoSize, the textarea fits its content again after edits, font loading or a width change. Set rows for the minimum and CSS max-height for the limit.' } } },
   argTypes: {
     size: { control: 'inline-radio', options: ['sm', 'md', 'lg'] },
     pill: { control: 'boolean' },
@@ -12,7 +14,7 @@ export default {
     placeholder: { control: 'text' },
   },
   args: { size: 'md', pill: false, invalid: false, placeholder: 'Issue title' },
-  render: args => <div style={{ width: 320 }}><Input {...args} aria-label={args.placeholder || 'Input'} /></div>,
+  render: args => <div style={{ width: 'min(320px, 80vw)' }}><Input {...args} aria-label={args.placeholder || 'Input'} /></div>,
 }
 
 export const Playground = {
@@ -27,5 +29,14 @@ export const Large = { args: { size: 'lg' } }
 export const Pill = { args: { pill: true, placeholder: 'Find people…' } }
 export const Error = { args: { invalid: true, placeholder: 'lan@' } }
 export const Multiline = {
-  render: () => <div style={{ width: 320 }}><Textarea bordered rows={3} placeholder="Add description…" aria-label="Description" /></div>,
+  render: () => <div style={{ width: 'min(320px, 80vw)' }}><Textarea bordered autoSize rows={2} placeholder="Add description…" aria-label="Description" /></div>,
+  play: async ({ canvasElement }) => {
+    const field = within(canvasElement).getByRole('textbox', { name: 'Description' })
+    const initial = field.clientHeight
+    await userEvent.type(field, 'Plan{Enter}Review{Enter}Launch')
+    await waitFor(() => expect(field.clientHeight).toBeGreaterThan(initial))
+    await expect(field.scrollHeight).toBe(field.clientHeight)
+    await userEvent.clear(field)
+    await waitFor(() => expect(field.clientHeight).toBe(initial))
+  },
 }

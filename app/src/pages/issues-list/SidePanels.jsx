@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Menu, toast, Icon, IconButton, Avatar, PriorityIcon, StatusIcon, Tabs } from '../../design-system'
+import { copyWithToast, Chip, Menu, Icon, IconButton, Avatar, PriorityIcon, StatusIcon, Tabs } from '../../design-system'
 import { useStore } from '../../lib/store.js'
 import { groupIssues, isClosed } from './model.js'
 
@@ -12,7 +12,7 @@ const SLICES = [
 ]
 const SEGMENTS = [{ id: 'none', label: 'No value' }, ...SLICES.slice(0, 3)]
 const MEASURES = [{ id: 'count', label: 'Issue count' }, { id: 'done', label: 'Completed issues' }]
-const RAMP = ['#288164', '#7FB8A4', '#B7D3C8', '#95A2B3', '#C9CED6', '#E2E2E2']
+const RAMP = ['var(--accent)', 'var(--chart-mid)', 'var(--chart-low)', 'var(--status)', 'var(--chart-neutral)', 'var(--rule)']
 
 function Pick({ label, value, options, onChange }) {
   const ref = useRef(null)
@@ -20,7 +20,7 @@ function Pick({ label, value, options, onChange }) {
   return (
     <div className="il-pick">
       <div className="il-pick-label">{label}</div>
-      <button ref={ref} className="chip il-pick-btn" onClick={() => setOpen(o => !o)}>{options.find(o => o.id === value)?.label}</button>
+      <Chip ref={ref} as="button" className="il-pick-btn" onClick={() => setOpen(o => !o)}>{options.find(o => o.id === value)?.label}</Chip>
       {open && <Menu anchor={ref.current} onClose={() => setOpen(false)} width={180}
         items={options.map(o => ({ id: o.id, label: o.label, checked: o.id === value, onSelect: () => onChange(o.id) }))} />}
     </div>
@@ -51,8 +51,7 @@ export function Insights({ issues, state, onClose }) {
 
   const csv = () => {
     const text = [sliceMeta.label + ',' + measureLabel, ...groups.map(g => `${g.label},${g.n}`)].join('\n')
-    navigator.clipboard?.writeText(text)
-    toast('Copied as CSV')
+    copyWithToast(text, 'Copied as CSV')
   }
 
   return (

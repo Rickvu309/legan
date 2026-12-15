@@ -7,13 +7,14 @@
 //   node scripts/check-harness.mjs --root /tmp/app-copy   lint another copy of the app
 // The rulebook, with good and bad examples for each rule, is docs/LEGAN-HARNESS-RULES.md.
 // Exceptions live in EXCEPTIONS below, each with a reason, an expiry date and who approved it (as in app/AGENTS.md).
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { checkLayers, inspectModule, localPath, partDirectories } from './atomic-design.mjs'
 
 const rootArg = process.argv.indexOf('--root')
 // --root <app dir> runs the rules on another copy of the app (used to test the rules themselves)
-const APP = rootArg > 0 ? process.argv[rootArg + 1] : fileURLToPath(new URL('..', import.meta.url))
+const APP = rootArg > 0 ? resolve(process.argv[rootArg + 1]) : fileURLToPath(new URL('..', import.meta.url))
 const SRC = join(APP, 'src')
 const DS = join(SRC, 'design-system')
 const TODAY = new Date().toISOString().slice(0, 10)
@@ -88,7 +89,7 @@ const splitTop = (s, sepChar = ',') => { const parts = []; let depth = 0, cur = 
 function copyFragments(code) {
   const out = []
   for (const m of code.matchAll(/(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g)) out.push({ text: m[2], index: m.index, kind: 'string' })
-  for (const m of code.matchAll(/>([^<>{}]*[A-Za-z—][^<>{}]*)</g)) {
+  for (const m of code.matchAll(/>([^<>{}]*[A-Za-z][^<>{}]*)</g)) {
     // skip arrow functions and comparisons: JSX text follows a tag close, so the char before > is a tag char
     const before = code.slice(Math.max(0, m.index - 1), m.index)
     if (before === '=' || before === '-') continue
@@ -129,47 +130,82 @@ rule('brand/no-workbench-copy', 'error', 'Legan calls the agent space Work. "Wor
   }
 })
 
-rule('copy/no-em-dash', 'error', 'app/AGENTS.md: copy is short, sentence case, no em dashes. Code comments may use them.', report => {
-  for (const f of dsFiles.filter(f => /\.(jsx?|mdx)$/.test(f))) {
-    const code = f.endsWith('.mdx') ? read(f).replace(/\{\/\*[\s\S]*?\*\/\}/g, m => m.replace(/[^\n]/g, ' ')) : stripJsComments(read(f))
-    for (const m of code.matchAll(/—/g)) report(f, lineAt(code, m.index), `em dash in copy: "${code.split('\n')[lineAt(code, m.index) - 1].trim().slice(0, 70)}"; use a period, comma or colon`)
+const storybook = join(APP, '.storybook')
+const copyFiles = [...all, ...(existsSync(storybook) ? walk(storybook) : []), join(APP, 'index.html')]
+  .filter(f => /\.(css|[cm]?jsx?|mdx|html)$/.test(f) && existsSync(f))
+
+function checkPunctuation(pattern, mark, report) {
+  for (const f of copyFiles) {
+    const source = read(f)
+    const code = /\.[cm]?jsx?$/.test(f) ? stripJsComments(source) : source
+    for (const match of code.matchAll(pattern)) {
+      report(f, lineAt(code, match.index), 'Remove the ' + mark + '. Use natural wording or separate metadata with spacing.')
+    }
   }
+}
+
+rule('copy/no-em-dash', 'error', 'Keep em dashes out of product copy and Storybook.', report => {
+  checkPunctuation(/\u2014|&(?:mdash|#0*8212|#x0*2014);|\\u(?:2014|\{0*2014\})/gi, 'em dash', report)
 })
 
-const DEEP = /(?:from\s*|import\s*\(\s*|import\s+)['"]((?:\.\.?\/)+design-system\/(?:components|layout|overlays|icons|hooks|foundations|tokens|provider)\/[^'"]*)['"]/g
-rule('ds/entry-only-imports', 'error', 'Pages import UI only from the design-system entry, so the entry stays the public API and the CSS cascade order holds.', report => {
-  for (const f of pageCode) {
-    const code = stripJsComments(read(f))
-    for (const m of code.matchAll(DEEP)) report(f, lineAt(code, m.index), `deep import '${m[1]}'; import from '${m[1].slice(0, m[1].indexOf('design-system') + 'design-system'.length)}'`)
-  }
+rule('copy/no-middle-dot', 'error', 'Keep middle dots out of product copy and Storybook.', report => {
+  checkPunctuation(/\u00b7|&(?:middot|#0*183|#x0*b7);|\\(?:xB7|u(?:00B7|\{0*B7\}))/gi, 'middle dot', report)
 })
 
-const REL_IMPORT = /(?:from\s*|import\s*\(\s*|import\s+)['"](\.[^'"]*)['"]/g
-rule('ds/no-app-imports', 'error', 'Design-system code is a self-contained atomic package and never imports app state, stores, shell or pages outside src/design-system/. Pass workspace data via DesignSystemProvider.', report => {
-  for (const f of dsCode.filter(f => !f.endsWith('.stories.jsx'))) {
-    const code = stripJsComments(read(f))
-    for (const m of code.matchAll(REL_IMPORT)) {
-      const target = resolve(dirname(f), m[1])
-      if (target !== DS && !under(target, DS)) report(f, lineAt(code, m.index), `design-system imports outside its boundary ('${m[1]}'); inject app data through DesignSystemProvider instead`)
+const appCode = all.filter(f => !under(f, DS) && /\.jsx?$/.test(f))
+const moduleCache = new Map()
+const inspect = f => {
+  if (!moduleCache.has(f)) moduleCache.set(f, inspectModule(read(f)))
+  return moduleCache.get(f)
+}
+
+rule('ds/entry-only-imports', 'error', 'Pages, shell and auth consume UI through the public entry. Only the local styleguide may also show documentation specimens.', report => {
+  for (const f of appCode) {
+    for (const dep of inspect(f).imports) {
+      const target = localPath(f, dep.path, SRC)
+      if (!target || !under(target, DS) || target === join(DS, 'index.js') || target === join(DS, 'index')) continue
+      if (under(f, join(SRC, 'styleguide')) && under(target, join(DS, 'docs'))) continue
+      report(f, dep.line, `deep import '${dep.path}'. Import from '${relative(dirname(f), DS)}'`)
     }
   }
 })
 
-const RAW_HEX = /#[0-9a-f]{3,8}\b/gi
-rule('ds/no-raw-hex-in-css', 'error', 'Design-system CSS consumes semantic tokens from tokens.css so Light and Dark themes work everywhere without hardcoded colors.', report => {
-  const tokensFile = join(DS, 'tokens', 'tokens.css')
-  for (const f of dsCss) {
-    if (f === tokensFile) continue
-    const text = stripCssComments(read(f)).replace(/url\([^)]*\)/g, m => ' '.repeat(m.length))
-    for (const m of text.matchAll(RAW_HEX)) report(f, lineAt(text, m.index), `raw hex color ${m[0]}; use a semantic token from tokens/tokens.css`)
+rule('ds/no-app-imports', 'error', 'The design system receives workspace data through props and DesignSystemProvider.', report => {
+  for (const f of dsCode) {
+    for (const dep of inspect(f).imports) {
+      const target = localPath(f, dep.path, SRC)
+      if (target && target !== DS && !under(target, DS)) report(f, dep.line, `design-system imports outside its boundary ('${dep.path}'). Inject app data through props or DesignSystemProvider`)
+    }
   }
 })
 
-// every part folder: components/<group>/<Name>, layout/<Name>, overlays/<Name>
-const partDirs = [
-  ...readdirSync(join(DS, 'components')).flatMap(g => statSync(join(DS, 'components', g)).isDirectory() ? readdirSync(join(DS, 'components', g)).map(n => join(DS, 'components', g, n)) : []),
-  ...['layout', 'overlays'].flatMap(g => readdirSync(join(DS, g)).map(n => join(DS, g, n))),
-].filter(d => statSync(d).isDirectory())
+rule('ds/reuse-controls', 'error', 'Use shared text controls and do not recreate a component by copying its CSS class onto a native element.', report => {
+  const input = join(DS, 'components', 'forms', 'Input', 'Input.jsx')
+  for (const f of [...appCode, ...dsCode]) {
+    if (f === input) continue
+    for (const { line, tag, name, component } of inspect(f).controls) {
+      if (name && under(f, DS)) continue // implementations own their own CSS classes
+      report(f, line, `Use <${component}> instead of <${tag}${name ? ' className="' + name + '"' : ''}>`)
+    }
+  }
+})
+
+const COLOR_LITERAL = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch)\(|(?<![\w-])(?:white|black)(?![\w-])/gi
+rule('ds/no-raw-hex-in-css', 'error', 'Components and pages consume color roles from tokens.css in both themes.', report => {
+  const tokensFile = join(DS, 'tokens', 'tokens.css')
+  for (const f of all.filter(f => f.endsWith('.css'))) {
+    if (f === tokensFile) continue
+    const text = stripCssComments(read(f)).replace(/url\([^)]*\)/g, m => ' '.repeat(m.length))
+    for (const m of text.matchAll(COLOR_LITERAL)) report(f, lineAt(text, m.index), `literal color ${m[0]}; use a semantic token from tokens/tokens.css`)
+  }
+})
+
+// Each part owns a folder. Hooks, the provider and shared overlay logic sit outside these folders.
+const partDirs = partDirectories(DS)
+rule('ds/atomic-layers', 'error', 'Runtime parts may compose lower layers and acyclic peers. The Storybook title declares the layer.', report => {
+  checkLayers({ ds: DS, files: dsFiles, parts: [...partDirs, join(DS, 'icons')], inspect, report })
+})
+
 const classesIn = text => new Set([...stripCssComments(text).matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map(m => m[1]))
 const dsClasses = new Set(dsCss.flatMap(f => [...classesIn(read(f))]))
 
@@ -286,7 +322,7 @@ rule('css/motion-duration-cap', 'error', `Interactive motion stays snappy: no tr
 // a shared class is defined once, in its owner; foundations may add shared interaction states
 const RESERVED = {
   btn: 'components/actions/Button/Button.css', 'icon-btn': 'components/actions/IconButton/IconButton.css', chip: 'components/data-display/Chip/Chip.css',
-  side: 'layout/Sidebar/Sidebar.css', panel: 'layout/Panel/Panel.css', row: 'layout/List/List.css', 'group-head': 'layout/List/List.css',
+  side: 'layout/Sidebar/Sidebar.css', panel: 'layout/Panel/Panel.css', row: 'layout/Row/Row.css', 'group-head': 'layout/List/List.css',
   popover: 'overlays/Popover/Popover.css', menu: 'overlays/Menu/Menu.css', dialog: 'overlays/Dialog/Dialog.css', toast: 'overlays/OverlayHost/OverlayHost.css',
   tip: 'overlays/Tooltip/Tooltip.css', halo: 'foundations/utilities.css',
 }

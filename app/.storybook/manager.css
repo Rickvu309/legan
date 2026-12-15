@@ -1,0 +1,31 @@
+/* Storybook's manager lives outside the preview and has its own theme. */
+#storybook-explorer-tree .sidebar-item {
+  border-radius: var(--r-item);
+  color: var(--heading);
+}
+#storybook-explorer-tree .sidebar-item > :is(a,button) {
+  color: inherit; font-size: 13px; font-weight: 500;
+  line-height: 16px; letter-spacing: normal;
+}
+#storybook-explorer-tree .sidebar-item svg { color: var(--muted); }
+#storybook-explorer-tree .sidebar-item:is(:hover,[data-highlighted=true]) { background: var(--hover-row); }
+#storybook-explorer-tree .sidebar-item[data-selected=true] {
+  color: var(--heading); background-color: var(--current);
+}
+#storybook-explorer-tree .sidebar-item[data-selected=true] svg { color: currentColor; }
+#storybook-explorer-tree .sidebar-subheading > button {
+  color: var(--muted); font-size: 12px; font-weight: 500; text-transform: none;
+  line-height: 16px; letter-spacing: normal;
+}
+#storybook-explorer-tree .sidebar-subheading { margin-block-start: 4px; }
+#storybook-explorer-tree .sidebar-subheading > button[aria-expanded] { padding-block: 4px; }
+#storybook-explorer-tree :is(button,a):focus-visible {
+  outline: 1px solid var(--accent); outline-offset: -1px; border-radius: var(--r-item);
+}
+body [role=toolbar] button[aria-haspopup=listbox] {
+  font-size: 12px; font-weight: 500; color: var(--body); background: transparent;
+}
+body [role=toolbar] button[aria-haspopup=listbox]:is(:hover,[aria-expanded=true]) { background: var(--hover-control); }
+body input[type=search], body input[placeholder="Find components"] {
+  font-weight: 450; font-size: 13px; color: var(--heading); letter-spacing: normal;
+}

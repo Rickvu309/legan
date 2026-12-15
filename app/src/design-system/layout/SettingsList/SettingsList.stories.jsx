@@ -10,10 +10,11 @@ import { WorkspaceAvatar } from '../../components/data-display/Avatar/Avatar.jsx
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
   .map(m => ({ value: m, label: m }))
 
-const Page = ({ children }) => <div style={{ width: 640, padding: '24px 0' }}>{children}</div>
+const Page = ({ children }) => <div style={{ width: 'min(640px, 100%)', padding: '24px 0' }}>{children}</div>
 
 export default {
-  title: 'Layout/SettingsList',
+  title: 'Organisms/Layout/Settings list',
+  id: 'layout-settingslist',
   component: SettingsRow,
   subcomponents: { SettingsSection, SettingsCard },
   parameters: { docs: { description: { component: 'Linear\'s settings pages: a titled SettingsSection holds Raised SettingsCards; each SettingsRow puts a label and description on the left and its control on the right, split by Separators.' } } },

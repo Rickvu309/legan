@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Avatar, Button, Checkbox, EmptyState, HealthBadge, Icon, IconButton, Tabs, Menu, openDialog, toast, usePopover, Panel } from '../../design-system'
+import { Input, Avatar, Button, Checkbox, EmptyState, HealthBadge, Icon, IconButton, Tabs, Menu, openDialog, toast, usePopover, Panel } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { getState, startFresh, update, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
-import { Dot, Health, WsDialog, dv, firstName, projectOrTeam } from './common.jsx'
+import { MetaGap, Health, WsDialog, dv, firstName, projectOrTeam } from './common.jsx'
 import { openNewProject } from './Projects.jsx'
 import { openNewInitiative } from './Initiatives.jsx'
 
@@ -35,15 +35,15 @@ function SwitchDialog({ close }) {
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(cur)
   const note = w => {
-    if (w.id === cur) return w.id === 'personal' ? <>Current workspace<Dot />Only you</> : <>Current workspace<Dot />Admin<Dot />{people.length} {people.length === 1 ? 'person' : 'people'}</>
-    return w.id === 'minhcorp' ? <>Admin<Dot />{stash.minhcorp?.people.length ?? 4} people</> : 'Only you'
+    if (w.id === cur) return w.id === 'personal' ? <>Current workspace<MetaGap />Only you</> : <>Current workspace<MetaGap />Admin<MetaGap />{people.length} {people.length === 1 ? 'person' : 'people'}</>
+    return w.id === 'minhcorp' ? <>Admin<MetaGap />{stash.minhcorp?.people.length ?? 4} people</> : 'Only you'
   }
   const list = workspaces.filter(w => w.name.toLowerCase().includes(q.toLowerCase()))
   const open = id => { close(); switchWorkspace(id) }
   return (
     <WsDialog title="Switch workspace" onClose={close} width={500} top={240}>
       <div className="ws-sw" onKeyDown={e => { if (e.key === 'Enter' && sel !== cur) { e.preventDefault(); open(sel) } }}>
-        <label className="ws-sw-search"><Icon name="search16" /><input autoFocus placeholder="Find a workspace" value={q} onChange={e => setQ(e.target.value)} aria-label="Find a workspace" /></label>
+        <label className="ws-sw-search"><Icon name="search16" /><Input bare autoFocus placeholder="Find a workspace" value={q} onChange={e => setQ(e.target.value)} aria-label="Find a workspace" /></label>
         <div className="ws-sw-list" role="listbox">
           {list.map(w => (
             <button key={w.id} role="option" aria-selected={sel === w.id} className={'ws-sw-row' + (sel === w.id ? ' selected' : '')} onClick={() => setSel(w.id)} onDoubleClick={() => w.id !== cur && open(w.id)}>
@@ -74,7 +74,7 @@ function WorkspaceMenu({ popover }) {
       header: (
         <div className="ws-menu-head">
           <span className="ws-menu-av">{ws.initials}</span>
-          <div><b>{ws.name}</b><small>{me?.email}<Dot />{me?.role || 'Admin'}</small></div>
+          <div><b>{ws.name}</b><small>{me?.email}<MetaGap />{me?.role || 'Admin'}</small></div>
         </div>
       ),
     },
@@ -127,7 +127,7 @@ export function PinCard({ doc }) {
     <a className="ws-pin" href={'#/document/' + doc.id}>
       <Icon name="docRow" />
       <b>{doc.title}</b>
-      <span>{team && <Icon name={TEAM_ICON[team.id] || team.icon} />}{team?.name}{team && <Dot />}Updated {doc.updated} by {firstName(owner)}</span>
+      <span>{team && <Icon name={TEAM_ICON[team.id] || team.icon} />}{team?.name}{team && <MetaGap />}Updated {doc.updated} by {firstName(owner)}</span>
     </a>
   )
 }
@@ -207,10 +207,10 @@ export function WorkspaceHome() {
         <div className="ws-home">
           <span className="ws-tile">{ws.initials}</span>
           <h1 className="ws-home-title">{ws.name}</h1>
-          <input className="ws-home-desc" value={description} placeholder="Add a description…" aria-label="Description" onChange={e => update(s => ({ workspace: { ...s.workspace, description: e.target.value } }))} />
+          <Input bare className="ws-home-desc" value={description} placeholder="Add a description…" aria-label="Description" onChange={e => update(s => ({ workspace: { ...s.workspace, description: e.target.value } }))} />
           <div className="ws-home-people">
             <span className="wx-stack">{people.slice(0, 4).map((p, i) => <span key={p.id} style={{ marginLeft: i ? -3 : 0 }}><Avatar person={p} size={18} /></span>)}</span>
-            <span>{people.length === 1 ? '1 member' : <>{people.length} people<Dot />{teams.length} {teams.length === 1 ? 'team' : 'teams'}<Dot />Legan</>}</span>
+            <span>{people.length === 1 ? '1 member' : <>{people.length} people<MetaGap />{teams.length} {teams.length === 1 ? 'team' : 'teams'}<MetaGap />Legan</>}</span>
           </div>
           {empty ? (
             <div className="ws-import">

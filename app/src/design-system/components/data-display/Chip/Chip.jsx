@@ -6,7 +6,7 @@ import './Chip.css'
 export const Chip = forwardRef(function Chip({ dot, icon, children, as = 'span', className = '', ...rest }, ref) {
   const Tag = as
   return (
-    <Tag ref={ref} className={'chip ' + className} {...rest}>
+    <Tag type={Tag === 'button' ? 'button' : undefined} ref={ref} className={'chip ' + className} {...rest}>
       {dot && <span className="dot" style={{ background: dot }} />}
       {icon && <Icon name={icon} />}
       {children}

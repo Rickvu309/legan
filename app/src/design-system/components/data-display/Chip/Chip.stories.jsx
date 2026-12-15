@@ -4,7 +4,8 @@ import { Chip, LabelChip } from './Chip.jsx'
 const Row = ({ children }) => <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>{children}</div>
 
 export default {
-  title: 'Components/Data display/Chip',
+  title: 'Atoms/Data display/Chip',
+  id: 'components-data-display-chip',
   component: Chip,
   args: { children: 'Email', dot: '#43987C' },
   argTypes: { dot: { control: 'color' }, icon: { control: 'text' }, as: { control: 'inline-radio', options: ['span', 'button'] } },

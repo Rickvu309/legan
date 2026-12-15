@@ -1,6 +1,16 @@
 # Legan design system
 
-The shared visual language every Legan screen is built from: what the parts are called, what states they can be in, and which word to use for each.
+Use these names for parts and states throughout Legan. The [design system guide](README.md) explains how to assemble and test them.
+
+## Composition
+
+| Term | Meaning | Example |
+| --- | --- | --- |
+| Atom | A single visual primitive or control | Checkbox |
+| Molecule | A small group of controls that work together | Row |
+| Organism | A complete section or specialized record | IssueRow |
+| Template | A reusable arrangement of slots for a screen or flow | Collection |
+| Page | A working screen that supplies real records and actions to those slots | My issues |
 
 ## Foundations
 
@@ -9,7 +19,7 @@ A named design value (a color, radius, shadow or easing) that parts refer to by 
 _Avoid_: Variable, constant, style value
 
 **Accent**:
-The single brand color, jade, used only for the primary action, selection and focus.
+The single brand color, jade, used for the primary action, checked controls and keyboard focus.
 _Avoid_: Brand color, primary color, green
 
 **Surface**:
@@ -25,7 +35,7 @@ The main content card that holds a page, and the Surface it provides.
 _Avoid_: Main area, content card, page container
 
 **Raised**:
-The white Surface of anything that sits above a Panel: menus, dialogs, cards, white buttons.
+The Surface of menus, dialogs, cards and buttons that sit above a Panel. Its color follows the theme.
 _Avoid_: Card background, white, surface (on its own)
 
 **Text role**:
@@ -51,7 +61,7 @@ The state of the nav item or rail item for the page being viewed.
 _Avoid_: Active, selected nav, highlighted
 
 **Selected**:
-The state of rows the user has picked for a bulk action or is acting on, shown in an Accent tint.
+A row or card picked for an action. Its neutral fill stays visible when the pointer moves away. A selected row also shows a checked box.
 _Avoid_: Checked, highlighted, active
 
 **Focus ring**:
@@ -99,8 +109,16 @@ _Avoid_: Hotkey, keybinding, kbd
 ## Layout
 
 **Frame**:
-The fixed arrangement of every page: Rail, Sidebar, Panel.
+The template that arranges the Rail, Sidebar and main content. On narrow screens, the Sidebar opens over the content.
 _Avoid_: Layout, shell (for the arrangement), chrome
+
+**Collection**
+
+The template that arranges a Panel header, Toolbar, filters, results and optional inspector. Results can be Rows, cards or a board.
+
+**Form dialog**
+
+The template that puts a form and its submit and cancel actions in a Dialog. The caller supplies the fields, validation and save action.
 
 **Rail**:
 The narrow icon column on the far left for switching between Home, Inbox, Work, Reviews and Search.
@@ -123,8 +141,12 @@ The gray heading above a set of Rows that names the group, counts it, collapses 
 _Avoid_: Section header, group header, column head
 
 **Row**:
-One item in a list, 44px tall.
+One item in a list, 44px tall by default. Its title opens the item and an optional Checkbox selects it.
 _Avoid_: List item, line, entry
+
+**Issue row**
+
+A Row that displays an Issue with its identifier, status, priority and the properties chosen for the current view.
 
 **Sub-issue connector**:
 The thin elbow line that ties a nested Row to its parent Row.
@@ -217,8 +239,12 @@ The raised multi-line writing card used for Work prompts (with Chat/Code mode pi
 _Avoid_: Chat box, prompt input
 
 **Filter bar**:
-A row of active compound filter pills (`Field · is / is not · Value · ×`) with an Add filter Menu and Clear control.
+A row of active compound filter pills (`Field, is / is not, Value, ×`) with an Add filter Menu and Clear control.
 _Avoid_: Filter strip, query bar
+
+**Data table**
+
+A set of named columns and records. A column header can sort its records. Group heads organize related records, and row menus offer actions by pointer, keyboard or touch. A table can stack labeled values on a narrow screen.
 
 **Board**:
 A horizontal set of status columns holding Raised issue cards, paired with a collapsible Hidden columns rail.

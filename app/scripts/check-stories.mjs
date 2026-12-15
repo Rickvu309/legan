@@ -1,17 +1,88 @@
-// Renders every Storybook story in a real headless browser over CDP and fails on render errors or failing play() tests.
+// Renders Storybook stories and docs in a real headless browser over CDP and fails on render errors or failing play() tests.
 //   npm run test:stories   (builds Storybook first)
 import { createServer } from 'node:http'
 import { mkdtempSync, readdirSync, rmSync, existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
-import { extname, join, resolve } from 'node:path'
+import { extname, join, resolve, sep } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
+import { parseArgs } from 'node:util'
+import { waitForPreview } from './story-probe.mjs'
 
-const root = resolve(process.argv[2] || 'storybook-static')
+// Reuse a build for focused checks: node scripts/check-stories.mjs --only '^templates-' --theme dark
+const { values: { only, theme, a11y, capture }, positionals } = parseArgs({
+  options: {
+    a11y: { type: 'boolean' }, only: { type: 'string' }, theme: { type: 'string', default: 'light' },
+    capture: { type: 'string' },
+  },
+  allowPositionals: true,
+})
+if (!['light', 'dark'].includes(theme)) throw new Error('Expected --theme light or --theme dark')
+const filter = only && new RegExp(only, 'i')
+const root = resolve(positionals[0] || 'storybook-static')
+const { viewport, measured: { typography } } = JSON.parse(await readFile(new URL('./linear-spec.json', import.meta.url), 'utf8'))
+const scale = capture ? typography.reference.scale : 1
+const index = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'))
+const entries = Object.values(index.entries).filter(entry => {
+  if (filter) return filter.test(entry.id)
+  if (!a11y) return true
+  if (entry.type === 'docs') return entry.id === 'introduction-overview--docs'
+  return entry.id.endsWith('--playground') || entry.title === 'Pages/Workspace' || entry.title.startsWith('Foundations/')
+})
+const stories = entries.filter(e => e.type === 'story')
+const docs = entries.filter(e => e.type === 'docs')
+if (!stories.length && !docs.length) throw new Error('No matching entries in ' + root)
+if (capture && (entries.length !== 1 || !capture.endsWith('.png'))) {
+  throw new Error('Use --only to select one story or docs page and --capture to specify a .png path')
+}
 const TYPES = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
   '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2', '.png': 'image/png',
+}
+
+// fonts.ready also resolves when the file fails to load. Check that the face
+// actually supports the book and semibold weights before saving a capture.
+async function hasVariableFace({ family, weights }) {
+  await document.fonts.ready
+  return [...document.fonts].some(face => {
+    const [min, max] = face.weight.split(' ').map(Number)
+    return face.status === 'loaded' && face.style === 'normal' && face.family.replace(/['"]/g, '') === family
+      && min <= weights.normal && max >= weights.semibold
+  })
+}
+
+const fontProbe = `(${hasVariableFace})(${JSON.stringify({ family: typography.family, weights: typography.weights })})`
+
+// A computed font-family still says Inter when Chrome substitutes a system font.
+// The manager and the preview are separate documents with their own font faces.
+async function checkFonts(cdp, origin) {
+  const { family, weights } = typography
+  async function renderedFace(selector) {
+    const ready = await cdp.evalJS(fontProbe)
+    const { root } = await cdp.send('DOM.getDocument')
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector })
+    if (!nodeId) throw new Error('Missing text sample ' + selector)
+    const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId })
+    if (ready && fonts.some(f => f.isCustomFont && f.familyName === family)) return
+    throw new Error(`${selector} rendered ${fonts.map(f => f.postScriptName).join(', ') || 'no font'}. Expected ${family} with weight ${weights.normal}.`)
+  }
+  await cdp.send('DOM.enable')
+  await cdp.send('CSS.enable')
+  const errors = []
+  await renderedFace('.comp-heading h1').catch(e => errors.push(e.message))
+  const id = 'introduction-overview--docs'
+  await cdp.send('Page.navigate', { url: origin + '/?path=/docs/' + id })
+  const end = Date.now() + 10000
+  while (Date.now() < end) {
+    if (await cdp.evalJS(`!!document.getElementById('${id}')`).catch(() => false)) break
+    await new Promise(ok => setTimeout(ok, 50))
+  }
+  await renderedFace('#' + id).catch(e => errors.push(e.message))
+  await renderedFace('[data-legan-wordmark]').catch(e => errors.push(e.message))
+  await cdp.send('CSS.disable')
+  await cdp.send('DOM.disable')
+  return errors.join(' ')
 }
 
 function findChrome() {
@@ -31,11 +102,33 @@ function findChrome() {
   throw new Error('No headless Chromium binary found; set CHROME=/path/to/chrome')
 }
 
+async function settleVisuals() {
+  await document.fonts.ready
+  // The preview applies the toolbar theme as it mounts. Measure the final colors.
+  const transitions = document.getAnimations().filter(animation =>
+    animation.playState === 'running' && animation.effect.getComputedTiming().endTime <= 500)
+  await Promise.allSettled(transitions.map(animation => animation.finished))
+  await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+}
+
+async function checkAccessibility() {
+  const result = await window.axe.run(document.body, {
+    runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'],
+    resultTypes: ['violations'],
+  })
+  return result.violations.map(({ id, nodes, help }) => {
+    const first = nodes[0]
+    return `${id} (${nodes.length}) at ${first.target.join(' ')}. ${help}. ${first.failureSummary}`
+  })
+}
+
 async function launchCdp() {
   const userDataDir = mkdtempSync(join(tmpdir(), 'legan-stories-'))
   const proc = spawn(findChrome(), [
     '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDir}`, '--window-size=1440,900', 'about:blank',
+    // Keep normal glyph advances without display-specific colored edges.
+    ...(capture ? ['--disable-lcd-text', '--force-color-profile=srgb'] : []),
+    `--user-data-dir=${userDataDir}`, `--window-size=${viewport.width},${viewport.height}`, 'about:blank',
   ], { stdio: ['ignore', 'pipe', 'pipe'] })
   const wsUrl = await new Promise((ok, bad) => {
     let buf = ''
@@ -55,6 +148,10 @@ async function launchCdp() {
   })
   let seq = 0
   const pending = new Map()
+  ws.addEventListener('close', () => {
+    for (const { bad } of pending.values()) bad(new Error('Chromium connection closed'))
+    pending.clear()
+  })
   ws.addEventListener('message', ev => {
     const m = JSON.parse(ev.data)
     if (m.id && pending.has(m.id)) {
@@ -70,17 +167,22 @@ async function launchCdp() {
   })
   await send('Page.enable')
   await send('Runtime.enable')
-  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
-  const evalJS = async expr => {
-    const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.text || r.exceptionDetails.exception?.description || 'eval failed')
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
+  await send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: scale, mobile: false })
+  const evalJS = async (expr, contextId) => {
+    const r = await send('Runtime.evaluate', { expression: expr, contextId, returnByValue: true, awaitPromise: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text || 'eval failed')
     return r.result?.value
   }
   const close = async () => {
-    try { await send('Browser.close') } catch {}
+    try { await Promise.race([send('Browser.close'), new Promise(ok => setTimeout(ok, 1500))]) } catch {}
     try { ws.close() } catch {}
-    setTimeout(() => { try { proc.kill('SIGKILL') } catch {} }, 1500).unref()
-    rmSync(userDataDir, { recursive: true, force: true })
+    if (proc.exitCode == null && proc.signalCode == null) {
+      const timer = setTimeout(() => proc.kill('SIGKILL'), 1500)
+      await new Promise(ok => proc.once('exit', ok))
+      clearTimeout(timer)
+    }
+    rmSync(userDataDir, { recursive: true, force: true, maxRetries: 3 })
   }
   return { send, evalJS, close }
 }
@@ -88,6 +190,7 @@ async function launchCdp() {
 const server = createServer(async (req, res) => {
   const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
   const file = join(root, path === '/' ? 'index.html' : path)
+  if (!file.startsWith(root + sep)) { res.writeHead(403); res.end(); return }
   try {
     const body = await readFile(file)
     res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' })
@@ -99,47 +202,61 @@ const server = createServer(async (req, res) => {
 await new Promise(ok => server.listen(0, '127.0.0.1', ok))
 const port = server.address().port
 
-const index = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'))
-const stories = Object.values(index.entries).filter(e => e.type === 'story')
-
-const probe = id => `new Promise(done => {
-  const ch = window.__STORYBOOK_ADDONS_CHANNEL__, out = {}
-  const finish = () => setTimeout(() => done(JSON.stringify(out)), 300)
-  ch.on('storyThrewException', e => { out.error = String(e && (e.message || e)) })
-  ch.on('storyErrored', e => { out.error = (e && (e.title + ': ' + e.description)) || 'errored' })
-  ch.on('playFunctionThrewException', e => { out.play = String(e && (e.message || e)) })
-  ch.on('storyRendered', finish)
-  ch.emit('forceRemount', { storyId: ${JSON.stringify(id)} })
-  setTimeout(() => { out.timeout = true; done(JSON.stringify(out)) }, 10000)
-})`
-
 const cdp = await launchCdp()
 const failed = []
 try {
-  for (const s of stories) {
-    await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/iframe.html?id=${s.id}&viewMode=story` })
-    let r
-    const deadline = Date.now() + 12000
-    while (!r) {
-      try {
-        const ready = await cdp.evalJS(`new URLSearchParams(location.search).get('id') === ${JSON.stringify(s.id)} && !!window.__STORYBOOK_ADDONS_CHANNEL__`)
-        if (ready) {
-          r = JSON.parse(await cdp.evalJS(probe(s.id)))
-          break
-        }
-      } catch (e) {
-        if (Date.now() >= deadline) { r = { error: 'could not run: ' + e.message }; break }
-      }
-      if (Date.now() >= deadline) { r = { timeout: true }; break }
-      await new Promise(ok => setTimeout(ok, 80))
+  // The addon can run its own axe instance. A separate JS world shares the DOM
+  // without competing for the same instance or exposing the tool to components.
+  const worldName = 'legan-accessibility'
+  if (a11y) {
+    const { default: axe } = await import('axe-core')
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: axe.source, worldName })
+  }
+  for (const entry of [...stories, ...docs]) {
+    const { id, type, title } = entry
+    const url = new URL('/iframe.html', `http://127.0.0.1:${port}`)
+    url.search = new URLSearchParams({ id, viewMode: type, globals: 'theme:' + theme })
+    await cdp.send('Page.navigate', { url: url.href })
+    const r = await waitForPreview(cdp.evalJS, entry)
+    const missing = r.links?.filter(target => !index.entries[target])
+    if (missing?.length) r.error = 'Broken Storybook links: ' + missing.join(', ')
+    if (r.hasImport === false && /^(Atoms|Molecules|Organisms|Templates)\//.test(title)) r.error = 'Missing public import'
+    if ((a11y || capture) && !r.error && !r.play && !r.timeout) {
+      await cdp.evalJS(`(${settleVisuals})()`)
     }
-    if (r.error || r.play || r.timeout) failed.push({ id: s.id, ...r })
-    process.stdout.write(r.error || r.play || r.timeout ? 'x' : '.')
+    if (a11y && !r.error && !r.play && !r.timeout) {
+      const { frameTree } = await cdp.send('Page.getFrameTree')
+      const { executionContextId } = await cdp.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName })
+      const issues = await cdp.evalJS(`(${checkAccessibility})()`, executionContextId)
+      if (issues.length) r.error = issues.join('\n    ')
+    }
+    if (capture && !r.error && !r.play && !r.timeout) {
+      if (!await cdp.evalJS(fontProbe)) throw new Error(`Cannot capture ${id}. ${typography.family} failed to load.`)
+      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' })
+      const png = Buffer.from(data, 'base64')
+      // PNG IHDR dimensions are in device pixels. A CSS-sized screenshot
+      // silently discards three quarters of the image at 2×.
+      const width = png.readUInt32BE(16), height = png.readUInt32BE(20)
+      if (width !== viewport.width * scale || height !== viewport.height * scale) {
+        throw new Error(`Unexpected capture size ${width}×${height} for ${viewport.width}×${viewport.height} at ${scale}×`)
+      }
+      await writeFile(capture, png)
+      console.log(`Captured ${width}×${height} PNG at ${viewport.width}×${viewport.height} CSS pixels, ${scale}× density: ${resolve(capture)}`)
+    }
+    if (id === 'introduction-overview--docs' && !r.error && !r.timeout) {
+      r.error = await checkFonts(cdp, url.origin)
+    }
+    const problem = r.error || r.play || r.timeout
+    if (problem) failed.push({ id, type, ...r })
+    process.stdout.write(problem ? 'x' : '.')
   }
 } finally {
   await cdp.close()
   server.close()
 }
-console.log(`\n${stories.length - failed.length}/${stories.length} stories passed`)
+for (const [type, group, label] of [['story', stories, 'stories'], ['docs', docs, 'documentation pages']]) {
+  const count = failed.filter(f => f.type === type).length
+  if (group.length) console.log(`\n${group.length - count}/${group.length} ${label} passed (${theme})`)
+}
 for (const f of failed) console.error(`  ${f.id}: ${f.error || f.play || 'timed out'}`)
 process.exit(failed.length ? 1 : 0)

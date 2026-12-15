@@ -1,8 +1,8 @@
 /* Select: a picker button anchored to a Menu */
-.sel { display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 100%; padding: 0 8px 0 10px; border-radius: 9999px; font-size: 12px; font-weight: 500; color: var(--body); white-space: nowrap; transition: background .12s, color .12s, transform .16s var(--ease-out); }
-.sel.sm { height: 24px; padding: 0 6px 0 8px; }
-.sel.md { height: 28px; }
-.sel.lg { height: 32px; padding: 0 10px 0 12px; font-size: 13px; }
+.sel { display: inline-flex; align-items: center; gap: var(--space-1-5); height: var(--control-md); max-width: 100%; padding: 0 var(--space-2) 0 var(--space-2-5); border-radius: var(--r-pill); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--body); white-space: nowrap; transition: background .12s, color .12s, transform .16s var(--ease-out); }
+.sel.sm { height: var(--control-sm); padding: 0 var(--space-1-5) 0 var(--space-2); }
+.sel.md { height: var(--control-md); }
+.sel.lg { height: var(--control-lg); padding: 0 var(--space-2-5) 0 var(--space-3); font-size: var(--text-sm); }
 .sel .ico { color: var(--muted); flex: none; }
 .sel-label { overflow: hidden; text-overflow: ellipsis; }
 .sel-label.placeholder { color: var(--caption); }
@@ -15,4 +15,9 @@
 .sel:active { transform: scale(.97); }
 .sel.ghost:active { background: var(--press); }
 .sel:disabled { opacity: .45; cursor: default; pointer-events: none; }
-.sel-desc { color: var(--caption); font-size: 12px; }
+.sel-desc { color: var(--caption); font-size: var(--text-xs); }
+.sel.field { min-width: 98px; height: var(--control-lg); gap: var(--space-2); padding: 0 var(--space-2-5); font-size: var(--text-sm); border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 1px var(--field); }
+.sel.field .sel-caret { margin-left: auto; }
+.sel.field:hover { background: var(--hover-raised); }
+.sel.field[aria-expanded=true] { box-shadow: inset 0 0 0 1px var(--accent); }
+.sel.field[aria-invalid=true] { box-shadow: inset 0 0 0 1px var(--error); }

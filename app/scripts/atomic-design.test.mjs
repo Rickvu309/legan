@@ -1,0 +1,92 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { checkLayers, inspectModule, localPath } from './atomic-design.mjs'
+
+const ds = '/src/design-system'
+const atom = ds + '/components/forms/Input'
+const peer = ds + '/components/forms/Toggle'
+const molecule = ds + '/components/forms/Field'
+const template = ds + '/templates/Frame'
+
+function inspectTree(changes = {}) {
+  const tree = {
+    [ds + '/index.js']: "export { Input } from './components/forms/Input/Input.jsx'",
+    [atom + '/Input.jsx']: 'export const Input = () => <input />',
+    [atom + '/Input.stories.jsx']: "export default { title: 'Atoms/Forms/Input' }",
+    [peer + '/Toggle.jsx']: "import { Input } from '../Input/Input'",
+    [peer + '/Toggle.stories.jsx']: "export default { title: 'Atoms/Forms/Toggle' }",
+    [molecule + '/Field.jsx']: "import { Input } from '../Input/Input.jsx'",
+    [molecule + '/Field.stories.jsx']: "export default { title: 'Molecules/Forms/Field' }",
+    [template + '/Frame.jsx']: "import '../../components/forms/Field/Field.jsx'",
+    [template + '/Frame.stories.jsx']: "export default { title: 'Templates/Frame' }",
+    ...changes,
+  }
+  const issues = []
+  const parts = checkLayers({ ds, files: Object.keys(tree), parts: [atom, peer, molecule, template], read: f => tree[f], report: (file, line, message) => issues.push(message) })
+  return { issues, parts }
+}
+
+const check = changes => inspectTree(changes).issues
+
+test('documentation follows public names and direct runtime imports only', () => {
+  const { parts } = inspectTree({
+    [ds + '/index.js']: "export { Input, Textarea as Multiline } from './components/forms/Input/Input.jsx'",
+    [atom + '/Input.stories.jsx']: "import '../Field/Field'; export default { title: 'Atoms/Forms/Input', id: 'input-old' }",
+  })
+  assert.deepEqual(parts['Atoms/Forms/Input'], {
+    id: 'input-old', exports: ['Input', 'Multiline'], uses: [], usedBy: ['Atoms/Forms/Toggle', 'Molecules/Forms/Field'],
+  })
+  assert.deepEqual(parts['Templates/Frame'].uses, ['Molecules/Forms/Field'])
+  assert.match(check({ [atom + '/nested/helper.js']: "import '../../Field/Field'" })[0], /Atoms cannot import Molecules/)
+})
+
+test('docs lead with the nearest layer when a template also imports an atom', () => {
+  const { parts } = inspectTree({
+    [template + '/Frame.jsx']: "import '../../components/forms/Input/Input'; import '../../components/forms/Field/Field'",
+  })
+  assert.deepEqual(parts['Templates/Frame'].uses, ['Molecules/Forms/Field', 'Atoms/Forms/Input'])
+})
+
+test('composition can use lower layers and acyclic peers', () => assert.deepEqual(check(), []))
+test('re-exports and lazy imports cannot point upward', () => {
+  for (const code of ["export * from '../Field/Field.jsx'", "const f = () => import('../Field/Field')"]) {
+    assert.match(check({ [atom + '/Input.jsx']: code })[0], /Atoms cannot import Molecules/)
+  }
+})
+test('entry and peer cycles cannot bypass dependency direction', () => {
+  assert.match(check({ [atom + '/Input.jsx']: "import '../../..'" })[0], /public entry/)
+  assert.match(check({ [atom + '/Input.jsx']: "import '../Toggle/Toggle'" })[0], /Circular dependency/)
+})
+test('a missing or unclassified story cannot hide an implementation', () => {
+  assert.match(check({ [molecule + '/Field.stories.jsx']: "export default { title: 'Forms/Field' }" })[0], /Declare a single layer/)
+  assert.match(check({ [template + '/Frame.stories.jsx']: "export default { title: 'Atoms/Frame' }" })[0], /Templates belong/)
+})
+
+test('title is declared by story metadata, not an example, comment or nested arg', () => {
+  const source = "// title: 'Atoms/Foo'\nexport default { args: { title: 'Atoms/Foo' }, title: 'Molecules/Forms/Field' }"
+  assert.equal(inspectModule(source).storyTitle, 'Molecules/Forms/Field')
+  assert.match(check({ [molecule + '/Field.stories.jsx']: source.replace(", title: 'Molecules/Forms/Field'", '') })[0], /Declare a single layer/)
+})
+
+test('aliases, template literals, require and missing modules are inspected', () => {
+  const ui = atom + '/Input.jsx'
+  for (const code of [
+    "import '/src/design-system/components/forms/Field/Field.jsx'",
+    "require('@/design-system/components/forms/Field/Field.jsx')",
+    "import(`../Field/Field.jsx`)",
+  ]) assert.match(check({ [ui]: code })[0], /Atoms cannot import Molecules/)
+  assert.match(check({ [ui]: 'import(path)' })[0], /literal import/)
+  assert.match(check({ [ui]: "import './gone'" })[0], /No module found/)
+  assert.equal(localPath(ui, '@/lib/store.js', '/src'), '/src/lib/store.js')
+  assert.equal(localPath(ui, 'react', '/src'), undefined)
+})
+
+test('native text editing and copied control classes cannot bypass shared UI', () => {
+  const { controls } = inspectModule(`<>
+    <textarea /><input type="email" /><button className={'btn ' + variant} />
+    <span className={on ? 'chip' : 'label'} /><div className={\`panel \$\{kind\}\`} />
+    <input type="file" /><input type={'color'} /><input type="range" />
+    <Row /><Button /><div className="row-detail" />{'<input />'}
+  </>`)
+  assert.deepEqual(controls.map(c => c.component), ['Textarea', 'Input', 'Button', 'Chip', 'Panel'])
+})

@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Icon, IconButton, Avatar, AvatarStack, StatusIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
+  copyWithToast, Chip, Text, Textarea,
+  Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
 } from '../../design-system'
 import { useStore, getState, patch, insert, remove, update, uid } from '../../lib/store.js'
@@ -8,23 +9,9 @@ import { navigate } from '../../lib/router.js'
 import { actions } from '../../shell/actions.js'
 import './icons.js'
 import './issue.css'
-import { PriIcon, StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
+import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
 import { FilePreview } from './FilePreview.jsx'
 import { clock, personName, setStatus, toggleLabel, nextIssueId } from './lib.js'
-
-function useAutosize(value) {
-  const ref = useRef(null)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px' }
-  }, [value])
-  return ref
-}
-
-const copy = (text, message) => {
-  try { navigator.clipboard?.writeText(text) } catch { /* clipboard unavailable */ }
-  toast(message)
-}
 
 export function IssuePage({ params }) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
@@ -77,8 +64,6 @@ function IssueView({ issue }) {
   const [desc, setDesc] = useState(issue.description || '')
   useEffect(() => { setTitle(issue.title) }, [issue.title])
   useEffect(() => { setDesc(issue.description || '') }, [issue.description])
-  const titleRef = useAutosize(title)
-  const descRef = useAutosize(desc)
 
   const toggleStar = () => update(s => ({ issueStars: s.issueStars.includes(id) ? s.issueStars.filter(x => x !== id) : [...s.issueStars, id] }))
   const subscribed = !!issue.subscribed
@@ -93,7 +78,7 @@ function IssueView({ issue }) {
   const drafts = issue.drafts || []
   const link = location.origin + location.pathname + '#/issue/' + id
   const branch = `${(people.find(p => p.id === meId)?.first || 'me').toLowerCase()}/${id.toLowerCase()}-${issue.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}`
-  const copyBranch = () => copy(branch, 'Branch name copied')
+  const copyBranch = () => copyWithToast(branch, 'Branch name copied')
 
   const issueMenu = useRef(null)
   const headBtn = menu?.kind === 'issue' && menu.el
@@ -101,7 +86,7 @@ function IssueView({ issue }) {
     <Crumbs
       items={[
         { label: <span className="iss-crumb-team"><Icon name={team?.icon || 'teamClient'} />{team?.name ?? 'Issues'}</span>, to: team ? `/team/${team.id}/issues` : '/issues' },
-        { label: <><span className="iss-crumb-id">{id}</span><span>{issue.title}</span></> },
+        { label: <span className="iss-crumb-record"><span className="iss-crumb-id">{id}</span><span className="iss-crumb-title" title={issue.title}>{issue.title}</span></span> },
       ]}
       after={<>
         <IconButton icon="star" label={starred ? 'Remove from favorites' : 'Add to favorites'} className={'star' + (starred ? ' on' : '')} onClick={toggleStar} />
@@ -138,23 +123,23 @@ function IssueView({ issue }) {
     if (kind === 'plan') return askAgent(`Plan the steps for ${about}`)
     if (kind === 'draft') return askAgent(`Draft an email for ${about}`)
     if (kind === 'work') return navigate('/workbench?' + new URLSearchParams({ prompt: `Work on ${about}` }).toString())
-    if (kind === 'prompt') return copy(`Work on ${about}\n\n${issue.description || ''}`.trim(), 'Prompt copied')
+    if (kind === 'prompt') return copyWithToast(`Work on ${about}\n\n${issue.description || ''}`.trim(), 'Prompt copied')
   }
   const hasPriority = issue.priority && issue.priority !== 'none'
   const myLabels = (issue.labels || []).map(lid => labels.find(x => x.id === lid)).filter(Boolean)
 
   return (
-    <Panel title={crumb} bodyClassName="iss-body">
+    <Panel title={crumb} bodyClassName="iss-body" className="iss-page">
       <div className="iss-tools">
-        <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copy(link, 'Link copied')} />
-        <IconButton icon="copy" label="Copy issue ID" kind="secondary" onClick={() => copy(id, 'ID copied')} />
+        <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copyWithToast(link, 'Link copied')} />
+        <IconButton icon="copy" label="Copy issue ID" kind="secondary" onClick={() => copyWithToast(id, 'ID copied')} />
         <IconButton icon="isBranch" label="Copy git branch name" kind="secondary" onClick={copyBranch} />
         <Button kind="secondary" icon="agent" className="iss-agent" onClick={() => askAgent()}>Agent</Button>
       </div>
 
       <div className="iss-grid">
         <div className="iss-main">
-          <textarea ref={titleRef} className="iss-title" rows={1} value={title} aria-label="Title" placeholder="Issue title"
+          <Textarea bare autoSize className="iss-title type-title" rows={1} value={title} aria-label="Title" placeholder="Issue title"
             onChange={e => setTitle(e.target.value.replace(/\n/g, ' '))}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { setTitle(issue.title); e.currentTarget.blur() } }}
             onBlur={() => { const t = title.trim(); if (!t) setTitle(issue.title); else if (t !== issue.title) patch('issues', id, { title: t }) }} />
@@ -164,13 +149,13 @@ function IssueView({ issue }) {
                 progress={{ done: siblings.filter(c => c.status === 'done').length, total: siblings.length }} />
             </div>
           )}
-          <textarea ref={descRef} className="iss-desc" rows={1} value={desc} aria-label="Description" placeholder="Add description…"
+          <Textarea bare autoSize className="iss-desc type-reading" rows={1} value={desc} aria-label="Description" placeholder="Add description…"
             onChange={e => setDesc(e.target.value)}
             onBlur={() => { if (desc !== (issue.description || '')) patch('issues', id, { description: desc.trim() }) }} />
 
           {(issue.links || []).length > 0 && (
             <div className="iss-links">
-              {issue.links.map(l => <button key={l} className="chip" onClick={() => preview(l)}><Icon name="docLink" />{l}</button>)}
+              {issue.links.map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name="docLink" />{l}</Chip>)}
             </div>
           )}
 
@@ -191,7 +176,7 @@ function IssueView({ issue }) {
                       <button className="iss-sub-st halo" aria-label={`${c.id} is ${statusLabel(c.status)}. Toggle done`} onClick={() => setStatus([c.id], c.status === 'done' ? 'todo' : 'done')}>
                         <StatusIcon status={c.status} />
                       </button>
-                      <a href={'#/issue/' + c.id} className="iss-sub-id">{c.id}</a>
+                      <Text as="a" variant="id" tone="muted" href={'#/issue/' + c.id} className="iss-sub-id">{c.id}</Text>
                       <a href={'#/issue/' + c.id} className="iss-sub-title">{c.title}</a>
                       {c.assignee && <Avatar id={c.assignee} size={18} />}
                     </div>
@@ -224,7 +209,7 @@ function IssueView({ issue }) {
                 action={!done && <IconButton icon="plusSmall" size="sm" label="Add draft" onClick={() => run('draft')} />}>
                 {drafts.map(d => (
                   <PropertyRow key={d.name} icon="mail" label="Draft" onClick={() => navigate('/review/' + id)}>
-                    {d.name}<span className="iss-muted"> · Revision {d.revision}</span>
+                    {d.name}<span className="iss-muted">, revision {d.revision}</span>
                   </PropertyRow>
                 ))}
               </PropertySection>
@@ -235,7 +220,7 @@ function IssueView({ issue }) {
                 {statusLabel(issue.status)}
               </PropertyRow>
               <PropertyRow icon={team?.icon || 'teamClient'} label="Team" onClick={() => navigate(team ? '/team/' + team.id : '/issues')}>{team?.name}</PropertyRow>
-              <PropertyRow ref={refs.priority} icon={<PriIcon priority={issue.priority} />} label="Priority" placeholder="Set priority" aria-expanded={menu?.kind === 'priority'} onClick={() => openMenu('priority')}>
+              <PropertyRow ref={refs.priority} icon={<PriorityIcon priority={issue.priority} />} label="Priority" placeholder="Set priority" aria-expanded={menu?.kind === 'priority'} onClick={() => openMenu('priority')}>
                 {hasPriority ? priorityLabel(issue.priority) : null}
               </PropertyRow>
               <PropertyRow ref={refs.assignee} icon={assignee ? <Avatar person={assignee} size={16} /> : 'person'} label="Assignee" placeholder="Assign" aria-expanded={menu?.kind === 'assignee'} onClick={() => openMenu('assignee')}>
@@ -287,8 +272,8 @@ function IssueView({ issue }) {
       {menu?.kind === 'due' && <DueDateMenu anchor={menu.el} onClose={shut} ids={[id]} />}
       {menu?.kind === 'issue' && (
         <Menu anchor={menu.el} onClose={shut} width={216} items={[
-          { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copy(link, 'Link copied') },
-          { id: 'id', label: 'Copy issue ID', icon: 'copy', onSelect: () => copy(id, 'ID copied') },
+          { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(link, 'Link copied') },
+          { id: 'id', label: 'Copy issue ID', icon: 'copy', onSelect: () => copyWithToast(id, 'ID copied') },
           { id: 'branch', label: 'Copy git branch name', icon: 'isBranch', onSelect: copyBranch },
           { id: 'brief', label: 'Open brief', icon: 'agentPanel', disabled: !issue.links?.length, onSelect: () => preview(issue.links[0]) },
           { separator: true },
@@ -409,7 +394,7 @@ function Comment({ c, issueId, open, onToggle, onReply }) {
               {r.draft && (
                 <div className="rp-draft">
                   <Icon name="mail" />
-                  <a href={'#/review/' + issueId}>{r.draft.name}</a><i>·</i><a href={'#/review/' + issueId}>Revision {r.draft.revision}</a><i>·</i><a href={'#/review/' + issueId + '?compare=1'}>Compare edits</a>
+                  <a href={'#/review/' + issueId}>{r.draft.name}, revision {r.draft.revision}</a><a href={'#/review/' + issueId + '?compare=1'}>Compare edits</a>
                 </div>
               )}
             </div>

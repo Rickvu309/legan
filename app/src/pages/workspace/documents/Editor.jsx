@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Icon, StatusIcon, Menu } from '../../../design-system'
+import { Checkbox, Input, Icon, StatusIcon, Menu } from '../../../design-system'
 import { uid, useStore } from '../../../lib/store.js'
 
 export const newBlock = (type = 'p', text = '', extra) => ({ id: uid('b'), type, text, ...extra })
@@ -41,16 +41,14 @@ function TextBlock({ b, ph, reg, onInput, onKey, onPaste, onToggle, readOnly }) 
   const ref = useRef(null)
   useLayoutEffect(() => { const el = ref.current; if (el && el.textContent !== b.text) el.textContent = b.text }, [b.text, b.type])
   const body = (
-    <div ref={el => { ref.current = el; reg(b.id, el) }} className={'ws-b ' + (b.type === 'h' ? 'wx-h' : b.type) + (b.done ? ' wx-done' : '')} data-ph={ph} data-block={b.id} aria-readonly={readOnly}
+    <div ref={el => { ref.current = el; reg(b.id, el) }} className={'ws-b ' + (b.type === 'h' ? 'wx-h type-editor-heading' : 'type-reading ' + b.type) + (b.done ? ' wx-done' : '')} data-ph={ph} data-block={b.id} aria-readonly={readOnly}
       contentEditable={readOnly ? 'false' : 'plaintext-only'} suppressContentEditableWarning role="textbox" aria-multiline="false" aria-label={b.type === 'h' ? 'Heading' : 'Text'}
       onInput={readOnly ? undefined : e => onInput(b, e.currentTarget)} onKeyDown={readOnly ? undefined : e => onKey(e, b, e.currentTarget)} onPaste={readOnly ? undefined : e => onPaste(e, b)} />
   )
   if (b.type === 'check') {
     return (
       <div className="ws-check">
-        <button disabled={readOnly} role="checkbox" aria-checked={!!b.done} aria-label="Done" className="checkbox" onClick={() => onToggle(b)}>
-          {b.done && <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 5.2l2 2 4-4.4" fill="none" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>}
-        </button>
+        <Checkbox disabled={readOnly} checked={b.done} label="Done" onChange={() => onToggle(b)} />
         {body}
       </div>
     )
@@ -67,7 +65,7 @@ function TableBlock({ b, onChange, onRemove, readOnly }) {
         <tbody>
           {b.rows.map((row, r) => (
             <tr key={r}>{row.map((cell, c) => (
-              <td key={c} className={r === 0 ? 'wx-head' : ''}><input value={cell} readOnly={readOnly} aria-label={`Row ${r + 1}, column ${c + 1}`} placeholder={r === 0 ? 'Column' : ''} onChange={e => set(r, c, e.target.value)} /></td>
+              <td key={c} className={r === 0 ? 'wx-head' : ''}><Input bare value={cell} readOnly={readOnly} aria-label={`Row ${r + 1}, column ${c + 1}`} placeholder={r === 0 ? 'Column' : ''} onChange={e => set(r, c, e.target.value)} /></td>
             ))}</tr>
           ))}
         </tbody>

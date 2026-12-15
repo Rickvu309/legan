@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useStore, getState } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { Button, Icon, Avatar, LeganLogo, Dialog, openDialog, toast } from '../../design-system'
-import { Page, Section, Card, Row, Go, Val, SToggle, Select, MenuRow, Dot, setIn, logAudit, download, csvCell, nameOf, me, AutoInput } from './kit.jsx'
+import { IconButton, Input, Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, Icon, Avatar, LeganLogo, Dialog, openDialog, toast } from '../../design-system'
+import { Page, Go, Val, MenuRow, MetaGap, setIn, logAudit, download, csvCell, nameOf, me } from './kit.jsx'
 import { SOURCES } from './agents.jsx'
 
 function DomainsDialog({ close }) {
@@ -23,11 +23,11 @@ function DomainsDialog({ close }) {
       <div className="dialog-body" style={{ paddingTop: 0 }}>
         <div>Anyone with an address on these domains can request to join.</div>
         {domains.map(d => (
-          <div key={d} className="s-domain"><span>{d}</span><button type="button" className="icon-btn sm" aria-label={`Remove ${d}`} onClick={() => drop(d)}><Icon name="close" /></button></div>
+          <div key={d} className="s-domain"><span>{d}</span><IconButton icon="close" size="sm" label={`Remove ${d}`} onClick={() => drop(d)} /></div>
         ))}
         {domains.length === 0 && <div className="help">No domains yet. Only invited people can join.</div>}
         <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-          <AutoInput className={'s-input' + (err ? ' error' : '')} placeholder="company.com" value={v} aria-label="Add a domain" onChange={e => { setV(e.target.value); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add() } }} />
+          <Input autoFocus invalid={!!err} placeholder="company.com" value={v} aria-label="Add a domain" onChange={e => { setV(e.target.value); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add() } }} />
           <Button onClick={add}>Add</Button>
         </div>
         {err && <div className="s-err" style={{ padding: '8px 0 0' }}>{err}</div>}
@@ -49,33 +49,33 @@ export function Security() {
   }
   return (
     <Page title="Security" sub="Control how people sign in and what agents can reach.">
-      <Section title="Sign-in">
-        <Card>
-          <Row label="Email login code" help="Members sign in with a one-time code."><SToggle checked={sec.emailCode} onChange={v => method('emailCode', v)} label="Email login code" /></Row>
-          <Row label="Google sign-in" help="Let members use their work Google account."><SToggle checked={sec.google} onChange={v => method('google', v)} label="Google sign-in" /></Row>
-          <Row label="Allowed email domains" help="Anyone with this domain can request to join." onClick={() => openDialog(close => <DomainsDialog close={close} />)}>
+      <SettingsSection className="s-section" title="Sign-in">
+        <SettingsCard flush>
+          <SettingsRow label="Email login code" description="Members sign in with a one-time code."><Toggle size="lg" checked={sec.emailCode} onChange={v => method('emailCode', v)} label="Email login code" /></SettingsRow>
+          <SettingsRow label="Google sign-in" description="Let members use their work Google account."><Toggle size="lg" checked={sec.google} onChange={v => method('google', v)} label="Google sign-in" /></SettingsRow>
+          <SettingsRow label="Allowed email domains" description="Anyone with this domain can request to join." onClick={() => openDialog(close => <DomainsDialog close={close} />)}>
             <Val>{sec.domains.length ? sec.domains[0] + (sec.domains.length > 1 ? ` +${sec.domains.length - 1}` : '') : 'None'}</Val><Go />
-          </Row>
-        </Card>
-      </Section>
-      <Section title="Access">
-        <Card>
-          <Row label="Who can invite members" help={`Control who can add people to ${ws.name}.`}>
-            <Select value={sec.invite} options={['Admins', 'Members']} onChange={v => set({ invite: v })} label="Who can invite members" />
-          </Row>
-          <Row label="Session length" help="Members sign in again after this period.">
-            <Select value={sec.session} options={['7 days', '30 days', '90 days']} onChange={v => set({ session: v })} label="Session length" />
-          </Row>
-        </Card>
-      </Section>
-      <Section title="Agent safety">
-        <Card>
-          <Row label="Approval before send" help="A person approves every email."><Val strong>Always on</Val></Row>
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection className="s-section" title="Access">
+        <SettingsCard flush>
+          <SettingsRow label="Who can invite members" description={`Control who can add people to ${ws.name}.`}>
+            <Select variant="field" value={sec.invite} options={['Admins', 'Members']} onChange={v => set({ invite: v })} ariaLabel="Who can invite members" width={160} />
+          </SettingsRow>
+          <SettingsRow label="Session length" description="Members sign in again after this period.">
+            <Select variant="field" value={sec.session} options={['7 days', '30 days', '90 days']} onChange={v => set({ session: v })} ariaLabel="Session length" width={160} />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection className="s-section" title="Agent safety">
+        <SettingsCard flush>
+          <SettingsRow label="Approval before send" description="A person approves every email."><Val strong>Always on</Val></SettingsRow>
           <MenuRow label="Agent read access" help="Only items linked to the work." value={agent.sources} width={220}
             items={SOURCES.map(v => ({ id: v, label: v, checked: agent.sources === v, onSelect: () => setIn('agent', { sources: v }) }))} />
-          <Row to="/settings/audit" label="Audit log" help="Every send shows who approved it."><Val>View</Val><Go /></Row>
-        </Card>
-      </Section>
+          <SettingsRow href="#/settings/audit" label="Audit log" description="Every send shows who approved it."><Val>View</Val><Go /></SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
     </Page>
   )
 }
@@ -116,14 +116,14 @@ export function AuditLog({ query }) {
   }
 
   return (
-    <Page title="Audit log" sub={<>{ws.name}<Dot />Jan 15, 2027<Dot />All times in ICT</>}>
+    <Page title="Audit log" sub={<>{ws.name}<MetaGap />Jan 15, 2027<MetaGap />All times in ICT</>}>
       <div className="s-audit-tools">
         <label className="s-searchbox">
           <Icon name="search16" />
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search the log" aria-label="Search the audit log" spellCheck={false} />
-          {q && <button type="button" className="icon-btn sm" aria-label="Clear search" style={{ marginRight: -8 }} onClick={() => setQ('')}><Icon name="close" size={12} /></button>}
+          <Input bare value={q} onChange={e => setQ(e.target.value)} placeholder="Search the log" aria-label="Search the audit log" spellCheck={false} />
+          {q && <IconButton type="button" size="sm" label="Clear search" style={{ marginRight: -8 }} onClick={() => setQ('')}><Icon name="close" size={12} /></IconButton>}
         </label>
-        <Select className="sm" value={actor} options={actors} onChange={setActor} label="Filter by actor" width={120} />
+        <Select variant="field" value={actor} options={actors} onChange={setActor} ariaLabel="Filter by actor" style={{ width: 120 }} width={160} />
         <div className="grow" />
         <Button onClick={exportCsv}>Export CSV</Button>
       </div>
@@ -139,7 +139,7 @@ export function AuditLog({ query }) {
         {rows.length === 0 && <div className="s-empty">No events match your search</div>}
       </div>
       <div className="s-audit-foot">
-        <span>{rows.length} event{rows.length === 1 ? '' : 's'}{singleTitle && <><Dot />{singleTitle}</>}</span>
+        <span>{rows.length} event{rows.length === 1 ? '' : 's'}{singleTitle && <><MetaGap />{singleTitle}</>}</span>
         {single && <Button onClick={() => navigate(`/review/${single}?view=receipt`)}>View receipt</Button>}
       </div>
     </Page>

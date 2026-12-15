@@ -1,93 +1,169 @@
 import { useState } from 'react'
-import { expect, fn, userEvent, within } from 'storybook/test'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { Board, BoardColumn, BoardCard, BoardHiddenRail } from './Board.jsx'
 import { Chip, LabelChip } from '../../components/data-display/Chip/Chip.jsx'
+import { Button } from '../../components/actions/Button/Button.jsx'
+import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
+import { Input } from '../../components/forms/Input/Input.jsx'
 import { StatusIcon } from '../../components/data-display/Status/Status.jsx'
 import { Icon } from '../../icons/Icon.jsx'
+import { Menu } from '../../overlays/Menu/Menu.jsx'
+import { Dialog } from '../../overlays/Dialog/Dialog.jsx'
+import { openDialog, toast } from '../../overlays/OverlayHost/OverlayHost.jsx'
 
-export default {
-  title: 'Layout/Board',
-  component: BoardColumn,
-  subcomponents: { Board, BoardCard, BoardHiddenRail },
-  args: { title: 'Todo', count: 2, onAdd: fn(), onMore: fn(), addLabel: 'Add issue' },
-  argTypes: {
-    title: { description: 'Column name, usually a Status.' },
-    count: { description: 'Cards in the column.' },
-    glyph: { control: false, description: 'Icon before the title, usually a StatusIcon.' },
-    onMore: { description: 'Shows the round more button and is called when it is clicked.' },
-    onAdd: { description: 'Shows the round add button and is called when it is clicked.' },
-    addLabel: { description: 'Tooltip of the add button; its accessible name is "<addLabel> to <title>".' },
-    empty: { control: 'text', description: 'Shown in place of cards when the column has none.' },
-    width: { control: { type: 'number' }, description: 'Column width in px (324 by default).' },
-    children: { table: { disable: true } }, className: { table: { disable: true } },
-  },
-  parameters: {
-    layout: 'fullscreen',
-    docs: { description: { component: 'A Kanban board: status columns of Raised issue cards (id, parent crumb, assignee, status and title, chips, created date) and a rail of hidden columns that reveal on click.' } },
-  },
-  decorators: [Story => <div style={{ height: 520, background: 'var(--panel)' }}><Story /></div>],
-}
-
-const project = <Chip icon="project">Q1 launch</Chip>
-const CARDS = {
-  todo: [
-    { id: 'MKT-84', parent: 'Draft the Q1 launch email', assignee: 'mv', title: 'Prepare the audience survey', chips: <>{project}<LabelChip id="audience" /></>, footer: 'Created Jan 7' },
-    { id: 'MKT-85', assignee: 'hp', title: 'Prepare the webinar outline', chips: <><Chip icon="project">Q1 webinar</Chip><LabelChip id="event" /></>, footer: 'Created Jan 8' },
-  ],
-  'in-progress': [
-    { id: 'MKT-82', assignee: 'ln', title: 'Review the launch FAQ', chips: <>{project}<LabelChip id="brief" /></>, footer: 'Created Jan 6' },
-  ],
-  'in-review': [
-    { id: 'MKT-1', parent: 'Q1 launch', assignee: 'mv', title: 'Draft the Q1 launch email', chips: <>{project}<LabelChip id="email" /><Chip icon="draftDoc">Draft</Chip></>, footer: 'Created Jan 3' },
-  ],
-  backlog: [{ id: 'MKT-96', assignee: 'ln', title: 'Plan the spring newsletter', footer: 'Created Jan 9' }],
-  done: [{ id: 'MKT-90', assignee: 'mv', title: 'Pick the launch date', footer: 'Created Dec 28' }],
-  canceled: [],
-  triage: [{ id: 'MKT-97', title: 'Customer asked about pricing', footer: 'Created Jan 10' }],
-}
+const ORDER = ['triage', 'backlog', 'todo', 'in-progress', 'in-review', 'done', 'canceled']
 const LABELS = { triage: 'Triage', backlog: 'Backlog', todo: 'Todo', 'in-progress': 'In Progress', 'in-review': 'In Review', done: 'Done', canceled: 'Canceled' }
 const glyphFor = id => id === 'triage' ? <Icon name="railInbox" color="var(--pending)" /> : <StatusIcon status={id} />
+const q1 = <Chip icon="project">Q1 launch</Chip>
+const ISSUES = [
+  { id: 'MKT-97', status: 'triage', title: 'Customer asked about pricing', footer: 'Created Jan 10' },
+  { id: 'MKT-96', status: 'backlog', assignee: 'ln', title: 'Plan the spring newsletter', footer: 'Created Jan 9' },
+  { id: 'MKT-84', status: 'todo', parent: 'Draft the Q1 launch email', assignee: 'mv', title: 'Prepare the audience survey', chips: <>{q1}<LabelChip id="audience" /></>, footer: 'Created Jan 7' },
+  { id: 'MKT-85', status: 'todo', assignee: 'hp', title: 'Prepare the webinar outline', chips: <><Chip icon="project">Q1 webinar</Chip><LabelChip id="event" /></>, footer: 'Created Jan 8' },
+  { id: 'MKT-82', status: 'in-progress', assignee: 'ln', title: 'Review the launch FAQ', chips: <>{q1}<LabelChip id="brief" /></>, footer: 'Created Jan 6' },
+  { id: 'MKT-1', status: 'in-review', parent: 'Q1 launch', assignee: 'mv', title: 'Draft the Q1 launch email', chips: <>{q1}<LabelChip id="email" /><Chip icon="draftDoc">Draft</Chip></>, footer: 'Created Jan 3' },
+  { id: 'MKT-90', status: 'done', assignee: 'mv', title: 'Pick the launch date', footer: 'Created Dec 28' },
+]
 
-function Cards({ status, selected, onPick }) {
-  return CARDS[status].map(c => (
-    <BoardCard key={c.id} {...c} status={status} selected={selected === c.id} onClick={onPick && (() => onPick(c.id))} />
-  ))
+function NewIssueDialog({ status, close, onCreate }) {
+  const [title, setTitle] = useState('')
+  const submit = e => { e.preventDefault(); if (!title.trim()) return; onCreate(title.trim()); close() }
+  return (
+    <Dialog title={'New issue in ' + LABELS[status]} onClose={close} width={440}>
+      <form onSubmit={submit}>
+        <div className="dialog-body">
+          <Input autoFocus aria-label="Issue title" placeholder="Issue title" value={title} onChange={e => setTitle(e.target.value)} />
+        </div>
+        <div className="dialog-foot">
+          <Button kind="ghost" onClick={close}>Cancel</Button>
+          <Button kind="primary" type="submit" disabled={!title.trim()}>Create issue</Button>
+        </div>
+      </form>
+    </Dialog>
+  )
 }
 
+// A working board. Add opens a dialog that creates a card in that column. The more
+// button hides the column or moves its cards; hidden columns return from the rail.
 function FullBoard({ args, initialHidden = ['triage', 'backlog', 'done', 'canceled'], onReveal }) {
+  const [issues, setIssues] = useState(ISSUES)
   const [hidden, setHidden] = useState(initialHidden)
   const [selected, setSelected] = useState(null)
-  const shown = Object.keys(LABELS).filter(id => !hidden.includes(id))
+  const [menu, setMenu] = useState(null)
+  const shown = ORDER.filter(id => !hidden.includes(id))
+  const cardsIn = status => issues.filter(i => i.status === status)
+
+  const add = status => {
+    args.onAdd?.(status)
+    openDialog(close => <NewIssueDialog status={status} close={close} onCreate={title => {
+      const next = Math.max(...issues.map(i => Number(i.id.split('-')[1]))) + 1
+      const issue = { id: 'MKT-' + next, status, title, footer: 'Created today' }
+      setIssues(list => [...list, issue])
+      setSelected(issue.id)
+      toast(`Created ${issue.id} in ${LABELS[status]}`)
+    }} />)
+  }
+  const more = (status, anchor) => { args.onMore?.(status); setMenu({ status, anchor }) }
+  const hide = status => setHidden(h => [...h, status])
+  const moveAll = (from, to) => {
+    setIssues(list => list.map(i => i.status === from ? { ...i, status: to } : i))
+    setHidden(h => h.filter(x => x !== to))
+  }
+  const menuItems = status => {
+    const count = cardsIn(status).length
+    return [
+      { id: 'hide', label: 'Hide column', icon: 'close', onSelect: () => hide(status) },
+      { id: 'move', label: 'Move all cards to', icon: 'arrowRight', disabled: !count, submenu: ORDER.filter(id => id !== status && id !== 'triage').map(id => ({
+        id, label: LABELS[id], iconNode: glyphFor(id), onSelect: () => moveAll(status, id),
+      })) },
+    ]
+  }
+
   return (
     <Board>
       {shown.map(id => (
-        <BoardColumn key={id} title={LABELS[id]} count={CARDS[id].length} glyph={glyphFor(id)} onAdd={args.onAdd} onMore={args.onMore} addLabel={args.addLabel} empty="No issues">
-          <Cards status={id} selected={selected} onPick={setSelected} />
+        <BoardColumn key={id} title={LABELS[id]} count={cardsIn(id).length} glyph={glyphFor(id)} width={args.width} empty={args.empty} addLabel={args.addLabel}
+          onAdd={() => add(id)} onMore={e => more(id, e.currentTarget)} menuOpen={menu?.status === id}>
+          {cardsIn(id).map(c => (
+            <BoardCard key={c.id} {...c} selected={selected === c.id} onClick={() => setSelected(s => s === c.id ? null : c.id)} />
+          ))}
         </BoardColumn>
       ))}
       <BoardHiddenRail
-        items={hidden.map(id => ({ id, label: LABELS[id], glyph: glyphFor(id), count: CARDS[id].length }))}
+        items={hidden.map(id => ({ id, label: LABELS[id], glyph: glyphFor(id), count: cardsIn(id).length }))}
         onReveal={id => { setHidden(h => h.filter(x => x !== id)); onReveal?.(id) }} />
+      {menu && <Menu anchor={menu.anchor} onClose={() => setMenu(null)} label={LABELS[menu.status] + ' column options'} width={200} items={menuItems(menu.status)} />}
     </Board>
   )
 }
 
-export const Playground = { render: args => <FullBoard args={args} /> }
+export default {
+  title: 'Organisms/Layout/Board',
+  id: 'layout-board',
+  component: BoardColumn,
+  subcomponents: { Board, BoardCard, BoardHiddenRail },
+  args: { title: 'Todo', count: 2, onAdd: fn(), onMore: fn(), addLabel: 'Add issue', empty: 'No issues' },
+  argTypes: {
+    title: { description: 'Column name, usually a Status.' },
+    count: { description: 'Cards in the column. Derive it from the same records you render.' },
+    glyph: { control: false, description: 'Icon before the title, usually a StatusIcon.' },
+    onMore: { description: 'Shows the round more button. Receives the click event; anchor a Menu to its currentTarget.' },
+    menuOpen: { control: false, description: 'Set while the options Menu is open; the more button reports aria-expanded and keeps its hover look.' },
+    onAdd: { description: 'Shows the round add button and is called when it is clicked.' },
+    addLabel: { description: 'Tooltip of the add button; its accessible name is "<addLabel> to <title>".' },
+    empty: { control: 'text', description: 'Shown in place of cards when the column has none.' },
+    width: { control: { type: 'number', min: 240, max: 400, step: 4 }, description: 'Column width in px (324 by default). Never wider than the board.' },
+    children: { table: { disable: true } }, className: { table: { disable: true } },
+  },
+  parameters: {
+    layout: 'fullscreen',
+    docs: { description: { component: 'A Kanban board of status columns. Each column shows its Status, a card count, an options menu and an add button. Try it: add an issue to Todo, hide In Review from its options menu, bring Done back from Hidden columns, and select a card with Enter.' } },
+  },
+  decorators: [Story => <div style={{ height: 520, background: 'var(--panel)' }}><Story /></div>],
+}
 
-export const SelectedCard = {
-  render: args => (
+export const Playground = {
+  argTypes: { title: { table: { disable: true } }, count: { table: { disable: true } } },
+  render: args => <FullBoard args={args} />,
+}
+
+function SelectedDemo(args) {
+  const [selected, setSelected] = useState('MKT-1')
+  return (
     <Board>
-      <BoardColumn {...args} title="In Review" count={1} glyph={<StatusIcon status="in-review" />}>
-        <BoardCard {...CARDS['in-review'][0]} status="in-review" selected onClick={fn()} />
+      <BoardColumn title={args.title} count={2} glyph={<StatusIcon status="in-review" />} width={args.width}>
+        <BoardCard {...ISSUES[5]} selected={selected === 'MKT-1'} onClick={() => setSelected(s => s === 'MKT-1' ? null : 'MKT-1')} />
         <BoardCard id="MKT-92" parent="Draft the Q1 launch email" assignee="ln" status="in-review" title="Confirm the 248 recipients" dragging footer="Created Jan 4" />
       </BoardColumn>
     </Board>
-  ),
+  )
+}
+
+export const SelectedCard = {
+  args: { title: 'In Review' },
+  argTypes: { count: { table: { disable: true } }, onAdd: { table: { disable: true } }, onMore: { table: { disable: true } } },
+  render: args => <SelectedDemo {...args} />,
+}
+
+function EmptyDemo(args) {
+  const [cards, setCards] = useState([])
+  const add = () => {
+    args.onAdd?.('backlog')
+    openDialog(close => <NewIssueDialog status="backlog" close={close} onCreate={title => setCards(list => [...list, { id: 'MKT-' + (98 + list.length), title }])} />)
+  }
+  return (
+    <Board>
+      <BoardColumn title={args.title} count={cards.length} glyph={<StatusIcon status="backlog" />} empty={args.empty} width={args.width} addLabel={args.addLabel} onAdd={add}>
+        {cards.map(c => <BoardCard key={c.id} {...c} status="backlog" footer="Created today" />)}
+      </BoardColumn>
+    </Board>
+  )
 }
 
 export const EmptyColumn = {
-  args: { title: 'Canceled', count: 0, empty: 'No issues' },
-  render: args => <Board><BoardColumn {...args} glyph={<StatusIcon status="canceled" />} /></Board>,
+  args: { title: 'Backlog', empty: 'No issues. Add one to start the backlog.' },
+  argTypes: { count: { table: { disable: true } }, onMore: { table: { disable: true } } },
+  render: args => <EmptyDemo {...args} />,
 }
 
 export const Interactive = {
@@ -96,15 +172,79 @@ export const Interactive = {
   render: args => <FullBoard args={args} onReveal={args.onReveal} />,
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
+    const column = name => c.getByRole('region', { name })
+
     await userEvent.click(c.getByRole('button', { name: 'Add issue to Todo' }))
-    await expect(args.onAdd).toHaveBeenCalled()
+    await expect(args.onAdd).toHaveBeenCalledWith('todo')
+    const dialog = await screen.findByRole('dialog', { name: 'New issue in Todo' })
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Issue title' }), 'Book the launch venue{Enter}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await expect(within(column('Todo')).getByText('3')).toBeVisible()
+    await expect(within(column('Todo')).getAllByRole('article')).toHaveLength(3)
+    await expect(within(column('Todo')).getByRole('button', { name: 'MKT-98 Book the launch venue' })).toHaveAccessibleDescription('Selected')
+
+    await userEvent.click(c.getByRole('button', { name: 'In Review column options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Hide column' }))
+    await expect(c.queryByRole('region', { name: 'In Review' })).not.toBeInTheDocument()
+    await expect(c.getByRole('button', { name: /^Show column In Review/ })).toHaveTextContent('1')
+
     await expect(c.queryByRole('region', { name: 'Done' })).not.toBeInTheDocument()
-    await userEvent.click(c.getByRole('button', { name: 'Show Done column' }))
+    await userEvent.click(c.getByRole('button', { name: /^Show column Done/ }))
     await expect(args.onReveal).toHaveBeenCalledWith('done')
-    await expect(c.getByRole('region', { name: 'Done' })).toBeInTheDocument()
-    await expect(c.queryByRole('button', { name: 'Show Done column' })).not.toBeInTheDocument()
-    const card = c.getByRole('button', { name: /MKT-84/ })
-    await userEvent.click(card)
-    await expect(card).toHaveAttribute('data-selected', 'true')
+    await expect(column('Done')).toBeInTheDocument()
+    await expect(c.queryByRole('button', { name: /^Show column Done/ })).not.toBeInTheDocument()
+
+    const card = c.getByRole('button', { name: 'MKT-84 Prepare the audience survey' })
+    card.focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(card).toHaveAccessibleDescription('Selected')
+    await userEvent.keyboard('{Enter}')
+    await expect(card).not.toHaveAccessibleDescription('Selected')
+  },
+}
+
+export const CardActions = {
+  args: { onOpen: fn(), onEdit: fn() },
+  argTypes: { onOpen: { table: { disable: true } }, onEdit: { table: { disable: true } } },
+  render: function CardActionsDemo({ onOpen, onEdit }) {
+    const [state, setState] = useState(null)
+    return (
+      <Board>
+        <BoardColumn title="Todo" count={1} glyph={<StatusIcon status="todo" />}>
+          <BoardCard id="MKT-84" title="Prepare the audience survey" selected={state === 'open'}
+            footer={state === 'edit' ? 'Editing title' : state === 'open' ? 'Opened' : 'Created Jan 7'}
+            onClick={() => { setState('open'); onOpen() }}
+            glyph={<IconButton size="sm" icon="edit" label="Edit survey" onClick={() => { setState('edit'); onEdit() }} />} />
+        </BoardColumn>
+      </Board>
+    )
+  },
+  play: async ({ args, canvasElement }) => {
+    const c = within(canvasElement)
+    const edit = c.getByRole('button', { name: 'Edit survey' })
+    const title = c.getByRole('button', { name: /MKT-84/ })
+    await userEvent.click(edit)
+    await expect(args.onEdit).toHaveBeenCalledTimes(1)
+    await expect(args.onOpen).not.toHaveBeenCalled()
+    await expect(c.getByText('Editing title')).toBeVisible()
+    await userEvent.tab()
+    await expect(title).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(args.onOpen).toHaveBeenCalledTimes(1)
+    await expect(title).toHaveAccessibleDescription('Selected')
+  },
+}
+
+// At 320px a column fills the board and the board scrolls sideways to the next one.
+export const Narrow = {
+  decorators: [Story => <div style={{ width: 'min(320px, 100%)', height: 520 }}><Story /></div>],
+  render: args => <FullBoard args={args} />,
+  play: async ({ canvasElement }) => {
+    const todo = within(canvasElement).getByRole('region', { name: 'Todo' })
+    const board = todo.parentElement
+    await expect(todo.getBoundingClientRect().width).toBeLessThanOrEqual(board.clientWidth)
+    await expect(board.scrollWidth).toBeGreaterThan(board.clientWidth)
+    const add = within(todo).getByRole('button', { name: 'Add issue to Todo' })
+    await expect(add.getBoundingClientRect().right).toBeLessThanOrEqual(board.getBoundingClientRect().right)
   },
 }

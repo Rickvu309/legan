@@ -3,11 +3,12 @@ import { Avatar, AvatarStack, WorkspaceAvatar } from './Avatar.jsx'
 const Row = ({ children }) => <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>{children}</div>
 
 export default {
-  title: 'Components/Data display/Avatar',
+  title: 'Atoms/Data display/Avatar',
+  id: 'components-data-display-avatar',
   component: Avatar,
   args: { id: 'mv', size: 24 },
   argTypes: { id: { control: 'inline-radio', options: ['mv', 'ln', 'hp', 'tn', 'legan'] }, size: { control: { type: 'range', min: 16, max: 48, step: 2 } } },
-  parameters: { docs: { description: { component: 'People come from the app store (demo data). Pass person to render without it. id="legan" shows the Legan mark.' } } },
+  parameters: { docs: { description: { component: 'Resolve an id through DesignSystemProvider or pass a person directly. id="legan" shows the Legan mark.' } } },
 }
 
 export const Playground = {}

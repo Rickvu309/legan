@@ -2,11 +2,9 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body, #root { height: 100%; }
 body {
-  font: 500 13px/1.23 Inter, system-ui, sans-serif;
+  font: var(--weight-medium) var(--text-sm)/var(--leading-tight) var(--font-sans);
   color: var(--heading);
   background: var(--shell);
-  -webkit-font-smoothing: antialiased;
-  font-feature-settings: "cv11";
   overflow: hidden;
 }
 button, input, textarea, select { font: inherit; color: inherit; letter-spacing: inherit; }

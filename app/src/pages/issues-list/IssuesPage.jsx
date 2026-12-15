@@ -1,21 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, IconButton, Icon, Tabs, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar } from '../../design-system'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import './icons.js'
 import './issues-list.css'
 import {
-  defaultPrefs, setPrefs, setFilters, applyFilters, myIssuesFor, teamIssuesFor, visibleIssues, nest, groupIssues, valueLabel,
+  applyToIssues, defaultPrefs, setPrefs, setFilters, applyFilters, myIssuesFor, teamIssuesFor, visibleIssues, nest, groupIssues, valueLabel,
   FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS,
 } from './model.js'
-import { PROP_MENUS } from './PropMenus.jsx'
-import { FilterMenu } from './FilterMenu.jsx'
+import { PROP_MENUS } from '../issue/menus.jsx'
 import { DisplayMenu } from './DisplayMenu.jsx'
 import { Insights, Details } from './SidePanels.jsx'
 import { Board } from './Board.jsx'
-import { Row, RowMenu, ActivityFeed, SaveViewDialog, noAnchor } from './Parts.jsx'
-import { applyToIssues } from './model.js'
+import { IssueListRow, RowMenu, ActivityFeed, SaveViewDialog, noAnchor } from './Parts.jsx'
 
 const EMPTY = []
 const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: 'Subscribed' }, { id: 'activity', label: 'Activity' }]
@@ -94,29 +92,35 @@ export function IssuesPage({ mode, params, query }) {
   const rowEls = useRef({})
   useEffect(() => { setSel(new Set()); setFocusId(null); anchorRef.current = null }, [scope, tab, view])
 
-  // render model: heads, sub-heads and rows
+  // Keep collapsed children mounted for the exit animation. Only visible issues
+  // belong in the keyboard and range selection order.
   const model = useMemo(() => {
-    const out = []
-    // rows under a collapsed group stay in the model (hidden) so the group can animate closed
-    const pushIssue = (i, depth, last, hidden) => {
-      out.push({ type: 'row', issue: i, depth, last, hidden })
-      const kids = children[i.id] || []
-      kids.forEach((c, k) => pushIssue(c, depth + 1, k === kids.length - 1, hidden))
+    const visible = []
+    function rowsFor(items, hidden) {
+      const rows = []
+      function add(issue, depth, last) {
+        rows.push({ issue, depth, last })
+        if (!hidden) visible.push(issue)
+        const kids = children[issue.id] || []
+        kids.forEach((kid, index) => add(kid, depth + 1, index === kids.length - 1))
+      }
+      items.forEach(issue => add(issue, 0, false))
+      return rows
     }
-    for (const g of groups) {
+    const sections = groups.map(g => {
       const key = prefs.grouping + ':' + g.key
-      if (g.label != null) out.push({ type: 'head', g, key })
-      const shut = g.label != null && !!prefs.collapsed[key]
-      if (prefs.subGrouping !== 'none' && prefs.subGrouping !== prefs.grouping) {
-        for (const sg of groupIssues(g.items, prefs.subGrouping, ctx)) {
-          out.push({ type: 'sub', g: sg, key: key + '/' + sg.key, hidden: shut })
-          sg.items.forEach(i => pushIssue(i, 0, false, shut || !!prefs.collapsed[key + '/' + sg.key]))
-        }
-      } else g.items.forEach(i => pushIssue(i, 0, false, shut))
-    }
-    return out
+      const closed = g.label != null && !!prefs.collapsed[key]
+      const split = prefs.subGrouping !== 'none' && prefs.subGrouping !== prefs.grouping
+      const subgroups = split && groupIssues(g.items, prefs.subGrouping, ctx).map(sub => {
+        const subKey = key + '/' + sub.key
+        const subClosed = !!prefs.collapsed[subKey]
+        return { g: sub, key: subKey, closed: subClosed, rows: rowsFor(sub.items, closed || subClosed) }
+      })
+      return { g, key, closed, subgroups, rows: split ? [] : rowsFor(g.items, closed) }
+    })
+    return { sections, visible }
   }, [groups, prefs.grouping, prefs.subGrouping, prefs.collapsed, children, ctx])
-  const flat = useMemo(() => board ? boardTop : model.filter(m => m.type === 'row' && !m.hidden).map(m => m.issue), [model, board, boardTop])
+  const flat = board ? boardTop : model.visible
   const flatIds = useMemo(() => flat.map(i => i.id), [flat])
   const selIds = useMemo(() => flatIds.filter(id => sel.has(id)), [flatIds, sel])
 
@@ -136,9 +140,18 @@ export function IssuesPage({ mode, params, query }) {
   // ----- menus -----
   const [menu, setMenu] = useState(null)
   const targetsFor = id => (sel.has(id) && sel.size > 1 ? selIds : [id])
-  const openProp = (kind, anchor, issue) => setMenu({ kind, anchor, ids: issue ? targetsFor(issue.id) : selIds })
+  const openProp = (kind, anchor, issue) => setMenu({ kind, anchor, issueId: issue?.id, ids: issue ? targetsFor(issue.id) : selIds })
   const onContext = (e, issue) => { e.preventDefault(); setMenu({ kind: 'row', anchor: noAnchor(e.clientX, e.clientY), ids: targetsFor(issue.id) }) }
-  const closeMenu = () => setMenu(null)
+  const closeMenu = () => {
+    setMenu(null)
+    // Changing a grouping property can remount the row under a different heading.
+    // Let the popover restore focus first, then follow the issue if its trigger disappeared.
+    if (menu?.issueId) requestAnimationFrame(() => {
+      if (menu.anchor.isConnected || document.activeElement !== document.body) return
+      const row = rowEls.current[menu.issueId]
+      row?.querySelector(`[data-property="${menu.kind}"]`)?.focus()
+    })
+  }
   const isFav = id => favorites.some(f => f.kind === 'issue' && f.id === id)
   const toggleFav = ids => {
     const all = ids.every(isFav)
@@ -160,15 +173,14 @@ export function IssuesPage({ mode, params, query }) {
     return values.length ? cur.map(x => x === f ? { ...f, values } : x) : cur.filter(x => x !== f)
   })
   const clearFilters = () => setFilters(scope, [])
-  const [textFocus, setTextFocus] = useState(false)
-  const textFilter = filters.find(f => f.field === 'text')
-  const addFilter = (field, value) => setFilters(scope, cur => {
-    const f = cur.find(x => x.field === field)
-    if (!f) return [...cur, { field, values: [value] }]
-    return f.values.includes(value) ? cur : cur.map(x => x === f ? { ...f, values: [...f.values, value] } : x)
-  })
+  const filterText = text => toggleFilter('text', text)
+  const chooseFilter = (_, field, option) => toggleFilter(field.id, option.value)
+  const advancedFilter = () => {
+    setFilters(scope, cur => cur.some(f => f.field === 'text') ? cur : [...cur, { field: 'text', values: [''] }])
+  }
   // FilterBar pills: one per field, Linear's "Field is value" with a flip to "is not"
-  const barFilters = useMemo(() => filters.filter(f => f.field !== 'text').map(f => {
+  const barFilters = useMemo(() => filters.map(f => {
+    if (f.field === 'text') return { id: 'text', field: 'Text', operator: 'contains', editable: true, value: f.values[0], autoFocus: !f.values[0] }
     const def = FILTER_FIELDS.find(x => x.id === f.field)
     const names = f.values.map(v => valueLabel(f.field, v, ctx))
     return { id: f.field, field: def?.label ?? f.field, fieldIcon: def?.icon, operator: f.not ? 'is not' : 'is', value: names.length > 2 ? `${names.length} ${PLURAL[f.field] || 'values'}` : names.join(', ') }
@@ -177,17 +189,27 @@ export function IssuesPage({ mode, params, query }) {
     const person = (id, name) => ({ value: id, label: name, iconNode: <Avatar id={id} size={16} /> })
     const people = ctx.people.map(p => person(p.id, p.name))
     const dot = color => <span className="il-fdot" style={{ background: color }} />
+    const reviewIcons = {
+      waiting: <Avatar id="mv" size={18} />, ready: <StatusIcon status="in-review" />,
+      drafting: <StatusIcon status="in-progress" />, input: dot('var(--warning-text)'), approved: <StatusIcon status="done" />,
+    }
     const options = {
       owner: [...people, { value: 'none', label: 'Unassigned', icon: 'user' }],
       prepared: [person('legan', 'Legan'), ...people],
       creator: [...people, person('legan', 'Legan')],
-      review: REVIEW_STATES.map(r => ({ value: r.id, label: r.label, icon: 'pencil' })),
+      review: REVIEW_STATES.map(r => ({ value: r.id, label: r.label, iconNode: reviewIcons[r.id] })),
       labels: ctx.labels.map(l => ({ value: l.id, label: l.name, iconNode: dot(l.color) })),
       project: [...ctx.projects.map(p => ({ value: p.id, label: p.name, icon: 'project' })), { value: 'none', label: 'No project', icon: 'project' }],
       due: DUE_OPTIONS.map(d => ({ value: d.id, label: d.label, icon: 'calendar' })),
     }
-    return FILTER_FIELDS.map(f => ({ id: f.id, label: f.label, icon: f.icon, options: options[f.id] }))
-  }, [ctx])
+    return FILTER_FIELDS.map(field => {
+      const checked = filters.find(f => f.field === field.id)?.values || []
+      return {
+        ...field, search: ['owner', 'prepared', 'creator', 'project', 'labels'].includes(field.id),
+        options: options[field.id].map(option => ({ ...option, checked: checked.includes(option.value) })),
+      }
+    })
+  }, [ctx, filters])
 
   const saveView = () => openDialog(close => (
     <SaveViewDialog close={close} teamId={teamId} teamName={team?.name} filters={filters} count={shown.length ? top.length : 0} state={ctx} prefs={{ ...prefs, view }} tab={tab} />
@@ -275,54 +297,36 @@ export function IssuesPage({ mode, params, query }) {
     toast(fav ? 'Removed from favorites' : 'Added to favorites')
   }
 
-  const renderItem = m => {
-    if (m.type === 'head') {
-      const { g, key } = m
-      const closed = prefs.collapsed[key]
-      return (
-        <GroupHead key={'h' + key} label={g.label} count={g.count} glyph={<GroupGlyph g={g} />} open={!closed}
-          onToggle={() => collapse(key)} onAdd={() => addInGroup(g)} addLabel="Add issue…" />
-      )
-    }
-    if (m.type === 'sub') {
-      const closed = prefs.collapsed[m.key]
-      return (
-        <div key={'s' + m.key} className="il-subhead" role="button" onClick={() => collapse(m.key)}>
-          <Icon name="caretDown" className="list-caret" style={{ transform: closed ? 'rotate(-90deg)' : undefined }} />
-          <GroupGlyph g={m.g} /><span>{m.g.label}</span><span className="count">{m.g.count}</span>
-        </div>
-      )
-    }
-    const i = m.issue
+  const renderList = ({ rows, g }) => rows.length > 0 && (
+    <div role="list" aria-label={g.label || 'Issues'}>
+      {rows.map(({ issue, depth, last }) => (
+        <IssueListRow key={issue.id} issue={issue} depth={depth} last={last} props={prefs.props}
+          selected={sel.has(issue.id)} focused={focusId === issue.id} selecting={sel.size > 0}
+          onClick={onRowClick} onCheck={select} onProp={openProp} onContext={onContext}
+          onHover={id => { hoverRef.current = id }}
+          rowRef={el => { if (el) rowEls.current[issue.id] = el; else delete rowEls.current[issue.id] }} />
+      ))}
+    </div>
+  )
+  const renderSection = section => {
+    const { g, key, closed, subgroups } = section
+    const content = subgroups ? subgroups.map(sub => (
+      <Fragment key={sub.key}>
+        <button type="button" className="il-subhead" aria-expanded={!sub.closed} onClick={() => collapse(sub.key)}>
+          <Icon name="caretDown" className="list-caret" style={{ transform: sub.closed ? 'rotate(-90deg)' : undefined }} />
+          <GroupGlyph g={sub.g} /><span>{sub.g.label}</span><span className="count">{sub.g.count}</span>
+        </button>
+        <Collapse open={!sub.closed}>{renderList(sub)}</Collapse>
+      </Fragment>
+    )) : renderList(section)
+    if (g.label == null) return <Fragment key={key}>{content}</Fragment>
     return (
-      <Row key={i.id + ':' + m.depth} issue={i} depth={m.depth} props={prefs.props}
-        selected={sel.has(i.id)} focused={focusId === i.id} selecting={sel.size > 0}
-        last={m.last}
-        onClick={onRowClick} onCheck={select} onProp={openProp} onContext={onContext}
-        onHover={id => { hoverRef.current = id }}
-        rowRef={el => { if (el) rowEls.current[i.id] = el; else delete rowEls.current[i.id] }} />
+      <Fragment key={key}>
+        <GroupHead label={g.label} count={g.count} glyph={<GroupGlyph g={g} />} open={!closed}
+          onToggle={() => collapse(key)} onAdd={() => addInGroup(g)} addLabel="Add issue…" />
+        <Collapse open={!closed}>{content}</Collapse>
+      </Fragment>
     )
-  }
-  // each group's rows (and each sub-group's) sit in a Collapse under their heading
-  const renderRows = () => {
-    const out = []
-    let n = 0
-    const rowsUntil = stop => { const r = []; while (n < model.length && !stop(model[n])) r.push(model[n++]); return r }
-    while (n < model.length) {
-      const m = model[n++]
-      if (m.type !== 'head') { out.push(renderItem(m)); continue }
-      const body = rowsUntil(y => y.type === 'head')
-      const parts = []
-      for (let k = 0; k < body.length; k++) {
-        const x = body[k]
-        if (x.type !== 'sub') { parts.push(renderItem(x)); continue }
-        const rows = []
-        while (k + 1 < body.length && body[k + 1].type === 'row') rows.push(body[++k])
-        parts.push(renderItem(x), <Collapse key={'cs' + x.key} open={!prefs.collapsed[x.key]}>{rows.map(renderItem)}</Collapse>)
-      }
-      out.push(renderItem(m), <Collapse key={'c' + m.key} open={!prefs.collapsed[m.key]}>{parts}</Collapse>)
-    }
-    return out
   }
 
   const body = (() => {
@@ -341,7 +345,7 @@ export function IssuesPage({ mode, params, query }) {
     }
     // like Linear, the ID column is as wide as the longest ID in the list
     const idChars = Math.max(...flat.map(i => i.id.length), 5)
-    return <div className={'il-list' + (mode === 'my' ? ' my' : '')} role="list" style={{ '--idw': idChars * 8.3 + 'px' }}>{renderRows()}</div>
+    return <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={{ '--issue-key-width': idChars + 'ch' }}>{model.sections.map(renderSection)}</div>
   })()
   function emptyState() {
     const [title, text] = EMPTY_COPY[emptyKey]
@@ -364,10 +368,8 @@ export function IssuesPage({ mode, params, query }) {
     return <Panel title="Issues"><EmptyState title="Team not found" text="This team was moved or never existed."><Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button></EmptyState></Panel>
   }
 
-  const toolbar = (
+  const tools = (
     <>
-      <Tabs tabs={tabs} value={tab} onChange={t => go({ tab: t })} />
-      <div className="spacer" />
       <IconButton ref={filterBtn} icon="filter" label="Filter" keys="F" kind="secondary" pressed={pop === 'filter'} onClick={() => setPop(p => p === 'filter' ? null : 'filter')} />
       <IconButton ref={displayBtn} icon="display" label="Display options" kind="secondary" pressed={pop === 'display'} onClick={() => setPop(p => p === 'display' ? null : 'display')} />
       <IconButton icon="insights" label="Insights" kind="secondary" pressed={panel === 'insights'} onClick={() => setPanel(p => p === 'insights' ? null : 'insights')} />
@@ -381,44 +383,44 @@ export function IssuesPage({ mode, params, query }) {
       after={<Tooltip label={fav ? 'Remove from favorites' : 'Add to favorites'}><button className={'il-star' + (fav ? ' on' : '')} aria-label={fav ? 'Remove favorite' : 'Add favorite'} aria-pressed={!!fav} onClick={toggleTeamFav}><Icon name="star" /></button></Tooltip>} />
   )
 
-  return (
-    <Panel title={title} toolbar={toolbar} bodyClassName="il-panel-body"
-      actions={<Button kind="ghost" icon="plus" onClick={() => newIssue()}>New issue</Button>}>
-      <div className="il-main">
-        {filters.length > 0 && (
-          <div className="il-strip">
-            <FilterBar filters={barFilters} availableFilters={availableFilters} onClear={clearFilters}
-              onAdd={(_, def, option) => addFilter(def.id, option.value)}
-              onRemove={field => setFilters(scope, cur => cur.filter(f => f.field !== field))}
-              onToggleOperator={(field, op) => setFilters(scope, cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f))} />
-            {textFilter && (
-              <span className="chip il-fchip il-ftext">
-                <input autoFocus={textFocus} value={textFilter.values[0]} placeholder="Contains…" aria-label="Title contains" size={Math.max(8, textFilter.values[0].length + 1)}
-                  onChange={e => setFilters(scope, cur => cur.map(f => f.field === 'text' ? { ...f, values: [e.target.value] } : f))}
-                  onBlur={() => { if (!textFilter.values[0]) setFilters(scope, cur => cur.filter(f => f.field !== 'text')) }} />
-              </span>
-            )}
-            <span className="spacer" />
-            <span className="il-strip-count">{count} {count === 1 ? 'issue' : 'issues'}</span>
-            <Button onClick={saveView}>Save view</Button>
-          </div>
-        )}
-        <div className={'il-scroll' + (board ? ' board' : '')} onMouseLeave={() => { hoverRef.current = null }}>{body}</div>
-        <SelectionBar count={selIds.length} onClear={() => setSel(new Set())} actions={BULK.map(([id, label, icon, shortcut]) => ({
-          id, label, icon, shortcut, onClick: e => setMenu({ kind: id, anchor: e.currentTarget, ids: selIds }),
-        }))} />
-      </div>
-      {panel === 'insights' && <Insights issues={shown} state={ctx} onClose={() => setPanel(null)} />}
-      {panel === 'details' && <Details issues={shown} state={ctx} filters={filters} onToggle={toggleFilter} />}
+  const filterStrip = filters.length > 0 && (
+    <div className="il-strip">
+      <FilterBar filters={barFilters} availableFilters={availableFilters} onClear={clearFilters}
+        onAdd={chooseFilter} onText={filterText} onEdit={toggleFilter}
+        onRemove={field => setFilters(scope, cur => cur.filter(f => f.field !== field))}
+        onToggleOperator={(field, op) => setFilters(scope, cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f))} />
+      <span className="spacer" />
+      <span className="il-strip-count">{count} {count === 1 ? 'issue' : 'issues'}</span>
+      <Button onClick={saveView}>Save view</Button>
+    </div>
+  )
+  const selection = (
+    <SelectionBar count={selIds.length} onClear={() => setSel(new Set())} actions={BULK.map(([id, label, icon, shortcut]) => ({
+      id, label, icon, shortcut, onClick: e => setMenu({ kind: id, anchor: e.currentTarget, ids: selIds }),
+    }))} />
+  )
+  const inspector = panel === 'insights'
+    ? <Insights issues={shown} state={ctx} onClose={() => setPanel(null)} />
+    : panel === 'details' && <Details issues={shown} state={ctx} filters={filters} onToggle={toggleFilter} />
 
-      {pop === 'filter' && <FilterMenu anchor={filterBtn.current} onClose={() => setPop(null)} filters={filters} onToggle={toggleFilter}
-        onAdvanced={() => { setTextFocus(true); setFilters(scope, cur => cur.some(f => f.field === 'text') ? cur : [...cur, { field: 'text', values: [''] }]) }} />}
+  return (
+    <Collection title={title} label="Issues" tabs={tabs} value={tab} onChange={t => go({ tab: t })} tools={tools}
+      actions={<Button kind="ghost" icon="plus" onClick={() => newIssue()}>New issue</Button>}
+      filters={filterStrip} footer={selection} inspector={inspector} contained={board}
+      onMouseLeave={() => { hoverRef.current = null }}>
+      {body}
+      {pop === 'filter' && <FilterMenu anchor={filterBtn.current} onClose={() => setPop(null)} align="end" width={207}
+        placeholder="Add filter…" searchShortcut="F" availableFilters={availableFilters} onAdd={chooseFilter}
+        onText={filterText} actions={[
+          { id: 'ask', label: 'Ask Legan to filter', icon: 'sparkle', onSelect: () => actions.askLegan?.('Filter these issues', { kind: 'filter' }) },
+          { id: 'advanced', label: 'Advanced filter', icon: 'ilAdv', onSelect: advancedFilter },
+        ]} />}
       {pop === 'display' && <DisplayMenu anchor={displayBtn.current} onClose={() => setPop(null)} prefs={{ ...prefs, view }} set={setPrefsHere} defaults={defaultPrefs(scope)} />}
 
       {menu && (menu.kind === 'row'
         ? <RowMenu anchor={menu.anchor} ids={menu.ids} align={menu.align} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)}
             openProp={kind => setMenu({ kind, anchor: menu.anchor, ids: menu.ids })} onClose={() => setMenu(m => m?.kind === 'row' ? null : m)} />
         : (() => { const M = PROP_MENUS[menu.kind]; return <M key={menu.kind} anchor={menu.anchor} ids={menu.ids} onClose={closeMenu} /> })())}
-    </Panel>
+    </Collection>
   )
 }

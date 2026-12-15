@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, LabelChip, Menu, openDialog, toast, usePopover, Panel, Crumbs, SegmentedControl, WorkspaceAvatar } from '../../../design-system'
+import { copyWithToast, Input, Textarea, Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, LabelChip, Menu, openDialog, toast, usePopover, Panel, Crumbs, SegmentedControl, WorkspaceAvatar } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { getState, patch, insert, remove, uid, update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
@@ -8,7 +8,7 @@ import { Editor, newBlock, toSections } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
 import { documentContent } from './documentPages.js'
 import { saveWord } from './documentWord.js'
-import { PickButton, WsDialog, copyText, docUrl, longDate, nowTime, slug, TODAY_SHORT } from '../common.jsx'
+import { PickButton, WsDialog, docUrl, longDate, nowTime, slug, TODAY_SHORT } from '../common.jsx'
 
 const cloneBlocks = bl => bl.map(b => ({ ...b, id: uid('b'), ...(b.rows ? { rows: b.rows.map(r => [...r]) } : {}) }))
 const bodyKey = bl => JSON.stringify(bl.map(({ id, ...rest }) => rest))
@@ -60,7 +60,7 @@ function ShareDialog({ id, close }) {
     <WsDialog title={`Share ${doc.title}`} onClose={close} top={222}>
       <div className="ws-share">
         <div className="ws-share-add">
-          <input className="ws-share-input" autoFocus placeholder="Add a person by name or email" value={q} aria-label="Add a person by name or email"
+          <Input bare className="ws-share-input" autoFocus placeholder="Add a person by name or email" value={q} aria-label="Add a person by name or email"
             onChange={e => { setQ(e.target.value); setActive(0) }}
             onKeyDown={e => {
               if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(options.length - 1, a + 1)) }
@@ -72,7 +72,7 @@ function ShareDialog({ id, close }) {
             <div className="ws-share-sugg" role="listbox">
               {options.map((o, i) => (
                 <div key={o.person?.id || o.email} role="option" aria-selected={i === active} className={'ws-share-opt' + (i === active ? ' active' : '')} onMouseEnter={() => setActive(i)} onMouseDown={e => { e.preventDefault(); add(o) }}>
-                  {o.person ? <Avatar person={o.person} size={20} /> : <span className="avatar" style={{ width: 20, height: 20, background: '#B9BBBE', fontSize: 9 }}>@</span>}
+                  <Avatar person={o.person || { initials: '@' }} size={20} />
                   <span>{o.person ? o.person.name : `Invite ${o.email}`}</span>
                   {o.person && <small>{o.person.email}</small>}
                 </div>
@@ -87,7 +87,7 @@ function ShareDialog({ id, close }) {
             const person = people.find(p => p.id === a.person)
             return (
               <div className="ws-share-row" key={a.person || a.email}>
-                {person ? <Avatar person={person} size={24} /> : <span className="avatar" style={{ width: 24, height: 24, background: '#B9BBBE', fontSize: 10 }}>{a.email[0].toUpperCase()}</span>}
+                <Avatar person={person || { name: a.email, initials: a.email[0].toUpperCase() }} size={24} />
                 <span className="wx-n">{person ? person.name : a.email}</span>
                 {a.role === 'Owner' ? <span className="wx-role wx-static">Owner</span> : <PickButton className="wx-role" items={roleItems(a)} width={176} align="end" label={`Access for ${person?.name || a.email}`}>{a.role}<Icon name="caretDown" /></PickButton>}
               </div>
@@ -105,7 +105,7 @@ function ShareDialog({ id, close }) {
       </div>
       <div className="ws-dfoot">
         <Button kind="ghost" onClick={close}>Done</Button>
-        <Button kind="primary" onClick={() => copyText(docUrl(id))}>Copy link</Button>
+        <Button kind="primary" onClick={() => copyWithToast(docUrl(id), 'Link copied')}>Copy link</Button>
       </div>
     </WsDialog>
   )
@@ -157,7 +157,7 @@ function History({ doc }) {
         <div className="ws-revs" role="listbox" aria-label="Revisions">
           {revs.map(r => (
             <button key={r.n} role="option" aria-selected={r.n === sel} className={'ws-rev' + (r.n === sel ? ' selected' : '')} onClick={() => setSel(r.n)}>
-              <b>Revision {r.n}{r.n === current ? ' · Current' : ''}</b>
+              <b>Revision {r.n}{r.n === current ? ' (current)' : ''}</b>
               <span><Avatar id={r.who} size={18} />{r.date}</span>
             </button>
           ))}
@@ -271,7 +271,8 @@ export function DocPage({ params, query }) {
   const team = doc && teams.find(t => t.id === doc.team)
   const issue = doc?.issue && issues.find(i => i.id === doc.issue)
   const parent = doc?.parent && documents.find(d => d.id === doc.parent)
-  const docLabel = <span className="ws-crumb"><Icon name="docRow" />{(doc?.title || title).trim() || 'New document'}</span>
+  const name = (doc?.title || title).trim() || 'New document'
+  const docLabel = <span className="ws-crumb"><Icon name="docRow" /><span className="ws-crumb-title" title={name}>{name}</span></span>
   const crumbs = [
     { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} />{workspace.name}</span>, to: '/workspace' },
     { label: 'Documents', to: '/documents' },
@@ -295,7 +296,7 @@ export function DocPage({ params, query }) {
   const moreItems = doc ? [
     { id: 'pin', label: doc.pinned ? 'Unpin from Documents' : 'Pin to Documents', onSelect: () => patch('documents', id, { pinned: !doc.pinned }) },
     { id: 'home', label: pinnedHome ? 'Remove from workspace home' : 'Add to workspace home', onSelect: () => togglePin(id) },
-    { id: 'copy', label: 'Copy link', onSelect: () => copyText(docUrl(id)) },
+    { id: 'copy', label: 'Copy link', onSelect: () => copyWithToast(docUrl(id), 'Link copied') },
     { id: 'dup', label: 'Duplicate', onSelect: () => {
       const nid = slug(doc.title + ' copy', documents.map(d => d.id))
       insert('documents', { ...doc, id: nid, title: doc.title + ' copy', pinned: false, unlisted: false, owner: me, revision: 1, access: undefined, body: cloneBlocks(doc.body), revisions: [{ n: 1, who: me, date: longDate(TODAY_SHORT), body: cloneBlocks(doc.body) }], ...touch() }, true)
@@ -317,7 +318,7 @@ export function DocPage({ params, query }) {
     try {
       await saveWord(documentContent(state.documents.find(d => d.id === id), state))
     } catch {
-      toast('Could not download this document. Try again.')
+      toast('Could not download this document. Try again.', { tone: 'error' })
     }
   }
   // Linear's document header: breadcrumb with star and more, then Share, copy link and notifications on the right.
@@ -333,7 +334,7 @@ export function DocPage({ params, query }) {
   const actionsRight = (
     <>
       {doc && <Button kind="ghost" icon="building" className="ws-share-btn" onClick={() => openShareDialog(id)}>Share</Button>}
-      <IconButton icon="link" label="Copy link" disabled={!doc} onClick={() => copyText(docUrl(id))} />
+      <IconButton icon="link" label="Copy link" disabled={!doc} onClick={() => copyWithToast(docUrl(id), 'Link copied')} />
       <IconButton icon="bell" label={doc?.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} disabled={!doc}
         onClick={() => { patch('documents', id, { unsubscribed: !doc.unsubscribed }); toast(doc.unsubscribed ? 'Subscribed' : 'Unsubscribed') }} />
     </>
@@ -389,15 +390,15 @@ export function DocPage({ params, query }) {
         <div className="ws-doc-col">
           <div className="ws-doc-icon"><Icon name="docRow" /></div>
           <div className="ws-doc-titlerow">
-          <textarea data-block="title" rows={1} className="ws-doc-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly} autoFocus={isNew && !doc}
+          <Textarea bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly} autoFocus={isNew && !doc}
             onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); first.current?.querySelector('[contenteditable]')?.focus() } }} />
             {!readOnly && <Button kind="ghost" size="sm" icon="plus" className="ws-addpage" onClick={addPage}>Add page</Button>}
           </div>
-          <div className="ws-doc-meta">
+          <div className="ws-doc-meta type-caption">
             {!doc || doc.draft ? (
-              <><Icon name="shield" /><span>Private draft</span><i>·</i><span>Saved {doc?.saved || nowTime()}</span></>
+              <><Icon name="shield" /><span>Private draft</span><span>Saved {doc?.saved || nowTime()}</span></>
             ) : (
-              <><Avatar id={owner} size={18} /><span>{ownerName}</span><i>·</i><span>Revision {doc.revision}</span><i>·</i><span>Edited {longDate(doc.updated)}</span></>
+              <><Avatar id={owner} size={18} /><span>{ownerName}</span><span>Revision {doc.revision}</span><span>Edited {longDate(doc.updated)}</span></>
             )}
           </div>
           {!!children.length && (

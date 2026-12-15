@@ -4,7 +4,8 @@ import { WorkSessionItem, RunStep, ApprovalCard } from './WorkSession.jsx'
 import { CodeBlock } from '../../components/data-display/CodeBlock/CodeBlock.jsx'
 
 export default {
-  title: 'Layout/WorkSession',
+  title: 'Organisms/Layout/Work session',
+  id: 'layout-worksession',
   component: WorkSessionItem,
   subcomponents: { RunStep, ApprovalCard },
   args: { title: 'Q1 launch email', subtitle: 'Drafting the audience list', status: 'running', time: '2m', active: false, onClick: fn() },
@@ -31,15 +32,15 @@ function Run({ onApprove = fn(), onReject = fn(), onOpen = fn() }) {
   const [current, setCurrent] = useState('s1')
   const [decision, setDecision] = useState('pending')
   return (
-    <div style={{ display: 'flex', height: 640, background: 'var(--shell)' }}>
-      <nav aria-label="Work sessions" style={{ width: 280, padding: '12px 8px', display: 'grid', alignContent: 'start', gap: 2 }}>
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignContent: 'start', minHeight: 400, background: 'var(--shell)' }}>
+      <nav aria-label="Work sessions" style={{ flex: '1 1 240px', minWidth: 0, padding: '12px 8px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignContent: 'start', gap: 2 }}>
         <div style={{ padding: '4px 8px 8px', fontSize: 13, fontWeight: 600, color: 'var(--heading)' }}>Work</div>
         {SESSIONS.map(s => (
           <WorkSessionItem key={s.id} {...s} active={current === s.id} onClick={() => { setCurrent(s.id); onOpen(s.id) }} />
         ))}
       </nav>
-      <main style={{ flex: 1, margin: '8px 8px 8px 0', padding: '24px 32px', borderRadius: 'var(--r-panel)', background: 'var(--panel)', boxShadow: 'inset 0 0 0 .5px var(--hairline)', overflow: 'auto' }}>
-        <div style={{ maxWidth: 640, margin: '0 auto', display: 'grid', gap: 2 }}>
+      <main style={{ flex: '3 1 420px', minWidth: 0, margin: 8, padding: 'clamp(12px, 4%, 32px)', borderRadius: 'var(--r-panel)', background: 'var(--panel)', boxShadow: 'inset 0 0 0 .5px var(--hairline)', overflow: 'auto' }}>
+        <div style={{ maxWidth: 640, margin: '0 auto', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2 }}>
           <RunStep status="done" title="Read issue" detail="MKT-1 Send Q1 launch email" duration="0.4s" />
           <RunStep status="done" title="Query customers" detail="248 active customers" duration="1.2s">
             <CodeBlock language="sql" copyable={false} code={"select email, first_name\nfrom customers\nwhere plan = 'active';"} />
@@ -70,7 +71,7 @@ export const Playground = { render: () => <Run /> }
 
 export const SessionItem = {
   render: args => (
-    <div style={{ width: 280, padding: 8, background: 'var(--shell)' }}><WorkSessionItem {...args} /></div>
+    <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}><WorkSessionItem {...args} /></div>
   ),
 }
 

@@ -1,0 +1,17 @@
+import { useState } from 'react'
+import { App } from '../App.jsx'
+import { reset, startFresh, update } from '../lib/store.js'
+import { navigate } from '../lib/router.js'
+
+// The real app, rendered from the design system. Each story opens one route with demo data.
+function Page({ path, fresh, signedOut }) {
+  useState(() => {
+    reset()
+    if (fresh) startFresh({ name: 'Linh Tran', workspace: 'Tran Advisory', email: 'linh@tranadvisory.vn' })
+    update(s => ({ session: { ...s.session, signedIn: !signedOut } }))
+    navigate(path, { replace: true })
+  })
+  return <App />
+}
+
+export const page = (path, opts = {}) => ({ render: () => <Page path={path} {...opts} /> })

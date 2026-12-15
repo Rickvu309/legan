@@ -1,0 +1,206 @@
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { page } from './StoryPage.jsx'
+
+export default {
+  title: 'Pages/Workflows',
+  tags: ['!autodocs'],
+  parameters: { layout: 'fullscreen' },
+}
+
+export const SelectIssues = {
+  ...page('/issues'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const boxes = await c.findAllByRole('checkbox', { name: /^Select [A-Z]+-\d+$/ })
+    boxes[0].focus()
+    await userEvent.keyboard(' ')
+    await expect(boxes[0]).toBeChecked()
+    const keyboardState = await userEvent.keyboard('{Shift>}')
+    await userEvent.click(boxes[2], { keyboardState })
+    await userEvent.keyboard('{/Shift}', { keyboardState })
+    await expect(boxes[1]).toBeChecked()
+    await waitFor(() => expect(c.getByText('3 selected')).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await expect(c.queryByRole('toolbar', { name: 'Bulk actions' })).toBeNull()
+    await expect(boxes[0]).not.toBeChecked()
+  },
+}
+
+export const CreateTeam = {
+  ...page('/teams'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Create team' }))
+    const d = within(await screen.findByRole('dialog', { name: 'New team' }))
+    const name = d.getByRole('textbox', { name: 'Team name' })
+    const key = d.getByRole('textbox', { name: 'Identifier' })
+    const submit = d.getByRole('button', { name: 'Create team' })
+    await expect(name).toHaveFocus()
+    await userEvent.click(submit)
+    await expect(name).toHaveAccessibleDescription('Name your team')
+    await expect(key).toHaveAccessibleDescription('2 to 5 letters or numbers')
+    await userEvent.type(name, 'Research')
+    await expect(key).toHaveValue('RES')
+    await userEvent.click(submit)
+    await expect(screen.queryByRole('dialog', { name: 'New team' })).toBeNull()
+    await expect(await c.findByRole('row', { name: /Research RES/ })).toBeVisible()
+  },
+}
+
+export const EditProfile = {
+  ...page('/settings/account'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const name = await c.findByRole('textbox', { name: 'Full name' })
+    const before = name.value
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Cancel this{Escape}')
+    await expect(name).toHaveValue(before)
+    await expect(name).not.toHaveFocus()
+    await userEvent.clear(name)
+    await userEvent.type(name, '  Linh Tran  {Enter}')
+    await expect(name).toHaveValue('Linh Tran')
+    await expect(name).not.toHaveFocus()
+  },
+}
+
+export const ChangeTheme = {
+  ...page('/settings/preferences'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const root = canvasElement.ownerDocument.documentElement
+    const initial = root.dataset.theme
+    const trigger = await c.findByRole('button', { name: 'Interface theme: System' })
+    const choose = async name => {
+      await userEvent.click(trigger)
+      await userEvent.click(await screen.findByRole('menuitemradio', { name }))
+      await expect(trigger).toHaveAccessibleName('Interface theme: ' + name)
+    }
+    await choose('Dark')
+    await expect(root).toHaveAttribute('data-theme', 'dark')
+    await choose('Light')
+    await expect(root).toHaveAttribute('data-theme', 'light')
+    await choose('System')
+    await expect(root).toHaveAttribute('data-theme', initial)
+  },
+}
+
+export const ScheduleIssue = {
+  ...page('/issues'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const due = () => {
+      const issue = c.getByRole('checkbox', { name: 'Select MKT-1' }).closest('[role=listitem]')
+      return within(issue).getByRole('button', { name: /^Due date/ })
+    }
+    await userEvent.click(due())
+    const calendar = within(await screen.findByRole('dialog', { name: 'Due date' }))
+    await userEvent.click(calendar.getByRole('button', { name: 'January 18, 2027' }))
+    await expect(due()).toHaveAccessibleName('Due date Jan 15')
+    await userEvent.click(calendar.getByRole('button', { name: 'Set date' }))
+    await expect(due()).toHaveAccessibleName('Due date Jan 18')
+    await waitFor(() => expect(due()).toHaveFocus())
+  },
+}
+
+export const FilterIssues = {
+  ...page('/issues'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const trigger = await c.findByRole('button', { name: 'Filter' })
+    const email = () => c.queryByRole('checkbox', { name: 'Select MKT-1' })
+    await userEvent.click(trigger)
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Add filter…' }), 'labels{Enter}')
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Email' }))
+    await expect(trigger).toHaveFocus()
+    const label = within(c.getByRole('group', { name: 'Labels filter' }))
+    await expect(email()).toBeInTheDocument()
+    await userEvent.click(label.getByRole('button', { name: 'is' }))
+    await waitFor(() => expect(label.getByRole('button', { name: 'is not' })).toBeVisible())
+    await waitFor(() => expect(email()).toBeNull())
+    await userEvent.click(c.getByRole('button', { name: 'Add filter' }))
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Filter…' }), 'labels{Enter}')
+    await expect(await screen.findByRole('menuitemcheckbox', { name: 'Email' })).toBeChecked()
+    await userEvent.keyboard('{Escape}{Escape}')
+    await userEvent.click(c.getByRole('button', { name: 'Clear all' }))
+    await waitFor(() => expect(email()).toBeInTheDocument())
+    await userEvent.click(trigger)
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Add filter…' }), 'launch email{Enter}')
+    const text = c.getByRole('textbox', { name: 'Text contains' })
+    await expect(text).toHaveValue('launch email')
+    await userEvent.type(text, 'x')
+    await waitFor(() => expect(email()).toBeNull())
+    await userEvent.keyboard('{Escape}')
+    await expect(c.queryByRole('toolbar', { name: 'Filters' })).toBeNull()
+    await waitFor(() => expect(email()).toBeInTheDocument())
+  },
+}
+
+export const ProjectDates = {
+  ...page('/project/q1-launch'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const trigger = (await c.findAllByRole('button', { name: /^Target date/ }))[0]
+    const dialog = async () => within(await screen.findByRole('dialog', { name: 'Target date' }))
+    await expect(trigger).toHaveAccessibleName('Target date Jan 15')
+    await userEvent.click(trigger)
+    await userEvent.click((await dialog()).getByRole('button', { name: 'January 20, 2027' }))
+    await userEvent.keyboard('{Escape}')
+    await expect(trigger).toHaveAccessibleName('Target date Jan 15')
+    await expect(trigger).toHaveFocus()
+    await userEvent.click(trigger)
+    const calendar = await dialog()
+    await userEvent.click(calendar.getByRole('button', { name: 'January 22, 2027' }))
+    await userEvent.click(calendar.getByRole('button', { name: 'Set date' }))
+    for (const target of c.getAllByRole('button', { name: /^Target date/ })) {
+      await expect(target).toHaveAccessibleName('Target date Jan 22')
+    }
+  },
+}
+
+export const CreateLabel = {
+  ...page('/settings/labels'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'New label' }))
+    const form = within(await screen.findByRole('dialog', { name: 'New label' }))
+    const color = form.getByRole('textbox', { name: 'Color' })
+    await userEvent.type(form.getByRole('textbox', { name: 'Name' }), 'Customer request')
+    await userEvent.clear(color)
+    await userEvent.type(color, 'zzz')
+    await userEvent.click(form.getByRole('button', { name: 'Create label' }))
+    await expect(color).toHaveAccessibleDescription(/Enter a color like/)
+    const preset = form.getByRole('radio', { name: 'Rose' })
+    await userEvent.click(preset)
+    await expect(preset).toBeChecked()
+    await expect(color).toHaveValue(preset.getAttribute('aria-description'))
+    await userEvent.click(form.getByRole('button', { name: 'Create label' }))
+    await expect(screen.queryByRole('dialog', { name: 'New label' })).toBeNull()
+    await expect(await c.findByText('Customer request')).toBeVisible()
+  },
+}
+
+export const ManageLabelGroup = {
+  ...page('/settings/labels'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const dialog = async name => within(await screen.findByRole('dialog', { name }))
+    await userEvent.click(await c.findByRole('button', { name: 'New group' }))
+    const create = await dialog('New group')
+    await userEvent.type(create.getByRole('textbox', { name: /Group name/ }), 'Customer tags{Enter}')
+    const actions = await c.findByRole('button', { name: 'Actions for Customer tags' })
+    await userEvent.click(actions)
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Rename group' }))
+    const edit = await dialog('Rename group')
+    const input = edit.getByRole('textbox', { name: /Group name/ })
+    await expect(input).toHaveValue('Customer tags')
+    await userEvent.clear(input)
+    await userEvent.type(input, 'Operations{Enter}')
+    await expect(await c.findByRole('button', { name: 'Actions for Operations' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Audience' }))
+    const label = await dialog('Edit label')
+    await expect(label.getByRole('textbox', { name: /Name/ })).toHaveValue('Audience')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(c.getByRole('button', { name: 'Audience' })).toHaveFocus())
+  },
+}

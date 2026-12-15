@@ -1,10 +1,23 @@
-import { COLORS, ColorGroup, TypeScale, SpacingTable, Radii, Shadows, Easings, IconGrid } from '../docs/Specimens.jsx'
-
-const Box = ({ title, children }) => <div style={{ width: 880, background: 'var(--raised)', borderRadius: 10, boxShadow: 'inset 0 0 0 .7px var(--rule)', padding: 16, marginBottom: 12 }}>{title && <div style={{ fontSize: 12, color: 'var(--caption)', marginBottom: 12 }}>{title}</div>}{children}</div>
+import { expect, waitFor, within } from 'storybook/test'
+import { SPACING, spacingToken } from '../components/primitives/Stack/Stack.jsx'
+import { Specimen, SpacingScale, SpacingTable } from '../docs/Specimens.jsx'
 
 export default {
+  parameters: { layout: 'padded', docs: { description: { component: 'Stack and Inline use a four-pixel scale with half steps for tight spaces. Use shared dimensions to align toolbars and rows. Choose a row to copy its CSS variable.' } } },
   title: 'Foundations/Layout',
-  parameters: { docs: { description: { component: 'Learned from Linear: one shared 8px edge inside the panel, rows on a 44px rhythm.' } } },
 }
 
-export const Spacing = { render: () => <Box><SpacingTable /></Box> }
+export const Spacing = {
+  render: () => <Specimen title="Spacing scale"><SpacingScale /></Specimen>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const theme = getComputedStyle(canvasElement)
+    for (const step of SPACING) {
+      const token = spacingToken(step)
+      const value = theme.getPropertyValue(token).trim()
+      await expect(value).toBe(step * 4 + 'px')
+      await waitFor(() => expect(c.getByRole('button', { name: new RegExp('^Copy ' + token + '\\s') })).toHaveTextContent(value))
+    }
+  },
+}
+export const Dimensions = { render: () => <Specimen title="Component dimensions"><SpacingTable /></Specimen> }

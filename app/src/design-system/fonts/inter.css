@@ -1,0 +1,27 @@
+/* Inter 4.1 from https://rsms.me/inter/ under the SIL OFL. Let the system
+   emoji font draw U+2B1C (white large square) in both faces. */
+@font-face {
+  font-family: "Inter Variable";
+  src: url("./InterVariable.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0-2B1B, U+2B1D-10FFFF;
+}
+
+@font-face {
+  font-family: "Inter Variable";
+  src: url("./InterVariable-Italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0-2B1B, U+2B1D-10FFFF;
+}
+
+body {
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}

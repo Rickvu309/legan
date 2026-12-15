@@ -2,21 +2,21 @@ import { SidebarToggle } from '../Sidebar/Sidebar.jsx'
 import './Panel.css'
 
 // Main content card. `title` may be text or nodes (breadcrumbs); `actions` sit on the right of the header.
-export function Panel({ title, actions: right, toolbar, children, className = '', bodyClassName = '', style }) {
+export function Panel({ as: Tag = 'main', title, actions: right, toolbar, children, className = '', bodyClassName = '', bodyRef, style, ...props }) {
   return (
-    <main className={'panel ' + className} style={style}>
+    <Tag {...props} className={'panel ' + className} style={style}>
       {title !== undefined && (
         <header className="panel-head">
-          <SidebarToggle />
+          {Tag === 'main' && <SidebarToggle />}
           <div className="panel-title">{title}</div>
           <div className="spacer" />
           {right}
         </header>
       )}
-      {title === undefined && <div className="panel-float"><SidebarToggle /></div>}
+      {Tag === 'main' && title === undefined && <div className="panel-float"><SidebarToggle /></div>}
       {toolbar && <div className="panel-tools">{toolbar}</div>}
-      <div className={'panel-body ' + bodyClassName}>{children}</div>
-    </main>
+      <div ref={bodyRef} className={'panel-body ' + bodyClassName}>{children}</div>
+    </Tag>
   )
 }
 
@@ -25,9 +25,10 @@ export function Crumbs({ items, after }) {
   return (
     <div className="crumb">
       {items.map((it, i) => (
-        <span key={i} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {i > 0 && <span className="sep">›</span>}
-          {it.to ? <a href={'#' + it.to}>{it.label}</a> : <span>{it.label}</span>}
+        <span key={i} className="crumb-item">
+          {i > 0 && <span className="sep" aria-hidden="true">›</span>}
+          {it.to ? <a className="crumb-label" href={'#' + it.to}>{it.label}</a>
+            : <span className="crumb-label" aria-current={i === items.length - 1 ? 'page' : undefined}>{it.label}</span>}
         </span>
       ))}
       {after}

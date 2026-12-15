@@ -1,12 +1,12 @@
 /* Badge: a count or tier pill, or a bare unread dot. Tones tint the pill; the dot is solid. */
-.badge { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 9999px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; line-height: 1; }
-.badge.sm { height: 16px; min-width: 16px; padding: 0 5px; font-size: 11px; }
-.badge.md { height: 18px; min-width: 18px; padding: 0 6px; font-size: 12px; }
+.badge { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: var(--r-pill); font-weight: var(--weight-normal); white-space: nowrap; font-variant-numeric: tabular-nums; line-height: 1; }
+.badge.sm { height: 16px; min-width: 16px; padding: 0 5px; font-size: var(--text-2xs); }
+.badge.md { height: 18px; min-width: 18px; padding: 0 var(--space-1-5); font-size: var(--text-xs); }
 .badge.tone-neutral { color: var(--muted); background: var(--pressed); }
-.badge.tone-accent { color: var(--accent); background: var(--accent-tint); }
-.badge.tone-review { color: var(--raised); background: var(--review); }
-.badge.tone-pending { color: var(--heading); background: var(--pending); }
-.badge.tone-error { color: var(--raised); background: var(--error); }
+.badge.tone-accent { color: var(--accent-text); background: var(--accent-tint); }
+.badge.tone-review { color: var(--on-signal); background: var(--review); }
+.badge.tone-pending { color: var(--on-signal); background: var(--pending); }
+.badge.tone-error { color: var(--on-signal); background: var(--error); }
 .badge-dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px var(--shell); }
 .badge-dot.tone-neutral { background: var(--status); }
 .badge-dot.tone-review { background: var(--review); }

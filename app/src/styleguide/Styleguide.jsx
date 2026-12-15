@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  DesignSystemProvider, FormDialog, Frame, IssueRow, Panel, Sidebar, useDesignSystem, useHotkey,
   ActivityItem, ActivityTimeline, ApprovalCard, Avatar, AvatarStack, Badge, Banner, Board, BoardCard, BoardColumn, BoardHiddenRail,
-  Button, ButtonGroup, Callout, Checkbox, Chip, CodeBlock, Collapse, CommandMenu, Composer, ContextMenu, DataTable, DatePicker, Dialog,
+  Button, ButtonGroup, Callout, Checkbox, Chip, CodeBlock, ColorField, LABEL_COLORS, isHexColor, Collapse, CommandMenu, Composer, ContextMenu, DataTable, DatePicker,
   DiffView, DisplayPopover, Divider, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, Field, FilterBar, GroupHead, HealthBadge, HoverCard, Icon, IconButton,
   Inline, InlineCode, Input, Kbd, LabelChip, LeganLogo, MentionChip, Menu, MilestoneMarker, PrefixInput, PriorityIcon, ProgressRing, PropertyList,
   PropertyRow, PropertySection, RelationChip, ResourceLink, RunStep, SegmentedControl, Select, SelectionBar, SettingsCard, SettingsRow,
   SettingsSection, ShortcutSheet, Skeleton, SkeletonRow, Sparkline, Spinner, SplitButton, Stack, StatusIcon, Tabs, Text, Textarea, Timeline, TimelineBar, TimelineRow,
   Toggle, Tooltip, WorkSessionItem, WorkspaceAvatar, icons, openDialog, priorityLabel, statusLabel, toast, usePopover, STATUSES, PRIORITIES,
 } from '../design-system'
-import { COLORS, ColorGroup, TypeScale, SpacingTable, Radii, Shadows, Easings, IconGrid } from '../design-system/docs/Specimens.jsx'
+import { COLORS, ColorGroup, ContrastPicker, TypeScale, SpacingScale, SpacingTable, Radii, Shadows, Easings, DurationTokens, IconGrid } from '../design-system/docs/Specimens.jsx'
+import { Composition } from '../design-system/docs/Composition.jsx'
 import './styleguide.css'
 
 const SECTIONS = [
+  ['introduction', 'Introduction', [['composition', 'Atomic design']]],
   ['foundations', 'Foundations', [['color', 'Color'], ['type', 'Typography'], ['layout', 'Layout and spacing'], ['shape', 'Radius and elevation'], ['motion', 'Motion'], ['icons', 'Icons']]],
   ['components', 'Components', [['atoms', 'Atoms and primitives'], ['buttons', 'Buttons and groups'], ['fields', 'Fields, select and composer'], ['chips', 'Tabs, chips and badges'], ['identity', 'Avatars and mark'], ['status', 'Status, priority and health'], ['code', 'Code, mentions and links'], ['menus', 'Menus, filters and pickers'], ['dialogs', 'Dialogs, commands and bars'], ['lists', 'Lists, boards and tables'], ['work', 'Work, diff and timeline'], ['empty', 'Empty states and feedback']]],
   ['pages', 'Pages', [['pages', 'Real pages']]],
@@ -48,58 +51,114 @@ const Card = ({ title, children, className = '' }) => (
 function MenuDemo() {
   const p = usePopover()
   const [status, setStatus] = useState('todo')
+  const [priority, setPriority] = useState('none')
   const items = [
     { header: 'Status' },
     ...STATUSES.map(s => ({ id: s.id, label: s.label, iconNode: <StatusIcon status={s.id} />, checked: status === s.id, onSelect: () => setStatus(s.id) })),
     { separator: true },
-    { id: 'priority', label: 'Priority', icon: 'priorityHigh', submenu: PRIORITIES.map(x => ({ id: x.id, label: x.label, iconNode: <PriorityIcon priority={x.id} /> })) },
-    { id: 'copy', label: 'Copy link', icon: 'link', shortcut: '⌘ L' },
-    { id: 'delete', label: 'Delete', icon: 'trash', danger: true },
+    { id: 'priority', label: 'Priority', icon: 'priorityHigh', submenu: PRIORITIES.map(x => ({
+      id: x.id, label: x.label, iconNode: <PriorityIcon priority={x.id} />, checked: priority === x.id, onSelect: () => setPriority(x.id),
+    })) },
   ]
   return (
     <>
-      <Button ref={p.ref} aria-expanded={p.open} onClick={p.toggle}><StatusIcon status={status} />{statusLabel(status)}</Button>
+      <Button ref={p.ref} aria-expanded={p.open} onClick={p.toggle}><StatusIcon status={status} />{statusLabel(status)}<PriorityIcon priority={priority} /></Button>
       {p.open && <Menu anchor={p.anchor} onClose={p.close} items={items} search placeholder="Change status…" width={220} />}
     </>
   )
 }
 
+function NameDialog({ close, title, save }) {
+  const [name, setName] = useState('')
+  return (
+    <FormDialog title={title} onClose={close} width={440} submitLabel="Save" disabled={!name.trim()}
+      onSubmit={() => { save(name.trim()); close() }}>
+      <Field label="Name" required><Input autoFocus value={name} onChange={e => setName(e.target.value)} /></Field>
+    </FormDialog>
+  )
+}
+
 function ListDemo() {
   const [open, setOpen] = useState(true)
-  const rows = [['MKT-1', 'in-review', 'Draft the Q1 launch email', 0], ['MKT-92', 'in-progress', 'Confirm the 248 recipients', 1], ['MKT-93', 'todo', 'Get final approval', 1]]
+  const [rows, setRows] = useState([
+    { id: 'MKT-1', status: 'in-review', title: 'Draft the Q1 launch email', depth: 0 },
+    { id: 'MKT-92', status: 'in-progress', title: 'Confirm the 248 recipients', depth: 1 },
+    { id: 'MKT-93', status: 'todo', title: 'Get final approval', depth: 1 },
+  ])
+  const [selected, setSelected] = useState([])
+  const add = () => openDialog(close => <NameDialog close={close} title="Add sub-issue" save={title => {
+    setRows(old => [...old, { id: 'MKT-' + (91 + old.length), status: 'todo', title, depth: 1 }])
+    setOpen(true)
+  }} />)
   return (
     <div className="sg-list">
-      <GroupHead label="In Review" count={3} glyph={<StatusIcon status="in-review" />} open={open} onToggle={() => setOpen(o => !o)} onAdd={() => toast('Add issue')} addLabel="Add issue…" />
+      <GroupHead label="Launch" count={rows.length} open={open} onToggle={() => setOpen(o => !o)} onAdd={add} addLabel="Add sub-issue…" />
       <Collapse open={open}>
-        {rows.map(([id, st, title, depth], i) => (
-          <div key={id} className={'row sg-row' + (depth ? ' row-child' + (i === rows.length - 1 ? ' last' : '') : '')} style={depth ? { paddingLeft: 60, '--tree': '44px' } : undefined}>
-            <button className="list-cell list-priority halo sq" aria-label="Priority"><PriorityIcon priority="none" /></button>
-            <span className="id">{id}</span>
-            <button className="list-cell list-status halo" aria-label="Status"><StatusIcon status={st} /></button>
-            <span className="title">{title}</span>
-            <LabelChip id="email" />
-          </div>
+        {rows.map((row, i) => (
+          <IssueRow key={row.id} {...row} last={i === rows.length - 1} priority="none"
+            labels={[{ name: 'Email', color: 'var(--email)' }]}
+            selected={selected.includes(row.id)} selecting={!!selected.length}
+            onSelect={on => setSelected(ids => on ? [...ids, row.id] : ids.filter(id => id !== row.id))} />
         ))}
       </Collapse>
+      <SelectionBar inline count={selected.length} onClear={() => setSelected([])} actions={[
+        { id: 'finish', label: 'Mark done', icon: 'check', onClick: () => {
+          setRows(old => old.map(row => selected.includes(row.id) ? { ...row, status: 'done' } : row))
+          setSelected([])
+        } },
+      ]} />
     </div>
   )
 }
 
+function DisplayDemo() {
+  const [view, setView] = useState('list')
+  const [visible, setVisible] = useState({ ID: true, Labels: true, Project: false })
+  const [empty, setEmpty] = useState(false)
+  return <DisplayPopover inline view={view} onViewChange={setView}
+    properties={Object.keys(visible).map(key => ({ id: key, label: key, visible: visible[key] }))}
+    onToggleProperty={(key, show) => setVisible({ ...visible, [key]: show })}
+    toggles={[{ id: 'empty', label: 'Show empty groups', checked: empty }]}
+    onToggleOption={(_, checked) => setEmpty(checked)} />
+}
+
+function FilterDemo() {
+  const [filters, set] = useState([{ id: 'status', field: 'Status', operator: 'is', value: 'In Progress' }])
+  return <FilterBar filters={filters} availableFilters={[
+    { id: 'status', label: 'Status', icon: 'statusInProgress', defaultValue: 'In Progress' },
+    { id: 'priority', label: 'Priority', icon: 'priorityHigh', defaultValue: 'High' },
+  ].filter(item => !filters.some(f => f.field === item.label))}
+    onAdd={filter => set([...filters, filter])} onRemove={id => set(filters.filter(f => f.id !== id))}
+    onToggleOperator={(id, operator) => set(filters.map(f => f.id === id ? { ...f, operator } : f))}
+    onClear={() => set([])} />
+}
+
 export function Styleguide() {
-  const [current, setCurrent] = useState('color')
+  const [current, setCurrent] = useState('composition')
   const [tab, setTab] = useState('all')
   const [docView, setDocView] = useState('reading')
   const [toggle, setToggle] = useState(true)
   const [check, setCheck] = useState(true)
+  const [color, setColor] = useState(LABEL_COLORS[0])
   const [model, setModel] = useState('sonnet')
   const [cmdOpen, setCmdOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
-  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
+  const { theme: currentTheme } = useDesignSystem()
+  const [theme, setTheme] = useState(currentTheme)
+  const [favorite, setFavorite] = useState(false)
+  const [layout, setLayout] = useState('List')
+  const [date, setDate] = useState(null)
+  const [savedView, setSavedView] = useState('')
+  const [issue, setIssue] = useState('')
   const body = useRef(null)
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-  }, [theme])
+  const create = () => openDialog(close => <NameDialog close={close} title="New issue" save={setIssue} />)
+  const saveView = () => openDialog(close => <NameDialog close={close} title="Save view" save={setSavedView} />)
+  useHotkey('mod+k', () => setCmdOpen(true))
+  useHotkey('?', () => setShortcutsOpen(true))
+  useHotkey('c', create)
+  useHotkey('f', () => go('menus'))
+  useHotkey('g i', () => { location.href = '?in#/inbox' })
+  useHotkey('g w', () => { location.href = '?in#/workbench' })
 
   useEffect(() => {
     const els = [...body.current.querySelectorAll('.sg-section')]
@@ -112,9 +171,8 @@ export function Styleguide() {
   }, [])
   const go = id => body.current.querySelector('#sg-' + id)?.scrollIntoView({ block: 'start' })
 
-  return (
-    <div className="app sg">
-      <aside className="side sg-side" aria-label="Design system">
+  const sidebar = (
+      <Sidebar id="styleguide" className="sg-side" label="Design system">
         <div className="side-head"><LeganLogo size={18} /><span className="side-title">Legan design system</span></div>
         {SECTIONS.map(([gid, glabel, items]) => (
           <div key={gid}>
@@ -124,32 +182,31 @@ export function Styleguide() {
             ))}
           </div>
         ))}
-      </aside>
-      <main className="panel">
-        <header className="panel-head">
-          <div className="panel-title">Design system</div>
-          <div className="spacer" />
+      </Sidebar>
+  )
+  return (
+    <DesignSystemProvider theme={theme}>
+      <Frame className="sg" sidebar={sidebar}>
+        <Panel title="Design system" bodyClassName="sg-body" bodyRef={body} actions={<>
           <SegmentedControl label="Theme" options={[{ id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]} value={theme} onChange={setTheme} />
-          <a className="btn ghost md" href="?in#/issues"><Icon name="arrowRight" />Open the app</a>
-        </header>
-        <div className="panel-body sg-body" ref={body}>
-          <div className="sg-hero">
-            <h1>Legan</h1>
-            <p>A Linear skeleton with one jade accent, Inter only, at 1440 by 900. Every page in the app is built from the parts below, imported from <code>src/design-system</code>.</p>
-          </div>
+          <Button className="sg-open" kind="ghost" href="?in#/issues" aria-label="Open the app"><Icon name="arrowRight" /><span>Open the app</span></Button>
+        </>}>
+          <div className="sg-section sg-composition" id="sg-composition"><Composition local /></div>
 
           <Section id="color" title="Color" text="Neutral grays carry the product. Jade marks action and selection only. Click a swatch to copy its token.">
+            <Card title="Text contrast"><ContrastPicker /></Card>
             {COLORS.map(([group, tokens]) => (
               <Card key={group} title={group}><ColorGroup tokens={tokens} /></Card>
             ))}
           </Section>
 
-          <Section id="type" title="Typography" text="Inter 400, 500 and 600. Sentence case, short copy, no em dashes.">
+          <Section id="type" title="Typography" text="Text sizes and weights from the active theme. Choose a row to copy its size token.">
             <Card><TypeScale /></Card>
           </Section>
 
-          <Section id="layout" title="Layout and spacing" text="Learned from Linear: one shared edge inside the panel, rows on a 44px rhythm.">
-            <Card><SpacingTable /></Card>
+          <Section id="layout" title="Layout and spacing" text="Shared dimensions keep headers, toolbars and rows aligned.">
+            <Card title="Spacing scale"><SpacingScale /></Card>
+            <Card title="Component dimensions"><SpacingTable /></Card>
           </Section>
 
           <Section id="shape" title="Radius and elevation">
@@ -159,8 +216,9 @@ export function Styleguide() {
             </div>
           </Section>
 
-          <Section id="motion" title="Motion" text="Strong ease-out curves under 300ms. Keyboard actions never animate; exits are shorter than entrances. Click a track to play it.">
-            <Card><Easings /></Card>
+          <Section id="motion" title="Motion" text="Click a track to compare easing curves at a common speed.">
+            <Card title="Easing curves"><Easings /></Card>
+            <Card title="Durations"><DurationTokens /></Card>
           </Section>
 
           <Section id="icons" title="Icons" text={`${Object.keys(icons).length} icons traced from the screens. Click one to copy its name.`}>
@@ -170,28 +228,39 @@ export function Styleguide() {
           <Section id="atoms" title="Atoms and primitives" text="Foundational typography, 4px spacing layout primitives, dividers and loading indicators.">
             <div className="sg-grid">
               <Card title="Text scale"><Stack gap={2}>
-                <Text variant="heading">Heading text</Text>
-                <Text variant="body">Primary body copy at 13px with optical line height.</Text>
-                <Text variant="muted">Muted metadata and secondary helper copy.</Text>
-                <Inline gap={3}><Text variant="caption">Caption 12px</Text><Text variant="mono">MKT-92</Text><Text variant="body" tone="accent" weight="medium">Legan Green</Text></Inline>
+                <Text tone="heading" size="lg" weight="semibold">Heading text</Text>
+                <Text>Primary body copy at 13px with optical line height.</Text>
+                <Text tone="muted">Muted metadata and secondary helper copy.</Text>
+                <Inline gap={3}><Text tone="caption" size="xs">Caption 12px</Text><Text mono>MKT-92</Text><Text tone="accent" weight="medium">Legan Green</Text></Inline>
               </Stack></Card>
               <Card title="Stack, Inline, Divider and Spinner"><Stack gap={3}>
-                <Inline gap={2}><Badge tone="accent">Atom</Badge><Divider orientation="vertical" style={{ height: 14 }} /><Text variant="muted">Strict 4px grid</Text><Divider orientation="vertical" style={{ height: 14 }} /><Spinner size={14} label="Syncing" /><Text variant="caption">Syncing…</Text></Inline>
+                <Inline gap={2}><Badge tone="accent">Atom</Badge><Divider orientation="vertical" style={{ height: 14 }} /><Text tone="muted">Spacing scale</Text><Divider orientation="vertical" style={{ height: 14 }} /><Spinner size={14} label="Syncing" /><Text tone="caption" size="xs">Syncing…</Text></Inline>
                 <Divider label="or" />
                 <Inline gap={2}><Spinner size={12} /><Spinner size={14} tone="accent" /><Spinner size={18} tone="heading" /></Inline>
               </Stack></Card>
             </div>
           </Section>
 
-          <Section id="buttons" title="Buttons and groups" text="Pills at 28px. Press scales to .97; an open menu keeps its button in the hover state.">
+          <Section id="buttons" title="Buttons and groups" text="Pills at 28px. Press scales to .96. An open menu keeps its button highlighted.">
             <div className="sg-grid">
-              <Card title="Kinds"><div className="sg-row"><Button kind="primary">Create issue</Button><Button>Share</Button><Button kind="ghost" icon="plus">New issue</Button><Button kind="danger">Delete</Button><Button disabled>Disabled</Button></div></Card>
+              <Card title="Kinds">
+                <Inline wrap>
+                  <Button kind="primary" onClick={create}>Create issue</Button>
+                  <Button onClick={saveView}>Save view</Button>
+                  <Button kind="ghost" icon="plus" onClick={create}>New issue</Button>
+                  <Button kind="danger" disabled={!issue} onClick={() => setIssue('')}>Delete</Button>
+                  <Button disabled>Disabled</Button>
+                </Inline>
+                {issue && <Text>{issue}</Text>}
+              </Card>
               <Card title="Split button and groups"><div className="sg-row">
                 <SplitButton variant="primary" onClick={() => toast('Created')} menuItems={[{ id: 'open', label: 'Create and open', onSelect: () => toast('Created and opened') }, { id: 'more', label: 'Create more', onSelect: () => toast('Ready for next') }]}>Create issue</SplitButton>
-                <ButtonGroup ariaLabel="View controls"><Button>List</Button><Button>Board</Button><Button>Timeline</Button></ButtonGroup>
+                <ButtonGroup ariaLabel="View controls">{['List', 'Board', 'Timeline'].map(view => (
+                  <Button key={view} aria-pressed={layout === view} onClick={() => setLayout(view)}>{view}</Button>
+                ))}</ButtonGroup>
               </div></Card>
-              <Card title="Sizes and keys"><div className="sg-row"><Button kind="primary" size="sm">Small</Button><Button kind="primary" kbd="C">Create new issue</Button><Button size="lg" kind="secondary">Large</Button></div></Card>
-              <Card title="Icon buttons"><div className="sg-row"><IconButton icon="filter" label="Filter" keys="F" /><IconButton icon="display" label="Display" kind="secondary" /><IconButton icon="compose" label="New issue" keys="C" kind="tinted" /><IconButton icon="star" label="Favorite" pressed /></div></Card>
+              <Card title="Sizes and keys"><div className="sg-row"><Button kind="primary" size="sm" onClick={() => toast('Small button')}>Small</Button><Button kind="primary" onClick={create} kbd="C">Create new issue</Button><Button size="lg" kind="secondary" onClick={() => toast('Large button')}>Large</Button></div></Card>
+              <Card title="Icon buttons"><div className="sg-row"><IconButton icon="filter" label="Filter" keys="F" onClick={() => go('menus')} /><IconButton icon="display" label="Display" kind="secondary" onClick={() => go('menus')} /><IconButton icon="compose" label="New issue" keys="C" kind="tinted" onClick={create} /><IconButton icon="star" label="Favorite" pressed={favorite} onClick={() => setFavorite(!favorite)} /></div></Card>
             </div>
           </Section>
 
@@ -199,17 +268,20 @@ export function Styleguide() {
             <div className="sg-grid">
               <Card title="Inputs, Field and prefix fields"><Stack gap={3}>
                 <Field label="Issue title" description="Keep it short and actionable" required><Input placeholder="Draft Q1 launch email" /></Field>
-                <PrefixInput prefix="legan.app/" defaultValue="minhcorp" />
-                <PrefixInput icon="search" placeholder="Filter by name…" clearable />
+                <PrefixInput aria-label="Workspace URL" prefix="legan.app/" defaultValue="minhcorp" />
+                <PrefixInput aria-label="Filter by name" icon="search" placeholder="Filter by name…" clearable />
                 <Field label="Work email" error="Enter a valid email address"><Input invalid defaultValue="lan@" /></Field>
-                <Textarea rows={2} placeholder="Add a short description…" />
+                <Textarea aria-label="Description" rows={2} placeholder="Add a short description…" />
               </Stack></Card>
               <Card title="Select, toggle and checkbox"><div className="sg-stack">
-                <div className="sg-row"><Select value={model} onChange={setModel} options={[{ value: 'sonnet', label: 'Legan Fast' }, { value: 'opus', label: 'Legan Deep' }]} /><Toggle checked={toggle} onChange={setToggle} label="Notifications" /><Checkbox checked={check} onChange={setCheck} label="Select" /></div>
-                <span className="sg-note">Space toggles them; keyboard changes skip animation.</span>
+                <div className="sg-row"><Select ariaLabel="Model" value={model} onChange={setModel} options={[{ value: 'sonnet', label: 'Legan Fast' }, { value: 'opus', label: 'Legan Deep' }]} /><Toggle checked={toggle} onChange={setToggle} label="Notifications" /><Checkbox checked={check} onChange={setCheck} label="Select" /></div>
+                <span className="sg-note">Press Space to toggle the focused control.</span>
+                <Field label="Label color" error={isHexColor(color) ? undefined : 'Enter a six-digit hex color.'}>
+                  <ColorField value={color} onChange={setColor} preview={<Chip dot={isHexColor(color) ? color : 'var(--caption)'}>Email</Chip>} />
+                </Field>
               </div></Card>
             </div>
-            <Card title="Composer"><Composer variant="prompt" placeholder="What would you like to work on?" modes={[{ id: 'chat', label: 'Chat', icon: 'agent' }, { id: 'code', label: 'Work', icon: 'railWorkbench' }]} mode="chat" onSubmit={t => toast('Sent: ' + t)} /></Card>
+            <Card title="Composer"><Composer variant="prompt" placeholder="What would you like to work on?" modes={[{ id: 'chat', label: 'Chat', icon: 'agent' }, { id: 'code', label: 'Work', icon: 'railWorkbench' }]} onSubmit={t => toast('Sent ' + t)} /></Card>
           </Section>
 
           <Section id="chips" title="Tabs, chips and badges">
@@ -250,42 +322,39 @@ export function Styleguide() {
             <div className="sg-grid">
               <Card title="Menu, context menu and hover card"><div className="sg-row">
                 <MenuDemo />
-                <ContextMenu items={[{ id: 'copy', label: 'Copy link', icon: 'link', shortcut: '⌘ L', onSelect: () => toast('Copied') }, { id: 'del', label: 'Delete', icon: 'trash', danger: true }]}>
-                  <Button kind="secondary">Right-click me</Button>
+                <ContextMenu items={[{ id: 'save', label: 'Save view', icon: 'views', onSelect: saveView }, { id: 'new', label: 'New issue', icon: 'plus', onSelect: create }]}>
+                  <Button kind="secondary" onClick={saveView}>Right-click for actions</Button>
                 </ContextMenu>
-                <HoverCard content={<Stack gap={1}><Inline gap={2}><StatusIcon status="in-review" /><Text variant="mono">MKT-1</Text></Inline><Text variant="body" weight="medium">Draft the Q1 launch email</Text><Text variant="caption">Assigned to Lan Nguyen</Text></Stack>}>
+                <HoverCard content={<Stack gap={1}><Inline gap={2}><StatusIcon status="in-review" /><Text mono>MKT-1</Text></Inline><Text weight="medium">Draft the Q1 launch email</Text><Text tone="caption" size="xs">Assigned to Lan Nguyen</Text></Stack>}>
                   <Button kind="ghost">Hover for peek</Button>
                 </HoverCard>
               </div></Card>
-              <Card title="Filter bar"><FilterBar filters={[{ id: 'st:ip', field: 'Status', operator: 'is', value: 'In Progress' }]} availableFilters={[{ id: 'priority', label: 'Priority', icon: 'priorityHigh', defaultValue: 'High' }]} onAdd={() => toast('Filter added')} onRemove={() => toast('Filter removed')} onToggleOperator={() => toast('Operator toggled')} onClear={() => toast('Cleared')} /></Card>
-              <Card title="Date picker"><DatePicker inline value={null} onChange={() => toast('Date picked')} /></Card>
-              <Card title="Display popover"><DisplayPopover inline view="list" grouping="status" ordering="priority" properties={[{ id: 'id', label: 'ID', visible: true }, { id: 'labels', label: 'Labels', visible: true }, { id: 'project', label: 'Project', visible: false }]} toggles={[{ id: 'empty', label: 'Show empty groups', checked: false }]} onViewChange={() => {}} onToggleProperty={() => {}} onToggleOption={() => {}} /></Card>
+              <Card title="Filter bar"><FilterDemo /></Card>
+              <Card title="Date picker"><DatePicker inline value={date} onChange={setDate} /></Card>
+              <Card title="Display popover"><DisplayDemo /></Card>
             </div>
           </Section>
 
           <Section id="dialogs" title="Dialogs, commands and bars">
             <Card><div className="sg-stack">
               <div className="sg-row">
-                <Button onClick={() => openDialog(close => (
-                  <Dialog title="Save view" onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={() => { close(); toast('View saved') }}>Save</Button></>}>
-                    <div className="dialog-body"><input className="input" autoFocus placeholder="View name" /></div>
-                  </Dialog>
-                ))}>Open dialog</Button>
+                <Button onClick={saveView}>Open dialog</Button>
+                {savedView && <Text>Saved {savedView}</Text>}
                 <Button onClick={() => setCmdOpen(true)} kbd="⌘ K">Command menu</Button>
                 <Button onClick={() => setShortcutsOpen(true)} kbd="?">Shortcuts</Button>
-                <Button onClick={() => toast('MKT-94 created', { action: 'View', onAction: () => {} })}>Show toast</Button>
-                <Tooltip label="Tooltips wait 1s" keys="?"><button className="btn secondary md">Hover me</button></Tooltip>
+                <Button onClick={() => toast('MKT-1 selected', { action: 'View', onAction: () => go('lists') })}>Show toast</Button>
+                <Tooltip label="Tooltips wait 1s" keys="?"><Button onClick={() => setShortcutsOpen(true)}>Hover for shortcut</Button></Tooltip>
               </div>
-              <SelectionBar inline count={3} onClear={() => toast('Selection cleared')} actions={[{ id: 'status', label: 'Status', icon: 'issues', onClick: () => {} }, { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onClick: () => {} }]} />
+              <Button kind="ghost" onClick={() => go('lists')}>Select a row to try bulk actions</Button>
             </div></Card>
-            <CommandMenu open={cmdOpen} onClose={() => setCmdOpen(false)} items={[{ id: 'new', group: 'Issues', label: 'Create new issue…', icon: 'plus', shortcut: 'C', onSelect: () => { setCmdOpen(false); toast('New issue') } }, { id: 'proj', group: 'Projects', label: 'Create new project…', icon: 'projects', shortcut: 'N then P', onSelect: () => setCmdOpen(false) }]} />
+            <CommandMenu open={cmdOpen} onClose={() => setCmdOpen(false)} items={[{ id: 'new', group: 'Issues', label: 'Create new issue…', icon: 'plus', shortcut: 'C', onSelect: create }, { id: 'proj', group: 'Projects', label: 'Open projects', icon: 'projects', onSelect: () => { location.href = '?in#/projects' } }]} />
             <ShortcutSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} groups={[{ title: 'General', items: [{ label: 'Command menu', keys: '⌘ K' }, { label: 'New issue', keys: 'C' }] }, { title: 'Navigation', items: [{ label: 'Go to Inbox', keys: 'G then I' }, { label: 'Go to Work', keys: 'G then W' }] }]} />
           </Section>
 
           <Section id="lists" title="Lists, boards and tables" text="Group head 36px with a round add button 8px from its edge; rows 44px; sub-issues nest with a connector.">
             <Card className="flush"><ListDemo /></Card>
             <div className="sg-grid">
-              <Card title="Property list"><PropertyList><PropertySection title="Properties"><PropertyRow icon={<StatusIcon status="todo" />} label="Status" placeholder="Todo" onClick={() => {}} /><PropertyRow icon={<PriorityIcon priority="high" />} label="Priority" placeholder="High" onClick={() => {}} /></PropertySection></PropertyList></Card>
+              <Card title="Property list"><PropertyList><PropertySection title="Properties"><PropertyRow icon={<StatusIcon status="todo" />} label="Status" placeholder="Todo" /><PropertyRow icon={<PriorityIcon priority="high" />} label="Priority" placeholder="High" /></PropertySection></PropertyList></Card>
               <Card title="Settings card"><SettingsSection><SettingsCard><SettingsRow label="Workspace name" description="Shown across teams" control="Minh Corp" /><SettingsRow label="Announcements" locked /></SettingsCard></SettingsSection></Card>
             </div>
             <Card title="Activity timeline"><ActivityTimeline title="Activity"><ActivityItem actor="mv" actorName="Minh Vu" action="created this issue" time="2h ago" /><ActivityItem actor="ln" actorName="Lan Nguyen" action="commented" time="1h ago">Looks ready for final review.</ActivityItem></ActivityTimeline></Card>
@@ -308,7 +377,7 @@ export function Styleguide() {
               <Banner compact actionLabel="Show options" onAction={() => toast('Display options')}>1 issue hidden by display options</Banner>
               <Callout tone="accent" title="Linear source of truth">Legan uses Linear's layout, motion and interaction patterns with Legan logo, Work naming and Legan Green.</Callout>
               <Card title="Skeleton rows" className="flush"><SkeletonRow /><SkeletonRow /></Card>
-              <Card className="flush"><div style={{ height: 320 }}><EmptyState illustration="issues" variant="feature" title="Active issues" text="Active issues represent work that is currently in flight or should be worked on next."><Button kind="primary">Create new issue <EmptyChord keys={['C']} /></Button><Button>Documentation</Button></EmptyState></div></Card>
+              <Card className="flush"><div style={{ height: 320 }}><EmptyState illustration="issues" variant="feature" title="Active issues" text="Active issues represent work that is currently in flight or should be worked on next."><Button kind="primary" onClick={create}>Create new issue <EmptyChord keys={['C']} /></Button><Button onClick={() => go('composition')}>Documentation</Button></EmptyState></div></Card>
             </div>
           </Section>
 
@@ -317,8 +386,8 @@ export function Styleguide() {
               <a key={name} className="sg-page" href={href}><b>{name}</b><small>{note}</small><Icon name="arrowRight" /></a>
             ))}</div>
           </Section>
-        </div>
-      </main>
-    </div>
+        </Panel>
+      </Frame>
+    </DesignSystemProvider>
   )
 }

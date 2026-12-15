@@ -1,7 +1,7 @@
 /* Text atom: strict typography scale + semantic color roles */
-.txt { font-family: var(--font-sans); line-height: var(--leading-normal); }
+:where(.txt) { font-family: var(--font-sans); line-height: var(--leading-normal); }
 .txt-2xs { font-size: var(--text-2xs); line-height: 1.25; }
-.txt-xs { font-size: var(--text-xs); line-height: 1.35; }
+.txt-xs { font-size: var(--text-xs); line-height: 1.4; }
 .txt-sm { font-size: var(--text-sm); line-height: 1.4; }
 .txt-md { font-size: var(--text-md); line-height: 1.45; }
 .txt-lg { font-size: var(--text-lg); line-height: 1.35; }
@@ -18,8 +18,8 @@
 .txt-body { color: var(--body); }
 .txt-muted { color: var(--muted); }
 .txt-caption { color: var(--caption); }
-.txt-accent { color: var(--accent); }
-.txt-error { color: var(--error); }
+.txt-accent { color: var(--accent-text); }
+.txt-error { color: var(--error-text); }
 .txt-inherit { color: inherit; }
 
 .txt-mono { font-family: var(--font-mono); }

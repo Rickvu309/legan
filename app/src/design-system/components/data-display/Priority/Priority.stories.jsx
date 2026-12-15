@@ -4,7 +4,8 @@ const List = ({ children }) => <div style={{ display: 'flex', flexDirection: 'co
 const Item = ({ children, label }) => <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>{children}{label}</div>
 
 export default {
-  title: 'Components/Data display/Priority',
+  title: 'Atoms/Data display/Priority icon',
+  id: 'components-data-display-priority',
   component: PriorityIcon,
   args: { priority: 'high' },
   argTypes: { priority: { control: 'select', options: PRIORITIES.map(p => p.id) } },

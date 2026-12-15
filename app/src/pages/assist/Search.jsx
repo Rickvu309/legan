@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, EmptyState, Icon, IconButton, StatusIcon, Menu, usePopover } from '../../design-system'
+import { Collection, Kbd, Input, Button, EmptyState, Icon, IconButton, StatusIcon, Menu, usePopover } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
 import { GROUPS, TYPES, group, highlightParts, searchAll } from './match.js'
@@ -69,19 +69,23 @@ export function Search({ query }) {
   const teams = state.teams
   let n = -1
   return (
-    <main className="panel as-search">
-      <header className="panel-head as-s-head">
+    <Collection className="as-search" label="Search in" tabs={TYPES} value={type} onChange={id => set(q, id)}
+      resultsRef={list} title={<>
         <Icon name="asSearch12" />
-        <input ref={input} value={q} placeholder="Search issues, projects, and documents…" aria-label="Search" onChange={e => set(e.target.value)} onKeyDown={onKey} />
+        <Input bare ref={input} value={q} placeholder="Search issues, projects, and documents…" aria-label="Search" onChange={e => set(e.target.value)} onKeyDown={onKey} />
         {q && <button className="as-esc" aria-label="Clear search" onClick={close}>⎋</button>}
-      </header>
-      <div className="as-s-tabs">
-        {TYPES.map(t => <button key={t.id} role="tab" className="tab" aria-selected={type === t.id} onClick={() => { set(q, t.id); input.current?.focus() }}>{t.label}</button>)}
-        <span className="spacer" />
+      </>}
+      tools={<>
         {q && flat.length > 0 && <span className="as-count">{flat.length} {flat.length === 1 ? 'result' : 'results'}</span>}
         <IconButton ref={filterMenu.ref} icon="filter" kind="secondary" label="Filter" pressed={filterMenu.open || view.team !== 'all'} onClick={filterMenu.toggle} />
         <IconButton ref={displayMenu.ref} icon="display" kind="secondary" label="Display" pressed={displayMenu.open} onClick={displayMenu.toggle} />
-      </div>
+      </>}
+      footer={q && (
+        <footer className="as-s-foot">
+          {flat.length > 0 && <><Kbd>↑</Kbd><Kbd>↓</Kbd><span>to move</span><Kbd>↵</Kbd><span>to open</span></>}
+          <Kbd>⎋</Kbd><span>to close</span>
+        </footer>
+      )}>
       {filterMenu.open && (
         <Menu anchor={filterMenu.anchor} onClose={filterMenu.close} align="end" width={216}
           items={[{ header: 'Team' }, { id: 'all', label: 'All teams', checked: view.team === 'all', onSelect: () => update({ searchView: { ...view, team: 'all' } }) },
@@ -94,7 +98,7 @@ export function Search({ query }) {
             { id: 'done', label: 'Show completed issues', checked: view.done, keepOpen: true, onSelect: () => update({ searchView: { ...view, done: !view.done } }) }]} />
       )}
 
-      <div className="as-s-body" ref={list}>
+      <div className="as-s-body">
         {!q && (
           <EmptyState illustration={<SearchArt />} title="Search" text="Find issues, projects, initiatives, documents, and reviews"
             after={recents.length > 0 && (
@@ -123,20 +127,14 @@ export function Search({ query }) {
                     {item.code && <span className="as-s-id">{item.code}</span>}
                     <span className="as-s-title"><Hl text={item.title} q={q} /></span>
                   </span>
-                  <span className="as-s-meta">{item.meta.map((m, k) => <span key={k}>{k > 0 && <i>·</i>}{m}</span>)}</span>
-                  {sel && <span className="as-s-open">Open<kbd>↵</kbd></span>}
+                  <span className="as-s-meta">{item.meta.map((m, k) => <span key={k}>{m}</span>)}</span>
+                  {sel && <span className="as-s-open">Open<Kbd>↵</Kbd></span>}
                 </div>
               )
             })}
           </section>
         ))}
       </div>
-      {q && (
-        <footer className="as-s-foot">
-          {flat.length > 0 && <><kbd>↑</kbd><kbd>↓</kbd><span>to move</span><kbd>↵</kbd><span>to open</span></>}
-          <kbd>⎋</kbd><span>to close</span>
-        </footer>
-      )}
-    </main>
+    </Collection>
   )
 }

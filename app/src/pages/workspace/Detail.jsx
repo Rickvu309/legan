@@ -1,13 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Avatar, AvatarStack, Button, EmptyState, Icon, IconButton, PropertyList, PropertyRow, ProgressRing, ResourceLink, SegmentedControl, StatusIcon, Tabs, Menu, toast, usePopover, Panel, Crumbs } from '../../design-system'
+import { copyWithToast, PRIORITIES, HealthBadge, Textarea, Input, Avatar, AvatarStack, Button, EmptyState, Icon, IconButton, PropertyList, PropertyRow, ProgressRing, ResourceLink, SegmentedControl, StatusIcon, Tabs, Menu, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { patch, update, uid, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
-import { HEALTH, Health, INITIATIVE_STATUS, PRIORITY_ICON, PRIORITY_LABEL, PROJECT_STATUS, DateButton, InfoButton, PickButton, Ring, TODAY_SHORT, copyText, dayOf, dv, longDate, pctOf, personItems } from './common.jsx'
+import { HEALTH, Health, INITIATIVE_STATUS, PRIORITY_ICON, PRIORITY_LABEL, PROJECT_STATUS, DateButton, InfoButton, PickButton, Ring, TODAY_SHORT, dayOf, dv, longDate, pctOf, personItems } from './common.jsx'
 import { UpdatesTab, addActivity } from './Updates.jsx'
 import { sumCounts } from './Initiatives.jsx'
 
-const PRIORITIES = ['none', 'urgent', 'high', 'medium', 'low']
 
 function Prop({ label, children, items, width = 220, date, onDate, search, placeholder, disabled }) {
   return (
@@ -26,7 +25,7 @@ function ProgressCard({ c, label }) {
   const a = total ? ((c.done + c.active) / total) * 100 : 0
   return (
     <div className="ws-progress">
-      <div className="ws-sidehead">Progress · {total} {total === 1 ? 'issue' : 'issues'}</div>
+      <div className="ws-sidehead">Progress for {total} {total === 1 ? 'issue' : 'issues'}</div>
       <div className="ws-stats" role="group" aria-label={label}>
         <div className="wx-c1"><span><i className="wx-dot wx-done" />Completed</span><b>{c.done}</b></div>
         <div className="wx-c2" style={{ left: `max(${d}%, 84px)` }}><span><i className="wx-dot wx-prog" />In progress</span><b>{c.active}</b></div>
@@ -56,7 +55,8 @@ function LatestCard({ u, onOpen }) {
   const people = useStore(s => s.people)
   const who = people.find(p => p.id === u.who)
   return (
-    <button className="ws-latest" onClick={onOpen} aria-label="Open updates">
+    <button className="ws-latest" onClick={onOpen}>
+      <span className="sr-only">Open updates </span>
       <header><Avatar person={who} id={u.who} size={20} /><b>{who?.name}</b><span>{u.date}</span><span className="wx-hl"><Health value={u.health} gap={8} /></span></header>
       <div className="wx-body">{u.lines.map((l, i) => <p key={i}>{l}</p>)}</div>
     </button>
@@ -69,7 +69,7 @@ function MoreMenu({ onDelete, label, link }) {
     <>
       <IconButton ref={p.ref} icon="more" label="More" pressed={p.open} onClick={p.toggle} />
       {p.open && <Menu anchor={p.anchor} onClose={p.close} width={208} align="end" items={[
-        { id: 'copy', label: 'Copy link', onSelect: () => copyText(link) },
+        { id: 'copy', label: 'Copy link', onSelect: () => copyWithToast(link, 'Link copied') },
         { separator: true },
         { id: 'del', label: label, danger: true, onSelect: onDelete },
       ]} />}
@@ -78,8 +78,17 @@ function MoreMenu({ onDelete, label, link }) {
 }
 
 function Editable({ value, onChange, className, placeholder, multiline, label, required }) {
-  const common = { className, placeholder, 'aria-label': label, value, onChange: e => onChange(e.target.value), onBlur: required ? () => { if (!value.trim()) onChange('Untitled') } : undefined }
-  return multiline ? <textarea {...common} rows={2} /> : <input {...common} />
+  return (
+    <Textarea bare autoSize rows={1} className={className} placeholder={placeholder} aria-label={label} value={value}
+      onChange={e => onChange(multiline ? e.target.value : e.target.value.replace(/\n/g, ' '))}
+      onKeyDown={e => {
+        if (!multiline && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+          e.preventDefault()
+          e.currentTarget.blur()
+        }
+      }}
+      onBlur={() => { if (required && !value.trim()) onChange('Untitled') }} />
+  )
 }
 
 /* ---------- initiative ---------- */
@@ -121,7 +130,7 @@ function InitiativeBody({ ini, projects, people, updates, tab }) {
       <div className="wx-head"><span>Name</span><span>Health</span><span>Lead</span><span>Target</span><span>Progress</span></div>
       {ps.map(p => (
         <a key={p.id} className="wx-r" href={'#/project/' + p.id}>
-          <span className="wx-nm"><Icon name="project" />{p.name}</span><span><Health value={p.health} gap={8} /></span><span className="wx-ow"><Avatar id={p.lead} size={18} /></span>
+          <span className="wx-nm"><Icon name="project" /><span>{p.name}</span></span><span><Health value={p.health} gap={8} /></span><span className="wx-ow"><Avatar id={p.lead} size={18} /></span>
           <span className="wx-m">{p.target}</span><span className="wx-m wx-pr"><Ring pct={pctOf(p.counts)} />{pctOf(p.counts)}%</span>
         </a>
       ))}
@@ -131,26 +140,26 @@ function InitiativeBody({ ini, projects, people, updates, tab }) {
   const toolbar = <Tabs tabs={tabs} value={tab} onChange={go} />
 
   return (
-    <Panel title={<Crumbs items={[{ label: 'Initiatives', to: '/initiatives' }, { label: ini.name }]} />} actions={actionsRight} toolbar={toolbar}>
+    <Panel className="ws-detail-panel" title={<Crumbs items={[{ label: 'Initiatives', to: '/initiatives' }, { label: ini.name }]} />} actions={actionsRight} toolbar={toolbar}>
       {tab === 'updates' ? <UpdatesTab key={ini.id} kind="initiative" target={ini.id} record={ini} /> : tab === 'projects' ? (
         <div className="ws-wide"><h3 className="ws-h3">Projects <span>{ps.length}</span></h3>{projectsTable}</div>
       ) : (
         <div className="ws-detail">
           <div className="ws-main">
             <div className="ws-dtile"><Icon name="initiative14" /></div>
-            <Editable className="ws-dtitle" value={ini.name} label="Name" required placeholder="Initiative name" onChange={v => set({ name: v })} />
-            <Editable className="ws-dsummary" value={ini.summary || ''} label="Summary" placeholder="Add a short summary…" onChange={v => set({ summary: v })} />
+            <Editable className="ws-dtitle type-title" value={ini.name} label="Name" required placeholder="Initiative name" onChange={v => set({ name: v })} />
+            <Editable className="ws-dsummary type-reading" value={ini.summary || ''} label="Summary" placeholder="Add a short summary…" onChange={v => set({ summary: v })} />
             {latest && <><h3 className="ws-h3">Latest update</h3><LatestCard u={latest} onOpen={() => go('updates')} /></>}
             {!latest && <button className="ws-postfirst" onClick={() => go('updates')}>Post the first update</button>}
             <h3 className="ws-h3">Projects <span>{ps.length}</span></h3>
             {projectsTable}
             <h3 className="ws-h3">Description</h3>
-            <Editable className="ws-ddesc" multiline value={ini.description || ''} label="Description" placeholder="Add a description…" onChange={v => set({ description: v })} />
+            <Editable className="ws-ddesc type-reading" multiline value={ini.description || ''} label="Description" placeholder="Add a description…" onChange={v => set({ description: v })} />
           </div>
           <aside className="ws-side">
             <div className="ws-sidehead">Properties</div>
             <Prop label="Status" width={200} items={INITIATIVE_STATUS.map(s => ({ id: s.id, label: s.label, icon: s.icon, checked: ini.status === s.id, onSelect: () => set({ status: s.id }, `${who} changed status to ${s.label}`) }))}><Icon name={st.icon} />{st.label}</Prop>
-            <Prop label="Health" width={200} items={HEALTH.map(h => ({ id: h.id, label: h.id, iconNode: <i className="ws-dot" style={{ background: h.color }} />, checked: ini.health === h.id, onSelect: () => set({ health: h.id }, `${who} changed health to ${h.id}`) }))}><Health value={ini.health} gap={9} size={9} /></Prop>
+            <Prop label="Health" width={200} items={HEALTH.map(h => ({ id: h.id, label: h.id, iconNode: <HealthBadge health={h.health} dotSize={8} showLabel={false} />, checked: ini.health === h.id, onSelect: () => set({ health: h.id }, `${who} changed health to ${h.id}`) }))}><Health value={ini.health} gap={9} size={9} /></Prop>
             <Prop label="Owner" width={240} items={personItems(people, ini.owner, id => set({ owner: id }, `${who} changed the owner to ${people.find(p => p.id === id).first}`))}><Avatar person={owner} size={16} />{owner?.name}</Prop>
             <Prop label="Target" date={{ value: ini.target }} onDate={v => set({ target: v }, v ? `${who} set the target to ${v}` : `${who} cleared the target`)}><Icon name="calendar" />{ini.target ? longDate(ini.target) : 'No date'}</Prop>
             <Prop label="Projects" items={[{ id: 'go', label: 'View projects', onSelect: () => go('projects') }]} width={180}><Icon name="project" />{ps.length}</Prop>
@@ -246,7 +255,7 @@ function MilestonesCard({ p, adding, setAdding }) {
       {adding && (
         <div className="ws-mrow wx-adding">
           <span className="ws-mtoggle"><Diamond /></span>
-          <input autoFocus className="ws-mname" placeholder="Milestone name" value={name} aria-label="Milestone name" onChange={e => setName(e.target.value)}
+          <Input bare autoFocus className="ws-mname" placeholder="Milestone name" value={name} aria-label="Milestone name" onChange={e => setName(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') add(); if (e.key === 'Escape') { e.stopPropagation(); setAdding(false); setName('') } }} />
           <DateButton className="ws-mdate" value={date} onChange={setDate} label="Milestone date">{date || 'Date'}</DateButton>
           <Button size="sm" kind="primary" onClick={add}>Add</Button>
@@ -373,7 +382,7 @@ function ProjectBody({ p, tab }) {
   }
 
   const statusItems = PROJECT_STATUS.map(s => ({ id: s.id, label: s.label, icon: s.icon, checked: p.status === s.id, onSelect: () => set({ status: s.id }, `${who} changed status to ${s.label}`) }))
-  const priorityItems = PRIORITIES.map(k => ({ id: k, label: PRIORITY_LABEL[k], icon: PRIORITY_ICON[k], checked: p.priority === k, onSelect: () => set({ priority: k }, `${who} changed priority to ${PRIORITY_LABEL[k]}`) }))
+  const priorityItems = PRIORITIES.map(({ id: k, label, icon }) => ({ id: k, label, icon, checked: p.priority === k, onSelect: () => set({ priority: k }, `${who} changed priority to ${PRIORITY_LABEL[k]}`) }))
   const leadItems = personItems(people, p.lead, id => set({ lead: id, members: [...new Set([id, ...(p.members || [])])] }, `${who} changed the lead to ${people.find(x => x.id === id).first}`),
     [{ id: 'nolead', label: 'No lead', icon: 'person', checked: !p.lead, onSelect: () => set({ lead: null }, `${who} removed the lead`) }])
   const memberItems = people.map(x => ({ id: x.id, label: x.name, iconNode: <Avatar person={x} size={16} />, checked: members.some(m => m.id === x.id), keepOpen: true, disabled: x.id === p.lead, onSelect: () => set({ members: members.some(m => m.id === x.id) ? members.filter(m => m.id !== x.id).map(m => m.id) : [...members.map(m => m.id), x.id] }) }))
@@ -403,7 +412,7 @@ function ProjectBody({ p, tab }) {
   )
   const actionsRight = (
     <>
-      <IconButton icon="link" label="Copy project link" onClick={() => copyText(link)} />
+      <IconButton icon="link" label="Copy project link" onClick={() => copyWithToast(link, 'Link copied')} />
       <IconButton icon="bell" label={p.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'}
         onClick={() => { patch('projects', p.id, { unsubscribed: !p.unsubscribed }); toast(p.unsubscribed ? 'Subscribed' : 'Unsubscribed') }} />
     </>
@@ -421,7 +430,7 @@ function ProjectBody({ p, tab }) {
   )
 
   return (
-    <Panel title={title} actions={actionsRight} toolbar={toolbar}>
+    <Panel className="ws-detail-panel" title={title} actions={actionsRight} toolbar={toolbar}>
       {tab === 'activity' ? (
         <div className="ws-pact">
           <UpdatesTab key={p.id} kind="project" target={p.id} record={p} />
@@ -445,8 +454,8 @@ function ProjectBody({ p, tab }) {
         <div className={'ws-pdetail' + (inspector ? '' : ' wx-full')}>
           <div className="ws-pmain">
             <div className="ws-ptile2"><Icon name="project" /></div>
-            <Editable className="ws-ptitle" value={p.name} label="Name" required placeholder="Project name" onChange={v => set({ name: v })} />
-            <Editable className="ws-psub" value={p.summary || ''} label="Summary" placeholder="Add a short summary…" onChange={v => set({ summary: v })} />
+            <Editable className="ws-ptitle type-title" value={p.name} label="Name" required placeholder="Project name" onChange={v => set({ name: v })} />
+            <Editable className="ws-psub type-reading" value={p.summary || ''} label="Summary" placeholder="Add a short summary…" onChange={v => set({ summary: v })} />
             <div className="ws-pills">
               <PickButton className="ws-pill" width={200} items={statusItems} label="Status"><Icon name={st.icon} className="ws-sticon" />{st.label}</PickButton>
               <PickButton className="ws-pill" width={200} items={priorityItems} label="Priority"><Icon name={PRIORITY_ICON[p.priority] || 'priorityNone'} />{PRIORITY_LABEL[p.priority] || 'No priority'}</PickButton>
@@ -487,7 +496,7 @@ function ProjectBody({ p, tab }) {
 
             <section className="ws-psec">
               <div className="ws-psec-head"><span className="ws-psec-title wx-static">Description</span></div>
-              <Editable className="ws-pdesc2" multiline value={p.description || ''} label="Description" placeholder="Add description…" onChange={v => set({ description: v })} />
+              <Editable className="ws-pdesc2 type-reading" multiline value={p.description || ''} label="Description" placeholder="Add description…" onChange={v => set({ description: v })} />
             </section>
 
             <button type="button" className="ws-addmilestone" onClick={() => { setInspector(true); setAddingMs(true) }}><Icon name="plus" />Milestone</button>

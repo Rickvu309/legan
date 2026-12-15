@@ -1,5 +1,6 @@
 import { Icon } from '../../icons/Icon.jsx'
 import { Avatar, usePerson } from '../../components/data-display/Avatar/Avatar.jsx'
+import { Text } from '../../components/primitives/Text/Text.jsx'
 import './ActivityTimeline.css'
 
 // An issue's Activity: a heading with optional actions on the right (Unsubscribe, subscribers), then timeline items.
@@ -8,7 +9,7 @@ export function ActivityTimeline({ title = 'Activity', actions, children, footer
   return (
     <section className={'actfeed ' + className} aria-label={title}>
       <header className="actfeed-head">
-        <h2 className="actfeed-title">{title}</h2>
+        <Text as="h2" variant="section" tone="heading" className="actfeed-title">{title}</Text>
         <span className="spacer" />
         {actions && <div className="actfeed-actions">{actions}</div>}
       </header>
@@ -18,7 +19,7 @@ export function ActivityTimeline({ title = 'Activity', actions, children, footer
   )
 }
 
-// One timeline entry. Without children it is a compact event ("Lan Nguyen changed status · 2h ago");
+// One timeline entry. Without children it is a compact event ("Lan Nguyen changed status, 2h ago");
 // with children it is a comment card: header, body (paragraphs, lists, code, quotes) and optional reactions.
 // actor: a person id or 'legan'; actorName overrides the shown name; icon replaces the avatar for system events.
 export function ActivityItem({ actor, actorName, icon, action, time, children, reactions, actions, className = '' }) {
@@ -29,13 +30,13 @@ export function ActivityItem({ actor, actorName, icon, action, time, children, r
     : actor && <span className="actfeed-glyph"><Avatar id={actor} size={children ? 20 : 16} /></span>
   if (children == null) {
     return (
-      <li className={'actfeed-event ' + className}>
+      <Text as="li" variant="caption" tone="muted" className={'actfeed-event ' + className}>
         {lead}
         <span className="actfeed-text">
           {name && <span className="actfeed-actor">{name}</span>}{action && <> {action}</>}
-          {time && <><span className="actfeed-dot" aria-hidden="true">·</span><time className="actfeed-time">{time}</time></>}
+          {time && <time className="actfeed-time">{time}</time>}
         </span>
-      </li>
+      </Text>
     )
   }
   return (

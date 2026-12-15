@@ -1,0 +1,89 @@
+import { contrastRatio, MIN_TEXT_CONTRAST, textSurfaces } from '../src/design-system/tokens/contrast.js'
+
+const names = /var\(\s*(--[a-z0-9-]+)\s*(?=[,)])/gi
+const declarations = /(--[a-z0-9-]+)\s*:\s*([^;}]+)/gi
+const withoutComments = s => s.replace(/\/\*[\s\S]*?\*\//g, comment => comment.replace(/[^\n]/g, ' '))
+
+export function inspectTokens(file, source) {
+  const css = file.endsWith('.css')
+  const text = css ? withoutComments(source) : source
+  const defined = []
+  if (css) {
+    for (const m of text.matchAll(declarations)) defined.push(m[1])
+  } else if (file.endsWith('.js') || file.endsWith('.jsx')) {
+    for (const m of text.matchAll(/['"](--[a-z0-9-]+)['"]\s*:|\.setProperty\(\s*['"](--[a-z0-9-]+)['"]\s*,/gi)) defined.push(m[1] || m[2])
+  }
+  const used = []
+  text.split('\n').forEach((line, i) => {
+    for (const m of line.matchAll(names)) used.push({ name: m[1], file, line: i + 1 })
+  })
+  return { defined, used }
+}
+
+// tokens.css only contains flat declarations. Scales and dimensions are shared,
+// while each color-scheme block must supply the same set of semantic roles.
+export function readThemes(css) {
+  const roles = { light: new Map(), dark: new Map() }
+  const shared = new Map()
+  const problems = []
+  for (const [, block] of withoutComments(css).matchAll(/\{([^{}]*)\}/g)) {
+    const scheme = block.match(/\bcolor-scheme:\s*(light|dark)\b/)?.[1]
+    const target = roles[scheme] || shared
+    for (const [, token, value] of block.matchAll(declarations)) {
+      if (target.has(token)) problems.push(`Duplicate ${token} in ${scheme || 'shared tokens'}`)
+      target.set(token, value.trim())
+    }
+  }
+  return { roles, shared, problems }
+}
+
+export function checkThemes(css) {
+  const { roles, shared, problems } = readThemes(css)
+  const keys = new Set([...roles.light.keys(), ...roles.dark.keys()])
+  for (const [theme, values] of Object.entries(roles)) {
+    if (!values.size) problems.push('No role declarations for ' + theme)
+    for (const name of keys) if (!values.has(name)) problems.push(`Missing ${name} in ${theme} theme`)
+    const tokens = new Map([...shared, ...values])
+    const seen = new Set()
+    function resolve(name, path) {
+      if (path.includes(name)) {
+        problems.push(`Circular reference in ${theme}: ${[...path, name].join(' → ')}`)
+        return
+      }
+      if (seen.has(name)) return
+      seen.add(name)
+      for (const match of tokens.get(name)?.matchAll(names) || []) {
+        if (!tokens.has(match[1])) problems.push(`${name} refers to unknown ${match[1]} in ${theme}`)
+        else resolve(match[1], [...path, name])
+      }
+    }
+    for (const name of tokens.keys()) resolve(name, [])
+  }
+  return { problems, roleCount: keys.size }
+}
+
+export function checkContrast(css, pairs = textSurfaces) {
+  const { roles, shared } = readThemes(css)
+  const problems = []
+  let count = 0
+  for (const [theme, values] of Object.entries(roles)) {
+    const tokens = new Map([...shared, ...values])
+    function color(name, seen = new Set()) {
+      if (seen.has(name)) return
+      seen.add(name)
+      const value = tokens.get(name)
+      const alias = value?.match(/^var\(\s*(--[\w-]+)\s*\)$/)
+      return alias ? color(alias[1], seen) : value
+    }
+    for (const [foreground, surfaces] of Object.entries(pairs)) {
+      for (const background of surfaces) {
+        const ratio = contrastRatio(color(foreground), color(background))
+        const pair = `${theme} ${foreground} on ${background}`
+        if (ratio == null) problems.push(`${pair} needs two opaque, six-digit color values`)
+        else if (ratio < MIN_TEXT_CONTRAST) problems.push(`${pair} has ${ratio.toFixed(3)}:1 contrast, below ${MIN_TEXT_CONTRAST}:1`)
+        count++
+      }
+    }
+  }
+  return { count, problems }
+}

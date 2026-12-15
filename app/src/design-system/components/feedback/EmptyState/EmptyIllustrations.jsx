@@ -7,7 +7,8 @@ import './EmptyState.css'
 const s = n => `empty-illus-s${n}`
 const k = n => `empty-illus-k${n}`
 const F = 'empty-illus-f'
-const line = { strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }
+// every drawing ships at a different scale (views 0.7x, inbox 1.25x); a non-scaling stroke keeps all lines at 1.5px on screen
+const line = { strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', vectorEffect: 'non-scaling-stroke' }
 
 // one status disc: a short cylinder with an inner ring, from Linear's "No issues" drawing; the glyph is in absolute coordinates
 const Disc = ({ x, y, tone, glyph }) => (

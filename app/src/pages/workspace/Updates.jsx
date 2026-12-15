@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Avatar, Button, Icon, Menu, toast, usePopover } from '../../design-system'
+import { HealthBadge, Avatar, Button, Icon, Menu, toast, usePopover } from '../../design-system'
 import { patch, uid, update, useStore } from '../../lib/store.js'
 import { HEALTH, Health, PickButton, TODAY_SHORT, nowTime } from './common.jsx'
 
@@ -111,7 +111,7 @@ function AddLink({ target, kind, links, onAdd }) {
 
 function HealthPill({ value, onChange }) {
   return (
-    <PickButton className="ws-hpill" width={160} items={HEALTH.map(h => ({ id: h.id, label: h.id, iconNode: <i className="ws-dot" style={{ background: h.color }} />, checked: value === h.id, onSelect: () => onChange(h.id) }))} align="end" label="Health">
+    <PickButton className="ws-hpill" width={160} items={HEALTH.map(h => ({ id: h.id, label: h.id, iconNode: <HealthBadge health={h.health} dotSize={8} showLabel={false} />, checked: value === h.id, onSelect: () => onChange(h.id) }))} align="end" label="Health">
       <Health value={value} gap={6} /><Icon name="caretDown" />
     </PickButton>
   )

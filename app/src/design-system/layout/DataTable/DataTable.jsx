@@ -1,54 +1,91 @@
+import { isSurfaceClick } from '../../foundations/interaction.js'
 import { Icon } from '../../icons/Icon.jsx'
+import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
+import { ContextMenu } from '../../overlays/ContextMenu/ContextMenu.jsx'
+import { GroupHead } from '../List/GroupHead.jsx'
 import './DataTable.css'
 
-// A borderless table of 44px rows (Projects, Documents). Sorting is controlled: the parent passes sorted rows and `sort`,
-// and gets onSort({ key, dir }) when a sortable header is clicked (a new column starts ascending, the same one flips).
-// columns: [{ key, label, width, align: 'left' | 'right', sortable, render: (row, index) => node }]
-export function DataTable({ columns, rows, rowKey = 'id', sort, onSort, onRowClick, selectedIds, empty = 'No results', className = '' }) {
+// Native tables and expandable CSS grids share the same sorting behavior.
+export function ColumnHeader({ as: Tag = 'th', columnKey, sort, onSort, children, className = '' }) {
+  const active = sort?.key === columnKey
+  const ascending = active && sort.dir === 'asc'
+  const direction = active ? (ascending ? 'ascending' : 'descending') : undefined
+  return (
+    <Tag scope={Tag === 'th' ? 'col' : undefined} role={Tag === 'th' ? undefined : 'columnheader'}
+      className={'dtable-th ' + className} aria-sort={direction}>
+      {onSort
+        ? <button type="button" className={'dtable-sort' + (active ? ' active' : '')}
+            onClick={() => onSort({ key: columnKey, dir: ascending ? 'desc' : 'asc' })}>
+            <span>{children}</span>
+            <Icon name="caretDown" className="dtable-dir" style={ascending ? { transform: 'rotate(180deg)' } : undefined} />
+          </button>
+        : <span className="dtable-label">{children}</span>}
+    </Tag>
+  )
+}
+
+// Sorting and grouping stay controlled. Only the page knows how records should be
+// ordered, which groups are open, and which actions the current user can perform.
+export function DataTable({
+  label, columns, rows = [], groups, rowKey = 'id', sort, onSort, onRowClick, rowActions,
+  selectedIds, empty = 'No results', className = '', minWidth, stackOnNarrow = false, showActions = false,
+}) {
   const selected = selectedIds instanceof Set ? selectedIds : new Set(selectedIds || [])
   const keyOf = (row, i) => typeof rowKey === 'function' ? rowKey(row, i) : row[rowKey] ?? i
-  const nextSort = key => ({ key, dir: sort?.key === key && sort.dir === 'asc' ? 'desc' : 'asc' })
+  const sections = (groups || [{ id: 'all', rows }]).filter(group => group.rows.length || group.keepEmpty)
+  const renderRow = (row, i) => {
+    const key = keyOf(row, i)
+    const isSelected = selected.has(key)
+    const props = {
+      className: 'dtable-row' + (isSelected ? ' selected' : '') + (onRowClick ? ' interactive' : ''),
+      'data-selected': isSelected || undefined,
+      tabIndex: onRowClick || rowActions ? 0 : undefined,
+      onClick: event => {
+        if (isSurfaceClick(event)) onRowClick?.(row, event)
+      },
+      onKeyDown: event => {
+        if (event.target === event.currentTarget && event.key === 'Enter') onRowClick?.(row, event)
+      },
+    }
+    const cells = (openMenu, open) => columns.map((c, index) => (
+      <td key={c.key} data-label={stackOnNarrow && typeof c.label === 'string' ? c.label : undefined} className={'dtable-td' + (c.align === 'right' ? ' right' : '')}>
+        {c.render ? c.render(row, i) : row[c.key]}
+        {openMenu && index === columns.length - 1 && (
+          <IconButton className="dtable-more" size="sm" icon="more" label={'More for ' + (row.name || key)}
+            aria-haspopup="menu" aria-expanded={open} onClick={openMenu} />
+        )}
+      </td>
+    ))
+    return rowActions
+      ? <ContextMenu key={key} as="tr" {...props} items={() => rowActions(row)}>{cells}</ContextMenu>
+      : <tr key={key} {...props}>{cells()}</tr>
+  }
+
   return (
-    <div className={'dtable ' + className}>
-      <table className="dtable-table">
-        <colgroup>{columns.map(c => <col key={c.key} style={c.width != null ? { width: c.width } : undefined} />)}</colgroup>
+    <div className={['dtable', stackOnNarrow && 'stackable', showActions && 'show-actions', className].filter(Boolean).join(' ')}>
+      <table className="dtable-table" aria-label={label} style={{ '--table-min': typeof minWidth === 'number' ? minWidth + 'px' : minWidth }}>
+        <colgroup>{columns.map(c => <col key={c.key} style={{ width: c.width }} />)}</colgroup>
         <thead>
           <tr>
-            {columns.map(c => {
-              const active = sort?.key === c.key
-              const ariaSort = active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : c.sortable ? 'none' : undefined
-              return (
-                <th key={c.key} scope="col" className={'dtable-th' + (c.align === 'right' ? ' right' : '')} aria-sort={ariaSort}>
-                  {c.sortable
-                    ? <button type="button" className={'dtable-sort' + (active ? ' active' : '')} onClick={() => onSort?.(nextSort(c.key))}>
-                        <span>{c.label}</span>
-                        <Icon name="caretDown" className="dtable-dir" style={active && sort.dir === 'asc' ? { transform: 'rotate(180deg)' } : undefined} />
-                      </button>
-                    : <span className="dtable-label">{c.label}</span>}
-                </th>
-              )
-            })}
+            {columns.map(c => (
+              <ColumnHeader key={c.key} columnKey={c.key} sort={sort} onSort={c.sortable ? onSort : undefined}
+                className={c.align === 'right' ? 'right' : ''}>{c.label}</ColumnHeader>
+            ))}
           </tr>
         </thead>
-        <tbody>
-          {rows.length === 0 && (
-            <tr className="dtable-empty"><td colSpan={columns.length}>{empty}</td></tr>
-          )}
-          {rows.map((row, i) => {
-            const k = keyOf(row, i)
-            const isSel = selected.has(k)
-            return (
-              <tr key={k} className={'dtable-row' + (isSel ? ' selected' : '') + (onRowClick ? ' interactive' : '')} data-selected={isSel || undefined}
-                {...(onRowClick ? { tabIndex: 0, onClick: e => onRowClick(row, e), onKeyDown: e => { if (e.target === e.currentTarget && e.key === 'Enter') onRowClick(row, e) } } : {})}>
-                {columns.map(c => (
-                  <td key={c.key} className={'dtable-td' + (c.align === 'right' ? ' right' : '')}>
-                    {c.render ? c.render(row, i) : row[c.key]}
-                  </td>
-                ))}
-              </tr>
-            )
-          })}
-        </tbody>
+        {sections.length === 0 && (
+          <tbody><tr className="dtable-empty"><td colSpan={columns.length}>{empty}</td></tr></tbody>
+        )}
+        {sections.map(({ id, rows: items, ...head }) => (
+          <tbody key={id} aria-label={typeof head.label === 'string' ? head.label : undefined}>
+            {head.label != null && (
+              <tr><th scope="rowgroup" colSpan={columns.length} className="dtable-group">
+                <GroupHead count={items.length} {...head} />
+              </th></tr>
+            )}
+            {head.open !== false && items.map(renderRow)}
+          </tbody>
+        ))}
       </table>
     </div>
   )

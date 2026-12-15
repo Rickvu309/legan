@@ -12,7 +12,7 @@ const file = resolve(process.argv[2] || 'dist/index.html')
 const session = 'legan-check-ui'
 const ROUTES = [
   '/issues', '/team/mkt/issues', '/team/mkt/issues?view=board', '/issue/MKT-1', '/documents', '/document/q1-brief', '/document/q1-brief?view=layout', '/library', '/workspace',
-  '/projects', '/project/q1-launch', '/initiatives', '/views', '/automations', '/members', '/teams', '/team/mkt',
+  '/projects', '/project/q1-launch', '/initiatives', '/initiative/q1-growth', '/views', '/automations', '/members', '/teams', '/team/mkt',
   '/inbox', '/workbench', '/reviews', '/search?q=launch', '/settings', '/settings/account', '/settings/labels', '/settings/members',
   '/design-system',
 ]
@@ -48,8 +48,13 @@ async function createCdpDriver() {
   await new Promise((ok, no) => { ws.addEventListener('open', ok, { once: true }); ws.addEventListener('error', no, { once: true }) })
   let seq = 0
   const pending = new Map()
+  let exception
   ws.addEventListener('message', ev => {
     const m = JSON.parse(ev.data)
+    if (m.method === 'Runtime.exceptionThrown') {
+      const details = m.params.exceptionDetails
+      exception = details.exception?.description || details.text
+    }
     if (m.id && pending.has(m.id)) {
       const p = pending.get(m.id); pending.delete(m.id)
       m.error ? p.no(new Error(m.error.message)) : p.ok(m.result)
@@ -60,7 +65,19 @@ async function createCdpDriver() {
   await send('Runtime.enable')
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
   return {
-    async open(url) { await send('Page.navigate', { url }); await new Promise(r => setTimeout(r, 700)) },
+    async resize(width, height) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    },
+    async open(url) {
+      exception = null
+      await send('Page.navigate', { url })
+      await new Promise(r => setTimeout(r, 700))
+      const route = new URL(url).hash
+      if (exception) throw new Error(route + ' failed to render. ' + exception)
+      if (!await this.eval("document.querySelector('#root')?.childElementCount")) {
+        throw new Error(route + ' left the application empty')
+      }
+    },
     async eval(expression) {
       const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
@@ -96,11 +113,18 @@ const probe = `(() => {
   const extra = new CSSStyleSheet()
   extra.insertRule('*, *::before, *::after { transition: none !important; animation: none !important; }')
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, extra]
-  // insert each copy right after its original so later rules (selected, current) still win as they do on real hover
-  for (const r of rules) {
+  // Insert the copy next to the original. A marker in the same rule lets the
+  // browser apply media and container conditions before we measure a target.
+  const markers = new Map()
+  for (const [index, r] of rules.entries()) {
     const host = r.parentRule || r.parentStyleSheet
     const i = [...host.cssRules].indexOf(r)
-    try { host.insertRule(r.cssText.replaceAll(':hover', '.__h'), i + 1) } catch {}
+    try {
+      const marker = '--probe-hover-' + index
+      host.insertRule(r.cssText.replaceAll(':hover', '.__h'), i + 1)
+      host.cssRules[i + 1].style.setProperty(marker, '1')
+      markers.set(r, marker)
+    } catch {}
   }
   for (const r of rules) for (const part of r.selectorText.split(',')) {
     if (!part.includes(':hover')) continue
@@ -109,7 +133,13 @@ const probe = `(() => {
     let hosts; try { hosts = [...document.querySelectorAll(subject)].filter(visible).slice(0, 3) } catch { continue }
     for (const h of hosts) {
       const chain = []; for (let n = h; n && n.nodeType === 1; n = n.parentElement) chain.push(n)
-      let targets; try { chain.forEach(n => n.classList.add('__h')); targets = [...document.querySelectorAll(target)].filter(t => t === h || h.contains(t)) } catch { targets = [] }
+      let targets
+      try {
+        chain.forEach(n => n.classList.add('__h'))
+        const marker = markers.get(r)
+        targets = [...document.querySelectorAll(target)].filter(t =>
+          (t === h || h.contains(t)) && (!marker || getComputedStyle(t).getPropertyValue(marker) === '1'))
+      } catch { targets = [] }
       chain.forEach(n => n.classList.remove('__h'))
       for (const t of targets) {
         const before = surface(t)
@@ -167,17 +197,18 @@ const probe = `(() => {
 
 const browser = await createCdpDriver()
 const found = new Map()
+async function inspectRoute(route, width) {
+  await browser.open(`file://${file}?in#${route}`)
+  for (const v of JSON.parse(await browser.eval(probe))) {
+    const key = v.check + ' ' + (v.rule || v.el) + ' ' + v.el
+    if (EXCEPTIONS.some(x => x.check === v.check && key.includes(x.match) && x.expires >= new Date().toISOString().slice(0, 10))) continue
+    if (!found.has(key)) found.set(key, { ...v, route: route + ' at ' + width + 'px' })
+  }
+}
+
 let documentCheck
 try {
-  for (const route of ROUTES) {
-    await browser.open(`file://${file}?in#${route}`)
-    const res = await browser.eval(probe)
-    for (const v of JSON.parse(res)) {
-      const key = v.check + ' ' + (v.rule || v.el) + ' ' + v.el
-      if (EXCEPTIONS.some(x => x.check === v.check && key.includes(x.match) && x.expires >= new Date().toISOString().slice(0, 10))) continue
-      if (!found.has(key)) found.set(key, { ...v, route })
-    }
-  }
+  for (const route of ROUTES) await inspectRoute(route, 1440)
   // Cover the debounce boundary and page splits with a temporary edit in this browser session.
   await browser.open(`file://${file}?in#/document/q1-brief`)
   documentCheck = await browser.eval(`(async () => {
@@ -203,6 +234,53 @@ try {
     if (!document.querySelector('.ws-editor') || copy() !== text) return 'Reading lost the most recent edit'
     return 'ok'
   })()`)
+
+  // A mobile editor can still hide controls inside a horizontally scrolling panel.
+  await browser.resize(390, 844)
+  for (const route of ['/issue/MKT-1', '/document/q1-brief', '/project/q1-launch', '/initiative/q1-growth']) {
+    await inspectRoute(route, 390)
+    const problems = await browser.eval(`(async () => {
+      const issues = []
+      const panel = document.querySelector('.panel-body')
+      const title = panel?.querySelector('textarea.type-title')
+      if (!panel || !title) return ['editor missing']
+      // Type through the native setter, so React also processes the wrapped line.
+      const sample = 'Thiết kế giao diện cho dự án mới. Review the launch plan and confirm the delivery date'
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(title, sample)
+      title.dispatchEvent(new InputEvent('input', { bubbles: true }))
+      await document.fonts.ready
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+      if (title.value !== sample || title.clientHeight < 2 * parseFloat(getComputedStyle(title).lineHeight)) issues.push('title failed to wrap')
+      if (panel.scrollWidth > panel.clientWidth + 1) issues.push('editor needs horizontal scrolling')
+      if (title.clientWidth < panel.clientWidth * .7) issues.push('title squeezed to ' + title.clientWidth + 'px')
+      for (const field of panel.querySelectorAll('textarea.type-title, textarea.type-reading')) {
+        if (field.scrollWidth > field.clientWidth + 1 || field.scrollHeight > field.clientHeight + 1) issues.push('clipped ' + field.getAttribute('aria-label'))
+      }
+      for (const action of document.querySelectorAll('.panel-head button, .panel-tools button, .iss-tools button')) {
+        const rect = action.getBoundingClientRect()
+        if (rect.width && (rect.left < 0 || rect.right > innerWidth)) issues.push('unreachable ' + action.getAttribute('aria-label'))
+      }
+      return issues
+    })()`)
+    if (problems.length) throw new Error(route + ' at 390px. ' + problems.join(', '))
+  }
+  for (const route of ['/settings/account', '/settings/labels', '/settings/teams', '/settings/members', '/settings/templates', '/members', '/teams', '/views', '/automations']) {
+    await inspectRoute(route, 390)
+    const problems = await browser.eval(`(() => {
+      const issues = []
+      const visible = document.querySelectorAll('.s-head-actions button, .s-fieldbox input, .dtable .dtable-more, .dtable-sort')
+      const table = document.querySelector('.dtable-table')
+      if (location.hash.endsWith('/account') ? !document.querySelector('.s-fieldbox input') : !table) issues.push('missing form or table')
+      if (table && table.scrollWidth > table.parentElement.clientWidth + 1) issues.push('table overflows its container')
+      for (const control of visible) {
+        const rect = control.getBoundingClientRect()
+        if (!rect.width || rect.left < -1 || rect.right > innerWidth + 1)
+          issues.push('unreachable ' + (control.getAttribute('aria-label') || control.textContent))
+      }
+      return issues
+    })()`)
+    if (problems.length) throw new Error(route + ' at 390px. ' + problems.join(', '))
+  }
 } finally {
   await browser.close()
 }

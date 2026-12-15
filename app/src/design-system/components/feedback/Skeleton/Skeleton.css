@@ -1,16 +1,19 @@
 /* Skeleton: translucent placeholders, so they read on Panel, Shell and Raised alike, pulsing gently. */
 @keyframes skel-pulse { 50% { opacity: .5; } }
 .skel { display: block; flex: none; max-width: 100%; background: var(--hover-control); animation: skel-pulse 1.6s var(--ease-in-out) infinite; }
-.skel-line { height: 8px; border-radius: 9999px; width: 100%; }
+.skel-line { height: 8px; border-radius: var(--r-pill); width: 100%; }
 .skel-circle { border-radius: 50%; }
 .skel-rect { height: 40px; width: 100%; border-radius: var(--r-item); }
 
-.skel-row { display: flex; align-items: center; gap: 10px; height: 44px; margin: 0 8px; padding: 0 20px 0 36px; border-radius: 8px; }
+.skel-row { container: skeleton-row / inline-size; display: flex; align-items: center; gap: var(--space-2-5); height: 44px; margin: 0 var(--space-2); padding: 0 var(--space-5) 0 var(--space-9); border-radius: var(--r-item); }
 .skel-row .skel-row-title { flex: 0 1 auto; }
-.skel-row-trail { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+@container skeleton-row (max-width: 360px) {
+  .skel-row > .skel:first-child, .skel-row-trail .skel:not(.skel-circle) { display: none; }
+}
+.skel-row-trail { display: flex; align-items: center; gap: var(--space-2-5); margin-left: auto; }
 
-.skel-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
-.skel-card-line { display: flex; align-items: center; gap: 8px; }
+.skel-card { display: flex; flex-direction: column; gap: var(--space-2-5); padding: var(--space-3); border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
+.skel-card-line { display: flex; align-items: center; gap: var(--space-2); }
 .skel-card-spacer { flex: 1; }
 
 /* stagger so a list of placeholders doesn't blink in unison */

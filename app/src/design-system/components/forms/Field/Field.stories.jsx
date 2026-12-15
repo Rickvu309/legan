@@ -1,29 +1,66 @@
-import { expect, within } from 'storybook/test'
+import { useState } from 'react'
+import { expect, userEvent, within } from 'storybook/test'
 import { Field } from './Field.jsx'
-import { Input } from '../Input/Input.jsx'
+import { Input, Textarea } from '../Input/Input.jsx'
+import { PrefixInput } from '../PrefixInput/PrefixInput.jsx'
 import { Stack } from '../../primitives/Stack/Stack.jsx'
 
 export default {
-  title: 'Components/Forms/Field',
+  title: 'Molecules/Forms/Field',
+  id: 'components-forms-field',
   component: Field,
+  args: { label: 'Workspace name', description: 'Shown in the sidebar and email headers.', required: true, error: '' },
+  argTypes: {
+    label: { description: 'Visible label for the single control.' },
+    description: { description: 'Hint announced with the field.' },
+    required: { description: 'Marks both the label and the control as required.' },
+    error: { description: 'Replaces the hint and marks the control invalid.' },
+    htmlFor: { description: 'Optional id. A child with its own id takes precedence.' },
+  },
+  decorators: [Story => <div style={{ width: 'min(320px, 85vw)' }}><Story /></div>],
+  render: args => <Field {...args}><Input defaultValue="Minh Corp" /></Field>,
 }
 
-export const Playground = {
+export const Playground = {}
+export const Invalid = { args: { label: 'Work email', error: 'Enter a valid email address.' },
+  render: args => <Field {...args}><Input type="email" defaultValue="lan@" /></Field> }
+export const RelatedControls = {
   render: () => (
-    <div style={{ width: 320 }}>
-      <Stack gap={4}>
-        <Field label="Workspace name" description="Shown in the sidebar and email headers." required>
-          <Input defaultValue="Minh Corp" />
-        </Field>
-        <Field label="Work email" error="Enter a valid email address.">
-          <Input invalid defaultValue="lan@" />
-        </Field>
-      </Stack>
-    </div>
+    <Stack gap={4}>
+      <Field label="Workspace URL" description="Use lowercase letters and numbers.">
+        <PrefixInput prefix="legan.app/" defaultValue="minh" />
+      </Field>
+      <Field label="About"><Textarea bordered rows={3} placeholder="Describe your workspace" /></Field>
+    </Stack>
   ),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(c.getByLabelText(/Workspace name/)).toHaveValue('Minh Corp')
-    await expect(c.getByRole('alert')).toHaveTextContent('Enter a valid email address.')
+    await userEvent.click(c.getByText('Workspace URL'))
+    await expect(c.getByRole('textbox', { name: 'Workspace URL' })).toHaveFocus()
+    await expect(c.getByRole('textbox', { name: 'About' })).not.toHaveAttribute('aria-describedby')
+  },
+}
+export const Validation = {
+  render: function Example() {
+    const [name, setName] = useState('Launch')
+    return <>
+      <span id="workspace-help">Visible to your team.</span>
+      <Field label="Name" required description="Use a short name." error={!name && 'Enter a name.'}>
+        <Input id="workspace-name" aria-describedby="workspace-help" value={name} onChange={e => setName(e.target.value)} />
+      </Field>
+    </>
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const input = c.getByLabelText(/Name/)
+    await expect(input).toBeRequired()
+    await expect(input).toHaveAccessibleDescription('Visible to your team. Use a short name.')
+    await userEvent.clear(input)
+    await expect(input).toBeInvalid()
+    await expect(c.getByRole('alert')).toHaveTextContent('Enter a name.')
+    await expect(input).toHaveAccessibleDescription('Visible to your team. Enter a name.')
+    await userEvent.type(input, 'Marketing')
+    await expect(input).toBeValid()
+    await expect(c.queryByRole('alert')).toBeNull()
   },
 }
