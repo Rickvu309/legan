@@ -1,8 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Collapse, Sidebar, Icon, IconButton, Frame, LeganLogo, Menu, usePopover, useHotkey } from '../design-system'
+import { Collapse, Sidebar, Icon, IconButton, Frame, LeganLogo, Menu, Text, usePopover, useHotkey } from '../design-system'
 import { navigate, useRoute } from '../lib/router.js'
 import { useStore, update } from '../lib/store.js'
 import { actions } from './actions.js'
+import { featurePages, SIDEBAR_ITEMS } from './sidebarItems.js'
+
+const workspaceItems = SIDEBAR_ITEMS.filter(item => item.key !== 'documents')
+const itemsByKey = new Map(SIDEBAR_ITEMS.map(item => [item.key, item]))
 
 const RAIL = [
   { id: 'home', icon: 'railHome', label: 'Home', to: '/issues', keys: 'G H' },
@@ -55,14 +59,23 @@ export function HomeSidebar() {
   const [teamOpen, setTeamOpen] = useState({})
   const more = usePopover()
   const menu = usePopover()
-  const is = p => path === p || path.startsWith(p + '/') || (p === '/documents' && path.startsWith('/document/'))
+  const onFeature = featurePages.some(page => page.to === path)
+  const is = p => path === p || (!onFeature && (path.startsWith(p + '/') || (p === '/documents' && path.startsWith('/document/'))))
   const pinned = teams.filter(t => t.pinned && t.joined).sort((a, b) => a.name.localeCompare(b.name))
   // Sidebar layout (hidden items and folders) is edited from the "More" menu and "Customize sidebar".
   const side = useStore(s => s.sidebar) || { hidden: [], folders: [] }
   const [folderOpen, setFolderOpen] = useState({})
-  const NAV = { documents: ['/documents', 'documents', 'Documents'], home: ['/workspace', 'home', 'Home'], initiatives: ['/initiatives', 'initiatives', 'Initiatives'], projects: ['/projects', 'projects', 'Projects'], views: ['/views', 'views', 'Views'], automations: ['/automations', 'automations', 'Automations'] }
   const inFolder = new Set(side.folders.flatMap(f => f.items))
-  const nav = k => (side.hidden.includes(k) || inFolder.has(k)) ? null : <NavItem is={is} key={k} to={NAV[k][0]} icon={NAV[k][1]}>{NAV[k][2]}</NavItem>
+  const link = key => {
+    const item = itemsByKey.get(key)
+    if (!item || side.hidden.includes(key)) return null
+    return (
+      <NavItem is={is} key={key} to={item.to} icon={item.icon}>
+        <Text tone="inherit" truncate title={item.label}>{item.label}</Text>
+      </NavItem>
+    )
+  }
+  const nav = key => inFolder.has(key) ? null : link(key)
   return (
     <Sidebar id="home" label="Home">
       <div className="side-head">
@@ -78,7 +91,7 @@ export function HomeSidebar() {
         Workspace <Icon name="caretDown" className={'chev' + (open.workspace ? '' : ' shut')} />
       </button>
       <Collapse open={open.workspace}>
-        {['home', 'initiatives', 'projects', 'views', 'automations'].map(nav)}
+        {workspaceItems.map(item => nav(item.key))}
         {(is('/members') || is('/person') || is('/invitation')) && <NavItem is={is} to="/members" icon="people">Members</NavItem>}
         {is('/teams') && <NavItem is={is} to="/teams" icon="teamClient">Teams</NavItem>}
         <button ref={more.ref} className="nav-item" aria-pressed={more.open} onClick={more.toggle} style={more.open ? { background: 'var(--current)' } : undefined}>
@@ -92,7 +105,7 @@ export function HomeSidebar() {
           <button className="side-section" onClick={() => setFolderOpen(o => ({ ...o, [f.id]: o[f.id] === false }))} aria-expanded={folderOpen[f.id] !== false}>
             {f.name} <Icon name="caretDown" className={'chev' + (folderOpen[f.id] === false ? ' shut' : '')} />
           </button>
-          <Collapse open={folderOpen[f.id] !== false}>{f.items.filter(k => NAV[k] && !side.hidden.includes(k)).map(k => <NavItem is={is} key={k} to={NAV[k][0]} icon={NAV[k][1]}>{NAV[k][2]}</NavItem>)}</Collapse>
+          <Collapse open={folderOpen[f.id] !== false}>{f.items.map(link)}</Collapse>
         </div>
       ))}
 

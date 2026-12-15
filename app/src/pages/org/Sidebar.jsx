@@ -1,16 +1,10 @@
 import { useState } from 'react'
-import { IconButton, Menu, Dialog, Field, Input, FormDialog, openDialog, toast, Button, Icon, Toggle, Checkbox } from '../../design-system'
+import { IconButton, Menu, Dialog, Field, Input, FormDialog, openDialog, toast, Button, Icon, Toggle, Checkbox, Text } from '../../design-system'
 import { useStore, update, uid } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
+import { SIDEBAR_ITEMS } from '../../shell/sidebarItems.js'
 
-export const SIDEBAR_ITEMS = [
-  { key: 'documents', label: 'Documents', icon: 'documents', to: '/documents' },
-  { key: 'home', label: 'Home', icon: 'home', to: '/workspace' },
-  { key: 'initiatives', label: 'Initiatives', icon: 'initiatives', to: '/initiatives' },
-  { key: 'projects', label: 'Projects', icon: 'projects', to: '/projects' },
-  { key: 'views', label: 'Views', icon: 'views', to: '/views' },
-  { key: 'automations', label: 'Automations', icon: 'automations', to: '/automations' },
-]
+export { SIDEBAR_ITEMS }
 
 function AddFolder({ close }) {
   const [name, setName] = useState('')
@@ -37,7 +31,7 @@ function AddFolder({ close }) {
         {free.map(i => (
           <label key={i.key} className="oteamopt" style={{ height: 32 }}>
             <Checkbox checked={items.includes(i.key)} onChange={() => flip(i.key)} label={i.label} />
-            <Icon name={i.icon} />{i.label}
+            <Icon name={i.icon} /><Text tone="inherit" truncate title={i.label}>{i.label}</Text>
           </label>
         ))}
       </div>
@@ -57,7 +51,7 @@ function Customize({ close }) {
       <div className="dialog-body" style={{ paddingTop: 8 }}>
         {SIDEBAR_ITEMS.map(i => (
           <div key={i.key} style={{ display: 'flex', alignItems: 'center', gap: 10, height: 36, fontSize: 13, color: 'var(--heading)' }}>
-            <Icon name={i.icon} /><span style={{ flex: 1 }}>{i.label}</span>
+            <Icon name={i.icon} /><Text tone="inherit" truncate title={i.label} style={{ flex: 1 }}>{i.label}</Text>
             <Toggle checked={!sidebar.hidden.includes(i.key)} onChange={() => toggle(i.key)} label={`Show ${i.label}`} />
           </div>
         ))}

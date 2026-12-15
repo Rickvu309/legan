@@ -1,7 +1,8 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { toId } from 'storybook/internal/csf'
+import { loadCsf } from 'storybook/internal/csf-tools'
 import { attachExamples, checkLayers, partDirectories } from '../scripts/atomic-design.mjs'
 import { vesselRing, vesselBody } from '../src/design-system/foundations/brand.js'
 import { readThemes } from '../scripts/token-contract.mjs'
@@ -10,6 +11,7 @@ import { readThemes } from '../scripts/token-contract.mjs'
 const id = 'virtual:legan-parts'
 const themeId = 'virtual:legan-themes'
 const ds = fileURLToPath(new URL('../src/design-system', import.meta.url))
+const pages = fileURLToPath(new URL('../src/pages', import.meta.url))
 
 const exampleDir = fileURLToPath(new URL('./examples', import.meta.url))
 const tokensFile = join(ds, 'tokens', 'tokens.css')
@@ -51,6 +53,48 @@ export function storyThemes() {
   }]))
 }
 
+// Storybook and local tools read the same exports, dependency graph and examples.
+export function readParts(watch = () => {}) {
+  const files = readdirSync(ds, { recursive: true, withFileTypes: true })
+    .filter(f => f.isFile()).map(f => join(f.parentPath, f.name))
+  for (const file of files) if (/\.jsx?$/.test(file)) watch(file)
+  const catalog = checkLayers({
+    ds, files, parts: [...partDirectories(ds), join(ds, 'icons')],
+    read: f => readFileSync(f, 'utf8'),
+    report(file, line, message) { throw new Error(`${relative(ds, file)}:${line} ${message}`) },
+  })
+  const examples = new Map()
+  for (const file of readdirSync(exampleDir).filter(name => name.endsWith('.jsx'))) {
+    const path = join(exampleDir, file)
+    watch(path)
+    examples.set(file, readFileSync(path, 'utf8'))
+  }
+  attachExamples(catalog, examples)
+  for (const [title, meta] of Object.entries(catalog)) meta.id = toId(meta.id || title, 'docs')
+  return catalog
+}
+
+// Use Storybook's own IDs and names so additional feature states appear in the
+// Overview without importing the app or duplicating a list of story exports.
+function readFeatureStories(watch) {
+  const stories = []
+  for (const dir of readdirSync(pages, { withFileTypes: true })) {
+    if (!dir.isDirectory()) continue
+    const manifest = join(pages, dir.name, 'feature.json')
+    if (!existsSync(manifest)) continue
+    watch(manifest)
+    const { key, label, icon } = JSON.parse(readFileSync(manifest, 'utf8'))
+    const fileName = join(pages, dir.name, 'Feature.stories.jsx')
+    watch(fileName)
+    const csf = loadCsf(readFileSync(fileName, 'utf8'), { fileName, makeTitle: title => title }).parse()
+    for (const story of csf.stories) {
+      const name = story.name === 'Page' ? label : label + ' (' + story.name + ')'
+      stories.push({ id: story.id, name, icon, slug: key })
+    }
+  }
+  return stories
+}
+
 export function partCatalog() {
   return {
     name: 'legan-part-catalog',
@@ -63,23 +107,9 @@ export function partCatalog() {
         return 'export default ' + JSON.stringify(storyThemes())
       }
       if (name !== '\0' + id) return
-      const files = readdirSync(ds, { recursive: true, withFileTypes: true })
-        .filter(f => f.isFile()).map(f => join(f.parentPath, f.name))
-      for (const file of files) if (/\.jsx?$/.test(file)) this.addWatchFile(file)
-      const catalog = checkLayers({
-        ds, files, parts: [...partDirectories(ds), join(ds, 'icons')],
-        read: f => readFileSync(f, 'utf8'),
-        report: (file, line, message) => this.error(`${relative(ds, file)}:${line} ${message}`),
-      })
-      const examples = new Map()
-      for (const file of readdirSync(exampleDir).filter(name => name.endsWith('.jsx'))) {
-        const path = join(exampleDir, file)
-        this.addWatchFile(path)
-        examples.set(file, readFileSync(path, 'utf8'))
-      }
-      attachExamples(catalog, examples)
-      for (const [title, meta] of Object.entries(catalog)) meta.id = toId(meta.id || title, 'docs')
-      return 'export default ' + JSON.stringify(catalog)
+      const watch = path => this.addWatchFile(path)
+      return 'export const featureStories = ' + JSON.stringify(readFeatureStories(watch))
+        + '\nexport default ' + JSON.stringify(readParts(watch))
     },
   }
 }

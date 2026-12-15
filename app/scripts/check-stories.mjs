@@ -28,7 +28,7 @@ const entries = Object.values(index.entries).filter(entry => {
   if (filter) return filter.test(entry.id)
   if (!a11y) return true
   if (entry.type === 'docs') return entry.id === 'introduction-overview--docs'
-  return entry.id.endsWith('--playground') || entry.title === 'Pages/Workspace' || entry.title.startsWith('Foundations/')
+  return entry.id.endsWith('--playground') || entry.title === 'Pages/Workspace' || entry.title.startsWith('Pages/Features/') || entry.title.startsWith('Foundations/')
 })
 const stories = entries.filter(e => e.type === 'story')
 const docs = entries.filter(e => e.type === 'docs')

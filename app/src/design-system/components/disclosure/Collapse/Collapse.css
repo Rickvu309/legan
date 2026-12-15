@@ -1,6 +1,6 @@
 .collapse { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .22s var(--ease-out), opacity .18s var(--ease-out); }
 .collapse[data-open] { grid-template-rows: 1fr; opacity: 1; }
-.collapse > div { min-height: 0; overflow: hidden; }
+.collapse > div { min-width: 0; min-height: 0; overflow: hidden; }
 /* once fully open, stop clipping so focus rings and shadows show */
 .collapse[data-open] > div { animation: unclip 0s .22s forwards; }
 @keyframes unclip { to { overflow: visible; } }

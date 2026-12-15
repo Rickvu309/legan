@@ -1,0 +1,8 @@
+[
+  { "key": "documents", "label": "Documents", "icon": "documents", "to": "/documents" },
+  { "key": "home", "label": "Home", "icon": "home", "to": "/workspace" },
+  { "key": "initiatives", "label": "Initiatives", "icon": "initiatives", "to": "/initiatives" },
+  { "key": "projects", "label": "Projects", "icon": "projects", "to": "/projects" },
+  { "key": "views", "label": "Views", "icon": "views", "to": "/views" },
+  { "key": "automations", "label": "Automations", "icon": "automations", "to": "/automations" }
+]

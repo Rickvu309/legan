@@ -594,8 +594,8 @@ Cookie **names and flags** observed (values not read into this document):
 
 Legan today: React with one immutable store (`app/src/lib/store.js`: `useStore`, `update`, `patch`, `insert`,
 `remove`, `uid`), seed data per area (`pages/<area>/data.js`), hash routing, a `useHotkey` hook, cross-area entry points
-in `shell/actions.js`, and plain CSS with tokens (`--accent: #288164`). Storybook is the deliverable; the CLI and
-ts-packwerk are future work. The plan keeps that shape and grows it in stages, so pages keep working at every step.
+in `shell/actions.js`, and plain CSS with tokens (`--accent: #288164`). Storybook is the deliverable.
+[LeganDsCli](../cli/README.md) creates pages that follow these conventions. The ts-packwerk migration remains future work.
 
 ### 10.1 Product constants (do not change)
 

@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+const cli = resolve(import.meta.dirname, '..')
+export const repo = resolve(cli, '..')
+
+// Always exercise writes in a copy. Only the installed dependencies are shared.
+export function checkout(t) {
+  const root = mkdtempSync(join(tmpdir(), 'legan-cli-test-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const app = join(root, 'app')
+  mkdirSync(app)
+  for (const path of ['src', 'scripts', '.storybook', 'public', 'index.html', 'vite.config.js', 'package.json', 'package-lock.json']) {
+    cpSync(join(repo, 'app', path), join(app, path), { recursive: true })
+  }
+  symlinkSync(join(repo, 'app/node_modules'), join(app, 'node_modules'), 'junction')
+  return { root, app, pages: join(app, 'src/pages') }
+}
+
+export function run(cwd, ...args) {
+  const result = spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8' })
+  if (result.error) throw result.error
+  return result
+}
+
+export function json(cwd, ...args) {
+  const { status, stdout, stderr } = run(cwd, ...args, '--json')
+  assert.equal(status, 0, stderr)
+  return JSON.parse(stdout)
+}
+
+export function fails(cwd, pattern, ...args) {
+  const { status, stdout, stderr } = run(cwd, ...args, '--json')
+  assert.equal(status, 1, args.join(' '))
+  assert.equal(stdout, '')
+  assert.match(JSON.parse(stderr).error, pattern)
+}

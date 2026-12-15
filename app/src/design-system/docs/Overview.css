@@ -35,7 +35,7 @@
   margin: 0; padding: 0; list-style: none; display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4);
 }
-.overview-entry { position: relative; min-width: 0; }
+.overview-entry { position: relative; min-width: 0; overflow-wrap: anywhere; }
 .overview-entry > a {
   min-height: var(--control-lg); padding-block-start: var(--space-1-5);
   /* Shift+Tab should reveal the preview above the label, clear of the sticky toolbar. */

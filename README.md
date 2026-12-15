@@ -33,9 +33,17 @@ npm run deploy
 
 The deploy command rebuilds Storybook and uploads only `app/storybook-static/` to the `legan-storybook` Worker. The [Cloudflare configuration](app/wrangler.jsonc) binds it to the root domain. Check the introduction and a Pages story after publishing.
 
-## Future direction
+## LeganDsCli
 
-The planned LeganDS CLI will help developers implement the design system. As the product grows, the repository will evolve into a modular monolith using ts-packwerk. Neither tool is required for Storybook.
+After installing the app dependencies, run these commands from the repository root to preview a new page.
+
+```sh
+node cli list --layer templates
+node cli show Collection --code
+node cli create triage --template issues --dry-run
+```
+
+Remove `--dry-run` to create the page, then run `node cli check triage`. The [CLI guide](cli/README.md) covers all three templates, discovery and browser checks. LeganDsCli runs separately from Storybook. The ts-packwerk modular monolith remains future work.
 
 ## Local offline exports
 

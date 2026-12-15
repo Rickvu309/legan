@@ -3,7 +3,7 @@ import { Button, Dialog, Icon, IconButton, Inline, Kbd, Popover, PrefixInput, Se
 import { IssuePreview } from './Composition.jsx'
 import { StoryLink } from './Guide.jsx'
 import { ComponentSample, FoundationSample } from './OverviewSamples.jsx'
-import catalog from 'virtual:legan-parts'
+import catalog, { featureStories } from 'virtual:legan-parts'
 import './Overview.css'
 
 const parts = Object.entries(catalog).map(([title, meta]) => {
@@ -119,6 +119,7 @@ const pageSections = pages.map(([label, entries]) => ({
     id: (label === 'Workflows' ? 'pages-workflows--' : 'pages--') + slug, name, icon, slug,
   })),
 }))
+if (featureStories.length) pageSections.push({ label: 'Features', items: featureStories })
 const sections = {
   components: layers.map(label => ({
     label, items: parts.filter(p => p.layer === label).sort((a, b) => a.name.localeCompare(b.name)),
