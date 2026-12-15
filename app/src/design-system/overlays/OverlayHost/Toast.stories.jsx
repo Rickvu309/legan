@@ -9,5 +9,6 @@ export default {
   parameters: { docs: { description: { component: 'toast(message, { action, onAction }). Slides in over 400ms, leaves in 180ms, pauses while hovered or while the tab is hidden.' } } },
 }
 
+export const Playground = {}
 export const WithAction = {}
 export const MessageOnly = { args: { action: undefined, message: 'Saved' } }

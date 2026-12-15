@@ -6,5 +6,5 @@
 .crumb { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--heading); white-space: nowrap; }
 .crumb a:hover { color: var(--muted); }
 .crumb .sep { color: var(--muted); }
-.panel-tools { display: flex; align-items: flex-start; gap: 6px; height: 46px; padding: 8px 8px 0; flex: none; }
+.panel-tools { display: flex; align-items: flex-start; gap: 6px; height: 44px; padding: 8px 8px 0; flex: none; }
 .panel-body { flex: 1; overflow: auto; min-height: 0; }

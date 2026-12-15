@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Avatar, Button, EmptyState, Icon, Tabs, openDialog, toast, Panel } from '../../design-system'
+import { Avatar, Button, DataTable, EmptyChord, EmptyState, HealthBadge, Icon, ProgressRing, Sparkline, Tabs, openDialog, toast, useHotkey, Panel } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { getState, insert, uid, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
-import { HEALTH, Health, InfoButton, MenuButton, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_RANK, PROJECT_STATUS, PickButton, DateButton, Ring, SortHead, WsDialog, dv, healthRank, pctOf, personItems, slug, sortBy, useSort } from './common.jsx'
+import { HEALTH, InfoButton, MenuButton, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_RANK, PROJECT_STATUS, PickButton, DateButton, WsDialog, dv, healthId, healthRank, pctOf, personItems, progressSeries, slug, sortBy } from './common.jsx'
 
 const PRIORITIES = ['none', 'urgent', 'high', 'medium', 'low']
 
@@ -103,87 +103,77 @@ export const openNewProject = () => openDialog(close => <NewProject close={close
 export function Projects() {
   const projects = useStore(s => s.projects)
   const people = useStore(s => s.people)
-  const [tab, setTab] = useState('all')
-  const [sort, toggle, setSort] = useSort({ key: 'manual', dir: 'asc' })
+  const [sort, setSort] = useState({ key: 'manual', dir: 'asc' })
   const [fHealth, setFHealth] = useState([])
   const [fLead, setFLead] = useState([])
+  const [fStatus, setFStatus] = useState([])
+  useHotkey('n p', openNewProject)
 
   const list = useMemo(() => {
-    let r = projects.filter(p => tab === 'all' || p.status === tab)
+    let r = projects
+    if (fStatus.length) r = r.filter(p => fStatus.includes(p.status))
     if (fHealth.length) r = r.filter(p => fHealth.includes(p.health))
     if (fLead.length) r = r.filter(p => fLead.includes(p.lead))
     return sortBy(r, sort, {
       name: p => p.name.toLowerCase(), health: p => healthRank(p.health), priority: p => PRIORITY_RANK[p.priority] ?? 9, lead: p => people.find(x => x.id === p.lead)?.name || '',
-      target: p => dv(p.target) || 9999, issues: p => p.issues ?? 0, progress: p => pctOf(p.counts),
+      target: p => dv(p.target) || 9999, issues: p => p.issues ?? 0, status: p => pctOf(p.counts),
     })
-  }, [projects, tab, fHealth, fLead, sort, people])
+  }, [projects, fStatus, fHealth, fLead, sort, people])
 
   const toggleIn = (arr, set, v) => set(arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v])
+  const filtering = fHealth.length + fLead.length + fStatus.length > 0
   const filterItems = [
+    { header: 'Status' },
+    ...PROJECT_STATUS.map(s => ({ id: 's' + s.id, label: s.label, icon: s.icon, checked: fStatus.includes(s.id), keepOpen: true, onSelect: () => toggleIn(fStatus, setFStatus, s.id) })),
     { header: 'Health' },
-    ...HEALTH.map(h => ({ id: h.id, label: h.id, iconNode: <i className="ws-dot" style={{ background: h.color }} />, checked: fHealth.includes(h.id), keepOpen: true, onSelect: () => toggleIn(fHealth, setFHealth, h.id) })),
+    ...HEALTH.map(h => ({ id: h.id, label: h.id, iconNode: <HealthBadge health={healthId(h.id)} showLabel={false} />, checked: fHealth.includes(h.id), keepOpen: true, onSelect: () => toggleIn(fHealth, setFHealth, h.id) })),
     { header: 'Lead' },
     ...people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: fLead.includes(p.id), keepOpen: true, onSelect: () => toggleIn(fLead, setFLead, p.id) })),
-    ...(fHealth.length || fLead.length ? [{ separator: true }, { id: 'clear', label: 'Clear filters', onSelect: () => { setFHealth([]); setFLead([]) } }] : []),
+    ...(filtering ? [{ separator: true }, { id: 'clear', label: 'Clear filters', onSelect: () => { setFHealth([]); setFLead([]); setFStatus([]) } }] : []),
   ]
-  const orderItems = [['manual', 'Manual'], ['name', 'Name'], ['health', 'Health'], ['priority', 'Priority'], ['lead', 'Lead'], ['target', 'Target date'], ['issues', 'Issues'], ['progress', 'Progress']].map(([id, label]) => ({
+  const orderItems = [['manual', 'Manual'], ['name', 'Name'], ['health', 'Health'], ['priority', 'Priority'], ['lead', 'Lead'], ['target', 'Target date'], ['issues', 'Issues'], ['status', 'Status']].map(([id, label]) => ({
     id, label, checked: sort.key === id, keepOpen: true, onSelect: () => setSort(s => ({ key: id, dir: s.key === id && id !== 'manual' ? (s.dir === 'asc' ? 'desc' : 'asc') : 'asc' })),
   }))
 
   const head = <Button kind="ghost" icon="plus" onClick={openNewProject}>New project</Button>
+  const toolbar = (
+    <>
+      <Tabs tabs={[{ id: 'all', label: 'All projects' }]} value="all" onChange={() => {}} />
+      <div className="spacer" />
+      <MenuButton icon="filter" label="Filter" items={filterItems} active={filtering} />
+      <MenuButton icon="display" label="Display" items={[{ header: 'Ordering' }, ...orderItems]} />
+      <InfoButton icon="details" label="Details" title="Details" rows={[['Projects', projects.length], ...HEALTH.map(h => [h.id, projects.filter(p => p.health === h.id).length])]} note="Open a project to see its updates, milestones and linked issues." />
+    </>
+  )
 
   if (!projects.length) {
     return (
-      <Panel title="Projects" actions={head} toolbar={<Tabs tabs={[{ id: 'all', label: 'All projects' }]} value="all" onChange={() => {}} />}>
-        <EmptyState icon="projects" title="No projects yet" text="Keep issues, documents and updates together.">
-          <Button kind="primary" onClick={openNewProject}>Create project</Button>
-          <Button kind="secondary" onClick={() => (actions.askLegan ? actions.askLegan('How should I organize projects?') : navigate('/workbench'))}>Ask Legan</Button>
+      <Panel title="Projects" actions={head} toolbar={toolbar}>
+        <EmptyState illustration="projects" variant="feature" title="Projects"
+          text="Projects are larger units of work with a clear outcome, such as a client launch you want to ship. They are made of issues and optional documents, and can be shared across teams.">
+          <Button kind="primary" onClick={openNewProject}>Create new project<EmptyChord keys={['N', 'P']} /></Button>
+          <Button kind="secondary" onClick={() => (actions.askLegan ? actions.askLegan('How do projects work in Legan?') : navigate('/workbench'))}>Documentation</Button>
         </EmptyState>
       </Panel>
     )
   }
 
-  const tabs = [{ id: 'all', label: 'All projects' }, { id: 'active', label: 'Active' }, { id: 'planned', label: 'Planned' }]
-  const toolbar = (
-    <>
-      <Tabs tabs={tabs} value={tab} onChange={setTab} />
-      <div className="spacer" />
-      <MenuButton icon="filter" label="Filter" items={filterItems} active={fHealth.length + fLead.length > 0} />
-      <MenuButton icon="display" label="Display" items={[{ header: 'Ordering' }, ...orderItems]} />
-      <InfoButton icon="insights" label="Insights" title="Insights" rows={[['Projects', projects.length], ...HEALTH.map(h => [h.id, projects.filter(p => p.health === h.id).length])]} />
-      <InfoButton icon="details" label="Details" title="Details" note="Open a project to see its updates, milestones and linked issues." />
-      <Button kind="secondary" className="ws-agent" icon="agent" onClick={() => actions.askLegan?.()}>Agent</Button>
-    </>
-  )
+  const columns = [
+    { key: 'name', label: 'Name', sortable: true, render: p => <span className="ws-lname"><Icon name="project" className="ws-pjicon" /><b>{p.name}</b></span> },
+    { key: 'health', label: 'Health', width: 136, sortable: true, render: p => <HealthBadge health={healthId(p.health)} /> },
+    { key: 'priority', label: 'Priority', width: 88, sortable: true, render: p => <span className="ws-lpri" title={PRIORITY_LABEL[p.priority] || 'No priority'}><Icon name={PRIORITY_ICON[p.priority] || 'priorityNone'} /></span> },
+    { key: 'lead', label: 'Lead', width: 72, sortable: true, render: p => (p.lead ? <Avatar id={p.lead} size={18} /> : null) },
+    { key: 'target', label: 'Target date', width: 116, sortable: true, render: p => <span className="ws-lmuted">{p.target || ''}</span> },
+    { key: 'issues', label: 'Issues', width: 80, align: 'right', sortable: true, render: p => p.issues ?? 0 },
+    { key: 'status', label: 'Status', width: 128, sortable: true, render: p => (
+      <span className="ws-lstatus"><ProgressRing value={pctOf(p.counts)} tone={p.status === 'completed' ? 'accent' : 'pending'} /><Sparkline data={progressSeries(p.counts)} width={34} showDot={false} label={`${pctOf(p.counts)}% complete`} /></span>
+    ) },
+  ]
 
   return (
     <Panel title="Projects" actions={head} toolbar={toolbar}>
-      <div className="ws-table wx-prj">
-        <div className="ws-thead2 wx-prj">
-          <SortHead id="name" sort={sort} onSort={toggle} className="wx-name">Name</SortHead>
-          <SortHead id="health" sort={sort} onSort={toggle}>Health</SortHead>
-          <SortHead id="priority" sort={sort} onSort={toggle}>Priority</SortHead>
-          <SortHead id="lead" sort={sort} onSort={toggle}>Lead</SortHead>
-          <SortHead id="target" sort={sort} onSort={toggle}>Target date</SortHead>
-          <SortHead id="issues" sort={sort} onSort={toggle}>Issues</SortHead>
-          <SortHead id="progress" sort={sort} onSort={toggle}>Progress</SortHead>
-        </div>
-        {list.map(p => {
-          const pct = pctOf(p.counts)
-          return (
-            <div key={p.id} className="ws-trow" tabIndex={0} role="row" onClick={() => navigate('/project/' + p.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/project/' + p.id) }}>
-              <span className="wx-nm"><Icon name="project" /><b>{p.name}</b></span>
-              <span><Health value={p.health} /></span>
-              <span className="wx-pri" title={PRIORITY_LABEL[p.priority]}><Icon name={PRIORITY_ICON[p.priority] || 'priorityNone'} /></span>
-              <span className="wx-ow"><Avatar id={p.lead} size={18} /></span>
-              <span className={'wx-m' + (p.target ? '' : ' wx-none')}>{p.target || 'No date'}</span>
-              <span className="wx-n wx-is">{p.issues ?? 0}</span>
-              <span className="wx-m wx-pr"><Ring pct={pct} />{pct}%</span>
-            </div>
-          )
-        })}
-        {!list.length && <EmptyState title="No projects match" text={tab === 'planned' ? 'Set a project to Planned to see it here.' : 'Clear a filter to see more.'} />}
-      </div>
+      <DataTable className="ws-dtable" columns={columns} rows={list} sort={sort.key === 'manual' ? null : sort} onSort={setSort}
+        onRowClick={p => navigate('/project/' + p.id)} empty="No projects match. Clear a filter to see more." />
     </Panel>
   )
 }

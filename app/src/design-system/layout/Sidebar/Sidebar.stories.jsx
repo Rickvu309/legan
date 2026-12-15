@@ -11,20 +11,21 @@ export default {
 
 const NAV = [['home', 'Home'], ['initiatives', 'Initiatives'], ['projects', 'Projects'], ['views', 'Views'], ['automations', 'Automations']]
 
-export const Navigation = {
-  render: function Render() {
-    const [current, setCurrent] = useState('projects')
-    const [open, setOpen] = useState(true)
-    return (
-      <div className="app" style={{ height: 420 }}>
-        <Sidebar id="story" label="Home">
-          <div className="side-head"><span className="side-title">Home</span></div>
-          <button className="nav-item" aria-current={current === 'issues' ? 'page' : undefined} onClick={() => setCurrent('issues')}><Icon name="issues" />Issues</button>
-          <button className="side-section" aria-expanded={open} onClick={() => setOpen(o => !o)}>Workspace <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} /></button>
-          <Collapse open={open}>{NAV.map(([id, label]) => <button key={id} className="nav-item" aria-current={current === id ? 'page' : undefined} onClick={() => setCurrent(id)}><Icon name={id} />{label}</button>)}</Collapse>
-        </Sidebar>
-        <main className="panel" />
-      </div>
-    )
-  },
+function SidebarDemo() {
+  const [current, setCurrent] = useState('projects')
+  const [open, setOpen] = useState(true)
+  return (
+    <div className="app" style={{ height: 420 }}>
+      <Sidebar id="story" label="Home">
+        <div className="side-head"><span className="side-title">Home</span></div>
+        <button className="nav-item" aria-current={current === 'issues' ? 'page' : undefined} onClick={() => setCurrent('issues')}><Icon name="issues" />Issues</button>
+        <button className="side-section" aria-expanded={open} onClick={() => setOpen(o => !o)}>Workspace <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} /></button>
+        <Collapse open={open}>{NAV.map(([id, label]) => <button key={id} className="nav-item" aria-current={current === id ? 'page' : undefined} onClick={() => setCurrent(id)}><Icon name={id} />{label}</button>)}</Collapse>
+      </Sidebar>
+      <main className="panel" />
+    </div>
+  )
 }
+
+export const Playground = { render: SidebarDemo }
+export const Navigation = { render: SidebarDemo }

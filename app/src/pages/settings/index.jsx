@@ -14,6 +14,7 @@ import { Agents, AgentSetup } from './agents.jsx'
 import { ImportPage, MapColumns, ImportResults } from './importing.jsx'
 import { Billing, PlanDetails } from './billing.jsx'
 import { Security, AuditLog } from './security.jsx'
+import { FEATURES, FeaturePage } from './features.jsx'
 
 /* "Back to app" returns to the last page outside settings. */
 let lastApp = null
@@ -28,27 +29,38 @@ export const backToApp = () => navigate(lastApp || '/issues')
 
 const NAV = [
   { items: [{ id: 'overview', label: 'Overview', icon: 'sOverview', to: '/settings', words: 'home summary' }] },
-  { group: 'Your account', items: [
-    { id: 'account', label: 'Account', icon: 'sAccount', to: '/settings/account', words: 'profile avatar email name username sessions sign out' },
+  { group: 'Account', items: [
+    { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account', words: 'account profile avatar email name username sessions sign out' },
     { id: 'preferences', label: 'Preferences', icon: 'sPrefs', to: '/settings/preferences', words: 'theme language time format first day week display names home view sources' },
     { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications', words: 'digest email desktop alerts mentions' },
   ] },
-  { group: 'Workspace', items: [
-    { id: 'general', label: 'General', icon: 'sGeneral', to: '/settings/workspace', words: 'workspace name url logo time zone fiscal region delete' },
-    { id: 'members', label: 'Members', icon: 'people', to: '/settings/members', words: 'people invite roles admin' },
-    { id: 'teams', label: 'Teams', icon: 'teamClient', to: '/settings/teams', words: 'private visibility create' },
-    { id: 'security', label: 'Security', icon: 'sSecurity', to: '/settings/security', words: 'sign in google domains session audit log agent safety' },
-    { id: 'billing', label: 'Billing', icon: 'finance', to: '/settings/billing', words: 'plan invoices payment seats' },
-    { id: 'import', label: 'Import', icon: 'sImport', to: '/settings/import', words: 'csv sheets upload' },
+  { group: 'Issues', items: [
+    { id: 'labels', label: 'Labels', icon: 'sLabels', to: '/settings/labels', words: 'issue labels tags colors groups' },
+    { id: 'templates', label: 'Templates', icon: 'teamOps', to: '/settings/templates', words: 'issue draft templates' },
+  ] },
+  { group: 'Projects', items: [
+    { id: 'project-statuses', label: 'Statuses', icon: 'projects', to: '/settings/project-statuses', words: 'project status planned active completed health' },
+    { id: 'project-updates', label: 'Updates', icon: 'insights', to: '/settings/project-updates', words: 'project updates reminders schedule' },
   ] },
   { group: 'Features', items: [
-    { id: 'agents', label: 'Agents', icon: 'sAgents', to: '/settings/agents', words: 'legan approver usage drafts' },
-    { id: 'labels', label: 'Labels', icon: 'sLabels', to: '/settings/labels', words: 'tags colors' },
-    { id: 'templates', label: 'Templates', icon: 'teamOps', to: '/settings/templates', words: 'draft issue' },
+    { id: 'agents', label: 'AI & agents', icon: 'sAgents', to: '/settings/agents', words: 'ai agents legan approver usage drafts' },
+    { id: 'work', label: 'Work', icon: 'railWorkbench', to: '/settings/work', words: 'runs tasks legan' },
+    { id: 'automations', label: 'Automations', icon: 'automations', to: '/settings/automations', words: 'rules triggers' },
+    { id: 'reviews', label: 'Reviews', icon: 'railReviews', to: '/settings/reviews', words: 'approval approver drafts' },
+    { id: 'initiatives', label: 'Initiatives', icon: 'initiatives', to: '/settings/initiatives', words: 'goals updates' },
+    { id: 'documents', label: 'Documents', icon: 'documents', to: '/settings/documents', words: 'docs access history export' },
   ] },
-  { group: 'Connections', items: [
-    { id: 'connections', label: 'All connections', icon: 'sConn', to: '/settings/connections', words: 'integrations drive calendar outlook zoom dropbox' },
+  { group: 'Integrations', items: [
+    { id: 'connections', label: 'All integrations', icon: 'sConn', to: '/settings/connections', words: 'connections drive calendar outlook zoom dropbox' },
     { id: 'gmail', label: 'Gmail', icon: 'sGmail', to: '/settings/connections/gmail', words: 'mail mailbox reconnect disconnect' },
+  ] },
+  { group: 'Administration', items: [
+    { id: 'general', label: 'General', icon: 'sGeneral', to: '/settings/workspace', words: 'workspace name url logo time zone fiscal region delete' },
+    { id: 'teams', label: 'Teams', icon: 'teamClient', to: '/settings/teams', words: 'private visibility create' },
+    { id: 'members', label: 'Members', icon: 'people', to: '/settings/members', words: 'people invite roles admin' },
+    { id: 'security', label: 'Security', icon: 'sSecurity', to: '/settings/security', words: 'sign in google domains session audit log agent safety' },
+    { id: 'billing', label: 'Billing', icon: 'finance', to: '/settings/billing', words: 'plan invoices payment seats' },
+    { id: 'import', label: 'Import & export', icon: 'sImport', to: '/settings/import', words: 'import export csv sheets upload' },
   ] },
 ]
 
@@ -87,7 +99,7 @@ function Sidebar({ section, id }) {
       <a href="#/issues" className="s-back" onClick={e => { e.preventDefault(); backToApp() }}><Icon name="back" />Back to app</a>
       <label className="s-search">
         <Icon name="search16" />
-        <input ref={input} value={q} placeholder="Search settings" aria-label="Search settings" spellCheck={false}
+        <input ref={input} value={q} placeholder="Search…" aria-label="Search settings" spellCheck={false}
           onChange={e => setQ(e.target.value)}
           onKeyDown={e => {
             if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (q) setQ(''); else input.current.blur() }
@@ -130,6 +142,7 @@ function Body({ section, id, query }) {
     case 'security': return <Security />
     case 'audit': return <AuditLog query={query} />
     default:
+      if (FEATURES[section]) return <FeaturePage id={section} />
       return (
         <div style={{ height: '100%' }}>
           <EmptyState title="Page not found" text="This settings page was moved or never existed.">

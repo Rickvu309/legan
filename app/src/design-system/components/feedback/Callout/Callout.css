@@ -1,0 +1,19 @@
+/* Callout: Linear's --callout-tinted (a faint wash of the tone) and --callout-border (20% of the tone), 6px radius. */
+.callout { display: flex; gap: 10px; padding: 10px 14px 10px 12px; border-radius: 6px; font-size: 14px; line-height: 22px; color: var(--body);
+  background: color-mix(in srgb, var(--status) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--status) 22%, transparent); }
+.callout.tone-accent { background: color-mix(in srgb, var(--accent) 5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent); }
+.callout.tone-review { background: color-mix(in srgb, var(--review) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--review) 26%, transparent); }
+.callout.tone-pending { background: color-mix(in srgb, var(--pending) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pending) 32%, transparent); }
+.callout.tone-error { background: color-mix(in srgb, var(--error) 5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error) 24%, transparent); }
+.callout.no-icon { padding-left: 14px; }
+/* the icon centers on the first line of text */
+.callout-icon { display: inline-flex; flex: none; align-items: center; height: 22px; color: var(--muted); }
+.tone-accent .callout-icon { color: var(--accent); }
+.tone-review .callout-icon { color: var(--review); }
+.tone-pending .callout-icon { color: var(--pending); }
+.tone-error .callout-icon { color: var(--error); }
+.callout-body { flex: 1; min-width: 0; }
+.callout-title { font-weight: 600; color: var(--heading); }
+.callout-text { text-wrap: pretty; }
+.callout-text b, .callout-text strong { font-weight: 600; color: var(--heading); }
+.callout-text > * + * { margin-top: 6px; }

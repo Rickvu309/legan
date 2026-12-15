@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Icon, IconButton, Menu, usePopover, useHotkey, Sidebar } from '../../design-system'
+import { Icon, IconButton, Badge, Menu, usePopover, useHotkey, Sidebar } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { actions } from '../../shell/actions.js'
 import { useReviews, useAs, useUi, buildQueue, tabCount, iconOf, trailOf, ageLabel, setUi } from './model.js'
@@ -36,7 +36,7 @@ export function Queue({ current, tab }) {
       <div className="side-head">
         <span className="side-title">Reviews</span>
         <IconButton ref={display.ref} icon="rvDisplay" label="Display options" pressed={display.open} onClick={display.toggle} />
-        <IconButton icon="rvCompose" label="Ask Legan to draft" kind="tinted" onClick={() => actions.askLegan ? actions.askLegan('Draft a message for review') : navigate('/workbench')} />
+        <IconButton icon="rvCompose" label="Ask Legan to draft" kind="secondary" onClick={() => actions.askLegan ? actions.askLegan('Draft a message for review') : navigate('/workbench')} />
       </div>
       {display.open && (
         <Menu anchor={display.ref.current} onClose={display.close} width={200} items={[
@@ -49,7 +49,7 @@ export function Queue({ current, tab }) {
       )}
       <div className="rv-tabs" role="tablist">
         <button role="tab" className="rv-tab" aria-selected={tab === 'review'} onClick={() => setUi({ tab: 'review' })}>To review</button>
-        <button role="tab" className="rv-tab" aria-selected={tab === 'created'} onClick={() => setUi({ tab: 'created' })}>Created <span className="count">{created}</span></button>
+        <button role="tab" className="rv-tab" aria-selected={tab === 'created'} onClick={() => setUi({ tab: 'created' })}>Created{created > 0 && <Badge size="sm" className="rv-tab-count">{created}</Badge>}</button>
         <IconButton ref={filter.ref} icon="rvFilter" label="Filter" pressed={filter.open || (ui.kind && ui.kind !== 'all')} onClick={filter.toggle} />
       </div>
       {filter.open && (

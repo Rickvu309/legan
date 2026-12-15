@@ -82,4 +82,5 @@ export const icons = {
   "user": '<svg viewBox="0 0 14 14"><circle cx="7" cy="5" r="2.4" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M2.7 11.8c.6-2 2.3-3.2 4.3-3.2s3.7 1.2 4.3 3.2" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   "tag": '<svg viewBox="0 0 14 14"><path d="M2 2.8v3.4l5.8 5.8 4.2-4.2L6.2 2H2.8z" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="4.6" cy="4.6" r=".6" fill="currentColor"/></svg>',
   "statusCanceled": '<svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="6" fill="#95A2B3"/><path d="M5 5l4 4M9 5l-4 4" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  "bell": '<svg viewBox="0 0 14 14"><path d="M3.4 9.6V6.2a3.6 3.6 0 0 1 7.2 0v3.4l.9 1H2.5zM5.8 12.1h2.4" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
 }

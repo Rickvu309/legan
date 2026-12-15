@@ -29,7 +29,7 @@ export function useHiddenSidebar() {
 // Drag the right edge to resize (180 to 360px); drag it past the minimum and let go to hide it.
 // Focus the edge for arrow keys; double-click resets the width; [ toggles. Width and hidden state persist per id.
 // While hidden, the panel header shows a toggle: hover it to peek at the sidebar, click it to dock it again.
-export function Sidebar({ id, label, children, initial = 218, min = 180, max = 360, className = '' }) {
+export function Sidebar({ id, label, children, initial = 244, min = 180, max = 360, className = '' }) {
   const wKey = 'legan.sidebar.' + id, hKey = wKey + '.hidden'
   const [width, setWidth] = useState(() => clamp(load(wKey, initial), min, max))
   const [dragging, setDragging] = useState(false)

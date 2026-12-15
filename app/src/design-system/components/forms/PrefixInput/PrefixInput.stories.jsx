@@ -1,0 +1,81 @@
+import { useState } from 'react'
+import { expect, fn, userEvent, within } from 'storybook/test'
+import { PrefixInput } from './PrefixInput.jsx'
+import { icons } from '../../../icons/icons.js'
+
+export default {
+  title: 'Components/Forms/PrefixInput',
+  component: PrefixInput,
+  parameters: { docs: { description: { component: 'A text field with fixed text or an icon inside: Linear\'s URL slug field ("legan.app/ | quanvm") and its inline "Filter by name…" search. Controlled with value or uncontrolled with defaultValue; onChange(value, event).' } } },
+  args: { prefix: 'legan.app/', suffix: '', icon: '', defaultValue: 'quanvm', placeholder: 'workspace', clearable: false, disabled: false, error: false, bare: false, size: 'md', 'aria-label': 'Workspace URL', onChange: fn(), onClear: fn() },
+  argTypes: {
+    prefix: { control: 'text', description: 'Fixed text before the value' },
+    suffix: { control: 'text', description: 'Fixed text after the value' },
+    icon: { control: 'select', options: ['', ...Object.keys(icons)], description: 'Icon at the start' },
+    value: { control: false, description: 'Controlled value' },
+    defaultValue: { control: 'text', description: 'Starting value when uncontrolled' },
+    placeholder: { control: 'text' },
+    clearable: { control: 'boolean', description: 'Shows a clear button while there is text; Escape also clears' },
+    disabled: { control: 'boolean' },
+    error: { control: 'text', description: 'true marks the field; a string is also shown under it' },
+    bare: { control: 'boolean', description: 'No field edge, for filters sitting in a toolbar' },
+    size: { control: 'inline-radio', options: ['sm', 'md', 'lg'], description: 'Control size' },
+    className: { control: 'text' },
+    onChange: { table: { disable: true } },
+    onClear: { table: { disable: true } },
+  },
+  decorators: [Story => <div style={{ width: 280 }}><Story /></div>],
+}
+
+export const Playground = {}
+
+export const UrlSlug = {
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    await expect(c.getByText('legan.app/')).toBeVisible()
+    const field = c.getByRole('textbox', { name: 'Workspace URL' })
+    await userEvent.type(field, '-team')
+    await expect(field).toHaveValue('quanvm-team')
+    await expect(args.onChange).toHaveBeenLastCalledWith('quanvm-team', expect.anything())
+  },
+}
+
+export const SearchFilter = {
+  args: { prefix: '', icon: 'search', defaultValue: '', placeholder: 'Filter by name…', clearable: true, bare: true, 'aria-label': 'Filter by name' },
+  render: function Render(args) {
+    const [q, setQ] = useState('')
+    const labels = ['AI Quality', 'Type', 'Bug', 'Feature'].filter(l => l.toLowerCase().includes(q.toLowerCase()))
+    return (
+      <>
+        <PrefixInput {...args} value={q} onChange={(v, e) => { setQ(v); args.onChange(v, e) }} />
+        <ul style={{ margin: '8px 0 0', padding: '0 4px', listStyle: 'none', fontSize: 13, color: 'var(--body)', lineHeight: '24px' }}>
+          {labels.map(l => <li key={l}>{l}</li>)}
+        </ul>
+      </>
+    )
+  },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const field = c.getByRole('textbox', { name: 'Filter by name' })
+    await expect(c.queryByRole('button', { name: 'Clear' })).toBeNull()
+    await userEvent.type(field, 'ty')
+    await expect(c.getByText('Type')).toBeVisible()
+    await expect(c.queryByText('Bug')).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Clear' }))
+    await expect(field).toHaveValue('')
+    await expect(field).toHaveFocus()
+    await expect(args.onClear).toHaveBeenCalledTimes(1)
+    await expect(c.getByText('Bug')).toBeVisible()
+  },
+}
+
+export const ErrorState = {
+  args: { defaultValue: 'quan vm', error: 'Use only letters, numbers and dashes' },
+  play: async ({ canvasElement }) => {
+    const field = within(canvasElement).getByRole('textbox', { name: 'Workspace URL' })
+    await expect(field).toHaveAttribute('aria-invalid', 'true')
+    await expect(field).toHaveAccessibleDescription('Use only letters, numbers and dashes')
+  },
+}
+
+export const Disabled = { args: { disabled: true } }

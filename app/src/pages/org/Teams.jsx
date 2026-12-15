@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Button, IconButton, Icon, Avatar, Tabs, StatusIcon, Kbd, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
+import { Button, IconButton, Icon, Avatar, Tabs, StatusIcon, Kbd, GroupHead, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, patch, insert, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
-import { OrgEmpty, Stack, useMe, firstName, useAutoFocus } from './common.jsx'
+import { OrgEmpty, Stack, useMe, firstName, useAutoFocus, downloadCsv } from './common.jsx'
 import { openInvite } from './Members.jsx'
 
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'team'
@@ -37,81 +37,82 @@ function MembershipPill({ team, me }) {
 
 /* ---------------- Teams list ---------------- */
 
-const GRID = '244px 360px 120px 110px 170px 1fr'
+const GRID = '260px 1fr 110px 92px 82px 72px'
+const MEMBERSHIP = [
+  { value: 'any', label: 'Active' },
+  { value: 'joined', label: 'Joined' },
+  { value: 'not', label: 'Not joined' },
+]
+const visibility = t => t.access === 'invite' || t.access === 'private' ? 'Private' : 'Workspace'
 
 export function Teams() {
   const teams = useStore(s => s.teams)
-  const projects = useStore(s => s.projects)
-  const people = useStore(s => s.people)
+  const issues = useStore(s => s.issues)
   const me = useMe()
   const [q, setQ] = useState('')
   const [member, setMember] = useState('any')
-  const [order, setOrder] = useState('name')
-  const filter = usePopover(), display = usePopover(), head = usePopover()
+  const [sort, setSort] = useState({ by: 'name', dir: 1 })
+  const [closed, setClosed] = useState(false)
+  const head = usePopover()
 
-  const counts = useMemo(() => Object.fromEntries(teams.map(t => [t.id, projects.filter(p => p.team === t.id).length])), [teams, projects])
+  const counts = useMemo(() => Object.fromEntries(teams.map(t => [t.id, issues.filter(i => i.team === t.id).length])), [teams, issues])
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
+    const val = x => ({ name: x.name, description: x.description || '', visibility: visibility(x), members: x.members.length, issues: counts[x.id], created: x.created || '' })[sort.by]
     return teams
-      .filter(x => (member === 'any' || (member === 'joined') === !!x.joined) && (!t || x.name.toLowerCase().includes(t) || x.key.toLowerCase().includes(t) || (x.description || '').toLowerCase().includes(t)))
-      .sort((a, b) => order === 'members' ? b.members.length - a.members.length : order === 'projects' ? counts[b.id] - counts[a.id] : 0)
-  }, [teams, q, member, order, counts])
-
-  const tools = (
-    <>
-      <label className="otbl-tools-search">
-        <Icon name="search" size={12} />
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find teams…" aria-label="Find teams" />
-      </label>
-      <IconButton ref={filter.ref} icon="filter" label="Filter" kind="secondary" pressed={filter.open || member !== 'any'} onClick={filter.toggle} />
-      <IconButton ref={display.ref} icon="display" label="Display" kind="secondary" pressed={display.open} onClick={display.toggle} />
-      {filter.open && <Menu anchor={filter.anchor} onClose={filter.close} align="end" items={[
-        { header: 'Membership' },
-        { id: 'any', label: 'Any', checked: member === 'any', onSelect: () => setMember('any') },
-        { id: 'joined', label: 'Joined', checked: member === 'joined', onSelect: () => setMember('joined') },
-        { id: 'not', label: 'Not joined', checked: member === 'not', onSelect: () => setMember('not') },
-      ]} />}
-      {display.open && <Menu anchor={display.anchor} onClose={display.close} align="end" items={[
-        { header: 'Order by' },
-        { id: 'name', label: 'Created', checked: order === 'name', onSelect: () => setOrder('name') },
-        { id: 'members', label: 'Members', checked: order === 'members', onSelect: () => setOrder('members') },
-        { id: 'projects', label: 'Projects', checked: order === 'projects', onSelect: () => setOrder('projects') },
-      ]} />}
-    </>
-  )
+      .filter(x => (member === 'any' || (member === 'joined') === !!x.joined) && (!t || x.name.toLowerCase().includes(t) || x.key.toLowerCase().includes(t)))
+      .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * sort.dir })
+  }, [teams, q, member, sort, counts])
+  const cols = [['name', 'Name'], ['description', 'Description'], ['visibility', 'Visibility'], ['members', 'Members'], ['issues', 'Issues'], ['created', 'Created']]
+  const sortBy = key => setSort(s => s.by === key ? { by: key, dir: -s.dir } : { by: key, dir: 1 })
+  const exportCsv = () => {
+    downloadCsv('teams.csv', ['Name', 'Identifier', 'Description', 'Visibility', 'Members', 'Issues', 'Created'],
+      shown.map(t => [t.name, t.key, t.description, visibility(t), t.members.length, counts[t.id], t.created || '']))
+    toast('Exported teams.csv')
+  }
 
   return (
     <Panel
       title={<>Teams
         <IconButton ref={head.ref} icon="more" label="Team options" size="sm" pressed={head.open} onClick={head.toggle} />
         {head.open && <Menu anchor={head.anchor} onClose={head.close} items={[
-          { id: 'new', label: 'New team', icon: 'plus', onSelect: openNewTeam },
+          { id: 'new', label: 'Create team', icon: 'plus', onSelect: openNewTeam },
           { id: 'members', label: 'Members', icon: 'members', onSelect: () => navigate('/members') },
         ]} />}
-      </>}
-      actions={<Button kind="ghost" icon="plus" onClick={openNewTeam}>New team</Button>}
-      toolbar={tools}>
-      <div role="table" aria-label="Teams">
-        <div className="otbl-head" role="row" style={{ gridTemplateColumns: GRID, padding: '0 20px', height: 33, borderBottom: 0, alignItems: 'start', paddingTop: 14 }}>
-          <span>Name</span><span>Description</span><span>Membership</span><span>Members</span><span>Lead</span><span>Projects</span>
+      </>}>
+      <div className="omembers">
+        <div className="otools">
+          <div className="otools-search"><PrefixInput icon="search" value={q} onChange={setQ} placeholder="Filter by name…" aria-label="Filter by name" clearable /></div>
+          <Select value={member} onChange={setMember} options={MEMBERSHIP} ariaLabel="Show" size="lg" />
+          <div className="spacer" />
+          <Button size="lg" onClick={exportCsv}>Export CSV</Button>
+          <Button size="lg" kind="primary" onClick={openNewTeam}>Create team</Button>
         </div>
-        {shown.map(t => {
-          const lead = people.find(p => p.id === t.lead)
-          return (
-            <div key={t.id} className="otbl-row" role="row" tabIndex={0} style={{ gridTemplateColumns: GRID, padding: '0 20px', height: 48 }} onClick={() => navigate('/team/' + t.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/team/' + t.id) }}>
-              <span className="cell" style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-                <span style={{ width: 14, display: 'inline-flex', justifyContent: 'center', marginLeft: 1 }}><Icon name={t.icon} style={{ color: 'var(--muted)' }} /></span>
-                <span className="name" style={{ fontWeight: 500 }}>{t.name}</span><span style={{ color: 'var(--caption)', marginLeft: 6 }}>{t.key}</span>
+        <div role="table" aria-label="Teams">
+          <div className="otbl-head omem-head" role="row" style={{ gridTemplateColumns: GRID }}>
+            {cols.map(([k, l]) => (
+              <button key={k} onClick={() => sortBy(k)} aria-label={`Sort by ${l}`}>
+                {l}{sort.by === k && <Icon name="arrowRight" size={10} style={{ transform: sort.dir === 1 ? 'rotate(90deg)' : 'rotate(-90deg)' }} />}
+              </button>
+            ))}
+          </div>
+          {shown.length > 0 && <GroupHead className="omem-gh" label={MEMBERSHIP.find(m => m.value === member).label} count={shown.length} open={!closed} onToggle={() => setClosed(c => !c)} />}
+          {!closed && shown.map(t => (
+            <div key={t.id} className="otbl-row omem-row team" role="row" tabIndex={0} style={{ gridTemplateColumns: GRID }} onClick={() => navigate('/team/' + t.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/team/' + t.id) }}>
+              <span className="cell who">
+                <Icon name={t.icon} style={{ color: 'var(--muted)' }} />
+                <span className="name">{t.name}</span><span className="key">{t.key}</span>
+                <MembershipPill team={t} me={me} />
               </span>
               <span className="cell muted">{t.description}</span>
-              <span><MembershipPill team={t} me={me} /></span>
-              <span><Stack ids={t.members.slice(0, 4)} /></span>
-              <span className="cell" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{lead && <><Avatar person={lead} size={18} />{lead.name}</>}</span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Icon name="project" style={{ color: 'var(--muted)' }} />{counts[t.id]}</span>
+              <span className="cell">{visibility(t)}</span>
+              <span className="cell">{t.members.length}</span>
+              <span className="cell">{counts[t.id] || '-'}</span>
+              <span className="cell">{t.created || '-'}</span>
             </div>
-          )
-        })}
-        {shown.length === 0 && <div style={{ padding: '32px 20px', fontSize: 13, color: 'var(--muted)' }}>No teams match.</div>}
+          ))}
+          {shown.length === 0 && <div style={{ padding: '32px 52px', fontSize: 13, color: 'var(--muted)' }}>No teams match.</div>}
+        </div>
       </div>
     </Panel>
   )

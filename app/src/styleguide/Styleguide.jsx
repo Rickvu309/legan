@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Avatar, AvatarStack, Button, Checkbox, Chip, Collapse, Dialog, EmptyState, Icon, IconButton, Kbd, LabelChip, Menu,
-  PriorityIcon, SegmentedControl, StatusIcon, Tabs, Tooltip, Toggle, LeganLogo, WorkspaceAvatar, icons, openDialog, priorityLabel, statusLabel,
-  toast, usePopover, STATUSES, PRIORITIES, GroupHead,
+  ActivityItem, ActivityTimeline, ApprovalCard, Avatar, AvatarStack, Badge, Banner, Board, BoardCard, BoardColumn, BoardHiddenRail,
+  Button, ButtonGroup, Callout, Checkbox, Chip, CodeBlock, Collapse, CommandMenu, Composer, ContextMenu, DataTable, DatePicker, Dialog,
+  DiffView, DisplayPopover, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, FilterBar, GroupHead, HealthBadge, Icon, IconButton,
+  InlineCode, Kbd, LabelChip, LeganLogo, MentionChip, Menu, MilestoneMarker, PrefixInput, PriorityIcon, ProgressRing, PropertyList,
+  PropertyRow, PropertySection, RelationChip, ResourceLink, RunStep, SegmentedControl, Select, SelectionBar, SettingsCard, SettingsRow,
+  SettingsSection, ShortcutSheet, Skeleton, SkeletonRow, Sparkline, SplitButton, StatusIcon, Tabs, Timeline, TimelineBar, TimelineRow,
+  Toggle, Tooltip, WorkSessionItem, WorkspaceAvatar, icons, openDialog, priorityLabel, statusLabel, toast, usePopover, STATUSES, PRIORITIES,
 } from '../design-system'
 import { COLORS, ColorGroup, TypeScale, SpacingTable, Radii, Shadows, Easings, IconGrid } from '../design-system/docs/Specimens.jsx'
 import './styleguide.css'
 
 const SECTIONS = [
   ['foundations', 'Foundations', [['color', 'Color'], ['type', 'Typography'], ['layout', 'Layout and spacing'], ['shape', 'Radius and elevation'], ['motion', 'Motion'], ['icons', 'Icons']]],
-  ['components', 'Components', [['buttons', 'Buttons'], ['fields', 'Fields and toggles'], ['chips', 'Tabs, chips and keys'], ['identity', 'Avatars and mark'], ['status', 'Status and priority'], ['menus', 'Menus and popovers'], ['dialogs', 'Dialogs, toasts, tooltips'], ['lists', 'Lists'], ['empty', 'Empty states']]],
+  ['components', 'Components', [['buttons', 'Buttons and groups'], ['fields', 'Fields, select and composer'], ['chips', 'Tabs, chips and badges'], ['identity', 'Avatars and mark'], ['status', 'Status, priority and health'], ['code', 'Code, mentions and links'], ['menus', 'Menus, filters and pickers'], ['dialogs', 'Dialogs, commands and bars'], ['lists', 'Lists, boards and tables'], ['work', 'Work, diff and timeline'], ['empty', 'Empty states, banners and skeletons']]],
   ['pages', 'Pages', [['pages', 'Real pages']]],
 ]
 
@@ -87,6 +91,9 @@ export function Styleguide() {
   const [docView, setDocView] = useState('reading')
   const [toggle, setToggle] = useState(true)
   const [check, setCheck] = useState(true)
+  const [model, setModel] = useState('sonnet')
+  const [cmdOpen, setCmdOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const body = useRef(null)
 
   useEffect(() => {
@@ -154,26 +161,34 @@ export function Styleguide() {
             <Card><IconGrid /></Card>
           </Section>
 
-          <Section id="buttons" title="Buttons" text="Pills at 28px. Press scales to .97; an open menu keeps its button in the hover state.">
+          <Section id="buttons" title="Buttons and groups" text="Pills at 28px. Press scales to .97; an open menu keeps its button in the hover state.">
             <div className="sg-grid">
               <Card title="Kinds"><div className="sg-row"><Button kind="primary">Create issue</Button><Button>Share</Button><Button kind="ghost" icon="plus">New issue</Button><Button kind="danger">Delete</Button><Button disabled>Disabled</Button></div></Card>
+              <Card title="Split button and groups"><div className="sg-row">
+                <SplitButton variant="primary" onClick={() => toast('Created')} menuItems={[{ id: 'open', label: 'Create and open', onSelect: () => toast('Created and opened') }, { id: 'more', label: 'Create more', onSelect: () => toast('Ready for next') }]}>Create issue</SplitButton>
+                <ButtonGroup ariaLabel="View controls"><Button>List</Button><Button>Board</Button><Button>Timeline</Button></ButtonGroup>
+              </div></Card>
               <Card title="Sizes and keys"><div className="sg-row"><Button kind="primary" size="sm">Small</Button><Button kind="primary" kbd="C">Create new issue</Button><Button size="lg" kind="secondary">Large</Button></div></Card>
               <Card title="Icon buttons"><div className="sg-row"><IconButton icon="filter" label="Filter" keys="F" /><IconButton icon="display" label="Display" kind="secondary" /><IconButton icon="compose" label="New issue" keys="C" kind="tinted" /><IconButton icon="star" label="Favorite" pressed /></div></Card>
             </div>
           </Section>
 
-          <Section id="fields" title="Fields and toggles">
+          <Section id="fields" title="Fields, select and composer">
             <div className="sg-grid">
-              <Card title="Inputs"><div className="sg-stack"><input className="input" placeholder="Issue title" /><input className="input pill" placeholder="Find people…" /><input className="input error" defaultValue="lan@" aria-invalid="true" /></div></Card>
-              <Card title="Toggle and checkbox"><div className="sg-row"><Toggle checked={toggle} onChange={setToggle} label="Notifications" /><Checkbox checked={check} onChange={setCheck} label="Select" /><span className="sg-note">Space toggles them; keyboard changes skip animation.</span></div></Card>
+              <Card title="Inputs and prefix fields"><div className="sg-stack"><input className="input" placeholder="Issue title" /><PrefixInput prefix="legan.app/" defaultValue="minhcorp" /><PrefixInput icon="search" placeholder="Filter by name…" clearable /><input className="input error" defaultValue="lan@" aria-invalid="true" /></div></Card>
+              <Card title="Select, toggle and checkbox"><div className="sg-stack">
+                <div className="sg-row"><Select value={model} onChange={setModel} options={[{ value: 'sonnet', label: 'Legan Fast' }, { value: 'opus', label: 'Legan Deep' }]} /><Toggle checked={toggle} onChange={setToggle} label="Notifications" /><Checkbox checked={check} onChange={setCheck} label="Select" /></div>
+                <span className="sg-note">Space toggles them; keyboard changes skip animation.</span>
+              </div></Card>
             </div>
+            <Card title="Composer"><Composer variant="prompt" placeholder="What would you like to work on?" modes={[{ id: 'chat', label: 'Chat', icon: 'comment' }, { id: 'code', label: 'Work', icon: 'work' }]} mode="chat" onSubmit={t => toast('Sent: ' + t)} /></Card>
           </Section>
 
-          <Section id="chips" title="Tabs, chips and keys">
+          <Section id="chips" title="Tabs, chips and badges">
             <div className="sg-grid">
               <Card title="Tabs"><Tabs tabs={[{ id: 'all', label: 'All issues' }, { id: 'active', label: 'Active', count: 4 }, { id: 'backlog', label: 'Backlog' }]} value={tab} onChange={setTab} /></Card>
               <Card title="Segmented control"><SegmentedControl label="View" options={[{ id: 'reading', label: 'Reading' }, { id: 'layout', label: 'Layout' }]} value={docView} onChange={setDocView} /></Card>
-              <Card title="Chips and labels"><div className="sg-row"><LabelChip id="email" /><LabelChip id="audience" /><LabelChip id="invoice" /><Chip icon="draftDoc">Draft</Chip><Chip as="button" icon="project">Q1 launch</Chip></div></Card>
+              <Card title="Chips, badges and relations"><div className="sg-row"><LabelChip id="email" /><LabelChip id="audience" /><Chip icon="draftDoc">Draft</Chip><Badge tone="accent">Admin</Badge><Badge>2</Badge><Badge dot /><RelationChip type="parent" issueId="MKT-1" title="Q1 launch" progress={{ done: 1, total: 3 }} /></div></Card>
               <Card title="Keys"><div className="sg-row"><Kbd>⌘</Kbd><Kbd>K</Kbd><Kbd>G</Kbd><Kbd>I</Kbd><Kbd kind="plain">Esc</Kbd></div></Card>
             </div>
           </Section>
@@ -182,35 +197,88 @@ export function Styleguide() {
             <Card><div className="sg-row"><Avatar id="mv" size={24} /><Avatar id="ln" size={24} /><Avatar id="hp" size={24} /><Avatar id="tn" size={24} /><AvatarStack ids={['mv', 'ln', 'hp', 'tn']} size={20} /><WorkspaceAvatar size={24} /><LeganLogo size={24} /><LeganLogo size={40} /></div></Card>
           </Section>
 
-          <Section id="status" title="Status and priority" text="Tiny icon controls hover with a round halo under the icon, never a box on the button.">
+          <Section id="status" title="Status, priority and health" text="Tiny icon controls hover with a round halo under the icon, never a box on the button.">
             <div className="sg-grid">
               <Card title="Status"><div className="sg-stack">{STATUSES.map(s => <div key={s.id} className="sg-inline"><button className="list-cell list-status halo" aria-label={s.label}><StatusIcon status={s.id} /></button>{statusLabel(s.id)}</div>)}</div></Card>
               <Card title="Priority"><div className="sg-stack">{PRIORITIES.map(p => <div key={p.id} className="sg-inline"><button className="list-cell list-priority halo sq" aria-label={p.label}><PriorityIcon priority={p.id} /></button>{priorityLabel(p.id)}</div>)}</div></Card>
+              <Card title="Health, progress and sparklines"><div className="sg-stack">
+                <div className="sg-row"><HealthBadge health="on-track" /><HealthBadge health="at-risk" /><HealthBadge health="off-track" /><HealthBadge health="no-updates" /></div>
+                <div className="sg-row"><ProgressRing done={1} total={3} pill /><ProgressRing value={65} label="65%" /><Sparkline data={[5, 14, 22, 35, 58, 72]} target={[10, 25, 40, 55, 70, 85]} /></div>
+              </div></Card>
             </div>
           </Section>
 
-          <Section id="menus" title="Menus and popovers" text="Anchored to the trigger with a 4px gap, 32px rows, type to filter, arrows and Enter, Esc closes. Opens from its trigger; closes on a copy that never blocks clicks.">
-            <Card><div className="sg-row"><MenuDemo /></div></Card>
+          <Section id="code" title="Code, mentions and links">
+            <div className="sg-grid">
+              <Card title="Mentions and resource links"><div className="sg-stack">
+                <div className="sg-row"><MentionChip kind="person" label="Lan Nguyen" avatarId="ln" /><MentionChip kind="issue" label="MKT-1" /><MentionChip kind="project" label="Q1 launch" /><InlineCode>--accent</InlineCode></div>
+                <div className="sg-row"><ResourceLink title="PR #3545" subtitle="Merged" icon="branch" tone="review" /><ResourceLink title="Launch brief" subtitle="Document" icon="documents" /></div>
+              </div></Card>
+              <Card title="Code block"><CodeBlock language="jsx" code={'import { Button, CommandMenu } from \'../../design-system\''} /></Card>
+            </div>
           </Section>
 
-          <Section id="dialogs" title="Dialogs, toasts, tooltips">
-            <Card><div className="sg-row">
-              <Button onClick={() => openDialog(close => (
-                <Dialog title="Save view" onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={() => { close(); toast('View saved') }}>Save</Button></>}>
-                  <div className="dialog-body"><input className="input" autoFocus placeholder="View name" /></div>
-                </Dialog>
-              ))}>Open dialog</Button>
-              <Button onClick={() => toast('MKT-94 created', { action: 'View', onAction: () => {} })}>Show toast</Button>
-              <Tooltip label="Tooltips wait 1s" keys="?"><button className="btn secondary md">Hover me</button></Tooltip>
+          <Section id="menus" title="Menus, filters and pickers" text="Anchored to the trigger with a 4px gap, 32px rows, type to filter, arrows and Enter, Esc closes.">
+            <div className="sg-grid">
+              <Card title="Menu and context menu"><div className="sg-row">
+                <MenuDemo />
+                <ContextMenu items={[{ id: 'copy', label: 'Copy link', icon: 'link', shortcut: '⌘ L', onSelect: () => toast('Copied') }, { id: 'del', label: 'Delete', icon: 'trash', danger: true }]}>
+                  <Button kind="secondary">Right-click me</Button>
+                </ContextMenu>
+              </div></Card>
+              <Card title="Filter bar"><FilterBar filters={[{ id: 'st:ip', field: 'Status', operator: 'is', value: 'In Progress' }]} availableFilters={[{ id: 'priority', label: 'Priority', icon: 'priorityHigh', defaultValue: 'High' }]} onAdd={() => toast('Filter added')} onRemove={() => toast('Filter removed')} onToggleOperator={() => toast('Operator toggled')} onClear={() => toast('Cleared')} /></Card>
+              <Card title="Date picker"><DatePicker inline value={null} onChange={() => toast('Date picked')} /></Card>
+              <Card title="Display popover"><DisplayPopover inline view="list" grouping="status" ordering="priority" properties={[{ id: 'id', label: 'ID', visible: true }, { id: 'labels', label: 'Labels', visible: true }, { id: 'project', label: 'Project', visible: false }]} toggles={[{ id: 'empty', label: 'Show empty groups', checked: false }]} onViewChange={() => {}} onToggleProperty={() => {}} onToggleOption={() => {}} /></Card>
+            </div>
+          </Section>
+
+          <Section id="dialogs" title="Dialogs, commands and bars">
+            <Card><div className="sg-stack">
+              <div className="sg-row">
+                <Button onClick={() => openDialog(close => (
+                  <Dialog title="Save view" onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={() => { close(); toast('View saved') }}>Save</Button></>}>
+                    <div className="dialog-body"><input className="input" autoFocus placeholder="View name" /></div>
+                  </Dialog>
+                ))}>Open dialog</Button>
+                <Button onClick={() => setCmdOpen(true)} kbd="⌘ K">Command menu</Button>
+                <Button onClick={() => setShortcutsOpen(true)} kbd="?">Shortcuts</Button>
+                <Button onClick={() => toast('MKT-94 created', { action: 'View', onAction: () => {} })}>Show toast</Button>
+                <Tooltip label="Tooltips wait 1s" keys="?"><button className="btn secondary md">Hover me</button></Tooltip>
+              </div>
+              <SelectionBar inline count={3} onClear={() => toast('Selection cleared')} actions={[{ id: 'status', label: 'Status', icon: 'issues', onClick: () => {} }, { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onClick: () => {} }]} />
             </div></Card>
+            <CommandMenu open={cmdOpen} onClose={() => setCmdOpen(false)} items={[{ id: 'new', group: 'Issues', label: 'Create new issue…', icon: 'plus', shortcut: 'C', onSelect: () => { setCmdOpen(false); toast('New issue') } }, { id: 'proj', group: 'Projects', label: 'Create new project…', icon: 'projects', shortcut: 'N then P', onSelect: () => setCmdOpen(false) }]} />
+            <ShortcutSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} groups={[{ title: 'General', items: [{ label: 'Command menu', keys: '⌘ K' }, { label: 'New issue', keys: 'C' }] }, { title: 'Navigation', items: [{ label: 'Go to Inbox', keys: 'G then I' }, { label: 'Go to Work', keys: 'G then W' }] }]} />
           </Section>
 
-          <Section id="lists" title="Lists" text="Group head 36px with a round add button 8px from its edge; rows 44px; sub-issues nest with a connector. Click the head to collapse.">
+          <Section id="lists" title="Lists, boards and tables" text="Group head 36px with a round add button 8px from its edge; rows 44px; sub-issues nest with a connector.">
             <Card className="flush"><ListDemo /></Card>
+            <div className="sg-grid">
+              <Card title="Property list"><PropertyList><PropertySection title="Properties"><PropertyRow icon={<StatusIcon status="todo" />} label="Status" placeholder="Todo" onClick={() => {}} /><PropertyRow icon={<PriorityIcon priority="high" />} label="Priority" placeholder="High" onClick={() => {}} /></PropertySection></PropertyList></Card>
+              <Card title="Settings card"><SettingsSection><SettingsCard><SettingsRow label="Workspace name" description="Shown across teams" control="Minh Corp" /><SettingsRow label="Announcements" locked /></SettingsCard></SettingsSection></Card>
+            </div>
+            <Card title="Activity timeline"><ActivityTimeline title="Activity"><ActivityItem actor="mv" actorName="Minh Vu" action="created this issue" time="2h ago" /><ActivityItem actor="ln" actorName="Lan Nguyen" action="commented" time="1h ago">Looks ready for final review.</ActivityItem></ActivityTimeline></Card>
           </Section>
 
-          <Section id="empty" title="Empty states" text="One pattern for every page: icon tile, title, one line, actions.">
-            <Card className="flush"><div style={{ height: 300 }}><EmptyState icon="issues" title="No issues yet" text="Add a task or client request. Legan drafts the first step."><Button kind="primary" kbd="C">Create new issue</Button><Button>Ask Legan</Button></EmptyState></div></Card>
+          <Section id="work" title="Work, diff and timeline">
+            <div className="sg-grid">
+              <Card title="Work session and approval"><div className="sg-stack">
+                <WorkSessionItem title="Draft Q1 launch email" subtitle="Checking recipient list" status="running" time="now" active />
+                <RunStep title="Read audience segment" detail="248 contacts" status="done" duration="0.8s" />
+                <ApprovalCard title="Approve 248 recipients" summary="Excludes 12 unsubscribed contacts" onApprove={() => toast('Approved')} onReject={() => toast('Rejected')} />
+              </div></Card>
+              <Card title="Diff view"><DiffView filename="app/src/tokens.css" additions={2} deletions={1} hunks={[{ header: '@@ -1,3 +1,4 @@', lines: [{ type: 'context', oldNum: 1, newNum: 1, text: ':root {' }, { type: 'remove', oldNum: 2, newNum: null, text: '  --accent: #5e6ad2;' }, { type: 'add', oldNum: null, newNum: 2, text: '  --accent: #288164;' }, { type: 'add', oldNum: null, newNum: 3, text: '  --accent-hover: #207056;' }] }]} /></Card>
+            </div>
+            <Card title="Roadmap timeline"><Timeline columns={['Q1', 'Q2', 'Q3', 'Q4']} todayPercent={38}><TimelineRow label="Q1 Launch" icon="projects"><TimelineBar startPercent={8} widthPercent={44} progress={65} label="Q1 Launch" tone="accent" /><MilestoneMarker percent={52} label="GA" /></TimelineRow></Timeline></Card>
+          </Section>
+
+          <Section id="empty" title="Empty states, banners and skeletons" text="Linear isometric empty states, notice callouts, footer bars and loading skeletons.">
+            <div className="sg-stack">
+              <Banner compact actionLabel="Show options" onAction={() => toast('Display options')}>1 issue hidden by display options</Banner>
+              <Callout tone="accent" title="Linear source of truth">Legan uses Linear's layout, motion and interaction patterns with Legan logo, Work naming and Legan Green.</Callout>
+              <Card title="Skeleton rows" className="flush"><SkeletonRow /><SkeletonRow /></Card>
+              <Card className="flush"><div style={{ height: 320 }}><EmptyState illustration="issues" variant="feature" title="Active issues" text="Active issues represent work that is currently in flight or should be worked on next."><Button kind="primary">Create new issue <EmptyChord keys={['C']} /></Button><Button>Documentation</Button></EmptyState></div></Card>
+            </div>
           </Section>
 
           <Section id="pages" title="Real pages" text="The working app, built only from this system. Each opens signed in with demo data.">

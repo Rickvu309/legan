@@ -4,22 +4,29 @@ import { Meta } from '@storybook/addon-docs/blocks'
 
 # Legan design system
 
-A Linear skeleton with one jade accent, Inter only, designed at 1440 × 900. Every page of the Legan app is built from these parts.
+Built directly from Linear's design system and domain model with three brand adaptations: the **Legan logo**, **Work** (in place of Workbench), and **Legan Green** (`#288164`) in place of Linear Blue. Every page of the Legan app is built from these parts.
 
 ## Use
 
 ```jsx
-import { Button, Menu, toast } from '../../design-system'
+import { Button, SplitButton, Menu, CommandMenu, Board, toast } from '../../design-system'
 ```
 
 Pages import UI only from `src/design-system`. Mount `<OverlayHost>` once at the root so menus, dialogs, toasts and tooltips work.
 
 ## Sections
 
-- **Foundations**: color, typography, layout, radius and elevation, motion, icons. Tokens live in `tokens/tokens.css`.
-- **Components**: buttons, fields, chips, tabs, toggles, avatars, status, collapse, empty states.
-- **Layout**: panel, group head and list rows, sidebar navigation.
-- **Overlays**: popover, menu, dialog, toast, tooltip.
+- **Introduction**: overview and the Linear-to-Legan [Domain model](?path=/docs/introduction-domain-model--docs).
+- **Foundations**: color, typography, layout and spacing, radius and elevation, motion tokens, the interactive **Motion lab**, and 183 icons. Tokens live in `tokens/tokens.css`.
+- **Components**:
+  - *Actions*: `Button`, `IconButton`, `SplitButton`, `ButtonGroup`.
+  - *Forms*: `Input`, `PrefixInput`, `Select`, `FilterBar`, `Composer` (Prompt & Comment), `Checkbox`, `Toggle`.
+  - *Navigation*: `Tabs`, `SegmentedControl`.
+  - *Data display*: `Avatar`, `AvatarStack`, `WorkspaceAvatar`, `Badge`, `Chip`, `LabelChip`, `MentionChip`, `RelationChip`, `ResourceLink`, `ProgressRing`, `HealthBadge`, `Sparkline`, `CodeBlock`, `Kbd`, `Status`, `Priority`.
+  - *Feedback & disclosure*: `EmptyState` (with 8 isometric Linear illustrations), `Skeleton`, `Banner`, `Callout`, `Collapse`.
+  - *Brand*: `LeganLogo`.
+- **Layout**: `Panel`, `Crumbs`, `Sidebar`, `GroupHead` & list rows, `Board` (`BoardColumn`, `BoardCard`, `BoardHiddenRail`), `DataTable`, `PropertyList`, `ActivityTimeline`, `SettingsList`, `DocumentCard`, `DiffView`, `WorkSession`, `Timeline`.
+- **Overlays**: `Popover`, `Menu`, `ContextMenu`, `Dialog`, `CommandMenu`, `ShortcutSheet`, `DisplayPopover`, `SelectionBar`, `DatePicker`, `Toast`, `Tooltip`.
 - **Pages**: the real app screens, rendered from the same parts.
 
 ## Rules
@@ -27,10 +34,10 @@ Pages import UI only from `src/design-system`. Mount `<OverlayHost>` once at the
 - Copy is short and in sentence case, with no em dashes.
 - Hover uses the overlay tokens `--hover-row` for rows and `--hover-control` for controls. The hover color always reads darker than the surface under it.
 - Controls share one 8px edge inside the panel. A control stays 2px inside any rounded surface.
-- Motion uses strong ease-out curves and stays under 300ms. Actions started from the keyboard never animate. Exits are shorter than entrances.
+- Motion uses Linear's ease-out curves and stays under 320ms. Actions started from the keyboard never animate (`[data-instant]`). Exits are shorter than entrances.
 - The focus ring is 1px and shows only after Tab or arrow-key navigation.
 - Tooltips wait 1s before they appear. Once one is open, its neighbours open at once.
 
 ## Adding a part
 
-Create `components/<Name>/` with `<Name>.jsx`, `<Name>.css` and `<Name>.stories.jsx`. Export the part from `index.js`. Then run `npm run check:ui`.
+Create `components/<group>/<Name>/` (or `layout/<Name>/` or `overlays/<Name>/`) with `<Name>.jsx`, `<Name>.css` and `<Name>.stories.jsx`. Export the part from `index.js`, add it to `Styleguide.jsx`, then run `npm run check:tokens`, `npm run check:icons`, and `npm run test:stories`.

@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, Tabs, Menu, toast, usePopover, Panel, Crumbs } from '../../design-system'
+import { Avatar, AvatarStack, Button, EmptyState, Icon, IconButton, PropertyList, PropertyRow, ProgressRing, ResourceLink, SegmentedControl, StatusIcon, Tabs, Menu, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { patch, update, uid, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
-import { HEALTH, Health, INITIATIVE_STATUS, PRIORITY_ICON, PRIORITY_LABEL, PROJECT_STATUS, DateButton, PickButton, Ring, copyText, longDate, pctOf, personItems } from './common.jsx'
+import { HEALTH, Health, INITIATIVE_STATUS, PRIORITY_ICON, PRIORITY_LABEL, PROJECT_STATUS, DateButton, InfoButton, PickButton, Ring, TODAY_SHORT, copyText, dayOf, dv, longDate, pctOf, personItems } from './common.jsx'
 import { UpdatesTab, addActivity } from './Updates.jsx'
 import { sumCounts } from './Initiatives.jsx'
 
@@ -168,45 +168,171 @@ function InitiativeBody({ ini, projects, people, updates, tab }) {
 export function ProjectPage({ params, query }) {
   const p = useStore(s => s.projects.find(x => x.id === params.id))
   if (!p) return <Panel title={<Crumbs items={[{ label: 'Projects', to: '/projects' }, { label: 'Not found' }]} />}><EmptyState title="Project not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate('/projects')}>Back to projects</Button></EmptyState></Panel>
-  return <ProjectBody p={p} tab={['updates', 'issues'].includes(query.tab) ? query.tab : 'overview'} />
+  // "updates" is the old name of the Activity tab; keep its links working.
+  const tab = query.tab === 'issues' ? 'issues' : ['activity', 'updates'].includes(query.tab) ? 'activity' : 'overview'
+  return <ProjectBody p={p} tab={tab} />
 }
 
-function Milestones({ p }) {
-  const [adding, setAdding] = useState(false)
+const teamIcon = t => (t?.id === 'fin' ? 'finance' : t?.icon)
+
+// A raised inspector card with a collapsible title and an optional action on the right.
+function InspectorCard({ title, action, children, className = '' }) {
+  const [open, setOpen] = useState(true)
+  return (
+    <section className={'ws-icard ' + className} aria-label={title}>
+      <header className="ws-icard-head">
+        <button type="button" className="ws-icard-title" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+          {title}<Icon name="caretDown" className={open ? '' : 'wx-shut'} />
+        </button>
+        <span className="spacer" />
+        {action}
+      </header>
+      {open && <div className="ws-icard-body">{children}</div>}
+    </section>
+  )
+}
+
+// One labelled property: label column, then a PropertyRow value that opens a menu.
+function PropRow({ label, icon, items, width = 220, search, placeholder, children }) {
+  const pop = usePopover()
+  return (
+    <div className="ws-prow">
+      <span className="ws-pk">{label}</span>
+      <div className="ws-pv" ref={pop.ref}>
+        <PropertyRow icon={icon} label={label} placeholder={placeholder} onClick={pop.toggle} aria-haspopup="menu" aria-expanded={pop.open}>{children}</PropertyRow>
+      </div>
+      {pop.open && <Menu anchor={pop.anchor} onClose={pop.close} items={items} width={width} search={search} placeholder={search ? 'Search…' : undefined} />}
+    </div>
+  )
+}
+
+function Diamond({ done }) {
+  return (
+    <svg className={'ws-diamond' + (done ? ' is-done' : '')} viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+      <path d="M6 .9 11.1 6 6 11.1.9 6Z" strokeWidth="1.4" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function MilestonesCard({ p, adding, setAdding }) {
   const [name, setName] = useState('')
   const [date, setDate] = useState('')
   const ms = p.milestones || []
   const set = next => patch('projects', p.id, { milestones: next })
   const add = () => {
-    if (!name.trim()) { setAdding(false); return }
-    set([...ms, { id: uid('m'), name: name.trim(), date, done: false, count: 0, total: 0 }])
+    if (name.trim()) set([...ms, { id: uid('m'), name: name.trim(), date, done: false, count: 0, total: 0 }])
     setName(''); setDate(''); setAdding(false)
   }
   return (
-    <section>
-      <div className="ws-h3row"><h3 className="ws-h3">Milestones <span>{ms.length}</span></h3><Button kind="ghost" size="sm" icon="plus" className="ws-addms" onClick={() => setAdding(true)}>Add</Button></div>
-      <div className="ws-ms">
-        {ms.map(m => (
-          <div key={m.id} className="ws-msrow">
-            <button aria-label={m.done ? `Mark ${m.name} as not done` : `Mark ${m.name} as done`} aria-pressed={m.done} onClick={() => set(ms.map(x => (x.id === m.id ? { ...x, done: !x.done, count: !x.done ? x.total : x.count } : x)))}>
-              <Icon name={m.done ? 'statusDone' : 'milestone'} />
-            </button>
-            <b>{m.name}</b><span className="wx-c">{m.count} of {m.total}</span>
-            <DateButton className="ws-msdate" value={m.date} onChange={v => set(ms.map(x => (x.id === m.id ? { ...x, date: v } : x)))}>{m.date || 'No date'}</DateButton>
-            <button className="wx-rm" aria-label={'Remove ' + m.name} onClick={() => set(ms.filter(x => x.id !== m.id))}><Icon name="close" /></button>
-          </div>
-        ))}
-        {adding && (
-          <div className="ws-msrow wx-adding">
-            <span className="wx-ic"><Icon name="milestone" /></span>
-            <input autoFocus placeholder="Milestone name" value={name} aria-label="Milestone name" onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') add(); if (e.key === 'Escape') { e.stopPropagation(); setAdding(false); setName('') } }} />
-            <span className="wx-c" />
-            <DateButton className="ws-msdate" value={date} onChange={setDate}>{date || 'Date'}</DateButton>
-            <Button size="sm" kind="primary" onClick={add}>Add</Button>
-          </div>
-        )}
+    <InspectorCard title="Milestones" action={<IconButton icon="plus" size="sm" label="Add milestone" onClick={() => setAdding(true)} />}>
+      {!ms.length && !adding && (
+        <p className="ws-icard-note">
+          Add milestones to organize work within your project and break it into more granular stages.{' '}
+          <button type="button" className="ws-learn" onClick={() => actions.askLegan?.('How should I use milestones in a project?')}>Learn more</button>
+        </p>
+      )}
+      {ms.map(m => (
+        <div key={m.id} className="ws-mrow">
+          <button type="button" className="ws-mtoggle halo sq" aria-pressed={m.done} aria-label={m.done ? `Mark ${m.name} as not done` : `Mark ${m.name} as done`}
+            onClick={() => set(ms.map(x => (x.id === m.id ? { ...x, done: !x.done, count: !x.done ? x.total : x.count } : x)))}>
+            <Diamond done={m.done} />
+          </button>
+          <span className="ws-mname">{m.name}</span>
+          <span className="ws-mcount">{m.total ? `${Math.round(m.count / m.total * 100)}% of ${m.total}` : ''}</span>
+          <DateButton className="ws-mdate" value={m.date} onChange={v => set(ms.map(x => (x.id === m.id ? { ...x, date: v } : x)))} label={`Date for ${m.name}`}>{m.date || 'No date'}</DateButton>
+          <button type="button" className="ws-mrm" aria-label={'Remove ' + m.name} onClick={() => set(ms.filter(x => x.id !== m.id))}><Icon name="close" /></button>
+        </div>
+      ))}
+      {adding && (
+        <div className="ws-mrow wx-adding">
+          <span className="ws-mtoggle"><Diamond /></span>
+          <input autoFocus className="ws-mname" placeholder="Milestone name" value={name} aria-label="Milestone name" onChange={e => setName(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') add(); if (e.key === 'Escape') { e.stopPropagation(); setAdding(false); setName('') } }} />
+          <DateButton className="ws-mdate" value={date} onChange={setDate} label="Milestone date">{date || 'Date'}</DateButton>
+          <Button size="sm" kind="primary" onClick={add}>Add</Button>
+        </div>
+      )}
+    </InspectorCard>
+  )
+}
+
+// Burn-up: scope, started and completed issues from the start date to today, then the completed line projected to the target.
+function BurnUp({ p, linked }) {
+  const c = p.counts || { done: 0, active: 0, todo: 0 }
+  const scope = c.done + c.active + c.todo
+  const started = c.done + c.active
+  const created = linked.map(i => i.created).filter(Boolean).sort((a, b) => dv(a) - dv(b))[0]
+  const startLabel = p.start || created || 'Jan 1'
+  const s0 = dayOf(startLabel), now = Math.max(dayOf(TODAY_SHORT), s0 + 1)
+  const endLabel = p.target && dayOf(p.target) > now ? p.target : null
+  const end = endLabel ? dayOf(endLabel) : now + 14
+  const W = 356, H = 150, top = 8, base = H - 18
+  const x = d => ((d - s0) / (end - s0)) * W
+  const y = v => base - (scope ? v / scope : 0) * (base - top)
+  const tx = x(now)
+  const rise = (v, from) => `M${x(from)} ${base} C${(x(from) + tx) / 2} ${base} ${(x(from) + tx) / 2} ${y(v)} ${tx} ${y(v)}`
+  const mid = s0 + (now - s0) * .45
+  const scopePath = `${rise(scope, s0 + (now - s0) * .2)} L${W} ${y(scope)}`
+  const startedPath = rise(started, mid)
+  const donePath = c.done ? rise(c.done, s0 + (now - s0) * .6) : `M${x(s0)} ${base} L${tx} ${base}`
+  return (
+    <svg className="ws-burnup" viewBox={`0 0 ${W} ${H}`} width="100%" role="img"
+      aria-label={`${scope} in scope, ${started} started, ${c.done} completed as of ${TODAY_SHORT}`}>
+      <line className="wx-axis" x1="0" x2={W} y1={base} y2={base} />
+      <line className="wx-today" x1={tx} x2={tx} y1={top} y2={base} />
+      <path className="wx-proj-area" d={`M${tx} ${y(c.done)} L${W} ${y(scope)} L${W} ${y(c.done + (scope - c.done) * .55)} Z`} />
+      <path className="wx-proj" d={`M${tx} ${y(c.done)} L${W} ${y(scope)}`} />
+      <path className="wx-proj" d={`M${tx} ${y(c.done)} L${W} ${y(c.done + (scope - c.done) * .55)}`} />
+      <path className="wx-started-area" d={`${startedPath} L${tx} ${base} Z`} />
+      <path className="wx-scope" d={scopePath} />
+      <path className="wx-started" d={startedPath} />
+      <path className="wx-done" d={donePath} />
+      <circle className="wx-started-dot" cx={tx} cy={y(started)} r="3" />
+      <circle className="wx-done-dot" cx={tx} cy={y(c.done)} r="3" />
+      <text className="wx-tick" x="0" y={H - 2}>{startLabel}</text>
+      <text className="wx-tick" x={tx} y={H - 2} textAnchor="middle">{TODAY_SHORT}</text>
+      <text className="wx-tick" x={W} y={H - 2} textAnchor="end">{endLabel || 'No target'}</text>
+    </svg>
+  )
+}
+
+function ProgressInspector({ p, linked }) {
+  const people = useStore(s => s.people)
+  const labels = useStore(s => s.labels)
+  const [by, setBy] = useState('assignees')
+  const c = p.counts || { done: 0, active: 0, todo: 0 }
+  const groups = useMemo(() => {
+    const map = new Map()
+    linked.forEach(i => {
+      const keys = by === 'assignees' ? [i.assignee || 'none'] : (i.labels?.length ? i.labels : ['none'])
+      keys.forEach(k => { const g = map.get(k) || { done: 0, total: 0 }; g.total++; if (i.status === 'done') g.done++; map.set(k, g) })
+    })
+    return [...map].sort((a, b) => b[1].total - a[1].total)
+  }, [linked, by])
+  return (
+    <InspectorCard title="Progress" className="wx-progress">
+      <div className="ws-legend">
+        <div><span><i className="wx-sq wx-scope" />Scope</span><b>{c.done + c.active + c.todo}</b></div>
+        <div><span><i className="wx-sq wx-started" />Started</span><b>{c.done + c.active}</b></div>
+        <div><span><i className="wx-sq wx-done" />Completed</span><b>{c.done}</b></div>
       </div>
-    </section>
+      <BurnUp p={p} linked={linked} />
+      <SegmentedControl className="ws-pby" label="Group progress by" options={[{ id: 'assignees', label: 'Assignees' }, { id: 'labels', label: 'Labels' }]} value={by} onChange={setBy} />
+      <div className="ws-pgroups">
+        {groups.map(([k, g]) => {
+          const person = by === 'assignees' && people.find(x => x.id === k)
+          const label = by === 'labels' && labels.find(l => l.id === k)
+          return (
+            <div key={k} className="ws-pgroup">
+              {by === 'assignees' ? (person ? <Avatar person={person} size={16} /> : <Icon name="person" />) : <i className="ws-ldot" style={{ background: label?.color }} />}
+              <span>{person?.name || label?.name || (by === 'assignees' ? 'No assignee' : 'No label')}</span>
+              <ProgressRing done={g.done} total={g.total} size="sm" />
+            </div>
+          )
+        })}
+        {!groups.length && <div className="ws-icard-note">No issues in this project yet.</div>}
+      </div>
+    </InspectorCard>
   )
 }
 
@@ -216,36 +342,89 @@ function ProjectBody({ p, tab }) {
   const documents = useStore(s => s.documents)
   const issues = useStore(s => s.issues)
   const updates = useStore(s => s.updates)
+  const initiatives = useStore(s => s.initiatives)
+  const labels = useStore(s => s.labels)
   const meId = useStore(s => s.session.me)
+  const [inspector, setInspector] = useState(true)
+  const [addingMs, setAddingMs] = useState(false)
+  const [resOpen, setResOpen] = useState(true)
+  const addRes = usePopover()
   const me = people.find(x => x.id === meId)
   const who = me?.first || 'Someone'
   const latest = updates.find(u => u.kind === 'project' && u.target === p.id)
   const lead = people.find(x => x.id === p.lead)
   const team = teams.find(t => t.id === p.team)
+  const ini = initiatives.find(i => i.id === p.initiative)
   const members = (p.members || []).map(id => people.find(x => x.id === id)).filter(Boolean)
-  const linked = issues.filter(i => i.project === p.id)
+  const linked = useMemo(() => issues.filter(i => i.project === p.id), [issues, p.id])
   const st = PROJECT_STATUS.find(s => s.id === p.status) || PROJECT_STATUS[0]
+  const plabels = (p.labels || []).map(id => labels.find(l => l.id === id)).filter(Boolean)
   const set = (changes, note) => { patch('projects', p.id, changes); if (note) addActivity('projects', p.id, note) }
   const go = t => navigate('/project/' + p.id + (t === 'overview' ? '' : '?tab=' + t))
-  const teamIcon = t => (t?.id === 'fin' ? 'finance' : t?.icon)
   const resources = (p.resources || []).map(id => documents.find(d => d.id === id)).filter(Boolean)
+  const link = location.origin + location.pathname + '#/project/' + p.id
   const del = () => {
     update(s => ({ projects: s.projects.filter(x => x.id !== p.id), initiatives: s.initiatives.map(i => ({ ...i, projects: (i.projects || []).filter(x => x !== p.id) })), updates: s.updates.filter(u => !(u.kind === 'project' && u.target === p.id)), issues: s.issues.map(i => (i.project === p.id ? { ...i, project: null } : i)) }))
     toast('Project deleted')
     navigate('/projects')
   }
-  const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'updates', label: 'Updates' }, { id: 'issues', label: 'Issues' }]
+
+  const statusItems = PROJECT_STATUS.map(s => ({ id: s.id, label: s.label, icon: s.icon, checked: p.status === s.id, onSelect: () => set({ status: s.id }, `${who} changed status to ${s.label}`) }))
+  const priorityItems = PRIORITIES.map(k => ({ id: k, label: PRIORITY_LABEL[k], icon: PRIORITY_ICON[k], checked: p.priority === k, onSelect: () => set({ priority: k }, `${who} changed priority to ${PRIORITY_LABEL[k]}`) }))
+  const leadItems = personItems(people, p.lead, id => set({ lead: id, members: [...new Set([id, ...(p.members || [])])] }, `${who} changed the lead to ${people.find(x => x.id === id).first}`),
+    [{ id: 'nolead', label: 'No lead', icon: 'person', checked: !p.lead, onSelect: () => set({ lead: null }, `${who} removed the lead`) }])
+  const memberItems = people.map(x => ({ id: x.id, label: x.name, iconNode: <Avatar person={x} size={16} />, checked: members.some(m => m.id === x.id), keepOpen: true, disabled: x.id === p.lead, onSelect: () => set({ members: members.some(m => m.id === x.id) ? members.filter(m => m.id !== x.id).map(m => m.id) : [...members.map(m => m.id), x.id] }) }))
+  const teamItems = teams.map(t => ({ id: t.id, label: t.name, icon: teamIcon(t), checked: p.team === t.id, onSelect: () => set({ team: t.id }, `${who} moved the project to ${t.name}`) }))
+  const setIni = id => update(s => ({
+    projects: s.projects.map(x => (x.id === p.id ? { ...x, initiative: id } : x)),
+    initiatives: s.initiatives.map(i => ({ ...i, projects: i.id === id ? [...new Set([...(i.projects || []), p.id])] : (i.projects || []).filter(x => x !== p.id) })),
+  }))
+  const iniItems = [{ id: 'none', label: 'No initiative', icon: 'initiatives', checked: !p.initiative, onSelect: () => setIni(null) },
+    ...initiatives.map(i => ({ id: i.id, label: i.name, icon: 'initiative14', checked: p.initiative === i.id, onSelect: () => { setIni(i.id); addActivity('projects', p.id, `${who} added the project to ${i.name}`) } }))]
+  const labelItems = labels.map(l => ({ id: l.id, label: l.name, iconNode: <i className="ws-ldot" style={{ background: l.color }} />, checked: (p.labels || []).includes(l.id), keepOpen: true,
+    onSelect: () => set({ labels: (p.labels || []).includes(l.id) ? p.labels.filter(x => x !== l.id) : [...(p.labels || []), l.id] }) }))
+  const resItems = documents.filter(d => !(p.resources || []).includes(d.id)).map(d => ({ id: d.id, label: d.title, icon: 'docChip', onSelect: () => set({ resources: [...(p.resources || []), d.id] }, `${who} linked ${d.title}`) }))
+  const leadName = lead?.name
+  const membersLabel = members.length ? (members.length === 1 ? members[0].name : `${members.length} members`) : null
+
+  const title = (
+    <Crumbs items={[
+      { label: <span className="ws-crumb"><Icon name={teamIcon(team) || 'teamClient'} />{team?.name || 'Projects'}</span>, to: team ? '/team/' + team.id : '/projects' },
+      { label: <span className="ws-crumb"><Icon name="project" className="ws-pjicon" />{p.name}</span> },
+    ]} after={
+      <span className="ws-crumb-acts">
+        <IconButton icon="star" size="sm" label={p.starred ? 'Remove from favorites' : 'Add to favorites'} pressed={!!p.starred} onClick={() => patch('projects', p.id, { starred: !p.starred })} />
+        <MoreMenu label="Delete project" onDelete={del} link={link} />
+      </span>
+    } />
+  )
   const actionsRight = (
     <>
-      <IconButton icon="star" label={p.starred ? 'Remove from favorites' : 'Add to favorites'} pressed={!!p.starred} onClick={() => patch('projects', p.id, { starred: !p.starred })} />
-      <MoreMenu label="Delete project" onDelete={del} link={location.origin + location.pathname + '#/project/' + p.id} />
+      <IconButton icon="link" label="Copy project link" onClick={() => copyText(link)} />
+      <IconButton icon="bell" label={p.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'}
+        onClick={() => { patch('projects', p.id, { unsubscribed: !p.unsubscribed }); toast(p.unsubscribed ? 'Subscribed' : 'Unsubscribed') }} />
     </>
   )
-  const addRes = usePopover()
+  const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'activity', label: 'Activity' }, { id: 'issues', label: 'Issues' }]
+  const c = p.counts || { done: 0, active: 0, todo: 0 }
+  const toolbar = (
+    <>
+      <Tabs tabs={tabs} value={tab} onChange={go} />
+      <div className="spacer" />
+      <InfoButton icon="insights" label="Insights" title="Insights" rows={[['Scope', c.done + c.active + c.todo], ['Started', c.done + c.active], ['Completed', c.done], ['Milestones', (p.milestones || []).length]]} />
+      {tab === 'overview' && <IconButton icon="details" kind="secondary" label={inspector ? 'Hide details' : 'Show details'} pressed={inspector} onClick={() => setInspector(v => !v)} />}
+      <Button kind="secondary" className="ws-agent" icon="agent" onClick={() => actions.askLegan?.(`Summarize the ${p.name} project`, { type: 'project', id: p.id })}>Agent</Button>
+    </>
+  )
 
   return (
-    <Panel title={<Crumbs items={[{ label: 'Projects', to: '/projects' }, { label: p.name }]} />} actions={actionsRight} toolbar={<Tabs tabs={tabs} value={tab} onChange={go} />}>
-      {tab === 'updates' ? <UpdatesTab key={p.id} kind="project" target={p.id} record={p} /> : tab === 'issues' ? (
+    <Panel title={title} actions={actionsRight} toolbar={toolbar}>
+      {tab === 'activity' ? (
+        <div className="ws-pact">
+          <UpdatesTab key={p.id} kind="project" target={p.id} record={p} />
+          <div className="ws-pact-feed"><Activity items={p.activity} /></div>
+        </div>
+      ) : tab === 'issues' ? (
         <div className="ws-issues">
           {linked.map(i => (
             <a key={i.id} className="ws-issrow" href={'#/issue/' + i.id}>
@@ -254,46 +433,93 @@ function ProjectBody({ p, tab }) {
             </a>
           ))}
           {!linked.length && (
-            <EmptyState title="No issues yet" text="Issues linked to this project appear here.">
+            <EmptyState illustration="issues" variant="feature" title="No issues yet" text="Issues linked to this project appear here.">
               <Button kind="primary" onClick={() => actions.newIssue?.({ project: p.id, team: p.team })}>New issue</Button>
             </EmptyState>
           )}
         </div>
       ) : (
-        <div className="ws-detail">
-          <div className="ws-main">
-            <div className="ws-dtile"><Icon name="project" /></div>
-            <Editable className="ws-dtitle" value={p.name} label="Name" required placeholder="Project name" onChange={v => set({ name: v })} />
-            <Editable className="ws-dsummary" value={p.summary || ''} label="Summary" placeholder="Add a short summary…" onChange={v => set({ summary: v })} />
-            <div className="ws-resources">
-              <span className="wx-lbl">Resources</span>
-              {resources.map(d => (
-                <span key={d.id} className="ws-lchip"><a href={'#/document/' + d.id}><Icon name="docChip" />{d.title}</a><button aria-label={'Remove ' + d.title} onClick={() => set({ resources: p.resources.filter(x => x !== d.id) })}><Icon name="close" /></button></span>
-              ))}
-              <button ref={addRes.ref} className="ws-lchip wx-add" onClick={addRes.toggle}><Icon name="plus" />Add</button>
-              {addRes.open && <Menu anchor={addRes.anchor} onClose={addRes.close} search placeholder="Add a document…" width={280}
-                items={documents.filter(d => !(p.resources || []).includes(d.id)).map(d => ({ id: d.id, label: d.title, icon: 'docChip', onSelect: () => set({ resources: [...(p.resources || []), d.id] }, `${who} linked ${d.title}`) }))} />}
+        <div className={'ws-pdetail' + (inspector ? '' : ' wx-full')}>
+          <div className="ws-pmain">
+            <div className="ws-ptile2"><Icon name="project" /></div>
+            <Editable className="ws-ptitle" value={p.name} label="Name" required placeholder="Project name" onChange={v => set({ name: v })} />
+            <Editable className="ws-psub" value={p.summary || ''} label="Summary" placeholder="Add a short summary…" onChange={v => set({ summary: v })} />
+            <div className="ws-pills">
+              <PickButton className="ws-pill" width={200} items={statusItems} label="Status"><Icon name={st.icon} className="ws-sticon" />{st.label}</PickButton>
+              <PickButton className="ws-pill" width={200} items={priorityItems} label="Priority"><Icon name={PRIORITY_ICON[p.priority] || 'priorityNone'} />{PRIORITY_LABEL[p.priority] || 'No priority'}</PickButton>
+              <PickButton className={'ws-pill' + (lead ? '' : ' wx-empty')} width={240} items={leadItems} label="Lead" search>{lead ? <Avatar person={lead} size={16} /> : <Icon name="person" />}{leadName || 'Lead'}</PickButton>
+              <PickButton className={'ws-pill' + (members.length ? '' : ' wx-empty')} width={240} items={memberItems} label="Members" search>{members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={16} /> : <Icon name="members" />}{membersLabel || 'Members'}</PickButton>
+              <span className="ws-pill wx-range">
+                <DateButton className="ws-pill-date" value={p.start} onChange={v => set({ start: v }, v ? `${who} set the start date to ${v}` : `${who} cleared the start date`)} label="Start date"><Icon name="calendar" />{p.start ? longDate(p.start) : 'Start date'}</DateButton>
+                <Icon name="arrowRight" className="wx-arrow" />
+                <DateButton className="ws-pill-date" value={p.target} onChange={v => set({ target: v }, v ? `${who} set the target to ${v}` : `${who} cleared the target`)} label="Target date"><Icon name="calendar" />{p.target ? longDate(p.target) : 'Target date'}</DateButton>
+              </span>
+              <PickButton className="ws-pill" width={200} items={teamItems} label="Team"><Icon name={teamIcon(team) || 'teamClient'} />{team?.name || 'Team'}</PickButton>
+              <PickButton className="ws-pill wx-plus" width={220} label="Add property" items={[
+                { id: 'ini', label: 'Initiative', icon: 'initiatives', submenu: iniItems, submenuWidth: 220 },
+                { id: 'labels', label: 'Labels', icon: 'tag', submenu: labelItems, submenuWidth: 200 },
+              ]}><Icon name="plus" /></PickButton>
             </div>
-            <h3 className="ws-h3">Latest update</h3>
-            {latest ? <LatestCard u={latest} onOpen={() => go('updates')} /> : <button className="ws-postfirst" onClick={() => go('updates')}>Post the first update</button>}
-            <h3 className="ws-h3">Description</h3>
-            <Editable className="ws-ddesc" multiline value={p.description || ''} label="Description" placeholder="Add a description…" onChange={v => set({ description: v })} />
-            <Milestones p={p} />
+
+            <section className="ws-psec">
+              <div className="ws-psec-head">
+                <button type="button" className="ws-psec-title" aria-expanded={resOpen} onClick={() => setResOpen(o => !o)}>Resources<Icon name="caretDown" className={resOpen ? '' : 'wx-shut'} /></button>
+                <button type="button" ref={addRes.ref} className="ws-psec-add" aria-label="Add resource" aria-expanded={addRes.open} onClick={addRes.toggle}><Icon name="plus" /></button>
+                {addRes.open && <Menu anchor={addRes.anchor} onClose={addRes.close} search placeholder="Add a document…" width={280} items={resItems.length ? resItems : [{ id: 'none', label: 'All documents are linked', disabled: true }]} />}
+              </div>
+              {resOpen && (
+                <div className="ws-reslist">
+                  {resources.map(d => (
+                    <ResourceLink key={d.id} className="ws-res" icon="docRow" title={d.title} onClick={() => navigate('/document/' + d.id)}
+                      onRemove={() => set({ resources: p.resources.filter(x => x !== d.id) }, `${who} removed ${d.title}`)} />
+                  ))}
+                  {!resources.length && <button type="button" className="ws-res-empty" onClick={addRes.toggle}>Add a document or link…</button>}
+                </div>
+              )}
+            </section>
+
+            {latest
+              ? <section className="ws-psec"><div className="ws-psec-head"><span className="ws-psec-title wx-static">Latest update</span></div><LatestCard u={latest} onOpen={() => go('activity')} /></section>
+              : <button type="button" className="ws-firstupd" onClick={() => go('activity')}><Icon name="edit" />Write first project update</button>}
+
+            <section className="ws-psec">
+              <div className="ws-psec-head"><span className="ws-psec-title wx-static">Description</span></div>
+              <Editable className="ws-pdesc2" multiline value={p.description || ''} label="Description" placeholder="Add description…" onChange={v => set({ description: v })} />
+            </section>
+
+            <button type="button" className="ws-addmilestone" onClick={() => { setInspector(true); setAddingMs(true) }}><Icon name="plus" />Milestone</button>
           </div>
-          <aside className="ws-side">
-            <div className="ws-sidehead">Properties</div>
-            <Prop label="Status" width={200} items={PROJECT_STATUS.map(s => ({ id: s.id, label: s.label, icon: s.icon, checked: p.status === s.id, onSelect: () => set({ status: s.id }, `${who} changed status to ${s.label}`) }))}><Icon name={st.icon} />{st.label}</Prop>
-            <Prop label="Health" width={200} items={HEALTH.map(h => ({ id: h.id, label: h.id, iconNode: <i className="ws-dot" style={{ background: h.color }} />, checked: p.health === h.id, onSelect: () => set({ health: h.id }, `${who} changed health to ${h.id}`) }))}><Health value={p.health} gap={9} size={9} /></Prop>
-            <Prop label="Priority" width={200} items={PRIORITIES.map(k => ({ id: k, label: PRIORITY_LABEL[k], icon: PRIORITY_ICON[k], checked: p.priority === k, onSelect: () => set({ priority: k }, `${who} changed priority to ${PRIORITY_LABEL[k]}`) }))}><Icon name={PRIORITY_ICON[p.priority] || 'priorityNone'} />{PRIORITY_LABEL[p.priority] || 'No priority'}</Prop>
-            <Prop label="Lead" width={240} items={personItems(people, p.lead, id => set({ lead: id, members: [...new Set([id, ...(p.members || [])])] }, `${who} changed the lead to ${people.find(x => x.id === id).first}`))}><Avatar person={lead} size={16} />{lead?.name}</Prop>
-            <Prop label="Members" width={240} items={people.map(x => ({ id: x.id, label: x.name, iconNode: <Avatar person={x} size={16} />, checked: members.some(m => m.id === x.id), keepOpen: true, disabled: x.id === p.lead, onSelect: () => set({ members: members.some(m => m.id === x.id) ? members.filter(m => m.id !== x.id).map(m => m.id) : [...members.map(m => m.id), x.id] }) }))}>
-              {members[0] ? <Avatar person={members[0]} size={16} /> : <Icon name="members" />}{members[0] ? members[0].name + (members.length > 1 ? ` +${members.length - 1}` : '') : 'No members'}
-            </Prop>
-            <Prop label="Target" date={{ value: p.target }} onDate={v => set({ target: v }, v ? `${who} set the target to ${v}` : `${who} cleared the target`)}><Icon name="calendar" />{p.target ? longDate(p.target) : 'No date'}</Prop>
-            <Prop label="Team" width={200} items={teams.map(t => ({ id: t.id, label: t.name, icon: teamIcon(t), checked: p.team === t.id, onSelect: () => set({ team: t.id }, `${who} moved the project to ${t.name}`) }))}><Icon name={teamIcon(team) || 'teamClient'} />{team?.name || 'No team'}</Prop>
-            <ProgressCard c={p.counts || { done: 0, active: 0, todo: 0 }} label="Project progress" />
-            <Activity items={p.activity} />
-          </aside>
+
+          {inspector && (
+            <aside className="ws-insp" aria-label="Project details">
+              <InspectorCard title="Properties" action={<PickButton className="ws-icard-add" width={220} label="Add property" items={[
+                { id: 'ini', label: 'Initiative', icon: 'initiatives', submenu: iniItems, submenuWidth: 220 },
+                { id: 'labels', label: 'Labels', icon: 'tag', submenu: labelItems, submenuWidth: 200 },
+              ]}><Icon name="plus" /></PickButton>}>
+                <PropertyList className="ws-plist">
+                  <PropRow label="Status" icon={<Icon name={st.icon} className="ws-sticon" />} items={statusItems} width={200}>{st.label}</PropRow>
+                  <PropRow label="Priority" icon={PRIORITY_ICON[p.priority] || 'priorityNone'} items={priorityItems} width={200}>{PRIORITY_LABEL[p.priority] || 'No priority'}</PropRow>
+                  <PropRow label="Lead" icon={lead ? <Avatar person={lead} size={16} /> : 'person'} items={leadItems} width={240} search placeholder="Add lead">{leadName}</PropRow>
+                  <PropRow label="Members" icon={members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={16} /> : 'members'} items={memberItems} width={240} search placeholder="Add members">{membersLabel}</PropRow>
+                  <div className="ws-prow">
+                    <span className="ws-pk">Dates</span>
+                    <div className="ws-pv ws-pdates">
+                      <DateButton className="ws-pdate" value={p.start} onChange={v => set({ start: v })} label="Start date"><Icon name="calendar" /><span className={p.start ? '' : 'wx-ph'}>{p.start || 'Start'}</span></DateButton>
+                      <Icon name="arrowRight" className="wx-arrow" />
+                      <DateButton className="ws-pdate" value={p.target} onChange={v => set({ target: v }, v ? `${who} set the target to ${v}` : `${who} cleared the target`)} label="Target date"><Icon name="calendar" /><span className={p.target ? '' : 'wx-ph'}>{p.target || 'Target'}</span></DateButton>
+                    </div>
+                  </div>
+                  <PropRow label="Teams" icon={teamIcon(team) || 'teamClient'} items={teamItems} width={200} placeholder="Add team">{team?.name}</PropRow>
+                  <PropRow label="Initiatives" icon="initiatives" items={iniItems} width={220} placeholder="No initiative">{ini?.name}</PropRow>
+                  <PropRow label="Labels" icon="tag" items={labelItems} width={200} search placeholder="Add label">
+                    {plabels.length ? plabels.map(l => <span key={l.id} className="ws-plabel"><i className="ws-ldot" style={{ background: l.color }} />{l.name}</span>) : null}
+                  </PropRow>
+                </PropertyList>
+              </InspectorCard>
+              <MilestonesCard p={p} adding={addingMs} setAdding={setAddingMs} />
+              <ProgressInspector p={p} linked={linked} />
+            </aside>
+          )}
         </div>
       )}
     </Panel>

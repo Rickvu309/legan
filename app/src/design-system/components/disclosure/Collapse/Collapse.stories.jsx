@@ -18,11 +18,12 @@ export default {
   },
 }
 
+export const Playground = {}
 export const Default = {}
 export const Toggle = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: /Hide details/ }))
-    await waitFor(() => expect(canvasElement.querySelector('.collapse')).not.toHaveAttribute('data-open'))
+    await waitFor(() => expect(c.getByRole('button', { name: /Show details/ })).toBeInTheDocument())
   },
 }

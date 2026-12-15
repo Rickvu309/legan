@@ -1,7 +1,7 @@
 /* App frame and sidebar: .app, .side, .side-head, .nav-item, .side-section, .nav-twisty */
 .app { display: flex; height: 100%; background: var(--shell); }
 
-.side { width: 218px; flex: none; display: flex; flex-direction: column; padding: 0 12px; overflow: auto; }
+.side { width: 244px; flex: none; display: flex; flex-direction: column; padding: 0 12px; overflow: auto; }
 .side.wide { width: 480px; }
 .side-head { display: flex; align-items: center; height: 60px; padding: 0 0 0 8px; gap: 8px; flex: none; }
 .side-title { font-size: 13px; font-weight: 500; color: var(--heading); flex: 1; min-width: 0; }
@@ -12,7 +12,7 @@
 .nav-item .count { margin-left: auto; color: var(--caption); font-size: 12px; }
 .side-section { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; margin-top: 18px; margin-bottom: 2px; font-size: 12px; color: var(--muted); border-radius: 6px; width: 100%; transition: background .12s ease, color .12s ease; }
 .side-section:hover { background: var(--hover-row); color: var(--heading); }
-.side-section:active { background: rgba(0, 0, 0, .06); }
+.side-section:active { background: var(--hover-control); }
 .side-section .ico { color: var(--status); transition: color .12s ease, transform .22s var(--ease-out); }
 .side-section:hover .ico, .side-section:focus-visible .ico { color: var(--heading); }
 .nav-twisty { display: inline-flex; padding: 4px; margin: -4px; color: var(--status); transition: color .12s ease; }

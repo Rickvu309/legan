@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Button, IconButton, Icon, Avatar, Tabs, StatusIcon, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
+import { Button, IconButton, Icon, Avatar, Tabs, StatusIcon, Kbd, EmptyState, Menu, Dialog, openDialog, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
@@ -134,6 +134,7 @@ export function Views({ query }) {
   const [order, setOrder] = useState('updated')
   const filter = usePopover()
   const display = usePopover()
+  useHotkey('alt+v', () => newView(kind))
 
   const shown = useMemo(() => {
     let list = views.filter(v => v.kind === kind)
@@ -164,13 +165,19 @@ export function Views({ query }) {
 
   return (
     <Panel title="Views" actions={<Button kind="ghost" icon="plus" onClick={() => newView(kind)}>New view</Button>} toolbar={tools}>
-      {shown.length === 0 ? (
-        <OrgEmpty icon="orgLayers"
-          title={mine && views.some(v => v.kind === kind) ? 'No views of yours' : kind === 'projects' ? 'No project views yet' : 'No saved views yet'}
-          text={mine && views.some(v => v.kind === kind) ? 'Switch the owner filter to see every view.' : kind === 'projects' ? 'Save a project filter to find the same projects again.' : 'Save a filter to find the same work again.'}>
-          <Button kind="primary" onClick={() => newView(kind)}>New view</Button>
-          <Button onClick={() => actions.askLegan?.('Create a saved view for my work due this week')}>Ask Legan</Button>
+      {shown.length === 0 && mine && views.some(v => v.kind === kind) ? (
+        <OrgEmpty icon="orgLayers" title="No views of yours" text="Switch the owner filter to see every view.">
+          <Button kind="primary" onClick={() => setMine(false)}>Show all views</Button>
         </OrgEmpty>
+      ) : shown.length === 0 ? (
+        <EmptyState illustration="views" variant="feature" title="Views"
+          text={kind === 'projects'
+            ? 'Create custom views using filters to show only the projects you want to see. You can save, share, and favorite these views for easy access and faster team collaboration.'
+            : 'Create custom views using filters to show only the issues you want to see. You can save, share, and favorite these views for easy access and faster team collaboration.'}
+          secondaryText={<>You can also save any existing view by clicking the <Icon name="orgLayers" style={{ verticalAlign: -2 }} /> icon or by pressing <Kbd>Alt</Kbd> <Kbd>V</Kbd>.</>}>
+          <Button kind="primary" onClick={() => newView(kind)}>Create new view</Button>
+          <Button onClick={() => actions.askLegan?.('How do saved views work?')}>Documentation</Button>
+        </EmptyState>
       ) : (
         <div role="table" aria-label="Saved views">
           <div className="otbl-head" role="row" style={{ gridTemplateColumns: '310px 380px 152px 138px 1fr', margin: '0 8px', padding: '0 0 0 36px', height: 28, borderBottom: 0 }}>

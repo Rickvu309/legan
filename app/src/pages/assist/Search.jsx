@@ -13,6 +13,22 @@ const urlFor = (q, type) => {
   return '/search' + (s ? '?' + s : '')
 }
 
+// Linear's search drawing: a lens over isometric tiles. Strokes follow the text color.
+const SearchArt = () => (
+  <svg className="as-s-art" width="120" height="90" viewBox="0 0 120 90" fill="none" role="img" aria-label="Magnifier over tiles">
+    <g stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round">
+      <path d="M48 62l12-7 12 7-12 7z" style={{ fill: 'var(--panel)' }} />
+      <path d="M64 56l12-7 12 7-12 7z" style={{ fill: 'var(--panel)' }} />
+      <path d="M56 70l12-7 12 7-12 7z" style={{ fill: 'var(--panel)' }} />
+      <path d="M48 62v3l12 7 12-7v-3M56 70v3l12 7 12-7v-3M64 56v3l12 7 12-7v-3" />
+      <ellipse cx="70" cy="34" rx="25" ry="16" style={{ fill: 'var(--raised)' }} />
+      <ellipse cx="70" cy="34" rx="20" ry="12" style={{ fill: 'var(--hover-raised)' }} />
+      <path d="M58 30l12 7M64 26l14 8M76 28l-12 8" strokeOpacity=".45" />
+      <path d="M48 43L30 54c-1.6 1-1.2 3 .8 3.2l2.4-.2 19-11" style={{ fill: 'var(--raised)' }} />
+    </g>
+  </svg>
+)
+
 function Hl({ text, q }) {
   return <>{highlightParts(text, q).map((p, i) => p.hit ? <mark key={i}>{p.t}</mark> : <span key={i}>{p.t}</span>)}</>
 }
@@ -80,7 +96,7 @@ export function Search({ query }) {
 
       <div className="as-s-body" ref={list}>
         {!q && (
-          <EmptyState icon="search" title="Search" text="Find issues, projects, initiatives, documents and reviews."
+          <EmptyState illustration={<SearchArt />} title="Search" text="Find issues, projects, initiatives, documents, and reviews"
             after={recents.length > 0 && (
               <div className="as-recents">
                 <div className="as-recents-head"><span>Recent searches</span><button onClick={() => update({ recents: [] })}>Clear</button></div>
@@ -89,7 +105,7 @@ export function Search({ query }) {
             )} />
         )}
         {q && flat.length === 0 && (
-          <EmptyState icon="search" title={'No matching ' + noun} text={type === 'all' ? 'Check the spelling or try different words.' : 'Check the spelling or search all types.'}>
+          <EmptyState illustration={<SearchArt />} title={'No matching ' + noun} text={type === 'all' ? 'Check the spelling or try different words' : 'Check the spelling or search all types'}>
             {type !== 'all' && <Button kind="primary" onClick={() => { set(q, 'all'); input.current?.focus() }}>Search all types</Button>}
             <Button kind={type === 'all' ? 'primary' : 'secondary'} onClick={close}>Clear search</Button>
           </EmptyState>

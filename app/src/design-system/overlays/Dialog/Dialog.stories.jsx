@@ -17,6 +17,7 @@ export default {
   parameters: { docs: { description: { component: 'Opened with openDialog(close => <Dialog …/>). Focus goes to the first field and returns to the trigger on close. Esc or a click on the scrim closes it.' } } },
 }
 
+export const Playground = {}
 export const SaveView = {}
 export const EscCloses = {
   play: async ({ canvasElement }) => {

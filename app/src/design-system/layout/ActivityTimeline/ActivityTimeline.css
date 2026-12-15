@@ -1,0 +1,37 @@
+/* Issue activity: heading, a thin timeline of events, and Raised comment cards (ActivityTimeline.jsx) */
+.actfeed { display: flex; flex-direction: column; min-width: 0; }
+.actfeed-head { display: flex; align-items: center; gap: 8px; height: 40px; }
+.actfeed-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--heading); }
+.actfeed-actions { display: flex; align-items: center; gap: 10px; }
+
+.actfeed-list { position: relative; display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 4px 0; list-style: none; }
+/* the timeline line runs behind the avatars; comment cards and avatar rings cover it */
+.actfeed-list::before { content: ""; position: absolute; left: 17px; top: 16px; bottom: 16px; border-left: 1px solid var(--separator); pointer-events: none; }
+
+.actfeed-event { position: relative; display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; font-size: 13px; color: var(--muted); }
+.actfeed-glyph { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; border-radius: 50%; background: var(--panel); box-shadow: 0 0 0 3px var(--panel); color: var(--muted); }
+.actfeed-text { min-width: 0; }
+.actfeed-actor { font-weight: 500; color: var(--heading); }
+.actfeed-dot { margin: 0 6px; color: var(--caption); }
+.actfeed-time { font-size: 12px; color: var(--caption); white-space: nowrap; }
+
+.actfeed-comment { position: relative; padding: 4px 0; }
+.actfeed-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
+.actfeed-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
+.actfeed-card-head .actfeed-glyph { width: 20px; height: 20px; background: transparent; box-shadow: none; }
+.actfeed-action { color: var(--muted); }
+.actfeed-card-actions { display: flex; align-items: center; gap: 4px; }
+
+.actfeed-body { font-size: 13px; line-height: 1.55; color: var(--body); overflow-wrap: anywhere; }
+.actfeed-body > * { margin: 0; }
+.actfeed-body > * + * { margin-top: 8px; }
+.actfeed-body ul, .actfeed-body ol { padding-left: 20px; }
+.actfeed-body li + li { margin-top: 2px; }
+.actfeed-body strong { font-weight: 600; color: var(--heading); }
+.actfeed-body a { color: var(--accent); text-decoration: none; }
+.actfeed-body a:hover { text-decoration: underline; }
+.actfeed-body code { padding: 1px 4px; border-radius: 4px; background: var(--pressed); font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.actfeed-body blockquote { padding-left: 10px; border-left: 2px solid var(--rule); color: var(--muted); }
+.actfeed-reactions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+.actfeed-foot { padding-top: 8px; }

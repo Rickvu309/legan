@@ -1,0 +1,17 @@
+/* SplitButton: two .btn halves sharing one pill; a hairline divider sits between them. */
+.split-btn { display: inline-flex; align-items: stretch; flex: none; border-radius: 9999px; }
+.split-btn .split-btn-main { border-radius: 9999px 0 0 9999px; padding-right: 10px; }
+.split-btn .split-btn-menu { position: relative; border-radius: 0 9999px 9999px 0; padding: 0 8px 0 7px; }
+.split-btn.sm .split-btn-menu { padding: 0 7px 0 6px; }
+.split-btn.lg .split-btn-menu { padding: 0 11px 0 10px; }
+.split-btn .split-btn-menu::before { content: ""; position: absolute; left: 0; top: 25%; bottom: 25%; width: 1px; background: var(--hairline); }
+.split-btn.primary .split-btn-menu::before, .split-btn.danger .split-btn-menu::before { background: rgba(255, 255, 255, .28); }
+.split-btn .split-btn-menu[aria-expanded=true].secondary { background: var(--pressed); }
+.split-btn .split-btn-menu[aria-expanded=true].primary { background: var(--accent-hover); }
+.split-btn .split-btn-menu[aria-expanded=true].danger { background: var(--destructive-hover); }
+.split-btn .split-btn-menu .ico { transition: transform .16s var(--ease-out); }
+.split-btn .split-btn-menu[aria-expanded=true] .ico { transform: rotate(180deg); }
+/* halves press on their own; keep the pill from looking torn */
+.split-btn .split-btn-main:active, .split-btn .split-btn-menu:active { transform: none; }
+.split-btn[aria-disabled=true] { opacity: .45; }
+.split-btn[aria-disabled=true] .btn:disabled { opacity: 1; }

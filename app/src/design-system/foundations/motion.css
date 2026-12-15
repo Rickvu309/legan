@@ -4,6 +4,9 @@
 @keyframes zoom { from { opacity: 0; transform: scale(.96); } }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes tip { from { opacity: 0; transform: scale(.97); } }
+@keyframes shimmer { from { background-position: 200% center; } to { background-position: -200% center; } }
+@keyframes pulse-ring { 0% { opacity: 0; transform: scale(.8); } 70% { opacity: 1; } 100% { opacity: 0; transform: scale(1); } }
+@keyframes highlight-flash { 0% { background-color: transparent; } 35% { background-color: var(--accent-tint); } 100% { background-color: transparent; } }
 /* layers opened from the keyboard appear at once */
 [data-instant], [data-instant] .dialog { animation: none !important; }
 /* exits play on a detached copy that never takes clicks */

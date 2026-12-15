@@ -1,0 +1,25 @@
+# Legan — Linear 2026 Knowledge Base & Harness Specs
+
+Empirical UX, UI, architecture, domain, motion, grid, and verification blueprints extracted directly from a live signed-in Linear 2026 workspace and adapted for Legan.
+
+## Brand adaptation contract
+
+Linear 2026 is the source of truth. Legan changes **three things only**:
+
+1. **Legan logo** (`<LeganLogo />`) in place of the Linear mark.
+2. **Work** in place of **Workbench**.
+3. **Legan Green** (`--accent: #288164`, `--accent-hover: #207056`, `--selected: #DDEAE5`, `--accent-tint: #ECF2EF`) in place of Linear Blue.
+
+## Knowledge index
+
+| Document | What it captures |
+| --- | --- |
+| [LINEAR-ARCHITECTURE-BLUEPRINT.md](./LINEAR-ARCHITECTURE-BLUEPRINT.md) | Full frontend tech stack (React 19, Router 8, MobX, Vite/Rolldown, StyleX, LCH theming, ProseMirror, Yjs, react-window), local-first IndexedDB sync engine (295 stores), `wss://sync.linear.app` msgpack+zstd protocol, agent `streamData` protocol, and 7-stage Legan roadmap |
+| [LINEAR-DOMAIN-SCHEMA.md](./LINEAR-DOMAIN-SCHEMA.md) | 171 client models, 4,184 properties, 376 domain enums, 133 notification types, 28 filter operators, 69 filter keys, IndexedDB store inventory, and Linear → Legan entity mapping |
+| [LINEAR-KEYBOARD-AND-ACTIONS.md](./LINEAR-KEYBOARD-AND-ACTIONS.md) | 1,090 registered actions, 328 keyboard shortcuts (including 135 undocumented shortcuts), chord grammar (`G`, `O`, `N`, `M`, `P`, `R`, `W`), 1,200ms chord buffer, and central ActionRegistry design |
+| [LINEAR-GRID-AND-RATIOS.md](./LINEAR-GRID-AND-RATIOS.md) | Measured 1440×900 pixel geometry for Frame (48px rail, 244px sidebar, 12px panel), 44px module rhythm, lists, board cards, detail inspectors, overlays, typography weights (450 normal), and micro-timing (`0s` hover fade-in, `150ms` fade-out); paired with `app/scripts/linear-spec.json` |
+| [LINEAR-AGENT-UX-STUDY.md](./LINEAR-AGENT-UX-STUDY.md) | Live deep-dive into Linear's Agent / **Work** experience (115 timed screenshots): 336px watermark, 700×110 composer, Chat/Code modes, model/effort menus, instant transition to 44px reply pill, 2.4s shimmer, `"Worked for Ns"` collapsible tool steps, Overview/Guide/Diff artifact split view, and 388px in-context Agent drawer |
+| [LINEAR-FLOW-ISSUES.md](./LINEAR-FLOW-ISSUES.md) | Interactive Issue flows: Filter pills & context-sensitive operators, Display popover, right-click ContextMenu with cross-submenu search, multi-select merged block & floating bulk bar, and Issue detail numbered pickers |
+| [LINEAR-FLOW-WORKSPACE.md](./LINEAR-FLOW-WORKSPACE.md) | Interactive Workspace flows: New Project modal, 305px Fuzzy DatePicker (`Day/Month/Quarter/Half-year/Year`), Project Update composer with auto-diff summary, Document `/` slash menu with markdown shortcuts, Share popover, and full-page New View builder |
+| [LINEAR-FLOW-ORG-SETTINGS.md](./LINEAR-FLOW-ORG-SETTINGS.md) | Interactive Reviews (`Overview · Guide · Diff` chapters, stacked PRs), Automation Builder (natural-language schedule sentence, MCP connectors, version history), inline Label creation + color swatches, Global menus, and modal Preferences |
+| [LEGAN-HARNESS-RULES.md](./LEGAN-HARNESS-RULES.md) | Complete 3-layer executable verification harness: 14 static lint rules (`app/scripts/check-harness.mjs`), token/icon checks, and automated 237-story headless Chromium render/play/Linear-parity checks (`app/scripts/check-linear-parity.mjs`) |

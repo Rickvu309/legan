@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Avatar, Button, Collapse, Dialog, EmptyState, Icon, IconButton, Menu, Tabs, openDialog, Panel, registerIcons, toast, useHotkey, usePopover } from '../../../design-system'
+import { Avatar, Button, Collapse, Dialog, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, Icon, IconButton, Menu, Tabs, openDialog, Panel, registerIcons, toast, useHotkey, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { patch, remove, update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
-import { InfoButton, MenuButton, SortHead, TODAY_SHORT, copyText, dv, projectOrTeam, sortBy, useSort } from '../common.jsx'
+import { MenuButton, SortHead, TODAY_SHORT, copyText, dv, projectOrTeam, sortBy, useSort } from '../common.jsx'
 import { PinsDialog } from '../Home.jsx'
 import { openShareDialog, togglePin } from './Doc.jsx'
 
@@ -64,11 +64,8 @@ export function docMenuItems(doc, pins) {
 
 function DocCard({ doc, onContextMenu, onHover }) {
   return (
-    <a className="ws-dcard" href={'#/document/' + doc.id} onContextMenu={onContextMenu} onMouseEnter={() => onHover(doc.id)} onMouseLeave={() => onHover(null)}>
-      <Icon name="docRow" />
-      <b>{doc.title}</b>
-      <span>{updatedAgo(doc)}</span>
-    </a>
+    <DocumentCard icon="docRow" title={doc.title} subtitle={updatedAgo(doc)} href={'#/document/' + doc.id}
+      onContextMenu={onContextMenu} onMouseEnter={() => onHover(doc.id)} onMouseLeave={() => onHover(null)} />
   )
 }
 
@@ -185,12 +182,6 @@ export function Documents({ query, path }) {
       <div className="spacer" />
       <MenuButton icon="filter" label="Filter" items={filterItems} active={owners.length > 0} />
       <MenuButton icon="display" label="Display" items={displayItems} />
-      {!hasAny && (
-        <>
-          <InfoButton icon="insights" label="Insights" title="Insights" rows={[['Documents', documents.length], ['Pinned', pinned], ['In library', library.length]]} note="Insights fill in as you write." />
-          <InfoButton icon="details" label="Details" title="Details" note="Select a document to see its revision, linked issue and how Legan used it." />
-        </>
-      )}
     </>
   )
 
@@ -198,19 +189,8 @@ export function Documents({ query, path }) {
   const head = <Button kind="ghost" icon="plus" onClick={newDoc}>New document</Button>
   const toolbar = <><Tabs tabs={tabs} value={tab} onChange={goTab} />{tools}</>
 
-  if (!base.length && !hasAny || (!base.length && tab !== 'library' && !owners.length)) {
-    return (
-      <Panel title={title} actions={head} toolbar={toolbar}>
-        <EmptyState icon="documents" title="No documents yet" text="Write a brief or import a file. Legan reads it when drafting.">
-          <Button kind="primary" onClick={newDoc}>Create document</Button>
-          <Button kind="secondary" onClick={() => (actions.askLegan ? actions.askLegan('Import a document') : navigate('/settings/import'))}>Import with Legan</Button>
-        </EmptyState>
-      </Panel>
-    )
-  }
-
-  const lib = tab === 'library'
   const pinsHome = useStore(s => s.pins) || []
+  const lib = tab === 'library'
   const onCtx = (e, d) => { e.preventDefault(); setRowMenu({ x: e.clientX, y: e.clientY, doc: d }) }
   // the shortcuts shown in the document menu act on the document under the pointer, or the one selected with the arrows
   const runShortcut = id => {
@@ -223,11 +203,26 @@ export function Documents({ query, path }) {
   useHotkey('alt+f', () => runShortcut('fav'))
   useHotkey('shift+s', () => runShortcut('sub'))
   useHotkey('shift+h', () => runShortcut('remind'))
+  useHotkey('n d', newDoc)
+
+  if (!base.length && !hasAny || (!base.length && tab !== 'library' && !owners.length)) {
+    const mine = tab === 'mine', shared = tab === 'shared'
+    return (
+      <Panel title={title} actions={head} toolbar={toolbar}>
+        <EmptyState illustration="documents" variant="feature" title={mine ? 'No documents of yours yet' : shared ? 'Nothing shared with you yet' : 'Documents'}
+          text={shared ? 'Documents others share with you appear here.' : 'Write briefs, notes and client letters next to your work. Legan reads the documents you link when it drafts.'}>
+          <Button kind="primary" onClick={newDoc}>Create new document<EmptyChord keys={['N', 'D']} /></Button>
+          <Button kind="secondary" onClick={() => (actions.askLegan ? actions.askLegan('Import a document') : navigate('/settings/import'))}>Import with Legan</Button>
+        </EmptyState>
+      </Panel>
+    )
+  }
+
   return (
     <Panel title={title} actions={head} toolbar={toolbar}>
       <div className={'ws-docs' + (lib ? ' lib' : '')}>
         {tab === 'recent' && (pinned ? (
-          <div className="ws-dpins">{pinnedDocs.map(d => <DocCard key={d.id} doc={d} onContextMenu={e => onCtx(e, d)} onHover={setHoverDoc} />)}</div>
+          <DocumentCardGrid className="ws-dgrid">{pinnedDocs.map(d => <DocCard key={d.id} doc={d} onContextMenu={e => onCtx(e, d)} onHover={setHoverDoc} />)}</DocumentCardGrid>
         ) : (
           <div className="ws-dpins-empty">
             <Icon name="docRow" />

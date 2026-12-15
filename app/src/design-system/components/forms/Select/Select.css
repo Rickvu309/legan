@@ -1,0 +1,18 @@
+/* Select: a picker button anchored to a Menu */
+.sel { display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 100%; padding: 0 8px 0 10px; border-radius: 9999px; font-size: 12px; font-weight: 500; color: var(--body); white-space: nowrap; transition: background .12s, color .12s, transform .16s var(--ease-out); }
+.sel.sm { height: 24px; padding: 0 6px 0 8px; }
+.sel.md { height: 28px; }
+.sel.lg { height: 32px; padding: 0 10px 0 12px; font-size: 13px; }
+.sel .ico { color: var(--muted); flex: none; }
+.sel-label { overflow: hidden; text-overflow: ellipsis; }
+.sel-label.placeholder { color: var(--caption); }
+.sel-caret { margin-left: -1px; }
+.sel.secondary { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); }
+.sel.secondary:hover, .sel.secondary[aria-expanded=true] { background: var(--hover-raised); }
+.sel.ghost { color: var(--muted); }
+.sel.ghost:hover, .sel.ghost[aria-expanded=true] { background: var(--hover-control); color: var(--heading); }
+.sel:hover .ico, .sel[aria-expanded=true] .ico { color: var(--heading); }
+.sel:active { transform: scale(.97); }
+.sel.ghost:active { background: var(--press); }
+.sel:disabled { opacity: .45; cursor: default; pointer-events: none; }
+.sel-desc { color: var(--caption); font-size: 12px; }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
-import { Button, Icon, Dialog, openDialog, toast } from '../../design-system'
+import { Button, Icon, Dialog, PrefixInput, openDialog, toast } from '../../design-system'
 import { Page, Select, RowMenu, confirmDialog, AutoInput } from './kit.jsx'
 
 const COLORS = ['#43987C', '#CD8654', '#BA6666', '#8A8F95', '#367E91', '#9C77C5', '#7394B8', '#96733E', '#D4A72C', '#5B8DEF', '#E57AA5', '#647572']
@@ -104,13 +104,14 @@ export function Labels() {
   const groups = useStore(s => s.labelGroups)
   const issues = useStore(s => s.issues)
   const [q, setQ] = useState('')
+  const [dir, setDir] = useState(1)
 
   const sorted = useMemo(() => {
     const t = q.trim().toLowerCase()
     return labels
       .filter(l => !t || l.name.toLowerCase().includes(t) || (meta[l.id]?.description || '').toLowerCase().includes(t))
-      .sort((a, b) => (meta[a.id]?.order ?? 999) - (meta[b.id]?.order ?? 999))
-  }, [labels, meta, q])
+      .sort((a, b) => dir * a.name.localeCompare(b.name))
+  }, [labels, meta, q, dir])
 
   const edit = l => openDialog(close => <LabelDialog close={close} label={l} />)
   const del = l => {
@@ -152,18 +153,19 @@ export function Labels() {
   const ungrouped = sorted.filter(l => !l.group || !groups.some(g => g.id === l.group))
 
   return (
-    <Page wide title="Issue labels">
-      <div className="s-tools">
-        <label className="s-searchbox">
-          <Icon name="search16" />
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Filter by name" aria-label="Filter by name" spellCheck={false} />
-        </label>
-        <div className="grow" />
-        <Button onClick={() => openDialog(close => <GroupDialog close={close} />)}>New group</Button>
-        <Button kind="primary" onClick={() => openDialog(close => <LabelDialog close={close} />)}>New label</Button>
+    <Page wide title="Issue labels" actions={<>
+      <Button onClick={() => openDialog(close => <GroupDialog close={close} />)}>New group</Button>
+      <Button kind="primary" onClick={() => openDialog(close => <LabelDialog close={close} />)}>New label</Button>
+    </>}>
+      <div className="s-filterbar">
+        <PrefixInput bare icon="search16" value={q} onChange={setQ} placeholder="Filter by name…" aria-label="Filter by name" clearable spellCheck={false} />
       </div>
       <div className="s-table s-labels">
-        <div className="s-th"><div>Name</div><div>Description</div><div>Issues</div><div>Last applied</div><div>Created</div></div>
+        <div className="s-th">
+          <div className="sortable" role="button" tabIndex={0} aria-label={`Sort by name, ${dir === 1 ? 'A to Z' : 'Z to A'}`}
+            onClick={() => setDir(d => -d)} onKeyDown={e => { if (e.key === 'Enter') setDir(d => -d) }}>Name {dir === 1 ? '↓' : '↑'}</div>
+          <div>Description</div><div>Issues</div><div>Last applied</div><div>Created</div>
+        </div>
         <div style={{ height: 0 }} />
         {ungrouped.map(Row)}
         {groups.map(g => {

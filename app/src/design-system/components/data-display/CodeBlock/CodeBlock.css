@@ -1,0 +1,19 @@
+/* CodeBlock: Linear's --code-block rhythm. 12px padding, 16px sides, .875em mono at 1.4em, faint line numbers. */
+.cblock { position: relative; margin: 0; border-radius: var(--r-item); background: var(--panel); box-shadow: inset 0 0 0 .5px var(--hairline); color: var(--body); overflow: hidden; }
+.cblock-head { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 88px 0 16px; border-bottom: .5px solid var(--hairline); font-size: 12px; line-height: 16px; }
+.cblock-file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--heading); }
+.cblock-lang { flex: none; font-size: 11px; color: var(--caption); }
+.cblock-pre { margin: 0; padding: 12px 16px; overflow-x: auto; font: 400 12px/1.4em ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; font-variant-ligatures: none; tab-size: 2; color: var(--body); }
+.cblock:not(.has-head) .cblock-pre { padding-right: 72px; }
+.cblock-code { display: block; min-width: max-content; font: inherit; }
+.cblock-line { display: block; white-space: pre; }
+.cblock-num { display: inline-block; min-width: 2ch; margin-right: 16px; text-align: right; color: var(--status); user-select: none; }
+
+.cblock-copy { position: absolute; top: 4px; right: 4px; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 9999px; font-size: 12px; font-weight: 500; color: var(--muted); opacity: 0; transition: opacity .12s, background .12s, color .12s, transform .16s var(--ease-out); }
+.cblock:hover .cblock-copy, .cblock-copy:focus-visible, .cblock-copy.done { opacity: 1; }
+.cblock-copy:hover { background: var(--hover-control); color: var(--heading); }
+.cblock-copy:active { transform: scale(.97); }
+.cblock-copy.done { color: var(--accent); }
+@media (hover: none) { .cblock-copy { opacity: 1; } }
+
+.cblock-inline { padding: 0 .3em; border-radius: .35em; background: var(--row-highlight); box-shadow: inset 0 0 0 .5px var(--hairline); font: 400 .875em/1 ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; color: var(--heading); }

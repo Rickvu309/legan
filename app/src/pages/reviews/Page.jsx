@@ -24,7 +24,7 @@ export function ReviewsHome({ query }) {
     <>
       <Queue current={null} tab={tab} />
       <Panel>
-        <EmptyState icon="railReviews" title={n ? `${n} review${n === 1 ? '' : 's'} to check` : 'No reviews'} text={n ? 'Pick one from the list to start.' : 'Drafts that need your approval show up here.'} />
+        <EmptyState illustration="reviews" variant="compact" title={n ? 'No review selected' : 'Nothing to review'} />
       </Panel>
     </>
   )
@@ -90,7 +90,7 @@ export function ReviewPage({ params, query }) {
       <>
         <Queue current={null} tab={tab} />
         <Panel title={<span className="rv-crumb">Reviews</span>}>
-          <EmptyState title="Review not found" text="This review was moved or never existed."><Button onClick={() => navigate('/reviews')}>Back to reviews</Button></EmptyState>
+          <EmptyState illustration="reviews" variant="compact" title="Review not found"><Button onClick={() => navigate('/reviews')}>Back to reviews</Button></EmptyState>
         </Panel>
       </>
     )

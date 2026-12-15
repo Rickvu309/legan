@@ -1,0 +1,18 @@
+/* ResourceLink: a 28px white pill with an icon, title, muted meta and a status dot; the remove button tucks in at the end. */
+.reslink { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; height: 28px; border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); font-size: 12px; color: var(--heading); transition: background .12s; }
+.reslink-main { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 100%; padding: 0 10px 0 8px; border-radius: inherit; color: inherit; text-decoration: none; }
+.reslink.has-remove .reslink-main { padding-right: 4px; }
+a.reslink-main:hover, button.reslink-main:hover { background: var(--hover-row); }
+a.reslink-main:active, button.reslink-main:active { background: var(--press); }
+.reslink-icon { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: none; color: var(--muted); }
+.reslink-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.reslink-sub { color: var(--caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex-shrink: 2; }
+.reslink-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; margin-left: 2px; }
+.reslink-dot.is-accent { background: var(--accent); }
+.reslink-dot.is-review { background: var(--review); }
+.reslink-dot.is-pending { background: var(--pending); }
+.reslink-dot.is-error { background: var(--error); }
+.reslink-remove { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-right: 4px; border-radius: 6px; color: var(--caption); flex: none; opacity: 0; transition: opacity .12s, background .12s, color .12s; }
+.reslink:hover .reslink-remove, .reslink-remove:focus-visible { opacity: 1; }
+.reslink-remove:hover { background: var(--hover-control); color: var(--heading); }
+@media (hover: none) { .reslink-remove { opacity: 1; } }

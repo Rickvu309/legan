@@ -34,13 +34,13 @@ export function Inbox({ params }) {
     return view.order === 'old' ? [...list].reverse() : list
   }, [inbox, view, params.id])
 
-  const selected = visible.find(n => n.id === params.id) || visible[0] || null
+  // Like Linear, nothing is selected until you pick a notification
+  const selected = visible.find(n => n.id === params.id) || null
   const index = selected ? visible.indexOf(selected) : -1
   const issue = selected && issues.find(i => i.id === selected.issue)
 
   useEffect(() => {
     if (!selected) return
-    if (!params.id) navigate('/inbox/' + selected.id, { replace: true })
     if (!selected.read) updateInbox(l => l.map(n => n.id === selected.id ? { ...n, read: true } : n))
   }, [selected?.id]) // eslint-disable-line
 
@@ -71,6 +71,7 @@ export function Inbox({ params }) {
   useHotkey('h', () => selected && snoozeMenu.show())
   useHotkey('u', () => toggleRead())
   useHotkey('f', () => filterMenu.show())
+  useHotkey('escape', () => selected && go(null))
 
   const rowMenu = n => [
     { id: 'read', label: n.read ? 'Mark as unread' : 'Mark as read', icon: 'check', shortcut: 'U', onSelect: () => toggleRead(n) },
@@ -143,7 +144,11 @@ export function Inbox({ params }) {
           )}
         </div>
       ) : (
-        <Panel><EmptyState icon="railInbox" title="You’re caught up" text="New notifications show up here." /></Panel>
+        <Panel>
+          <EmptyState illustration="inbox" variant="compact"
+            title={inbox.some(n => !n.archived) ? 'No notification selected' : 'All caught up'}
+            text={inbox.some(n => !n.archived) ? undefined : 'New notifications show up here'} />
+        </Panel>
       )}
     </>
   )

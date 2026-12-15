@@ -100,7 +100,7 @@ export function HomeSidebar() {
       ))}
 
       <button className="side-section" onClick={() => setOpen(o => ({ ...o, teams: !o.teams }))} aria-expanded={open.teams}>
-        Pinned teams <Icon name="caretDown" className={'chev' + (open.teams ? '' : ' shut')} />
+        Your teams <Icon name="caretDown" className={'chev' + (open.teams ? '' : ' shut')} />
       </button>
       <Collapse open={open.teams}>{pinned.map(t => (
         <div key={t.id}>
@@ -114,6 +114,7 @@ export function HomeSidebar() {
           </a>
           <Collapse open={!!teamOpen[t.id]}>
             <div style={{ paddingLeft: 18 }}>
+              <a href={`#/team/${t.id}`} className="nav-item" aria-current={path === `/team/${t.id}` ? 'page' : undefined}><Icon name="home" />Home</a>
               <a href={`#/team/${t.id}/issues`} className="nav-item" aria-current={is(`/team/${t.id}/issues`) ? 'page' : undefined}><Icon name="issues" />Issues</a>
               <a href={`#/team/${t.id}/projects`} className="nav-item" aria-current={is(`/team/${t.id}/projects`) ? 'page' : undefined}><Icon name="projects" />Projects</a>
               <a href={`#/team/${t.id}/documents`} className="nav-item" aria-current={is(`/team/${t.id}/documents`) ? 'page' : undefined}><Icon name="documents" />Documents</a>

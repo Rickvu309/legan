@@ -12,6 +12,7 @@ import { Agent } from './Agent.jsx'
 import { Search } from './Search.jsx'
 import { AgentPanel, openAgentPanel } from './AgentPanel.jsx'
 import { CommandMenu } from './CommandMenu.jsx'
+import { openNewProject } from '../workspace/Projects.jsx'
 
 export const routes = [
   { path: '/inbox', area: 'inbox', layout: 'rail', Component: Inbox },
@@ -35,6 +36,9 @@ function Host() {
   useHotkey('mod+k', () => signedIn && setCmd(o => !o), { allowInInput: true, global: true })
   useHotkey('g s', () => navigate('/settings'), { enabled: signedIn })
   useHotkey('c', () => actions.newIssue?.(), { enabled: signedIn })
+  // chords the command menu shows, so they work from any page
+  useHotkey('n p', () => openNewProject(), { enabled: signedIn })
+  useHotkey('n d', () => navigate('/document/new'), { enabled: signedIn })
   useHotkey('j', () => openAgentPanel(undefined, null), { enabled: signedIn && !!match('/issue/:id', path) })
   if (!signedIn) return null
   return (

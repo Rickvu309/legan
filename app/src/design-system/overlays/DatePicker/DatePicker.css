@@ -1,0 +1,43 @@
+/* DatePicker: phrase field, quick presets, a compact month grid with shaded weekends, and a clear row. */
+.dpick { display: flex; flex-direction: column; width: 256px; font-size: 13px; color: var(--heading); }
+.dpick.is-inline { background: var(--raised); border-radius: var(--r-item); box-shadow: var(--shadow-menu); padding-bottom: 6px; }
+.popover .dpick { width: 100%; margin: -6px 0; padding-bottom: 6px; }
+
+.dpick-field { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-bottom: .5px solid var(--separator); }
+.dpick-field-icon { color: var(--caption); }
+.dpick-field input { flex: 1; min-width: 0; font-size: 13px; }
+.dpick-field input::placeholder { color: var(--caption); }
+
+.dpick-presets { display: flex; flex-direction: column; padding: 6px 0 2px; }
+.dpick-preset, .dpick-guess { display: flex; align-items: center; gap: 10px; width: calc(100% - 12px); height: 32px; margin: 0 6px; padding: 0 8px; border-radius: var(--r-item); font-size: 13px; color: var(--heading); text-align: left; }
+.dpick-guess { margin-top: 6px; }
+.dpick-preset:hover:not(:disabled), .dpick-guess:hover:not(:disabled) { background: var(--hover-raised); }
+.dpick-preset.is-on { color: var(--accent); }
+.dpick-preset:disabled, .dpick-guess:disabled { opacity: .45; cursor: default; }
+.dpick-preset-meta, .dpick-guess-meta { margin-left: auto; color: var(--caption); font-size: 12px; }
+.dpick-guess-meta:only-child { margin-left: 0; }
+
+.dpick-cal { padding: 6px 12px 4px; border-top: .5px solid var(--separator); margin-top: 6px; }
+.dpick-head { display: flex; align-items: center; gap: 2px; height: 28px; margin-bottom: 2px; }
+.dpick-month { flex: 1; font-size: 12px; font-weight: 500; color: var(--heading); padding-left: 2px; }
+.dpick-nav { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: var(--muted); transition: background .12s, color .12s; }
+.dpick-nav:hover { background: var(--hover-control); color: var(--heading); }
+.dpick-nav:active { background: var(--press); }
+
+.dpick-grid { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 2px; }
+.dpick-wd { display: flex; align-items: center; justify-content: center; height: 24px; font-size: 11px; color: var(--caption); }
+.dpick-wd.is-weekend { background: var(--panel); }
+.dpick-day { position: relative; display: flex; align-items: center; justify-content: center; height: 30px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--body); border-radius: 6px; transition: background .12s, color .12s; }
+/* weekend columns read as one faint band, like Linear's calendar */
+.dpick-day.is-weekend { background: var(--panel); border-radius: 0; }
+.dpick-day:hover:not(:disabled) { background: var(--hover-control); border-radius: 6px; }
+.dpick-day.is-outside { color: var(--caption); opacity: .6; }
+.dpick-day.is-today { color: var(--accent); font-weight: 600; }
+.dpick-day.is-today::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: currentColor; }
+.dpick-day.is-selected, .dpick-day.is-selected:hover:not(:disabled) { background: var(--accent); color: #fff; border-radius: 6px; font-weight: 500; opacity: 1; }
+.dpick-day:disabled { color: var(--caption); opacity: .35; cursor: default; }
+
+.dpick-foot { display: flex; align-items: center; gap: 8px; height: 32px; margin-top: 4px; padding: 0 6px 0 14px; border-top: .5px solid var(--separator); }
+.dpick-foot-value { flex: 1; font-size: 12px; color: var(--muted); }
+.dpick-clear { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--muted); transition: background .12s, color .12s; }
+.dpick-clear:hover { background: var(--hover-control); color: var(--heading); }

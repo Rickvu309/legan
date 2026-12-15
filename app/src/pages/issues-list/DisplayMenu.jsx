@@ -1,50 +1,37 @@
-import { useRef, useState } from 'react'
-import { Popover, Menu, Icon, Toggle } from '../../design-system'
+import { Popover, DisplayPopover, Select } from '../../design-system'
 import { GROUPINGS, ORDERINGS, PROPS } from './model.js'
 
-function Select({ value, options, onChange }) {
-  const ref = useRef(null)
-  const [open, setOpen] = useState(false)
-  const label = options.find(o => o.id === value)?.label
-  return (
-    <>
-      <button ref={ref} className="il-select" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-        <span>{label}</span><Icon name="selectCaret" />
-      </button>
-      {open && <Menu anchor={ref.current} align="end" onClose={() => setOpen(false)} width={160}
-        items={options.map(o => ({ id: o.id, label: o.label, checked: o.id === value, onSelect: () => onChange(o.id) }))} />}
-    </>
-  )
-}
+const opts = list => list.map(o => ({ value: o.id, label: o.label }))
 
-export function DisplayMenu({ anchor, onClose, prefs, set }) {
+// Linear's Display options: List/Board, grouping (and sub-grouping in a list), ordering, toggles and display properties.
+export function DisplayMenu({ anchor, onClose, prefs, set, defaults }) {
   const board = prefs.view === 'board'
-  const subOptions = GROUPINGS.filter(g => g.id !== prefs.grouping || g.id === 'none')
+  const grouping = board && prefs.grouping === 'none' ? 'status' : prefs.grouping
+  const subOptions = GROUPINGS.filter(g => g.id !== grouping || g.id === 'none')
   return (
-    <Popover anchor={anchor} onClose={onClose} align="end" width={301} className="il-disp">
-      <div className="il-seg">
-        <button aria-pressed={!board} onClick={() => set({ view: 'list' })}><Icon name="ilList" />List</button>
-        <button aria-pressed={board} onClick={() => set({ view: 'board' })}><Icon name="ilBoard" />Board</button>
-      </div>
-      <div className="il-field"><span>Grouping</span>
-        <Select value={board && prefs.grouping === 'none' ? 'status' : prefs.grouping} options={GROUPINGS.filter(g => g.id !== 'none' || !board)} onChange={g => set(p => ({ grouping: g, subGrouping: p.subGrouping === g ? 'none' : p.subGrouping }))} />
-      </div>
-      {!board && <div className="il-field"><span>Sub-grouping</span>
-        <Select value={prefs.subGrouping} options={subOptions} onChange={g => set({ subGrouping: g })} />
-      </div>}
-      <div className="il-field"><span>Ordering</span>
-        <Select value={prefs.ordering} options={ORDERINGS} onChange={o => set({ ordering: o })} />
-      </div>
-      <div className="il-sep" />
-      <div className="il-field"><span>Show sub-issues</span><Toggle checked={prefs.subIssues} onChange={v => set({ subIssues: v })} label="Show sub-issues" /></div>
-      <div className="il-field"><span>Show completed issues</span><Toggle checked={prefs.completed} onChange={v => set({ completed: v })} label="Show completed issues" /></div>
-      <div className="il-sep" />
-      <div className="il-props-title">Display properties</div>
-      <div className="il-props">
-        {PROPS.map(p => (
-          <button key={p.id} className="il-prop" aria-pressed={!!prefs.props[p.id]} onClick={() => set(cur => ({ props: { ...cur.props, [p.id]: !cur.props[p.id] } }))}>{p.label}</button>
-        ))}
-      </div>
+    <Popover anchor={anchor} onClose={onClose} align="end" width={320} className="il-disp">
+      <DisplayPopover inline={false}
+        view={prefs.view} onViewChange={v => set({ view: v })}
+        grouping={grouping} groupingOptions={opts(GROUPINGS.filter(g => g.id !== 'none' || !board))}
+        onGroupingChange={g => set(p => ({ grouping: g, subGrouping: p.subGrouping === g ? 'none' : p.subGrouping }))}
+        ordering={prefs.ordering} orderingOptions={opts(ORDERINGS)} onOrderingChange={o => set({ ordering: o })}
+        toggles={[
+          { id: 'subIssues', label: 'Show sub-issues', checked: !!prefs.subIssues },
+          { id: 'completed', label: 'Show completed issues', checked: !!prefs.completed },
+        ]}
+        onToggleOption={(id, v) => set({ [id]: v })}
+        properties={PROPS.map(p => ({ id: p.id, label: p.label, visible: !!prefs.props[p.id] }))}
+        onToggleProperty={(id, v) => set(cur => ({ props: { ...cur.props, [id]: v } }))}
+        onReset={defaults && (() => set({ ...defaults, view: prefs.view }))} />
+      {!board && (
+        // sits right under Grouping and Ordering (see .il-disp order rules)
+        <div className="dpop-section il-disp-sub">
+          <div className="dpop-row">
+            <span className="dpop-row-label">Sub-grouping</span>
+            <Select size="sm" value={prefs.subGrouping} options={opts(subOptions)} onChange={g => set({ subGrouping: g })} ariaLabel="Sub-grouping" width={180} />
+          </div>
+        </div>
+      )}
     </Popover>
   )
 }

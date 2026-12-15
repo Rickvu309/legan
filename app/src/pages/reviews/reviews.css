@@ -6,7 +6,7 @@
 .rv-tab { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 9999px; font-size: 12px; font-weight: 500; color: var(--muted); background: var(--panel); box-shadow: inset 0 0 0 .7px var(--rule); white-space: nowrap; }
 .rv-tab[aria-selected=true] { background: var(--current); color: var(--heading); }
 .rv-tab:hover { color: var(--heading); }
-.rv-tab .count { font-size: 11px; color: var(--muted); }
+.rv-tab .rv-tab-count { background: transparent; padding: 0; min-width: 0; color: var(--muted); font-size: 12px; }
 .rv-tabs .icon-btn { margin-left: auto; }
 .rv-list { flex: 1; overflow: auto; margin: 0 -12px; padding: 0 12px 24px; }
 .rv-group { display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px; width: 100%; font-size: 13px; color: var(--muted); }

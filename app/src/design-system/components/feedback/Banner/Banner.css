@@ -1,0 +1,21 @@
+/* Banner: a tinted strip with an icon, a sentence, a text action and a dismiss. compact is the borderless centered footer bar. */
+.banner { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 6px 6px 12px; border-radius: var(--r-item); font-size: 13px; line-height: 18px; color: var(--body); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); }
+.banner.tone-accent { background: var(--accent-tint); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--accent), transparent 70%); }
+.banner.tone-review { background: color-mix(in srgb, var(--review), var(--raised) 90%); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--review), transparent 65%); }
+.banner.tone-pending { background: color-mix(in srgb, var(--pending), var(--raised) 88%); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--pending), transparent 55%); }
+.banner.tone-error { background: color-mix(in srgb, var(--error), var(--raised) 92%); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--error), transparent 65%); }
+.banner-icon { display: inline-flex; flex: none; color: var(--muted); }
+.tone-accent .banner-icon { color: var(--accent); }
+.tone-review .banner-icon { color: var(--review); }
+.tone-pending .banner-icon { color: var(--pending); }
+.tone-error .banner-icon { color: var(--error); }
+.banner-text { flex: 1; min-width: 0; }
+.banner-text b, .banner-text strong { font-weight: 600; color: var(--heading); }
+.banner-action { flex: none; height: 24px; padding: 0 8px; border-radius: 9999px; font-size: 12px; font-weight: 500; color: var(--heading); white-space: nowrap; transition: background .12s, transform .16s var(--ease-out); }
+.banner-action:hover { background: var(--hover-control); }
+.banner-action:active { transform: scale(.97); }
+.banner-dismiss { flex: none; }
+
+.banner.compact { justify-content: center; gap: 6px; min-height: 32px; padding: 4px 12px; border-radius: 0; background: none; box-shadow: none; font-size: 12px; color: var(--muted); }
+.banner.compact .banner-text { flex: 0 1 auto; }
+.banner.compact .banner-action { margin-left: 6px; padding: 0 6px; }

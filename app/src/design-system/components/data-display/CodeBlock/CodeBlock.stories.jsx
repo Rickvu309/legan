@@ -1,0 +1,44 @@
+import { expect, userEvent, within } from 'storybook/test'
+import { CodeBlock, InlineCode } from './CodeBlock.jsx'
+
+const sample = `export function sendLaunchEmail(audience) {
+  const draft = legan.draft({ template: 'q1-launch', audience })
+  return draft.requestReview({ reviewer: 'ln' })
+}`
+
+export default {
+  title: 'Components/Data display/CodeBlock',
+  component: CodeBlock,
+  args: { code: sample, language: 'js', filename: 'launch.js', lineNumbers: false, copyable: true },
+  argTypes: {
+    code: { control: 'text', description: 'The source, shown as is. A trailing newline is dropped.' },
+    language: { control: 'text', description: 'A short language name shown in the head, like js or sql.' },
+    filename: { control: 'text', description: 'File name shown in the head.' },
+    lineNumbers: { control: 'boolean', description: 'Show faint line numbers in a gutter.' },
+    copyable: { control: 'boolean', description: 'Show the Copy button; it confirms with "Copied".' },
+    className: { table: { disable: true } },
+  },
+  parameters: { docs: { description: { component: "Linear's editor code block: 12px padding, 1.4em lines, monospace, and a Copy button on hover. InlineCode is the inline span for prose." } } },
+  decorators: [Story => <div style={{ width: 520 }}><Story /></div>],
+}
+
+export const Playground = {}
+
+export const WithLineNumbers = { args: { lineNumbers: true } }
+
+export const InlineCodeDemo = {
+  render: () => (
+    <p style={{ fontSize: 14, lineHeight: '22px', color: 'var(--body)' }}>
+      Run <InlineCode>npm run deploy</InlineCode> from <InlineCode>app/</InlineCode> to publish. Legan reads <InlineCode>seed.js</InlineCode> on first load.
+    </p>
+  ),
+}
+
+export const Copyable = {
+  args: { filename: undefined, language: 'sh', code: 'npm run test:stories' },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Copy code' }))
+    await expect(await c.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+  },
+}

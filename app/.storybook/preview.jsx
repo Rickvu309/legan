@@ -18,7 +18,16 @@ export default {
       },
     },
     options: {
-      storySort: { order: ['Introduction', 'Foundations', ['Color', 'Typography', 'Layout', 'Radius and elevation', 'Motion', 'Icons'], 'Components', 'Layout', 'Overlays', 'Pages'] },
+      storySort: {
+        order: [
+          'Introduction', ['Introduction', 'Domain model', 'Harness and parity'],
+          'Foundations', ['Color', 'Typography', 'Layout', 'Radius and elevation', 'Motion', 'Motion lab', 'Icons'],
+          'Components', ['Actions', 'Forms', 'Navigation', 'Data display', 'Feedback', 'Disclosure', 'Brand'],
+          'Layout',
+          'Overlays',
+          'Pages',
+        ],
+      },
     },
   },
   initialGlobals: { backgrounds: { value: 'panel' } },

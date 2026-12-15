@@ -1,0 +1,14 @@
+/* Linear's pinned documents: tall Raised cards in a soft well above the documents list. */
+.doccard-grid { display: grid; grid-template-columns: repeat(auto-fill, 176px); gap: 16px; padding: 24px; border-radius: var(--r-panel); background: linear-gradient(var(--shell), var(--panel)); }
+.doccard-grid.is-plain { background: none; padding: 0; }
+.doccard { position: relative; display: flex; flex-direction: column; align-items: stretch; width: 176px; height: 220px; padding: 14px 14px 12px; border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); text-align: left; color: var(--heading); overflow: hidden; transition: box-shadow .16s var(--ease-out), transform .16s var(--ease-out); }
+.doccard.is-link { cursor: pointer; }
+.doccard.is-link:hover { box-shadow: var(--shadow-menu); }
+.doccard.is-link:active { transform: scale(.985); }
+.doccard.is-selected { box-shadow: inset 0 0 0 1px var(--accent), var(--shadow-control); }
+.doccard-icon { display: flex; color: var(--muted); margin-bottom: 10px; }
+.doccard-title { font-size: 13px; font-weight: 500; line-height: 18px; color: var(--heading); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.doccard-sub { margin-top: 2px; font-size: 10.5px; line-height: 14px; color: var(--caption); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doccard-preview { flex: 1; min-height: 0; margin-top: 10px; font-size: 10.5px; line-height: 15px; color: var(--muted); overflow: hidden; mask-image: linear-gradient(#000 60%, transparent); }
+.doccard-badge { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 20px; margin-top: auto; padding: 0 7px; border-radius: 9999px; font-size: 11px; color: var(--muted); box-shadow: inset 0 0 0 .5px var(--hairline); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doccard-preview + .doccard-badge { margin-top: 8px; }

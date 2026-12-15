@@ -1,32 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, IconButton, Icon, Tabs, EmptyState, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead } from '../../design-system'
+import { Button, IconButton, Icon, Tabs, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import './icons.js'
 import './issues-list.css'
 import {
-  defaultPrefs, setPrefs, setFilters, applyFilters, myIssuesFor, teamIssuesFor, visibleIssues, nest, groupIssues, filterLabel,
+  defaultPrefs, setPrefs, setFilters, applyFilters, myIssuesFor, teamIssuesFor, visibleIssues, nest, groupIssues, valueLabel,
+  FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS,
 } from './model.js'
 import { PROP_MENUS } from './PropMenus.jsx'
-import { FilterMenu, ValueMenu } from './FilterMenu.jsx'
+import { FilterMenu } from './FilterMenu.jsx'
 import { DisplayMenu } from './DisplayMenu.jsx'
 import { Insights, Details } from './SidePanels.jsx'
 import { Board } from './Board.jsx'
-import { Row, RowMenu, BulkBar, ActivityFeed, SaveViewDialog, noAnchor } from './Parts.jsx'
+import { Row, RowMenu, ActivityFeed, SaveViewDialog, noAnchor } from './Parts.jsx'
 import { applyToIssues } from './model.js'
 
 const EMPTY = []
 const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: 'Subscribed' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
 const BOARD_TABS = [{ id: 'all', label: 'All issues' }, { id: 'active', label: 'Active board' }]
+// Linear's empty states: the issue status discs, a title, then what the view holds and when issues show up in it
 const EMPTY_COPY = {
-  assigned: ['No issues yet', 'Add a task or client request. Legan drafts the first step.'],
-  created: ['Nothing created yet', 'Issues you create show up here.'],
-  subscribed: ['No subscriptions yet', 'Follow an issue to see its updates here.'],
-  activity: ['No activity yet', 'Changes to your issues show up here.'],
-  team: ['No issues yet', 'Add a task or client request. Legan drafts the first step.'],
+  assigned: ['Assigned issues', 'Issues assigned to you show up here. Add a task or client request and Legan drafts the first step.'],
+  created: ['Created issues', 'Issues you create show up here, whoever works on them.'],
+  subscribed: ['Subscribed issues', 'Issues you follow show up here. Subscribe to an issue to keep up with its changes.'],
+  activity: ['Activity', 'Changes and comments on your issues show up here.'],
+  active: ['Active issues', 'Active issues represent work that is currently in flight or should be worked on next. There are currently no active issues in this team. Once an issue moves to the Todo or In Progress state, it will show up here.'],
+  backlog: ['Backlog', 'The backlog holds issues that are not planned yet. There are currently no backlog issues in this team.'],
+  all: ['Issues', 'Issues track the work your team does for clients. There are no issues in this team yet.'],
 }
+const BULK = [['status', 'Status', 'issue', 'S'], ['assignee', 'Assign', 'person', 'A'], ['priority', 'Priority', 'ilPriority', 'P'], ['labels', 'Labels', 'ilLabels', 'L'], ['due', 'Due date', 'calendar', 'D'], ['project', 'Project', 'project', '⇧ P']]
+const PLURAL = { owner: 'owners', prepared: 'people', creator: 'creators', review: 'states', labels: 'labels', project: 'projects', due: 'dates' }
 
 function GroupGlyph({ g }) {
   if (g.person) return <Avatar id={g.person} size={16} />
@@ -140,7 +146,7 @@ export function IssuesPage({ mode, params, query }) {
     toast(all ? 'Removed from favorites' : 'Added to favorites')
   }
 
-  const [pop, setPop] = useState(null) // 'filter' | 'display' | { chip, anchor }
+  const [pop, setPop] = useState(null) // 'filter' | 'display'
   const [panel, setPanel] = useState(null)
   const filterBtn = useRef(null), displayBtn = useRef(null)
   useEffect(() => { setPanel(null) }, [scope])
@@ -156,6 +162,32 @@ export function IssuesPage({ mode, params, query }) {
   const clearFilters = () => setFilters(scope, [])
   const [textFocus, setTextFocus] = useState(false)
   const textFilter = filters.find(f => f.field === 'text')
+  const addFilter = (field, value) => setFilters(scope, cur => {
+    const f = cur.find(x => x.field === field)
+    if (!f) return [...cur, { field, values: [value] }]
+    return f.values.includes(value) ? cur : cur.map(x => x === f ? { ...f, values: [...f.values, value] } : x)
+  })
+  // FilterBar pills: one per field, Linear's "Field is value" with a flip to "is not"
+  const barFilters = useMemo(() => filters.filter(f => f.field !== 'text').map(f => {
+    const def = FILTER_FIELDS.find(x => x.id === f.field)
+    const names = f.values.map(v => valueLabel(f.field, v, ctx))
+    return { id: f.field, field: def?.label ?? f.field, fieldIcon: def?.icon, operator: f.not ? 'is not' : 'is', value: names.length > 2 ? `${names.length} ${PLURAL[f.field] || 'values'}` : names.join(', ') }
+  }), [filters, ctx])
+  const availableFilters = useMemo(() => {
+    const person = (id, name) => ({ value: id, label: name, iconNode: <Avatar id={id} size={16} /> })
+    const people = ctx.people.map(p => person(p.id, p.name))
+    const dot = color => <span className="il-fdot" style={{ background: color }} />
+    const options = {
+      owner: [...people, { value: 'none', label: 'Unassigned', icon: 'user' }],
+      prepared: [person('legan', 'Legan'), ...people],
+      creator: [...people, person('legan', 'Legan')],
+      review: REVIEW_STATES.map(r => ({ value: r.id, label: r.label, icon: 'pencil' })),
+      labels: ctx.labels.map(l => ({ value: l.id, label: l.name, iconNode: dot(l.color) })),
+      project: [...ctx.projects.map(p => ({ value: p.id, label: p.name, icon: 'project' })), { value: 'none', label: 'No project', icon: 'project' }],
+      due: DUE_OPTIONS.map(d => ({ value: d.id, label: d.label, icon: 'calendar' })),
+    }
+    return FILTER_FIELDS.map(f => ({ id: f.id, label: f.label, icon: f.icon, options: options[f.id] }))
+  }, [ctx])
 
   const saveView = () => openDialog(close => (
     <SaveViewDialog close={close} teamId={teamId} teamName={team?.name} filters={filters} count={shown.length ? top.length : 0} state={ctx} prefs={{ ...prefs, view }} tab={tab} />
@@ -234,7 +266,7 @@ export function IssuesPage({ mode, params, query }) {
   // ----- render pieces -----
   const tabs = mode === 'my' ? MY_TABS : board ? BOARD_TABS : TEAM_TABS
   const count = tab === 'activity' ? entries.length : top.length
-  const emptyKey = mode === 'my' ? tab : 'team'
+  const emptyKey = EMPTY_COPY[tab] ? tab : 'all'
   const noMatch = filters.length > 0 && shown.length === 0
   const fav = teamId && favorites.some(f => f.kind === 'team-issues' && f.id === teamId)
   const toggleTeamFav = () => {
@@ -301,7 +333,9 @@ export function IssuesPage({ mode, params, query }) {
       return (
         <Board groups={groups} grouping={prefs.grouping === 'none' ? 'status' : prefs.grouping} props={prefs.props}
           cols={{ show: prefs.boardShow || EMPTY, hide: prefs.boardHide || EMPTY }} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
-          hiddenCount={hiddenCount} onShowOptions={() => setPop('display')} onOpen={open} onContext={onContext} onProp={openProp} onAdd={addInGroup} onMove={moveTo} />
+          hiddenCount={hiddenCount} onShowOptions={() => setPop('display')} onOpen={open} onContext={onContext} onProp={openProp} onAdd={addInGroup} onMove={moveTo}
+          focusId={focusId} sel={sel} onHover={id => { hoverRef.current = id }}
+          cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
       )
     }
     // like Linear, the ID column is as wide as the longest ID in the list
@@ -311,9 +345,9 @@ export function IssuesPage({ mode, params, query }) {
   function emptyState() {
     const [title, text] = EMPTY_COPY[emptyKey]
     return (
-      <EmptyState icon="issues" title={title} text={text}>
-        <Button kind="primary" kbd="C" onClick={() => newIssue()}>Create new issue</Button>
-        <Button onClick={() => actions.askLegan?.()}>Ask Legan</Button>
+      <EmptyState illustration="issues" variant="feature" title={title} text={text}>
+        <Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>
+        <Button kind="secondary" onClick={() => actions.askLegan?.('How do issues work in Legan?')}>Documentation</Button>
       </EmptyState>
     )
   }
@@ -350,34 +384,35 @@ export function IssuesPage({ mode, params, query }) {
     <Panel title={title} toolbar={toolbar} bodyClassName="il-panel-body"
       actions={<Button kind="ghost" icon="plus" onClick={() => newIssue()}>New issue</Button>}>
       <div className="il-main">
-        {(filters.length > 0) && (
+        {filters.length > 0 && (
           <div className="il-strip">
-            {filters.filter(f => f.field !== 'text').map(f => (
-              <button key={f.field} className="chip il-fchip" onClick={e => setPop({ chip: f.field, anchor: e.currentTarget })}>{filterLabel(f, ctx)}</button>
-            ))}
+            <FilterBar filters={barFilters} availableFilters={availableFilters} onClear={clearFilters}
+              onAdd={(_, def, option) => addFilter(def.id, option.value)}
+              onRemove={field => setFilters(scope, cur => cur.filter(f => f.field !== field))}
+              onToggleOperator={(field, op) => setFilters(scope, cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f))} />
             {textFilter && (
               <span className="chip il-fchip il-ftext">
-                <input autoFocus={textFocus} value={textFilter.values[0]} placeholder="Contains…" size={Math.max(8, textFilter.values[0].length + 1)}
+                <input autoFocus={textFocus} value={textFilter.values[0]} placeholder="Contains…" aria-label="Title contains" size={Math.max(8, textFilter.values[0].length + 1)}
                   onChange={e => setFilters(scope, cur => cur.map(f => f.field === 'text' ? { ...f, values: [e.target.value] } : f))}
                   onBlur={() => { if (!textFilter.values[0]) setFilters(scope, cur => cur.filter(f => f.field !== 'text')) }} />
               </span>
             )}
-            <button className="il-clear" onClick={clearFilters}>Clear</button>
             <span className="spacer" />
             <span className="il-strip-count">{count} {count === 1 ? 'issue' : 'issues'}</span>
             <Button onClick={saveView}>Save view</Button>
           </div>
         )}
         <div className={'il-scroll' + (board ? ' board' : '')} onMouseLeave={() => { hoverRef.current = null }}>{body}</div>
-        {selIds.length > 0 && <BulkBar n={selIds.length} onOpen={(k, el) => setMenu({ kind: k, anchor: el, ids: selIds })} onClear={() => setSel(new Set())} />}
+        <SelectionBar count={selIds.length} onClear={() => setSel(new Set())} actions={BULK.map(([id, label, icon, shortcut]) => ({
+          id, label, icon, shortcut, onClick: e => setMenu({ kind: id, anchor: e.currentTarget, ids: selIds }),
+        }))} />
       </div>
       {panel === 'insights' && <Insights issues={shown} state={ctx} onClose={() => setPanel(null)} />}
       {panel === 'details' && <Details issues={shown} state={ctx} filters={filters} onToggle={toggleFilter} />}
 
       {pop === 'filter' && <FilterMenu anchor={filterBtn.current} onClose={() => setPop(null)} filters={filters} onToggle={toggleFilter}
         onAdvanced={() => { setTextFocus(true); setFilters(scope, cur => cur.some(f => f.field === 'text') ? cur : [...cur, { field: 'text', values: [''] }]) }} />}
-      {pop === 'display' && <DisplayMenu anchor={displayBtn.current} onClose={() => setPop(null)} prefs={{ ...prefs, view }} set={setPrefsHere} />}
-      {pop?.chip && <ValueMenu anchor={pop.anchor} field={pop.chip} filters={filters} onToggle={toggleFilter} onClose={() => setPop(null)} />}
+      {pop === 'display' && <DisplayMenu anchor={displayBtn.current} onClose={() => setPop(null)} prefs={{ ...prefs, view }} set={setPrefsHere} defaults={defaultPrefs(scope)} />}
 
       {menu && (menu.kind === 'row'
         ? <RowMenu anchor={menu.anchor} ids={menu.ids} align={menu.align} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)}

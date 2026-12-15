@@ -1,302 +1,414 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Avatar, Button, EmptyState, Icon, IconButton, LabelChip, PriorityIcon, StatusIcon, LeganLogo, priorityLabel, statusLabel, Menu, Tooltip, toast, usePopover, useHotkey, Crumbs, Panel, Sidebar } from '../../design-system'
-import { actions } from '../../shell/actions.js'
+import {
+  Avatar, Badge, Button, Composer, DiffView, EmptyState, Icon, IconButton, LeganLogo, Menu, Panel, PriorityIcon, ResourceLink,
+  RunStep, Select, Sidebar, StatusIcon, Tabs, WorkSessionItem, openDialog, priorityLabel, statusLabel, toast, useHotkey, usePopover,
+} from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { remove, update, useStore } from '../../lib/store.js'
-import { Thread, startTask, useConversation } from './chat.jsx'
+import { MsgActions, ReplyPill, Shimmer, Thread, WorkedFor, startTask, useConversation } from './chat.jsx'
 import { addNote, newRun, patchRun, retryRun, reviewLink, stopRun } from './runs.js'
+import { MODELS, RenameChat } from './AgentPanel.jsx'
 
-const VERB = { 'a draft': ['drafting', 'Draft'], 'a summary': ['summarizing', 'Summary'], 'an update': ['updating', 'Update'] }
-const statusText = r => (r.status === 'running' ? 'Working…' : r.status === 'stopped' ? 'Stopped' : r.kind === 'chat' ? 'Chat' : 'Ready for review')
+// Linear's Workbench, called Work in Legan. The route stays /workbench.
 
-/* ---------- History column ---------- */
+const copy = text => { navigator.clipboard?.writeText(text); toast('Copied') }
 
-function History({ runs, selectedId, compact }) {
+// What the sidebar row shows: a status mark and the live step or the outcome under the title.
+function sessionOf(r) {
+  if (r.kind === 'chat') return { status: r.busy ? 'running' : 'idle', sub: r.live || 'Working…' }
+  if (r.status === 'running') return { status: 'running', sub: r.steps?.find(s => s.state === 'active')?.title || 'Working…' }
+  if (r.status === 'stopped') return { status: 'failed', sub: 'Stopped' }
+  return { status: 'needs-review', sub: 'Prepared ' + (r.noun || 'a draft') }
+}
+
+/* ---------- Sidebar: Work ---------- */
+
+const SHOW = [['all', 'All'], ['chat', 'Chats'], ['action', 'Code']]
+
+function History({ runs, selectedId }) {
   const [mode, setMode] = useState('all')
   const [q, setQ] = useState('')
-  const [searching, setSearching] = useState(false)
+  const [finding, setFinding] = useState(false)
   const display = usePopover()
   const more = usePopover()
   useHotkey('c', () => navigate('/workbench'))
-  const list = useMemo(() => runs.filter(r => (mode === 'all' || r.kind === mode) && r.title.toLowerCase().includes(q.toLowerCase())), [runs, mode, q])
+  useHotkey('mod+f', () => setFinding(true))
+  const list = useMemo(() => runs.filter(r => (mode === 'all' || r.kind === mode) && r.title.toLowerCase().includes(q.trim().toLowerCase())), [runs, mode, q])
+  const closeFind = () => { setFinding(false); setQ('') }
   return (
-    <Sidebar id={compact ? 'work-compact' : 'work'} label="Work" className={compact ? 'as-side-compact' : 'wide'} initial={compact ? 218 : 480} min={200} max={600}>
-      <div className="side-head">
-        <span className="side-title" style={{ flex: 'none' }}>Work</span>
-        <IconButton ref={more.ref} icon="more" label="Work options" pressed={more.open} onClick={more.toggle} />
-        <span className="spacer" />
-        {!compact && <IconButton ref={display.ref} icon="display" label="Display" pressed={display.open || mode !== 'all'} onClick={display.toggle} />}
-        {!compact && <IconButton icon="asSearch14" label="Search conversations" pressed={searching} onClick={() => { setSearching(s => !s); setQ('') }} />}
-        <IconButton icon="compose" label="New task" keys="C" kind="tinted" onClick={() => navigate('/workbench')} />
+    <Sidebar id="work" label="Work" className="as-work-side" initial={244} min={220} max={420}>
+      <div className="side-head as-work-head">
+        {finding ? (
+          <div className="as-find">
+            <Icon name="asSearch14" />
+            <input autoFocus placeholder="Find chat…" aria-label="Find chat" value={q} onChange={e => setQ(e.target.value)}
+              onBlur={() => { if (!q) setFinding(false) }} onKeyDown={e => { if (e.key === 'Escape') closeFind() }} />
+          </div>
+        ) : (
+          <>
+            <span className="side-title as-work-title">Work</span>
+            <IconButton ref={more.ref} icon="more" label="Work options" pressed={more.open} onClick={more.toggle} />
+            <span className="spacer" />
+            <IconButton ref={display.ref} icon="display" label="Display options" pressed={display.open || mode !== 'all'} onClick={display.toggle} />
+            <IconButton icon="asSearch14" label="Find chat" keys="Ctrl F" onClick={() => setFinding(true)} />
+          </>
+        )}
+        <IconButton icon="compose" label="New chat" keys="C" kind="secondary" onClick={() => navigate('/workbench')} />
       </div>
       {display.open && (
         <Menu anchor={display.anchor} onClose={display.close} align="end" width={200}
-          items={[{ header: 'Show' }, ...[['all', 'All'], ['chat', 'Chats'], ['action', 'Actions']].map(([id, label]) => ({ id, label, checked: mode === id, onSelect: () => setMode(id) }))]} />
+          items={[{ header: 'Show' }, ...SHOW.map(([id, label]) => ({ id, label, checked: mode === id, onSelect: () => setMode(id) }))]} />
       )}
       {more.open && (
-        <Menu anchor={more.anchor} onClose={more.close} width={200}
+        <Menu anchor={more.anchor} onClose={more.close} width={249}
           items={[
-            { id: 'new', label: 'New task', icon: 'plus', onSelect: () => navigate('/workbench') },
-            { id: 'profile', label: 'Agent profile', icon: 'agent', onSelect: () => navigate('/agent') },
+            { id: 'profile', label: 'Agent personalization', icon: 'agent', onSelect: () => navigate('/agent') },
+            { id: 'perm', label: 'Agent permissions', icon: 'shield', onSelect: () => navigate('/settings/agents') },
             { separator: true },
             { id: 'clear', label: 'Clear history', icon: 'trash', danger: true, disabled: !runs.length, onSelect: () => { update({ runs: [] }); navigate('/workbench'); toast('History cleared') } },
           ]} />
       )}
-      {searching && !compact && (
-        <div className="as-side-search"><Icon name="asSearch14" /><input autoFocus placeholder="Search conversations" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { setSearching(false); setQ('') } }} /></div>
-      )}
-      {list.length === 0 && !compact && <div className="as-side-empty">{runs.length ? 'No matches' : 'No conversations yet'}</div>}
-      <div className="as-list">
-        {list.map(r => (
-          <a key={r.id} href={'#/workbench/' + r.id} className={'as-row' + (r.id === selectedId ? ' selected' : '') + (compact ? ' compact' : '')}>
-            {!compact && <LeganLogo size={24} />}
-            <div className="as-row-main">
-              <div className="as-row-title">{r.title}</div>
-              <div className="as-row-line">{statusText(r)}{r.status === 'running' && <span className="as-live" />}</div>
-            </div>
-            {!compact && <span className="as-row-time">{r.startedAt}</span>}
-          </a>
-        ))}
+      <div className="as-sessions" role="list" aria-label="Chats">
+        {list.map(r => {
+          const s = sessionOf(r)
+          return <WorkSessionItem key={r.id} title={r.title} subtitle={s.sub} status={s.status} active={r.id === selectedId} onClick={() => navigate('/workbench/' + r.id)} />
+        })}
+        {list.length === 0 && <div className="as-side-empty">{runs.length ? 'No matching chats' : 'No chats yet'}</div>}
       </div>
     </Sidebar>
   )
 }
 
-/* ---------- Composer (4.1) ---------- */
+/* ---------- New chat: the hero composer ---------- */
 
-function Pick({ icon, label, items, search, className = '', title }) {
-  const p = usePopover()
-  return (
-    <>
-      <button ref={p.ref} className={'as-pick ' + className} aria-expanded={p.open} aria-label={title} onClick={p.toggle}>
-        {icon && <Icon name={icon} />}<span>{label}</span><Icon name="asChevS" />
-      </button>
-      {p.open && <Menu anchor={p.anchor} onClose={p.close} items={items} search={search} width={220} />}
-    </>
-  )
-}
+const MODES = [{ id: 'chat', label: 'Chat', icon: 'asChat' }, { id: 'action', label: 'Code', icon: 'asTerminal' }]
+const ENVS = [
+  { value: 'none', label: 'No environment', icon: 'asEnv' },
+  { value: 'workspace', label: 'Legan workspace', icon: 'asCube' },
+  { value: 'new', label: 'New environment…', icon: 'plus' },
+]
 
-function Composer({ initial = '' }) {
-  const teams = useStore(s => s.teams)
+function NewChat({ initial = '' }) {
   const projects = useStore(s => s.projects)
   const docs = useStore(s => s.documents)
   const issues = useStore(s => s.issues)
-  const [mode, setMode] = useState('chat')
+  const model = useStore(s => s.agentModel) || MODELS[0]
+  const [mode, setMode] = useState('action')
   const [text, setText] = useState(initial)
-  const [team, setTeam] = useState(() => (teams.find(t => t.id === 'mkt') || teams[0])?.id)
+  const [env, setEnv] = useState('none')
   const [project, setProject] = useState(null)
   const [sources, setSources] = useState([])
-  const box = useRef(null)
   const attach = usePopover()
-  const agentMenu = usePopover()
-  const moreMenu = usePopover()
-  const teamObj = teams.find(t => t.id === team)
-  const projectObj = projects.find(p => p.id === project)
-  useEffect(() => { box.current?.focus() }, [])
+  const wrap = useRef(null)
+  useEffect(() => { wrap.current?.querySelector('textarea')?.focus() }, [mode])
 
   const send = () => {
     const t = text.trim()
-    if (!t) { box.current?.focus(); return }
-    const id = newRun({ prompt: t, kind: mode, team, project, sources: sources.map(s => s.label) })
+    if (!t) return
+    const p = projects.find(x => x.id === project)
+    const id = newRun({ prompt: t, kind: mode, team: p?.team, project, sources: sources.map(s => s.label) })
+    patchRun(id, { model, env: mode === 'action' ? env : null })
     navigate('/workbench/' + id)
   }
   const toggleSource = s => setSources(list => list.some(x => x.id === s.id) ? list.filter(x => x.id !== s.id) : [...list, s])
   const sourceItems = [
-    ...(docs.length ? [{ header: 'Documents' }] : []),
-    ...docs.map(d => ({ id: d.id, label: d.title, icon: 'docLink', keepOpen: true, checked: sources.some(s => s.id === d.id), onSelect: () => toggleSource({ id: d.id, label: d.title }) })),
-    ...(issues.length ? [{ header: 'Issues' }] : []),
-    ...issues.slice(0, 8).map(i => ({ id: i.id, label: i.id + ' · ' + i.title, icon: 'issues', keepOpen: true, checked: sources.some(s => s.id === i.id), onSelect: () => toggleSource({ id: i.id, label: i.id }) })),
+    { header: 'Documents' },
+    ...docs.map(d => ({ id: d.id, label: d.title, icon: 'docLink', keepOpen: true, checked: sources.some(s => s.id === d.id), onSelect: () => toggleSource({ id: d.id, label: d.title, icon: 'docLink' }) })),
+    { header: 'Issues' },
+    ...issues.slice(0, 8).map(i => ({ id: i.id, label: i.id + ' · ' + i.title, icon: 'issues', keepOpen: true, checked: sources.some(s => s.id === i.id), onSelect: () => toggleSource({ id: i.id, label: i.id, icon: 'issues' }) })),
   ]
+  const projectSelect = (
+    <Select key="project" variant="ghost" size="sm" ariaLabel="Project" placeholder="Project" value={project ?? 'none'} search={projects.length > 6}
+      options={[{ value: 'none', label: 'No project', icon: 'asCube' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'asCube' }))]}
+      onChange={v => setProject(v === 'none' ? null : v)} width={200} />
+  )
+  const left = mode === 'action' ? [
+    <Select key="env" variant="ghost" size="sm" ariaLabel="Environment" value={env} options={ENVS} width={200}
+      onChange={v => (v === 'new' ? navigate('/settings/agents') : setEnv(v))} />,
+    <Select key="model" variant="ghost" size="sm" ariaLabel="Model" value={model} search searchPlaceholder="Search models…" width={240}
+      options={MODELS.map((m, i) => ({ value: m, label: m.replace('Claude ', ''), icon: 'asModel', description: i === 0 ? 'Default' : undefined }))}
+      onChange={v => update({ agentModel: v })} />,
+    projectSelect,
+  ] : [projectSelect]
 
   return (
-    <div className="as-compose-wrap">
-      <div className="as-modes" role="tablist" aria-label="Mode">
-        <button role="tab" aria-selected={mode === 'chat'} className="as-mode" onClick={() => { setMode('chat'); box.current?.focus() }}><Icon name="asChat" />Chat</button>
-        <button role="tab" aria-selected={mode === 'action'} className="as-mode" onClick={() => { setMode('action'); box.current?.focus() }}><Icon name="asAction" />Action</button>
-        <span className="as-vr" />
-        <button ref={agentMenu.ref} className="as-mode agent" onClick={agentMenu.toggle} aria-expanded={agentMenu.open}><LeganLogo size={18} />Legan</button>
-        <Tooltip label="More"><button ref={moreMenu.ref} className="icon-btn sm" aria-label="More" onClick={moreMenu.toggle}><Icon name="more" /></button></Tooltip>
-        {agentMenu.open && (
-          <Menu anchor={agentMenu.anchor} onClose={agentMenu.close} width={220}
-            items={[{ id: 'legan', label: 'Legan · drafts only', iconNode: <LeganLogo size={16} />, checked: true }, { separator: true }, { id: 'p', label: 'View profile', icon: 'agent', onSelect: () => navigate('/agent') }]} />
-        )}
-        {moreMenu.open && (
-          <Menu anchor={moreMenu.anchor} onClose={moreMenu.close} width={220}
-            items={[
-              { id: 'clear', label: 'Clear message', icon: 'close', disabled: !text && !sources.length, onSelect: () => { setText(''); setSources([]) } },
-              { id: 'perm', label: 'Agent permissions', icon: 'shield', onSelect: () => navigate('/settings/agents') },
-            ]} />
-        )}
-      </div>
-      <div className="as-composer" onClick={e => { if (e.target === e.currentTarget) box.current?.focus() }}>
+    <Panel bodyClassName="as-hero">
+      <div className="as-hero-col" ref={wrap}
+        onKeyDownCapture={e => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.target.tagName === 'TEXTAREA') { e.preventDefault(); e.stopPropagation(); send() }
+        }}>
+        <div className="as-watermark" aria-hidden="true"><LeganLogo size={320} /></div>
+        <Composer className="as-hero-composer" modes={MODES} mode={mode} onModeChange={setMode} value={text} onChange={setText} onSubmit={send}
+          placeholder={mode === 'action' ? 'What would you like to build?' : 'Ask Legan…'}
+          submitLabel={mode === 'action' ? 'Start coding' : 'Start chat'}
+          footerLeft={left}
+          footerRight={<>
+            <IconButton ref={attach.ref} icon="asPlusC" label="Add to chat" pressed={attach.open} onClick={attach.toggle} />
+            <IconButton icon="asMic" label="Dictate" onClick={() => toast('Voice input is not available yet')} />
+          </>} />
         {sources.length > 0 && (
           <div className="as-sources">
-            {sources.map(s => <span key={s.id} className="chip">{s.label}<button aria-label={'Remove ' + s.label} onClick={() => toggleSource(s)}><Icon name="close" /></button></span>)}
+            {sources.map(s => <ResourceLink key={s.id} title={s.label} icon={s.icon} onRemove={() => toggleSource(s)} />)}
           </div>
         )}
-        <textarea ref={box} className="as-input" rows={2} value={text} aria-label={mode === 'chat' ? 'Ask about your work' : 'Tell Legan what to do'}
-          placeholder={mode === 'chat' ? 'Ask about your work…' : 'Tell Legan what to do…'}
-          onChange={e => setText(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }} />
-        <div className="as-composer-foot">
-          <Pick icon="asMega" label={teamObj?.name || 'Team'} title="Team" className="strong"
-            items={teams.filter(t => t.joined).map(t => ({ id: t.id, label: t.name, checked: t.id === team, onSelect: () => { setTeam(t.id); if (projectObj && projectObj.team !== t.id) setProject(null) } }))} />
-          <Pick icon="asCube" label={projectObj?.name || 'Project'} title="Project" search={projects.length > 6}
-            items={[{ id: 'none', label: 'No project', checked: !project, onSelect: () => setProject(null) }, ...projects.filter(p => p.team === team).map(p => ({ id: p.id, label: p.name, checked: p.id === project, onSelect: () => setProject(p.id) }))]} />
-          <span className="spacer" />
-          <Tooltip label="Attach source"><button ref={attach.ref} className="as-circle plain" aria-label="Attach source" aria-expanded={attach.open} onClick={attach.toggle}><Icon name="asPlusC" /></button></Tooltip>
-          <button className="as-circle plain" aria-label="Voice input" onClick={() => toast('Voice input is not available yet')}><Icon name="asMic" /></button>
-          <Tooltip label="Send" keys="↵"><button className={'as-circle send' + (text.trim() ? ' ready on-fill' : '')} aria-label="Send" onClick={send}><Icon name="asUp" /></button></Tooltip>
-        </div>
-        {attach.open && <Menu anchor={attach.anchor} onClose={attach.close} items={sourceItems} search side="top" align="end" className="as-attach" width={280} placeholder="Attach a source…" />}
+        {attach.open && <Menu anchor={attach.anchor} onClose={attach.close} items={sourceItems} search side="top" align="end" className="as-attach" width={280} placeholder="Add to chat…" />}
       </div>
-    </div>
+    </Panel>
   )
 }
 
-/* ---------- Run page (4.2) ---------- */
+/* ---------- Session: thread, reply pill and artifact ---------- */
 
-function Steps({ steps }) {
-  return (
-    <ol className="as-steps">
-      {steps.map((s, i) => (
-        <li key={i} className={s.state}>
-          <span className="as-step-icon"><Icon name={s.state === 'done' ? 'statusDone' : s.state === 'active' ? 'statusInProgress' : 'statusTodo'} /></span>
-          <div><div className="as-step-title">{s.title}</div><div className="as-step-detail">{s.detail}</div></div>
-        </li>
-      ))}
-    </ol>
-  )
-}
-
-function Props({ run, issue }) {
-  const teams = useStore(s => s.teams)
-  const projects = useStore(s => s.projects)
+function IssueWidget({ issue, link }) {
   const people = useStore(s => s.people)
-  const team = teams.find(t => t.id === issue.team)
-  const project = projects.find(p => p.id === issue.project)
   const assignee = people.find(p => p.id === issue.assignee)
   return (
-    <div className="as-props">
-      {issue.drafts?.length > 0 && (
-        <section><h3>Drafts</h3>
-          {issue.drafts.map(d => <a key={d.name} className="as-prop" href={'#/review/' + issue.id}><Icon name="mail" /><span>{d.name}<i>·</i><em>{run.status === 'running' ? 'Writing' : run.status === 'stopped' ? 'Paused' : 'Ready'}</em></span></a>)}
-        </section>
+    <a className="as-widget" href={'#/issue/' + issue.id} aria-label={'Open ' + issue.id}>
+      <div className="as-widget-id">{issue.id}</div>
+      <div className="as-widget-title">{issue.title}</div>
+      <div className="as-widget-foot">
+        <span><StatusIcon status={issue.status} />{statusLabel(issue.status)}</span>
+        <span><PriorityIcon priority={issue.priority} />{issue.priority === 'none' ? 'No priority' : priorityLabel(issue.priority)}</span>
+        {assignee && <span><Avatar person={assignee} size={16} />{assignee.name}</span>}
+        <button type="button" className="as-widget-act" onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(link) }}>
+          <Icon name="asAction" />{issue.drafts?.length ? 'Review' : 'Open'}
+        </button>
+      </div>
+    </a>
+  )
+}
+
+// A Code run: the prompt, the steps under "Worked for…", the result, then follow-up notes.
+function ActionThread({ run, issue, onBranch, onReply }) {
+  const link = reviewLink(issue)
+  const running = run.status === 'running', stopped = run.status === 'stopped'
+  const active = run.steps?.find(s => s.state === 'active')
+  const seconds = Math.max(1, Math.round(((run.finished || Date.now()) - (run.started || Date.now())) / 1000))
+  const steps = (run.steps || []).filter(s => s.state === 'done').map(s => ({ title: s.title, detail: s.detail }))
+  const answer = stopped ? 'I stopped before I finished. Nothing was changed or sent.'
+    : issue ? `I prepared ${run.noun} for ${issue.id}, ${issue.title}. Please review it before anything is sent.`
+      : `I prepared ${run.noun} from your sources. Nothing is sent without your approval.`
+  const end = useRef(null)
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [run.status, active?.title, run.notes?.length])
+  return (
+    <div className="as-thread">
+      <div className="as-stamp">Today {run.startedAt}</div>
+      <div className="as-msg user">
+        <div className="as-bubble">{run.prompt}</div>
+        <MsgActions align="end" items={[{ icon: 'copy', label: 'Copy message', onClick: () => copy(run.prompt) }, !running && { icon: 'edit', label: 'Edit message', onClick: () => onReply(run.prompt) }]} />
+      </div>
+      {running ? (
+        <div className="as-msg agent live">
+          <div className="as-prose"><p>I will read your linked items, check the details and prepare {run.noun || 'a draft'}.</p></div>
+          {steps.map((s, i) => <RunStep key={i} title={s.title} detail={s.detail} status="done" />)}
+          <Shimmer key={active?.title || 'think'}>{active ? active.title + '…' : 'Thinking…'}</Shimmer>
+        </div>
+      ) : (
+        <div className="as-msg agent">
+          <WorkedFor seconds={seconds} steps={steps.length ? steps : [{ title: 'Read your linked items', detail: 'Stopped early', status: 'error' }]} stopped={stopped} />
+          <div className="as-prose"><p>{answer}</p></div>
+          {issue && !stopped && <IssueWidget issue={issue} link={link} />}
+          {stopped && <button type="button" className="as-suggest" onClick={() => retryRun(run.id)}>Try again</button>}
+          <MsgActions items={[
+            { icon: 'copy', label: 'Copy message', onClick: () => copy(answer) },
+            { icon: 'asBranch', label: 'Branch chat from here', onClick: onBranch },
+            { icon: 'asReply', label: 'Reply', onClick: () => onReply('') },
+          ]} />
+        </div>
       )}
-      <section><h3>Properties</h3>
-        <div className="as-prop"><StatusIcon status={issue.status} /><span>{statusLabel(issue.status)}</span></div>
-        <div className="as-prop"><Icon name={team?.icon || 'chevDown'} /><span>{team?.name}</span></div>
-        <div className="as-prop"><PriorityIcon priority={issue.priority} /><span className={issue.priority === 'none' ? 'dim' : ''}>{issue.priority === 'none' ? 'Set priority' : priorityLabel(issue.priority)}</span></div>
-        {assignee && <div className="as-prop"><Avatar person={assignee} size={16} /><span>{assignee.name}</span></div>}
-      </section>
-      {issue.reviewers?.length > 0 && (
-        <section><h3>Reviewers</h3>
-          {issue.reviewers.map(r => <div key={r.person} className="as-prop rv"><Avatar id={r.person} size={16} /><span>{people.find(p => p.id === r.person)?.name}</span><em>{r.role}</em></div>)}
-        </section>
-      )}
-      {issue.labels?.length > 0 && <section><h3>Labels</h3><div className="as-labels">{issue.labels.map(l => <LabelChip key={l} id={l} />)}</div></section>}
-      {project && <section><h3>Project</h3><a className="as-prop" href={'#/project/' + project.id}><Icon name="project" /><span>{project.name}</span></a></section>}
-      {issue.dueFull && <section><h3>Due date</h3><div className="as-prop"><Icon name="calendar" /><span>{issue.dueFull}</span></div></section>}
+      {run.notes?.map(n => (
+        <div key={n.id} className="as-note">
+          <div className="as-msg user"><div className="as-bubble">{n.text}</div></div>
+          <div className="as-msg agent"><div className="as-prose"><p>Noted. I will use it{running ? ' in this draft' : ' next time'}.</p></div></div>
+        </div>
+      ))}
+      <div ref={end} />
     </div>
   )
 }
 
-function RunPage({ run }) {
-  const issue = useStore(s => s.issues.find(i => i.id === run.issue))
-  const doc = useStore(s => s.documents.find(d => d.id === run.doc))
-  const [detail, setDetail] = useState('')
-  const more = usePopover()
-  const [verb, noun] = VERB[run.noun] || ['working', 'Task']
-  const running = run.status === 'running', ready = run.status === 'ready', stopped = run.status === 'stopped'
-  const link = reviewLink(issue)
+// The draft's change, as a diff of the opening lines.
+function diffFor(name, issue) {
+  const subject = issue?.title?.replace(/^Draft (the )?/i, '') || name
+  return [{
+    header: '@@ -1,6 +1,5 @@',
+    lines: [
+      { type: 'context', oldNum: 1, newNum: 1, text: `# ${name}` },
+      { type: 'context', oldNum: 2, newNum: 2, text: '' },
+      { type: 'remove', oldNum: 3, text: `Hi there, we are very excited to share some big news with you today about ${subject.toLowerCase()}.` },
+      { type: 'remove', oldNum: 4, text: 'It has been a long time coming and we think you will love it.' },
+      { type: 'add', newNum: 3, text: `${subject.charAt(0).toUpperCase() + subject.slice(1)} is here.` },
+      { type: 'context', oldNum: 5, newNum: 4, text: '' },
+      { type: 'remove', oldNum: 6, text: 'Read on to find out more.' },
+      { type: 'add', newNum: 5, text: 'Here is what changes for you, and what stays the same.' },
+    ],
+  }]
+}
+
+function Artifact({ run, issue, doc, onClose }) {
+  const people = useStore(s => s.people)
+  const [tab, setTab] = useState('overview')
   const draft = issue?.drafts?.[0]
-
-  const submit = () => {
-    const t = detail.trim()
-    if (!t) return
-    addNote(run.id, t)
-    setDetail('')
-  }
-  const title = issue ? (
-    <Crumbs items={[{ label: issue.id, to: '/issue/' + issue.id }, { label: issue.title }]} />
-  ) : <Crumbs items={[{ label: 'Work', to: '/workbench' }, { label: run.title }]} />
-
+  const name = draft?.name || doc?.title || run.title
+  const link = reviewLink(issue)
+  const hunks = useMemo(() => diffFor(name, issue), [name, issue])
+  const lines = hunks.flatMap(h => h.lines)
+  const plus = lines.filter(l => l.type === 'add').length, minus = lines.filter(l => l.type === 'remove').length
+  const running = run.status === 'running', stopped = run.status === 'stopped'
+  const assignee = people.find(p => p.id === issue?.assignee)
+  const check = running ? { icon: 'statusInProgress', label: 'Running' } : stopped ? { icon: 'close', label: 'Stopped' } : { icon: 'checkCircle', label: 'Passed' }
   return (
-    <Panel title={title} actions={<IconButton ref={more.ref} icon="more" label="More" pressed={more.open} onClick={more.toggle} />} bodyClassName="as-run-body">
-      {more.open && (
-        <Menu anchor={more.anchor} onClose={more.close} align="end" width={200}
-          items={[
-            running ? { id: 'stop', label: 'Stop', icon: 'close', onSelect: () => stopRun(run.id) } : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => retryRun(run.id) },
-            issue && { id: 'issue', label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + issue.id) },
-            { separator: true },
-            { id: 'del', label: 'Delete run', icon: 'trash', danger: true, onSelect: () => { remove('runs', run.id); navigate('/workbench'); toast('Run deleted') } },
-          ].filter(Boolean)} />
-      )}
-      {issue && (
-        <div className="as-run-tools">
-          <IconButton icon="detailsTop" kind="secondary" label="Open issue" onClick={() => navigate('/issue/' + issue.id)} />
-          <IconButton icon="mail" kind="secondary" label="Review draft" onClick={() => navigate(link)} />
-          <Button onClick={() => actions.askLegan?.(undefined, { issue: issue.id })}>Agent</Button>
-        </div>
-      )}
-      <div className={'as-run' + (issue ? '' : ' solo')}>
-        <div className="as-run-main">
-          <h1>{issue?.title || run.title}</h1>
-          <p className="as-desc dark">{issue?.description || run.prompt}</p>
-          {doc && <a className="chip as-doc" href={'#/document/' + doc.id}><Icon name="docLink" />{doc.title}</a>}
-          <hr />
-          <div className="as-agent-head">
-            <LeganLogo size={25} />
-            <div className="grow">
-              <h2>{running ? `Legan is ${verb}` : ready ? `${noun} is ready` : 'Stopped'}</h2>
-              <p>{running ? `Working for Minh Quân Vũ · Started at ${run.startedAt}` : ready ? `Finished at ${run.finishedAt} · Only you can send` : 'Legan stopped before it finished'}</p>
-            </div>
-            {running && <Button onClick={() => stopRun(run.id)}>Stop {verb}</Button>}
-            {stopped && <Button kind="primary" onClick={() => retryRun(run.id)}>Try again</Button>}
-          </div>
-          <Steps steps={run.steps} />
-          {ready && (
-            <div className="as-result">
-              <Icon name={draft ? 'draftDoc' : 'docLink'} />
-              <div className="grow">
-                <div className="as-card-title">{draft ? draft.name : run.title}</div>
-                <div className="as-card-meta">{draft ? `Revision ${draft.revision}` : noun}<i>·</i>Ready for your review</div>
-              </div>
-              <Button kind="primary" onClick={() => navigate(link)}>{draft ? 'Review draft' : issue ? 'Open issue' : 'Open Reviews'}</Button>
-            </div>
-          )}
-          {run.notes?.map(n => (
-            <div key={n.id} className="as-note">
-              <div className="as-bubble">{n.text}</div>
-              <div className="as-note-reply"><LeganLogo size={16} />Noted. I will use it{running ? ' in this draft' : ' next time'}.</div>
-            </div>
-          ))}
-          <input className="as-pill" placeholder="Add a detail for Legan…" aria-label="Add a detail for Legan" value={detail} onChange={e => setDetail(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }} />
-        </div>
-        {issue && <Props run={run} issue={issue} />}
+    <aside className="panel as-art" aria-label="Artifact">
+      <div className="as-art-strip">
+        <span className="as-art-tab">
+          <Icon name="draftDoc" /><span className="as-art-name">{name}</span>
+          <IconButton icon="asOpenOut" size="sm" label="Open review" onClick={() => navigate(link)} />
+        </span>
+        <span className="spacer" />
+        <IconButton icon="close" label="Collapse artifact sidebar" onClick={onClose} />
       </div>
-    </Panel>
+      <div className="as-art-tabs">
+        <Tabs value={tab} onChange={setTab} tabs={[
+          { id: 'overview', label: 'Overview' },
+          { id: 'guide', label: 'Guide' },
+          { id: 'diff', label: <>Diff <span className="as-plus">+{plus}</span> <span className="as-minus">−{minus}</span></> },
+        ]} />
+        <span className="spacer" />
+        <Button disabled={running} onClick={() => navigate(link)}>{draft ? 'Review draft' : issue ? 'Open issue' : 'Open Reviews'}</Button>
+      </div>
+      <div className="as-art-body">
+        {tab === 'overview' && (
+          <div className="as-art-overview">
+            <h1>{name}</h1>
+            <div className="as-art-meta">
+              {assignee && <><Avatar person={assignee} size={16} /><span>{assignee.name}</span><i>·</i></>}
+              {issue && <><code>{issue.id}</code><i>·</i></>}
+              <span>{draft ? 'Revision ' + (draft.revision + (run.status === 'ready' ? 1 : 0)) : 'New draft'}</span>
+            </div>
+            <div className="as-art-props">
+              <div><h3>Status</h3><span className="as-art-pill"><Icon name="draftDoc" />{running ? 'Writing' : stopped ? 'Paused' : 'Draft'}</span></div>
+              <div><h3>Reviewers</h3>
+                {issue?.reviewers?.length
+                  ? <span className="as-art-pill">{issue.reviewers.map(r => <Avatar key={r.person} id={r.person} size={14} />)}{issue.reviewers.length} {issue.reviewers.length === 1 ? 'reviewer' : 'reviewers'}</span>
+                  : <button type="button" className="as-art-pill dashed" onClick={() => issue && navigate('/issue/' + issue.id)}><Icon name="plus" />Add reviewer</button>}
+              </div>
+              <div><h3>Agent</h3><span className="as-art-pill"><LeganLogo size={14} />Legan</span></div>
+              <div><h3>Checks</h3><span className="as-art-pill"><Icon name={check.icon} />{check.label}</span></div>
+            </div>
+            <div className="as-art-linked">
+              {issue
+                ? <ResourceLink icon="issues" title={issue.id} subtitle={issue.title} tone={running ? 'pending' : 'accent'} onClick={() => navigate('/issue/' + issue.id)} />
+                : <span className="as-art-none">No linked issue</span>}
+              {doc && <ResourceLink icon="docLink" title={doc.title} subtitle={doc.revision ? 'Revision ' + doc.revision : undefined} onClick={() => navigate('/document/' + doc.id)} />}
+            </div>
+            <div className="as-prose">
+              <p><b>Now:</b> {issue?.description || run.prompt}</p>
+              <p><b>Next:</b> {issue?.reviewers?.length ? 'Lan checks the audience. Only you can send.' : 'You check it. Only you can send.'}</p>
+            </div>
+          </div>
+        )}
+        {tab === 'guide' && (
+          <div className="as-art-guide">
+            <h2>How Legan prepared this</h2>
+            {(run.steps || []).map((s, i) => <RunStep key={i} title={s.title} detail={s.detail} status={s.state === 'done' ? 'done' : s.state === 'active' ? 'running' : 'pending'} />)}
+            <h2>What to check</h2>
+            <ul>
+              <li>The opening line matches the brief.</li>
+              <li>The audience excludes unsubscribed contacts.</li>
+              <li>Dates and links are right before you approve.</li>
+            </ul>
+          </div>
+        )}
+        {tab === 'diff' && (
+          <div className="as-art-diff">
+            <div className="as-art-diffbar"><Badge>1 file</Badge><span className="as-plus">+{plus}</span><span className="as-minus">−{minus}</span></div>
+            <DiffView filename={name.toLowerCase().replace(/\s+/g, '-') + '.md'} status="modified" hunks={hunks} />
+          </div>
+        )}
+      </div>
+    </aside>
   )
 }
 
-function ChatRun({ run }) {
+function Session({ run }) {
+  const issue = useStore(s => s.issues.find(i => i.id === run.issue))
+  const doc = useStore(s => s.documents.find(d => d.id === run.doc))
+  const isChat = run.kind === 'chat'
+  const [artifact, setArtifact] = useState(!isChat)
   const [text, setText] = useState('')
+  const input = useRef(null)
+  const more = usePopover()
+
   const commit = msgs => patchRun(run.id, { messages: msgs })
-  const conv = useConversation(run.messages, commit)
+  const status = (live, busy) => patchRun(run.id, { live, busy })
+  const conv = useConversation(isChat ? run.messages : [], commit, status)
   const started = useRef(false)
   useEffect(() => {
-    if (!started.current && run.messages.length === 0) { started.current = true; conv.send(run.prompt) }
+    if (isChat && !started.current && run.messages.length === 0) { started.current = true; conv.send(run.prompt) }
   }, []) // eslint-disable-line
-  const submit = () => { if (text.trim()) { conv.send(text); setText('') } }
+  useEffect(() => { document.title = run.title; return () => { document.title = 'Legan' } }, [run.title])
+
+  const busy = isChat ? conv.busy : run.status === 'running'
+  const focusReply = t => { if (t != null) setText(t); setTimeout(() => input.current?.focus(), 0) }
+  const send = () => {
+    const t = text.trim()
+    if (!t) return
+    if (isChat) conv.send(t)
+    else addNote(run.id, t)
+    setText('')
+  }
+  const stop = () => (isChat ? conv.stop() : stopRun(run.id))
+  const branch = upto => {
+    const id = newRun({ prompt: run.prompt, kind: 'chat', team: run.team, project: run.project })
+    patchRun(id, { title: run.title + ' (branch)', messages: isChat ? run.messages.slice(0, upto + 1) : [{ id: id + '-u', role: 'user', text: run.prompt, time: run.startedAt }, { id: id + '-a', role: 'agent', text: 'Branched from the original chat.' }], live: 'Branched chat' })
+    navigate('/workbench/' + id)
+    toast('Chat branched')
+  }
+  const rename = () => openDialog(close => <RenameChat title={run.title} onSave={v => patchRun(run.id, { title: v })} close={close} />)
+  useHotkey('shift+r', rename)
+  const transcript = () => isChat ? run.messages.map(m => (m.role === 'user' ? 'You: ' : 'Legan: ') + m.text).join('\n\n') : run.prompt
+
+  const title = (
+    <span className="as-sess-title">
+      <LeganLogo size={16} />
+      <span className="as-sess-name">{run.title}</span>
+      <IconButton ref={more.ref} icon="more" label="Chat options" pressed={more.open} onClick={more.toggle} />
+    </span>
+  )
   return (
-    <Panel title={<Crumbs items={[{ label: 'Work', to: '/workbench' }, { label: run.title }]} />} bodyClassName="as-chat-body">
-      <div className="as-chat-scroll"><div className="as-chat-col"><Thread messages={run.messages} stream={conv.stream} onTask={startTask} /></div></div>
-      <div className="as-chat-col foot">
-        <input className="as-pill" placeholder="Ask a follow-up…" aria-label="Ask a follow-up" value={text} onChange={e => setText(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }} />
-      </div>
-    </Panel>
+    <>
+      <Panel className={'as-sess' + (artifact ? ' split' : '')} title={title}
+        actions={!isChat && <IconButton icon="asSideRight" label={artifact ? 'Collapse artifact sidebar' : 'Expand artifact sidebar'} pressed={artifact} onClick={() => setArtifact(a => !a)} />}
+        bodyClassName="as-sess-body">
+        {more.open && (
+          <Menu anchor={more.anchor} onClose={more.close} width={233}
+            items={[
+              { id: 'rename', label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: rename },
+              issue && { id: 'issue', label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + issue.id) },
+              { separator: true },
+              { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
+                { id: 'link', label: 'Copy link', onSelect: () => { navigator.clipboard?.writeText(location.href); toast('Link copied') } },
+                { id: 'text', label: 'Copy conversation', onSelect: () => copy(transcript()) },
+              ] },
+              { id: 'model', label: 'Model', icon: 'asModel', trail: <span className="ap-model">{run.model || MODELS[0]}</span>, submenu: MODELS.map(m => ({ id: m, label: m, checked: m === (run.model || MODELS[0]), onSelect: () => patchRun(run.id, { model: m }) })), submenuWidth: 200 },
+              { separator: true },
+              !isChat && (busy ? { id: 'stop', label: 'Stop', icon: 'asStop', onSelect: stop } : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => retryRun(run.id) }),
+              { id: 'del', label: 'Delete chat', icon: 'trash', danger: true, onSelect: () => { remove('runs', run.id); navigate('/workbench'); toast('Chat deleted') } },
+            ].filter(Boolean)} />
+        )}
+        <div className="as-sess-scroll">
+          <div className="as-sess-col">
+            {isChat
+              ? <Thread messages={run.messages} stream={conv.stream} started={run.startedAt} onTask={startTask} onEdit={m => focusReply(m.text)} onReply={() => focusReply()} onBranch={branch} />
+              : <ActionThread run={run} issue={issue} onBranch={() => branch(0)} onReply={focusReply} />}
+          </div>
+        </div>
+        <div className="as-sess-col foot">
+          <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send} onStop={stop} busy={busy} />
+        </div>
+      </Panel>
+      {!isChat && artifact && <Artifact run={run} issue={issue} doc={doc} onClose={() => setArtifact(false)} />}
+    </>
   )
 }
 
@@ -316,19 +428,18 @@ export function Workbench({ params, query }) {
     }
   }, [params.id, prompt])
 
-  if (params.id) {
-    return (
-      <>
-        <History runs={runs} selectedId={params.id} compact />
-        {!run ? <Panel><EmptyState title="Task not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate('/workbench')}>New task</Button></EmptyState></Panel>
-          : run.kind === 'chat' ? <ChatRun key={run.id} run={run} /> : <RunPage key={run.id} run={run} />}
-      </>
-    )
-  }
   return (
     <>
-      <History runs={runs} selectedId={null} />
-      <Panel bodyClassName="as-center"><Composer /></Panel>
+      <History runs={runs} selectedId={params.id || null} />
+      {!params.id ? <NewChat />
+        : run ? <Session key={run.id} run={run} />
+          : (
+            <Panel>
+              <EmptyState illustration="work" variant="compact" title="This chat was deleted or never existed">
+                <Button kind="primary" onClick={() => navigate('/workbench')}>New chat</Button>
+              </EmptyState>
+            </Panel>
+          )}
     </>
   )
 }

@@ -15,6 +15,7 @@ export default {
   parameters: { docs: { description: { component: 'Switches between views of the same content. The chosen option is a raised white segment on a gray track. Arrow keys move between options.' } } },
 }
 
+export const Playground = {}
 export const Reading = {}
 export const Layout = { args: { value: 'layout' } }
 export const ClickAndArrows = {

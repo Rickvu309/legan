@@ -38,7 +38,39 @@ _Avoid_: Checklist item, step
 A written work with its own revisions and sharing permissions, such as a launch brief.
 _Avoid_: Attachment, revision
 
-### Delegation and review
+### Delegation, Work and review
+
+**Work**:
+The space where people collaborate with Legan on tasks, chats and code changes (corresponding to Linear's Workbench).
+_Avoid_: Workbench
+
+**Work item**:
+An entry in the Work sidebar representing a task, conversation or automated run.
+_Avoid_: Thread, agent item
+
+**Chat**:
+A conversation inside Work made of user and agent Turns.
+_Avoid_: Session, prompt
+
+**Turn**:
+One user message or one agent response (reasoning, Run steps, text and artifacts) inside a Chat.
+_Avoid_: Message, bubble
+
+**Run step**:
+One observable tool call or action inside a Turn that expands to show its detail and result.
+_Avoid_: Tool trace, log line
+
+**Environment**:
+The repository or workspace target a Work run acts on.
+_Avoid_: Sandbox, container
+
+**Local worker**:
+A process on a person's machine that runs Work tasks against local files.
+_Avoid_: Daemon, runner
+
+**Change**:
+A proposed code or document diff produced by a Work run for Review.
+_Avoid_: Patch, PR
 
 **Automation**:
 A reusable instruction for Legan to carry out work when a trigger occurs.

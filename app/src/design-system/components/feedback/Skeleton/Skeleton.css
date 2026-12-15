@@ -1,0 +1,22 @@
+/* Skeleton: translucent placeholders, so they read on Panel, Shell and Raised alike, pulsing gently. */
+@keyframes skel-pulse { 50% { opacity: .5; } }
+.skel { display: block; flex: none; max-width: 100%; background: var(--hover-control); animation: skel-pulse 1.6s var(--ease-in-out) infinite; }
+.skel-line { height: 8px; border-radius: 9999px; width: 100%; }
+.skel-circle { border-radius: 50%; }
+.skel-rect { height: 40px; width: 100%; border-radius: var(--r-item); }
+
+.skel-row { display: flex; align-items: center; gap: 10px; height: 44px; margin: 0 8px; padding: 0 20px 0 36px; border-radius: 8px; }
+.skel-row .skel-row-title { flex: 0 1 auto; }
+.skel-row-trail { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+
+.skel-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
+.skel-card-line { display: flex; align-items: center; gap: 8px; }
+.skel-card-spacer { flex: 1; }
+
+/* stagger so a list of placeholders doesn't blink in unison */
+.skel-row:nth-child(3n + 2) .skel, .skel-card:nth-child(3n + 2) .skel { animation-delay: .15s; }
+.skel-row:nth-child(3n + 3) .skel, .skel-card:nth-child(3n + 3) .skel { animation-delay: .3s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .skel { animation: none !important; }
+}

@@ -1,19 +1,20 @@
 import { useMemo, useState } from 'react'
 import { useStore, update, patch, insert, uid } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { Button, Icon, Avatar, EmptyState, LeganLogo, Dialog, openDialog, toast } from '../../design-system'
-import { Page, Section, Card, Row, Select, SToggle, RowMenu, confirmDialog, logAudit, download, csvCell, me, AutoInput } from './kit.jsx'
+import { Button, Icon, Avatar, Badge, EmptyState, LeganLogo, PrefixInput, Select as DSSelect, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
+import { Page, Select, RowMenu, confirmDialog, logAudit, download, csvCell, me, AutoInput } from './kit.jsx'
 
 const JOINED = { mv: 'Oct 2026', ln: 'Oct 2026', hp: 'Nov 2026', tn: 'Dec 2026', legan: 'Oct 2026' }
 const TEAM_ICON = { mkt: 'teamMarketing', cl: 'teamClient', fin: 'finance', ops: 'teamOps' }
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
 
-function Search({ value, onChange, placeholder, icon = 'search16' }) {
+const opts = list => list.map(v => ({ value: v, label: v }))
+
+function Search({ value, onChange, placeholder }) {
   return (
-    <label className="s-searchbox">
-      <Icon name={icon} />
-      <input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} spellCheck={false} />
-    </label>
+    <div className="s-searchfield">
+      <PrefixInput icon="search16" value={value} onChange={onChange} placeholder={placeholder} aria-label={placeholder} clearable spellCheck={false} />
+    </div>
   )
 }
 
@@ -76,10 +77,10 @@ export function Members() {
     <Page wide title="Members">
       <div className="s-tools">
         <Search value={q} onChange={setQ} placeholder="Search by name or email" />
-        <Select className="sm" value={role} options={['All', 'Admins', 'Members', 'Agents']} onChange={setRole} label="Filter by role" width={92} />
+        <DSSelect value={role} options={opts(['All', 'Admins', 'Members', 'Agents'])} onChange={setRole} ariaLabel="Filter by role" width={160} />
         <div className="grow" />
         <Button onClick={exportCsv}>Export CSV</Button>
-        <Button kind="primary" onClick={() => navigate('/members?invite=1')} style={{ width: 60 }}>Invite</Button>
+        <Button kind="primary" onClick={() => navigate('/members?invite=1')}>Invite</Button>
       </div>
 
       <div className="s-table s-members">
@@ -95,7 +96,7 @@ export function Members() {
               </div>
             </div>
             <div>{p.email}</div>
-            <div>{p.role === 'Admin' ? <span className="s-chip">Admin</span> : p.role}</div>
+            <div>{p.role === 'Admin' ? <Badge tone="accent">Admin</Badge> : p.role}</div>
             <div>{plural(teamCount(p.id), 'team')}</div>
             <div>{p.joined ?? JOINED[p.id] ?? 'Jan 2027'}</div>
             <div>{p.online ? <><span className="s-online" />Online</> : p.lastSeen}</div>
@@ -157,26 +158,26 @@ export function MemberAccess({ id }) {
         <Avatar person={person} size={32} />
         <div><div className="n">{person.name}</div><div className="e">{person.email}</div></div>
       </div>
-      <Card>
-        <Row label="Workspace role" help={role === 'Admin' ? 'Can manage members, billing and security.' : 'Can work in joined teams and review assigned drafts.'}>
-          <Select value={role} options={['Admin', 'Member']} onChange={setRole} label="Workspace role" />
-        </Row>
-      </Card>
-      <Section title="Teams" style={{ marginTop: 24.5 }} gap={8.5}>
-        <Card>
+      <SettingsSection>
+        <SettingsCard>
+          <SettingsRow label="Workspace role" description={role === 'Admin' ? 'Can manage members, billing and security.' : 'Can work in joined teams and review assigned drafts.'} control={
+            <DSSelect value={role} options={opts(['Admin', 'Member'])} onChange={setRole} ariaLabel="Workspace role" width={160} />
+          } />
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection title="Teams">
+        <SettingsCard>
           {teams.filter(t => !t.archived).map(t => {
             const priv = (teamMeta[t.id]?.visibility ?? 'Workspace') === 'Private'
             const count = t.members.length + (on.has(t.id) && !t.members.includes(person.id) ? 1 : 0) - (!on.has(t.id) && t.members.includes(person.id) ? 1 : 0)
             return (
-              <Row key={t.id} label={t.name}
-                help={priv ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Icon name="sSecurity" />Private <span style={{ margin: '0 3px' }}>·</span> Invitation required</span>
-                  : <>Workspace <span style={{ margin: '0 5px' }}>·</span> {plural(count, 'member')}</>}>
-                <SToggle checked={on.has(t.id)} onChange={() => flip(t.id)} label={`Member of ${t.name}`} />
-              </Row>
+              <SettingsRow key={t.id} label={t.name}
+                description={priv ? 'Private · Invitation required' : `Workspace · ${plural(count, 'member')}`}
+                control={<Toggle checked={on.has(t.id)} onChange={() => flip(t.id)} label={`Member of ${t.name}`} />} />
             )
           })}
-        </Card>
-      </Section>
+        </SettingsCard>
+      </SettingsSection>
       <div className="s-actions" style={{ marginTop: 24 }}>
         <Button onClick={() => navigate('/settings/members')}>Cancel</Button>
         <Button kind="primary" onClick={save}>Save changes</Button>
@@ -240,7 +241,6 @@ function TeamDialog({ close, team }) {
 
 export function Teams() {
   const teams = useStore(s => s.teams)
-  const people = useStore(s => s.people)
   const teamMeta = useStore(s => s.teamMeta)
   const issues = useStore(s => s.issues)
   const [q, setQ] = useState('')
@@ -278,8 +278,8 @@ export function Teams() {
   return (
     <Page wide title="Teams">
       <div className="s-tools">
-        <Search value={q} onChange={setQ} placeholder="Filter by name" />
-        <Select className="sm" value={view} options={['Active', 'Archived', 'All']} onChange={setView} label="Show teams" width={92} />
+        <Search value={q} onChange={setQ} placeholder="Filter by name…" />
+        <DSSelect value={view} options={opts(['Active', 'Archived', 'All'])} onChange={setView} ariaLabel="Show teams" width={160} />
         <div className="grow" />
         <Button onClick={exportCsv}>Export CSV</Button>
         <Button kind="primary" onClick={() => openDialog(close => <TeamDialog close={close} />)}>Create team</Button>
@@ -287,7 +287,7 @@ export function Teams() {
       <div className="s-table s-teams">
         <div className="s-th">
           <div className="sortable" role="button" tabIndex={0} onClick={() => setDir(d => -d)} onKeyDown={e => { if (e.key === 'Enter') setDir(d => -d) }}>Name {dir === 1 ? '↓' : '↑'}</div>
-          <div>Visibility</div><div>People</div><div>Members</div><div>Issues</div><div>Created</div>
+          <div>Description</div><div>Visibility</div><div>Members</div><div>Issues</div><div>Created</div>
         </div>
         {groups.map(([label, list]) => list.length > 0 || groups.length === 1 ? (
           <div key={label}>
@@ -300,8 +300,8 @@ export function Teams() {
                     <span style={{ width: 14, display: 'inline-flex', justifyContent: 'center', color: 'var(--muted)' }}><Icon name={TEAM_ICON[t.id] || 'teamClient'} /></span>
                     <span><span className="strong">{t.name}</span><span style={{ color: 'var(--caption)', marginLeft: 8 }}>{t.key}</span></span>
                   </div>
+                  <div>{t.description}</div>
                   <div>{m.visibility}</div>
-                  <div style={{ display: 'flex' }}>{people.filter(x => t.members.includes(x.id)).slice(0, 4).map(x => <span key={x.id} className="s-av"><Avatar person={x} size={18} /></span>)}</div>
                   <div>{t.members.length}</div>
                   <div>{m.issues}</div>
                   <div>{m.created}</div>

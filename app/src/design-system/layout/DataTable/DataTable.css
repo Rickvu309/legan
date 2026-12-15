@@ -1,0 +1,30 @@
+/* Borderless data table: caption-colored header, 44px rounded hover rows (DataTable.jsx) */
+.dtable { width: 100%; min-width: 0; padding: 0 8px; overflow-x: auto; }
+.dtable-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
+
+.dtable-th { height: 36px; padding: 0 12px; text-align: left; font-size: 12px; font-weight: 500; color: var(--caption); white-space: nowrap; }
+.dtable-th:first-child { padding-left: 28px; }
+.dtable-th:last-child { padding-right: 20px; }
+.dtable-th.right { text-align: right; }
+.dtable-label { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.dtable-sort { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 24px; margin: 0; padding: 0; font: inherit; color: inherit; transition: color .12s ease; }
+.dtable-th.right .dtable-sort { flex-direction: row-reverse; }
+.dtable-sort > span { overflow: hidden; text-overflow: ellipsis; }
+.dtable-sort:hover, .dtable-sort.active { color: var(--heading); }
+.dtable-dir { flex: none; color: var(--status); opacity: 0; transition: opacity .12s ease, transform .16s var(--ease-out); }
+.dtable-sort:hover .dtable-dir { opacity: .6; }
+.dtable-sort.active .dtable-dir { opacity: 1; }
+
+.dtable-td { height: 44px; padding: 0 12px; color: var(--heading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dtable-td:first-child { padding-left: 28px; border-radius: var(--r-item) 0 0 var(--r-item); }
+.dtable-td:last-child { padding-right: 20px; border-radius: 0 var(--r-item) var(--r-item) 0; }
+.dtable-td.right { text-align: right; font-variant-numeric: tabular-nums; }
+.dtable-row > .dtable-td { transition: background .12s ease; }
+.dtable-row:hover > .dtable-td { background: var(--hover-row); }
+.dtable-row.selected > .dtable-td { background: var(--selected); }
+.dtable-row.selected:hover > .dtable-td { background: color-mix(in srgb, var(--selected), #0D1016 3%); }
+.dtable-row.interactive { cursor: default; }
+[data-focus=key] .dtable-row:focus-visible { outline-offset: -1px; }
+
+.dtable-empty > td { height: 120px; padding: 0 28px; text-align: center; font-size: 13px; color: var(--caption); }
+[data-input=key] .dtable-dir { transition: none; }

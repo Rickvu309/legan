@@ -1,89 +1,186 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Icon, LeganLogo } from '../../design-system'
+import { Icon, IconButton, RunStep, Tooltip, toast } from '../../design-system'
 import { getState, uid } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { answer } from './match.js'
+import { clock } from './runs.js'
 
 const CITE_ICON = { issue: 'issues', project: 'project', doc: 'docLink' }
 
 export function Cite({ c }) {
   return (
-    <a className="chip as-cite" href={'#' + c.to}>
+    <a className="as-cite" href={'#' + c.to}>
       <Icon name={CITE_ICON[c.kind] || 'docLink'} />{c.label}
     </a>
   )
 }
 
-// Messages live with the caller (store or local state); the streaming reply lives here.
-export function useConversation(messages, commit) {
+const copy = text => { navigator.clipboard?.writeText(text); toast('Copied') }
+
+// The tool steps Legan "runs" before it answers, from what the reply cites.
+function stepsFor(prompt, reply) {
+  const short = prompt.length > 32 ? prompt.slice(0, 32) + '…' : prompt
+  const steps = [{ live: 'Searching your work', title: 'Searched your work', detail: `“${short}”` }]
+  const kinds = [...new Set((reply.cites || []).map(c => c.kind))]
+  for (const k of kinds) {
+    const names = reply.cites.filter(c => c.kind === k).map(c => c.label).join(', ')
+    steps.push(k === 'issue' ? { live: 'Looking at issues', title: 'Looked at issues', detail: names }
+      : k === 'project' ? { live: 'Reading the project', title: 'Read the project', detail: names }
+        : { live: 'Reading documents', title: 'Read documents', detail: names })
+  }
+  return steps
+}
+export const summaryOf = steps => steps.map(s => s.title.charAt(0).toLowerCase() + s.title.slice(1)).join(', ').replace(/^./, c => c.toUpperCase())
+
+// Messages live with the caller (store or local state); the live reply lives here.
+// The live reply moves through Linear's phases: "Thinking…", a step label, then streamed text.
+// onStatus(text, busy) reports the live step, so the Work sidebar can show it under the title.
+export function useConversation(messages, commit, onStatus) {
   const [stream, setStream] = useState(null)
   const ref = useRef(messages)
   ref.current = messages
-  const timers = useRef({ wait: 0, tick: 0 })
+  const timers = useRef([])
   const pending = useRef(null)
   const commitRef = useRef(commit)
   commitRef.current = commit
+  const statusRef = useRef(onStatus)
+  statusRef.current = onStatus
 
-  const settle = useCallback(reply => {
+  const clear = () => { timers.current.forEach(t => { clearTimeout(t); clearInterval(t) }); timers.current = [] }
+
+  const settle = useCallback((partial) => {
+    const p = pending.current
+    if (!p) return
     pending.current = null
-    clearTimeout(timers.current.wait); clearInterval(timers.current.tick)
-    const next = [...ref.current, { id: uid('m'), role: 'agent', text: reply.text, cites: reply.cites, task: reply.task }]
+    clear()
+    const stopped = partial != null
+    const worked = Math.max(1, Math.round((Date.now() - p.started) / 1000))
+    const text = stopped ? partial : p.reply.text
+    const next = [...ref.current, { id: uid('m'), role: 'agent', text: text || 'Stopped.', cites: stopped ? [] : p.reply.cites, task: stopped ? null : p.reply.task, steps: p.steps, worked, stopped }]
     ref.current = next
     commitRef.current(next)
+    statusRef.current?.(stopped ? 'Stopped' : p.reply.cites?.length ? summaryOf(p.steps.slice(0, 2)) : 'Answered your question', false)
     setStream(null)
   }, [])
 
   const send = useCallback(text => {
     const t = text.trim()
     if (!t || pending.current) return
-    const next = [...ref.current, { id: uid('m'), role: 'user', text: t }]
+    const next = [...ref.current, { id: uid('m'), role: 'user', text: t, time: clock() }]
     ref.current = next
     commitRef.current(next)
     const reply = answer(getState(), t)
-    pending.current = reply
-    setStream({ text: '', thinking: true })
-    timers.current.wait = setTimeout(() => {
+    const steps = stepsFor(t, reply)
+    pending.current = { reply, steps, started: Date.now(), shown: '' }
+    setStream({ phase: 'thinking', label: 'Thinking…' })
+    statusRef.current?.('Working…', true)
+    const at = (ms, fn) => timers.current.push(setTimeout(fn, ms))
+    steps.forEach((s, i) => at(700 + i * 900, () => { setStream({ phase: 'step', label: s.live + '…' }); statusRef.current?.(s.live, true) }))
+    at(700 + steps.length * 900, () => {
       let n = 0
-      timers.current.tick = setInterval(() => {
+      const tick = setInterval(() => {
         n += 3
-        if (n >= reply.text.length) settle(reply)
-        else setStream({ text: reply.text.slice(0, n), thinking: false })
+        if (!pending.current) return
+        pending.current.shown = reply.text.slice(0, n)
+        if (n >= reply.text.length) settle()
+        else setStream({ phase: 'text', text: pending.current.shown })
       }, 18)
-    }, 450)
+      timers.current.push(tick)
+    })
   }, [settle])
 
-  useEffect(() => () => {
-    clearTimeout(timers.current.wait); clearInterval(timers.current.tick)
-    if (pending.current) settle(pending.current)
-  }, [settle])
+  const stop = useCallback(() => { if (pending.current) settle(pending.current.shown) }, [settle])
 
-  return { stream, send, busy: !!stream }
+  useEffect(() => () => { if (pending.current) settle() }, [settle])
+
+  return { stream, send, stop, busy: !!stream }
 }
 
-export function Thread({ messages, stream, onTask }) {
+/* ---------- Pieces shared by the Work thread and the Agent drawer ---------- */
+
+// "Thinking…" or the live step, revealed after 150ms with a highlight band sweeping across it.
+export const Shimmer = ({ children }) => <p className="as-shimmer" role="status">{children}</p>
+
+// Linear's "Worked for N seconds ▸": folds the tool steps away once the run is done.
+export function WorkedFor({ seconds, steps, stopped }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="as-worked">
+      <button type="button" className="as-worked-head" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        {stopped ? 'Stopped after' : 'Worked for'} {seconds} {seconds === 1 ? 'second' : 'seconds'}<Icon name="caretRight" className={open ? 'open' : ''} />
+      </button>
+      {open && (
+        <div className="as-worked-steps">
+          {steps.map((s, i) => <RunStep key={i} title={s.title} detail={s.detail} status={s.status || 'done'} />)}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function MsgActions({ items, align = 'start' }) {
+  return (
+    <div className={'as-msg-acts ' + align}>
+      {items.filter(Boolean).map(a => <IconButton key={a.label} icon={a.icon} label={a.label} size="sm" onClick={a.onClick} />)}
+    </div>
+  )
+}
+
+export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, started }) {
   const end = useRef(null)
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [messages.length, stream?.text])
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [messages.length, stream?.text, stream?.label])
+  const first = messages.find(m => m.time)?.time || started
   return (
     <div className="as-thread">
-      {messages.map(m => m.role === 'user'
-        ? <div key={m.id} className="as-msg user"><div className="as-bubble">{m.text}</div></div>
-        : (
+      {first && <div className="as-stamp">Today {first}</div>}
+      {messages.map((m, i) => m.role === 'user'
+        ? (
+          <div key={m.id} className="as-msg user">
+            <div className="as-bubble">{m.text}</div>
+            <MsgActions align="end" items={[
+              { icon: 'copy', label: 'Copy message', onClick: () => copy(m.text) },
+              // like Linear, Edit appears once the reply is done
+              onEdit && !(stream && i === messages.length - 1) && { icon: 'edit', label: 'Edit message', onClick: () => onEdit(m) },
+            ]} />
+          </div>
+        ) : (
           <div key={m.id} className="as-msg agent">
-            <LeganLogo size={18} />
-            <div className="as-answer">
-              <p>{m.text}</p>
-              {m.cites?.length > 0 && <div className="as-cites">{m.cites.map(c => <Cite key={c.kind + c.id} c={c} />)}</div>}
-              {m.task && <button className="btn secondary sm" onClick={() => onTask?.(m.task)}>Start this task</button>}
-            </div>
+            {m.worked && m.steps?.length > 0 && <WorkedFor seconds={m.worked} steps={m.steps} stopped={m.stopped} />}
+            <div className="as-prose"><p>{m.text}</p></div>
+            {m.cites?.length > 0 && <div className="as-cites">{m.cites.map(c => <Cite key={c.kind + c.id} c={c} />)}</div>}
+            {m.task && <button type="button" className="as-suggest" onClick={() => onTask?.(m.task)}>Start this task</button>}
+            <MsgActions items={[
+              { icon: 'copy', label: 'Copy message', onClick: () => copy(m.text) },
+              onBranch && { icon: 'asBranch', label: 'Branch chat from here', onClick: () => onBranch(i) },
+              onReply && { icon: 'asReply', label: 'Reply', onClick: () => onReply(m) },
+            ]} />
           </div>
         ))}
       {stream && (
-        <div className="as-msg agent">
-          <LeganLogo size={18} />
-          <div className="as-answer">{stream.thinking ? <p className="as-thinking">Reading your work<span>.</span><span>.</span><span>.</span></p> : <p>{stream.text}<i className="as-caret" /></p>}</div>
+        <div className="as-msg agent live">
+          {stream.phase === 'text'
+            ? <div className="as-prose"><p>{stream.text}<i className="as-caret" /></p></div>
+            : <Shimmer key={stream.label}>{stream.label}</Shimmer>}
         </div>
       )}
       <div ref={end} />
+    </div>
+  )
+}
+
+// The bottom reply pill (44px, 22px radius). While Legan works, Send becomes Stop.
+export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder = 'Reply…', inputRef, onAttach, attachRef, attachOpen }) {
+  const ready = value.trim().length > 0
+  return (
+    <div className="as-reply-pill">
+      <input ref={inputRef} value={value} placeholder={placeholder} aria-label={placeholder.replace('…', '')}
+        onChange={e => onChange(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy) onSend() } }} />
+      <Tooltip label="Add to chat"><button ref={attachRef} type="button" className="as-circle plain" aria-label="Add to chat" aria-expanded={attachOpen} onClick={onAttach || (() => toast('Attach a file from the Work page'))}><Icon name="asPlusC" /></button></Tooltip>
+      <Tooltip label="Dictate"><button type="button" className="as-circle plain" aria-label="Dictate" onClick={() => toast('Voice input is not available yet')}><Icon name="asMic" /></button></Tooltip>
+      {busy
+        ? <Tooltip label="Stop responding"><button key="stop" type="button" className="as-circle send pop" aria-label="Stop responding" onClick={onStop}><Icon name="asStop" /></button></Tooltip>
+        : <Tooltip label="Send" keys="↵"><button key="send" type="button" className={'as-circle send pop' + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready} onClick={onSend}><Icon name="asUp" /></button></Tooltip>}
     </div>
   )
 }

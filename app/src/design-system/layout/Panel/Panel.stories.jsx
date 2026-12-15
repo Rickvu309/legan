@@ -13,5 +13,6 @@ export default {
 
 const tools = <><Tabs tabs={[{ id: 'all', label: 'All issues' }, { id: 'active', label: 'Active' }]} value="all" onChange={fn()} /><span className="spacer" /><IconButton icon="filter" label="Filter" keys="F" kind="secondary" /><IconButton icon="display" label="Display" kind="secondary" /></>
 
+export const Playground = { args: { title: 'Issues', actions: <Button kind="ghost" icon="plus">New issue</Button>, toolbar: tools, children: null } }
 export const WithToolbar = { args: { title: 'Issues', actions: <Button kind="ghost" icon="plus">New issue</Button>, toolbar: tools, children: null } }
 export const WithBreadcrumbs = { args: { title: <Crumbs items={[{ label: 'Marketing', to: '/team/mkt' }, { label: 'Issues' }]} />, actions: <Button kind="ghost" icon="plus">New issue</Button>, toolbar: tools } }

@@ -10,14 +10,22 @@ design-system/
                         interaction.css (press and icon hover), utilities.css (.spacer, .halo)
   icons/                Icon.jsx, icons.js (82 shared icons, plain names), registerIcons for page-only icons (page prefix); npm run check:icons keeps one name per drawing
   components/<group>/<Name>/   Name.jsx + Name.css + Name.stories.jsx, grouped as in Storybook:
-                        actions (Button, IconButton), forms (Input, Checkbox, Toggle), navigation (Tabs, SegmentedControl),
-                        data-display (Avatar, Chip, Kbd, Status, Priority), feedback (EmptyState),
+                        actions (Button, IconButton, SplitButton, ButtonGroup),
+                        forms (Input, PrefixInput, Select, FilterBar, Composer, Checkbox, Toggle),
+                        navigation (Tabs, SegmentedControl),
+                        data-display (Avatar, Badge, Chip, Kbd, Status, Priority, ProgressRing, HealthBadge, Sparkline, RelationChip, MentionChip, ResourceLink, CodeBlock),
+                        feedback (EmptyState + EmptyIllustrations, Skeleton, Banner, Callout),
                         disclosure (Collapse), brand (LeganLogo)
-  layout/               Panel (Panel, Crumbs), Sidebar (app frame and nav CSS), List (group head and row CSS)
-  overlays/             Popover, Menu, Dialog, OverlayHost (dialog stack and toasts), Tooltip,
-                        modality.js (keyboard vs pointer), exit.js (exit animations on a detached copy)
+  layout/               Panel (Panel, Crumbs), Sidebar, List (GroupHead and row CSS),
+                        Board (Board, BoardColumn, BoardCard, BoardHiddenRail),
+                        PropertyList, ActivityTimeline, DataTable, SettingsList,
+                        DocumentCard, DiffView, WorkSession, Timeline
+  overlays/             Popover, Menu, ContextMenu, Dialog, CommandMenu, ShortcutSheet,
+                        DisplayPopover, SelectionBar, DatePicker, OverlayHost (dialog stack and toasts),
+                        Tooltip, modality.js (keyboard vs pointer), exit.js (exit animations on a detached copy)
   hooks/useHotkey.js    single keys, sequences ('g i') and 'mod+k'
-  docs/                 Introduction (Storybook), Specimens (foundation displays), adr/ (decisions)
+  docs/                 Introduction, DomainModel, Specimens (foundation displays), adr/ (decisions)
+  foundations/          base.css, motion.css, interaction.css, utilities.css, MotionLab (interactive Linear motion showcase)
   GLOSSARY.md           the canonical names for every part and state
 ```
 

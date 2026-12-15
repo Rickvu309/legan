@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Dialog, Menu, Tooltip, openDialog, toast, Icon, Avatar, LeganLogo, StatusIcon, IconButton } from '../../design-system'
+import { Dialog, Menu, Tooltip, openDialog, toast, Icon, Avatar, LeganLogo, StatusIcon, IconButton, SplitButton, STATUSES, PRIORITIES } from '../../design-system'
 import { useStore, getState, insert, update, uid } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
 import { actions } from '../../shell/actions.js'
@@ -30,7 +30,7 @@ function defaultTeam(opts) {
 const TABS = [
   { id: 'issue', label: 'Issue', icon: 'isNwIssue' },
   { id: 'chat', label: 'Chat', icon: 'isNwChat' },
-  { id: 'action', label: 'Action', icon: 'isNwAction' },
+  { id: 'action', label: 'Code', icon: 'isCode' },
 ]
 const PLACEHOLDER = { chat: 'Ask about your work…', action: 'What should Legan do?' }
 
@@ -187,10 +187,11 @@ function NewIssue({ opts, close }) {
                 <button className="ni-chip dots" aria-label="More properties" onClick={e => open('more', e)}><Icon name="isNwMore" /></button>
                 <span className="spacer" />
                 <button className="ni-ico" aria-label="Attach file" onClick={() => file.current?.click()}><Icon name="isCAttach" /></button>
-                <div className="ni-split">
-                  <button className="ni-create on-fill" onClick={() => create(false)}>Create issue</button>
-                  <button className="ni-caret on-fill" aria-label="More create options" onClick={e => open('create', e)}><Icon name="isCCaretWhite" /></button>
-                </div>
+                <SplitButton variant="primary" size="sm" className="ni-split" onClick={() => create(false)} menuLabel="More create options"
+                  menuItems={[
+                    { id: 'open', label: 'Create & open', icon: 'arrowRight', onSelect: () => create(true) },
+                    { id: 'more', label: 'Create more', icon: 'plus', checked: more, keepOpen: true, onSelect: () => setMore(v => !v) },
+                  ]}>Create issue</SplitButton>
               </div>
             </>
           ) : (
@@ -245,12 +246,6 @@ function NewIssue({ opts, close }) {
           { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null })); setText(''); setFiles([]); setContext([]) } },
         ]} />
       )}
-      {pop?.kind === 'create' && (
-        <Menu anchor={pop.el} onClose={shut} align="end" width={200} items={[
-          { id: 'open', label: 'Create and open', icon: 'arrowRight', onSelect: () => create(true) },
-          { id: 'more', label: 'Create more', icon: 'plus', checked: more, keepOpen: true, onSelect: () => setMore(v => !v) },
-        ]} />
-      )}
       {pop?.kind === 'tpl' && (
         <Menu anchor={pop.el} onClose={shut} align="end" width={220} items={issueTemplates.length
           ? issueTemplates.map(t => ({ id: t.id, label: t.name, icon: 'draftDoc', onSelect: () => setD(o => ({ ...o, title: t.subject.replace(/\{\{[^}]*\}\}/g, '').replace(/:\s*$/, '').trim(), description: t.body || '' })) }))
@@ -282,6 +277,5 @@ function FileChip({ c }) {
   )
 }
 
-import { STATUSES, PRIORITIES } from '../../design-system'
 const statusName = id => STATUSES.find(s => s.id === id)?.label ?? id
 const priorityName = id => PRIORITIES.find(p => p.id === id)?.label ?? id

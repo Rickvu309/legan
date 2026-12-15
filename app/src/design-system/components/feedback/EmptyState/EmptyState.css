@@ -5,3 +5,41 @@
 .empty p { margin-top: 6px; font-size: 13px; font-weight: 400; line-height: 18px; color: var(--muted); }
 .empty-acts { display: flex; gap: 8px; margin-top: 20px; }
 .empty-after { align-self: stretch; min-width: 320px; margin-top: 28px; }
+
+/* feature: Linear's Active issues, Initiatives and Views. Measured from linear.app: 340px text column,
+   24px drawing to title, 15/23 title, 8px to a 13/18.2 body, 16px between paragraphs, 24px to the buttons */
+.empty-art { display: flex; line-height: 0; }
+.empty-feature .empty-col { width: 340px; min-width: 0; max-width: 100%; }
+.empty-feature .empty-art { margin-bottom: 24px; }
+.empty-feature h2 { line-height: 23px; }
+.empty-feature p { margin-top: 8px; font-weight: 450; line-height: 18.2px; text-wrap: pretty; }
+.empty-feature p.empty-second { margin-top: 16px; }
+.empty-feature p .kbd { height: 19px; margin: 0 1px; font-size: 12px; vertical-align: 1px; }
+.empty-feature p .ico { vertical-align: -2px; }
+.empty-feature .empty-acts { margin-top: 24px; }
+
+/* compact: drawing and one caption, centered. Linear's Reviews and Inbox detail */
+.empty-compact-col { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.empty-compact .empty-art { margin-bottom: 32px; }
+.empty-compact p.empty-caption { margin: 0; font-size: 13px; font-weight: 500; line-height: 16px; color: var(--muted); }
+.empty-compact p.empty-caption + p.empty-caption { margin-top: 4px; font-weight: 400; color: var(--caption); }
+.empty-compact .empty-acts { justify-content: center; }
+
+/* "N then I" on a primary button */
+.empty-chord { display: inline-flex; align-items: center; gap: 3px; margin-left: 2px; }
+.empty-chord-step { display: inline-flex; align-items: center; gap: 3px; }
+.empty-chord-then { font-size: 10px; font-weight: 450; line-height: 11px; opacity: .85; }
+.btn .empty-chord { margin-right: -4px; }
+.btn .empty-chord .kbd { margin-right: 0; }
+
+/* illustration tones: Linear's four grays (lch 19.6, 39.2, 64.6, 84.4) on a panel fill */
+.empty-illus { --empty-illus-1: var(--body); --empty-illus-3: color-mix(in srgb, var(--muted) 45%, var(--field)); --empty-illus-4: var(--field); display: block; flex: none; overflow: visible; color: var(--muted); }
+.empty-illus-f { fill: var(--panel); }
+.empty-illus-s1 { stroke: var(--empty-illus-1); }
+.empty-illus-s2 { stroke: currentColor; }
+.empty-illus-s3 { stroke: var(--empty-illus-3); }
+.empty-illus-s4 { stroke: var(--empty-illus-4); }
+.empty-illus-k1 { fill: var(--empty-illus-1); }
+.empty-illus-k2 { fill: currentColor; }
+.empty-illus-k3 { fill: var(--empty-illus-3); }
+.empty-illus-k4 { fill: var(--empty-illus-4); }

@@ -34,6 +34,7 @@ function Rows() {
   ))
 }
 
+export const Playground = { args: { glyph: <StatusIcon status="in-review" />, open: true, onToggle: fn() } }
 export const Head = { args: { glyph: <StatusIcon status="in-review" />, open: true, onToggle: fn() } }
 export const GroupWithRows = {
   render: function Render(args) {

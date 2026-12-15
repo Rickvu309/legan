@@ -39,6 +39,7 @@ export default {
   decorators: [Story => <div style={{ minHeight: 360 }}><Story /></div>],
 }
 
+export const Playground = {}
 export const WithSearch = {}
 export const Plain = { args: { search: false } }
 export const FilterAndChoose = {

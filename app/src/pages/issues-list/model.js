@@ -125,12 +125,13 @@ function valuesMatch(f, i) {
     default: return true
   }
 }
-export const applyFilters = (issues, filters) => filters.length ? issues.filter(i => filters.every(f => valuesMatch(f, i))) : issues
+// f.not flips a filter to Linear's "is not"
+export const applyFilters = (issues, filters) => filters.length ? issues.filter(i => filters.every(f => valuesMatch(f, i) !== !!f.not)) : issues
 
 export function filterLabel(f, state) {
   const names = f.values.map(v => valueLabel(f.field, v, state))
   const field = f.field === 'text' ? 'Text' : FILTER_FIELDS.find(x => x.id === f.field)?.label
-  return `${field}: ${names.length > 2 ? names.length + ' selected' : names.join(', ')}`
+  return `${field}${f.not ? ' is not' : ''}: ${names.length > 2 ? names.length + ' selected' : names.join(', ')}`
 }
 export function valueLabel(field, v, state) {
   switch (field) {

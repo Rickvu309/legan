@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Dialog, Icon, IconButton, LeganLogo, Menu, Tooltip, openDialog, toast, useExit, usePopover } from '../../design-system'
+import { Button, Dialog, Icon, IconButton, LeganLogo, Menu, openDialog, toast, usePopover } from '../../design-system'
 import { getState, uid, update, useStore } from '../../lib/store.js'
-import { getRoute, match } from '../../lib/router.js'
-import { Thread, startTask, useConversation } from './chat.jsx'
+import { getRoute, match, navigate } from '../../lib/router.js'
+import { ReplyPill, Thread, startTask, useConversation } from './chat.jsx'
+import { newRun, patchRun } from './runs.js'
 
 // Where the user is looking, so the panel can start from it.
 export function contextIssue(context, strict) {
@@ -31,33 +32,17 @@ export function openAgentPanel(prompt, context) {
 }
 export const closeAgentPanel = () => update({ agentPanel: null })
 
-const EMAIL_TASKS = [
-  { title: 'Draft the launch email', icon: 'mail', hint: 'Lan checks the list. I approve the email.', kind: 'task' },
-  { title: 'Check who will receive it', icon: 'members', hint: 'I compare the list with unsubscribed contacts.', kind: 'task' },
-  { title: 'Summarize the changes in the brief', icon: 'docRow', hint: 'I read the latest revision and list what changed.', kind: 'task' },
-]
-const issueTasks = i => [
-  { title: `Summarize ${i.id}`, icon: 'docRow', hint: 'I read the issue and its activity.', kind: 'ask' },
-  { title: `When is ${i.id} due?`, icon: 'mail', hint: 'I check the due date and its status.', kind: 'ask' },
-  { title: `Draft an update for ${i.id}`, icon: 'members', hint: 'You review it before anything is sent.', kind: 'task' },
-]
-const GENERIC_TASKS = [
-  { title: 'What is due this week?', icon: 'mail', hint: 'I read the due dates across your issues.', kind: 'ask' },
-  { title: 'Who is working on the Q1 launch?', icon: 'members', hint: 'I check owners in the project.', kind: 'ask' },
-  { title: 'Summarize the Q1 launch project', icon: 'docRow', hint: 'I read the project and its issues.', kind: 'ask' },
-]
-
 export function AgentPanel() {
   const st = useStore(s => s.agentPanel)
   return st ? <PanelBody key={st.key} st={st} /> : null
 }
 
-// The Agent card, like Linear: it opens right under the page's Agent button (which shows as pressed),
-// starts as a blank new chat with suggestion chips above a pill composer, and closes on Esc or a second press of Agent.
+// The Agent drawer, like Linear: a 388px card right under the page's Agent button (which shows as pressed).
+// It starts as a blank new chat over an "Ask Legan…" pill and closes on Esc or a second press of Agent.
 const AGENT_BUTTONS = '.iss-agent, .il-agent, .ws-agent'
 export const MODELS = ['Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Haiku 5.5']
 
-function RenameChat({ title, onSave, close }) {
+export function RenameChat({ title, onSave, close }) {
   const [v, setV] = useState(title)
   const save = () => { if (v.trim()) onSave(v.trim()); close() }
   return (
@@ -72,10 +57,8 @@ function anchorBox() {
 }
 
 function PanelBody({ st }) {
-  const issues = useStore(s => s.issues)
   const docs = useStore(s => s.documents)
-  const issue = issues.find(i => i.id === st.issue) || null
-  const tasks = !issue ? GENERIC_TASKS : issue.drafts?.length || issue.labels?.includes('email') ? EMAIL_TASKS : issueTasks(issue)
+  const issue = useStore(s => s.issues.find(i => i.id === st.issue)) || null
   const linked = issue && docs.find(d => issue.links?.includes(d.title))
   const [text, setText] = useState('')
   const [sources, setSources] = useState(linked ? [linked.id] : [])
@@ -93,6 +76,15 @@ function PanelBody({ st }) {
   const rename = () => openDialog(close => <RenameChat title={title} onSave={setName} close={close} />)
   const del = () => { setMessages([]); setName(null); setText(''); toast('Chat deleted'); closeAgentPanel() }
   const transcript = () => messages.map(m => (m.role === 'user' ? 'You: ' : 'Legan: ') + (m.text || '')).join('\n\n')
+  // Open in Work carries the conversation over as a Work chat
+  const openInWork = e => {
+    e.preventDefault()
+    closeAgentPanel()
+    if (!messages.length) return navigate('/workbench')
+    const id = newRun({ prompt: messages[0].text, kind: 'chat', team: issue?.team })
+    patchRun(id, { title, messages, live: 'Moved from the Agent drawer', model })
+    navigate('/workbench/' + id)
+  }
   const chatItems = [
     { id: 'rename', label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: rename },
     { separator: true },
@@ -101,11 +93,11 @@ function PanelBody({ st }) {
       { id: 'text', label: 'Copy conversation', disabled: !messages.length, onSelect: () => { navigator.clipboard?.writeText(transcript()); toast('Conversation copied') } },
     ] },
     { separator: true },
-    { id: 'model', label: 'Model', icon: 'sparkle', trail: <span className="ap-model">{model}</span>, submenu: MODELS.map(m => ({ id: m, label: m, checked: m === model, onSelect: () => update({ agentModel: m }) })), submenuWidth: 200 },
+    { id: 'model', label: 'Model', icon: 'asModel', trail: <span className="ap-model">{model}</span>, submenu: MODELS.map(m => ({ id: m, label: m, checked: m === model, onSelect: () => update({ agentModel: m }) })), submenuWidth: 200 },
     { separator: true },
     { id: 'delete', label: 'Delete', icon: 'trash', shortcut: '⌘ ⌫', danger: true, onSelect: del },
   ]
-  // ⇧R renames and ⌘⌫ deletes while focus is in the card but not in the text field
+  // ⇧R renames and ⌘⌫ deletes while focus is in the drawer but not in the text field
   const onCardKey = e => {
     if (e.defaultPrevented || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
     if (e.shiftKey && e.key.toLowerCase() === 'r') { e.preventDefault(); rename() }
@@ -123,34 +115,25 @@ function PanelBody({ st }) {
     return () => { document.removeEventListener('keydown', key); delete document.documentElement.dataset.agent }
   }, [])
 
-  const exitRef = useExit([[null, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.98)' }]]], 140)
-  const send = t => { const q = (t ?? text).trim(); if (q && !conv.busy) { conv.send(q); setText('') } }
-  const runChip = t => (t.kind === 'task' && issue ? (closeAgentPanel(), startTask(t.title)) : send(t.title))
+  const send = () => { const q = text.trim(); if (q && !conv.busy) { conv.send(q); setText('') } }
   const toggle = id => setSources(l => l.includes(id) ? l.filter(x => x !== id) : [...l, id])
 
+  // Linear's drawer appears in place, with no slide: the layout is final on the first frame.
   return (
-    <aside ref={exitRef} className="ap" style={{ top: box.top, right: box.right }} aria-label="Legan agent" tabIndex={-1} onKeyDown={onCardKey}>
+    <aside className="ap" style={{ top: box.top, right: box.right }} aria-label="Legan agent" tabIndex={-1} onKeyDown={onCardKey}>
       <header className="ap-head">
-        <LeganLogo size={18} />
+        <LeganLogo size={16} />
         <span className="ap-title">{title}</span>
-        <IconButton ref={chatMenu.ref} icon="more" label="Chat options" pressed={chatMenu.open} onClick={chatMenu.toggle} />
-        <a className="ap-open" href="#/workbench" onClick={closeAgentPanel}>Open in Work<Icon name="arrowRight" /></a>
+        {started && <IconButton ref={chatMenu.ref} icon="more" label="Chat options" pressed={chatMenu.open} onClick={chatMenu.toggle} />}
+        <a className="ap-open" href="#/workbench" onClick={openInWork}>Open in Work<Icon name="arrowRight" /></a>
       </header>
       {chatMenu.open && <Menu anchor={chatMenu.anchor} onClose={chatMenu.close} align="start" width={229} items={chatItems} />}
       <div className="ap-body">
-        {started && <Thread messages={messages} stream={conv.stream} onTask={t => { closeAgentPanel(); startTask(t) }} />}
+        {started && <Thread messages={messages} stream={conv.stream} onTask={t => { closeAgentPanel(); startTask(t) }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
       </div>
-      {!started && (
-        <div className="ap-chips">
-          {tasks.map(t => <button key={t.title} className="ap-chip" onClick={() => runChip(t)}>{t.title}</button>)}
-        </div>
-      )}
-      <div className="ap-compose">
-        <input ref={input} value={text} placeholder="Ask Legan" aria-label="Ask Legan" onChange={e => setText(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }} />
-        <Tooltip label="Add sources"><button ref={plusMenu.ref} className="ap-icon" aria-label="Add sources" aria-expanded={plusMenu.open} onClick={plusMenu.toggle}><Icon name="plus" /></button></Tooltip>
-        <Tooltip label="Dictate"><button className="ap-icon" aria-label="Dictate" onClick={() => toast('Voice input is not available yet')}><Icon name="asMic" /></button></Tooltip>
-        <Tooltip label={'Send · ' + model} keys="↵"><button className={'ap-send' + (text.trim() ? ' ready' : '')} aria-label="Send" disabled={!text.trim() || conv.busy} onClick={() => send()}><Icon name="asUp" /></button></Tooltip>
+      <div className="ap-foot">
+        <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send} onStop={conv.stop} busy={conv.busy} placeholder="Ask Legan…"
+          attachRef={plusMenu.ref} attachOpen={plusMenu.open} onAttach={plusMenu.toggle} />
       </div>
       {plusMenu.open && (
         <Menu anchor={plusMenu.anchor} onClose={plusMenu.close} side="top" align="end" width={280}

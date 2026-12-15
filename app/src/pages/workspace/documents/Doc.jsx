@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, LabelChip, Menu, openDialog, toast, usePopover, Panel, Crumbs, SegmentedControl } from '../../../design-system'
+import { Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, LabelChip, Menu, openDialog, toast, usePopover, Panel, Crumbs, SegmentedControl, WorkspaceAvatar } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { getState, patch, insert, remove, uid, update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
@@ -199,6 +199,7 @@ export function DocPage({ params, query }) {
   const pins = useStore(s => s.pins)
   const me = useStore(s => s.session.me)
   const people = useStore(s => s.people)
+  const workspace = useStore(s => s.workspace)
   const [title, setTitle] = useState(doc?.title || '')
   const idRef = useRef(id)
   idRef.current = id
@@ -269,7 +270,25 @@ export function DocPage({ params, query }) {
   const project = doc && projects.find(p => p.id === doc.project)
   const team = doc && teams.find(t => t.id === doc.team)
   const issue = doc?.issue && issues.find(i => i.id === doc.issue)
-  const crumbs = [{ label: 'Documents', to: '/documents' }, history ? { label: doc.title, to: '/document/' + doc.id } : { label: (doc?.title || title).trim() || 'New document' }, ...(history ? [{ label: 'Version history' }] : [])]
+  const parent = doc?.parent && documents.find(d => d.id === doc.parent)
+  const docLabel = <span className="ws-crumb"><Icon name="docRow" />{(doc?.title || title).trim() || 'New document'}</span>
+  const crumbs = [
+    { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} />{workspace.name}</span>, to: '/workspace' },
+    { label: 'Documents', to: '/documents' },
+    ...(parent ? [{ label: <span className="ws-crumb"><Icon name="docRow" />{parent.title}</span>, to: '/document/' + parent.id }] : []),
+    history ? { label: docLabel, to: '/document/' + doc.id } : { label: docLabel },
+    ...(history ? [{ label: 'Version history' }] : []),
+  ]
+  const addPage = () => {
+    flush()
+    const parentId = ensure(titleRef.current, pending.current || [newBlock()])
+    const nid = slug('untitled', getState().documents.map(d => d.id))
+    const body = [newBlock()]
+    const src = getState().documents.find(d => d.id === parentId)
+    insert('documents', { id: nid, title: 'Untitled', owner: me, pinned: false, revision: 1, visibility: src?.visibility || 'Restricted', parent: parentId, team: src?.team, project: src?.project, draft: true, body, revisions: [{ n: 1, who: me, date: longDate(TODAY_SHORT), body: cloneBlocks(body) }], ...touch() }, true)
+    navigate('/document/' + nid)
+  }
+  const children = id ? documents.filter(d => d.parent === id) : []
   const pinnedHome = pins.includes(id)
   const del = () => { remove('documents', id); update_pins(id); toast('Document deleted'); navigate('/documents') }
 
@@ -301,29 +320,45 @@ export function DocPage({ params, query }) {
       toast('Could not download this document. Try again.')
     }
   }
+  // Linear's document header: breadcrumb with star and more, then Share, copy link and notifications on the right.
+  const titleNode = (
+    <Crumbs items={crumbs} after={
+      <span className="ws-crumb-acts">
+        <IconButton icon="star" size="sm" label={doc?.starred ? 'Remove from favorites' : 'Add to favorites'} pressed={!!doc?.starred} disabled={!doc} onClick={() => patch('documents', id, { starred: !doc.starred })} />
+        <IconButton ref={more.ref} icon="more" size="sm" label="More" pressed={more.open} onClick={more.toggle} />
+        {more.open && <Menu anchor={more.anchor} onClose={more.close} items={moreItems} width={216} />}
+      </span>
+    } />
+  )
   const actionsRight = (
     <>
+      {doc && <Button kind="ghost" icon="building" className="ws-share-btn" onClick={() => openShareDialog(id)}>Share</Button>}
+      <IconButton icon="link" label="Copy link" disabled={!doc} onClick={() => copyText(docUrl(id))} />
+      <IconButton icon="bell" label={doc?.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} disabled={!doc}
+        onClick={() => { patch('documents', id, { unsubscribed: !doc.unsubscribed }); toast(doc.unsubscribed ? 'Subscribed' : 'Unsubscribed') }} />
+    </>
+  )
+  const toolbar = (
+    <>
+      <div className="spacer" />
       {doc && !history && (
         <>
           {view === 'layout' && <div className="dl-slot" ref={controls} />}
           <SegmentedControl label="View" options={[{ id: 'reading', label: 'Reading' }, { id: 'layout', label: 'Layout' }]} value={view} onChange={setView} className="ws-doc-view" />
-          <IconButton ref={exporter.ref} icon="wsDownload" label="Export" aria-expanded={exporter.open} onClick={exporter.toggle} />
+          <IconButton ref={exporter.ref} icon="wsDownload" kind="secondary" label="Export" aria-expanded={exporter.open} onClick={exporter.toggle} />
           {exporter.open && <Menu anchor={exporter.anchor} onClose={exporter.close} width={222} align="end" items={[
             { id: 'word', label: 'Download Word (.docx)', icon: 'docRow', onSelect: download },
             { id: 'pdf', label: 'Print or save PDF', icon: 'wsPrint', onSelect: () => { setView('layout'); setPrint(true) } },
           ]} />}
-          <IconButton icon="clock" label="Version history" onClick={() => { flush(); commitRevision(id); navigate(`/document/${id}?v=history`) }} />
-          <Button kind="secondary" onClick={() => openShareDialog(id)}>Share</Button>
+          <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => { flush(); commitRevision(id); navigate(`/document/${id}?v=history`) }} />
         </>
       )}
-      <IconButton icon="star" label={doc?.starred ? 'Remove from favorites' : 'Add to favorites'} pressed={!!doc?.starred} disabled={!doc} onClick={() => patch('documents', id, { starred: !doc.starred })} />
-      <IconButton ref={more.ref} icon="more" label="More" pressed={more.open} onClick={more.toggle} style={{ marginLeft: 2 }} />
-      {more.open && <Menu anchor={more.anchor} onClose={more.close} items={moreItems} width={216} align="end" />}
+      <Button kind="secondary" className="ws-agent" icon="agent" onClick={askLegan}>Agent</Button>
     </>
   )
 
   if (history) {
-    return <Panel title={<Crumbs items={crumbs} />} actions={actionsRight}><History key={doc.revision} doc={doc} /></Panel>
+    return <Panel title={titleNode} actions={actionsRight} toolbar={toolbar}><History key={doc.revision} doc={doc} /></Panel>
   }
 
   const projectItems = [
@@ -341,20 +376,23 @@ export function DocPage({ params, query }) {
 
   if (view === 'layout' && doc) {
     return (
-      <Panel className="ws-doc-panel" title={<Crumbs items={crumbs} />} actions={actionsRight} bodyClassName="ws-layout-body">
+      <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName="ws-layout-body">
         <DocLayout doc={doc} controls={controls} root={docRoot} position={position} print={print} onPrinted={() => setPrint(false)} />
       </Panel>
     )
   }
 
   return (
-    <Panel className="ws-doc-panel" title={<Crumbs items={crumbs} />} actions={actionsRight}>
+    <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar}>
       {doc && <DocRail title={doc.title} key={doc.id} blocks={doc.body || []} root={docRoot} />}
       <div className="ws-doc" ref={docRoot}>
         <div className="ws-doc-col">
           <div className="ws-doc-icon"><Icon name="docRow" /></div>
+          <div className="ws-doc-titlerow">
           <textarea data-block="title" rows={1} className="ws-doc-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly} autoFocus={isNew && !doc}
             onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); first.current?.querySelector('[contenteditable]')?.focus() } }} />
+            {!readOnly && <Button kind="ghost" size="sm" icon="plus" className="ws-addpage" onClick={addPage}>Add page</Button>}
+          </div>
           <div className="ws-doc-meta">
             {!doc || doc.draft ? (
               <><Icon name="shield" /><span>Private draft</span><i>·</i><span>Saved {doc?.saved || nowTime()}</span></>
@@ -362,6 +400,11 @@ export function DocPage({ params, query }) {
               <><Avatar id={owner} size={18} /><span>{ownerName}</span><i>·</i><span>Revision {doc.revision}</span><i>·</i><span>Edited {longDate(doc.updated)}</span></>
             )}
           </div>
+          {!!children.length && (
+            <div className="ws-doc-pages" aria-label="Pages">
+              {children.map(d => <a key={d.id} className="ws-doc-page" href={'#/document/' + d.id}><Icon name="docRow" />{d.title}</a>)}
+            </div>
+          )}
           <div className="ws-doc-chips">
             <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />
             {team && <ScopeChip readOnly={readOnly} icon={team.id === 'fin' ? 'finance' : team.icon} label={team.name} items={teamItems} />}

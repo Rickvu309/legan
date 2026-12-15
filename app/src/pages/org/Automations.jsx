@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Button, IconButton, Icon, Avatar, Tabs, Checkbox, StatusIcon, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
+import { Button, IconButton, Icon, Avatar, Tabs, Checkbox, StatusIcon, PrefixInput, GroupHead, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid, getState } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
@@ -11,10 +11,15 @@ const FREQ = {
   Monthly: { trigger: 'Monthly, 8:00 AM', schedule: 'The first day of each month at 8:00 AM ICT', next: 'Feb 1 at 8:00 AM ICT', long: 'Monday, Feb 1 at 8:00 AM ICT' },
   'Due date': { trigger: 'Due date in 3 days', schedule: 'Three days before a due date', next: 'Jan 15 at 9:00 AM ICT', long: 'Friday, Jan 15 at 9:00 AM ICT' },
   'Calendar event ends': { trigger: 'Calendar event ends', schedule: 'When a calendar event ends', next: 'After the next client meeting', long: 'After the next client meeting' },
+  'Issue updated': { trigger: 'Issue updated', schedule: 'When an issue is updated', next: 'On the next issue update', long: 'On the next issue update' },
+  'Issue created': { trigger: 'Triage', schedule: 'When an issue enters triage', next: 'On the next new issue', long: 'On the next new issue' },
   'Invoice overdue': { trigger: 'Invoice 3 days overdue', schedule: 'When an invoice is 3 days overdue', next: 'On the next overdue invoice', long: 'On the next overdue invoice' },
 }
 
 const TEMPLATES = {
+  followups: { name: 'Draft customer follow-ups', icon: 'orgChat', tone: 'var(--accent)', desc: 'Creates a customer-friendly resolution update using linked context when available.', freq: 'Issue updated', flow: [['issues', 'Issue updated'], ['mail', 'Draft customer reply']], team: 'cl', sources: 'Client issues and linked documents', instructions: 'When an issue is resolved, draft a short, customer-friendly update that explains what changed and what happens next.' },
+  triage: { name: 'Triage agent', icon: 'agent', tone: 'var(--pending)', desc: 'Reviews incoming issues, adds context, and routes each one to the right owner.', freq: 'Issue created', flow: [['orgBolt', 'Triage'], ['user', 'Assign owner']], team: 'ops', sources: 'New issues and team descriptions', instructions: 'Read each new issue, add the missing context, and suggest the team member who should own it.' },
+  security: { name: 'Security alerts', icon: 'shield', tone: 'var(--error)', desc: 'Alerts a channel and sets a due date whenever a security issue is reported.', freq: 'Issue updated', flow: [['issues', 'Issue updated'], ['send', 'Alert channel']], team: 'ops', sources: 'Issues labeled security', instructions: 'When an issue is labeled security, draft an alert for the team channel and propose a due date.' },
   weekly: { name: 'Weekly team digest', icon: 'calendar', desc: 'Summarizes the week’s issues for a team lead.', freq: 'Weekly', flow: ['Every Monday', 'Draft for the lead'], team: 'mkt', sources: 'Team issues and project updates', instructions: 'Summarize the last seven days of issues for the team. Link completed work, call out blockers and name the owner of each next step.' },
   invoice: { name: 'Overdue invoice reminder', icon: 'mail', desc: 'Drafts a polite reminder when an invoice is overdue.', freq: 'Invoice overdue', flow: ['Invoice overdue', 'Draft for the owner'], team: 'fin', sources: 'Invoice issues and the invoice reminder guide', instructions: 'Draft a polite reminder for the client contact. Mention the invoice number and amount, and keep it to three sentences.' },
   meeting: { name: 'Meeting follow-up', icon: 'orgChat', desc: 'Turns meeting notes into a summary with next steps.', freq: 'Calendar event ends', flow: ['Meeting ends', 'Draft for the host'], team: 'cl', sources: 'Meeting notes and client issues', instructions: 'Turn the meeting notes into a summary with next steps. Name the owner of each step.' },
@@ -57,14 +62,17 @@ function AutoMenuButton({ a }) {
   )
 }
 
+const FEATURED = ['followups', 'triage', 'security']
+const AUTO_GRID = '1fr 160px 162px 96px 110px'
+
 export function Automations() {
   const automations = useStore(s => s.automations)
   const teams = useStore(s => s.teams)
   const me = useMe()
-  const [tab, setTab] = useState('all')
+  const [tab, setTab] = useState('mine')
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('any')
-  const [group, setGroup] = useState(true)
+  const [group, setGroup] = useState('workspace')
   const [closed, setClosed] = useState({})
   const filter = usePopover()
   const display = usePopover()
@@ -79,24 +87,22 @@ export function Automations() {
   }, [automations, tab, q, status, me])
 
   const groups = useMemo(() => {
-    if (!group) return [{ id: 'all', items: shown }]
-    return teams.map(t => ({ id: t.id, team: t, items: shown.filter(a => a.team === t.id) }))
+    if (group === 'none') return [{ id: 'all', items: shown }]
+    if (group === 'workspace') return [{ id: 'workspace', label: 'Workspace', icon: 'home', items: shown }]
+    return teams.map(t => ({ id: t.id, label: t.name, icon: t.icon, items: shown.filter(a => a.team === t.id) }))
       .filter(g => g.items.length)
-      .sort((x, y) => y.items.length - x.items.length || y.team.key.localeCompare(x.team.key))
-      .concat(shown.some(a => !teams.find(t => t.id === a.team)) ? [{ id: 'other', items: shown.filter(a => !teams.find(t => t.id === a.team)) }] : [])
+      .sort((x, y) => y.items.length - x.items.length || x.label.localeCompare(y.label))
+      .concat(shown.some(a => !teams.find(t => t.id === a.team)) ? [{ id: 'other', label: 'Other', items: shown.filter(a => !teams.find(t => t.id === a.team)) }] : [])
   }, [shown, teams, group])
 
   const newAuto = () => navigate('/automation/new')
-  const search = (
-    <label className="otbl-tools-search" style={{ flex: 'none', marginLeft: 8 }}>
-      <Icon name="search" size={12} />
-      <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find automations…" aria-label="Find automations" style={{ width: 240 }} />
-    </label>
-  )
+  const openTemplate = k => navigate('/automation/new?template=' + k)
   const tools = (
     <>
       <Tabs tabs={[{ id: 'mine', label: 'My automations' }, { id: 'all', label: 'All' }]} value={tab} onChange={setTab} />
-      {automations.length > 0 && search}
+      <div style={{ width: 260, marginLeft: 12 }}>
+        <PrefixInput bare icon="search" value={q} onChange={setQ} placeholder="Find automations…" aria-label="Find automations" clearable />
+      </div>
       <div className="spacer" />
       <IconButton ref={filter.ref} icon="filter" label="Filter" kind="secondary" pressed={filter.open || status !== 'any'} onClick={filter.toggle} />
       <IconButton ref={display.ref} icon="display" label="Display" kind="secondary" pressed={display.open} onClick={display.toggle} />
@@ -108,82 +114,82 @@ export function Automations() {
       ]} />}
       {display.open && <Menu anchor={display.anchor} onClose={display.close} align="end" items={[
         { header: 'Grouping' },
-        { id: 'team', label: 'Team', checked: group, onSelect: () => setGroup(true) },
-        { id: 'none', label: 'No grouping', checked: !group, onSelect: () => setGroup(false) },
+        { id: 'workspace', label: 'Workspace', checked: group === 'workspace', onSelect: () => setGroup('workspace') },
+        { id: 'team', label: 'Team', checked: group === 'team', onSelect: () => setGroup('team') },
+        { id: 'none', label: 'No grouping', checked: group === 'none', onSelect: () => setGroup('none') },
       ]} />}
     </>
   )
 
-  const openTemplate = k => navigate('/automation/new?template=' + k)
-
   return (
     <Panel title="Automations" actions={<Button kind="ghost" icon="plus" onClick={newAuto}>New automation</Button>} toolbar={tools}>
-      {automations.length === 0 ? (
-        <OrgEmpty icon="orgAuto" title="No automations yet" text="Let Legan run a routine. Every run ends as a draft for review.">
-          <Button kind="primary" onClick={newAuto}>New automation</Button>
-          <Button onClick={() => actions.askLegan?.('Set up an automation for me')}>Ask Legan</Button>
-        </OrgEmpty>
-      ) : (
-        <div style={{ paddingBottom: 40 }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', padding: '26px 52px 0 45px', height: 54 }}>
-            <span style={{ fontSize: 13, fontWeight: 600 }}>Start from a template</span>
-            <button ref={tpl.ref} style={{ fontSize: 13, fontWeight: 500, color: 'var(--body)' }} onClick={tpl.toggle}>All templates</button>
-            {tpl.open && <Menu anchor={tpl.anchor} onClose={tpl.close} align="end" width={220} items={[
-              ...Object.entries(TEMPLATES).map(([k, t]) => ({ id: k, label: t.name, iconNode: <Icon name={t.icon} />, onSelect: () => openTemplate(k) })),
-              { separator: true },
-              { id: 'blank', label: 'Blank automation', icon: 'plus', onSelect: newAuto },
-            ]} />}
-          </div>
-          <div style={{ display: 'flex', gap: 12, padding: '0 24px 0 33px' }}>
-            {Object.entries(TEMPLATES).map(([k, t]) => (
+      <div className="oauto">
+        <div className="oauto-explore">
+          <span className="h">Explore templates</span>
+          <button ref={tpl.ref} className="oauto-all" onClick={tpl.toggle} aria-expanded={tpl.open}>All templates</button>
+          {tpl.open && <Menu anchor={tpl.anchor} onClose={tpl.close} align="end" width={240} items={[
+            ...Object.entries(TEMPLATES).map(([k, t]) => ({ id: k, label: t.name, iconNode: <Icon name={t.icon} />, onSelect: () => openTemplate(k) })),
+            { separator: true },
+            { id: 'blank', label: 'Blank automation', icon: 'plus', onSelect: newAuto },
+          ]} />}
+        </div>
+        <div className="oauto-tpls">
+          {FEATURED.map(k => {
+            const t = TEMPLATES[k]
+            return (
               <button key={k} className="otpl" onClick={() => openTemplate(k)}>
-                <span style={{ height: 14, display: 'flex', alignItems: 'center' }}><Icon name={t.icon} style={{ color: 'var(--body)' }} /></span>
+                <Icon name={t.icon} style={{ color: t.tone }} />
                 <span className="t">{t.name}</span>
                 <span className="d">{t.desc}</span>
-                <span className="flow"><Icon name="orgBolt" />{t.flow[0]}<span>→</span><Icon name="pencil" />{t.flow[1]}</span>
+                <span className="flow">
+                  <Icon name={t.flow[0][0]} />{t.flow[0][1]}
+                  <Icon name="arrowRight" size={10} style={{ color: 'var(--caption)' }} />
+                  <Icon name={t.flow[1][0]} />{t.flow[1][1]}
+                </span>
               </button>
+            )
+          })}
+        </div>
+
+        {automations.length === 0 ? (
+          <OrgEmpty icon="orgAuto" title="No automations yet" text="Start from a template above. Every run ends as a draft for review.">
+            <Button kind="primary" onClick={newAuto}>New automation</Button>
+            <Button onClick={() => actions.askLegan?.('Set up an automation for me')}>Ask Legan</Button>
+          </OrgEmpty>
+        ) : (
+          <div role="table" aria-label="Automations">
+            <div className="otbl-head oauto-head" role="row" style={{ gridTemplateColumns: AUTO_GRID }}>
+              <span>Name</span><span>Trigger</span><span>Owner</span><span className="num">Runs (30d)</span><span className="num">Last executed</span>
+            </div>
+            {shown.length === 0 && <div style={{ padding: '24px 38px', fontSize: 13, color: 'var(--muted)' }}>No automations match.</div>}
+            {groups.map(g => (
+              <div key={g.id}>
+                {group !== 'none' && (
+                  <GroupHead className="oauto-gh" label={g.label} count={g.items.length} glyph={g.icon && <Icon name={g.icon} />}
+                    open={!closed[g.id]} onToggle={() => setClosed(c => ({ ...c, [g.id]: !c[g.id] }))} onAdd={newAuto} addLabel="New automation…" />
+                )}
+                {!closed[g.id] && g.items.map(a => (
+                  <div key={a.id} className="oauto-row" role="row" tabIndex={0} style={{ gridTemplateColumns: AUTO_GRID }}
+                    onClick={() => navigate('/automation/' + a.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/automation/' + a.id) }}>
+                    <span className="nm">
+                      <Icon name="orgAuto" />
+                      <span style={{ minWidth: 0 }}>
+                        <span style={{ display: 'block' }}>{a.name}{a.paused && <span className="opaused">Paused</span>}</span>
+                        <span className="d" style={{ display: 'block' }}>{a.description}</span>
+                      </span>
+                    </span>
+                    <span className="cell">{a.trigger}</span>
+                    <span className="cell"><Who id={a.owner} /></span>
+                    <span className="num">{a.runs}</span>
+                    <span className={'num' + (a.lastRun && a.lastRun !== '—' ? '' : ' never')}>{a.lastRun && a.lastRun !== '—' ? a.lastRun : 'Never'}</span>
+                    <span className="orow-actions" onClick={e => e.stopPropagation()}><AutoMenuButton a={a} /></span>
+                  </div>
+                ))}
+              </div>
             ))}
           </div>
-
-          <div className="otbl-head" style={{ gridTemplateColumns: '529px 180px 174px 122px 1fr', padding: '0 0 0 37px', margin: '28px 8px 0', height: 32, borderBottom: 0, color: 'var(--caption)' }}>
-            <span>Name</span><span>Trigger</span><span>Reviewer</span><span>Runs (30d)</span><span>Last run</span>
-          </div>
-          {shown.length === 0 && <div style={{ padding: '32px 37px', fontSize: 13, color: 'var(--muted)' }}>No automations match.</div>}
-          {groups.map(g => (
-            <div key={g.id} style={{ marginTop: g === groups[0] ? 0 : 8 }}>
-              {group && (
-                <button className="oauto-group" onClick={() => setClosed(c => ({ ...c, [g.id]: !c[g.id] }))} aria-expanded={!closed[g.id]}
-                  style={{ gap: 0, paddingLeft: 27, marginTop: 0 }}>
-                  <Icon name={closed[g.id] ? 'caretRight' : 'caretDown'} style={{ color: 'var(--status)', width: 5.4, marginRight: 16 }} />
-                  <span style={{ width: 14, display: 'inline-flex', justifyContent: 'center', marginRight: 10 }}>{g.team && <Icon name={g.team.icon} style={{ color: 'var(--body)' }} />}</span>
-                  <span style={{ fontWeight: 600 }}>{g.team?.name || 'Other'}</span>
-                  <span className="count" style={{ marginLeft: 13 }}>{g.items.length}</span>
-                </button>
-              )}
-              {!closed[g.id] && g.items.map(a => (
-                <div key={a.id} className="oauto-row" role="link" tabIndex={0} onClick={() => navigate('/automation/' + a.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/automation/' + a.id) }}>
-                  <span className="nm">
-                    <Icon name="orgAuto" />
-                    <span style={{ minWidth: 0 }}>
-                      <span style={{ display: 'block' }}>{a.name}{a.paused && <span className="opaused">Paused</span>}</span>
-                      <span className="d" style={{ display: 'block' }}>{a.description}</span>
-                    </span>
-                  </span>
-                  <span>{a.trigger}</span>
-                  <span><Who id={a.reviewer} /></span>
-                  <span>{a.runs}</span>
-                  <span>{a.lastRun}</span>
-                  <span className="orow-actions" onClick={e => e.stopPropagation()}><AutoMenuButton a={a} /></span>
-                </div>
-              ))}
-            </div>
-          ))}
-          <div style={{ margin: '36px 20px 0 20px', borderTop: '.5px solid var(--rule)', paddingTop: 22, display: 'flex', alignItems: 'center', gap: 12, fontSize: 13, fontWeight: 500, color: 'var(--muted)' }}>
-            <Icon name="pencil" style={{ marginLeft: 2 }} />
-            Every run ends as a draft in the reviewer’s queue. Nothing is sent until that person approves it.
-          </div>
-        </div>
-      )}
+        )}
+      </div>
     </Panel>
   )
 }
@@ -334,7 +340,7 @@ function useForm(query) {
   const tpl = query.template ? TEMPLATES[query.template] : null
   const [form, setForm] = useState(() => {
     if (source) return { name: source.name, team: source.team, frequency: source.frequency, sources: source.sources, reviewer: source.reviewer, instructions: source.instructions, favorite: source.favorite }
-    if (tpl) return { name: tpl.name, team: tpl.team, frequency: tpl.freq, sources: tpl.sources, reviewer: teams.find(t => t.id === tpl.team)?.lead || 'mv', instructions: tpl.instructions }
+    if (tpl) return { name: tpl.name, team: teams.some(t => t.id === tpl.team) ? tpl.team : (teams.find(t => t.joined) || teams[0])?.id, frequency: tpl.freq, sources: tpl.sources, reviewer: teams.find(t => t.id === tpl.team)?.lead || 'mv', instructions: tpl.instructions }
     return { name: '', team: teams.find(t => t.joined)?.id || teams[0]?.id, frequency: 'Weekly', sources: firstProject ? `${firstProject.name} issues and project updates` : 'Team issues', reviewer: 'mv', instructions: '' }
   })
   return { form, set: patch => setForm(f => ({ ...f, ...patch })), source }

@@ -1,0 +1,13 @@
+/* HealthBadge: a 14px state icon, colored by health, and a muted label. */
+.hbadge { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 24px; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.hbadge-mark { display: inline-flex; flex: none; }
+.hbadge-icon { display: block; }
+.hbadge.is-on-track .hbadge-mark { color: var(--review); }
+.hbadge.is-at-risk .hbadge-mark { color: var(--pending); }
+.hbadge.is-off-track .hbadge-mark { color: var(--error); }
+.hbadge.is-no-updates .hbadge-mark { color: var(--status); }
+.hbadge.interactive { padding: 0 8px 0 6px; margin: 0 -8px 0 -6px; border-radius: var(--r-item); transition: background .12s, color .12s, transform .16s var(--ease-out); }
+.hbadge.interactive:hover { background: var(--hover-control); color: var(--heading); }
+.hbadge.interactive:active { transform: scale(.97); }
+.hbadge.interactive.icon-only { padding: 0; margin: 0; width: 14px; height: 14px; justify-content: center; }
+.hbadge.interactive.icon-only:hover { background: none; }

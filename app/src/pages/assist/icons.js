@@ -15,5 +15,16 @@ registerIcons({
 
 registerIcons({
   asArchive: '<svg viewBox="0 0 14 14"><path d="M2 3.2h10v2.6H2zM3 5.8v5c0 .5.4.9.9.9h6.2c.5 0 .9-.4.9-.9v-5M5.6 8.2h2.8" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
-  bell: '<svg viewBox="0 0 14 14"><path d="M3.4 9.6V6.2a3.6 3.6 0 0 1 7.2 0v3.4l.9 1H2.5zM5.8 12.1h2.4" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
+})
+
+// Work page: Code mode, Stop, message actions, pickers and the artifact sidebar toggle
+registerIcons({
+  asTerminal: '<svg viewBox="0 0 14 14"><path d="M2.2 3.4l4 3.6-4 3.6M7.6 11h4.2" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
+  asStop: '<svg viewBox="0 0 14 14"><rect x="4" y="4" width="6" height="6" rx="1.2" fill="currentColor"/></svg>',
+  asBranch: '<svg viewBox="0 0 14 14"><circle cx="4" cy="3.2" r="1.4" stroke="currentColor" stroke-width="1.2" fill="none"/><circle cx="4" cy="10.8" r="1.4" stroke="currentColor" stroke-width="1.2" fill="none"/><circle cx="10.2" cy="5" r="1.4" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M4 4.6v4.8M10.2 6.4c0 2-2 2.6-6.2 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" fill="none"/></svg>',
+  asReply: '<svg viewBox="0 0 14 14"><path d="M5.6 3.4L2.4 6.6l3.2 3.2M2.6 6.6h5.2c2.2 0 3.8 1.4 3.8 3.8" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
+  asEnv: '<svg viewBox="0 0 14 14"><path d="M7 1.8a5.2 5.2 0 1 1 0 10.4A5.2 5.2 0 0 1 7 1.8z" stroke="currentColor" stroke-width="1.25" stroke-dasharray="1.6 1.7" fill="none"/></svg>',
+  asModel: '<svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="2" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M7 1.6v2.2M7 10.2v2.2M1.6 7h2.2M10.2 7h2.2M3.2 3.2l1.5 1.5M9.3 9.3l1.5 1.5M3.2 10.8l1.5-1.5M9.3 4.7l1.5-1.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" fill="none"/></svg>',
+  asSideRight: '<svg viewBox="0 0 14 14"><rect x="1.8" y="2.4" width="10.4" height="9.2" rx="2" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M8.6 2.6v8.8" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>',
+  asOpenOut: '<svg viewBox="0 0 14 14"><path d="M5.4 3.2H3.6c-.6 0-1 .4-1 1v6.2c0 .6.4 1 1 1h6.2c.6 0 1-.4 1-1V8.6M8 2.6h3.4V6M11.2 2.8 6.6 7.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
 })

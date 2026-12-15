@@ -12,6 +12,7 @@ export default {
   },
 }
 
+export const Playground = {}
 export const Unchecked = {}
 export const Checked = { args: { checked: true } }
 export const Check = {

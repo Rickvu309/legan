@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
+import { Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
-import { OrgEmpty, firstName, useMe, useAutoFocus } from './common.jsx'
+import { OrgEmpty, firstName, useMe, useAutoFocus, downloadCsv } from './common.jsx'
 
 const ROLES = ['Admin', 'Member', 'Guest']
 const emailRe = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/
@@ -16,15 +16,20 @@ const nameFromEmail = email => {
 const joinAnd = list => list.length <= 1 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]
 const inviteAvatar = email => ({ id: email, name: email, initials: nameFromEmail(email).initials, color: '#6B6B6E' })
 
-function keysOf(person, teams) {
-  return person.teams.map(id => teams.find(t => t.id === id)?.key).filter(Boolean).join(', ')
-}
-
 /* ---------------- Members table ---------------- */
 
-const COLS = [['name', 'Name'], ['title', 'Title'], ['teams', 'Teams'], ['role', 'Role'], ['time', 'Local time'], ['seen', 'Last seen']]
-const GRID = '334px 200px 180px 100px 140px 1fr'
+const COLS = [['name', 'Name'], ['email', 'Email'], ['role', 'Role'], ['teams', 'Teams'], ['joined', 'Joined'], ['seen', 'Last seen']]
+const GRID = '1fr 268px 140px 82px 82px 100px'
 const SEEN = { Online: 0, 'Today': 0, '2 hours ago': 1, Yesterday: 2 }
+const STATUS_OPTIONS = [
+  { value: 'all', label: 'All' },
+  { value: 'Admin', label: 'Admins' },
+  { value: 'Member', label: 'Members' },
+  { value: 'Guest', label: 'Guests' },
+  { value: 'Agent', label: 'Applications' },
+  { value: 'Pending', label: 'Pending invites' },
+]
+const teamCount = n => n ? `${n} ${n === 1 ? 'team' : 'teams'}` : ''
 
 export function Members({ query = {} }) {
   useEffect(() => {
@@ -34,45 +39,35 @@ export function Members({ query = {} }) {
   const agent = useStore(s => s.agent)
   const teams = useStore(s => s.teams)
   const invites = useStore(s => s.invites)
+  const meta = useStore(s => s.orgPeople)
   const me = useMe()
   const [q, setQ] = useState('')
   const [sort, setSort] = useState({ by: 'name', dir: 1 })
   const [role, setRole] = useState('all')
-  const filter = usePopover()
-  const display = usePopover()
+  const [closed, setClosed] = useState({})
+  const t = q.trim().toLowerCase()
+  const joinedOf = p => meta?.[p.id]?.joined || ''
 
   const rows = useMemo(() => {
-    const t = q.trim().toLowerCase()
-    const val = p => ({ name: p.name, title: p.title || '', teams: keysOf(p, teams), role: p.role, time: p.localTime || '', seen: SEEN[p.lastSeen] ?? 5 })[sort.by]
-    const list = people
-      .filter(p => (role === 'all' || p.role === role) && (!t || p.name.toLowerCase().includes(t) || p.email.toLowerCase().includes(t) || (p.title || '').toLowerCase().includes(t)))
+    if (role === 'Agent' || role === 'Pending') return []
+    const val = p => ({ name: p.name, email: p.email, teams: p.teams.length, role: p.role, joined: joinedOf(p), seen: SEEN[p.lastSeen] ?? 5 })[sort.by]
+    return people
+      .filter(p => (role === 'all' || p.role === role) && (!t || p.name.toLowerCase().includes(t) || p.email.toLowerCase().includes(t)))
       .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * sort.dir })
-    return list
-  }, [people, teams, q, sort, role])
-  const pending = useMemo(() => invites.filter(i => (role === 'all' || i.role === role) && (!q.trim() || i.email.toLowerCase().includes(q.trim().toLowerCase()))), [invites, q, role])
-  const showAgent = role === 'all' || role === 'Agent'
-  const agentMatches = showAgent && (!q.trim() || 'legan agent'.includes(q.trim().toLowerCase()))
+  }, [people, t, sort, role, meta]) // eslint-disable-line
+  const pending = useMemo(() => invites.filter(i => (role === 'all' || role === 'Pending' || i.role === role) && (!t || i.email.toLowerCase().includes(t))), [invites, t, role])
+  const agentMatches = (role === 'all' || role === 'Agent') && agent && (!t || agent.name.toLowerCase().includes(t) || agent.handle.toLowerCase().includes(t))
 
   const head = key => setSort(s => s.by === key ? { by: key, dir: -s.dir } : { by: key, dir: 1 })
-
-  const tools = (
-    <>
-      <label className="otbl-tools-search">
-        <Icon name="search" size={12} />
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find people…" aria-label="Find people" />
-      </label>
-      <IconButton ref={filter.ref} icon="filter" label="Filter" kind="secondary" pressed={filter.open || role !== 'all'} onClick={filter.toggle} />
-      <IconButton ref={display.ref} icon="display" label="Display" kind="secondary" pressed={display.open} onClick={display.toggle} />
-      {filter.open && <Menu anchor={filter.anchor} onClose={filter.close} align="end" items={[
-        { header: 'Role' },
-        ...['all', 'Admin', 'Member', 'Guest', 'Agent'].map(r => ({ id: r, label: r === 'all' ? 'Any role' : r, checked: role === r, onSelect: () => setRole(r) })),
-      ]} />}
-      {display.open && <Menu anchor={display.anchor} onClose={display.close} align="end" items={[
-        { header: 'Order by' },
-        ...COLS.map(([k, l]) => ({ id: k, label: l, checked: sort.by === k, onSelect: () => setSort({ by: k, dir: 1 }) })),
-      ]} />}
-    </>
-  )
+  const toggle = id => setClosed(c => ({ ...c, [id]: !c[id] }))
+  const exportCsv = () => {
+    downloadCsv('members.csv', ['Name', 'Email', 'Role', 'Teams', 'Joined', 'Last seen'], [
+      ...rows.map(p => [p.name, p.email, p.role, p.teams.map(id => teams.find(x => x.id === id)?.name).filter(Boolean).join('; '), joinedOf(p), p.online ? 'Online' : p.lastSeen]),
+      ...(agentMatches ? [[agent.name, agent.handle, 'Application', '', '', 'Today']] : []),
+      ...pending.map(i => [i.email, i.email, i.role, '', '', 'Pending']),
+    ])
+    toast('Exported members.csv')
+  }
 
   const roleMenu = (p, anchor, onClose) => (
     <Menu anchor={anchor} onClose={onClose} items={ROLES.map(r => ({
@@ -87,67 +82,81 @@ export function Members({ query = {} }) {
   )
 
   return (
-    <Panel title="Members" actions={<Button kind="ghost" icon="plus" onClick={() => openInvite()}>Invite people</Button>} toolbar={tools}>
-      <div role="table" aria-label="Members">
-        <div className="otbl-head" role="row" style={{ gridTemplateColumns: GRID, padding: '13px 20px 0', alignItems: 'start', height: 30 }}>
-          {COLS.map(([k, l]) => <button key={k} onClick={() => head(k)} aria-label={`Sort by ${l}`}>{l}{sort.by === k && !(k === 'name' && sort.dir === 1) && <Icon name={sort.dir === 1 ? 'caretDown' : 'caretDown'} style={{ transform: sort.dir === 1 ? 'none' : 'rotate(180deg)', color: 'var(--status)' }} />}</button>)}
+    <Panel title="Members">
+      <div className="omembers">
+        <div className="otools">
+          <div className="otools-search"><PrefixInput icon="search" value={q} onChange={setQ} placeholder="Search by name or email" aria-label="Search by name or email" clearable /></div>
+          <Select value={role} onChange={setRole} options={STATUS_OPTIONS} ariaLabel="Show" size="lg" />
+          <div className="spacer" />
+          <Button size="lg" onClick={exportCsv}>Export CSV</Button>
+          <Button size="lg" kind="primary" onClick={() => openInvite()}>Invite</Button>
         </div>
-        {agentMatches && (
-          <div className="otbl-row" role="row" tabIndex={0} style={{ gridTemplateColumns: GRID, padding: '0 20px', height: 50 }} onClick={() => navigate('/agent')} onKeyDown={e => { if (e.key === 'Enter') navigate('/agent') }}>
-            <span className="cell" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <LeganLogo size={24} />
-              <span><div style={{ fontWeight: 500 }}>{agent.name}</div><div className="muted" style={{ fontSize: 12, marginTop: 1 }}>{agent.handle}</div></span>
-            </span>
-            <span className="cell">Agent <span style={{ margin: '0 9px' }}>·</span> drafts only</span>
-            <span className="cell" style={{ display: 'flex', alignItems: 'center', gap: 9 }}><Icon name="teams" />{keysOf(agent, teams)}</span>
-            <span className="cell muted">Agent</span>
-            <span className="cell muted">—</span>
-            <span className="cell muted">Today</span>
+        <div role="table" aria-label="Members">
+          <div className="otbl-head omem-head" role="row" style={{ gridTemplateColumns: GRID }}>
+            {COLS.map(([k, l]) => (
+              <button key={k} onClick={() => head(k)} aria-label={`Sort by ${l}`}>
+                {l}{sort.by === k && <Icon name="arrowRight" size={10} style={{ transform: sort.dir === 1 ? 'rotate(90deg)' : 'rotate(-90deg)' }} />}
+              </button>
+            ))}
           </div>
-        )}
-        {rows.map(p => (
-          <MemberRow key={p.id} p={p} teams={teams} onOpen={() => navigate('/person/' + p.id)} roleMenu={roleMenu} editable={me.role === 'Admin'} />
-        ))}
-        {pending.map(i => (
-          <div key={i.id} className="otbl-row" role="row" tabIndex={0} style={{ gridTemplateColumns: GRID, padding: '0 20px', height: 50 }} onClick={() => navigate('/invitation/' + i.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/invitation/' + i.id) }}>
-            <span className="cell" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Avatar person={inviteAvatar(i.email)} size={24} />
-              <span><div style={{ fontWeight: 500 }}>{nameFromEmail(i.email).first}</div><div className="muted" style={{ fontSize: 12, marginTop: 1 }}>{i.email}</div></span>
-            </span>
-            <span className="cell muted">—</span>
-            <span className="cell" style={{ display: 'flex', alignItems: 'center', gap: 9 }}><Icon name="teams" />{i.teams.map(id => teams.find(t => t.id === id)?.key).filter(Boolean).join(', ') || '—'}</span>
-            <span className="cell muted">{i.role}</span>
-            <span className="cell muted">—</span>
-            <span className="cell"><span className="opill">Pending</span></span>
-          </div>
-        ))}
-        {rows.length === 0 && pending.length === 0 && !agentMatches && <div style={{ padding: '32px 20px', fontSize: 13, color: 'var(--muted)' }}>No people match.</div>}
-        <a href="#/settings/members" style={{ display: 'inline-block', margin: '23px 20px 0', fontSize: 12, fontWeight: 500, color: 'var(--muted)' }}>Open member settings</a>
+          {rows.length > 0 && <>
+            <GroupHead className="omem-gh" label="Active" count={rows.length} open={!closed.active} onToggle={() => toggle('active')} />
+            {!closed.active && rows.map(p => (
+              <MemberRow key={p.id} p={p} joined={joinedOf(p)} onOpen={() => navigate('/person/' + p.id)} roleMenu={roleMenu} editable={me.role === 'Admin'} />
+            ))}
+          </>}
+          {agentMatches && <>
+            <GroupHead className="omem-gh" label="Application" count={1} open={!closed.app} onToggle={() => toggle('app')} />
+            {!closed.app && (
+              <div className="otbl-row omem-row" role="row" tabIndex={0} style={{ gridTemplateColumns: GRID }} onClick={() => navigate('/agent')} onKeyDown={e => { if (e.key === 'Enter') navigate('/agent') }}>
+                <span className="cell who"><LeganLogo size={24} /><span><div className="name">{agent.name}</div><div className="muted sub">{agent.handle}</div></span></span>
+                <span className="cell" />
+                <span className="cell muted">Application</span>
+                <span className="cell muted">{teamCount(agent.teams?.length)}</span>
+                <span className="cell muted" />
+                <span className="cell muted">Today</span>
+              </div>
+            )}
+          </>}
+          {pending.length > 0 && <>
+            <GroupHead className="omem-gh" label="Pending" count={pending.length} open={!closed.pending} onToggle={() => toggle('pending')} />
+            {!closed.pending && pending.map(i => (
+              <div key={i.id} className="otbl-row omem-row" role="row" tabIndex={0} style={{ gridTemplateColumns: GRID }} onClick={() => navigate('/invitation/' + i.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/invitation/' + i.id) }}>
+                <span className="cell who"><Avatar person={inviteAvatar(i.email)} size={24} /><span><div className="name">{nameFromEmail(i.email).first}</div><div className="muted sub">Invited</div></span></span>
+                <span className="cell">{i.email}</span>
+                <span className="cell muted">{i.role}</span>
+                <span className="cell muted">{teamCount(i.teams.length)}</span>
+                <span className="cell muted" />
+                <span className="cell"><Badge>Pending</Badge></span>
+              </div>
+            ))}
+          </>}
+          {rows.length === 0 && pending.length === 0 && !agentMatches && <div style={{ padding: '32px 52px', fontSize: 13, color: 'var(--muted)' }}>No people match.</div>}
+        </div>
       </div>
     </Panel>
   )
 }
 
-function MemberRow({ p, teams, onOpen, roleMenu, editable }) {
+function MemberRow({ p, joined, onOpen, roleMenu, editable }) {
   const pop = usePopover()
   return (
-    <div className="otbl-row" role="row" tabIndex={0} style={{ gridTemplateColumns: GRID, padding: '0 20px', height: 50 }} onClick={onOpen} onKeyDown={e => { if (e.key === 'Enter') onOpen() }}>
-      <span className="cell" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+    <div className="otbl-row omem-row" role="row" tabIndex={0} style={{ gridTemplateColumns: GRID }} onClick={onOpen} onKeyDown={e => { if (e.key === 'Enter') onOpen() }}>
+      <span className="cell who">
         <Avatar person={p} size={24} />
-        <span><div style={{ fontWeight: 500 }}>{p.name}</div><div className="muted" style={{ fontSize: 12, marginTop: 1 }}>{p.email}</div></span>
+        <span><div className="name">{p.name}</div><div className="muted sub">{p.email.split('@')[0]}</div></span>
       </span>
-      <span className="cell">{p.title}</span>
-      <span className="cell" style={{ display: 'flex', alignItems: 'center', gap: 9 }}><Icon name="teams" />{keysOf(p, teams)}</span>
+      <span className="cell">{p.email}</span>
       <span className="cell" onClick={e => e.stopPropagation()}>
-        <button ref={pop.ref} aria-label={`Change role for ${p.name}`} disabled={!editable} onClick={pop.toggle}
-          className={p.role === 'Admin' ? 'opill' : ''} style={p.role === 'Admin' ? { cursor: editable ? 'pointer' : 'default' } : { color: 'var(--muted)', fontSize: 13, cursor: editable ? 'pointer' : 'default' }}>
-          {p.role}
+        <button ref={pop.ref} className="omem-role" aria-label={`Change role for ${p.name}`} disabled={!editable} onClick={pop.toggle}>
+          {p.role === 'Admin' ? <Badge tone="accent" style={{ borderRadius: 4 }}>Admin</Badge> : <span className="muted">{p.role}</span>}
         </button>
         {pop.open && roleMenu(p, pop.anchor, pop.close)}
       </span>
-      <span className="cell muted">{p.localTime}</span>
-      <span className="cell muted" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        {p.online ? <><Icon name="orgDot" style={{ color: 'var(--body)', marginLeft: 0 }} />Online</> : p.lastSeen}
+      <span className="cell">{teamCount(p.teams.length)}</span>
+      <span className="cell">{joined}</span>
+      <span className="cell omem-seen">
+        {p.online ? <><Badge dot aria-label="Online" />Online</> : <span className="muted">{p.lastSeen}</span>}
       </span>
     </div>
   )

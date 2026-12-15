@@ -1,0 +1,51 @@
+/* Work session: sidebar rows (Linear's two-line session item), run steps and the approval card. */
+
+/* Session item: 13px title, 12px muted subtitle, 8px radius row like the nav. */
+.wsess-item { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 6px 8px; border-radius: var(--r-item); text-align: left; transition: background .12s; }
+.wsess-item:hover { background: var(--hover-row); }
+.wsess-item.active { background: var(--current); }
+.wsess-item-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.wsess-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 16px; font-weight: 500; color: var(--heading); }
+.wsess-item-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; font-weight: 450; color: var(--muted); }
+.wsess-item-side { display: flex; flex: none; align-items: center; gap: 6px; height: 16px; }
+.wsess-item-time { font-size: 12px; color: var(--caption); font-variant-numeric: tabular-nums; }
+.wsess-mark { display: inline-flex; color: var(--muted); }
+.wsess-mark.is-review { color: var(--review); }
+.wsess-dot { width: 6px; height: 6px; border-radius: 50%; }
+.wsess-dot.is-failed { background: var(--error); }
+/* running: a Legan Green dot with a slow soft ring */
+.wsess-pulse { position: relative; width: 6px; height: 6px; margin: 0 3px; border-radius: 50%; background: var(--accent); }
+.wsess-pulse::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; background: var(--accent); opacity: 0; animation: wsess-ring 1.8s var(--ease-out) infinite; }
+@keyframes wsess-ring { 0% { transform: scale(.4); opacity: .35; } 100% { transform: scale(1.6); opacity: 0; } }
+
+/* Run step: a 32px row with a status mark; folds open to an inset body. */
+.wsess-step { border-radius: var(--r-item); }
+.wsess-step-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 6px 8px; border-radius: var(--r-item); text-align: left; font-size: 13px; line-height: 18px; }
+button.wsess-step-head { transition: background .12s; }
+button.wsess-step-head:hover { background: var(--hover-row); }
+.wsess-step-title { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--heading); }
+.wsess-step.is-pending .wsess-step-title { color: var(--muted); }
+.wsess-step-detail { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--caption); font-weight: 450; }
+.wsess-step-end { display: inline-flex; flex: none; align-items: center; gap: 6px; margin-left: auto; color: var(--caption); }
+.wsess-step-time { font-size: 12px; font-variant-numeric: tabular-nums; }
+.wsess-step-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; }
+.wsess-step-mark.is-pending { box-shadow: inset 0 0 0 1.5px var(--field); }
+.wsess-step-mark.is-running { border: 1.5px solid var(--selected); border-top-color: var(--accent); animation: wsess-spin .8s linear infinite; }
+.wsess-step-mark.is-done { color: var(--raised); background: var(--accent); }
+.wsess-step-mark.is-error { color: var(--raised); background: var(--error); }
+@keyframes wsess-spin { to { transform: rotate(360deg); } }
+.wsess-step-body { margin: 2px 8px 8px 30px; font-size: 13px; line-height: 20px; color: var(--body); }
+
+/* Approval card: raised, 10px radius, a footer with ghost Reject and primary Approve. */
+.wsess-approval { border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); }
+.wsess-approval.is-pending { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent), var(--shadow-control); }
+.wsess-approval-head { display: flex; gap: 10px; padding: 12px 14px 0; }
+.wsess-approval-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: var(--accent); background: var(--accent-tint); }
+.wsess-approval-copy { flex: 1; min-width: 0; padding-top: 3px; }
+.wsess-approval-title { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--heading); }
+.wsess-approval-summary { margin-top: 2px; font-size: 13px; line-height: 20px; font-weight: 450; color: var(--muted); text-wrap: pretty; }
+.wsess-approval-body { padding: 10px 14px 0 48px; }
+.wsess-approval-foot { display: flex; justify-content: flex-end; align-items: center; gap: 6px; padding: 12px 14px; }
+.wsess-approval-result { display: inline-flex; align-items: center; gap: 6px; height: 28px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.is-approved .wsess-approval-result { color: var(--accent); }
+.is-rejected .wsess-approval-result { color: var(--error); }

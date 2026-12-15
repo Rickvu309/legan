@@ -1,0 +1,86 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Introduction/Domain model" />
+
+# Domain model
+
+Legan follows Linear's domain model. Linear is the source of truth for entities, names, navigation and interaction. Legan changes three things only.
+
+## Brand mapping
+
+| Linear | Legan | Where it shows |
+| --- | --- | --- |
+| Linear logo | Legan logo | Rail, agent Avatar, sign-in |
+| Linear Workbench | Legan Work | Rail item, page title, Glossary |
+| Linear Blue | Legan Green, `--accent: #288164` | Primary action, selection, Focus ring, unread dot |
+
+Everything else follows Linear: entity names, hierarchy, Status and Priority sets, shortcuts, layout and copy style.
+
+## Entities
+
+```
+Workspace (Organization)
+└─ Team
+   ├─ Initiative
+   │  └─ Project ── Health · Milestones · Updates
+   │     └─ Issue ── Status · Priority · Labels · Relations · Cycle · Triage
+   │        └─ Sub-issue
+   ├─ Document
+   ├─ Automation
+   ├─ Work ── Agent sessions · Chat and Code modes · Environments · Runs
+   └─ Review
+Views and Inbox read across all of the above.
+```
+
+**Workspace** (Linear calls it Organization in the API): the top container with members, billing and settings. Shown with a Workspace avatar.
+
+**Team**: owns Issues, Cycles, Labels and workflow Statuses. Every Issue has one Team, and its identifier prefix comes from the Team (`AIR-82`).
+
+**Initiative**: a goal that groups Projects across Teams.
+
+**Project**: a time-boxed body of work with a lead, a target date and members.
+- **Health**: On track, At risk, Off track, or No updates.
+- **Milestones**: ordered checkpoints inside a Project.
+- **Updates**: posts that record progress and set Health.
+
+**Issue** and **Sub-issue**: the unit of work. A Sub-issue has one parent; the parent shows progress as a fraction (`0/3`).
+- **Status**: Backlog, Todo, In Progress, In Review, Done, Canceled.
+- **Priority**: No priority, Urgent, High, Medium, Low.
+- **Labels**: colored categories, grouped per Workspace or Team.
+- **Relations**: Sub-issue of, Blocks, Blocked by, Related to, Duplicate of. Shown with RelationChip.
+- **Cycles**: a Team's repeating sprint. An Issue sits in at most one Cycle.
+- **Triage**: the inbox of new Issues a Team accepts, declines or merges.
+
+**Document**: long-form text attached to a Project, Initiative or Team.
+
+**Automation**: a rule or schedule that acts on Issues and Projects without a person.
+
+**Work**: where the agent works on Issues.
+- **Agent sessions**: one conversation with the agent about one task.
+- **Chat and Code modes**: talk through a task, or let the agent change code.
+- **Environments**: the repository and machine a session runs in.
+- **Runs**: each execution inside a session, with logs and results.
+
+**Review**: changes waiting for a person, To review and Created, with a count Badge.
+
+**Views** are saved filters with Display options (DisplayPopover). **Inbox** collects notifications for the viewer.
+
+## Navigation and Frame
+
+```
+Rail → Sidebar → Panel → Inspector → Overlays
+```
+
+- **Rail**: Home, Inbox, Work, Reviews, Search. An unread item carries an Accent dot Badge.
+- **Sidebar**: Workspace nav (Initiatives, Projects, Views, Automations) and Your teams (Issues, Projects, Views per Team). Resizable; it shows as a Peek when hidden.
+- **Panel**: the page. Crumbs and actions on top, then the Toolbar, then Rows grouped under Group heads.
+- **Inspector**: the right column of an Issue or Project with Properties, Labels and Project.
+- **Overlays**: Popover, Menu, Dialog, Toast, Tooltip, Command menu.
+
+## Surfaces and interaction
+
+- **Surfaces**: Shell (gray backdrop), Panel (the page card), Raised (menus, dialogs, cards).
+- **Hover overlays** are translucent: `--hover-row` for rows and nav items, `--hover-control` for controls. They read darker than any Surface under them.
+- **Selected** rows use the Accent tint; **Pressed** controls use the pressed surface.
+- **Keyboard first**: every action has a Shortcut. `⌘ K` opens the Command menu; sequences like `g i` jump between pages; `c` creates an Issue.
+- Actions started from the keyboard never animate. The Focus ring shows only during keyboard navigation.

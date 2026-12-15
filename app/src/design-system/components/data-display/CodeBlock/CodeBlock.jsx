@@ -1,0 +1,50 @@
+// CodeBlock: Linear's editor code block. 12px padding, 1.4em lines, monospace, optional line numbers and a Copy button
+// that confirms with "Copied". InlineCode is the inline `code` span for prose.
+import { useEffect, useRef, useState } from 'react'
+import { Icon } from '../../../icons/Icon.jsx'
+import './CodeBlock.css'
+
+export function CodeBlock({ code = '', language, lineNumbers = false, copyable = true, filename, className = '' }) {
+  const [copied, setCopied] = useState(false)
+  const timer = useRef()
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const lines = code.replace(/\n$/, '').split('\n')
+
+  const copy = async () => {
+    try { await navigator.clipboard?.writeText(code) } catch { /* clipboard blocked; still confirm */ }
+    setCopied(true)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setCopied(false), 1600)
+  }
+
+  const head = filename || language
+  return (
+    <figure className={`cblock${head ? ' has-head' : ''} ${className}`}>
+      {head && (
+        <figcaption className="cblock-head">
+          {filename && <span className="cblock-file">{filename}</span>}
+          {language && <span className="cblock-lang">{language}</span>}
+        </figcaption>
+      )}
+      {copyable && (
+        <button type="button" className={`cblock-copy${copied ? ' done' : ''}`} onClick={copy} aria-label={copied ? 'Copied' : 'Copy code'}>
+          <Icon name={copied ? 'check' : 'copy'} /><span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
+        </button>
+      )}
+      <pre className="cblock-pre" data-language={language}>
+        <code className={`cblock-code${lineNumbers ? ' numbered' : ''}`}>
+          {lines.map((l, i) => (
+            <span key={i} className="cblock-line">
+              {lineNumbers && <span className="cblock-num" aria-hidden="true">{i + 1}</span>}
+              <span className="cblock-text">{l || '​'}</span>
+            </span>
+          ))}
+        </code>
+      </pre>
+    </figure>
+  )
+}
+
+export function InlineCode({ children, className = '' }) {
+  return <code className={`cblock-inline ${className}`}>{children}</code>
+}

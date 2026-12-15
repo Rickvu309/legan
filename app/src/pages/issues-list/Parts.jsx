@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Menu, Dialog, toast, useExit, Avatar, Button, Checkbox, Icon, Chip, StatusIcon, PriorityIcon, Toggle, LeganLogo } from '../../design-system'
+import { Menu, Dialog, toast, Avatar, Button, Checkbox, Icon, Chip, StatusIcon, PriorityIcon, ProgressRing, Toggle } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { insert, uid, useStore } from '../../lib/store.js'
 import { filterLabel, valueLabel, FILTER_FIELDS } from './model.js'
@@ -55,25 +55,14 @@ export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, 
   return <Menu anchor={anchor} onClose={onClose} items={items} width={184} align={align} className="il-rowmenu" />
 }
 
-/* ---------- bulk bar (2.24) ---------- */
-
-export function BulkBar({ n, onOpen, onClear }) {
-  const B = (k, label) => <button key={k} className="il-bulk-btn" onClick={e => onOpen(k, e.currentTarget)}>{label}</button>
-  const exitRef = useExit([[null, [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(8px)' }]]], 160)
-  return (
-    <div ref={exitRef} className="il-bulk" role="toolbar" aria-label="Selected issues">
-      <span className="il-bulk-n">{n} selected</span>
-      {B('status', 'Status')}{B('assignee', 'Assign')}{B('priority', 'Priority')}{B('labels', 'Labels')}{B('due', 'Due date')}{B('project', 'Project')}
-      <button className="il-bulk-clear" onClick={onClear}>Clear</button>
-    </div>
-  )
-}
-
 /* ---------- row ---------- */
 
 export function Row({ issue, depth, props, selected, focused, selecting, last, onClick, onCheck, onProp, onContext, onHover, rowRef }) {
   const labels = useStore(s => s.labels)
   const projects = useStore(s => s.projects)
+  const issues = useStore(s => s.issues)
+  const kids = issues.filter(i => i.parent === issue.id)
+  const kidsDone = kids.filter(i => i.status === 'done').length
   const prefix = e => { e.stopPropagation() }
   const prop = (kind) => e => { prefix(e); onProp(kind, e.currentTarget, issue) }
   const myLabels = (issue.labels || []).map(id => labels.find(l => l.id === id)).filter(Boolean)
@@ -88,6 +77,7 @@ export function Row({ issue, depth, props, selected, focused, selecting, last, o
       {props.status && <button className="list-cell list-status halo" aria-label="Status" onClick={prop('status')}><StatusIcon status={issue.status} /></button>}
       <span className="title">{issue.title}</span>
       <span className="il-right">
+        {kids.length > 0 && <ProgressRing done={kidsDone} total={kids.length} size="sm" pill className="il-ring" />}
         {props.labels && issue.draft && <Chip icon="draftDoc" className="il-chip ic">Draft</Chip>}
         {props.labels && myLabels.length > 0 && <button className="il-chips" onClick={prop('labels')}>{myLabels.map(l => <Chip key={l.id} dot={l.color} className="il-chip">{l.name}</Chip>)}</button>}
         {props.project && project && <button className="il-chips" onClick={prop('project')}><Chip icon="project" className="il-chip ic">{project.name}</Chip></button>}
@@ -121,7 +111,7 @@ export function SaveViewDialog({ close, scopeLabel, teamId, teamName, filters, c
     const id = uid('view')
     const strings = filters.map(f => {
       const field = f.field === 'text' ? 'Text' : FILTER_FIELDS.find(x => x.id === f.field)?.label
-      return `${field} is ${f.values.map(v => valueLabel(f.field, v, state)).join(' or ')}`
+      return `${field} ${f.not ? 'is not' : 'is'} ${f.values.map(v => valueLabel(f.field, v, state)).join(' or ')}`
     })
     insert('savedViews', {
       id, name: nm, kind: 'issues', team: teamId || null, filters: strings, spec: filters, tab,

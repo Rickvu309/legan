@@ -13,6 +13,8 @@
     "test:stories": "storybook build -o storybook-static --quiet && node scripts/check-stories.mjs storybook-static",
     "check:tokens": "node scripts/check-tokens.mjs",
     "check:icons": "node scripts/check-icons.mjs",
+    "check:harness": "node scripts/check-harness.mjs",
+    "check:parity": "node scripts/check-linear-parity.mjs storybook-static",
     "deploy": "npm run build-storybook && npx --yes wrangler@4.173.1 deploy"
   },
   "dependencies": {

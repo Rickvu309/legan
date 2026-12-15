@@ -82,6 +82,27 @@ export function Ring({ pct }) {
 
 export const pctOf = c => { const t = c ? c.done + c.active + c.todo : 0; return t ? Math.round(c.done / t * 100) : 0 }
 
+// Store health ("On track") to the HealthBadge state id ("on-track"). No health yet reads "No updates".
+export const healthId = h => ({ 'On track': 'on-track', 'At risk': 'at-risk', 'Off track': 'off-track' })[h] || 'no-updates'
+
+// Day of the story year for "Jan 15" (Dec 1, 2026 is day 1), for spacing dates on a chart.
+const MONTH_DAYS = [31, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30]
+export const dayOf = s => {
+  const v = dv(s)
+  if (!v) return 0
+  const k = Math.floor(v / 100) === 12 ? 0 : Math.floor(v / 100) - 12
+  return MONTH_DAYS.slice(0, k).reduce((a, b) => a + b, 0) + (v % 100)
+}
+
+// Completion over the project's life so far, for the Status sparkline: done share rising to today's value.
+export const progressSeries = c => {
+  const total = c ? c.done + c.active + c.todo : 0
+  if (!total) return []
+  const now = c.done / total * 100
+  const started = (c.done + c.active) / total * 100
+  return [0, 0, Math.min(now, started * .25), Math.min(now, started * .6), now]
+}
+
 /* ---------- general helpers ---------- */
 
 export const slug = (s, taken = []) => {

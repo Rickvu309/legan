@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { Icon, Button, Menu, Dialog, usePopover, openDialog, toast } from '../../design-system'
+import { Icon, Button, Menu, Dialog, PrefixInput, usePopover, openDialog, toast } from '../../design-system'
 import { update, uid, getState } from '../../lib/store.js'
 
 export const NOW_LABEL = 'Jan 15, 2027'
@@ -145,6 +145,31 @@ export function Field({ value, onCommit, placeholder, className = '', validate, 
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
       {prefix ? <label className={'s-prefixed' + (err ? ' error' : '')}>{prefix}{input}</label> : input}
       {err && <div className="s-err" style={{ padding: '6px 0 0' }}>{err}</div>}
+    </div>
+  )
+}
+
+// A 256px settings text field on the design system PrefixInput. Saves on blur or Enter, Esc restores.
+export function TextField({ value, onCommit, validate, normalize, prefix, label, placeholder }) {
+  const [v, setV] = useState(value)
+  const [err, setErr] = useState('')
+  useEffect(() => { setV(value); setErr('') }, [value])
+  const commit = () => {
+    const next = normalize ? normalize(v) : v
+    if (next === value) { setV(value); setErr(''); return }
+    const msg = validate?.(next)
+    if (msg) { setErr(msg); return }
+    setErr('')
+    onCommit(next)
+  }
+  return (
+    <div className="s-fieldbox">
+      <PrefixInput value={v} prefix={prefix} aria-label={label} placeholder={placeholder} error={err || undefined} spellCheck={false}
+        onChange={x => { setV(x); if (err) setErr('') }} onBlur={commit}
+        onKeyDown={e => {
+          if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() }
+          else if (e.key === 'Escape') { e.stopPropagation(); setV(value); setErr(''); e.currentTarget.blur() }
+        }} />
     </div>
   )
 }

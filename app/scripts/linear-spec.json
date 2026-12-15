@@ -1,0 +1,111 @@
+{
+  "$comment": "Linear 2026 geometry measured from the live signed-in web app on 2026-12-15 at 1440x900, DPR 1, light theme, Inter Variable. Values are CSS px from getBoundingClientRect and getComputedStyle. Human-readable version: docs/LINEAR-GRID-AND-RATIOS.md. check-linear-parity.mjs reads `thresholds` and `brand`.",
+  "measuredAt": "2026-12-15",
+  "viewport": { "width": 1440, "height": 900 },
+  "measured": {
+    "frame": {
+      "railWidth": 48,
+      "railItem": { "size": 32, "radius": 8, "pitch": 38, "gap": 6, "iconSize": 14, "x": 8, "firstY": 59 },
+      "workspaceButton": { "width": 38, "height": 32, "radius": 8, "avatarSize": 24, "x": 8, "y": 14 },
+      "sidebar": { "width": 244, "cssVar": "--sidebar-width", "headerHeight": 52, "paddingX": 12, "navItem": { "width": 220, "height": 28, "pitch": 29, "marginY": 1, "radius": 8, "paddingLeft": 8, "paddingRight": 9, "iconSize": 14, "iconToLabel": 6, "fontSize": 13, "fontWeight": 500 }, "sectionHeader": { "height": 28, "fontSize": 12, "fontWeight": 500, "gapAbove": 17 }, "subNavIndent": 19, "headerIconButton": 28 },
+      "panel": { "insetTop": 8, "insetRight": 8, "insetBottom": 8, "insetLeft": 0, "x": 292, "y": 8, "width": 1140, "height": 884, "radius": 12, "border": "1px solid lch(95.24 0 282)", "shadow": "0 3px 6px -2px rgb(0 0 0 / .02), 0 1px 1px rgb(0 0 0 / .04)", "background": "lch(97.94 0.5 282)" },
+      "shellBackground": "lch(94.44 0.5 282)",
+      "scrollbarWidth": 10
+    },
+    "header": {
+      "panelHeaderHeight": 44,
+      "titleInset": 18,
+      "titleFont": { "size": 13, "weight": 500 },
+      "headerControl": 28,
+      "toolbarHeight": 44,
+      "toolbarInsetX": 8,
+      "tabPill": { "height": 28, "radius": 9999, "paddingX": 10, "gap": 4, "gapBetweenViewTabs": 8, "fontSize": 12, "fontWeight": 500, "border": "1px solid transparent", "selectedBackground": "lch(93.48 0.5 282)", "idleBackground": "lch(99.997 0.5 282)" },
+      "iconButton": { "size": 28, "radius": 9999, "iconSize": 14, "gap": 6, "pitch": 34 },
+      "labelButton": { "height": 28, "paddingLeft": 8, "paddingRight": 10, "iconToLabel": 6, "fontSize": 12, "fontWeight": 500 },
+      "contentTop": 96
+    },
+    "list": {
+      "groupHead": { "height": 36, "insetX": 8, "radius": 8, "paddingRight": 8, "background": "lch(94.44 0.5 282)", "chevronButton": 20, "titleFont": { "size": 13, "weight": 500 }, "countFont": { "size": 13, "weight": 450, "numeric": "tabular-nums" }, "trailingButton": 24 },
+      "row": { "height": 44, "radius": 8, "display": "grid", "columnGap": 8, "idFont": { "size": 13, "weight": 450, "letterSpacing": -0.26 }, "titleFont": { "size": 13, "weight": 500 }, "metaFont": { "size": 12, "weight": 450 }, "chipHeight": 24, "avatar": 18, "statusIcon": 14, "priorityIcon": 16, "dateRightInset": 26 },
+      "subIssueTree": { "indentStep": 24, "connectorStroke": 1, "elbowSvg": { "width": 10, "height": 9 }, "firstConnectorLeft": 27.5 },
+      "truncation": "single line, ellipsis on the title column only; chips, avatar and date never shrink",
+      "hiddenFooter": { "height": 24, "fontSize": 12 }
+    },
+    "board": {
+      "columnPitch": 348,
+      "columnWidth": 342,
+      "columnGap": 6,
+      "columnHeadHeight": 50,
+      "card": { "width": 324, "padding": 8, "radius": 8, "gap": 8, "background": "lch(100 0 282)", "shadow": "0 0 0 1px lch(0 0 0 / .029), 0 3px 6px -2px lch(0 0 0 / .02), 0 1px 1px lch(0 0 0 / .04)", "idFont": { "size": 12, "weight": 450, "letterSpacing": -0.24 }, "titleFont": { "size": 13, "weight": 500, "lineHeight": 16 }, "idToTitle": 6, "titleToChips": 10, "chipHeight": 24, "chipRadius": 48, "chipPaddingX": 8 },
+      "addIssueButton": { "height": 28, "radius": 9999 },
+      "hiddenColumns": { "headerHeight": 24, "itemPitch": 48, "itemHeight": 36, "itemFont": { "size": 13, "weight": 500 } }
+    },
+    "detail": {
+      "issue": { "mainLeft": 361, "mainWidth": 610, "mainPaddingLeft": 24, "titleTop": 112, "inspectorLeft": 1014, "inspectorWidth": 363, "inspectorSectionGap": 33, "inspectorHeadingToFirstRow": 26, "propertyRow": { "height": 28, "pitch": 32, "radius": 9999, "paddingLeft": 6, "paddingRight": 10, "iconSize": 14, "iconToLabel": 14 }, "subIssueRow": { "height": 36 }, "activityLine": { "fontSize": 12, "lineHeight": 16.8, "pitch": 29 } },
+      "project": { "mainWidth": 800, "centered": true, "iconButton": 36, "titleTop": 208, "propertyChip": { "height": 28, "gap": 8, "rowGap": 6 } },
+      "document": { "mainWidth": 800, "centered": true, "titleTop": 161 }
+    },
+    "overlays": {
+      "anchorGap": 4,
+      "menu": { "width": 240, "minWidth": 229, "rowHeight": 32, "rowPaddingLeft": 14, "rowPaddingRight": 18, "paddingY": 7, "separatorBlock": 12, "radius": 12, "border": "1px solid lch(90.55 0 282)", "shadow": "0 6px 18px lch(0 0 0 / .02), 0 3px 9px lch(0 0 0 / .04), 0 1px 1px lch(0 0 0 / .04)", "font": { "size": 13, "weight": 450 }, "searchHeight": 36, "alignment": "start edge aligned to trigger" },
+      "commandMenu": { "width": 720, "height": 450, "top": 117, "left": 360, "radius": 12, "inputHeight": 40, "groupLabelHeight": 30, "rowHeight": 46, "rowPaddingX": 12, "border": "1px solid lch(90.55 0 282)", "shadow": "0 9px 48px lch(0 0 0 / .08), 0 6px 24px lch(0 0 0 / .1), 0 1px 1px lch(0 0 0 / .04)", "backdrop": "none (transparent)" },
+      "kbd": { "height": 23.2, "minWidth": 20, "padding": 4, "radius": 3, "fontSize": 12, "fontWeight": 450, "border": "1px solid lch(97.3 0 282)", "shadow": "none", "inMenu": { "height": 19.2, "minWidth": 18, "padding": 2, "radius": 4, "fontWeight": 400 } }
+    },
+    "typography": {
+      "family": "Inter Variable",
+      "documentTitle": { "size": 24, "lineHeight": 32, "weight": 600, "letterSpacing": -0.16 },
+      "pageTitle": { "size": 13, "lineHeight": 16, "weight": 500 },
+      "sectionHeading": { "size": 15, "lineHeight": 23, "weight": 600 },
+      "body": { "size": 15, "lineHeight": 24, "weight": 450, "letterSpacing": -0.1 },
+      "ui": { "size": 13, "weight": 500 },
+      "caption": { "size": 12, "lineHeight": 16.8, "weight": 450 },
+      "id": { "size": 13, "weight": 450, "letterSpacing": -0.26, "numeric": "proportional (Inter digits), tabular-nums on counts" },
+      "count": { "size": 13, "weight": 450, "numeric": "tabular-nums" },
+      "kbd": { "size": 12, "weight": 450 },
+      "scale": { "micro": 11, "mini": 12, "small": 13, "regular": 15, "large": 18, "title3": 20, "title2": 24, "title1": 36 },
+      "weights": { "light": 300, "normal": 450, "medium": 500, "semibold": 600, "bold": 700 }
+    },
+    "micro": {
+      "hoverHighlightFadeIn": "0s",
+      "hoverHighlightFadeOut": "0.15s",
+      "quickTransition": "0.1s",
+      "regularTransition": "0.25s",
+      "slowTransition": "0.35s",
+      "controlTransition": "border .15s, background-color .15s, color .15s, opacity .15s",
+      "pressScale": [0.94, 0.97],
+      "pressBackgroundDelta": "L 99.997 -> 95.883 (about -4 L)",
+      "selectedNavBackground": "lch(89.54 0.5 282)",
+      "cursor": "default on every control, including links",
+      "tabularNums": "group counts and sidebar badges",
+      "scrollbarWidth": 10,
+      "focusRing": "1px solid #6d78d5",
+      "easeOutQuad": "cubic-bezier(.25, .46, .45, .94)",
+      "easeOutQuint": "cubic-bezier(.23, 1, .32, 1)",
+      "hoverMediaQuery": "(any-hover: hover) and (any-pointer: fine)"
+    }
+  },
+  "legan": {
+    "logo": "LeganLogo replaces the Linear workspace mark in the rail workspace button",
+    "rename": { "from": "Workbench", "to": "Work" },
+    "accent": { "from": "#5e6ad2", "to": "#288164", "hover": "#207056" }
+  },
+  "thresholds": {
+    "viewport": { "width": 1440, "height": 900 },
+    "railWidth": { "min": 44, "max": 56 },
+    "panelRadius": { "min": 8 },
+    "panelHeaderHeight": { "min": 40, "max": 48 },
+    "controlHeight": { "min": 24, "max": 34 },
+    "edgeInset": 2,
+    "horizontalOverflowTolerance": 1,
+    "colorTolerance": 3,
+    "storyTimeoutMs": 10000,
+    "settleMs": 400
+  },
+  "brand": {
+    "forbiddenText": ["Workbench"],
+    "forbiddenColors": ["rgb(94, 106, 210)", "rgb(94, 107, 210)"],
+    "accent": "rgb(40, 129, 100)",
+    "accentHover": "rgb(32, 112, 86)",
+    "primarySelector": ".btn.primary"
+  }
+}

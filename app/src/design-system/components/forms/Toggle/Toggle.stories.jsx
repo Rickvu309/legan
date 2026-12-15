@@ -12,6 +12,7 @@ export default {
   },
 }
 
+export const Playground = {}
 export const On = {}
 export const Off = { args: { checked: false } }
 export const Flip = {

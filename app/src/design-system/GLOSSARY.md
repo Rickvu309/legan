@@ -182,6 +182,68 @@ _Avoid_: Notification, snackbar, alert
 A small Raised label that names a Control after the pointer rests on it.
 _Avoid_: Tip, hint, title
 
+**Command menu**:
+The centered keyboard palette (`⌘ K`) for searching and running commands, supporting nested breadcrumb levels and chord shortcuts (`N then P`).
+_Avoid_: Command palette, spotlight, quick switcher
+
+**Context menu**:
+A Menu opened at the pointer on right-click (`Shift+F10` from keyboard) for row or card actions.
+_Avoid_: Right-click menu, popup menu
+
+**Display popover**:
+The view options Popover that switches List and Board layouts, grouping, ordering and visible fields.
+_Avoid_: View settings, display menu
+
+**Selection bar**:
+The floating bottom bar that appears when one or more rows or cards are selected, offering bulk actions and Esc to clear.
+_Avoid_: Bulk bar, action toast
+
+**Shortcut sheet**:
+The searchable reference Overlay (`?`) listing keyboard shortcuts by category.
+_Avoid_: Cheatsheet, hotkeys dialog
+
+**Date picker**:
+The natural-language calendar Popover supporting quick presets ("Tomorrow", "Next Monday") and month selection.
+_Avoid_: Calendar modal, date dropdown
+
+## Extended controls and layout
+
+**Split button**:
+A primary or secondary Button joined to a chevron Menu trigger with a thin divider.
+_Avoid_: Dropdown button, combo button
+
+**Composer**:
+The raised multi-line writing card used for Work prompts (with Chat/Code mode pills and model/environment selectors) and issue comments.
+_Avoid_: Chat box, prompt input
+
+**Filter bar**:
+A row of active compound filter pills (`Field · is / is not · Value · ×`) with an Add filter Menu and Clear control.
+_Avoid_: Filter strip, query bar
+
+**Board**:
+A horizontal set of status columns holding Raised issue cards, paired with a collapsible Hidden columns rail.
+_Avoid_: Kanban, swimlanes
+
+**Property list**:
+The right-hand inspector of grouped Property sections (`Properties`, `Labels`, `Project`) on an Issue or Project detail page.
+_Avoid_: Metadata sidebar, details panel
+
+**Work**:
+Legan's dedicated agent space (corresponding to Linear's Workbench), using the Legan logo and Legan Green accent.
+_Avoid_: Workbench
+
+**Health badge**:
+A Project health indicator (`On track`, `At risk`, `Off track`, `No updates`) paired with a semantic glyph.
+_Avoid_: Status pill, health tag
+
+**Progress ring**:
+A compact SVG completion ring showing percentage or fraction (`0/3`) progress on Issues and Projects.
+_Avoid_: Donut chart, loader
+
+**Diff view**:
+A unified code change card showing additions, deletions and line numbers for Reviews and Work runs.
+_Avoid_: Code diff, patch viewer
+
 ## Documentation
 
 **Specimen**:

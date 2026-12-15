@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Icon, IconButton, Avatar, StatusIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, Tooltip, openDialog, toast, useHotkey, Panel, Crumbs } from '../../design-system'
+import {
+  Icon, IconButton, Avatar, AvatarStack, StatusIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
+  SplitButton, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
+} from '../../design-system'
 import { useStore, getState, patch, insert, remove, update, uid } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { actions } from '../../shell/actions.js'
@@ -52,11 +55,13 @@ function IssueView({ issue }) {
   const team = teams.find(t => t.id === issue.team)
   const project = projects.find(p => p.id === issue.project)
   const assignee = people.find(p => p.id === issue.assignee)
+  const parent = issues.find(i => i.id === issue.parent)
   const starred = stars.includes(id)
   const done = issue.status === 'done'
   const children = useMemo(() => issues.filter(i => i.parent === id).sort((a, b) => parseInt(a.id.split('-')[1]) - parseInt(b.id.split('-')[1])), [issues, id])
   const doneCount = children.filter(c => c.status === 'done').length
-  const [subOpen, setSubOpen] = useState(false)
+  const siblings = parent ? issues.filter(i => i.parent === parent.id) : []
+  const [subOpen, setSubOpen] = useState(true)
   const [menu, setMenu] = useState(null)
   const refs = { status: useRef(null), priority: useRef(null), assignee: useRef(null), labels: useRef(null), project: useRef(null), due: useRef(null) }
   const openMenu = kind => setMenu(m => m?.kind === kind ? null : { kind, el: refs[kind].current })
@@ -86,12 +91,18 @@ function IssueView({ issue }) {
 
   const askAgent = prompt => actions.askLegan?.(prompt, { issue: id })
   const drafts = issue.drafts || []
+  const link = location.origin + location.pathname + '#/issue/' + id
+  const branch = `${(people.find(p => p.id === meId)?.first || 'me').toLowerCase()}/${id.toLowerCase()}-${issue.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}`
+  const copyBranch = () => copy(branch, 'Branch name copied')
 
   const issueMenu = useRef(null)
   const headBtn = menu?.kind === 'issue' && menu.el
   const crumb = (
     <Crumbs
-      items={[{ label: team?.name ?? 'Issues', to: team ? `/team/${team.id}` : '/issues' }, { label: <><span>{id}</span><span style={{ marginLeft: 8 }}>{issue.title}</span></> }]}
+      items={[
+        { label: <span className="iss-crumb-team"><Icon name={team?.icon || 'teamClient'} />{team?.name ?? 'Issues'}</span>, to: team ? `/team/${team.id}/issues` : '/issues' },
+        { label: <><span className="iss-crumb-id">{id}</span><span>{issue.title}</span></> },
+      ]}
       after={<>
         <IconButton icon="star" label={starred ? 'Remove from favorites' : 'Add to favorites'} className={'star' + (starred ? ' on' : '')} onClick={toggleStar} />
         <IconButton ref={issueMenu} icon="more" label="Issue options" pressed={!!headBtn} onClick={() => setMenu(m => m?.kind === 'issue' ? null : { kind: 'issue', el: issueMenu.current })} />
@@ -120,12 +131,25 @@ function IssueView({ issue }) {
     })
   }
 
+  // the agent run the Build button starts, and the other runs in its menu
+  const run = kind => {
+    const about = `${id}: ${issue.title}`
+    if (kind === 'build') return askAgent(`Work on ${about}`)
+    if (kind === 'plan') return askAgent(`Plan the steps for ${about}`)
+    if (kind === 'draft') return askAgent(`Draft an email for ${about}`)
+    if (kind === 'work') return navigate('/workbench?' + new URLSearchParams({ prompt: `Work on ${about}` }).toString())
+    if (kind === 'prompt') return copy(`Work on ${about}\n\n${issue.description || ''}`.trim(), 'Prompt copied')
+  }
+  const hasPriority = issue.priority && issue.priority !== 'none'
+  const myLabels = (issue.labels || []).map(lid => labels.find(x => x.id === lid)).filter(Boolean)
+
   return (
     <Panel title={crumb} bodyClassName="iss-body">
       <div className="iss-tools">
-        <IconButton icon="agentPanel" label="Open brief" className="surface" onClick={() => (issue.links?.[0] ? preview(issue.links[0]) : toast('No linked files'))} />
-        <IconButton icon="mail" label="Drafts" className="surface" onClick={() => navigate('/review/' + id)} />
-        <button className="iss-agent" onClick={() => askAgent()}><Icon name="agent" />Agent</button>
+        <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copy(link, 'Link copied')} />
+        <IconButton icon="copy" label="Copy issue ID" kind="secondary" onClick={() => copy(id, 'ID copied')} />
+        <IconButton icon="isBranch" label="Copy git branch name" kind="secondary" onClick={copyBranch} />
+        <Button kind="secondary" icon="agent" className="iss-agent" onClick={() => askAgent()}>Agent</Button>
       </div>
 
       <div className="iss-grid">
@@ -134,6 +158,12 @@ function IssueView({ issue }) {
             onChange={e => setTitle(e.target.value.replace(/\n/g, ' '))}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { setTitle(issue.title); e.currentTarget.blur() } }}
             onBlur={() => { const t = title.trim(); if (!t) setTitle(issue.title); else if (t !== issue.title) patch('issues', id, { title: t }) }} />
+          {parent && (
+            <div className="iss-relation">
+              <RelationChip type="parent" issueId={parent.id} title={parent.title} onClick={() => navigate('/issue/' + parent.id)}
+                progress={{ done: siblings.filter(c => c.status === 'done').length, total: siblings.length }} />
+            </div>
+          )}
           <textarea ref={descRef} className="iss-desc" rows={1} value={desc} aria-label="Description" placeholder="Add description…"
             onChange={e => setDesc(e.target.value)}
             onBlur={() => { if (desc !== (issue.description || '')) patch('issues', id, { description: desc.trim() }) }} />
@@ -144,26 +174,33 @@ function IssueView({ issue }) {
             </div>
           )}
 
-          <div className="iss-sub-head">
-            <button className="iss-sub-toggle" aria-expanded={subOpen} disabled={!children.length} onClick={() => setSubOpen(o => !o)}>
-              {children.length > 0 && <Icon name={subOpen ? 'caretDown' : 'caretRight'} />}
-              <span>Sub-issues{children.length > 0 && <><span className="sep">·</span>{doneCount} of {children.length} done</>}</span>
-            </button>
-            <button className="iss-add" onClick={addSub}><Icon name="plusSmall" />Add sub-issue</button>
-          </div>
-          {subOpen && children.length > 0 && (
-            <div className="iss-subs">
-              {children.map(c => (
-                <div key={c.id} className="iss-sub">
-                  <button className="iss-sub-st halo" aria-label={`${c.id} is ${statusLabel(c.status)}. Toggle done`} onClick={() => setStatus([c.id], c.status === 'done' ? 'todo' : 'done')}>
-                    <StatusIcon status={c.status} />
-                  </button>
-                  <a href={'#/issue/' + c.id} className="iss-sub-id">{c.id}</a>
-                  <a href={'#/issue/' + c.id} className="iss-sub-title">{c.title}</a>
-                  {c.assignee && <Avatar id={c.assignee} size={18} />}
+          {children.length > 0 ? (
+            <>
+              <div className="iss-sub-head">
+                <button className="iss-sub-toggle" aria-expanded={subOpen} onClick={() => setSubOpen(o => !o)}>
+                  <Icon name="caretDown" className="iss-sub-caret" style={{ transform: subOpen ? undefined : 'rotate(-90deg)' }} />
+                  <span>Sub-issues</span>
+                  <ProgressRing done={doneCount} total={children.length} size="sm" pill />
+                </button>
+                <IconButton icon="plus" label="Add sub-issue" size="sm" onClick={addSub} />
+              </div>
+              {subOpen && (
+                <div className="iss-subs">
+                  {children.map(c => (
+                    <div key={c.id} className="iss-sub">
+                      <button className="iss-sub-st halo" aria-label={`${c.id} is ${statusLabel(c.status)}. Toggle done`} onClick={() => setStatus([c.id], c.status === 'done' ? 'todo' : 'done')}>
+                        <StatusIcon status={c.status} />
+                      </button>
+                      <a href={'#/issue/' + c.id} className="iss-sub-id">{c.id}</a>
+                      <a href={'#/issue/' + c.id} className="iss-sub-title">{c.title}</a>
+                      {c.assignee && <Avatar id={c.assignee} size={18} />}
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              )}
+            </>
+          ) : (
+            <button className="iss-add" onClick={addSub}><Icon name="plusSmall" />Add sub-issues</button>
           )}
           <div className="iss-rule" />
 
@@ -171,64 +208,74 @@ function IssueView({ issue }) {
         </div>
 
         <aside className="iss-side">
-          <Section label={done && drafts.length ? 'Sent email' : 'Drafts'} tight
-            plus={!(done && drafts.length) && <button className="iss-plus" aria-label="Add draft" onClick={() => askAgent(`Draft an email for ${id}: ${issue.title}`)}><Icon name="plusSmall" /></button>}>
-            {drafts.map(d => (
-              <a key={d.name} href={'#/review/' + id} className="pr link"><span className="pr-ico"><Icon name="mail" /></span><span className="pr-t strong">{d.name}<span className="sep">·</span>Revision {d.revision}</span></a>
-            ))}
-          </Section>
+          <SplitButton variant="secondary" size="sm" icon="isCode" className="iss-run" onClick={() => run('build')} menuLabel="More agent runs" menuWidth={220}
+            menuItems={[
+              { id: 'build', label: 'Build with Legan', icon: 'isCode', onSelect: () => run('build') },
+              { id: 'plan', label: 'Plan the steps', icon: 'sparkle', onSelect: () => run('plan') },
+              { id: 'draft', label: 'Draft an email', icon: 'mail', onSelect: () => run('draft') },
+              { separator: true },
+              { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
+              { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
+            ]}>Build</SplitButton>
 
-          <Section label="Properties">
-            <button ref={refs.status} className="pr" onClick={() => openMenu('status')}><span className="pr-ico"><StatusIcon status={issue.status} /></span><span className="pr-t strong">{statusLabel(issue.status)}</span></button>
-            <a href={team ? '#/team/' + team.id : '#/issues'} className="pr link"><span className="pr-ico"><Icon name={team?.icon || 'teamClient'} /></span><span className="pr-t">{team?.name}</span></a>
-            <button ref={refs.priority} className="pr" onClick={() => openMenu('priority')}>
-              <span className="pr-ico"><PriIcon priority={issue.priority} /></span>
-              <span className={'pr-t' + (issue.priority && issue.priority !== 'none' ? ' strong' : ' none')}>{issue.priority && issue.priority !== 'none' ? priorityLabel(issue.priority) : 'Set priority'}</span>
-            </button>
-            <button ref={refs.assignee} className="pr" onClick={() => openMenu('assignee')}>
-              <span className="pr-ico">{assignee ? <Avatar person={assignee} size={16} /> : <Icon name="person" />}</span>
-              <span className={'pr-t' + (assignee ? ' strong' : ' none')}>{assignee?.name ?? 'Assign'}</span>
-            </button>
-          </Section>
+          <PropertyList className="iss-props">
+            {drafts.length > 0 && (
+              <PropertySection title={done ? 'Sent email' : 'Drafts'}
+                action={!done && <IconButton icon="plusSmall" size="sm" label="Add draft" onClick={() => run('draft')} />}>
+                {drafts.map(d => (
+                  <PropertyRow key={d.name} icon="mail" label="Draft" onClick={() => navigate('/review/' + id)}>
+                    {d.name}<span className="iss-muted"> · Revision {d.revision}</span>
+                  </PropertyRow>
+                ))}
+              </PropertySection>
+            )}
 
-          {(issue.reviewers || []).length > 0 && (
-            <Section label="Reviewers">
-              {issue.reviewers.map(r => (
-                <a key={r.person} href={'#/review/' + id} className="pr link">
-                  <span className="pr-ico"><Avatar id={r.person} size={16} /></span>
-                  <span className="pr-t">{personName(r.person)}</span>
-                  <span className="pr-role">{r.role}</span>
-                </a>
-              ))}
-            </Section>
-          )}
+            <PropertySection title="Properties">
+              <PropertyRow ref={refs.status} icon={<StatusIcon status={issue.status} />} label="Status" aria-expanded={menu?.kind === 'status'} onClick={() => openMenu('status')}>
+                {statusLabel(issue.status)}
+              </PropertyRow>
+              <PropertyRow icon={team?.icon || 'teamClient'} label="Team" onClick={() => navigate(team ? '/team/' + team.id : '/issues')}>{team?.name}</PropertyRow>
+              <PropertyRow ref={refs.priority} icon={<PriIcon priority={issue.priority} />} label="Priority" placeholder="Set priority" aria-expanded={menu?.kind === 'priority'} onClick={() => openMenu('priority')}>
+                {hasPriority ? priorityLabel(issue.priority) : null}
+              </PropertyRow>
+              <PropertyRow ref={refs.assignee} icon={assignee ? <Avatar person={assignee} size={16} /> : 'person'} label="Assignee" placeholder="Assign" aria-expanded={menu?.kind === 'assignee'} onClick={() => openMenu('assignee')}>
+                {assignee?.name}
+              </PropertyRow>
+              <PropertyRow ref={refs.due} icon="calendar" label="Due date" placeholder="Set due date" aria-expanded={menu?.kind === 'due'} onClick={() => openMenu('due')}>
+                {issue.dueFull || issue.due}
+              </PropertyRow>
+            </PropertySection>
 
-          <Section label="Labels" cls="labels-sec">
-            <div className="iss-labels">
-              {(issue.labels || []).map(lid => {
-                const l = labels.find(x => x.id === lid)
-                return l && (
-                  <span key={lid} className="iss-label">
-                    <span className="dot" style={{ background: l.color }} />{l.name}
-                    <button className="x" aria-label={`Remove ${l.name}`} onClick={() => toggleLabel([id], lid)}><Icon name="close" /></button>
-                  </span>
-                )
-              })}
-              <button ref={refs.labels} className="iss-plus" aria-label="Add label" onClick={() => openMenu('labels')}><Icon name="plusSmall" /></button>
-            </div>
-          </Section>
+            {(issue.reviewers || []).length > 0 && (
+              <PropertySection title="Reviewers">
+                {issue.reviewers.map(r => (
+                  <PropertyRow key={r.person} icon={<Avatar id={r.person} size={16} />} label="Reviewer" trailing={r.role} onClick={() => navigate('/review/' + id)}>
+                    {personName(r.person)}
+                  </PropertyRow>
+                ))}
+              </PropertySection>
+            )}
 
-          <Section label="Project">
-            <button ref={refs.project} className="pr" onClick={() => openMenu('project')}>
-              <span className="pr-ico"><Icon name="project" /></span><span className={'pr-t' + (project ? '' : ' none')}>{project?.name ?? 'Add to project'}</span>
-            </button>
-          </Section>
+            <PropertySection title="Labels">
+              {myLabels.length > 0 && (
+                <div className="iss-labels">
+                  {myLabels.map(l => (
+                    <span key={l.id} className="iss-label">
+                      <span className="dot" style={{ background: l.color }} />{l.name}
+                      <button className="x" aria-label={`Remove ${l.name}`} onClick={() => toggleLabel([id], l.id)}><Icon name="close" /></button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <PropertyRow ref={refs.labels} icon="tag" label="Labels" placeholder="Add label" aria-expanded={menu?.kind === 'labels'} onClick={() => openMenu('labels')} />
+            </PropertySection>
 
-          <Section label="Due date">
-            <button ref={refs.due} className="pr" onClick={() => openMenu('due')}>
-              <span className="pr-ico"><Icon name="calendar" /></span><span className={'pr-t' + (issue.due ? '' : ' none')}>{issue.dueFull || issue.due || 'Set due date'}</span>
-            </button>
-          </Section>
+            <PropertySection title="Project">
+              <PropertyRow ref={refs.project} icon={<Icon name="project" className={project ? 'iss-proj' : ''} />} label="Project" placeholder="Add to project" aria-expanded={menu?.kind === 'project'} onClick={() => openMenu('project')}>
+                {project?.name}
+              </PropertyRow>
+            </PropertySection>
+          </PropertyList>
         </aside>
       </div>
 
@@ -240,8 +287,11 @@ function IssueView({ issue }) {
       {menu?.kind === 'due' && <DueDateMenu anchor={menu.el} onClose={shut} ids={[id]} />}
       {menu?.kind === 'issue' && (
         <Menu anchor={menu.el} onClose={shut} width={216} items={[
-          { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copy(location.origin + location.pathname + '#/issue/' + id, 'Link copied') },
+          { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copy(link, 'Link copied') },
           { id: 'id', label: 'Copy issue ID', icon: 'copy', onSelect: () => copy(id, 'ID copied') },
+          { id: 'branch', label: 'Copy git branch name', icon: 'isBranch', onSelect: copyBranch },
+          { id: 'brief', label: 'Open brief', icon: 'agentPanel', disabled: !issue.links?.length, onSelect: () => preview(issue.links[0]) },
+          { separator: true },
           { id: 'dup', label: 'Make a copy', icon: 'compose', onSelect: dupIssue },
           { id: 'sub', label: 'Add sub-issue', icon: 'plus', onSelect: addSub },
           { id: 'subscribe', label: subscribed ? 'Unsubscribe' : 'Subscribe', icon: 'attach', onSelect: toggleSub },
@@ -264,18 +314,14 @@ function fileFromDoc(name, documents, teams, projects) {
   }
 }
 
-function Section({ label, children, plus, tight, cls = '' }) {
-  return (
-    <section className={'iss-sec ' + cls + (tight ? ' tight' : '')}>
-      <div className="iss-sec-h">{label}{plus}</div>
-      {children}
-    </section>
-  )
-}
-
 /* ---------- activity ---------- */
 
 const saveFeed = (id, fn) => update(s => ({ activity: { ...s.activity, [id]: fn(s.activity[id] || []) } }))
+const pickNames = (e, set) => {
+  const names = [...(e.target.files || [])].map(f => f.name)
+  if (names.length) set(a => [...new Set([...a, ...names])])
+  e.target.value = ''
+}
 
 function Activity({ issue, feed, subscribed, onSub }) {
   const id = issue.id
@@ -284,53 +330,53 @@ function Activity({ issue, feed, subscribed, onSub }) {
   const [attach, setAttach] = useState([])
   const [open, setOpen] = useState({})
   const fileRef = useRef(null)
-  const box = useAutosize(text)
 
-  const post = () => {
-    const t = text.trim()
+  const post = body => {
+    const t = (body ?? text).trim()
     if (!t && !attach.length) return
     saveFeed(id, f => [...f, { id: uid('act'), kind: 'comment', who: meId, text: t, time: clock(), replies: [], attach }])
     setText(''); setAttach([])
   }
-  const keyPost = e => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); post() }
-  }
-  const pick = e => {
-    const names = [...(e.target.files || [])].map(f => f.name)
-    if (names.length) setAttach(a => [...new Set([...a, ...names])])
-    e.target.value = ''
-  }
   const reply = (cid, body, names) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, time: clock(), attach: names }] } : a))
+  // the people who get updates: the assignee, the creator and me while subscribed
+  const watchers = [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter(Boolean))].filter(w => w !== meId || subscribed)
 
   return (
-    <>
-      <div className="iss-act-head">
-        <h2>Activity</h2>
+    <ActivityTimeline className="iss-activity"
+      actions={<>
         <button className="iss-unsub" onClick={onSub}>{subscribed ? 'Unsubscribe' : 'Subscribe'}</button>
-        {subscribed && <Avatar id={meId} size={18} />}
-      </div>
-      <div className="tl">
-        {feed.map(a => a.kind === 'comment'
-          ? <Comment key={a.id} c={a} issueId={id} open={!!open[a.id]} onToggle={() => setOpen(o => ({ ...o, [a.id]: !o[a.id] }))} onReply={reply} />
-          : <Event key={a.id} a={a} />)}
-      </div>
-      <Composer value={text} onChange={setText} onKey={keyPost} onPost={post} boxRef={box} attach={attach} onRemove={n => setAttach(a => a.filter(x => x !== n))} onAttach={() => fileRef.current?.click()} placeholder="Leave a comment…" className="main" />
-      <input ref={fileRef} type="file" multiple hidden onChange={pick} />
-    </>
+        {watchers.length > 0 && <AvatarStack ids={watchers} size={18} />}
+      </>}
+      footer={<>
+        <Composer variant="comment" className="iss-composer" value={text} onChange={setText} onSubmit={post} placeholder="Leave a comment…" submitLabel="Comment"
+          footerLeft={attach.length > 0 && <Files names={attach} onRemove={n => setAttach(a => a.filter(x => x !== n))} />}
+          footerRight={<IconButton icon="attach" label="Attach file" size="sm" onClick={() => fileRef.current?.click()} />} />
+        <input ref={fileRef} type="file" multiple hidden onChange={e => pickNames(e, setAttach)} />
+      </>}>
+      {feed.map(a => a.kind === 'comment'
+        ? <Comment key={a.id} c={a} issueId={id} open={!!open[a.id]} onToggle={() => setOpen(o => ({ ...o, [a.id]: !o[a.id] }))} onReply={reply} />
+        : <Event key={a.id} a={a} />)}
+    </ActivityTimeline>
+  )
+}
+
+function Files({ names, onRemove }) {
+  return (
+    <div className="cm-files">
+      {names.map(n => (
+        <span key={n} className="ni-file"><Icon name="attach" />{n}
+          {onRemove && <button aria-label={'Remove ' + n} onClick={() => onRemove(n)}><Icon name="close" /></button>}
+        </span>
+      ))}
+    </div>
   )
 }
 
 function Event({ a }) {
   const gmail = a.who === 'gmail'
-  const name = gmail ? 'Gmail' : personName(a.who)
   return (
-    <div className="ev">
-      <span className="ev-av">{gmail ? <Icon name="isGoogleG" /> : <Avatar id={a.who} size={18} />}</span>
-      <span className="ev-t">
-        {name} {a.text}{a.time && <><span className="sep">·</span>{a.time}</>}
-        {a.link && <a className="ev-link" href={'#' + a.link.to}>{a.link.label}</a>}
-      </span>
-    </div>
+    <ActivityItem actor={gmail ? undefined : a.who} actorName={gmail ? 'Gmail' : personName(a.who)} icon={gmail ? 'isGoogleG' : undefined} time={a.time}
+      action={<>{a.text}{a.link && <a className="ev-link" href={'#' + a.link.to}>{a.link.label}</a>}</>} />
   )
 }
 
@@ -341,16 +387,15 @@ function Comment({ c, issueId, open, onToggle, onReply }) {
   const [text, setText] = useState('')
   const [attach, setAttach] = useState([])
   const fileRef = useRef(null)
-  const box = useAutosize(text)
-  const send = () => {
-    if (!text.trim() && !attach.length) return
-    onReply(c.id, text.trim(), attach); setText(''); setAttach([])
+  const send = body => {
+    const t = (body ?? text).trim()
+    if (!t && !attach.length) return
+    onReply(c.id, t, attach); setText(''); setAttach([])
   }
   return (
-    <div className={'cm' + (open ? ' open' : '')}>
-      <Head who={c.who} name={personName(c.who)} time={c.time} />
+    <ActivityItem actor={c.who} actorName={personName(c.who)} time={c.time} className={'iss-cm' + (open ? ' open' : '')}>
       <div className="cm-body">{c.text}</div>
-      {c.attach?.length > 0 && <div className="cm-files">{c.attach.map(n => <span key={n} className="ni-file"><Icon name="attach" />{n}</span>)}</div>}
+      {c.attach?.length > 0 && <Files names={c.attach} />}
       <button className="cm-toggle" aria-expanded={open} onClick={onToggle}>
         <Icon name="isCaretMini" />{open ? (replies.length ? 'Hide reply' : 'Hide') : replies.length === 0 ? 'Reply' : replies.length === 1 ? '1 reply' : `${replies.length} replies`}
       </button>
@@ -358,9 +403,9 @@ function Comment({ c, issueId, open, onToggle, onReply }) {
         <div className="cm-replies">
           {replies.map(r => (
             <div key={r.id} className="rp">
-              <Head who={r.who} name={personName(r.who)} time={r.time} />
+              <div className="cm-head"><Avatar id={r.who} size={20} /><b>{personName(r.who)}</b><span>{r.time}</span></div>
               <div className="cm-body">{r.text}</div>
-              {r.attach?.length > 0 && <div className="cm-files">{r.attach.map(n => <span key={n} className="ni-file"><Icon name="attach" />{n}</span>)}</div>}
+              {r.attach?.length > 0 && <Files names={r.attach} />}
               {r.draft && (
                 <div className="rp-draft">
                   <Icon name="mail" />
@@ -369,43 +414,12 @@ function Comment({ c, issueId, open, onToggle, onReply }) {
               )}
             </div>
           ))}
-          <Composer value={text} onChange={setText} onKey={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} onPost={send} boxRef={box}
-            attach={attach} onRemove={n => setAttach(a => a.filter(x => x !== n))} onAttach={() => fileRef.current?.click()} placeholder={`Reply to ${author?.first ?? 'comment'}…`} className="reply" autoFocus />
-          <input ref={fileRef} type="file" multiple hidden onChange={e => { const names = [...(e.target.files || [])].map(f => f.name); if (names.length) setAttach(a => [...new Set([...a, ...names])]); e.target.value = '' }} />
+          <Composer variant="comment" className="iss-composer reply" value={text} onChange={setText} onSubmit={send} placeholder={`Reply to ${author?.first ?? 'comment'}…`} submitLabel="Reply"
+            footerLeft={attach.length > 0 && <Files names={attach} onRemove={n => setAttach(a => a.filter(x => x !== n))} />}
+            footerRight={<IconButton icon="attach" label="Attach file" size="sm" onClick={() => fileRef.current?.click()} />} />
+          <input ref={fileRef} type="file" multiple hidden onChange={e => pickNames(e, setAttach)} />
         </div>
       )}
-    </div>
-  )
-}
-
-function Head({ who, name, time }) {
-  return (
-    <div className="cm-head">
-      <Avatar id={who} size={20} />
-      <b>{name}</b>
-      <span>{time}</span>
-    </div>
-  )
-}
-
-function Composer({ value, onChange, onKey, onPost, boxRef, attach, onRemove, onAttach, placeholder, className, autoFocus }) {
-  return (
-    <div className={'cmp ' + className} onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.defaultPrevented) { e.preventDefault(); onPost() } }}>
-      <textarea ref={boxRef} rows={1} value={value} placeholder={placeholder} aria-label={placeholder} autoFocus={autoFocus}
-        onChange={e => onChange(e.target.value)} onKeyDown={onKey} />
-      {attach.length > 0 && (
-        <div className="cm-files">
-          {attach.map(n => (
-            <span key={n} className="ni-file"><Icon name="attach" />{n}
-              <button aria-label={'Remove ' + n} onClick={() => onRemove(n)}><Icon name="close" /></button>
-            </span>
-          ))}
-        </div>
-      )}
-      <div className="cmp-btns">
-        <Tooltip label="Attach file"><button className="icon-btn" aria-label="Attach file" onClick={onAttach}><Icon name="attach" /></button></Tooltip>
-        <Tooltip label="Send" keys="⌘ ↵"><button className={'icon-btn cmp-send' + (value.trim() || attach.length ? ' ready on-fill' : '')} aria-label="Send" onClick={onPost}><Icon name="send" /></button></Tooltip>
-      </div>
-    </div>
+    </ActivityItem>
   )
 }

@@ -1,0 +1,58 @@
+/* Timeline: a 220px label column beside a time track. Column lines and the today line sit under the rows. */
+.tline { position: relative; display: flex; flex-direction: column; min-width: 560px; font-size: 13px; color: var(--heading); background: var(--raised); border-radius: var(--r-card); box-shadow: inset 0 0 0 .5px var(--hairline); overflow: hidden; }
+.tline-head, .tline-row { display: grid; grid-template-columns: 220px 1fr; }
+.tline-head { position: relative; height: 32px; border-bottom: .5px solid var(--separator); background: var(--panel); }
+.tline-head-label { display: flex; align-items: center; padding: 0 16px; font-size: 12px; color: var(--caption); border-right: .5px solid var(--separator); }
+.tline-track { position: relative; min-width: 0; }
+.tline-cols { display: grid; }
+.tline-col-label { display: flex; align-items: center; padding: 0 10px; font-size: 12px; font-weight: 500; color: var(--muted); border-left: .5px solid var(--separator); }
+.tline-col-label:first-child { border-left: 0; }
+.tline-today-dot { position: absolute; bottom: -3.5px; z-index: 1; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: var(--accent); }
+
+.tline-body { position: relative; }
+.tline-grid { position: absolute; top: 0; bottom: 0; left: 220px; right: 0; display: grid; pointer-events: none; }
+.tline-grid > span:not(.tline-today) { border-left: .5px solid var(--separator); }
+.tline-grid > span:first-child { border-left: 0; }
+.tline-today { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -.5px; background: var(--accent); }
+
+.tline-row { position: relative; min-height: 44px; }
+.tline-row + .tline-row { border-top: .5px solid var(--separator); }
+.tline-row-label { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0 16px; border-right: .5px solid var(--separator); background: var(--raised); }
+.tline-row-icon { color: var(--muted); flex: none; display: inline-flex; }
+.tline-row-text { display: flex; flex-direction: column; min-width: 0; }
+.tline-row-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tline-row-sub { font-size: 12px; color: var(--caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* bar: a soft tinted span; the progress fill is a stronger tint under the label */
+.tline-bar { position: absolute; top: 50%; height: 24px; transform: translateY(-50%); display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 6px; overflow: hidden; font-size: 12px; font-weight: 500; color: var(--heading); text-align: left; transition: background .12s; }
+.tline-bar-fill { position: absolute; left: 0; top: 0; bottom: 0; pointer-events: none; }
+.tline-bar.is-accent { background: color-mix(in srgb, var(--accent) 14%, var(--raised)); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--accent) 40%, transparent); }
+button.tline-bar.is-accent:hover { background: color-mix(in srgb, var(--accent) 22%, var(--raised)); }
+.tline-bar.is-accent .tline-bar-fill { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.tline-bar.is-review { background: color-mix(in srgb, var(--review) 14%, var(--raised)); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--review) 40%, transparent); }
+button.tline-bar.is-review:hover { background: color-mix(in srgb, var(--review) 22%, var(--raised)); }
+.tline-bar.is-review .tline-bar-fill { background: color-mix(in srgb, var(--review) 28%, transparent); }
+.tline-bar.is-pending { background: color-mix(in srgb, var(--pending) 14%, var(--raised)); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--pending) 40%, transparent); }
+button.tline-bar.is-pending:hover { background: color-mix(in srgb, var(--pending) 22%, var(--raised)); }
+.tline-bar.is-pending .tline-bar-fill { background: color-mix(in srgb, var(--pending) 28%, transparent); }
+.tline-bar.is-error { background: color-mix(in srgb, var(--error) 14%, var(--raised)); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--error) 40%, transparent); }
+button.tline-bar.is-error:hover { background: color-mix(in srgb, var(--error) 22%, var(--raised)); }
+.tline-bar.is-error .tline-bar-fill { background: color-mix(in srgb, var(--error) 28%, transparent); }
+.tline-bar.is-muted { background: color-mix(in srgb, var(--status) 14%, var(--raised)); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--status) 40%, transparent); }
+button.tline-bar.is-muted:hover { background: color-mix(in srgb, var(--status) 22%, var(--raised)); }
+.tline-bar.is-muted .tline-bar-fill { background: color-mix(in srgb, var(--status) 28%, transparent); }
+.tline-bar.is-muted { color: var(--muted); }
+button.tline-bar:active { filter: brightness(.97); }
+.tline-bar-label { position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tline-bar-pct { position: relative; margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+
+/* milestone: diamond on its date, riding the bar's top edge so the bar text stays readable; label on hover or focus */
+.tline-ms { position: absolute; top: calc(50% - 12px); z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; transform: translate(-50%, -50%); border-radius: 4px; color: var(--muted); }
+.tline-ms svg { fill: var(--raised); stroke: currentColor; transition: transform .16s var(--ease-out); }
+.tline-ms.is-done { color: var(--accent); }
+.tline-ms.is-done svg { fill: currentColor; }
+button.tline-ms:hover svg { transform: scale(1.15); }
+button.tline-ms:hover { color: var(--heading); }
+button.tline-ms.is-done:hover { color: var(--accent-hover); }
+.tline-ms-label { position: absolute; left: 50%; bottom: calc(100% + 2px); transform: translateX(-50%); padding: 2px 6px; border-radius: 4px; background: var(--ink); color: #fff; font-size: 11px; font-weight: 500; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .12s; }
+.tline-ms:hover .tline-ms-label, .tline-ms:focus-visible .tline-ms-label { opacity: 1; }

@@ -59,7 +59,7 @@ Each directory under [app/src/pages](app/src/pages) owns its routes in `index.js
 | [workspace](app/src/pages/workspace) | Workspace home, initiatives, projects and updates |
 | [workspace/documents](app/src/pages/workspace/documents) | Document library, editor, reading and layout views, pagination and Word export |
 | [org](app/src/pages/org) | Members, teams, saved views, automations and access restrictions |
-| [assist](app/src/pages/assist) | Inbox, Workbench, agent runs, search and command menu |
+| [assist](app/src/pages/assist) | Inbox, Work, agent runs, search and command menu |
 | [reviews](app/src/pages/reviews) | Review queue, approval decisions and delivery outcomes |
 | [settings](app/src/pages/settings) | Personal and workspace settings, connections, billing and security |
 
@@ -68,7 +68,8 @@ Each directory under [app/src/pages](app/src/pages) owns its routes in `index.js
 - [App.jsx](app/src/App.jsx) connects page routes to the [shell](app/src/shell) and [sign-in flow](app/src/auth). The [store and router](app/src/lib) manage session state and navigation.
 - [Design system](app/src/design-system) holds tokens, components, layout, overlays and their stories. The [style guide](app/src/styleguide) presents them at `#/design-system`.
 - [Storybook configuration](app/.storybook) sets up the preview. [Page stories](app/src/pages/Pages.stories.jsx) exercise the app with demo data.
-- [Scripts](app/scripts) check tokens, icons, pages and stories, and extract icons from local design references.
+- [Scripts](app/scripts) check tokens, icons, harness lint rules, Linear geometry/brand parity, pages and stories, and extract icons from local design references.
+- [Research and specs](docs) holds the extracted Linear 2026 architecture, domain schema, grid and ratios, color system, keyboard/action registry, interactive flow specs, and Legan harness rules.
 
 ## Commands (in `app/`)
 
@@ -78,6 +79,10 @@ Each directory under [app/src/pages](app/src/pages) owns its routes in `index.js
 | `npm run storybook` | Storybook for the design system at http://localhost:6006 |
 | `npm run build-storybook` | Builds the static Storybook site locally |
 | `npm run deploy` | Builds and publishes Storybook to https://legan.app |
+| `npm run check:tokens` | Checks every `var(--token)` exists in `tokens.css` |
+| `npm run check:icons` | Enforces one drawing per icon name |
+| `npm run check:harness` | Runs the 14 static brand, CSS, architecture, icon and Storybook lint rules |
+| `npm run check:parity` | Runs headless Chromium across every Storybook story, `play` test, and Linear geometry/brand parity check |
 | `npm run test:stories` | Builds Storybook and renders every story, failing on errors or failing interaction tests |
 | `npm run check:ui` | Runs the UI checks against a fresh build |
 | `npm run demo` | Checks, then exports both HTML files to this folder |

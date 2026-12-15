@@ -75,7 +75,7 @@ function schedule(id, from = 0) {
 
 function finish(id) {
   patchRun(id, r => ({
-    status: 'ready', finishedAt: clock(),
+    status: 'ready', finishedAt: clock(), finished: Date.now(),
     steps: r.steps.map((s, n) => n < 3 ? { ...s, state: 'done' } : { ...s, title: 'Ready for review', state: 'done' }),
   }))
   const run = getState().runs.find(r => r.id === id)

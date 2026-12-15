@@ -8,4 +8,5 @@ export default {
   parameters: { docs: { description: { component: 'The Legan mark. Use ink on light surfaces; never recolor it to the accent.' } } },
 }
 
+export const Playground = {}
 export const Mark = {}

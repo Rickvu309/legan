@@ -1,0 +1,26 @@
+/* ShortcutSheet: keyboard shortcuts reference. Raised card, search field, two columns of grouped rows */
+.shsheet-scrim { position: fixed; inset: 0; z-index: 60; background: rgba(13, 16, 22, .2); display: flex; align-items: flex-start; justify-content: center; padding: 0 16px; animation: fade .2s ease; }
+.shsheet { position: relative; margin-top: 10vh; width: 760px; max-width: 100%; max-height: 80vh; display: flex; flex-direction: column; background: var(--raised); border-radius: var(--r-dialog); box-shadow: var(--shadow-dialog); outline: none; overflow: hidden; animation: zoom .2s var(--ease-out); }
+.shsheet-inline { margin-top: 0; max-height: 560px; box-shadow: var(--shadow-menu); animation: none; }
+.shsheet-scrim[data-instant] .shsheet { animation: none; }
+
+.shsheet-head { display: flex; align-items: center; justify-content: space-between; padding: 20px 24px 0; }
+.shsheet-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--heading); }
+
+.shsheet-search { display: flex; align-items: center; gap: 8px; height: 32px; margin: 14px 24px 4px; padding: 0 10px; border-radius: var(--r-item); background: var(--row-highlight); color: var(--caption); }
+.shsheet-search:focus-within { box-shadow: inset 0 0 0 1px var(--accent); background: var(--raised); }
+.shsheet-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; font-size: 13px; color: var(--heading); }
+.shsheet-search input::placeholder { color: var(--caption); }
+.shsheet-search input::-webkit-search-cancel-button { display: none; }
+
+.shsheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 24px 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; align-content: start; }
+@media (max-width: 640px) { .shsheet-body { grid-template-columns: minmax(0, 1fr); } }
+.shsheet-group { min-width: 0; padding-top: 12px; }
+.shsheet-group-title { margin: 0 0 4px; font-size: 12px; font-weight: 500; color: var(--caption); }
+.shsheet-rows { margin: 0; padding: 0; list-style: none; }
+.shsheet-row { display: flex; align-items: center; gap: 12px; min-height: 32px; border-bottom: .5px solid var(--separator); font-size: 13px; color: var(--heading); }
+.shsheet-row:last-child { border-bottom: 0; }
+.shsheet-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shsheet-keys { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.shsheet-then { font-size: 11px; color: var(--caption); padding: 0 1px; }
+.shsheet-empty { grid-column: 1 / -1; padding: 32px 0 20px; text-align: center; font-size: 13px; color: var(--caption); }

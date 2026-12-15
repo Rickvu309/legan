@@ -56,3 +56,15 @@ export function useAutoFocus() {
   }, [])
   return ref
 }
+
+// Linear's "Export CSV": quote every cell and hand the browser a file.
+export function downloadCsv(name, header, rows) {
+  const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`
+  const text = [header, ...rows].map(r => r.map(cell).join(',')).join('\n')
+  try {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
+    const a = Object.assign(document.createElement('a'), { href: url, download: name })
+    document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch { /* downloads unavailable */ }
+}

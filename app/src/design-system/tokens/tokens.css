@@ -40,6 +40,17 @@
   --shadow-menu: 0 0 0 .5px rgba(0, 0, 0, .12), 0 4px 16px -2px rgba(0, 0, 0, .10), 0 2px 4px rgba(0, 0, 0, .04);
   --shadow-dialog: 0 0 0 .5px rgba(0, 0, 0, .1), 0 16px 48px -8px rgba(0, 0, 0, .18), 0 4px 12px rgba(0, 0, 0, .06);
   --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --ease-quad-out: cubic-bezier(.25, .46, .45, .94);
+  --ease-quart-out: cubic-bezier(.165, .84, .44, 1);
+  --ease-expo-out: cubic-bezier(.16, 1, .3, 1);
+  --ease-cubic-in-out: cubic-bezier(.65, 0, .35, 1);
   --ease-in-out: cubic-bezier(.77, 0, .175, 1);
   --ease-drawer: cubic-bezier(.32, .72, 0, 1);
+  --ease-spring-gentle: cubic-bezier(.43, .07, .59, .94);
+  --duration-instant: 80ms;
+  --duration-fast: 100ms;
+  --duration-base: 150ms;
+  --duration-medium: 200ms;
+  --duration-slow: 250ms;
+  --duration-drawer: 320ms;
 }

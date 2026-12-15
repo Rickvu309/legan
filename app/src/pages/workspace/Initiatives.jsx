@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Avatar, Button, Checkbox, EmptyState, Icon, Tabs, openDialog, toast, Panel } from '../../design-system'
+import { Avatar, Button, Checkbox, EmptyChord, EmptyState, HealthBadge, Icon, ProgressRing, Tabs, openDialog, toast, useHotkey, Panel } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { getState, insert, update, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
-import { HEALTH, Health, InfoButton, MenuButton, PickButton, Ring, SortHead, WsDialog, dv, healthRank, pctOf, personItems, slug, sortBy, useSort } from './common.jsx'
+import { HEALTH, MenuButton, PickButton, SortHead, WsDialog, dv, healthId, healthRank, pctOf, personItems, slug, sortBy, useSort } from './common.jsx'
 
 export const sumCounts = list => list.reduce((a, p) => ({ done: a.done + (p.counts?.done || 0), active: a.active + (p.counts?.active || 0), todo: a.todo + (p.counts?.todo || 0) }), { done: 0, active: 0, todo: 0 })
 
@@ -63,7 +63,8 @@ export function Initiatives() {
   const initiatives = useStore(s => s.initiatives)
   const projects = useStore(s => s.projects)
   const people = useStore(s => s.people)
-  const [tab, setTab] = useState('active')
+  const [tab, setTab] = useState(() => (initiatives.length ? 'active' : 'all'))
+  useHotkey('n i', openNewInitiative)
   const [open, setOpen] = useState({ 'q1-growth': true })
   const [sort, toggle, setSort] = useSort({ key: 'manual', dir: 'asc' })
   const [fHealth, setFHealth] = useState([])
@@ -88,7 +89,7 @@ export function Initiatives() {
   const toggleIn = (arr, set, v) => set(arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v])
   const filterItems = [
     { header: 'Health' },
-    ...HEALTH.map(h => ({ id: h.id, label: h.id, iconNode: <i className="ws-dot" style={{ background: h.color }} />, checked: fHealth.includes(h.id), keepOpen: true, onSelect: () => toggleIn(fHealth, setFHealth, h.id) })),
+    ...HEALTH.map(h => ({ id: h.id, label: h.id, iconNode: <HealthBadge health={healthId(h.id)} showLabel={false} />, checked: fHealth.includes(h.id), keepOpen: true, onSelect: () => toggleIn(fHealth, setFHealth, h.id) })),
     { header: 'Owner' },
     ...people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: fOwner.includes(p.id), keepOpen: true, onSelect: () => toggleIn(fOwner, setFOwner, p.id) })),
     ...(fHealth.length || fOwner.length ? [{ separator: true }, { id: 'clear', label: 'Clear filters', onSelect: () => { setFHealth([]); setFOwner([]) } }] : []),
@@ -99,24 +100,23 @@ export function Initiatives() {
 
   const head = <Button kind="ghost" icon="plus" onClick={openNewInitiative}>New initiative</Button>
   const tabs = [{ id: 'active', label: 'Active' }, { id: 'planned', label: 'Planned' }, { id: 'all', label: 'All initiatives' }]
+  const empty = !initiatives.length
   const toolbar = (
     <>
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       <div className="spacer" />
-      <MenuButton icon="filter" label="Filter" items={filterItems} active={fHealth.length + fOwner.length > 0} />
+      <MenuButton icon="filter" label="Filter" items={empty ? [{ id: 'none', label: 'Nothing to filter yet', disabled: true }] : filterItems} active={fHealth.length + fOwner.length > 0} />
       <MenuButton icon="display" label="Display" items={[{ header: 'Ordering' }, ...orderItems]} />
-      <InfoButton icon="insights" label="Insights" title="Insights" rows={[['Initiatives', initiatives.length], ...HEALTH.map(h => [h.id, initiatives.filter(i => i.health === h.id).length])]} />
-      <InfoButton icon="details" label="Details" title="Details" note="Open an initiative to see its projects, updates and progress." />
-      <Button kind="secondary" className="ws-agent" icon="agent" onClick={() => actions.askLegan?.()}>Agent</Button>
     </>
   )
 
-  if (!initiatives.length) {
+  if (empty) {
     return (
-      <Panel title="Initiatives" actions={head} toolbar={<><Tabs tabs={tabs} value={tab} onChange={setTab} /><div className="spacer" /><MenuButton icon="filter" label="Filter" items={[{ id: 'wx-n', label: 'Nothing to filter yet', disabled: true }]} /><MenuButton icon="display" label="Display" items={[{ header: 'Ordering' }, ...orderItems]} /><InfoButton icon="insights" label="Insights" title="Insights" rows={[['Initiatives', 0]]} note="Insights fill in as you wx-add initiatives." /><InfoButton icon="details" label="Details" title="Details" note="Group projects under one goal and see how they move." /></>}>
-        <EmptyState icon="initiatives" title="No initiatives yet" text="Group projects under one goal and see how they move.">
-          <Button kind="primary" onClick={openNewInitiative}>New initiative</Button>
-          <Button kind="secondary" onClick={() => (actions.askLegan ? actions.askLegan('Help me plan an initiative') : navigate('/workbench'))}>Ask Legan</Button>
+      <Panel title="Initiatives" actions={head} toolbar={toolbar}>
+        <EmptyState illustration="initiatives" variant="feature" title="Initiatives"
+          text="Initiatives are larger, strategic efforts that set the direction of your firm. They are made of all projects that align with the goals of the initiative and let you follow their progress at scale.">
+          <Button kind="primary" onClick={openNewInitiative}>Create new initiative<EmptyChord keys={['N', 'I']} /></Button>
+          <Button kind="secondary" onClick={() => (actions.askLegan ? actions.askLegan('How do initiatives work in Legan?') : navigate('/workbench'))}>Documentation</Button>
         </EmptyState>
       </Panel>
     )
@@ -153,22 +153,22 @@ export function Initiatives() {
                   </button>
                   <Icon name="initiative14" /><b>{i.name}</b>
                 </span>
-                <span><Health value={i.health} /></span>
+                <span><HealthBadge health={healthId(i.health)} /></span>
                 <span className="wx-ow"><Avatar id={i.owner} size={18} /></span>
                 <span className="wx-n">{i.ps.length}</span>
                 <span className={'wx-m' + (i.target ? '' : ' wx-none')}>{i.target || 'No date'}</span>
-                <span className="wx-m wx-pr"><Ring pct={i.pct} />{i.pct}%</span>
+                <span className="wx-m wx-pr"><ProgressRing value={i.pct} tone="pending" /></span>
               </div>
               {isOpen && (
                 <div className="ws-kids">
                   {i.ps.map(p => (
                     <div key={p.id} className="ws-trow wx-kid" tabIndex={0} role="row" onClick={() => navigate('/project/' + p.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/project/' + p.id) }}>
                       <span className="wx-nm"><Icon name="project" /><b>{p.name}</b></span>
-                      <span><Health value={p.health} /></span>
+                      <span><HealthBadge health={healthId(p.health)} /></span>
                       <span className="wx-ow"><Avatar id={p.lead} size={18} /></span>
                       <span />
                       <span className="wx-m">{p.target}</span>
-                      <span className="wx-m wx-pr"><Ring pct={pctOf(p.counts)} />{pctOf(p.counts)}%</span>
+                      <span className="wx-m wx-pr"><ProgressRing value={pctOf(p.counts)} tone="pending" /></span>
                     </div>
                   ))}
                   {!i.ps.length && <div className="ws-trow wx-kid wx-none"><span className="wx-nm"><b>No projects yet</b></span></div>}
