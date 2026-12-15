@@ -3,6 +3,7 @@ import { copyWithToast, Input, Textarea, Avatar, Button, EmptyState, Icon, IconB
 import { navigate } from '../../../lib/router.js'
 import { getState, patch, insert, remove, uid, update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
+import { AgentButton } from '../../../shell/AgentButton.jsx'
 import { NoAccess } from '../../org/NoAccess.jsx'
 import { Editor, newBlock, toSections } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
@@ -354,7 +355,7 @@ export function DocPage({ params, query }) {
           <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => { flush(); commitRevision(id); navigate(`/document/${id}?v=history`) }} />
         </>
       )}
-      <Button kind="secondary" className="ws-agent" icon="agent" onClick={askLegan}>Agent</Button>
+      <AgentButton className="ws-agent" onOpen={askLegan} />
     </>
   )
 

@@ -30,6 +30,11 @@ export function DataTable({
   label, columns, rows = [], groups, rowKey = 'id', sort, onSort, onRowClick, rowActions,
   selectedIds, empty = 'No results', className = '', minWidth, stackOnNarrow = false, showActions = false,
 }) {
+  // Scale fixed columns together until the table switches to labelled records.
+  const fit = stackOnNarrow && typeof minWidth === 'number' && minWidth > 0
+  const columnWidth = width => fit && typeof width === 'number'
+    ? `min(${width}px, ${100 * width / minWidth}cqi)`
+    : width
   const selected = selectedIds instanceof Set ? selectedIds : new Set(selectedIds || [])
   const keyOf = (row, i) => typeof rowKey === 'function' ? rowKey(row, i) : row[rowKey] ?? i
   const sections = (groups || [{ id: 'all', rows }]).filter(group => group.rows.length || group.keepEmpty)
@@ -63,8 +68,8 @@ export function DataTable({
 
   return (
     <div className={['dtable', stackOnNarrow && 'stackable', showActions && 'show-actions', className].filter(Boolean).join(' ')}>
-      <table className="dtable-table" aria-label={label} style={{ '--table-min': typeof minWidth === 'number' ? minWidth + 'px' : minWidth }}>
-        <colgroup>{columns.map(c => <col key={c.key} style={{ width: c.width }} />)}</colgroup>
+      <table className="dtable-table" aria-label={label} style={{ '--table-min': fit ? undefined : typeof minWidth === 'number' ? minWidth + 'px' : minWidth }}>
+        <colgroup>{columns.map(c => <col key={c.key} style={{ width: columnWidth(c.width) }} />)}</colgroup>
         <thead>
           <tr>
             {columns.map(c => (

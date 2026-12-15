@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Tabs, Textarea, Input, Avatar, Button, Icon, Dialog, openDialog, toast, useHotkey } from '../../design-system'
+import { Tabs, DataTable, Textarea, Input, Avatar, Button, Icon, Dialog, openDialog, toast, useHotkey } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { CONTACTS } from './data.js'
@@ -20,7 +20,7 @@ function Gap({ h = 30 }) { return <div style={{ height: h }} /> }
 /* ---------- the message card ---------- */
 
 function Addr({ name, address }) {
-  return <><span style={{ color: 'var(--heading)' }}>{name}</span><span className="addr" style={{ marginLeft: 8 }}>&lt;{address}&gt;</span></>
+  return <><span style={{ color: 'var(--heading)' }}>{name}</span><span className="addr">&lt;{address}&gt;</span></>
 }
 
 function toValue(r) {
@@ -177,10 +177,10 @@ export function Draft({ r }) {
   )
 }
 
-function Area({ value, onChange, focus, onKeyDown }) {
+function Area({ value, onChange, focus, onKeyDown, label }) {
   const ref = useRef(null)
   useEffect(() => { if (focus) { ref.current.focus(); ref.current.setSelectionRange(value.length, value.length) } }, []) // eslint-disable-line
-  return <Textarea bare autoSize ref={ref} rows={1} value={value} spellCheck={false} onChange={e => onChange(e.target.value)} onKeyDown={onKeyDown} />
+  return <Textarea bare autoSize ref={ref} rows={1} aria-label={label} value={value} spellCheck={false} onChange={e => onChange(e.target.value)} onKeyDown={onKeyDown} />
 }
 
 export function EditDraft({ r }) {
@@ -201,7 +201,7 @@ export function EditDraft({ r }) {
       <Sub>Revision {r.rev}, private</Sub>
       <Gap />
       <MailCard r={r}>
-        {paras.map((p, i) => <Area key={i} value={p} focus={i === paras.length - 1} onKeyDown={keys} onChange={v => setParas(ps => ps.map((x, j) => j === i ? v : x))} />)}
+        {paras.map((p, i) => <Area key={i} label={'Paragraph ' + (i + 1)} value={p} focus={i === paras.length - 1} onKeyDown={keys} onChange={v => setParas(ps => ps.map((x, j) => j === i ? v : x))} />)}
       </MailCard>
       <Facts r={r} />
       <Foot style={{ marginTop: 20 }}>
@@ -308,8 +308,8 @@ export function AudienceReview({ r }) {
       </div>
       <hr className="rv-hr" style={{ margin: '16px 0 12px' }} />
       <div className="rv-mail flat" style={{ fontSize: 13 }}>
-        <div className="rowf" style={{ height: 35 }}><span className="lab" style={{ width: 90 }}>From</span><span className="val"><Addr name={r.email.from} address={r.email.fromAddress} /></span></div>
-        <div className="rowf" style={{ height: 35 }}><span className="lab" style={{ width: 90 }}>Subject</span><span className="val" style={{ color: 'var(--body)' }}>{r.email.subject}</span></div>
+        <div className="rowf" style={{ minHeight: 35 }}><span className="lab" style={{ width: 90 }}>From</span><span className="val"><Addr name={r.email.from} address={r.email.fromAddress} /></span></div>
+        <div className="rowf" style={{ minHeight: 35 }}><span className="lab" style={{ width: 90 }}>Subject</span><span className="val" style={{ color: 'var(--body)' }}>{r.email.subject}</span></div>
         <div className="rv-body" style={{ fontSize: 14, lineHeight: '21px', marginTop: 22, maxWidth: 680 }}>{clean(bodyOf(r)).map((p, i) => <p key={i} style={{ marginBottom: 21 }}>{p}</p>)}</div>
       </div>
       <Foot style={{ marginTop: 30 }}>
@@ -381,10 +381,11 @@ export function AudienceChanged({ r }) {
       </div>
       <div className="rv-h2" style={{ marginTop: 40 }}>Removed since review</div>
       <div className="rv-table" style={{ marginTop: 22 }}>
-        <div className="rv-th"><span style={{ width: 184 }}>Name</span><span style={{ width: 302 }}>Address</span><span>Reason</span></div>
-        {r.audience.removed.map(x => { const c = CONTACTS[x.id]; return (
-          <div className="rv-tr" key={x.id}><span className="rv-td" style={{ width: 184 }}>{c.name}</span><span className="rv-td" style={{ width: 302 }}>{c.address}</span><span className="rv-td">Unsubscribed at {x.at}</span></div>
-        ) })}
+        <DataTable label="Removed recipients" stackOnNarrow rows={r.audience.removed} columns={[
+          { key: 'name', label: 'Name', width: 184, render: x => CONTACTS[x.id].name },
+          { key: 'address', label: 'Address', width: 302, render: x => CONTACTS[x.id].address },
+          { key: 'reason', label: 'Reason', render: x => 'Unsubscribed at ' + x.at },
+        ]} />
       </div>
       <Foot plain style={{ marginTop: 22 }}>
         <span className="msg" style={{ fontWeight: 400 }}>{r.audience.previous} → {s.included} eligible. Lan must review the new list.</span>
@@ -432,15 +433,15 @@ export function Recipients({ r }) {
         <label className="rv-search"><Icon name="search16" /><Input bare value={q} onChange={e => setQ(e.target.value)} placeholder="Find a recipient" aria-label="Find a recipient" /></label>
       </div>
       <div className="rv-table" style={{ marginTop: 28 }} role="tabpanel" id="delivery-results" aria-labelledby={`delivery-results-${tab}`}>
-        <div className="rv-th"><span style={{ width: 208 }}>Name</span><span style={{ width: 310 }}>Address</span><span>Delivery</span></div>
-        {shown.map(c => (
-          <div className="rv-tr" key={c.id}><span className="rv-td" style={{ width: 208 }}>{c.name}</span><span className="rv-td" style={{ width: 310 }}>{c.address}</span><span className="rv-td">{status(c)}</span></div>
-        ))}
-        {!shown.length && <div className="rv-tr" style={{ color: 'var(--muted)' }}>No recipients match</div>}
+        <DataTable label="Recipients" stackOnNarrow rows={shown} empty="No recipients match" columns={[
+          { key: 'name', label: 'Name', width: 208 },
+          { key: 'address', label: 'Address', width: 310 },
+          { key: 'delivery', label: 'Delivery', render: status },
+        ]} />
       </div>
       <div className="rv-line" style={{ marginTop: 13, padding: '0 0 0 16px' }}>
         <span style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted)' }}>{rows.length ? `${start + 1}–${Math.min(rows.length, start + size)} of ${rows.length}` : '0 of 0'}</span>
-        <span style={{ display: 'flex', gap: 8 }}>
+        <span style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           {page > 0 && <Button onClick={() => setPage(p => p - 1)}>Previous page</Button>}
           {start + size < rows.length && <Button onClick={() => setPage(p => p + 1)}>Next page</Button>}
         </span>
@@ -548,8 +549,10 @@ export function Partial({ r }) {
       <div className="rv-h2">Failed recipients</div>
       <div style={{ marginTop: 7, fontSize: 13, color: 'var(--muted)', fontWeight: 400 }}>Gmail temporarily rejected these messages. We skipped {s.unsub} unsubscribed contacts.</div>
       <div className="rv-table" style={{ marginTop: 20 }}>
-        <div className="rv-th"><span style={{ width: 374 }}>Address</span><span>Response</span></div>
-        {shown.map(c => <div className="rv-tr" key={c.id}><span className="rv-td" style={{ width: 374 }}>{c.address}</span><span className="rv-td">{c.failReason}</span></div>)}
+        <DataTable label="Failed deliveries" stackOnNarrow rows={shown} columns={[
+          { key: 'address', label: 'Address', width: 374 },
+          { key: 'failReason', label: 'Response' },
+        ]} />
       </div>
       <div className="rv-line" style={{ marginTop: 10, padding: '0 0 0 16px' }}>
         <span style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted)' }}>{all ? `All ${list.length} failed recipients` : `${shown.length} of ${list.length} failed recipients`}</span>
@@ -648,7 +651,7 @@ export function NeedsInput({ r }) {
       <Title>Choose a recipient</Title>
       <Sub big light>The invoice and Mai’s reply list different addresses.</Sub>
       <Gap h={34} />
-      <div className="rv-two" style={{ gap: 0, gridTemplateColumns: '365px 1fr' }}>
+      <div className="rv-two split">
         <div className="rv-fact" style={{ height: 'auto', alignItems: 'flex-start' }}>
           <Icon name="docRow" /><span><b style={{ display: 'block', fontSize: 13, color: 'var(--heading)', fontWeight: 500 }}>{i.invoice.file}</b><span style={{ fontSize: 12, display: 'block', marginTop: 5 }}>{i.invoice.client}, {i.invoice.due}</span></span>
         </div>
@@ -673,7 +676,7 @@ export function NeedsInput({ r }) {
         ))}
       </div>
       <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 16 }}>You’ll confirm the address before sending.</div>
-      <div style={{ display: 'flex', gap: 8, marginTop: 16, alignItems: 'center' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16, alignItems: 'center' }}>
         <Button onClick={() => openDialog(close => <AddressDialog close={close} r={r} />)}>Enter another address</Button>
         <Button kind="ghost" onClick={() => { M.cancelDraft(r.id); openInfo('Draft canceled', 'The invoice is unchanged and no email was sent.'); back() }}>Cancel draft</Button>
       </div>
@@ -691,7 +694,7 @@ export function SingleDraft({ r, title, sub }) {
       <Sub light loose>{sub}</Sub>
       <Gap h={22} />
       <MailCard r={r} />
-      <div className="rv-two" style={{ marginTop: 20, gap: 0, gridTemplateColumns: '365px 1fr' }}>
+      <div className="rv-two split" style={{ marginTop: 20 }}>
         {r.attachment && <div className="rv-fact" style={{ height: 'auto', alignItems: 'flex-start', paddingLeft: 2 }}>
           <Icon name="docRow" /><span><b style={{ display: 'block', fontSize: 13, color: 'var(--heading)', fontWeight: 500 }}>{r.attachment.file}</b><span style={{ fontSize: 12, display: 'block', marginTop: 5 }}>{r.attachment.note}</span></span>
         </div>}

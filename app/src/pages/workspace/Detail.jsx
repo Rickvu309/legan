@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
-import { copyWithToast, PRIORITIES, HealthBadge, Textarea, Input, Avatar, AvatarStack, Button, EmptyState, Icon, IconButton, PropertyList, PropertyRow, ProgressRing, ResourceLink, SegmentedControl, StatusIcon, Tabs, Menu, toast, usePopover, Panel, Crumbs } from '../../design-system'
+import { copyWithToast, PRIORITIES, HealthBadge, Textarea, Input, Avatar, AvatarStack, Button, EmptyState, Icon, IconButton, PropertyList, PropertyRow, ProgressRing, ResourceLink, SegmentedControl, IssueRow, Tabs, Menu, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { patch, update, uid, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
+import { AgentButton } from '../../shell/AgentButton.jsx'
 import { HEALTH, Health, INITIATIVE_STATUS, PRIORITY_ICON, PRIORITY_LABEL, PROJECT_STATUS, DateButton, InfoButton, PickButton, Ring, TODAY_SHORT, dayOf, dv, longDate, pctOf, personItems } from './common.jsx'
 import { UpdatesTab, addActivity } from './Updates.jsx'
 import { sumCounts } from './Initiatives.jsx'
@@ -357,7 +358,13 @@ function ProjectBody({ p, tab }) {
   const initiatives = useStore(s => s.initiatives)
   const labels = useStore(s => s.labels)
   const meId = useStore(s => s.session.me)
-  const [inspector, setInspector] = useState(true)
+  const agentOpen = useStore(s => !!s.agentPanel)
+  const [showDetails, setShowDetails] = useState(true)
+  const inspector = showDetails && !agentOpen
+  const toggleDetails = () => {
+    if (agentOpen) actions.askLegan?.()
+    setShowDetails(!inspector)
+  }
   const [addingMs, setAddingMs] = useState(false)
   const [resOpen, setResOpen] = useState(true)
   const addRes = usePopover()
@@ -422,15 +429,16 @@ function ProjectBody({ p, tab }) {
   const toolbar = (
     <>
       <Tabs tabs={tabs} value={tab} onChange={go} />
-      <div className="spacer" />
-      <InfoButton icon="insights" label="Insights" title="Insights" rows={[['Scope', c.done + c.active + c.todo], ['Started', c.done + c.active], ['Completed', c.done], ['Milestones', (p.milestones || []).length]]} />
-      {tab === 'overview' && <IconButton icon="details" kind="secondary" label={inspector ? 'Hide details' : 'Show details'} pressed={inspector} onClick={() => setInspector(v => !v)} />}
-      <Button kind="secondary" className="ws-agent" icon="agent" onClick={() => actions.askLegan?.(`Summarize the ${p.name} project`, { type: 'project', id: p.id })}>Agent</Button>
+      <div className="panel-tool-group">
+        <InfoButton icon="insights" label="Insights" title="Insights" rows={[['Scope', c.done + c.active + c.todo], ['Started', c.done + c.active], ['Completed', c.done], ['Milestones', (p.milestones || []).length]]} />
+        {tab === 'overview' && <IconButton icon="details" kind="secondary" label={inspector ? 'Hide details' : 'Show details'} pressed={inspector} onClick={toggleDetails} />}
+        <AgentButton className="ws-agent" onOpen={() => actions.askLegan?.(`Summarize the ${p.name} project`, { type: 'project', id: p.id })} />
+      </div>
     </>
   )
 
   return (
-    <Panel className="ws-detail-panel" title={title} actions={actionsRight} toolbar={toolbar}>
+    <Panel className="ws-detail-panel" data-drawer={agentOpen || undefined} title={title} actions={actionsRight} toolbar={toolbar}>
       {tab === 'activity' ? (
         <div className="ws-pact">
           <UpdatesTab key={p.id} kind="project" target={p.id} record={p} />
@@ -439,10 +447,8 @@ function ProjectBody({ p, tab }) {
       ) : tab === 'issues' ? (
         <div className="ws-issues">
           {linked.map(i => (
-            <a key={i.id} className="ws-issrow" href={'#/issue/' + i.id}>
-              <StatusIcon status={i.status} /><span className="wx-id">{i.id}</span><span className="wx-t">{i.title}</span>
-              <Avatar id={i.assignee} size={18} /><span className="wx-d">{i.due}</span>
-            </a>
+            <IssueRow key={i.id} id={i.id} title={i.title} status={i.status} assignee={i.assignee}
+              due={i.due} href={'#/issue/' + i.id} onOpen={() => navigate('/issue/' + i.id)} />
           ))}
           {!linked.length && (
             <EmptyState illustration="issues" variant="feature" title="No issues yet" text="Issues linked to this project appear here.">

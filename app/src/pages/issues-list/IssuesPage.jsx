@@ -3,6 +3,7 @@ import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, C
 import { navigate } from '../../lib/router.js'
 import { useStore, update } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
+import { AgentButton } from '../../shell/AgentButton.jsx'
 import './icons.js'
 import './issues-list.css'
 import {
@@ -374,7 +375,7 @@ export function IssuesPage({ mode, params, query }) {
       <IconButton ref={displayBtn} icon="display" label="Display options" kind="secondary" pressed={pop === 'display'} onClick={() => setPop(p => p === 'display' ? null : 'display')} />
       <IconButton icon="insights" label="Insights" kind="secondary" pressed={panel === 'insights'} onClick={() => setPanel(p => p === 'insights' ? null : 'insights')} />
       <IconButton icon="details" label="Details" kind="secondary" pressed={panel === 'details'} onClick={() => setPanel(p => p === 'details' ? null : 'details')} />
-      {mode === 'team' && <Button icon="agent" className="il-agent" onClick={() => actions.askLegan?.('', { team: teamId })}>Agent</Button>}
+      {mode === 'team' && <AgentButton className="il-agent" onOpen={() => actions.askLegan?.('', { team: teamId })} />}
     </>
   )
 
@@ -405,7 +406,7 @@ export function IssuesPage({ mode, params, query }) {
 
   return (
     <Collection title={title} label="Issues" tabs={tabs} value={tab} onChange={t => go({ tab: t })} tools={tools}
-      actions={<Button kind="ghost" icon="plus" onClick={() => newIssue()}>New issue</Button>}
+      create={{ label: 'New issue', onClick: () => newIssue() }}
       filters={filterStrip} footer={selection} inspector={inspector} contained={board}
       onMouseLeave={() => { hoverRef.current = null }}>
       {body}

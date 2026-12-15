@@ -126,7 +126,7 @@ export function Automations() {
   )
 
   return (
-    <Collection title="Automations" tabs={tabs} value={tab} onChange={setTab} search={search} actions={<Button kind="ghost" icon="plus" onClick={newAuto}>New automation</Button>} tools={tools}>
+    <Collection title="Automations" tabs={tabs} value={tab} onChange={setTab} search={search} create={{ label: 'New automation', onClick: newAuto }} tools={tools}>
       <div className="oauto">
         <div className="oauto-explore">
           <span className="h">Explore templates</span>

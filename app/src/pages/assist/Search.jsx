@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Collection, Kbd, Input, Button, EmptyState, Icon, IconButton, StatusIcon, Menu, usePopover } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
@@ -39,6 +39,7 @@ export function Search({ query }) {
   const state = useStore(s => s)
   const view = state.searchView
   const recents = state.recents
+  const resultsId = useId()
   const input = useRef(null)
   const list = useRef(null)
   const [active, setActive] = useState(0)
@@ -48,6 +49,7 @@ export function Search({ query }) {
   const hits = useMemo(() => searchAll(state, q, { type, team: view.team, done: view.done }), [state.issues, state.projects, state.initiatives, state.documents, state.people, state.teams, q, type, view])
   const groups = useMemo(() => view.grouped ? group(hits) : [{ type: 'flat', label: null, items: hits }], [hits, view.grouped])
   const flat = useMemo(() => groups.flatMap(g => g.items), [groups])
+  const expanded = !!q && flat.length > 0
   const noun = TYPES.find(t => t.id === type).noun
 
   useEffect(() => { setActive(0) }, [q, type, view])
@@ -57,12 +59,13 @@ export function Search({ query }) {
   const set = (nq, nt = type) => navigate(urlFor(nq, nt), { replace: true })
   const remember = term => { const t = term.trim(); if (t) update(s => ({ recents: [t, ...s.recents.filter(x => x !== t)].slice(0, 6) })) }
   const open = item => { if (!item) return; remember(q); navigate(item.to) }
-  const close = () => { if (q) { set('') ; input.current?.focus() } else navigate('/issues') }
+  const close = () => { if (q) { set(''); input.current?.focus() } else navigate('/issues') }
 
   const onKey = e => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(flat.length - 1, a + 1)) }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(0, a - 1)) }
-    else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); flat.length ? open(flat[active]) : remember(q) }
+    if (e.nativeEvent.isComposing) return
+    if (expanded && e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(flat.length - 1, a + 1)) }
+    else if (expanded && e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(0, a - 1)) }
+    else if (e.key === 'Enter') { e.preventDefault(); expanded ? open(flat[active]) : remember(q) }
     else if (e.key === 'Escape') { e.preventDefault(); close() }
   }
 
@@ -72,8 +75,10 @@ export function Search({ query }) {
     <Collection className="as-search" label="Search in" tabs={TYPES} value={type} onChange={id => set(q, id)}
       resultsRef={list} title={<>
         <Icon name="asSearch12" />
-        <Input bare ref={input} value={q} placeholder="Search issues, projects, and documents…" aria-label="Search" onChange={e => set(e.target.value)} onKeyDown={onKey} />
-        {q && <button className="as-esc" aria-label="Clear search" onClick={close}>⎋</button>}
+        <Input bare ref={input} value={q} placeholder="Search issues, projects, and documents…" aria-label="Search"
+          role="combobox" aria-expanded={expanded} aria-autocomplete="list" aria-controls={expanded ? resultsId : undefined}
+          aria-activedescendant={expanded && flat[active] ? resultsId + '-' + active : undefined} onChange={e => set(e.target.value)} onKeyDown={onKey} />
+        {q && <IconButton size="sm" label="Clear search" onClick={close}><Kbd>⎋</Kbd></IconButton>}
       </>}
       tools={<>
         {q && flat.length > 0 && <span className="as-count">{flat.length} {flat.length === 1 ? 'result' : 'results'}</span>}
@@ -82,8 +87,8 @@ export function Search({ query }) {
       </>}
       footer={q && (
         <footer className="as-s-foot">
-          {flat.length > 0 && <><Kbd>↑</Kbd><Kbd>↓</Kbd><span>to move</span><Kbd>↵</Kbd><span>to open</span></>}
-          <Kbd>⎋</Kbd><span>to close</span>
+          {flat.length > 0 && <><Kbd>↑</Kbd><Kbd>↓</Kbd><span>Move</span><Kbd>↵</Kbd><span>Open</span></>}
+          <Kbd>⎋</Kbd><span>Clear</span>
         </footer>
       )}>
       {filterMenu.open && (
@@ -98,7 +103,7 @@ export function Search({ query }) {
             { id: 'done', label: 'Show completed issues', checked: view.done, keepOpen: true, onSelect: () => update({ searchView: { ...view, done: !view.done } }) }]} />
       )}
 
-      <div className="as-s-body">
+      <div className="as-s-body" id={resultsId} role={expanded ? 'listbox' : undefined} aria-label={expanded ? 'Search results' : undefined}>
         {!q && (
           <EmptyState illustration={<SearchArt />} title="Search" text="Find issues, projects, initiatives, documents, and reviews"
             after={recents.length > 0 && (
@@ -114,14 +119,14 @@ export function Search({ query }) {
             <Button kind={type === 'all' ? 'primary' : 'secondary'} onClick={close}>Clear search</Button>
           </EmptyState>
         )}
-        {q && groups.map(g => (
-          <section key={g.type}>
-            {g.label && <h3 className="as-s-group">{g.label}</h3>}
+        {expanded && groups.map(g => (
+          <section key={g.type} role="group" aria-label={g.label || 'Results'}>
+            {g.label && <h3 className="as-s-group" aria-hidden="true">{g.label}</h3>}
             {g.items.map(item => {
               const i = ++n
               const sel = i === active
               return (
-                <div key={item.type + item.id} className={'as-s-row' + (sel ? ' active' : '')} role="option" aria-selected={sel} onMouseMove={() => active !== i && setActive(i)} onClick={() => open(item)}>
+                <div key={item.type + item.id} id={resultsId + '-' + i} className={'as-s-row' + (sel ? ' active' : '')} role="option" aria-selected={sel} onMouseMove={() => active !== i && setActive(i)} onClick={() => open(item)}>
                   <span className="as-s-lead">
                     <span className="as-s-icon">{item.type === 'issues' ? <StatusIcon status={item.status} /> : <Icon name={ICON[item.type]} />}</span>
                     {item.code && <span className="as-s-id">{item.code}</span>}

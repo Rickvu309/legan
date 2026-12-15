@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   copyWithToast, Input,
   Avatar, Badge, Button, Composer, DiffView, EmptyState, Icon, IconButton, LeganLogo, Menu, Panel, PriorityIcon, ResourceLink,
@@ -163,18 +163,20 @@ function IssueWidget({ issue, link }) {
   const people = useStore(s => s.people)
   const assignee = people.find(p => p.id === issue.assignee)
   return (
-    <a className="as-widget" href={'#/issue/' + issue.id} aria-label={'Open ' + issue.id}>
-      <div className="as-widget-id">{issue.id}</div>
-      <div className="as-widget-title">{issue.title}</div>
+    <div className="as-widget">
+      <a className="as-widget-link" href={'#/issue/' + issue.id}>
+        <div className="as-widget-id">{issue.id}</div>
+        <div className="as-widget-title">{issue.title}</div>
+      </a>
       <div className="as-widget-foot">
         <span><StatusIcon status={issue.status} />{statusLabel(issue.status)}</span>
         <span><PriorityIcon priority={issue.priority} />{issue.priority === 'none' ? 'No priority' : priorityLabel(issue.priority)}</span>
         {assignee && <span><Avatar person={assignee} size={16} />{assignee.name}</span>}
-        <button type="button" className="as-widget-act" onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(link) }}>
+        <a className="as-widget-act" href={'#' + link}>
           <Icon name="asAction" />{issue.drafts?.length ? 'Review' : 'Open'}
-        </button>
+        </a>
       </div>
-    </a>
+    </div>
   )
 }
 
@@ -245,7 +247,7 @@ function diffFor(name, issue) {
   }]
 }
 
-function Artifact({ run, issue, doc, onClose }) {
+function Artifact({ run, issue, doc, compact, onClose }) {
   const people = useStore(s => s.people)
   const [tab, setTab] = useState('overview')
   const draft = issue?.drafts?.[0]
@@ -265,7 +267,7 @@ function Artifact({ run, issue, doc, onClose }) {
           <IconButton icon="asOpenOut" size="sm" label="Open review" onClick={() => navigate(link)} />
         </span>
         <span className="spacer" />
-        <IconButton icon="close" label="Collapse artifact sidebar" onClick={onClose} />
+        <IconButton autoFocus={compact} icon="close" label="Collapse artifact sidebar" onClick={onClose} />
       </div>
       <div className="as-art-tabs">
         <Tabs value={tab} onChange={setTab} tabs={[
@@ -334,7 +336,23 @@ function Session({ run }) {
   const issue = useStore(s => s.issues.find(i => i.id === run.issue))
   const doc = useStore(s => s.documents.find(d => d.id === run.doc))
   const isChat = run.kind === 'chat'
-  const [artifact, setArtifact] = useState(!isChat)
+  const session = useRef(null)
+  const toggle = useRef(null)
+  const [compact, setCompact] = useState(false)
+  const [requested, setRequested] = useState(null)
+  const artifact = !isChat && (requested ?? !compact)
+  useLayoutEffect(() => {
+    const measure = () => setCompact(session.current.clientWidth < 804)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(session.current)
+    return () => observer.disconnect()
+  }, [])
+  const closeArtifact = () => {
+    setRequested(false)
+    requestAnimationFrame(() => toggle.current?.focus())
+  }
+  useHotkey('escape', closeArtifact, { enabled: compact && artifact })
   const [text, setText] = useState('')
   const input = useRef(null)
   const more = usePopover()
@@ -376,9 +394,9 @@ function Session({ run }) {
     </span>
   )
   return (
-    <>
-      <Panel className={'as-sess' + (artifact ? ' split' : '')} title={title}
-        actions={!isChat && <IconButton icon="asSideRight" label={artifact ? 'Collapse artifact sidebar' : 'Expand artifact sidebar'} pressed={artifact} onClick={() => setArtifact(a => !a)} />}
+    <div ref={session} className="as-session">
+      <Panel hidden={compact && artifact} className={'as-sess' + (artifact ? ' split' : '')} title={title}
+        actions={!isChat && <IconButton ref={toggle} icon="asSideRight" label={artifact ? 'Collapse artifact sidebar' : 'Expand artifact sidebar'} aria-expanded={artifact} onClick={() => setRequested(!artifact)} />}
         bodyClassName="as-sess-body">
         {more.open && (
           <Menu anchor={more.anchor} onClose={more.close} width={233}
@@ -407,8 +425,8 @@ function Session({ run }) {
           <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send} onStop={stop} busy={busy} />
         </div>
       </Panel>
-      {!isChat && artifact && <Artifact run={run} issue={issue} doc={doc} onClose={() => setArtifact(false)} />}
-    </>
+      {artifact && <Artifact run={run} issue={issue} doc={doc} compact={compact} onClose={closeArtifact} />}
+    </div>
   )
 }
 

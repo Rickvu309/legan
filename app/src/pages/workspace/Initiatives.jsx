@@ -92,7 +92,7 @@ export function Initiatives() {
     id, label, checked: sort.key === id, keepOpen: true, onSelect: () => setSort(s => ({ key: id, dir: s.key === id && id !== 'manual' ? (s.dir === 'asc' ? 'desc' : 'asc') : 'asc' })),
   }))
 
-  const head = <Button kind="ghost" icon="plus" onClick={openNewInitiative}>New initiative</Button>
+  const create = { label: 'New initiative', onClick: openNewInitiative }
   const tabs = [{ id: 'active', label: 'Active' }, { id: 'planned', label: 'Planned' }, { id: 'all', label: 'All initiatives' }]
   const empty = !initiatives.length
   const tools = (
@@ -104,7 +104,7 @@ export function Initiatives() {
 
   if (empty) {
     return (
-      <Collection title="Initiatives" actions={head} tabs={tabs} value={tab} onChange={setTab} tools={tools}>
+      <Collection title="Initiatives" create={create} tabs={tabs} value={tab} onChange={setTab} tools={tools}>
         <EmptyState illustration="initiatives" variant="feature" title="Initiatives"
           text="Initiatives are larger, strategic efforts that set the direction of your firm. They are made of all projects that align with the goals of the initiative and let you follow their progress at scale.">
           <Button kind="primary" onClick={openNewInitiative}>Create new initiative<EmptyChord keys={['N', 'I']} /></Button>
@@ -126,7 +126,7 @@ export function Initiatives() {
   )
 
   return (
-    <Collection title="Initiatives" actions={head} tabs={tabs} value={tab} onChange={setTab} tools={tools}>
+    <Collection title="Initiatives" create={create} tabs={tabs} value={tab} onChange={setTab} tools={tools}>
       <div className="ws-table wx-ini" role="table" aria-label="Initiatives">
         {cols}
         {list.map(i => {
@@ -148,7 +148,7 @@ export function Initiatives() {
                 </span>
                 <span role="cell"><HealthBadge health={healthId(i.health)} /></span>
                 <span role="cell" className="wx-ow"><Avatar id={i.owner} size={18} /></span>
-                <span role="cell" className="wx-n">{i.ps.length}</span>
+                <span role="cell" className="wx-n">{i.ps.length}<span className="wx-count-label">{i.ps.length === 1 ? ' project' : ' projects'}</span></span>
                 <span role="cell" className={'wx-m' + (i.target ? '' : ' wx-none')}>{i.target || 'No date'}</span>
                 <span role="cell" className="wx-m wx-pr"><ProgressRing value={i.pct} tone="pending" /></span>
               </div>

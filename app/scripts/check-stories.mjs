@@ -144,6 +144,34 @@ async function checkNarrowPreview(id, inventory) {
   for (const el of document.querySelectorAll('.diffv.open, .diffv.open .diffv-body, .reference-variant > div')) {
     if (el.scrollWidth > el.clientWidth + 1) return 'Clipped content in ' + (el.className || el.parentElement.className)
   }
+  if (id.startsWith('pages-')) {
+    // A clipped panel can still leave document.scrollWidth exactly equal to innerWidth.
+    for (const region of document.querySelectorAll('.panel, .panel-body, .collection-results, .dtable.stackable, .setlist-card, .ap, .ap-body, .ap-head')) {
+      if (region.clientWidth && region.scrollWidth > region.clientWidth + 1) {
+        return 'Horizontal overflow in ' + region.className + ' at ' + innerWidth + 'px'
+      }
+    }
+    for (const bar of document.querySelectorAll('.panel-head, .panel-tools, .composer-foot, .ap-head')) {
+      const bounds = bar.getBoundingClientRect()
+      const controls = bar.querySelectorAll('button, a[href], input, [role=tab]')
+      for (const control of controls) {
+        const rect = control.getBoundingClientRect()
+        if (!rect.width || !rect.height) continue
+        const name = control.ariaLabel || control.textContent || control.className
+        if (rect.left < bounds.left - 1 || rect.right > bounds.right + 1) return 'Clipped control: ' + name
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+        if (hit && bar.contains(hit) && !control.contains(hit) && hit.closest('button, a[href], input, [role=tab]')) {
+          return 'Covered control: ' + name
+        }
+      }
+    }
+    const link = document.querySelector('.ap-open')
+    if (link) {
+      const range = document.createRange()
+      range.selectNodeContents(link.firstChild)
+      if (range.getClientRects().length !== 1) return 'Agent drawer action wrapped'
+    }
+  }
   if (id === 'foundations-layout--spacing') {
     const samples = [...document.querySelectorAll('.spec-bar')]
     if (!samples.length || samples.some(bar => bar.getBoundingClientRect().width !== parseFloat(bar.nextElementSibling.textContent))) {
@@ -392,7 +420,7 @@ try {
       await writeFile(capture, png)
       console.log(`Captured ${width}×${height} PNG at ${viewport.width}×${viewport.height} CSS pixels, ${scale}× density: ${resolve(capture)}`)
     }
-    if (narrow && !title.startsWith('Pages/') && !r.error && !r.play && !r.timeout) {
+    if (narrow && !r.error && !r.play && !r.timeout) {
       const metrics = { ...viewport, deviceScaleFactor: scale, mobile: false }
       await cdp.send('Emulation.setDeviceMetricsOverride', { ...metrics, width: 320 })
       try {

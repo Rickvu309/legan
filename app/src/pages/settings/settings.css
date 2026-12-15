@@ -163,10 +163,15 @@ button.s-conn:hover, a.s-conn:hover { background: var(--hover-raised); }
 .s-step .a { font-size: 13px; line-height: 16px; font-weight: 500; color: var(--heading); }
 .s-step .b { font-size: 12px; line-height: 15px; font-weight: 500; color: var(--muted); margin-top: 3px; }
 .s-step .bar { margin-left: auto; margin-top: 4px; }
+@container settings (max-width: 540px) {
+  .s-step { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--space-1) var(--space-3); padding-bottom: var(--space-4); overflow-wrap: anywhere; }
+  .s-step .bar { grid-column: 2; width: 100%; }
+  .s-step .s-bar { max-width: 100%; }
+}
 .s-step.last { min-height: 0; }
 .s-step.link { cursor: pointer; }
 .s-step.link:hover .a { text-decoration: underline; text-underline-offset: 3px; }
-.s-stepfoot { display: flex; align-items: center; gap: 16px; margin: 0 0 0; padding: 12px 0 16px; border-top: .5px solid var(--separator); font-size: 13px; font-weight: 500; color: var(--muted); }
+.s-stepfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 0 0 0; padding: 12px 0 16px; border-top: .5px solid var(--separator); font-size: 13px; font-weight: 500; color: var(--muted); }
 .s-mapgrid { display: grid; grid-template-columns: 195px 254px 1fr; align-items: center; }
 .s-maphead { height: 34px; padding: 0 15px; border-radius: 8px; background: var(--shell); font-size: 12px; font-weight: 500; color: var(--muted); margin-top: 33px; }
 .s-maprow { height: 58px; padding: 0 15px; border-bottom: .5px solid var(--separator); font-size: 13px; font-weight: 500; color: var(--heading); }
@@ -183,7 +188,12 @@ button.s-conn:hover, a.s-conn:hover { background: var(--hover-raised); }
 .s-rrow .n { color: var(--heading); }
 
 /* Billing, plan */
-.s-invoice { display: grid; grid-template-columns: 234px 150px 1fr auto; align-items: center; min-height: 65px; padding: 0 16px; }
+.s-invoice { display: grid; grid-template-columns: minmax(0, 1.56fr) minmax(0, 1fr) minmax(0, 1.14fr) auto; align-items: center; min-height: 65px; padding: 0 16px; }
+@container settings (max-width: 440px) {
+  .s-invoice { grid-template-columns: 1fr auto auto; gap: var(--space-1) var(--space-2); padding-block: var(--space-2); }
+  .s-invoice .amt { grid-area: 2 / 1; }
+  .s-invoice :is(.paid, .btn) { grid-row: 1 / span 2; }
+}
 .s-invoice .paid { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; font-weight: 500; }
 .s-invoice .amt { color: var(--muted); font-size: 13px; font-weight: 500; }
 .s-invoice .dt { font-size: 13px; font-weight: 500; color: var(--heading); }

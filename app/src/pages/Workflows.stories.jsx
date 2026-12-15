@@ -204,3 +204,44 @@ export const ManageLabelGroup = {
     await waitFor(() => expect(c.getByRole('button', { name: 'Audience' })).toHaveFocus())
   },
 }
+
+async function planIssue(canvasElement) {
+  const c = within(canvasElement)
+  await userEvent.click(await c.findByRole('button', { name: 'More agent runs' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Plan the steps' }))
+  const drawer = within(await c.findByRole('complementary', { name: 'Legan agent' }))
+  await expect(await drawer.findByRole('button', { name: /Plan the steps for MKT-1/ })).toBeVisible()
+  await expect(drawer.getByRole('textbox', { name: 'Ask Legan' })).toHaveFocus()
+  const link = drawer.getByRole('link', { name: 'Open in Work' })
+  const text = canvasElement.ownerDocument.createRange()
+  text.selectNodeContents(link.firstChild)
+  await expect(text.getClientRects()).toHaveLength(1)
+  return drawer
+}
+
+export const PlanIssue = {
+  ...page('/issue/MKT-1'),
+  play: async ({ canvasElement }) => {
+    const drawer = await planIssue(canvasElement)
+    await userEvent.click(drawer.getByRole('button', { name: /Plan the steps for MKT-1/ }))
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'New chat' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await expect(drawer.getByRole('button', { name: 'Chat options' })).toBeVisible()
+  },
+}
+
+export const OpenChatInWork = {
+  ...page('/issue/MKT-1'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const drawer = await planIssue(canvasElement)
+    const link = drawer.getByRole('link', { name: 'Open in Work' })
+    const target = link.hash
+    await userEvent.click(link)
+    await expect(await c.findByRole('textbox', { name: 'Reply' })).toBeVisible()
+    await expect(canvasElement.ownerDocument.location.hash).toBe(target)
+    await expect(c.queryByRole('complementary', { name: 'Legan agent' })).toBeNull()
+    await waitFor(() => expect(c.getByRole('button', { name: /^Worked for / })).toBeVisible())
+    await expect(c.getAllByRole('button', { name: 'Copy message' })).toHaveLength(2)
+  },
+}

@@ -1,3 +1,4 @@
+import { useHotkey } from '../../design-system'
 import './icons.js'
 import './org.css'
 import { actions } from '../../shell/actions.js'
@@ -14,18 +15,11 @@ actions.moreMenu = moreMenu
 actions.shortcuts = showShortcuts
 actions.NotFound = NotFound
 
-// "?" opens the shortcuts dialog; "g m" goes to My issues.
-let lastG = 0
-if (window.__orgKeys) removeEventListener('keydown', window.__orgKeys)
-window.__orgKeys = e => {
-  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
-  if (e.target.closest?.('input,textarea,select,[contenteditable=true]')) return
-  if (e.key === '?') { if (!document.querySelector('.scrim')) { e.preventDefault(); showShortcuts() } return }
-  const k = e.key.toLowerCase()
-  if (k === 'm' && Date.now() - lastG < 1200 && !document.querySelector('.scrim, .popover')) { e.preventDefault(); lastG = 0; navigate('/issues'); return }
-  lastG = k === 'g' ? Date.now() : 0
+export function Host() {
+  useHotkey('?', showShortcuts)
+  useHotkey('g m', () => navigate('/issues'))
+  return null
 }
-addEventListener('keydown', window.__orgKeys)
 
 const r = (path, Component) => ({ path, area: 'home', layout: 'home', Component })
 

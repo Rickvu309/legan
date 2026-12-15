@@ -23,6 +23,7 @@ export default {
   },
   parameters: { layout: 'fullscreen', docs: { description: { component: 'A Panel with linked Tabs and a scrolling results area. Pass rows, cards, a table or an EmptyState as children. Only the page knows which data to fetch.' } } },
   argTypes: {
+    create: { control: false, description: 'Header action with a label and onClick. Collapses to a plus button in a narrow panel.', table: { type: { summary: '{ label: string, onClick: () => void }' } } },
     value: { control: 'select', options: ['assigned', 'created'], description: 'Selected tab id.' },
     onChange: { description: 'Receives the next tab id.' },
     loading: { description: 'Preserve the toolbar while showing placeholder rows.' },

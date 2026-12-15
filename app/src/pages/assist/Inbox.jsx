@@ -132,12 +132,11 @@ export function Inbox({ params }) {
 
       {selected ? (
         <div className="in-issue">
-          <IssuePage params={{ id: selected.issue }} />
-          <div className="in-tools">
+          <IssuePage params={{ id: selected.issue }} actions={<div className="in-tools">
             <IconButton icon="bell" label={subscribed ? 'Unsubscribe' : 'Subscribe'} pressed={subscribed} onClick={toggleSub} />
             <IconButton ref={snoozeMenu.ref} icon="clock" label="Snooze" keys="H" pressed={snoozeMenu.open} onClick={snoozeMenu.toggle} />
             <IconButton icon={selected.read ? 'asArchive' : 'check'} label={selected.read ? 'Mark as done' : 'Mark as read'} keys={selected.read ? 'E' : 'U'} onClick={() => (selected.read ? archive() : toggleRead())} />
-          </div>
+          </div>} />
           {snoozeMenu.open && (
             <Menu anchor={snoozeMenu.anchor} onClose={snoozeMenu.close} align="end" width={184}
               items={SNOOZES.map(s => ({ id: s, label: s, icon: 'clock', onSelect: () => snooze(s) }))} />

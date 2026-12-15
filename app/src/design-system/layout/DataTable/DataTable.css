@@ -43,8 +43,8 @@
 }
 
 /* Keep sort controls and each value's heading when a full row no longer fits. */
-.dtable.stackable { container: data-table / inline-size; }
-@container data-table (max-width: 600px) {
+.dtable.stackable { container: data-table / inline-size; --table-label-width: clamp(78px, 30%, 108px); }
+@container data-table (max-width: 680px) {
   .stackable .dtable-table { display: block; min-width: 0; }
   .stackable :is(thead, tbody, tr) { display: block; }
   .stackable colgroup { display: none; }
@@ -64,8 +64,9 @@
     padding: var(--space-0-5) var(--space-2); height: auto; border-radius: 0; background: transparent;
     white-space: normal; overflow-wrap: anywhere; text-align: left; color: var(--body); font-size: var(--text-xs);
   }
-  .stackable .dtable-table .dtable-row .dtable-td:first-child { padding-left: var(--space-2); padding-right: var(--space-9); font-size: var(--text-sm); margin-bottom: var(--space-1); }
-  .stackable .dtable-td:not(:first-child)::before { content: attr(data-label) / ""; color: var(--caption); flex: 0 0 30%; }
+  .stackable .dtable-table .dtable-row .dtable-td:first-child { padding-left: var(--space-2); font-size: var(--text-sm); margin-bottom: var(--space-1); }
+  .stackable .dtable-table .dtable-row .dtable-td:first-child:has(.dtable-more) { padding-right: var(--space-9); }
+  .stackable .dtable-td:not(:first-child)::before { content: attr(data-label) / ""; color: var(--caption); flex: 0 0 var(--table-label-width); }
   .stackable .dtable-table .dtable-row .dtable-td:empty { display: none; }
   .stackable .dtable-td .dtable-more { display: inline-flex; opacity: 1; top: var(--space-1-5); translate: none; }
 }

@@ -13,6 +13,8 @@ function dayOf(s) {
   return (m[1] === 'Dec' ? base - 365 : base) + Number(m[2])
 }
 
+const viewsPath = kind => kind === 'projects' ? '/views?tab=projects' : '/views'
+
 function normalize(v, src) {
   const raw = Array.isArray(v.filters) ? v.filters : v.filters ? Object.values(v.filters) : []
   return {
@@ -89,6 +91,7 @@ const viewColumns = [
 ]
 
 function NewView({ close, kind }) {
+  const me = useMe()
   const teams = useStore(s => s.teams)
   const [name, setName] = useState('')
   const [type, setType] = useState(kind)
@@ -98,8 +101,9 @@ function NewView({ close, kind }) {
   const create = () => {
     if (!name.trim()) return
     const id = uid('view')
-    insert('savedViews', { id, kind: type, name: name.trim(), filters, owner: 'mv', shared, updated: 'Jan 13', favorite: false }, true)
+    insert('savedViews', { id, kind: type, name: name.trim(), filters: type === 'issues' ? filters : [], owner: me.id, shared, updated: 'Jan 13', favorite: false }, true)
     close()
+    if (type !== kind) navigate(viewsPath(type))
     toast(`View “${name.trim()}” saved`, { action: 'Open', onAction: () => navigate('/view/' + id) })
   }
   return (
@@ -133,7 +137,7 @@ export const newView = kind => openDialog(c => <NewView close={c} kind={kind || 
 export function Views({ query }) {
   const views = useViews()
   const me = useMe()
-  const [kind, setKind] = useState('issues')
+  const kind = query.tab === 'projects' ? 'projects' : 'issues'
   const [mine, setMine] = useState(false)
   const [order, setOrder] = useState('updated')
   const filter = usePopover()
@@ -166,7 +170,7 @@ export function Views({ query }) {
   )
 
   return (
-    <Collection title="Views" tabs={tabs} value={kind} onChange={setKind} actions={<Button kind="ghost" icon="plus" onClick={() => newView(kind)}>New view</Button>} tools={tools}>
+    <Collection title="Views" tabs={tabs} value={kind} onChange={tab => navigate(viewsPath(tab))} create={{ label: 'New view', onClick: () => newView(kind) }} tools={tools}>
       {shown.length === 0 && mine && views.some(v => v.kind === kind) ? (
         <OrgEmpty icon="orgLayers" title="No views of yours" text="Switch the owner filter to see every view.">
           <Button kind="primary" onClick={() => setMine(false)}>Show all views</Button>
@@ -226,16 +230,16 @@ export function ViewPage({ params }) {
       status={i.status} assignee={i.assignee} due={i.due} />
   )
   return (
-    <Panel
-      title={<Crumbs items={[{ label: 'Views', to: '/views' }, { label: view.name }]} />}
+    <Panel className="oview-detail"
+      title={<Crumbs items={[{ label: 'Views', to: viewsPath(view.kind) }, { label: view.name }]} />}
       actions={<>
         <IconButton icon="star" label={view.favorite ? 'Remove from favorites' : 'Add to favorites'} pressed={view.favorite} className="oicon-btn-star" onClick={() => toggleFav(view)} />
         <IconButton ref={menu.ref} icon="more" label="More" pressed={menu.open} onClick={menu.toggle} />
         {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[
-          { id: 'del', label: 'Delete view', icon: 'trash', danger: true, onSelect: () => { removeView(view); navigate('/views') } },
+          { id: 'del', label: 'Delete view', icon: 'trash', danger: true, onSelect: () => { removeView(view); navigate(viewsPath(view.kind)) } },
         ]} />}
       </>}
-      toolbar={<>{view.filters.map(f => <Chip key={f} style={{ height: 28 }}>{f}</Chip>)}<span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12, lineHeight: '28px' }}>Shared with {view.shared}</span></>}>
+      toolbar={<>{view.filters.map(f => <Chip key={f}>{f}</Chip>)}<span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12, lineHeight: '28px' }}>Shared with {view.shared}</span></>}>
       {rows.length === 0 ? (
         <OrgEmpty plain icon="orgLayers" title="Nothing matches" text={view.kind === 'projects' ? 'There are no projects yet.' : 'No issues match these filters right now.'} />
       ) : groups.map(g => (

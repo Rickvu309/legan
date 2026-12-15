@@ -134,7 +134,7 @@ export function Projects() {
     id, label, checked: sort.key === id, keepOpen: true, onSelect: () => setSort(s => ({ key: id, dir: s.key === id && id !== 'manual' ? (s.dir === 'asc' ? 'desc' : 'asc') : 'asc' })),
   }))
 
-  const head = <Button kind="ghost" icon="plus" onClick={openNewProject}>New project</Button>
+  const create = { label: 'New project', onClick: openNewProject }
   const tools = (
     <>
       <MenuButton icon="filter" label="Filter" items={filterItems} active={filtering} />
@@ -145,7 +145,7 @@ export function Projects() {
 
   if (!projects.length) {
     return (
-      <Collection title="Projects" actions={head} tabs={[{ id: 'all', label: 'All projects' }]} value="all" tools={tools}>
+      <Collection title="Projects" create={create} tabs={[{ id: 'all', label: 'All projects' }]} value="all" tools={tools}>
         <EmptyState illustration="projects" variant="feature" title="Projects"
           text="Projects are larger units of work with a clear outcome, such as a client launch you want to ship. They are made of issues and optional documents, and can be shared across teams.">
           <Button kind="primary" onClick={openNewProject}>Create new project<EmptyChord keys={['N', 'P']} /></Button>
@@ -158,7 +158,7 @@ export function Projects() {
   const columns = [
     { key: 'name', label: 'Name', sortable: true, render: p => <span className="ws-lname"><Icon name="project" className="ws-pjicon" /><b>{p.name}</b></span> },
     { key: 'health', label: 'Health', width: 136, sortable: true, render: p => <HealthBadge health={healthId(p.health)} /> },
-    { key: 'priority', label: 'Priority', width: 88, sortable: true, render: p => <span className="ws-lpri" title={PRIORITY_LABEL[p.priority] || 'No priority'}><Icon name={PRIORITY_ICON[p.priority] || 'priorityNone'} /></span> },
+    { key: 'priority', label: 'Priority', width: 88, sortable: true, render: p => <span className="ws-lpri" role="img" aria-label={PRIORITY_LABEL[p.priority] || 'No priority'} title={PRIORITY_LABEL[p.priority] || 'No priority'}><Icon name={PRIORITY_ICON[p.priority] || 'priorityNone'} /></span> },
     { key: 'lead', label: 'Lead', width: 72, sortable: true, render: p => (p.lead ? <Avatar id={p.lead} size={18} /> : null) },
     { key: 'target', label: 'Target date', width: 116, sortable: true, render: p => <span className="ws-lmuted">{p.target || ''}</span> },
     { key: 'issues', label: 'Issues', width: 80, align: 'right', sortable: true, render: p => p.issues ?? 0 },
@@ -168,8 +168,8 @@ export function Projects() {
   ]
 
   return (
-    <Collection title="Projects" actions={head} tabs={[{ id: 'all', label: 'All projects' }]} value="all" tools={tools}>
-      <DataTable className="ws-dtable" columns={columns} rows={list} sort={sort.key === 'manual' ? null : sort} onSort={setSort}
+    <Collection title="Projects" create={create} tabs={[{ id: 'all', label: 'All projects' }]} value="all" tools={tools}>
+      <DataTable label="Projects" stackOnNarrow minWidth={864} className="ws-dtable" columns={columns} rows={list} sort={sort.key === 'manual' ? null : sort} onSort={setSort}
         onRowClick={p => navigate('/project/' + p.id)} empty="No projects match. Clear a filter to see more." />
     </Collection>
   )

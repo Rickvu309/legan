@@ -54,6 +54,7 @@
 .iss-crumb-title { overflow: hidden; text-overflow: ellipsis; }
 .star.on .ico svg path { fill: var(--pending); stroke: var(--pending); }
 .iss-crumb-team { display: inline-flex; align-items: center; gap: 6px; }
+.iss-crumb-team > span { overflow: hidden; text-overflow: ellipsis; }
 .iss-crumb-id { margin-right: 8px; }
 .iss-tools { position: absolute; top: 8px; right: 12px; display: flex; align-items: center; gap: 6px; z-index: 2; }
 .iss-agent { height: 28px; }
@@ -82,8 +83,10 @@
   .iss-page .crumb { flex: 1; }
   .iss-page .crumb-item:first-child { flex: 0 1 auto; }
   .iss-page .crumb-item:nth-child(2) { flex: 1 0 auto; }
+  .iss-crumb-id { margin-right: 0; }
+  .iss-page .crumb { gap: var(--space-1); }
   .iss-crumb-title { display: none; }
-  .iss-crumb-team { white-space: nowrap; }
+  .iss-crumb-team { white-space: nowrap; overflow: hidden; }
   .iss-grid { padding-inline: var(--space-4); }
 }
 .iss-title { display: block; width: 100%; resize: none; overflow: hidden; color: var(--heading); height: 1lh; }
@@ -130,7 +133,33 @@
 .rp-draft { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12px; font-weight: 500; color: var(--body); height: 16px; }
 .rp-draft .ico { color: var(--muted); margin-right: 2px; }
 .rp-draft a:hover { text-decoration: underline; }
-.iss-run { margin-bottom: 20px; }
+.iss-side .iss-run { margin-bottom: var(--space-5); }
+.iss-page[data-drawer] .iss-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+.iss-page[data-drawer] .iss-side { padding-top: 0; }
+.iss-page[data-drawer] .iss-props { flex-direction: row; flex-wrap: wrap; }
+.iss-page[data-drawer] .iss-props .proplist-section { flex: 1 1 220px; }
+.iss-inline.proplist { flex-flow: row wrap; align-items: center; gap: var(--space-1-5); margin-top: var(--space-4); }
+.iss-inline :is(.proplist-section, .proplist-rows) { display: contents; }
+.iss-inline .proplist-head { display: none; }
+.iss-inline .proplist-row {
+  height: var(--control-sm);
+  padding-inline: var(--space-2);
+  gap: var(--space-1-5);
+  font-size: var(--text-xs);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+@container issue-detail (min-width: 760px) {
+  .iss-page[data-drawer] .iss-grid {
+    max-width: 1250px;
+    padding-inline: var(--space-6) 428px;
+    margin-inline: auto 0;
+  }
+}
+@container issue-detail (max-width: 336px) {
+  .iss-page[data-drawer] .iss-tools { gap: var(--space-1); right: var(--space-2); }
+  .iss-page[data-drawer] .iss-agent { width: var(--control-md); padding: 0; }
+  .iss-page[data-drawer] .agent-label { display: none; }
+}
 .iss-muted { color: var(--caption); font-weight: 400; }
 .iss-proj { color: var(--pending); }
 .iss-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 4px; padding: 0 8px; }

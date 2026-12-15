@@ -193,15 +193,15 @@ export function Person({ params }) {
         ]} />}
       </>}>
       <div className="operson">
-        <div style={{ overflow: 'auto', padding: '52px 60px 60px 70px' }}>
+        <div className="operson-main">
           <Avatar person={p} size={32} />
           <h1 style={{ fontSize: 24, fontWeight: 600, lineHeight: '29px', marginTop: 18, letterSpacing: '-.01em' }}>{p.name}</h1>
           <div style={{ fontSize: 14, fontWeight: 400, lineHeight: '17px', color: 'var(--muted)', marginTop: 7 }}>{p.title}, {p.email}</div>
-          <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 15, display: 'flex', alignItems: 'center', height: 16 }}>
+          <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 15, display: 'flex', alignItems: 'center', minHeight: 16 }}>
             <Icon name="orgDot" style={{ color: p.online ? 'var(--body)' : 'var(--status)', marginRight: 8 }} />{p.online ? 'Online' : `Last seen ${p.lastSeen.toLowerCase()}`}
             , {p.localTime} in Ho Chi Minh City
           </div>
-          <div style={{ display: 'flex', gap: 20, marginTop: 24 }}>
+          <div className="operson-actions">
             <Button style={{ width: 114 }} onClick={() => actions.newIssue?.({ assignee: p.id })}>Assign an issue</Button>
             <Button kind="ghost" onClick={copy}>Copy email</Button>
           </div>
@@ -263,7 +263,7 @@ export function Person({ params }) {
           <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 27, marginBottom: 9 }}>Teams</div>
           {mine.length === 0 && <div style={{ fontSize: 13, color: 'var(--muted)' }}>Not in any team.</div>}
           {mine.map(t => (
-            <a key={t.id} href={'#/team/' + t.id} style={{ display: 'grid', gridTemplateColumns: '26px 214px 1fr', alignItems: 'center', height: 34, fontSize: 13, fontWeight: 500 }}>
+            <a key={t.id} href={'#/team/' + t.id} style={{ display: 'grid', gridTemplateColumns: '26px minmax(0, 214px) minmax(max-content, 1fr)', alignItems: 'center', height: 34, fontSize: 13, fontWeight: 500 }}>
               <span style={{ width: 14, display: 'inline-flex', justifyContent: 'center', marginLeft: 3 }}><Icon name={t.icon} style={{ color: 'var(--muted)' }} /></span>
               <span>{t.name}</span><span style={{ fontSize: 12, color: 'var(--muted)' }}>{t.lead === p.id ? 'Lead' : 'Member'}</span>
             </a>

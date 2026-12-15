@@ -98,7 +98,7 @@ export function ReviewPage({ params, query }) {
   return (
     <>
       <Queue current={r.id} tab={tab} />
-      <Panel
+      <Panel className="rv-page"
         title={<span className="rv-crumb"><a href={r.issue ? '#/issue/' + r.issue : '#/review/' + r.id}>{r.id}</a><span className="sep">›</span><span className="t">{r.title}</span></span>}
         actions={<Header r={r} as={as} />}>
         <div className="rv-col" key={r.id + (query.view || '')}><ReviewBody r={r} as={as} query={query} /></div>

@@ -3,6 +3,7 @@ import { Input, Avatar, Button, Checkbox, EmptyState, HealthBadge, Icon, IconBut
 import { navigate } from '../../lib/router.js'
 import { getState, startFresh, update, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
+import { AgentButton } from '../../shell/AgentButton.jsx'
 import { MetaGap, Health, WsDialog, dv, firstName, projectOrTeam } from './common.jsx'
 import { openNewProject } from './Projects.jsx'
 import { openNewInitiative } from './Initiatives.jsx'
@@ -182,15 +183,16 @@ export function WorkspaceHome() {
   const toolbar = (
     <>
       <Tabs tabs={[{ id: 'overview', label: 'Overview' }, { id: 'documents', label: 'Documents' }]} value={tab} onChange={setTab} />
-      <div className="spacer" />
-      <Button ref={add.ref} kind="secondary" icon="plus" onClick={add.toggle} aria-expanded={add.open}>Add</Button>
-      {add.open && <Menu anchor={add.anchor} onClose={add.close} items={addItems} width={200} align="end" />}
-      <Button kind="secondary" icon="agent" onClick={() => (actions.askLegan ? actions.askLegan(`Summarize ${ws.name}`) : navigate('/workbench'))}>Agent</Button>
+      <div className="panel-tool-group">
+        <Button ref={add.ref} kind="secondary" icon="plus" onClick={add.toggle} aria-expanded={add.open}>Add</Button>
+        {add.open && <Menu anchor={add.anchor} onClose={add.close} items={addItems} width={200} align="end" />}
+        <AgentButton onOpen={() => actions.askLegan?.(`Summarize ${ws.name}`)} />
+      </div>
     </>
   )
 
   return (
-    <Panel title={title} actions={right} toolbar={toolbar}>
+    <Panel className="ws-home-panel" title={title} actions={right} toolbar={toolbar}>
       {tab === 'documents' ? (
         <div className="ws-home">
           <h2 className="ws-h2">Documents</h2>

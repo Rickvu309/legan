@@ -3,6 +3,7 @@ import { copyWithToast, DataTable, Button, IconButton, Icon, Avatar, Tabs, Statu
 import { navigate } from '../../lib/router.js'
 import { useStore, update, patch, insert, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
+import { AgentButton } from '../../shell/AgentButton.jsx'
 import { OrgEmpty, Stack, useMe, firstName, downloadCsv } from './common.jsx'
 import { openInvite } from './Members.jsx'
 
@@ -221,7 +222,7 @@ export function TeamHome({ params, query }) {
   const copy = () => copyWithToast(location.origin + '/#/team/' + team.id, 'Link copied')
 
   return (
-    <Panel
+    <Panel className="oteam-panel"
       title={<>
         <Icon name={team.icon} style={{ color: 'var(--body)', marginRight: 3.5 }} />{team.name}
         <IconButton icon="star" label={team.pinned ? 'Unpin from sidebar' : 'Pin to sidebar'} size="sm" onClick={togglePin} />
@@ -236,9 +237,8 @@ export function TeamHome({ params, query }) {
       actions={<IconButton icon="detailsTop" label="Copy link" onClick={copy} />}
       toolbar={<>
         <Tabs tabs={[{ id: 'overview', label: 'Overview' }, { id: 'documents', label: 'Documents' }, { id: 'automations', label: 'Automations' }]} value={tab} onChange={setTab} />
-        <div className="spacer" />
-        <span style={{ display: 'flex', gap: 6, marginRight: -5 }}><Button ref={add.ref} icon="plus" onClick={add.toggle}>Add</Button>
-        <Button icon="agent" onClick={() => actions.askLegan?.(`What is happening in ${team.name}?`, { team: team.id })}>Agent</Button></span>
+        <span className="panel-tool-group"><Button ref={add.ref} icon="plus" onClick={add.toggle}>Add</Button>
+        <AgentButton onOpen={() => actions.askLegan?.(`What is happening in ${team.name}?`, { team: team.id })} /></span>
         {add.open && <Menu anchor={add.anchor} onClose={add.close} align="end" items={[
           { id: 'issue', label: 'New issue', icon: 'issues', shortcut: 'C', onSelect: () => actions.newIssue?.({ team: team.id }) },
           { id: 'doc', label: 'New document', icon: 'documents', onSelect: () => navigate('/document/new') },
@@ -250,7 +250,7 @@ export function TeamHome({ params, query }) {
           <div style={{ height: 24 }}><Icon name={team.icon} size={24} style={{ color: 'var(--body)' }} /></div>
           <h1 style={{ fontSize: 24, fontWeight: 600, lineHeight: '29px', marginTop: 18, letterSpacing: '-.01em' }}>{team.name}</h1>
           <p style={{ fontSize: 14, fontWeight: 400, lineHeight: '17px', color: 'var(--muted)', marginTop: 9 }}>{team.description ? (/[.!?]$/.test(team.description) ? team.description : team.description + ` for ${wsName}.`) : 'No description yet.'}</p>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 21, fontSize: 13, fontWeight: 500, color: 'var(--muted)' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 21, fontSize: 13, fontWeight: 500, color: 'var(--muted)' }}>
             <Stack ids={team.members.slice(0, 4)} />
             <button ref={members.ref} onClick={members.toggle} style={{ fontWeight: 500, color: 'var(--muted)' }}>{team.members.length} {team.members.length === 1 ? 'member' : 'members'}</button>
             {members.open && <Menu anchor={members.anchor} onClose={members.close} width={240} items={[
@@ -264,7 +264,7 @@ export function TeamHome({ params, query }) {
         </div>
 
         {tab === 'overview' && (nothing ? (
-          <div style={{ height: 300, margin: '20px -24px 0 -57px' }}>
+          <div className="oteam-empty">
             <OrgEmpty plain icon="issues" title={`No issues in ${team.name}`} text="Issues for this team show up here.">
               <Button kind="primary" kbd="C" onClick={() => actions.newIssue?.({ team: team.id })}>Create new issue</Button>
               <Button onClick={() => actions.askLegan?.(`Draft the first issue for ${team.name}`, { team: team.id })}>Ask Legan</Button>

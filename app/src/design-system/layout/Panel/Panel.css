@@ -9,5 +9,7 @@
 .crumb-label > span:only-child { max-width: 100%; vertical-align: middle; }
 .crumb a:hover { color: var(--muted); }
 .crumb .sep { color: var(--muted); }
-.panel-tools { display: flex; align-items: flex-start; gap: var(--space-1-5); height: var(--toolbar-height); padding: var(--panel-gutter) var(--panel-gutter) 0; flex: none; }
+.panel-tools { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-1-5); min-height: var(--toolbar-height); padding: var(--panel-gutter); flex: none; }
+.panel-tools > .tabs { flex: none; flex-wrap: wrap; max-width: 100%; }
+.panel-tools > .panel-tool-group { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1-5); margin-left: auto; }
 .panel-body { flex: 1; overflow: auto; min-height: 0; }

@@ -185,7 +185,7 @@ export function Documents({ query, path }) {
   )
 
   const title = <>Documents<TitleMenu onPins={choosePins} /></>
-  const head = <Button kind="ghost" icon="plus" onClick={newDoc}>New document</Button>
+  const create = { label: 'New document', onClick: newDoc }
 
   const pinsHome = useStore(s => s.pins) || []
   const lib = tab === 'library'
@@ -206,7 +206,7 @@ export function Documents({ query, path }) {
   if (!base.length && !hasAny || (!base.length && tab !== 'library' && !owners.length)) {
     const mine = tab === 'mine', shared = tab === 'shared'
     return (
-      <Collection title={title} actions={head} label="Documents" tabs={tabs} value={tab} onChange={goTab} tools={tools}>
+      <Collection title={title} create={create} label="Documents" tabs={tabs} value={tab} onChange={goTab} tools={tools}>
         <EmptyState illustration="documents" variant="feature" title={mine ? 'No documents of yours yet' : shared ? 'Nothing shared with you yet' : 'Documents'}
           text={shared ? 'Documents others share with you appear here.' : 'Write briefs, notes and client letters next to your work. Legan reads the documents you link when it drafts.'}>
           <Button kind="primary" onClick={newDoc}>Create new document<EmptyChord keys={['N', 'D']} /></Button>
@@ -217,7 +217,7 @@ export function Documents({ query, path }) {
   }
 
   return (
-    <Collection title={title} actions={head} label="Documents" tabs={tabs} value={tab} onChange={goTab} tools={tools}>
+    <Collection title={title} create={create} label="Documents" tabs={tabs} value={tab} onChange={goTab} tools={tools}>
       <div className={'ws-docs' + (lib ? ' lib' : '')}>
         {tab === 'recent' && (pinned ? (
           <DocumentCardGrid className="ws-dgrid">{pinnedDocs.map(d => <DocCard key={d.id} doc={d} onContextMenu={e => onCtx(e, d)} onHover={setHoverDoc} />)}</DocumentCardGrid>
@@ -257,8 +257,8 @@ export function Documents({ query, path }) {
                   <div key={d.id} role="row" className={'ws-row' + (sel?.id === d.id || rowMenu?.doc.id === d.id ? ' selected' : '')}
                     onClick={() => open(d)} onContextMenu={e => onCtx(e, d)} onMouseEnter={() => setHoverDoc(d.id)} onMouseLeave={() => setHoverDoc(null)}>
                     <span role="cell" className="wx-n"><Icon name={icon} /><a href={'#/document/' + d.id} onClick={e => e.stopPropagation()}>{d.title}</a></span>
-                    <span role="cell" className="wx-w">{!lib && <Icon name={whereIcon} className={d.project ? 'ws-pj' : ''} />}{where}</span>
-                    {lib && <span role="cell" className="wx-o"><Avatar person={owner} size={18} />{owner?.name}</span>}
+                    <span role="cell" className="wx-w">{!lib && <Icon name={whereIcon} className={d.project ? 'ws-pj' : ''} />}<span>{where}</span></span>
+                    {lib && <span role="cell" className="wx-o"><Avatar person={owner} size={18} /><span>{owner?.name}</span></span>}
                     <span role="cell" className="wx-d">{lib ? d.updated : lastActivity(d)}</span>
                   </div>
                 )

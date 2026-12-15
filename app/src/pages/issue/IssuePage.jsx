@@ -7,27 +7,28 @@ import {
 import { useStore, getState, patch, insert, remove, update, uid } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { actions } from '../../shell/actions.js'
+import { AgentButton } from '../../shell/AgentButton.jsx'
 import './icons.js'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
 import { FilePreview } from './FilePreview.jsx'
 import { clock, personName, setStatus, toggleLabel, nextIssueId } from './lib.js'
 
-export function IssuePage({ params }) {
+export function IssuePage({ params, actions: headerActions }) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
   if (!issue) {
     return (
-      <Panel title="Issue not found">
+      <Panel title="Issue not found" actions={headerActions}>
         <EmptyState title="Issue not found" text={`${params.id} was moved or never existed.`}>
           <Button kind="primary" onClick={() => navigate('/issues')}>Back to Home</Button>
         </EmptyState>
       </Panel>
     )
   }
-  return <IssueView key={issue.id} issue={issue} />
+  return <IssueView key={issue.id} issue={issue} headerActions={headerActions} />
 }
 
-function IssueView({ issue }) {
+function IssueView({ issue, headerActions }) {
   const id = issue.id
   const teams = useStore(s => s.teams)
   const people = useStore(s => s.people)
@@ -75,6 +76,7 @@ function IssueView({ issue }) {
   }
 
   const askAgent = prompt => actions.askLegan?.(prompt, { issue: id })
+  const agentOpen = useStore(s => !!s.agentPanel)
   const drafts = issue.drafts || []
   const link = location.origin + location.pathname + '#/issue/' + id
   const branch = `${(people.find(p => p.id === meId)?.first || 'me').toLowerCase()}/${id.toLowerCase()}-${issue.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}`
@@ -85,7 +87,7 @@ function IssueView({ issue }) {
   const crumb = (
     <Crumbs
       items={[
-        { label: <span className="iss-crumb-team"><Icon name={team?.icon || 'teamClient'} />{team?.name ?? 'Issues'}</span>, to: team ? `/team/${team.id}/issues` : '/issues' },
+        { label: <span className="iss-crumb-team"><Icon name={team?.icon || 'teamClient'} /><span>{team?.name ?? 'Issues'}</span></span>, to: team ? `/team/${team.id}/issues` : '/issues' },
         { label: <span className="iss-crumb-record"><span className="iss-crumb-id">{id}</span><span className="iss-crumb-title" title={issue.title}>{issue.title}</span></span> },
       ]}
       after={<>
@@ -128,13 +130,65 @@ function IssueView({ issue }) {
   const hasPriority = issue.priority && issue.priority !== 'none'
   const myLabels = (issue.labels || []).map(lid => labels.find(x => x.id === lid)).filter(Boolean)
 
+  const build = (
+    <SplitButton variant="secondary" size="sm" icon="isCode" className="iss-run" onClick={() => run('build')} menuLabel="More agent runs" menuWidth={220}
+      menuItems={[
+        { id: 'build', label: 'Build with Legan', icon: 'isCode', onSelect: () => run('build') },
+        { id: 'plan', label: 'Plan the steps', icon: 'sparkle', onSelect: () => run('plan') },
+        { id: 'draft', label: 'Draft an email', icon: 'mail', onSelect: () => run('draft') },
+        { separator: true },
+        { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
+        { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
+      ]}>Build</SplitButton>
+  )
+  const properties = (
+    <PropertySection title="Properties">
+      <PropertyRow ref={refs.status} icon={<StatusIcon status={issue.status} />} label="Status" aria-expanded={menu?.kind === 'status'} onClick={() => openMenu('status')}>
+        {statusLabel(issue.status)}
+      </PropertyRow>
+      <PropertyRow icon={team?.icon || 'teamClient'} label="Team" onClick={() => navigate(team ? '/team/' + team.id : '/issues')}>{team?.name}</PropertyRow>
+      <PropertyRow ref={refs.priority} icon={<PriorityIcon priority={issue.priority} />} label="Priority" placeholder="Set priority" aria-expanded={menu?.kind === 'priority'} onClick={() => openMenu('priority')}>
+        {hasPriority ? priorityLabel(issue.priority) : null}
+      </PropertyRow>
+      <PropertyRow ref={refs.assignee} icon={assignee ? <Avatar person={assignee} size={16} /> : 'person'} label="Assignee" placeholder="Assign" aria-expanded={menu?.kind === 'assignee'} onClick={() => openMenu('assignee')}>
+        {assignee?.name}
+      </PropertyRow>
+      <PropertyRow ref={refs.due} icon="calendar" label="Due date" placeholder="Set due date" aria-expanded={menu?.kind === 'due'} onClick={() => openMenu('due')}>
+        {issue.dueFull || issue.due}
+      </PropertyRow>
+    </PropertySection>
+  )
+  const labelsAndProject = (
+    <>
+      <PropertySection title="Labels">
+        {myLabels.length > 0 && (
+          <div className="iss-labels">
+            {myLabels.map(l => (
+              <span key={l.id} className="iss-label">
+                <span className="dot" style={{ background: l.color }} />{l.name}
+                <button className="x" aria-label={`Remove ${l.name}`} onClick={() => toggleLabel([id], l.id)}><Icon name="close" /></button>
+              </span>
+            ))}
+          </div>
+        )}
+        <PropertyRow ref={refs.labels} icon="tag" label="Labels" placeholder="Add label" aria-expanded={menu?.kind === 'labels'} onClick={() => openMenu('labels')} />
+      </PropertySection>
+      <PropertySection title="Project">
+        <PropertyRow ref={refs.project} icon={<Icon name="project" className={project ? 'iss-proj' : ''} />} label="Project" placeholder="Add to project" aria-expanded={menu?.kind === 'project'} onClick={() => openMenu('project')}>
+          {project?.name}
+        </PropertyRow>
+      </PropertySection>
+    </>
+  )
+
   return (
-    <Panel title={crumb} bodyClassName="iss-body" className="iss-page">
+    <Panel title={crumb} actions={headerActions} bodyClassName="iss-body" className="iss-page" data-drawer={agentOpen || undefined}>
       <div className="iss-tools">
+        {agentOpen && build}
         <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copyWithToast(link, 'Link copied')} />
         <IconButton icon="copy" label="Copy issue ID" kind="secondary" onClick={() => copyWithToast(id, 'ID copied')} />
         <IconButton icon="isBranch" label="Copy git branch name" kind="secondary" onClick={copyBranch} />
-        <Button kind="secondary" icon="agent" className="iss-agent" onClick={() => askAgent()}>Agent</Button>
+        <AgentButton className="iss-agent" onOpen={() => askAgent()} />
       </div>
 
       <div className="iss-grid">
@@ -143,6 +197,12 @@ function IssueView({ issue }) {
             onChange={e => setTitle(e.target.value.replace(/\n/g, ' '))}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { setTitle(issue.title); e.currentTarget.blur() } }}
             onBlur={() => { const t = title.trim(); if (!t) setTitle(issue.title); else if (t !== issue.title) patch('issues', id, { title: t }) }} />
+          {agentOpen && (
+            <PropertyList className="iss-inline">
+              {properties}
+              {labelsAndProject}
+            </PropertyList>
+          )}
           {parent && (
             <div className="iss-relation">
               <RelationChip type="parent" issueId={parent.id} title={parent.title} onClick={() => navigate('/issue/' + parent.id)}
@@ -192,17 +252,8 @@ function IssueView({ issue }) {
           <Activity issue={issue} feed={feed || []} subscribed={subscribed} onSub={toggleSub} />
         </div>
 
-        <aside className="iss-side">
-          <SplitButton variant="secondary" size="sm" icon="isCode" className="iss-run" onClick={() => run('build')} menuLabel="More agent runs" menuWidth={220}
-            menuItems={[
-              { id: 'build', label: 'Build with Legan', icon: 'isCode', onSelect: () => run('build') },
-              { id: 'plan', label: 'Plan the steps', icon: 'sparkle', onSelect: () => run('plan') },
-              { id: 'draft', label: 'Draft an email', icon: 'mail', onSelect: () => run('draft') },
-              { separator: true },
-              { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
-              { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
-            ]}>Build</SplitButton>
-
+        {(!agentOpen || drafts.length > 0 || issue.reviewers?.length > 0) && <aside className="iss-side">
+          {!agentOpen && build}
           <PropertyList className="iss-props">
             {drafts.length > 0 && (
               <PropertySection title={done ? 'Sent email' : 'Drafts'}
@@ -215,21 +266,7 @@ function IssueView({ issue }) {
               </PropertySection>
             )}
 
-            <PropertySection title="Properties">
-              <PropertyRow ref={refs.status} icon={<StatusIcon status={issue.status} />} label="Status" aria-expanded={menu?.kind === 'status'} onClick={() => openMenu('status')}>
-                {statusLabel(issue.status)}
-              </PropertyRow>
-              <PropertyRow icon={team?.icon || 'teamClient'} label="Team" onClick={() => navigate(team ? '/team/' + team.id : '/issues')}>{team?.name}</PropertyRow>
-              <PropertyRow ref={refs.priority} icon={<PriorityIcon priority={issue.priority} />} label="Priority" placeholder="Set priority" aria-expanded={menu?.kind === 'priority'} onClick={() => openMenu('priority')}>
-                {hasPriority ? priorityLabel(issue.priority) : null}
-              </PropertyRow>
-              <PropertyRow ref={refs.assignee} icon={assignee ? <Avatar person={assignee} size={16} /> : 'person'} label="Assignee" placeholder="Assign" aria-expanded={menu?.kind === 'assignee'} onClick={() => openMenu('assignee')}>
-                {assignee?.name}
-              </PropertyRow>
-              <PropertyRow ref={refs.due} icon="calendar" label="Due date" placeholder="Set due date" aria-expanded={menu?.kind === 'due'} onClick={() => openMenu('due')}>
-                {issue.dueFull || issue.due}
-              </PropertyRow>
-            </PropertySection>
+            {!agentOpen && properties}
 
             {(issue.reviewers || []).length > 0 && (
               <PropertySection title="Reviewers">
@@ -241,27 +278,9 @@ function IssueView({ issue }) {
               </PropertySection>
             )}
 
-            <PropertySection title="Labels">
-              {myLabels.length > 0 && (
-                <div className="iss-labels">
-                  {myLabels.map(l => (
-                    <span key={l.id} className="iss-label">
-                      <span className="dot" style={{ background: l.color }} />{l.name}
-                      <button className="x" aria-label={`Remove ${l.name}`} onClick={() => toggleLabel([id], l.id)}><Icon name="close" /></button>
-                    </span>
-                  ))}
-                </div>
-              )}
-              <PropertyRow ref={refs.labels} icon="tag" label="Labels" placeholder="Add label" aria-expanded={menu?.kind === 'labels'} onClick={() => openMenu('labels')} />
-            </PropertySection>
-
-            <PropertySection title="Project">
-              <PropertyRow ref={refs.project} icon={<Icon name="project" className={project ? 'iss-proj' : ''} />} label="Project" placeholder="Add to project" aria-expanded={menu?.kind === 'project'} onClick={() => openMenu('project')}>
-                {project?.name}
-              </PropertyRow>
-            </PropertySection>
+            {!agentOpen && labelsAndProject}
           </PropertyList>
-        </aside>
+        </aside>}
       </div>
 
       {menu?.kind === 'status' && <StatusMenu anchor={menu.el} onClose={shut} ids={[id]} />}

@@ -13,6 +13,7 @@ import { Styleguide } from './styleguide/Styleguide.jsx'
 //           'rail'  -> rail + Component (draws its own side column and panel)
 //           'bare'  -> Component only (full window, e.g. settings)
 const modules = import.meta.glob('./pages/*/index.jsx', { eager: true })
+const hosts = Object.values(modules).map(m => m.Host).filter(Boolean)
 const routes = Object.values(modules).flatMap(m => m.routes || [])
   .sort((a, b) => specificity(b.path) - specificity(a.path))
 function specificity(p) { return p.split('/').reduce((n, seg) => n + (seg.startsWith(':') ? 1 : seg ? 3 : 0), 0) }
@@ -64,10 +65,13 @@ export function App() {
   const area = hit?.route.area || 'home'
   const page = <Component params={hit?.params || {}} query={query} path={path} />
   return wrap(
-    layout === 'bare' ? page : (
-      <WorkspaceFrame area={area} sidebar={layout === 'home' && <HomeSidebar />}>
-        {page}
-      </WorkspaceFrame>
-    )
+    <>
+      {hosts.map((Host, i) => <Host key={i} />)}
+      {layout === 'bare' ? page : (
+        <WorkspaceFrame area={area} sidebar={layout === 'home' && <HomeSidebar />}>
+          {page}
+        </WorkspaceFrame>
+      )}
+    </>
   )
 }
