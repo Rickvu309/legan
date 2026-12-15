@@ -18,9 +18,10 @@ export function SegmentedControl({ options, value, onChange, label, variant = 't
         ? old : { x, width, height, animate: !!old })
     }
     measure()
-    // Label, font and viewport changes can move the active segment without changing its value.
+    // Container queries can change padding or gaps without changing a label's content box.
     const observer = new ResizeObserver(measure)
-    for (const button of root.querySelectorAll('button')) observer.observe(button)
+    observer.observe(root)
+    for (const button of root.querySelectorAll('button')) observer.observe(button, { box: 'border-box' })
     return () => observer.disconnect()
   }, [value, options.length, variant])
 

@@ -42,6 +42,14 @@ export const InContext = {
   ),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(c.getAllByRole('separator').length).toBe(3)
+    const rules = c.getAllByRole('separator')
+    await expect(rules).toHaveLength(3)
+    const labeled = rules[1]
+    await expect(getComputedStyle(labeled).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+    for (const side of ['::before', '::after']) {
+      const line = getComputedStyle(labeled, side)
+      await expect(line.height).toBe('1px')
+      await expect(line.backgroundColor).toBe(getComputedStyle(rules[0]).backgroundColor)
+    }
   },
 }

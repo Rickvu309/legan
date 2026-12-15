@@ -159,14 +159,43 @@ async function checkNarrowPreview(id, inventory) {
       tab.click()
       await frame()
       const panel = document.getElementById(tab.getAttribute('aria-controls'))
-      const links = [...panel.querySelectorAll('nav a')].map(a => new URL(a.href).searchParams.get('path')?.split('/').at(-1))
+      const entries = [...panel.querySelectorAll('.overview-entry > a')]
+      const links = entries.map(a => new URL(a.href).searchParams.get('path')?.split('/').at(-1))
       if (widthError(name)) return widthError(name)
       const missing = inventory[name].filter(entry => !links.includes(entry))
       const extra = links.filter(entry => !inventory[name].includes(entry))
-      if (missing.length || extra.length) return name + ' links differ from the catalog: ' + [...missing, ...extra].join(', ')
+      if (missing.length || extra.length || links.length !== inventory[name].length) {
+        return name + ' links differ from the catalog: ' + [...missing, ...extra].join(', ')
+      }
+      if (name === 'Pages') continue
+      for (const link of entries) {
+        const sample = link.parentElement.querySelector('.overview-sample')
+        if (!sample?.firstElementChild || !sample.inert) return 'Missing inert preview for ' + link.textContent
+        for (const el of [sample, ...sample.querySelectorAll('pre, .segmented')]) {
+          if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) return 'Clipped preview for ' + link.textContent
+        }
+        const segment = sample.querySelector('.segment[aria-checked="true"]')?.getBoundingClientRect()
+        if (segment) {
+          const thumb = sample.querySelector('.segment-thumb')?.getBoundingClientRect()
+          if (!thumb || Math.abs(thumb.left - segment.left) > 1 || Math.abs(thumb.width - segment.width) > 1) {
+            return 'Misaligned selection after resize in ' + link.textContent
+          }
+        }
+      }
     }
     tabs[0].click()
     await frame()
+    const list = document.querySelector('.overview-layout [aria-label="List view"]')
+    const grid = document.querySelector('.overview-layout [aria-label="Grid view"]')
+    if (!list || !grid) return 'Missing Overview layout controls'
+    list.click()
+    await frame()
+    if (document.querySelector('.overview-sample') || document.querySelectorAll('.overview-entry > a').length !== inventory.Components.length) {
+      return 'Overview list should keep every component link without its preview'
+    }
+    grid.click()
+    await frame()
+    if (document.querySelectorAll('.overview-sample').length !== inventory.Components.length) return 'Overview grid did not restore previews'
   }
   const lab = document.querySelector('.reference-lab')
   if (!lab) return ''
