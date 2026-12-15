@@ -114,6 +114,7 @@
   --on-signal: #0D1016;
   --on-bright: #000000;
   --selected: var(--pressed);
+  --selected-edge: var(--control-off);
   --accent-tint: #ECF2EF;
   --on-accent: #FFFFFF;
   --on-fill: #FFFFFF;
@@ -152,13 +153,14 @@
 
   --shell: #EFEFF0;
   --panel: #F9F9FA;
+  --group-surface: var(--shell);
   --raised: #FFFFFF;
 
   --rule: #E2E2E2;
   --separator: #E8E8E8;
   --field: #D3D3D3;
   --hairline: rgba(0, 0, 0, .09);
-  --control-off: #828388;
+  --control-off: #7D7E83;
   --tree-line: #D4D4D7;
   --scrim: rgba(13, 16, 22, .24);
   --selection-bg: rgba(40, 129, 100, .2);
@@ -185,6 +187,7 @@
   --on-signal: #0D1016;
   --on-bright: #000000;
   --selected: var(--pressed);
+  --selected-edge: var(--control-off);
   --accent-tint: #132822;
   --on-accent: #061811;
   --on-fill: #FFFFFF;
@@ -223,24 +226,25 @@
 
   --shell: #09090A;
   --panel: #121213;
-  --raised: #191B1F;
+  --group-surface: #1A1B1C;
+  --raised: #1C1C1D;
 
-  --rule: #23252A;
-  --separator: #1E2025;
-  --field: #2E3138;
+  --rule: #212224;
+  --separator: #232325;
+  --field: #303032;
   --hairline: rgba(255, 255, 255, .08);
   --control-off: #747880;
-  --tree-line: #2C2F36;
+  --tree-line: #303033;
   --scrim: rgba(0, 0, 0, .55);
   --selection-bg: rgba(54, 166, 127, .28);
 
   --hover-row: rgba(255, 255, 255, .045);
   --hover-control: rgba(255, 255, 255, .08);
   --press: rgba(255, 255, 255, .12);
-  --pressed: #22252B;
-  --current: #262930;
-  --hover-raised: #21242A;
-  --row-highlight: #16181D;
+  --pressed: #29292B;
+  --current: #232325;
+  --hover-raised: #252527;
+  --row-highlight: #19191B;
 
   --shadow-control: 0 1px 2px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .03);
   --shadow-menu: 0 0 0 .5px rgba(255, 255, 255, .1), 0 8px 28px -4px rgba(0, 0, 0, .55), 0 2px 6px rgba(0, 0, 0, .35);

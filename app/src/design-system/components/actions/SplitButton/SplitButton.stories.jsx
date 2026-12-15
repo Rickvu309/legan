@@ -1,13 +1,25 @@
-import { expect, fn, userEvent, within, screen } from 'storybook/test'
+import { expect, fn, userEvent, within, screen, waitFor } from 'storybook/test'
+import { BriefActions, IssueActions } from '../../../docs/IssueActions.jsx'
+import { Inline } from '../../primitives/Stack/Stack.jsx'
 import { SplitButton } from './SplitButton.jsx'
 
-const Row = ({ children }) => <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>{children}</div>
+function IssueButton({ sizes, ...args }) {
+  return (
+    <IssueActions onClick={args.onClick} onMenuClick={args.onMenuClick} disabled={args.disabled}>
+      {(create, choose) => sizes
+        ? <Inline wrap>{['sm', 'md', 'lg'].map(size => (
+          <SplitButton {...args} size={size} key={size} onClick={create} onMenuClick={choose} />
+        ))}</Inline>
+        : <SplitButton {...args} onClick={create} onMenuClick={choose} />}
+    </IssueActions>
+  )
+}
 
 const ITEMS = [
   { id: 'from-template', label: 'Create from template', icon: 'draftDoc' },
   { id: 'sub-issue', label: 'Create sub-issue', icon: 'issue', shortcut: '⇧ C' },
   { separator: true },
-  { id: 'copy-link', label: 'Copy create link', icon: 'link' },
+  { id: 'copy-link', label: 'Copy issues link', icon: 'link' },
 ]
 
 export default {
@@ -28,26 +40,50 @@ export default {
     menuWidth: { control: 'number', description: 'Menu width in px.' },
     className: { table: { disable: true } },
   },
-  decorators: [Story => <div style={{ minHeight: 200 }}><Story /></div>],
-  parameters: { layout: 'padded', docs: { description: { component: 'A main action joined to a chevron that opens related actions. The menu aligns to the right edge of the pill.' } } },
+  render: args => <IssueButton {...args} />,
 }
 
 export const Playground = {}
 export const Primary = { args: { variant: 'primary', icon: 'plus' } }
-export const Secondary = { args: { variant: 'secondary', children: 'Build' } }
-export const Danger = { args: { variant: 'danger', children: 'Delete', menuItems: [{ id: 'archive', label: 'Archive instead', icon: 'trash' }] } }
+export const Secondary = { args: { variant: 'secondary' } }
+export const Danger = {
+  args: { variant: 'danger', children: 'Delete', menuItems: [{ id: 'archive', label: 'Archive instead' }] },
+  render: args => (
+    <BriefActions onClick={args.onClick} onMenuClick={args.onMenuClick}>
+      {(remove, archive) => <SplitButton {...args} onClick={remove} onMenuClick={archive} />}
+    </BriefActions>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'More options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive instead' }))
+    await expect(c.getByRole('status')).toHaveTextContent('Brief archived')
+    await userEvent.click(c.getByRole('button', { name: 'Undo' }))
+    await expect(c.getByRole('status')).toHaveTextContent('Q1 launch brief')
+  },
+}
 export const Disabled = { args: { variant: 'secondary', disabled: true } }
-export const Sizes = { render: args => <Row><SplitButton {...args} size="sm">Small</SplitButton><SplitButton {...args} size="md">Medium</SplitButton><SplitButton {...args} size="lg">Large</SplitButton></Row> }
+export const Sizes = {
+  args: { variant: 'secondary', children: 'Create' },
+  argTypes: { size: { table: { disable: true } } },
+  render: args => <IssueButton sizes {...args} />,
+}
 export const WithMenu = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Create issue' }))
     await expect(args.onClick).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'New issue' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const trigger = c.getByRole('button', { name: 'More options' })
     await userEvent.click(trigger)
     await expect(trigger).toHaveAttribute('aria-expanded', 'true')
     await userEvent.click(await screen.findByRole('menuitem', { name: /Create sub-issue/ }))
     await expect(args.onMenuClick).toHaveBeenCalledWith('sub-issue')
     await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    const form = within(await screen.findByRole('dialog', { name: 'New sub-issue of MKT-1' }))
+    await userEvent.type(form.getByRole('textbox', { name: 'Issue title' }), 'Confirm dates{Enter}')
+    await expect(await c.findByText('Confirm dates')).toBeVisible()
   },
 }

@@ -1,7 +1,21 @@
-import { expect, fn, userEvent, within } from 'storybook/test'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
+import { BriefActions, IssueActions } from '../../../docs/IssueActions.jsx'
+import { withTestClipboard } from '../../../docs/withTestClipboard.js'
+import { Inline } from '../../primitives/Stack/Stack.jsx'
+import { copyWithToast } from '../../../overlays/OverlayHost/OverlayHost.jsx'
 import { Button } from './Button.jsx'
 
-const Row = ({ children }) => <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>{children}</div>
+function CreateButton({ sizes, ...args }) {
+  if (args.href != null) return <Button {...args} />
+  return (
+    <IssueActions onClick={args.onClick} shortcut={args.kbd} disabled={args.disabled || args.loading}>
+      {create => sizes
+        ? <Inline wrap>{['sm', 'md', 'lg'].map(size =>
+          <Button {...args} key={size} size={size} onClick={create} />)}</Inline>
+        : <Button {...args} onClick={create} />}
+    </IssueActions>
+  )
+}
 
 export default {
   title: 'Atoms/Actions/Button',
@@ -21,7 +35,7 @@ export default {
     onClick: { description: 'Called on click.' },
     className: { table: { disable: true } },
   },
-  parameters: { docs: { description: { component: 'Pill buttons at 28px. Press scales to .96. One primary per view.' } } },
+  render: args => <CreateButton {...args} />,
 }
 
 export const Playground = {}
@@ -32,6 +46,8 @@ export const Primary = {
     await expect(button).toHaveAttribute('type', 'button')
     await userEvent.click(button)
     await expect(args.onClick).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'New issue' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
   },
 }
 export const Loading = {
@@ -43,10 +59,51 @@ export const Loading = {
     await expect(within(button).getByRole('status')).toBeInTheDocument()
   },
 }
-export const Navigation = { args: { href: './?path=/story/pages--my-issues', target: '_top', children: 'Open issues' } }
-export const Secondary = { args: { kind: 'secondary', children: 'Share' } }
+export const Navigation = {
+  args: { kind: 'secondary', href: './?path=/story/pages--my-issues', target: '_top', children: 'Open issues' },
+}
+export const Secondary = {
+  args: { kind: 'secondary', children: 'Share' },
+  render: args => <Button {...args} onClick={event => {
+    args.onClick(event)
+    copyWithToast(new URL('./?path=/story/pages--my-issues', location.href).href, 'Issues link copied')
+  }} />,
+  play: async ({ canvasElement }) => withTestClipboard(async user => {
+    await user.click(within(canvasElement).getByRole('button', { name: 'Share' }))
+    await expect(await navigator.clipboard.readText()).toBe(new URL('./?path=/story/pages--my-issues', location.href).href)
+  }),
+}
 export const Ghost = { args: { kind: 'ghost', icon: 'plus', children: 'New issue' } }
-export const Danger = { args: { kind: 'danger', children: 'Delete' } }
-export const WithShortcut = { args: { kbd: 'C', children: 'Create new issue' } }
+export const Danger = {
+  args: { kind: 'danger', children: 'Delete' },
+  render: args => (
+    <BriefActions onClick={args.onClick}>
+      {remove => <Button {...args} onClick={remove} />}
+    </BriefActions>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Delete' }))
+    await expect(c.getByRole('status')).toHaveTextContent('Brief deleted')
+    await userEvent.click(c.getByRole('button', { name: 'Undo' }))
+    await expect(c.getByRole('status')).toHaveTextContent('Q1 launch brief')
+  },
+}
+export const WithShortcut = {
+  args: { kbd: 'C', children: 'New issue' },
+  play: async ({ canvasElement }) => {
+    await userEvent.tab()
+    await expect(within(canvasElement).getByRole('button', { name: /New issue/ })).toHaveFocus()
+    await userEvent.keyboard('c')
+    const form = within(await screen.findByRole('dialog', { name: 'New issue' }))
+    await expect(form.getByRole('button', { name: 'Create issue' })).toBeDisabled()
+    await userEvent.type(form.getByRole('textbox', { name: 'Issue title' }), 'Review pricing{Enter}')
+    await expect(await within(canvasElement).findByText('Review pricing')).toBeVisible()
+  },
+}
 export const Disabled = { args: { kind: 'secondary', disabled: true } }
-export const Sizes = { render: args => <Row><Button {...args} size="sm">Small</Button><Button {...args} size="md">Medium</Button><Button {...args} size="lg">Large</Button></Row> }
+export const Sizes = {
+  args: { kind: 'secondary', children: 'New issue' },
+  argTypes: { size: { table: { disable: true } } },
+  render: args => <CreateButton {...args} sizes />,
+}

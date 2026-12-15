@@ -7,7 +7,7 @@
 .overview-specimen {
   display: grid; grid-template-columns: minmax(0, 1fr) 208px;
   border: 1px solid var(--rule); border-radius: var(--r-panel);
-  background: var(--panel);
+  background: var(--shell);
 }
 .overview-specimen .comp-preview { align-self: center; height: 404px; padding: var(--space-6); }
 .overview-specimen .comp-frame { border-color: var(--rule); }

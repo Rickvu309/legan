@@ -3,11 +3,12 @@ import { isHexColor } from './palette.js'
 // Opaque sRGB roles used for regular text. Shared by the token check and Storybook.
 export const MIN_TEXT_CONTRAST = 4.5
 const surfaces = ['--panel', '--raised', '--shell', '--selected', '--accent-tint', '--row-highlight', '--hover-raised']
+const navigation = [...surfaces, '--current', '--group-surface']
 export const textSurfaces = {
-  '--heading': surfaces,
-  '--body': surfaces,
-  '--muted': surfaces,
-  '--caption': surfaces,
+  '--heading': navigation,
+  '--body': navigation,
+  '--muted': navigation,
+  '--caption': navigation,
   '--accent-text': surfaces,
   '--error-text': surfaces,
   '--on-accent': ['--accent', '--accent-hover'],

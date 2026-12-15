@@ -31,16 +31,15 @@ button.wsess-step-head:hover { background: var(--hover-row); }
 .wsess-step-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; }
 .wsess-step-mark.is-pending { box-shadow: inset 0 0 0 1.5px var(--field); }
 .wsess-step-mark.is-running { border: 1.5px solid var(--selected); border-top-color: var(--accent); animation: wsess-spin .8s linear infinite; }
-.wsess-step-mark.is-done { color: var(--raised); background: var(--accent); }
+.wsess-step-mark.is-done { color: var(--muted); box-shadow: inset 0 0 0 1px var(--control-off); }
 .wsess-step-mark.is-error { color: var(--raised); background: var(--error); }
 @keyframes wsess-spin { to { transform: rotate(360deg); } }
 .wsess-step-body { margin: var(--space-0-5) var(--space-2) var(--space-2) 30px; font-size: var(--text-sm); line-height: 20px; color: var(--body); }
 
 /* Approval card: raised, 10px radius, a footer with ghost Reject and primary Approve. */
 .wsess-approval { border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); }
-.wsess-approval.is-pending { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent), var(--shadow-control); }
 .wsess-approval-head { display: flex; gap: var(--space-2-5); padding: var(--space-3) 14px 0; }
-.wsess-approval-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--r-md); color: var(--accent); background: var(--accent-tint); }
+.wsess-approval-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--r-md); color: var(--muted); background: var(--panel); }
 .wsess-approval-copy { flex: 1; min-width: 0; padding-top: 3px; }
 .wsess-approval-title { font-size: var(--text-sm); line-height: 18px; font-weight: var(--weight-semibold); color: var(--heading); }
 .wsess-approval-summary { margin-top: var(--space-0-5); font-size: var(--text-sm); line-height: 20px; font-weight: var(--weight-normal); color: var(--muted); text-wrap: pretty; }

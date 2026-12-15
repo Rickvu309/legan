@@ -1,13 +1,44 @@
-import { fn } from 'storybook/test'
+import { useState } from 'react'
+import { useArgs } from 'storybook/preview-api'
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
+import { useHotkey } from '../../../hooks/useHotkey.js'
+import { IssueList } from '../../../docs/IssueList.jsx'
+import { Inline, Stack } from '../../primitives/Stack/Stack.jsx'
+import { Text } from '../../primitives/Text/Text.jsx'
 import { IconButton } from './IconButton.jsx'
 
-const Row = ({ children }) => <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>{children}</div>
+function ToggleButton({ onClick, keys, ...args }) {
+  useHotkey(keys?.toLowerCase() || '', onClick, { enabled: !!keys && !args.disabled })
+  return <IconButton {...args} keys={keys} onClick={onClick} />
+}
+
+function Toolbar({ kinds, ...args }) {
+  const [ordered, setOrdered] = useState(false)
+  const [starred, setStarred] = useState(false)
+  return (
+    <Stack gap={1}>
+      <Inline justify="between">
+        <Text tone="heading">{args.pressed ? 'Assigned to me' : 'All issues'}</Text>
+        <Inline gap={1}>
+          <ToggleButton {...args} />
+          {kinds && <>
+            <IconButton kind="secondary" icon="display" label="Sort by title"
+              pressed={ordered} onClick={() => setOrdered(!ordered)} />
+            <IconButton kind="tinted" icon="star" label="Favorite view"
+              pressed={starred} onClick={() => setStarred(!starred)} />
+          </>}
+        </Inline>
+      </Inline>
+      <IssueList mine={args.pressed} alphabetical={ordered} />
+    </Stack>
+  )
+}
 
 export default {
   title: 'Molecules/Actions/Icon button',
   id: 'components-actions-icon-button',
   component: IconButton,
-  args: { icon: 'filter', label: 'Filter', keys: 'F', onClick: fn() },
+  args: { icon: 'filter', label: 'Assigned to me', keys: 'F', pressed: false, onClick: fn() },
   argTypes: {
     icon: { control: 'text', description: 'Icon name.' },
     label: { description: 'Accessible name and tooltip text. Always set it.' },
@@ -18,9 +49,44 @@ export default {
     onClick: { description: 'Called on click.' },
     className: { table: { disable: true } }, children: { table: { disable: true } },
   },
-  parameters: { docs: { description: { component: 'A 28px round button with a tooltip (1s delay). Keeps its hover look while its menu is open.' } } },
+  render: function Example(args, { parameters }) {
+    const [, update] = useArgs()
+    const toggle = event => { update({ pressed: !args.pressed }); args.onClick(event) }
+    if (parameters.favorite) return (
+      <Inline>
+        <Text>Q1 launch</Text>
+        <ToggleButton {...args} onClick={toggle} />
+      </Inline>
+    )
+    return <Toolbar {...args} kinds={parameters.kinds} onClick={toggle} />
+  },
 }
 
-export const Playground = {}
-export const Kinds = { render: args => <Row><IconButton {...args} /><IconButton {...args} kind="secondary" icon="display" label="Display" /><IconButton {...args} kind="tinted" icon="compose" label="New issue" keys="C" /></Row> }
-export const Pressed = { args: { icon: 'star', label: 'Favorite', pressed: true } }
+export const Playground = {
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const button = c.getByRole('button', { name: 'Assigned to me' })
+    await userEvent.tab()
+    await expect(button).toHaveFocus()
+    await userEvent.keyboard('f')
+    await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'true'))
+    await expect(c.queryByText('Review pricing')).toBeNull()
+    await userEvent.click(button)
+    await expect(await c.findByText('Review pricing')).toBeVisible()
+  },
+}
+export const Kinds = {
+  parameters: { kinds: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Sort by title' }))
+    await expect(c.getAllByRole('listitem')[0]).toHaveTextContent('Confirm the release date')
+    const star = c.getByRole('button', { name: 'Favorite view' })
+    await userEvent.click(star)
+    await expect(star).toHaveAttribute('aria-pressed', 'true')
+  },
+}
+export const Pressed = {
+  args: { icon: 'star', label: 'Favorite', pressed: true, keys: '' },
+  parameters: { favorite: true },
+}

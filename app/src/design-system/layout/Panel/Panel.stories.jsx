@@ -5,7 +5,6 @@ import { Panel, Crumbs } from './Panel.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
 import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 import { Tabs } from '../../components/navigation/Tabs/Tabs.jsx'
-import { Input } from '../../components/forms/Input/Input.jsx'
 import { EmptyState } from '../../components/feedback/EmptyState/EmptyState.jsx'
 import { Avatar } from '../../components/data-display/Avatar/Avatar.jsx'
 import { StatusIcon, statusLabel } from '../../components/data-display/Status/Status.jsx'
@@ -15,7 +14,7 @@ import { Text } from '../../components/primitives/Text/Text.jsx'
 import { IssueRow } from '../IssueRow/IssueRow.jsx'
 import { Menu } from '../../overlays/Menu/Menu.jsx'
 import { usePopover } from '../../overlays/Popover/Popover.jsx'
-import { Dialog } from '../../overlays/Dialog/Dialog.jsx'
+import { NewIssueDialog } from '../../docs/IssueActions.jsx'
 import { openDialog, toast } from '../../overlays/OverlayHost/OverlayHost.jsx'
 
 const ISSUES = [
@@ -36,24 +35,6 @@ const ORDERS = {
   priority: { label: 'Priority', compare: (a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] },
   created: { label: 'Newest first', compare: (a, b) => b.created - a.created },
   title: { label: 'Title', compare: (a, b) => a.title.localeCompare(b.title) },
-}
-
-function NewIssueDialog({ close, onCreate }) {
-  const [title, setTitle] = useState('')
-  const submit = e => { e.preventDefault(); if (!title.trim()) return; onCreate(title.trim()); close() }
-  return (
-    <Dialog title="New issue" onClose={close} width={440}>
-      <form onSubmit={submit}>
-        <div className="dialog-body">
-          <Input autoFocus aria-label="Issue title" placeholder="Issue title" value={title} onChange={e => setTitle(e.target.value)} />
-        </div>
-        <div className="dialog-foot">
-          <Button kind="ghost" onClick={close}>Cancel</Button>
-          <Button kind="primary" type="submit" disabled={!title.trim()}>Create issue</Button>
-        </div>
-      </form>
-    </Dialog>
-  )
 }
 
 // One issue opened from the list. The breadcrumb's parent link returns to the list.

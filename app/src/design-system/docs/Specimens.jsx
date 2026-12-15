@@ -16,7 +16,7 @@ import './Specimens.css'
 // The samples pair each role with the surface or foreground used by the product.
 export const COLORS = [
   ['Surfaces', [
-    ['--shell', 'Workspace'], ['--panel', 'Panel'], ['--raised', 'Menu'], ['--scrim', 'Overlay'],
+    ['--shell', 'Workspace'], ['--panel', 'Panel'], ['--raised', 'Menu'], ['--group-surface', 'Group header'], ['--scrim', 'Overlay'],
   ]],
   ['Text', [
     ['--heading', 'Title'], ['--body', 'Body'], ['--muted', 'Secondary'], ['--caption', 'Caption'],
@@ -29,7 +29,7 @@ export const COLORS = [
   ]],
   ['Borders', [
     ['--rule', 'Panel'], ['--separator', 'Divider'], ['--field', 'Input'], ['--hairline', 'Button'],
-    ['--control-off', 'Checkbox'], ['--tree-line', 'Sub-issue'], ['--key-edge', 'Keycap'], ['--idle', 'Away'],
+    ['--control-off', 'Checkbox'], ['--selected-edge', 'Selected card'], ['--tree-line', 'Sub-issue'], ['--key-edge', 'Keycap'], ['--idle', 'Away'],
   ]],
   ['Actions', [
     ['--accent', 'Primary'], ['--accent-hover', 'Hover'], ['--accent-text', 'Link', '--panel'], ['--on-accent', 'Label', '--accent'],

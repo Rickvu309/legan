@@ -6,15 +6,14 @@ export default {
   title: 'Molecules/Feedback/Callout',
   id: 'components-feedback-callout',
   component: Callout,
-  args: { tone: 'accent', title: 'Drafts only', children: 'Legan writes the email and the audience list. Nothing is sent until a reviewer approves it.' },
+  args: { tone: 'neutral', title: 'Drafts only', children: 'A reviewer must approve the email before it goes out.' },
   argTypes: {
-    tone: { control: 'inline-radio', options: TONES, description: 'neutral, accent (Legan Green), review, pending or error.' },
+    tone: { control: 'inline-radio', options: TONES, description: 'Use neutral for general notes.' },
     icon: { control: 'text', description: "An icon name. Leave it out for the tone's default; null shows none." },
     title: { control: 'text', description: 'A short bold first line.' },
     children: { control: 'text', description: 'The note itself.' },
     className: { table: { disable: true } },
   },
-  parameters: { docs: { description: { component: "Linear's callout block for documents and descriptions: 6px radius, a faint wash and a hairline in the tone's color." } } },
   decorators: [Story => <div style={{ width: 'min(560px, 100%)' }}><Story /></div>],
 }
 

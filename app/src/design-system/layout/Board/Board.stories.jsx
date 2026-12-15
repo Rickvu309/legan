@@ -2,13 +2,11 @@ import { useState } from 'react'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { Board, BoardColumn, BoardCard, BoardHiddenRail } from './Board.jsx'
 import { Chip, LabelChip } from '../../components/data-display/Chip/Chip.jsx'
-import { Button } from '../../components/actions/Button/Button.jsx'
 import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
-import { Input } from '../../components/forms/Input/Input.jsx'
 import { StatusIcon } from '../../components/data-display/Status/Status.jsx'
 import { Icon } from '../../icons/Icon.jsx'
 import { Menu } from '../../overlays/Menu/Menu.jsx'
-import { Dialog } from '../../overlays/Dialog/Dialog.jsx'
+import { NewIssueDialog } from '../../docs/IssueActions.jsx'
 import { openDialog, toast } from '../../overlays/OverlayHost/OverlayHost.jsx'
 
 const ORDER = ['triage', 'backlog', 'todo', 'in-progress', 'in-review', 'done', 'canceled']
@@ -25,24 +23,6 @@ const ISSUES = [
   { id: 'MKT-90', status: 'done', assignee: 'mv', title: 'Pick the launch date', footer: 'Created Dec 28' },
 ]
 
-function NewIssueDialog({ status, close, onCreate }) {
-  const [title, setTitle] = useState('')
-  const submit = e => { e.preventDefault(); if (!title.trim()) return; onCreate(title.trim()); close() }
-  return (
-    <Dialog title={'New issue in ' + LABELS[status]} onClose={close} width={440}>
-      <form onSubmit={submit}>
-        <div className="dialog-body">
-          <Input autoFocus aria-label="Issue title" placeholder="Issue title" value={title} onChange={e => setTitle(e.target.value)} />
-        </div>
-        <div className="dialog-foot">
-          <Button kind="ghost" onClick={close}>Cancel</Button>
-          <Button kind="primary" type="submit" disabled={!title.trim()}>Create issue</Button>
-        </div>
-      </form>
-    </Dialog>
-  )
-}
-
 // A working board. Add opens a dialog that creates a card in that column. The more
 // button hides the column or moves its cards; hidden columns return from the rail.
 function FullBoard({ args, initialHidden = ['triage', 'backlog', 'done', 'canceled'], onReveal }) {
@@ -55,7 +35,7 @@ function FullBoard({ args, initialHidden = ['triage', 'backlog', 'done', 'cancel
 
   const add = status => {
     args.onAdd?.(status)
-    openDialog(close => <NewIssueDialog status={status} close={close} onCreate={title => {
+    openDialog(close => <NewIssueDialog heading={'New issue in ' + LABELS[status]} close={close} onCreate={title => {
       const next = Math.max(...issues.map(i => Number(i.id.split('-')[1]))) + 1
       const issue = { id: 'MKT-' + next, status, title, footer: 'Created today' }
       setIssues(list => [...list, issue])
@@ -149,7 +129,7 @@ function EmptyDemo(args) {
   const [cards, setCards] = useState([])
   const add = () => {
     args.onAdd?.('backlog')
-    openDialog(close => <NewIssueDialog status="backlog" close={close} onCreate={title => setCards(list => [...list, { id: 'MKT-' + (98 + list.length), title }])} />)
+    openDialog(close => <NewIssueDialog heading="New issue in Backlog" close={close} onCreate={title => setCards(list => [...list, { id: 'MKT-' + (98 + list.length), title }])} />)
   }
   return (
     <Board>

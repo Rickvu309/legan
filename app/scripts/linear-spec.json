@@ -65,8 +65,14 @@
         "textRendering": "optimizelegibility",
         "fontSmoothing": "antialiased",
         "colors": {
-          "light": { "--panel": "#F9F9FA", "--heading": "#1B1B1B", "--body": "#2F2F31", "--muted": "#5C5C5E" },
-          "dark": { "--panel": "#121213", "--heading": "#FFFFFF", "--body": "#E3E4E6", "--muted": "#959597" }
+          "light": {
+            "--panel": "#F9F9FA", "--heading": "#1B1B1B", "--body": "#2F2F31", "--muted": "#5C5C5E",
+            "--shell": "#EFEFF0", "--current": "#E1E1E2", "--raised": "#FFFFFF", "--pressed": "#ECECED", "--rule": "#E2E2E2"
+          },
+          "dark": {
+            "--panel": "#121213", "--heading": "#FFFFFF", "--body": "#E3E4E6", "--muted": "#959597",
+            "--shell": "#09090A", "--current": "#232325", "--raised": "#1C1C1D", "--pressed": "#29292B", "--rule": "#212224"
+          }
         }
       },
       "documentTitle": { "size": 24, "lineHeight": 32, "weight": 600, "letterSpacing": -0.16, "opticalSize": 32, "features": ["calt"] },

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useHotkey } from '../../hooks/useHotkey.js'
 import { Stack } from '../../components/primitives/Stack/Stack.jsx'
-import { Text } from '../../components/primitives/Text/Text.jsx'
+import { IssueList } from '../../docs/IssueList.jsx'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { Button } from '../../components/actions/Button/Button.jsx'
 import { Tooltip } from './Tooltip.jsx'
@@ -15,7 +15,7 @@ function FilterButton({ keys, ...args }) {
       <Tooltip {...args} keys={keys}>
         <Button icon="filter" aria-pressed={mine} onClick={toggle}>Assigned to me</Button>
       </Tooltip>
-      <Text role="status" size="xs" tone="muted">{mine ? '2 of 8 issues' : 'All 8 issues'}</Text>
+      <IssueList mine={mine} />
     </Stack>
   )
 }
@@ -45,8 +45,9 @@ export const Keyboard = {
     await expect(trigger).toHaveFocus()
     await userEvent.keyboard('f')
     await waitFor(() => expect(trigger).toHaveAttribute('aria-pressed', 'true'))
-    await expect(within(canvasElement).getByRole('status')).toHaveTextContent('2 of 8 issues')
+    await expect(within(canvasElement).queryByText('Review pricing')).toBeNull()
     await userEvent.click(trigger)
     await expect(trigger).toHaveAttribute('aria-pressed', 'false')
+    await expect(within(canvasElement).getByText('Review pricing')).toBeVisible()
   },
 }

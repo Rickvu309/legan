@@ -28,8 +28,10 @@ const themeCSS = readFileSync(join(root, 'design-system/tokens/tokens.css'), 'ut
 const { problems, roleCount } = checkThemes(themeCSS)
 const contrast = checkContrast(themeCSS)
 // Checkbox and switch edges, switch knobs, and the keyboard focus outline.
-const controls = ['--shell', '--panel', '--raised', '--selected', '--row-highlight', '--on-fill']
-const controlContrast = checkContrast(themeCSS, { '--control-off': controls, '--accent': controls }, 3)
+const controls = ['--shell', '--panel', '--raised', '--selected', '--current', '--group-surface', '--row-highlight', '--on-fill']
+const controlContrast = checkContrast(themeCSS, {
+  '--control-off': controls, '--accent': controls, '--selected-edge': ['--panel', '--raised', '--selected'],
+}, 3)
 problems.push(...contrast.problems, ...controlContrast.problems)
 for (const { file, line, name } of used) {
   const scope = inSystem(file) ? designTokens : defined

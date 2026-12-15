@@ -6,7 +6,7 @@ import { readThemes } from './token-contract.mjs'
 
 const { measured: { typography } } = JSON.parse(readFileSync(new URL('./linear-spec.json', import.meta.url), 'utf8'))
 
-test('the panel and text colors match the measured demo in each theme', () => {
+test('text, control and navigation colors match the measured demo in each theme', () => {
   const css = readFileSync(new URL('../src/design-system/tokens/tokens.css', import.meta.url), 'utf8')
   const { roles } = readThemes(css)
   for (const [theme, expected] of Object.entries(typography.reference.colors)) {

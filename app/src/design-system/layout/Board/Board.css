@@ -16,7 +16,7 @@
 .board-card { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2-5) var(--space-3); border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); font-size: var(--text-sm); text-align: left; transition: background .12s ease, box-shadow .16s var(--ease-out), transform .16s var(--ease-out); }
 .board-card.interactive { cursor: default; }
 .board-card.interactive:hover { background: var(--hover-raised); }
-.board-card.selected { background: var(--selected); box-shadow: 0 0 0 1px color-mix(in srgb, var(--heading), transparent 74%), var(--shadow-control); }
+.board-card.selected { background: var(--selected); box-shadow: 0 0 0 1px var(--selected-edge), var(--shadow-control); }
 .board-card.selected.interactive:hover { background: color-mix(in srgb, var(--selected), var(--ink) 3%); }
 .board-card.dragging { box-shadow: var(--shadow-menu); transform: rotate(1.5deg) scale(1.02); cursor: grabbing; }
 [data-focus=key] .board-card-open:focus-visible { outline-offset: 1px; }
