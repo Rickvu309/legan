@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { App } from '../App.jsx'
 import { reset, startFresh, update } from '../lib/store.js'
 import { navigate } from '../lib/router.js'
+import { initialPage } from './pageLink.js'
 
 // The real app, rendered from the design system. Each story opens one route with demo data.
 function Page({ path, fresh, signedOut }) {
@@ -9,7 +10,7 @@ function Page({ path, fresh, signedOut }) {
     reset()
     if (fresh) startFresh({ name: 'Linh Tran', workspace: 'Tran Advisory', email: 'linh@tranadvisory.vn' })
     update(s => ({ session: { ...s.session, signedIn: !signedOut } }))
-    navigate(path, { replace: true })
+    navigate(initialPage(path), { replace: true })
   })
   return <App />
 }

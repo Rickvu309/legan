@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { pageLink } from '../pageLink.js'
 import { copyWithToast, DataTable, Chip, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
@@ -184,7 +185,7 @@ export function Person({ params }) {
     <Panel
       title={<Crumbs items={[{ label: 'Members', to: '/members' }, { label: p.name }]} />}
       actions={<>
-        <IconButton icon="detailsTop" label="Copy link" onClick={() => copyWithToast(location.href, 'Link copied')} />
+        <IconButton icon="detailsTop" label="Copy link" onClick={() => copyWithToast(pageLink(), 'Link copied')} />
         <IconButton ref={menu.ref} icon="more" label="More" pressed={menu.open} onClick={menu.toggle} />
         {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[
           { id: 'assign', label: 'Assign an issue', icon: 'user', onSelect: () => actions.newIssue?.({ assignee: p.id }) },

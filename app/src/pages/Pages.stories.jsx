@@ -4,7 +4,7 @@ export default {
   title: 'Pages/Workspace',
   id: 'pages',
   tags: ['!autodocs'],
-  parameters: { layout: 'fullscreen' },
+  parameters: { layout: 'fullscreen', controls: { disable: true }, actions: { disable: true } },
 }
 
 // Ids come from src/data/seed.js: issue MKT-1, document q1-brief, project q1-launch.

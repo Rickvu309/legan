@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { copyWithToast, Input, Button, Dialog, Icon, IconButton, LeganLogo, Menu, openDialog, toast, usePopover } from '../../design-system'
+import { Input, Button, Dialog, Icon, IconButton, LeganLogo, Menu, openDialog, toast, usePopover } from '../../design-system'
 import { getState, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
-import { ReplyPill, Thread, startTask, useConversation } from './chat.jsx'
+import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.jsx'
 import { newRun, patchRun } from './runs.js'
 
 // Where the user is looking, so the panel can start from it.
@@ -26,11 +26,14 @@ export function contextIssue(context, strict) {
 
 export function openAgentPanel(prompt, context) {
   if (getState().agentPanel && !prompt) return closeAgentPanel()
-  showChat({ issue: contextIssue(context, true), prompt })
+  showChat({
+    prompt, title: context?.title, issue: contextIssue(context, true),
+    document: context?.type === 'document' ? context.id : null,
+  })
 }
 
-function showChat({ issue, prompt, chatId }) {
-  update({ agentPanel: { key: uid('panel'), path: getRoute().path, issue, prompt, chatId } })
+function showChat(chat) {
+  update({ agentPanel: { key: uid('panel'), path: getRoute().path, ...chat } })
 }
 
 export const closeAgentPanel = () => update({ agentPanel: null })
@@ -50,10 +53,10 @@ export const MODELS = ['Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Haiku 5.5
 
 export function RenameChat({ title, onSave, close }) {
   const [v, setV] = useState(title)
-  const save = () => { if (v.trim()) onSave(v.trim()); close() }
+  const save = () => { if (!v.trim()) return; onSave(v.trim()); close() }
   return (
-    <Dialog title="Rename chat" onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={save}>Save</Button></>}>
-      <div className="dialog-body"><Input autoFocus value={v} onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } }} aria-label="Chat name" /></div>
+    <Dialog title="Rename chat" onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!v.trim()} onClick={save}>Save</Button></>}>
+      <div className="dialog-body"><Input autoFocus value={v} onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); save() } }} aria-label="Chat name" /></div>
     </Dialog>
   )
 }
@@ -61,18 +64,25 @@ function useDrawerPosition() {
   const [box, setBox] = useState({ top: 8, right: 8, showClose: true })
   useLayoutEffect(() => {
     const trigger = agentTrigger()
+    const body = trigger?.closest('.panel-body')
     const place = () => {
       const rect = trigger?.getBoundingClientRect()
-      const visible = rect && rect.top >= 0 && rect.bottom + 168 <= innerHeight && rect.right <= innerWidth
+      const bounds = body?.getBoundingClientRect()
+      const visible = rect?.width && rect.top >= (bounds?.top ?? 0) && rect.bottom <= (bounds?.bottom ?? innerHeight)
+        && rect.bottom + 168 <= innerHeight && rect.right <= innerWidth
       const top = visible ? Math.round(rect.bottom) + 8 : 8
       const right = visible ? Math.max(8, Math.round(innerWidth - rect.right)) : 8
-      setBox({ top, right, showClose: !visible })
+      setBox(prev => prev.top === top && prev.right === right && prev.showClose === !visible
+        ? prev : { top, right, showClose: !visible })
     }
     place()
     const observer = new ResizeObserver(place)
     if (trigger) observer.observe(trigger.closest('.panel') || trigger)
+    if (body) observer.observe(body)
+    body?.addEventListener('scroll', place, { passive: true })
     window.addEventListener('resize', place)
     return () => {
+      body?.removeEventListener('scroll', place)
       window.removeEventListener('resize', place)
       observer.disconnect()
     }
@@ -81,14 +91,16 @@ function useDrawerPosition() {
 }
 
 function PanelBody({ st }) {
-  const docs = useStore(s => s.documents)
   const issue = useStore(s => s.issues.find(i => i.id === st.issue)) || null
-  const linked = issue && docs.find(d => issue.links?.includes(d.title))
-  const [text, setText] = useState('')
   const runs = useStore(s => s.runs)
   const chatId = useRef(st.chatId)
   const chat = runs.find(r => r.id === chatId.current)
-  const [sources, setSources] = useState(() => chat?.sources || (linked ? [linked.id] : []))
+  const [draft, setDraft] = useState({ text: '', sources: st.document ? [st.document] : [] })
+  const text = chat ? chat.draft || '' : draft.text
+  const sources = chat?.sources || draft.sources
+  const setText = text => chat ? patchRun(chat.id, { draft: text }) : setDraft(d => ({ ...d, text }))
+  const setSources = sources => chat ? patchRun(chat.id, { sources }) : setDraft(d => ({ ...d, sources }))
+  const context = { sources, issue: issue?.id }
   const messages = chat?.messages || []
   const box = useDrawerPosition()
   const defaultModel = useStore(s => s.agentModel)
@@ -97,13 +109,11 @@ function PanelBody({ st }) {
   const conv = useConversation(messages, next => {
     if (!chatId.current) {
       const prompt = next[0].text
-      chatId.current = newRun({ prompt, kind: 'chat', team: issue?.team, project: issue?.project, sources })
-      patchRun(chatId.current, { title: prompt, issue: issue?.id, model })
+      chatId.current = newRun({ prompt, kind: 'chat', title: st.title || prompt, team: issue?.team, project: issue?.project, ...context, model })
     }
     patchRun(chatId.current, { messages: next })
   }, (live, busy) => patchRun(chatId.current, { live, busy }))
   const input = useRef(null)
-  const plusMenu = usePopover()
   const chatMenu = usePopover()
   const historyMenu = usePopover()
   const started = !!chat
@@ -111,25 +121,22 @@ function PanelBody({ st }) {
   const workPath = chat ? '/workbench/' + chat.id : '/workbench'
   const rename = () => openDialog(close => <RenameChat title={title} onSave={title => patchRun(chat.id, { title })} close={close} />)
   const del = () => { remove('runs', chat.id); closeAgentPanel(); toast('Chat deleted') }
-  const transcript = () => messages.map(m => (m.role === 'user' ? 'You: ' : 'Legan: ') + (m.text || '')).join('\n\n')
   const openInWork = e => {
     e.preventDefault()
+    if (!chat) update({ workDraft: { text, ...context, project: issue?.project } })
     closeAgentPanel()
     navigate(workPath)
   }
   const recent = runs.filter(r => r.kind === 'chat' && r.messages.length && r.id !== chat?.id).slice(0, 8)
   const historyItems = [
-    { id: 'new', label: 'New chat', icon: 'plusSmall', onSelect: () => showChat({ issue: st.issue }) },
+    { id: 'new', label: 'New chat', icon: 'plusSmall', onSelect: () => showChat({ issue: st.issue, document: st.document }) },
     ...(recent.length ? [{ header: 'Recent chats' }] : []),
     ...recent.map(r => ({ id: r.id, label: r.title, onSelect: () => showChat({ issue: r.issue, chatId: r.id }) })),
   ]
   const chatItems = [
     { id: 'rename', label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: rename },
     { separator: true },
-    { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
-      { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(location.href.split('#')[0] + '#' + workPath, 'Link copied') },
-      { id: 'text', label: 'Copy conversation', disabled: !messages.length, onSelect: () => copyWithToast(transcript(), 'Conversation copied') },
-    ] },
+    copyChatItem(chat),
     { separator: true },
     { id: 'model', label: 'Model', icon: 'asModel', trail: <span className="ap-model">{model}</span>, submenu: MODELS.map(m => ({ id: m, label: m, checked: m === model, onSelect: () => { update({ agentModel: m }); patchRun(chat.id, { model: m }) } })), submenuWidth: 200 },
     { separator: true },
@@ -146,7 +153,7 @@ function PanelBody({ st }) {
   useEffect(() => {
     if (st.prompt && !sent.current) {
       sent.current = true
-      conv.send(st.prompt)
+      conv.send(st.prompt, context)
     }
   }, [st.prompt, conv.send])
   useLayoutEffect(() => {
@@ -164,11 +171,11 @@ function PanelBody({ st }) {
     }
   }, [])
 
-  const send = () => { const q = text.trim(); if (q && !conv.busy) { conv.send(q); setText('') } }
-  const toggle = id => {
-    const next = sources.includes(id) ? sources.filter(x => x !== id) : [...sources, id]
-    setSources(next)
-    if (started) patchRun(chat.id, { sources: next })
+  const send = () => {
+    const q = text.trim()
+    if (!q || conv.busy) return
+    setText('')
+    conv.send(q, context)
   }
 
   // Linear's drawer appears in place, with no slide: the layout is final on the first frame.
@@ -193,12 +200,8 @@ function PanelBody({ st }) {
       </div>
       <div className="ap-foot">
         <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send} onStop={conv.stop} busy={conv.busy} placeholder="Ask Legan…"
-          attachRef={plusMenu.ref} attachOpen={plusMenu.open} onAttach={plusMenu.toggle} />
+          sources={sources} onSourcesChange={setSources} />
       </div>
-      {plusMenu.open && (
-        <Menu anchor={plusMenu.anchor} onClose={plusMenu.close} side="top" align="end" width={280}
-          items={[{ header: 'Sources' }, ...docs.map(d => ({ id: d.id, label: d.title, icon: 'docLink', keepOpen: true, checked: sources.includes(d.id), onSelect: () => toggle(d.id) }))]} />
-      )}
     </aside>
   )
 }

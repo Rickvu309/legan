@@ -29,7 +29,7 @@ function brand(colors, font) {
 
 export function managerTokens() {
   const { roles, shared } = readThemes(readFileSync(tokensFile, 'utf8'))
-  const names = ['--heading', '--body', '--muted', '--current', '--hover-row', '--hover-control', '--accent']
+  const names = ['--shell', '--heading', '--body', '--muted', '--current', '--hover-row', '--hover-control', '--accent']
   return Object.entries(roles).map(([theme, colors]) => {
     const selector = theme === 'light' ? ':root' : ':root[data-legan-theme=dark]'
     return selector + '{--r-item:' + shared.get('--r-item') + ';' + names.map(name => name + ':' + colors.get(name)).join(';') + '}'

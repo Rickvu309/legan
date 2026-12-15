@@ -1,4 +1,5 @@
 import { HEALTH_STATES, HealthBadge, PRIORITIES, DatePopover, Icon, IconButton, Avatar, Menu, Popover, Dialog, usePopover } from '../../design-system'
+import { pageLink } from '../pageLink.js'
 import { useStore } from '../../lib/store.js'
 import './icons.js'
 import './ws.css'
@@ -201,4 +202,4 @@ export function DateButton({ value, onChange, children, className = '', label })
 
 /* ---------- misc ---------- */
 
-export const docUrl = id => location.origin + location.pathname + '#/document/' + id
+export const docUrl = id => pageLink('/document/' + id)

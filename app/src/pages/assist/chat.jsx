@@ -1,11 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { copyWithToast, Input, Icon, IconButton, RunStep, Tooltip, toast } from '../../design-system'
+import { copyWithToast, Input, Icon, IconButton, RunStep, Tooltip } from '../../design-system'
 import { getState, uid } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { answer } from './match.js'
 import { clock } from './runs.js'
+import { useSources } from './Sources.jsx'
+import { pageLink } from '../pageLink.js'
 
 const CITE_ICON = { issue: 'issues', project: 'project', doc: 'docLink' }
+
+export function copyChatItem(run) {
+  if (!run) return null
+  const copyText = () => {
+    const lines = run.kind === 'chat'
+      ? run.messages.map(m => (m.role === 'user' ? 'You: ' : 'Legan: ') + m.text)
+      : [run.prompt, ...run.notes.map(n => n.text)]
+    copyWithToast(lines.join('\n\n'), 'Conversation copied')
+  }
+  const text = { id: 'text', label: 'Copy conversation', onSelect: copyText }
+  // A fresh Storybook tab can restore seeded sessions only.
+  if (run.sessionOnly) return { ...text, icon: 'copy' }
+  return { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
+    { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(pageLink('/workbench/' + run.id), 'Link copied') },
+    text,
+  ] }
+}
 
 export function Cite({ c }) {
   return (
@@ -62,13 +81,13 @@ export function useConversation(messages, commit, onStatus) {
     setStream(null)
   }, [])
 
-  const send = useCallback(text => {
+  const send = useCallback((text, context) => {
     const t = text.trim()
     if (!t || pending.current) return
     const next = [...ref.current, { id: uid('m'), role: 'user', text: t, time: clock() }]
     ref.current = next
     commitRef.current(next)
-    const reply = answer(getState(), t)
+    const reply = answer(getState(), t, context)
     const steps = stepsFor(t, reply)
     pending.current = { reply, steps, started: Date.now(), shown: '' }
     setStream({ phase: 'thinking', label: 'Thinking…' })
@@ -144,7 +163,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
           </div>
         ) : (
           <div key={m.id} className="as-msg agent">
-            {m.worked && m.steps?.length > 0 && <WorkedFor seconds={m.worked} steps={m.steps} stopped={m.stopped} />}
+            {(m.worked || m.elapsed) && m.steps?.length > 0 && <WorkedFor seconds={m.worked || m.elapsed} steps={m.steps} stopped={m.stopped} />}
             <div className="as-prose"><p>{m.text}</p></div>
             {m.cites?.length > 0 && <div className="as-cites">{m.cites.map(c => <Cite key={c.kind + c.id} c={c} />)}</div>}
             {m.task && <button type="button" className="as-suggest" onClick={() => onTask?.(m.task)}>Start this task</button>}
@@ -168,19 +187,22 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
 }
 
 // The bottom reply pill (44px, 22px radius). While Legan works, Send becomes Stop.
-export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder = 'Reply…', inputRef, onAttach, attachRef, attachOpen }) {
+export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder = 'Reply…', inputRef, sources, onSourcesChange }) {
+  const { tools, selected } = useSources(sources, onSourcesChange)
   const ready = value.trim().length > 0
   return (
-    <div className="as-reply-pill">
-      <Input bare ref={inputRef} value={value} placeholder={placeholder} aria-label={placeholder.replace('…', '')}
-        onChange={e => onChange(e.target.value)}
-        onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy) onSend() } }} />
-      <Tooltip label="Add to chat"><button ref={attachRef} type="button" className="as-circle plain" aria-label="Add to chat" aria-expanded={attachOpen} onClick={onAttach || (() => toast('Attach a file from the Work page'))}><Icon name="asPlusC" /></button></Tooltip>
-      <Tooltip label="Dictate"><button type="button" className="as-circle plain" aria-label="Dictate" onClick={() => toast('Voice input is not available yet')}><Icon name="asMic" /></button></Tooltip>
-      {busy
-        ? <Tooltip label="Stop responding"><button key="stop" type="button" className="as-circle send pop" aria-label="Stop responding" onClick={onStop}><Icon name="asStop" /></button></Tooltip>
-        : <Tooltip label="Send" keys="↵"><button key="send" type="button" className={'as-circle send pop' + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready} onClick={onSend}><Icon name="asUp" /></button></Tooltip>}
-    </div>
+    <>
+      {selected}
+      <div className="as-reply-pill">
+        <Input bare ref={inputRef} value={value} placeholder={placeholder} aria-label={placeholder.replace('…', '')}
+          onChange={e => onChange(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy) onSend() } }} />
+        {tools}
+        {busy
+          ? <Tooltip label="Stop responding"><button key="stop" type="button" className="as-circle send pop" aria-label="Stop responding" onClick={onStop}><Icon name="asStop" /></button></Tooltip>
+          : <Tooltip label="Send" keys="↵"><button key="send" type="button" className={'as-circle send pop' + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready} onClick={onSend}><Icon name="asUp" /></button></Tooltip>}
+      </div>
+    </>
   )
 }
 

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { pageLink } from '../pageLink.js'
 import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Kbd, EmptyState, Menu, Field, Input, FormDialog, Select, Tabs, Inline, Chip, Text, openDialog, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid } from '../../lib/store.js'
@@ -67,9 +68,7 @@ const viewActions = view => [
   { id: 'open', label: 'Open', icon: 'arrowRight', onSelect: () => open(view) },
   { id: 'fav', label: view.favorite ? 'Remove from favorites' : 'Add to favorites', icon: 'star', onSelect: () => toggleFav(view) },
   { id: 'copy', label: 'Copy link', icon: 'link', onSelect: () => {
-    const url = new URL(location.href)
-    url.hash = '/view/' + view.id
-    copyWithToast(url.href, 'Link copied')
+    copyWithToast(pageLink('/view/' + view.id), 'Link copied')
   } },
   { separator: true },
   { id: 'del', label: 'Delete view', icon: 'trash', danger: true, onSelect: () => removeView(view) },

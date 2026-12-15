@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { pageLink } from '../pageLink.js'
 import { copyWithToast, Row, Menu, FormDialog, Field, Input, toast, Avatar, IssueRow, Chip, Inline, Text, Toggle } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { insert, uid, useStore } from '../../lib/store.js'
@@ -29,7 +30,7 @@ export function ActivityFeed({ entries }) {
 
 export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, align }) {
   const one = ids.length === 1
-  const link = id => location.origin + location.pathname + '#/issue/' + id
+  const link = id => pageLink('/issue/' + id)
   const items = [
     { id: 'status', label: 'Status', icon: 'issue', shortcut: 'S', onSelect: () => openProp('status') },
     { id: 'priority', label: 'Priority', icon: 'ilPriority', shortcut: 'P', onSelect: () => openProp('priority') },

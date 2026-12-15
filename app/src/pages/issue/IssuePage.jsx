@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { pageLink } from '../pageLink.js'
 import {
   copyWithToast, Chip, Text, Textarea,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
@@ -75,10 +76,10 @@ function IssueView({ issue, headerActions }) {
     openDialog(close => <FilePreview file={f} onClose={close} />)
   }
 
-  const askAgent = prompt => actions.askLegan?.(prompt, { issue: id })
+  const askAgent = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
   const agentOpen = useStore(s => !!s.agentPanel)
   const drafts = issue.drafts || []
-  const link = location.origin + location.pathname + '#/issue/' + id
+  const link = pageLink('/issue/' + id)
   const branch = `${(people.find(p => p.id === meId)?.first || 'me').toLowerCase()}/${id.toLowerCase()}-${issue.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}`
   const copyBranch = () => copyWithToast(branch, 'Branch name copied')
 
@@ -121,9 +122,9 @@ function IssueView({ issue, headerActions }) {
   // the agent run the Build button starts, and the other runs in its menu
   const run = kind => {
     const about = `${id}: ${issue.title}`
-    if (kind === 'build') return askAgent(`Work on ${about}`)
-    if (kind === 'plan') return askAgent(`Plan the steps for ${about}`)
-    if (kind === 'draft') return askAgent(`Draft an email for ${about}`)
+    if (kind === 'build') return askAgent(`Work on ${about}`, `${id} ${issue.title}`)
+    if (kind === 'plan') return askAgent(`Plan the steps for ${about}`, `${id} Plan the steps`)
+    if (kind === 'draft') return askAgent(`Draft an email for ${about}`, `${id} Email draft`)
     if (kind === 'work') return navigate('/workbench?' + new URLSearchParams({ prompt: `Work on ${about}` }).toString())
     if (kind === 'prompt') return copyWithToast(`Work on ${about}\n\n${issue.description || ''}`.trim(), 'Prompt copied')
   }

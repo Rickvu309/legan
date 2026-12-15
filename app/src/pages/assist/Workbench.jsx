@@ -6,9 +6,10 @@ import {
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { remove, update, useStore } from '../../lib/store.js'
-import { MsgActions, ReplyPill, Shimmer, Thread, WorkedFor, startTask, useConversation } from './chat.jsx'
+import { MsgActions, ReplyPill, Shimmer, Thread, WorkedFor, copyChatItem, startTask, useConversation } from './chat.jsx'
 import { addNote, newRun, patchRun, retryRun, reviewLink, stopRun } from './runs.js'
 import { MODELS, RenameChat } from './AgentPanel.jsx'
+import { useSources } from './Sources.jsx'
 
 // Linear's Workbench, called Work in Legan. The route stays /workbench.
 
@@ -88,17 +89,18 @@ const ENVS = [
   { value: 'new', label: 'New environment…', icon: 'plus' },
 ]
 
-function NewChat({ initial = '' }) {
+function NewChat() {
   const projects = useStore(s => s.projects)
-  const docs = useStore(s => s.documents)
-  const issues = useStore(s => s.issues)
+  const handoff = useStore(s => s.workDraft)
+  const [initial] = useState(handoff)
   const model = useStore(s => s.agentModel) || MODELS[0]
-  const [mode, setMode] = useState('action')
-  const [text, setText] = useState(initial)
+  const [mode, setMode] = useState(initial ? 'chat' : 'action')
+  const [text, setText] = useState(initial?.text || '')
   const [env, setEnv] = useState('none')
-  const [project, setProject] = useState(null)
-  const [sources, setSources] = useState([])
-  const attach = usePopover()
+  const [project, setProject] = useState(initial?.project || null)
+  const [sources, setSources] = useState(initial?.sources || [])
+  const { tools, selected } = useSources(sources, setSources)
+  useEffect(() => { if (initial) update({ workDraft: null }) }, [initial])
   const wrap = useRef(null)
   useEffect(() => { wrap.current?.querySelector('textarea')?.focus() }, [mode])
 
@@ -106,17 +108,10 @@ function NewChat({ initial = '' }) {
     const t = text.trim()
     if (!t) return
     const p = projects.find(x => x.id === project)
-    const id = newRun({ prompt: t, kind: mode, team: p?.team, project, sources: sources.map(s => s.label) })
+    const id = newRun({ prompt: t, kind: mode, team: p?.team, project, sources, issue: initial?.issue })
     patchRun(id, { model, env: mode === 'action' ? env : null })
     navigate('/workbench/' + id)
   }
-  const toggleSource = s => setSources(list => list.some(x => x.id === s.id) ? list.filter(x => x.id !== s.id) : [...list, s])
-  const sourceItems = [
-    { header: 'Documents' },
-    ...docs.map(d => ({ id: d.id, label: d.title, icon: 'docLink', keepOpen: true, checked: sources.some(s => s.id === d.id), onSelect: () => toggleSource({ id: d.id, label: d.title, icon: 'docLink' }) })),
-    { header: 'Issues' },
-    ...issues.slice(0, 8).map(i => ({ id: i.id, label: i.id + ' ' + i.title, icon: 'issues', keepOpen: true, checked: sources.some(s => s.id === i.id), onSelect: () => toggleSource({ id: i.id, label: i.id, icon: 'issues' }) })),
-  ]
   const projectSelect = (
     <Select key="project" variant="ghost" size="sm" ariaLabel="Project" placeholder="Project" value={project ?? 'none'} search={projects.length > 6}
       options={[{ value: 'none', label: 'No project', icon: 'asCube' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'asCube' }))]}
@@ -142,16 +137,8 @@ function NewChat({ initial = '' }) {
           placeholder={mode === 'action' ? 'What would you like to build?' : 'Ask Legan…'}
           submitLabel={mode === 'action' ? 'Start coding' : 'Start chat'}
           footerLeft={left}
-          footerRight={<>
-            <IconButton ref={attach.ref} icon="asPlusC" label="Add to chat" pressed={attach.open} onClick={attach.toggle} />
-            <IconButton icon="asMic" label="Dictate" onClick={() => toast('Voice input is not available yet')} />
-          </>} />
-        {sources.length > 0 && (
-          <div className="as-sources">
-            {sources.map(s => <ResourceLink key={s.id} title={s.label} icon={s.icon} onRemove={() => toggleSource(s)} />)}
-          </div>
-        )}
-        {attach.open && <Menu anchor={attach.anchor} onClose={attach.close} items={sourceItems} search side="top" align="end" className="as-attach" width={280} placeholder="Add to chat…" />}
+          footerRight={tools} />
+        {selected}
       </div>
     </Panel>
   )
@@ -353,7 +340,8 @@ function Session({ run }) {
     requestAnimationFrame(() => toggle.current?.focus())
   }
   useHotkey('escape', closeArtifact, { enabled: compact && artifact })
-  const [text, setText] = useState('')
+  const text = run.draft || ''
+  const setText = draft => patchRun(run.id, { draft })
   const input = useRef(null)
   const more = usePopover()
 
@@ -362,7 +350,7 @@ function Session({ run }) {
   const conv = useConversation(isChat ? run.messages : [], commit, status)
   const started = useRef(false)
   useEffect(() => {
-    if (isChat && !started.current && run.messages.length === 0) { started.current = true; conv.send(run.prompt) }
+    if (isChat && !started.current && run.messages.length === 0) { started.current = true; conv.send(run.prompt, run) }
   }, []) // eslint-disable-line
   useEffect(() => { document.title = run.title; return () => { document.title = 'Legan' } }, [run.title])
 
@@ -371,20 +359,19 @@ function Session({ run }) {
   const send = () => {
     const t = text.trim()
     if (!t) return
-    if (isChat) conv.send(t)
+    if (isChat) conv.send(t, run)
     else addNote(run.id, t)
     setText('')
   }
   const stop = () => (isChat ? conv.stop() : stopRun(run.id))
   const branch = upto => {
-    const id = newRun({ prompt: run.prompt, kind: 'chat', team: run.team, project: run.project })
+    const id = newRun({ prompt: run.prompt, kind: 'chat', team: run.team, project: run.project, issue: run.issue, sources: run.sources, model: run.model })
     patchRun(id, { title: run.title + ' (branch)', messages: isChat ? run.messages.slice(0, upto + 1) : [{ id: id + '-u', role: 'user', text: run.prompt, time: run.startedAt }, { id: id + '-a', role: 'agent', text: 'Branched from the original chat.' }], live: 'Branched chat' })
     navigate('/workbench/' + id)
     toast('Chat branched')
   }
   const rename = () => openDialog(close => <RenameChat title={run.title} onSave={v => patchRun(run.id, { title: v })} close={close} />)
   useHotkey('shift+r', rename)
-  const transcript = () => isChat ? run.messages.map(m => (m.role === 'user' ? 'You: ' : 'Legan: ') + m.text).join('\n\n') : run.prompt
 
   const title = (
     <span className="as-sess-title">
@@ -404,10 +391,7 @@ function Session({ run }) {
               { id: 'rename', label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: rename },
               issue && { id: 'issue', label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + issue.id) },
               { separator: true },
-              { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
-                { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(location.href, 'Link copied') },
-                { id: 'text', label: 'Copy conversation', onSelect: () => copyWithToast(transcript()) },
-              ] },
+              copyChatItem(run),
               { id: 'model', label: 'Model', icon: 'asModel', trail: <span className="ap-model">{run.model || MODELS[0]}</span>, submenu: MODELS.map(m => ({ id: m, label: m, checked: m === (run.model || MODELS[0]), onSelect: () => patchRun(run.id, { model: m }) })), submenuWidth: 200 },
               { separator: true },
               !isChat && (busy ? { id: 'stop', label: 'Stop', icon: 'asStop', onSelect: stop } : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => retryRun(run.id) }),
@@ -422,7 +406,8 @@ function Session({ run }) {
           </div>
         </div>
         <div className="as-sess-col foot">
-          <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send} onStop={stop} busy={busy} />
+          <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send} onStop={stop} busy={busy}
+            sources={run.sources} onSourcesChange={sources => patchRun(run.id, { sources })} />
         </div>
       </Panel>
       {artifact && <Artifact run={run} issue={issue} doc={doc} compact={compact} onClose={closeArtifact} />}

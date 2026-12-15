@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { pageLink } from '../pageLink.js'
 import { copyWithToast, Avatar, Button, EmptyState, IconButton, Menu, usePopover, toast, Panel } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
@@ -39,7 +40,7 @@ function Header({ r, as }) {
   const editable = r.creator === as && r.kind === 'email' && ['draft', 'waiting', 'audience-approved', 'changes-requested', 'recovered'].includes(r.status) && !r.local && !r.conflict
   const gmailSim = r.kind === 'email' && r.audience && ['draft', 'waiting', 'audience-approved'].includes(r.status) && r.creator === as
 
-  const copy = () => copyWithToast(location.href, 'Link copied')
+  const copy = () => copyWithToast(pageLink(), 'Link copied')
   const items = [
     { label: 'Copy link', icon: 'link', onSelect: copy },
     r.issue && { label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + r.issue) },

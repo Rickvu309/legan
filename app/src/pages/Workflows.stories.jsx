@@ -4,7 +4,7 @@ import { page } from './StoryPage.jsx'
 export default {
   title: 'Pages/Workflows',
   tags: ['!autodocs'],
-  parameters: { layout: 'fullscreen' },
+  parameters: { layout: 'fullscreen', controls: { disable: true }, actions: { disable: true } },
 }
 
 export const SelectIssues = {
@@ -210,7 +210,7 @@ async function planIssue(canvasElement) {
   await userEvent.click(await c.findByRole('button', { name: 'More agent runs' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Plan the steps' }))
   const drawer = within(await c.findByRole('complementary', { name: 'Legan agent' }))
-  await expect(await drawer.findByRole('button', { name: /Plan the steps for MKT-1/ })).toBeVisible()
+  await expect(await drawer.findByRole('button', { name: 'MKT-1 Plan the steps' })).toBeVisible()
   await expect(drawer.getByRole('textbox', { name: 'Ask Legan' })).toHaveFocus()
   const link = drawer.getByRole('link', { name: 'Open in Work' })
   const text = canvasElement.ownerDocument.createRange()
@@ -223,7 +223,7 @@ export const PlanIssue = {
   ...page('/issue/MKT-1'),
   play: async ({ canvasElement }) => {
     const drawer = await planIssue(canvasElement)
-    await userEvent.click(drawer.getByRole('button', { name: /Plan the steps for MKT-1/ }))
+    await userEvent.click(drawer.getByRole('button', { name: 'MKT-1 Plan the steps' }))
     await waitFor(() => expect(screen.getByRole('menuitem', { name: 'New chat' })).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await expect(drawer.getByRole('button', { name: 'Chat options' })).toBeVisible()
@@ -243,5 +243,29 @@ export const OpenChatInWork = {
     await expect(c.queryByRole('complementary', { name: 'Legan agent' })).toBeNull()
     await waitFor(() => expect(c.getByRole('button', { name: /^Worked for / })).toBeVisible())
     await expect(c.getAllByRole('button', { name: 'Copy message' })).toHaveLength(2)
+    await expect(c.getByRole('link', { name: 'MKT-92' })).toHaveAttribute('href', '#/issue/MKT-92')
+    await expect(c.getByRole('link', { name: 'MKT-93' })).toHaveAttribute('href', '#/issue/MKT-93')
+  },
+}
+
+export const ContinueDraftInWork = {
+  ...page('/issue/MKT-1'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Agent' }))
+    const drawer = within(await c.findByRole('complementary', { name: 'Legan agent' }))
+    const prompt = 'Who owns this?'
+    await userEvent.type(drawer.getByRole('textbox', { name: 'Ask Legan' }), prompt)
+    await userEvent.click(drawer.getByRole('button', { name: 'Add to chat' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^MKT-92 / }))
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(drawer.getByRole('link', { name: 'Open in Work' }))
+    const draft = await c.findByRole('textbox', { name: 'Ask Legan…' })
+    await expect(draft).toHaveValue(prompt)
+    const sources = within(c.getByRole('group', { name: 'Chat sources' }))
+    await expect(sources.getByText('MKT-92')).toBeVisible()
+    await userEvent.click(sources.getByRole('button', { name: 'Remove MKT-92' }))
+    await expect(c.queryByRole('group', { name: 'Chat sources' })).toBeNull()
+    await expect(draft).toHaveValue(prompt)
   },
 }

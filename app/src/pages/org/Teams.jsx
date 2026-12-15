@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { pageLink } from '../pageLink.js'
 import { copyWithToast, DataTable, Button, IconButton, Icon, Avatar, Tabs, StatusIcon, Kbd, PrefixInput, Select, Menu, Field, Input, FormDialog, Text, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, patch, insert, uid } from '../../lib/store.js'
@@ -219,7 +220,7 @@ export function TeamHome({ params, query }) {
   const nothing = feed.length === 0 && upcoming.length === 0 && pinned.length === 0 && tprojects.length === 0
   const setTab = t => navigate(`/team/${team.id}${t === 'overview' ? '' : '?tab=' + t}`, { replace: true })
   const togglePin = () => { patch('teams', team.id, { pinned: !team.pinned }); toast(team.pinned ? 'Removed from sidebar' : 'Pinned to sidebar') }
-  const copy = () => copyWithToast(location.origin + '/#/team/' + team.id, 'Link copied')
+  const copy = () => copyWithToast(pageLink('/team/' + team.id), 'Link copied')
 
   return (
     <Panel className="oteam-panel"

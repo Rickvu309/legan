@@ -1,4 +1,5 @@
 import { copyWithToast, Button, Icon, IconButton, LeganLogo, Menu, toast, usePopover, Crumbs, Panel } from '../../design-system'
+import { pageLink } from '../pageLink.js'
 import { navigate } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
 
@@ -27,7 +28,7 @@ export function Agent() {
           items={[
             { id: 'wb', label: 'Open Work', icon: 'asChat', onSelect: () => navigate('/workbench') },
             { id: 'perm', label: 'Manage permissions', icon: 'shield', onSelect: () => navigate('/settings/agents') },
-            { id: 'copy', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(location.href, 'Link copied') },
+            { id: 'copy', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(), 'Link copied') },
           ]} />
       )}
       <div className="as-profile">

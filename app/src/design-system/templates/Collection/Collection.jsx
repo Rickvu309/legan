@@ -12,11 +12,12 @@ export function Collection({
   loading = false, contained = false, onMouseLeave, children,
 }) {
   const id = useId()
-  const header = create ? (
+  const header = create ? <>
+    {actions}
     <Button className="collection-create" kind="ghost" icon="plus" onClick={create.onClick} aria-label={create.label} title={create.label}>
       <span>{create.label}</span>
     </Button>
-  ) : actions
+  </> : actions
   const toolbar = (tabs || search || tools) && <>
     {tabs && <Tabs tabs={tabs} value={value} onChange={onChange} label={label || (typeof title === 'string' ? title : 'Views')} panelId={id} />}
     {search}

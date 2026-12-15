@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { pageLink } from '../../pageLink.js'
 import { copyWithToast, Input, Avatar, Button, Collapse, Dialog, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, Icon, IconButton, Menu, Collection, ColumnHeader, openDialog, registerIcons, toast, useHotkey, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { patch, remove, update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
-import { MenuButton, TODAY_SHORT, dv, projectOrTeam, sortBy } from '../common.jsx'
+import { MenuButton, TODAY_SHORT, docUrl, dv, projectOrTeam, sortBy } from '../common.jsx'
 import { PinsDialog } from '../Home.jsx'
 import { openShareDialog, togglePin } from './Doc.jsx'
 
@@ -36,7 +37,7 @@ function RenameDialog({ doc, close }) {
 
 // Right-click menu for a document, the same on pinned cards and table rows (Linear's order)
 export function docMenuItems(doc, pins) {
-  const url = location.href.split('#')[0] + '#/document/' + doc.id
+  const url = docUrl(doc.id)
   return [
     { id: 'pin', label: doc.pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => patch('documents', doc.id, { pinned: !doc.pinned }) },
     { separator: true },
@@ -76,7 +77,7 @@ function TitleMenu({ onPins }) {
       <IconButton ref={p.ref} icon="more" label="Documents menu" pressed={p.open} onClick={p.toggle} />
       {p.open && <Menu anchor={p.anchor} onClose={p.close} width={200} items={[
         { id: 'pins', label: 'Edit pins', onSelect: onPins },
-        { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(location.origin + location.pathname + '#/documents', 'Link copied') },
+        { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(pageLink('/documents'), 'Link copied') },
       ]} />}
     </>
   )

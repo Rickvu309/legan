@@ -82,9 +82,13 @@ kbd { font-family: inherit; }
 .as-hero-composer .composer-send { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); }
 .as-hero-composer .composer-send:disabled { opacity: 1; color: var(--muted); }
 /* Linear fills Send with its accent as soon as there is text; here that is Legan Green */
-.as-hero-composer .composer-send:not(:disabled) { background: var(--accent); color: var(--raised); box-shadow: none; }
+.as-hero-composer .composer-send:not(:disabled) { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .as-hero-composer .composer-send:not(:disabled):hover { background: var(--accent-hover); }
-.as-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-left: 4px; }
+.as-sources { display: flex; flex-wrap: wrap; gap: var(--space-1-5); max-height: min(120px, 20vh); overflow: auto; padding: var(--space-1); }
+.as-sources .reslink { flex: none; }
+.as-sources:not(:has(.reslink)) { display: none; }
+.as-hero-col .as-sources { margin-top: var(--space-1-5); }
+.as-sources + .as-reply-pill { margin-top: var(--space-1); }
 .popover.as-attach { max-height: 340px; }
 
 /* ---------- Work: session ---------- */
@@ -124,12 +128,12 @@ kbd { font-family: inherit; }
 .as-bubble { max-width: 70%; padding: 8px 12px; border-radius: 12px; background: var(--pressed); font-size: 15px; line-height: 24px; font-weight: 450; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .as-msg.agent { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .as-msg.agent .wsess-step { width: 100%; }
-.as-prose p { font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; color: var(--body); overflow-wrap: anywhere; }
+.as-prose p { white-space: pre-wrap; font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; color: var(--body); overflow-wrap: anywhere; }
 .as-prose p + p { margin-top: 16px; }
 .as-prose b { font-weight: 600; color: var(--heading); }
 .as-note { display: flex; flex-direction: column; gap: 16px; }
 /* message actions show on hover, like Linear: Copy and Edit for you, Copy, Branch and Reply for Legan */
-.as-msg-acts { display: flex; gap: 2px; margin: 0 -4px; opacity: 0; transition: opacity var(--duration-base); }
+.as-msg-acts { display: flex; gap: 2px; opacity: 0; transition: opacity var(--duration-base); }
 .as-msg:hover .as-msg-acts, .as-msg-acts:focus-within { opacity: 1; }
 .as-msg-acts .icon-btn { color: var(--muted); }
 @media (hover: none) { .as-msg-acts { opacity: 1; } }
@@ -168,11 +172,9 @@ kbd { font-family: inherit; }
 .as-reply-pill input::placeholder { color: var(--caption); }
 .as-reply-pill input:focus-visible { outline: none; }
 .as-circle { width: 28px; height: 28px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--body); transition: background var(--duration-base), color var(--duration-base), opacity var(--duration-base); }
-.as-circle.plain { color: var(--muted); }
-.as-circle.plain:hover { background: var(--hover-control); color: var(--heading); }
 .as-circle.send { margin-left: 4px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); color: var(--heading); }
 .as-circle.send:disabled { color: var(--muted); cursor: default; }
-.as-circle.send.ready { background: var(--accent); color: var(--raised); box-shadow: none; }
+.as-circle.send.ready { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .as-circle.send.ready:hover { background: var(--accent-hover); }
 .as-circle.pop { animation: as-pop var(--duration-medium) var(--ease-out); }
 
@@ -207,7 +209,7 @@ kbd { font-family: inherit; }
 /* Linear's drawer: 388px, white, 10px radius; it appears in place with no slide */
 .ap { position: fixed; z-index: 45; bottom: min(16px, 4vh); right: min(var(--ap-inset), max(8px, 100vw - 396px)); width: min(388px, 100vw - 16px); display: flex; flex-direction: column; background: var(--raised); border-radius: var(--r-card); box-shadow: inset 0 0 0 1px var(--separator), var(--shadow-control); overflow: hidden; }
 .ap:focus { outline: none; }
-.ap-head { display: flex; align-items: center; gap: 8px; height: 44px; flex: none; padding: 0 10px 0 16px; border-bottom: 1px solid var(--separator); }
+.ap-head { display: flex; align-items: center; gap: 8px; height: 44px; flex: none; padding: 0 10px 0 18px; border-bottom: 1px solid var(--separator); }
 .ap-head > :is(svg, .icon-btn), .ap-current .ico { flex: none; }
 .ap-head .ap-current { flex: 0 1 auto; min-width: 0; padding: 0 var(--space-1-5); margin-inline: calc(-1 * var(--space-1-5)); gap: var(--space-1-5); }
 .ap-title { min-width: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

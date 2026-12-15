@@ -104,30 +104,44 @@ function scored(list, toks, fields) {
 }
 
 // Find what the prompt is about: the best issues, projects and documents.
-export function findRelated(state, prompt) {
+export function findRelated(state, prompt, sources = []) {
   const toks = content(prompt)
   const ids = (String(prompt).match(/\b[a-z]{2,4}-\d+\b/gi) || []).map(s => s.toUpperCase())
   let issues = scored(state.issues, toks, i => [i.id, i.title, i.description, ...(i.labels || [])])
-  const exact = ids.map(id => state.issues.find(i => i.id === id)).filter(Boolean)
+  const exact = [...new Set([...ids, ...sources])].map(id => state.issues.find(i => i.id === id)).filter(Boolean)
   const need = Math.max(1, Math.ceil(toks.length / 2))
   issues = [...exact, ...issues.filter(r => r.s >= need && !exact.includes(r.x)).map(r => r.x)]
   const projects = scored(state.projects, toks, p => [p.name, p.summary]).filter(r => r.s >= Math.min(need, 1)).map(r => r.x)
-  const docs = scored(state.documents, toks, d => [d.title]).filter(r => r.s >= Math.min(need, 1)).map(r => r.x)
+  const linked = state.documents.filter(d => sources.includes(d.id))
+  const docs = [...linked, ...scored(state.documents, toks, d => [d.title]).map(r => r.x).filter(d => !linked.includes(d))]
   return { toks, issues, projects, docs }
 }
 
 const who = (state, id) => state.people.find(p => p.id === id)?.name || 'Nobody'
 const dueLine = i => (i.due ? `due ${i.due}` : 'no due date')
 
-export function answer(state, prompt) {
+export function answer(state, prompt, { sources = [], issue } = {}) {
   const p = norm(prompt)
-  const { toks, issues, projects, docs } = findRelated(state, prompt)
+  const { toks, issues, projects, docs } = findRelated(state, prompt, sources)
+  const current = issue && state.issues.find(i => i.id === issue)
+  if (current && !issues.length && !projects.length && !docs.length) issues.push(current)
   const empty = !state.issues.length && !state.projects.length && !state.documents.length
   if (empty) return { text: 'Your workspace is empty, so there is nothing to read yet. Create an issue or a document and I can answer from it.', cites: [] }
-  if (/^(hi|hello|hey|help)\b/.test(p) || !toks.length && !issues.length) {
+  if (/^(hi|hello|hey|help)\b/.test(p) || !toks.length && !issues.length && !docs.length) {
     return { text: 'I answer from your issues, projects and documents. Ask about a due date, an owner, a status, or a summary. I only draft; you approve every send.', cites: [] }
   }
 
+  if (p.startsWith('plan the steps for ') && issues.length) {
+    const parent = issues[0]
+    const children = state.issues.filter(i => i.parent === parent.id)
+    const open = children.filter(i => !['done', 'canceled'].includes(i.status))
+    if (open.length) {
+      const text = open.map((row, index) => `${index + 1}. ${row.title}${row.due ? ' by ' + row.due : ''}.`).join('\n')
+      return { text, cites: open.map(issueCite) }
+    }
+    if (children.length) return { text: 'All sub-issues are closed.', cites: [issueCite(parent)] }
+    return { text: [parent.title, parent.description, parent.due && 'Due ' + parent.due].filter(Boolean).join('\n'), cites: [issueCite(parent)] }
+  }
   const wantsDraft = /\b(draft|write|prepare|compose)\b/.test(p)
   if (wantsDraft && issues[0]) {
     const i = issues[0]
@@ -165,7 +179,7 @@ export function answer(state, prompt) {
   if (/\b(summar|overview|recap)/.test(p) && (projects.length || docs.length || issues.length)) {
     const cites = []
     let text = ''
-    if (projects[0]) {
+    if (projects[0] && !sources.includes(docs[0]?.id) && !sources.includes(issues[0]?.id)) {
       const pr = projects[0]; cites.push(projectCite(pr))
       const its = state.issues.filter(i => i.project === pr.id)
       text = `${pr.summary || pr.name} ${its.length} issues, ${its.filter(i => i.status === 'done').length} done. Target ${pr.target}.`

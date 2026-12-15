@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { pageLink } from '../pageLink.js'
 import { copyWithToast, PRIORITIES, HealthBadge, Textarea, Input, Avatar, AvatarStack, Button, EmptyState, Icon, IconButton, PropertyList, PropertyRow, ProgressRing, ResourceLink, SegmentedControl, IssueRow, Tabs, Menu, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { patch, update, uid, useStore } from '../../lib/store.js'
@@ -123,7 +124,7 @@ function InitiativeBody({ ini, projects, people, updates, tab }) {
   const actionsRight = (
     <>
       <IconButton icon="star" label={ini.starred ? 'Remove from favorites' : 'Add to favorites'} pressed={!!ini.starred} onClick={() => patch('initiatives', ini.id, { starred: !ini.starred })} />
-      <MoreMenu label="Delete initiative" onDelete={del} link={location.origin + location.pathname + '#/initiative/' + ini.id} />
+      <MoreMenu label="Delete initiative" onDelete={del} link={pageLink('/initiative/' + ini.id)} />
     </>
   )
   const projectsTable = (
@@ -381,7 +382,7 @@ function ProjectBody({ p, tab }) {
   const set = (changes, note) => { patch('projects', p.id, changes); if (note) addActivity('projects', p.id, note) }
   const go = t => navigate('/project/' + p.id + (t === 'overview' ? '' : '?tab=' + t))
   const resources = (p.resources || []).map(id => documents.find(d => d.id === id)).filter(Boolean)
-  const link = location.origin + location.pathname + '#/project/' + p.id
+  const link = pageLink('/project/' + p.id)
   const del = () => {
     update(s => ({ projects: s.projects.filter(x => x.id !== p.id), initiatives: s.initiatives.map(i => ({ ...i, projects: (i.projects || []).filter(x => x !== p.id) })), updates: s.updates.filter(u => !(u.kind === 'project' && u.target === p.id)), issues: s.issues.map(i => (i.project === p.id ? { ...i, project: null } : i)) }))
     toast('Project deleted')

@@ -10,10 +10,10 @@ export const clock = () => new Date().toLocaleTimeString('en-US', { hour: 'numer
 
 const sentence = s => { const t = s.trim().replace(/\s+/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1).replace(/[.!?]+$/, '') }
 
-function plan(state, prompt) {
-  const { issues, docs } = findRelated(state, prompt)
+function plan(state, prompt, sources) {
+  const { issues, docs } = findRelated(state, prompt, sources)
   const issue = issues[0] || null
-  const doc = (issue && state.documents.find(d => issue.links?.includes(d.title))) || docs[0] || null
+  const doc = docs.find(d => sources.includes(d.id)) || (issue && state.documents.find(d => issue.links?.includes(d.title))) || docs[0] || null
   const p = prompt.toLowerCase()
   const noun = /summar/.test(p) ? 'a summary' : /update/.test(p) ? 'an update' : 'a draft'
   const audience = issue && (issue.labels?.includes('email') || issue.labels?.includes('audience')) || /email|send|customer|audience/.test(p)
@@ -31,15 +31,15 @@ function plan(state, prompt) {
   return { issue, doc, noun, steps }
 }
 
-export function newRun({ prompt, kind = 'action', team, project, sources = [] }) {
+export function newRun({ prompt, kind = 'action', team, project, sources = [], issue = null, title, model }) {
   const state = getState()
   const text = prompt.trim()
   const id = uid('run')
   let run
   if (kind === 'chat') {
-    run = { id, kind, title: sentence(text).slice(0, 60), prompt: text, issue: null, team: team || 'mkt', project: project || null, status: 'ready', startedAt: clock(), messages: [], sources }
+    run = { id, kind, title: title || sentence(text).slice(0, 60), prompt: text, issue, model, team: team || 'mkt', project: project || null, status: 'ready', startedAt: clock(), messages: [], sources }
   } else {
-    const { issue, doc, noun, steps } = plan(state, text)
+    const { issue, doc, noun, steps } = plan(state, text, sources)
     run = {
       id, kind, title: issue ? issue.title : sentence(text).slice(0, 60), prompt: text, issue: issue?.id || null, doc: doc?.id || null, noun,
       team: team || issue?.team || state.teams[0]?.id || 'mkt', project: project || issue?.project || null,
@@ -47,6 +47,7 @@ export function newRun({ prompt, kind = 'action', team, project, sources = [] })
       steps: steps.map((s, i) => ({ ...s, state: i === 0 ? 'active' : 'todo' })), notes: [], sources,
     }
   }
+  run.sessionOnly = true
   update(s => ({ runs: [run, ...s.runs] }))
   if (kind !== 'chat') schedule(id)
   return id
