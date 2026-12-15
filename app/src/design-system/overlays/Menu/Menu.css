@@ -1,0 +1,14 @@
+.menu-search { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; margin: -6px 0 6px; border-bottom: .5px solid var(--separator); }
+.menu-search input { flex: 1; font-size: 13px; }
+.menu-search input::placeholder { color: var(--caption); }
+.menu-item { display: flex; align-items: center; gap: 10px; width: calc(100% - 12px); margin: 0 6px; height: 32px; padding: 0 8px; border-radius: 8px; font-size: 13px; color: var(--heading); cursor: default; white-space: nowrap; }
+.menu-item .ico { color: var(--muted); }
+.menu-item.active, .menu-item:focus-visible { background: var(--hover-raised); outline: none; }
+.menu-item .trail { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--caption); font-size: 12px; }
+.menu-item.danger { color: var(--destructive); }
+.menu-item[aria-disabled=true] { opacity: .45; }
+.menu-sep { height: .5px; background: var(--separator); margin: 6px 0; }
+.menu-label { padding: 8px 14px 4px; font-size: 12px; color: var(--caption); }
+.menu-check { margin-left: auto; color: var(--heading); }
+.menu-item .trail:empty { display: none; }
+.menu-item .ico { min-width: 14px; }

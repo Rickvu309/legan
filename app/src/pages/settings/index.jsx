@@ -1,0 +1,166 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import './icons.js'
+import './settings.css'
+import { Icon, EmptyState, Button, useHotkey } from '../../design-system'
+import { navigate } from '../../lib/router.js'
+import { useStore } from '../../lib/store.js'
+import { Overview } from './overview.jsx'
+import { Account, Notifications, Preferences, Workspace } from './personal.jsx'
+import { Members, MemberAccess, Teams } from './people.jsx'
+import { Labels } from './labels.jsx'
+import { Templates, EditTemplate } from './templates.jsx'
+import { Connections, Gmail } from './connections.jsx'
+import { Agents, AgentSetup } from './agents.jsx'
+import { ImportPage, MapColumns, ImportResults } from './importing.jsx'
+import { Billing, PlanDetails } from './billing.jsx'
+import { Security, AuditLog } from './security.jsx'
+
+/* "Back to app" returns to the last page outside settings. */
+let lastApp = null
+const trackApp = () => {
+  const p = location.hash.slice(1) || '/'
+  if (p === '/' || /^\/(settings|login|signup|auth)/.test(p)) return
+  lastApp = p
+}
+trackApp()
+addEventListener('hashchange', trackApp)
+export const backToApp = () => navigate(lastApp || '/issues')
+
+const NAV = [
+  { items: [{ id: 'overview', label: 'Overview', icon: 'sOverview', to: '/settings', words: 'home summary' }] },
+  { group: 'Your account', items: [
+    { id: 'account', label: 'Account', icon: 'sAccount', to: '/settings/account', words: 'profile avatar email name username sessions sign out' },
+    { id: 'preferences', label: 'Preferences', icon: 'sPrefs', to: '/settings/preferences', words: 'theme language time format first day week display names home view sources' },
+    { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications', words: 'digest email desktop alerts mentions' },
+  ] },
+  { group: 'Workspace', items: [
+    { id: 'general', label: 'General', icon: 'sGeneral', to: '/settings/workspace', words: 'workspace name url logo time zone fiscal region delete' },
+    { id: 'members', label: 'Members', icon: 'people', to: '/settings/members', words: 'people invite roles admin' },
+    { id: 'teams', label: 'Teams', icon: 'teamClient', to: '/settings/teams', words: 'private visibility create' },
+    { id: 'security', label: 'Security', icon: 'sSecurity', to: '/settings/security', words: 'sign in google domains session audit log agent safety' },
+    { id: 'billing', label: 'Billing', icon: 'finance', to: '/settings/billing', words: 'plan invoices payment seats' },
+    { id: 'import', label: 'Import', icon: 'sImport', to: '/settings/import', words: 'csv sheets upload' },
+  ] },
+  { group: 'Features', items: [
+    { id: 'agents', label: 'Agents', icon: 'sAgents', to: '/settings/agents', words: 'legan approver usage drafts' },
+    { id: 'labels', label: 'Labels', icon: 'sLabels', to: '/settings/labels', words: 'tags colors' },
+    { id: 'templates', label: 'Templates', icon: 'teamOps', to: '/settings/templates', words: 'draft issue' },
+  ] },
+  { group: 'Connections', items: [
+    { id: 'connections', label: 'All connections', icon: 'sConn', to: '/settings/connections', words: 'integrations drive calendar outlook zoom dropbox' },
+    { id: 'gmail', label: 'Gmail', icon: 'sGmail', to: '/settings/connections/gmail', words: 'mail mailbox reconnect disconnect' },
+  ] },
+]
+
+const TEAM_ICON = { mkt: 'teamMarketing', cl: 'teamClient', fin: 'finance', ops: 'teamOps' }
+
+function activeNav(section, id) {
+  if (!section) return 'overview'
+  if (section === 'workspace') return 'general'
+  if (section === 'audit') return 'security'
+  if (section === 'connections') return id === 'gmail' ? 'gmail' : 'connections'
+  return section
+}
+
+function parentOf(section, id) {
+  if (!section) return null
+  if (section === 'audit') return '/settings/security'
+  if (id) return '/settings/' + section
+  return null
+}
+
+function Sidebar({ section, id }) {
+  const teams = useStore(s => s.teams)
+  const [q, setQ] = useState('')
+  const input = useRef(null)
+  const cur = activeNav(section, id)
+  const t = q.trim().toLowerCase()
+  const teamItems = useMemo(() => teams.filter(x => x.joined !== false && !x.archived).map(x => ({ id: 'team-' + x.id, label: x.name, icon: TEAM_ICON[x.id] || 'teamClient', to: '/team/' + x.id, words: 'team' })), [teams])
+  const groups = useMemo(() => {
+    const all = [...NAV, { group: 'Your teams', items: teamItems }]
+    if (!t) return all
+    return all.map(g => ({ ...g, items: g.items.filter(i => (i.label + ' ' + (i.words || '')).toLowerCase().includes(t)) })).filter(g => g.items.length)
+  }, [t, teamItems])
+  const first = groups[0]?.items[0]
+  return (
+    <aside className="s-side" aria-label="Settings">
+      <a href="#/issues" className="s-back" onClick={e => { e.preventDefault(); backToApp() }}><Icon name="back" />Back to app</a>
+      <label className="s-search">
+        <Icon name="search16" />
+        <input ref={input} value={q} placeholder="Search settings" aria-label="Search settings" spellCheck={false}
+          onChange={e => setQ(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (q) setQ(''); else input.current.blur() }
+            else if (e.key === 'Enter' && first) { navigate(first.to); setQ(''); input.current.blur() }
+          }} />
+        {q && <button type="button" className="clear" aria-label="Clear search" onClick={() => { setQ(''); input.current.focus() }}><Icon name="close" size={12} /></button>}
+      </label>
+      <nav className="s-nav" aria-label="Settings sections" style={t ? { marginTop: 22 } : undefined}>
+        {groups.map((g, gi) => (
+          <div key={g.group || 'top'}>
+            {g.group && <div className="s-group">{g.group}</div>}
+            {g.items.map(i => (
+              <a key={i.id} href={'#' + i.to} className="s-item" aria-current={cur === i.id ? 'page' : undefined} onClick={() => setQ('')}>
+                <span className="s-ico"><Icon name={i.icon} /></span>{i.label}
+              </a>
+            ))}
+          </div>
+        ))}
+        {groups.length === 0 && <div className="s-none">No results for “{q}”</div>}
+      </nav>
+    </aside>
+  )
+}
+
+function Body({ section, id, query }) {
+  switch (section) {
+    case undefined: return <Overview />
+    case 'account': return <Account />
+    case 'notifications': return <Notifications />
+    case 'preferences': return <Preferences />
+    case 'workspace': return <Workspace openDelete={id === 'delete'} />
+    case 'members': return id ? <MemberAccess id={id} /> : <Members />
+    case 'teams': return <Teams />
+    case 'labels': return <Labels />
+    case 'templates': return id ? <EditTemplate id={id} type={query.type} /> : <Templates />
+    case 'connections': return id === 'gmail' ? <Gmail /> : <Connections />
+    case 'agents': return id === 'legan' ? <AgentSetup /> : <Agents />
+    case 'import': return id === 'map' ? <MapColumns /> : id === 'results' ? <ImportResults /> : <ImportPage />
+    case 'billing': return id === 'plan' ? <PlanDetails /> : <Billing />
+    case 'security': return <Security />
+    case 'audit': return <AuditLog query={query} />
+    default:
+      return (
+        <div style={{ height: '100%' }}>
+          <EmptyState title="Page not found" text="This settings page was moved or never existed.">
+            <Button kind="primary" onClick={() => navigate('/settings')}>Back to settings</Button>
+          </EmptyState>
+        </div>
+      )
+  }
+}
+
+function Settings({ params, query, path }) {
+  const { section, id } = params
+  const panel = useRef(null)
+  useEffect(() => { panel.current?.scrollTo(0, 0) }, [path])
+  useHotkey('escape', () => {
+    const up = parentOf(section, id)
+    if (up) navigate(up)
+    else backToApp()
+  })
+  return (
+    <div className="s-app">
+      <Sidebar section={section} id={id} />
+      <main className="s-panel" ref={panel}>
+        <Body section={section} id={id} query={query} />
+      </main>
+    </div>
+  )
+}
+
+export const routes = [
+  { path: '/settings', area: 'settings', layout: 'bare', Component: Settings },
+  { path: '/settings/:section', area: 'settings', layout: 'bare', Component: Settings },
+  { path: '/settings/:section/:id', area: 'settings', layout: 'bare', Component: Settings },
+]

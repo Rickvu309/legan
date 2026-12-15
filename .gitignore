@@ -1,0 +1,17 @@
+.DS_Store
+node_modules/
+dist/
+storybook-static/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+
+# Generated offline exports and local design references
+/Legan Demo.html
+/Legan Design System.html
+/archive/
+/app/ref/*
+!/app/ref/fonts.css
+!/app/ref/Inter-OFL.txt

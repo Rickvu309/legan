@@ -1,0 +1,16 @@
+/* Shared keyframes, keyboard-instant layers, exit copies and reduced motion. Easing tokens live in tokens.css. */
+@keyframes pop { from { opacity: 0; transform: scale(.96); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes zoom { from { opacity: 0; transform: scale(.96); } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes tip { from { opacity: 0; transform: scale(.97); } }
+/* layers opened from the keyboard appear at once */
+[data-instant], [data-instant] .dialog { animation: none !important; }
+/* exits play on a detached copy that never takes clicks */
+.exit-ghost, .exit-ghost * { animation: none !important; transition: none !important; pointer-events: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-name: fade !important; transition-property: opacity, background, color, box-shadow !important; }
+  :active { transform: none !important; }
+  .collapse[data-open] > div { animation-name: unclip !important; }
+}

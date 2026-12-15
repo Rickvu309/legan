@@ -1,0 +1,11 @@
+.collapse { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .22s var(--ease-out), opacity .18s var(--ease-out); }
+.collapse[data-open] { grid-template-rows: 1fr; opacity: 1; }
+.collapse > div { min-height: 0; overflow: hidden; }
+/* once fully open, stop clipping so focus rings and shadows show */
+.collapse[data-open] > div { animation: unclip 0s .22s forwards; }
+@keyframes unclip { to { overflow: visible; } }
+.chev { transition: transform .22s var(--ease-out); }
+.chev.shut { transform: rotate(-90deg); }
+/* keyboard-driven changes happen at once */
+[data-input=key] .collapse, [data-input=key] .chev { transition: none; }
+[data-input=key] .collapse[data-open] > div { animation: none; overflow: visible; }

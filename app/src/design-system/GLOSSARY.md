@@ -1,0 +1,197 @@
+# Legan design system
+
+The shared visual language every Legan screen is built from: what the parts are called, what states they can be in, and which word to use for each.
+
+## Foundations
+
+**Token**:
+A named design value (a color, radius, shadow or easing) that parts refer to by its role, never by its look.
+_Avoid_: Variable, constant, style value
+
+**Accent**:
+The single brand color, jade, used only for the primary action, selection and focus.
+_Avoid_: Brand color, primary color, green
+
+**Surface**:
+A background layer a part sits on. There are three: Shell, Panel and Raised.
+_Avoid_: Background, layer, canvas
+
+**Shell**:
+The outermost Surface, the app's gray backdrop behind the Rail, Sidebar and Panel.
+_Avoid_: App background, chrome
+
+**Panel**:
+The main content card that holds a page, and the Surface it provides.
+_Avoid_: Main area, content card, page container
+
+**Raised**:
+The white Surface of anything that sits above a Panel: menus, dialogs, cards, white buttons.
+_Avoid_: Card background, white, surface (on its own)
+
+**Text role**:
+One of four text emphasis levels: Heading, Body, Muted and Caption.
+_Avoid_: Text color, gray, subtle
+
+**Line**:
+A one-pixel edge: a Rule between areas, a Separator inside a menu, or a Field edge around an input.
+_Avoid_: Border, divider, stroke
+
+## Interaction states
+
+**Hover overlay**:
+A translucent darkening laid over whatever is under a part while the pointer is on it. Rows and nav items use the light Row overlay; controls use the stronger Control overlay.
+_Avoid_: Hover color, hover background, hover-a, hover-b
+
+**Pressed**:
+The state of a control that is toggled on or held down, such as the selected Tab or an open Agent button.
+_Avoid_: Active, on, active tab
+
+**Current**:
+The state of the nav item or rail item for the page being viewed.
+_Avoid_: Active, selected nav, highlighted
+
+**Selected**:
+The state of rows the user has picked for a bulk action or is acting on, shown in an Accent tint.
+_Avoid_: Checked, highlighted, active
+
+**Focus ring**:
+The thin Accent outline that marks the focused part during keyboard navigation only.
+_Avoid_: Outline, focus border, focus state
+
+**Halo**:
+The round Hover overlay drawn under a tiny icon control (a status or priority icon) instead of a box around it.
+_Avoid_: Hover pad, icon hover background
+
+## Controls
+
+**Control**:
+Anything the user presses or changes: Button, Icon button, Tab, Segmented control, Chip, Toggle, Checkbox, Input.
+_Avoid_: Widget, element, interactive
+
+**Variant**:
+The visual emphasis of a Control: primary, secondary, ghost, danger, and tinted for icon buttons on a Panel.
+_Avoid_: Kind, tone, style, type, surface, subtle
+
+**Control size**:
+One of sm, md or lg; md is the 28px default.
+_Avoid_: Size in pixels, small or medium or large, s24 or s32
+
+**Icon button**:
+A round Control that shows only an icon and always has a Tooltip naming it.
+_Avoid_: Icon-only button, round button
+
+**Segmented control**:
+A gray track of two or three options where the chosen one is a raised white segment; it switches between views of the same content, such as Reading and Layout.
+_Avoid_: Toggle group, switcher, button group, tabs
+
+**Chip**:
+A small pill that shows a value such as a Label, project or draft, optionally pressable.
+_Avoid_: Pill, tag, badge, token
+
+**Label**:
+A colored category a user attaches to an issue, shown as a Chip with a dot.
+_Avoid_: Tag, category
+
+**Shortcut**:
+The keyboard keys for an action, shown as small key caps next to it.
+_Avoid_: Hotkey, keybinding, kbd
+
+## Layout
+
+**Frame**:
+The fixed arrangement of every page: Rail, Sidebar, Panel.
+_Avoid_: Layout, shell (for the arrangement), chrome
+
+**Rail**:
+The narrow icon column on the far left for switching between Home, Inbox, Work, Reviews and Search.
+_Avoid_: Navbar, dock, icon bar
+
+**Sidebar**:
+The resizable column of nav items between the Rail and the Panel. It can be hidden.
+_Avoid_: Navbar, nav panel, left panel
+
+**Peek**:
+The Sidebar shown floating over a dimmed page while it is hidden.
+_Avoid_: Flyout, drawer, overlay sidebar
+
+**Toolbar**:
+The row under the Panel header holding Tabs on the left and view tools on the right.
+_Avoid_: Filter bar, action bar
+
+**Group head**:
+The gray heading above a set of Rows that names the group, counts it, collapses it and can add to it.
+_Avoid_: Section header, group header, column head
+
+**Row**:
+One item in a list, 44px tall.
+_Avoid_: List item, line, entry
+
+**Sub-issue connector**:
+The thin elbow line that ties a nested Row to its parent Row.
+_Avoid_: Tree line, indent line
+
+## Feedback and identity
+
+**Empty state**:
+What a Panel or list shows when it has nothing yet: an icon tile, a title, one line and actions.
+_Avoid_: Empty, blank state, zero state, placeholder
+
+**Status**:
+Where an issue is in its life (Backlog, Todo, In Progress, In Review, Done, Canceled), shown as a round icon.
+_Avoid_: State, stage, progress
+
+**Priority**:
+How urgent an issue is (No priority, Urgent, High, Medium, Low), shown as a bar icon.
+_Avoid_: Severity, importance
+
+**Avatar**:
+The round initials or picture that stands for a person or the agent.
+_Avoid_: Profile picture, user icon
+
+**Workspace avatar**:
+The rounded square with initials that stands for a workspace.
+_Avoid_: Workspace logo, org icon
+
+**Legan logo**:
+The Legan mark, a vessel shape, used for the agent and the product.
+_Avoid_: Vessel, Legan icon, brand mark
+
+## Overlays
+
+**Overlay**:
+Anything that appears above the Frame: Popover, Menu, Dialog, Toast, Tooltip, Peek.
+_Avoid_: Modal (for all of them), layer, floating UI
+
+**Popover**:
+A Raised box anchored to the Control that opened it.
+_Avoid_: Dropdown, floating panel
+
+**Menu**:
+A Popover listing actions or options the user picks from.
+_Avoid_: Dropdown, context menu (unless it opens on right-click), select
+
+**Dialog**:
+A centered Raised box over a dimmed page that asks for a decision or input.
+_Avoid_: Modal, popup, sheet
+
+**Toast**:
+A short message at the bottom right that confirms something happened.
+_Avoid_: Notification, snackbar, alert
+
+**Tooltip**:
+A small Raised label that names a Control after the pointer rests on it.
+_Avoid_: Tip, hint, title
+
+## Documentation
+
+**Specimen**:
+A display of a foundation (swatches, type scale, spacing, easing) used to document it.
+_Avoid_: Sample, preview, example
+
+**Story**:
+One documented state of a part, rendered on its own.
+_Avoid_: Example, demo, case
+
+**Real page**:
+A working app screen built only from the design system.
+_Avoid_: Mockup, template, screen design

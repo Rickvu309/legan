@@ -1,0 +1,1 @@
+.popover { position: fixed; z-index: 60; background: var(--raised); border-radius: var(--r-menu); box-shadow: var(--shadow-menu); padding: 6px 0; min-width: 184px; transform-origin: var(--origin, top left); animation: pop .16s var(--ease-out); outline: none; max-height: calc(100vh - 24px); overflow: auto; }

@@ -1,0 +1,31 @@
+{
+  "name": "legan-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "demo": "npm run check:tokens && npm run check:icons && npm run check:ui && vite build && cp dist/index.html '../Legan Demo.html' && npm run system",
+    "check:ui": "vite build --outDir /tmp/legan-check-ui && node scripts/check-ui.mjs /tmp/legan-check-ui/index.html",
+    "system": "vite build --mode system --outDir /tmp/legan-system && cp /tmp/legan-system/index.html '../Legan Design System.html'",
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build -o storybook-static",
+    "test:stories": "storybook build -o storybook-static --quiet && node scripts/check-stories.mjs storybook-static",
+    "check:tokens": "node scripts/check-tokens.mjs",
+    "check:icons": "node scripts/check-icons.mjs"
+  },
+  "dependencies": {
+    "docx": "^9.6.1",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
+  "devDependencies": {
+    "@storybook/addon-a11y": "10.6.10",
+    "@storybook/addon-docs": "10.6.10",
+    "@storybook/react-vite": "10.6.10",
+    "@vitejs/plugin-react": "5.0.4",
+    "storybook": "10.6.10",
+    "vite": "7.1.9",
+    "vite-plugin-singlefile": "2.3.0"
+  }
+}

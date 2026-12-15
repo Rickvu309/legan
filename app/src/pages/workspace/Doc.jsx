@@ -1,0 +1,397 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, LabelChip, Menu, openDialog, toast, usePopover, Panel, Crumbs, SegmentedControl } from '../../design-system'
+import { navigate } from '../../lib/router.js'
+import { getState, patch, insert, remove, uid, update, useStore } from '../../lib/store.js'
+import { actions } from '../../shell/actions.js'
+import { NoAccess } from '../org/NoAccess.jsx'
+import { Editor, newBlock, toSections } from './Editor.jsx'
+import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
+import { documentContent } from './documentPages.js'
+import { saveWord } from './documentWord.js'
+import { PickButton, WsDialog, copyText, docUrl, longDate, nowTime, slug, TODAY_SHORT } from './common.jsx'
+
+const cloneBlocks = bl => bl.map(b => ({ ...b, id: uid('b'), ...(b.rows ? { rows: b.rows.map(r => [...r]) } : {}) }))
+const bodyKey = bl => JSON.stringify(bl.map(({ id, ...rest }) => rest))
+const touch = () => ({ updated: TODAY_SHORT, group: 'week', touched: Date.now(), saved: nowTime() })
+
+// Turn unsaved edits into the next revision.
+export function commitRevision(id) {
+  const d = getState().documents.find(x => x.id === id)
+  if (!d?.revisions?.length) return
+  if (bodyKey(d.body) === bodyKey(d.revisions[0].body)) return
+  const n = d.revisions[0].n + 1
+  patch('documents', id, { revision: n, revisions: [{ n, who: getState().session.me, date: longDate(TODAY_SHORT), body: cloneBlocks(d.body) }, ...d.revisions] })
+}
+
+const accessOf = (d, me) => d.access || [{ person: d.owner, role: 'Owner' }, ...(d.owner !== me ? [{ person: me, role: 'Can edit' }] : [])]
+
+/* ---------- share ---------- */
+
+function ShareDialog({ id, close }) {
+  const doc = useStore(s => s.documents.find(d => d.id === id))
+  const people = useStore(s => s.people)
+  const me = useStore(s => s.session.me)
+  const wsName = useStore(s => s.workspace.name)
+  const [q, setQ] = useState('')
+  const [active, setActive] = useState(0)
+  if (!doc) return null
+  const access = accessOf(doc, me)
+  const setAccess = next => patch('documents', id, { access: next })
+  const has = p => access.some(a => a.person === p.id)
+  const matches = q.trim() ? people.filter(p => !has(p) && (p.name.toLowerCase().includes(q.toLowerCase()) || p.email.toLowerCase().includes(q.toLowerCase()))) : []
+  const asEmail = /\S+@\S+\.\S+/.test(q.trim()) && !people.some(p => p.email.toLowerCase() === q.trim().toLowerCase()) && !access.some(a => a.email === q.trim())
+  const options = [...matches.map(p => ({ person: p })), ...(asEmail ? [{ email: q.trim() }] : [])]
+  const add = o => {
+    if (!o) return
+    setAccess([...access, o.person ? { person: o.person.id, role: 'Can edit' } : { email: o.email, role: 'Can view' }])
+    toast(`Shared with ${o.person ? o.person.name : o.email}`)
+    setQ('')
+    setActive(0)
+  }
+  const restricted = (doc.visibility || 'Restricted') === 'Restricted'
+  const setLink = restrictedNext => patch('documents', id, { visibility: restrictedNext ? 'Restricted' : wsName })
+  const roleItems = a => [
+    { id: 'edit', label: 'Can edit', checked: a.role === 'Can edit', onSelect: () => setAccess(access.map(x => (x === a ? { ...x, role: 'Can edit' } : x))) },
+    { id: 'view', label: 'Can view', checked: a.role === 'Can view', onSelect: () => setAccess(access.map(x => (x === a ? { ...x, role: 'Can view' } : x))) },
+    { separator: true },
+    { id: 'rm', label: 'Remove access', danger: true, onSelect: () => setAccess(access.filter(x => x !== a)) },
+  ]
+  return (
+    <WsDialog title={`Share ${doc.title}`} onClose={close} top={222}>
+      <div className="ws-share">
+        <div className="ws-share-add">
+          <input className="ws-share-input" autoFocus placeholder="Add a person by name or email" value={q} aria-label="Add a person by name or email"
+            onChange={e => { setQ(e.target.value); setActive(0) }}
+            onKeyDown={e => {
+              if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(options.length - 1, a + 1)) }
+              else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(0, a - 1)) }
+              else if (e.key === 'Enter') { e.preventDefault(); add(options[active]) }
+              else if (e.key === 'Escape' && q) { e.stopPropagation(); setQ('') }
+            }} />
+          {q.trim() && (
+            <div className="ws-share-sugg" role="listbox">
+              {options.map((o, i) => (
+                <div key={o.person?.id || o.email} role="option" aria-selected={i === active} className={'ws-share-opt' + (i === active ? ' active' : '')} onMouseEnter={() => setActive(i)} onMouseDown={e => { e.preventDefault(); add(o) }}>
+                  {o.person ? <Avatar person={o.person} size={20} /> : <span className="avatar" style={{ width: 20, height: 20, background: '#B9BBBE', fontSize: 9 }}>@</span>}
+                  <span>{o.person ? o.person.name : `Invite ${o.email}`}</span>
+                  {o.person && <small>{o.person.email}</small>}
+                </div>
+              ))}
+              {!options.length && <div className="ws-share-none">No one found. Type an email to invite.</div>}
+            </div>
+          )}
+        </div>
+        <div className="ws-share-h">People with access</div>
+        <div className="ws-share-list">
+          {access.map(a => {
+            const person = people.find(p => p.id === a.person)
+            return (
+              <div className="ws-share-row" key={a.person || a.email}>
+                {person ? <Avatar person={person} size={24} /> : <span className="avatar" style={{ width: 24, height: 24, background: '#B9BBBE', fontSize: 10 }}>{a.email[0].toUpperCase()}</span>}
+                <span className="wx-n">{person ? person.name : a.email}</span>
+                {a.role === 'Owner' ? <span className="wx-role wx-static">Owner</span> : <PickButton className="wx-role" items={roleItems(a)} width={176} align="end" label={`Access for ${person?.name || a.email}`}>{a.role}<Icon name="caretDown" /></PickButton>}
+              </div>
+            )
+          })}
+        </div>
+        <PickButton className="ws-share-link" width={280}
+          items={[
+            { id: 'r', label: 'Restricted', icon: 'shield', checked: restricted, onSelect: () => setLink(true) },
+            { id: 'w', label: `Anyone in ${wsName}`, icon: 'members', checked: !restricted, onSelect: () => setLink(false) },
+          ]}>
+          <Icon name={restricted ? 'shield' : 'members'} />
+          <span><b>{restricted ? 'Restricted' : `Anyone in ${wsName}`}</b><small>{restricted ? 'Only the people above can open this link.' : `Anyone in ${wsName} can open this link.`}</small></span>
+        </PickButton>
+      </div>
+      <div className="ws-dfoot">
+        <Button kind="ghost" onClick={close}>Done</Button>
+        <Button kind="primary" onClick={() => copyText(docUrl(id))}>Copy link</Button>
+      </div>
+    </WsDialog>
+  )
+}
+
+export const openShareDialog = id => openDialog(close => <ShareDialog id={id} close={close} />)
+
+/* ---------- version history ---------- */
+
+function Diff({ doc, rev, prev }) {
+  const show = doc.historyShow
+  const cur = toSections(rev.body)
+  const old = prev ? toSections(prev.body) : null
+  const titles = [...cur.map(s => s.title), ...(old ? old.filter(s => !cur.some(c => c.title === s.title)).map(s => s.title) : [])].filter(t => !show || show.includes(t))
+  return titles.map(t => {
+    const a = cur.find(s => s.title === t), b = old?.find(s => s.title === t)
+    const removed = b ? b.lines.filter(l => !a?.lines.includes(l)) : []
+    const added = a ? (b ? a.lines.filter(l => !b.lines.includes(l)) : old ? a.lines : []) : []
+    const same = a && !removed.length && !added.length
+    return (
+      <section key={t || 'intro'} className="ws-hsec">
+        {t && <h3>{t}</h3>}
+        {removed.map((l, i) => <div key={'r' + i} className="ws-diff wx-del"><span>−</span>{l}</div>)}
+        {added.map((l, i) => <div key={'a' + i} className="ws-diff wx-add"><span>+</span>{l}</div>)}
+        {same && a.lines.map((l, i) => <p key={i}>{l}</p>)}
+      </section>
+    )
+  })
+}
+
+function History({ doc }) {
+  const people = useStore(s => s.people)
+  const me = useStore(s => s.session.me)
+  const [sel, setSel] = useState(doc.revisions[0].n)
+  const revs = doc.revisions
+  const rev = revs.find(r => r.n === sel) || revs[0]
+  const prev = revs.find(r => r.n === rev.n - 1) || revs[revs.findIndex(r => r.n === rev.n) + 1]
+  const current = revs[0].n
+  const restore = () => {
+    const n = current + 1
+    patch('documents', doc.id, { revision: n, body: cloneBlocks(rev.body), revisions: [{ n, who: me, date: longDate(TODAY_SHORT), body: cloneBlocks(rev.body) }, ...revs], restoredAt: Date.now(), ...touch() })
+    setSel(n)
+    toast(`Restored revision ${rev.n} as revision ${n}`, { action: 'Open', onAction: () => navigate('/document/' + doc.id) })
+  }
+  return (
+    <div className="ws-history">
+      <h1>Version history</h1>
+      <div className="ws-history-body">
+        <div className="ws-revs" role="listbox" aria-label="Revisions">
+          {revs.map(r => (
+            <button key={r.n} role="option" aria-selected={r.n === sel} className={'ws-rev' + (r.n === sel ? ' selected' : '')} onClick={() => setSel(r.n)}>
+              <b>Revision {r.n}{r.n === current ? ' · Current' : ''}</b>
+              <span><Avatar id={r.who} size={18} />{r.date}</span>
+            </button>
+          ))}
+        </div>
+        <div className="ws-compare">
+          <h2>{doc.title}</h2>
+          <p className="wx-sub">{prev ? `Comparing revision ${prev.n} with revision ${rev.n}` : 'First revision'}</p>
+          <Diff doc={doc} rev={rev} prev={prev} />
+          <div className="ws-compare-actions">
+            {rev.n !== current && <Button kind="primary" onClick={restore}>Restore this version</Button>}
+            <Button kind="secondary" onClick={() => navigate('/document/' + doc.id)}>Open current version</Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/* ---------- page ---------- */
+
+function ScopeChip({ icon, label, items, readOnly, className = '' }) {
+  if (readOnly) return <span className="ws-chip"><Icon name={icon} />{label}</span>
+  return (
+    <PickButton className={'ws-chip ' + className} items={items} width={216} search placeholder="Search…">
+      <Icon name={icon} />{label}
+    </PickButton>
+  )
+}
+
+export function DocPage({ params, query }) {
+  const isNew = !params.id || params.id === 'new'
+  const [newId, setNewId] = useState(null)
+  const id = isNew ? newId : params.id
+  const doc = useStore(s => s.documents.find(d => d.id === id))
+  const documents = useStore(s => s.documents)
+  const projects = useStore(s => s.projects)
+  const teams = useStore(s => s.teams)
+  const issues = useStore(s => s.issues)
+  const pins = useStore(s => s.pins)
+  const me = useStore(s => s.session.me)
+  const people = useStore(s => s.people)
+  const [title, setTitle] = useState(doc?.title || '')
+  const idRef = useRef(id)
+  idRef.current = id
+  const titleRef = useRef(title)
+  const pending = useRef(null)
+  const timer = useRef(0)
+  const first = useRef(null)
+  const more = usePopover()
+  const docRoot = useRef(null)
+  const position = useRef(null)
+  const exporter = usePopover()
+  const controls = useRef(null)
+  const [print, setPrint] = useState(false)
+  const view = query.view === 'layout' ? 'layout' : 'reading'
+  useLayoutEffect(() => {
+    if (view === 'reading' && docRoot.current) restorePosition(docRoot.current, position)
+  }, [view])
+
+  useEffect(() => { setTitle(doc?.title || '') }, [params.id]) // eslint-disable-line
+  useEffect(() => { titleRef.current = title }, [title])
+  useEffect(() => { if (!isNew && doc) patch('documents', params.id, { viewed: Date.now() }) }, [params.id, !!doc]) // eslint-disable-line
+
+  const ensure = (t, body) => {
+    if (idRef.current) return idRef.current
+    const nid = slug(t || 'untitled', getState().documents.map(d => d.id))
+    insert('documents', { id: nid, title: t.trim() || 'Untitled', owner: getState().session.me, pinned: false, revision: 1, visibility: 'Restricted', draft: true, body, revisions: [{ n: 1, who: getState().session.me, date: longDate(TODAY_SHORT), body: cloneBlocks(body) }], ...touch() }, true)
+    idRef.current = nid
+    setNewId(nid)
+    return nid
+  }
+  const flush = () => {
+    clearTimeout(timer.current)
+    if (!pending.current) return
+    const body = pending.current
+    pending.current = null
+    const empty = body.every(b => b.type === 'p' && !b.text)
+    if (!idRef.current && empty && !titleRef.current.trim()) return
+    const nid = ensure(titleRef.current, body)
+    patch('documents', nid, { body, ...touch() })
+  }
+  const onBody = body => { pending.current = body; clearTimeout(timer.current); timer.current = setTimeout(flush, 350) }
+  useEffect(() => () => { flush(); if (idRef.current) commitRevision(idRef.current) }, []) // eslint-disable-line
+
+  const onTitle = v => {
+    setTitle(v)
+    titleRef.current = v
+    if (idRef.current) patch('documents', idRef.current, { title: v.trim() || 'Untitled', ...touch() })
+    else if (v.trim()) { ensure(v, pending.current || [newBlock()]); }
+  }
+
+  const askLegan = () => {
+    const prompt = `Draft the body of "${titleRef.current.trim() || 'this document'}"`
+    if (actions.askLegan) actions.askLegan(prompt, { type: 'document', id: idRef.current })
+    else navigate('/workbench')
+  }
+
+  if (!isNew && !doc) {
+    return <Panel title={<Crumbs items={[{ label: 'Documents', to: '/documents' }, { label: 'Not found' }]} />}><EmptyState title="Document not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate('/documents')}>Back to documents</Button></EmptyState></Panel>
+  }
+
+  if (doc?.access && !doc.access.some(a => a.person === me)) return <NoAccess docTitle={doc.title} owner={doc.owner} team={teams.find(t => t.id === doc.team)?.name} />
+
+  const history = query.v === 'history' && doc
+  const owner = doc && doc.owner
+  const ownerName = people.find(p => p.id === owner)?.name || ''
+  const access = doc ? accessOf(doc, me) : []
+  const readOnly = !!doc && access.find(a => a.person === me)?.role === 'Can view'
+  const project = doc && projects.find(p => p.id === doc.project)
+  const team = doc && teams.find(t => t.id === doc.team)
+  const issue = doc?.issue && issues.find(i => i.id === doc.issue)
+  const crumbs = [{ label: 'Documents', to: '/documents' }, history ? { label: doc.title, to: '/document/' + doc.id } : { label: (doc?.title || title).trim() || 'New document' }, ...(history ? [{ label: 'Version history' }] : [])]
+  const pinnedHome = pins.includes(id)
+  const del = () => { remove('documents', id); update_pins(id); toast('Document deleted'); navigate('/documents') }
+
+  const moreItems = doc ? [
+    { id: 'pin', label: doc.pinned ? 'Unpin from Documents' : 'Pin to Documents', onSelect: () => patch('documents', id, { pinned: !doc.pinned }) },
+    { id: 'home', label: pinnedHome ? 'Remove from workspace home' : 'Add to workspace home', onSelect: () => togglePin(id) },
+    { id: 'copy', label: 'Copy link', onSelect: () => copyText(docUrl(id)) },
+    { id: 'dup', label: 'Duplicate', onSelect: () => {
+      const nid = slug(doc.title + ' copy', documents.map(d => d.id))
+      insert('documents', { ...doc, id: nid, title: doc.title + ' copy', pinned: false, unlisted: false, owner: me, revision: 1, access: undefined, body: cloneBlocks(doc.body), revisions: [{ n: 1, who: me, date: longDate(TODAY_SHORT), body: cloneBlocks(doc.body) }], ...touch() }, true)
+      toast('Document duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
+    } },
+    { separator: true },
+    { id: 'del', label: 'Delete document', danger: true, onSelect: del },
+  ] : [{ id: 'ask', label: 'Ask Legan to draft', onSelect: askLegan }]
+
+  const setView = v => {
+    if (v === view) return
+    flush()
+    position.current = rememberPosition(docRoot.current)
+    navigate(`/document/${isNew ? 'new' : id}${v === 'layout' ? '?view=layout' : ''}`, { replace: true })
+  }
+  const download = async () => {
+    flush()
+    const state = getState()
+    try {
+      await saveWord(documentContent(state.documents.find(d => d.id === id), state))
+    } catch {
+      toast('Could not download this document. Try again.')
+    }
+  }
+  const actionsRight = (
+    <>
+      {doc && !history && (
+        <>
+          {view === 'layout' && <div className="dl-slot" ref={controls} />}
+          <SegmentedControl label="View" options={[{ id: 'reading', label: 'Reading' }, { id: 'layout', label: 'Layout' }]} value={view} onChange={setView} className="ws-doc-view" />
+          <IconButton ref={exporter.ref} icon="wsDownload" label="Export" aria-expanded={exporter.open} onClick={exporter.toggle} />
+          {exporter.open && <Menu anchor={exporter.anchor} onClose={exporter.close} width={222} align="end" items={[
+            { id: 'word', label: 'Download Word (.docx)', icon: 'docRow', onSelect: download },
+            { id: 'pdf', label: 'Print or save PDF', icon: 'wsPrint', onSelect: () => { setView('layout'); setPrint(true) } },
+          ]} />}
+          <IconButton icon="clock" label="Version history" onClick={() => { flush(); commitRevision(id); navigate(`/document/${id}?v=history`) }} />
+          <Button kind="secondary" onClick={() => openShareDialog(id)}>Share</Button>
+        </>
+      )}
+      <IconButton icon="star" label={doc?.starred ? 'Remove from favorites' : 'Add to favorites'} pressed={!!doc?.starred} disabled={!doc} onClick={() => patch('documents', id, { starred: !doc.starred })} />
+      <IconButton ref={more.ref} icon="more" label="More" pressed={more.open} onClick={more.toggle} style={{ marginLeft: 2 }} />
+      {more.open && <Menu anchor={more.anchor} onClose={more.close} items={moreItems} width={216} align="end" />}
+    </>
+  )
+
+  if (history) {
+    return <Panel title={<Crumbs items={crumbs} />} actions={actionsRight}><History key={doc.revision} doc={doc} /></Panel>
+  }
+
+  const projectItems = [
+    { id: 'none', label: 'No project', checked: !doc?.project, onSelect: () => doc ? patch('documents', id, { project: undefined }) : ensureAndPatch({ project: undefined }) },
+    ...projects.map(p => ({ id: p.id, label: p.name, icon: 'projects', checked: doc?.project === p.id, onSelect: () => ensureAndPatch({ project: p.id, team: doc?.team || p.team }) })),
+  ]
+  function ensureAndPatch(changes) {
+    const nid = ensure(titleRef.current, pending.current || [newBlock()])
+    patch('documents', nid, changes)
+  }
+  const teamItems = [
+    { id: 'none', label: 'No team', checked: !doc?.team, onSelect: () => ensureAndPatch({ team: undefined }) },
+    ...teams.map(t => ({ id: t.id, label: t.name, icon: t.icon, checked: doc?.team === t.id, onSelect: () => ensureAndPatch({ team: t.id }) })),
+  ]
+
+  if (view === 'layout' && doc) {
+    return (
+      <Panel className="ws-doc-panel" title={<Crumbs items={crumbs} />} actions={actionsRight} bodyClassName="ws-layout-body">
+        <DocLayout doc={doc} controls={controls} root={docRoot} position={position} print={print} onPrinted={() => setPrint(false)} />
+      </Panel>
+    )
+  }
+
+  return (
+    <Panel className="ws-doc-panel" title={<Crumbs items={crumbs} />} actions={actionsRight}>
+      {doc && <DocRail title={doc.title} key={doc.id} blocks={doc.body || []} root={docRoot} />}
+      <div className="ws-doc" ref={docRoot}>
+        <div className="ws-doc-col">
+          <div className="ws-doc-icon"><Icon name="docRow" /></div>
+          <textarea data-block="title" rows={1} className="ws-doc-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly} autoFocus={isNew && !doc}
+            onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); first.current?.querySelector('[contenteditable]')?.focus() } }} />
+          <div className="ws-doc-meta">
+            {!doc || doc.draft ? (
+              <><Icon name="shield" /><span>Private draft</span><i>·</i><span>Saved {doc?.saved || nowTime()}</span></>
+            ) : (
+              <><Avatar id={owner} size={18} /><span>{ownerName}</span><i>·</i><span>Revision {doc.revision}</span><i>·</i><span>Edited {longDate(doc.updated)}</span></>
+            )}
+          </div>
+          <div className="ws-doc-chips">
+            <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />
+            {team && <ScopeChip readOnly={readOnly} icon={team.id === 'fin' ? 'finance' : team.icon} label={team.name} items={teamItems} />}
+          </div>
+          <div className="ws-doc-body" ref={first}>
+            <Editor key={(params.id || 'new') + ':' + (doc?.restoredAt || 0)} initial={doc?.body || []} onChange={onBody} onAskLegan={askLegan} readOnly={readOnly} />
+          </div>
+          {issue && (
+            <div className="ws-doc-linked">
+              <div className="ws-doc-linked-h">Linked issue</div>
+              <a className="ws-li" href={'#/issue/' + issue.id}>
+                <Icon name="priorityNone" />
+                <span className="wx-id">{issue.id}</span>
+                <StatusIcon status={issue.status} />
+                <span className="wx-t">{issue.title}</span>
+                <span className="wx-l">{issue.labels?.[0] && <LabelChip id={issue.labels[0]} />}</span>
+                <Avatar id={issue.assignee} size={18} />
+                <span className="wx-d">{issue.due}</span>
+              </a>
+            </div>
+          )}
+        </div>
+      </div>
+    </Panel>
+  )
+}
+
+export function togglePin(id) {
+  update(s => ({ pins: (s.pins || []).includes(id) ? s.pins.filter(x => x !== id) : [...(s.pins || []), id] }))
+}
+function update_pins(id) {
+  update(s => ({ pins: (s.pins || []).filter(x => x !== id) }))
+}

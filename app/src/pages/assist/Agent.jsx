@@ -1,0 +1,57 @@
+import { Button, Icon, IconButton, LeganLogo, Menu, toast, usePopover, Crumbs, Panel } from '../../design-system'
+import { navigate } from '../../lib/router.js'
+import { update, useStore } from '../../lib/store.js'
+
+const PERMISSIONS = [
+  { icon: 'docRow', title: 'Read linked items', text: 'Only the issues, files and threads you link.', value: 'Allowed' },
+  { icon: 'mail', title: 'Send an email', text: 'You approve every send. Lists of 50+ need a second review.', value: 'Approval required' },
+  { icon: 'shield', title: 'Delete messages', text: 'This agent cannot delete mail.', value: 'Blocked' },
+]
+
+export function Agent() {
+  const starred = useStore(s => s.agentStarred)
+  const email = useStore(s => s.people[0]?.email)
+  const gmail = useStore(s => s.connections?.find(c => c.id === 'gmail'))?.status
+  const more = usePopover()
+  const star = () => { update({ agentStarred: !starred }); toast(starred ? 'Removed from favorites' : 'Added to favorites') }
+  return (
+    <Panel
+      title={<Crumbs items={[{ label: 'Workspace', to: '/workspace' }, { label: 'Agents', to: '/settings/agents' }, { label: 'Legan' }]} />}
+      actions={<>
+        <IconButton icon="star" label={starred ? 'Remove from favorites' : 'Add to favorites'} pressed={starred} onClick={star} />
+        <IconButton ref={more.ref} icon="more" label="More" pressed={more.open} onClick={more.toggle} />
+      </>}
+    >
+      {more.open && (
+        <Menu anchor={more.anchor} onClose={more.close} align="end" width={220}
+          items={[
+            { id: 'wb', label: 'Open Work', icon: 'asChat', onSelect: () => navigate('/workbench') },
+            { id: 'perm', label: 'Manage permissions', icon: 'shield', onSelect: () => navigate('/settings/agents') },
+            { id: 'copy', label: 'Copy link', icon: 'link', onSelect: () => { navigator.clipboard?.writeText(location.href); toast('Link copied') } },
+          ]} />
+      )}
+      <div className="as-profile">
+        <div className="as-profile-head"><span className="as-profile-mark"><LeganLogo size={48} /></span><h1>Legan</h1></div>
+        <p className="as-profile-desc">Prepares emails, summaries and project updates from files you choose.</p>
+        <h2>Permissions</h2>
+        <div className="as-perms">
+          {PERMISSIONS.map(p => (
+            <a key={p.title} className="as-perm" href="#/settings/agents">
+              <Icon name={p.icon} />
+              <div><div className="as-perm-title">{p.title}</div><div className="as-perm-text">{p.text}</div></div>
+              <span className="as-perm-value">{p.value}</span>
+            </a>
+          ))}
+        </div>
+        <div className="as-gmail">
+          <span>Gmail<i>·</i>{gmail === 'connected' ? `Connected as ${email}` : gmail === 'needs-signin' ? `Sign-in needed for ${email}` : 'Not connected'}</span>
+          <Button onClick={() => navigate('/settings/connections/gmail')}>{gmail === 'connected' ? 'Manage Gmail' : gmail === 'needs-signin' ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>
+        </div>
+        <div className="as-profile-actions">
+          <Button kind="primary" onClick={() => navigate('/workbench')}>Open Work</Button>
+          <Button onClick={() => navigate('/settings/agents')}>Manage permissions</Button>
+        </div>
+      </div>
+    </Panel>
+  )
+}

@@ -1,0 +1,6 @@
+/* Toasts */
+.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 80; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 8px 8px 14px; border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-menu); font-size: 13px; max-width: 420px; transition: opacity .4s ease, transform .4s ease; }
+@starting-style { .toast { opacity: 0; transform: translateY(100%); } }
+.toast[data-leaving] { opacity: 0; transform: translateY(6px) scale(.97); transition-duration: .18s; }
+.toast .ico { color: var(--accent); }

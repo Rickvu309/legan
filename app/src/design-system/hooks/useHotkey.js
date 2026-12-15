@@ -1,0 +1,48 @@
+import { useEffect, useRef } from 'react'
+
+// Global shortcuts. Keys: 'c', '/', 'mod+k', 'g i' (sequence), 'shift+?', 'escape'.
+// Ignored while typing in a field unless `allowInInput` is set.
+const handlers = new Set()
+let pending = null, pendingAt = 0
+
+// Letters are read from the physical key when Alt or Shift is held, so ⌥F (which types "ƒ" on a Mac) is 'alt+f'
+// and ⇧R is 'shift+r' rather than plain 'r'.
+function norm(e) {
+  const parts = []
+  const letter = /^Key([A-Z])$/.exec(e.code || '')?.[1]?.toLowerCase()
+  if (e.metaKey || e.ctrlKey) parts.push('mod')
+  if (e.altKey) parts.push('alt')
+  if (e.shiftKey && (e.key.length > 1 || letter)) parts.push('shift')
+  parts.push(letter && (e.altKey || e.shiftKey) ? letter : e.key.toLowerCase())
+  return parts.join('+')
+}
+
+addEventListener('keydown', e => {
+  if (e.defaultPrevented) return
+  const typing = e.target.closest?.('input,textarea,[contenteditable=true],select')
+  const modal = document.querySelector('.scrim, .popover')
+  const k = norm(e)
+  const seq = pending && Date.now() - pendingAt < 1200 ? pending + ' ' + k : null
+  const list = [...handlers].reverse()
+  for (const h of list) {
+    if (typing && !h.allowInInput) continue
+    if (modal && !h.inOverlay && !modal.contains(e.target) && h.global !== true) continue
+    if (h.keys.includes(seq) || h.keys.includes(k)) {
+      e.preventDefault(); pending = null; h.run(e); return
+    }
+  }
+  if (!typing && /^[a-z]$/.test(k)) { pending = k; pendingAt = Date.now() } else pending = null
+})
+
+// useHotkey('c', () => ..., { allowInInput, inOverlay })
+export function useHotkey(keys, run, opts = {}) {
+  const ref = useRef(run)
+  ref.current = run
+  const key = Array.isArray(keys) ? keys.join('|') : keys
+  useEffect(() => {
+    if (opts.enabled === false) return
+    const h = { keys: key.split('|'), run: e => ref.current(e), ...opts }
+    handlers.add(h)
+    return () => handlers.delete(h)
+  }, [key, opts.enabled]) // eslint-disable-line
+}

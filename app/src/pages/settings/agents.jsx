@@ -1,0 +1,87 @@
+import { useStore } from '../../lib/store.js'
+import { navigate } from '../../lib/router.js'
+import { Button, LeganLogo } from '../../design-system'
+import { Page, Section, Card, Row, Go, Val, SToggle, Select, MenuRow, Bar, setIn } from './kit.jsx'
+import { PLANS } from './billing.jsx'
+
+export const SOURCES = ['Linked only', 'Linked and team files']
+
+export function Agents() {
+  const a = useStore(s => s.settings.agent)
+  const plan = useStore(s => s.settings.billing.plan)
+  const limit = (PLANS[plan] || PLANS.Team).drafts
+  const set = c => setIn('agent', c)
+  return (
+    <Page title="Agents" sub="Agents prepare private drafts. A person approves every send.">
+      <Section title="Installed agents">
+        <Card>
+          <Row to="/settings/agents/legan" label="Legan" help="Emails, summaries and project updates from linked items.">
+            <Val>{a.enabled ? 'Enabled' : 'Paused'}</Val><Go />
+          </Row>
+          <MenuRow label="Who can assign work" help="Only members of teams Legan has joined." value={a.assigners} width={200}
+            items={['Team members', 'Admins only', 'Anyone'].map(v => ({ id: v, label: v, checked: a.assigners === v, onSelect: () => set({ assigners: v }) }))} />
+        </Card>
+      </Section>
+      <Section title="Usage">
+        <Card>
+          <Row label="Drafts this month" help={`${a.draftsUsed} of ${limit} included in the ${plan} plan`}>
+            <Bar value={(a.draftsUsed / limit) * 100} />
+          </Row>
+          <Row label="Share draft feedback" help="Helps improve suggestions. Never used to train models.">
+            <SToggle checked={a.feedback} onChange={v => set({ feedback: v })} label="Share draft feedback" />
+          </Row>
+        </Card>
+      </Section>
+      <Section title="Rules for every agent">
+        <Card>
+          <Row to="/settings/security" label="Read linked items" help="Only issues, documents and files linked to the work"><Val>{a.sources}</Val></Row>
+          <Row label="Send email" help="For 50+ recipients, a second person checks the list first."><Val>Approval required</Val></Row>
+        </Card>
+      </Section>
+    </Page>
+  )
+}
+
+export function AgentSetup() {
+  const a = useStore(s => s.settings.agent)
+  const teams = useStore(s => s.teams)
+  const set = c => setIn('agent', c)
+  const live = teams.filter(t => !t.archived)
+  const picked = live.filter(t => a.teams.includes(t.id)).map(t => t.name)
+  return (
+    <Page crumbs={{ to: '/settings/agents', icon: 'bot', label: 'Agents', current: 'Legan' }}>
+      <div className="s-brand" style={{ alignItems: 'center', paddingLeft: 16 }}>
+        <span style={{ width: 40, height: 40, display: 'inline-flex', marginLeft: -1 }}><LeganLogo size={40} /></span>
+        <div style={{ marginTop: 3 }}>
+          <h1>Legan</h1>
+          <p>Prepares emails, summaries and project updates.</p>
+        </div>
+        <Button className="tail" style={{ width: 142, marginTop: -6 }} onClick={() => navigate('/workbench')}>Test with a brief</Button>
+      </div>
+
+      <Section title="Access" style={{ marginTop: 38.6 }}>
+        <Card>
+          <MenuRow label="Teams" help="Legan can take work in these teams." value={picked.join(', ') || 'No teams'} width={220}
+            items={live.map(t => ({
+              id: t.id, label: t.name, checked: a.teams.includes(t.id), keepOpen: true,
+              onSelect: () => set({ teams: a.teams.includes(t.id) ? a.teams.filter(x => x !== t.id) : [...a.teams, t.id] }),
+            }))} />
+          <MenuRow label="Sources" help="Managed in Security. Only linked items are available." value={a.sources} width={220}
+            items={SOURCES.map(v => ({ id: v, label: v, checked: a.sources === v, onSelect: () => set({ sources: v }) }))} />
+          <MenuRow label="Send through" help="Drafts go out from the approver’s mailbox." value={a.sendThrough === 'Drafts only' ? 'Drafts only' : 'Gmail'} width={220}
+            items={[{ id: 'Gmail', label: 'Gmail' }, { id: 'Drafts only', label: 'Drafts only, never send' }].map(o => ({ ...o, checked: (a.sendThrough === 'Drafts only' ? 'Drafts only' : 'Gmail') === o.id, onSelect: () => set({ sendThrough: o.id }) }))} />
+        </Card>
+      </Section>
+
+      <Section title="Review and sending">
+        <Card>
+          <Row label="Approver" help="Approves the message and sends it.">
+            <Select value={a.approver} options={['Issue owner', 'Team lead', 'Any admin']} onChange={v => set({ approver: v })} label="Approver" width={126} />
+          </Row>
+          <Row label="Second reviewer for 50+ recipients" help="Checks the recipient list before the owner sends."><Val strong>Always on</Val></Row>
+          <Row label="Send on a schedule" help="An approved message must be sent immediately."><Val strong>Blocked</Val></Row>
+        </Card>
+      </Section>
+    </Page>
+  )
+}

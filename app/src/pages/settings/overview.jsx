@@ -1,0 +1,72 @@
+import { useStore } from '../../lib/store.js'
+import { Button, Icon } from '../../design-system'
+import { Page, Section, Card, Row, Go, Val } from './kit.jsx'
+import { PLANS } from './billing.jsx'
+import { reconnectGmail } from './connections.jsx'
+
+export function Overview() {
+  const ws = useStore(s => s.workspace)
+  const people = useStore(s => s.people)
+  const teams = useStore(s => s.teams)
+  const teamMeta = useStore(s => s.teamMeta)
+  const settings = useStore(s => s.settings)
+  const connections = useStore(s => s.connections)
+  const gmail = connections.find(c => c.id === 'gmail')
+  const drive = connections.find(c => c.id === 'drive')
+  const cal = connections.find(c => c.id === 'calendar')
+  const plan = PLANS[settings.billing.plan] || PLANS.Team
+  const admins = people.filter(p => p.role === 'Admin').length
+  const open = Math.max(0, plan.seats - people.length)
+  const privateTeams = teams.filter(t => !t.archived && teamMeta[t.id]?.visibility === 'Private').length
+  const agentOn = settings.agent.enabled
+  const attention = gmail?.status === 'needs-signin'
+
+  return (
+    <Page title="Settings" sub={`Manage ${ws.name}, your account and what agents can do.`}>
+      {attention && (
+        <Section title="Needs attention">
+          <Card>
+            <div className="s-alert">
+              <Icon name="mail" />
+              <div className="main">
+                <div className="t">Gmail needs sign-in<span className="mail">{gmail.account}</span></div>
+                <div className="s">CL-16 · Meeting summary saved. Nothing was sent.</div>
+              </div>
+              <Button kind="primary" onClick={reconnectGmail}>Reconnect</Button>
+            </div>
+          </Card>
+        </Section>
+      )}
+
+      <Section title="Workspace" style={attention ? { marginTop: 44.6 } : undefined}>
+        <div className="s-stats">
+          <a className="s-stat" href="#/settings/members">
+            <div className="k"><Icon name="members" />Members</div>
+            <div className="n">{people.length}</div>
+            <div className="d">{admins} admin<span className="dot">·</span>{open} seat{open === 1 ? '' : 's'} open</div>
+          </a>
+          <a className="s-stat" href="#/settings/teams">
+            <div className="k"><Icon name="teams" />Teams</div>
+            <div className="n">{teams.filter(t => !t.archived).length}</div>
+            <div className="d">{privateTeams} private team{privateTeams === 1 ? '' : 's'}</div>
+          </a>
+          <a className="s-stat" href="#/settings/billing">
+            <div className="k"><Icon name="cPlan" />Plan</div>
+            <div className="n">{settings.billing.plan}</div>
+            <div className="d">{settings.billing.renews ? `Renews ${settings.billing.renews}` : 'No renewal'}</div>
+          </a>
+        </div>
+      </Section>
+
+      <Section title="Agents and connections" style={{ marginTop: 36.6 }}>
+        <Card>
+          <Row to="/settings/agents/legan" label="Legan" help="Reads linked items. Prepares private drafts. Never sends without approval.">
+            <Val>{agentOn ? 'Enabled' : 'Paused'}</Val><Go />
+          </Row>
+          {drive && <Row to="/settings/connections" label="Google Drive" help={drive.description}><Val>{drive.status === 'connected' ? 'Connected' : 'Not connected'}</Val><Go /></Row>}
+          {cal && <Row to="/settings/connections" label="Google Calendar" help={cal.description}><Val>{cal.status === 'connected' ? 'Connected' : 'Not connected'}</Val><Go /></Row>}
+        </Card>
+      </Section>
+    </Page>
+  )
+}

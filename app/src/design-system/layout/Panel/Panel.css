@@ -1,0 +1,10 @@
+.panel { flex: 1; min-width: 0; margin: 8px 8px 8px 0; background: var(--panel); border-radius: var(--r-panel); box-shadow: inset 0 0 0 .7px var(--rule); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+.panel-head { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 18px; border-bottom: .5px solid var(--rule); }
+.panel-float { position: absolute; top: 10px; left: 24px; display: flex; }
+.panel-float:empty { display: none; }
+.panel-title { font-size: 13px; font-weight: 500; color: var(--heading); display: flex; align-items: center; gap: 8px; min-width: 0; }
+.crumb { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--heading); white-space: nowrap; }
+.crumb a:hover { color: var(--muted); }
+.crumb .sep { color: var(--muted); }
+.panel-tools { display: flex; align-items: flex-start; gap: 6px; height: 46px; padding: 8px 8px 0; flex: none; }
+.panel-body { flex: 1; overflow: auto; min-height: 0; }

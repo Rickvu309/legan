@@ -1,0 +1,124 @@
+# Legan app: building a page
+
+Legan is a private AI agent for professionals, with a Linear-style work app. This folder turns the 145 designed screens
+(Brilliant canvas "Legan") into one real, fully interactive React app. Every control works, data changes and stays
+changed for the session, and each screen looks like its design.
+
+## The bar
+
+- **Looks like the design.** Match `ref/png/<code>.png` at 1440×900: positions, sizes, font sizes and weights, colors, radii, icons, copy word for word.
+  `ref/dump/<code>.txt` gives exact numbers (see below). Compare your screenshot against the reference image before you call a screen done.
+- **Fully interactive.** No dead buttons and no fake hotspots. Tabs switch, menus open anchored to their trigger and change data,
+  forms validate and save, lists filter and sort, dialogs open and close with Esc, selections work with click, shift-click and keyboard,
+  hover states exist, keyboard shortcuts shown in the UI work. Changes persist in the store and show up in every other screen that reads that data.
+- **States are real.** A screen titled "…, empty" is the same page with no data (the sign-up path starts an empty workspace, open it with `?in&fresh`).
+  Menus, dialogs and panels shown as separate screens are states of one page, not separate pages.
+- **Linear behaviour.** When in doubt, do what Linear does (popover edge aligned to its trigger with a 4px gap, 32px menu rows,
+  type-to-filter in menus, Esc closes the top layer, Enter confirms, arrow keys move).
+- Copy: short, sentence case, no em dashes. Use the words on the canvas.
+
+## Reference material
+
+- `ref/screens.json`: `titles` (code to name), `flows` (named user flows: ordered screen codes; shows which screen leads to which).
+- `ref/png/<code>.png`: the design at 1440×900.
+- `ref/dump/<code>.txt`: one line per element, coordinates in px from the top left of the 1440×900 frame.
+  - `TEXT x y WxH size/weight color "content"`
+  - `SHAPE x y WxH fill=#hex[@opacity] [stroke=#hex/width]`: rectangles, rows, cards, dividers (radius not included; read it from the png).
+  - `ICON x y WxH <svg…>`: a ready-to-use SVG of each icon at its exact size.
+- `ref/svg/<code>.svg`: the full vector export, when you need something the dump does not have.
+- `../archive/prototypes/prototype.html` (lines 57-99): the old click map, label to destination screen. Use it to know where each control leads.
+
+## Code map (shared, read but do not edit)
+
+- `src/design-system/`: the Legan design system. Import UI only from the entry: `import { Button, Menu, toast } from '../../design-system'`.
+  Read `src/design-system/README.md` for the folder layout and how to add a part (one folder per component: `Name.jsx` + `Name.css`, exported from `index.js`).
+  - Components: `Button`, `IconButton`, `Kbd`, `Chip`, `LabelChip`, `Tabs`, `SegmentedControl`, `Toggle`, `Checkbox`, `Avatar`, `AvatarStack`, `WorkspaceAvatar`, `usePerson`, `LeganLogo`, `StatusIcon`, `PriorityIcon`, `STATUSES`, `PRIORITIES`, `Collapse`, `EmptyState`, `Icon`, `registerIcons`.
+  - Layout: `Panel` (title, actions, toolbar, children), `Crumbs`; CSS classes `.group-head`, `.row`, `.side`, `.nav-item`.
+  - Overlays: `Popover`, `usePopover`, `Menu` (items with icon, shortcut, checked, submenu, search), `Dialog`, `openDialog(close => <Dialog …/>)`, `toast('Saved')`, `Tooltip`, `useExit`.
+  - Hooks: `useHotkey('c', fn)`, sequences like `'g i'`, `'mod+k'`; skipped while typing unless `{ allowInInput: true }`.
+  - For icons a page needs, call `registerIcons({ name: '<svg …>' })` from the page (get the SVG with `python3 scripts/icon.py <name> <screen> <x> <y>`; add `--keep-color` for colored icons).
+  - Every part is shown live on the design system page: `src/styleguide/`, route `#/design-system`, exported as `Legan Design System.html`. Add a new part there when you add it here.
+- `src/lib/store.js`: one app store. `useStore(s => s.issues)`, `update(s => ({ issues: … }))`, `patch('issues', id, changes)`, `insert`, `remove`, `uid()`.
+  Select existing values only; derive filtered lists with `useMemo` (a selector that builds a new array loops forever).
+- `src/data/seed.js`: shared data (workspace, people, teams, labels, projects, initiatives, issues, activity, documents) and `fresh()`.
+  Put your page's own data in `src/data/<page>.js`: `export const data = state => ({ myKey: … })` and, for the empty workspace, `export function fresh(state) { return { myKey: [] } }`.
+  You may change shared records at runtime (for example a review approval sets an issue to Done) with `patch`.
+- `src/lib/router.js`: hash routes. `navigate('/issue/MKT-1')`, `useRoute()` gives `{ path, query }`, links are `<a href="#/…">`.
+- `src/shell/Shell.jsx`: `Rail`, `HomeSidebar` (app-specific, read the store); rail CSS in `src/shell/shell.css`.
+- `src/shell/actions.js`: cross-page entry points one page implements and others call (`actions.newIssue?.()`).
+  Put your area's styles in your own CSS file imported by your area.
+
+If you truly need a change in a shared file, keep it minimal and additive, and say so in your report.
+
+## Your area
+
+- Folder `src/pages/<page>/`, entry `index.jsx` exporting `routes`:
+  `export const routes = [{ path: '/projects', area: 'home', layout: 'home', Component: Projects }]`.
+  Components get `{ params, query, path }`. `layout: 'home'` draws the rail and Home sidebar and you render a `<Panel>`;
+  `'rail'` draws only the rail (you draw the side column and panel); `'bare'` draws nothing.
+- Assign the `actions.*` entries your area owns at module load in `index.jsx`.
+
+## Routes (all areas link with these)
+
+Home (`layout: 'home'`, `area: 'home'`)
+- `/issues?tab=assigned|created|subscribed|activity` My issues (2.1-2.4 empty, 2.14) · `/team/:id/issues?tab=active|backlog|all&view=list|board` team issues (2.13, 2.15)
+- `/issue/:id` issue (2.17-2.23, 2.26-2.29)
+- `/documents?tab=recent|mine|shared` (2.37, 2.38) · `/library` (2.39) · `/document/new` (2.40) · `/document/:id` (2.41-2.43, 2.74-2.75 when restricted)
+- `/workspace` workspace home (2.44, 2.45)
+- `/initiatives` (2.48, 2.49) · `/initiative/:id` (2.51) · `/projects` (2.52, 2.53) · `/project/:id?tab=overview|updates|issues` (2.55-2.57)
+- `/views` (2.58, 2.59) · `/view/:id` · `/automations` (2.60, 2.61) · `/automation/new` (2.62, 2.63) · `/automation/:id` (2.64, 2.65)
+- `/members` (2.66) · `/person/:id` (2.67) · `/teams` (2.70) · `/team/:id` team home (2.71, 2.35 empty)
+
+Other rail destinations (`layout: 'rail'`)
+- `/inbox`, `/inbox/:id` (3.1, 3.2) area `inbox`
+- `/workbench`, `/workbench/:id` (4.1, 4.2) area `workbench` · agent panel (4.3) via `actions.askLegan` · `/agent` agent profile (4.4) area `agent`
+- `/reviews`, `/review/:id` (5.x) area `reviews`
+- `/search?q=` (6.1-6.3) area `search` · command menu (6.4) via `actions.commandMenu` and `mod+k`
+
+Settings (`layout: 'bare'`, `area: 'settings'`)
+- `/settings` overview (7.1), `/settings/:section` (account, notifications, preferences, workspace, members, teams, labels, templates, connections, agents, import, billing, security, audit) and deeper paths like `/settings/connections/gmail`.
+
+## Checking your work
+
+The dev server runs at http://localhost:5173 (do not start another). Open a screen signed in with
+`http://localhost:5173/?in#/issues` (add `&fresh` before the hash for the empty workspace).
+Use your own browser session so you do not disturb other builders:
+
+    agent-browser --session <yourArea> set viewport 1440 900
+    agent-browser --session <yourArea> open "http://localhost:5173/?in#/projects"
+    agent-browser --session <yourArea> screenshot /tmp/legan-<yourArea>/projects.png
+
+Then Read your screenshot and the reference png side by side and fix differences. Also click through every control.
+Check the browser console (`agent-browser --session <yourArea> errors`). At the end, `npx vite build --outDir /tmp/legan-<yourArea>/dist`
+must succeed (other builders work at the same time, so never build into `dist/`). Other areas are being built in parallel:
+a link to a page that does not exist yet is fine, as long as it uses the route table above.
+
+`npm run check:tokens`, `npm run check:icons` and `npm run check:ui` must pass before you hand work back. It builds a copy and opens every main route in a real browser.
+`npm run demo` runs it first and refuses to export when it fails.
+
+## Rules and what enforces them
+
+| Rule | Enforced by |
+| --- | --- |
+| A hover background reads darker than the surface under it, and a hovered control still stands out from its hovered row | `check:ui` hover-contrast (fails on the old `.il-chips:hover .il-chip { background: var(--hover-raised) }`) |
+| Hover colors come from tokens: `--hover-row` rows and nav, `--hover-control` controls, `--hover-raised` only on white raised surfaces, `color-mix(in srgb, <surface var>, #0D1016 7%)` for an opaque control on a tinted row | The tokens in `src/design-system/`; `check:ui` catches the visual result |
+| A control sits 2px or more inside the rounded surface that holds it; place it with the surface's padding, never a negative margin that pushes it to the edge | `check:ui` edge (fails on the old `.list-add { margin-right: -13px }`) |
+| A control whose menu is open keeps its hover look | `.icon-btn[aria-expanded=true]` and `.btn.ghost[aria-expanded=true]` in `src/design-system/` |
+| The focus ring is 1px and shows only after Tab or arrow-key navigation, never on click, Shift, Cmd or letter shortcuts | `[data-focus=key]` in `src/design-system/`, set and cleared in `src/design-system/overlays/modality.js` |
+| Tiny icon controls (status, priority) hover with a round pad under the icon: add `halo` (`halo sq` for square icons), never a background on the button itself | The `.halo` class in `src/design-system/` |
+| Row actions open from right-click (design 2.25); no hover buttons at the end of a row | Judgment |
+| A new global class name must not reuse an existing one (`.ghost` and `.side` already mean something); search `src/` before adding one | Judgment |
+| An icon-only round control keeps its icon centered; scope parent rules with `>` so they don't reach icons inside child buttons | `check:ui` centered (fails on the old `.list-head .ico { margin-right: 10px }`) |
+| Monochrome icons darken to `--heading` on hover and to `--ink` while pressed; filled buttons (`.primary`, `.danger`, or add `on-fill`) keep white icons | The `:is(button, a, …):hover .ico` rules in `src/design-system/` |
+| A tooltip waits 1s before it appears; once one is open, neighbours open at once | `Tooltip` in `src/design-system/overlays/Tooltip/Tooltip.jsx` |
+| Every design-system part has a `<Name>.stories.jsx` beside it (Playground plus one story per state, `play` tests for anything interactive) | `npm run test:stories` renders all stories and fails on errors or failing `play` tests |
+| A small control (24px or less) inside a hoverable row or link, like a caret or twisty, changes color on hover; only the row gets a hover background | `check:ui` nested-hover (fails on the old `.nav-twisty:hover { background: var(--hover-control) }`) |
+| Sidebars that hold navigation use `<Sidebar id label>`: they resize, hide when dragged past the minimum or with `[`, peek from the panel header toggle while hidden, and remember width and hidden state | The `Sidebar` component in `src/design-system/layout/Sidebar/` |
+| Parts, states and tokens use the names in `src/design-system/GLOSSARY.md` (Tooltip not Tip, EmptyState not Empty, LeganLogo not Vessel; variants primary, secondary, ghost, danger, tinted; sizes sm, md, lg) | The design system entry only exports the glossary names, so an old import fails the build |
+| A `var(--token)` must name a token that exists | `npm run check:tokens` (fails on an old `var(--hover-a)`) |
+| One drawing has one icon name. An icon two areas use lives in `src/design-system/icons/icons.js` under a plain name (`file`, `teams`); a page registers only its own, with its page prefix (`il`, `org`, `s`) | `npm run check:icons` (fails on the old `libMail` beside `mail`) |
+| Every `<Icon name>` is defined somewhere | `check:ui` missing-icon (fails on a renamed `railSettingsOld`) |
+| A shortcut shown in a menu works while that menu is open, and on the row or card it belongs to | `Menu` matches the item's `shortcut` in `src/design-system/overlays/Menu/`; the row or card binds it with `useHotkey` or `onKeyDown` |
+| Look at the exact state the user will see (hover, open menu, selected row) in a screenshot before calling it done | Judgment; nothing fails if you skip it |
+
+Exceptions to a `check:ui` rule go in `EXCEPTIONS` in `scripts/check-ui.mjs` with a reason, an expiry date and who approved it.

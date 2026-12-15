@@ -1,0 +1,66 @@
+import { useEffect } from 'react'
+import { useRoute, match, navigate } from './lib/router.js'
+import { useStore } from './lib/store.js'
+import { OverlayHost, EmptyState, Button, Panel } from './design-system'
+import { Rail, HomeSidebar } from './shell/Shell.jsx'
+import { Auth } from './auth/Auth.jsx'
+import { actions } from './shell/actions.js'
+import { Styleguide } from './styleguide/Styleguide.jsx'
+
+// Every area folder exports `routes`: [{ path, area, layout, Component }]
+//   area:   which rail item is current ('home' | 'inbox' | 'workbench' | 'reviews' | 'search' | 'settings' | 'agent')
+//   layout: 'home'  -> rail + Home sidebar + Component (render a <Panel> yourself)
+//           'rail'  -> rail + Component (draws its own side column and panel)
+//           'bare'  -> Component only (full window, e.g. settings)
+const modules = import.meta.glob('./pages/*/index.jsx', { eager: true })
+const routes = Object.values(modules).flatMap(m => m.routes || [])
+  .sort((a, b) => specificity(b.path) - specificity(a.path))
+function specificity(p) { return p.split('/').reduce((n, seg) => n + (seg.startsWith(':') ? 1 : seg ? 3 : 0), 0) }
+
+function resolve(path) {
+  for (const r of routes) { const params = match(r.path, path); if (params) return { route: r, params } }
+  return null
+}
+
+function NotFound() {
+  return (
+    <Panel title="Page not found">
+      <EmptyState title="Page not found" text="This page was moved or never existed.">
+        <Button kind="primary" onClick={() => navigate('/issues')}>Back to Home</Button>
+      </EmptyState>
+    </Panel>
+  )
+}
+
+export function App() {
+  const signedIn = useStore(s => s.session.signedIn)
+  const { path, query } = useRoute()
+  const isAuth = path.startsWith('/auth') || path === '/login' || path === '/signup'
+  const isSystem = path === '/design-system'
+
+  useEffect(() => {
+    if (isSystem) return
+    if (!signedIn && !isAuth) navigate('/login', { replace: true })
+    if (signedIn && (isAuth || path === '/')) navigate('/issues', { replace: true })
+  }, [signedIn, isAuth, isSystem, path])
+
+  if (isSystem) return <OverlayHost><Styleguide /></OverlayHost>
+  if (!signedIn || isAuth) return <OverlayHost><Auth /></OverlayHost>
+
+  const hit = resolve(path)
+  const Component = hit?.route.Component || actions.NotFound || NotFound
+  const layout = hit?.route.layout || 'home'
+  const area = hit?.route.area || 'home'
+  const page = <Component params={hit?.params || {}} query={query} path={path} />
+  return (
+    <OverlayHost>
+      {layout === 'bare' ? page : (
+        <div className="app">
+          <Rail area={area} />
+          {layout === 'home' && <HomeSidebar />}
+          {page}
+        </div>
+      )}
+    </OverlayHost>
+  )
+}

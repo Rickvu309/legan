@@ -1,0 +1,7 @@
+/* The app locks the page to the window (body overflow hidden, shell gray). Inside Storybook, stories and docs scroll normally. */
+html, body { height: auto; overflow: auto; }
+body { background: var(--panel); }
+#storybook-root, #root { height: auto; }
+/* full-page stories (Pages/*) fill the frame like the real app */
+.sb-main-fullscreen, .sb-main-fullscreen #storybook-root { height: 100vh; overflow: hidden; }
+.sb-show-main.sb-main-centered #storybook-root { padding: 24px; }

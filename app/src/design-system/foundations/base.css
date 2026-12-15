@@ -1,0 +1,21 @@
+/* Reset, type, focus and the icon box. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body, #root { height: 100%; }
+body {
+  font: 500 13px/1.23 Inter, system-ui, sans-serif;
+  color: var(--heading);
+  background: var(--shell);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11";
+  overflow: hidden;
+}
+button, input, textarea, select { font: inherit; color: inherit; letter-spacing: inherit; }
+button { background: none; border: 0; cursor: pointer; text-align: inherit; }
+a { color: inherit; text-decoration: none; }
+input, textarea { outline: none; border: 0; background: none; }
+:focus-visible { outline: none; }
+/* the focus ring shows only while the user is moving with real keys (Tab, arrows); Shift, Cmd and clicks never show it */
+[data-focus=key] :focus-visible:not(input, textarea, select, [contenteditable]) { outline: 1px solid var(--accent); outline-offset: 0; }
+::selection { background: #28816433; }
+.ico { display: inline-flex; flex: none; align-items: center; justify-content: center; }
+.ico svg { display: block; overflow: visible; }

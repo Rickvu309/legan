@@ -1,0 +1,135 @@
+// Settings area data: preferences, connections, templates, billing, import and audit log.
+// Members, teams and labels stay in the shared seed (people, teams, labels).
+
+const SEED_LABEL_META = {
+  email: { description: 'Outbound messages that need approval', issues: 24, applied: 'Today', created: 'Oct 12', order: 1 },
+  brief: { description: 'Source documents for a draft', issues: 17, applied: 'Jan 12', created: 'Oct 12', order: 2 },
+  audience: { description: 'Recipient lists and segments', issues: 9, applied: 'Jan 14', created: 'Oct 20', order: 3 },
+  invoice: { description: 'Payment reminders and receipts', issues: 14, applied: 'Jan 14', created: 'Nov 2', order: 4 },
+  report: { description: 'Weekly and monthly updates', issues: 11, applied: 'Jan 9', created: 'Nov 2', order: 5 },
+  meeting: { description: 'Notes and follow-ups for clients', issues: 8, applied: 'Jan 14', created: 'Dec 1', order: 6 },
+  event: { description: 'Webinars and client events', issues: 6, applied: 'Jan 14', created: 'Dec 2', order: 7 },
+  budget: { description: 'Spending plans and approvals', issues: 5, applied: 'Jan 8', created: 'Dec 5', order: 8 },
+}
+
+const SEED_TEAM_META = {
+  cl: { visibility: 'Workspace', issues: 18, created: 'Oct 14' },
+  fin: { visibility: 'Private', issues: 11, created: 'Oct 14' },
+  mkt: { visibility: 'Workspace', issues: 42, created: 'Oct 12' },
+  ops: { visibility: 'Private', issues: 9, created: 'Dec 15' },
+}
+
+const TEMPLATE_BODY = {
+  'meeting-follow-up': 'Hi {{first name}},\n\nThanks for meeting on {{meeting day}}. I’ll share {{deliverable}} by {{due date}}. Could you send the names of the people joining the first session?\n\n{{sender}}',
+  'invoice-reminder': 'Hi {{first name}},\n\nA quick reminder that invoice {{invoice number}} for {{amount}} is due on {{due date}}. Please let me know if anything is unclear.\n\n{{sender}}',
+  'launch-email': 'Hi {{first name}},\n\nWe’re launching {{project}} on {{launch date}}. Here is what changes for you and where to find more.\n\n{{sender}}',
+  'weekly-update': 'Hi team,\n\nThis week on {{project}}: {{highlights}}. Next week we focus on {{next steps}}.\n\n{{sender}}',
+  'client-request': 'A client asked for {{deliverable}} by {{due date}}.\n\nContext: {{notes}}',
+  'campaign-brief': 'Goal: {{goal}}\nAudience: {{audience}}\nLaunch date: {{launch date}}\n\n{{notes}}',
+}
+
+function seedTemplates() {
+  return [
+    { id: 'meeting-follow-up', type: 'draft', name: 'Meeting follow-up', subject: 'Next steps from our kickoff', body: TEMPLATE_BODY['meeting-follow-up'], team: 'cl', owner: 'mv', updated: 'Jan 10' },
+    { id: 'invoice-reminder', type: 'draft', name: 'Invoice reminder', subject: 'Invoice {{invoice number}} is due {{due date}}', body: TEMPLATE_BODY['invoice-reminder'], team: 'fin', owner: 'hp', updated: 'Jan 6' },
+    { id: 'launch-email', type: 'draft', name: 'Launch email', subject: 'Introducing {{project}}', body: TEMPLATE_BODY['launch-email'], team: 'mkt', owner: 'ln', updated: 'Jan 12' },
+    { id: 'weekly-update', type: 'draft', name: 'Weekly project update', subject: 'Weekly update: {{project}}', body: TEMPLATE_BODY['weekly-update'], team: 'ops', owner: 'tn', updated: 'Dec 19' },
+    { id: 'client-request', type: 'issue', name: 'Client request', subject: 'Client request: {{deliverable}}', body: TEMPLATE_BODY['client-request'], team: 'cl', owner: 'mv', updated: 'Dec 2' },
+    { id: 'campaign-brief', type: 'issue', name: 'Campaign brief', subject: 'Campaign brief: {{project}}', body: TEMPLATE_BODY['campaign-brief'], team: 'mkt', owner: 'ln', updated: 'Nov 28' },
+  ]
+}
+
+function seedAudit() {
+  const issue = 'MKT-1'
+  return [
+    { id: 'au1', date: 'Jan 15', time: '9:00 AM', actor: 'gmail', event: 'Accepted 248 messages', issue },
+    { id: 'au2', date: 'Jan 15', time: '8:59 AM', actor: 'mv', event: 'Approved revision 2 and sent', issue },
+    { id: 'au3', date: 'Jan 15', time: '8:57 AM', actor: 'ln', event: 'Approved 248 recipients', issue },
+    { id: 'au4', date: 'Jan 15', time: '8:55 AM', actor: 'mv', event: 'Requested an audience check', issue },
+    { id: 'au5', date: 'Jan 15', time: '8:54 AM', actor: 'legan', event: 'Prepared revision 2', issue },
+    { id: 'au6', date: 'Jan 15', time: '8:53 AM', actor: 'mv', event: 'Asked for a shorter introduction', issue },
+    { id: 'au7', date: 'Jan 15', time: '8:52 AM', actor: 'legan', event: 'Prepared the first draft', issue },
+    { id: 'au8', date: 'Jan 14', time: '4:10 PM', actor: 'hp', event: 'Approved invoice reminder and sent', issue: 'FIN-32' },
+    { id: 'au9', date: 'Jan 14', time: '4:06 PM', actor: 'legan', event: 'Prepared the invoice reminder', issue: 'FIN-32' },
+    { id: 'au10', date: 'Jan 14', time: '11:20 AM', actor: 'tn', event: 'Linked the kickoff notes', issue: 'CL-16' },
+    { id: 'au11', date: 'Jan 14', time: '10:42 AM', actor: 'legan', event: 'Paused the meeting summary draft', issue: 'CL-16' },
+    { id: 'au12', date: 'Jan 14', time: '10:41 AM', actor: 'gmail', event: 'Asked to sign in again', issue: 'CL-16' },
+  ]
+}
+
+export const data = state => {
+  const labelMeta = {}
+  for (const [id, m] of Object.entries(SEED_LABEL_META)) {
+    labelMeta[id] = { ...m, seedCount: state.issues.filter(i => i.labels?.includes(id)).length }
+  }
+  return {
+    settings: {
+      username: { mv: 'quan' },
+      notifications: { draftReady: true, agentInput: true, connectionLost: true, emailSent: false, assigned: true, mentions: true, digest: 'Daily' },
+      preferences: { home: 'Home', names: 'Full name', weekStart: 'Monday', theme: 'System', language: 'English', timeFormat: '12-hour', sourcesBeside: true },
+      workspace: { fiscalMonth: 'January', timeZone: 'Ho Chi Minh City (GMT+7)', region: 'Singapore' },
+      security: { emailCode: true, google: true, domains: ['minhcorp.vn'], invite: 'Admins', session: '30 days' },
+      agent: { enabled: true, assigners: 'Team members', feedback: false, approver: 'Issue owner', teams: ['mkt', 'cl', 'fin'], sources: 'Linked only', sendThrough: 'Gmail', draftsUsed: 86 },
+      billing: { plan: 'Team', paymentMethod: 'Visa ending 4821', billingEmail: 'quan@minhcorp.vn', renews: 'Feb 1, 2027' },
+    },
+    sessions: [
+      { id: 's1', device: 'MacBook Pro', place: 'Ho Chi Minh City', note: 'Current session', current: true },
+      { id: 's2', device: 'iPhone', place: 'Ho Chi Minh City', note: 'Last active Jan 14, 2027', current: false },
+    ],
+    connections: [
+      { id: 'gmail', name: 'Gmail', description: 'Read linked threads and send approved drafts.', status: 'needs-signin', account: 'quan@minhcorp.vn', reconnectedAt: null, draftRestored: true },
+      { id: 'drive', name: 'Google Drive', description: 'Linked files only', status: 'connected' },
+      { id: 'calendar', name: 'Google Calendar', description: 'Read only', status: 'connected' },
+      { id: 'outlook', name: 'Outlook', description: 'Read linked threads and send approved drafts.', status: 'available' },
+      { id: 'teams', name: 'Microsoft Teams', description: 'Share drafts for review in a channel.', status: 'available' },
+      { id: 'dropbox', name: 'Dropbox', description: 'Link files to issues and documents.', status: 'available' },
+      { id: 'zoom', name: 'Zoom', description: 'Attach meeting notes to client work.', status: 'available' },
+    ],
+    labelMeta,
+    labelGroups: [],
+    teamMeta: SEED_TEAM_META,
+    templates: seedTemplates(),
+    invoices: [
+      { id: 'inv-2027-01', date: 'Jan 1, 2027', amount: 48, status: 'Paid' },
+      { id: 'inv-2026-12', date: 'Dec 1, 2026', amount: 48, status: 'Paid' },
+    ],
+    auditLog: seedAudit(),
+    importJob: {
+      file: 'clients.csv', startedBy: 'mv', started: 'Jan 15, 2027, 9:12 AM', finished: 'Jan 15, 2027, 9:14 AM ICT',
+      team: 'cl', rows: 212, total: 206, created: 148, status: 'running', live: false,
+      columns: ['Title', 'Owner', 'Team', 'Due date'],
+      skipped: [
+        { row: 17, title: 'Confirm arrival date' }, { row: 29, title: 'Share meeting notes' }, { row: 54, title: 'Review Lotus proposal' },
+        { row: 112, title: 'Get client sign-off' }, { row: 190, title: 'Update contact list' }, { row: 203, title: 'Send monthly report' },
+      ],
+    },
+    importDraft: null,
+  }
+}
+
+const PUBLIC_MAIL = ['gmail.com', 'outlook.com', 'hotmail.com', 'yahoo.com', 'icloud.com']
+
+export function fresh(state, info = {}) {
+  const [local = '', domain = ''] = (info.email || '').split('@')
+  const labelMeta = {}
+  for (const id of Object.keys(SEED_LABEL_META)) labelMeta[id] = { ...SEED_LABEL_META[id], issues: 0, seedCount: 0, applied: 'Never' }
+  const base = data({ ...state, issues: [] })
+  return {
+    settings: {
+      ...base.settings,
+      username: local ? { mv: local.toLowerCase() } : base.settings.username,
+      security: { ...base.settings.security, domains: !domain || PUBLIC_MAIL.includes(domain.toLowerCase()) ? [] : [domain.toLowerCase()] },
+      agent: { ...base.settings.agent, teams: ['cl'], draftsUsed: 0 },
+      billing: { ...base.settings.billing, plan: 'Free', renews: '', paymentMethod: 'No card on file', billingEmail: info.email || base.settings.billing.billingEmail },
+    },
+    people: state.people.map(p => ({ ...p, joined: 'Today' })),
+    connections: base.connections.map(c => c.id === 'gmail' ? { ...c, status: 'available', account: info.email || c.account, reconnectedAt: null, draftRestored: false } : c.status === 'connected' ? { ...c, status: 'available' } : c),
+    labelMeta,
+    teamMeta: { cl: { visibility: 'Workspace', issues: 0, created: 'Today' } },
+    templates: [],
+    invoices: [],
+    auditLog: [],
+    importJob: null,
+    sessions: [base.sessions[0]],
+  }
+}

@@ -1,0 +1,4 @@
+.segmented { display: inline-flex; align-items: center; height: 28px; padding: 1px; border-radius: 8px; background: var(--pressed); box-shadow: inset 0 0 0 .5px var(--hairline); flex: none; }
+.segment { height: 26px; padding: 0 11px; border-radius: 7px; font-size: 13px; font-weight: 400; color: var(--body); white-space: nowrap; transition: background .12s, color .12s; }
+.segment:hover { color: var(--heading); }
+.segment[aria-checked=true] { background: var(--raised); color: var(--heading); box-shadow: 0 0 0 .5px var(--separator), var(--shadow-control); }

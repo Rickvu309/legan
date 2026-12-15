@@ -1,0 +1,36 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Introduction" />
+
+# Legan design system
+
+A Linear skeleton with one jade accent, Inter only, designed at 1440 × 900. Every page of the Legan app is built from these parts.
+
+## Use
+
+```jsx
+import { Button, Menu, toast } from '../../design-system'
+```
+
+Pages import UI only from `src/design-system`. Mount `<OverlayHost>` once at the root so menus, dialogs, toasts and tooltips work.
+
+## Sections
+
+- **Foundations**: color, typography, layout, radius and elevation, motion, icons. Tokens live in `tokens/tokens.css`.
+- **Components**: buttons, fields, chips, tabs, toggles, avatars, status, collapse, empty states.
+- **Layout**: panel, group head and list rows, sidebar navigation.
+- **Overlays**: popover, menu, dialog, toast, tooltip.
+- **Pages**: the real app screens, rendered from the same parts.
+
+## Rules
+
+- Copy is short and in sentence case, with no em dashes.
+- Hover uses the overlay tokens `--hover-row` for rows and `--hover-control` for controls. The hover color always reads darker than the surface under it.
+- Controls share one 8px edge inside the panel. A control stays 2px inside any rounded surface.
+- Motion uses strong ease-out curves and stays under 300ms. Actions started from the keyboard never animate. Exits are shorter than entrances.
+- The focus ring is 1px and shows only after Tab or arrow-key navigation.
+- Tooltips wait 1s before they appear. Once one is open, its neighbours open at once.
+
+## Adding a part
+
+Create `components/<Name>/` with `<Name>.jsx`, `<Name>.css` and `<Name>.stories.jsx`. Export the part from `index.js`. Then run `npm run check:ui`.

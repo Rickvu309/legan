@@ -1,0 +1,46 @@
+/* App frame and sidebar: .app, .side, .side-head, .nav-item, .side-section, .nav-twisty */
+.app { display: flex; height: 100%; background: var(--shell); }
+
+.side { width: 218px; flex: none; display: flex; flex-direction: column; padding: 0 12px; overflow: auto; }
+.side.wide { width: 480px; }
+.side-head { display: flex; align-items: center; height: 60px; padding: 0 0 0 8px; gap: 8px; flex: none; }
+.side-title { font-size: 13px; font-weight: 500; color: var(--heading); flex: 1; min-width: 0; }
+.nav-item { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 6px; color: var(--muted); font-size: 13px; margin-bottom: 1px; width: 100%; white-space: nowrap; }
+.nav-item:hover { background: var(--hover-row); color: var(--heading); }
+.nav-item[aria-current=page] { background: var(--current); color: var(--heading); }
+.nav-item .ico { color: var(--muted); width: 14px !important; }
+.nav-item .count { margin-left: auto; color: var(--caption); font-size: 12px; }
+.side-section { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; margin-top: 18px; margin-bottom: 2px; font-size: 12px; color: var(--muted); border-radius: 6px; width: 100%; transition: background .12s ease, color .12s ease; }
+.side-section:hover { background: var(--hover-row); color: var(--heading); }
+.side-section:active { background: rgba(0, 0, 0, .06); }
+.side-section .ico { color: var(--status); transition: color .12s ease, transform .22s var(--ease-out); }
+.side-section:hover .ico, .side-section:focus-visible .ico { color: var(--heading); }
+.nav-twisty { display: inline-flex; padding: 4px; margin: -4px; color: var(--status); transition: color .12s ease; }
+.nav-item:hover .nav-twisty { color: var(--muted); }
+.nav-twisty:hover { color: var(--heading) !important; }
+
+/* Resize handle on the sidebar's right edge: an 8px hit area with a resize cursor; like Linear, a line shows only while dragging,
+   and only along the panel's straight edge (never past its rounded corners) */
+.side-resize { position: relative; width: 8px; margin: 0 -4px; flex: none; z-index: 2; cursor: col-resize; touch-action: none; outline: none; }
+/* the line starts where the panel's 12px corner ends (8px margin + 12px radius) and fades in over 20px, so nothing shows beside the curve */
+.side-resize::after { content: ""; position: absolute; top: 20px; bottom: 20px; left: 3.5px; width: 1px; background: linear-gradient(to bottom, transparent, var(--accent) 20px, var(--accent) calc(100% - 20px), transparent); opacity: 0; transition: opacity .12s ease; }
+.side-resize.dragging::after, [data-focus=key] .side-resize:focus-visible::after { opacity: 1; }
+body:has(.side-resize.dragging) { cursor: col-resize; user-select: none; }
+
+/* Hiding: the column shrinks to nothing; dragging past the minimum previews it fading out */
+.side { transition: width .24s var(--ease-in-out), padding .24s var(--ease-in-out); }
+.side-inner { flex: none; display: flex; flex-direction: column; min-height: 100%; transition: opacity .16s var(--ease-out); }
+.side:not(.side-peek) { overflow: hidden auto; }
+.side-hidden { padding: 0; overflow: hidden; }
+.side-hidden .side-inner { opacity: 0; transition-duration: .12s; }
+.side-closing .side-inner { opacity: .45; }
+[data-input=key] .side { transition: none; }
+/* Peek: while hidden, hovering the header toggle floats the sidebar over a dimmed page */
+.side-toggle { position: relative; z-index: 56; margin-left: -6px; }
+/* like Linear, the header toggle shows no hover pad; only its icon darkens */
+.side-toggle:hover, .side-toggle:active { background: none; }
+.side-peek-scrim { position: fixed; inset: 0 0 0 48px; z-index: 55; background: rgba(13, 16, 22, .22); animation: fade .2s ease; }
+/* the border sits on the outer box, which never scrolls, so content can't paint over it; the inner box scrolls */
+.side-peek { position: absolute; left: 0; top: 41px; bottom: 0; overflow: hidden; padding: 0; background: var(--panel); border: .5px solid rgba(13, 16, 22, .14); border-left: 0; border-bottom: 0; border-radius: 0 var(--r-panel) 0 0; box-shadow: 0 12px 32px -12px rgba(0, 0, 0, .18), 0 2px 6px rgba(0, 0, 0, .05); transition: none; animation: peek .24s var(--ease-drawer); }
+@keyframes peek { from { opacity: 0; transform: translateX(-12px); } }
+.side-peek-body { height: 100%; overflow: auto; padding: 0 12px; display: flex; flex-direction: column; }

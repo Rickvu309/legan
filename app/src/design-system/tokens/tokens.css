@@ -1,0 +1,45 @@
+/* Legan design tokens: color, radius, shadow, hover and motion. Every other style reads these. */
+:root {
+  --accent: #288164;
+  --accent-hover: #207056;
+  --selected: #DDEAE5;
+  --review: #44BC58;
+  --email: #43987C;
+  --ink: #0D1016;
+  --body: #2F2F31;
+  --muted: #5C5C5E;
+  --caption: #626467;
+  --heading: #1B1B1B;
+  --panel: #F9F9FA;
+  --shell: #EFEFF0;
+  --raised: #FFFFFF;
+  --rule: #E2E2E2;
+  --error: #F34E52;
+  --destructive: #8E2730;
+  --pending: #F0BF00;
+  --accent-tint: #ECF2EF;
+  --separator: #E8E8E8;
+  --status: #95A2B3;
+  --pressed: #ECECED;
+  --current: #E1E1E2;
+  --hover-raised: #F0F0F1;
+  --row-highlight: #F2F2F3;
+  /* hover overlays: translucent, so they always read darker than whatever surface they sit on */
+  --hover-row: rgba(13, 16, 22, .04);
+  --hover-control: rgba(13, 16, 22, .07);
+  --press: rgba(13, 16, 22, .1);
+  --destructive-hover: #7A2029;
+  --hairline: rgba(0, 0, 0, .09);
+  --field: #D3D3D3;
+  --r-menu: 12px;
+  --r-dialog: 21px;
+  --r-item: 8px;
+  --r-card: 10px;
+  --r-panel: 12px;
+  --shadow-control: 0 3px 6px -2px rgba(0, 0, 0, .02), 0 1px 1px rgba(0, 0, 0, .04);
+  --shadow-menu: 0 0 0 .5px rgba(0, 0, 0, .12), 0 4px 16px -2px rgba(0, 0, 0, .10), 0 2px 4px rgba(0, 0, 0, .04);
+  --shadow-dialog: 0 0 0 .5px rgba(0, 0, 0, .1), 0 16px 48px -8px rgba(0, 0, 0, .18), 0 4px 12px rgba(0, 0, 0, .06);
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --ease-in-out: cubic-bezier(.77, 0, .175, 1);
+  --ease-drawer: cubic-bezier(.32, .72, 0, 1);
+}
