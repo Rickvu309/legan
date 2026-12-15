@@ -1,6 +1,6 @@
 import { useStore, update, getState, patch, uid } from '../../lib/store.js'
 import { toast } from '../../design-system'
-import { CONTACTS, FAILED_AT, pendingCount, recipientStats } from '../../data/reviews.js'
+import { CONTACTS, FAILED_AT, pendingCount, recipientStats } from './data.js'
 import { updateInbox } from '../assist/runs.js'
 
 /* ---------- clock: a scripted morning, one minute per step ---------- */

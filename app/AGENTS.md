@@ -41,7 +41,7 @@ changed for the session, and each screen looks like its design.
 - `src/lib/store.js`: one app store. `useStore(s => s.issues)`, `update(s => ({ issues: … }))`, `patch('issues', id, changes)`, `insert`, `remove`, `uid()`.
   Select existing values only; derive filtered lists with `useMemo` (a selector that builds a new array loops forever).
 - `src/data/seed.js`: shared data (workspace, people, teams, labels, projects, initiatives, issues, activity, documents) and `fresh()`.
-  Put your page's own data in `src/data/<page>.js`: `export const data = state => ({ myKey: … })` and, for the empty workspace, `export function fresh(state) { return { myKey: [] } }`.
+  Put your page's own data in `src/pages/<page>/data.js`: `export const data = state => ({ myKey: … })` and, for the empty workspace, `export function fresh(state) { return { myKey: [] } }`.
   You may change shared records at runtime (for example a review approval sets an issue to Done) with `patch`.
 - `src/lib/router.js`: hash routes. `navigate('/issue/MKT-1')`, `useRoute()` gives `{ path, query }`, links are `<a href="#/…">`.
 - `src/shell/Shell.jsx`: `Rail`, `HomeSidebar` (app-specific, read the store); rail CSS in `src/shell/shell.css`.
@@ -51,6 +51,8 @@ changed for the session, and each screen looks like its design.
 If you truly need a change in a shared file, keep it minimal and additive, and say so in your report.
 
 ## Your area
+
+Use the [glossary map](../GLOSSARY-MAP.md) for product and design terms. Keep document editing, viewing and export code in `src/pages/workspace/documents/`. The workspace entry owns the document routes.
 
 - Folder `src/pages/<page>/`, entry `index.jsx` exporting `routes`:
   `export const routes = [{ path: '/projects', area: 'home', layout: 'home', Component: Projects }]`.

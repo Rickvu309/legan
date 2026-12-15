@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, LabelChip, Menu, openDialog, toast, usePopover, Panel, Crumbs, SegmentedControl } from '../../design-system'
-import { navigate } from '../../lib/router.js'
-import { getState, patch, insert, remove, uid, update, useStore } from '../../lib/store.js'
-import { actions } from '../../shell/actions.js'
-import { NoAccess } from '../org/NoAccess.jsx'
+import { Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, LabelChip, Menu, openDialog, toast, usePopover, Panel, Crumbs, SegmentedControl } from '../../../design-system'
+import { navigate } from '../../../lib/router.js'
+import { getState, patch, insert, remove, uid, update, useStore } from '../../../lib/store.js'
+import { actions } from '../../../shell/actions.js'
+import { NoAccess } from '../../org/NoAccess.jsx'
 import { Editor, newBlock, toSections } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
 import { documentContent } from './documentPages.js'
 import { saveWord } from './documentWord.js'
-import { PickButton, WsDialog, copyText, docUrl, longDate, nowTime, slug, TODAY_SHORT } from './common.jsx'
+import { PickButton, WsDialog, copyText, docUrl, longDate, nowTime, slug, TODAY_SHORT } from '../common.jsx'
 
 const cloneBlocks = bl => bl.map(b => ({ ...b, id: uid('b'), ...(b.rows ? { rows: b.rows.map(r => [...r]) } : {}) }))
 const bodyKey = bl => JSON.stringify(bl.map(({ id, ...rest }) => rest))

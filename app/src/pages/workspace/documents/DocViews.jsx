@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Icon, IconButton, Menu, usePopover } from '../../design-system'
-import { useStore } from '../../lib/store.js'
+import { Icon, IconButton, Menu, usePopover } from '../../../design-system'
+import { useStore } from '../../../lib/store.js'
 import { documentContent, paginate, paper, px, types, typeStyle } from './documentPages.js'
 import './DocViews.css'
 

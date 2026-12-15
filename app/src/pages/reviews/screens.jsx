@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Avatar, Button, Icon, Dialog, openDialog, toast, useHotkey } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
-import { CONTACTS } from '../../data/reviews.js'
+import { CONTACTS } from './data.js'
 import * as M from './model.js'
 import { body as bodyOf, recipientStats, groupOf, personName } from './model.js'
 

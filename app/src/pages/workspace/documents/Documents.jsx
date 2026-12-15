@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Avatar, Button, Collapse, Dialog, EmptyState, Icon, IconButton, Menu, Tabs, openDialog, Panel, registerIcons, toast, useHotkey, usePopover } from '../../design-system'
-import { navigate } from '../../lib/router.js'
-import { patch, remove, update, useStore } from '../../lib/store.js'
-import { actions } from '../../shell/actions.js'
-import { InfoButton, MenuButton, SortHead, TODAY_SHORT, copyText, dv, projectOrTeam, sortBy, useSort } from './common.jsx'
-import { PinsDialog } from './Home.jsx'
+import { Avatar, Button, Collapse, Dialog, EmptyState, Icon, IconButton, Menu, Tabs, openDialog, Panel, registerIcons, toast, useHotkey, usePopover } from '../../../design-system'
+import { navigate } from '../../../lib/router.js'
+import { patch, remove, update, useStore } from '../../../lib/store.js'
+import { actions } from '../../../shell/actions.js'
+import { InfoButton, MenuButton, SortHead, TODAY_SHORT, copyText, dv, projectOrTeam, sortBy, useSort } from '../common.jsx'
+import { PinsDialog } from '../Home.jsx'
 import { openShareDialog, togglePin } from './Doc.jsx'
 
 registerIcons({

@@ -1,14 +1,12 @@
 import { useSyncExternalStore } from 'react'
-import { seed } from '../data/seed.js'
+import { fresh, seed } from '../data/seed.js'
 
-// One app state. Areas add their own top-level keys in src/data/<area>.js
-// (exported as `data`), merged here at start.
-const extra = import.meta.glob('../data/*.js', { eager: true })
+const areas = Object.values(import.meta.glob('../pages/*/data.js', { eager: true }))
 
 function initial() {
   const state = seed()
-  for (const [path, mod] of Object.entries(extra)) {
-    if (path.endsWith('/seed.js') || !mod.data) continue
+  for (const mod of areas) {
+    if (!mod.data) continue
     Object.assign(state, typeof mod.data === 'function' ? mod.data(state) : mod.data)
   }
   return state
@@ -32,12 +30,11 @@ export function update(fn) {
 }
 
 // A brand-new account (sign-up path): every area empties its own data.
-// Each src/data/<area>.js may export fresh(state, info) returning the keys to replace.
+// Each src/pages/<area>/data.js may export fresh(state, info) returning the keys to replace.
 export function startFresh(info) {
-  const { fresh } = extra['../data/seed.js']
-  let next = { ...state, ...fresh(state, info) }
-  for (const [path, mod] of Object.entries(extra)) {
-    if (path.endsWith('/seed.js') || !mod.fresh) continue
+  const next = { ...state, ...fresh(state, info) }
+  for (const mod of areas) {
+    if (!mod.fresh) continue
     Object.assign(next, mod.fresh(next, info))
   }
   state = next

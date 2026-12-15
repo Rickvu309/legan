@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Icon, StatusIcon, Menu } from '../../design-system'
-import { uid, useStore } from '../../lib/store.js'
+import { Icon, StatusIcon, Menu } from '../../../design-system'
+import { uid, useStore } from '../../../lib/store.js'
 
 export const newBlock = (type = 'p', text = '', extra) => ({ id: uid('b'), type, text, ...extra })
 const TEXTUAL = ['p', 'h', 'li', 'check']

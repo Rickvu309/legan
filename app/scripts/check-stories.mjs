@@ -43,13 +43,19 @@ try {
   for (const s of stories) {
     ab('open', `http://localhost:${port}/iframe.html?id=${s.id}&viewMode=story`)
     let r
-    // a story may change the URL hash while it mounts (the Pages stories route the app), or the page may still be settling:
-    // try up to three times, reloading the story before the last try
-    for (let attempt = 0; attempt < 3 && !r; attempt++) {
-      try { r = JSON.parse(JSON.parse(ab('eval', probe(s.id)))) }
-      catch (e) {
-        if (attempt === 1) ab('open', `http://localhost:${port}/iframe.html?id=${s.id}&viewMode=story`)
-        if (attempt === 2) r = { error: 'could not run: ' + String(e.stderr || e.message).trim() }
+    // Navigation can replace the JS context while the browser is waiting.
+    // Retry the probe in the new context without starting another navigation.
+    const deadline = Date.now() + 10000
+    while (!r) {
+      try {
+        ab('wait', '--fn', `new URLSearchParams(location.search).get('id') === ${JSON.stringify(s.id)} && !!window.__STORYBOOK_ADDONS_CHANNEL__`)
+        r = JSON.parse(JSON.parse(ab('eval', probe(s.id))))
+      } catch (e) {
+        if (Date.now() >= deadline) {
+          r = { error: 'could not run: ' + String(e.stderr || e.message).trim() }
+          break
+        }
+        await new Promise(resolve => setTimeout(resolve, 100))
       }
     }
     if (r.error || r.play || r.timeout) failed.push({ id: s.id, ...r })
