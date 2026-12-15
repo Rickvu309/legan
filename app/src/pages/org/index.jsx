@@ -1,7 +1,8 @@
-import { useHotkey } from '../../design-system'
+import { useHotkey, Panel, EmptyState, Button } from '../../design-system'
 import './icons.js'
 import './org.css'
 import { actions } from '../../shell/actions.js'
+import { useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { homeMenu, moreMenu } from './Sidebar.jsx'
 import { showShortcuts, NotFound } from './Misc.jsx'
@@ -23,12 +24,30 @@ export function Host() {
 
 const r = (path, Component) => ({ path, area: 'home', layout: 'home', Component })
 
+function AutomationRoute(props) {
+  const { path, query } = props
+  const settings = useStore(s => s.settings.features?.automations)
+  const admin = useStore(s => s.people.find(p => p.id === s.session.me)?.role === 'Admin')
+  const create = settings?.who !== 'Admins only' || admin
+  if (settings?.enabled === false || (!create && path === '/automation/new')) {
+    return (
+      <Panel title="Automations">
+        <EmptyState icon="orgAuto" title={settings?.enabled === false ? 'Automations are off for this workspace' : 'Only admins can create automations'}>
+          {admin && <Button onClick={() => navigate('/settings/automations')}>Manage automations</Button>}
+        </EmptyState>
+      </Panel>
+    )
+  }
+  if (path === '/automation/new') return <AutomationForm key={new URLSearchParams(query).toString()} query={query} />
+  return path === '/automations' ? <Automations canCreate={create} /> : <AutomationPage {...props} />
+}
+
 export const routes = [
   r('/views', Views),
   r('/view/:id', ViewPage),
-  r('/automations', Automations),
-  r('/automation/new', AutomationForm),
-  r('/automation/:id', AutomationPage),
+  r('/automations', AutomationRoute),
+  r('/automation/new', AutomationRoute),
+  r('/automation/:id', AutomationRoute),
   r('/members', Members),
   r('/person/:id', Person),
   r('/invitation/:id', Invitation),

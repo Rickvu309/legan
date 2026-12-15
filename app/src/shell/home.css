@@ -1,0 +1,8 @@
+.home-team { position: relative; }
+.home-team .nav-item { padding-right: var(--space-8); }
+.home-team .nav-twisty {
+  position: absolute; right: 0; top: 0; margin: 0; align-items: center; justify-content: center;
+  width: var(--control-md); height: var(--control-md); border-radius: var(--r-md); color: var(--muted);
+}
+.home-team .nav-twisty:hover { background: var(--hover-control); }
+.home-team-pages { padding-left: 18px; }

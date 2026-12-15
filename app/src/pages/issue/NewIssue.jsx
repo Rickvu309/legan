@@ -1,7 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Tabs, Input, Textarea, Dialog, Menu, Tooltip, openDialog, toast, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, STATUSES, PRIORITIES } from '../../design-system'
 import { useStore, getState, insert, update, uid } from '../../lib/store.js'
-import { getRoute, match, navigate } from '../../lib/router.js'
+import { getRoute, navigate } from '../../lib/router.js'
+import { agentDocument, canAssign } from '../assist/access.js'
+import { MODELS } from '../assist/data.js'
+import { availableTeam } from '../org/teamState.js'
+import { issueDefaults } from './creation.js'
 import { actions } from '../../shell/actions.js'
 import './icons.js'
 import './issue.css'
@@ -12,19 +16,10 @@ let isOpen = false
 
 export function openNewIssue(opts = {}) {
   if (isOpen) return
+  const defaults = issueDefaults(getState(), getRoute(), opts)
+  if (!defaults.team) return toast('Join a team before creating an issue')
   isOpen = true
-  openDialog(close => <NewIssue opts={opts} close={() => { isOpen = false; close() }} />)
-}
-
-function defaultTeam(opts) {
-  const s = getState()
-  if (opts.team) return opts.team
-  const { path } = getRoute()
-  let m
-  if ((m = match('/team/:id/issues', path) || match('/team/:id', path) || match('/team/:id/projects', path))) { if (s.teams.some(t => t.id === m.id)) return m.id }
-  if ((m = match('/issue/:id', path))) { const t = s.issues.find(i => i.id === m.id)?.team; if (t) return t }
-  if ((m = match('/project/:id', path))) { const t = s.projects.find(p => p.id === m.id)?.team; if (t) return t }
-  return (s.teams.find(t => t.joined) || s.teams[0])?.id
+  openDialog(close => <NewIssue opts={defaults} close={close} />)
 }
 
 const TABS = [
@@ -35,30 +30,36 @@ const TABS = [
 const PLACEHOLDER = { chat: 'Ask about your work…', action: 'What should Legan do?' }
 
 function NewIssue({ opts, close }) {
-  const teams = useStore(s => s.teams)
-  const people = useStore(s => s.people)
-  const labels = useStore(s => s.labels)
-  const projects = useStore(s => s.projects)
-  const documents = useStore(s => s.documents)
-  const connections = useStore(s => s.connections)
-  const templates = useStore(s => s.templates)
-  const issues = useStore(s => s.issues)
-  const team0 = useMemo(() => defaultTeam(opts), []) // eslint-disable-line
-  const [mode, setMode] = useState(opts.mode || 'issue')
-  const [d, setD] = useState({ team: team0, status: opts.status || 'backlog', priority: 'none', assignee: null, labels: [], project: opts.project ?? null, due: null, parent: opts.parent ?? null, title: '', description: '' })
+  const state = useStore()
+  const { teams, people, labels, projects, templates, issues } = state
+  const documents = state.documents.filter(doc => agentDocument(state, doc))
+  const connections = state.connections.filter(c => c.status === 'connected')
+  const model = state.agentModel || MODELS[0]
+  useEffect(() => {
+    isOpen = true
+    return () => { isOpen = false }
+  }, [])
+  const enabled = canAssign(state)
+  const [mode, setMode] = useState(enabled ? opts.mode || 'issue' : 'issue')
+  // Callers prefill from where the issue starts: a group, a board column, a person or a parent
+  const [d, setD] = useState({
+    team: opts.team, status: opts.status || 'backlog', priority: opts.priority || 'none', assignee: opts.assignee ?? null, labels: opts.labels || [],
+    project: opts.project ?? null, due: opts.due ?? null, parent: opts.parent ?? null, title: '', description: '',
+  })
   const [text, setText] = useState('')
   const [pop, setPop] = useState(null)
   const [more, setMore] = useState(false)
   const [wide, setWide] = useState(false)
   const [legan, setLegan] = useState(true)
   const [files, setFiles] = useState([])
-  const [context, setContext] = useState([])
+  const [sources, setSources] = useState([])
   const [connection, setConnection] = useState(null)
   const [error, setError] = useState(false)
-  const [project, setProject] = useState(opts.project ?? null)
+  const [project, setProject] = useState(() => canAssign(state, opts.team) ? opts.project ?? null : null)
   const title = useRef(null), desc = useRef(null), prompt = useRef(null), file = useRef(null)
   const set = (k, v) => setD(o => ({ ...o, [k]: v }))
   const team = teams.find(t => t.id === d.team)
+  const canDraft = canAssign(state, d.team)
   const open = (kind, e) => { const el = e.currentTarget; setPop(p => p?.kind === kind ? null : { kind, el }) }
   const shut = () => setPop(null)
 
@@ -79,7 +80,10 @@ function NewIssue({ opts, close }) {
     }, true)
     const feed = [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', time: clock() }]
     files.forEach(n => feed.push({ id: uid('act'), kind: 'event', who: meId, text: `attached ${n}`, time: clock() }))
-    if (legan) feed.push({ id: uid('act'), kind: 'event', who: 'legan', text: 'is preparing the first draft', time: clock() })
+    if (legan && canDraft && !['done', 'canceled'].includes(d.status)) {
+      const run = actions.startWork?.({ issue: id, prompt: d.description.trim() || d.title.trim(), team: d.team, project: d.project })
+      if (run) feed.push({ id: uid('act'), kind: 'event', who: 'legan', text: 'started the first draft', link: { label: 'Open in Work', to: '/workbench/' + run }, time: clock() })
+    }
     update(s => ({ activity: { ...s.activity, [id]: feed } }))
     toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
     if (more && !openAfter) {
@@ -94,27 +98,31 @@ function NewIssue({ opts, close }) {
   const send = () => {
     const t = text.trim()
     if (!t) { prompt.current?.focus(); return }
-    const proj = projects.find(p => p.id === project)
+    const context = { project, sources, files, connection, model }
     if (mode === 'chat') {
-      close()
-      actions.askLegan?.(t, { project: proj?.name, files, context })
+      if (actions.askLegan?.(t, { type: 'compose', ...context })) close()
     } else {
-      const q = new URLSearchParams({ prompt: t })
-      if (proj) q.set('project', proj.id)
-      if (connection) q.set('connection', connection)
+      const run = actions.startWork?.({ prompt: t, ...context })
+      if (!run) return toast('Legan doesn’t have access here')
       close()
-      navigate('/workbench?' + q.toString())
+      navigate('/workbench/' + run)
     }
   }
 
   const submit = () => (mode === 'issue' ? create(false) : send())
   const onKey = e => {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.defaultPrevented) { e.preventDefault(); submit() }
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey) && !e.defaultPrevented) { e.preventDefault(); submit() }
   }
 
   const addMenu = e => open('add', e)
-  const ctxChips = [...files.map(n => ({ key: 'f' + n, label: n, icon: 'attach', rm: () => setFiles(f => f.filter(x => x !== n)) })),
-    ...context.map(n => ({ key: 'c' + n, label: n, icon: 'docLink', rm: () => setContext(c => c.filter(x => x !== n)) }))]
+  const selectedConnection = connections.find(c => c.id === connection)
+  const toggleSource = id => setSources(ids => ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id])
+  const ctxChips = [
+    ...files.map(n => ({ key: 'f' + n, label: n, icon: 'attach', rm: () => setFiles(f => f.filter(x => x !== n)) })),
+    ...documents.filter(d => sources.includes(d.id)).map(d => ({ key: d.id, label: d.title, icon: 'docLink', rm: () => toggleSource(d.id) })),
+    ...(mode === 'chat' && selectedConnection ? [{ key: 'conn', label: selectedConnection.name, icon: 'connection', rm: () => setConnection(null) }] : []),
+  ]
+  const connectionItems = connections.map(c => ({ id: c.id, label: c.name, radio: true, checked: c.id === connection, onSelect: () => setConnection(c.id) }))
 
   const pickFile = e => {
     const names = [...(e.target.files || [])].map(f => f.name)
@@ -135,10 +143,10 @@ function NewIssue({ opts, close }) {
       <div onKeyDown={onKey}>
         <div className="ni-head">
           <Tabs className="ni-tabs" variant="compact" label="Create" panelId="new-issue-body"
-            tabs={TABS} value={mode} onChange={next => { setMode(next); shut() }} />
-          {!chat && <span className="ni-sep" />}
-          {!chat && (
-            <button className="ni-legan" aria-pressed={legan} onClick={() => setLegan(v => !v)} title="Legan drafts the first step">
+            tabs={enabled ? TABS : TABS.slice(0, 1)} value={mode} onChange={next => { setMode(next); shut() }} />
+          {!chat && canDraft && <span className="ni-sep" />}
+          {!chat && canDraft && (
+            <button className="ni-legan" aria-label="Legan drafts the first step" aria-pressed={legan} onClick={() => setLegan(v => !v)} title="Legan drafts the first step">
               <LeganLogo size={18} />Legan
             </button>
           )}
@@ -177,13 +185,14 @@ function NewIssue({ opts, close }) {
                 </button>
                 {dueLabel && <button className="ni-chip on" onClick={e => open('due', e)}><Icon name="calendar" />{dueLabel}</button>}
                 <button className="ni-chip dots" aria-label="More properties" onClick={e => open('more', e)}><Icon name="isNwMore" /></button>
-                <span className="spacer" />
-                <button className="ni-ico" aria-label="Attach file" onClick={() => file.current?.click()}><Icon name="isCAttach" /></button>
-                <SplitButton variant="primary" size="sm" className="ni-split" onClick={() => create(false)} menuLabel="More create options"
-                  menuItems={[
-                    { id: 'open', label: 'Create & open', icon: 'arrowRight', onSelect: () => create(true) },
-                    { id: 'more', label: 'Create more', icon: 'plus', checked: more, keepOpen: true, onSelect: () => setMore(v => !v) },
-                  ]}>Create issue</SplitButton>
+                <div className="ni-submit">
+                  <button className="ni-ico" aria-label="Attach file" onClick={() => file.current?.click()}><Icon name="isCAttach" /></button>
+                  <SplitButton variant="primary" size="sm" className="ni-split" onClick={() => create(false)} menuLabel="More create options"
+                    menuItems={[
+                      { id: 'open', label: 'Create & open', icon: 'arrowRight', onSelect: () => create(true) },
+                      { id: 'more', label: 'Create more', icon: 'plus', checked: more, keepOpen: true, onSelect: () => setMore(v => !v) },
+                    ]}>Create issue</SplitButton>
+                </div>
               </div>
             </>
           ) : (
@@ -191,32 +200,33 @@ function NewIssue({ opts, close }) {
               <div className="ni-fields">
                 <Textarea bare autoSize ref={prompt} className="ni-prompt" rows={1} placeholder={PLACEHOLDER[mode]} aria-label={PLACEHOLDER[mode]} value={text}
                   onChange={e => setText(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} />
+                  onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }} />
               </div>
               {ctxChips.length > 0 && <div className="ni-files">{ctxChips.map(c => <FileChip key={c.key} c={c} />)}</div>}
               <div className="ni-foot chatbar">
                 {mode === 'action' && (
                   <>
-                    <button className="ni-drop" onClick={e => open('conn', e)}><Icon name="connection" />{connection ? connections.find(c => c.id === connection)?.name : 'No connection'}<Icon name="isCCaret" /></button>
-                    <button className="ni-drop" onClick={e => open('agent', e)}><Icon name="isCAgent" />Legan Default<Icon name="isCCaret" /></button>
+                    <button className="ni-drop" onClick={e => open('conn', e)}><Icon name="connection" />{selectedConnection?.name || 'No connection'}<Icon name="isCCaret" /></button>
+                    <button className="ni-drop" aria-label="Model" onClick={e => open('agent', e)}><Icon name="isCAgent" />{model === MODELS[0] ? 'Legan Default' : model}<Icon name="isCCaret" /></button>
                   </>
                 )}
                 <button className="ni-drop" onClick={e => open('cproject', e)}>
                   <Icon name="project" />{projects.find(p => p.id === project)?.name ?? 'Project'}<Icon name="isCCaret" />
                 </button>
-                <span className="spacer" />
-                <button className={'ni-plus' + (pop?.kind === 'add' ? ' on' : '')} aria-label="Add" onClick={addMenu}><Icon name="plusSmall" /></button>
-                <Tooltip label="Send" keys="↵"><button className={'ni-send' + (text.trim() ? ' ready on-fill' : '')} aria-label="Send" onClick={send}><Icon name="send" /></button></Tooltip>
+                <div className="ni-submit">
+                  <button className={'ni-plus' + (pop?.kind === 'add' ? ' on' : '')} aria-label="Add" onClick={addMenu}><Icon name="plusSmall" /></button>
+                  <Tooltip label="Send" keys="↵"><button className={'ni-send' + (text.trim() ? ' ready on-fill' : '')} aria-label="Send" disabled={!text.trim()} onClick={send}><Icon name="send" /></button></Tooltip>
+                </div>
               </div>
             </>
           )}
         </div>
-        <input ref={file} type="file" multiple hidden onChange={pickFile} />
+        <input ref={file} type="file" aria-label="Attach files" multiple hidden onChange={pickFile} />
       </div>
 
       {pop?.kind === 'team' && (
         <Menu anchor={pop.el} onClose={shut} search width={272} placeholder="Select team"
-          items={teams.filter(t => t.joined).map(t => ({ id: t.id, label: t.name, icon: 'isCTeam', radio: true, checked: t.id === d.team,
+          items={teams.filter(availableTeam).map(t => ({ id: t.id, label: t.name, icon: 'isCTeam', radio: true, checked: t.id === d.team,
             onSelect: () => setD(o => ({ ...o, team: t.id, project: projects.find(p => p.id === o.project)?.team === t.id ? o.project : null })) }))} />
       )}
       {pop?.kind === 'status' && <StatusMenu anchor={pop.el} onClose={shut} value={d.status} onPick={v => set('status', v)} />}
@@ -224,7 +234,7 @@ function NewIssue({ opts, close }) {
       {pop?.kind === 'assignee' && <AssigneeMenu anchor={pop.el} onClose={shut} value={d.assignee} onPick={v => set('assignee', v)} />}
       {pop?.kind === 'labels' && <LabelsMenu anchor={pop.el} onClose={shut} value={d.labels} onPick={v => set('labels', v)} />}
       {pop?.kind === 'project' && <ProjectMenu anchor={pop.el} onClose={shut} team={d.team} value={d.project} onPick={v => set('project', v)} />}
-      {pop?.kind === 'cproject' && <ProjectMenu anchor={pop.el} onClose={shut} value={project} onPick={setProject} />}
+      {pop?.kind === 'cproject' && <ProjectMenu anchor={pop.el} onClose={shut} value={project} onPick={setProject} allowedTeams={teams.filter(t => canAssign(state, t.id)).map(t => t.id)} />}
       {pop?.kind === 'due' && <DueDateMenu anchor={pop.el} onClose={shut} value={d.due} onPick={v => set('due', v)} />}
       {pop?.kind === 'more' && (
         <Menu anchor={pop.el} onClose={shut} width={200} items={[
@@ -235,7 +245,7 @@ function NewIssue({ opts, close }) {
       {pop?.kind === 'head' && (
         <Menu anchor={pop.el} onClose={shut} width={200} items={[
           { id: 'more', label: 'Create more', icon: 'plus', checked: more, keepOpen: true, onSelect: () => setMore(v => !v) },
-          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null })); setText(''); setFiles([]); setContext([]) } },
+          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null })); setText(''); setFiles([]); setSources([]); setConnection(null); setProject(null); setError(false) } },
         ]} />
       )}
       {pop?.kind === 'tpl' && (
@@ -246,17 +256,19 @@ function NewIssue({ opts, close }) {
       {pop?.kind === 'add' && (
         <Menu anchor={pop.el} onClose={shut} align="end" side="top" width={184} className="add-menu" items={[
           { id: 'file', label: 'File', icon: 'attach', onSelect: () => file.current?.click() },
-          { id: 'ctx', label: 'Context', icon: 'isAddContext', submenu: documents.map(doc => ({ id: doc.id, label: doc.title, icon: 'docLink', onSelect: () => setContext(c => [...new Set([...c, doc.title])]) })), submenuWidth: 240 },
-          { id: 'conn', label: 'Connections', icon: 'connection', submenu: connections.map(c => ({ id: c.id, label: c.name, onSelect: () => setConnection(c.id) })), submenuWidth: 200 },
+          { id: 'ctx', label: 'Context', icon: 'isAddContext', disabled: !documents.length, submenu: documents.map(doc => ({ id: doc.id, label: doc.title, icon: 'docLink', checked: sources.includes(doc.id), onSelect: () => toggleSource(doc.id) })), submenuWidth: 240 },
+          { id: 'conn', label: 'Connections', icon: 'connection', disabled: !connections.length, submenu: connectionItems, submenuWidth: 200 },
         ]} />
       )}
       {pop?.kind === 'conn' && (
         <Menu anchor={pop.el} onClose={shut} width={220} items={[
-          { id: 'none', label: 'No connection', checked: !connection, onSelect: () => setConnection(null) },
-          ...connections.map(c => ({ id: c.id, label: c.name, checked: connection === c.id, onSelect: () => setConnection(c.id) })),
+          { id: 'none', label: 'No connection', radio: true, checked: !connection, onSelect: () => setConnection(null) },
+          ...connectionItems,
         ]} />
       )}
-      {pop?.kind === 'agent' && <Menu anchor={pop.el} onClose={shut} width={200} items={[{ id: 'def', label: 'Legan Default', checked: true }]} />}
+      {pop?.kind === 'agent' && <Menu anchor={pop.el} onClose={shut} width={200} items={MODELS.map(m => ({
+        id: m, label: m, radio: true, checked: m === model, onSelect: () => update({ agentModel: m }),
+      }))} />}
     </Dialog>
   )
 }

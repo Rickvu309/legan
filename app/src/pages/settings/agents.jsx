@@ -3,6 +3,9 @@ import { navigate } from '../../lib/router.js'
 import { Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, LeganLogo } from '../../design-system'
 import { Page, Go, Val, MenuRow, Bar, setIn } from './kit.jsx'
 import { PLANS } from './billing.jsx'
+import { APPROVERS } from './features.jsx'
+
+const ASSIGNERS = { 'Team members': 'Only members of teams Legan has joined.', 'Admins only': 'Only workspace admins.', Anyone: 'Any member of the workspace.' }
 
 export const SOURCES = ['Linked only', 'Linked and team files']
 
@@ -18,8 +21,8 @@ export function Agents() {
           <SettingsRow href="#/settings/agents/legan" label="Legan" description="Emails, summaries and project updates from linked items.">
             <Val>{a.enabled ? 'Enabled' : 'Paused'}</Val><Go />
           </SettingsRow>
-          <MenuRow label="Who can assign work" help="Only members of teams Legan has joined." value={a.assigners} width={200}
-            items={['Team members', 'Admins only', 'Anyone'].map(v => ({ id: v, label: v, checked: a.assigners === v, onSelect: () => set({ assigners: v }) }))} />
+          <MenuRow label="Who can assign work" help={ASSIGNERS[a.assigners]} value={a.assigners} width={200}
+            items={Object.keys(ASSIGNERS).map(v => ({ id: v, label: v, checked: a.assigners === v, onSelect: () => set({ assigners: v }) }))} />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection className="s-section" title="Usage">
@@ -35,7 +38,7 @@ export function Agents() {
       <SettingsSection className="s-section" title="Rules for every agent">
         <SettingsCard flush>
           <SettingsRow href="#/settings/security" label="Read linked items" description="Only issues, documents and files linked to the work"><Val>{a.sources}</Val></SettingsRow>
-          <SettingsRow label="Send email" description="For 50+ recipients, a second person checks the list first."><Val>Approval required</Val></SettingsRow>
+          <SettingsRow label="Send email" description="For 50+ recipients, a second person checks the list first."><Val>{a.sendThrough === 'Drafts only' ? 'Drafts only' : 'Approval required'}</Val></SettingsRow>
         </SettingsCard>
       </SettingsSection>
     </Page>
@@ -56,17 +59,20 @@ export function AgentSetup() {
           <h1>Legan</h1>
           <p>Prepares emails, summaries and project updates.</p>
         </div>
-        <Button className="tail" style={{ width: 142, marginTop: -6 }} onClick={() => navigate('/workbench')}>Test with a brief</Button>
+        <Button disabled={!a.enabled} className="tail" style={{ width: 142, marginTop: -6 }} onClick={() => navigate('/workbench')}>Test with a brief</Button>
       </div>
 
       <SettingsSection className="s-section" title="Access" style={{ marginTop: 38.6 }}>
         <SettingsCard flush>
+          <SettingsRow label="Enable Legan" description="Pause tasks and draft suggestions across the workspace.">
+            <Toggle size="lg" checked={a.enabled} onChange={v => set({ enabled: v })} label="Enable Legan" />
+          </SettingsRow>
           <MenuRow label="Teams" help="Legan can take work in these teams." value={picked.join(', ') || 'No teams'} width={220}
             items={live.map(t => ({
               id: t.id, label: t.name, checked: a.teams.includes(t.id), keepOpen: true,
               onSelect: () => set({ teams: a.teams.includes(t.id) ? a.teams.filter(x => x !== t.id) : [...a.teams, t.id] }),
             }))} />
-          <MenuRow label="Sources" help="Managed in Security. Only linked items are available." value={a.sources} width={220}
+          <MenuRow label="Sources" help={a.sources === 'Linked only' ? 'Only items you link.' : 'Linked items and files from selected teams.'} value={a.sources} width={220}
             items={SOURCES.map(v => ({ id: v, label: v, checked: a.sources === v, onSelect: () => set({ sources: v }) }))} />
           <MenuRow label="Send through" help="Drafts go out from the approver’s mailbox." value={a.sendThrough === 'Drafts only' ? 'Drafts only' : 'Gmail'} width={220}
             items={[{ id: 'Gmail', label: 'Gmail' }, { id: 'Drafts only', label: 'Drafts only, never send' }].map(o => ({ ...o, checked: (a.sendThrough === 'Drafts only' ? 'Drafts only' : 'Gmail') === o.id, onSelect: () => set({ sendThrough: o.id }) }))} />
@@ -76,7 +82,7 @@ export function AgentSetup() {
       <SettingsSection className="s-section" title="Review and sending">
         <SettingsCard flush>
           <SettingsRow label="Approver" description="Approves the message and sends it.">
-            <Select variant="field" value={a.approver} options={['Issue owner', 'Team lead', 'Any admin']} onChange={v => set({ approver: v })} ariaLabel="Approver" style={{ width: 126 }} width={160} />
+            <Select variant="field" value={a.approver} options={APPROVERS} onChange={v => set({ approver: v })} ariaLabel="Approver" style={{ width: 126 }} width={160} />
           </SettingsRow>
           <SettingsRow label="Second reviewer for 50+ recipients" description="Checks the recipient list before the owner sends."><Val strong>Always on</Val></SettingsRow>
           <SettingsRow label="Send on a schedule" description="An approved message must be sent immediately."><Val strong>Blocked</Val></SettingsRow>

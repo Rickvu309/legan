@@ -56,6 +56,7 @@ const pages = [
   ['Workflows', [
     ['select-issues', 'Select issues', 'checkSel'], ['filter-issues', 'Filter issues', 'filter'],
     ['schedule-issue', 'Schedule issue', 'calendar'],
+    ['pin-documents', 'Pin documents', 'documents'],
     ['plan-issue', 'Plan issue', 'agent'], ['open-chat-in-work', 'Open chat in Work', 'railWorkbench'],
     ['continue-draft-in-work', 'Continue draft in Work', 'pencil'],
     ['project-dates', 'Project dates', 'clock'], ['create-label', 'Create label', 'tag'],

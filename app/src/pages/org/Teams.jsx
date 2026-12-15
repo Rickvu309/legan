@@ -6,7 +6,10 @@ import { useStore, update, patch, insert, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import { OrgEmpty, Stack, useMe, firstName, downloadCsv } from './common.jsx'
+import { availableTeam, teamVisibility as visibility, canInvite } from './teamState.js'
 import { openInvite } from './Members.jsx'
+import { useProjects } from '../workspace/common.jsx'
+import { documentRole, documentTeam } from '../workspace/documents/documentState.js'
 
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'team'
 const autoKey = name => (name.trim().split(/\s+/)[0] || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()
@@ -44,7 +47,6 @@ const MEMBERSHIP = [
   { value: 'joined', label: 'Joined' },
   { value: 'not', label: 'Not joined' },
 ]
-const visibility = t => t.access === 'invite' || t.access === 'private' ? 'Private' : 'Workspace'
 
 export function Teams() {
   const teams = useStore(s => s.teams)
@@ -60,7 +62,7 @@ export function Teams() {
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
     const val = x => ({ name: x.name, description: x.description || '', visibility: visibility(x), members: x.members.length, issues: counts[x.id], created: x.created || '' })[sort.key]
-    return teams
+    return teams.filter(availableTeam)
       .filter(x => (member === 'any' || (member === 'joined') === !!x.joined) && (!t || x.name.toLowerCase().includes(t) || x.key.toLowerCase().includes(t)))
       .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * (sort.dir === 'asc' ? 1 : -1) })
   }, [teams, q, member, sort, counts])
@@ -138,7 +140,7 @@ function NewTeam({ close }) {
     let id = slug(name), n = 2
     while (teams.some(t => t.id === id)) id = slug(name) + '-' + n++
     const members = [...new Set([me.id, leadId])]
-    insert('teams', { id, name: name.trim(), key, icon: 'teamClient', description: desc.trim(), lead: leadId, members, joined: true, pinned: true, access })
+    insert('teams', { id, name: name.trim(), key, icon: 'teamClient', description: desc.trim(), lead: leadId, members, joined: true, pinned: true, access, created: 'Today' })
     update(s => ({
       people: s.people.map(p => members.includes(p.id) ? { ...p, teams: [...new Set([...p.teams, id])] } : p),
       teamActivity: { ...s.teamActivity, [id]: [] },
@@ -183,15 +185,12 @@ export const openNewTeam = () => openDialog(c => <NewTeam close={c} />)
 
 /* ---------------- Team home ---------------- */
 
-function teamDocs(documents, projects, team) {
-  return documents.filter(d => d.team === team.id || projects.find(p => p.id === d.project)?.team === team.id)
-}
-
 export function TeamHome({ params, query }) {
-  const team = useStore(s => s.teams.find(t => t.id === params.id))
+  const team = useStore(s => s.teams.find(t => t.id === params.id && availableTeam(t)))
+  const allowInvites = useStore(canInvite)
   const issues = useStore(s => s.issues)
   const documents = useStore(s => s.documents)
-  const projects = useStore(s => s.projects)
+  const projects = useProjects()
   const people = useStore(s => s.people)
   const automations = useStore(s => s.automations)
   const activity = useStore(s => s.teamActivity)
@@ -212,15 +211,15 @@ export function TeamHome({ params, query }) {
   }
   const lead = people.find(p => p.id === team.lead)
   const feed = activity?.[team.id] || []
-  const upcoming = issues.filter(i => i.team === team.id && !['done', 'canceled'].includes(i.status) && !i.parent).sort((a, b) => (a.dueSort || 99) - (b.dueSort || 99)).slice(0, 3)
-  const docs = teamDocs(documents, projects, team)
+  const upcoming = issues.filter(i => i.team === team.id && i.due && !['done', 'canceled'].includes(i.status) && !i.parent).sort((a, b) => (a.dueSort || 99) - (b.dueSort || 99)).slice(0, 3)
+  const docs = documents.filter(d => documentRole(d, me.id) && documentTeam(d, projects) === team.id)
   const pinned = docs.filter(d => d.pinned)
   const tprojects = projects.filter(p => p.team === team.id)
   const tautos = automations.filter(a => a.team === team.id)
-  const nothing = feed.length === 0 && upcoming.length === 0 && pinned.length === 0 && tprojects.length === 0
+  const nothing = !feed.length && !issues.some(i => i.team === team.id) && !docs.length && !tprojects.length && !tautos.length
   const setTab = t => navigate(`/team/${team.id}${t === 'overview' ? '' : '?tab=' + t}`, { replace: true })
   const togglePin = () => { patch('teams', team.id, { pinned: !team.pinned }); toast(team.pinned ? 'Removed from sidebar' : 'Pinned to sidebar') }
-  const copy = () => copyWithToast(pageLink('/team/' + team.id), 'Link copied')
+  const copy = () => copyWithToast(pageLink(), 'Link copied')
 
   return (
     <Panel className="oteam-panel"
@@ -242,8 +241,9 @@ export function TeamHome({ params, query }) {
         <AgentButton onOpen={() => actions.askLegan?.(`What is happening in ${team.name}?`, { team: team.id })} /></span>
         {add.open && <Menu anchor={add.anchor} onClose={add.close} align="end" items={[
           { id: 'issue', label: 'New issue', icon: 'issues', shortcut: 'C', onSelect: () => actions.newIssue?.({ team: team.id }) },
-          { id: 'doc', label: 'New document', icon: 'documents', onSelect: () => navigate('/document/new') },
-          { id: 'project', label: 'New project', icon: 'projects', onSelect: () => actions.newProject ? actions.newProject() : navigate('/projects') },
+          { id: 'doc', label: 'New document', icon: 'documents', onSelect: () => navigate('/document/new?team=' + team.id) },
+          { id: 'project', label: 'New project', icon: 'projects', onSelect: () => actions.newProject({ team: team.id }) },
+          { id: 'automation', label: 'New automation', icon: 'automations', onSelect: () => navigate('/automation/new?team=' + team.id) },
         ]} />}
       </>}>
       <div className="oteam">
@@ -256,8 +256,8 @@ export function TeamHome({ params, query }) {
             <button ref={members.ref} onClick={members.toggle} style={{ fontWeight: 500, color: 'var(--muted)' }}>{team.members.length} {team.members.length === 1 ? 'member' : 'members'}</button>
             {members.open && <Menu anchor={members.anchor} onClose={members.close} width={240} items={[
               ...team.members.map(id => { const p = people.find(x => x.id === id); return p && { id, label: p.name, iconNode: <Avatar person={p} size={16} />, trail: id === team.lead ? 'Lead' : undefined, onSelect: () => navigate('/person/' + id) } }).filter(Boolean),
-              { separator: true },
-              { id: 'invite', label: 'Invite people', icon: 'plus', onSelect: openInvite },
+              ...(allowInvites ? [{ separator: true },
+                { id: 'invite', label: 'Invite people', icon: 'plus', onSelect: () => openInvite(team.id) }] : []),
             ]} />}
             {lead && <span>Lead {lead.name}</span>}
             <span>{team.key}</span>

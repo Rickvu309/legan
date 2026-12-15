@@ -1,0 +1,74 @@
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { navigate } from '../../src/lib/router.js'
+import { page } from '../../src/pages/StoryPage.jsx'
+
+export default { title: 'Checks/Documents', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
+
+export const PinFromSearch = {
+  ...page('/documents'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Documents menu' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit pins' }))
+    for (const name of ['Q1 launch brief', 'Brand voice guide']) {
+      await userEvent.click(await screen.findByRole('menuitemcheckbox', { name, checked: true }))
+    }
+    await userEvent.keyboard('{Escape}')
+    const choose = await c.findByRole('button', { name: 'Choose documents' })
+    await userEvent.click(choose)
+    const search = await screen.findByPlaceholderText('Search documents…')
+    await userEvent.type(search, 'Invoice policy')
+    await expect(await screen.findByText('No results')).toBeVisible()
+    await userEvent.clear(search)
+    await userEvent.type(search, 'kickoff')
+    await userEvent.keyboard('{Enter}')
+    await expect(screen.getByRole('menuitemcheckbox', { name: 'Client kickoff notes' })).toBeChecked()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(c.getAllByRole('link', { name: /Client kickoff notes/ })[0]).toHaveFocus())
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpin' }))
+    await expect(await c.findByRole('button', { name: 'Choose documents' })).toBeVisible()
+  },
+}
+
+export const EditAndRestoreLibraryDocument = {
+  ...page('/library'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const menu = async (name, action) => {
+      const link = await c.findByRole('link', { name })
+      link.focus()
+      await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+      await userEvent.click(await screen.findByRole('menuitem', { name: action }))
+    }
+    await menu('Client kickoff notes', /^Rename/)
+    const field = await screen.findByRole('textbox', { name: 'Document title' })
+    await userEvent.clear(field)
+    await expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await userEvent.type(field, 'January kickoff{Enter}')
+    await menu('January kickoff', 'Delete')
+    await waitFor(() => expect(c.queryByRole('link', { name: 'January kickoff' })).toBeNull())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await expect(await c.findByRole('link', { name: 'January kickoff' })).toBeVisible()
+  },
+}
+
+export const WorkspacePinsAreIndependent = {
+  ...page('/workspace'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Edit pins' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Workspace pins' }))
+    await userEvent.click(menu.getByRole('menuitemcheckbox', { name: 'Invoice policy', checked: true }))
+    await userEvent.click(menu.getByRole('menuitemcheckbox', { name: 'Brand voice guide', checked: false }))
+    await userEvent.keyboard('{Escape}')
+    await expect(c.queryByRole('link', { name: /Invoice policy/ })).toBeNull()
+    await expect(await c.findByRole('link', { name: /Brand voice guide/ })).toBeVisible()
+    navigate('/documents?tab=shared')
+    const docs = within(await c.findByRole('table', { name: 'Documents' }))
+    await expect(docs.getByRole('link', { name: 'Q1 launch brief' })).toBeVisible()
+    await expect(docs.queryByRole('link', { name: 'Brand voice guide' })).toBeNull()
+    await userEvent.click(c.getByRole('tab', { name: 'Recent' }))
+    await expect(c.getAllByRole('link', { name: /Q1 launch brief/ })).toHaveLength(2)
+  },
+}

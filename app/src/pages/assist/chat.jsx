@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { copyWithToast, Input, Icon, IconButton, RunStep, Tooltip } from '../../design-system'
-import { getState, uid } from '../../lib/store.js'
+import { copyWithToast, Input, Icon, IconButton, RunStep, toast, Tooltip } from '../../design-system'
+import { getState, uid, useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { answer } from './match.js'
-import { clock } from './runs.js'
+import { clock, newRun } from './runs.js'
 import { useSources } from './Sources.jsx'
 import { pageLink } from '../pageLink.js'
 
@@ -84,7 +84,8 @@ export function useConversation(messages, commit, onStatus) {
   const send = useCallback((text, context) => {
     const t = text.trim()
     if (!t || pending.current) return
-    const next = [...ref.current, { id: uid('m'), role: 'user', text: t, time: clock() }]
+    const attachments = ref.current.length ? {} : { files: context?.files, connection: context?.connection }
+    const next = [...ref.current, { id: uid('m'), role: 'user', text: t, time: clock(), ...attachments }]
     ref.current = next
     commitRef.current(next)
     const reply = answer(getState(), t, context)
@@ -144,6 +145,17 @@ export function MsgActions({ items, align = 'start' }) {
   )
 }
 
+export function PromptBubble({ text, files = [], connection }) {
+  const name = useStore(s => s.connections.find(c => c.id === connection)?.name)
+  return (
+    <div className="as-bubble">
+      {text}
+      {name && <span className="as-attached"><Icon name="connection" />{name}</span>}
+      {files.map(file => <span className="as-attached" key={file}><Icon name="attach" />{file}</span>)}
+    </div>
+  )
+}
+
 export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, started }) {
   const end = useRef(null)
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [messages.length, stream?.text, stream?.label])
@@ -154,7 +166,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
       {messages.map((m, i) => m.role === 'user'
         ? (
           <div key={m.id} className="as-msg user">
-            <div className="as-bubble">{m.text}</div>
+            <PromptBubble text={m.text} files={m.files} connection={m.connection} />
             <MsgActions align="end" items={[
               { icon: 'copy', label: 'Copy message', onClick: () => copyWithToast(m.text) },
               // like Linear, Edit appears once the reply is done
@@ -166,7 +178,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
             {(m.worked || m.elapsed) && m.steps?.length > 0 && <WorkedFor seconds={m.worked || m.elapsed} steps={m.steps} stopped={m.stopped} />}
             <div className="as-prose"><p>{m.text}</p></div>
             {m.cites?.length > 0 && <div className="as-cites">{m.cites.map(c => <Cite key={c.kind + c.id} c={c} />)}</div>}
-            {m.task && <button type="button" className="as-suggest" onClick={() => onTask?.(m.task)}>Start this task</button>}
+            {m.task && <button type="button" className="as-suggest" onClick={() => onTask?.(m.task, m.cites?.find(c => c.kind === 'issue')?.id)}>Start this task</button>}
             <MsgActions items={[
               { icon: 'copy', label: 'Copy message', onClick: () => copyWithToast(m.text) },
               onBranch && { icon: 'asBranch', label: 'Branch chat from here', onClick: () => onBranch(i) },
@@ -206,4 +218,13 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
   )
 }
 
-export const startTask = prompt => navigate('/workbench?prompt=' + encodeURIComponent(prompt))
+// The issue the answer cited travels with the task, so the run works on it.
+export function startTask(prompt, issue, context) {
+  const id = newRun({ ...context, kind: 'action', prompt, issue })
+  if (!id) {
+    toast('Legan doesn’t have access here')
+    return false
+  }
+  navigate('/workbench/' + id)
+  return true
+}

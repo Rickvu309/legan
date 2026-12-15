@@ -79,7 +79,6 @@ export const data = state => {
     { id: 'lib-5', doc: 'tpl-invoice', group: 'Templates', kind: 'template' }, { id: 'lib-6', doc: 'tpl-followup', group: 'Templates', kind: 'template' },
   ]
 
-  const counts = { 'q1-launch': [2, 2, 4], 'q1-webinar': [2, 1, 1], 'brand-voice': [6, 2, 0], invoices: [1, 1, 2], onboarding: [0, 1, 2] }
   const projectExtra = {
     'q1-launch': {
       summary: 'Introduce Reviews to 248 active customers on Jan 15.',
@@ -123,10 +122,7 @@ export const data = state => {
       activity: [{ id: 'pa1', text: 'Thao posted a project update', time: 'Jan 11', who: 'tn' }],
     },
   }
-  const projects = state.projects.map(pr => {
-    const [done, active, todo] = counts[pr.id] || [0, 0, 0]
-    return { ...pr, counts: { done, active, todo }, issues: done + active + todo, progress: done + active + todo ? Math.round(done / (done + active + todo) * 100) : 0, ...projectExtra[pr.id] }
-  })
+  const projects = state.projects.map(pr => ({ ...pr, ...projectExtra[pr.id] }))
 
   const initiativeExtra = {
     'q1-growth': {
@@ -154,6 +150,7 @@ export const data = state => {
     documents: [...documents, ...extra],
     projects, initiatives, library, updates, drafts,
     pins: ['q1-brief', 'client-handbook', 'invoice-policy'],
+    workspaceSnapshots: {},
     workspaces: [
       { id: 'minhcorp', name: 'Minh Corp', initials: 'MC', note: 'Admin, 4 people' },
       { id: 'personal', name: 'Personal', initials: 'MV', note: 'Only you' },
@@ -161,6 +158,8 @@ export const data = state => {
   }
 }
 
-export function fresh() {
-  return { library: [], updates: [], drafts: {}, pins: [] }
+export function fresh(state) {
+  const { id, name, initials } = state.workspace
+  return { library: [], updates: [], drafts: {}, pins: [], workspaceSnapshots: {},
+    workspaces: [{ id, name, initials }, ...state.workspaces.filter(w => w.id !== id && w.id === 'personal')] }
 }

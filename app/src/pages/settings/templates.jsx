@@ -139,6 +139,7 @@ export function EditTemplate({ id, type }) {
     return <div style={{ height: '100%' }}><EmptyState title="Template not found" text="It may have been deleted."><Button kind="primary" onClick={back}>Back to templates</Button></EmptyState></div>
   }
   const ownerId = existing?.owner ?? me().id
+  const teamName = teams.find(t => t.id === team)?.name ?? 'Team'
   const save = () => {
     if (!name.trim()) { setErr('Enter a template name'); return }
     const rec = { name: name.trim(), subject, body, team, updated: 'Jan 15' }
@@ -152,7 +153,7 @@ export function EditTemplate({ id, type }) {
   return (
     <Page title={isNew ? 'New template' : 'Edit template'}
       sub={<>
-        <button ref={teamMenu.ref} type="button" className="pick" onClick={teamMenu.toggle} aria-haspopup="menu" aria-label="Change team">{teams.find(t => t.id === team)?.name ?? 'Team'}</button>
+        <button ref={teamMenu.ref} type="button" className="pick" onClick={teamMenu.toggle} aria-haspopup="menu" aria-label={'Change team: ' + teamName}>{teamName}</button>
         <MetaGap />{TYPE_LABEL[tType]}<MetaGap />{nameOf(ownerId)}
         {teamMenu.open && <Menu anchor={teamMenu.anchor} onClose={teamMenu.close} width={200} items={teams.filter(t => !t.archived).map(t => ({ id: t.id, label: t.name, checked: t.id === team, onSelect: () => setTeam(t.id) }))} />}
       </>}>

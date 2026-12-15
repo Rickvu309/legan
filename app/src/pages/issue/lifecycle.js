@@ -1,0 +1,46 @@
+import { unreadCount } from '../assist/data.js'
+import { pendingCount } from '../reviews/data.js'
+
+function queues(inbox, reviews) {
+  return { inbox, inboxUnread: unreadCount(inbox), reviews, reviewsPending: pendingCount(reviews) }
+}
+
+// Delete the issue and dependent rows together. Undo puts back just those
+// records, leaving any intervening edits and newly created issues alone.
+export function detachIssue(state, issue) {
+  const { id } = issue
+  const workspace = state.session.workspace
+  const favorite = f => f.kind === 'issue' && f.id === id
+  const belongs = item => item.issue === id
+  const others = item => !belongs(item)
+  const children = new Set(state.issues.filter(i => i.parent === id).map(i => i.id))
+  const feed = state.activity[id]
+  const activity = { ...state.activity }
+  delete activity[id]
+  const removed = {
+    favorites: state.favorites.filter(favorite),
+    runs: state.runs.filter(belongs),
+    inbox: state.inbox.filter(belongs),
+    reviews: state.reviews.filter(belongs),
+  }
+  const changes = {
+    retiredIssues: [...(state.retiredIssues || []), id],
+    issues: state.issues.filter(i => i.id !== id).map(i => children.has(i.id) ? { ...i, parent: null } : i),
+    favorites: state.favorites.filter(f => !favorite(f)),
+    activity,
+    runs: state.runs.filter(others),
+    ...queues(state.inbox.filter(others), state.reviews.filter(others)),
+  }
+  function restore(s) {
+    if (s.session.workspace !== workspace || !s.retiredIssues?.includes(id) || s.issues.some(i => i.id === id)) return null
+    return {
+      retiredIssues: s.retiredIssues.filter(x => x !== id),
+      issues: [issue, ...s.issues.map(i => children.has(i.id) && !i.parent ? { ...i, parent: id } : i)],
+      favorites: [...s.favorites, ...removed.favorites],
+      activity: feed ? { ...s.activity, [id]: feed } : s.activity,
+      runs: [...removed.runs, ...s.runs],
+      ...queues([...removed.inbox, ...s.inbox], [...removed.reviews, ...s.reviews]),
+    }
+  }
+  return { changes, restore }
+}

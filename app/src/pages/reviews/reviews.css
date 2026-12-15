@@ -72,6 +72,7 @@ a.rv-fact:hover, button.rv-fact:hover { color: var(--heading); }
 
 .rv-h2 { font-size: 15px; font-weight: 600; color: var(--heading); line-height: 19px; }
 .rv-h3 { font-size: 14px; font-weight: 600; color: var(--heading); }
+.rv-compare-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; min-width: 0; }
 .rv-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 
 .rv-who { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; color: var(--body); }
@@ -124,6 +125,8 @@ a.rv-fact:hover, button.rv-fact:hover { color: var(--heading); }
   .rv-page .rv-link { margin-right: 0; }
   .rv-col :is(.rv-cmp, .rv-two) { grid-template-columns: minmax(0, 1fr); }
   .rv-col .rv-line, .rv-col .tabs { flex-wrap: wrap; gap: var(--space-2); }
+  .rv-col .rv-compare-actions { width: 100%; }
+  .rv-compare-actions .btn { flex: 1; min-width: max-content; padding-inline: var(--space-2); }
   .rv-col .rv-search { max-width: 100%; }
   .rv-col .rv-two.split { row-gap: var(--space-4); }
   .rv-col .rv-mail:not(.flat) { padding: var(--space-4); }

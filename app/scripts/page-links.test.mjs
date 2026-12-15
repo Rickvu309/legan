@@ -7,9 +7,14 @@ const workflow = 'https://legan.app/iframe?id=pages-workflows--plan-issue&viewMo
 test('a shared page opens the intended record without running a workflow', () => {
   for (const [path, id] of [
     ['/issue/MKT-93', 'issue'], ['/team/fin', 'team-overview'], ['/document/q1-brief', 'document-detail'],
+    ['/team/cl/projects', 'projects'], ['/team/cl/documents', 'documents'], ['/team/mkt/issues?tab=active', 'marketing-issues'],
+    ['/team/mkt/issues?view=board', 'marketing-board'], ['/project/q1-launch?tab=issues', 'project-issues'],
+    ['/workspace?tab=documents', 'workspace-home'], ['/library', 'library'], ['/inbox/n1', 'inbox-issue'],
+    ['/workbench', 'work'], ['/search?q=launch', 'search-results'], ['/settings/audit?q=MKT-1', 'settings'],
+    ['/settings/labels', 'settings-labels'], ['/automation/weekly-launch-digest', 'automation-detail'],
     ['/documents', 'documents'], ['/project/q1-launch', 'project-detail'], ['/initiative/q1-growth', 'initiative-detail'],
     ['/review/MKT-1?view=recipients', 'review-detail'], ['/person/mv', 'member-profile'],
-    ['/view/due-this-week', 'saved-view'], ['/agent', 'agent'], ['/workbench/run-q1-check', 'work-session'],
+    ['/view/due-this-week', 'saved-view'], ['/agent', 'agent-profile'], ['/workbench/run-q1-check', 'work-session'],
   ]) {
     const url = new URL(pageLink(path, workflow))
     assert.equal(url.searchParams.get('id'), 'pages--' + id)

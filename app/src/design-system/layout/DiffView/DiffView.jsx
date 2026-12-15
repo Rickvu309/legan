@@ -30,7 +30,7 @@ export function DiffView({ filename, status = 'modified', additions, deletions, 
   )
 
   const body = (
-    <div className="diffv-body" role="table" aria-label={`Changes in ${filename}`}>
+    <div className="diffv-body" role="table" tabIndex={0} aria-label={`Changes in ${filename}`}>
       {hunks.map((h, hi) => (
         <div key={hi} role="rowgroup" className="diffv-hunk">
           {h.header && <div role="row" className="diffv-hunk-head"><span role="cell">{h.header}</span></div>}

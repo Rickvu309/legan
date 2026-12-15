@@ -2,7 +2,7 @@
 
 /* ---------- new issue dialog ---------- */
 .scrim:has(.dialog.ni) { background: var(--scrim); }
-.dialog.ni { background: var(--panel); border-radius: 21px; padding: 0 6px 6px; box-shadow: var(--shadow-dialog); max-height: none; overflow: visible; }
+.dialog.ni { background: var(--panel); border-radius: 21px; padding: 0 6px 6px; box-shadow: var(--shadow-dialog); container: new-issue / inline-size; }
 .ni-head { height: 44.5px; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 4.5px; margin-right: 0; }
 .ni-sep { width: 1px; height: 14px; background: var(--rule); margin: 0 2px 0 8px; }
 .ni-legan { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 7px; border-radius: 9999px; font-size: 12px; font-weight: 500; color: var(--heading); }
@@ -23,13 +23,28 @@
 .ni-desc, .ni-prompt { width: 100%; resize: none; font-size: 15px; line-height: 19px; font-weight: 400; color: var(--heading); overflow: hidden; min-height: 76px; }
 .ni-prompt { margin-top: 1px; font-weight: 500; }
 .ni-desc::placeholder, .ni-prompt::placeholder { color: var(--caption); font-weight: 500; opacity: 1; }
-.ni-foot { display: flex; align-items: center; gap: 6px; padding: 0 13px; height: 24px; margin-top: 8px; }
+.ni-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 0 13px; margin-top: 8px; }
 .ni-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px 0 6px; border-radius: 9999px; font-size: 12px; font-weight: 500; color: var(--muted); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--key-edge); white-space: nowrap; }
 .ni-chip:hover { background: var(--hover-raised); }
 .ni-chip.on { color: var(--heading); }
 .ni-chip.dots { padding: 0; width: 24px; justify-content: center; }
 .ni-split { margin-left: 8px; }
-.ni-foot.chatbar { height: 24px; margin-top: 12px; padding: 0 12px 0 13px; gap: 4px; }
+.ni-submit { display: inline-flex; flex: none; align-items: center; gap: inherit; margin-left: auto; }
+.ni-foot :is(.ni-chip, .ni-drop), .ni-files .ni-file {
+  max-width: 100%; min-height: var(--control-sm); height: auto; white-space: normal; overflow-wrap: anywhere;
+}
+.ni-files .ni-file button { flex: none; }
+@container new-issue (max-width: 452px) {
+  .ni-head { flex-wrap: wrap; height: auto; padding-block: var(--space-1-5); row-gap: var(--space-1); }
+  .ni-head .ni-tabs { flex: 1 0 100%; }
+  .ni-head .ni-sep { display: none; }
+  .ni-head .icon-btn { margin-left: var(--space-0-5); }
+  .ni-fields { padding-inline: var(--space-3); }
+  .ni-files { padding-inline: var(--space-3); max-height: 24dvh; overflow: auto; }
+  .ni-foot .ni-drop { margin-right: 0; }
+  .ni-foot .ni-submit { flex-basis: 100%; justify-content: flex-end; margin-top: var(--space-1); }
+}
+.ni-foot.chatbar { margin-top: 12px; padding: 0 12px 0 13px; gap: 4px; }
 .ni-drop { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 9px 0 9px; border-radius: 9999px; font-size: 13px; font-weight: 500; color: var(--heading); margin-right: 8px; }
 .ni-drop:hover { background: var(--hover-control); }
 .ni-drop .ico:last-child { color: var(--muted); margin-left: 1px; }
@@ -113,8 +128,8 @@
 .iss-activity { margin-top: 20px; }
 .iss-unsub { height: 24px; padding: 0 6px; margin-right: 12px; border-radius: var(--r-item); font-size: 12px; font-weight: 500; color: var(--caption); transition: color .12s; }
 .iss-unsub:hover { color: var(--heading); }
-.ev-link { margin-left: 10px; color: var(--body); }
-.ev-link:hover { text-decoration: underline; }
+.ev-link { margin-left: 10px; color: var(--body); text-decoration: underline; text-underline-offset: 2px; }
+.ev-link:hover { color: var(--heading); }
 .iss-composer { margin-top: 8px; }
 .iss-composer.reply { margin-top: 4px; }
 .cm-head { display: flex; align-items: center; height: 20px; gap: 8px; }

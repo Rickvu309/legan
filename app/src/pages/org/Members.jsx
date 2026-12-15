@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { pageLink } from '../pageLink.js'
 import { copyWithToast, DataTable, Chip, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
-import { useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
+import { canInvite, availableTeam } from './teamState.js'
+import { getState, useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { OrgEmpty, firstName, useMe, useAutoFocus, downloadCsv } from './common.jsx'
 
@@ -31,6 +32,7 @@ const STATUS_OPTIONS = [
 const teamCount = n => n ? `${n} ${n === 1 ? 'team' : 'teams'}` : ''
 
 export function Members({ query = {} }) {
+  const allowInvites = useStore(canInvite)
   useEffect(() => {
     if (query.invite) { navigate('/members', { replace: true }); openInvite() }
   }, [query.invite])
@@ -122,7 +124,7 @@ export function Members({ query = {} }) {
           <Select value={role} onChange={setRole} options={STATUS_OPTIONS} ariaLabel="Show" size="md" />
           <div className="spacer" />
           <Button size="md" onClick={exportCsv}>Export CSV</Button>
-          <Button size="md" kind="primary" onClick={() => openInvite()}>Invite</Button>
+          {allowInvites && <Button size="md" kind="primary" onClick={() => openInvite()}>Invite</Button>}
         </div>
         <DataTable stackOnNarrow label="Members" className="org-table org-people" minWidth={930} columns={columns}
           groups={sections} sort={sort} onSort={setSort} onRowClick={item => navigate(item.href)} empty="No people match." />
@@ -174,7 +176,7 @@ export function Person({ params }) {
   }
   const info = meta?.[p.id] || {}
   const manager = people.find(x => x.id === info.reportsTo)
-  const mine = teams.filter(t => t.members.includes(p.id))
+  const mine = teams.filter(t => availableTeam(t) && t.members.includes(p.id))
   const list = tab === 'created' ? issues.filter(i => i.creator === p.id) : issues.filter(i => i.assignee === p.id)
   const groups = ['in-progress', 'in-review', 'todo', 'backlog', 'done', 'canceled'].map(s => ({ id: s, items: list.filter(i => i.status === s && !i.parent) })).filter(g => g.items.length)
   const feed = Object.entries(activity).flatMap(([issueId, a]) => a.filter(x => x.who === p.id).map(x => ({ ...x, issueId })))
@@ -277,17 +279,16 @@ export function Person({ params }) {
 
 /* ---------------- Invite ---------------- */
 
-function Invite({ close }) {
+function Invite({ close, teamId }) {
   const focus = useAutoFocus()
-  const teams = useStore(s => s.teams)
+  const teams = useStore(s => s.teams).filter(availableTeam)
   const people = useStore(s => s.people)
   const invites = useStore(s => s.invites)
-  const workspace = useStore(s => s.workspace)
   const [chips, setChips] = useState([])
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [role, setRole] = useState('Member')
-  const [teamIds, setTeamIds] = useState(() => teams.filter(t => t.access !== 'invite' && t.pinned).map(t => t.id).slice(0, 2))
+  const [teamIds, setTeamIds] = useState(() => teamId ? [teamId] : teams.filter(t => t.access !== 'invite' && t.pinned).map(t => t.id).slice(0, 2))
 
   const addChips = raw => {
     const parts = raw.split(/[\s,;]+/).filter(Boolean)
@@ -311,7 +312,7 @@ function Invite({ close }) {
   const send = () => {
     const all = commit()
     if (!all || all.length === 0) { if (!error && all?.length === 0) setError('Add an email to invite'); return }
-    const created = all.map(email => ({ id: uid('inv'), email, role, teams: teamIds, sentAt: 'Jan 13' }))
+    const created = all.map(email => ({ id: uid('inv'), email, role, teams: role === 'Guest' ? [] : teamIds, sentAt: 'Jan 13' }))
     created.forEach(i => insert('invites', i))
     close()
     if (created.length === 1) navigate('/invitation/' + created[0].id)
@@ -322,23 +323,20 @@ function Invite({ close }) {
     else if (e.key === ',' || e.key === ' ' || e.key === ';') { if (text.trim()) { e.preventDefault(); commit() } }
     else if (e.key === 'Backspace' && !text && chips.length) setChips(chips.slice(0, -1))
   }
-  const target = chips.length === 1 ? nameFromEmail(chips[0]).first : chips.length > 1 ? 'They' : text.includes('@') ? nameFromEmail(text.trim()).first : 'they'
-  const who = chips.length > 1 ? 'the new members' : target
   const ROLE_TEXT = {
     Member: 'Works in the teams you choose below.',
     Guest: 'Sees only issues and documents shared with them.',
   }
   return (
-    <Dialog onClose={close} width={556} top={141} label="Invite people">
-      <div className="odialog" style={{ padding: '24px 24px 0' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 24 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-.005em' }}>Invite people</h2>
-          <IconButton icon="close" size="sm" label="Close" onClick={close} />
-        </div>
-        <label className="olabel" htmlFor="invite-email" style={{ marginTop: 20 }}>Email</label>
+    <Dialog onClose={close} width={556} top={141} title="Invite people" className="oinvite" footer={<>
+      <Button kind="ghost" onClick={close}>Cancel</Button>
+      <Button kind="primary" onClick={send}>{chips.length > 1 ? `Send ${chips.length} invitations` : 'Send invitation'}</Button>
+    </>}>
+      <div className="dialog-body">
+        <label className="olabel" htmlFor="invite-email">Email</label>
         <div className="oemail" style={error ? { boxShadow: 'inset 0 0 0 2px var(--error)' } : undefined}>
           {chips.map(c => (
-            <Chip key={c} style={{ height: 22 }}>{c}<button aria-label={`Remove ${c}`} onClick={() => setChips(chips.filter(x => x !== c))}><Icon name="close" size={10} /></button></Chip>
+            <Chip key={c} style={{ height: 22 }}><span title={c}>{c}</span><button aria-label={`Remove ${c}`} onClick={() => setChips(chips.filter(x => x !== c))}><Icon name="close" size={10} /></button></Chip>
           ))}
           <Input bare id="invite-email" ref={focus} value={text} onChange={e => { setText(e.target.value); setError('') }} onKeyDown={onKey} onBlur={() => { if (text.trim()) commit() }}
             placeholder={chips.length ? '' : 'name@company.com'} aria-label="Email addresses" aria-invalid={!!error} aria-describedby={error ? 'invite-error' : undefined} style={{ paddingLeft: 'var(--space-1-5)' }} />
@@ -356,6 +354,7 @@ function Invite({ close }) {
           )
         })}
 
+        {role !== 'Guest' && <>
         <div className="olabel" style={{ marginTop: 24, marginBottom: 14 }}>Teams</div>
         <div className="oteamgrid">
           {teams.map(t => {
@@ -371,18 +370,18 @@ function Invite({ close }) {
             )
           })}
         </div>
-        <div style={{ borderTop: '.5px solid var(--rule)', marginTop: 24, paddingTop: 15, display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, fontWeight: 400, color: 'var(--muted)', height: 56 }}>
-          <LeganLogo size={18} />Legan drafts for {who} only in {teamIds.length ? 'these teams' : 'teams you add'}. {chips.length > 1 ? 'They approve' : `${target === 'they' ? 'They approve' : target + ' approves'}`} every email.
+        <div className="oinvite-note">
+          <LeganLogo size={18} />Members approve each email Legan drafts for them.
         </div>
-      </div>
-      <div style={{ borderTop: '.5px solid var(--rule)', padding: '16px 24px 18px', display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 0 }}>
-        <Button kind="ghost" onClick={close}>Cancel</Button>
-        <Button kind="primary" onClick={send}>{chips.length > 1 ? `Send ${chips.length} invitations` : 'Send invitation'}</Button>
+        </>}
       </div>
     </Dialog>
   )
 }
-export const openInvite = () => openDialog(c => <Invite close={c} />)
+export function openInvite(teamId) {
+  if (!canInvite(getState())) return toast('Ask an admin to invite members')
+  openDialog(c => <Invite close={c} teamId={teamId} />)
+}
 
 /* ---------------- Invitation sent ---------------- */
 

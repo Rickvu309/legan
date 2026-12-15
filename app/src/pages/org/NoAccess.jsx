@@ -5,20 +5,21 @@ import { useStore, update } from '../../lib/store.js'
 import { nowLabel } from './common.jsx'
 
 // Restricted document state (2.74, 2.75). owner: a person id or a person object. team: optional team name for the crumb.
-export function NoAccess({ docTitle = 'this document', owner, team }) {
+export function NoAccess({ docId, docTitle = 'this document', owner, team }) {
   const people = useStore(s => s.people)
   const requests = useStore(s => s.accessRequests) || {}
   const person = typeof owner === 'object' && owner ? owner : people.find(p => p.id === owner) || people.find(p => p.id === 'hp') || people[0]
   const [note, setNote] = useState('')
-  const sent = requests[docTitle]
+  const requestKey = docId || docTitle
+  const sent = requests[requestKey]
 
   const request = () => {
-    update(s => ({ accessRequests: { ...(s.accessRequests || {}), [docTitle]: { at: nowLabel(), note: note.trim() } } }))
+    update(s => ({ accessRequests: { ...(s.accessRequests || {}), [requestKey]: { at: nowLabel(), note: note.trim() } } }))
   }
   const withdraw = () => {
     update(s => {
       const next = { ...(s.accessRequests || {}) }
-      delete next[docTitle]
+      delete next[requestKey]
       return { accessRequests: next }
     })
     setNote('')
@@ -33,7 +34,7 @@ export function NoAccess({ docTitle = 'this document', owner, team }) {
   return (
     <Panel title={<Crumbs items={crumbs} />}>
       <div className="ocenter">
-        <div style={{ width: 380, margin: '0 auto', marginLeft: 'max(calc(50% - 190px), 0px)' }}>
+        <div style={{ width: 'min(100%, 380px)', margin: '0 auto' }}>
           <Icon name="orgShieldLg" style={{ color: 'var(--muted)' }} />
           <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--heading)', marginTop: 18, lineHeight: '20px' }}>{sent ? 'Access requested' : 'You need access'}</h2>
           <p style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted)', marginTop: 9, lineHeight: '16px' }}>

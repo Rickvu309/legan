@@ -7,6 +7,23 @@ export default {
   parameters: { layout: 'fullscreen', controls: { disable: true }, actions: { disable: true } },
 }
 
+export const PinDocuments = {
+  ...page('/documents', { fresh: true }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    for (const title of ['Weekly review (template)', 'Demo']) {
+      await userEvent.click(await c.findByRole('button', { name: 'New document' }))
+      await userEvent.type(await c.findByRole('textbox', { name: 'Title' }), title)
+      await userEvent.click(c.getAllByRole('link', { name: 'Documents' }).at(-1))
+      await c.findByRole('link', { name: title })
+    }
+    await userEvent.click(c.getByRole('button', { name: 'Choose documents' }))
+    const picker = within(await screen.findByRole('menu', { name: 'Pinned documents' }))
+    await waitFor(() => expect(screen.getByPlaceholderText('Search documents…')).toHaveFocus())
+    await expect(picker.getAllByRole('menuitemcheckbox')).toHaveLength(2)
+  },
+}
+
 export const SelectIssues = {
   ...page('/issues'),
   play: async ({ canvasElement }) => {

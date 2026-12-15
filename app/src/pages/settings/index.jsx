@@ -12,6 +12,7 @@ import { Templates, EditTemplate } from './templates.jsx'
 import { Connections, Gmail } from './connections.jsx'
 import { Agents, AgentSetup } from './agents.jsx'
 import { ImportPage, MapColumns, ImportResults } from './importing.jsx'
+export { ImportWorker as Host } from './importing.jsx'
 import { Billing, PlanDetails } from './billing.jsx'
 import { Security, AuditLog } from './security.jsx'
 import { FEATURES, FeaturePage } from './features.jsx'
@@ -71,6 +72,7 @@ function activeNav(section, id) {
   if (section === 'workspace') return 'general'
   if (section === 'audit') return 'security'
   if (section === 'connections') return id === 'gmail' ? 'gmail' : 'connections'
+  if (section === 'projects') return id === 'updates' ? 'project-updates' : 'project-statuses'
   return section
 }
 
@@ -166,7 +168,7 @@ function Settings({ params, query, path }) {
   return (
     <Frame className="s-app" sidebar={<SettingsSidebar section={section} id={id} />}>
       <Panel bodyClassName="s-panel" bodyRef={panel}>
-        <Body section={section} id={id} query={query} />
+        <Body key={path + '?' + new URLSearchParams(query).toString()} section={section} id={id} query={query} />
       </Panel>
     </Frame>
   )

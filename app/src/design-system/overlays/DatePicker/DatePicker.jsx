@@ -17,6 +17,7 @@ const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 
 const sameDay = (a, b) => !!a && !!b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
 // Monday = 0 … Sunday = 6
 const weekday = d => (d.getDay() + 6) % 7
+const weekOffset = (day, start) => (weekday(day) - start + 7) % 7
 const nextWeekday = (from, wd) => addDays(from, ((wd - weekday(from) + 7) % 7) || 7)
 const endOfMonth = d => new Date(d.getFullYear(), d.getMonth() + 1, 0)
 
@@ -37,15 +38,15 @@ export const formatDate = (d, today = startOfDay(new Date())) =>
   `${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}${d.getFullYear() !== today.getFullYear() ? ', ' + d.getFullYear() : ''}`
 
 // Fuzzy phrases, as Linear accepts them: "tomorrow", "fri", "next monday", "in 3 days", "2w", "end of month", "dec 20", "20 dec 2027"
-export function parseDate(text, today = startOfDay(new Date())) {
+export function parseDate(text, today = startOfDay(new Date()), start = 0) {
   const t = String(text).trim().toLowerCase().replace(/\s+/g, ' ')
   if (!t) return null
   if (t === 'today' || t === 'tod') return today
   if (t === 'tomorrow' || t === 'tmr' || t === 'tom') return addDays(today, 1)
   if (t === 'yesterday') return addDays(today, -1)
   if (/^end of (the )?month$|^eom$/.test(t)) return endOfMonth(today)
-  if (/^end of (the )?week$|^eow$/.test(t)) return addDays(today, 6 - weekday(today))
-  if (t === 'next week') return nextWeekday(today, 0)
+  if (/^end of (the )?week$|^eow$/.test(t)) return addDays(today, 6 - weekOffset(today, start))
+  if (t === 'next week') return nextWeekday(today, start)
   if (t === 'next month') return new Date(today.getFullYear(), today.getMonth() + 1, 1)
   let m = /^(?:in )?(\d+|a|an|one) ?(d|days?|w|wks?|weeks?|m|mos?|months?)(?: from now)?$/.exec(t)
   if (m) {
@@ -60,7 +61,7 @@ export function parseDate(text, today = startOfDay(new Date())) {
     if (wd >= 0) {
       const d = nextWeekday(today, wd)
       // "next friday" on a Monday is the Friday of next week, as people mean it
-      return m[1] === 'next ' && weekday(today) < wd ? addDays(d, 7) : d
+      return m[1] === 'next ' && weekOffset(today, start) < weekOffset(d, start) ? addDays(d, 7) : d
     }
   }
   m = /^([a-z]{3,})\.? (\d{1,2})(?:,? (\d{4}))?$/.exec(t) || /^(\d{1,2}) ([a-z]{3,})\.?(?:,? (\d{4}))?$/.exec(t)
@@ -90,7 +91,7 @@ function moveMonth(day, offset) {
   return addDays(start, Math.min(day.getDate(), endOfMonth(start).getDate()) - 1)
 }
 
-function Calendar({ selected, today, min, onPick, onConfirm, autoFocus }) {
+function Calendar({ selected, today, min, onPick, onConfirm, autoFocus, start }) {
   const valid = date => min && date < min ? min : date
   const [cursor, setCursor] = useState(() => valid(selected || today))
   const grid = useRef(null)
@@ -106,12 +107,14 @@ function Calendar({ selected, today, min, onPick, onConfirm, autoFocus }) {
 
   const month = new Date(cursor.getFullYear(), cursor.getMonth(), 1)
   const label = MONTHS[month.getMonth()] + ' ' + month.getFullYear()
-  const first = addDays(month, -weekday(month))
-  const weeks = Math.ceil((weekday(month) + endOfMonth(month).getDate()) / 7)
+  const weekdays = HEAD.map((_, i) => (i + start) % 7)
+  const offset = weekOffset(month, start)
+  const first = addDays(month, -offset)
+  const weeks = Math.ceil((offset + endOfMonth(month).getDate()) / 7)
   const shift = n => setCursor(valid(moveMonth(cursor, n)))
   const navigate = (event, day) => {
     if (event.altKey || event.metaKey || event.ctrlKey) return
-    const offsets = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 7, ArrowUp: -7, Home: -weekday(day), End: 6 - weekday(day) }
+    const offsets = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 7, ArrowUp: -7, Home: -weekOffset(day, start), End: 6 - weekOffset(day, start) }
     let next
     if (Object.hasOwn(offsets, event.key)) next = addDays(day, offsets[event.key])
     else if (event.key === 'PageUp' || event.key === 'PageDown') {
@@ -135,11 +138,11 @@ function Calendar({ selected, today, min, onPick, onConfirm, autoFocus }) {
       </div>
       <div className="dpick-grid" role="grid" ref={grid} aria-label={label}>
         <div role="row" className="dpick-week">
-          {HEAD.map((h, i) => <span role="columnheader" key={h} className={'dpick-wd' + (i > 4 ? ' is-weekend' : '')} aria-label={WEEKDAYS[i]}>{h}</span>)}
+          {weekdays.map(i => <span role="columnheader" key={i} className={'dpick-wd' + (i > 4 ? ' is-weekend' : '')} aria-label={WEEKDAYS[i]}>{HEAD[i]}</span>)}
         </div>
         {Array.from({ length: weeks }, (_, week) => (
           <div role="row" key={week} className="dpick-week">
-            {HEAD.map((key, index) => {
+            {weekdays.map((key, index) => {
               const day = addDays(first, week * 7 + index)
               const outside = day.getMonth() !== month.getMonth()
               const chosen = sameDay(day, selected)
@@ -147,7 +150,7 @@ function Calendar({ selected, today, min, onPick, onConfirm, autoFocus }) {
                 <div key={key} role="gridcell" aria-selected={chosen}>
                   {!(onConfirm && outside) && (
                     <button type="button" tabIndex={sameDay(day, cursor) ? 0 : -1}
-                      className={'dpick-day' + (index > 4 ? ' is-weekend' : '') + (outside ? ' is-outside' : '') +
+                      className={'dpick-day' + (key > 4 ? ' is-weekend' : '') + (outside ? ' is-outside' : '') +
                         (sameDay(day, today) ? ' is-today' : '') + (chosen ? ' is-selected' : '')}
                       aria-label={`${MONTHS[day.getMonth()]} ${day.getDate()}, ${day.getFullYear()}`}
                       aria-current={sameDay(day, today) ? 'date' : undefined} aria-pressed={chosen}
@@ -170,7 +173,7 @@ function Calendar({ selected, today, min, onPick, onConfirm, autoFocus }) {
 
 // Commit immediately by default. An issue menu can stage a date until Set date or Enter.
 export function DatePicker({
-  value, onChange, presets = DEFAULT_PRESETS, minDate, onClear, inline = true, confirm = false, today: reference, className = '',
+  value, onChange, presets = DEFAULT_PRESETS, minDate, onClear, inline = true, confirm = false, today: reference, weekStart = 'Monday', className = '',
 }) {
   const today = toDate(reference) || startOfDay(new Date())
   const current = toDate(value, today)
@@ -179,7 +182,8 @@ export function DatePicker({
   const [query, setQuery] = useState('')
   const selected = confirm && pending ? pending : current
   useLayoutEffect(() => { setPending(null) }, [current?.getTime()])
-  const guess = query ? parseDate(query, today) : null
+  const start = Math.max(0, WEEKDAYS.indexOf(String(weekStart).toLowerCase()))
+  const guess = query ? parseDate(query, today, start) : null
   const blocked = d => !d || (!!min && d < min)
   const commit = d => {
     if (blocked(d)) return
@@ -188,7 +192,7 @@ export function DatePicker({
     onChange?.(d)
   }
   const clear = () => { setQuery(''); setPending(null); onChange?.(null); onClear?.() }
-  const calendar = <Calendar selected={selected} today={today} min={min} onPick={confirm ? setPending : commit}
+  const calendar = <Calendar start={start} selected={selected} today={today} min={min} onPick={confirm ? setPending : commit}
     onConfirm={confirm ? commit : undefined} autoFocus={confirm && !inline} />
 
   return (

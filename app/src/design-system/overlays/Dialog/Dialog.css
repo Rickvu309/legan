@@ -1,6 +1,10 @@
 .scrim { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--scrim); display: flex; align-items: flex-start; justify-content: center; animation: fade .2s ease; }
-.dialog { position: relative; margin-top: min(var(--dialog-offset, 13vh), 25dvh); background: var(--raised); border-radius: var(--r-dialog); box-shadow: var(--shadow-dialog); width: 540px; max-width: calc(100vw - 32px); max-height: min(80dvh, calc(100dvh - min(var(--dialog-offset, 13vh), 25dvh) - var(--space-4))); display: flex; flex-direction: column; animation: zoom .2s var(--ease-out); outline: none; }
-.dialog-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-5) var(--space-6) 0; }
-.dialog-title { font-size: var(--text-lg); font-weight: var(--weight-semibold); color: var(--heading); }
+.dialog { position: relative; margin-top: min(var(--dialog-offset, 13vh), 25dvh); background: var(--raised); border-radius: var(--r-dialog); box-shadow: var(--shadow-dialog); width: 540px; max-width: calc(100vw - 32px); max-height: min(80dvh, calc(100dvh - min(var(--dialog-offset, 13vh), 25dvh) - var(--space-4))); display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; animation: zoom .2s var(--ease-out); outline: none; }
+.dialog-head { display: flex; flex: none; gap: var(--space-2); align-items: center; justify-content: space-between; padding: var(--space-5) var(--space-6) 0; }
+.dialog-title { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-lg); font-weight: var(--weight-semibold); color: var(--heading); }
 .dialog-body { padding: var(--space-4) var(--space-6); overflow: auto; overscroll-behavior: contain; }
-.dialog-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); padding: 0 var(--space-6) var(--space-5); }
+.dialog-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); padding: 0 var(--space-6) var(--space-5); }
+
+@media (max-width: 480px), (max-height: 600px) {
+  .scrim > .dialog { align-self: center; margin-top: 0; max-height: calc(100dvh - var(--space-8)); }
+}

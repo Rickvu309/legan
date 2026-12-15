@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useStore, update } from '../../lib/store.js'
+import { reconnectGmail as connectMailbox } from '../reviews/model.js'
 import { navigate } from '../../lib/router.js'
 import { Input, SettingsSection, SettingsCard, SettingsRow, Button, Icon, LeganLogo, Dialog, Menu, usePopover, openDialog, toast } from '../../design-system'
-import { Page, Go, Val, MetaGap, logAudit } from './kit.jsx'
+import { Page, Go, Val, MetaGap, logAudit, me } from './kit.jsx'
 
 const ICONS = { gmail: 'mail', drive: 'docRow', calendar: 'calendar' }
 
@@ -11,21 +12,20 @@ function setStatus(id, changes) {
 }
 
 export function reconnectGmail() {
-  setStatus('gmail', { status: 'connected', reconnectedAt: 'Jan 15, 2027, 8:56 AM', draftRestored: true })
-  logAudit('gmail', 'Reconnected Gmail')
+  connectMailbox()
   navigate('/settings/connections/gmail')
 }
 
 function connect(c) {
   if (c.id === 'gmail') return reconnectGmail()
   setStatus(c.id, { status: 'connected' })
-  logAudit('mv', `Connected ${c.name}`)
+  logAudit(me().id, `Connected ${c.name}`)
   toast(`${c.name} connected`)
 }
 
 function disconnect(c) {
   setStatus(c.id, { status: 'available' })
-  logAudit('mv', `Disconnected ${c.name}`)
+  logAudit(me().id, `Disconnected ${c.name}`)
   toast(`${c.name} disconnected`)
 }
 
@@ -106,15 +106,16 @@ export function Connections() {
 }
 
 function DisconnectGmail({ close, account }) {
+  const draft = useStore(s => s.reviews.find(r => r.owner === s.session.me && r.status === 'recovered'))
   return (
     <Dialog onClose={close} width={520} title="Disconnect Gmail?" className="s-dlg"
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="danger" onClick={() => { close(); disconnect({ id: 'gmail', name: 'Gmail' }) }}>Disconnect</Button></>}>
       <div className="dialog-body">
         Legan will lose access to {account}. Drafting and sending through this mailbox will pause.
-        <div className="item">
+        {draft && <div className="item">
           <Icon name="file" />
-          <div><div className="a">CL-16 Send the meeting summary</div><div className="b">Your draft will stay saved.</div></div>
-        </div>
+          <div><div className="a">{draft.id} {draft.title}</div><div className="b">Your draft will stay saved.</div></div>
+        </div>}
       </div>
     </Dialog>
   )
@@ -122,6 +123,9 @@ function DisconnectGmail({ close, account }) {
 
 export function Gmail() {
   const g = useStore(s => s.connections.find(c => c.id === 'gmail'))
+  const draft = useStore(s => s.reviews.find(r => r.status === 'recovered' && r.owner === s.session.me))
+  const team = useStore(s => s.teams.find(t => t.id === s.issues.find(i => i.id === draft?.issue)?.team))
+  const draftsOnly = useStore(s => s.settings.agent.sendThrough === 'Drafts only')
   const connected = g.status === 'connected'
   const needs = g.status === 'needs-signin'
   const status = connected
@@ -139,7 +143,7 @@ export function Gmail() {
         </div>
       </div>
 
-      {connected && g.draftRestored && (
+      {connected && g.draftRestored && draft && (
         <SettingsSection className="s-section">
           <SettingsCard flush>
             <div className="s-restored">
@@ -149,10 +153,10 @@ export function Gmail() {
               </div>
               <div className="item">
                 <span style={{ width: 24, display: 'inline-flex' }}><LeganLogo size={24} /></span>
-                <div className="m"><div className="a">Send the meeting summary</div><div className="b">Client work<MetaGap />CL-16<MetaGap />Ready for review</div></div>
+                <div className="m"><div className="a">{draft.title}</div><div className="b">{team && <>{team.name}<MetaGap /></>}{draft.id}<MetaGap />Ready for review</div></div>
                 <span className="ago">4m ago</span>
                 <Button kind="ghost" className="later" onClick={() => { setStatusLater(); toast('Draft stays in Reviews') }}>Later</Button>
-                <Button kind="primary" className="review" onClick={() => navigate('/review/CL-16')}>Review draft</Button>
+                <Button kind="primary" className="review" onClick={() => navigate('/review/' + draft.id)}>Review draft</Button>
               </div>
             </div>
           </SettingsCard>
@@ -162,7 +166,7 @@ export function Gmail() {
       <SettingsSection className="s-section" title="Mailbox permissions">
         <SettingsCard flush>
           <SettingsRow label="Read linked threads" description="Only threads linked to an issue"><Val>Allowed</Val></SettingsRow>
-          <SettingsRow label={`Send from ${g.account}`} description="You approve each message before it leaves"><Val>Approval required</Val></SettingsRow>
+          <SettingsRow label={`Send from ${g.account}`} description="You approve each message before it leaves"><Val>{draftsOnly ? 'Drafts only' : 'Approval required'}</Val></SettingsRow>
           <SettingsRow label="Delete or archive mail" description="Legan never changes your mailbox"><Val>Blocked</Val></SettingsRow>
         </SettingsCard>
       </SettingsSection>

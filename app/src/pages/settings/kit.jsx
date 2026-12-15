@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { DataTable, SettingsRow, IconButton, Icon, Button, Menu, Dialog, PrefixInput, usePopover, openDialog, toast } from '../../design-system'
-import { update, uid, getState } from '../../lib/store.js'
+import { update, getState } from '../../lib/store.js'
 
 export const NOW_LABEL = 'Jan 15, 2027'
 
@@ -8,10 +8,7 @@ export function setIn(group, changes) {
   update(s => ({ settings: { ...s.settings, [group]: { ...s.settings[group], ...changes } } }))
 }
 
-export function logAudit(actor, event, issue = null) {
-  const time = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-  update(s => ({ auditLog: [{ id: uid('au'), date: 'Jan 15', time, actor, event, issue }, ...(s.auditLog || [])] }))
-}
+export { logAudit } from '../../lib/audit.js'
 
 export const initialsOf = n => {
   const w = n.split(/\s+/).filter(Boolean)

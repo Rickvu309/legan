@@ -1,13 +1,27 @@
 // A copied URL must open the page itself, even when copied from a workflow.
 const pages = {
-  issue: 'issue', team: 'team-overview', project: 'project-detail', initiative: 'initiative-detail',
-  document: 'document-detail', documents: 'documents', view: 'saved-view', person: 'member-profile',
-  review: 'review-detail', agent: 'agent', workbench: 'work-session',
+  workspace: 'workspace-home', issues: 'my-issues', issue: 'issue', team: 'team-overview', teams: 'teams',
+  project: 'project-detail', projects: 'projects', initiative: 'initiative-detail', initiatives: 'initiatives',
+  document: 'document-detail', documents: 'documents', library: 'library', view: 'saved-view', views: 'views',
+  automation: 'automation-detail', automations: 'automations', person: 'member-profile', members: 'members', invitation: 'members',
+  review: 'review-detail', reviews: 'reviews', agent: 'agent-profile', workbench: 'work', inbox: 'inbox',
+  search: 'search', settings: 'settings',
 }
 
 function storyFor(path) {
-  const section = path.split(/[/?]/)[1]
-  if (Object.hasOwn(pages, section)) return 'pages--' + pages[section]
+  const [route, query] = path.split('?')
+  const [, section, id, area] = route.split('/')
+  if (!Object.hasOwn(pages, section)) return
+  const params = new URLSearchParams(query)
+  let story = pages[section]
+  if (section === 'team' && area === 'issues') story = params.get('view') === 'board' ? 'marketing-board' : 'marketing-issues'
+  if (section === 'team' && (area === 'projects' || area === 'documents')) story = area
+  if (section === 'workbench' && id) story = 'work-session'
+  if (section === 'inbox' && id) story = 'inbox-issue'
+  if (section === 'project' && params.get('tab') === 'issues') story = 'project-issues'
+  if (section === 'search' && params.has('q')) story = 'search-results'
+  if (section === 'settings' && ['labels', 'members', 'teams', 'templates', 'account', 'billing', 'import'].includes(id)) story += '-' + id
+  return 'pages--' + story
 }
 
 export function pageLink(path = location.hash.slice(1), href = location.href) {

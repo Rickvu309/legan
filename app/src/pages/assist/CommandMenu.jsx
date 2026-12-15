@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react'
 import { Avatar, CommandMenu as Palette, Icon, LeganLogo, STATUSES, StatusIcon, toast } from '../../design-system'
 import { actions } from '../../shell/actions.js'
 import { getRoute, navigate } from '../../lib/router.js'
-import { patch, useStore } from '../../lib/store.js'
+import { useStore } from '../../lib/store.js'
+import { setStatus, setAssignee, setDue } from '../issue/lib.js'
+import { documentRole } from '../workspace/documents/documentState.js'
 import { contextIssue } from './AgentPanel.jsx'
 
 // Linear's ⌘K: grouped commands with chord shortcuts, and nested pages (Change status…, Open issue…) with a breadcrumb.
@@ -38,30 +40,32 @@ export function CommandMenu({ onClose }) {
   const people = useStore(s => s.people)
   const projects = useStore(s => s.projects)
   const documents = useStore(s => s.documents)
+  const me = useStore(s => s.session.me)
   const teams = useStore(s => s.teams)
   const [issueId] = useState(() => contextIssue(null, true))
   const issue = issues.find(i => i.id === issueId) || null
+  const review = useStore(s => issue && s.reviews?.find(r => r.issue === issue.id)) || null
 
   const items = useMemo(() => {
     const out = []
     if (issue) {
       const g = `${issue.id} ${issue.title}`
-      const set = (changes, msg) => () => { patch('issues', issue.id, changes); toast(msg) }
+      const set = (apply, value, msg) => () => { apply([issue.id], value); toast(msg) }
       out.push(
         { id: 'status', group: g, label: 'Change status…', iconNode: <StatusIcon status={issue.status} />, shortcut: 'S', placeholder: 'Change status to…',
-          children: STATUSES.map(s => ({ id: s.id, label: s.label + mark(issue.status === s.id), iconNode: <StatusIcon status={s.id} />, onSelect: set({ status: s.id }, `${issue.id} set to ${s.label}`) })) },
+          children: STATUSES.map(s => ({ id: s.id, label: s.label + mark(issue.status === s.id), iconNode: <StatusIcon status={s.id} />, onSelect: set(setStatus, s.id, `${issue.id} set to ${s.label}`) })) },
         { id: 'owner', group: g, label: 'Assign to…', icon: 'person', shortcut: 'A', placeholder: 'Assign to…',
           children: [
-            ...people.map(p => ({ id: p.id, label: p.name + mark(issue.assignee === p.id), iconNode: <Avatar person={p} size={16} />, onSelect: set({ assignee: p.id }, `${issue.id} assigned to ${p.name}`) })),
-            { id: 'none', label: 'Unassigned' + mark(!issue.assignee), icon: 'user', onSelect: set({ assignee: null }, `${issue.id} unassigned`) },
+            ...people.map(p => ({ id: p.id, label: p.name + mark(issue.assignee === p.id), iconNode: <Avatar person={p} size={16} />, onSelect: set(setAssignee, p.id, `${issue.id} assigned to ${p.name}`) })),
+            { id: 'none', label: 'Unassigned' + mark(!issue.assignee), icon: 'user', onSelect: set(setAssignee, null, `${issue.id} unassigned`) },
           ] },
-        { id: 'due', group: g, label: 'Set due date…', icon: 'calendar', shortcut: 'D', placeholder: 'Set due date…',
+        { id: 'due', group: g, label: 'Set due date…', icon: 'calendar', shortcut: '⇧ D', placeholder: 'Set due date…',
           children: [
-            ...DUE.map(d => ({ id: d.label, label: `${d.label} (${d.due})` + mark(issue.due === d.due), icon: 'calendar', onSelect: set({ due: d.due, dueSort: d.sort, dueFull: d.due + ', 9:00 AM ICT' }, `${issue.id} due ${d.due}`) })),
-            { id: 'none', label: 'No due date' + mark(!issue.due), icon: 'close', onSelect: set({ due: null, dueSort: null, dueFull: null }, `Due date removed from ${issue.id}`) },
+            ...DUE.map(d => ({ id: d.label, label: `${d.label} (${d.due})` + mark(issue.due === d.due), icon: 'calendar', onSelect: set(setDue, '2027-01-' + d.sort, `${issue.id} due ${d.due}`) })),
+            { id: 'none', label: 'No due date' + mark(!issue.due), icon: 'close', onSelect: set(setDue, null, `Due date removed from ${issue.id}`) },
           ] },
         ...(getRoute().path === '/issue/' + issue.id ? [] : [{ id: 'open-ctx', group: g, label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + issue.id) }]),
-        ...(issue.drafts?.length ? [{ id: 'review', group: g, label: 'Review draft', icon: 'mail', onSelect: () => navigate('/review/' + issue.id) }] : []),
+        ...(review ? [{ id: 'review', group: g, label: 'Review draft', icon: 'mail', onSelect: () => navigate('/review/' + review.id) }] : []),
       )
     }
     out.push(
@@ -71,17 +75,17 @@ export function CommandMenu({ onClose }) {
       { id: 'new-project', group: 'Projects', label: 'Create new project…', icon: 'project', shortcut: 'N then P', onSelect: () => actions.newProject?.() },
       { id: 'open-project', group: 'Projects', label: 'Open project…', icon: 'projects', placeholder: 'Search projects…',
         children: projects.map(p => ({ id: p.id, label: p.name, icon: 'project', onSelect: () => navigate('/project/' + p.id) })) },
-      { id: 'new-doc', group: 'Documents', label: 'Create new document…', icon: 'file', shortcut: 'N then D', onSelect: () => navigate('/document/new') },
+      { id: 'new-doc', group: 'Documents', label: 'Create new document…', icon: 'file', shortcut: 'N then D', onSelect: () => actions.newDocument() },
       { id: 'open-doc', group: 'Documents', label: 'Open document…', icon: 'docRow', placeholder: 'Search documents…',
-        children: documents.map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => navigate('/document/' + d.id) })) },
+        children: documents.filter(d => documentRole(d, me)).map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => navigate('/document/' + d.id) })) },
       { id: 'ask', group: 'Legan', label: issue ? `Ask Legan about ${issue.id}` : 'Ask Legan…', iconNode: <LeganLogo size={14} />, shortcut: issue ? 'J' : undefined, onSelect: () => actions.askLegan?.(undefined, issue ? { issue: issue.id } : undefined) },
       { id: 'new-chat', group: 'Legan', label: 'New chat in Work', icon: 'compose', onSelect: () => navigate('/workbench') },
       ...GO.map(([label, icon, to, keys]) => ({ id: to, group: 'Navigation', label, icon, shortcut: keys, onSelect: () => navigate(to) })),
-      ...teams.filter(t => t.joined).map(t => ({ id: 'team-' + t.id, group: 'Navigation', label: `Go to ${t.name} issues`, icon: t.icon, onSelect: () => navigate(`/team/${t.id}/issues`) })),
+      ...teams.filter(t => t.joined && !t.archived).map(t => ({ id: 'team-' + t.id, group: 'Navigation', label: `Go to ${t.name} issues`, icon: t.icon, onSelect: () => navigate(`/team/${t.id}/issues`) })),
       { id: 'search', group: 'Search', label: 'Search everything…', iconNode: <Icon name="search" />, shortcut: '/', onSelect: () => navigate('/search') },
     )
     return defer(out)
-  }, [issue, issues, people, projects, documents, teams])
+  }, [issue, review, issues, people, projects, documents, teams, me])
 
   return <Palette open onClose={onClose} items={items} context={issue ? issue.id : undefined} placeholder="Type a command or search…" emptyText="No results" />
 }

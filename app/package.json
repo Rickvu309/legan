@@ -10,7 +10,7 @@
     "system": "vite build --mode system --outDir /tmp/legan-system && cp /tmp/legan-system/index.html '../Legan Design System.html'",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build -o storybook-static",
-    "test:stories": "storybook build -o storybook-static --quiet && node scripts/check-stories.mjs storybook-static --narrow",
+    "test:stories": "LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet && node scripts/check-stories.mjs storybook-static --narrow",
     "test:contracts": "node --test scripts/*.test.mjs",
     "check:tokens": "node scripts/check-tokens.mjs",
     "check:icons": "node scripts/check-icons.mjs",

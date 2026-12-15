@@ -1,3 +1,5 @@
+import { availableTeam } from '../org/teamState.js'
+import { useDisplayPeople, useTime } from '../../lib/presentation.js'
 import { useMemo, useState } from 'react'
 import { pageLink } from '../pageLink.js'
 import { copyWithToast, PRIORITIES, HealthBadge, Textarea, Input, Avatar, AvatarStack, Button, EmptyState, Icon, IconButton, PropertyList, PropertyRow, ProgressRing, ResourceLink, SegmentedControl, IssueRow, Tabs, Menu, toast, usePopover, Panel, Crumbs } from '../../design-system'
@@ -5,8 +7,9 @@ import { navigate } from '../../lib/router.js'
 import { patch, update, uid, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
-import { HEALTH, Health, INITIATIVE_STATUS, PRIORITY_ICON, PRIORITY_LABEL, PROJECT_STATUS, DateButton, InfoButton, PickButton, Ring, TODAY_SHORT, dayOf, dv, longDate, pctOf, personItems } from './common.jsx'
+import { useProjects, HEALTH, Health, INITIATIVE_STATUS, PRIORITY_ICON, PRIORITY_LABEL, PROJECT_STATUS, DateButton, InfoButton, PickButton, Ring, TODAY_SHORT, dayOf, dv, longDate, pctOf, personItems } from './common.jsx'
 import { UpdatesTab, addActivity } from './Updates.jsx'
+import { documentRole } from './documents/documentState.js'
 import { sumCounts } from './Initiatives.jsx'
 
 
@@ -39,13 +42,14 @@ function ProgressCard({ c, label }) {
 }
 
 function Activity({ items }) {
+  const time = useTime()
   return (
     <div className="ws-activity">
       <div className="ws-sidehead">Activity</div>
       {items?.map(a => (
         <div key={a.id} className="ws-act">
           <Avatar id={a.who} size={18} />
-          <div><span>{a.text}</span><small>{a.time}</small></div>
+          <div><span>{a.text}</span><small>{time(a.time)}</small></div>
         </div>
       ))}
       {!items?.length && <div className="ws-nomatch">No activity yet.</div>}
@@ -54,7 +58,7 @@ function Activity({ items }) {
 }
 
 function LatestCard({ u, onOpen }) {
-  const people = useStore(s => s.people)
+  const people = useDisplayPeople()
   const who = people.find(p => p.id === u.who)
   return (
     <button className="ws-latest" onClick={onOpen}>
@@ -97,8 +101,8 @@ function Editable({ value, onChange, className, placeholder, multiline, label, r
 
 export function InitiativePage({ params, query }) {
   const ini = useStore(s => s.initiatives.find(i => i.id === params.id))
-  const projects = useStore(s => s.projects)
-  const people = useStore(s => s.people)
+  const projects = useProjects()
+  const people = useDisplayPeople()
   const updates = useStore(s => s.updates)
   if (!ini) return <Panel title={<Crumbs items={[{ label: 'Initiatives', to: '/initiatives' }, { label: 'Not found' }]} />}><EmptyState title="Initiative not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate('/initiatives')}>Back to initiatives</Button></EmptyState></Panel>
   return <InitiativeBody ini={ini} projects={projects} people={people} updates={updates} tab={['projects', 'updates'].includes(query.tab) ? query.tab : 'overview'} />
@@ -124,7 +128,7 @@ function InitiativeBody({ ini, projects, people, updates, tab }) {
   const actionsRight = (
     <>
       <IconButton icon="star" label={ini.starred ? 'Remove from favorites' : 'Add to favorites'} pressed={!!ini.starred} onClick={() => patch('initiatives', ini.id, { starred: !ini.starred })} />
-      <MoreMenu label="Delete initiative" onDelete={del} link={pageLink('/initiative/' + ini.id)} />
+      <MoreMenu label="Delete initiative" onDelete={del} link={pageLink()} />
     </>
   )
   const projectsTable = (
@@ -139,7 +143,10 @@ function InitiativeBody({ ini, projects, people, updates, tab }) {
       {!ps.length && <div className="ws-nomatch">No projects in this initiative yet.</div>}
     </div>
   )
-  const toolbar = <Tabs tabs={tabs} value={tab} onChange={go} />
+  const toolbar = <>
+    <Tabs tabs={tabs} value={tab} onChange={go} />
+    {tab === 'projects' && <Button icon="plus" onClick={() => actions.newProject({ initiative: ini.id })}>New project</Button>}
+  </>
 
   return (
     <Panel className="ws-detail-panel" title={<Crumbs items={[{ label: 'Initiatives', to: '/initiatives' }, { label: ini.name }]} />} actions={actionsRight} toolbar={toolbar}>
@@ -177,11 +184,11 @@ function InitiativeBody({ ini, projects, people, updates, tab }) {
 /* ---------- project ---------- */
 
 export function ProjectPage({ params, query }) {
-  const p = useStore(s => s.projects.find(x => x.id === params.id))
+  const p = useProjects().find(x => x.id === params.id)
   if (!p) return <Panel title={<Crumbs items={[{ label: 'Projects', to: '/projects' }, { label: 'Not found' }]} />}><EmptyState title="Project not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate('/projects')}>Back to projects</Button></EmptyState></Panel>
   // "updates" is the old name of the Activity tab; keep its links working.
   const tab = query.tab === 'issues' ? 'issues' : ['activity', 'updates'].includes(query.tab) ? 'activity' : 'overview'
-  return <ProjectBody p={p} tab={tab} />
+  return <ProjectBody key={p.id} p={p} tab={tab} />
 }
 
 const teamIcon = t => (t?.id === 'fin' ? 'finance' : t?.icon)
@@ -311,7 +318,7 @@ function BurnUp({ p, linked }) {
 }
 
 function ProgressInspector({ p, linked }) {
-  const people = useStore(s => s.people)
+  const people = useDisplayPeople()
   const labels = useStore(s => s.labels)
   const [by, setBy] = useState('assignees')
   const c = p.counts || { done: 0, active: 0, todo: 0 }
@@ -351,7 +358,7 @@ function ProgressInspector({ p, linked }) {
 }
 
 function ProjectBody({ p, tab }) {
-  const people = useStore(s => s.people)
+  const people = useDisplayPeople()
   const teams = useStore(s => s.teams)
   const documents = useStore(s => s.documents)
   const issues = useStore(s => s.issues)
@@ -382,9 +389,16 @@ function ProjectBody({ p, tab }) {
   const set = (changes, note) => { patch('projects', p.id, changes); if (note) addActivity('projects', p.id, note) }
   const go = t => navigate('/project/' + p.id + (t === 'overview' ? '' : '?tab=' + t))
   const resources = (p.resources || []).map(id => documents.find(d => d.id === id)).filter(Boolean)
-  const link = pageLink('/project/' + p.id)
+  const link = pageLink()
   const del = () => {
-    update(s => ({ projects: s.projects.filter(x => x.id !== p.id), initiatives: s.initiatives.map(i => ({ ...i, projects: (i.projects || []).filter(x => x !== p.id) })), updates: s.updates.filter(u => !(u.kind === 'project' && u.target === p.id)), issues: s.issues.map(i => (i.project === p.id ? { ...i, project: null } : i)) }))
+    update(s => ({
+      projects: s.projects.filter(x => x.id !== p.id),
+      initiatives: s.initiatives.map(i => ({ ...i, projects: (i.projects || []).filter(x => x !== p.id) })),
+      updates: s.updates.filter(u => !(u.kind === 'project' && u.target === p.id)),
+      issues: s.issues.map(i => i.project === p.id ? { ...i, project: null } : i),
+      documents: s.documents.map(d => d.project === p.id ? { ...d, project: undefined, team: d.team || p.team } : d),
+      drafts: Object.fromEntries(Object.entries(s.drafts).filter(([id]) => id !== p.id)),
+    }))
     toast('Project deleted')
     navigate('/projects')
   }
@@ -394,7 +408,7 @@ function ProjectBody({ p, tab }) {
   const leadItems = personItems(people, p.lead, id => set({ lead: id, members: [...new Set([id, ...(p.members || [])])] }, `${who} changed the lead to ${people.find(x => x.id === id).first}`),
     [{ id: 'nolead', label: 'No lead', icon: 'person', checked: !p.lead, onSelect: () => set({ lead: null }, `${who} removed the lead`) }])
   const memberItems = people.map(x => ({ id: x.id, label: x.name, iconNode: <Avatar person={x} size={16} />, checked: members.some(m => m.id === x.id), keepOpen: true, disabled: x.id === p.lead, onSelect: () => set({ members: members.some(m => m.id === x.id) ? members.filter(m => m.id !== x.id).map(m => m.id) : [...members.map(m => m.id), x.id] }) }))
-  const teamItems = teams.map(t => ({ id: t.id, label: t.name, icon: teamIcon(t), checked: p.team === t.id, onSelect: () => set({ team: t.id }, `${who} moved the project to ${t.name}`) }))
+  const teamItems = teams.filter(availableTeam).map(t => ({ id: t.id, label: t.name, icon: teamIcon(t), checked: p.team === t.id, onSelect: () => set({ team: t.id }, `${who} moved the project to ${t.name}`) }))
   const setIni = id => update(s => ({
     projects: s.projects.map(x => (x.id === p.id ? { ...x, initiative: id } : x)),
     initiatives: s.initiatives.map(i => ({ ...i, projects: i.id === id ? [...new Set([...(i.projects || []), p.id])] : (i.projects || []).filter(x => x !== p.id) })),
@@ -403,7 +417,7 @@ function ProjectBody({ p, tab }) {
     ...initiatives.map(i => ({ id: i.id, label: i.name, icon: 'initiative14', checked: p.initiative === i.id, onSelect: () => { setIni(i.id); addActivity('projects', p.id, `${who} added the project to ${i.name}`) } }))]
   const labelItems = labels.map(l => ({ id: l.id, label: l.name, iconNode: <i className="ws-ldot" style={{ background: l.color }} />, checked: (p.labels || []).includes(l.id), keepOpen: true,
     onSelect: () => set({ labels: (p.labels || []).includes(l.id) ? p.labels.filter(x => x !== l.id) : [...(p.labels || []), l.id] }) }))
-  const resItems = documents.filter(d => !(p.resources || []).includes(d.id)).map(d => ({ id: d.id, label: d.title, icon: 'docChip', onSelect: () => set({ resources: [...(p.resources || []), d.id] }, `${who} linked ${d.title}`) }))
+  const resItems = documents.filter(d => documentRole(d, meId) && !(p.resources || []).includes(d.id)).map(d => ({ id: d.id, label: d.title, icon: 'docChip', onSelect: () => set({ resources: [...(p.resources || []), d.id] }, `${who} linked ${d.title}`) }))
   const leadName = lead?.name
   const membersLabel = members.length ? (members.length === 1 ? members[0].name : `${members.length} members`) : null
 
@@ -431,6 +445,7 @@ function ProjectBody({ p, tab }) {
     <>
       <Tabs tabs={tabs} value={tab} onChange={go} />
       <div className="panel-tool-group">
+        {tab === 'issues' && linked.length > 0 && <Button icon="plus" onClick={() => actions.newIssue({ project: p.id, team: p.team })}>New issue</Button>}
         <InfoButton icon="insights" label="Insights" title="Insights" rows={[['Scope', c.done + c.active + c.todo], ['Started', c.done + c.active], ['Completed', c.done], ['Milestones', (p.milestones || []).length]]} />
         {tab === 'overview' && <IconButton icon="details" kind="secondary" label={inspector ? 'Hide details' : 'Show details'} pressed={inspector} onClick={toggleDetails} />}
         <AgentButton className="ws-agent" onOpen={() => actions.askLegan?.(`Summarize the ${p.name} project`, { type: 'project', id: p.id })} />
@@ -448,7 +463,7 @@ function ProjectBody({ p, tab }) {
       ) : tab === 'issues' ? (
         <div className="ws-issues">
           {linked.map(i => (
-            <IssueRow key={i.id} id={i.id} title={i.title} status={i.status} assignee={i.assignee}
+            <IssueRow key={i.id} id={i.id} title={i.title} status={i.status} priority={i.priority} assignee={i.assignee}
               due={i.due} href={'#/issue/' + i.id} onOpen={() => navigate('/issue/' + i.id)} />
           ))}
           {!linked.length && (

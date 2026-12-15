@@ -1,4 +1,4 @@
-// Issue area data: sub-issues and the comment thread for MKT-1 as designed, linked files, and starred issues.
+// Issue area data: sub-issues and the comment thread for MKT-1 as designed and linked files.
 
 export const data = state => ({
   issues: state.issues.map(i => {
@@ -13,7 +13,6 @@ export const data = state => ({
       ? { ...a, replies: [{ id: 'a4r', who: 'mv', text: 'I asked Legan to cut it to one sentence. Revision 2 is ready.', time: '8:54 AM', draft: { name: 'Q1 launch email', revision: 2 } }] }
       : a),
   },
-  issueStars: [],
   issueFiles: {
     'Q1 launch brief': {
       name: 'Q1 launch brief.pdf',
@@ -29,5 +28,5 @@ export const data = state => ({
 })
 
 export function fresh() {
-  return { issueStars: [], issueFiles: {} }
+  return { issueFiles: {} }
 }

@@ -1,9 +1,10 @@
+import { useMemo } from 'react'
+import { reviewIndex, TODAY_DAY, WEEK_END } from '../issue/fields.js'
 import { STATUSES, PRIORITIES } from '../../design-system'
-import { update } from '../../lib/store.js'
+import { update, useStore } from '../../lib/store.js'
+import { isSubscribed, setStatus, setPriority, setAssignee, setProject } from '../issue/lib.js'
 
 export const ME = 'mv'
-export const TODAY_DAY = 13
-export const WEEK_END = 17
 const CLOSED = ['done', 'canceled']
 
 export const GROUPINGS = [
@@ -70,19 +71,20 @@ export function defaultPrefs(scope) {
   }
 }
 
-export const usePrefsOf = (state, scope) => ({ ...defaultPrefs(scope), ...(state.issuesList?.prefs?.[scope] || {}) })
-export const filtersOf = (state, scope) => state.issuesList?.filters?.[scope] || []
+const saved = (state, scope) => scope.startsWith('view:') && state.savedViews.find(v => v.id === scope.slice(5))
+export const prefsOf = (state, scope) => ({ ...defaultPrefs(scope), ...saved(state, scope)?.prefs, ...state.issuesList?.prefs?.[scope] })
+export const filtersOf = (state, scope) => state.issuesList?.filters?.[scope] || saved(state, scope)?.spec || []
 
 export function setPrefs(scope, changes) {
   update(s => {
-    const cur = { ...defaultPrefs(scope), ...(s.issuesList?.prefs?.[scope] || {}) }
+    const cur = prefsOf(s, scope)
     const next = { ...cur, ...(typeof changes === 'function' ? changes(cur) : changes) }
     return { issuesList: { ...s.issuesList, prefs: { ...s.issuesList?.prefs, [scope]: next } } }
   })
 }
 export function setFilters(scope, fn) {
   update(s => {
-    const cur = s.issuesList?.filters?.[scope] || []
+    const cur = filtersOf(s, scope)
     const next = typeof fn === 'function' ? fn(cur) : fn
     return { issuesList: { ...s.issuesList, filters: { ...s.issuesList?.filters, [scope]: next } } }
   })
@@ -92,14 +94,11 @@ export function setFilters(scope, fn) {
 
 export const isClosed = i => CLOSED.includes(i.status)
 
-export function reviewStates(i) {
-  const out = []
-  if (!isClosed(i) && i.assignee === ME && (i.status === 'todo' || i.status === 'in-review')) out.push('waiting')
-  if (i.status === 'in-review') out.push('ready')
-  if (i.status === 'in-progress') out.push('drafting')
-  if (i.status === 'todo') out.push('input')
-  if (i.status === 'done') out.push('approved')
-  return out
+export function useReviewIndex() {
+  const reviews = useStore(s => s.reviews)
+  const runs = useStore(s => s.runs)
+  const me = useStore(s => s.session.me)
+  return useMemo(() => reviewIndex(reviews, runs, me), [reviews, runs, me])
 }
 
 export function dueBucket(i) {
@@ -109,15 +108,13 @@ export function dueBucket(i) {
   return 'later'
 }
 
-export function preparedBy(i) { return i.draft ? 'legan' : i.assignee }
-
-function valuesMatch(f, i) {
+function valuesMatch(f, i, review) {
   const v = f.values
   switch (f.field) {
     case 'owner': return v.includes(i.assignee ?? 'none')
-    case 'prepared': return v.includes(preparedBy(i))
+    case 'prepared': return v.includes(review?.by ?? (i.draft ? 'legan' : i.assignee))
     case 'creator': return v.includes(i.creator)
-    case 'review': return reviewStates(i).some(r => v.includes(r))
+    case 'review': return v.some(r => review?.states.has(r))
     case 'labels': return (i.labels || []).some(l => v.includes(l))
     case 'project': return v.includes(i.project ?? 'none')
     case 'due': { const b = dueBucket(i); return v.includes(b === 'earlier' ? 'overdue' : b) }
@@ -126,7 +123,7 @@ function valuesMatch(f, i) {
   }
 }
 // f.not flips a filter to Linear's "is not"
-export const applyFilters = (issues, filters) => filters.length ? issues.filter(i => filters.every(f => valuesMatch(f, i) !== !!f.not)) : issues
+export const applyFilters = (issues, filters, index) => filters.length ? issues.filter(i => filters.every(f => valuesMatch(f, i, index?.get(i.id)) !== !!f.not)) : issues
 
 export function filterLabel(f, state) {
   const names = f.values.map(v => valueLabel(f.field, v, state))
@@ -198,8 +195,16 @@ export function groupIssues(list, grouping, state, { columns, board } = {}) {
     default:
       return [make('all', null, { items: list })].map(g => ({ ...g, count: g.items.length }))
   }
-  const map = Object.fromEntries(defs.map(d => [d.key, d]))
-  for (const i of list) (map[pick(i)] || (map[pick(i)] = make(pick(i), pick(i)))).items.push(i)
+  const map = new Map(defs.map(d => [d.key, d]))
+  for (const issue of list) {
+    const key = pick(issue)
+    if (!map.has(key)) {
+      const group = make(key, key)
+      map.set(key, group)
+      defs.push(group)
+    }
+    map.get(key).items.push(issue)
+  }
   return defs.filter(d => board || d.items.length || columns?.includes(d.key)).map(d => ({ ...d, count: d.items.length }))
 }
 
@@ -208,8 +213,8 @@ export function groupIssues(list, grouping, state, { columns, board } = {}) {
 export function myIssuesFor(tab, issues) {
   switch (tab) {
     case 'created': return issues.filter(i => i.creator === ME)
-    case 'subscribed': return issues.filter(i => i.subscribed === true || (i.subscribed == null && (i.assignee === ME || i.creator === ME)))
-    case 'activity': return issues.filter(i => i.assignee === ME || i.creator === ME || i.subscribed === true)
+    case 'subscribed': return issues.filter(i => isSubscribed(i, ME))
+    case 'activity': return issues.filter(i => i.assignee === ME || i.creator === ME || isSubscribed(i, ME))
     default: return issues.filter(i => i.assignee === ME)
   }
 }
@@ -221,8 +226,8 @@ export function teamIssuesFor(tab, issues, teamId) {
 }
 
 // Everything the list shows: filters, completed and sub-issue rules, ordering.
-export function visibleIssues(base, { filters, prefs, tab, team }) {
-  let list = applyFilters(base, filters)
+export function visibleIssues(base, { filters, prefs, tab, team, index }) {
+  let list = applyFilters(base, filters, index)
   const keepClosed = prefs.completed || (team && tab === 'all')
   if (!keepClosed) list = list.filter(i => !isClosed(i))
   return sortIssues(list, prefs.ordering)
@@ -242,7 +247,22 @@ export function nest(list, showSub) {
 
 /* ---------- mutations ---------- */
 
-export function applyToIssues(ids, changes) {
-  const set = new Set(ids)
-  update(s => ({ issues: s.issues.map(i => set.has(i.id) ? { ...i, ...(typeof changes === 'function' ? changes(i) : changes) } : i) }))
+// What a new issue starts with when it is added from a group or board column.
+export function groupDefaults(grouping, g) {
+  switch (grouping) {
+    case 'status': return { status: g.key }
+    case 'priority': return { priority: g.key }
+    case 'assignee': return { assignee: g.key === 'none' ? null : g.key }
+    case 'project': return { project: g.key === 'none' ? null : g.key }
+    case 'label': return g.key === 'none' ? {} : { labels: [g.key] }
+    default: return {}
+  }
+}
+
+// Dropping a card on a column sets that property through the same setters as the menus,
+// so the change is logged and Done completes open sub-issues.
+export function moveToGroup(id, grouping, key) {
+  const set = { status: setStatus, priority: setPriority, assignee: setAssignee, project: setProject }[grouping]
+  if (!set) return
+  set([id], ['assignee', 'project'].includes(grouping) && key === 'none' ? null : key)
 }

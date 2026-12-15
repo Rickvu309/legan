@@ -4,6 +4,8 @@ import { Button, Select, Toggle, SettingsSection, SettingsCard, SettingsRow } fr
 import { Page, setIn } from './kit.jsx'
 
 const opts = list => list.map(v => ({ value: v, label: v }))
+// Shared with Agents > Legan > Approver, so both screens show and change one value.
+export const APPROVERS = ['Issue owner', 'Team lead', 'Any admin']
 
 // Feature and project settings pages, one config each. Values live in settings.features[page][key].
 export const FEATURES = {
@@ -30,7 +32,7 @@ export const FEATURES = {
         { label: 'Canceled', help: 'Stopped before it was done.' },
       ] },
       { title: 'Health', rows: [
-        { key: 'health', label: 'Project health', help: 'Show On track, At risk and Off track on projects.', type: 'toggle', value: true },
+        { key: 'health', label: 'Project health', help: 'Show health in project lists and filters.', type: 'toggle', value: true },
       ] },
     ],
   },
@@ -61,8 +63,8 @@ export const FEATURES = {
     open: { label: 'Open reviews', to: '/reviews' },
     sections: [
       { rows: [
-        { key: 'required', label: 'Require approval', help: 'Agents never send anything without a person approving it.', type: 'toggle', value: true },
-        { key: 'approvers', label: 'Default approver', help: 'Who reviews a draft when no one is assigned.', type: 'select', options: ['Issue assignee', 'Team lead', 'Workspace admins'], value: 'Issue assignee' },
+        { label: 'Require approval', help: 'Agents never send anything without a person approving it.', value: 'Always on' },
+        { key: 'approver', group: 'agent', label: 'Default approver', help: 'Who reviews a draft when no one is assigned.', type: 'select', options: APPROVERS },
         { key: 'expire', label: 'Expire unreviewed drafts', type: 'select', options: ['Never', 'After 7 days', 'After 30 days'], value: 'Never' },
       ] },
     ],
@@ -85,7 +87,7 @@ export const FEATURES = {
     open: { label: 'Open documents', to: '/documents' },
     sections: [
       { rows: [
-        { key: 'access', label: 'Default access', help: 'Who can open a new document.', type: 'select', options: ['Workspace', 'Team', 'Only me'], value: 'Workspace' },
+        { key: 'access', label: 'Default access', help: 'Who can open a new document.', type: 'select', options: ['Workspace', 'Team', 'Only me'], value: 'Only me' },
         { key: 'history', label: 'Version history', help: 'Keep every revision of a document.', type: 'toggle', value: true },
         { key: 'export', label: 'Allow export', help: 'Members can download documents as Word or PDF.', type: 'toggle', value: true },
       ] },
@@ -96,11 +98,13 @@ export const FEATURES = {
 export function FeaturePage({ id }) {
   const f = FEATURES[id]
   const saved = useStore(s => s.settings.features?.[id])
-  const get = r => saved?.[r.key] ?? r.value
-  const set = (key, v) => setIn('features', { [id]: { ...saved, [key]: v } })
+  const settings = useStore(s => s.settings)
+  // A row with `group` reads and writes settings[group][key], a value another settings page also edits.
+  const get = r => r.group ? settings[r.group]?.[r.key] : saved?.[r.key] ?? r.value
+  const set = (r, v) => r.group ? setIn(r.group, { [r.key]: v }) : setIn('features', { [id]: { ...saved, [r.key]: v } })
   const control = r => {
-    if (r.type === 'toggle') return <Toggle checked={get(r)} onChange={v => set(r.key, v)} label={r.label} />
-    if (r.type === 'select') return <Select value={get(r)} options={opts(r.options)} onChange={v => set(r.key, v)} ariaLabel={r.label} width={200} />
+    if (r.type === 'toggle') return <Toggle checked={get(r)} onChange={v => set(r, v)} label={r.label} />
+    if (r.type === 'select') return <Select value={get(r)} options={opts(r.options)} onChange={v => set(r, v)} ariaLabel={r.label} width={200} />
     return r.value
   }
   return (

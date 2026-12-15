@@ -144,14 +144,21 @@ async function checkNarrowPreview(id, inventory) {
   for (const el of document.querySelectorAll('.diffv.open, .diffv.open .diffv-body, .reference-variant > div')) {
     if (el.scrollWidth > el.clientWidth + 1) return 'Clipped content in ' + (el.className || el.parentElement.className)
   }
-  if (id.startsWith('pages-')) {
+  if (id.startsWith('pages-') || id.startsWith('checks-')) {
+    for (const dialog of document.querySelectorAll('.scrim > .dialog')) {
+      const bounds = dialog.getBoundingClientRect()
+      if (bounds.bottom > innerHeight + 1 || bounds.top < -1) return 'Dialog outside viewport'
+      if (dialog.scrollHeight > dialog.clientHeight + 1 && getComputedStyle(dialog).overflowY === 'visible') {
+        return 'Dialog actions can extend beyond the scrim'
+      }
+    }
     // A clipped panel can still leave document.scrollWidth exactly equal to innerWidth.
-    for (const region of document.querySelectorAll('.panel, .panel-body, .collection-results, .dtable.stackable, .setlist-card, .ap, .ap-body, .ap-head')) {
+    for (const region of document.querySelectorAll('.panel, .panel-body, .rv-col, .rv-compare-actions, .collection-results, .dtable.stackable, .setlist-card, .ap, .ap-body, .ap-head, .dialog, .dialog-body')) {
       if (region.clientWidth && region.scrollWidth > region.clientWidth + 1) {
         return 'Horizontal overflow in ' + region.className + ' at ' + innerWidth + 'px'
       }
     }
-    for (const bar of document.querySelectorAll('.panel-head, .panel-tools, .composer-foot, .ap-head')) {
+    for (const bar of document.querySelectorAll('.panel-head, .panel-tools, .composer-foot, .ap-head, .ni-foot, .ni-head, .dialog-foot, .ws-dfoot')) {
       const bounds = bar.getBoundingClientRect()
       const controls = bar.querySelectorAll('button, a[href], input, [role=tab]')
       for (const control of controls) {
@@ -160,7 +167,7 @@ async function checkNarrowPreview(id, inventory) {
         const name = control.ariaLabel || control.textContent || control.className
         if (rect.left < bounds.left - 1 || rect.right > bounds.right + 1) return 'Clipped control: ' + name
         const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
-        if (hit && bar.contains(hit) && !control.contains(hit) && hit.closest('button, a[href], input, [role=tab]')) {
+        if (hit && (bar.contains(hit) || (bar.matches('.ap-head') && hit.closest('.side-toggle'))) && !control.contains(hit) && hit.closest('button, a[href], input, [role=tab]')) {
           return 'Covered control: ' + name
         }
       }

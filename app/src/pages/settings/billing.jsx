@@ -10,6 +10,14 @@ export const PLANS = {
   Business: { price: 24, seats: 25, drafts: 1000, blurb: '$24 per member per month, 25 seats, 1,000 agent drafts' },
 }
 const money = n => '$' + n.toFixed(2)
+export const NO_CARD = 'No card on file'
+const NOW = { year: 27, month: 1 }
+
+function switchPlan(pick) {
+  setIn('billing', { plan: pick, renews: pick === 'Free' ? '' : 'Feb 1, 2027' })
+  logAudit(me().id, `Changed the plan to ${pick}`)
+  toast(`Switched to the ${pick} plan`)
+}
 
 function usePlan() {
   const b = useStore(s => s.settings.billing)
@@ -24,26 +32,38 @@ function ChangePlan({ close }) {
   const people = useStore(s => s.people).length
   const [pick, setPick] = useState(b.plan)
   const tooSmall = PLANS[pick].seats < people
+  // A paid plan needs a card. Ask for one first, then switch once it is saved.
+  const needsCard = PLANS[pick].price > 0 && b.paymentMethod === NO_CARD
   const apply = () => {
     if (pick === b.plan || tooSmall) return
-    setIn('billing', { plan: pick, renews: pick === 'Free' ? '' : 'Feb 1, 2027' })
-    logAudit(me().id, `Changed the plan to ${pick}`)
-    toast(`Switched to the ${pick} plan`)
     close()
+    if (needsCard) openDialog(c => <PaymentDialog close={c} then={() => switchPlan(pick)} />)
+    else switchPlan(pick)
+  }
+  const names = Object.keys(PLANS)
+  const open = names.filter(n => PLANS[n].seats >= people)
+  // Arrow keys move the choice like a native radio group.
+  const onKey = e => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]
+    if (!step || !open.length) return
+    e.preventDefault()
+    const next = open[(open.indexOf(pick) + step + open.length) % open.length]
+    setPick(next)
+    e.currentTarget.querySelector(`[data-plan="${next}"]`)?.focus()
   }
   return (
     <Dialog onClose={close} width={520} title="Change plan" className="s-dlg"
       footer={<>
-        <Button kind="ghost" onClick={() => { close(); navigate('/settings/billing/plan') }} style={{ marginRight: 'auto' }}>Plan details</Button>
+        <Button kind="ghost" className="s-plan-details" onClick={() => { close(); navigate('/settings/billing/plan') }}>Plan details</Button>
         <Button kind="ghost" onClick={close}>Cancel</Button>
-        <Button kind="primary" disabled={pick === b.plan || tooSmall} onClick={apply}>Change plan</Button>
+        <Button kind="primary" disabled={pick === b.plan || tooSmall} onClick={apply}>{needsCard && pick !== b.plan ? 'Add card' : 'Change plan'}</Button>
       </>}>
-      <div className="dialog-body" style={{ paddingTop: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div className="dialog-body" role="radiogroup" aria-label="Plan" onKeyDown={onKey} style={{ paddingTop: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ marginBottom: 6 }}>Billing changes apply from the next invoice.</div>
         {Object.entries(PLANS).map(([name, p]) => {
           const blocked = p.seats < people
           return (
-            <button key={name} type="button" role="radio" aria-checked={pick === name} aria-disabled={blocked || undefined} className="s-plan" onClick={() => !blocked && setPick(name)}>
+            <button key={name} type="button" role="radio" data-plan={name} aria-checked={pick === name} aria-disabled={blocked || undefined} tabIndex={pick === name ? 0 : -1} className="s-plan" onClick={() => !blocked && setPick(name)}>
               <span className="s-radio" />
               <div><div className="a">{name}{b.plan === name ? ' (current)' : ''}</div><div className="b">{blocked ? `Remove ${people - p.seats} member${people - p.seats === 1 ? '' : 's'} to switch. ${p.blurb}.` : p.blurb}</div></div>
               <span className="p">{p.price ? `$${p.price}` : 'Free'}</span>
@@ -55,25 +75,28 @@ function ChangePlan({ close }) {
   )
 }
 
-function PaymentDialog({ close }) {
+function PaymentDialog({ close, then }) {
   const [num, setNum] = useState('')
   const [exp, setExp] = useState('')
   const [err, setErr] = useState('')
   const save = () => {
     const digits = num.replace(/\s+/g, '')
     if (!/^\d{13,19}$/.test(digits)) return setErr('Enter a valid card number')
-    if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(exp)) return setErr('Enter the expiry as MM/YY')
+    const [, mm, yy] = /^(0[1-9]|1[0-2])\/(\d{2})$/.exec(exp.trim()) || []
+    if (!mm) return setErr('Enter the expiry as MM/YY')
+    if (+yy < NOW.year || (+yy === NOW.year && +mm < NOW.month)) return setErr('This card has expired')
     const brand = digits[0] === '4' ? 'Visa' : digits[0] === '5' ? 'Mastercard' : 'Card'
     setIn('billing', { paymentMethod: `${brand} ending ${digits.slice(-4)}` })
     toast('Payment method updated')
     close()
+    then?.()
   }
   return (
     <Dialog onClose={close} width={460} title="Update payment method" className="s-dlg"
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={save}>Save card</Button></>}>
       <div className="dialog-body" style={{ paddingTop: 0 }}>
         <div className="fl">Card number</div>
-        <Input autoFocus inputMode="numeric" autoComplete="cc-number" placeholder="1234 5678 9012 3456" value={num} aria-label="Card number" onChange={e => { setNum(e.target.value); setErr('') }} />
+        <Input autoFocus inputMode="numeric" autoComplete="cc-number" placeholder="1234 5678 9012 3456" value={num} aria-label="Card number" onChange={e => { setNum(e.target.value); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } }} />
         <div className="fl">Expiry</div>
         <Input style={{ width: 120 }} autoComplete="cc-exp" placeholder="MM/YY" value={exp} aria-label="Expiry" maxLength={5} onChange={e => { setExp(e.target.value); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } }} />
         {err && <div className="s-err" style={{ padding: '8px 0 0' }}>{err}</div>}

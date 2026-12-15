@@ -32,6 +32,7 @@ export default {
     onClear: { description: 'Called after Clear.' },
     presets: { control: false, description: 'Quick dates: [{ label, date: today => Date }]. Defaults to Tomorrow, Next Monday, In 1 week, End of month.' },
     confirm: { control: 'boolean', description: 'Stage a calendar choice until Set date, Enter or double-click.' },
+    weekStart: { control: 'select', options: ['Monday', 'Sunday', 'Saturday'], description: 'First day of the calendar week and the Home key destination.' },
     today: { control: 'text', description: 'Optional reference day for a demo workspace. Defaults to the local day.' },
     minDate: { control: 'text', description: 'Days before this are disabled (Date or ISO day).' },
     inline: { control: 'boolean', description: 'true draws its own card; false leaves the frame to a surrounding Popover.' },
@@ -43,6 +44,19 @@ export default {
 }
 
 export const Playground = {}
+
+export const SundayFirst = {
+  args: { today: '2027-01-13', weekStart: 'Sunday' },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getAllByRole('columnheader')[0]).toHaveAccessibleName('sunday')
+    c.getByRole('button', { name: 'January 13, 2027' }).focus()
+    await userEvent.keyboard('{Home}')
+    await expect(c.getByRole('button', { name: 'January 10, 2027' })).toHaveFocus()
+    await userEvent.keyboard('{End}')
+    await expect(c.getByRole('button', { name: 'January 16, 2027' })).toHaveFocus()
+  },
+}
 
 export const InsidePopover = {
   render: args => <InPopover {...args} />,

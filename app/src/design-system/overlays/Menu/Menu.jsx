@@ -22,7 +22,7 @@ function titleOf(item) {
 // The search field or menu keeps DOM focus. Active descendants can move past disabled rows and headings.
 export function Menu({
   anchor, onClose, items = [], create, search = !!create, placeholder = 'Search…', align, side, width = 240, footer, className,
-  label, parent, onComplete = onClose, searchShortcut, emptyItem, inline = false,
+  label, parent, onComplete = onClose, searchShortcut, emptyItem, inline = false, autoHighlight = !inline,
 }) {
   const id = useId()
   const box = useRef(null)
@@ -54,7 +54,7 @@ export function Menu({
   }
   if (!list.length && query && emptyItem) list.push(emptyItem(q.trim()))
   const enabled = list.flatMap((it, i) => !it.separator && !it.header && !it.disabled ? [i] : [])
-  const highlightFirst = parent || (search && (!inline || !!query))
+  const highlightFirst = parent || (search && (autoHighlight || !!query))
   const active = enabled.includes(index) ? index : highlightFirst ? enabled[0] : undefined
   const activeId = active != null ? id + '-' + active : undefined
   const name = label || anchor?.getAttribute?.('aria-label') || anchor?.textContent?.trim() || 'Actions'

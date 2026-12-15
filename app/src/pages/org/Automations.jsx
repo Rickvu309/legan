@@ -1,8 +1,10 @@
+import { canAssign } from '../assist/access.js'
 import { useMemo, useState } from 'react'
 import { DataTable, Field, Select, Input, Textarea, Button, IconButton, Icon, Avatar, Collection, Checkbox, StatusIcon, PrefixInput, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid, getState } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
+import { automationSources, sourcesLabel, sample, runAutomation, runStatus } from './automationModel.js'
 import { OrgEmpty, Who, useMe, nowLabel, firstName, useAutoFocus } from './common.jsx'
 
 const FREQ = {
@@ -17,12 +19,12 @@ const FREQ = {
 }
 
 const TEMPLATES = {
-  followups: { name: 'Draft customer follow-ups', icon: 'orgChat', tone: 'var(--accent)', desc: 'Creates a customer-friendly resolution update using linked context when available.', freq: 'Issue updated', flow: [['issues', 'Issue updated'], ['mail', 'Draft customer reply']], team: 'cl', sources: 'Client issues and linked documents', instructions: 'When an issue is resolved, draft a short, customer-friendly update that explains what changed and what happens next.' },
-  triage: { name: 'Triage agent', icon: 'agent', tone: 'var(--pending)', desc: 'Reviews incoming issues, adds context, and routes each one to the right owner.', freq: 'Issue created', flow: [['orgBolt', 'Triage'], ['user', 'Assign owner']], team: 'ops', sources: 'New issues and team descriptions', instructions: 'Read each new issue, add the missing context, and suggest the team member who should own it.' },
-  security: { name: 'Security alerts', icon: 'shield', tone: 'var(--error)', desc: 'Alerts a channel and sets a due date whenever a security issue is reported.', freq: 'Issue updated', flow: [['issues', 'Issue updated'], ['send', 'Alert channel']], team: 'ops', sources: 'Issues labeled security', instructions: 'When an issue is labeled security, draft an alert for the team channel and propose a due date.' },
-  weekly: { name: 'Weekly team digest', icon: 'calendar', desc: 'Summarizes the week’s issues for a team lead.', freq: 'Weekly', flow: ['Every Monday', 'Draft for the lead'], team: 'mkt', sources: 'Team issues and project updates', instructions: 'Summarize the last seven days of issues for the team. Link completed work, call out blockers and name the owner of each next step.' },
-  invoice: { name: 'Overdue invoice reminder', icon: 'mail', desc: 'Drafts a polite reminder when an invoice is overdue.', freq: 'Invoice overdue', flow: ['Invoice overdue', 'Draft for the owner'], team: 'fin', sources: 'Invoice issues and the invoice reminder guide', instructions: 'Draft a polite reminder for the client contact. Mention the invoice number and amount, and keep it to three sentences.' },
-  meeting: { name: 'Meeting follow-up', icon: 'orgChat', desc: 'Turns meeting notes into a summary with next steps.', freq: 'Calendar event ends', flow: ['Meeting ends', 'Draft for the host'], team: 'cl', sources: 'Meeting notes and client issues', instructions: 'Turn the meeting notes into a summary with next steps. Name the owner of each step.' },
+  followups: { name: 'Draft customer follow-ups', icon: 'orgChat', tone: 'var(--accent)', desc: 'Creates a customer-friendly resolution update using linked context when available.', freq: 'Issue updated', flow: [['issues', 'Issue updated'], ['mail', 'Draft customer reply']], team: 'cl', sources: ['issues'], instructions: 'When an issue is resolved, draft a short, customer-friendly update that explains what changed and what happens next.' },
+  triage: { name: 'Triage agent', icon: 'agent', tone: 'var(--pending)', desc: 'Reviews incoming issues, adds context, and routes each one to the right owner.', freq: 'Issue created', flow: [['orgBolt', 'Triage'], ['user', 'Assign owner']], team: 'ops', sources: ['issues'], instructions: 'Read each new issue, add the missing context, and suggest the team member who should own it.' },
+  security: { name: 'Security alerts', icon: 'shield', tone: 'var(--error)', desc: 'Alerts a channel and sets a due date whenever a security issue is reported.', freq: 'Issue updated', flow: [['issues', 'Issue updated'], ['send', 'Alert channel']], team: 'ops', sources: ['label:security'], instructions: 'When an issue is labeled security, draft an alert for the team channel and propose a due date.' },
+  weekly: { name: 'Weekly team digest', icon: 'calendar', desc: 'Summarizes the week’s issues for a team lead.', freq: 'Weekly', flow: ['Every Monday', 'Draft for the lead'], team: 'mkt', sources: ['issues', 'updates'], instructions: 'Summarize the last seven days of issues for the team. Link completed work, call out blockers and name the owner of each next step.' },
+  invoice: { name: 'Overdue invoice reminder', icon: 'mail', desc: 'Drafts a polite reminder when an invoice is overdue.', freq: 'Invoice overdue', flow: ['Invoice overdue', 'Draft for the owner'], team: 'fin', sources: ['label:invoice', 'doc:tpl-invoice'], instructions: 'Draft a polite reminder for the client contact. Mention the invoice number and amount, and keep it to three sentences.' },
+  meeting: { name: 'Meeting follow-up', icon: 'orgChat', desc: 'Turns meeting notes into a summary with next steps.', freq: 'Calendar event ends', flow: ['Meeting ends', 'Draft for the host'], team: 'cl', sources: ['issues', 'doc:kickoff-notes'], instructions: 'Turn the meeting notes into a summary with next steps. Name the owner of each step.' },
 }
 
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'automation'
@@ -33,11 +35,15 @@ function toggleAutomationPause(a, pause) {
 }
 
 function removeAutomation(a) {
-  const runs = (getRuns(a.id))
-  update(s => ({ automations: s.automations.filter(x => x.id !== a.id) }))
-  toast(`Deleted “${a.name}”`, { action: 'Undo', onAction: () => update(s => ({ automations: [a, ...s.automations], automationRuns: { ...s.automationRuns, [a.id]: runs } })) })
+  const { session, automations, automationRuns } = getState()
+  const { [a.id]: runs, ...remaining } = automationRuns
+  update({ automations: automations.filter(x => x.id !== a.id), automationRuns: remaining })
+  toast(`Deleted “${a.name}”`, { action: 'Undo', onAction: () => {
+    const s = getState()
+    if (s.session.workspace !== session.workspace || s.automations.some(x => x.id === a.id)) return
+    update({ automations: [a, ...s.automations], automationRuns: { ...s.automationRuns, [a.id]: runs || [] } })
+  } })
 }
-const getRuns = id => getState().automationRuns?.[id] || []
 
 /* ---------------- List ---------------- */
 
@@ -68,7 +74,7 @@ const automationColumns = [
 
 const FEATURED = ['followups', 'triage', 'security']
 
-export function Automations() {
+export function Automations({ canCreate }) {
   const automations = useStore(s => s.automations)
   const teams = useStore(s => s.teams)
   const me = useMe()
@@ -126,8 +132,9 @@ export function Automations() {
   )
 
   return (
-    <Collection title="Automations" tabs={tabs} value={tab} onChange={setTab} search={search} create={{ label: 'New automation', onClick: newAuto }} tools={tools}>
+    <Collection title="Automations" tabs={tabs} value={tab} onChange={setTab} search={search} create={canCreate ? { label: 'New automation', onClick: newAuto } : undefined} tools={tools}>
       <div className="oauto">
+        {canCreate && <>
         <div className="oauto-explore">
           <span className="h">Explore templates</span>
           <button ref={tpl.ref} className="oauto-all" onClick={tpl.toggle} aria-expanded={tpl.open}>All templates</button>
@@ -155,7 +162,8 @@ export function Automations() {
           })}
         </div>
 
-        {automations.length === 0 ? (
+        </>}
+        {automations.length === 0 && canCreate ? (
           <OrgEmpty icon="orgAuto" title="No automations yet" text="Start from a template above. Every run ends as a draft for review.">
             <Button kind="primary" onClick={newAuto}>New automation</Button>
             <Button onClick={() => actions.askLegan?.('Set up an automation for me')}>Ask Legan</Button>
@@ -168,7 +176,7 @@ export function Automations() {
               id: g.id, rows: g.items, label: g.label, glyph: g.icon && <Icon name={g.icon} />,
               open: group === 'none' || !closed[g.id],
               onToggle: () => setClosed(c => ({ ...c, [g.id]: !c[g.id] })),
-              onAdd: newAuto, addLabel: 'New automation…',
+              onAdd: canCreate ? () => navigate('/automation/new' + (group === 'team' ? '?team=' + g.id : '')) : undefined, addLabel: 'New automation…',
             }))} />
         )}
       </div>
@@ -183,7 +191,8 @@ function Pause({ a, close }) {
   const runs = useStore(s => s.automationRuns?.[a.id]) || []
   const people = useStore(s => s.people)
   const reviewer = people.find(p => p.id === a.reviewer)
-  const pending = runs.find(r => r.result === 'review')
+  const reviews = useStore(s => s.reviews)
+  const pending = runs.find(r => runStatus(r, reviews) === 'Needs review')
   const nextDate = /^[A-Z][a-z]{2} \d+/.exec(a.nextRun || '')?.[0]
   const confirm = () => { close(); toggleAutomationPause(a, true) }
   return (
@@ -211,23 +220,24 @@ export const openPause = a => openDialog(c => <Pause a={a} close={c} />)
 /* ---------------- Detail ---------------- */
 
 function HeaderActions({ a }) {
+  const canRun = useStore(s => canAssign(s, a.team))
   const menu = usePopover()
   const fav = () => update(s => ({ automations: s.automations.map(x => x.id === a.id ? { ...x, favorite: !x.favorite } : x) }))
   const runNow = () => {
-    const issues = getState().issues
-    const items = Math.max(1, Math.min(6, issues.filter(i => i.status !== 'done').length))
-    update(s => ({
-      automationRuns: { ...s.automationRuns, [a.id]: [{ id: uid('run'), date: 'Jan 13', time: nowLabel(), items, result: 'review' }, ...(s.automationRuns[a.id] || [])] },
-      automations: s.automations.map(x => x.id === a.id ? { ...x, runs: x.runs + 1, lastRun: 'Jan 13' } : x),
-    }))
-    toast('Run finished. A draft is waiting for review.')
+    const id = uid('AUTO')
+    const result = runAutomation(getState(), a, { id, date: 'Today', time: nowLabel() })
+    update(result)
+    const run = result.automationRuns[a.id][0]
+    if (run.reviewId) {
+      toast('Draft ready for review', { action: 'View draft', onAction: () => navigate('/review/' + id) })
+    } else toast(run.items ? 'Choose a reviewer before running again' : 'No sources matched this run')
   }
   return (
     <>
       <IconButton icon="star" label={a.favorite ? 'Remove from favorites' : 'Add to favorites'} pressed={a.favorite} className="oicon-btn-star" onClick={fav} />
       <IconButton ref={menu.ref} icon="more" label="More" pressed={menu.open} onClick={menu.toggle} />
       {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[
-        { id: 'run', label: 'Run now', icon: 'arrowRight', disabled: a.paused, onSelect: runNow },
+        { id: 'run', label: 'Run now', icon: 'arrowRight', disabled: a.paused || !canRun, onSelect: runNow },
         { id: 'edit', label: 'Edit automation', icon: 'edit', onSelect: () => navigate('/automation/new?from=' + a.id) },
         { id: 'pause', label: a.paused ? 'Resume' : 'Pause', icon: 'clock', onSelect: () => a.paused ? toggleAutomationPause(a, false) : openPause(a) },
         { separator: true },
@@ -239,6 +249,7 @@ function HeaderActions({ a }) {
 
 export function AutomationPage({ params }) {
   const a = useStore(s => s.automations.find(x => x.id === params.id))
+  const reviews = useStore(s => s.reviews)
   const runs = useStore(s => s.automationRuns[params.id]) || []
   const people = useStore(s => s.people)
   if (!a) {
@@ -269,14 +280,18 @@ export function AutomationPage({ params }) {
         <div style={{ marginTop: 23 }}>
           <div className="orun-head"><span>Started</span><span>Sources</span><span>Result</span><span>Output</span></div>
           {runs.length === 0 && <div style={{ padding: '28px 15px', fontSize: 13, color: 'var(--muted)', borderBottom: '.5px solid var(--rule)' }}>No runs yet. The first run starts {a.nextRun}.</div>}
-          {runs.map(r => (
+          {runs.map(r => {
+            const status = runStatus(r, reviews)
+            const ready = status === 'Needs review'
+            return (
             <div key={r.id} className="orun">
               <span className="when"><Icon name="calendar" style={{ color: 'var(--body)' }} /><b>{r.date}</b><span>{r.time}</span></span>
               <span>{r.items} {r.items === 1 ? 'item' : 'items'}</span>
-              <span className="res"><StatusIcon status={r.result === 'review' ? 'in-review' : 'done'} />{r.result === 'review' ? 'Needs review' : 'Reviewed'}</span>
-              <span>{r.result === 'review' ? <Button size="md" onClick={() => navigate('/reviews')}>Open draft</Button> : 'Archived'}</span>
+              <span className="res"><StatusIcon status={ready ? 'in-review' : r.result === 'empty' ? 'canceled' : 'done'} />{status}</span>
+              <span>{ready || status === 'Sent' ? <Button size="md" onClick={() => navigate('/review/' + r.reviewId)}>{ready ? 'Open draft' : 'View receipt'}</Button> : r.result === 'reviewed' ? 'Archived' : 'No draft'}</span>
             </div>
-          ))}
+            )
+          })}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 44 }}>
           <span style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted)' }}>Next run {a.paused ? 'Paused' : a.nextRun}</span>
@@ -289,24 +304,18 @@ export function AutomationPage({ params }) {
 
 /* ---------------- Form + test ---------------- */
 
-function SourcesDialog({ value, close, onSave }) {
-  const projects = useStore(s => s.projects)
-  const documents = useStore(s => s.documents)
-  const options = useMemo(() => [
-    ...projects.map(p => `${p.name} issues and project updates`),
-    ...documents.map(d => d.title),
-  ], [projects, documents])
-  const [sel, setSel] = useState(() => options.filter(o => value.includes(o)))
-  const save = () => { onSave(sel.length ? sel.join(', ') : value); close() }
+function SourcesDialog({ options, value, close, onSave }) {
+  const [sel, setSel] = useState(() => value.filter(id => options.some(([key]) => key === id)))
+  const save = () => { onSave(sel); close() }
   const flip = o => setSel(xs => xs.includes(o) ? xs.filter(x => x !== o) : [...xs, o])
   return (
     <Dialog onClose={close} width={480} top={140} title="Edit sources"
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!sel.length} onClick={save}>Save sources</Button></>}>
       <div className="dialog-body" style={{ paddingTop: 8 }}>
         <p className="ohint" style={{ marginBottom: 10 }}>Legan reads only what you choose here.</p>
-        {options.map(o => (
-          <label key={o} className="oteamopt" style={{ height: 32 }}>
-            <Checkbox checked={sel.includes(o)} onChange={() => flip(o)} label={o} />{o}
+        {options.map(([id, label]) => (
+          <label key={id} className="oteamopt automation-source">
+            <Checkbox checked={sel.includes(id)} onChange={() => flip(id)} label={label} />{label}
           </label>
         ))}
       </div>
@@ -314,47 +323,25 @@ function SourcesDialog({ value, close, onSave }) {
   )
 }
 
-function useForm(query) {
-  const automations = useStore(s => s.automations)
-  const teams = useStore(s => s.teams)
-  const firstProject = useStore(s => s.projects[0])
-  const source = query.from ? automations.find(a => a.id === query.from) : null
-  const tpl = query.template ? TEMPLATES[query.template] : null
+function useForm(query, state) {
+  const { teams, session, automations } = state
+  const source = automations.find(a => a.id === query.from)
   const [form, setForm] = useState(() => {
-    if (source) return { name: source.name, team: source.team, frequency: source.frequency, sources: source.sources, reviewer: source.reviewer, instructions: source.instructions, favorite: source.favorite }
-    if (tpl) return { name: tpl.name, team: teams.some(t => t.id === tpl.team) ? tpl.team : (teams.find(t => t.joined) || teams[0])?.id, frequency: tpl.freq, sources: tpl.sources, reviewer: teams.find(t => t.id === tpl.team)?.lead || 'mv', instructions: tpl.instructions }
-    return { name: '', team: teams.find(t => t.joined)?.id || teams[0]?.id, frequency: 'Weekly', sources: firstProject ? `${firstProject.name} issues and project updates` : 'Team issues', reviewer: 'mv', instructions: '' }
+    if (source) return source
+    const tpl = TEMPLATES[query.template]
+    const team = teams.find(t => t.id === (tpl?.team || query.team)) ?? teams.find(t => t.joined) ?? teams[0]
+    return {
+      name: tpl?.name || '', team: team?.id, frequency: tpl?.freq || 'Weekly', sources: tpl?.sources || ['issues'],
+      reviewer: tpl && team?.lead || session.me, instructions: tpl?.instructions || '',
+    }
   })
   return { form, set: patch => setForm(f => ({ ...f, ...patch })), source }
 }
 
-function sample(form, state) {
-  const { projects, issues, people, teams } = state
-  const lower = form.sources.toLowerCase()
-  const project = projects.find(p => lower.includes(p.name.toLowerCase())) || projects.find(p => p.team === form.team)
-  const team = teams.find(t => t.id === form.team)
-  const pool = project ? issues.filter(i => i.project === project.id) : issues.filter(i => i.team === form.team)
-  const open = pool.filter(i => !['done', 'canceled'].includes(i.status)).sort((a, b) => (a.dueSort || 99) - (b.dueSort || 99))
-  const done = pool.filter(i => i.status === 'done')
-  const label = project?.name || team?.name || 'Your work'
-  const first = id => firstName(people.find(p => p.id === id)) || 'Someone'
-  const lines = []
-  lines.push(pool.length
-    ? `${done.length} of ${pool.length} ${label} issues are done.${open.some(i => i.status === 'in-review') ? ` ${open.filter(i => i.status === 'in-review').length} waiting for review.` : ''}`
-    : `There are no ${label} issues yet, so this sample has nothing to summarize.`)
-  const next = open.slice(0, 2).map(i => `${first(i.assignee)} will ${i.title.charAt(0).toLowerCase() + i.title.slice(1)}${i.due ? ' by ' + i.due : ''}.`)
-  if (next.length) lines.push('Next up, ' + next.join(' ').replace(/^(\w)/, c => c));
-  return {
-    sourcesLine: `${label}, ${pool.length} linked ${pool.length === 1 ? 'issue' : 'issues'}, ${project ? 1 : 0} project ${project ? 'update' : 'updates'}`,
-    to: `${team?.name || 'Team'}, ${team?.members.length || 0} ${team?.members.length === 1 ? 'member' : 'members'}`,
-    subject: `${label} this week`,
-    body: lines,
-  }
-}
-
 export function AutomationForm({ query }) {
   const state = useStore()
-  const { form, set, source } = useForm(query)
+  const { form, set, source } = useForm(query, state)
+  const options = automationSources(state, form.team)
   const [mode, setMode] = useState('form')
   const [errors, setErrors] = useState({})
   const [fav, setFav] = useState(!!form.favorite)
@@ -362,9 +349,10 @@ export function AutomationForm({ query }) {
   const reviewer = people.find(p => p.id === form.reviewer)
   const teamMenu = usePopover(), more = usePopover()
   const team = state.teams.find(t => t.id === form.team)
-  const result = useMemo(() => mode === 'test' ? sample(form, state) : null, [mode]) // eslint-disable-line
+  const result = mode === 'test' ? sample(form, state) : null
 
   const test = () => {
+    if (!reviewer) return toast('Choose a reviewer')
     const e = {}
     if (!form.name.trim()) e.name = 'Name your automation'
     if (!form.instructions.trim()) e.instructions = 'Tell Legan what to write'
@@ -376,8 +364,8 @@ export function AutomationForm({ query }) {
     const f = FREQ[form.frequency]
     const fields = { name: form.name.trim(), team: form.team, frequency: form.frequency, trigger: f.trigger, schedule: f.schedule, sources: form.sources, reviewer: form.reviewer, instructions: form.instructions.trim(), favorite: fav }
     if (source) {
-      update(s => ({ automations: s.automations.map(x => x.id === source.id ? { ...x, ...fields, rulesSince: 'Jan 13', nextRun: x.paused ? x.nextRun : f.next } : x) }))
-      toast('New rules are active')
+      update(s => ({ automations: s.automations.map(x => x.id === source.id ? { ...x, ...fields, rulesSince: 'Today', nextRun: f.next, description: fields.instructions } : x) }))
+      toast(source.paused ? 'Rules saved. Automation is paused.' : 'New rules are active')
       navigate('/automation/' + source.id)
     } else {
       const existing = new Set(state.automations.map(a => a.id))
@@ -406,7 +394,7 @@ export function AutomationForm({ query }) {
         <div className="ocol">
           <h1>Test automation</h1>
           <div className="sub">Only you can see this sample. No draft or notification was created.</div>
-          <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 22, height: 16 }}>{result.sourcesLine}</div>
+          <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 22, minHeight: 16 }}>{result.sourcesLine}</div>
           <div className="ocard" style={{ marginTop: 31, padding: '24px 24px 24px' }}>
             <div className="otest-meta">
               <span className="k">Reviewer</span><span>{reviewer?.name}</span>
@@ -420,7 +408,7 @@ export function AutomationForm({ query }) {
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 24 }}>
             <span style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted)' }}>Next run {FREQ[form.frequency].long}</span>
-            <span style={{ display: 'flex', gap: 8 }}>
+            <span style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <Button onClick={() => setMode('form')}>Edit</Button>
               <Button kind="primary" onClick={save}>{source ? 'Switch to new rules' : 'Create automation'}</Button>
             </span>
@@ -441,7 +429,9 @@ export function AutomationForm({ query }) {
             <>
               <button type="button" ref={teamMenu.ref} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} onClick={teamMenu.toggle}>{team?.name}<Icon name="selectCaret" size={8} /></button>
               {' '}Legan saves a draft for approval before sending.
-              {teamMenu.open && <Menu anchor={teamMenu.anchor} onClose={teamMenu.close} items={state.teams.map(t => ({ id: t.id, label: t.name, checked: t.id === form.team, onSelect: () => set({ team: t.id }) }))} />}
+              {teamMenu.open && <Menu anchor={teamMenu.anchor} onClose={teamMenu.close} items={state.teams.map(t => ({ id: t.id, label: t.name, checked: t.id === form.team, onSelect: () => {
+                if (t.id !== form.team) set({ team: t.id, sources: ['issues'], reviewer: t.lead || state.session.me })
+              } }))} />}
             </>
           )}
         </div>
@@ -458,8 +448,8 @@ export function AutomationForm({ query }) {
               style={{ width: 144 }} onChange={frequency => set({ frequency })} />
           </div>
           <div>
-            <span><div className="t">Sources</div><div className="d">{form.sources}</div></span>
-            <Button onClick={() => openDialog(c => <SourcesDialog value={form.sources} close={c} onSave={v => set({ sources: v })} />)} style={{ width: 144, height: 28 }}>Edit sources</Button>
+            <span><div className="t">Sources</div><div className="d">{sourcesLabel(form.sources, options)}</div></span>
+            <Button onClick={() => openDialog(c => <SourcesDialog options={options} value={form.sources} close={c} onSave={v => set({ sources: v })} />)} style={{ width: 144, height: 28 }}>Edit sources</Button>
           </div>
           <div>
             <span><div className="t">Reviewer</div><div className="d">Only {firstName(reviewer)} can send the digest.</div></span>

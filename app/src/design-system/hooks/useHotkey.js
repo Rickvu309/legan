@@ -25,13 +25,14 @@ if (typeof window !== 'undefined') window.addEventListener('keydown', e => {
   const modal = hasOpenLayer()
   const k = norm(e)
   const seq = pending && Date.now() - pendingAt < 1200 ? pending + ' ' + k : null
-  const list = [...handlers].reverse()
-  for (const h of list) {
-    if (typing && !h.allowInInput) continue
-    if (modal && !h.inOverlay && !h.global) continue
-    if (h.keys.includes(seq) || h.keys.includes(k)) {
-      e.preventDefault(); pending = null; h.run(e); return
-    }
+  // A complete sequence (G then S) wins over a page's single-key binding (S).
+  const list = [...handlers].reverse().filter(h => (!typing || h.allowInInput) && (!modal || h.inOverlay || h.global))
+  const hit = (seq && list.find(h => h.keys.includes(seq))) || list.find(h => h.keys.includes(k))
+  if (hit) {
+    e.preventDefault()
+    pending = null
+    hit.run(e)
+    return
   }
   if (!modal && !typing && /^[a-z]$/.test(k)) { pending = k; pendingAt = Date.now() } else pending = null
 })

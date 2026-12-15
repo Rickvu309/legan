@@ -35,7 +35,7 @@ function Header({ r, as }) {
   const history = usePopover(), more = usePopover()
   const offline = useStore(s => s.reviewsOffline)
   const people = useStore(s => s.people)
-  const me = 'mv'
+  const me = useStore(s => s.session.me)
   const others = [...new Set([...(r.reviewers || []).filter(p => p.requested).map(p => p.person), r.creator, r.owner])].filter(p => p !== as && people.some(x => x.id === p))
   const editable = r.creator === as && r.kind === 'email' && ['draft', 'waiting', 'audience-approved', 'changes-requested', 'recovered'].includes(r.status) && !r.local && !r.conflict
   const gmailSim = r.kind === 'email' && r.audience && ['draft', 'waiting', 'audience-approved'].includes(r.status) && r.creator === as
@@ -84,8 +84,6 @@ export function ReviewPage({ params, query }) {
   const r = M.useReview(params.id)
   const as = M.useAs()
   const tab = useTab(params.id)
-  const gmailUp = useStore(s => s.connections?.find(c => c.id === 'gmail')?.status === 'connected')
-  useEffect(() => { if (r?.status === 'failed' && gmailUp) M.reconnectGmail(r.id) }, [r?.status, gmailUp]) // eslint-disable-line
   if (!r) {
     return (
       <>

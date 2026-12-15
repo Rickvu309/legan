@@ -1,3 +1,5 @@
+import { useMemo } from 'react'
+import { projectsWithProgress } from './projectProgress.js'
 import { HEALTH_STATES, HealthBadge, PRIORITIES, DatePopover, Icon, IconButton, Avatar, Menu, Popover, Dialog, usePopover } from '../../design-system'
 import { pageLink } from '../pageLink.js'
 import { useStore } from '../../lib/store.js'
@@ -68,7 +70,13 @@ export function Ring({ pct }) {
   )
 }
 
-export const pctOf = c => { const t = c ? c.done + c.active + c.todo : 0; return t ? Math.round(c.done / t * 100) : 0 }
+export { pctOf } from './projectProgress.js'
+
+export function useProjects() {
+  const projects = useStore(s => s.projects)
+  const issues = useStore(s => s.issues)
+  return useMemo(() => projectsWithProgress(projects, issues), [projects, issues])
+}
 
 // Day of the story year for "Jan 15" (Dec 1, 2026 is day 1), for spacing dates on a chart.
 const MONTH_DAYS = [31, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30]
@@ -186,6 +194,7 @@ export function PickButton({ items, children, className = '', width = 200, searc
 }
 
 export function DateButton({ value, onChange, children, className = '', label }) {
+  const weekStart = useStore(s => s.settings.preferences.weekStart)
   const p = usePopover()
   return (
     <>
@@ -193,7 +202,7 @@ export function DateButton({ value, onChange, children, className = '', label })
         aria-haspopup="dialog" aria-expanded={p.open} onClick={p.toggle}>
         {label && <span className="sr-only">{label} </span>}{children}
       </button>
-      {p.open && <DatePopover anchor={p.anchor} label={label} onClose={p.close}
+      {p.open && <DatePopover weekStart={weekStart} anchor={p.anchor} label={label} onClose={p.close}
         value={toIso(value)} today={toIso(TODAY_SHORT)} minDate="2026-12-01"
         onChange={date => onChange(date ? MON[date.getMonth()] + ' ' + date.getDate() : '')} />}
     </>

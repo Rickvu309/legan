@@ -1,53 +1,58 @@
 import { useMemo, useState } from 'react'
-import { Input, Avatar, Button, Checkbox, EmptyState, HealthBadge, Icon, IconButton, Tabs, Menu, openDialog, toast, usePopover, Panel } from '../../design-system'
+import { Input, Avatar, Button, EmptyState, Icon, IconButton, Tabs, Menu, openDialog, toast, usePopover, Panel } from '../../design-system'
 import { navigate } from '../../lib/router.js'
-import { getState, startFresh, update, useStore } from '../../lib/store.js'
+import { useNavigationLabel } from '../../lib/presentation.js'
+import { changeWorkspace, update, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import { MetaGap, Health, WsDialog, dv, firstName, projectOrTeam } from './common.jsx'
+import { documentRole } from './documents/documentState.js'
+import { DocumentPinPicker } from './documents/DocumentPins.jsx'
 import { openNewProject } from './Projects.jsx'
 import { openNewInitiative } from './Initiatives.jsx'
 
 /* ---------- workspace switching ---------- */
 
-const stash = {}
-
 export function switchWorkspace(targetId) {
-  const s = getState()
-  const cur = s.session.workspace
-  if (cur === targetId) return
-  const { session, workspaces, ...rest } = s
-  stash[cur] = rest
-  const target = workspaces.find(w => w.id === targetId)
-  if (stash[targetId]) update({ ...stash[targetId], session: { ...session, workspace: targetId } })
-  else {
-    const me = s.people.find(p => p.id === session.me)
-    startFresh({ name: me?.name, workspace: target.name, email: me?.email })
-    update(st => ({ people: [me], workspace: { ...st.workspace, id: targetId, name: target.name, initials: target.initials, slug: targetId }, session: { ...st.session, workspace: targetId } }))
-  }
-  toast(`Switched to ${target.name}`)
+  const target = changeWorkspace(targetId)
+  if (!target) return
+  requestAnimationFrame(() => toast(`Switched to ${target.name}`))
   navigate('/workspace')
 }
 
 function SwitchDialog({ close }) {
   const workspaces = useStore(s => s.workspaces)
   const cur = useStore(s => s.session.workspace)
+  const workspace = useStore(s => s.workspace)
+  const snapshots = useStore(s => s.workspaceSnapshots)
   const people = useStore(s => s.people)
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(cur)
   const note = w => {
-    if (w.id === cur) return w.id === 'personal' ? <>Current workspace<MetaGap />Only you</> : <>Current workspace<MetaGap />Admin<MetaGap />{people.length} {people.length === 1 ? 'person' : 'people'}</>
-    return w.id === 'minhcorp' ? <>Admin<MetaGap />{stash.minhcorp?.people.length ?? 4} people</> : 'Only you'
+    const count = w.id === cur ? people.length : snapshots[w.id]?.people.length ?? 1
+    return <>{w.id === cur && <>Current workspace<MetaGap /></>}{count === 1 ? 'Only you' : count + ' people'}</>
   }
-  const list = workspaces.filter(w => w.name.toLowerCase().includes(q.toLowerCase()))
+  const list = workspaces.map(w => w.id === cur ? workspace : w).filter(w => w.name.toLowerCase().includes(q.trim().toLowerCase()))
+  const selected = list.some(w => w.id === sel) ? sel : list[0]?.id
+  const canOpen = !!selected && selected !== cur
   const open = id => { close(); switchWorkspace(id) }
   return (
     <WsDialog title="Switch workspace" onClose={close} width={500} top={240}>
-      <div className="ws-sw" onKeyDown={e => { if (e.key === 'Enter' && sel !== cur) { e.preventDefault(); open(sel) } }}>
+      <div className="ws-sw" onKeyDown={e => {
+        if (e.key === 'Enter' && canOpen) {
+          e.preventDefault()
+          open(selected)
+        } else if (list.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+          e.preventDefault()
+          const index = list.findIndex(w => w.id === selected)
+          const step = e.key === 'ArrowDown' ? 1 : -1
+          setSel(list[(index + step + list.length) % list.length].id)
+        }
+      }}>
         <label className="ws-sw-search"><Icon name="search16" /><Input bare autoFocus placeholder="Find a workspace" value={q} onChange={e => setQ(e.target.value)} aria-label="Find a workspace" /></label>
-        <div className="ws-sw-list" role="listbox">
+        <div className="ws-sw-list" role="listbox" aria-label="Workspaces">
           {list.map(w => (
-            <button key={w.id} role="option" aria-selected={sel === w.id} className={'ws-sw-row' + (sel === w.id ? ' selected' : '')} onClick={() => setSel(w.id)} onDoubleClick={() => w.id !== cur && open(w.id)}>
+            <button key={w.id} role="option" aria-selected={selected === w.id} className={'ws-sw-row' + (selected === w.id ? ' selected' : '')} onFocus={() => setSel(w.id)} onClick={() => setSel(w.id)} onDoubleClick={() => w.id !== cur && open(w.id)}>
               <span className="ws-sw-av">{w.initials}</span>
               <span className="wx-t"><b>{w.name}</b><small>{note(w)}</small></span>
               {w.id === cur && <Icon name="checkSel" />}
@@ -58,7 +63,7 @@ function SwitchDialog({ close }) {
       </div>
       <div className="ws-dfoot wx-tall">
         <Button kind="ghost" onClick={close}>Cancel</Button>
-        <Button kind={sel !== cur ? 'primary' : 'secondary'} className={sel === cur ? 'ws-btn-off' : ''} disabled={sel === cur} onClick={() => open(sel)}>Open workspace</Button>
+        <Button kind={canOpen ? 'primary' : 'secondary'} disabled={!canOpen} onClick={() => open(selected)}>Open workspace</Button>
       </div>
     </WsDialog>
   )
@@ -66,6 +71,7 @@ function SwitchDialog({ close }) {
 export const openSwitchWorkspace = () => openDialog(close => <SwitchDialog close={close} />)
 
 function WorkspaceMenu({ popover }) {
+  const label = useNavigationLabel()
   const ws = useStore(s => s.workspace)
   const me = useStore(s => s.people.find(p => p.id === s.session.me))
   const keys = t => <span className="ws-keys">{t}</span>
@@ -86,33 +92,9 @@ function WorkspaceMenu({ popover }) {
     { id: 'switch', label: 'Switch workspace', trail: keys('O then W'), onSelect: openSwitchWorkspace },
     { id: 'out', label: 'Log out', onSelect: logOut },
   ]
-  return <Menu anchor={popover.anchor} onClose={popover.close} items={items} width={248} className="ws-menu" />
+  return <Menu anchor={popover.anchor} onClose={popover.close} items={items.map(item => item.label ? { ...item, label: label(item.label) } : item)} width={248} className="ws-menu" />
 }
 export const workspaceMenu = popover => <WorkspaceMenu popover={popover} />
-
-/* ---------- edit pins ---------- */
-
-// Workspace home pins live in `pins`; Documents pins are the `pinned` flag on each document.
-export function PinsDialog({ close, title = 'Edit pins', isPinned, toggle }) {
-  const documents = useStore(s => s.documents).filter(d => !d.unlisted)
-  const pins = useStore(s => s.pins)
-  isPinned ||= d => pins.includes(d.id)
-  toggle ||= d => update(s => ({ pins: s.pins.includes(d.id) ? s.pins.filter(x => x !== d.id) : [...s.pins, d.id] }))
-  return (
-    <WsDialog title={title} onClose={close} width={480} top={180}>
-      <div className="ws-pins-list">
-        {documents.map(d => (
-          <label key={d.id} className="ws-pins-row">
-            <Checkbox checked={isPinned(d)} onChange={() => toggle(d)} label={d.title} />
-            <Icon name="docRow" /><span>{d.title}</span>
-          </label>
-        ))}
-        {!documents.length && <div className="ws-nomatch">No documents to pin yet.</div>}
-      </div>
-      <div className="ws-dfoot"><Button kind="primary" onClick={close}>Done</Button></div>
-    </WsDialog>
-  )
-}
 
 /* ---------- home ---------- */
 
@@ -133,7 +115,7 @@ export function PinCard({ doc }) {
   )
 }
 
-export function WorkspaceHome() {
+export function WorkspaceHome({ query }) {
   const ws = useStore(s => s.workspace)
   const people = useStore(s => s.people)
   const teams = useStore(s => s.teams)
@@ -141,7 +123,11 @@ export function WorkspaceHome() {
   const documents = useStore(s => s.documents)
   const updates = useStore(s => s.updates)
   const pins = useStore(s => s.pins)
-  const [tab, setTab] = useState('overview')
+  const tab = query.tab === 'documents' ? 'documents' : 'overview'
+  const setTab = next => navigate(next === 'overview' ? '/workspace' : '/workspace?tab=documents')
+  const editPins = usePopover()
+  const me = useStore(s => s.session.me)
+  const shared = documents.filter(d => d.visibility === 'Workspace' && !d.draft && documentRole(d, me))
   const add = usePopover()
   const wsMore = usePopover()
 
@@ -161,7 +147,7 @@ export function WorkspaceHome() {
   const empty = documents.length === 0
   const description = ws.description || ''
   const addItems = [
-    { id: 'doc', label: 'New document', icon: 'docRow', onSelect: () => navigate('/document/new') },
+    { id: 'doc', label: 'New document', icon: 'docRow', onSelect: () => navigate('/document/new?scope=workspace') },
     { id: 'project', label: 'New project', icon: 'project', onSelect: () => openNewProject() },
     { id: 'init', label: 'New initiative', icon: 'initiatives', onSelect: () => openNewInitiative() },
     { id: 'issue', label: 'New issue', icon: 'issues', onSelect: () => actions.newIssue?.() },
@@ -197,12 +183,12 @@ export function WorkspaceHome() {
         <div className="ws-home">
           <h2 className="ws-h2">Documents</h2>
           <div className="ws-wsdocs">
-            {documents.map(d => (
+            {shared.map(d => (
               <a key={d.id} className="ws-wsdoc" href={'#/document/' + d.id}>
                 <Icon name="docRow" /><b>{d.title}</b><span>{projectOrTeam(d, projects, teams)}</span><span>Updated {d.updated}</span>
               </a>
             ))}
-            {!documents.length && <div className="ws-nomatch">No documents yet.</div>}
+            {!shared.length && <div className="ws-nomatch">Documents shared with everyone in {ws.name} appear here.</div>}
           </div>
         </div>
       ) : (
@@ -218,12 +204,16 @@ export function WorkspaceHome() {
             <div className="ws-import">
               <EmptyState icon="documents" title="Import your existing documents" text="Legan brings over documents from the tools you already use.">
                 <Button kind="primary" onClick={() => (actions.askLegan ? actions.askLegan('Import my existing documents') : navigate('/settings/import'))}>Import with Legan</Button>
-                <Button kind="secondary" onClick={() => navigate('/document/new')}>Create document</Button>
+                <Button kind="secondary" onClick={() => navigate('/document/new?scope=workspace')}>Create document</Button>
               </EmptyState>
             </div>
           ) : (
             <>
-              <div className="ws-sechead"><h2 className="ws-h2">Pinned</h2><button onClick={() => openDialog(close => <PinsDialog close={close} />)}>Edit pins</button></div>
+              <div className="ws-sechead">
+                <h2 className="ws-h2">Pinned</h2>
+                <button ref={editPins.ref} type="button" aria-haspopup="menu" aria-expanded={editPins.open} onClick={editPins.toggle}>Edit pins</button>
+                {editPins.open && <DocumentPinPicker home anchor={editPins.anchor} onClose={editPins.close} />}
+              </div>
               <div className="ws-pins">
                 {pinned.map(d => <PinCard key={d.id} doc={d} />)}
                 {!pinned.length && <div className="ws-nomatch wx-wide">Nothing pinned. Choose Edit pins to add documents.</div>}
@@ -232,7 +222,7 @@ export function WorkspaceHome() {
               <div className="ws-feed">
                 {feed.map(({ u, p }) => (
                   <a key={u.id} className="ws-feed-row" href={'#/project/' + p.id}>
-                    <b>{p.name}</b><span className="wx-h"><HealthBadge state={u.health} /></span>
+                    <b>{p.name}</b><span className="wx-h"><Health value={u.health} /></span>
                     <span className="wx-a"><Avatar id={u.who} size={18} />{people.find(x => x.id === u.who)?.name}</span><span className="wx-d">{u.date}</span>
                     <span className="wx-s">{u.summary}</span>
                   </a>

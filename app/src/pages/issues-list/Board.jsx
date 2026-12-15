@@ -44,7 +44,7 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
         selected={selected}
         dragging={dragging}
         className={focused ? 'il-focused' : ''}
-        onClick={() => onOpen(issue.id)} />
+        onClick={e => onOpen(issue.id, e)} />
     </div>
   )
 }

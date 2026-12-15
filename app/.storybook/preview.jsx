@@ -69,7 +69,9 @@ export default {
       const theme = ctx.globals.theme || 'light'
       return (
         <DesignSystemProvider people={demo.people} agent={demo.agent} labels={demo.labels} theme={theme}>
-          <OverlayHost><Story /></OverlayHost>
+          {ctx.title.startsWith('Pages/') || ctx.title.startsWith('Checks/')
+            ? <Story />
+            : <OverlayHost><Story /></OverlayHost>}
         </DesignSystemProvider>
       )
     },

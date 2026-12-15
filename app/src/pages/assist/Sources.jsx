@@ -1,10 +1,12 @@
 import { IconButton, Menu, ResourceLink, usePopover } from '../../design-system'
+import { agentDocument, agentIssue } from './access.js'
 import { useStore } from '../../lib/store.js'
 
 // The picker and every composer use the same document and issue ids.
 export function useSources(ids, onChange) {
-  const docs = useStore(s => s.documents)
-  const issues = useStore(s => s.issues)
+  const state = useStore()
+  const docs = state.documents.filter(d => agentDocument(state, d))
+  const issues = state.issues.filter(i => agentIssue(state, i))
   const menu = usePopover()
   const toggle = id => onChange(ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id])
   const item = (id, label, icon) => ({

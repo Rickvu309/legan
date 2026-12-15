@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useRoute, match, navigate } from './lib/router.js'
+import { useDisplayPeople } from './lib/presentation.js'
 import { useStore } from './lib/store.js'
 import { DesignSystemProvider, OverlayHost, EmptyState, Button, Panel } from './design-system'
 import { WorkspaceFrame, HomeSidebar } from './shell/Shell.jsx'
@@ -33,9 +34,12 @@ function NotFound() {
   )
 }
 
+const HOME = { Home: '/issues', Inbox: '/inbox', Work: '/workbench', Reviews: '/reviews' }
+
 export function App() {
-  const signedIn = useStore(s => s.session.signedIn)
-  const people = useStore(s => s.people)
+  const { signedIn, workspace } = useStore(s => s.session)
+  const home = useStore(s => HOME[s.settings.preferences.home] || '/issues')
+  const people = useDisplayPeople()
   const agent = useStore(s => s.agent)
   const labels = useStore(s => s.labels)
   const themePref = useStore(s => s.settings?.preferences?.theme)
@@ -47,17 +51,18 @@ export function App() {
   useEffect(() => {
     if (isSystem) return
     if (!signedIn && !isAuth) navigate('/login', { replace: true })
-    if (signedIn && (isAuth || path === '/')) navigate('/issues', { replace: true })
-  }, [signedIn, isAuth, isSystem, path])
+    if (signedIn && (isAuth || path === '/')) navigate(home, { replace: true })
+  }, [signedIn, isAuth, isSystem, path, home])
 
   const wrap = node => (
     <DesignSystemProvider people={people} agent={agent} labels={labels} theme={theme}>
-      <OverlayHost>{node}</OverlayHost>
+      <OverlayHost key={signedIn ? workspace : 'signed-out'}>{node}</OverlayHost>
     </DesignSystemProvider>
   )
 
   if (isSystem) return wrap(<Styleguide />)
-  if (!signedIn || isAuth) return wrap(<Auth />)
+  if (!signedIn) return wrap(<Auth />)
+  if (isAuth || path === '/') return wrap(null)
 
   const hit = resolve(path)
   const Component = hit?.route.Component || actions.NotFound || NotFound

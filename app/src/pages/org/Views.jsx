@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
 import { pageLink } from '../pageLink.js'
-import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Kbd, EmptyState, Menu, Field, Input, FormDialog, Select, Tabs, Inline, Chip, Text, openDialog, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system'
+import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Menu, Field, Input, FormDialog, Select, Tabs, Inline, Chip, Text, openDialog, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid } from '../../lib/store.js'
-import { actions } from '../../shell/actions.js'
+import { IssuesPage } from '../issues-list/IssuesPage.jsx'
+import { useReviewIndex, filterLabel } from '../issues-list/model.js'
+import { viewChoices, matchingRows } from './viewRules.js'
 import { OrgEmpty, Who, useMe } from './common.jsx'
 
 const DAY = { Jan: 0, Feb: 31, Mar: 59, Apr: 90, May: 120, Jun: 151, Jul: 181, Aug: 212, Sep: 243, Oct: 273, Nov: 304, Dec: 334 }
@@ -16,39 +18,23 @@ function dayOf(s) {
 
 const viewsPath = kind => kind === 'projects' ? '/views?tab=projects' : '/views'
 
-function normalize(v, src) {
-  const raw = Array.isArray(v.filters) ? v.filters : v.filters ? Object.values(v.filters) : []
-  return {
-    id: v.id, src, raw: v,
-    kind: v.kind || v.type || 'issues',
-    name: v.name || v.title || 'Untitled view',
-    filters: raw.map(f => typeof f === 'string' ? f : f?.label || [f?.field, f?.op || 'is', f?.value].filter(Boolean).join(' ')),
-    owner: v.owner || 'mv',
-    shared: v.shared || 'Only me',
-    updated: v.updated || 'Jan 13',
-    favorite: !!v.favorite,
-  }
-}
-
 export function useViews() {
   const saved = useStore(s => s.savedViews)
   const seeded = useStore(s => s.orgViews)
-  return useMemo(() => [...(saved || []).map(v => normalize(v, 'savedViews')), ...(seeded || []).map(v => normalize(v, 'orgViews'))], [saved, seeded])
-}
-
-const FILTER_CHOICES = ['Assignee is me', 'No assignee', 'Not done', 'Due before Jan 19', 'Due in January', 'Project is Q1 launch', 'Team is Marketing', 'Team is Finance', 'Team is Client work', 'Grouped by owner']
-
-function matcher(label, { me, teams, projects }) {
-  let m
-  if (label === 'Assignee is me') return i => i.assignee === me
-  if (label === 'No assignee') return i => !i.assignee
-  if (label === 'Not done') return i => !['done', 'canceled'].includes(i.status)
-  if (label === 'Due in January') return i => !!i.dueSort
-  if ((m = /^Due before Jan (\d+)$/.exec(label))) return i => i.dueSort && i.dueSort < Number(m[1])
-  if (label === 'Review state is Waiting on me') return i => i.status === 'in-review'
-  if ((m = /^Team is (.+)$/.exec(label))) { const t = teams.find(x => x.name === m[1]); return i => !t || i.team === t.id }
-  if ((m = /^Project is (.+)$/.exec(label))) { const p = projects.find(x => x.name === m[1]); return i => !p || i.project === p.id }
-  return null
+  const teams = useStore(s => s.teams)
+  const people = useStore(s => s.people)
+  const labels = useStore(s => s.labels)
+  const projects = useStore(s => s.projects)
+  return useMemo(() => {
+    const choices = new Map([...viewChoices('issues', teams, projects), ...viewChoices('projects', teams, projects)])
+    const normalize = (view, src) => ({
+      ...view, src, raw: view, favorite: !!view.favorite,
+      filters: view.spec
+        ? view.spec.map(filter => filterLabel(filter, { people, projects, labels }))
+        : view.rules.map(rule => choices.get(rule) ?? 'Unavailable filter'),
+    })
+    return [...saved.map(v => normalize(v, 'savedViews')), ...seeded.map(v => normalize(v, 'orgViews'))]
+  }, [saved, seeded, teams, projects, labels, people])
 }
 
 const toggleFav = v => {
@@ -92,6 +78,7 @@ const viewColumns = [
 function NewView({ close, kind }) {
   const me = useMe()
   const teams = useStore(s => s.teams)
+  const projects = useStore(s => s.projects)
   const [name, setName] = useState('')
   const [type, setType] = useState(kind)
   const [filters, setFilters] = useState([])
@@ -100,7 +87,7 @@ function NewView({ close, kind }) {
   const create = () => {
     if (!name.trim()) return
     const id = uid('view')
-    insert('savedViews', { id, kind: type, name: name.trim(), filters: type === 'issues' ? filters : [], owner: me.id, shared, updated: 'Jan 13', favorite: false }, true)
+    insert('savedViews', { id, kind: type, name: name.trim(), rules: filters, owner: me.id, shared, updated: 'Jan 13', favorite: false }, true)
     close()
     if (type !== kind) navigate(viewsPath(type))
     toast(`View “${name.trim()}” saved`, { action: 'Open', onAction: () => navigate('/view/' + id) })
@@ -112,19 +99,17 @@ function NewView({ close, kind }) {
       </Field>
       <div>
         <Text size="xs" tone="heading" className="olabel">Show</Text>
-        <Tabs label="Show" tabs={[{ id: 'issues', label: 'Issues' }, { id: 'projects', label: 'Projects' }]} value={type} onChange={setType} />
+        <Tabs label="Show" tabs={[{ id: 'issues', label: 'Issues' }, { id: 'projects', label: 'Projects' }]} value={type} onChange={next => { setType(next); setFilters([]) }} />
       </div>
-      {type === 'issues' && (
-        <div>
-          <Text size="xs" tone="heading" className="olabel">Filters</Text>
-          <Inline gap={1.5} wrap>
-            {FILTER_CHOICES.map(f => (
-              <Chip as="button" key={f} aria-pressed={filters.includes(f)}
-                onClick={() => setFilters(fs => fs.includes(f) ? fs.filter(x => x !== f) : [...fs, f])}>{f}</Chip>
-            ))}
-          </Inline>
-        </div>
-      )}
+      <div>
+        <Text size="xs" tone="heading" className="olabel">Filters</Text>
+        <Inline gap={1.5} wrap>
+          {viewChoices(type, teams, projects).map(([id, label]) => (
+            <Chip as="button" key={id} aria-pressed={filters.includes(id)}
+              onClick={() => setFilters(fs => fs.includes(id) ? fs.filter(x => x !== id) : [...fs, id])}>{label}</Chip>
+          ))}
+        </Inline>
+      </div>
       <Field label="Shared with">
         <Select variant="field" style={{ width: 200 }} options={options} value={shared} onChange={setShared} />
       </Field>
@@ -176,12 +161,8 @@ export function Views({ query }) {
         </OrgEmpty>
       ) : shown.length === 0 ? (
         <EmptyState illustration="views" variant="feature" title="Views"
-          text={kind === 'projects'
-            ? 'Create custom views using filters to show only the projects you want to see. You can save, share, and favorite these views for easy access and faster team collaboration.'
-            : 'Create custom views using filters to show only the issues you want to see. You can save, share, and favorite these views for easy access and faster team collaboration.'}
-          secondaryText={<>You can also save any existing view by clicking the <Icon name="orgLayers" style={{ verticalAlign: -2 }} /> icon or by pressing <Kbd>Alt</Kbd> <Kbd>V</Kbd>.</>}>
+          text={kind === 'projects' ? 'Save a filtered list of projects.' : 'Save the issues you check often.'}>
           <Button kind="primary" onClick={() => newView(kind)}>Create new view</Button>
-          <Button onClick={() => actions.askLegan?.('How do saved views work?')}>Documentation</Button>
         </EmptyState>
       ) : (
         <DataTable stackOnNarrow label="Saved views" className="org-table org-views" minWidth={940} columns={viewColumns}
@@ -191,22 +172,21 @@ export function Views({ query }) {
   )
 }
 
-export function ViewPage({ params }) {
+export function ViewPage({ params, query }) {
   const views = useViews()
   const issues = useStore(s => s.issues)
-  const teams = useStore(s => s.teams)
   const projects = useStore(s => s.projects)
   const me = useMe()
   const view = views.find(v => v.id === params.id)
+  const index = useReviewIndex()
+  const [closed, setClosed] = useState({})
   const menu = usePopover()
 
   const rows = useMemo(() => {
-    if (!view) return []
-    if (view.kind === 'projects') return projects
-    const ctx = { me: me.id, teams, projects }
-    const tests = view.filters.map(f => matcher(f, ctx)).filter(Boolean)
-    return issues.filter(i => tests.every(t => t(i)))
-  }, [view, issues, teams, projects, me])
+    if (!view?.rules) return []
+    const list = view.kind === 'projects' ? projects : issues
+    return matchingRows(list, view.rules, me.id, issue => index.get(issue.id)?.states.has('waiting'))
+  }, [view, issues, projects, me, index])
 
   if (!view) {
     return (
@@ -217,38 +197,47 @@ export function ViewPage({ params }) {
       </Panel>
     )
   }
-  const grouped = view.filters.includes('Grouped by owner')
+  const actions = <>
+    <IconButton icon="star" label={view.favorite ? 'Remove from favorites' : 'Add to favorites'} pressed={view.favorite} className="oicon-btn-star" onClick={() => toggleFav(view)} />
+    <IconButton ref={menu.ref} icon="more" label="View options" pressed={menu.open} onClick={menu.toggle} />
+    {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[
+      { id: 'copy', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(), 'Link copied') },
+      { id: 'del', label: 'Delete view', icon: 'trash', danger: true, onSelect: () => { removeView(view); navigate(viewsPath(view.kind)) } },
+    ]} />}
+  </>
+  if (view.spec) return <IssuesPage key={view.id} mode={view.team ? 'team' : 'my'} params={{ id: view.team }}
+    query={query} savedView={view} viewActions={actions} />
+
+  const grouped = view.rules.includes('group:owner')
+  const owner = row => (view.kind === 'projects' ? row.lead : row.assignee) || 'none'
   const groups = grouped
-    ? [...new Set(rows.map(r => r.assignee || 'none'))].map(id => ({ id, label: id, items: rows.filter(r => (r.assignee || 'none') === id) }))
+    ? [...new Set(rows.map(owner))].map(id => ({ id, items: rows.filter(r => owner(r) === id) }))
     : [{ id: 'all', items: rows }]
   const row = i => view.kind === 'projects' ? (
     <Row key={i.id} href={'#/project/' + i.id} title={i.name} leading={<Icon name="projects" />}
       trailing={<>{i.lead && <Avatar id={i.lead} size={18} />}<span className="date">{i.target}</span></>} />
   ) : (
     <IssueRow key={i.id} id={i.id} href={'#/issue/' + i.id} title={i.title}
-      status={i.status} assignee={i.assignee} due={i.due} />
+      status={i.status} priority={i.priority} assignee={i.assignee} due={i.due} />
   )
   return (
     <Panel className="oview-detail"
       title={<Crumbs items={[{ label: 'Views', to: viewsPath(view.kind) }, { label: view.name }]} />}
-      actions={<>
-        <IconButton icon="star" label={view.favorite ? 'Remove from favorites' : 'Add to favorites'} pressed={view.favorite} className="oicon-btn-star" onClick={() => toggleFav(view)} />
-        <IconButton ref={menu.ref} icon="more" label="More" pressed={menu.open} onClick={menu.toggle} />
-        {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[
-          { id: 'del', label: 'Delete view', icon: 'trash', danger: true, onSelect: () => { removeView(view); navigate(viewsPath(view.kind)) } },
-        ]} />}
-      </>}
+      actions={actions}
       toolbar={<>{view.filters.map(f => <Chip key={f}>{f}</Chip>)}<span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12, lineHeight: '28px' }}>Shared with {view.shared}</span></>}>
       {rows.length === 0 ? (
-        <OrgEmpty plain icon="orgLayers" title="Nothing matches" text={view.kind === 'projects' ? 'There are no projects yet.' : 'No issues match these filters right now.'} />
-      ) : groups.map(g => (
-        <div key={g.id}>
-          {grouped && (
-            <GroupHead label={g.id === 'none' ? 'No owner' : <Who id={g.id} />} count={g.items.length} />
-          )}
-          {g.items.map(row)}
-        </div>
-      ))}
+        <OrgEmpty plain icon="orgLayers" title="Nothing matches" text={view.kind === 'projects' ? 'No projects match these filters.' : 'No issues match these filters right now.'} />
+      ) : groups.map(g => {
+        if (!grouped) return g.items.map(row)
+        const key = view.id + ':' + g.id
+        return (
+          <div key={key}>
+            <GroupHead label={g.id === 'none' ? 'No owner' : <Who id={g.id} />} count={g.items.length}
+              open={!closed[key]} onToggle={() => setClosed(prev => ({ ...prev, [key]: !prev[key] }))} />
+            <Collapse open={!closed[key]}>{g.items.map(row)}</Collapse>
+          </div>
+        )
+      })}
     </Panel>
   )
 }

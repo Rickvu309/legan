@@ -1,4 +1,8 @@
+import { canAssign } from '../assist/access.js'
+import { sentences } from './revisions.js'
+export { diffBodies } from './revisions.js'
 import { useStore, update, getState, patch, uid } from '../../lib/store.js'
+import { logAudit } from '../../lib/audit.js'
 import { toast } from '../../design-system'
 import { CONTACTS, FAILED_AT, pendingCount, recipientStats } from './data.js'
 import { updateInbox } from '../assist/runs.js'
@@ -112,6 +116,8 @@ function activity(issue, who, text, kind = 'event', time = stamp()) {
 }
 function notify(r, who, line, text, state) {
   if (!r.issue || !getState().issues.some(i => i.id === r.issue)) return
+  const prefs = getState().settings.notifications
+  if (state === 'Sent' ? !prefs.emailSent : !prefs.agentInput) return
   const time = stamp()
   updateInbox(list => [{
     id: uid('n'), issue: r.issue, who, kind: who === 'legan' ? 'agent' : 'mention', line, time: time.replace(/\s?[AP]M/, ''), read: false, archived: false, snoozed: null,
@@ -125,13 +131,12 @@ export const setUi = changes => update(s => ({ reviewsUi: { ...s.reviewsUi, ...c
 export const setOffline = on => update({ reviewsOffline: on })
 
 /* revisions */
-function sentences(t) { return t.match(/[^.!?]+[.!?]+(?:\s+|$)|[^.!?]+$/g)?.map(x => x.trim()).filter(Boolean) ?? [] }
-
 export function reviseBody(text, prompt) {
   const paras = text.split('\n\n')
-  const mid = paras.slice(1, -1)
+  const framed = paras.length >= 3
+  const mid = framed ? paras.slice(1, -1) : paras
   const q = prompt.toLowerCase()
-  const build = fn => [paras[0], ...mid.map((m, i) => fn(m, i)), paras[paras.length - 1]].join('\n\n')
+  const build = fn => (framed ? [paras[0], ...mid.map(fn), paras.at(-1)] : mid.map(fn)).join('\n\n')
   let next
   if (/short|one sentence|concise|trim|brief/.test(q)) {
     next = build(m => {
@@ -152,25 +157,6 @@ export function reviseBody(text, prompt) {
   return next
 }
 
-// Sentence diff over the middle paragraphs (greeting and sign-off stay out of the way).
-export function diffBodies(a, b) {
-  const mid = t => t.split('\n\n').slice(1, -1).flatMap(sentences)
-  const x = mid(a), y = mid(b)
-  const dp = Array.from({ length: x.length + 1 }, () => Array(y.length + 1).fill(0))
-  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--)
-    dp[i][j] = x[i] === y[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1])
-  const removed = [], added = [], same = []
-  let i = 0, j = 0
-  while (i < x.length && j < y.length) {
-    if (x[i] === y[j]) { same.push(x[i]); i++; j++ }
-    else if (dp[i + 1][j] >= dp[i][j + 1]) removed.push(x[i++])
-    else added.push(y[j++])
-  }
-  while (i < x.length) removed.push(x[i++])
-  while (j < y.length) added.push(y[j++])
-  return { removed, added, same }
-}
-
 function expire(r) {
   const reviewers = (r.reviewers || []).map(p => p.decision ? { ...p, decision: null } : p)
   if (['audience-approved', 'waiting', 'changes-requested'].includes(r.status)) return { ...r, reviewers: reviewers.map(p => ({ ...p, requested: false })), status: 'draft' }
@@ -183,6 +169,10 @@ function pushRevision(id, text, by, extra = {}) {
     const next = { ...r, rev: n, revisions: [...r.revisions, { n, by, at: stamp(), body: text, ...extra }] }
     return expire(next)
   })
+  // The issue's Drafts list, Work and Inbox read the revision from the issue record.
+  const r = getState().reviews.find(x => x.id === id)
+  const issue = r && getState().issues.find(i => i.id === r.issue)
+  if (issue?.drafts?.length) setIssue(issue.id, { drafts: issue.drafts.map(d => d.name === (r.name ?? r.title) ? { ...d, revision: r.rev } : d) })
 }
 
 export function saveEdit(id, text) {
@@ -201,6 +191,7 @@ export function saveEdit(id, text) {
 
 export function askLegan(id, prompt) {
   const r = getState().reviews.find(x => x.id === id)
+  if (!r || !canAssign(getState(), getState().issues.find(i => i.id === r.issue)?.team)) return
   const text = reviseBody(body(r), prompt)
   commit(id, x => ({ ...x, proposal: { n: x.rev + 1, body: text, prompt, at: stamp(), by: 'mv' } }))
 }
@@ -274,8 +265,24 @@ export function returnToOwner(id, note) {
   toast('Returned to Quân')
 }
 
+export function sendBlock(s, review) {
+  if (s.settings.agent.sendThrough === 'Drafts only') return 'Drafts only'
+  if (s.reviewsOffline) return 'Offline'
+  if (review.owner !== s.session.me) return null
+  const gmail = s.connections.find(c => c.id === 'gmail')
+  if (gmail?.status !== 'connected') return gmail?.status === 'needs-signin' ? 'Reconnect Gmail' : 'Connect Gmail'
+  return null
+}
+
+function canSend(review, ...statuses) {
+  const s = getState()
+  return !!review && review.owner === s.reviewsAs && statuses.includes(review.status) &&
+    !review.proposal && !review.local && !review.conflict && !sendBlock(s, review)
+}
+
 export function approveAndSend(id) {
   const r = getState().reviews.find(x => x.id === id)
+  if (!canSend(r, 'audience-approved') || !r.audience || !r.reviewers.some(p => p.decision === 'approved')) return
   const s = recipientStats(r)
   const t1 = stamp()
   const approve = { id: uid('l'), state: 'ok', title: `Minh Quân Vũ approved revision ${r.rev}`, sub: `${s.included} recipients from quan@minhcorp.vn`, time: t1, who: 'mv' }
@@ -319,6 +326,7 @@ export function checkAgain(id) {
 
 export function retryFailed(id) {
   const r = getState().reviews.find(x => x.id === id)
+  if (!canSend(r, 'partial') || !r.failed?.length) return
   const s = recipientStats(r)
   const n = r.failed.length
   const t = stamp()
@@ -334,6 +342,7 @@ export function setGmail(id, mode) { commit(id, x => ({ ...x, gmail: mode })) }
 
 export function sendSingle(id) {
   const r = getState().reviews.find(x => x.id === id)
+  if (!canSend(r, 'draft', 'recovered') || r.audience || !r.email.to?.address) return
   const t = stamp()
   const to = r.email.to
   commit(id, x => ({
@@ -362,12 +371,27 @@ export function requestDocChanges(id, text) {
 }
 
 /* digest */
+function canResolveDigest(id) {
+  const { reviews, reviewsAs } = getState()
+  return reviews.some(r => r.id === id && r.kind === 'digest' && r.owner === reviewsAs && r.status === 'ready')
+}
+
 export function sendDigest(id) {
+  if (!canResolveDigest(id) || !canSend(getState().reviews.find(r => r.id === id), 'ready')) return
   const t = stamp()
-  commit(id, x => ({ ...x, status: 'sent', sentAt: `Monday, Jan 18 at ${t}`, log: [{ id: uid('l'), state: 'ok', title: 'Lan Nguyen approved the digest', sub: 'Marketing, 3 members', time: t }, { id: uid('l'), state: 'ok', title: 'Gmail accepted 3 messages', sub: 'Future drafts still require her review', time: stamp() }] }))
+  commit(id, x => ({
+    ...x, status: 'sent', sentAt: `${x.digest.date} at ${t}`,
+    log: [
+      { id: uid('l'), state: 'ok', title: personName(x.owner) + ' approved the digest', sub: x.email.to.label + ', ' + x.email.to.count, time: t },
+      { id: uid('l'), state: 'ok', title: 'Digest sent to ' + x.email.to.label, sub: x.email.to.count, time: stamp() },
+    ],
+  }))
+  const review = getState().reviews.find(r => r.id === id)
+  logAudit(review.owner, 'Approved and sent ' + review.title)
   toast('Digest sent')
 }
 export function discardDigest(id) {
+  if (!canResolveDigest(id)) return
   commit(id, x => ({ ...x, status: 'discarded' }))
   toast('Digest discarded')
 }
@@ -393,14 +417,21 @@ export function cancelDraft(id) {
   toast('Draft canceled')
 }
 
-export function reconnectGmail(id) {
-  const r = getState().reviews.find(x => x.id === id)
-  if (getState().connections?.some(c => c.id === 'gmail') && getState().connections.find(c => c.id === 'gmail').status !== 'connected') {
-    patch('connections', 'gmail', { status: 'connected', reconnectedAt: 'Jan 15, 2027, 8:56 AM', draftRestored: true })
+export function reconnectGmail() {
+  const s = getState()
+  const mailbox = s.connections.find(c => c.id === 'gmail')
+  if (!mailbox || mailbox.status === 'connected') return
+  const paused = mailbox.status === 'needs-signin'
+  const drafts = s.reviews.filter(r => r.status === 'failed' && r.failure?.reason === 'Gmail disconnected' && r.owner === s.session.me)
+  patch('connections', 'gmail', {
+    status: 'connected', reconnectedAt: paused ? 'Jan 15, 2027, 8:56 AM' : null,
+    draftRestored: paused && drafts.length > 0,
+  })
+  for (const draft of drafts) {
+    commit(draft.id, r => ({ ...r, status: 'recovered' }))
+    activity(draft.issue, 'legan', 'recovered the draft after Gmail reconnected')
   }
-  commit(id, x => ({ ...x, status: 'recovered' }))
-  activity(r.issue, 'legan', 'recovered the draft after Gmail reconnected')
-  toast('Gmail reconnected')
+  logAudit(paused ? 'gmail' : s.session.me, paused ? 'Reconnected Gmail' : 'Connected Gmail')
 }
 
 /* offline */

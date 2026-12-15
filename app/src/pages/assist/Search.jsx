@@ -46,7 +46,7 @@ export function Search({ query }) {
   const filterMenu = usePopover()
   const displayMenu = usePopover()
 
-  const hits = useMemo(() => searchAll(state, q, { type, team: view.team, done: view.done }), [state.issues, state.projects, state.initiatives, state.documents, state.people, state.teams, q, type, view])
+  const hits = useMemo(() => searchAll(state, q, { type, team: view.team, done: view.done }), [state.issues, state.reviews, state.session.me, state.projects, state.initiatives, state.documents, state.people, state.teams, q, type, view])
   const groups = useMemo(() => view.grouped ? group(hits) : [{ type: 'flat', label: null, items: hits }], [hits, view.grouped])
   const flat = useMemo(() => groups.flatMap(g => g.items), [groups])
   const expanded = !!q && flat.length > 0

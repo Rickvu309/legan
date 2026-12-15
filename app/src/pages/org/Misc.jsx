@@ -9,7 +9,7 @@ const GROUPS = [
   ] },
   { title: 'Issues', items: [
     ['New issue', ['C']], ['Change status', ['S']], ['Assign owner', ['A']],
-    ['Set due date', ['D']], ['Filter', ['F']], ['Select row', ['X']],
+    ['Set due date', ['⇧', 'D']], ['Move to project', ['⇧', 'P']], ['Filter', ['F']], ['Select row', ['X']],
   ] },
   { title: 'Reviews', items: [
     ['Open review', ['↵']], ['Edit draft', ['E']], ['Ask for changes', ['R']],

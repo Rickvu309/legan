@@ -1,3 +1,4 @@
+import { useDisplayPeople } from '../../lib/presentation.js'
 import { useEffect, useRef } from 'react'
 import { Input, Icon, Avatar, LeganLogo, Button, EmptyState } from '../../design-system'
 import { useStore } from '../../lib/store.js'
@@ -7,7 +8,7 @@ export function OrgEmpty({ icon, title, text, children }) {
 }
 
 export function Who({ id, size = 18, gap = 8, inset = 0 }) {
-  const people = useStore(s => s.people)
+  const people = useDisplayPeople()
   const p = people.find(x => x.id === id)
   if (!p) return null
   return <span style={{ display: 'inline-flex', alignItems: 'center', gap, marginLeft: inset }}><Avatar person={p} size={size} /><span>{p.name}</span></span>
@@ -21,7 +22,7 @@ export const firstName = p => p?.first || p?.name?.split(' ')[0] || ''
 
 export function useMe() {
   const id = useStore(s => s.session.me)
-  const people = useStore(s => s.people)
+  const people = useDisplayPeople()
   return people.find(p => p.id === id) || people[0]
 }
 

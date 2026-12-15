@@ -14,6 +14,12 @@ const ROUTES = [
   '/issues', '/team/mkt/issues', '/team/mkt/issues?view=board', '/issue/MKT-1', '/documents', '/document/q1-brief', '/document/q1-brief?view=layout', '/library', '/workspace',
   '/projects', '/project/q1-launch', '/initiatives', '/initiative/q1-growth', '/views', '/automations', '/members', '/teams', '/team/mkt',
   '/inbox', '/workbench', '/reviews', '/search?q=launch', '/settings', '/settings/account', '/settings/labels', '/settings/members',
+  '/team/cl/documents', '/team/cl/projects', '/workspace?tab=documents', '/documents?tab=shared', '/document/invoice-policy',
+  '/project/q1-launch?tab=issues', '/project/q1-launch?tab=updates', '/view/launch-by-owner', '/view/waiting-on-me',
+  '/automation/new', '/automation/weekly-launch-digest', '/person/ln', '/agent', '/workbench/run-mkt1',
+  '/review/MKT-1', '/review/MKT-1?view=compare', '/review/FIN-32', '/review/MKT-82',
+  '/settings/preferences', '/settings/import', '/settings/import/map', '/settings/audit', '/settings/billing',
+  '/settings/agents', '/settings/connections/gmail', '/settings/teams', '/settings/templates/new',
   '/design-system',
 ]
 const EXCEPTIONS = [

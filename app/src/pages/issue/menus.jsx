@@ -1,3 +1,4 @@
+import { useDisplayPeople } from '../../lib/presentation.js'
 import { useMemo } from 'react'
 import { Avatar, DatePopover, Icon, Menu, PriorityIcon, StatusIcon, STATUSES, PRIORITIES } from '../../design-system'
 import { useStore, getState } from '../../lib/store.js'
@@ -30,7 +31,7 @@ export function PriorityMenu({ anchor, onClose, ids = [], value, onPick }) {
 
 export function AssigneeMenu({ anchor, onClose, ids = [], value, onPick }) {
   const sel = useSelected(ids)
-  const people = useStore(s => s.people)
+  const people = useDisplayPeople()
   const c = !!onPick
   const rows = [
     { id: 'none', label: 'Unassigned', icon: 'person', radio: true, checked: isOn(c, value ?? null, sel, i => i.assignee ?? null, null), onSelect: () => (c ? onPick(null) : setAssignee(ids, null)) },
@@ -55,7 +56,7 @@ export function LabelsMenu({ anchor, onClose, ids = [], value, onPick }) {
   return <Menu anchor={anchor} onClose={onClose} search width={272} placeholder="Apply labels" items={rows} create={create} />
 }
 
-export function ProjectMenu({ anchor, onClose, ids = [], team: teamOverride, value, onPick }) {
+export function ProjectMenu({ anchor, onClose, ids = [], team: teamOverride, value, onPick, allowedTeams }) {
   const sel = useSelected(ids)
   const projects = useStore(s => s.projects)
   const c = !!onPick
@@ -63,10 +64,11 @@ export function ProjectMenu({ anchor, onClose, ids = [], team: teamOverride, val
   const team = teamOverride ?? (teams.length === 1 ? teams[0] : null)
   const pick = v => (c ? onPick(v) : setProject(ids, v))
   const rows = [
-    ...projects.filter(p => !team || p.team === team).map(p => ({ id: p.id, label: p.name, icon: 'project', radio: true, checked: isOn(c, value, sel, i => i.project, p.id), onSelect: () => pick(p.id) })),
+    ...projects.filter(p => (!team || p.team === team) && (!allowedTeams || allowedTeams.includes(p.team))).map(p => ({ id: p.id, label: p.name, icon: 'project', radio: true, checked: isOn(c, value, sel, i => i.project, p.id), onSelect: () => pick(p.id) })),
     { id: 'none', label: 'No project', icon: 'issue', radio: true, checked: c ? !value : sel.length > 0 && sel.every(i => !i.project), onSelect: () => pick(null) },
   ]
-  const create = { label: 'New project', placeholder: 'Project name', onCreate: name => pick(createProject(name, team || getState().teams[0]?.id)) }
+  const createTeam = team || (allowedTeams || getState().teams.map(t => t.id))[0]
+  const create = createTeam && { label: 'New project', placeholder: 'Project name', onCreate: name => pick(createProject(name, createTeam)) }
   return <Menu anchor={anchor} onClose={onClose} search width={272} placeholder="Move to project" items={rows} create={create} />
 }
 
@@ -74,6 +76,7 @@ export function ProjectMenu({ anchor, onClose, ids = [], team: teamOverride, val
 const dayKey = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-')
 
 export function DueDateMenu({ anchor, onClose, ids = [], value, onPick }) {
+  const weekStart = useStore(s => s.settings.preferences.weekStart)
   const sel = useSelected(ids)
   const selected = value !== undefined ? value : (sel.length && sel.every(i => dueISO(i) === dueISO(sel[0])) ? dueISO(sel[0]) : null)
   const apply = date => {
@@ -81,7 +84,7 @@ export function DueDateMenu({ anchor, onClose, ids = [], value, onPick }) {
     if (onPick) onPick(day)
     else setDue(ids, day)
   }
-  return <DatePopover anchor={anchor} onClose={onClose} label="Due date" value={selected} today={TODAY} onChange={apply} />
+  return <DatePopover weekStart={weekStart} anchor={anchor} onClose={onClose} label="Due date" value={selected} today={TODAY} onChange={apply} />
 }
 
 export const PROP_MENUS = {

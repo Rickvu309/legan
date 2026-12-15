@@ -1,3 +1,6 @@
+import { canAssign, agentIssue, agentDocument } from './access.js'
+import { projectsWithProgress } from '../workspace/projectProgress.js'
+import { documentRole, documentTeam } from '../workspace/documents/documentState.js'
 import { statusLabel } from '../../design-system'
 export const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
 export const tokens = q => norm(q).split(/[^a-z0-9-]+/).filter(Boolean)
@@ -13,7 +16,14 @@ export const TYPES = [
   { id: 'documents', label: 'Documents', noun: 'documents' },
   { id: 'reviews', label: 'Reviews', noun: 'reviews' },
 ]
-export const GROUPS = { issues: 'Issues', reviews: 'Drafts', documents: 'Documents', projects: 'Projects', initiatives: 'Initiatives' }
+export const GROUPS = { issues: 'Issues', reviews: 'Reviews', documents: 'Documents', projects: 'Projects', initiatives: 'Initiatives' }
+
+const REVIEW_DONE = ['sent', 'canceled', 'approved', 'discarded']
+export const REVIEW_STATE = {
+  draft: 'Private draft', waiting: 'Waiting for review', 'audience-approved': 'Ready for your review', recovered: 'Ready for your review',
+  ready: 'Ready for review', 'changes-requested': 'Changes requested', changes: 'Changes requested', 'needs-input': 'Needs your input',
+  failed: 'Not sent', delivering: 'Checking delivery', partial: 'Partly delivered', sent: 'Sent', approved: 'Approved', canceled: 'Canceled', discarded: 'Discarded',
+}
 
 function entries(state) {
   const out = []
@@ -23,16 +33,21 @@ function entries(state) {
       hay: [i.id, i.title, i.description, teamName(state, i.team)],
       meta: [teamName(state, i.team), personName(state, i.assignee), i.due ? 'Due ' + i.due : ''],
     })
-    for (const d of i.drafts || []) {
-      out.push({
-        type: 'reviews', id: i.id + ':' + d.name, to: '/review/' + i.id, title: d.name, team: i.team, done: false,
-        hay: [d.name, i.title, i.id],
-        meta: ['Revision ' + d.revision, i.status === 'in-review' ? 'Ready for your review' : statusLabel(i.status)],
-      })
-    }
+  }
+  // Reviews come from the review records, so every draft, request and sent email is findable.
+  const as = state.session.me
+  for (const r of state.reviews || []) {
+    if (r.creator !== as && r.owner !== as && !r.reviewers?.some(p => p.person === as && p.requested)) continue
+    const issue = state.issues.find(i => i.id === r.issue)
+    out.push({
+      type: 'reviews', id: r.id, to: '/review/' + r.id, title: r.name ?? r.title, team: issue?.team, done: REVIEW_DONE.includes(r.status),
+      hay: [r.id, r.name, r.title, r.email?.subject, r.doc?.name, issue?.title],
+      meta: ['Revision ' + (r.kind === 'doc' ? r.doc.rev : r.rev), REVIEW_STATE[r.status] || statusLabel(issue?.status || 'todo')],
+    })
   }
   for (const d of state.documents) {
-    const team = d.team || state.projects.find(p => p.id === d.project)?.team
+    if (!documentRole(d, state.session.me)) continue
+    const team = documentTeam(d, state.projects)
     out.push({
       type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team,
       hay: [d.title, teamName(state, team), state.projects.find(p => p.id === d.project)?.name],
@@ -103,31 +118,48 @@ function scored(list, toks, fields) {
   }).filter(r => r.s > 0).sort((a, b) => b.s - a.s)
 }
 
-// Find what the prompt is about: the best issues, projects and documents.
+// Search can list a private import for its owner. Agent answers and runs cannot read it.
+function agentContext(state) {
+  const issues = state.issues.filter(i => agentIssue(state, i))
+  const documents = state.documents.filter(d => agentDocument(state, d))
+  const projects = state.projects.filter(p => canAssign(state, p.team))
+  return { ...state, issues, documents, projects: projectsWithProgress(projects, issues) }
+}
+
 export function findRelated(state, prompt, sources = []) {
+  return related(agentContext(state), prompt, sources)
+}
+
+function related(state, prompt, sources) {
   const toks = content(prompt)
-  const ids = (String(prompt).match(/\b[a-z]{2,4}-\d+\b/gi) || []).map(s => s.toUpperCase())
+  const ids = (String(prompt).match(/\b[a-z0-9]{2,5}-\d+\b/gi) || []).map(s => s.toUpperCase())
   let issues = scored(state.issues, toks, i => [i.id, i.title, i.description, ...(i.labels || [])])
   const exact = [...new Set([...ids, ...sources])].map(id => state.issues.find(i => i.id === id)).filter(Boolean)
   const need = Math.max(1, Math.ceil(toks.length / 2))
   issues = [...exact, ...issues.filter(r => r.s >= need && !exact.includes(r.x)).map(r => r.x)]
   const projects = scored(state.projects, toks, p => [p.name, p.summary]).filter(r => r.s >= Math.min(need, 1)).map(r => r.x)
-  const linked = state.documents.filter(d => sources.includes(d.id))
-  const docs = [...linked, ...scored(state.documents, toks, d => [d.title]).map(r => r.x).filter(d => !linked.includes(d))]
+  const available = state.documents
+  const linked = available.filter(d => sources.includes(d.id))
+  const suggested = available.filter(d => !linked.includes(d) && (state.settings.agent.sources !== 'Linked only'
+    || norm(prompt).includes(norm(d.title)) || issues.some(i => i.links?.includes(d.title))))
+  const docs = [...linked, ...scored(suggested, toks, d => [d.title]).map(r => r.x)]
   return { toks, issues, projects, docs }
 }
 
 const who = (state, id) => state.people.find(p => p.id === id)?.name || 'Nobody'
 const dueLine = i => (i.due ? `due ${i.due}` : 'no due date')
 
-export function answer(state, prompt, { sources = [], issue } = {}) {
+export function answer(workspace, prompt, { sources = [], issue, project } = {}) {
+  const state = agentContext(workspace)
   const p = norm(prompt)
-  const { toks, issues, projects, docs } = findRelated(state, prompt, sources)
+  const { toks, issues, projects, docs } = related(state, prompt, sources)
+  const selected = project && state.projects.find(p => p.id === project)
+  if (selected && !projects.includes(selected)) projects.unshift(selected)
   const current = issue && state.issues.find(i => i.id === issue)
   if (current && !issues.length && !projects.length && !docs.length) issues.push(current)
   const empty = !state.issues.length && !state.projects.length && !state.documents.length
   if (empty) return { text: 'Your workspace is empty, so there is nothing to read yet. Create an issue or a document and I can answer from it.', cites: [] }
-  if (/^(hi|hello|hey|help)\b/.test(p) || !toks.length && !issues.length && !docs.length) {
+  if (/^(hi|hello|hey|help)\b/.test(p) || !toks.length && !issues.length && !docs.length && !projects.length) {
     return { text: 'I answer from your issues, projects and documents. Ask about a due date, an owner, a status, or a summary. I only draft; you approve every send.', cites: [] }
   }
 

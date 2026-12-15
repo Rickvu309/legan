@@ -1,13 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { copyWithToast, Input, Textarea, Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, LabelChip, Menu, openDialog, toast, usePopover, Panel, Crumbs, SegmentedControl, WorkspaceAvatar } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
-import { getState, patch, insert, remove, uid, update, useStore } from '../../../lib/store.js'
+import { getState, patch, insert, uid, update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
+import { availableTeam } from '../../org/teamState.js'
 import { NoAccess } from '../../org/NoAccess.jsx'
 import { Editor, newBlock, toSections } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
 import { documentContent } from './documentPages.js'
+import { toggleDocumentPin, toggleHomePin } from './DocumentPins.jsx'
+import { canEditDocument, documentRole, documentScope, documentTeam } from './documentState.js'
 import { saveWord } from './documentWord.js'
 import { PickButton, WsDialog, docUrl, longDate, nowTime, slug, TODAY_SHORT } from '../common.jsx'
 
@@ -21,7 +24,10 @@ export function commitRevision(id) {
   if (!d?.revisions?.length) return
   if (bodyKey(d.body) === bodyKey(d.revisions[0].body)) return
   const n = d.revisions[0].n + 1
-  patch('documents', id, { revision: n, revisions: [{ n, who: getState().session.me, date: longDate(TODAY_SHORT), body: cloneBlocks(d.body) }, ...d.revisions] })
+  const state = getState()
+  if (!canEditDocument(d, state.session.me)) return
+  const previous = state.settings.features?.documents?.history === false ? [] : d.revisions
+  patch('documents', id, { revision: n, revisions: [{ n, who: state.session.me, date: longDate(TODAY_SHORT), body: cloneBlocks(d.body) }, ...previous] })
 }
 
 const accessOf = (d, me) => d.access || [{ person: d.owner, role: 'Owner' }, ...(d.owner !== me ? [{ person: me, role: 'Can edit' }] : [])]
@@ -37,10 +43,11 @@ function ShareDialog({ id, close }) {
   const [active, setActive] = useState(0)
   if (!doc) return null
   const access = accessOf(doc, me)
-  const setAccess = next => patch('documents', id, { access: next })
+  const setAccess = next => patch('documents', id, { access: next, draft: false })
   const has = p => access.some(a => a.person === p.id)
-  const matches = q.trim() ? people.filter(p => !has(p) && (p.name.toLowerCase().includes(q.toLowerCase()) || p.email.toLowerCase().includes(q.toLowerCase()))) : []
-  const asEmail = /\S+@\S+\.\S+/.test(q.trim()) && !people.some(p => p.email.toLowerCase() === q.trim().toLowerCase()) && !access.some(a => a.email === q.trim())
+  const matches = q.trim() ? people.filter(p => !has(p) && (p.name.toLowerCase().includes(q.trim().toLowerCase()) || p.email?.toLowerCase().includes(q.trim().toLowerCase()))) : []
+  const email = q.trim().toLowerCase()
+  const asEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !people.some(p => p.email?.toLowerCase() === email) && !access.some(a => a.email?.toLowerCase() === email)
   const options = [...matches.map(p => ({ person: p })), ...(asEmail ? [{ email: q.trim() }] : [])]
   const add = o => {
     if (!o) return
@@ -49,8 +56,8 @@ function ShareDialog({ id, close }) {
     setQ('')
     setActive(0)
   }
-  const restricted = (doc.visibility || 'Restricted') === 'Restricted'
-  const setLink = restrictedNext => patch('documents', id, { visibility: restrictedNext ? 'Restricted' : wsName })
+  const restricted = doc.visibility !== 'Workspace'
+  const setLink = restrictedNext => patch('documents', id, { visibility: restrictedNext ? 'Restricted' : 'Workspace', access, draft: false })
   const roleItems = a => [
     { id: 'edit', label: 'Can edit', checked: a.role === 'Can edit', onSelect: () => setAccess(access.map(x => (x === a ? { ...x, role: 'Can edit' } : x))) },
     { id: 'view', label: 'Can view', checked: a.role === 'Can view', onSelect: () => setAccess(access.map(x => (x === a ? { ...x, role: 'Can view' } : x))) },
@@ -70,7 +77,7 @@ function ShareDialog({ id, close }) {
               else if (e.key === 'Escape' && q) { e.stopPropagation(); setQ('') }
             }} />
           {q.trim() && (
-            <div className="ws-share-sugg" role="listbox">
+            <div className="ws-share-sugg" role="listbox" aria-label="Share with">
               {options.map((o, i) => (
                 <div key={o.person?.id || o.email} role="option" aria-selected={i === active} className={'ws-share-opt' + (i === active ? ' active' : '')} onMouseEnter={() => setActive(i)} onMouseDown={e => { e.preventDefault(); add(o) }}>
                   <Avatar person={o.person || { initials: '@' }} size={20} />
@@ -88,8 +95,8 @@ function ShareDialog({ id, close }) {
             const person = people.find(p => p.id === a.person)
             return (
               <div className="ws-share-row" key={a.person || a.email}>
-                <Avatar person={person || { name: a.email, initials: a.email[0].toUpperCase() }} size={24} />
-                <span className="wx-n">{person ? person.name : a.email}</span>
+                <Avatar person={person || { name: a.email || 'Former member', initials: a.email?.[0].toUpperCase() || '?' }} size={24} />
+                <span className="wx-n">{person?.name || a.email || 'Former member'}</span>
                 {a.role === 'Owner' ? <span className="wx-role wx-static">Owner</span> : <PickButton className="wx-role" items={roleItems(a)} width={176} align="end" label={`Access for ${person?.name || a.email}`}>{a.role}<Icon name="caretDown" /></PickButton>}
               </div>
             )
@@ -137,7 +144,7 @@ function Diff({ doc, rev, prev }) {
   })
 }
 
-function History({ doc }) {
+function History({ doc, readOnly }) {
   const people = useStore(s => s.people)
   const me = useStore(s => s.session.me)
   const [sel, setSel] = useState(doc.revisions[0].n)
@@ -168,7 +175,7 @@ function History({ doc }) {
           <p className="wx-sub">{prev ? `Comparing revision ${prev.n} with revision ${rev.n}` : 'First revision'}</p>
           <Diff doc={doc} rev={rev} prev={prev} />
           <div className="ws-compare-actions">
-            {rev.n !== current && <Button kind="primary" onClick={restore}>Restore this version</Button>}
+            {!readOnly && rev.n !== current && <Button kind="primary" onClick={restore}>Restore this version</Button>}
             <Button kind="secondary" onClick={() => navigate('/document/' + doc.id)}>Open current version</Button>
           </div>
         </div>
@@ -188,19 +195,23 @@ function ScopeChip({ icon, label, items, readOnly, className = '' }) {
   )
 }
 
-export function DocPage({ params, query }) {
+export function DocPage({ params, query, documentId }) {
   const isNew = !params.id || params.id === 'new'
   const [newId, setNewId] = useState(null)
   const id = isNew ? newId : params.id
   const doc = useStore(s => s.documents.find(d => d.id === id))
   const documents = useStore(s => s.documents)
   const projects = useStore(s => s.projects)
-  const teams = useStore(s => s.teams)
+  const teams = useStore(s => s.teams).filter(availableTeam)
   const issues = useStore(s => s.issues)
   const pins = useStore(s => s.pins)
   const me = useStore(s => s.session.me)
   const people = useStore(s => s.people)
   const workspace = useStore(s => s.workspace)
+  const preferences = useStore(s => s.settings.features?.documents)
+  const scope = documentScope(query, teams, preferences?.access)
+  const initialTeam = isNew ? teams.find(t => t.id === scope.team) : null
+  const role = doc && documentRole(doc, me)
   const [title, setTitle] = useState(doc?.title || '')
   const idRef = useRef(id)
   idRef.current = id
@@ -219,14 +230,16 @@ export function DocPage({ params, query }) {
     if (view === 'reading' && docRoot.current) restorePosition(docRoot.current, position)
   }, [view])
 
-  useEffect(() => { setTitle(doc?.title || '') }, [params.id]) // eslint-disable-line
+  useEffect(() => {
+    if (isNew && newId) navigate('/document/' + newId, { replace: true })
+  }, [isNew, newId])
   useEffect(() => { titleRef.current = title }, [title])
-  useEffect(() => { if (!isNew && doc) patch('documents', params.id, { viewed: Date.now() }) }, [params.id, !!doc]) // eslint-disable-line
+  useEffect(() => { if (!isNew && role) patch('documents', params.id, { viewed: Date.now() }) }, [params.id, role]) // eslint-disable-line
 
   const ensure = (t, body) => {
     if (idRef.current) return idRef.current
-    const nid = slug(t || 'untitled', getState().documents.map(d => d.id))
-    insert('documents', { id: nid, title: t.trim() || 'Untitled', owner: getState().session.me, pinned: false, revision: 1, visibility: 'Restricted', draft: true, body, revisions: [{ n: 1, who: getState().session.me, date: longDate(TODAY_SHORT), body: cloneBlocks(body) }], ...touch() }, true)
+    const nid = documentId
+    insert('documents', { id: nid, title: t.trim() || 'Untitled', owner: getState().session.me, pinned: false, revision: 1, ...scope, body, revisions: [{ n: 1, who: getState().session.me, date: longDate(TODAY_SHORT), body: cloneBlocks(body) }], ...touch() }, true)
     idRef.current = nid
     setNewId(nid)
     return nid
@@ -261,22 +274,23 @@ export function DocPage({ params, query }) {
     return <Panel title={<Crumbs items={[{ label: 'Documents', to: '/documents' }, { label: 'Not found' }]} />}><EmptyState title="Document not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate('/documents')}>Back to documents</Button></EmptyState></Panel>
   }
 
-  if (doc?.access && !doc.access.some(a => a.person === me)) return <NoAccess docTitle={doc.title} owner={doc.owner} team={teams.find(t => t.id === doc.team)?.name} />
+  if (doc && !role) return <NoAccess docId={doc.id} docTitle={doc.title} owner={doc.owner} team={teams.find(t => t.id === doc.team)?.name} />
 
-  const history = query.v === 'history' && doc
+  const history = preferences?.history !== false && query.v === 'history' && doc
   const owner = doc && doc.owner
   const ownerName = people.find(p => p.id === owner)?.name || ''
-  const access = doc ? accessOf(doc, me) : []
-  const readOnly = !!doc && access.find(a => a.person === me)?.role === 'Can view'
+  const readOnly = role === 'Can view'
   const project = doc && projects.find(p => p.id === doc.project)
-  const team = doc && teams.find(t => t.id === doc.team)
+  const team = doc ? teams.find(t => t.id === documentTeam(doc, projects)) : initialTeam
+  const documentsPath = team ? '/team/' + team.id + '/documents' : '/documents'
   const issue = doc?.issue && issues.find(i => i.id === doc.issue)
-  const parent = doc?.parent && documents.find(d => d.id === doc.parent)
+  const parent = doc?.parent && documents.find(d => d.id === doc.parent && documentRole(d, me))
   const name = (doc?.title || title).trim() || 'New document'
   const docLabel = <span className="ws-crumb"><Icon name="docRow" /><span className="ws-crumb-title" title={name}>{name}</span></span>
   const crumbs = [
-    { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} />{workspace.name}</span>, to: '/workspace' },
-    { label: 'Documents', to: '/documents' },
+    team ? { label: team.name, to: '/team/' + team.id } :
+      { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} />{workspace.name}</span>, to: '/workspace' },
+    { label: 'Documents', to: documentsPath },
     ...(parent ? [{ label: <span className="ws-crumb"><Icon name="docRow" />{parent.title}</span>, to: '/document/' + parent.id }] : []),
     history ? { label: docLabel, to: '/document/' + doc.id } : { label: docLabel },
     ...(history ? [{ label: 'Version history' }] : []),
@@ -290,22 +304,28 @@ export function DocPage({ params, query }) {
     insert('documents', { id: nid, title: 'Untitled', owner: me, pinned: false, revision: 1, visibility: src?.visibility || 'Restricted', parent: parentId, team: src?.team, project: src?.project, draft: true, body, revisions: [{ n: 1, who: me, date: longDate(TODAY_SHORT), body: cloneBlocks(body) }], ...touch() }, true)
     navigate('/document/' + nid)
   }
-  const children = id ? documents.filter(d => d.parent === id) : []
+  const children = id ? documents.filter(d => d.parent === id && documentRole(d, me)) : []
   const pinnedHome = pins.includes(id)
-  const del = () => { remove('documents', id); update_pins(id); toast('Document deleted'); navigate('/documents') }
+  const del = () => {
+    flush()
+    deleteDocument(id)
+    navigate(documentsPath)
+  }
 
   const moreItems = doc ? [
-    { id: 'pin', label: doc.pinned ? 'Unpin from Documents' : 'Pin to Documents', onSelect: () => patch('documents', id, { pinned: !doc.pinned }) },
-    { id: 'home', label: pinnedHome ? 'Remove from workspace home' : 'Add to workspace home', onSelect: () => togglePin(id) },
+    { id: 'pin', label: doc.pinned ? 'Unpin from Documents' : 'Pin to Documents', onSelect: () => toggleDocumentPin(id) },
+    { id: 'home', label: pinnedHome ? 'Remove from workspace home' : 'Add to workspace home', onSelect: () => toggleHomePin(id) },
     { id: 'copy', label: 'Copy link', onSelect: () => copyWithToast(docUrl(id), 'Link copied') },
     { id: 'dup', label: 'Duplicate', onSelect: () => {
+      flush()
+      const latest = getState().documents.find(d => d.id === id)
       const nid = slug(doc.title + ' copy', documents.map(d => d.id))
-      insert('documents', { ...doc, id: nid, title: doc.title + ' copy', pinned: false, unlisted: false, owner: me, revision: 1, access: undefined, body: cloneBlocks(doc.body), revisions: [{ n: 1, who: me, date: longDate(TODAY_SHORT), body: cloneBlocks(doc.body) }], ...touch() }, true)
+      insert('documents', { id: nid, title: doc.title + ' copy', pinned: false, owner: me, revision: 1, visibility: 'Restricted', draft: true, body: cloneBlocks(latest.body), revisions: [{ n: 1, who: me, date: longDate(TODAY_SHORT), body: cloneBlocks(latest.body) }], ...touch() }, true)
       toast('Document duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
     } },
     { separator: true },
     { id: 'del', label: 'Delete document', danger: true, onSelect: del },
-  ] : [{ id: 'ask', label: 'Ask Legan to draft', onSelect: askLegan }]
+  ].filter(item => !readOnly || ['pin', 'copy', 'dup'].includes(item.id)) : [{ id: 'ask', label: 'Ask Legan to draft', onSelect: askLegan }]
 
   const setView = v => {
     if (v === view) return
@@ -334,7 +354,7 @@ export function DocPage({ params, query }) {
   )
   const actionsRight = (
     <>
-      {doc && <Button kind="ghost" icon="building" className="ws-share-btn" onClick={() => openShareDialog(id)}>Share</Button>}
+      {doc && !readOnly && <Button kind="ghost" icon="building" className="ws-share-btn" onClick={() => openShareDialog(id)}>Share</Button>}
       <IconButton icon="link" label="Copy link" disabled={!doc} onClick={() => copyWithToast(docUrl(id), 'Link copied')} />
       <IconButton icon="bell" label={doc?.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} disabled={!doc}
         onClick={() => { patch('documents', id, { unsubscribed: !doc.unsubscribed }); toast(doc.unsubscribed ? 'Subscribed' : 'Unsubscribed') }} />
@@ -347,12 +367,12 @@ export function DocPage({ params, query }) {
         <>
           {view === 'layout' && <div className="dl-slot" ref={controls} />}
           <SegmentedControl label="View" options={[{ id: 'reading', label: 'Reading' }, { id: 'layout', label: 'Layout' }]} value={view} onChange={setView} className="ws-doc-view" />
-          <IconButton ref={exporter.ref} icon="wsDownload" kind="secondary" label="Export" aria-expanded={exporter.open} onClick={exporter.toggle} />
+          {preferences?.export !== false && <IconButton ref={exporter.ref} icon="wsDownload" kind="secondary" label="Export" aria-expanded={exporter.open} onClick={exporter.toggle} />}
           {exporter.open && <Menu anchor={exporter.anchor} onClose={exporter.close} width={222} align="end" items={[
             { id: 'word', label: 'Download Word (.docx)', icon: 'docRow', onSelect: download },
             { id: 'pdf', label: 'Print or save PDF', icon: 'wsPrint', onSelect: () => { setView('layout'); setPrint(true) } },
           ]} />}
-          <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => { flush(); commitRevision(id); navigate(`/document/${id}?v=history`) }} />
+          {preferences?.history !== false && <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => { flush(); commitRevision(id); navigate(`/document/${id}?v=history`) }} />}
         </>
       )}
       <AgentButton className="ws-agent" onOpen={askLegan} />
@@ -360,20 +380,20 @@ export function DocPage({ params, query }) {
   )
 
   if (history) {
-    return <Panel title={titleNode} actions={actionsRight} toolbar={toolbar}><History key={doc.revision} doc={doc} /></Panel>
+    return <Panel title={titleNode} actions={actionsRight} toolbar={toolbar}><History key={doc.revision} doc={doc} readOnly={readOnly} /></Panel>
   }
 
   const projectItems = [
     { id: 'none', label: 'No project', checked: !doc?.project, onSelect: () => doc ? patch('documents', id, { project: undefined }) : ensureAndPatch({ project: undefined }) },
-    ...projects.map(p => ({ id: p.id, label: p.name, icon: 'projects', checked: doc?.project === p.id, onSelect: () => ensureAndPatch({ project: p.id, team: doc?.team || p.team }) })),
+    ...projects.map(p => ({ id: p.id, label: p.name, icon: 'projects', checked: doc?.project === p.id, onSelect: () => ensureAndPatch({ project: p.id, team: p.team, draft: false, visibility: teams.find(t => t.id === p.team)?.name || 'Restricted' }) })),
   ]
   function ensureAndPatch(changes) {
     const nid = ensure(titleRef.current, pending.current || [newBlock()])
     patch('documents', nid, changes)
   }
   const teamItems = [
-    { id: 'none', label: 'No team', checked: !doc?.team, onSelect: () => ensureAndPatch({ team: undefined }) },
-    ...teams.map(t => ({ id: t.id, label: t.name, icon: t.icon, checked: doc?.team === t.id, onSelect: () => ensureAndPatch({ team: t.id }) })),
+    { id: 'none', label: 'No team', checked: !team, onSelect: () => ensureAndPatch({ team: undefined, project: undefined, visibility: 'Restricted', draft: !doc?.access }) },
+    ...teams.map(t => ({ id: t.id, label: t.name, icon: t.icon, checked: team?.id === t.id, onSelect: () => ensureAndPatch({ team: t.id, project: project?.team === t.id ? project.id : undefined, draft: false, visibility: t.name }) })),
   ]
 
   if (view === 'layout' && doc) {
@@ -396,7 +416,9 @@ export function DocPage({ params, query }) {
             {!readOnly && <Button kind="ghost" size="sm" icon="plus" className="ws-addpage" onClick={addPage}>Add page</Button>}
           </div>
           <div className="ws-doc-meta type-caption">
-            {!doc || doc.draft ? (
+            {!doc ? (
+              <span>{initialTeam?.name || (scope.visibility === 'Workspace' ? workspace.name : 'Private draft')}</span>
+            ) : doc.draft ? (
               <><Icon name="shield" /><span>Private draft</span><span>Saved {doc?.saved || nowTime()}</span></>
             ) : (
               <><Avatar id={owner} size={18} /><span>{ownerName}</span><span>Revision {doc.revision}</span><span>Edited {longDate(doc.updated)}</span></>
@@ -409,10 +431,10 @@ export function DocPage({ params, query }) {
           )}
           <div className="ws-doc-chips">
             <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />
-            {team && <ScopeChip readOnly={readOnly} icon={team.id === 'fin' ? 'finance' : team.icon} label={team.name} items={teamItems} />}
+            {(team || !readOnly) && <ScopeChip readOnly={readOnly} icon={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} label={team?.name || 'Add team'} items={teamItems} className={team ? '' : 'noval'} />}
           </div>
           <div className="ws-doc-body" ref={first}>
-            <Editor key={(params.id || 'new') + ':' + (doc?.restoredAt || 0)} initial={doc?.body || []} onChange={onBody} onAskLegan={askLegan} readOnly={readOnly} />
+            <Editor key={documentId + ':' + (doc?.restoredAt || 0)} initial={doc?.body || []} onChange={onBody} onAskLegan={askLegan} readOnly={readOnly} />
           </div>
           {issue && (
             <div className="ws-doc-linked">
@@ -434,9 +456,25 @@ export function DocPage({ params, query }) {
   )
 }
 
-export function togglePin(id) {
-  update(s => ({ pins: (s.pins || []).includes(id) ? s.pins.filter(x => x !== id) : [...(s.pins || []), id] }))
-}
-function update_pins(id) {
-  update(s => ({ pins: (s.pins || []).filter(x => x !== id) }))
+export function deleteDocument(id) {
+  const state = getState()
+  const doc = state.documents.find(d => d.id === id)
+  if (!doc || !canEditDocument(doc, state.session.me)) return
+  const children = state.documents.filter(d => d.parent === id).map(d => d.id)
+  const projects = state.projects.filter(p => p.resources?.includes(id)).map(p => p.id)
+  update(s => ({
+    documents: s.documents.filter(d => d.id !== id).map(d => d.parent === id ? { ...d, parent: undefined } : d),
+    pins: s.pins.filter(x => x !== id),
+    library: s.library.filter(row => row.doc !== id),
+    projects: s.projects.map(p => projects.includes(p.id) ? { ...p, resources: p.resources.filter(x => x !== id) } : p),
+  }))
+  toast('Document deleted', { action: 'Undo', onAction: () => {
+    if (getState().session.workspace !== state.session.workspace || getState().documents.some(d => d.id === id)) return
+    update(s => ({
+      documents: [doc, ...s.documents.map(d => children.includes(d.id) && !d.parent ? { ...d, parent: id } : d)],
+      pins: state.pins.includes(id) ? [...s.pins, id] : s.pins,
+      library: [...s.library, ...state.library.filter(row => row.doc === id)],
+      projects: s.projects.map(p => projects.includes(p.id) ? { ...p, resources: [...p.resources, id] } : p),
+    }))
+  } })
 }

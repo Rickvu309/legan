@@ -1,0 +1,44 @@
+import { useMemo } from 'react'
+import { useStore } from './store.js'
+
+// A personal display preference must not change the saved account or a sender's identity.
+export function useDisplayPeople() {
+  const people = useStore(s => s.people)
+  const first = useStore(s => s.settings.preferences.names === 'First name')
+  return useMemo(() => first ? people.map(p => ({ ...p, name: p.first || p.name.split(' ')[0] })) : people, [people, first])
+}
+
+const original = text => text
+const time24 = text => text?.replace(/\b(\d{1,2}):(\d\d)\s?([AP])M\b/g, (_, hour, minute, period) => {
+  const h = Number(hour) % 12 + (period === 'P' ? 12 : 0)
+  return String(h).padStart(2, '0') + ':' + minute
+})
+
+export function useTime() {
+  return useStore(s => s.settings.preferences.timeFormat === '24-hour' ? time24 : original)
+}
+
+const vi = {
+  Home: 'Trang chủ', Inbox: 'Hộp thư', Work: 'Công việc', Reviews: 'Duyệt', Search: 'Tìm kiếm',
+  Settings: 'Cài đặt', 'Legan agent': 'Trợ lý Legan', 'Home options': 'Tùy chọn trang chủ',
+  Issues: 'Nhiệm vụ', Documents: 'Tài liệu', 'New issue': 'Tạo nhiệm vụ', Favorites: 'Yêu thích',
+  Workspace: 'Không gian làm việc', Initiatives: 'Sáng kiến', Projects: 'Dự án', Views: 'Chế độ xem',
+  Automations: 'Tự động hóa', Members: 'Thành viên', Teams: 'Nhóm', More: 'Thêm', 'Your teams': 'Nhóm của bạn',
+  Preferences: 'Tùy chọn', 'Workspace settings': 'Cài đặt không gian làm việc',
+  'Invite and manage members': 'Mời và quản lý thành viên', 'Switch workspace': 'Chuyển không gian làm việc', 'Log out': 'Đăng xuất',
+  'Inbox options': 'Tùy chọn hộp thư', 'Mark all as read': 'Đánh dấu tất cả đã đọc', 'Archive read': 'Lưu trữ mục đã đọc',
+  Filter: 'Lọc', Display: 'Hiển thị', All: 'Tất cả', Unread: 'Chưa đọc', Mentions: 'Lượt nhắc',
+  'Assigned to me': 'Giao cho tôi', 'From Legan': 'Từ Legan', Snoozed: 'Đã tạm ẩn',
+  Archive: 'Lưu trữ', 'Mark as read': 'Đánh dấu đã đọc', 'Mark as unread': 'Đánh dấu chưa đọc', 'Open issue': 'Mở nhiệm vụ',
+  'No notifications match': 'Không có thông báo phù hợp', 'All caught up': 'Đã đọc hết',
+  'No notification selected': 'Chưa chọn thông báo', 'Snooze…': 'Tạm ẩn…', 'Remove snooze': 'Bỏ tạm ẩn',
+  Order: 'Sắp xếp', 'Newest first': 'Mới nhất trước', 'Oldest first': 'Cũ nhất trước', Show: 'Hiển thị',
+  'Read notifications': 'Thông báo đã đọc', 'Snoozed with the rest': 'Bao gồm mục tạm ẩn', Notifications: 'Thông báo',
+  'New notifications show up here': 'Thông báo mới sẽ xuất hiện ở đây', 'Mark as done': 'Đánh dấu đã xong',
+  Subscribe: 'Theo dõi', Unsubscribe: 'Bỏ theo dõi', Snooze: 'Tạm ẩn', Expand: 'Mở rộng', Collapse: 'Thu gọn',
+  'Later today': 'Hôm nay', Tomorrow: 'Ngày mai', 'Next week': 'Tuần sau',
+}
+const translated = text => vi[text] ?? text
+export function useNavigationLabel() {
+  return useStore(s => s.settings.preferences.language === 'Tiếng Việt' ? translated : original)
+}

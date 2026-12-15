@@ -1,36 +1,26 @@
 import { getState, update, patch, insert, uid } from '../../lib/store.js'
+import { logAudit } from '../../lib/audit.js'
 import { LABEL_COLORS, STATUSES, PRIORITIES } from '../../design-system'
 
-export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-const MON = MONTHS.map(m => m.slice(0, 3))
+import { dueFields, issueIdSource } from './fields.js'
+export { dueFields, dueISO, MONTHS } from './fields.js'
 
 export const clock = () => new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 export const me = () => getState().session.me
-export const personName = id => id === 'legan' ? 'Legan' : getState().people.find(p => p.id === id)?.name ?? ''
+export function personName(id) {
+  if (id === 'legan') return 'Legan'
+  const s = getState()
+  const person = s.people.find(p => p.id === id)
+  return (s.settings.preferences.names === 'First name' && person?.first) || person?.name || ''
+}
 const issueOf = id => getState().issues.find(i => i.id === id)
+
+// Linear subscribes the assignee and the creator until they opt out. An explicit choice wins.
+export const isSubscribed = (issue, who = me()) => issue.subscribed ?? (issue.assignee === who || issue.creator === who)
 
 export function logActivity(issueId, text, extra = {}) {
   const entry = { id: uid('act'), kind: 'event', who: me(), text, time: clock(), ...extra }
   update(s => ({ activity: { ...s.activity, [issueId]: [...(s.activity[issueId] || []), entry] } }))
-}
-
-/* ---------- due dates ---------- */
-
-export function dueISO(issue) {
-  if (!issue) return null
-  if (issue.dueDate) return issue.dueDate
-  const m = /^([A-Z][a-z]{2}) (\d{1,2})(?:, (\d{4}))?$/.exec(issue.due || '')
-  if (!m) return null
-  const mo = MON.indexOf(m[1])
-  if (mo < 0) return null
-  return `${m[3] || 2027}-${String(mo + 1).padStart(2, '0')}-${String(m[2]).padStart(2, '0')}`
-}
-
-export function dueFields(iso) {
-  if (!iso) return { due: null, dueFull: null, dueSort: null, dueDate: null }
-  const [y, m, d] = iso.split('-').map(Number)
-  const label = `${MON[m - 1]} ${d}` + (y !== 2027 ? `, ${y}` : '')
-  return { due: label, dueFull: `${label}, 9:00 AM ICT`, dueSort: (y - 2027) * 372 + (m - 1) * 31 + d, dueDate: iso }
 }
 
 /* ---------- applying a choice to many issues ---------- */
@@ -42,13 +32,12 @@ export function setStatus(ids, status) {
   each(ids, i => {
     if (i.status === status) return
     patch('issues', i.id, { status })
+    logAudit(me(), 'Changed status to ' + label, i.id)
     logActivity(i.id, status === 'done' ? `marked ${i.id} as Done` : `changed status to ${label}`,
-      status === 'done' ? { link: { label: 'View audit log', to: '/settings/audit' } } : {})
+      status === 'done' ? { link: { label: 'View audit log', to: '/settings/audit?q=' + encodeURIComponent(i.id) } } : {})
     if (status === 'done') {
-      getState().issues.filter(c => c.parent === i.id && c.status !== 'done' && c.status !== 'canceled').forEach(c => {
-        patch('issues', c.id, { status: 'done' })
-        logActivity(c.id, `marked ${c.id} as Done`)
-      })
+      const children = getState().issues.filter(c => c.parent === i.id && c.status !== 'canceled')
+      setStatus(children.map(c => c.id), 'done')
     }
   })
 }
@@ -115,11 +104,5 @@ export function createProject(name, team) {
 }
 
 export function nextIssueId(teamId) {
-  const s = getState()
-  const key = s.teams.find(t => t.id === teamId)?.key || 'ISS'
-  const max = s.issues.reduce((n, i) => {
-    const m = new RegExp('^' + key + '-(\\d+)$').exec(i.id)
-    return m ? Math.max(n, +m[1]) : n
-  }, 0)
-  return `${key}-${max + 1}`
+  return issueIdSource(getState())(teamId)
 }

@@ -1,3 +1,4 @@
+import { useTime } from '../../lib/presentation.js'
 import { useState } from 'react'
 import { pageLink } from '../pageLink.js'
 import { copyWithToast, Row, Menu, FormDialog, Field, Input, toast, Avatar, IssueRow, Chip, Inline, Text, Toggle } from '../../design-system'
@@ -10,6 +11,7 @@ export const noAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y, width
 /* ---------- activity feed ---------- */
 
 export function ActivityFeed({ entries }) {
+  const time = useTime()
   return (
     <div className="il-activity">
       {entries.map(e => (
@@ -20,7 +22,7 @@ export function ActivityFeed({ entries }) {
             {e.kind === 'comment' && <span className="il-act-quote">{e.text}</span>}
             <span className="il-act-issue"><span className="id">{e.issue.id}</span>{e.issue.title}</span>
           </>}
-          trailing={<span className="date">{e.time}</span>} />
+          trailing={<span className="date">{time(e.time)}</span>} />
       ))}
     </div>
   )
@@ -37,7 +39,7 @@ export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, 
     { id: 'assignee', label: 'Assignee', icon: 'person', shortcut: 'A', onSelect: () => openProp('assignee') },
     { id: 'labels', label: 'Labels', icon: 'ilLabels', shortcut: 'L', onSelect: () => openProp('labels') },
     { id: 'project', label: 'Project', icon: 'project', shortcut: '⇧\u00a0P', onSelect: () => openProp('project') },
-    { id: 'due', label: 'Due date', icon: 'calendar', shortcut: 'D', onSelect: () => openProp('due') },
+    { id: 'due', label: 'Due date', icon: 'calendar', shortcut: '⇧\u00a0D', onSelect: () => openProp('due') },
     { separator: true },
     { id: 'copy', label: 'Copy', icon: 'docRow', submenu: [
       { id: 'copy-id', label: one ? 'Copy ID' : 'Copy IDs', onSelect: () => copyWithToast(ids.join(', '), one ? 'ID copied' : 'IDs copied') },
@@ -93,7 +95,7 @@ export function SaveViewDialog({ close, scopeLabel, teamId, teamName, filters, c
     })
     insert('savedViews', {
       id, name: nm, kind: 'issues', team: teamId || null, filters: strings, spec: filters, tab,
-      layout: prefs.view, grouping: prefs.grouping, ordering: prefs.ordering,
+      prefs,
       owner: 'mv', shared: shared ? (teamName || 'Workspace') : 'Only me', updated: 'Jan 13', favorite: false, count,
     }, true)
     close()

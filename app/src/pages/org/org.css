@@ -82,7 +82,15 @@
 .ofact .k { color: var(--muted); }
 
 /* Invite dialog */
-.orole { display: block; width: 100%; text-align: left; padding: 7px 16px 0; height: 44px; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--rule); margin-bottom: 8px; position: relative; }
+.oinvite .dialog-title { font-size: 18px; }
+.oinvite .dialog-foot { padding-top: var(--space-4); border-top: .5px solid var(--rule); }
+.oinvite-note { display: flex; gap: var(--space-2-5); align-items: center; padding-top: var(--space-4); margin-top: var(--space-6); border-top: .5px solid var(--rule); color: var(--muted); font: var(--type-caption); }
+.oinvite-note svg, .oinvite .tag { flex: none; }
+.oinvite .operr, .oinvite .oteamopt { overflow-wrap: anywhere; }
+.oinvite .oteamopt { min-height: 20px; height: auto; }
+.oemail .chip { min-width: 0; max-width: 100%; }
+.oemail .chip > span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.orole { display: block; width: 100%; text-align: left; padding: 6px 38px 6px 16px; min-height: 44px; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--rule); margin-bottom: 8px; position: relative; }
 .orole b { display: block; font-size: 13px; font-weight: 600; color: var(--heading); line-height: 16px; }
 .orole span { display: block; font-size: 12px; font-weight: 500; color: var(--muted); margin-top: 2px; line-height: 15px; }
 .orole[aria-pressed=true] { background: var(--selected); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -93,8 +101,9 @@
 .oemail.off { box-shadow: inset 0 0 0 1px var(--field); }
 .oemail input { flex: 1; min-width: 140px; height: 24px; padding: 0 6px; font-size: 13px; color: var(--heading); }
 .oemail .chip button { display: inline-flex; color: var(--muted); }
-.oteamgrid { display: grid; grid-template-columns: 1fr 1fr; row-gap: 14px; column-gap: 0; }
+.oteamgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 216px), 1fr)); row-gap: 14px; column-gap: 0; }
 .oteamopt { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; color: var(--heading); text-align: left; height: 20px; }
+.oteamopt.automation-source { min-height: var(--control-lg); height: auto; padding-block: var(--space-1); overflow-wrap: anywhere; }
 .oteamopt.off { color: var(--caption); }
 .oteamopt .ico { color: var(--muted); }
 .oteamopt .tag { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; color: var(--caption); font-size: 12px; }

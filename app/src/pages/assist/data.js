@@ -1,5 +1,9 @@
 // Data owned by the assist area: inbox, workbench runs, search history, agent panel state.
 
+export const MODELS = ['Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Haiku 5.5']
+
+export const unreadCount = inbox => inbox.filter(n => !n.read && !n.archived && !n.snoozed).length
+
 export const data = () => ({
   inbox: [
     {

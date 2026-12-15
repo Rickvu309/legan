@@ -1,3 +1,4 @@
+import { useDisplayPeople, useTime } from '../../lib/presentation.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { pageLink } from '../pageLink.js'
 import {
@@ -5,15 +6,18 @@ import {
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
 } from '../../design-system'
-import { useStore, getState, patch, insert, remove, update, uid } from '../../lib/store.js'
+import { detachIssue } from './lifecycle.js'
+import { useStore, getState, patch, insert, update, uid } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { actions } from '../../shell/actions.js'
+import { canAssign } from '../assist/access.js'
+import { canAgentRead } from './fields.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import './icons.js'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
 import { FilePreview } from './FilePreview.jsx'
-import { clock, personName, setStatus, toggleLabel, nextIssueId } from './lib.js'
+import { clock, personName, setStatus, toggleLabel, nextIssueId, isSubscribed } from './lib.js'
 
 export function IssuePage({ params, actions: headerActions }) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
@@ -31,13 +35,15 @@ export function IssuePage({ params, actions: headerActions }) {
 
 function IssueView({ issue, headerActions }) {
   const id = issue.id
+  const time = useTime()
+  const canUseAgent = useStore(s => canAssign(s, issue.team))
   const teams = useStore(s => s.teams)
-  const people = useStore(s => s.people)
+  const people = useDisplayPeople()
   const labels = useStore(s => s.labels)
   const projects = useStore(s => s.projects)
   const issues = useStore(s => s.issues)
   const feed = useStore(s => s.activity[id])
-  const stars = useStore(s => s.issueStars)
+  const favorites = useStore(s => s.favorites)
   const files = useStore(s => s.issueFiles)
   const documents = useStore(s => s.documents)
   const meId = useStore(s => s.session.me)
@@ -45,7 +51,8 @@ function IssueView({ issue, headerActions }) {
   const project = projects.find(p => p.id === issue.project)
   const assignee = people.find(p => p.id === issue.assignee)
   const parent = issues.find(i => i.id === issue.parent)
-  const starred = stars.includes(id)
+  // the same favorites the issue list and sidebar read
+  const starred = favorites.some(f => f.kind === 'issue' && f.id === id)
   const done = issue.status === 'done'
   const children = useMemo(() => issues.filter(i => i.parent === id).sort((a, b) => parseInt(a.id.split('-')[1]) - parseInt(b.id.split('-')[1])), [issues, id])
   const doneCount = children.filter(c => c.status === 'done').length
@@ -60,15 +67,21 @@ function IssueView({ issue, headerActions }) {
   useHotkey('p', () => openMenu('priority'))
   useHotkey('a', () => openMenu('assignee'))
   useHotkey('l', () => openMenu('labels'))
-  useHotkey('d', () => openMenu('due'))
+  useHotkey('shift+d', () => openMenu('due'))
+  useHotkey('shift+p', () => openMenu('project'))
+  useHotkey('alt+f', () => toggleStar())
+  useHotkey('shift+s', () => toggleSub())
 
   const [title, setTitle] = useState(issue.title)
   const [desc, setDesc] = useState(issue.description || '')
   useEffect(() => { setTitle(issue.title) }, [issue.title])
   useEffect(() => { setDesc(issue.description || '') }, [issue.description])
 
-  const toggleStar = () => update(s => ({ issueStars: s.issueStars.includes(id) ? s.issueStars.filter(x => x !== id) : [...s.issueStars, id] }))
-  const subscribed = !!issue.subscribed
+  const toggleStar = () => {
+    update(s => ({ favorites: starred ? s.favorites.filter(f => !(f.kind === 'issue' && f.id === id)) : [...s.favorites, { kind: 'issue', id }] }))
+    toast(starred ? 'Removed from favorites' : 'Added to favorites')
+  }
+  const subscribed = isSubscribed(issue, meId)
   const toggleSub = () => { patch('issues', id, { subscribed: !subscribed }); toast(subscribed ? 'Unsubscribed' : 'Subscribed') }
 
   const preview = name => {
@@ -108,14 +121,17 @@ function IssueView({ issue, headerActions }) {
   }
 
   const deleteIssue = () => {
-    const kids = getState().issues.filter(i => i.parent === id).map(i => i.id)
-    const savedFeed = getState().activity[id]
-    kids.forEach(k => patch('issues', k, { parent: null }))
-    remove('issues', id)
+    const { changes, restore } = detachIssue(getState(), issue)
+    update(changes)
     navigate(team ? `/team/${team.id}/issues` : '/issues')
     toast(`${id} deleted`, {
       action: 'Undo', duration: 6000,
-      onAction: () => { insert('issues', issue, true); kids.forEach(k => patch('issues', k, { parent: id })); if (savedFeed) update(s => ({ activity: { ...s.activity, [id]: savedFeed } })); navigate('/issue/' + id) },
+      onAction: () => {
+        const restored = restore(getState())
+        if (!restored) return
+        update(restored)
+        navigate('/issue/' + id)
+      },
     })
   }
 
@@ -125,13 +141,16 @@ function IssueView({ issue, headerActions }) {
     if (kind === 'build') return askAgent(`Work on ${about}`, `${id} ${issue.title}`)
     if (kind === 'plan') return askAgent(`Plan the steps for ${about}`, `${id} Plan the steps`)
     if (kind === 'draft') return askAgent(`Draft an email for ${about}`, `${id} Email draft`)
-    if (kind === 'work') return navigate('/workbench?' + new URLSearchParams({ prompt: `Work on ${about}` }).toString())
+    if (kind === 'work') return navigate('/workbench?' + new URLSearchParams({ prompt: `Work on ${about}`, issue: id }).toString())
     if (kind === 'prompt') return copyWithToast(`Work on ${about}\n\n${issue.description || ''}`.trim(), 'Prompt copied')
   }
   const hasPriority = issue.priority && issue.priority !== 'none'
   const myLabels = (issue.labels || []).map(lid => labels.find(x => x.id === lid)).filter(Boolean)
 
-  const build = (
+  const build = !canUseAgent ? null : !canAgentRead(issue) ? <Button onClick={() => {
+    patch('issues', id, { importedPrivate: false })
+    toast('Legan can now read ' + id)
+  }}>Share with Legan</Button> : (
     <SplitButton variant="secondary" size="sm" icon="isCode" className="iss-run" onClick={() => run('build')} menuLabel="More agent runs" menuWidth={220}
       menuItems={[
         { id: 'build', label: 'Build with Legan', icon: 'isCode', onSelect: () => run('build') },
@@ -155,7 +174,7 @@ function IssueView({ issue, headerActions }) {
         {assignee?.name}
       </PropertyRow>
       <PropertyRow ref={refs.due} icon="calendar" label="Due date" placeholder="Set due date" aria-expanded={menu?.kind === 'due'} onClick={() => openMenu('due')}>
-        {issue.dueFull || issue.due}
+        {time(issue.dueFull || issue.due)}
       </PropertyRow>
     </PropertySection>
   )
@@ -189,7 +208,7 @@ function IssueView({ issue, headerActions }) {
         <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copyWithToast(link, 'Link copied')} />
         <IconButton icon="copy" label="Copy issue ID" kind="secondary" onClick={() => copyWithToast(id, 'ID copied')} />
         <IconButton icon="isBranch" label="Copy git branch name" kind="secondary" onClick={copyBranch} />
-        <AgentButton className="iss-agent" onOpen={() => askAgent()} />
+        {canUseAgent && canAgentRead(issue) && <AgentButton className="iss-agent" onOpen={() => askAgent()} />}
       </div>
 
       <div className="iss-grid">
@@ -378,15 +397,17 @@ function Files({ names, onRemove }) {
 }
 
 function Event({ a }) {
+  const time = useTime()
   const gmail = a.who === 'gmail'
   return (
-    <ActivityItem actor={gmail ? undefined : a.who} actorName={gmail ? 'Gmail' : personName(a.who)} icon={gmail ? 'isGoogleG' : undefined} time={a.time}
+    <ActivityItem actor={gmail ? undefined : a.who} actorName={gmail ? 'Gmail' : personName(a.who)} icon={gmail ? 'isGoogleG' : undefined} time={time(a.time)}
       action={<>{a.text}{a.link && <a className="ev-link" href={'#' + a.link.to}>{a.link.label}</a>}</>} />
   )
 }
 
 function Comment({ c, issueId, open, onToggle, onReply }) {
-  const people = useStore(s => s.people)
+  const time = useTime()
+  const people = useDisplayPeople()
   const author = people.find(p => p.id === c.who)
   const replies = c.replies || []
   const [text, setText] = useState('')
@@ -398,7 +419,7 @@ function Comment({ c, issueId, open, onToggle, onReply }) {
     onReply(c.id, t, attach); setText(''); setAttach([])
   }
   return (
-    <ActivityItem actor={c.who} actorName={personName(c.who)} time={c.time} className={'iss-cm' + (open ? ' open' : '')}>
+    <ActivityItem actor={c.who} actorName={personName(c.who)} time={time(c.time)} className={'iss-cm' + (open ? ' open' : '')}>
       <div className="cm-body">{c.text}</div>
       {c.attach?.length > 0 && <Files names={c.attach} />}
       <button className="cm-toggle" aria-expanded={open} onClick={onToggle}>
@@ -408,7 +429,7 @@ function Comment({ c, issueId, open, onToggle, onReply }) {
         <div className="cm-replies">
           {replies.map(r => (
             <div key={r.id} className="rp">
-              <div className="cm-head"><Avatar id={r.who} size={20} /><b>{personName(r.who)}</b><span>{r.time}</span></div>
+              <div className="cm-head"><Avatar id={r.who} size={20} /><b>{personName(r.who)}</b><span>{time(r.time)}</span></div>
               <div className="cm-body">{r.text}</div>
               {r.attach?.length > 0 && <Files names={r.attach} />}
               {r.draft && (

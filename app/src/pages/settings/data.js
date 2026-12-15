@@ -12,13 +12,6 @@ const SEED_LABEL_META = {
   budget: { description: 'Spending plans and approvals', issues: 5, applied: 'Jan 8', created: 'Dec 5', order: 8 },
 }
 
-const SEED_TEAM_META = {
-  cl: { visibility: 'Workspace', issues: 18, created: 'Oct 14' },
-  fin: { visibility: 'Private', issues: 11, created: 'Oct 14' },
-  mkt: { visibility: 'Workspace', issues: 42, created: 'Oct 12' },
-  ops: { visibility: 'Private', issues: 9, created: 'Dec 15' },
-}
-
 const TEMPLATE_BODY = {
   'meeting-follow-up': 'Hi {{first name}},\n\nThanks for meeting on {{meeting day}}. I’ll share {{deliverable}} by {{due date}}. Could you send the names of the people joining the first session?\n\n{{sender}}',
   'invoice-reminder': 'Hi {{first name}},\n\nA quick reminder that invoice {{invoice number}} for {{amount}} is due on {{due date}}. Please let me know if anything is unclear.\n\n{{sender}}',
@@ -87,7 +80,6 @@ export const data = state => {
     ],
     labelMeta,
     labelGroups: [],
-    teamMeta: SEED_TEAM_META,
     templates: seedTemplates(),
     invoices: [
       { id: 'inv-2027-01', date: 'Jan 1, 2027', amount: 48, status: 'Paid' },
@@ -96,12 +88,12 @@ export const data = state => {
     auditLog: seedAudit(),
     importJob: {
       file: 'clients.csv', startedBy: 'mv', started: 'Jan 15, 2027, 9:12 AM', finished: 'Jan 15, 2027, 9:14 AM ICT',
-      team: 'cl', rows: 212, total: 206, created: 148, status: 'running', live: false,
+      team: 'cl', rows: 212, total: 206, created: 206, status: 'done',
       columns: ['Title', 'Owner', 'Team', 'Due date'],
       skipped: [
         { row: 17, title: 'Confirm arrival date' }, { row: 29, title: 'Share meeting notes' }, { row: 54, title: 'Review Lotus proposal' },
         { row: 112, title: 'Get client sign-off' }, { row: 190, title: 'Update contact list' }, { row: 203, title: 'Send monthly report' },
-      ],
+      ].map(row => ({ ...row, team: 'cl', description: '', dueDate: '2027-01-19', priority: 'none', error: 'Missing owner' })),
     },
     importDraft: null,
   }
@@ -125,11 +117,11 @@ export function fresh(state, info = {}) {
     people: state.people.map(p => ({ ...p, joined: 'Today' })),
     connections: base.connections.map(c => c.id === 'gmail' ? { ...c, status: 'available', account: info.email || c.account, reconnectedAt: null, draftRestored: false } : c.status === 'connected' ? { ...c, status: 'available' } : c),
     labelMeta,
-    teamMeta: { cl: { visibility: 'Workspace', issues: 0, created: 'Today' } },
     templates: [],
     invoices: [],
     auditLog: [],
     importJob: null,
+    importDraft: null,
     sessions: [base.sessions[0]],
   }
 }

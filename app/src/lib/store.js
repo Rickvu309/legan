@@ -31,14 +31,42 @@ export function update(fn) {
 
 // A brand-new account (sign-up path): every area empties its own data.
 // Each src/pages/<area>/data.js may export fresh(state, info) returning the keys to replace.
-export function startFresh(info) {
-  const next = { ...state, ...fresh(state, info) }
+function freshState(info) {
+  const base = initial()
+  const next = { ...base, ...fresh(base, info), session: { ...base.session, signedIn: state.session.signedIn } }
   for (const mod of areas) {
     if (!mod.fresh) continue
     Object.assign(next, mod.fresh(next, info))
   }
-  state = next
+  return next
+}
+
+export function startFresh(info) {
+  state = freshState(info)
   listeners.forEach(l => l())
+}
+
+// Workspace changes are atomic. A subscriber should never see one workspace's
+// session or pending job paired with another workspace's data.
+export function changeWorkspace(targetId, { discardCurrent = false } = {}) {
+  const { session, workspaces, workspaceSnapshots, ...current } = state
+  let list = workspaces.filter(w => !discardCurrent || w.id !== session.workspace)
+    .map(w => w.id === session.workspace ? { ...w, name: current.workspace.name, initials: current.workspace.initials } : w)
+  if (!list.length && discardCurrent) list = [{ id: uid('workspace'), name: 'Personal', initials: 'P' }]
+  const target = discardCurrent ? list[0] : list.find(w => w.id === targetId)
+  if (!target || target.id === session.workspace) return
+  const snapshots = { ...workspaceSnapshots }
+  if (!discardCurrent) snapshots[session.workspace] = { ...current, agentPanel: null, reviewsAs: session.me }
+  const me = current.people.find(p => p.id === session.me)
+  const next = snapshots[target.id] || freshState({ name: me.name, workspace: target.name, email: me.email })
+  delete snapshots[target.id]
+  state = {
+    ...next, workspace: { ...next.workspace, id: target.id, name: target.name, initials: target.initials },
+    session: { ...session, workspace: target.id, signedIn: !discardCurrent && session.signedIn },
+    workspaces: list, workspaceSnapshots: snapshots,
+  }
+  listeners.forEach(l => l())
+  return target
 }
 
 export function reset() {

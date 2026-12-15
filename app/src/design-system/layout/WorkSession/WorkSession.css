@@ -4,6 +4,7 @@
 .wsess-item { display: flex; align-items: flex-start; gap: var(--space-2); width: 100%; padding: var(--space-1-5) var(--space-2); border-radius: var(--r-item); text-align: left; transition: background .12s; }
 .wsess-item:hover { background: var(--hover-row); }
 .wsess-item.active { background: var(--current); }
+.wsess-item.active:hover { background: color-mix(in srgb, var(--current), var(--ink) 7%); }
 .wsess-item-main { display: flex; flex-direction: column; gap: var(--space-0-5); flex: 1; min-width: 0; }
 .wsess-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); line-height: 16px; font-weight: var(--weight-medium); color: var(--heading); }
 .wsess-item-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); line-height: 16px; font-weight: var(--weight-normal); color: var(--muted); }

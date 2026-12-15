@@ -1,3 +1,4 @@
+import { useDisplayPeople } from '../../lib/presentation.js'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   copyWithToast, Input,
@@ -6,9 +7,13 @@ import {
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { remove, update, useStore } from '../../lib/store.js'
-import { MsgActions, ReplyPill, Shimmer, Thread, WorkedFor, copyChatItem, startTask, useConversation } from './chat.jsx'
+import { MsgActions, PromptBubble, ReplyPill, Shimmer, Thread, WorkedFor, copyChatItem, startTask, useConversation } from './chat.jsx'
 import { addNote, newRun, patchRun, retryRun, reviewLink, stopRun } from './runs.js'
-import { MODELS, RenameChat } from './AgentPanel.jsx'
+import { RenameChat } from './AgentPanel.jsx'
+import { MODELS } from './data.js'
+import { REVIEW_STATE } from './match.js'
+import { canAssign } from './access.js'
+import { draftDiff } from '../reviews/revisions.js'
 import { useSources } from './Sources.jsx'
 
 // Linear's Workbench, called Work in Legan. The route stays /workbench.
@@ -32,7 +37,6 @@ function History({ runs, selectedId }) {
   const [finding, setFinding] = useState(false)
   const display = usePopover()
   const more = usePopover()
-  useHotkey('c', () => navigate('/workbench'))
   useHotkey('mod+f', () => setFinding(true))
   const list = useMemo(() => runs.filter(r => (mode === 'all' || r.kind === mode) && r.title.toLowerCase().includes(q.trim().toLowerCase())), [runs, mode, q])
   const closeFind = () => { setFinding(false); setQ('') }
@@ -90,7 +94,8 @@ const ENVS = [
 ]
 
 function NewChat() {
-  const projects = useStore(s => s.projects)
+  const workspace = useStore()
+  const projects = workspace.projects.filter(p => canAssign(workspace, p.team))
   const handoff = useStore(s => s.workDraft)
   const [initial] = useState(handoff)
   const model = useStore(s => s.agentModel) || MODELS[0]
@@ -108,7 +113,8 @@ function NewChat() {
     const t = text.trim()
     if (!t) return
     const p = projects.find(x => x.id === project)
-    const id = newRun({ prompt: t, kind: mode, team: p?.team, project, sources, issue: initial?.issue })
+    const id = newRun({ prompt: t, kind: mode, team: p?.team || initial?.team, project, sources, issue: initial?.issue, files: initial?.files, connection: initial?.connection })
+    if (!id) return toast('Legan doesn’t have access here')
     patchRun(id, { model, env: mode === 'action' ? env : null })
     navigate('/workbench/' + id)
   }
@@ -147,7 +153,7 @@ function NewChat() {
 /* ---------- Session: thread, reply pill and artifact ---------- */
 
 function IssueWidget({ issue, link }) {
-  const people = useStore(s => s.people)
+  const people = useDisplayPeople()
   const assignee = people.find(p => p.id === issue.assignee)
   return (
     <div className="as-widget">
@@ -160,7 +166,7 @@ function IssueWidget({ issue, link }) {
         <span><PriorityIcon priority={issue.priority} />{issue.priority === 'none' ? 'No priority' : priorityLabel(issue.priority)}</span>
         {assignee && <span><Avatar person={assignee} size={16} />{assignee.name}</span>}
         <a className="as-widget-act" href={'#' + link}>
-          <Icon name="asAction" />{issue.drafts?.length ? 'Review' : 'Open'}
+          <Icon name="asAction" />{link.startsWith('/review/') ? 'Review' : 'Open'}
         </a>
       </div>
     </div>
@@ -175,15 +181,15 @@ function ActionThread({ run, issue, onBranch, onReply }) {
   const seconds = Math.max(1, Math.round(((run.finished || Date.now()) - (run.started || Date.now())) / 1000))
   const steps = (run.steps || []).filter(s => s.state === 'done').map(s => ({ title: s.title, detail: s.detail }))
   const answer = stopped ? 'I stopped before I finished. Nothing was changed or sent.'
-    : issue ? `I prepared ${run.noun} for ${issue.id}, ${issue.title}. Please review it before anything is sent.`
-      : `I prepared ${run.noun} from your sources. Nothing is sent without your approval.`
+    : run.summary || (issue ? `I prepared ${run.noun} for ${issue.id}, ${issue.title}. Please review it before anything is sent.`
+      : `I prepared ${run.noun} from your sources. Nothing is sent without your approval.`)
   const end = useRef(null)
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [run.status, active?.title, run.notes?.length])
   return (
     <div className="as-thread">
       <div className="as-stamp">Today {run.startedAt}</div>
       <div className="as-msg user">
-        <div className="as-bubble">{run.prompt}</div>
+        <PromptBubble text={run.prompt} files={run.files} connection={run.connection} />
         <MsgActions align="end" items={[{ icon: 'copy', label: 'Copy message', onClick: () => copyWithToast(run.prompt) }, !running && { icon: 'edit', label: 'Edit message', onClick: () => onReply(run.prompt) }]} />
       </div>
       {running ? (
@@ -216,42 +222,29 @@ function ActionThread({ run, issue, onBranch, onReply }) {
   )
 }
 
-// The draft's change, as a diff of the opening lines.
-function diffFor(name, issue) {
-  const subject = issue?.title?.replace(/^Draft (the )?/i, '') || name
-  return [{
-    header: '@@ -1,6 +1,5 @@',
-    lines: [
-      { type: 'context', oldNum: 1, newNum: 1, text: `# ${name}` },
-      { type: 'context', oldNum: 2, newNum: 2, text: '' },
-      { type: 'remove', oldNum: 3, text: `Hi there, we are very excited to share some big news with you today about ${subject.toLowerCase()}.` },
-      { type: 'remove', oldNum: 4, text: 'It has been a long time coming and we think you will love it.' },
-      { type: 'add', newNum: 3, text: `${subject.charAt(0).toUpperCase() + subject.slice(1)} is here.` },
-      { type: 'context', oldNum: 5, newNum: 4, text: '' },
-      { type: 'remove', oldNum: 6, text: 'Read on to find out more.' },
-      { type: 'add', newNum: 5, text: 'Here is what changes for you, and what stays the same.' },
-    ],
-  }]
-}
-
 function Artifact({ run, issue, doc, compact, onClose }) {
-  const people = useStore(s => s.people)
+  const people = useDisplayPeople()
+  const review = useStore(s => issue && s.reviews?.find(r => r.issue === issue.id))
   const [tab, setTab] = useState('overview')
   const draft = issue?.drafts?.[0]
-  const name = draft?.name || doc?.title || run.title
-  const link = reviewLink(issue)
-  const hunks = useMemo(() => diffFor(name, issue), [name, issue])
-  const lines = hunks.flatMap(h => h.lines)
+  const name = review?.name || review?.title || draft?.name || issue?.title || doc?.title || run.title
+  const link = review ? '/review/' + review.id : reviewLink(issue)
+  const revision = review ? review.proposal?.n ?? review.rev : draft?.revision
+  const diff = useMemo(() => draftDiff(review), [review])
+  const lines = diff?.hunks[0].lines ?? []
   const plus = lines.filter(l => l.type === 'add').length, minus = lines.filter(l => l.type === 'remove').length
   const running = run.status === 'running', stopped = run.status === 'stopped'
   const assignee = people.find(p => p.id === issue?.assignee)
+  const status = running ? 'Writing' : stopped ? 'Stopped' : review?.proposal ? 'Proposed' : REVIEW_STATE[review?.status] || 'Draft'
+  const reviewers = review?.reviewers?.length ? review.reviewers : issue?.reviewers || []
+  const next = people.find(p => p.id === reviewers.find(r => !r.decision)?.person)
   const check = running ? { icon: 'statusInProgress', label: 'Running' } : stopped ? { icon: 'close', label: 'Stopped' } : { icon: 'checkCircle', label: 'Passed' }
   return (
     <Panel as="aside" className="as-art" bodyClassName="as-art-content" aria-label="Artifact">
       <div className="as-art-strip">
         <span className="as-art-tab">
           <Icon name="draftDoc" /><span className="as-art-name">{name}</span>
-          <IconButton icon="asOpenOut" size="sm" label="Open review" onClick={() => navigate(link)} />
+          <IconButton icon="asOpenOut" size="sm" label={review ? 'Open review' : issue ? 'Open issue' : 'Open Reviews'} onClick={() => navigate(link)} />
         </span>
         <span className="spacer" />
         <IconButton autoFocus={compact} icon="close" label="Collapse artifact sidebar" onClick={onClose} />
@@ -260,10 +253,10 @@ function Artifact({ run, issue, doc, compact, onClose }) {
         <Tabs value={tab} onChange={setTab} tabs={[
           { id: 'overview', label: 'Overview' },
           { id: 'guide', label: 'Guide' },
-          { id: 'diff', label: <>Diff <span className="as-plus">+{plus}</span> <span className="as-minus">−{minus}</span></> },
+          { id: 'diff', label: diff ? <>Diff <span className="as-plus">+{plus}</span> <span className="as-minus">−{minus}</span></> : 'Diff' },
         ]} />
         <span className="spacer" />
-        <Button disabled={running} onClick={() => navigate(link)}>{draft ? 'Review draft' : issue ? 'Open issue' : 'Open Reviews'}</Button>
+        <Button disabled={running} onClick={() => navigate(link)}>{review ? 'Review draft' : issue ? 'Open issue' : 'Open Reviews'}</Button>
       </div>
       <div className="as-art-body">
         {tab === 'overview' && (
@@ -272,13 +265,13 @@ function Artifact({ run, issue, doc, compact, onClose }) {
             <div className="as-art-meta">
               {assignee && <><Avatar person={assignee} size={16} /><span>{assignee.name}</span></>}
               {issue && <><code>{issue.id}</code></>}
-              <span>{draft ? 'Revision ' + (draft.revision + (run.status === 'ready' ? 1 : 0)) : 'New draft'}</span>
+              <span>{revision ? 'Revision ' + revision : 'New draft'}</span>
             </div>
             <div className="as-art-props">
-              <div><h3>Status</h3><span className="as-art-pill"><Icon name="draftDoc" />{running ? 'Writing' : stopped ? 'Paused' : 'Draft'}</span></div>
+              <div><h3>Status</h3><span className="as-art-pill"><Icon name="draftDoc" />{status}</span></div>
               <div><h3>Reviewers</h3>
-                {issue?.reviewers?.length
-                  ? <span className="as-art-pill">{issue.reviewers.map(r => <Avatar key={r.person} id={r.person} size={14} />)}{issue.reviewers.length} {issue.reviewers.length === 1 ? 'reviewer' : 'reviewers'}</span>
+                {!issue ? <span className="as-art-none">None</span> : reviewers.length
+                  ? <span className="as-art-pill">{reviewers.map(r => <Avatar key={r.person} id={r.person} size={14} />)}{reviewers.length} {reviewers.length === 1 ? 'reviewer' : 'reviewers'}</span>
                   : <button type="button" className="as-art-pill dashed" onClick={() => issue && navigate('/issue/' + issue.id)}><Icon name="plus" />Add reviewer</button>}
               </div>
               <div><h3>Agent</h3><span className="as-art-pill"><LeganLogo size={14} />Legan</span></div>
@@ -291,8 +284,8 @@ function Artifact({ run, issue, doc, compact, onClose }) {
               {doc && <ResourceLink icon="docLink" title={doc.title} subtitle={doc.revision ? 'Revision ' + doc.revision : undefined} onClick={() => navigate('/document/' + doc.id)} />}
             </div>
             <div className="as-prose">
-              <p><b>Now:</b> {issue?.description || run.prompt}</p>
-              <p><b>Next:</b> {issue?.reviewers?.length ? 'Lan checks the audience. Only you can send.' : 'You check it. Only you can send.'}</p>
+              <p>{review?.proposal?.body || review?.revisions?.find(v => v.n === review.rev)?.body || run.summary || issue?.description || run.prompt}</p>
+              {next && <p>Review by {next.name}</p>}
             </div>
           </div>
         )}
@@ -303,15 +296,17 @@ function Artifact({ run, issue, doc, compact, onClose }) {
             <h2>What to check</h2>
             <ul>
               <li>The opening line matches the brief.</li>
-              <li>The audience excludes unsubscribed contacts.</li>
+              {review?.audience && <li>The audience excludes unsubscribed contacts.</li>}
               <li>Dates and links are right before you approve.</li>
             </ul>
           </div>
         )}
         {tab === 'diff' && (
           <div className="as-art-diff">
-            <div className="as-art-diffbar"><Badge>1 file</Badge><span className="as-plus">+{plus}</span><span className="as-minus">−{minus}</span></div>
-            <DiffView filename={name.toLowerCase().replace(/\s+/g, '-') + '.md'} status="modified" hunks={hunks} />
+            {diff && (plus || minus) ? <>
+              <div className="as-art-diffbar"><Badge>Revision {diff.from} to {diff.to}</Badge><span className="as-plus">+{plus}</span><span className="as-minus">−{minus}</span></div>
+              <DiffView filename={name} status="modified" hunks={diff.hunks} />
+            </> : <span className="as-art-none">{diff ? 'No changes between revisions.' : 'No previous revision to compare.'}</span>}
           </div>
         )}
       </div>
@@ -327,7 +322,8 @@ function Session({ run }) {
   const toggle = useRef(null)
   const [compact, setCompact] = useState(false)
   const [requested, setRequested] = useState(null)
-  const artifact = !isChat && (requested ?? !compact)
+  const showSources = useStore(s => s.settings.features?.work?.sources !== false)
+  const artifact = !isChat && (requested ?? (!compact && showSources))
   useLayoutEffect(() => {
     const measure = () => setCompact(session.current.clientWidth < 804)
     measure()
@@ -365,8 +361,9 @@ function Session({ run }) {
   }
   const stop = () => (isChat ? conv.stop() : stopRun(run.id))
   const branch = upto => {
-    const id = newRun({ prompt: run.prompt, kind: 'chat', team: run.team, project: run.project, issue: run.issue, sources: run.sources, model: run.model })
-    patchRun(id, { title: run.title + ' (branch)', messages: isChat ? run.messages.slice(0, upto + 1) : [{ id: id + '-u', role: 'user', text: run.prompt, time: run.startedAt }, { id: id + '-a', role: 'agent', text: 'Branched from the original chat.' }], live: 'Branched chat' })
+    const id = newRun({ ...run, kind: 'chat' })
+    if (!id) return toast('Legan doesn’t have access here')
+    patchRun(id, { title: run.title + ' (branch)', messages: isChat ? run.messages.slice(0, upto + 1) : [{ id: id + '-u', role: 'user', text: run.prompt, time: run.startedAt, files: run.files, connection: run.connection }, { id: id + '-a', role: 'agent', text: 'Branched from the original chat.' }], live: 'Branched chat' })
     navigate('/workbench/' + id)
     toast('Chat branched')
   }
@@ -401,7 +398,7 @@ function Session({ run }) {
         <div className="as-sess-scroll">
           <div className="as-sess-col">
             {isChat
-              ? <Thread messages={run.messages} stream={conv.stream} started={run.startedAt} onTask={startTask} onEdit={m => focusReply(m.text)} onReply={() => focusReply()} onBranch={branch} />
+              ? <Thread messages={run.messages} stream={conv.stream} started={run.startedAt} onTask={(prompt, issue) => startTask(prompt, issue, run)} onEdit={m => focusReply(m.text)} onReply={() => focusReply()} onBranch={branch} />
               : <ActionThread run={run} issue={issue} onBranch={() => branch(0)} onReply={focusReply} />}
           </div>
         </div>
@@ -419,22 +416,33 @@ function Session({ run }) {
 
 export function Workbench({ params, query }) {
   const runs = useStore(s => s.runs)
+  const enabled = useStore(canAssign)
+  const teamAccess = useStore(s => !params.id || canAssign(s, s.runs.find(r => r.id === params.id)?.team))
   const consumed = useRef('')
   const prompt = query.prompt
   const run = params.id ? runs.find(r => r.id === params.id) : null
 
   useEffect(() => {
-    if (!params.id && prompt && consumed.current !== prompt) {
-      consumed.current = prompt
-      const id = newRun({ prompt, kind: 'action' })
-      navigate('/workbench/' + id, { replace: true })
+    if (!enabled || !prompt || params.id) { consumed.current = ''; return }
+    const request = JSON.stringify([prompt, query.issue, query.project])
+    if (consumed.current !== request) {
+      consumed.current = request
+      const id = newRun({ prompt, kind: 'action', issue: query.issue || null, project: query.project || null })
+      if (!id) toast('Legan doesn’t have access here')
+      navigate(id ? '/workbench/' + id : '/workbench', { replace: true })
     }
-  }, [params.id, prompt])
+  }, [enabled, params.id, prompt, query.issue, query.project])
 
   return (
     <>
       <History runs={runs} selectedId={params.id || null} />
-      {!params.id ? <NewChat />
+      {!enabled || !teamAccess ? (
+        <Panel>
+          <EmptyState illustration="work" variant="compact" title={!enabled ? 'Legan is paused' : 'Legan doesn’t have access to this team'}>
+            <Button onClick={() => navigate('/settings/agents/legan')}>Manage permissions</Button>
+          </EmptyState>
+        </Panel>
+      ) : !params.id ? <NewChat />
         : run ? <Session key={run.id} run={run} />
           : (
             <Panel>

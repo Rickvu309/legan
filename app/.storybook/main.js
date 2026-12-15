@@ -8,7 +8,11 @@ const withFonts = head => head + `
 
 // Storybook for the Legan design system. Stories live next to each part: src/design-system/**/<Name>.stories.jsx
 export default {
-  stories: ['../src/**/*.mdx', '../src/**/*.stories.@(js|jsx)'],
+  stories: [
+    '../src/**/*.mdx', '../src/**/*.stories.@(js|jsx)',
+    // Test-only routes exercise mutations and auth without adding QA pages to the published catalog.
+    ...(process.env.LEGAN_CHECK_FLOWS ? ['../scripts/flows/*.stories.jsx'] : []),
+  ],
   addons: ['@storybook/addon-docs', '@storybook/addon-a11y'],
   framework: { name: '@storybook/react-vite', options: {} },
   staticDirs: [{ from: '../src/design-system/fonts', to: '/fonts' }],

@@ -1,6 +1,9 @@
+import { useMemo } from 'react'
 import { useHotkey } from '../../design-system'
+import { useStore, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
-import { navigate } from '../../lib/router.js'
+import { availableTeam } from '../org/teamState.js'
+import { getRoute, navigate } from '../../lib/router.js'
 import { Documents } from './documents/Documents.jsx'
 import { DocPage as DocPageBase } from './documents/Doc.jsx'
 import { WorkspaceHome, openSwitchWorkspace, workspaceMenu } from './Home.jsx'
@@ -8,12 +11,34 @@ import { Initiatives } from './Initiatives.jsx'
 import { Projects, openNewProject } from './Projects.jsx'
 import { InitiativePage, ProjectPage } from './Detail.jsx'
 
-const DocPage = props => <DocPageBase key={props.params.id || 'new'} {...props} />
+function DocPage(props) {
+  // Keep the editor and its selection mounted when a new draft gets its own URL.
+  const { id } = props.params
+  const documentId = useMemo(() => id || uid('doc'), [id])
+  return <DocPageBase key={documentId} documentId={documentId} {...props} />
+}
+
+function TeamCollection({ params, path, query }) {
+  const team = useStore(s => s.teams.find(t => t.id === params.id && availableTeam(t)))
+  if (!team) return <actions.NotFound path={path} />
+  const Collection = path.endsWith('/projects') ? Projects : Documents
+  return <Collection key={team.id} path={path} query={query} team={team} />
+}
 
 actions.workspaceMenu = workspaceMenu
-actions.newProject = openNewProject
+actions.newProject = (options = {}) => {
+  const [, area, id] = getRoute().path.split('/')
+  openNewProject({ team: area === 'team' ? id : undefined, initiative: area === 'initiative' ? id : undefined, ...options })
+}
+actions.newDocument = () => {
+  const [, area, id] = getRoute().path.split('/')
+  const scope = area === 'team' ? '?team=' + id : area === 'workspace' ? '?scope=workspace' : ''
+  navigate('/document/new' + scope)
+}
 
 export function Host() {
+  useHotkey('n p', () => actions.newProject())
+  useHotkey('n d', () => actions.newDocument())
   useHotkey('g s', () => navigate('/settings/preferences'))
   useHotkey('g k', () => navigate('/settings/workspace'))
   useHotkey('o w', () => openSwitchWorkspace())
@@ -23,6 +48,8 @@ export function Host() {
 export const routes = [
   { path: '/documents', area: 'home', layout: 'home', Component: Documents },
   { path: '/library', area: 'home', layout: 'home', Component: Documents },
+  { path: '/team/:id/documents', area: 'home', layout: 'home', Component: TeamCollection },
+  { path: '/team/:id/projects', area: 'home', layout: 'home', Component: TeamCollection },
   { path: '/document/new', area: 'home', layout: 'home', Component: DocPage },
   { path: '/document/:id', area: 'home', layout: 'home', Component: DocPage },
   { path: '/workspace', area: 'home', layout: 'home', Component: WorkspaceHome },

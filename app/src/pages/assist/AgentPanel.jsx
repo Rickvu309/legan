@@ -2,8 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Input, Button, Dialog, Icon, IconButton, LeganLogo, Menu, openDialog, toast, usePopover } from '../../design-system'
 import { getState, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
+import { agentDocument, canAssign } from './access.js'
+import { canAgentRead } from '../issue/fields.js'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.jsx'
 import { newRun, patchRun } from './runs.js'
+import { MODELS } from './data.js'
 
 // Where the user is looking, so the panel can start from it.
 export function contextIssue(context, strict) {
@@ -26,10 +29,27 @@ export function contextIssue(context, strict) {
 
 export function openAgentPanel(prompt, context) {
   if (getState().agentPanel && !prompt) return closeAgentPanel()
+  // Explicit composer, team, project and document choices override a focused list row.
+  const issue = context?.type || context?.team ? null : contextIssue(context, true)
+  const state = getState()
+  const item = state.issues.find(i => i.id === issue)
+  const project = context?.type === 'project' ? context.id : context?.project
+  const team = state.projects.find(p => p.id === project)?.team || context?.team || item?.team
+  const doc = context?.type === 'document' && state.documents.find(d => d.id === context.id)
+  if (!canAssign(state, team) || (doc && !agentDocument(state, doc))) {
+    toast(state.settings.agent.enabled ? 'Legan doesn’t have access here' : 'Legan is paused')
+    return
+  }
+  if (item && !canAgentRead(item)) {
+    toast('Share this issue with Legan first')
+    return
+  }
   showChat({
-    prompt, title: context?.title, issue: contextIssue(context, true),
-    document: context?.type === 'document' ? context.id : null,
+    prompt, title: context?.title, issue, project, team,
+    sources: doc ? [doc.id] : context?.sources || [],
+    files: context?.files, connection: context?.connection,
   })
+  return true
 }
 
 function showChat(chat) {
@@ -49,7 +69,6 @@ export function AgentPanel({ path }) {
 // The Agent drawer, like Linear: a 388px card right under the page's Agent button (which shows as pressed).
 // It starts as a blank new chat over an "Ask Legan…" pill and closes on Esc or a second press of Agent.
 const agentTrigger = () => [...document.querySelectorAll('.as-agent-trigger')].find(el => el.getClientRects().length)
-export const MODELS = ['Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Haiku 5.5']
 
 export function RenameChat({ title, onSave, close }) {
   const [v, setV] = useState(title)
@@ -95,12 +114,16 @@ function PanelBody({ st }) {
   const runs = useStore(s => s.runs)
   const chatId = useRef(st.chatId)
   const chat = runs.find(r => r.id === chatId.current)
-  const [draft, setDraft] = useState({ text: '', sources: st.document ? [st.document] : [] })
+  const [draft, setDraft] = useState({ text: '', sources: st.sources || [] })
   const text = chat ? chat.draft || '' : draft.text
   const sources = chat?.sources || draft.sources
   const setText = text => chat ? patchRun(chat.id, { draft: text }) : setDraft(d => ({ ...d, text }))
   const setSources = sources => chat ? patchRun(chat.id, { sources }) : setDraft(d => ({ ...d, sources }))
-  const context = { sources, issue: issue?.id }
+  const context = {
+    sources, issue: issue?.id, team: chat?.team || st.team || issue?.team,
+    project: chat?.project || st.project || issue?.project,
+    files: chat?.files || st.files, connection: chat?.connection || st.connection,
+  }
   const messages = chat?.messages || []
   const box = useDrawerPosition()
   const defaultModel = useStore(s => s.agentModel)
@@ -109,7 +132,7 @@ function PanelBody({ st }) {
   const conv = useConversation(messages, next => {
     if (!chatId.current) {
       const prompt = next[0].text
-      chatId.current = newRun({ prompt, kind: 'chat', title: st.title || prompt, team: issue?.team, project: issue?.project, ...context, model })
+      chatId.current = newRun({ prompt, kind: 'chat', title: st.title || prompt, ...context, model })
     }
     patchRun(chatId.current, { messages: next })
   }, (live, busy) => patchRun(chatId.current, { live, busy }))
@@ -123,13 +146,13 @@ function PanelBody({ st }) {
   const del = () => { remove('runs', chat.id); closeAgentPanel(); toast('Chat deleted') }
   const openInWork = e => {
     e.preventDefault()
-    if (!chat) update({ workDraft: { text, ...context, project: issue?.project } })
+    if (!chat) update({ workDraft: { text, ...context } })
     closeAgentPanel()
     navigate(workPath)
   }
   const recent = runs.filter(r => r.kind === 'chat' && r.messages.length && r.id !== chat?.id).slice(0, 8)
   const historyItems = [
-    { id: 'new', label: 'New chat', icon: 'plusSmall', onSelect: () => showChat({ issue: st.issue, document: st.document }) },
+    { id: 'new', label: 'New chat', icon: 'plusSmall', onSelect: () => showChat({ issue: st.issue, sources: st.sources, team: st.team, project: st.project }) },
     ...(recent.length ? [{ header: 'Recent chats' }] : []),
     ...recent.map(r => ({ id: r.id, label: r.title, onSelect: () => showChat({ issue: r.issue, chatId: r.id }) })),
   ]
@@ -196,7 +219,7 @@ function PanelBody({ st }) {
       {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={280} items={historyItems} />}
       {chatMenu.open && <Menu anchor={chatMenu.anchor} onClose={chatMenu.close} align="start" width={229} items={chatItems} />}
       <div className="ap-body">
-        {started && <Thread messages={messages} stream={conv.stream} onTask={t => { closeAgentPanel(); startTask(t) }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
+        {started && <Thread messages={messages} stream={conv.stream} onTask={(t, i) => { if (startTask(t, i, chat)) closeAgentPanel() }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
       </div>
       <div className="ap-foot">
         <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send} onStop={conv.stop} busy={conv.busy} placeholder="Ask Legan…"

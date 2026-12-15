@@ -1,3 +1,4 @@
+import { useTime } from '../../lib/presentation.js'
 import { useMemo, useState } from 'react'
 import { useStore, getState } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
@@ -91,7 +92,7 @@ export function AuditLog({ query }) {
   const issues = useStore(s => s.issues)
   const people = useStore(s => s.people)
   const ws = useStore(s => s.workspace)
-  const [q, setQ] = useState(query.q ?? 'MKT-1')
+  const [q, setQ] = useState(query.q ?? '')
   const [actor, setActor] = useState('all')
 
   const rows = useMemo(() => {
@@ -107,8 +108,10 @@ export function AuditLog({ query }) {
   const ids = [...new Set(rows.map(r => r.issue).filter(Boolean))]
   const single = ids.length === 1 && rows.every(r => r.issue === ids[0]) ? ids[0] : null
   const singleIssue = single && issues.find(i => i.id === single)
+  const review = useStore(s => single && s.reviews.find(r => r.issue === single))
   const singleTitle = singleIssue && (singleIssue.drafts?.[0]?.name ?? singleIssue.title)
-  const stamp = e => e.date === 'Jan 15' ? e.time : `${e.date}, ${e.time}`
+  const time = useTime()
+  const stamp = e => time(e.date === 'Jan 15' ? e.time : `${e.date}, ${e.time}`)
 
   const exportCsv = () => {
     download('audit-log.csv', [['Date', 'Time', 'Actor', 'Event', 'Issue'], ...rows.map(e => [e.date, e.time, nameOf(e.actor), e.event, e.issue ?? ''])].map(r => r.map(csvCell).join(',')).join('\n'))
@@ -140,7 +143,7 @@ export function AuditLog({ query }) {
       </div>
       <div className="s-audit-foot">
         <span>{rows.length} event{rows.length === 1 ? '' : 's'}{singleTitle && <><MetaGap />{singleTitle}</>}</span>
-        {single && <Button onClick={() => navigate(`/review/${single}?view=receipt`)}>View receipt</Button>}
+        {review && <Button onClick={() => navigate('/review/' + review.id)}>{review.status === 'sent' ? 'View receipt' : 'View review'}</Button>}
       </div>
     </Page>
   )

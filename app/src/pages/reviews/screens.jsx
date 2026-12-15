@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Tabs, DataTable, Textarea, Input, Avatar, Button, Icon, Dialog, openDialog, toast, useHotkey } from '../../design-system'
 import { navigate } from '../../lib/router.js'
+import { canAssign } from '../assist/access.js'
 import { useStore } from '../../lib/store.js'
 import { CONTACTS } from './data.js'
 import * as M from './model.js'
@@ -48,11 +49,14 @@ export function MailCard({ r, text, toOverride, noBody, children, flat }) {
 }
 
 function Facts({ r }) {
+  const show = useStore(s => s.settings.preferences.sourcesBeside)
+  const [open, setOpen] = useState(show)
   const s = recipientStats(r)
   return (
     <div className="rv-facts">
-      {r.brief && <a className="rv-fact" href={'#' + r.brief.to}><Icon name="docRow" /><span>{r.brief.title}, revision {r.brief.rev}</span></a>}
-      {r.audience && <a className="rv-fact" href={`#/review/${r.id}?view=recipients`}><Icon name="members" /><span>{`${r.audience.label}, ${s.included} included, ${s.unsub} excluded`}</span></a>}
+      {!show && (r.brief || r.audience) && <Button kind="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide sources' : 'Show sources'}</Button>}
+      {open && r.brief && <a className="rv-fact" href={'#' + r.brief.to}><Icon name="docRow" /><span>{r.brief.title}, revision {r.brief.rev}</span></a>}
+      {open && r.audience && <a className="rv-fact" href={`#/review/${r.id}?view=recipients`}><Icon name="members" /><span>{`${r.audience.label}, ${s.included} included, ${s.unsub} excluded`}</span></a>}
     </div>
   )
 }
@@ -141,15 +145,24 @@ function ThreadDialog({ close, r }) {
   )
 }
 
-function ReconnectDialog({ close, r }) {
+function SendButton({ r, onSend, children }) {
+  const blocked = useStore(s => M.sendBlock(s, r))
+  if (blocked === 'Offline' || blocked === 'Drafts only') return <Button disabled>{blocked}</Button>
+  if (blocked) return <Button onClick={() => openDialog(close => <ReconnectDialog close={close} />)}>{blocked}</Button>
+  return <Button kind="primary" onClick={onSend}>{children}</Button>
+}
+
+function ReconnectDialog({ close }) {
+  const mailbox = useStore(s => s.connections.find(c => c.id === 'gmail'))
+  const label = mailbox?.status === 'available' ? 'Connect Gmail' : 'Reconnect Gmail'
   return (
-    <Dialog onClose={close} width={440} title={<span className="rv-dlg-title">Reconnect Gmail</span>}>
+    <Dialog onClose={close} width={440} title={<span className="rv-dlg-title">{label}</span>}>
       <div style={{ padding: '10px 24px 4px', fontSize: 13, color: 'var(--muted)', lineHeight: '20px', fontWeight: 400 }}>
-        Sign in as quan@minhcorp.vn to restore sending. Your draft is saved and reconnecting won’t send it.
+        Sign in as {mailbox?.account} to enable sending. Your draft stays saved until you approve it.
       </div>
       <div className="dialog-foot" style={{ paddingTop: 18 }}>
         <Button kind="ghost" onClick={() => { close(); navigate('/settings/connections/gmail') }}>Open settings</Button>
-        <Button kind="primary" onClick={() => { M.reconnectGmail(r.id); close(); go(r.id) }}>Reconnect Gmail</Button>
+        <Button kind="primary" onClick={() => { M.reconnectGmail(); close() }}>{label}</Button>
       </div>
     </Dialog>
   )
@@ -158,6 +171,7 @@ function ReconnectDialog({ close, r }) {
 /* ---------- 5.9 draft, 5.10 edit, 5.12 compare ---------- */
 
 export function Draft({ r }) {
+  const canRevise = useStore(s => canAssign(s, s.issues.find(i => i.id === r.issue)?.team))
   return (
     <>
       <Title>Private draft</Title>
@@ -169,7 +183,7 @@ export function Draft({ r }) {
         <span className="msg">Lan checks the audience for 50 or more recipients.</span>
         <span className="btns">
           <Button onClick={() => go(r.id, 'edit')}>Edit draft</Button>
-          <Button onClick={() => openDialog(close => <AskDialog close={close} r={r} />)}>Ask Legan to revise</Button>
+          {canRevise && <Button onClick={() => openDialog(close => <AskDialog close={close} r={r} />)}>Ask Legan to revise</Button>}
           <Button kind="primary" onClick={() => M.requestReview(r.id)}>Request Lan’s review</Button>
         </span>
       </Foot>
@@ -225,7 +239,7 @@ export function Compare({ r, from }) {
   return (
     <>
       <Title>Compare revisions</Title>
-      <Sub light loose>{r.name ?? r.title}. Legan changed the {d.added.length || d.removed.length ? 'introduction' : 'wording'}</Sub>
+      <Sub light loose>{r.name ?? r.title}</Sub>
       <Gap h={42} />
       {prompt && (
         <div style={{ display: 'flex', gap: 12 }}>
@@ -247,8 +261,8 @@ export function Compare({ r, from }) {
         <div style={{ fontSize: 14, color: 'var(--body)', fontWeight: 400, marginTop: 8, lineHeight: '21px' }}>{d.same.join(' ')}</div>
       </div>}
       <div className="rv-line" style={{ marginTop: 28 }}>
-        <div className="rv-who"><Icon name="statusDone" /><span><span className="t">Audience unchanged</span><small>{s.included} included, {s.unsub} excluded</small></span></div>
-        <span style={{ display: 'flex', gap: 8 }}>
+        <div className="rv-who"><Icon name="statusDone" /><span><span className="t">{r.audience ? 'Audience unchanged' : 'Recipient unchanged'}</span><small>{r.audience ? `${s.included} included, ${s.unsub} excluded` : r.email?.to?.address}</small></span></div>
+        <span className="rv-compare-actions">
           {pending ? <>
             <Button onClick={() => { M.rejectProposal(r.id); go(r.id) }}>Keep revision {r.rev}</Button>
             <Button kind="primary" onClick={() => { M.acceptProposal(r.id); go(r.id) }}>Use revision {toN}</Button>
@@ -272,7 +286,7 @@ export function Waiting({ r }) {
         <div className="rv-who"><Avatar id="ln" size={20} /><span className="t" style={{ color: 'var(--body)' }}>Only you can send after Lan approves.</span></div>
         <Button onClick={() => M.withdraw(r.id)}>Withdraw request</Button>
       </div>
-      <div style={{ display: 'flex', gap: 8, marginTop: 28 }}>
+      <div className="rv-compare-actions" style={{ marginTop: 28 }}>
         <Button onClick={() => go(r.id, 'recipients')}>View recipients</Button>
         <Button onClick={back}>Back to reviews</Button>
       </div>
@@ -471,8 +485,8 @@ export function FinalReview({ r }) {
         <Icon name="statusDone" />
       </div>
       <Foot style={{ marginTop: 28, paddingTop: 20 }}>
-        <div className="rv-ask"><b>Send {s.included} separate emails?</b><span>From quan@minhcorp.vn. This can’t be undone.</span></div>
-        <span className="btns"><Button onClick={back}>Not now</Button><Button kind="primary" onClick={() => { M.approveAndSend(r.id); go(r.id) }}>Approve and send</Button></span>
+        <div className="rv-ask"><b>Send {s.included} separate emails?</b><span>From {r.email.fromAddress}. This can’t be undone.</span></div>
+        <span className="btns"><Button onClick={back}>Not now</Button><SendButton r={r} onSend={() => { M.approveAndSend(r.id); go(r.id) }}>Approve and send</SendButton></span>
       </Foot>
     </>
   )
@@ -511,10 +525,10 @@ export function Sent({ r, as }) {
       <div className="rv-h2" style={{ marginTop: 34 }}>Delivery history</div>
       <div style={{ marginTop: 26 }}><Timeline log={r.log} /></div>
       <Foot style={{ marginTop: 28 }}>
-        <span className="msg">{digest ? 'Future drafts still require Lan’s review.' : label}</span>
+        <span className="msg">{digest ? `Future drafts still require ${M.firstName(r.owner)}’s review.` : label}</span>
         <span className="btns">
           {!digest && <Button onClick={() => openInfo(r.name ?? r.title, `Gmail accepted ${r.accepted || recipientStats(r).included || 1} separate messages from quan@minhcorp.vn on ${r.sentAt}. The delivery history is in ${r.id}.`)}>View in Gmail</Button>}
-          <Button onClick={() => navigate(next ? '/review/' + next.id : '/reviews')}>{digest ? 'Back to reviews' : 'Next review'}</Button>
+          <Button onClick={() => navigate(!digest && next ? '/review/' + next.id : '/reviews')}>{digest || !next ? 'Back to reviews' : 'Next review'}</Button>
         </span>
       </Foot>
     </>
@@ -581,7 +595,7 @@ export function RetryConfirm({ r }) {
       </div>
       <Foot style={{ marginTop: 26, paddingTop: 20 }}>
         <div className="rv-ask"><b>{n} failed addresses only</b><span>Gmail accepted the other {r.accepted}. They won’t be retried.</span></div>
-        <span className="btns"><Button onClick={() => go(r.id)}>Cancel</Button><Button kind="primary" onClick={() => { M.retryFailed(r.id); go(r.id) }}>Approve and retry</Button></span>
+        <span className="btns"><Button onClick={() => go(r.id)}>Cancel</Button><SendButton r={r} onSend={() => { M.retryFailed(r.id); go(r.id) }}>Approve and retry</SendButton></span>
       </Foot>
     </>
   )
@@ -703,8 +717,8 @@ export function SingleDraft({ r, title, sub }) {
         </div>}
       </div>
       <Foot style={{ marginTop: 20, paddingTop: 20 }}>
-        <div className="rv-ask"><b>Send to {to.name}?</b><span>From quan@minhcorp.vn. This can’t be undone.</span></div>
-        <Button kind="primary" onClick={() => { M.sendSingle(r.id); go(r.id) }}>Approve and send</Button>
+        <div className="rv-ask"><b>Send to {to.name}?</b><span>From {r.email.fromAddress}. This can’t be undone.</span></div>
+        <SendButton r={r} onSend={() => { M.sendSingle(r.id); go(r.id) }}>Approve and send</SendButton>
       </Foot>
     </>
   )
@@ -721,7 +735,7 @@ export function Failed({ r }) {
         <Icon name="alertCircle" size={16} />
         <span className="m"><b style={{ fontWeight: 500 }}>{f.reason}</b><span>{f.detail}</span></span>
         <Button onClick={() => openInfo('Sign-in required', 'Your draft is saved. Reconnect Gmail to return to your message.', close => <><Button kind="ghost" onClick={close}>Not now</Button><Button kind="primary" onClick={() => { close(); openDialog(c2 => <ReconnectDialog close={c2} r={r} />) }}>Reconnect Gmail</Button></>)}>View draft</Button>
-        <Button kind="primary" onClick={() => openDialog(close => <ReconnectDialog close={close} r={r} />)}>Reconnect Gmail</Button>
+        <Button kind="primary" onClick={() => openDialog(close => <ReconnectDialog close={close} />)}>Reconnect Gmail</Button>
       </div>
     </>
   )
@@ -810,7 +824,7 @@ export function Digest({ r, as }) {
   return (
     <>
       <Title>{r.title}</Title>
-      <Sub light loose>{d.date}, private to {personName(r.owner)}</Sub>
+      <Sub light loose>{d.date}, for review by {personName(r.owner)}</Sub>
       <Gap h={32} />
       <div className="rv-card rv-mail" style={{ padding: '10px 24px 17px', borderColor: 'var(--separator)' }}>
         {[['From', <Addr name={r.email.from} address={r.email.fromAddress} />], ['To', `${r.email.to.label}, ${r.email.to.count}`], ['Subject', r.email.subject]].map(([k, v]) => (
@@ -821,13 +835,13 @@ export function Digest({ r, as }) {
       </div>
       <div className="rv-two" style={{ marginTop: 60, gap: 16 }}>
         {d.cards.map(c => (
-          <a key={c.title} href={'#' + c.to} className="rv-card rv-link-card"><Icon name={c.icon} /><span><b>{c.title}</b><span>{c.sub}</span></span><span className="go"><Icon name="rvCaretR" /></span></a>
+          <a key={c.to} href={'#' + c.to} className="rv-card rv-link-card"><Icon name={c.icon} /><span><b>{c.title}</b><span>{c.sub}</span></span><span className="go"><Icon name="rvCaretR" /></span></a>
         ))}
       </div>
       <Foot style={{ marginTop: 87, paddingTop: 35, alignItems: 'center' }}>
         <span className="msg" style={{ fontWeight: 400 }}>{mine ? 'Only you can send this digest.' : `Only ${M.firstName(r.owner)} can send this digest.`}</span>
         {mine
-          ? <span className="btns"><Button onClick={() => { M.discardDigest(r.id); openInfo('Digest discarded', 'The next run is still scheduled for Jan 25. No email was sent.'); back() }}>Discard</Button><Button kind="primary" onClick={() => M.sendDigest(r.id)}>Approve and send</Button></span>
+          ? <span className="btns"><Button onClick={() => { M.discardDigest(r.id); back() }}>Discard</Button><SendButton r={r} onSend={() => M.sendDigest(r.id)}>Approve and send</SendButton></span>
           : <Button onClick={() => M.setAs(r.owner)}>Review as {personName(r.owner)}</Button>}
       </Foot>
     </>
@@ -854,7 +868,7 @@ export function ReviewBody({ r, as, query }) {
   const isCreator = r.creator === as
   const mine = r.reviewers?.find(p => p.person === as && p.requested)
   const owner = r.owner === as
-  if (r.status === 'discarded') return <Simple title="Digest discarded" sub="The next run is still scheduled for Jan 25. No email was sent." />
+  if (r.status === 'discarded') return <Simple title="Digest discarded" sub="No email was sent." />
   if (r.status === 'canceled') return <Simple title="Draft canceled" sub="The invoice is unchanged and no email was sent." />
   if (!isCreator && !mine && !owner) return <Simple title="Private draft" sub={`Only ${personName(r.creator)} can see this review.`} />
 

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useStore, update, patch, insert, uid } from '../../lib/store.js'
+import { teamVisibility, privateTeam, canInvite } from '../org/teamState.js'
 import { navigate } from '../../lib/router.js'
 import { copyWithToast, Input, Button, Icon, Avatar, Badge, EmptyState, LeganLogo, PrefixInput, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
 import { Page, SettingsTable, confirmDialog, logAudit, download, csvCell, me } from './kit.jsx'
@@ -29,6 +30,7 @@ export function Members() {
   const [q, setQ] = useState('')
   const [role, setRole] = useState('All')
   const seats = plan === 'Free' ? 3 : plan === 'Business' ? 25 : 5
+  const allowInvites = useStore(canInvite)
   const admins = people.filter(p => p.role === 'Admin').length
 
   const list = useMemo(() => {
@@ -48,15 +50,15 @@ export function Members() {
     if (p.role === next) return
     if (p.role === 'Admin' && admins <= 1) { toast('A workspace needs at least one admin'); return }
     patch('people', p.id, { role: next })
-    logAudit('mv', `Changed ${p.name} to ${next}`)
+    logAudit(me().id, `Changed ${p.name} to ${next}`)
     toast(`${p.name} is now ${next === 'Admin' ? 'an admin' : 'a member'}`)
   }
-  const removeMember = p => confirmDialog({
+  const removeMember = p => p.role === 'Admin' && admins <= 1 ? toast('A workspace needs at least one admin') : confirmDialog({
     title: `Remove ${p.name}?`, confirm: 'Remove', danger: true,
     body: `${p.name} loses access to the workspace and its teams. Their issues stay in place.`,
     onConfirm: () => {
       update(s => ({ people: s.people.filter(x => x.id !== p.id), teams: s.teams.map(t => ({ ...t, members: t.members.filter(m => m !== p.id), lead: t.lead === p.id ? s.session.me : t.lead })) }))
-      logAudit('mv', `Removed ${p.name} from the workspace`)
+      logAudit(me().id, `Removed ${p.name} from the workspace`)
       toast(`${p.name} was removed`)
     },
   })
@@ -87,7 +89,7 @@ export function Members() {
         <Select value={role} options={opts(['All', 'Admins', 'Members', 'Agents'])} onChange={setRole} ariaLabel="Filter by role" width={160} />
         <div className="grow" />
         <Button onClick={exportCsv}>Export CSV</Button>
-        <Button kind="primary" onClick={() => navigate('/members?invite=1')}>Invite</Button>
+        {allowInvites && <Button kind="primary" onClick={() => navigate('/members?invite=1')}>Invite</Button>}
       </div>
 
       <SettingsTable label="Members" className="s-members" rowActions={personMenu}
@@ -120,7 +122,6 @@ export function Members() {
 export function MemberAccess({ id }) {
   const person = useStore(s => s.people.find(p => p.id === id))
   const teams = useStore(s => s.teams)
-  const teamMeta = useStore(s => s.teamMeta)
   const people = useStore(s => s.people)
   const [role, setRole] = useState(person?.role)
   const [on, setOn] = useState(() => new Set(person ? teams.filter(t => t.members.includes(person.id)).map(t => t.id) : []))
@@ -131,9 +132,14 @@ export function MemberAccess({ id }) {
     if (person.role === 'Admin' && role !== 'Admin' && admins <= 1) { toast('A workspace needs at least one admin'); return }
     update(s => ({
       people: s.people.map(p => p.id === person.id ? { ...p, role, teams: [...on] } : p),
-      teams: s.teams.map(t => on.has(t.id) ? (t.members.includes(person.id) ? t : { ...t, members: [...t.members, person.id] }) : { ...t, members: t.members.filter(m => m !== person.id) }),
+      teams: s.teams.map(t => {
+        const next = on.has(t.id) ? (t.members.includes(person.id) ? t.members : [...t.members, person.id]) : t.members.filter(m => m !== person.id)
+        // Changing your own teams also changes which teams you have joined across the app.
+        const mine = person.id === s.session.me ? { joined: on.has(t.id) } : null
+        return next === t.members && !mine ? t : { ...t, members: next, ...mine }
+      }),
     }))
-    if (role !== person.role) logAudit('mv', `Changed ${person.name} to ${role}`)
+    if (role !== person.role) logAudit(me().id, `Changed ${person.name} to ${role}`)
     toast('Access updated')
     navigate('/settings/members')
   }
@@ -155,12 +161,12 @@ export function MemberAccess({ id }) {
       <SettingsSection title="Teams">
         <SettingsCard>
           {teams.filter(t => !t.archived).map(t => {
-            const priv = (teamMeta[t.id]?.visibility ?? 'Workspace') === 'Private'
+            const priv = privateTeam(t)
             const count = t.members.length + (on.has(t.id) && !t.members.includes(person.id) ? 1 : 0) - (!on.has(t.id) && t.members.includes(person.id) ? 1 : 0)
             return (
               <SettingsRow key={t.id} label={t.name}
-                description={priv ? 'Private, invitation required' : `Workspace, ${plural(count, 'member')}`}
-                control={<Toggle checked={on.has(t.id)} onChange={() => flip(t.id)} label={`Member of ${t.name}`} />} />
+                description={t.lead === person.id ? 'Team lead' : priv ? 'Private, invitation required' : `Workspace, ${plural(count, 'member')}`}
+                control={<Toggle checked={on.has(t.id)} disabled={t.lead === person.id} onChange={() => flip(t.id)} label={`Member of ${t.name}`} />} />
             )
           })}
         </SettingsCard>
@@ -175,10 +181,10 @@ export function MemberAccess({ id }) {
 
 /* ---------- Teams ---------- */
 
-const metaOf = (t, teamMeta, issues) => ({
-  visibility: teamMeta[t.id]?.visibility ?? 'Workspace',
-  issues: teamMeta[t.id]?.issues ?? issues.filter(i => i.team === t.id).length,
-  created: teamMeta[t.id]?.created ?? 'Jan 15',
+const metaOf = (t, issues) => ({
+  visibility: teamVisibility(t),
+  issues: issues.filter(i => i.team === t.id).length,
+  created: t.created ?? 'Today',
 })
 
 function TeamDialog({ close, team }) {
@@ -192,17 +198,18 @@ function TeamDialog({ close, team }) {
   const submit = () => {
     const nm = name.trim()
     if (!nm) return setErr('Enter a team name')
+    if (teams.some(t => t.id !== team?.id && t.name.toLowerCase() === nm.toLowerCase())) return setErr('A team with this name exists')
     if (team) {
       patch('teams', team.id, { name: nm })
       toast('Team renamed'); close(); return
     }
     const k = (key || autoKey(nm)).toUpperCase()
-    if (!/^[A-Z]{2,5}$/.test(k)) return setErr('Use 2 to 5 letters for the key')
+    if (!/^[A-Z0-9]{2,5}$/.test(k)) return setErr('Use 2 to 5 letters or numbers for the key')
     if (teams.some(t => t.key === k)) return setErr(`The key ${k} is already used`)
     const m = me()
     const id = uid('team')
-    insert('teams', { id, name: nm, key: k, icon: 'teamClient', description: '', lead: m.id, members: [m.id], joined: true, pinned: false })
-    update(s => ({ teamMeta: { ...s.teamMeta, [id]: { visibility: vis, issues: 0, created: 'Jan 15' } }, people: s.people.map(p => p.id === m.id ? { ...p, teams: [...(p.teams || []), id] } : p) }))
+    insert('teams', { id, name: nm, key: k, icon: 'teamClient', description: '', lead: m.id, members: [m.id], joined: true, pinned: true, access: vis === 'Private' ? 'invite' : 'open', created: 'Today' })
+    update(s => ({ people: s.people.map(p => p.id === m.id ? { ...p, teams: [...(p.teams || []), id] } : p) }))
     logAudit(m.id, `Created the team ${nm}`)
     toast(`${nm} created`); close()
   }
@@ -228,7 +235,6 @@ function TeamDialog({ close, team }) {
 
 export function Teams() {
   const teams = useStore(s => s.teams)
-  const teamMeta = useStore(s => s.teamMeta)
   const issues = useStore(s => s.issues)
   const [q, setQ] = useState('')
   const [view, setView] = useState('Active')
@@ -243,21 +249,24 @@ export function Teams() {
   const active = rows.filter(t => !t.archived), archived = rows.filter(t => t.archived)
   const groups = view === 'Active' ? [['Active', active]] : view === 'Archived' ? [['Archived', archived]] : [['Active', active], ['Archived', archived]]
 
-  const setVis = (t, v) => { update(s => ({ teamMeta: { ...s.teamMeta, [t.id]: { ...(s.teamMeta[t.id] ?? metaOf(t, s.teamMeta, s.issues)), visibility: v } } })); toast(`${t.name} is now ${v.toLowerCase()}`) }
+  const setVis = (t, v) => {
+    patch('teams', t.id, { access: v === 'Private' ? 'invite' : 'open' })
+    toast(`${t.name} is now ${v.toLowerCase()}`)
+  }
   const menu = t => {
-    const m = metaOf(t, teamMeta, issues)
+    const m = metaOf(t, issues)
     return [
       { id: 'open', label: 'Open team', icon: 'arrowRight', onSelect: () => navigate('/team/' + t.id) },
       { id: 'rename', label: 'Rename', icon: 'edit', onSelect: () => openDialog(close => <TeamDialog close={close} team={t} />) },
       { id: 'vis', label: m.visibility === 'Private' ? 'Make visible to workspace' : 'Make private', icon: 'sSecurity', onSelect: () => setVis(t, m.visibility === 'Private' ? 'Workspace' : 'Private') },
       { separator: true },
       t.archived
-        ? { id: 'restore', label: 'Restore team', icon: 'arrowLeft', onSelect: () => { patch('teams', t.id, { archived: false }); toast(`${t.name} restored`) } }
-        : { id: 'archive', label: 'Archive team', icon: 'trash', danger: true, onSelect: () => confirmDialog({ title: `Archive ${t.name}?`, confirm: 'Archive', danger: true, body: 'The team leaves the sidebar and the team list. You can restore it from the Archived view.', onConfirm: () => { patch('teams', t.id, { archived: true, pinned: false }); logAudit('mv', `Archived the team ${t.name}`); toast(`${t.name} archived`) } }) },
+        ? { id: 'restore', label: 'Restore team', icon: 'arrowLeft', onSelect: () => { patch('teams', t.id, { archived: false, pinned: t.pinnedBeforeArchive ?? t.joined }); toast(`${t.name} restored`) } }
+        : { id: 'archive', label: 'Archive team', icon: 'trash', danger: true, onSelect: () => confirmDialog({ title: `Archive ${t.name}?`, confirm: 'Archive', danger: true, body: 'The team leaves the sidebar and the team list. You can restore it from the Archived view.', onConfirm: () => { patch('teams', t.id, { archived: true, pinnedBeforeArchive: t.pinned, pinned: false }); logAudit(me().id, `Archived the team ${t.name}`); toast(`${t.name} archived`) } }) },
     ]
   }
   const exportCsv = () => {
-    const out = [['Name', 'Key', 'Visibility', 'Members', 'Issues', 'Created'], ...rows.map(t => { const m = metaOf(t, teamMeta, issues); return [t.name, t.key, m.visibility, t.members.length, m.issues, m.created] })]
+    const out = [['Name', 'Key', 'Visibility', 'Members', 'Issues', 'Created'], ...rows.map(t => { const m = metaOf(t, issues); return [t.name, t.key, m.visibility, t.members.length, m.issues, m.created] })]
     download('teams.csv', out.map(r => r.map(csvCell).join(',')).join('\n'))
     toast('Exported teams.csv')
   }
@@ -282,10 +291,10 @@ export function Teams() {
             </a>
           ) },
           { key: 'description', label: 'Description', width: 286 },
-          { key: 'visibility', label: 'Visibility', width: 120, render: t => metaOf(t, teamMeta, issues).visibility },
+          { key: 'visibility', label: 'Visibility', width: 120, render: t => metaOf(t, issues).visibility },
           { key: 'members', label: 'Members', width: 92, render: t => t.members.length },
-          { key: 'issues', label: 'Issues', width: 82, render: t => metaOf(t, teamMeta, issues).issues },
-          { key: 'created', label: 'Created', render: t => metaOf(t, teamMeta, issues).created },
+          { key: 'issues', label: 'Issues', width: 82, render: t => metaOf(t, issues).issues },
+          { key: 'created', label: 'Created', render: t => metaOf(t, issues).created },
         ]}
         empty={q ? `No teams match “${q}”` : 'No teams in this view'} />
       <div className="s-note">Private teams are visible only to their members. Agents read a team’s items only when linked to the work.</div>

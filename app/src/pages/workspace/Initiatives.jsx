@@ -1,15 +1,15 @@
+import { useDisplayPeople } from '../../lib/presentation.js'
 import { useMemo, useState } from 'react'
 import { Field, Input, Select, FormDialog, Avatar, Button, Checkbox, EmptyChord, EmptyState, HealthBadge, Icon, ProgressRing, Collection, ColumnHeader, openDialog, toast, useHotkey } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { getState, insert, update, useStore } from '../../lib/store.js'
-import { actions } from '../../shell/actions.js'
-import { HEALTH, MenuButton, dv, healthId, healthRank, pctOf, slug, sortBy } from './common.jsx'
+import { useProjects, HEALTH, MenuButton, dv, healthId, healthRank, pctOf, slug, sortBy } from './common.jsx'
 
 export const sumCounts = list => list.reduce((a, p) => ({ done: a.done + (p.counts?.done || 0), active: a.active + (p.counts?.active || 0), todo: a.todo + (p.counts?.todo || 0) }), { done: 0, active: 0, todo: 0 })
 
 function NewInitiative({ close }) {
   const projects = useStore(s => s.projects)
-  const people = useStore(s => s.people)
+  const people = useDisplayPeople()
   const me = useStore(s => s.session.me)
   const [name, setName] = useState('')
   const [owner, setOwner] = useState(me)
@@ -53,11 +53,12 @@ function NewInitiative({ close }) {
 }
 export const openNewInitiative = () => openDialog(close => <NewInitiative close={close} />)
 
-export function Initiatives() {
+export function Initiatives({ query }) {
   const initiatives = useStore(s => s.initiatives)
-  const projects = useStore(s => s.projects)
-  const people = useStore(s => s.people)
-  const [tab, setTab] = useState(() => (initiatives.length ? 'active' : 'all'))
+  const projects = useProjects()
+  const people = useDisplayPeople()
+  const tab = ['planned', 'active', 'all'].includes(query.tab) ? query.tab : initiatives.length ? 'active' : 'all'
+  const setTab = next => navigate('/initiatives?tab=' + next)
   useHotkey('n i', openNewInitiative)
   const [open, setOpen] = useState({ 'q1-growth': true })
   const [sort, setSort] = useState({ key: 'manual', dir: 'asc' })
@@ -81,12 +82,14 @@ export function Initiatives() {
   }, [rows, tab, fHealth, fOwner, sort, people])
 
   const toggleIn = (arr, set, v) => set(arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v])
+  const filtered = fOwner.length > 0 || fHealth.length > 0
+  const clearFilters = () => { setFHealth([]); setFOwner([]) }
   const filterItems = [
     { header: 'Health' },
     ...HEALTH.map(h => ({ id: h.id, label: h.id, iconNode: <HealthBadge health={h.health} showLabel={false} />, checked: fHealth.includes(h.id), keepOpen: true, onSelect: () => toggleIn(fHealth, setFHealth, h.id) })),
     { header: 'Owner' },
     ...people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: fOwner.includes(p.id), keepOpen: true, onSelect: () => toggleIn(fOwner, setFOwner, p.id) })),
-    ...(fHealth.length || fOwner.length ? [{ separator: true }, { id: 'clear', label: 'Clear filters', onSelect: () => { setFHealth([]); setFOwner([]) } }] : []),
+    ...(filtered ? [{ separator: true }, { id: 'clear', label: 'Clear filters', onSelect: clearFilters }] : []),
   ]
   const orderItems = [['manual', 'Manual'], ['name', 'Name'], ['health', 'Health'], ['owner', 'Owner'], ['projects', 'Projects'], ['target', 'Target date'], ['progress', 'Progress']].map(([id, label]) => ({
     id, label, checked: sort.key === id, keepOpen: true, onSelect: () => setSort(s => ({ key: id, dir: s.key === id && id !== 'manual' ? (s.dir === 'asc' ? 'desc' : 'asc') : 'asc' })),
@@ -97,7 +100,7 @@ export function Initiatives() {
   const empty = !initiatives.length
   const tools = (
     <>
-      <MenuButton icon="filter" label="Filter" items={empty ? [{ id: 'none', label: 'Nothing to filter yet', disabled: true }] : filterItems} active={fHealth.length + fOwner.length > 0} />
+      <MenuButton icon="filter" label="Filter" items={empty ? [{ id: 'none', label: 'Nothing to filter yet', disabled: true }] : filterItems} active={filtered} />
       <MenuButton icon="display" label="Display" items={[{ header: 'Ordering' }, ...orderItems]} />
     </>
   )
@@ -106,9 +109,8 @@ export function Initiatives() {
     return (
       <Collection title="Initiatives" create={create} tabs={tabs} value={tab} onChange={setTab} tools={tools}>
         <EmptyState illustration="initiatives" variant="feature" title="Initiatives"
-          text="Initiatives are larger, strategic efforts that set the direction of your firm. They are made of all projects that align with the goals of the initiative and let you follow their progress at scale.">
+          text="Track projects that share a goal.">
           <Button kind="primary" onClick={openNewInitiative}>Create new initiative<EmptyChord keys={['N', 'I']} /></Button>
-          <Button kind="secondary" onClick={() => (actions.askLegan ? actions.askLegan('How do initiatives work in Legan?') : navigate('/workbench'))}>Documentation</Button>
         </EmptyState>
       </Collection>
     )
@@ -171,7 +173,13 @@ export function Initiatives() {
           )
         })}
       </div>
-      {!list.length && <EmptyState title={tab === 'planned' ? 'No planned initiatives' : 'No initiatives match'} text={tab === 'planned' ? 'Set an initiative to Planned to see it here.' : 'Clear a filter to see more.'} />}
+      {!list.length && (filtered ? (
+        <EmptyState title="No initiatives match"><Button onClick={clearFilters}>Clear filters</Button></EmptyState>
+      ) : (
+        <EmptyState title={tab === 'planned' ? 'No planned initiatives' : 'No active initiatives'}>
+          <Button onClick={() => setTab('all')}>All initiatives</Button>
+        </EmptyState>
+      ))}
     </Collection>
   )
 }

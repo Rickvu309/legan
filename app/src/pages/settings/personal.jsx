@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useStore, update, patch } from '../../lib/store.js'
+import { useStore, update, patch, changeWorkspace } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAvatar, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Popover, usePopover, openDialog, toast } from '../../design-system'
 import { Page, TextField, setIn, initialsOf } from './kit.jsx'
@@ -123,8 +123,8 @@ export function Preferences() {
       <SettingsSection title="Interface and theme">
         <SettingsCard>
           {S('theme', 'Interface theme', ['System', 'Light', 'Dark'], 'Match your system or pick a theme.')}
-          {S('language', 'Language', ['English', 'Tiếng Việt'], 'Applies to menus and notifications.')}
-          {S('timeFormat', 'Time format', ['12-hour', '24-hour'], 'Used in activity, reminders and due dates.')}
+          {S('language', 'Language', ['English', 'Tiếng Việt'], 'Main navigation and Inbox controls.')}
+          {S('timeFormat', 'Time format', ['12-hour', '24-hour'], 'Issue activity, due dates and audit entries.')}
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Review">
@@ -205,8 +205,8 @@ function DeleteWorkspace({ close }) {
   const run = () => {
     if (!ok) return
     close()
-    update(s => ({ session: { ...s.session, signedIn: false } }))
-    navigate('/login')
+    changeWorkspace(null, { discardCurrent: true })
+    navigate('/login', { replace: true })
   }
   return (
     <Dialog onClose={close} width={540} title={`Delete ${ws.name}?`} className="s-dlg"

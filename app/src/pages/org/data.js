@@ -24,11 +24,11 @@ export const data = state => ({
   sidebar: { hidden: [], folders: [] },
 
   orgViews: [
-    { id: 'due-this-week', kind: 'issues', name: 'Due this week', filters: ['Due before Jan 19', 'Assignee is me'], owner: 'mv', shared: 'Only me', updated: 'Jan 14' },
-    { id: 'waiting-on-me', kind: 'issues', name: 'Waiting on me', filters: ['Review state is Waiting on me'], owner: 'mv', shared: 'Only me', updated: 'Jan 13' },
-    { id: 'launch-by-owner', kind: 'issues', name: 'Launch work by owner', filters: ['Project is Q1 launch', 'Grouped by owner'], owner: 'ln', shared: 'Marketing', updated: 'Jan 12' },
-    { id: 'unassigned-month', kind: 'issues', name: 'Unassigned this month', filters: ['No assignee', 'Due in January'], owner: 'ln', shared: 'Marketing', updated: 'Jan 9' },
-    { id: 'finance-follow-ups', kind: 'issues', name: 'Finance follow-ups', filters: ['Team is Finance', 'Not done'], owner: 'hp', shared: 'Workspace', updated: 'Jan 6' },
+    { id: 'due-this-week', kind: 'issues', name: 'Due this week', rules: ['due:week', 'assignee:me', 'status:open'], owner: 'mv', shared: 'Only me', updated: 'Jan 14' },
+    { id: 'waiting-on-me', kind: 'issues', name: 'Waiting on me', rules: ['review:waiting'], owner: 'mv', shared: 'Only me', updated: 'Jan 13' },
+    { id: 'launch-by-owner', kind: 'issues', name: 'Launch work by owner', rules: ['project:q1-launch', 'group:owner'], owner: 'ln', shared: 'Marketing', updated: 'Jan 12' },
+    { id: 'unassigned-month', kind: 'issues', name: 'Unassigned this month', rules: ['assignee:none', 'due:january'], owner: 'ln', shared: 'Marketing', updated: 'Jan 9' },
+    { id: 'finance-follow-ups', kind: 'issues', name: 'Finance follow-ups', rules: ['team:fin', 'status:open'], owner: 'hp', shared: 'Workspace', updated: 'Jan 6' },
   ],
 
   automations: [
@@ -36,35 +36,35 @@ export const data = state => ({
       id: 'weekly-launch-digest', name: 'Weekly launch digest', team: 'mkt', owner: 'mv', reviewer: 'ln',
       description: 'Summarizes launch issues and blockers into one email for Lan.',
       trigger: 'Every Mon, 8:00 AM', frequency: 'Weekly', schedule: 'Every Monday at 8:00 AM ICT',
-      sources: 'Q1 launch issues and project updates', instructions: PROMPT,
-      runs: 4, lastRun: 'Jan 11', nextRun: 'Jan 25 at 8:00 AM ICT', rulesSince: 'Jan 15', paused: false, favorite: false,
+      sources: ['project:q1-launch'], instructions: PROMPT,
+      runs: 5, lastRun: 'Jan 18', nextRun: 'Jan 25 at 8:00 AM ICT', rulesSince: 'Jan 15', paused: false, favorite: false,
     },
     {
       id: 'launch-email-check', name: 'Launch email check', team: 'mkt', owner: 'mv', reviewer: 'mv',
       description: 'Checks recipients and links three days before a send date.',
       trigger: 'Due date in 3 days', frequency: 'Due date', schedule: 'Three days before a due date',
-      sources: 'Q1 launch issues', instructions: 'Check the recipient list and every link in the email. Report anything that is missing or broken.',
+      sources: ['project:q1-launch'], instructions: 'Check the recipient list and every link in the email. Report anything that is missing or broken.',
       runs: 1, lastRun: 'Jan 12', nextRun: 'Jan 15 at 9:00 AM ICT', paused: false, favorite: false,
     },
     {
       id: 'overdue-invoice-reminder', name: 'Overdue invoice reminder', team: 'fin', owner: 'hp', reviewer: 'hp',
       description: 'Drafts a reminder to the client contact on the invoice.',
       trigger: 'Invoice 3 days overdue', frequency: 'Invoice overdue', schedule: 'When an invoice is 3 days overdue',
-      sources: 'Invoice issues and the invoice reminder guide', instructions: 'Draft a polite reminder for the client contact. Mention the invoice number and amount.',
+      sources: ['label:invoice', 'doc:tpl-invoice'], instructions: 'Draft a polite reminder for the client contact. Mention the invoice number and amount.',
       runs: 6, lastRun: 'Jan 14', nextRun: 'On the next overdue invoice', paused: false, favorite: false,
     },
     {
       id: 'meeting-follow-up', name: 'Meeting follow-up', team: 'cl', owner: 'tn', reviewer: 'tn',
       description: 'Drafts a summary and next steps after each client meeting.',
       trigger: 'Calendar event ends', frequency: 'Calendar event ends', schedule: 'When a calendar event ends',
-      sources: 'Meeting notes and client issues', instructions: 'Turn the meeting notes into a summary with next steps. Name the owner of each step.',
+      sources: ['issues', 'doc:kickoff-notes'], instructions: 'Turn the meeting notes into a summary with next steps. Name the owner of each step.',
       runs: 9, lastRun: 'Jan 14', nextRun: 'After the next client meeting', paused: false, favorite: false,
     },
   ],
 
   automationRuns: {
     'weekly-launch-digest': [
-      run('w0', 'Jan 18', '8:00 AM', 4, 'review'),
+      { ...run('w0', 'Jan 18', '8:00 AM', 4, 'review'), reviewId: 'MKT-96' },
       ...reviewed('w', [['Jan 11', 6], ['Jan 4', 2], ['Dec 28', 5], ['Dec 21', 3]]),
     ],
     'launch-email-check': [run('l0', 'Jan 12', '9:00 AM', 3, 'reviewed')],

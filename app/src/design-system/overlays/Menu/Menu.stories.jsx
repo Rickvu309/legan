@@ -46,6 +46,7 @@ export default {
   args: { search: true, placeholder: 'Change status…', width: 240, onSelect: fn() },
   argTypes: {
     search: { control: 'boolean', description: 'Filter items as you type.' },
+    autoHighlight: { control: 'boolean', if: { arg: 'search' }, description: 'Highlight the first result before you type.', table: { type: { summary: 'boolean' } } },
     placeholder: { control: 'text', if: { arg: 'search' } },
     width: { control: { type: 'range', min: 184, max: 400, step: 4 } },
     onSelect: { table: { disable: true } },
