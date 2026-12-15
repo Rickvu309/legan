@@ -5,3 +5,8 @@
 .checkbox path { stroke-dasharray: 1; animation: check-draw var(--duration-base) var(--ease-out); }
 @keyframes check { from { opacity: 0; transform: scale(.75); } }
 .checkbox:disabled { opacity: .5; cursor: default; }
+[data-focus=key] .checkbox:focus-visible { outline-offset: 3px; }
+@media (forced-colors: active) {
+  .checkbox { border: 1px solid ButtonText; }
+  .checkbox[aria-checked=true] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

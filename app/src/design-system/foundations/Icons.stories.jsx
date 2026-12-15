@@ -11,10 +11,11 @@ export default {
 }
 
 export const All = { render: () => <Specimen><IconGrid /></Specimen> }
-export const Playground = { args: { name: 'issues', size: 24 } }
+export const Playground = { parameters: { layout: 'centered' }, args: { name: 'issues', size: 24 } }
 
 export const Search = {
   ...All,
+  tags: ['!autodocs'],
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const input = c.getByRole('textbox', { name: 'Search icons' })

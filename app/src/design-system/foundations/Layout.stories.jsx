@@ -16,7 +16,8 @@ export const Spacing = {
       const token = spacingToken(step)
       const value = theme.getPropertyValue(token).trim()
       await expect(value).toBe(step * 4 + 'px')
-      await waitFor(() => expect(c.getByRole('button', { name: new RegExp('^Copy ' + token + '\\s') })).toHaveTextContent(value))
+      const sample = c.getByRole('button', { name: new RegExp('^Copy ' + token + '\\s') })
+      await waitFor(() => expect(sample).toHaveTextContent(value))
     }
   },
 }

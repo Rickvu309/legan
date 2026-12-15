@@ -1,5 +1,9 @@
 import { Button } from '../components/actions/Button/Button.jsx'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Spinner } from '../components/feedback/Spinner/Spinner.jsx'
+import { Menu } from '../overlays/Menu/Menu.jsx'
+import { usePopover } from '../overlays/Popover/Popover.jsx'
+import { isViaKey, reduced } from '../overlays/modality.js'
 import { SegmentedControl } from '../components/navigation/SegmentedControl/SegmentedControl.jsx'
 import { useFlip } from '../hooks/useFlip.js'
 import { useDelayedPending } from '../hooks/useDelayedPending.js'
@@ -41,13 +45,13 @@ export function CurveRacers() {
   return (
     <section className="mlab-section" aria-label="Easing curves">
       <header className="mlab-head">
-        <div><h3>Easing curves</h3><p>Every curve runs the same distance in the same time. Strong ease-outs feel fast because most of the move lands early.</p></div>
+        <h3>Easing curves</h3>
         <div className="mlab-controls">
           <label className="mlab-speed">
             <span>{ms}ms</span>
             <input type="range" min="150" max="1500" step="50" value={ms} onChange={e => setMs(+e.target.value)} aria-label="Race duration" />
           </label>
-          <Button kind="primary" onClick={() => setDone(d => !d)}>{done ? 'Race back' : 'Race'}</Button>
+          <Button onClick={() => setDone(d => !d)}>{done ? 'Race back' : 'Race'}</Button>
         </div>
       </header>
       <div className="mlab-racers" data-done={done || undefined}>
@@ -82,12 +86,12 @@ export function DurationScale() {
   return (
     <section className="mlab-section" aria-label="Durations">
       <header className="mlab-head">
-        <div><h3>Durations</h3><p>Each bar uses its own duration with the same easing curve. Click a bar to play it alone.</p></div>
-        <Button kind="primary" onClick={playAll} data-done={allOn || undefined}>Play all</Button>
+        <h3>Durations</h3>
+        <Button onClick={playAll} data-done={allOn || undefined}>Play all</Button>
       </header>
       <div className="mlab-durations">
         {scale.map(([token, use]) => (
-          <button key={token} className="mlab-duration" onClick={() => toggle(token)} data-on={run[token] || undefined}>
+          <button key={token} className="mlab-duration" aria-pressed={!!run[token]} onClick={() => toggle(token)} data-on={run[token] || undefined}>
             <span className="mlab-duration-name"><strong>{values[token]}</strong> {token.slice('--duration-'.length)}</span>
             <span className="mlab-bar"><span className="mlab-fill" style={{ transitionDuration: 'var(' + token + ')' }} /></span>
             <small>{use}</small>
@@ -111,7 +115,7 @@ export function KeyframeCards() {
   const [plays, setPlays] = useState({})
   return (
     <section className="mlab-section" aria-label="Keyframe patterns">
-      <header className="mlab-head"><div><h3>Keyframe patterns</h3><p>Click a card to replay it. Entrances only animate from a small offset; exits are shorter and never block clicks.</p></div></header>
+      <header className="mlab-head"><h3>Keyframes</h3></header>
       <div className="mlab-cards">
         {PATTERNS.map(p => (
           <button key={p.name} className="mlab-card" data-plays={plays[p.name] || 0} onClick={() => setPlays(s => ({ ...s, [p.name]: (s[p.name] || 0) + 1 }))}>
@@ -125,31 +129,27 @@ export function KeyframeCards() {
   )
 }
 
-// a click from the keyboard has event.detail 0; that open sets data-instant and skips the animation
 export function PointerVsKeyboard() {
-  const [open, setOpen] = useState(null)
-  const [count, setCount] = useState(0)
-  const toggle = e => {
-    if (open) return setOpen(null)
-    setOpen(e.detail === 0 ? 'keyboard' : 'pointer')
-    setCount(n => n + 1)
+  const menu = usePopover()
+  const [choice, choose] = useState('List')
+  const [source, setSource] = useState('')
+  const toggle = () => {
+    if (!menu.open) setSource(isViaKey() ? 'Keyboard' : 'Pointer')
+    menu.toggle()
   }
   return (
     <section className="mlab-section" aria-label="Pointer and keyboard">
-      <header className="mlab-head"><div><h3>Pointer animates, keyboard is instant</h3><p>Click the button, then Tab to it and press Enter. Anything opened from the keyboard gets <code>data-instant</code> and appears at once, because the person is already moving fast.</p></div></header>
+      <header className="mlab-head"><h3>Pointer and keyboard</h3></header>
       <div className="mlab-pk">
-        <div className="mlab-pk-anchor">
-          <Button onClick={toggle} aria-expanded={!!open}>Open menu</Button>
-          {open && (
-            <div key={count} className="mlab-pk-menu" data-instant={open === 'keyboard' || undefined} role="menu">
-              {['Assign to me', 'Change status', 'Copy link'].map(t => <span key={t} className="mlab-pk-item" role="menuitem">{t}</span>)}
-            </div>
-          )}
-        </div>
-        <output className="mlab-pk-log" data-source={open || undefined}>
-          {open === 'pointer' && <>Opened with the pointer: <strong>pop, 150ms ease-out</strong></>}
-          {open === 'keyboard' && <>Opened from the keyboard: <strong>instant</strong></>}
-          {!open && 'Closed'}
+        <Button ref={menu.ref} onClick={toggle} aria-haspopup="menu" aria-expanded={menu.open}>Open menu</Button>
+        {menu.open && (
+          <Menu anchor={menu.anchor} onClose={menu.close} label="View"
+            items={['List', 'Board', 'Timeline'].map(label => ({
+              label, checked: choice === label, radio: true, onSelect: () => choose(label),
+            }))} />
+        )}
+        <output className="mlab-pk-log">
+          {menu.open ? source + (source === 'Keyboard' || reduced() ? ', instant' : ', 160ms') : choice + ' view'}
         </output>
       </div>
     </section>
@@ -169,35 +169,35 @@ export function LinearTechniques() {
   useFlip(listRef, [rows.map(r => r.id).join(',')], { duration: 300, easing: 'cubic-bezier(.28, .48, .04, 1)', insertAnimation: true })
 
   const [busy, setBusy] = useState(false)
-  const [runKind, setRunKind] = useState(null)
+  const [elapsed, setElapsed] = useState(null)
+  const timer = useRef()
+  useEffect(() => () => clearTimeout(timer.current), [])
   const showLoader = useDelayedPending(busy, { delay: 100, minDuration: 500 })
-  const simulate = (ms, label) => {
-    setRunKind(label)
+  const simulate = ms => {
     setBusy(true)
-    setTimeout(() => setBusy(false), ms)
+    setElapsed(null)
+    timer.current = setTimeout(() => {
+      setBusy(false)
+      setElapsed(ms)
+    }, ms)
   }
 
   const insertRow = () => {
     const n = seq.current++
-    setRows(r => [{ id: `MKT-${n}`, title: `Inserted row ${n}` }, ...r.slice(0, 4)])
+    setRows(r => [{ id: `MKT-${n}`, title: `Draft newsletter ${n}` }, ...r.slice(0, 4)])
   }
   const shuffleRows = () => setRows(r => [...r.slice(1), r[0]])
 
   return (
-    <section className="mlab-section" aria-label="Linear production techniques">
-      <header className="mlab-head">
-        <div>
-          <h3>Linear production techniques</h3>
-          <p>Four details extracted from Linear's bundles: asymmetric hover (0ms in, 150ms out), sliding pill indicator, WAAPI FLIP row shifts with clip-path insert, and anti-flicker delayed loaders (100ms delay, 500ms min hold).</p>
-        </div>
-      </header>
+    <section className="mlab-section" aria-label="Component motion">
+      <header className="mlab-head"><h3>Component motion</h3></header>
       <div className="mlab-tech-grid">
         <div className="mlab-tech">
           <div className="mlab-tech-head">
-            <strong>Asymmetric hover + FLIP row shift</strong>
+            <strong>List order</strong>
             <div className="mlab-tech-acts">
               <Button size="sm" onClick={insertRow}>Insert row</Button>
-              <Button size="sm" onClick={shuffleRows}>Shift order</Button>
+              <Button size="sm" onClick={shuffleRows}>Move first to last</Button>
             </div>
           </div>
           <div ref={listRef} className="mlab-flip-list">
@@ -211,16 +211,17 @@ export function LinearTechniques() {
         </div>
         <div className="mlab-tech">
           <div className="mlab-tech-head">
-            <strong>Sliding pill + anti-flicker loader</strong>
+            <strong>Tabs and loading</strong>
           </div>
           <div className="mlab-tech-stack">
             <SegmentedControl label="View mode" options={[{ id: 'list', label: 'List' }, { id: 'board', label: 'Board' }, { id: 'timeline', label: 'Timeline' }]} value={view} onChange={setView} />
             <div className="mlab-tech-acts">
-              <Button size="sm" onClick={() => simulate(60, 'fast')}>60ms fast op (no flash)</Button>
-              <Button size="sm" onClick={() => simulate(240, 'slow')}>240ms slow op (500ms hold)</Button>
+              {[60, 240].map(ms => (
+                <Button key={ms} size="sm" disabled={busy || showLoader} onClick={() => simulate(ms)}>Load in {ms}ms</Button>
+              ))}
             </div>
-            <output className="mlab-pk-log" data-source={showLoader ? 'pointer' : undefined}>
-              {showLoader ? 'Loading indicator visible (minimum 500ms hold)' : runKind === 'fast' && !busy ? 'Fast op finished in 60ms with zero spinner flash' : 'Idle'}
+            <output className="mlab-pk-log">
+              {showLoader ? <><Spinner size="sm" />Loading…</> : elapsed ? `Loaded in ${elapsed}ms` : 'Ready'}
             </output>
           </div>
         </div>

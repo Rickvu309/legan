@@ -62,7 +62,7 @@ export function checkThemes(css) {
   return { problems, roleCount: keys.size }
 }
 
-export function checkContrast(css, pairs = textSurfaces) {
+export function checkContrast(css, pairs = textSurfaces, minimum = MIN_TEXT_CONTRAST) {
   const { roles, shared } = readThemes(css)
   const problems = []
   let count = 0
@@ -80,7 +80,7 @@ export function checkContrast(css, pairs = textSurfaces) {
         const ratio = contrastRatio(color(foreground), color(background))
         const pair = `${theme} ${foreground} on ${background}`
         if (ratio == null) problems.push(`${pair} needs two opaque, six-digit color values`)
-        else if (ratio < MIN_TEXT_CONTRAST) problems.push(`${pair} has ${ratio.toFixed(3)}:1 contrast, below ${MIN_TEXT_CONTRAST}:1`)
+        else if (ratio < minimum) problems.push(`${pair} has ${ratio.toFixed(3)}:1 contrast, below ${minimum}:1`)
         count++
       }
     }

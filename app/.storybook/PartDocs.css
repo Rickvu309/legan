@@ -3,7 +3,7 @@
 .reference-path { font-size: var(--text-xs); color: var(--muted); margin-block-end: var(--space-3); flex-wrap: wrap; }
 .reference-path a:hover { color: var(--heading); text-decoration: underline; text-underline-offset: 3px; }
 .reference-path .ico { color: var(--caption); }
-.reference h2 { color: var(--heading); font: var(--weight-semibold) var(--text-xl)/1.3 var(--font-sans); letter-spacing: -.015em; }
+.reference h2:not(.txt) { color: var(--heading); font: var(--weight-semibold) var(--text-xl)/1.3 var(--font-sans); letter-spacing: -.015em; }
 .reference :is(.reference-choice, .reference-states, .part-related) a {
   display: inline-flex; align-items: center; gap: var(--space-1); min-height: 28px;
   color: var(--body); font-weight: var(--weight-medium);
@@ -103,9 +103,13 @@
 .part-related { display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: baseline; padding-block: var(--space-1); border-top: 1px solid var(--rule); }
 .part-related h3 { font: var(--weight-medium) var(--text-xs)/1.4 var(--font-sans); color: var(--muted); }
 .part-related a { margin-inline-end: var(--space-2); }
-.reference-foundation > .tabs { flex-wrap: wrap; margin-block-end: var(--space-4); }
+.reference-foundation > .tabs { overflow-x: auto; scrollbar-width: none; margin-block-end: var(--space-4); }
+.reference-foundation > .tabs .tab { flex: none; outline-offset: -2px; }
+.reference-foundation .reference-story.is-centered { background: var(--panel); border-radius: var(--r-panel); }
 .reference-foundation .reference-story.is-padded { padding: 0; }
-.reference-foundation .spec-box { width: 100%; padding-inline: 0 !important; box-shadow: none; }
+.reference-foundation .mlab-section { box-shadow: none; padding: var(--space-3) 0; }
+.reference-foundation .mlab-head h3 { font-size: var(--text-md); }
+.reference-foundation .spec-box { width: 100%; padding: var(--space-3) 0 !important; box-shadow: none; margin-block-end: var(--space-2); }
 @container reference (max-width: 600px) {
   .reference-title { font-size: var(--text-2xl); }
   .reference-header { margin-block-end: var(--space-4); }

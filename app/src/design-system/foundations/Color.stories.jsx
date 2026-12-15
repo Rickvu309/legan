@@ -11,6 +11,12 @@ export const Palette = {
   render: () => <>{COLORS.map(([group, tokens]) => <Specimen key={group} title={group}><ColorGroup tokens={tokens} /></Specimen>)}</>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
+    const samples = c.getAllByRole('button', { name: /^Copy --/ })
+    await expect(samples).toHaveLength(COLORS.flatMap(([, tokens]) => tokens).length)
+    const theme = getComputedStyle(canvasElement)
+    for (const [, roles] of COLORS) {
+      for (const [token] of roles) await expect(theme.getPropertyValue(token).trim()).not.toBe('')
+    }
     const accent = await c.findByRole('button', { name: /^Copy --accent\s/ })
     const color = getComputedStyle(canvasElement).getPropertyValue('--accent').trim()
     await expect(color).not.toBe('')

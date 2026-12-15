@@ -16,7 +16,7 @@
 .exit-ghost, .exit-ghost * { animation: none !important; transition: none !important; pointer-events: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-name: fade !important; transition-property: opacity, background, color, box-shadow !important; }
-  :active { transform: none !important; }
-  .collapse[data-open] > div { animation-name: unclip !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  :where(button, a):active { transform: none !important; }
+  .collapse[data-open] > div { overflow: visible; }
 }

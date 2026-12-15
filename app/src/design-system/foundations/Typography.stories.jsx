@@ -10,6 +10,7 @@ export const Scale = { render: () => <Specimen><TypeScale /></Specimen> }
 
 export const Compare = {
   ...Scale,
+  tags: ['!autodocs'],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const field = canvas.getByRole('textbox', { name: 'Preview text' })

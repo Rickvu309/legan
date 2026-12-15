@@ -1,13 +1,12 @@
-/* Motion lab: Linear's curves, durations and keyframe patterns. Curves are literal until tokens.css carries them. */
+/* Curve samples and live components use the current theme. */
 .mlab { display: flex; flex-direction: column; gap: 16px; width: min(920px, 100%); color: var(--body); }
-.mlab-section { padding: 20px; border-radius: var(--r-panel); background: var(--raised); box-shadow: inset 0 0 0 .7px var(--rule); }
+.mlab-section { container: motion-lab / inline-size; min-width: 0; padding: var(--space-4); border-radius: var(--r-panel); background: var(--raised); box-shadow: inset 0 0 0 .7px var(--rule); }
 .mlab-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 16px; }
 .mlab-head h3 { font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: 20px; color: var(--heading); }
-.mlab-head p { max-width: 560px; margin-top: 2px; font-size: var(--text-sm); line-height: 18px; color: var(--muted); text-wrap: pretty; }
-.mlab code { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--caption); }
+.mlab-section code { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--caption); }
 .mlab-controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); max-width: 100%; }
 .mlab-speed { display: flex; align-items: center; gap: 8px; font-size: var(--text-xs); color: var(--caption); font-variant-numeric: tabular-nums; }
-.mlab-speed input { width: 120px; accent-color: var(--accent); }
+.mlab-speed input { width: min(120px, 30vw); accent-color: var(--body); }
 
 /* curve racers: the runner spans the track; its dot sits at the right end, so translateX(-100%) parks it at the start */
 .mlab-racers { display: flex; flex-direction: column; }
@@ -20,11 +19,11 @@
 .mlab-plot { width: 48px; height: 48px; overflow: visible; }
 .mlab-plot-grid { fill: none; stroke: var(--rule); stroke-width: 1; }
 .mlab-plot-handle { fill: none; stroke: var(--field); stroke-width: 1; stroke-dasharray: 2 2; }
-.mlab-plot-curve { fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-linecap: round; }
+.mlab-plot-curve { fill: none; stroke: var(--body); stroke-width: 1.75; stroke-linecap: round; }
 .mlab-track { position: relative; height: 20px; border-radius: var(--r-pill); background: var(--row-highlight); overflow: hidden; }
 .mlab-runner { position: absolute; inset: 0; display: flex; justify-content: flex-end; padding: 4px; transform: translateX(calc(-100% + 20px)); transition-property: transform; }
 .mlab-racers[data-done] .mlab-runner { transform: none; }
-.mlab-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); box-shadow: var(--shadow-knob); }
+.mlab-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--body); box-shadow: var(--shadow-knob); }
 
 /* durations: a bar fills only while on; emptying is instant so a replay starts from zero */
 .mlab-durations { display: flex; flex-direction: column; gap: 2px; }
@@ -34,11 +33,11 @@
 .mlab-duration-name strong { display: inline-block; width: 44px; font-weight: var(--weight-medium); color: var(--heading); }
 .mlab-duration small { font-size: var(--text-xs); color: var(--caption); }
 .mlab-bar { height: 8px; border-radius: var(--r-pill); background: var(--row-highlight); overflow: hidden; }
-.mlab-fill { display: block; height: 100%; border-radius: inherit; background: var(--accent); transform: scaleX(0); transform-origin: left; transition-property: none; transition-timing-function: cubic-bezier(.25, .46, .45, .94); }
+.mlab-fill { display: block; height: 100%; border-radius: inherit; background: var(--body); transform: scaleX(0); transform-origin: left; transition-property: none; transition-timing-function: cubic-bezier(.25, .46, .45, .94); }
 .mlab-duration[data-on] .mlab-fill { transform: scaleX(1); transition-property: transform; }
 
 /* keyframe cards */
-.mlab-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.mlab-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 12px; }
 .mlab-card { display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-card); background: var(--panel); box-shadow: inset 0 0 0 .5px var(--hairline); text-align: left; transition: box-shadow .15s cubic-bezier(.25, .46, .45, .94); }
 .mlab-card:hover { box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); }
 .mlab-stage { display: grid; place-items: center; height: 110px; }
@@ -50,8 +49,8 @@
 .mlab-demo-tip { padding: 4px 8px; border-radius: var(--r-md); background: var(--ink); color: var(--panel); font-size: var(--text-xs); }
 .mlab-demo-text { font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .mlab-demo-pulse { position: relative; display: grid; place-items: center; width: 40px; height: 40px; }
-.mlab-demo-pulse > .mlab-k-pulse { position: absolute; inset: 0; border-radius: 50%; background: var(--accent-tint); box-shadow: inset 0 0 0 1px var(--selected); }
-.mlab-demo-core { position: relative; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); }
+.mlab-demo-pulse > .mlab-k-pulse { position: absolute; inset: 0; border-radius: 50%; background: var(--selected); box-shadow: inset 0 0 0 1px var(--selected); }
+.mlab-demo-core { position: relative; width: 14px; height: 14px; border-radius: 50%; background: var(--body); }
 .mlab-demo-row { width: 172px; border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); overflow: hidden; }
 .mlab-demo-row-in { display: block; padding: 7px 10px; font-size: var(--text-xs); color: var(--body); white-space: nowrap; }
 .mlab-demo-collapse { display: grid; width: 140px; grid-template-rows: 1fr; }
@@ -71,24 +70,18 @@
 @keyframes mlab-shimmer { from { background-position: 200% center; } to { background-position: -200% center; } }
 /* Linear's logoBackgroundPulse */
 @keyframes mlab-pulse { 0% { opacity: 0; transform: scale(.8); } 70% { opacity: 1; } 100% { opacity: 0; transform: scale(1); } }
-@keyframes mlab-flash { from { background: color-mix(in srgb, var(--accent) 18%, var(--raised)); } }
+@keyframes mlab-flash { from { background: color-mix(in srgb, var(--body) 12%, var(--raised)); } }
 @keyframes mlab-collapse { from { grid-template-rows: 0fr; opacity: 0; } }
 @keyframes mlab-unclip { to { overflow: visible; } }
 
 /* pointer vs keyboard */
-.mlab-pk { display: flex; align-items: flex-start; gap: 24px; min-height: 140px; }
-.mlab-pk-anchor { position: relative; }
-.mlab-pk-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 1; display: flex; flex-direction: column; width: 180px; padding: 4px; border-radius: var(--r-menu); background: var(--raised); box-shadow: var(--shadow-menu); transform-origin: top left; animation: pop 150ms cubic-bezier(.23, 1, .32, 1); }
-.mlab-pk-item { display: flex; align-items: center; height: 32px; padding: 0 8px; border-radius: var(--r-item); font-size: var(--text-sm); color: var(--body); }
-.mlab-pk-item:hover { background: var(--hover-raised); }
-.mlab-pk-log { padding: 6px 10px; border-radius: var(--r-item); background: var(--row-highlight); font-size: var(--text-xs); color: var(--muted); }
-.mlab-pk-log strong { font-weight: var(--weight-medium); color: var(--heading); }
-.mlab-pk-log[data-source=pointer] { background: var(--accent-tint); }
+.mlab-pk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.mlab-pk-log { display: flex; align-items: center; gap: var(--space-1-5); min-height: var(--control-md); font-size: var(--text-xs); color: var(--muted); }
 
-/* Linear production techniques */
-.mlab-tech-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+/* Live controls */
+.mlab-tech-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .mlab-tech { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--r-card); background: var(--panel); box-shadow: inset 0 0 0 .5px var(--hairline); }
-.mlab-tech-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mlab-tech-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .mlab-tech-head strong { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
 .mlab-tech-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .mlab-tech-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
@@ -96,10 +89,18 @@
 .mlab-flip-row { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); font-size: var(--text-xs); color: var(--heading); transition: background var(--speed-highlight-out) var(--ease-quad-out); }
 .mlab-flip-row:hover { background: var(--row-highlight); transition-duration: var(--speed-highlight-in); }
 
-@media (max-width: 720px) {
-  .mlab-tech-grid { grid-template-columns: 1fr; }
-  .mlab-racer { grid-template-columns: 48px 1fr; }
+@container motion-lab (max-width: 680px) {
+  .mlab-tech-grid { grid-template-columns: minmax(0, 1fr); }
+  .mlab-racer { grid-template-columns: 48px minmax(0, 1fr); gap: var(--space-2); }
   .mlab-track { grid-column: 1 / -1; }
-  .mlab-duration { grid-template-columns: 1fr; gap: 6px; }
-  .mlab-head { flex-direction: column; }
+  .mlab-duration { grid-template-columns: 1fr; gap: var(--space-1-5); }
+  .mlab-head { flex-wrap: wrap; gap: var(--space-2); }
+}
+@container motion-lab (max-width: 360px) {
+  .mlab-tech { padding: var(--space-2); }
+  .mlab-tech-acts { gap: var(--space-1); }
+  .mlab-tech-acts .btn { padding-inline: var(--space-1-5); }
+  .mlab-tech .segment { padding-inline: var(--space-1-5); }
+  .mlab-flip-row code { white-space: nowrap; }
+  .mlab-flip-row { height: auto; min-height: var(--row-height); padding: var(--space-1-5); }
 }

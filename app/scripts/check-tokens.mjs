@@ -27,7 +27,10 @@ for (const f of files) {
 const themeCSS = readFileSync(join(root, 'design-system/tokens/tokens.css'), 'utf8')
 const { problems, roleCount } = checkThemes(themeCSS)
 const contrast = checkContrast(themeCSS)
-problems.push(...contrast.problems)
+// Checkbox and switch edges, switch knobs, and the keyboard focus outline.
+const controls = ['--shell', '--panel', '--raised', '--selected', '--row-highlight', '--on-fill']
+const controlContrast = checkContrast(themeCSS, { '--control-off': controls, '--accent': controls }, 3)
+problems.push(...contrast.problems, ...controlContrast.problems)
 for (const { file, line, name } of used) {
   const scope = inSystem(file) ? designTokens : defined
   if (!scope.has(name)) problems.push(`${file}:${line}  undefined ${name}`)
@@ -37,4 +40,4 @@ if (problems.length) {
   console.error('check-tokens: failed. See src/design-system/tokens/tokens.css and GLOSSARY.md.')
   process.exit(1)
 }
-console.log(`check-tokens: ok (${used.length} uses, ${defined.size} defined, ${roleCount} roles in both themes, ${contrast.count} contrast checks)`)
+console.log(`check-tokens: ok (${used.length} uses, ${defined.size} defined, ${roleCount} roles in both themes, ${contrast.count + controlContrast.count} contrast checks)`)

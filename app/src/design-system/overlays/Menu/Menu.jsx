@@ -54,7 +54,8 @@ export function Menu({
   }
   if (!list.length && query && emptyItem) list.push(emptyItem(q.trim()))
   const enabled = list.flatMap((it, i) => !it.separator && !it.header && !it.disabled ? [i] : [])
-  const active = enabled.includes(index) ? index : search || parent ? enabled[0] : undefined
+  const highlightFirst = parent || (search && (!inline || !!query))
+  const active = enabled.includes(index) ? index : highlightFirst ? enabled[0] : undefined
   const activeId = active != null ? id + '-' + active : undefined
   const name = label || anchor?.getAttribute?.('aria-label') || anchor?.textContent?.trim() || 'Actions'
   const focus = () => (field.current || box.current)?.focus({ preventScroll: true })
@@ -116,7 +117,13 @@ export function Menu({
     }
   }
   const content = (
-    <div onKeyDown={onKey}>
+    <div onKeyDown={onKey}
+      onBlur={event => {
+        if (inline && !sub && !event.currentTarget.contains(event.relatedTarget)) setIndex(null)
+      }}
+      onMouseLeave={() => {
+        if (inline && !sub && !box.current?.contains(document.activeElement) && field.current !== document.activeElement) setIndex(null)
+      }}>
       {search && (
         <div className="menu-search">
           <Input bare ref={field} aria-label={prompt} aria-controls={id} aria-activedescendant={activeId}

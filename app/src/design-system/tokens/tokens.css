@@ -158,7 +158,7 @@
   --separator: #E8E8E8;
   --field: #D3D3D3;
   --hairline: rgba(0, 0, 0, .09);
-  --control-off: #CFCFD3;
+  --control-off: #828388;
   --tree-line: #D4D4D7;
   --scrim: rgba(13, 16, 22, .24);
   --selection-bg: rgba(40, 129, 100, .2);
@@ -229,7 +229,7 @@
   --separator: #1E2025;
   --field: #2E3138;
   --hairline: rgba(255, 255, 255, .08);
-  --control-off: #3E4149;
+  --control-off: #747880;
   --tree-line: #2C2F36;
   --scrim: rgba(0, 0, 0, .55);
   --selection-bg: rgba(54, 166, 127, .28);

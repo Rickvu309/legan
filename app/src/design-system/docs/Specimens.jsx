@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Icon } from '../icons/Icon.jsx'
 import { icons } from '../icons/icons.js'
 import { Field } from '../components/forms/Field/Field.jsx'
@@ -13,16 +13,39 @@ import { copyWithToast } from '../overlays/OverlayHost/OverlayHost.jsx'
 import { curves, durations, durationNames, useTokenValues } from './tokenValues.js'
 import './Specimens.css'
 
-// The specimen describes when to use a token. Its value always comes from the theme.
+// The samples pair each role with the surface or foreground used by the product.
 export const COLORS = [
-  ['Accent', ['--accent', '--accent-hover', '--accent-text', '--accent-tint', '--selected', '--on-accent']],
-  ['Text', ['--heading', '--body', '--muted', '--caption', '--ink', '--on-fill', '--on-bright', '--on-signal', '--error-text']],
-  ['Surfaces', ['--shell', '--panel', '--raised', '--scrim']],
-  ['Lines', ['--rule', '--separator', '--field', '--hairline', '--control-off', '--tree-line', '--key-edge', '--idle']],
-  ['Interaction', ['--hover-row', '--hover-control', '--hover-raised', '--row-highlight', '--press', '--pressed', '--current', '--selection-bg']],
-  ['Signals', ['--review', '--email', '--pending', '--error', '--destructive', '--destructive-hover', '--status', '--favorite', '--warning-text', '--warning-tint', '--external-avatar', '--status-todo', '--status-backlog', '--skipped']],
-  ['Charts', ['--chart-mid', '--chart-low', '--chart-neutral']],
+  ['Surfaces', [
+    ['--shell', 'Workspace'], ['--panel', 'Panel'], ['--raised', 'Menu'], ['--scrim', 'Overlay'],
+  ]],
+  ['Text', [
+    ['--heading', 'Title'], ['--body', 'Body'], ['--muted', 'Secondary'], ['--caption', 'Caption'],
+    ['--ink', 'Logo'], ['--on-fill', 'Avatar', '--external-avatar'], ['--on-bright', 'Light label', '--paper'],
+    ['--on-signal', 'Badge', '--pending'],
+  ]],
+  ['Interaction', [
+    ['--hover-row', 'Row hover'], ['--hover-control', 'Button hover'], ['--hover-raised', 'Menu hover'], ['--row-highlight', 'Focus'],
+    ['--press', 'Button press'], ['--pressed', 'Active tab'], ['--selected', 'Selection'], ['--current', 'Current page'],
+  ]],
+  ['Borders', [
+    ['--rule', 'Panel'], ['--separator', 'Divider'], ['--field', 'Input'], ['--hairline', 'Button'],
+    ['--control-off', 'Checkbox'], ['--tree-line', 'Sub-issue'], ['--key-edge', 'Keycap'], ['--idle', 'Away'],
+  ]],
+  ['Actions', [
+    ['--accent', 'Primary'], ['--accent-hover', 'Hover'], ['--accent-text', 'Link', '--panel'], ['--on-accent', 'Label', '--accent'],
+    ['--accent-tint', 'Highlight'], ['--selection-bg', 'Selected text'], ['--destructive', 'Delete'], ['--destructive-hover', 'Delete hover'],
+  ]],
+  ['Status', [
+    ['--status', 'Inactive'], ['--status-todo', 'Todo'], ['--status-backlog', 'Backlog'], ['--skipped', 'Skipped'],
+    ['--review', 'In review'], ['--email', 'Email'], ['--pending', 'Pending'], ['--error', 'Error'],
+    ['--error-text', 'Validation', '--panel'], ['--warning-text', 'Warning', '--warning-tint'], ['--warning-tint', 'Warning fill'],
+    ['--favorite', 'Favorite'], ['--external-avatar', 'Guest'],
+  ]],
+  ['Charts', [
+    ['--chart-mid', 'Medium'], ['--chart-low', 'Low'], ['--chart-neutral', 'Other'],
+  ]],
 ]
+const foregrounds = new Set(['--heading', '--body', '--muted', '--caption', '--ink'])
 const type = [
   ['3xl', 'semibold', 'Display', 'Minh Corp'],
   ['2xl', 'semibold', 'Document or issue title', 'Q1 launch brief'],
@@ -37,7 +60,7 @@ const type = [
   ['xs', 'normal', 'Caption', 'Updated Jan 12 by Lan'],
   ['2xs', 'medium', 'Small label', 'New'],
 ]
-const spacingSteps = SPACING.map(step => [spacingToken(step), `gap={${step}} padding={${step}}`])
+const spacingSteps = SPACING.map(step => [spacingToken(step), `gap={${step}}`])
 const spacingNames = spacingSteps.map(([name]) => name)
 const sizes = [
   ['--panel-gutter', 'Shared edge for tabs, controls and lists'],
@@ -66,9 +89,10 @@ const typeNames = type.flatMap(([size, weight]) => ['--text-' + size, '--weight-
 const sizeNames = sizes.map(([name]) => name)
 const radiusNames = radii.map(([name]) => name)
 const variable = token => `var(${token})`
-function CopySample({ value, className, children }) {
+function CopySample({ value, className, children, title }) {
+  const label = 'Copy ' + value
   return (
-    <button type="button" className={className} onClick={() => copyWithToast(value, 'Copied ' + value)}>
+    <button type="button" className={className} title={title || label} onClick={() => copyWithToast(value, 'Copied ' + value)}>
       <span className="sr-only">Copy </span>{children}
     </button>
   )
@@ -77,22 +101,32 @@ function CopySample({ value, className, children }) {
 export function Specimen({ title, children }) {
   return (
     <Stack as="section" className="spec-box" padding={4} gap={3}>
-      {title && <Text as="h2" size="sm" weight="semibold" tone="heading">{title}</Text>}
+      {title && <Text as="h2" size="md" weight="semibold" tone="heading">{title}</Text>}
       {children}
     </Stack>
   )
 }
 
 export function ColorGroup({ tokens }) {
-  const values = useTokenValues(tokens)
+  const names = useMemo(() => tokens.map(([name]) => name), [tokens])
+  const values = useTokenValues(names)
   return (
     <div className="spec-swatches">
-      {tokens.map(token => (
-        <CopySample key={token} className="spec-swatch" value={variable(token)}>
-          <span className="spec-color" style={{ background: variable(token) }} />
-          <b>{token}</b><small>{values[token]}</small>
-        </CopySample>
-      ))}
+      {tokens.map(([token, role, surface]) => {
+        const text = foregrounds.has(token) || surface
+        const style = text
+          ? { color: variable(token), background: variable(surface || '--panel') }
+          : { background: variable(token) }
+        return (
+          <CopySample key={token} className="spec-swatch" value={variable(token)}>
+            <span className="spec-color" aria-hidden="true" style={style}>{text && 'Aa'}</span>
+            <b>{token}</b>
+            <small>{role}</small>
+            <span className="spec-value">{values[token]}</span>
+            <Icon name="copy" />
+          </CopySample>
+        )
+      })}
     </div>
   )
 }
@@ -157,10 +191,11 @@ export function TypeScale() {
         <Button kind="ghost" disabled={!text} onClick={() => setText('')}>Reset samples</Button>
       </Inline>
       <Input aria-label="Preview text" value={text} onChange={e => setText(e.target.value)}
-        placeholder="Type here to compare the same words at every size" />
+        placeholder="Preview text" />
       <div className="spec-list">{type.map(([size, weight, name, sample, variant]) => (
         <CopySample key={name} className="spec-type" value={variable('--text-' + size)}>
-          <span className="spec-meta">{name}<small>--text-{size} = {values['--text-' + size]} / {values['--weight-' + weight]}</small></span>
+          <span className="spec-meta">{name}<small>--text-{size}</small></span>
+          <span className="spec-numbers">{values['--text-' + size]} / {values['--weight-' + weight]}</span>
           <Text variant={variant} size={size} weight={weight} tone="heading">{text.trim() || sample}</Text>
         </CopySample>
       ))}</div>
@@ -168,15 +203,15 @@ export function TypeScale() {
   )
 }
 
-function Measurements({ rows, names }) {
+function Measurements({ rows, names, duration = false }) {
   const values = useTokenValues(names)
-  const max = Math.max(...names.map(token => parseFloat(values[token]) || 0), 1)
+  const max = duration ? Math.max(...names.map(token => parseFloat(values[token]) || 0), 1) : null
   return (
     <div className="spec-list">
       {rows.map(([token, note]) => (
         <CopySample className="spec-spacing" key={token} value={variable(token)}>
           <b>{token}</b>
-          <span className="spec-bar" style={{ width: ((parseFloat(values[token]) || 0) / max) * 100 + '%' }} />
+          <span className="spec-bar" style={{ width: duration ? (parseFloat(values[token]) || 0) / max * 100 + '%' : variable(token) }} />
           <code>{values[token]}</code>
           <small>{note}</small>
         </CopySample>
@@ -187,7 +222,7 @@ function Measurements({ rows, names }) {
 
 export const SpacingScale = () => <Measurements rows={spacingSteps} names={spacingNames} />
 export const SpacingTable = () => <Measurements rows={sizes} names={sizeNames} />
-export const DurationTokens = () => <Measurements rows={durations} names={durationNames} />
+export const DurationTokens = () => <Measurements rows={durations} names={durationNames} duration />
 
 export function Radii() {
   const values = useTokenValues(radiusNames)
@@ -242,7 +277,7 @@ export function IconGrid() {
       </Inline>
       <div className="spec-icons">{results.map(name => (
         <CopySample key={name} className="spec-icon" value={name}>
-          <Icon name={name} /><small>{name}</small>
+          <span className="spec-icon-box"><Icon name={name} /></span><small>{name}</small>
         </CopySample>
       ))}</div>
     </Stack>

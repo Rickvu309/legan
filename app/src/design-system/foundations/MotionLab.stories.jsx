@@ -1,4 +1,4 @@
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { MotionLab, CurveRacers, DurationScale, KeyframeCards, LinearTechniques, PointerVsKeyboard } from './MotionLab.jsx'
 
 export default {
@@ -8,6 +8,7 @@ export default {
 }
 
 export const Playground = {
+  tags: ['!autodocs'],
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Play all' }))
@@ -41,6 +42,7 @@ export const Keyframes = {
 }
 
 export const ProductionTechniques = {
+  name: 'Lists',
   render: () => <LinearTechniques />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -52,15 +54,21 @@ export const ProductionTechniques = {
 }
 
 export const PointerAndKeyboard = {
+  name: 'Triggers',
   render: () => <PointerVsKeyboard />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const trigger = c.getByRole('button', { name: 'Open menu' })
     await userEvent.click(trigger)
-    await expect(c.getByRole('menu')).not.toHaveAttribute('data-instant')
+    const menu = await screen.findByRole('menu', { name: 'View' })
+    await expect(menu.closest('.popover')).not.toHaveAttribute('data-instant')
     await userEvent.click(trigger)
     trigger.focus()
     await userEvent.keyboard('{Enter}')
-    await expect(c.getByRole('menu')).toHaveAttribute('data-instant')
+    const keyboardMenu = await screen.findByRole('menu', { name: 'View' })
+    await expect(keyboardMenu.closest('.popover')).toHaveAttribute('data-instant')
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}')
+    await expect(c.getByText('Board view')).toBeVisible()
+    await waitFor(() => expect(trigger).toHaveFocus())
   },
 }

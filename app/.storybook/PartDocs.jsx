@@ -77,6 +77,7 @@ function Foundation({ stories }) {
       <div id={group} role={stories.length > 1 ? 'tabpanel' : undefined}
         aria-labelledby={stories.length > 1 ? group + '-' + current.id : undefined}>
         <StoryPreview key={current.id} story={current} />
+        {Object.keys(current.initialArgs).length > 0 && <StoryControls key={'controls-' + current.id} story={current} />}
       </div>
     </main>
   )
