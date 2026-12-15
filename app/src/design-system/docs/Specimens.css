@@ -60,6 +60,10 @@
 .spec-icon small { text-align: center; max-width: 100%; overflow-wrap: anywhere; }
 .spec-search > div { flex: 1; min-width: 0; max-width: 320px; }
 .spec-search > [role=status] { flex: none; }
+@container specimen (min-width: 620px) {
+  .spec-wide .spec-bar { grid-column: 2 / -1; }
+}
+
 @container specimen (max-width: 570px) {
   .spec-type { grid-template-columns: 1fr auto; gap: var(--space-2); }
   .spec-type .txt { grid-column: 1 / -1; }

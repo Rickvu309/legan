@@ -62,9 +62,9 @@ export const GhostVariant = {
   args: { value: 'opus', options: MODELS, variant: 'ghost', size: 'sm', ariaLabel: 'Model' },
 }
 
-export const Placeholder = { args: { value: undefined, placeholder: 'Pick environment' } }
+export const Placeholder = { args: { value: undefined, placeholder: 'Choose…' } }
 
-export const Disabled = { args: { disabled: true } }
+export const Disabled = { args: { value: 'staging', disabled: true } }
 
 export const Interactive = {
   args: { value: 'opus', options: MODELS, ariaLabel: 'Model' },

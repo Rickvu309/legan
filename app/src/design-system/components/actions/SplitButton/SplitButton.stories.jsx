@@ -44,7 +44,7 @@ export default {
 }
 
 export const Playground = {}
-export const Primary = { args: { variant: 'primary', icon: 'plus' } }
+export const Primary = { args: { children: 'Create', variant: 'primary', icon: 'plus' } }
 export const Secondary = { args: { variant: 'secondary' } }
 export const Danger = {
   args: { variant: 'danger', children: 'Delete', menuItems: [{ id: 'archive', label: 'Archive instead' }] },

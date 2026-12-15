@@ -34,22 +34,26 @@ export default {
   decorators: [Story => <Frame style={{ height: 360, paddingLeft: 'var(--panel-gutter)' }}><Story /></Frame>],
   render: function Example(args) {
     const [, updateArgs] = useArgs()
-    const [open, setOpen] = useState(true)
-    const [selected, setSelected] = useState([])
-    const change = next => { updateArgs({ value: next }); setSelected([]); args.onChange(next) }
-    return (
-      <Collection {...args} onChange={change}
-        footer={<SelectionBar count={selected.length} inline onClear={() => setSelected([])} />}>
-        {args.value === 'assigned' ? <>
-          <GroupHead label="Due this week" count={rows.length} open={open} onToggle={() => setOpen(!open)} />
-          <Collapse open={open}>
-            {rows.map(row => <IssueRow key={row.id} {...row} selected={selected.includes(row.id)}
-              onSelect={on => setSelected(ids => on ? [...ids, row.id] : ids.filter(id => id !== row.id))} />)}
-          </Collapse>
-        </> : <EmptyState icon="issues" title="No created issues" text="Issues you create will appear here." />}
-      </Collection>
-    )
+    return <AssignedIssues args={args} updateArgs={updateArgs} />
   },
+}
+
+function AssignedIssues({ args, updateArgs }) {
+  const [open, setOpen] = useState(true)
+  const [selected, setSelected] = useState([])
+  const change = next => { updateArgs({ value: next }); setSelected([]); args.onChange(next) }
+  return (
+    <Collection {...args} onChange={change}
+      footer={<SelectionBar count={selected.length} inline onClear={() => setSelected([])} />}>
+      {args.value === 'assigned' ? <>
+        <GroupHead label="Due this week" count={rows.length} open={open} onToggle={() => setOpen(!open)} />
+        <Collapse open={open}>
+          {rows.map(row => <IssueRow key={row.id} {...row} selected={selected.includes(row.id)}
+            onSelect={on => setSelected(ids => on ? [...ids, row.id] : ids.filter(id => id !== row.id))} />)}
+        </Collapse>
+      </> : <EmptyState icon="issues" title="No created issues" text="Issues you create will appear here." />}
+    </Collection>
+  )
 }
 
 export const Playground = {}

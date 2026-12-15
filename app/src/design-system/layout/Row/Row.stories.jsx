@@ -21,22 +21,26 @@ export default {
   decorators: [Story => <div style={{ width: 'min(560px, 100%)' }}><Story /></div>],
   render: function Example(args) {
     const [, updateArgs] = useArgs()
-    const [title, edit] = useState(null)
-    const close = () => edit(null)
-    return <>
-      <Row {...args} leading={<Icon name="docRow" />}
-        onOpen={event => { args.onOpen(event); edit(args.title) }}
-        onSelect={(next, event) => { updateArgs({ selected: next }); args.onSelect(next, event) }} />
-      {title !== null && (
-        <FormDialog title="Rename document" submitLabel="Save" width={420} onClose={close}
-          disabled={!title.trim()} onSubmit={() => { updateArgs({ title: title.trim() }); close() }}>
-          <Field label="Title" required>
-            <Input autoFocus value={title} onChange={e => edit(e.target.value)} />
-          </Field>
-        </FormDialog>
-      )}
-    </>
+    return <EditableRow args={args} updateArgs={updateArgs} />
   },
+}
+
+function EditableRow({ args, updateArgs }) {
+  const [title, edit] = useState(null)
+  const close = () => edit(null)
+  return <>
+    <Row {...args} leading={<Icon name="docRow" />}
+      onOpen={event => { args.onOpen(event); edit(args.title) }}
+      onSelect={(next, event) => { updateArgs({ selected: next }); args.onSelect(next, event) }} />
+    {title !== null && (
+      <FormDialog title="Rename document" submitLabel="Save" width={420} onClose={close}
+        disabled={!title.trim()} onSubmit={() => { updateArgs({ title: title.trim() }); close() }}>
+        <Field label="Title" required>
+          <Input autoFocus value={title} onChange={e => edit(e.target.value)} />
+        </Field>
+      </FormDialog>
+    )}
+  </>
 }
 
 export const Playground = {}

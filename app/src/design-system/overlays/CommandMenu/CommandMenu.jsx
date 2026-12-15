@@ -61,7 +61,18 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
 
   useEffect(() => { setActive(0) }, [q, stack.length])
   useEffect(() => {
-    listRef.current?.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' })
+    // Keep the highlighted option visible without also scrolling the host page.
+    const list = listRef.current
+    const option = list?.querySelector('[aria-selected=true]')
+    if (!option) return
+    if (active === 0) {
+      list.scrollTop = 0
+      return
+    }
+    const row = option.getBoundingClientRect()
+    const bounds = list.getBoundingClientRect()
+    if (row.top < bounds.top) list.scrollTop += row.top - bounds.top
+    else if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom
   }, [active, flat])
 
   if (!open) return null

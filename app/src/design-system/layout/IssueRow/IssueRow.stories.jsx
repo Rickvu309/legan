@@ -29,30 +29,34 @@ export default {
   decorators: [Story => <div style={{ width: 'min(820px, 100%)' }}><Story /></div>],
   render: function Example(args) {
     const [, updateArgs] = useArgs()
-    const [menu, setMenu] = useState(null)
-    const [title, edit] = useState(null)
-    const options = menu?.key === 'status' ? STATUSES : PRIORITIES
-    const close = () => edit(null)
-    return <>
-      <IssueRow {...args}
-        onOpen={() => { args.onOpen(); edit(args.title) }}
-        onSelect={next => { updateArgs({ selected: next }); args.onSelect(next) }}
-        onProperty={(key, anchor) => { setMenu({ key, anchor }); args.onProperty(key, anchor) }} />
-      {title !== null && (
-        <FormDialog title={'Edit ' + args.id} submitLabel="Save" onClose={close} disabled={!title.trim()}
-          onSubmit={() => { updateArgs({ title: title.trim() }); close() }}>
-          <Field label="Title" required>
-            <Input value={title} onChange={event => edit(event.target.value)} />
-          </Field>
-        </FormDialog>
-      )}
-      {menu && <Menu anchor={menu.anchor} onClose={() => setMenu(null)} items={options.map(item => ({
-        ...item, radio: true, checked: item.id === args[menu.key],
-        iconNode: menu.key === 'status' ? <StatusIcon status={item.id} /> : <PriorityIcon priority={item.id} />,
-        onSelect: () => updateArgs({ [menu.key]: item.id }),
-      }))} />}
-    </>
+    return <EditableIssue args={args} updateArgs={updateArgs} />
   },
+}
+
+function EditableIssue({ args, updateArgs }) {
+  const [menu, setMenu] = useState(null)
+  const [title, edit] = useState(null)
+  const options = menu?.key === 'status' ? STATUSES : PRIORITIES
+  const close = () => edit(null)
+  return <>
+    <IssueRow {...args}
+      onOpen={() => { args.onOpen(); edit(args.title) }}
+      onSelect={next => { updateArgs({ selected: next }); args.onSelect(next) }}
+      onProperty={(key, anchor) => { setMenu({ key, anchor }); args.onProperty(key, anchor) }} />
+    {title !== null && (
+      <FormDialog title={'Edit ' + args.id} submitLabel="Save" onClose={close} disabled={!title.trim()}
+        onSubmit={() => { updateArgs({ title: title.trim() }); close() }}>
+        <Field label="Title" required>
+          <Input value={title} onChange={event => edit(event.target.value)} />
+        </Field>
+      </FormDialog>
+    )}
+    {menu && <Menu anchor={menu.anchor} onClose={() => setMenu(null)} items={options.map(item => ({
+      ...item, radio: true, checked: item.id === args[menu.key],
+      iconNode: menu.key === 'status' ? <StatusIcon status={item.id} /> : <PriorityIcon priority={item.id} />,
+      onSelect: () => updateArgs({ [menu.key]: item.id }),
+    }))} />}
+  </>
 }
 
 export const Playground = {}

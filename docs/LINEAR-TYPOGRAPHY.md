@@ -15,12 +15,12 @@ We entered the demo title and description in an isolated local Storybook issue. 
 | Identifier column in the seven-character example | 61 | 61 |
 | Width of the row title | 258.5 | 258.5 |
 | Issue title top | 112.25 | 112 |
-| Visible issue title width | 439.5 | 440 |
+| Visible issue title width | 439.5 | 439.5 |
 | Space between title and description | 24 | 24 |
 | Document title top | 160.5 | 161 |
 | Document reading width | 840 | 840 |
 
-Text widths in the issue row come from a DOM Range. The issue title is an editable paragraph in Linear and a textarea in Legan. For that comparison we measured the visible glyphs in the original PNGs, using the horizontal extent of pixels with a green channel below 180, divided by two. The title previously measured 453.5px in an intermediate build that already used Inter Variable. Setting the optical size and restoring browser text rendering brought the difference to one device pixel. Both descriptions break at the same word. Antialiasing can vary across operating systems, browsers and graphics layers.
+We measured row text with a DOM Range. For the editable issue title, we measured the span of pixels with a green channel below 180 and divided by two. Setting the optical size reduced the title from 453.5px to 440px. The latest grayscale capture measures 439.5px, a one-device-pixel difference from the earlier subpixel capture. Both descriptions break at the same word. Antialiasing varies across operating systems and browsers.
 
 ## Use the same type in a control and its reading view
 
@@ -63,7 +63,7 @@ node scripts/check-stories.mjs --only '^pages--issue$' --capture /tmp/legan-issu
 node scripts/check-stories.mjs --only '^pages--my-issues$' --theme dark --capture /tmp/legan-issues-dark.png
 ```
 
-The capture runner waits for fonts and short transitions, uses sRGB with grayscale antialiasing, preserves default glyph hinting and verifies that the PNG is 2880 × 1800. Compare at the original 1440 × 900 layout size on a 2× screen or inspect the source pixels directly. A 1440px page squeezed into a 720px pane makes a 13px label occupy only 6.5px. Crop the area under review when sharing a narrow preview.
+The capture runner starts Chromium at 2× and sets the viewport to the same density. On Linux, viewport emulation alone produced a 2880 × 1800 PNG but the row title measured 261px. With both scales set to 2× it measured 258.5px, matching Linear. The runner waits for fonts and short transitions, uses sRGB with grayscale antialiasing and verifies the PNG dimensions. Compare at the original 1440 × 900 layout size on a 2× screen or inspect the source pixels directly. A 1440px page squeezed into a 720px pane makes a 13px label occupy only 6.5px. Crop the area under review when sharing a narrow preview.
 
 To refresh a measurement, open the public demo and the corresponding Storybook story at the same viewport and zoom. Select the direct text container in DevTools and run this local snippet. It returns style and geometry without capturing the text.
 

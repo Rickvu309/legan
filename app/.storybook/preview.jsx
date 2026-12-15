@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react'
 import { DocsContainer } from '@storybook/addon-docs/blocks'
 import { create } from 'storybook/theming'
 import settings from 'virtual:legan-themes'
-import { GLOBALS_UPDATED, SET_GLOBALS } from 'storybook/internal/core-events'
+import { addons } from 'storybook/preview-api'
+import { CURRENT_STORY_WAS_SET, GLOBALS_UPDATED, SET_GLOBALS } from 'storybook/internal/core-events'
 import './preview.css'
 import { DesignSystemProvider, OverlayHost } from '../src/design-system'
 import { PartDocs } from './PartDocs.jsx'
@@ -10,6 +11,23 @@ import { seed } from '../src/data/seed.js'
 
 const demo = seed()
 const themes = { light: create(settings.light), dark: create(settings.dark) }
+
+// Use Storybook's embed mode for browsing. A play test should never type into
+// a field or submit a form while someone is trying the component. Workflows
+// intentionally demonstrate a sequence. Direct test runs use the full player.
+if (window.frameElement?.id === 'storybook-preview-iframe') {
+  const channel = addons.getChannel()
+  function setPlayback({ storyId, viewMode }) {
+    const url = new URL(location.href)
+    const manual = viewMode === 'story' && !storyId.startsWith('pages-workflows--')
+    if (manual === (url.searchParams.get('embed') === 'true')) return
+    if (manual) url.searchParams.set('embed', 'true')
+    else url.searchParams.delete('embed')
+    history.replaceState(history.state, '', url)
+  }
+  channel.on(CURRENT_STORY_WAS_SET, setPlayback)
+  import.meta.hot?.dispose(() => channel.off(CURRENT_STORY_WAS_SET, setPlayback))
+}
 
 // MDX pages have no story decorator. Use the same toolbar value and provider in both renderers.
 function LeganDocs({ context, children }) {

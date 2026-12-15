@@ -109,15 +109,19 @@ export const Playground = {
   argTypes: { empty: { table: { disable: true } } },
   render: function PlaygroundTable(args) {
     const [, updateArgs] = useArgs()
-    const [projects, setProjects] = useState(PROJECTS)
-    const ids = [].concat(args.selectedIds || [])
-    return (
-      <DataTable {...args} rows={sortRows(projects, args.sort)} selectedIds={ids}
-        onSort={next => { updateArgs({ sort: next }); args.onSort(next) }}
-        onRowClick={(row, event) => { updateArgs({ selectedIds: ids.includes(row.id) ? ids.filter(x => x !== row.id) : [...ids, row.id] }); args.onRowClick(row, event) }}
-        rowActions={row => healthActions(row, (r, health) => setProjects(list => list.map(p => p.id === r.id ? { ...p, health } : p)))} />
-    )
+    return <ProjectTablePreview args={args} updateArgs={updateArgs} />
   },
+}
+
+function ProjectTablePreview({ args, updateArgs }) {
+  const [projects, setProjects] = useState(PROJECTS)
+  const ids = [].concat(args.selectedIds || [])
+  return (
+    <DataTable {...args} rows={sortRows(projects, args.sort)} selectedIds={ids}
+      onSort={next => { updateArgs({ sort: next }); args.onSort(next) }}
+      onRowClick={(row, event) => { updateArgs({ selectedIds: ids.includes(row.id) ? ids.filter(x => x !== row.id) : [...ids, row.id] }); args.onRowClick(row, event) }}
+      rowActions={row => healthActions(row, (r, health) => setProjects(list => list.map(p => p.id === r.id ? { ...p, health } : p)))} />
+  )
 }
 
 export const Sortable = {

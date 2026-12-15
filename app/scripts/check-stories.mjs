@@ -10,10 +10,11 @@ import { parseArgs } from 'node:util'
 import { waitForPreview } from './story-probe.mjs'
 
 // Reuse a build for focused checks: node scripts/check-stories.mjs --only '^templates-' --theme dark
-const { values: { only, theme, a11y, capture, narrow }, positionals } = parseArgs({
+// --browse checks the resting state shown in the catalog. A normal run also plays each interaction.
+const { values: { only, theme, a11y, capture, narrow, browse }, positionals } = parseArgs({
   options: {
     a11y: { type: 'boolean' }, only: { type: 'string' }, theme: { type: 'string', default: 'light' },
-    capture: { type: 'string' }, narrow: { type: 'boolean' },
+    capture: { type: 'string' }, narrow: { type: 'boolean' }, browse: { type: 'boolean' },
   },
   allowPositionals: true,
 })
@@ -85,6 +86,27 @@ async function checkFonts(cdp, origin) {
   return errors.join(' ')
 }
 
+// Opening a story in the catalog must leave its form untouched. The test
+// runner loads the standalone preview, where the play function still runs.
+async function checkInputPreview(cdp, origin, id) {
+  const value = await cdp.evalJS("document.querySelector('#storybook-root input')?.value")
+  if (value !== (browse ? '' : 'Draft email')) return 'Unexpected input state in the standalone preview'
+
+  await cdp.send('Page.navigate', { url: origin + '/?path=/story/' + id })
+  const end = Date.now() + 10000
+  while (Date.now() < end) {
+    const state = await cdp.evalJS(`(() => {
+      const preview = document.getElementById('storybook-preview-iframe')?.contentWindow
+      if (preview?.__STORYBOOK_ADDONS_CHANNEL__?.last('storyRendered')?.[0] !== '${id}') return
+      const input = preview.document.querySelector('#storybook-root input')
+      if (input) return { value: input.value, focused: input === preview.document.activeElement }
+    })()`).catch(() => null)
+    if (state) return state.value || state.focused ? 'Catalog ran the input play test while browsing' : ''
+    await new Promise(ok => setTimeout(ok, 50))
+  }
+  return 'Timed out waiting for the input playground in the catalog'
+}
+
 function findChrome() {
   if (process.env.CHROME && existsSync(process.env.CHROME)) return process.env.CHROME
   const cache = join(homedir(), '.cache', 'ms-playwright')
@@ -119,6 +141,9 @@ async function checkNarrowPreview(id, inventory) {
   }
   const error = widthError('Preview')
   if (error) return error
+  for (const el of document.querySelectorAll('.diffv.open, .diffv.open .diffv-body, .reference-variant > div')) {
+    if (el.scrollWidth > el.clientWidth + 1) return 'Clipped content in ' + (el.className || el.parentElement.className)
+  }
   if (id === 'foundations-layout--spacing') {
     const samples = [...document.querySelectorAll('.spec-bar')]
     if (!samples.length || samples.some(bar => bar.getBoundingClientRect().width !== parseFloat(bar.nextElementSibling.textContent))) {
@@ -205,8 +230,9 @@ async function launchCdp() {
   const userDataDir = mkdtempSync(join(tmpdir(), 'legan-stories-'))
   const proc = spawn(findChrome(), [
     '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0',
-    // Keep normal glyph advances without display-specific colored edges.
-    ...(capture ? ['--disable-lcd-text', '--force-color-profile=srgb'] : []),
+    // CDP alone doubles the PNG but Chromium still rounds glyph advances on
+    // the host pixel grid. Match the browser scale before loading any fonts.
+    ...(capture ? [`--force-device-scale-factor=${scale}`, '--disable-lcd-text', '--force-color-profile=srgb'] : []),
     `--user-data-dir=${userDataDir}`, `--window-size=${viewport.width},${viewport.height}`, 'about:blank',
   ], { stdio: ['ignore', 'pipe', 'pipe'] })
   const wsUrl = await new Promise((ok, bad) => {
@@ -301,6 +327,7 @@ try {
     const { id, type, title } = entry
     const url = new URL('/iframe.html', `http://127.0.0.1:${port}`)
     url.search = new URLSearchParams({ id, viewMode: type, globals: 'theme:' + theme })
+    if ((browse || capture) && type === 'story' && title !== 'Pages/Workflows') url.searchParams.set('embed', 'true')
     await cdp.send('Page.navigate', { url: url.href })
     const r = await waitForPreview(cdp.evalJS, entry)
     const missing = r.links?.filter(target => !index.entries[target])
@@ -341,6 +368,9 @@ try {
     }
     if (id === 'introduction-overview--docs' && !r.error && !r.timeout) {
       r.error = await checkFonts(cdp, url.origin)
+    }
+    if (id === 'components-forms-input--playground' && !capture && !r.error && !r.play && !r.timeout) {
+      r.error = await checkInputPreview(cdp, url.origin, id)
     }
     const problem = r.error || r.play || r.timeout
     if (problem) failed.push({ id, type, ...r })

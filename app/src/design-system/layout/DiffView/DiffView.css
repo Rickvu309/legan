@@ -15,7 +15,7 @@ button.diffv-head:hover { background: var(--hover-raised); }
 .diffv-plus { color: var(--accent-text); }
 .diffv-minus { color: var(--error-text); }
 
-.diffv-body { overflow-x: auto; padding: var(--space-1) 0; font: 400 12px/20px var(--font-mono); font-variant-ligatures: none; tab-size: 2; }
+.diffv-body { container: diff-lines / inline-size; overflow-x: auto; padding: var(--space-1) 0; font: 400 12px/20px var(--font-mono); font-variant-ligatures: none; tab-size: 2; }
 .diffv-hunk { min-width: max-content; }
 .diffv-hunk + .diffv-hunk { margin-top: var(--space-1); }
 .diffv-hunk-head { padding: var(--space-0-5) var(--space-3) var(--space-0-5) 88px; color: var(--caption); background: var(--panel); }
@@ -30,3 +30,10 @@ button.diffv-head:hover { background: var(--hover-raised); }
 .diffv-line.is-remove { background: color-mix(in srgb, var(--error) 9%, transparent); }
 .diffv-line.is-remove .diffv-num { background: color-mix(in srgb, var(--error) 8%, transparent); }
 .diffv-line.is-remove .diffv-sign { color: var(--error-text); }
+
+@container diff-lines (max-width: 480px) {
+  .diffv-hunk { min-width: 0; }
+  .diffv-hunk-head { overflow-wrap: anywhere; }
+  .diffv-line { grid-template-columns: 36px 36px 16px minmax(0, 1fr); }
+  .diffv-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+}
