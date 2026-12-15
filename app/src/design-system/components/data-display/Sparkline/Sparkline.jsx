@@ -10,7 +10,7 @@ function toPoints(series, n, min, max, width, height) {
 }
 const toPath = pts => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`).join(' ')
 
-export function Sparkline({ data = [], target, width = 44, height = 16, tone = 'accent', showDot = true, label, className = '', ...rest }) {
+export function Sparkline({ data = [], target, width = 44, height = 16, tone = 'muted', showDot = true, label, className = '', ...rest }) {
   const line = data.filter(Number.isFinite)
   const goal = (target || []).filter(Number.isFinite)
   const all = [...line, ...goal]

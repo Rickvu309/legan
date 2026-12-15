@@ -16,7 +16,7 @@ import './Specimens.css'
 // The samples pair each role with the surface or foreground used by the product.
 export const COLORS = [
   ['Surfaces', [
-    ['--shell', 'Workspace'], ['--panel', 'Panel'], ['--raised', 'Menu'], ['--group-surface', 'Group header'], ['--scrim', 'Overlay'],
+    ['--shell', 'Workspace'], ['--panel', 'Panel'], ['--raised', 'Menu'], ['--group-surface', 'Group header'],
   ]],
   ['Text', [
     ['--heading', 'Title'], ['--body', 'Body'], ['--muted', 'Secondary'], ['--caption', 'Caption'],
@@ -29,7 +29,7 @@ export const COLORS = [
   ]],
   ['Borders', [
     ['--rule', 'Panel'], ['--separator', 'Divider'], ['--field', 'Input'], ['--hairline', 'Button'],
-    ['--control-off', 'Checkbox'], ['--selected-edge', 'Selected card'], ['--tree-line', 'Sub-issue'], ['--key-edge', 'Keycap'], ['--idle', 'Away'],
+    ['--control-off', 'Checkbox'], ['--selected-edge', 'Selected card'], ['--tree-line', 'Sub-issue'], ['--key-edge', 'Keycap'],
   ]],
   ['Actions', [
     ['--accent', 'Primary'], ['--accent-hover', 'Hover'], ['--accent-text', 'Link', '--panel'], ['--on-accent', 'Label', '--accent'],
@@ -37,9 +37,15 @@ export const COLORS = [
   ]],
   ['Status', [
     ['--status', 'Inactive'], ['--status-todo', 'Todo'], ['--status-backlog', 'Backlog'], ['--skipped', 'Skipped'],
-    ['--review', 'In review'], ['--email', 'Email'], ['--pending', 'Pending'], ['--error', 'Error'],
+    ['--review', 'In review'], ['--pending', 'Pending'], ['--error', 'Error'], ['--idle', 'Away'],
+  ]],
+  ['Feedback and labels', [
     ['--error-text', 'Validation', '--panel'], ['--warning-text', 'Warning', '--warning-tint'], ['--warning-tint', 'Warning fill'],
-    ['--favorite', 'Favorite'], ['--external-avatar', 'Guest'],
+    ['--favorite', 'Favorite'], ['--external-avatar', 'Guest'], ['--email', 'Email'],
+  ]],
+  ['Documents and overlays', [
+    ['--paper', 'Page'], ['--paper-ink', 'Text', '--paper'], ['--paper-caption', 'Caption', '--paper'], ['--paper-rule', 'Divider'],
+    ['--paper-header', 'Header'], ['--viewer-bar', 'Toolbar'], ['--viewer-scrim', 'Preview backdrop'], ['--scrim', 'Dialog backdrop'],
   ]],
   ['Charts', [
     ['--chart-mid', 'Medium'], ['--chart-low', 'Low'], ['--chart-neutral', 'Other'],

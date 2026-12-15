@@ -7,7 +7,7 @@ const TONE_LABEL = { neutral: '', accent: 'Open', review: 'In review', pending: 
 
 // icon: an icon name or a node (a brand mark). tone colors the status dot. href opens in a new tab; onClick makes it a button.
 // onRemove adds a remove button beside the link, shown on hover.
-export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral', href, onClick, onRemove, className = '' }) {
+export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral', href, onClick, onRemove, className = '', ...props }) {
   const body = (
     <>
       <span className="reslink-icon">{typeof icon === 'string' ? <Icon name={icon} /> : icon}</span>
@@ -19,10 +19,10 @@ export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral',
   return (
     <span className={`reslink${onRemove ? ' has-remove' : ''}${className ? ' ' + className : ''}`}>
       {href
-        ? <a className="reslink-main" href={href} target="_blank" rel="noreferrer" onClick={onClick}>{body}</a>
+        ? <a className="reslink-main" {...props} href={href} target="_blank" rel="noreferrer" onClick={onClick}>{body}</a>
         : onClick
-          ? <button type="button" className="reslink-main" onClick={onClick}>{body}</button>
-          : <span className="reslink-main">{body}</span>}
+          ? <button type="button" className="reslink-main" {...props} onClick={onClick}>{body}</button>
+          : <span className="reslink-main" {...props}>{body}</span>}
       {onRemove && (
         <button type="button" className="reslink-remove" onClick={onRemove} aria-label={`Remove ${title}`}>
           <Icon name="close" size={10} />

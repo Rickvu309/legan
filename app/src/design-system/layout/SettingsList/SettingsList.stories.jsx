@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { Dialog } from '../../overlays/Dialog/Dialog.jsx'
 import { FormDialog } from '../../templates/FormDialog/FormDialog.jsx'
 import { Field } from '../../components/forms/Field/Field.jsx'
 import { Input } from '../../components/forms/Input/Input.jsx'
@@ -25,7 +26,7 @@ export default {
   argTypes: {
     label: { control: 'text', description: 'Row title' },
     description: { control: 'text', description: 'Muted line under the label' },
-    locked: { control: 'text', description: 'true or a reason; greys the row and shows the reason instead of the control' },
+    locked: { control: 'boolean', description: 'Replace the control with a reason. Pass a string for a custom message.' },
     disabled: { control: 'boolean', description: 'Greys the row while keeping its control' },
     danger: { control: 'boolean', description: 'Destructive row, used in the Danger zone' },
     control: { table: { disable: true } },
@@ -34,7 +35,9 @@ export default {
   },
 }
 
-function Workspace({ onRename }) {
+function Workspace({ onRename, label, description, locked, disabled, danger, htmlFor }) {
+  const localId = useId()
+  const nameId = htmlFor || localId
   const [name, setName] = useState('quanvm')
   const [slug, setSlug] = useState('quanvm')
   const [month, setMonth] = useState('January')
@@ -43,18 +46,18 @@ function Workspace({ onRename }) {
       <h1 style={{ fontSize: 24, fontWeight: 500, color: 'var(--heading)', margin: '0 15px 32px' }}>Workspace</h1>
       <SettingsSection>
         <SettingsCard>
-          <SettingsRow label="Logo" description="Recommended size is 256x256px" control={<WorkspaceAvatar size={32} label="QU" />} />
-          <SettingsRow label="Name" htmlFor="ws-name"
-            control={<div style={{ width: 256 }}><PrefixInput id="ws-name" value={name} onChange={v => { setName(v); onRename(v) }} /></div>} />
-          <SettingsRow label="URL" htmlFor="ws-url"
-            control={<div style={{ width: 256 }}><PrefixInput id="ws-url" prefix="legan.app/" value={slug} onChange={setSlug} /></div>} />
+          <SettingsRow label="Logo" description="256 × 256 px" control={<WorkspaceAvatar size={32} label="QU" />} />
+          <SettingsRow label={label} description={description} htmlFor={locked ? undefined : nameId} locked={locked} disabled={disabled} danger={danger}
+            control={<div style={{ width: 256 }}><PrefixInput id={nameId} disabled={disabled} value={name} onChange={v => { setName(v); onRename(v) }} /></div>} />
+          <SettingsRow label="URL" htmlFor={localId + '-url'}
+            control={<div style={{ width: 256 }}><PrefixInput id={localId + '-url'} prefix="legan.app/" value={slug} onChange={setSlug} /></div>} />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Time & region">
         <SettingsCard>
-          <SettingsRow label="First month of the fiscal year" description="Used when grouping projects and issues quarterly, half-yearly, and yearly"
+          <SettingsRow label="First month of the fiscal year" description="Sets the start of each quarter."
             control={<Select value={month} onChange={setMonth} options={MONTHS} ariaLabel="First month of the fiscal year" />} />
-          <SettingsRow label="Region" description="Set when you create the workspace." control="United States" />
+          <SettingsRow label="Region" description="Set at workspace creation." control="United States" />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Member onboarding">
@@ -71,7 +74,7 @@ function Workspace({ onRename }) {
 export const Playground = {
   args: { onRename: fn() },
   argTypes: { onRename: { table: { disable: true } } },
-  render: ({ onRename }) => <Workspace onRename={onRename} />,
+  render: args => <Workspace {...args} />,
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     await expect(c.getByText('legan.app/')).toBeVisible()
@@ -91,7 +94,7 @@ export const Row = {
       <Page>
         <SettingsCard>
           <SettingsRow {...args} description={args.description || name}
-            control={<Button onClick={() => setDraft(name)}>Edit</Button>} />
+            control={<Button disabled={args.disabled} onClick={() => setDraft(name)}>Edit</Button>} />
         </SettingsCard>
         {draft !== null && (
           <FormDialog title="Workspace name" onClose={close} disabled={!draft.trim()} submitLabel="Save"
@@ -133,22 +136,53 @@ export const LockedRows = {
   },
 }
 
+const csv = [
+  'ID,Title,Status',
+  'MKT-1,Draft the launch email,In progress',
+  'MKT-2,Review the pricing page,Todo',
+].join('\r\n')
+
 export const DangerZone = {
   args: { onDelete: fn(), onExport: fn() },
   argTypes: { onDelete: { table: { disable: true } }, onExport: { table: { disable: true } } },
-  render: ({ onDelete, onExport }) => (
-    <Page>
-      <SettingsSection title="Danger zone">
-        <SettingsCard>
-          <SettingsRow label="Export workspace data" description="Download every issue, project and document as CSV" control={<Button onClick={onExport}>Export</Button>} />
-          <SettingsRow danger label="Delete workspace" description="Schedule the workspace and all of its data for permanent deletion"
-            control={<Button kind="danger" onClick={onDelete}>Delete workspace…</Button>} />
-        </SettingsCard>
-      </SettingsSection>
-    </Page>
-  ),
+  render: function DataSettings({ onDelete, onExport }) {
+    const [step, setStep] = useState('active')
+    const close = () => setStep('active')
+    return (
+      <Page>
+        <SettingsSection title="Workspace data">
+          <SettingsCard>
+            <SettingsRow label="Export issues" description="2 issues as CSV"
+              control={<Button href={'data:text/csv;charset=utf-8,' + encodeURIComponent(csv)} download="issues.csv" onClick={onExport}>Export</Button>} />
+            {step === 'scheduled'
+              ? <SettingsRow label="Deletion scheduled" description="The workspace will be deleted in 7 days."
+                  control={<Button onClick={close}>Cancel deletion</Button>} />
+              : <SettingsRow danger label="Delete workspace" description="Remove the workspace and its data."
+                  control={<Button kind="danger" onClick={() => setStep('confirm')}>Delete workspace…</Button>} />}
+          </SettingsCard>
+        </SettingsSection>
+        {step === 'confirm' && <Dialog title="Delete this workspace?" width={400} onClose={close} footer={<>
+          <Button kind="ghost" onClick={close}>Cancel</Button>
+          <Button kind="danger" onClick={() => { setStep('scheduled'); onDelete() }}>Schedule deletion</Button>
+        </>}>
+          <p className="dialog-body">You have 7 days to cancel.</p>
+        </Dialog>}
+      </Page>
+    )
+  },
   play: async ({ canvasElement, args }) => {
-    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Delete workspace…' }))
+    const c = within(canvasElement)
+    const link = c.getByRole('link', { name: 'Export' })
+    await expect(link).toHaveAttribute('download', 'issues.csv')
+    await expect(decodeURIComponent(link.href)).toContain(csv)
+    const remove = c.getByRole('button', { name: 'Delete workspace…' })
+    await userEvent.click(remove)
+    await userEvent.keyboard('{Escape}')
+    await expect(args.onDelete).not.toHaveBeenCalled()
+    await userEvent.click(remove)
+    await userEvent.click(await screen.findByRole('button', { name: 'Schedule deletion' }))
     await expect(args.onDelete).toHaveBeenCalledTimes(1)
+    await userEvent.click(c.getByRole('button', { name: 'Cancel deletion' }))
+    await expect(c.getByRole('button', { name: 'Delete workspace…' })).toBeVisible()
   },
 }

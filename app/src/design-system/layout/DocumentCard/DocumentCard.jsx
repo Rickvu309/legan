@@ -4,13 +4,13 @@ import './DocumentCard.css'
 // A pinned document: icon, title, "Updated 2 days ago", an optional preview and a visibility or team badge.
 // Renders a link with href, a button with onClick, otherwise a plain card.
 // badge: 'Workspace' or { label, icon | iconNode }.
-export function DocumentCard({ title, subtitle, icon = 'file', iconNode, badge, preview, href, onClick, selected = false, className = '', ...rest }) {
+export function DocumentCard({ title, subtitle, icon = 'file', iconNode, badge, preview, href, onClick, selected, className = '', ...rest }) {
   const Tag = href ? 'a' : onClick ? 'button' : 'div'
   const b = typeof badge === 'string' ? { label: badge } : badge
   const cls = ['doccard', (href || onClick) && 'is-link', selected && 'is-selected', className].filter(Boolean).join(' ')
   return (
     <Tag className={cls} href={href} onClick={onClick} type={Tag === 'button' ? 'button' : undefined}
-      aria-pressed={Tag === 'button' && selected ? true : undefined} {...rest}>
+      aria-pressed={Tag === 'button' ? selected : undefined} {...rest}>
       <span className="doccard-icon">{iconNode ?? <Icon name={icon} />}</span>
       <span className="doccard-title">{title}</span>
       {subtitle && <span className="doccard-sub">{subtitle}</span>}

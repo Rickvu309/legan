@@ -1,5 +1,43 @@
-import { expect, fn, userEvent, within } from 'storybook/test'
+import { useId, useState } from 'react'
+import { expect, fn, screen, userEvent, within } from 'storybook/test'
+import { Menu, usePopover } from '../../index.js'
 import { Timeline, TimelineRow, TimelineBar, MilestoneMarker } from './Timeline.jsx'
+
+const PROJECTS = [
+  { title: 'Client intake portal', team: 'Ops', icon: 'project', phase: 'Rollout', start: 4, span: 44,
+    progress: 100, milestones: [['Discovery', 27, true], ['Launch', 38, true]] },
+  { title: 'Matter review', team: 'Work', icon: 'agent', phase: 'Testing', start: 30, span: 45,
+    progress: 48, milestones: [['Beta', 53, true], ['General availability', 65, false]] },
+  { title: 'Billing migration', team: 'Finance', icon: 'finance', phase: 'Import', start: 58, span: 36,
+    progress: 12, milestones: [['Data cutover', 80, false]] },
+]
+
+function ProjectTrack({ project, onBarClick, onMilestoneClick }) {
+  const menu = usePopover()
+  const titleId = useId()
+  const [progress, update] = useState(project.progress)
+  const [milestones, setMilestones] = useState(project.milestones)
+  const completed = milestones.filter(([, , done]) => done).length
+  const count = completed + '/' + milestones.length + (milestones.length === 1 ? ' milestone' : ' milestones')
+  const toggle = label => {
+    setMilestones(milestones.map(([name, percent, done]) => [name, percent, label === name ? !done : done]))
+    onMilestoneClick(label)
+  }
+  return (
+    <TimelineRow label={<span id={titleId}>{project.title}</span>} sublabel={project.team + ', ' + count} icon={project.icon}>
+      <TimelineBar ref={menu.ref} startPercent={project.start} widthPercent={project.span} label={project.phase}
+        progress={progress} aria-describedby={titleId} aria-haspopup="menu"
+        aria-expanded={menu.open} onClick={() => { onBarClick(project.title); menu.toggle() }} />
+      {menu.open && <Menu label="Set progress" anchor={menu.anchor} onClose={menu.close}
+        items={[0, 25, 50, 75, 100].map(value => ({
+          id: String(value), label: value + '%', radio: true, checked: progress === value, onSelect: () => update(value),
+        }))} />}
+      {milestones.map(([label, percent, done]) => (
+        <MilestoneMarker key={label} percent={percent} label={label} completed={done} aria-pressed={done} onClick={() => toggle(label)} />
+      ))}
+    </TimelineRow>
+  )
+}
 
 export default {
   title: 'Organisms/Layout/Timeline',
@@ -17,23 +55,12 @@ export default {
   },
   render: ({ onBarClick, onMilestoneClick, ...args }) => (
     <Timeline {...args}>
-      <TimelineRow label="Client intake portal" sublabel="Ops, 3 milestones" icon="project">
-        <TimelineBar startPercent={4} widthPercent={44} label="Client intake portal" progress={100} tone="review" onClick={() => onBarClick('Client intake portal')} />
-        <MilestoneMarker percent={27} label="Discovery" completed onClick={() => onMilestoneClick('Discovery')} />
-        <MilestoneMarker percent={38} label="Launch" completed onClick={() => onMilestoneClick('Launch')} />
-      </TimelineRow>
-      <TimelineRow label="Matter review agent" sublabel="Work, 2 milestones" icon="agent">
-        <TimelineBar startPercent={30} widthPercent={45} label="Matter review agent" progress={48} tone="accent" onClick={() => onBarClick('Matter review agent')} />
-        <MilestoneMarker percent={53} label="Beta" completed onClick={() => onMilestoneClick('Beta')} />
-        <MilestoneMarker percent={65} label="General availability" onClick={() => onMilestoneClick('General availability')} />
-      </TimelineRow>
-      <TimelineRow label="Billing migration" sublabel="Finance, at risk" icon="finance">
-        <TimelineBar startPercent={58} widthPercent={36} label="Billing migration" progress={12} tone="pending" onClick={() => onBarClick('Billing migration')} />
-        <MilestoneMarker percent={80} label="Data cutover" onClick={() => onMilestoneClick('Data cutover')} />
-      </TimelineRow>
+      {PROJECTS.map(project => (
+        <ProjectTrack key={project.title} project={project} onBarClick={onBarClick} onMilestoneClick={onMilestoneClick} />
+      ))}
     </Timeline>
   ),
-  parameters: { layout: 'padded', docs: { description: { component: 'Linear’s project timeline: a label column beside a time track with column lines, a Legan Green today line, project bars that fill with progress, and milestone diamonds (filled when completed).' } } },
+  parameters: { layout: 'padded' },
 }
 
 export const Playground = {}
@@ -53,9 +80,14 @@ export const Tones = {
 export const Interactive = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
-    await userEvent.click(c.getByRole('button', { name: 'Milestone General availability' }))
+    const milestone = c.getByRole('button', { name: 'Milestone General availability' })
+    await userEvent.click(milestone)
     await expect(args.onMilestoneClick).toHaveBeenCalledWith('General availability')
-    await userEvent.click(c.getByRole('button', { name: 'Billing migration 12% done' }))
+    await expect(milestone).toHaveAttribute('aria-pressed', 'true')
+    await expect(c.getByText('Work, 2/2 milestones')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Import 12% done', description: 'Billing migration' }))
     await expect(args.onBarClick).toHaveBeenCalledWith('Billing migration')
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: '25%' }))
+    await expect(c.getByRole('button', { name: 'Import 25% done', description: 'Billing migration' })).toBeVisible()
   },
 }

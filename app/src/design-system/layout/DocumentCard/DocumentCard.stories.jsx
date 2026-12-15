@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { expect, fn, userEvent, within } from 'storybook/test'
+import { useArgs } from 'storybook/preview-api'
+import { Dialog, Stack, Text } from '../../index.js'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { DocumentCard, DocumentCardGrid } from './DocumentCard.jsx'
 
 export default {
@@ -7,8 +9,7 @@ export default {
   id: 'layout-documentcard',
   component: DocumentCard,
   subcomponents: { DocumentCardGrid },
-  parameters: { docs: { description: { component: 'Linear\'s pinned document card: a tall Raised card with an icon, title, updated line, optional preview and visibility badge. It lifts on hover when it opens something. DocumentCardGrid is the soft well the pins sit in.' } } },
-  args: { title: 'Demo', subtitle: 'Updated 2 days ago', icon: 'file', badge: '', preview: '', selected: false, onClick: fn() },
+  args: { title: 'Pricing notes', subtitle: 'Updated 2 days ago', icon: 'file', badge: '', preview: '', selected: false, onClick: fn() },
   argTypes: {
     title: { control: 'text' },
     subtitle: { control: 'text', description: 'Caption under the title, usually when it was updated' },
@@ -23,38 +24,78 @@ export default {
   },
 }
 
-export const Playground = {}
+export const Playground = {
+  render: function Selectable(args) {
+    const [, update] = useArgs()
+    return <DocumentCard {...args} onClick={args.href ? undefined : event => {
+      update({ selected: !args.selected })
+      args.onClick(event)
+    }} />
+  },
+  play: async ({ canvasElement }) => {
+    const card = within(canvasElement).getByRole('button', { name: /Pricing notes/ })
+    await userEvent.click(card)
+    await waitFor(() => expect(card).toHaveAttribute('aria-pressed', 'true'))
+    await userEvent.keyboard(' ')
+    await waitFor(() => expect(card).toHaveAttribute('aria-pressed', 'false'))
+  },
+}
 
 const PINS = [
-  { id: 'demo', title: 'Demo', subtitle: 'Updated 2 days ago' },
-  { id: 'weekly', title: 'Weekly review (template)', subtitle: 'Created on Dec 2', badge: { label: 'AirDesign', icon: 'projects' } },
-  { id: 'q1', title: 'Q1 launch brief', subtitle: 'Updated 1h ago', badge: { label: 'Workspace', icon: 'teams' },
-    preview: 'Goals for the quarter: ship the new Work view, move reviews into the inbox and cut issue triage time in half.' },
-  { id: 'onboarding', title: 'Onboarding checklist for new members joining the workspace', subtitle: 'Updated 3 weeks ago', badge: 'Private' },
+  { id: 'pricing', title: 'Pricing notes', subtitle: 'Updated 2 days ago',
+    text: 'Keep current rates for annual subscribers until their next renewal.' },
+  { id: 'weekly', title: 'Weekly review', subtitle: 'Created Dec 2', badge: { label: 'Marketing', icon: 'projects' },
+    text: 'Review open campaigns on Monday. Bring delivery rates and three examples of customer replies.' },
+  { id: 'q1', title: 'Q1 launch brief', subtitle: 'Updated 1 hour ago', badge: { label: 'Workspace', icon: 'teams' },
+    text: 'Send the new pricing page to 248 customers on Jan 15. Lan will review the final email.' },
+  { id: 'onboarding', title: 'Onboarding checklist', subtitle: 'Updated 3 weeks ago', badge: 'Private',
+    text: 'Invite new members to Marketing. Share the editorial calendar and schedule their first review.' },
 ]
 
 export const PinnedGrid = {
   parameters: { layout: 'padded' },
-  render: () => (
-    <DocumentCardGrid>
-      {PINS.map(({ id, ...p }) => <DocumentCard key={id} {...p} href={'#' + id} />)}
-    </DocumentCardGrid>
-  ),
+  render: function Pins() {
+    const [doc, open] = useState(null)
+    return (
+      <DocumentCardGrid>
+        {PINS.map(({ id, text, ...card }) => (
+          <DocumentCard key={id} {...card} preview={text} aria-haspopup="dialog"
+            onClick={() => open({ ...card, text })} />
+        ))}
+        {doc && (
+          <Dialog title={doc.title} onClose={() => open(null)}>
+            <div className="dialog-body"><Text as="p" variant="reading">{doc.text}</Text></div>
+          </Dialog>
+        )}
+      </DocumentCardGrid>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const doc = within(canvasElement).getByRole('button', { name: /Q1 launch brief/ })
+    await userEvent.click(doc)
+    await expect(await screen.findByRole('dialog', { name: 'Q1 launch brief' })).toHaveTextContent('248 customers')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(doc).toHaveFocus())
+  },
 }
 
 export const Interactive = {
   parameters: { layout: 'padded' },
-  render: function Render(args) {
-    const [open, setOpen] = useState(null)
+  render: function Selection({ onClick }) {
+    const [selected, select] = useState([])
+    const toggle = id => {
+      select(ids => ids.includes(id) ? ids.filter(key => key !== id) : [...ids, id])
+      onClick(id)
+    }
     return (
-      <div>
+      <Stack gap={3}>
         <DocumentCardGrid>
-          {PINS.map(({ id, ...p }) => (
-            <DocumentCard key={id} {...p} selected={open === id} onClick={() => { setOpen(id); args.onClick(id) }} />
+          {PINS.map(({ id, text, ...card }) => (
+            <DocumentCard key={id} {...card} preview={text} selected={selected.includes(id)} onClick={() => toggle(id)} />
           ))}
         </DocumentCardGrid>
-        <p style={{ marginTop: 12, fontSize: 12, color: 'var(--muted)' }} role="status">{open ? `Opened ${open}` : 'Nothing open'}</p>
-      </div>
+        <Text tone="muted" size="xs" role="status">{selected.length} selected</Text>
+      </Stack>
     )
   },
   play: async ({ canvasElement, args }) => {
@@ -63,6 +104,10 @@ export const Interactive = {
     await userEvent.click(card)
     await expect(args.onClick).toHaveBeenCalledWith('q1')
     await expect(card).toHaveAttribute('aria-pressed', 'true')
-    await expect(c.getByRole('status')).toHaveTextContent('Opened q1')
+    await userEvent.click(c.getByRole('button', { name: /Pricing notes/ }))
+    await expect(c.getByRole('status')).toHaveTextContent('2 selected')
+    await userEvent.click(card)
+    await expect(card).toHaveAttribute('aria-pressed', 'false')
+    await expect(c.getByRole('status')).toHaveTextContent('1 selected')
   },
 }

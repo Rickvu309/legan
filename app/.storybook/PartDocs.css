@@ -44,7 +44,7 @@
 .reference-sample > .empty { height: auto; padding-block: var(--space-6); }
 .reference-story.is-padded { padding: var(--space-4); }
 .reference-story.is-fullscreen { border-end-start-radius: var(--r-panel); border-end-end-radius: var(--r-panel); }
-.reference .reference-story > .sb-story { min-width: 0; }
+.reference-story.is-centered .sb-story { width: 100%; }
 .reference-lab > [role=tabpanel] > .cblock { border-radius: 0 0 var(--r-panel) var(--r-panel); box-shadow: none; }
 .reference .btn.cblock-copy, .guide .btn.cblock-copy { opacity: 1; }
 .reference .cblock-code, .guide .cblock-code { min-width: 0; }

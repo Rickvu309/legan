@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { expect, fn, userEvent, within } from 'storybook/test'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
+import { useArgs } from 'storybook/preview-api'
 import { PropertyList, PropertySection, PropertyRow } from './PropertyList.jsx'
-import { StatusIcon, statusLabel } from '../../components/data-display/Status/Status.jsx'
-import { PriorityIcon, priorityLabel } from '../../components/data-display/Priority/Priority.jsx'
-import { Avatar } from '../../components/data-display/Avatar/Avatar.jsx'
-import { LabelChip } from '../../components/data-display/Chip/Chip.jsx'
-import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
+import {
+  Avatar, DatePopover, IconButton, Inline, LabelChip, Menu, PRIORITIES, PriorityIcon,
+  STATUSES, StatusIcon, formatDate, priorityLabel, statusLabel, useDesignSystem, usePopover,
+} from '../../index.js'
 
 export default {
   title: 'Organisms/Layout/Property list',
@@ -24,28 +24,75 @@ export default {
     disabled: { control: 'boolean' },
     className: { table: { disable: true } },
   },
-  parameters: { docs: { description: { component: 'Group related properties under a muted heading. The inspector puts 4px between 28px rows. Pass onClick to open a picker and placeholder to explain how to set an empty value.' } } },
-  decorators: [Story => <div style={{ width: 260, padding: 16, background: 'var(--panel)' }}><Story /></div>],
+  decorators: [Story => <div style={{ width: 'min(276px, 100%)', padding: 12 }}><Story /></div>],
 }
 
-export const Playground = {
-  render: args => (
+function Choice({ label, options, value, onChange, children, ...props }) {
+  const menu = usePopover()
+  return <>
+    <PropertyRow {...props} ref={menu.ref} label={label} aria-expanded={menu.open} aria-haspopup="menu" chevron
+      onClick={menu.toggle}>{children}</PropertyRow>
+    {menu.open && <Menu label={label} anchor={menu.anchor} onClose={menu.close}
+      items={options.map(item => ({
+        ...item, checked: item.id === value, radio: true, onSelect: () => onChange(item.id),
+      }))} />}
+  </>
+}
+
+function Inspector({ row, setDate }) {
+  const { people, labels } = useDesignSystem()
+  const [status, setStatus] = useState('todo')
+  const [priority, setPriority] = useState('none')
+  const [assignee, assign] = useState('mv')
+  const [project, move] = useState('Q1 launch')
+  const [selected, setSelected] = useState([])
+  const [anchor, setAnchor] = useState(null)
+  const date = usePopover()
+  const person = people.find(p => p.id === assignee)
+  const toggle = id => setSelected(ids => ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id])
+  const editLabels = event => setAnchor(anchor === event.currentTarget ? null : event.currentTarget)
+  return (
     <PropertyList>
       <PropertySection title="Properties">
-        <PropertyRow icon={<StatusIcon status="todo" />} label="Status" onClick={args.onClick}>Todo</PropertyRow>
-        <PropertyRow icon={<PriorityIcon priority="none" />} label="Priority" placeholder="Set priority" onClick={args.onClick} />
-        <PropertyRow icon={<Avatar id="mv" size={16} />} label="Assignee" onClick={args.onClick}>Minh Quân Vũ</PropertyRow>
-        <PropertyRow {...args} />
+        <Choice icon={<StatusIcon status={status} />} label="Status" value={status} options={STATUSES}
+          onChange={setStatus}>{statusLabel(status)}</Choice>
+        <Choice icon={<PriorityIcon priority={priority} />} label="Priority" value={priority} options={PRIORITIES}
+          placeholder="Set priority" onChange={setPriority}>{priority !== 'none' && priorityLabel(priority)}</Choice>
+        <Choice label="Assignee" icon={person ? <span aria-hidden="true"><Avatar id={assignee} size={16} /></span> : 'user'}
+          value={assignee} placeholder="Unassigned" onChange={assign} options={[
+            { id: null, label: 'Unassigned', icon: 'user' },
+            ...people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar id={p.id} size={16} /> })),
+          ]}>{person?.name}</Choice>
+        <PropertyRow {...row} ref={date.ref} aria-expanded={date.open} aria-haspopup="dialog"
+          onClick={event => { date.toggle(); row.onClick(event) }} />
+        {date.open && <DatePopover anchor={date.anchor} onClose={date.close} confirm={false}
+          value={row.children || null} onChange={setDate} />}
       </PropertySection>
-      <PropertySection title="Labels" action={<IconButton icon="plusSmall" label="Add label" size="sm" onClick={args.onClick} />}>
-        <PropertyRow icon="tag" label="Labels" placeholder="Add label" onClick={args.onClick} />
+      <PropertySection title="Labels" action={<IconButton icon="plusSmall" label="Edit labels" size="sm"
+        aria-haspopup="menu" aria-expanded={!!anchor} onClick={editLabels} />}>
+        {selected.length > 0 && (
+          <Inline wrap gap={1.5} padding={2}>{selected.map(id => <LabelChip key={id} id={id} />)}</Inline>
+        )}
+        <PropertyRow icon="tag" label="Labels" placeholder={selected.length ? 'Edit labels' : 'Add label'}
+          aria-haspopup="menu" aria-expanded={!!anchor} onClick={editLabels} />
+        {anchor && <Menu label="Labels" anchor={anchor} onClose={() => setAnchor(null)}
+          items={labels.map(l => ({ id: l.id, label: l.name, checked: selected.includes(l.id),
+            keepOpen: true, onSelect: () => toggle(l.id) }))} />}
       </PropertySection>
       <PropertySection title="Project">
-        <PropertyRow icon="project" label="Project" onClick={args.onClick} chevron>Q1 launch</PropertyRow>
+        <Choice icon="project" label="Project" value={project} onChange={move}
+          options={['Q1 launch', 'Q1 webinar'].map(label => ({ id: label, label }))}>{project}</Choice>
       </PropertySection>
     </PropertyList>
-  ),
+  )
 }
+
+function renderInspector(args) {
+  const [, update] = useArgs()
+  return <Inspector row={args} setDate={day => update({ children: day ? formatDate(day) : '' })} />
+}
+
+export const Playground = { render: renderInspector }
 
 export const Static = {
   render: () => (
@@ -58,36 +105,32 @@ export const Static = {
   ),
 }
 
-const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length]
 export const Interactive = {
-  render: function Render(args) {
-    const [status, setStatus] = useState('todo')
-    const [priority, setPriority] = useState(null)
-    const [labels, setLabels] = useState([])
-    return (
-      <PropertyList>
-        <PropertySection title="Properties">
-          <PropertyRow icon={<StatusIcon status={status} />} label="Status" chevron
-            onClick={() => { setStatus(s => cycle(['todo', 'in-progress', 'in-review', 'done'], s)); args.onClick('status') }}>{statusLabel(status)}</PropertyRow>
-          <PropertyRow icon={<PriorityIcon priority={priority ?? 'none'} />} label="Priority" placeholder="Set priority" chevron
-            onClick={() => { setPriority(p => cycle(['high', 'medium', 'low'], p)); args.onClick('priority') }}>{priority && priorityLabel(priority)}</PropertyRow>
-        </PropertySection>
-        <PropertySection title="Labels">
-          {labels.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '4px 8px' }}>{labels.map(id => <LabelChip key={id} id={id} />)}</div>}
-          <PropertyRow icon="tag" label="Labels" placeholder="Add label"
-            onClick={() => { setLabels(l => l.includes('email') ? l : [...l, 'email']); args.onClick('label') }} />
-        </PropertySection>
-      </PropertyList>
-    )
-  },
-  play: async ({ canvasElement, args }) => {
+  render: renderInspector,
+  play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(c.getByRole('button', { name: /Status: Todo/ }))
-    await expect(c.getByRole('button', { name: /Status: In Progress/ })).toBeInTheDocument()
-    await userEvent.click(c.getByRole('button', { name: /Priority: Set priority/ }))
-    await expect(c.getByRole('button', { name: /Priority: High/ })).toBeInTheDocument()
+    async function choose(name, option) {
+      await userEvent.click(c.getByRole('button', { name }))
+      await userEvent.click(await screen.findByRole('menuitemradio', { name: option }))
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    }
+    await choose(/Status: Todo/, 'In Progress')
+    await expect(c.getByRole('button', { name: /Status: In Progress/ })).toBeVisible()
+    await choose(/Priority: Set priority/, 'High')
+    await expect(c.getByRole('button', { name: /Priority: High/ })).toBeVisible()
+    await choose(/Assignee: Minh/, 'Unassigned')
+    await expect(c.getByRole('button', { name: /Assignee: Unassigned/ })).toBeVisible()
+    await choose(/Project: Q1 launch/, 'Q1 webinar')
+    await expect(c.getByRole('button', { name: /Project: Q1 webinar/ })).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: /Labels: Add label/ }))
-    await expect(c.getByText('Email')).toBeInTheDocument()
-    await expect(args.onClick).toHaveBeenCalledTimes(3)
+    const email = await screen.findByRole('menuitemcheckbox', { name: 'Email' })
+    await userEvent.click(email)
+    await expect(c.getByText('Email')).toBeVisible()
+    await userEvent.click(email)
+    await expect(c.queryByText('Email')).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(c.getByRole('button', { name: /Due date: Set due date/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /Tomorrow/ }))
+    await waitFor(() => expect(c.queryByText('Set due date')).toBeNull())
   },
 }

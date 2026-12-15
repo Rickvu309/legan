@@ -1,10 +1,36 @@
-import { expect, fn, userEvent, within } from 'storybook/test'
+import { expect, fn, screen, userEvent, within } from 'storybook/test'
 import { MentionChip } from './MentionChip.jsx'
+import { Avatar, Button, Inline, Popover, Stack, Text, copyWithToast, usePerson, usePopover } from '../../../index.js'
+
+function Mention({ onClick, ...args }) {
+  const preview = usePopover()
+  const person = usePerson(args.kind === 'person' ? args.avatarId : undefined)
+  const name = args.label || person?.name || args.id
+  return <>
+    <MentionChip {...args} ref={preview.ref} aria-haspopup="dialog" aria-expanded={preview.open}
+      onClick={event => { preview.toggle(); onClick?.(event) }} />
+    {preview.open && <Popover anchor={preview.anchor} label={name} onClose={preview.close} width={248}>
+      <Stack padding={3} gap={2}>
+        <Inline>
+          {person && <Avatar person={person} size={28} />}
+          <Stack gap={0}>
+            <Text weight="medium" tone="heading">{name}</Text>
+            <Text size="xs" tone="muted">{person?.title || args.id || args.kind}</Text>
+          </Stack>
+        </Inline>
+        {person?.email && <Button kind="ghost" icon="copy" size="sm" onClick={() => copyWithToast(person.email, 'Email copied')}>
+          {person.email}
+        </Button>}
+      </Stack>
+    </Popover>}
+  </>
+}
 
 export default {
   title: 'Molecules/Data display/Mention chip',
   id: 'components-data-display-mentionchip',
   component: MentionChip,
+  render: args => <Mention {...args} />,
   args: { kind: 'person', avatarId: 'ln', label: 'Lan Nguyen', onClick: fn() },
   argTypes: {
     kind: { control: 'inline-radio', options: ['person', 'issue', 'project', 'document'], description: 'What is mentioned.' },
@@ -21,15 +47,19 @@ export const Playground = {
   play: async ({ canvasElement, args }) => {
     await userEvent.click(within(canvasElement).getByRole('button', { name: /Lan Nguyen/ }))
     await expect(args.onClick).toHaveBeenCalled()
+    const card = await screen.findByRole('dialog', { name: 'Lan Nguyen' })
+    await expect(card).toHaveTextContent('Marketing lead')
+    await expect(within(card).getByRole('button')).toHaveTextContent('lan@minhcorp.vn')
+    await userEvent.keyboard('{Escape}')
   },
 }
 
 export const InlineProse = {
   render: () => (
-    <p style={{ maxWidth: 520, fontSize: 14, lineHeight: '22px', color: 'var(--body)', fontWeight: 400 }}>
-      <MentionChip kind="person" avatarId="ln" label="Lan Nguyen" /> asked <MentionChip kind="person" avatarId="legan" label="Legan" /> to draft the
-      announcement for <MentionChip kind="issue" id="MKT-1" label="Send Q1 launch email" />. It belongs to <MentionChip kind="project" label="Q1 launch" /> and
-      follows the tone in <MentionChip kind="document" label="Brand voice" />. Loop in <MentionChip kind="person" label="Hai Pham" /> before Jan 15.
+    <p style={{ maxWidth: 440, fontSize: 14, lineHeight: '22px', color: 'var(--body)' }}>
+      <Mention avatarId="ln" kind="person" label="Lan Nguyen" /> asked for a final read of{' '}
+      <Mention kind="issue" id="MKT-1" label="Q1 launch email" /> before Friday.
+      {' '}Check the subject line against <Mention kind="document" label="Brand voice" />.
     </p>
   ),
 }

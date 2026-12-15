@@ -172,6 +172,13 @@ async function checkNarrowPreview(id, inventory) {
     }
     const storyError = await open('Playground', '.sb-story > :not(style)')
     if (storyError) return storyError
+    const centered = lab.querySelector('.reference-story.is-centered')
+    if (centered) {
+      const preview = centered.querySelector('.sb-story > div')
+      const style = getComputedStyle(centered)
+      const available = centered.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+      if (!preview || preview.clientWidth < available - 1) return 'Centered playground collapsed to its content width'
+    }
     const reset = lab.querySelector('.reference-toolbar > button')
     if (!reset) return 'Missing Reset'
     reset.click()

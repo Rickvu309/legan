@@ -157,7 +157,7 @@ function Reference({ part, stories }) {
             <div className="reference-play" key={current.id}>
               <Inline gap={2} wrap justify="between" className="reference-choice">
                 {stories.length > 1 && <Select value={current.id} onChange={select} ariaLabel="State"
-                  options={stories.map(s => ({ value: s.id, label: storyLabel(s) }))} />}
+                  options={stories.map(s => ({ value: s.id, label: s.name === 'Playground' ? 'Default' : storyLabel(s) }))} />}
                 <StoryLink id={current.id}>Open story <Icon name="arrowRight" /></StoryLink>
               </Inline>
               <StoryPreview story={current} key={revision} />

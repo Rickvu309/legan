@@ -46,14 +46,14 @@ export function TimelineRow({ label, icon, sublabel, children }) {
 }
 
 // A project's span on the track. progress fills the bar from the left; tone sets its color.
-export function TimelineBar({ startPercent = 0, widthPercent = 10, label, progress, tone = 'accent', onClick }) {
+export function TimelineBar({ startPercent = 0, widthPercent = 10, label, progress, tone = 'muted', onClick, ...props }) {
   const left = clamp(startPercent)
   const width = Math.min(clamp(widthPercent), 100 - left)
   const p = progress == null ? null : clamp(progress)
   const Tag = onClick ? 'button' : 'div'
   return (
     <Tag type={onClick ? 'button' : undefined} className={`tline-bar is-${tone}`} style={{ left: left + '%', width: width + '%' }}
-      onClick={onClick}>
+      onClick={onClick} {...props}>
       {p != null && <span className="tline-bar-fill" style={{ width: p + '%' }} />}
       <span className="tline-bar-label">{label}</span>
       {p != null && <span className="tline-bar-pct">{Math.round(p)}%<span className="sr-only"> done</span></span>}
@@ -62,11 +62,11 @@ export function TimelineBar({ startPercent = 0, widthPercent = 10, label, progre
 }
 
 // Linear's milestone diamond: hollow while open, filled when completed.
-export function MilestoneMarker({ percent = 0, label, completed = false, onClick }) {
+export function MilestoneMarker({ percent = 0, label, completed = false, onClick, ...props }) {
   const Tag = onClick ? 'button' : 'span'
   return (
     <Tag type={onClick ? 'button' : undefined} className={'tline-ms' + (completed ? ' is-done' : '')} style={{ left: clamp(percent) + '%' }}
-      onClick={onClick} role={onClick ? undefined : 'img'} aria-label={`Milestone ${label}${completed ? ', completed' : ''}`} title={label}>
+      onClick={onClick} role={onClick ? undefined : 'img'} aria-label={`Milestone ${label}${completed ? ', completed' : ''}`} title={label} {...props}>
       <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
         <path d="M6 .9 11.1 6 6 11.1.9 6Z" strokeWidth="1.4" strokeLinejoin="round" />
       </svg>

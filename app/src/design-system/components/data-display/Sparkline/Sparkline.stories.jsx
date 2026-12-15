@@ -8,7 +8,7 @@ export default {
   title: 'Atoms/Data display/Sparkline',
   id: 'components-data-display-sparkline',
   component: Sparkline,
-  args: { data: UP, width: 44, height: 16, tone: 'accent', showDot: true },
+  args: { data: UP, width: 44, height: 16, tone: 'muted', showDot: true },
   argTypes: {
     data: { control: 'object', description: 'The actual values, oldest first.' },
     target: { control: 'object', description: 'Planned values on the same scale, drawn dashed.' },

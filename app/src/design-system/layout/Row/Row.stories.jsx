@@ -1,5 +1,7 @@
 import { useArgs } from 'storybook/preview-api'
-import { expect, waitFor, fn, userEvent, within } from 'storybook/test'
+import { useState } from 'react'
+import { FormDialog, Field, Input } from '../../index.js'
+import { expect, waitFor, fn, screen, userEvent, within } from 'storybook/test'
 import { Row } from './Row.jsx'
 import { Icon } from '../../icons/Icon.jsx'
 
@@ -16,11 +18,24 @@ export default {
     onSelect: { description: 'Receives (selected, event), including Shift for range selection.' },
     onOpen: { description: 'Receives the activation event. Use href instead for a native link.' },
   },
-  decorators: [Story => <div style={{ width: 'min(560px, 85vw)' }}><Story /></div>],
+  decorators: [Story => <div style={{ width: 'min(560px, 100%)' }}><Story /></div>],
   render: function Example(args) {
     const [, updateArgs] = useArgs()
-    return <Row {...args} leading={<Icon name="docRow" />}
-      onSelect={(next, event) => { updateArgs({ selected: next }); args.onSelect(next, event) }} />
+    const [title, edit] = useState(null)
+    const close = () => edit(null)
+    return <>
+      <Row {...args} leading={<Icon name="docRow" />}
+        onOpen={event => { args.onOpen(event); edit(args.title) }}
+        onSelect={(next, event) => { updateArgs({ selected: next }); args.onSelect(next, event) }} />
+      {title !== null && (
+        <FormDialog title="Rename document" submitLabel="Save" width={420} onClose={close}
+          disabled={!title.trim()} onSubmit={() => { updateArgs({ title: title.trim() }); close() }}>
+          <Field label="Title" required>
+            <Input autoFocus value={title} onChange={e => edit(e.target.value)} />
+          </Field>
+        </FormDialog>
+      )}
+    </>
   },
 }
 
@@ -40,6 +55,11 @@ export const KeyboardSelection = {
     await expect(c.getByRole('button', { name: 'Q1 launch brief' })).toHaveFocus()
     await userEvent.keyboard('{Enter}')
     await expect(args.onOpen).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(checkbox).toBeChecked())
+    const field = await screen.findByRole('textbox', { name: 'Title' })
+    await userEvent.clear(field)
+    await expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await userEvent.type(field, 'Pricing FAQ{Enter}')
+    await waitFor(() => expect(c.getByRole('checkbox', { name: 'Select Pricing FAQ' })).toBeChecked())
+    await expect(c.getByRole('button', { name: 'Pricing FAQ' })).toBeInTheDocument()
   },
 }

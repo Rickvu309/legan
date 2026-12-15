@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { expect, fn, userEvent, within } from 'storybook/test'
+import { Button, Row, Stack } from '../../../index.js'
 import { Banner } from './Banner.jsx'
 
 const TONES = ['neutral', 'accent', 'review', 'pending', 'error']
@@ -15,7 +16,7 @@ export default {
   title: 'Molecules/Feedback/Banner',
   id: 'components-feedback-banner',
   component: Banner,
-  args: { tone: 'accent', children: TEXT.accent, actionLabel: 'Try it', compact: false, onAction: fn() },
+  args: { tone: 'neutral', children: TEXT.neutral, actionLabel: 'Make private', compact: false, onAction: fn() },
   argTypes: {
     tone: { control: 'inline-radio', options: TONES, description: 'neutral, accent, review (done), pending (warning) or error. pending and error announce as alerts.' },
     icon: { control: 'text', description: 'Icon name. Leave empty for the tone default; null hides it.' },
@@ -27,31 +28,77 @@ export default {
     compact: { control: 'boolean', description: 'Borderless centered footer bar, as under a board.' },
     className: { table: { disable: true } },
   },
-  parameters: { layout: 'padded', docs: { description: { component: 'An inline notice with one action, or the quiet footer bar under a list or board. One sentence; the action says what it does.' } } },
+  parameters: { layout: 'padded' },
+  decorators: [Story => <div style={{ maxWidth: 520, margin: '0 auto' }}><Story /></div>],
 }
 
-export const Playground = {}
+export const Playground = {
+  render: function ShareNotice(args) {
+    const [shared, setShared] = useState(true)
+    return (
+      <Banner {...args} actionLabel={shared ? args.actionLabel : 'Share with team'}
+        onAction={() => { setShared(!shared); args.onAction() }}>
+        {shared ? args.children : 'Only you can see this view.'}
+      </Banner>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Make private' }))
+    await expect(c.getByRole('status')).toHaveTextContent('Only you')
+    await userEvent.click(c.getByRole('button', { name: 'Share with team' }))
+    await expect(c.getByRole('status')).toHaveTextContent(TEXT.neutral)
+  },
+}
 export const CompactFooterBar = {
-  args: { compact: true, tone: 'neutral', actionLabel: 'Show options' },
-  render: args => <Banner {...args}><b>1 issue</b> hidden by display options</Banner>,
+  args: { compact: true, actionLabel: 'Show issue' },
+  render: function HiddenIssue(args) {
+    const [visible, setVisible] = useState(false)
+    return (
+      <>
+        {visible && <Row title="Review the launch brief" />}
+        <Banner {...args} actionLabel={visible ? 'Hide issue' : args.actionLabel}
+          onAction={() => { setVisible(!visible); args.onAction() }}>
+          {visible ? 'All issues visible' : '1 issue hidden by display options'}
+        </Banner>
+      </>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Show issue' }))
+    await expect(c.getByText('Review the launch brief')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Hide issue' }))
+    await expect(c.queryByText('Review the launch brief')).toBeNull()
+  },
 }
 export const Tones = {
-  render: args => <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 520 }}>{TONES.map(t => <Banner key={t} {...args} tone={t}>{TEXT[t]}</Banner>)}</div>,
+  render: () => <Stack>{TONES.map(t => <Banner key={t} tone={t}>{TEXT[t]}</Banner>)}</Stack>,
 }
 
-function DismissDemo(args) {
-  const [open, setOpen] = useState(true)
-  return open ? <Banner {...args} onDismiss={() => { args.onDismiss(); setOpen(false) }} /> : <p style={{ fontSize: 13, color: 'var(--muted)' }}>Dismissed.</p>
-}
 export const Dismissible = {
   args: { tone: 'pending', children: TEXT.pending, actionLabel: 'Retry', onDismiss: fn() },
-  render: args => <DismissDemo {...args} />,
+  render: function SyncNotice({ onAction, onDismiss, ...args }) {
+    const [open, setOpen] = useState(true)
+    const [synced, setSynced] = useState(false)
+    return open ? (
+      <Banner {...args} tone={synced ? 'neutral' : args.tone}
+        actionLabel={synced ? undefined : args.actionLabel}
+        onAction={() => { setSynced(true); onAction() }}
+        onDismiss={() => { onDismiss(); setOpen(false) }}>
+        {synced ? 'Inbox up to date.' : args.children}
+      </Banner>
+    ) : <Button onClick={() => { setSynced(false); setOpen(true) }}>Show notice</Button>
+  },
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Retry' }))
     await expect(args.onAction).toHaveBeenCalledTimes(1)
+    await expect(c.getByRole('status')).toHaveTextContent('Inbox up to date.')
     await userEvent.click(c.getByRole('button', { name: 'Dismiss' }))
     await expect(args.onDismiss).toHaveBeenCalledTimes(1)
-    await expect(c.queryByRole('alert')).not.toBeInTheDocument()
+    await expect(c.queryByRole('status')).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Show notice' }))
+    await expect(c.getByRole('alert')).toHaveTextContent(TEXT.pending)
   },
 }

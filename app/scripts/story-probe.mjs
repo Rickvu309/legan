@@ -26,6 +26,10 @@ async function readPreview({ id, type, timeout, settle }) {
   if (type === 'story' && !document.getElementById('storybook-root')?.firstElementChild) {
     return { error: 'Empty story' }
   }
+  const centered = document.querySelector('.sb-main-centered #storybook-root')
+  if (type === 'story' && centered && centered.clientWidth < centered.parentElement.clientWidth - 1) {
+    return { error: 'Centered story collapsed to its content width' }
+  }
   if (type === 'docs') {
     const docs = document.getElementById('storybook-docs')
     if (!docs?.innerText.trim()) return { error: 'Empty documentation page' }

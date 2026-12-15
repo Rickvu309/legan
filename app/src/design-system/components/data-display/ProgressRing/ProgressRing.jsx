@@ -4,7 +4,7 @@ import './ProgressRing.css'
 const SIZES = { sm: 12, md: 14, lg: 18 }
 
 // Pass done and total for a fraction ("2/3"), or value (0-100) for a percentage. label replaces the text; label={null} hides it.
-export function ProgressRing({ value, done, total, size = 'md', label, pill = false, tone = 'accent', className = '', ...rest }) {
+export function ProgressRing({ value, done, total, size = 'md', label, pill = false, tone = 'muted', className = '', ...rest }) {
   const fraction = total > 0 && done != null
   const pct = Math.min(100, Math.max(0, fraction ? (done / total) * 100 : (Number(value) || 0)))
   const text = label !== undefined ? label : fraction ? `${done}/${total}` : `${Math.round(pct)}%`

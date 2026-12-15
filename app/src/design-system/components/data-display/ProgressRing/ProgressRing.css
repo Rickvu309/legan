@@ -1,5 +1,5 @@
 /* ProgressRing: an outlined circle with a pie wedge inside; the wedge is a 3px-radius circle drawn with a 6px stroke. */
-.pring { display: inline-flex; align-items: center; gap: 5px; flex: none; color: var(--accent); font-size: var(--text-xs); font-weight: var(--weight-medium); line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pring { display: inline-flex; align-items: center; gap: 5px; flex: none; color: var(--muted); font-size: var(--text-xs); font-weight: var(--weight-medium); line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pring.sm { gap: var(--space-1); font-size: var(--text-2xs); }
 .pring.lg { gap: var(--space-1-5); font-size: var(--text-sm); }
 .pring-svg { flex: none; display: block; }
@@ -8,7 +8,6 @@
 .pring-full { fill: currentColor; stroke: currentColor; stroke-width: 1.5; }
 .pring-text { color: var(--muted); }
 .pring.tone-accent { color: var(--accent); }
-.pring.tone-muted { color: var(--status); }
 .pring.tone-review { color: var(--review); }
 .pring.tone-pending { color: var(--pending); }
 .pring.tone-error { color: var(--error); }
