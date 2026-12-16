@@ -22,7 +22,7 @@ export const Page = {
     const m = await main(canvasElement)
     await expect(await m.findByRole('link', { name: 'Chiến lược thâm nhập thị trường bán lẻ 2027' })).toBeVisible()
     const filter = m.getByRole('textbox', { name: 'Filter decks' })
-    await userEvent.type(filter, 'SM-6')
+    await userEvent.type(filter, 'T-22')
     await expect(m.queryByRole('link', { name: 'Chiến lược thâm nhập thị trường bán lẻ 2027' })).toBeNull()
     await expect(m.getByRole('link', { name: 'Báo cáo thẩm định Công ty CP Thực phẩm Sao Mai' })).toBeVisible()
     await userEvent.clear(filter)
@@ -54,7 +54,7 @@ export const Fresh = {
 
 /* ---------- new deck ---------- */
 
-export const NewDeck = { ...page('/beta/deck/new?project=phuc-an-retail&task=PA-14'), name: 'New deck from a task' }
+export const NewDeck = { ...page('/beta/deck/new?project=phuc-an-retail&task=T-20'), name: 'New deck from a task' }
 
 export const BuildWithLegan = {
   ...page('/beta/deck/new?build=1'),

@@ -7,7 +7,7 @@ import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { pageLink } from '../pageLink.js'
 import { DocumentsTab } from './Documents.jsx'
-import { deleteProject, formatDate, newTask, patchProject, setContext, useWork } from './model.js'
+import { dayOf, deleteProject, formatDate, newTask, patchProject, setContext, useWork } from './model.js'
 import { FileIcon, Owner, RunBadge, TASK_STATUS, TaskStatus } from './parts.jsx'
 
 const TABS = ['overview', 'tasks', 'documents']
@@ -97,7 +97,7 @@ function Card({ title, children }) {
   )
 }
 
-const byNewest = (a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')
+const byNewest = (a, b) => b.at - a.at
 
 function Overview({ p, head, tasks, work }) {
   const set = changes => patchProject(p.id, changes)
@@ -108,7 +108,7 @@ function Overview({ p, head, tasks, work }) {
   const outputs = useMemo(() => [
     ...work.docs.filter(d => d.project === p.id).map(d => ({ ...d, href: '#/beta/doc/' + d.id, icon: 'docRow', type: 'Document' })),
     ...work.decks.filter(d => d.project === p.id).map(d => ({ ...d, href: '#/beta/deck/' + d.id, icon: 'bpSlides', type: 'Deck' })),
-  ].sort(byNewest), [work, p.id])
+  ].map(d => ({ ...d, at: new Date(d.updatedAt).getTime() })).sort(byNewest), [work, p.id])
   const allUsed = p.files.length > 0 && used.length === p.files.length
 
   return (
@@ -157,7 +157,7 @@ function Overview({ p, head, tasks, work }) {
           <Section title="Documents and decks" count={outputs.length}>
             {outputs.map(d => (
               <Row key={d.id} className="bp-orow" title={d.title} href={d.href} leading={<Icon name={d.icon} className="bp-output-icon" />}
-                trailing={<span className="bp-muted bp-otrail">{d.type}, edited {formatDate(d.updatedAt)}</span>} />
+                trailing={<span className="bp-muted bp-otrail">{d.type}, edited {formatDate(dayOf(d.at))}</span>} />
             ))}
             {!outputs.length && <p className="bp-none">Documents and decks you or Legan write for this project show up here.</p>}
           </Section>

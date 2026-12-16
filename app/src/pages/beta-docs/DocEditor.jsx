@@ -187,7 +187,7 @@ export function DocEditor({ params, query }) {
         <div className="bd-meta">
           <Chip as="button" icon="file" className="bd-chip" onClick={() => setQuery({ panel: 'details', v: '' })}>{template.name}</Chip>
           {doc.project && <Chip as="a" href={'#' + projectPath(doc.project)} icon="projects" className="bd-chip">{project}</Chip>}
-          {doc.task && <Chip as="a" href={taskHref(doc.task)} icon="issue" className="bd-chip"><span className="bd-chip-id">{doc.task}</span>{taskTitle(projects, tasks, doc.task)}</Chip>}
+          {doc.task && <Chip as="a" href={taskHref(doc.task)} icon="issue" className="bd-chip"><span className="bd-chip-id">{doc.task}</span>{taskTitle(tasks, doc.task)}</Chip>}
           {!!doc.guidelines?.length && <Text variant="caption" tone="muted">{doc.guidelines.length} {doc.guidelines.length === 1 ? 'guideline' : 'guidelines'}</Text>}
         </div>
         {doc.drafting ? <DraftingBody /> : fields}

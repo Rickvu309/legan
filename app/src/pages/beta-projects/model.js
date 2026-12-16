@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
 import { toast } from '../../design-system'
 import { TODAY } from '../../data/seed.js'
-import { navigate } from '../../lib/router.js'
 import { getState, update, uid, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 
@@ -60,23 +59,21 @@ export function sortFiles(files, sort) {
   })
 }
 
-// Shared keys from the other beta areas, with this area's samples as a stand-in.
+// The work other beta areas keep for projects: tasks, documents and decks.
 export function useWork() {
   const tasks = useStore(s => s.tasks)
-  const betaDocs = useStore(s => s.betaDocs)
+  const docs = useStore(s => s.betaDocs)
   const decks = useStore(s => s.decks)
-  const samples = useStore(s => s.betaProjectSamples)
-  return useMemo(() => ({
-    tasks: Array.isArray(tasks) ? tasks : samples?.tasks || [],
-    docs: Array.isArray(betaDocs) ? betaDocs : samples?.betaDocs || [],
-    decks: Array.isArray(decks) ? decks : samples?.decks || [],
-  }), [tasks, betaDocs, decks, samples])
+  return useMemo(() => ({ tasks, docs, decks }), [tasks, docs, decks])
 }
 
-export function newTask(project) {
-  if (actions.newTask) actions.newTask({ project })
-  else navigate('/beta/tasks')
+// Documents keep updatedAt as a timestamp and decks as a local ISO time. Both become a local YYYY-MM-DD.
+export function dayOf(value) {
+  const d = new Date(value)
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-')
 }
+
+export const newTask = project => actions.newTask({ project })
 
 const setProjects = fn => update(s => ({ betaProjects: fn(s.betaProjects) }))
 export const patchProject = (id, changes) =>

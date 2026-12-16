@@ -1,11 +1,11 @@
-import { demoDocs, docGuidelines, docProjects, docTemplates } from './demo.js'
+import { demoDocs, docGuidelines, docTemplates } from './demo.js'
 
 // betaDocs: documents with their versions. docTemplates and docGuidelines drive the editor and the Word export.
-// docProjects stands in for state.betaProjects when the projects area is absent.
+// A document's project is a betaProjects id and its task a state.tasks id.
 export function data() {
-  return { betaDocs: demoDocs(), docTemplates, docGuidelines, docProjects }
+  return { betaDocs: demoDocs(), docTemplates, docGuidelines }
 }
 
 export function fresh() {
-  return { betaDocs: [], docTemplates, docGuidelines, docProjects: [] }
+  return { betaDocs: [], docTemplates, docGuidelines }
 }

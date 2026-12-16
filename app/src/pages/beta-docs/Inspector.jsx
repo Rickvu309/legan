@@ -39,7 +39,7 @@ function Details({ doc, template, showAuthors, onShowAuthors }) {
   const guidelines = useStore(s => s.docGuidelines)
   const projects = useProjects()
   const tasks = useTasks()
-  const options = tasksFor(projects, tasks, doc.project)
+  const options = tasksFor(tasks, doc.project)
   const leganBlocks = doc.blocks.filter(b => b.by === 'legan').length
   const toggleGuide = id => setDocProps(doc.id, { guidelines: doc.guidelines?.includes(id) ? doc.guidelines.filter(g => g !== id) : [...(doc.guidelines || []), id] })
   const f = template.format
@@ -50,8 +50,8 @@ function Details({ doc, template, showAuthors, onShowAuthors }) {
           items={templates.map(t => ({ id: t.id, label: t.name, checked: t.id === template.id, onSelect: () => t.id !== template.id && confirmTemplate(doc, t, templates) }))} />
         <MenuRow icon="projects" label="Project" value={doc.project && projectName(projects, doc.project)} placeholder="Add to project" search
           items={[{ id: 'none', label: 'No project', checked: !doc.project, onSelect: () => setDocProps(doc.id, { project: null, task: null }) },
-            ...projects.map(p => ({ id: p.id, label: p.name || p.title, icon: 'projects', checked: p.id === doc.project, onSelect: () => setDocProps(doc.id, { project: p.id, task: null }) }))]} />
-        <MenuRow icon="issue" label="Task" value={doc.task && `${doc.task} ${taskTitle(projects, tasks, doc.task)}`} placeholder="Link a task" search
+            ...projects.map(p => ({ id: p.id, label: p.name, icon: 'projects', checked: p.id === doc.project, onSelect: () => setDocProps(doc.id, { project: p.id, task: null }) }))]} />
+        <MenuRow icon="issue" label="Task" value={doc.task && `${doc.task} ${taskTitle(tasks, doc.task)}`} placeholder="Link a task" search
           items={[{ id: 'none', label: 'No task', checked: !doc.task, onSelect: () => setDocProps(doc.id, { task: null }) },
             ...options.map(t => ({ id: t.id, label: `${t.id} ${t.title}`, icon: 'issue', checked: t.id === doc.task, onSelect: () => setDocProps(doc.id, { task: t.id }) }))]} />
         {doc.task && <a className="bd-task-link type-caption" href={taskHref(doc.task)}>Open {doc.task}</a>}

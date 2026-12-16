@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Button, Crumbs, Field, Input, Panel, SegmentedControl, Select, Text, Textarea } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
@@ -11,46 +11,26 @@ const PROMPTS = [
   'Summarize the due diligence findings for the investment committee in 6 slides',
 ]
 
-// Projects and tasks come from the beta areas when they exist, and from the decks already linked to them.
-function useLinks() {
-  const decks = useStore(s => s.decks)
-  const betaProjects = useStore(s => s.betaProjects)
-  const betaTasks = useStore(s => s.betaTasks)
-  return useMemo(() => {
-    const projects = new Map((betaProjects || []).map(p => [p.id, p.name]))
-    const tasks = new Map((betaTasks || []).map(t => [t.id, { title: t.title, project: t.project }]))
-    for (const d of decks) {
-      if (d.project && !projects.has(d.project)) projects.set(d.project, d.projectName)
-      if (d.task && !tasks.has(d.task)) tasks.set(d.task, { title: d.taskTitle, project: d.project })
-    }
-    return {
-      projects: [...projects].map(([id, name]) => ({ id, name })),
-      tasks: [...tasks].map(([id, t]) => ({ id, ...t })),
-    }
-  }, [decks, betaProjects, betaTasks])
-}
-
 export function NewDeck({ query }) {
   const templates = useStore(s => s.deckTemplates)
-  const links = useLinks()
-  const fromTask = links.tasks.find(t => t.id === query.task)
+  const projects = useStore(s => s.betaProjects)
+  const allTasks = useStore(s => s.tasks)
+  const fromTask = allTasks.find(t => t.id === query.task)
   const [mode, setMode] = useState(query.build ? 'build' : 'template')
   const [title, setTitle] = useState('')
   const [project, setProject] = useState(query.project || fromTask?.project || '')
   const [task, setTask] = useState(query.task || '')
   const [template, setTemplate] = useState(templates[0]?.id)
   const [prompt, setPrompt] = useState('')
-  const tasks = links.tasks.filter(t => !project || !t.project || t.project === project)
+  const tasks = allTasks.filter(t => !project || t.project === project)
   const building = mode === 'build'
   const canCreate = building ? prompt.trim().length > 0 : true
 
   const submit = e => {
     e?.preventDefault()
     if (!canCreate) return
-    const p = links.projects.find(x => x.id === project)
-    const t = links.tasks.find(x => x.id === task)
     const id = createDeck({
-      title: title.trim(), template, project: p?.id, projectName: p?.name, task: t?.id, taskTitle: t?.title,
+      title: title.trim(), template, project: project || undefined, task: task || undefined,
       prompt: building ? prompt.trim() : undefined,
     })
     navigate('/beta/deck/' + id, { replace: true })
@@ -73,7 +53,7 @@ export function NewDeck({ query }) {
           )}
           <Field label="Project">
             <Select ariaLabel="Project" value={project} placeholder="No project" search width={280}
-              options={[{ value: '', label: 'No project' }, ...links.projects.map(p => ({ value: p.id, label: p.name, icon: 'projects' }))]}
+              options={[{ value: '', label: 'No project' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'projects' }))]}
               onChange={v => { setProject(v); if (v && tasks.find(t => t.id === task)?.project !== v) setTask('') }} />
           </Field>
           <Field label="Task">

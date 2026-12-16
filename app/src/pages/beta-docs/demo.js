@@ -100,13 +100,6 @@ export const docGuidelines = [
   { id: 'confidential', name: 'Confidential marking', text: 'Ghi “Bảo mật, đặc quyền luật sư và khách hàng” dưới tiêu đề. Không gửi kèm tài liệu nội bộ của khách hàng khác.' },
 ]
 
-// Used only when the projects area has not supplied state.betaProjects.
-export const docProjects = [
-  { id: 'lease-renewal', name: 'Gia hạn thuê văn phòng Sông Hồng Tower', tasks: [{ id: 'LB-12', title: 'Rà soát rủi ro gia hạn hợp đồng thuê' }, { id: 'LB-14', title: 'Soạn thông báo gia hạn gửi bên cho thuê' }] },
-  { id: 'pharma-entry', name: 'Thâm nhập thị trường dược phẩm', tasks: [{ id: 'LB-21', title: 'Soạn ghi nhớ khuyến nghị cho Hội đồng quản trị' }] },
-  { id: 'investment-license', name: 'Điều chỉnh giấy chứng nhận đầu tư', tasks: [{ id: 'LB-30', title: 'Soạn công văn đề nghị gia hạn nộp hồ sơ' }] },
-]
-
 const clone = blocks => blocks.map(b => ({ ...b, ...(b.rows && { rows: b.rows.map(r => [...r]) }) }))
 
 function leaseMemo(now) {
@@ -140,7 +133,7 @@ function leaseMemo(now) {
   return {
     id: 'lease-memo',
     project: 'lease-renewal',
-    task: 'LB-12',
+    task: 'T-16',
     title: 'Rủi ro khi gia hạn hợp đồng thuê văn phòng Sông Hồng Tower',
     template: 'legal-memo',
     guidelines: ['legal-citation', 'answer-first', 'confidential'],
@@ -156,7 +149,7 @@ function leaseMemo(now) {
     versions: [
       { n: 3, at: now - 3 * HOUR, by: 'legan', note: 'Added a risk table and a 5% cap', blocks: v3 },
       { n: 2, at: now - DAY - 2 * HOUR, by: 'me', note: 'Tightened the summary and risks', blocks: v2 },
-      { n: 1, at: now - 3 * DAY, by: 'legan', note: 'First draft from LB-12', blocks: v1 },
+      { n: 1, at: now - 3 * DAY, by: 'legan', note: 'First draft from T-16', blocks: v1 },
     ],
   }
 }
@@ -184,7 +177,7 @@ function marketMemo(now) {
   return {
     id: 'market-entry',
     project: 'pharma-entry',
-    task: 'LB-21',
+    task: 'T-18',
     title: 'Khuyến nghị thâm nhập chuỗi nhà thuốc bán lẻ',
     template: 'consulting-memo',
     guidelines: ['answer-first', 'limit-english'],
@@ -197,7 +190,7 @@ function marketMemo(now) {
       status: 'ready',
       prompt: 'Đưa con số và mốc thời gian vào đoạn khuyến nghị, viết ngắn hơn',
       scope: 'document',
-      source: 'LB-21',
+      source: 'T-18',
       at: now - 25 * 60e3,
       changes: [
         { id: 'c1', kind: 'replace', target: blocks[1].id, block: { ...blocks[1], text: 'Tập đoàn nên mua lại 51% một chuỗi nhà thuốc có 150 đến 250 điểm bán tại miền Bắc thay vì tự xây dựng. Phương án này đạt quy mô 200 điểm bán sớm hơn khoảng 3 năm và giảm rủi ro cấp phép, với vốn ban đầu khoảng 900 tỷ đồng.', by: 'legan' } },
@@ -206,7 +199,7 @@ function marketMemo(now) {
       ],
     },
     versions: [
-      { n: 1, at: now - 2 * DAY, by: 'legan', note: 'First draft from LB-21', blocks: v1 },
+      { n: 1, at: now - 2 * DAY, by: 'legan', note: 'First draft from T-18', blocks: v1 },
     ],
   }
 }
@@ -224,7 +217,7 @@ function congVan(now) {
   return {
     id: 'cong-van-gia-han',
     project: 'investment-license',
-    task: 'LB-30',
+    task: 'T-19',
     title: 'Công văn đề nghị gia hạn nộp hồ sơ điều chỉnh dự án',
     template: 'cong-van',
     guidelines: ['nd30', 'admin-style'],
@@ -245,7 +238,7 @@ function congVan(now) {
     blocks: clone(v2),
     versions: [
       { n: 2, at: now - 50 * 60e3, by: 'me', note: 'Added the department letter and a commitment', blocks: v2 },
-      { n: 1, at: now - 5 * HOUR, by: 'legan', note: 'Drafted from LB-30', blocks: v1 },
+      { n: 1, at: now - 5 * HOUR, by: 'legan', note: 'Drafted from T-19', blocks: v1 },
     ],
   }
 }

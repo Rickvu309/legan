@@ -83,14 +83,14 @@ export const NewDocument = {
     await userEvent.click(c.getByRole('button', { name: 'Project: No project' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Gia hạn thuê văn phòng Sông Hồng Tower' }))
     await userEvent.click(c.getByRole('button', { name: 'Task: No task' }))
-    await userEvent.click(await screen.findByRole('menuitemradio', { name: /LB-14/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /T-17/ }))
     await userEvent.type(c.getByRole('textbox', { name: 'Title' }), 'Thông báo gia hạn hợp đồng thuê')
     await userEvent.type(c.getByRole('textbox', { name: /Describe the document/ }), 'thông báo gia hạn gửi bên cho thuê')
     await userEvent.click(c.getByRole('button', { name: 'Create and draft' }))
     await within(canvasElement).findByText('Legan is drafting this document')
     await screen.findByText('Legan finished the draft', {}, slow)
     c = await main(canvasElement)
-    await expect(c.getAllByRole('link', { name: /LB-14/ })[0]).toHaveAttribute('href', '#/beta/task/LB-14')
+    await expect(c.getAllByRole('link', { name: /T-17/ })[0]).toHaveAttribute('href', '#/beta/task/T-17')
     await expect(c.getByRole('textbox', { name: 'Subject' })).toHaveValue('Thông báo gia hạn hợp đồng thuê')
   },
 }
@@ -190,7 +190,7 @@ export const LeganReview = {
   name: 'Review Legan’s changes',
   play: async ({ canvasElement }) => {
     const c = await main(canvasElement)
-    await c.findByText(/Legan suggested 3 changes from LB-21/)
+    await c.findByText(/Legan suggested 3 changes from T-18/)
     await userEvent.click(within(c.getByRole('group', { name: 'Change 2 of 3' })).getByRole('button', { name: 'Reject' }))
     await c.findByText(/Legan suggested 2 changes/)
     await userEvent.click(c.getByRole('button', { name: 'Accept all' }))
@@ -215,7 +215,7 @@ export const LeganEditing = {
 
 export const LeganDrafting = {
   ...seeded('/beta/doc/new-draft', () => insert('betaDocs', {
-    id: 'new-draft', project: 'lease-renewal', task: 'LB-14', title: 'Thông báo gia hạn hợp đồng thuê', template: 'cong-van', guidelines: ['nd30', 'admin-style'],
+    id: 'new-draft', project: 'lease-renewal', task: 'T-17', title: 'Thông báo gia hạn hợp đồng thuê', template: 'cong-van', guidelines: ['nd30', 'admin-style'],
     fields: {}, blocks: [], versions: [], updatedAt: Date.now(), updatedBy: 'me', saveState: 'saved',
     drafting: { prompt: 'Soạn thông báo gia hạn hợp đồng thuê số 08/2021/HĐTVP gửi Công ty TNHH Sông Hồng, thời hạn gia hạn 3 năm', at: Date.now() },
   }, true)),

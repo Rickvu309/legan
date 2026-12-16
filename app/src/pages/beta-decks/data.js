@@ -1,4 +1,5 @@
 // Decks: consulting slide decks that open from a task or project, with their saved versions.
+// A deck's project is a betaProjects id and its task a state.tasks id.
 // A slide is { id, layout, title, body, notes, source } plus `chart`, `columns` or `table` for the layouts that need them.
 // `body` holds one bullet or subtitle per line.
 
@@ -172,8 +173,7 @@ export function data() {
   return {
     decks: [
       {
-        id: 'retail-2027', project: 'phuc-an-retail', projectName: 'Phúc An: Mở rộng bán lẻ',
-        task: 'PA-14', taskTitle: 'Dựng deck chiến lược cho phiên họp HĐQT',
+        id: 'retail-2027', project: 'phuc-an-retail', task: 'T-20',
         title: 'Chiến lược thâm nhập thị trường bán lẻ 2027', template: 'storyline', status: 'ready',
         updatedAt: '2026-12-16T09:40:00', updatedBy: 'mv', slides: retailSlides,
         versions: [
@@ -184,8 +184,7 @@ export function data() {
         ],
       },
       {
-        id: 'sao-mai-dd', project: 'sao-mai-dd', projectName: 'Sao Mai: Thẩm định mua lại',
-        task: 'SM-6', taskTitle: 'Tổng hợp kết quả thẩm định cho Ban đầu tư',
+        id: 'sao-mai-dd', project: 'sao-mai-dd', task: 'T-22',
         title: 'Báo cáo thẩm định Công ty CP Thực phẩm Sao Mai', template: 'diligence', status: 'ready',
         updatedAt: '2026-12-16T08:55:00', updatedBy: 'mv', slides: diligenceSlides,
         versions: [
@@ -194,15 +193,13 @@ export function data() {
         ],
       },
       {
-        id: 'supply-chain', project: 'phuc-an-retail', projectName: 'Phúc An: Mở rộng bán lẻ',
-        task: 'PA-17', taskTitle: 'Đề xuất tái cấu trúc chuỗi cung ứng lạnh',
+        id: 'supply-chain', project: 'phuc-an-retail', task: 'T-21',
         title: 'Đề xuất tái cấu trúc chuỗi cung ứng lạnh', template: 'storyline', status: 'building',
         build: { step: 2, prompt: 'Build a 7-slide proposal from the logistics interviews and the cost model in the project files' },
         updatedAt: '2026-12-16T09:10:00', updatedBy: 'legan', slides: [], versions: [],
       },
       {
-        id: 'portfolio-q4', project: 'tran-family', projectName: 'Gia đình Trần: Danh mục 2026',
-        task: 'FO-3', taskTitle: 'Cập nhật danh mục đầu tư quý 4',
+        id: 'portfolio-q4', project: 'family-office-q4', task: 'T-23',
         title: 'Cập nhật danh mục đầu tư quý 4/2026', template: 'board', status: 'failed',
         build: {
           step: 1, prompt: 'Summarize Q4 performance by asset class for the family council',

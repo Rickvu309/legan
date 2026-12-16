@@ -1,6 +1,5 @@
-// Beta projects: personal projects with their context files.
-// Tasks, documents and decks belong to other beta areas. When those keys are
-// missing, the samples below stand in so a project still shows its work.
+// Beta projects: personal projects with their context files, the one project list every beta area reads.
+// Tasks, documents and decks belong to other beta areas and point at these ids.
 
 const KB = 1024
 const MB = 1024 * KB
@@ -67,38 +66,63 @@ const PROJECTS = [
     ],
   },
   {
+    id: 'phuc-an-retail', name: 'Phúc An: Mở rộng bán lẻ', client: 'Tập đoàn Phúc An', createdAt: '2026-12-05',
+    description: 'Chiến lược vào bán lẻ tiện lợi tại TP.HCM và Hà Nội. Trình HĐQT phê duyệt ngân sách thí điểm 180 tỷ đồng.',
+    files: [
+      file('f-pa-1', 'Phỏng vấn chuyên gia ngành.docx', 'docx', 248 * KB, '2026-12-06', 'me', true, [
+        'Kênh hiện đại tăng 11% mỗi năm, nhanh gấp đôi kênh truyền thống.',
+        'Thực phẩm tươi là điểm yếu của hai trong ba chuỗi tiện lợi dẫn đầu.',
+      ]),
+      file('f-pa-2', 'Mô hình tài chính v3.xlsx', 'xlsx', 520 * KB, '2026-12-12', 'legan', true),
+    ],
+  },
+  {
+    id: 'sao-mai-dd', name: 'Sao Mai: Thẩm định mua lại', client: 'Quỹ Đầu tư Hưng Thịnh', createdAt: '2026-12-07',
+    description: 'Thẩm định tài chính và thương mại Công ty CP Thực phẩm Sao Mai trước khi Quỹ Hưng Thịnh ký hợp đồng mua cổ phần.',
+    files: [
+      file('f-sm-1', 'Báo cáo tài chính kiểm toán 2022-2025 - Sao Mai.pdf', 'pdf', 6.2 * MB, '2026-12-08', 'me', true),
+      file('f-sm-2', 'Dữ liệu bán hàng theo khách hàng.xlsx', 'xlsx', 310 * KB, '2026-12-09', 'me', true),
+    ],
+  },
+  {
+    id: 'pharma-entry', name: 'Thâm nhập thị trường dược phẩm', client: 'Tập đoàn Minh Phát', createdAt: '2026-12-08',
+    description: 'So sánh tự xây chuỗi nhà thuốc với mua lại một chuỗi có sẵn ở miền Bắc, trình Hội đồng quản trị trong quý 1/2027.',
+    files: [
+      file('f-ph-1', 'Báo cáo thị trường dược phẩm 2026.pdf', 'pdf', 3.4 * MB, '2026-12-09', 'me', true, [
+        'Quy mô thị trường dược phẩm Việt Nam ước đạt khoảng 8 tỷ USD năm 2026.',
+        'Nhà thuốc chuỗi chiếm khoảng 20% doanh thu kênh bán lẻ.',
+      ]),
+      file('f-ph-2', 'Danh sách chuỗi nhà thuốc miền Bắc.xlsx', 'xlsx', 88 * KB, '2026-12-10', 'legan', true),
+    ],
+  },
+  {
+    id: 'lease-renewal', name: 'Gia hạn thuê văn phòng Sông Hồng Tower', client: 'Công ty Cổ phần Đầu tư Hưng Thịnh', createdAt: '2026-12-10',
+    description: 'Rà soát rủi ro và gửi thông báo gia hạn hợp đồng thuê văn phòng số 08/2021/HĐTVP trước ngày 31/12/2026.',
+    files: [
+      file('f-lr-1', 'Hợp đồng thuê văn phòng 08-2021.pdf', 'pdf', 1.9 * MB, '2026-12-10', 'me', true, [
+        'Điều 4.2: bên thuê thông báo gia hạn bằng văn bản trước ít nhất 90 ngày.',
+        'Điều 5.3: giá thuê khi gia hạn được điều chỉnh theo giá thị trường.',
+      ]),
+    ],
+  },
+  {
+    id: 'investment-license', name: 'Điều chỉnh giấy chứng nhận đầu tư', client: 'Công ty Cổ phần Đầu tư Hưng Thịnh', createdAt: '2026-12-11',
+    description: 'Hồ sơ điều chỉnh Giấy chứng nhận đăng ký đầu tư dự án Tổ hợp văn phòng Hưng Thịnh tại Sở Tài chính Hà Nội.',
+    files: [
+      file('f-il-1', 'Văn bản 4521-STC-ĐT.pdf', 'pdf', 420 * KB, '2026-12-11', 'me', true),
+    ],
+  },
+  {
     id: 'series-b-prep', name: 'Chuẩn bị hồ sơ gọi vốn Series B', client: 'Công ty Minh Long', createdAt: '2027-01-12',
     description: 'Dựng data room và bản trình bày cho vòng gọi vốn 20 triệu USD.',
     files: [],
   },
 ]
 
-// Stand-ins for the shared `tasks`, `betaDocs` and `decks` keys.
-const SAMPLES = {
-  tasks: [
-    { id: 'bt-101', title: 'Rà soát hợp đồng thuê đất và điều khoản chuyển nhượng', project: 'abc-acquisition', status: 'in_progress', owner: 'legan', runs: [{ state: 'running' }] },
-    { id: 'bt-102', title: 'Tổng hợp khoản phải thu quá hạn từ BCTC 2025', project: 'abc-acquisition', status: 'done', owner: 'legan', runs: [{ state: 'done' }] },
-    { id: 'bt-103', title: 'Soạn bản ghi nhớ rủi ro pháp lý cho Ban đầu tư', project: 'abc-acquisition', status: 'todo', owner: 'legan', runs: [{ state: 'queued' }] },
-    { id: 'bt-104', title: 'Gọi điện xác nhận số liệu với kế toán trưởng ABC', project: 'abc-acquisition', status: 'todo', owner: 'me', runs: [] },
-    { id: 'bt-105', title: 'Cập nhật mô hình DCF theo giá nguyên liệu mới', project: 'abc-acquisition', status: 'in_progress', owner: 'legan', runs: [{ state: 'failed' }] },
-    { id: 'bt-201', title: 'So sánh ba phương án mô hình công ty mẹ', project: 'x-restructuring', status: 'done', owner: 'legan', runs: [{ state: 'done' }] },
-    { id: 'bt-202', title: 'Ước tính thuế thu nhập khi chuyển nhượng vốn', project: 'x-restructuring', status: 'in_progress', owner: 'me', runs: [] },
-    { id: 'bt-301', title: 'Soạn báo cáo quý IV cho gia đình Trần', project: 'family-office-q4', status: 'in_progress', owner: 'legan', runs: [{ state: 'stopped' }] },
-  ],
-  betaDocs: [
-    { id: 'bd-abc-memo', project: 'abc-acquisition', title: 'Bản ghi nhớ thẩm định pháp lý', updatedAt: '2027-01-13' },
-    { id: 'bd-x-plan', project: 'x-restructuring', title: 'Phương án tái cấu trúc', updatedAt: '2027-01-09' },
-    { id: 'bd-fo-report', project: 'family-office-q4', title: 'Báo cáo quý IV/2026', updatedAt: '2027-01-12' },
-  ],
-  decks: [
-    { id: 'dk-abc-ic', project: 'abc-acquisition', title: 'Trình bày Ban đầu tư', updatedAt: '2027-01-12' },
-  ],
-}
-
 export function data() {
-  return { betaProjects: PROJECTS, betaProjectSamples: SAMPLES, betaProjectUploads: [] }
+  return { betaProjects: PROJECTS, betaProjectUploads: [] }
 }
 
 export function fresh() {
-  return { betaProjects: [], betaProjectSamples: { tasks: [], betaDocs: [], decks: [] }, betaProjectUploads: [] }
+  return { betaProjects: [], betaProjectUploads: [] }
 }

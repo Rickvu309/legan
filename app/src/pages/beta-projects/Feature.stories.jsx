@@ -53,7 +53,7 @@ export const Page = {
   play: async ({ canvasElement }) => {
     const main = await mainOf(canvasElement)
     const table = await main.findByRole('table', { name: 'Projects' })
-    await expect(within(table).getAllByRole('row')).toHaveLength(5)
+    await expect(within(table).getAllByRole('row')).toHaveLength(10)
     await userEvent.click(main.getByRole('button', { name: 'Name' }))
     await expect(within(table).getAllByRole('row')[1]).toHaveTextContent('Chuẩn bị hồ sơ gọi vốn Series B')
     await userEvent.click(main.getByRole('button', { name: 'Created' }))
@@ -147,7 +147,7 @@ export const ProjectOverview = {
     const all = main.getByRole('switch', { name: 'Use all documents as context' })
     await userEvent.click(all)
     await expect(await main.findByText('Legan reads all 9 documents in this project')).toBeVisible()
-    await expect(main.getByRole('link', { name: 'Rà soát hợp đồng thuê đất và điều khoản chuyển nhượng' })).toHaveAttribute('href', '#/beta/task/bt-101')
+    await expect(main.getByRole('link', { name: 'Tóm tắt hợp đồng dịch vụ của ABC với Công ty An Phát' })).toHaveAttribute('href', '#/beta/task/T-5')
   },
 }
 

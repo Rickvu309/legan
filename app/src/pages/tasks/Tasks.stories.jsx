@@ -68,10 +68,10 @@ export const Fresh = {
   },
 }
 
-export const TaskDone = { ...page('/beta/task/task-vat-advice'), name: 'Task done' }
-export const TaskFailed = { ...page('/beta/task/task-contract-summary'), name: 'Task failed' }
-export const TaskMine = { ...page('/beta/task/task-client-questions'), name: 'Task handled by me' }
-export const TaskStopped = { ...page('/beta/task/task-partner-letter'), name: 'Task stopped' }
+export const TaskDone = { ...page('/beta/task/T-3'), name: 'Task done' }
+export const TaskFailed = { ...page('/beta/task/T-5'), name: 'Task failed' }
+export const TaskMine = { ...page('/beta/task/T-7'), name: 'Task handled by me' }
+export const TaskStopped = { ...page('/beta/task/T-10'), name: 'Task stopped' }
 
 // The beta Projects pages open New task through actions.newTask with their project filled in.
 export const NewTaskInProject = {
@@ -103,7 +103,7 @@ export const NewTaskInProject = {
 
 // Codex can't write when its Linux sandbox can't start. The run says so and offers Claude Code instead.
 export const TaskCodexBlocked = {
-  ...page('/beta/task/task-board-minutes'),
+  ...page('/beta/task/T-9'),
   name: 'Task blocked by the Codex sandbox',
   play: async ({ canvasElement }) => {
     const m = await main(canvasElement)

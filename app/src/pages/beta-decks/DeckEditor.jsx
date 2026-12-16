@@ -27,12 +27,12 @@ export function DeckEditor({ params, query }) {
 
 function useDeckContext(deck) {
   const betaProjects = useStore(s => s.betaProjects)
-  const betaTasks = useStore(s => s.betaTasks)
+  const tasks = useStore(s => s.tasks)
   const templates = useStore(s => s.deckTemplates)
   return useMemo(() => {
-    const state = { betaProjects, betaTasks }
+    const state = { betaProjects, tasks }
     return { project: deckProject(deck, state), task: deckTask(deck, state), template: templates.find(t => t.id === deck.template) }
-  }, [deck, betaProjects, betaTasks, templates])
+  }, [deck, betaProjects, tasks, templates])
 }
 
 function crumbsFor(deck, project) {

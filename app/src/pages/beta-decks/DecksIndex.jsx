@@ -13,14 +13,14 @@ const VIEWS = [{ id: 'list', label: 'List' }, { id: 'gallery', label: 'Gallery' 
 export function DecksIndex({ query }) {
   const decks = useStore(s => s.decks)
   const betaProjects = useStore(s => s.betaProjects)
-  const betaTasks = useStore(s => s.betaTasks)
+  const tasks = useStore(s => s.tasks)
   const [text, setText] = useState('')
   const [view, setView] = useState(query.view === 'gallery' ? 'gallery' : 'list')
   const projectFilter = query.project
   const rows = useMemo(() => {
-    const state = { betaProjects, betaTasks }
+    const state = { betaProjects, tasks }
     return decks.map(deck => ({ deck, project: deckProject(deck, state), task: deckTask(deck, state) }))
-  }, [decks, betaProjects, betaTasks])
+  }, [decks, betaProjects, tasks])
   const needle = text.trim().toLowerCase()
   const matches = rows.filter(r => (!projectFilter || r.project?.id === projectFilter)
     && (!needle || [r.deck.title, r.project?.name, r.task?.id, r.task?.title].some(v => v?.toLowerCase().includes(needle))))

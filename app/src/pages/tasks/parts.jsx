@@ -7,15 +7,8 @@ import { engine } from './transport.js'
 
 export const STATUS_ICON = { todo: 'todo', in_progress: 'in-progress', done: 'done' }
 
-// Task.project names a beta project (state.betaProjects, owned by the beta Projects pages).
-// Until that slice is in the store, these names stand in for its demo projects.
-const BETA_PROJECTS = [
-  { id: 'abc-acquisition', name: 'Thẩm định mua lại Công ty ABC' },
-  { id: 'x-restructuring', name: 'Tư vấn tái cấu trúc Tập đoàn X' },
-  { id: 'family-office-q4', name: 'Family office: báo cáo quý' },
-  { id: 'series-b-prep', name: 'Chuẩn bị gọi vốn Series B' },
-]
-export const useProjects = () => useStore(s => s.betaProjects) ?? BETA_PROJECTS
+// Task.project is a beta project id (state.betaProjects).
+export const useProjects = () => useStore(s => s.betaProjects)
 export const useProject = id => useProjects().find(p => p.id === id)
 
 const RUN_ICON = { queued: 'clock', done: 'checkCircle', failed: 'alertCircle', stopped: 'close' }

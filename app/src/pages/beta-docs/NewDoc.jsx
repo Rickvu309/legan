@@ -29,7 +29,7 @@ export function NewDoc({ query }) {
   const [chosen, setChosen] = useState(initial.guidelines)
   const [prompt, setPrompt] = useState('')
   const current = templates.find(t => t.id === template)
-  const projectTasks = project ? tasksFor(projects, tasks, project) : []
+  const projectTasks = project ? tasksFor(tasks, project) : []
   const pickTemplate = id => { setTemplate(id); setChosen(templates.find(t => t.id === id).guidelines) }
   const toggle = id => setChosen(list => list.includes(id) ? list.filter(g => g !== id) : [...list, id])
   const ready = title.trim() || prompt.trim()
@@ -56,7 +56,7 @@ export function NewDoc({ query }) {
           </Field>
           <Field label="Project">
             <Select ariaLabel="Project" value={project} search={projects.length > 6} width={320}
-              options={[{ value: '', label: 'No project' }, ...projects.map(p => ({ value: p.id, label: p.name || p.title, icon: 'projects' }))]}
+              options={[{ value: '', label: 'No project' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'projects' }))]}
               onChange={v => { setProject(v); setTask('') }} />
           </Field>
           <Field label="Task" description={project ? undefined : 'Pick a project to link one of its tasks.'}>

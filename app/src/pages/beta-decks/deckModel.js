@@ -77,16 +77,9 @@ export function formatWhen(iso) {
 }
 export const formatDay = iso => iso.startsWith('2026-12-16') ? 'Today' : iso.startsWith('2026-12-15') ? 'Yesterday' : `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${Number(iso.slice(8, 10))}`
 
-// Beta projects and tasks belong to other areas. A deck keeps their names so it still reads well before they exist.
-export function deckProject(deck, state) {
-  const list = state.betaProjects || []
-  const hit = list.find(p => p.id === deck.project) || list.find(p => p.name === deck.projectName)
-  return deck.project ? { id: deck.project, name: hit?.name || deck.projectName || deck.project } : null
-}
-export function deckTask(deck, state) {
-  const hit = (state.betaTasks || []).find(t => t.id === deck.task)
-  return deck.task ? { id: deck.task, title: hit?.title || deck.taskTitle || deck.task } : null
-}
+// A deck's project is a betaProjects id and its task a state.tasks id.
+export const deckProject = (deck, state) => state.betaProjects.find(p => p.id === deck.project) ?? null
+export const deckTask = (deck, state) => state.tasks.find(t => t.id === deck.task) ?? null
 
 /* ---------- store writes ---------- */
 
@@ -118,7 +111,7 @@ export function restoreVersion(id, n) {
   return { next, previous }
 }
 
-export function createDeck({ title, template, project, projectName, task, taskTitle, prompt }) {
+export function createDeck({ title, template, project, task, prompt }) {
   const state = getState()
   const tpl = state.deckTemplates.find(t => t.id === template) || state.deckTemplates[0]
   const id = uid('deck')
@@ -128,7 +121,7 @@ export function createDeck({ title, template, project, projectName, task, taskTi
   if (!building && title && slides[0]?.layout === 'title') slides[0].title = title
   const deck = {
     id, title: title || (building ? titleFromPrompt(prompt) : 'Untitled deck'), template: tpl.id,
-    project, projectName, task, taskTitle, status: building ? 'building' : 'ready',
+    project, task, status: building ? 'building' : 'ready',
     build: building ? { step: 0, prompt } : undefined,
     updatedAt: nowIso(), updatedBy: building ? 'legan' : me, slides,
     versions: building ? [] : [{ n: 1, at: nowIso(), by: me, note: `Created from ${tpl.name}`, slides }],
@@ -180,7 +173,7 @@ function draftFromTemplate(tpl, deck) {
   return tpl.slides.map((s, i) => makeSlide({
     ...s,
     title: i === 0 ? deck.title : s.title,
-    body: i === 0 ? [deck.projectName, 'Draft by Legan', 'December 2026'].filter(Boolean).join('\n') : s.body,
+    body: i === 0 ? [deckProject(deck, getState())?.name, 'Draft by Legan', 'December 2026'].filter(Boolean).join('\n') : s.body,
     notes: i === 0 ? 'Drafted from: ' + (deck.build?.prompt || '') : '',
   }))
 }
