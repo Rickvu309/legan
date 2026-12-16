@@ -1,5 +1,6 @@
 /* Settings, Email and Telegram: a field with its button, and row actions side by side. Reuses the settings layout. */
-.s-fieldbox.ch-add { width: auto; display: flex; align-items: flex-start; gap: var(--space-2); }
-.ch-add .pinput { width: 220px; }
+.s-fieldbox.ch-add { width: auto; max-width: 100%; display: flex; align-items: flex-start; gap: var(--space-2); }
+/* the field is 220 wide and gives way first when the card is narrow, so the button stays in the row */
+.ch-add > :first-child { flex: 0 1 220px; min-width: 0; }
 .ch-actions { display: inline-flex; align-items: center; gap: var(--space-2); }
 .ch-code { padding: var(--space-4) var(--space-4) var(--space-1); }
