@@ -115,9 +115,7 @@ try {
   await b.type(TITLE)
   const key = await b.evaluate(`document.querySelector('.ni-foot .ni-chip').textContent.trim()`)
   const issueId = `${key}-1`
-  const folder = join(TASKS, issueId)
-  // Issue ids start over in a fresh workspace, so an earlier check's folder would show its files here.
-  rmSync(folder, { recursive: true, force: true })
+  let folder = null
   await b.evaluate(`document.querySelectorAll('.ni-foot .ni-chip')[3].click()`)
   await b.until('assignee menu', `!!document.querySelector('[role=menu]') && document.querySelector('[role=menu]').textContent.includes('Delegate to Legan')`)
   await b.shot('1-assignee-menu-agents')
@@ -157,7 +155,11 @@ try {
   const sessions = b.sse.filter(e => e.type === 'started').map(e => e.sessionId)
   console.log('  POST /runs bodies:', JSON.stringify(b.runs.map(r => ({ taskId: r.taskId, sessionId: r.sessionId, prompt: r.prompt.slice(0, 50) }))))
   console.log('  started sessions:', sessions.join(', '))
-  if (b.runs[0]?.taskId !== issueId) throw new Error('The run folder is not the issue id')
+  // Each session gets its own folder, the issue id plus a stamp, so a reused issue id never sees old files.
+  const taskId = b.runs[0]?.taskId || ''
+  if (!new RegExp(`^${issueId}-[a-z0-9]+$`).test(taskId)) throw new Error('The run folder is not the issue id plus a stamp: ' + taskId)
+  if (b.runs.some(r => r.taskId !== taskId)) throw new Error('A follow-up ran in a different folder')
+  folder = join(TASKS, taskId)
   if (!b.runs[1]?.sessionId || b.runs[1].sessionId !== sessions[0]) throw new Error('The reply did not resume the first session')
   // The model words the new line itself, so the check is that the file changed and still speaks of where the decree applies.
   if (second === first || !/phạm vi|áp dụng/i.test(second)) throw new Error('The reply did not change ' + FILE)
