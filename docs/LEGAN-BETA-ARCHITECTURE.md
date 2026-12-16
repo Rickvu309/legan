@@ -309,6 +309,41 @@ Owns the content rules for documents and decks, which are records in the `docume
 - `deck.json` is `{ "slides": [...] }` in the editor's slide shape. An agent may leave out `id`, `title`, `body`, `notes` and `source`. A file that fails gets named problems, such as `slide 3: chart series needs at least one point`, for the work item to show.
 - `exportDocx({ title, body })` and `exportPptx({ title, slides })` return `{ fileName, contentType, bytes }`. Both write Arial, `vi-VN` and NFC text, with real headings, lists, tables, links, native charts and speaker notes.
 
+```sql
+documents_versions (account_id, document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, content jsonb, bytes, opened_at, at,
+                    primary key (account_id, document_id, n))
+documents_runs     (account_id, run_id, session_id, document_id, kind, base_rev, file_id, created_at, primary key (account_id, run_id))
+documents_requests (account_id, key, response jsonb, created_at, primary key (account_id, key))
+```
+
+- A version keeps the full content in `documents_versions`, not in a workspace record, so the browser snapshot never carries old content and no record grows with history. The server-owned collection `documentVersions` mirrors each version without its content, so a history list updates live. Its record id is `ver_<first 24 hex of sha256(document id)>_<n>`.
+- The version shape (`VersionSummary`; `DocumentVersion` adds `body` or `slides`):
+
+```ts
+type VersionReason = 'saved' | 'conflict' | 'agent' | 'agent_not_applied' | 'restore'
+type VersionSummary = {
+  document: string; n: number; kind: 'document' | 'deck'; reason: VersionReason
+  by: string | null; run: string | null; restoredFrom: number | null
+  rev: number | null; applied: boolean; title: string; bytes: number; at: string
+}
+```
+
+  `by` is the account id for a person, `legan` for the agent, null when unknown. `rev` is the document revision the content had (for `conflict` and `agent_not_applied`, the stale revision it was based on). `applied` is false for `conflict` and `agent_not_applied`. Before any change replaces the content, the current content is kept as a `saved` version unless the latest applied version already holds that revision. Saves by one person within `SAVED_GROUP_MS` (10 minutes) of the version they started update that version instead of adding one.
+- Routes, all 404 for another account's document:
+  - `POST /api/documents/:id/save { requestId, baseRev, title?, body | slides }` → `{ status: 'saved', rev, version }` or `{ status: 'conflict', rev, version }`. A stale `baseRev` writes the sent content as a `conflict` version and leaves the document alone. The same `requestId` returns the first answer (key `save:<requestId>`). 400 `invalid_content` or `wrong_kind`; 413 `too_large`.
+  - `GET /api/documents/:id/versions` → `{ versions: VersionSummary[] }`, newest first. `GET /api/documents/:id/versions/:n` → `{ version: DocumentVersion }`.
+  - `POST /api/documents/:id/versions/:n/restore { requestId }` → `{ status: 'restored', rev, version }` (key `restore:<requestId>`).
+  - `POST /api/documents/:id/ask { requestId, sessionId, message, agent, model?, machineId?, issueId? }` → `{ run }`. Writes the content to `report.md` or `deck.json` (file key `documents:ask:<requestId>`), starts the run with that file at the task folder root and the format rules after the message, and remembers the document's `rev` for the run. `issueId` defaults to the document's `issue`.
+  - `GET /api/documents/:id/export` → the DOCX or PPTX, `Content-Disposition: attachment; filename="<ASCII>"; filename*=UTF-8''<percent-encoded>`, dated by `platform.clock`, with linked issues as `<ref> <title>` and linked documents by title.
+- `runs.settled.documents` is handled once per run (key `run:<runId>` in `documents_requests`, written in the same transaction as the change). For a `done` run it reads `report.md` or `deck.json` at the folder root. The base revision is the run's own, or the latest one remembered for the same session and document, so an answered or rerun run counts from where the last applied result left the document. Same revision: applied as an `agent` version. Changed or unknown: an `agent_not_applied` version, the document untouched. A file that fails: nothing is written but the activity. A run on a work item with no live linked document creates `doc-<runId>` or `deck-<runId>` with `issue`, `project`, `team` from the work item, and sets the work item's `document`. Each outcome adds the activity comment `act-<runId>-document` with `document` and `version` when there is a work item.
+- Conversion (Markdown both ways, DOCX, PPTX) runs in a worker thread, two at a time, 20 s and 512 MB each, so the event loop never waits on it. `report.md` is capped at 0.5 MB and `deck.json` at 1 MB, with at most 500 brackets and 500 `* _ ~` per paragraph. A result whose content would not fit a 1 MB record is refused with a reason.
+
+```ts
+export type DocumentsHandle = {
+  exportFor(accountId: AccountId, documentId: string): Promise<ExportedFile | null>
+}
+```
+
 ### channels (block B09)
 
 Owns Telegram and task email.

@@ -1,0 +1,148 @@
+import { createHash, randomUUID } from 'node:crypto'
+import type { AccountId, Queryable, Row, Tx } from '../../platform/index.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { DocumentBody, Slide } from './model.ts'
+
+export const VERSIONS_COLLECTION = 'documentVersions'
+export const SAVED_GROUP_MS: number = 10 * 60_000
+
+export type DocumentKind = 'document' | 'deck'
+export type VersionReason = 'saved' | 'conflict' | 'agent' | 'agent_not_applied' | 'restore'
+export type VersionContent = { body: DocumentBody } | { slides: Slide[] }
+
+export type VersionSummary = {
+  document: string
+  n: number
+  kind: DocumentKind
+  reason: VersionReason
+  by: string | null
+  run: string | null
+  restoredFrom: number | null
+  rev: number | null
+  applied: boolean
+  title: string
+  bytes: number
+  at: string
+}
+
+export type DocumentVersion = VersionSummary & { body?: DocumentBody; slides?: Slide[] }
+
+export type NewVersion = {
+  kind: DocumentKind
+  reason: VersionReason
+  by: string | null
+  run?: string | null
+  restoredFrom?: number | null
+  rev: number | null
+  title: string
+  content: VersionContent
+}
+
+type VersionRow = {
+  document_id: string
+  n: number
+  kind: DocumentKind
+  reason: VersionReason
+  by: string | null
+  run_id: string | null
+  restored_from: number | null
+  doc_rev: string | null
+  title: string
+  bytes: number
+  opened_at: Date
+  at: Date
+  content?: VersionContent
+}
+
+const SUMMARY = 'document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, bytes, opened_at, at'
+
+const NOT_APPLIED: ReadonlySet<VersionReason> = new Set(['conflict', 'agent_not_applied'])
+
+function summary(row: VersionRow): VersionSummary {
+  return {
+    document: row.document_id,
+    n: row.n,
+    kind: row.kind,
+    reason: row.reason,
+    by: row.by,
+    run: row.run_id,
+    restoredFrom: row.restored_from,
+    rev: row.doc_rev === null ? null : Number(row.doc_rev),
+    applied: !NOT_APPLIED.has(row.reason),
+    title: row.title,
+    bytes: row.bytes,
+    at: row.at.toISOString(),
+  }
+}
+
+export const versionRecordId = (documentId: string, n: number): string =>
+  `ver_${createHash('sha256').update(documentId).digest('hex').slice(0, 24)}_${n}`
+
+export type Versions = {
+  latest(q: Queryable, accountId: AccountId, documentId: string, options?: { applied?: boolean }): Promise<(VersionSummary & { openedAt: Date }) | null>
+  add(tx: Tx, accountId: AccountId, documentId: string, version: NewVersion): Promise<VersionSummary>
+  replace(tx: Tx, accountId: AccountId, documentId: string, n: number, version: NewVersion): Promise<VersionSummary>
+  list(q: Queryable, accountId: AccountId, documentId: string): Promise<VersionSummary[]>
+  one(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<DocumentVersion | null>
+}
+
+export function createVersions(records: WorkspaceHandle, now: () => Date): Versions {
+  const mirror = async (tx: Tx, accountId: AccountId, version: VersionSummary) => {
+    const { document, ...rest } = version
+    await records.mutate(accountId, 'server:documents', [{
+      mutationId: `documents:${randomUUID()}`,
+      collection: VERSIONS_COLLECTION,
+      id: versionRecordId(document, version.n),
+      op: 'put',
+      data: { document, ...rest },
+    }], { tx })
+  }
+
+  const write = async (tx: Tx, accountId: AccountId, documentId: string, n: number | null, version: NewVersion) => {
+    const content = JSON.stringify(version.content)
+    const at = now()
+    const params = [accountId, documentId, version.kind, version.reason, version.by, version.run ?? null, version.restoredFrom ?? null, version.rev, version.title, content, Buffer.byteLength(content), at]
+    const { rows } = n === null
+      ? await tx.query<VersionRow & Row>(
+        `insert into documents_versions (account_id, document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, content, bytes, opened_at, at)
+         values ($1, $2, coalesce((select max(n) from documents_versions where account_id = $1 and document_id = $2), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
+         returning ${SUMMARY}`, params)
+      : await tx.query<VersionRow & Row>(
+        `update documents_versions set kind = $3, reason = $4, by = $5, run_id = $6, restored_from = $7, doc_rev = $8, title = $9, content = $10, bytes = $11, at = $12
+         where account_id = $1 and document_id = $2 and n = $13
+         returning ${SUMMARY}`, [...params, n])
+    const row = rows[0]
+    if (!row) throw new Error('A document version was not written.')
+    const written = summary(row)
+    await mirror(tx, accountId, written)
+    return written
+  }
+
+  return {
+    async latest(q, accountId, documentId, options = {}) {
+      const applied = options.applied ? `and reason not in ('conflict', 'agent_not_applied')` : ''
+      const { rows } = await q.query<VersionRow & Row>(
+        `select ${SUMMARY} from documents_versions where account_id = $1 and document_id = $2 ${applied} order by n desc limit 1`,
+        [accountId, documentId],
+      )
+      return rows[0] ? { ...summary(rows[0]), openedAt: rows[0].opened_at } : null
+    },
+    add: (tx, accountId, documentId, version) => write(tx, accountId, documentId, null, version),
+    replace: (tx, accountId, documentId, n, version) => write(tx, accountId, documentId, n, version),
+    async list(q, accountId, documentId) {
+      const { rows } = await q.query<VersionRow & Row>(
+        `select ${SUMMARY} from documents_versions where account_id = $1 and document_id = $2 order by n desc`,
+        [accountId, documentId],
+      )
+      return rows.map(summary)
+    },
+    async one(q, accountId, documentId, n) {
+      const { rows } = await q.query<VersionRow & Row>(
+        `select ${SUMMARY}, content from documents_versions where account_id = $1 and document_id = $2 and n = $3`,
+        [accountId, documentId, n],
+      )
+      const row = rows[0]
+      return row ? { ...summary(row), ...row.content } : null
+    },
+  }
+}

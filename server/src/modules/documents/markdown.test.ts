@@ -232,20 +232,20 @@ function refuse(md: string, message: string) {
 }
 
 test('hostile Markdown is refused with a reason, quickly', () => {
-  refuse('a'.repeat(1_000_001), 'report.md: is larger than 1 MB')
+  refuse('a'.repeat(500_001), 'report.md: is larger than 0.5 MB')
   refuse('x\n' + '>'.repeat(10_000) + ' deep', 'report.md: line 2 nests quotes or lists more than 16 levels deep')
   refuse(Array.from({ length: 30 }, (_, i) => '  '.repeat(i) + '- x').join('\n'), 'report.md: line 26 is indented more than 48 spaces')
   refuse('- '.repeat(40) + 'x', 'report.md: line 1 nests quotes or lists more than 16 levels deep')
   refuse('['.repeat(100_000) + 'a', 'report.md: line 1 opens more than 32 square brackets without closing them')
-  refuse('[a]'.repeat(100_000), 'report.md: line 1 takes a paragraph past 2000 square brackets')
-  refuse('_*'.repeat(20_000), 'report.md: line 1 takes a paragraph past 2000 unescaped * _ ~ characters')
-  refuse('a\n' + '**a_'.repeat(1_000), 'report.md: line 2 takes a paragraph past 2000 unescaped * _ ~ characters')
+  refuse('[a]'.repeat(100_000), 'report.md: line 1 takes a paragraph past 500 square brackets')
+  refuse('_*'.repeat(20_000), 'report.md: line 1 takes a paragraph past 500 unescaped * _ ~ characters')
+  refuse('a\n' + '**a_'.repeat(1_000), 'report.md: line 2 takes a paragraph past 500 unescaped * _ ~ characters')
   refuse(Array.from({ length: 20_001 }, (_, i) => `p${i}`).join('\n\n'), 'document is too long: at most 20000 items')
 })
 
 test('large but ordinary Markdown parses in reasonable time', () => {
   const para = 'Đoạn văn **đậm** với *nghiêng*, `mã`, [liên kết](https://legan.app) và [ngoặc] lẻ * sao _ gạch.'
-  const md = Array.from({ length: 5000 }, (_, i) => (i % 10 === 0 ? `## Mục ${i}` : para)).join('\n\n')
+  const md = Array.from({ length: 4000 }, (_, i) => (i % 10 === 0 ? `## Mục ${i}` : para)).join('\n\n')
   let started = performance.now()
   const body = blocks(md)
   assert.ok(performance.now() - started < 5000, `parse took ${performance.now() - started} ms`)
