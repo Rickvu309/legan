@@ -1,9 +1,11 @@
+import { Fragment } from 'react'
 import { CodeBlock } from '../../design-system'
 
 // Reads the Markdown Legan writes: headings, paragraphs, lists, tables, quotes, rules, fenced code, bold, italic,
 // inline code and web links. It builds React elements, so HTML in a file shows as text and never runs.
-export function Markdown({ text }) {
-  return <div className="tk-md">{blocks(text.replace(/\r\n?/g, '\n').split('\n'))}</div>
+// breaks keeps each line of a paragraph on its own line, the way a chat reply reads.
+export function Markdown({ text, breaks = false }) {
+  return <div className="tk-md">{blocks(text.replace(/\r\n?/g, '\n').split('\n'), breaks)}</div>
 }
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/
@@ -18,7 +20,7 @@ const cells = line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|
 // The file's top heading is the third level on the page, under the task title and the Outputs heading.
 const HEADINGS = ['h3', 'h4', 'h5', 'h5', 'h5', 'h5']
 
-function blocks(lines) {
+function blocks(lines, breaks) {
   const out = []
   let i = 0
   const take = test => {
@@ -69,11 +71,11 @@ function blocks(lines) {
       continue
     }
     if (QUOTE.test(line)) {
-      out.push(<blockquote key={key}>{blocks(take(l => QUOTE.test(l)).map(l => QUOTE.exec(l)[1]))}</blockquote>)
+      out.push(<blockquote key={key}>{blocks(take(l => QUOTE.test(l)).map(l => QUOTE.exec(l)[1]), breaks)}</blockquote>)
       continue
     }
     const para = take(l => l.trim() && !FENCE.test(l) && !HEADING.test(l) && !BULLET.test(l) && !NUMBER.test(l) && !QUOTE.test(l) && !RULE.test(l))
-    out.push(<p key={key}>{inline(para.join(' '))}</p>)
+    out.push(<p key={key}>{breaks ? para.map((l, k) => <Fragment key={k}>{k > 0 && <br />}{inline(l)}</Fragment>) : inline(para.join(' '))}</p>)
   }
   return out
 }

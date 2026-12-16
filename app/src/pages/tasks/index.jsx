@@ -6,7 +6,7 @@ import {
 import { navigate } from '../../lib/router.js'
 import { getState, update, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
-import { createTask, latestRun, nextTaskId, STATUS_LABEL } from './model.js'
+import { AGENT_NAME, createTask, latestRun, nextTaskId, STATUS_LABEL } from './model.js'
 import { runner } from './live.js'
 import { EngineNote, OwnerMark, RunState, STATUS_ICON, agentOptions, ownerLabel, useEngine, useProject, useProjects, useWhen } from './parts.jsx'
 import { engine } from './transport.js'
@@ -35,15 +35,22 @@ export function addTask({ title, request = '', project = null, source = null, ow
 }
 actions.createTask = addTask
 
-function NewTask({ close, project: initialProject = null }) {
+// A first task that shows the whole loop: Legan writes a file, you read it, then ask for a change.
+export const EXAMPLE_TASK = {
+  title: 'Ghi nhớ hạn nộp tờ khai thuế GTGT quý 4/2026',
+  request: 'Tóm tắt trong 5 gạch đầu dòng hạn nộp tờ khai và tiền thuế GTGT quý 4/2026, mức phạt nếu nộp chậm và hai việc kế toán cần làm trước hạn. Lưu vào ghi-nho-thue.md.',
+}
+
+function NewTask({ close, project: initialProject = null, title: initialTitle = '', request: initialRequest = '' }) {
   const projects = useProjects()
   const info = useEngine()
   const setupAgent = useStore(s => s.betaSetup.computer.agent)
-  const [title, setTitle] = useState('')
-  const [request, setRequest] = useState('')
+  const [title, setTitle] = useState(initialTitle)
+  const [request, setRequest] = useState(initialRequest)
   const [project, setProject] = useState(initialProject)
   const [picked, setAgent] = useState(null)
   const agent = picked ?? defaultAgent(info, setupAgent)
+  const blocked = info.agents.find(a => a.id === agent)?.problem === 'sandbox'
   const [hand, setHand] = useState(true)
   const [error, setError] = useState(false)
   const create = () => {
@@ -55,24 +62,26 @@ function NewTask({ close, project: initialProject = null }) {
   return (
     <FormDialog title="New task" onClose={close} onSubmit={create} submitLabel={hand ? 'Create and hand to Legan' : 'Create task'} width={560}>
       <Field label="Title" error={error && 'Enter a title for the task.'}>
-        <Input autoFocus value={title} placeholder="What needs doing?" onChange={e => { setTitle(e.target.value); setError(false) }} />
+        <Input autoFocus value={title} placeholder="Soạn thư tư vấn về hạn nộp thuế GTGT" onChange={e => { setTitle(e.target.value); setError(false) }} />
       </Field>
-      <Field label="Request" description="Say what to produce and where to save it, for example memo.md.">
+      <Field label="Request" description="Say what to produce and the file to save it in, for example memo.md.">
         <Textarea bordered autoSize rows={4} value={request} placeholder="Details, sources and the result you expect" onChange={e => setRequest(e.target.value)} />
       </Field>
       <div className="tk-field-pair">
-        <Field label="Project">
+        <Field label="Project" description={projects.length === 0 ? 'No projects yet. A task works on its own too.' : undefined}>
           <Select variant="field" width={280} ariaLabel="Project" value={project ?? 'none'} onChange={v => setProject(v === 'none' ? null : v)}
             options={[{ value: 'none', label: 'No project', icon: 'project' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'project' }))]} />
         </Field>
-        <Field label="Run with">
-          <Select variant="field" width={220} ariaLabel="Run with" value={agent} onChange={setAgent} options={agentOptions(info)} />
+        <Field label="Run with" description={blocked ? `${AGENT_NAME[agent]} can’t write files on this computer.` : undefined}>
+          <Select variant="field" width={280} align="end" ariaLabel="Run with" value={agent} onChange={setAgent} options={agentOptions(info)} />
         </Field>
       </div>
       <div className="tk-hand">
         <div className="tk-hand-copy">
           <Text weight="medium" tone="heading">Hand to Legan</Text>
-          <Text as="p" size="xs" tone="muted">Legan starts right away and saves its files with this task.</Text>
+          <Text as="p" size="xs" tone="muted">{hand
+            ? 'Legan starts right away and saves its files with this task.'
+            : 'You keep the task. Hand it to Legan from the task page any time.'}</Text>
         </div>
         <Toggle checked={hand} onChange={setHand} label="Hand to Legan" />
       </div>
@@ -80,8 +89,8 @@ function NewTask({ close, project: initialProject = null }) {
   )
 }
 
-// project: a beta project id to file the new task under.
-export const openNewTask = ({ project } = {}) => openDialog(close => <NewTask close={close} project={project} />)
+// project: a beta project id to file the new task under. title and request fill the form, as the example does.
+export const openNewTask = ({ project, title, request } = {}) => openDialog(close => <NewTask close={close} project={project} title={title} request={request} />)
 actions.newTask = openNewTask
 
 function TaskRow({ task }) {
@@ -109,20 +118,30 @@ function TasksPage({ query }) {
     return { active: sorted.filter(t => t.status !== 'done'), done: sorted.filter(t => t.status === 'done') }
   }, [tasks])
   useHotkey('c', () => openNewTask())
+  const show = next => navigate('/beta/tasks' + (next === 'done' ? '?tab=done' : ''), { replace: true })
   const list = groups[tab]
+  // An empty tab shows no count, so a new workspace doesn't open on a row of zeros.
+  const count = n => n || undefined
   return (
     <Collection title={<Text tone="heading" weight="medium">Tasks</Text>} label="Task status" value={tab}
-      tabs={[{ id: 'active', label: 'Active', count: groups.active.length }, { id: 'done', label: 'Done', count: groups.done.length }]}
-      onChange={next => navigate('/beta/tasks' + (next === 'done' ? '?tab=done' : ''), { replace: true })}
-      create={{ label: 'New task', onClick: () => openNewTask() }} tools={<EngineNote />}>
+      tabs={[{ id: 'active', label: 'Active', count: count(groups.active.length) }, { id: 'done', label: 'Done', count: count(groups.done.length) }]}
+      onChange={show} create={{ label: 'New task', onClick: () => openNewTask() }} tools={<EngineNote />}>
       {tasks.length === 0 ? (
-        <EmptyState illustration="work" title="No tasks yet"
-          text="Write what you need and hand it to Legan. You see each step it takes and the files it saves.">
+        <EmptyState illustration="work" title="Tasks"
+          text="Write what you need and hand it to Legan. Watch each step as it works, read the files it saves, then ask for changes until it’s right."
+          secondaryText="Doing it yourself? Keep the task and hand it over later.">
           <Button kind="primary" onClick={() => openNewTask()}>New task<EmptyChord keys={['C']} /></Button>
+          <Button onClick={() => openNewTask(EXAMPLE_TASK)}>Try an example</Button>
         </EmptyState>
-      ) : list.length === 0 ? (
-        <EmptyState variant="compact" illustration="work" title={tab === 'done' ? 'No finished tasks yet' : 'No active tasks'} />
-      ) : list.map(task => <TaskRow key={task.id} task={task} />)}
+      ) : list.length === 0 ? (tab === 'active' ? (
+        <EmptyState variant="compact" illustration="work" title="No active tasks" text="Finished tasks are in Done.">
+          <Button onClick={() => show('done')}>Show Done</Button>
+          <Button kind="primary" onClick={() => openNewTask()}>New task</Button>
+        </EmptyState>
+      ) : (
+        <EmptyState variant="compact" illustration="work" title="No finished tasks yet"
+          text="A task moves here when Legan finishes it or you mark it Done." />
+      )) : list.map(task => <TaskRow key={task.id} task={task} />)}
     </Collection>
   )
 }
