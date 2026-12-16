@@ -119,7 +119,7 @@ function Index({ groups, layout, view }) {
                 <StoryLink id={item.id} aria-label={pages && label !== item.name ? item.name + ', ' + label : undefined}>
                   {item.icon && <Icon name={item.icon} />}
                   {item.name}
-                  <Icon className="overview-arrow" name="arrowRight" size={14} />
+                  {!pages && <Icon className="overview-arrow" name="arrowRight" size={14} />}
                 </StoryLink>
               </li>
             ))}
