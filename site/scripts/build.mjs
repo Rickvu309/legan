@@ -40,10 +40,12 @@ copyFileSync(join(system, 'fonts/InterVariable.woff2'), join(dist, 'fonts', font
 copyFileSync(join(system, 'fonts/Inter-OFL.txt'), join(dist, 'fonts/Inter-OFL.txt'))
 
 const partials = { header: readFileSync(join(src, 'partials/header.html'), 'utf8'), footer: readFileSync(join(src, 'partials/footer.html'), 'utf8') }
-for (const page of ['index.html', 'soon.html', '404.html']) {
+for (const page of ['index.html', 'login.html', 'app.html', '404.html']) {
   const html = readFileSync(join(src, page), 'utf8').replace(/\{\{> (\w+)\}\}/g, (_, name) => partials[name])
   writeFileSync(join(dist, page), fill(html))
 }
+
+for (const script of ['auth.js', 'login.js', 'app.js']) copyFileSync(join(src, script), join(dist, script))
 
 const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#0E4A2E" fill-rule="evenodd" d="${vesselRing}"/><path fill="#0E4A2E" d="${vesselBody}"/></svg>`
 writeFileSync(join(dist, 'favicon.svg'), favicon)
