@@ -169,7 +169,7 @@ export function groupIssues(list, grouping, state, { columns, board } = {}) {
   let pick
   switch (grouping) {
     case 'status':
-      defs = (board ? STATUSES.map(s => s.id).filter(id => id !== 'triage') : LIST_STATUS_ORDER).map(id => { const s = STATUSES.find(x => x.id === id); return make(s.id, s.label, { status: s.id, icon: s.icon }) })
+      defs = (board ? STATUSES.map(s => s.id).filter(id => id !== 'triage') : LIST_STATUS_ORDER).map(id => { const s = STATUSES.find(x => x.id === id); return make(s.id, s.label, { status: s.id, icon: s.icon, tint: s.color }) })
       pick = i => i.status
       break
     case 'priority':

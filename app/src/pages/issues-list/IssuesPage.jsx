@@ -335,7 +335,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     if (g.label == null) return <Fragment key={key}>{content}</Fragment>
     return (
       <Fragment key={key}>
-        <GroupHead label={g.label} count={g.count} glyph={<GroupGlyph g={g} />} open={!closed}
+        <GroupHead label={g.label} count={g.count} glyph={<GroupGlyph g={g} />} tint={g.tint} open={!closed}
           onToggle={() => collapse(key)} onAdd={() => addInGroup(g)} addLabel="Add issue…" />
         <Collapse open={!closed}>{content}</Collapse>
       </Fragment>
