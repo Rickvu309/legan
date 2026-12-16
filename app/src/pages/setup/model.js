@@ -1,19 +1,21 @@
 // State changes for personal setup. Pages call these; the store keeps the result for the session.
-import { getState, update } from '../../lib/store.js'
+import { useMemo } from 'react'
+import { getState, update, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { STEPS, demoComputer, emptyComputer, suggestedGuidelines } from './data.js'
 
 export { STEPS }
 
-export const FIRM_TYPES = [
-  { id: 'consulting', label: 'Consulting firm', description: 'Research, market studies and client decks', icon: 'insights' },
-  { id: 'law', label: 'Law firm', description: 'Legal memos, contracts and due diligence', icon: 'shield' },
-  { id: 'investment', label: 'Investment firm', description: 'Investment memos and deal decks', icon: 'finance' },
+// What kind of work a person does. The start guide asks first; it picks the example tasks and suggested templates.
+export const WORK_TYPES = [
+  { id: 'consulting', label: 'Consulting', description: 'Research, market studies and client decks', icon: 'insights' },
+  { id: 'law', label: 'Law', description: 'Legal memos, contracts and due diligence', icon: 'shield' },
+  { id: 'investment', label: 'Investment', description: 'Investment memos and deal decks', icon: 'finance' },
   { id: 'strategy', label: 'Corporate strategy', description: 'Strategic plans and board papers', icon: 'initiatives' },
   { id: 'chairman', label: 'Chairman’s office', description: 'Briefings, letters and meeting minutes', icon: 'person' },
   { id: 'family', label: 'Family office', description: 'Portfolio reports and family letters', icon: 'people' },
 ]
-export const firmLabel = id => FIRM_TYPES.find(f => f.id === id)?.label
+export const workLabel = id => WORK_TYPES.find(w => w.id === id)?.label
 
 export const AGENTS = {
   claude: {
@@ -103,15 +105,40 @@ export const DOC_TYPES = [
 ]
 export const docTypeLabel = id => id === 'all' ? 'All documents' : DOC_TYPES.find(t => t.id === id)?.label ?? id
 
-// Suggestions for the first project and task, by type of firm.
-export const STARTERS = {
-  consulting: { project: 'Chiến lược gia nhập thị trường Đông Nam Á', task: 'Tóm tắt quy mô thị trường bán lẻ điện máy Việt Nam 2026 thành 10 slide' },
-  law: { project: 'Thẩm định pháp lý Dự án Sunrise', task: 'Rà soát hợp đồng thuê văn phòng và liệt kê các điều khoản bất lợi cho bên thuê' },
-  investment: { project: 'Đánh giá khoản đầu tư Công ty An Phát', task: 'Soạn tờ trình đầu tư từ báo cáo tài chính 2024 đến 2026 trong thư mục dự án' },
-  strategy: { project: 'Kế hoạch chiến lược 2027 đến 2029', task: 'Tổng hợp kết quả kinh doanh 9 tháng và đề xuất 3 ưu tiên chiến lược' },
-  chairman: { project: 'Họp HĐQT quý IV', task: 'Chuẩn bị bộ tài liệu họp HĐQT quý IV từ báo cáo của các khối' },
-  family: { project: 'Báo cáo danh mục gia đình 2026', task: 'Lập báo cáo hiệu quả danh mục năm 2026 kèm thư gửi các thành viên' },
+// First tasks the start guide suggests, by kind of work. Each needs no files and saves its answer, so the first run ends with an output.
+export const EXAMPLES = {
+  consulting: [
+    'Tóm tắt quy mô thị trường bán lẻ điện máy Việt Nam 2026, lưu vào thi-truong.md',
+    'So sánh 3 cách gia nhập thị trường Đông Nam Á cho một chuỗi bán lẻ, lưu vào so-sanh.md',
+    'Lập dàn ý đề xuất tư vấn chuyển đổi số cho một ngân hàng, lưu vào de-xuat.md',
+  ],
+  law: [
+    'Liệt kê các điều khoản bất lợi cho bên thuê trong hợp đồng thuê văn phòng, lưu vào rui-ro.md',
+    'Soạn mẫu thỏa thuận bảo mật song ngữ Việt Anh, lưu vào nda.md',
+    'Tóm tắt quyền của cổ đông thiểu số theo Luật Doanh nghiệp 2020, lưu vào ghi-nho.md',
+  ],
+  investment: [
+    'Liệt kê 10 câu hỏi thẩm định tài chính cho một công ty fintech, lưu vào cau-hoi.md',
+    'Lập khung tờ trình đầu tư cho một chuỗi bán lẻ, lưu vào to-trinh.md',
+    'Tóm tắt các chỉ số định giá thường dùng cho ngân hàng Việt Nam, lưu vào dinh-gia.md',
+  ],
+  strategy: [
+    'Đề xuất 3 ưu tiên chiến lược 2027 cho một công ty bán lẻ, lưu vào uu-tien.md',
+    'Phân tích SWOT cho kế hoạch mở rộng ra miền Trung, lưu vào swot.md',
+    'Lập dàn ý báo cáo chiến lược 2027 đến 2029 trình HĐQT, lưu vào dan-y.md',
+  ],
+  chairman: [
+    'Soạn chương trình họp HĐQT quý IV, lưu vào chuong-trinh.md',
+    'Soạn thư cảm ơn đối tác nhân dịp cuối năm, lưu vào thu-cam-on.md',
+    'Lập danh sách nội dung cần HĐQT quyết định trong quý, lưu vào quyet-dinh.md',
+  ],
+  family: [
+    'Soạn thư gửi các thành viên gia đình về kết quả danh mục 2026, lưu vào thu.md',
+    'Lập khung báo cáo hiệu quả danh mục đầu tư năm, lưu vào bao-cao.md',
+    'Liệt kê nguyên tắc phân bổ tài sản cho quỹ gia đình, lưu vào nguyen-tac.md',
+  ],
 }
+export const examplesFor = workType => EXAMPLES[workType] ?? EXAMPLES.consulting
 
 const setSetup = fn => update(s => ({ betaSetup: { ...s.betaSetup, ...fn(s.betaSetup) } }))
 export const setProfile = changes => setSetup(b => ({ profile: { ...b.profile, ...changes } }))
@@ -266,46 +293,46 @@ export function addSuggestedGuidelines() {
   update(s => ({ setupGuidelines: [...suggestedGuidelines().filter(g => !s.setupGuidelines.some(x => x.id === g.id)), ...s.setupGuidelines] }))
 }
 
-/* ---------- Onboarding ---------- */
+/* ---------- Start guide ---------- */
 
-const setOnboarding = fn => setSetup(b => ({ onboarding: { ...b.onboarding, ...fn(b.onboarding) } }))
+// onboarding: { step: 'work' | 'computer' | 'first-task' | 'done', workType, taskId?, draft? }. Leaving keeps the step and the unsent brief,
+// so the guide resumes where it was.
+const setOnboarding = changes => setSetup(b => ({ onboarding: { ...b.onboarding, ...changes } }))
 
-export function goStep(step) { setOnboarding(() => ({ step })) }
-
-// Reopen a skipped step from the summary. Finishing it returns to the summary.
-export function reopenStep(step) { setOnboarding(() => ({ step, finished: false })) }
-
-// Move on to the next step that is neither done nor skipped. With none left, the guide is finished.
-export function completeStep(step, { skipped = false, ...extra } = {}) {
-  setOnboarding(o => {
-    const done = skipped ? o.done.filter(s => s !== step) : [...new Set([...o.done, step])]
-    const skips = skipped ? [...new Set([...o.skipped, step])] : o.skipped.filter(s => s !== step)
-    const next = STEPS.slice(STEPS.indexOf(step) + 1).find(s => !done.includes(s) && !skips.includes(s))
-    return { ...extra, done, skipped: skips, step: next || step, finished: !next }
-  })
-}
-
-export function restartOnboarding() {
-  setOnboarding(() => ({ step: 'welcome', done: [], skipped: [], finished: false }))
-}
-
-// The first project joins the beta projects. Saving the step again after Back renames it instead of adding another.
-export function saveFirstProject(name, description) {
-  const s = getState()
-  const id = s.betaSetup.onboarding.project
-  if (s.betaProjects.some(p => p.id === id)) {
-    update(st => ({ betaProjects: st.betaProjects.map(p => p.id === id ? { ...p, name, description } : p) }))
-    completeStep('project', { project: id })
-  } else {
-    completeStep('project', { project: actions.createProject({ name, description }) })
-  }
-}
+export const goStep = step => setOnboarding({ step })
+export const chooseWork = workType => setOnboarding({ workType, step: 'computer' })
+export const skipFirstTask = () => setOnboarding({ step: 'done' })
+export const setWorkType = workType => setOnboarding({ workType })
+export const saveDraft = draft => setOnboarding({ draft })
 
 // The first line of the brief becomes the task title and the rest its request.
-// Legan starts right away on a connected computer. Otherwise the task waits for one.
-export function handOverFirstTask(text, project) {
-  const [title, ...rest] = text.split('\n')
-  const online = getState().betaSetup.computer.status === 'online'
-  const task = actions.createTask({ title: title.trim(), request: rest.join('\n').trim(), project: project || null, start: online })
-  completeStep('task', { task, skipped: false })
+// Legan starts at once on a connected computer. Otherwise the task waits for one.
+export function handOverFirstTask(text) {
+  const [title, ...rest] = text.trim().split('\n')
+  const start = getState().betaSetup.computer.status === 'online'
+  const taskId = actions.createTask({ title: title.trim(), request: rest.join('\n').trim(), start })
+  setOnboarding({ step: 'done', taskId, draft: '' })
+  return taskId
+}
+
+/* ---------- Get started ---------- */
+
+// The rest of a good start, after the guide. Each item ticks itself when the work exists, wherever it was done.
+export function useGetStarted() {
+  const computer = useStore(s => s.betaSetup.computer.status === 'online')
+  const task = useStore(s => s.tasks.length > 0)
+  const guided = useStore(s => s.betaSetup.onboarding.step === 'done')
+  const project = useStore(s => s.betaProjects.length > 0)
+  const document = useStore(s => (s.betaDocs?.length ?? 0) + (s.decks?.length ?? 0) + (s.betaProjectUploads?.length ?? 0) > 0)
+  const channel = useStore(s => s.channels?.email.status === 'connected' || s.channels?.telegram.status === 'connected')
+  return useMemo(() => {
+    const items = [
+      { id: 'computer', label: 'Connect your computer', text: 'Legan runs tasks with Claude Code or Codex on it', done: computer, to: '/beta/setup/computer' },
+      { id: 'task', label: 'Hand Legan a first task', text: 'Brief it like a colleague and watch each step', done: task, to: guided ? '/beta/tasks' : '/beta/start' },
+      { id: 'project', label: 'Create a project', text: 'Keep a client’s tasks, files and context together', done: project, to: '/beta/projects' },
+      { id: 'document', label: 'Add a document or deck', text: 'Upload a file or write one with Legan', done: document, to: '/beta/docs' },
+      { id: 'channel', label: 'Connect email or Telegram', text: 'Hand over tasks from your inbox or phone', done: channel, to: '/beta/channels' },
+    ]
+    return { items, done: items.filter(i => i.done).length, total: items.length, next: items.find(i => !i.done) }
+  }, [computer, task, guided, project, document, channel])
 }

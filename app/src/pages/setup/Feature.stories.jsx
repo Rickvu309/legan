@@ -34,10 +34,7 @@ const story = (path, { apply, arrive = true, ...opts } = {}) => {
   }
 }
 const setSetup = fn => update(s => ({ betaSetup: { ...s.betaSetup, ...fn(s.betaSetup) } }))
-const onboardAt = (step, done, extra = {}) => () => setSetup(b => ({
-  profile: { role: 'Senior associate', firmType: 'law' },
-  onboarding: { ...b.onboarding, step, done, skipped: [], finished: false, ...extra },
-}))
+const onboardAt = (step, workType = 'law') => () => setSetup(b => ({ onboarding: { ...b.onboarding, step, workType } }))
 const pairOnline = () => { startPairing(); completePairing() }
 
 /* ---------- Overview ---------- */
@@ -47,9 +44,9 @@ export const Page = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await c.findByRole('heading', { name: 'Setup', level: 1 })
-    await userEvent.click(c.getByRole('button', { name: /Type of firm/ }))
-    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /Investment firm/ }))
-    await expect(c.getByRole('button', { name: /Type of firm/ })).toHaveTextContent('Investment firm')
+    await userEvent.click(c.getByRole('button', { name: /Type of work/ }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /Investment/ }))
+    await expect(c.getByRole('button', { name: /Type of work/ })).toHaveTextContent('Investment')
   },
 }
 
@@ -58,20 +55,33 @@ export const Fresh = {
   name: 'Fresh workspace',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByText('Finish setting up Legan')
-    await expect(c.getByText(/0 of 6 steps done/)).toBeVisible()
+    await c.findByRole('heading', { name: 'Get started' })
+    await expect(c.getByText('0 of 5 done')).toBeVisible()
+    await expect(c.getByRole('link', { name: /Hand Legan a first task, to do/ })).toHaveAttribute('href', '#/beta/start')
     await expect(c.getByRole('link', { name: /Computer.*Not connected/ })).toBeVisible()
   },
 }
 
+export const GetStartedTicks = {
+  ...story(feature.to, { fresh: true, apply: () => { pairOnline(); actions.createProject({ name: 'Thẩm định pháp lý Dự án Sunrise' }) } }),
+  name: 'Get started ticks itself',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByText('2 of 5 done')
+    await expect(c.getByRole('link', { name: /Connect your computer, done/ })).toBeVisible()
+    await expect(c.getByRole('link', { name: /Create a project, done/ })).toBeVisible()
+    await expect(c.getByRole('link', { name: /Hand Legan a first task, to do/ })).toHaveTextContent('Next')
+  },
+}
+
 export const ResumeGuide = {
-  ...story(feature.to, { fresh: true, apply: onboardAt('project', ['welcome', 'profile', 'computer', 'channels']) }),
+  ...story(feature.to, { fresh: true, apply: onboardAt('first-task') }),
   name: 'Resume the start guide',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByText(/4 of 6 steps done\. Next: First project/)
-    await userEvent.click(c.getByRole('button', { name: 'Resume' }))
-    await c.findByRole('heading', { name: 'Create your first project' })
+    await expect(await c.findByRole('link', { name: /Start guide/ })).toHaveTextContent('Step 3 of 3')
+    await userEvent.click(c.getByRole('link', { name: /Hand Legan a first task/ }))
+    await c.findByRole('heading', { name: 'What should Legan do first?' })
   },
 }
 
@@ -237,7 +247,10 @@ export const Accounts = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByRole('link', { name: 'Manage Email' })).toHaveAttribute('href', '#/beta/channels')
-    await expect(c.getByRole('link', { name: 'Set up Telegram' })).toHaveAttribute('href', '#/beta/channels')
+    // Setup shows the channels the Channels page connected.
+    await expect(c.getByRole('link', { name: 'Manage Telegram' })).toHaveAttribute('href', '#/beta/channels')
+    await expect(c.getByText('Chatting as @quanvu')).toBeVisible()
+    await expect(c.getByText('quan@in.legan.app')).toBeVisible()
     await expect(c.getAllByText('Coming later')).toHaveLength(2)
   },
 }
@@ -381,83 +394,47 @@ export const GuidelinesFresh = {
 
 /* ---------- Start guide ---------- */
 
-export const StartWelcome = {
+export const StartWork = {
   ...story('/beta/start', { fresh: true }),
-  name: 'Start guide, welcome',
+  name: 'Start guide, kind of work',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByRole('heading', { name: 'Welcome to Legan, Linh' })
-  },
-}
-
-export const StartProfile = {
-  ...story('/beta/start', { fresh: true, apply: onboardAt('profile', ['welcome'], {}) }),
-  name: 'Start guide, about you',
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('radio', { name: /Consulting firm/ }))
-    await expect(c.getByRole('radio', { name: /Consulting firm/ })).toBeChecked()
+    await c.findByRole('heading', { name: 'What kind of work do you do?' })
+    await expect(c.getByRole('list', { name: 'Step 1 of 3' })).toBeVisible()
+    await expect(c.queryByRole('button', { name: 'Back' })).toBeNull()
   },
 }
 
 export const StartComputer = {
-  ...story('/beta/start', { fresh: true, arrive: false, apply: onboardAt('computer', ['welcome', 'profile']) }),
+  ...story('/beta/start', { fresh: true, arrive: false, apply: onboardAt('computer') }),
   name: 'Start guide, connect your computer',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByText(/npx legan-worker connect/)
-    await expect(c.getByRole('button', { name: 'Continue' })).toBeDisabled()
+    await c.findByText(/npx legan-worker connect [A-Z0-9]{4}-\d{4}/)
+    await waitFor(() => expect(c.getByText('Waiting for your computer')).toBeVisible())
   },
 }
 
-export const StartComputerConnected = {
-  ...story('/beta/start', { fresh: true, apply: () => { onboardAt('computer', ['welcome', 'profile'])(); pairOnline() } }),
-  name: 'Start guide, computer connected',
+export const StartComputerReady = {
+  ...story('/beta/start', { fresh: true, apply: () => { onboardAt('computer')(); demoState('codex_sandbox') } }),
+  name: 'Start guide, computer ready',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByText('Quân’s MacBook Pro is connected')
+    await c.findByRole('heading', { name: 'Your computer is ready' })
+    await waitFor(() => expect(c.getByText('Claude Code 2.1.4 ready')).toBeVisible())
+    await expect(c.getByText(/Codex can’t write files on this computer/)).toBeVisible()
+    await expect(c.getByRole('link', { name: 'Fix it in Setup' })).toHaveAttribute('href', '#/beta/setup/computer')
   },
 }
 
-export const StartChannels = {
-  ...story('/beta/start', { fresh: true, apply: onboardAt('channels', ['welcome', 'profile', 'computer']) }),
-  name: 'Start guide, channels',
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    await expect(await c.findByRole('link', { name: 'Set up Telegram' })).toHaveAttribute('href', '#/beta/channels')
-  },
-}
-
-export const StartProject = {
-  ...story('/beta/start', { fresh: true, apply: onboardAt('project', ['welcome', 'profile', 'computer', 'channels']) }),
-  name: 'Start guide, first project',
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Create project' }))
-    await expect(c.getByRole('textbox', { name: 'Project name' })).toHaveAccessibleDescription('Name your project.')
-  },
-}
-
-export const StartTask = {
-  ...story('/beta/start', { fresh: true, apply: () => {
-    const project = actions.createProject({ name: 'Thẩm định pháp lý Dự án Sunrise' })
-    onboardAt('task', ['welcome', 'profile', 'computer', 'channels', 'project'], { project })()
-    pairOnline()
-  } }),
+export const StartFirstTask = {
+  ...story('/beta/start', { fresh: true, apply: () => { onboardAt('first-task', 'consulting')(); pairOnline() } }),
   name: 'Start guide, first task',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByText('Quân’s MacBook Pro, Claude Code')
-    await waitFor(() => expect(c.getByText('Thẩm định pháp lý Dự án Sunrise')).toBeVisible())
-  },
-}
-
-export const StartDone = {
-  ...story('/beta/start'),
-  name: 'Start guide, done',
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    await c.findByRole('heading', { name: 'You’re all set' })
+    await c.findByRole('heading', { name: 'What should Legan do first?' })
+    await waitFor(() => expect(c.getByText(/starts right away on Quân’s MacBook Pro with Claude Code/)).toBeVisible())
+    await expect(c.getAllByRole('button', { name: /lưu vào/ })).toHaveLength(3)
   },
 }
 
@@ -466,50 +443,46 @@ export const CompleteOnboarding = {
   name: 'Complete the start guide',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Get started' }))
+    // 1. One tap on the kind of work moves on.
+    await userEvent.click(await c.findByRole('button', { name: /^Law/ }))
 
-    await c.findByRole('heading', { name: 'About you' })
-    await userEvent.click(c.getByRole('button', { name: 'Continue' }))
-    await waitFor(() => expect(c.getByText('Choose the type of firm.')).toBeVisible())
-    await userEvent.type(c.getByRole('textbox', { name: 'Your role' }), 'Senior associate')
-    await userEvent.click(c.getByRole('radio', { name: /Law firm/ }))
-    await userEvent.click(c.getByRole('button', { name: 'Continue' }))
-
-    await c.findByRole('heading', { name: 'Connect your computer' })
-    await userEvent.click(c.getByRole('button', { name: 'Back' }))
-    await expect(await c.findByRole('textbox', { name: 'Your role' })).toHaveValue('Senior associate')
-    await userEvent.click(c.getByRole('button', { name: 'Continue' }))
+    // 2. The computer connects while the guide waits, and the guide moves on by itself.
     await c.findByText(/npx legan-worker connect/)
-    await userEvent.click(c.getByRole('button', { name: 'Simulate connection' }))
-    await c.findByText('Quân’s MacBook Pro is connected')
-    await userEvent.click(c.getByRole('button', { name: 'Continue' }))
+    await userEvent.keyboard('{Escape}')
+    await c.findByRole('heading', { name: 'What kind of work do you do?' })
+    await expect(c.getByRole('button', { name: 'Law, chosen' })).toHaveFocus()
+    await userEvent.click(c.getByRole('button', { name: /^Law/ }))
+    await userEvent.click(await c.findByRole('button', { name: 'Simulate connection' }))
+    await c.findByRole('heading', { name: 'What should Legan do first?' }, { timeout: 3000 })
 
-    await c.findByRole('heading', { name: 'Reach Legan from anywhere' })
-    await userEvent.click(c.getByRole('button', { name: 'Skip for now' }))
+    // 3. Enter on an empty brief asks for one. An example fills it, and Enter hands it over.
+    const brief = c.getByRole('textbox', { name: 'What should Legan do first?' })
+    await userEvent.click(brief)
+    await userEvent.keyboard('{Enter}')
+    await expect(brief).toHaveAccessibleDescription('Describe the task, or pick an example.')
+    await userEvent.click(c.getByRole('button', { name: /Soạn mẫu thỏa thuận bảo mật/ }))
+    await expect(brief).toHaveValue('Soạn mẫu thỏa thuận bảo mật song ngữ Việt Anh, lưu vào nda.md')
+    await waitFor(() => expect(brief).toHaveFocus())
+    await userEvent.keyboard('{Enter}')
 
-    await c.findByRole('heading', { name: 'Create your first project' })
-    await userEvent.click(c.getByRole('button', { name: 'Thẩm định pháp lý Dự án Sunrise' }))
-    await userEvent.click(c.getByRole('button', { name: 'Create project' }))
+    // The guide ends on the real task, already running, with Get started first in the sidebar.
+    await c.findByRole('heading', { name: 'Soạn mẫu thỏa thuận bảo mật song ngữ Việt Anh, lưu vào nda.md' })
+    await waitFor(() => expect(getState().betaSetup.onboarding).toMatchObject({ step: 'done', workType: 'law' }))
+    const id = getState().betaSetup.onboarding.taskId
+    await waitFor(() => expect(getState().tasks.find(t => t.id === id).runs).toHaveLength(1))
+    await expect(c.getByRole('link', { name: 'Get started, 2 of 5 done' })).toBeVisible()
+  },
+}
 
-    await c.findByRole('heading', { name: 'Hand over your first task' })
-    await waitFor(() => expect(c.getByText('Thẩm định pháp lý Dự án Sunrise')).toBeVisible())
-    await userEvent.type(c.getByRole('textbox', { name: 'What should Legan do?' }), 'Rà soát hợp đồng thuê văn phòng')
-    await userEvent.click(c.getByRole('button', { name: 'Hand over to Legan' }))
-
-    await c.findByRole('heading', { name: 'You’re all set' })
-    await waitFor(() => expect(c.getByText('Legan is working on your first task. You’ll see progress in Tasks.')).toBeVisible())
-    await userEvent.click(c.getByRole('button', { name: 'Set up Channels' }))
-    await c.findByRole('heading', { name: 'Reach Legan from anywhere' })
-    await userEvent.click(c.getByRole('button', { name: 'Continue' }))
-    await c.findByRole('heading', { name: 'You’re all set' })
-    await userEvent.click(c.getByRole('button', { name: 'Review setup' }))
-    await c.findByRole('link', { name: /Online.*Claude Code 2\.1\.4/ })
-    await expect(c.queryByText('Finish setting up Legan')).toBeNull()
-
-    // The guide made a real project and task. Its last step opens the task, filed in that project.
+export const FinishLater = {
+  ...story('/beta/start', { fresh: true, apply: onboardAt('first-task') }),
+  name: 'Finish the start guide later',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'What should Legan do first?' }), 'Rà soát hợp đồng')
+    await userEvent.click(c.getByRole('link', { name: 'Finish later' }))
+    await c.findByRole('link', { name: /Get started, 0 of 5 done/ })
     navigate('/beta/start')
-    await userEvent.click(await c.findByRole('button', { name: 'Open task' }))
-    await c.findByRole('heading', { name: 'Rà soát hợp đồng thuê văn phòng' })
-    await expect(c.getByRole('button', { name: 'Project: Thẩm định pháp lý Dự án Sunrise' })).toBeVisible()
+    await expect(await c.findByRole('textbox', { name: 'What should Legan do first?' })).toHaveValue('Rà soát hợp đồng')
   },
 }

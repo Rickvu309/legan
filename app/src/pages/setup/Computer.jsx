@@ -9,7 +9,7 @@ import {
   completePairing, disconnectComputer, setDefaultAgent, setModel, checkAgent, setComputer, demoState, demoStateOf, seenLabel,
   computerOf,
 } from './model.js'
-import { recheckLocal } from './live.js'
+import { recheckLocal, useEngineKind } from './live.js'
 
 // A task run's state, as the computer reports it.
 export const RUN_STATUS = {
@@ -286,6 +286,26 @@ export function confirmDisconnect(c) {
   })
 }
 
+// The worker on this computer: Legan found it by itself, so there is nothing to pair or disconnect.
+function LocalConnection({ c }) {
+  const [busy, setBusy] = useState(false)
+  const check = async () => {
+    setBusy(true)
+    await recheckLocal()
+    setBusy(false)
+    toast('Checked Claude Code and Codex again')
+  }
+  return (
+    <SettingsSection className="s-section" title="Connection">
+      <SettingsCard flush>
+        <SettingsRow label="Legan worker on this computer" description={`Found when you opened Legan${c.connectedAt ? ', ' + c.connectedAt : ''}. Stop the worker to disconnect.`}>
+          <Button loading={busy} onClick={check}>Check again</Button>
+        </SettingsRow>
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
 function Connection({ c }) {
   return (
     <SettingsSection className="s-section" title="Connection">
@@ -324,14 +344,29 @@ export function DemoControls({ c, states = true }) {
   )
 }
 
+function Checking() {
+  return (
+    <SettingsSection className="s-section" title="Connect a computer">
+      <SettingsCard flush>
+        <div className="bs-pair"><div className="bs-wait" role="status"><Spinner size="sm" label="Looking" />
+          <div className="main"><div className="t">Looking for Legan on this computer</div></div></div></div>
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
 export function Computer() {
   const c = useStore(s => s.betaSetup.computer)
+  const kind = useEngineKind()
   usePairingArrival(c)
   const connected = !!c.name && c.status !== 'not_connected'
+  // Until the app knows whether a worker runs here, offering a pairing code could pair a made-up computer.
+  const checking = kind === 'checking' && c.status === 'not_connected'
   return (
     <Page title={connected ? undefined : 'Computer'} sub={connected ? undefined : 'Legan runs your tasks with Claude Code or Codex on your own computer.'}>
       {connected && <Header c={c} />}
-      {c.status === 'not_connected' && <NotConnected />}
+      {checking && <Checking />}
+      {c.status === 'not_connected' && !checking && <NotConnected />}
       {c.status === 'pairing' && (
         <SettingsSection className="s-section" title={connected ? 'Pair again' : 'Pair this computer'}>
           <SettingsCard flush><PairingCard c={c} /></SettingsCard>
@@ -341,8 +376,9 @@ export function Computer() {
       <AgentSection c={c} />
       <Permissions c={c} />
       {connected && <Runs />}
-      {connected && c.status !== 'pairing' && <Connection c={c} />}
-      <DemoControls c={c} />
+      {connected && c.local && <LocalConnection c={c} />}
+      {connected && !c.local && c.status !== 'pairing' && <Connection c={c} />}
+      {!c.local && <DemoControls c={c} />}
     </Page>
   )
 }

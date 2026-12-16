@@ -1,7 +1,8 @@
-// Personal setup: the computer that runs tasks, connected accounts, templates and writing guidelines.
-// The demo workspace has finished onboarding. A fresh account starts it from the first step.
+// Personal setup: the computer that runs tasks, how you sign in, templates and writing guidelines.
+// The demo workspace has finished the start guide. A fresh account starts it from the first step.
 
-export const STEPS = ['welcome', 'profile', 'computer', 'channels', 'project', 'task']
+// The start guide: the kind of work, the computer, then a first real task. 'done' once the task is handed over.
+export const STEPS = ['work', 'computer', 'first-task']
 
 export const demoComputer = () => ({
   status: 'online',
@@ -134,15 +135,11 @@ const typeGuidelines = () => [
 export function data() {
   return {
     betaSetup: {
-      profile: { role: 'Partner', firmType: 'law' },
+      profile: { role: 'Partner' },
       computer: demoComputer(),
-      accounts: {
-        signIn: { provider: 'Google', email: 'quan@minhcorp.vn' },
-        email: { status: 'connected', address: 'quan@minhcorp.vn', inbox: 'quan@tasks.legan.app' },
-        telegram: { status: 'not_connected', handle: null },
-      },
-      // project is a betaProjects id and task a state.tasks id, once the guide made them.
-      onboarding: { step: 'task', done: [...STEPS], skipped: [], finished: true, project: 'abc-acquisition', task: 'T-12' },
+      accounts: { signIn: { provider: 'Google', email: 'quan@minhcorp.vn' } },
+      // workType picks examples and templates. taskId is the state.tasks id of the task the guide handed over.
+      onboarding: { step: 'done', workType: 'law', taskId: 'T-12' },
     },
     setupTemplates: { items: [...uploaded(), ...builtIn()], defaults: demoDefaults },
     setupGuidelines: [...suggestedGuidelines(), ...typeGuidelines()],
@@ -153,16 +150,14 @@ export function fresh(state, info) {
   const email = info?.email || state.people?.[0]?.email || ''
   return {
     betaSetup: {
-      profile: { role: '', firmType: null },
+      profile: { role: '' },
       computer: emptyComputer(),
-      accounts: {
-        signIn: { provider: 'Email', email },
-        email: { status: 'not_connected', address: email, inbox: null },
-        telegram: { status: 'not_connected', handle: null },
-      },
-      onboarding: { step: 'welcome', done: [], skipped: [], finished: false, project: '', task: '' },
+      accounts: { signIn: { provider: 'Email', email } },
+      onboarding: { step: 'work', workType: null },
     },
     setupTemplates: { items: builtIn(), defaults: { ...freshDefaults } },
     setupGuidelines: [],
+    // A new workspace opens on the Legan beta: the Home sidebar shows this section first.
+    sidebarLead: 'Legan beta',
   }
 }

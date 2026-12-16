@@ -3,10 +3,12 @@ import '../settings/icons.js'
 import '../settings/settings.css'
 import './icons.js'
 import './setup.css'
-import { Sidebar, Frame, Panel, Icon, EmptyState, Button, useHotkey } from '../../design-system'
+import { Sidebar, Frame, Panel, Icon, EmptyState, Button, Text, useHotkey } from '../../design-system'
 import { navigate } from '../../lib/router.js'
+import { actions } from '../../shell/actions.js'
+import feature from './feature.json'
 import { useStore } from '../../lib/store.js'
-import { STEPS, computerStatus } from './model.js'
+import { STEPS, computerStatus, useGetStarted } from './model.js'
 import { Overview } from './Overview.jsx'
 import { Computer } from './Computer.jsx'
 import { Accounts } from './Accounts.jsx'
@@ -26,6 +28,18 @@ trackApp()
 addEventListener('hashchange', trackApp)
 export const backToApp = () => navigate(lastApp || '/beta/tasks')
 
+// First in the beta's sidebar section until every Get started item is done. Opens the checklist in Setup.
+function GetStartedNav() {
+  const { done, total } = useGetStarted()
+  if (done === total) return null
+  return (
+    <a href="#/beta/setup" className="nav-item" aria-label={`Get started, ${done} of ${total} done`}>
+      <Icon name="sparkle" /><Text tone="inherit" truncate>Get started</Text><span className="count">{done}/{total}</span>
+    </a>
+  )
+}
+actions.sectionTop[feature.section] = GetStartedNav
+
 const NAV = [
   { id: 'overview', label: 'Overview', icon: 'sOverview', to: '/beta/setup' },
   { id: 'computer', label: 'Computer', icon: 'bsComputer', to: '/beta/setup/computer' },
@@ -38,7 +52,7 @@ function SetupSidebar({ section }) {
   const onboarding = useStore(s => s.betaSetup.onboarding)
   const status = useStore(s => computerStatus(s.betaSetup.computer))
   const cur = section || 'overview'
-  const count = onboarding.done.length + onboarding.skipped.length
+  const at = STEPS.indexOf(onboarding.step)
   return (
     <Sidebar id="setup" className="s-side" label="Setup">
       <a href="#/beta/tasks" className="s-back" onClick={e => { e.preventDefault(); backToApp() }}><Icon name="back" />Back to app</a>
@@ -53,7 +67,7 @@ function SetupSidebar({ section }) {
         <div className="s-group">Get started</div>
         <a href="#/beta/start" className="s-item">
           <span className="s-ico"><Icon name="sparkle" /></span>Start guide
-          <span className="hint">{onboarding.finished ? 'Done' : `${count} of ${STEPS.length}`}</span>
+          <span className="hint">{at < 0 ? 'Done' : `Step ${at + 1} of ${STEPS.length}`}</span>
         </a>
         <a href="#/settings" className="s-item">
           <span className="s-ico"><Icon name="railSettings" /></span>Workspace settings
