@@ -26,13 +26,15 @@ export const IssueRow = forwardRef(function IssueRow({
       </button>
     )
   }
-  const leading = <>
+  // One box for the leading cells, so a sub-issue's indent is a margin inside the row and every depth
+  // answers the row's container queries at the same list width.
+  const leading = <span className="issue-lead">
     {priority !== undefined && property('priority', 'Priority', priorityLabel(priority), 'list-cell list-priority halo sq',
       <PriorityIcon priority={priority} />)}
     {showId && <Text variant="id" tone="muted" className="id issue-key">{id}</Text>}
     {status !== undefined && property('status', 'Status', statusLabel(status), 'list-cell list-status halo',
       <StatusIcon status={status} />)}
-  </>
+  </span>
   const trailing = (
     <Inline as="span" gap={1} className="issue-meta">
       {progress && <ProgressRing {...progress} pill />}

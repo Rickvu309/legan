@@ -87,6 +87,31 @@ export const SharedIdColumn = {
     await expect(new Set(statuses).size).toBe(1)
   },
 }
+// A narrow list, as beside the sidebar and an inspector: the title truncates first, then the chips,
+// and nothing is pushed past the row. A sub-issue keeps its priority icon at the same list width.
+export const Narrow = {
+  decorators: [Story => <div style={{ width: 660 }}><Story /></div>],
+  render: () => {
+    const labels = [{ name: 'Email', color: 'var(--email)' }, { name: 'Launch', color: 'var(--pending)' }, { name: 'Review', color: 'var(--review)' }]
+    return (
+      <div role="list" aria-label="Issues" style={IssueRow.keyColumn(['MKT-1', 'MKT-92'])}>
+        <IssueRow role="listitem" id="MKT-1" title="Draft the Q1 launch email for every audience" priority="high" status="in-review"
+          progress={{ done: 1, total: 3 }} labels={labels} assignee="mv" due="Jan 15" onProperty={fn()} />
+        <IssueRow role="listitem" depth={1} last id="MKT-92" title="Confirm the 248 recipients" priority="medium" status="todo"
+          labels={labels.slice(0, 1)} assignee="mv" due="Jan 14" onProperty={fn()} />
+      </div>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    for (const item of within(canvasElement).getAllByRole('listitem')) {
+      const row = within(item)
+      await expect(row.getByRole('button', { name: /^Labels/ })).toBeVisible()
+      await expect(row.getByRole('button', { name: /^Priority/ })).toBeVisible()
+      await expect(row.getByRole('button', { name: /^Due date/ }).getBoundingClientRect().right).toBeLessThanOrEqual(item.getBoundingClientRect().right)
+    }
+  },
+}
 export const SubIssue = { args: { depth: 1, last: true, id: 'MKT-92', title: 'Confirm the recipients', status: 'todo', progress: null, draft: false } }
 export const ReadOnly = {
   render: args => <IssueRow {...args} onSelect={undefined} onProperty={undefined} onOpen={undefined}

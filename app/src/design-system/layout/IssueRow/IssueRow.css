@@ -15,6 +15,9 @@
 /* Linear's ID column is the widest ID in the list plus 3px. A list names its longest IDs in --issue-key-sizer
    (IssueRow.keyColumn); this hidden, zero-height copy under the ID gives every row that width. */
 .issue-row .issue-key::after { content: var(--issue-key-sizer, none); display: block; height: 0; padding-right: 3px; overflow: hidden; visibility: hidden; white-space: pre; }
+.issue-lead { display: flex; align-items: center; flex: none; min-width: 0; }
+.issue-row.row-child { padding-left: var(--space-9); }
+.issue-row.row-child > .issue-lead { margin-inline-start: calc(var(--row-depth) * var(--row-indent)); }
 .issue-meta { margin-left: var(--space-3); flex: none; }
 .issue-tags { display: flex; align-items: center; gap: var(--space-1); border-radius: var(--r-pill); }
 button.issue-tags:hover .chip { background: var(--hover-control); color: var(--heading); }
@@ -24,12 +27,18 @@ button.issue-owner:hover { box-shadow: 0 0 0 3px var(--hover-control); }
 .issue-due { width: var(--space-10); margin-left: var(--space-6); justify-content: flex-end; height: var(--space-5); }
 button.issue-due:hover .date { color: var(--heading); }
 
-/* Keep the title and selection available as the list loses width to a sidebar or inspector. */
+/* Keep the title and selection available as the list loses width to a sidebar or inspector.
+   Like Linear, a narrow row first truncates the title, then the label and project chips too (the title gives up
+   three times as fast); avatars, dates and progress keep their size. Chips are hidden only below 560px. */
 @container issue-row (max-width: 780px) {
-  .issue-meta .issue-tags, .issue-meta > .chip { display: none; }
+  .issue-row > .title { flex: 1 3 auto; }
+  .issue-meta { flex: 0 1 auto; min-width: 0; }
+  .issue-meta > :not(.issue-tags) { flex: none; }
+  .issue-tags { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+  .issue-tags > .chip { flex: 0 1 auto; min-width: var(--space-12); overflow: hidden; }
 }
 @container issue-row (max-width: 560px) {
-  .issue-meta .pring, .issue-meta .issue-due { display: none; }
+  .issue-meta .issue-tags, .issue-meta > .chip, .issue-meta .pring, .issue-meta .issue-due { display: none; }
   .issue-meta { margin-left: var(--space-1); }
 }
 @container issue-row (max-width: 380px) {
