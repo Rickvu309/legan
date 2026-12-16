@@ -1,4 +1,5 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getState } from '../../lib/store.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 
 export default {
@@ -35,5 +36,22 @@ export const NewIssueExpanded = {
     const dialog = await compose(canvasElement)
     await userEvent.click(dialog.getByRole('button', { name: 'Expand' }))
     await expect(dialog.getByRole('button', { name: 'Collapse' })).toBeVisible()
+  },
+}
+
+// The Create menu has one option, like Linear's: create the issue and start Legan on it.
+export const NewIssueCreateAndBuild = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, create and build',
+  play: async ({ canvasElement }) => {
+    const dialog = await compose(canvasElement)
+    await userEvent.keyboard('Draft the launch FAQ')
+    await userEvent.click(dialog.getByRole('button', { name: 'More create options' }))
+    const build = await screen.findByRole('menuitem', { name: /Create issue & build/ })
+    await expect(screen.getAllByRole('menuitem')).toHaveLength(1)
+    await userEvent.click(build)
+    const created = await screen.findByText(/^[A-Z]+-\d+ created$/)
+    const id = created.textContent.split(' ')[0]
+    await waitFor(() => expect(getState().issues.find(i => i.id === id)?.delegate).toBe('legan'))
   },
 }

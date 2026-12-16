@@ -48,7 +48,6 @@ function NewIssue({ opts, close }) {
   })
   const [text, setText] = useState('')
   const [pop, setPop] = useState(null)
-  const [more, setMore] = useState(false)
   const [wide, setWide] = useState(false)
   const [files, setFiles] = useState([])
   const [sources, setSources] = useState([])
@@ -72,7 +71,8 @@ function NewIssue({ opts, close }) {
     return () => clearTimeout(t)
   }, [mode])
 
-  const create = openAfter => {
+  // Create issue & build also starts Legan on the new issue, as Build does on the issue page.
+  const create = build => {
     if (!d.title.trim()) { setError(true); title.current?.focus(); return }
     const id = nextIssueId(d.team)
     const f = dueFields(d.due)
@@ -85,15 +85,9 @@ function NewIssue({ opts, close }) {
     files.forEach(n => feed.push({ id: uid('act'), kind: 'event', who: meId, text: `attached ${n}`, time: clock() }))
     update(s => ({ activity: { ...s.activity, [id]: feed } }))
     // Delegating starts Legan's session on the new issue, which joins its activity.
-    if (d.delegate && canDraft && !['done', 'canceled'].includes(d.status)) actions.startWork?.({ issue: id })
+    if ((build || d.delegate) && canDraft && !['done', 'canceled'].includes(d.status)) actions.startWork?.({ issue: id })
     toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
-    if (more && !openAfter) {
-      setD(o => ({ ...o, title: '', description: '' })); setFiles([]); setError(false)
-      setTimeout(() => title.current?.focus(), 0)
-    } else {
-      close()
-      if (openAfter) navigate('/issue/' + id)
-    }
+    close()
   }
 
   const send = () => {
@@ -113,6 +107,7 @@ function NewIssue({ opts, close }) {
   const submit = () => (mode === 'issue' ? create(false) : send())
   const onKey = e => {
     if (e.key === 'Enter' && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey) && !e.defaultPrevented) { e.preventDefault(); submit() }
+    else if (mode === 'issue' && canDraft && chord(e, 'ctrl shift', 'KeyB')) { e.preventDefault(); create(true) }
   }
 
   const addMenu = e => open('add', e)
@@ -192,10 +187,9 @@ function NewIssue({ opts, close }) {
                 <button className="ni-chip dots" aria-label="More properties" onClick={e => open('more', e)}><Icon name="isNwMore" /></button>
                 <div className="ni-submit">
                   <button className="ni-ico" aria-label="Attach file" onClick={() => file.current?.click()}><Icon name="isCAttach" /></button>
-                  <SplitButton variant="primary" size="sm" className="ni-split" onClick={() => create(false)} menuLabel="More create options"
+                  <SplitButton variant="primary" size="sm" className="ni-split" onClick={() => create(false)} menuLabel="More create options" menuWidth={236}
                     menuItems={[
-                      { id: 'open', label: 'Create & open', icon: 'arrowRight', onSelect: () => create(true) },
-                      { id: 'more', label: 'Create more', icon: 'plus', checked: more, keepOpen: true, onSelect: () => setMore(v => !v) },
+                      { id: 'build', label: 'Create issue & build', icon: 'isCode', shortcut: '⌃ ⇧ B', disabled: !canDraft, onSelect: () => create(true) },
                     ]}>Create issue</SplitButton>
                 </div>
               </div>
@@ -245,12 +239,10 @@ function NewIssue({ opts, close }) {
       {pop?.kind === 'more' && (
         <Menu anchor={pop.el} onClose={shut} width={200} items={[
           { id: 'due', label: 'Due date', icon: 'calendar', onSelect: () => { const el = pop.el; setTimeout(() => setPop({ kind: 'due', el }), 0) } },
-          { id: 'more', label: 'Create more', icon: 'plus', checked: more, keepOpen: true, onSelect: () => setMore(v => !v) },
         ]} />
       )}
       {pop?.kind === 'head' && (
         <Menu anchor={pop.el} onClose={shut} width={200} items={[
-          { id: 'more', label: 'Create more', icon: 'plus', checked: more, keepOpen: true, onSelect: () => setMore(v => !v) },
           { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false })); setText(''); setFiles([]); setSources([]); setConnection(null); setProject(null); setError(false) } },
         ]} />
       )}
@@ -285,6 +277,12 @@ function FileChip({ c }) {
       <button aria-label={'Remove ' + c.label} onClick={c.rm}><Icon name="close" /></button>
     </span>
   )
+}
+
+// A key pressed with exactly these modifiers: chord(e, 'ctrl shift', 'KeyB') is ⌃ ⇧ B.
+function chord(e, mods, code) {
+  const has = m => mods.split(' ').includes(m)
+  return e.code === code && e.ctrlKey === has('ctrl') && e.shiftKey === has('shift') && e.altKey === has('alt') && e.metaKey === has('meta')
 }
 
 const statusName = id => STATUSES.find(s => s.id === id)?.label ?? id
