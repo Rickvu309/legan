@@ -45,6 +45,7 @@ export default {
     keys: { description: 'Shortcut shown in the tooltip, space separated (for example "G I").' },
     kind: { control: 'inline-radio', options: ['ghost', 'secondary', 'tinted'], description: 'Ghost for an unfilled control, secondary on a toolbar, tinted for navigation.' },
     size: { control: 'inline-radio', options: ['sm', 'md', 'lg'], description: '24, 28 (default) or 32px.' },
+    tone: { control: false, description: 'inherit rests in the color of the part that holds it, such as a tinted group head; hover and open still read as heading.' },
     pressed: { control: 'boolean', description: 'Toggle state (aria-pressed).' },
     onClick: { description: 'Called on click.' },
     className: { table: { disable: true } }, children: { table: { disable: true } },

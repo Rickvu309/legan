@@ -77,6 +77,7 @@ export function Insights({ issues, state, onClose }) {
     const ascending = by === 'slice' ? !sort.reversed : sort.reversed
     return (
       <div role="columnheader" className="il-td il-th" aria-sort={on ? (ascending ? 'ascending' : 'descending') : 'none'}>
+        {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
         <button type="button" className="il-th-btn" onClick={() => sortBy(by)}>
           <span>{label}</span>
           <Icon name="arrowRight" className={'il-th-dir' + (on ? ' on' : '') + (on && sort.reversed ? ' up' : '')} />

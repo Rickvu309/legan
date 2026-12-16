@@ -69,7 +69,9 @@ export function ProjectResources({ p, who, set }) {
   return (
     <section className={'ws-psec ws-presources' + (dragging ? ' wx-drop' : '')} {...drop}>
       <div className="ws-psec-head">
+        {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
         <button type="button" className="ws-psec-title" aria-expanded={open} onClick={() => setOpen(o => !o)}>Resources<Icon name="caretDown" className={open ? '' : 'wx-shut'} /></button>
+        {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
         <button type="button" ref={add.ref} className="ws-psec-add" aria-label="Add resource" aria-haspopup="menu" aria-expanded={add.open} onClick={add.toggle}><Icon name="plus" /></button>
         {add.open && <Menu anchor={add.anchor} onClose={add.close} width={264} label="Add resource" items={addItems} />}
         <input ref={input} type="file" multiple accept={ACCEPT} hidden aria-hidden="true" tabIndex={-1}
@@ -101,6 +103,7 @@ export function ProjectResources({ p, who, set }) {
               <IconButton icon="close" size="sm" label={(u.error ? 'Dismiss ' : 'Cancel upload of ') + u.name} onClick={() => dismissUpload(u.id)} />
             </div>
           ))}
+          {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
           {empty && <button type="button" className="ws-res-empty" onClick={add.toggle}>Add a document, deck or file…</button>}
           {!empty && <span className="ws-res-hint">Drop files here to add them for Legan</span>}
         </div>

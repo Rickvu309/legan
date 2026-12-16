@@ -8,7 +8,7 @@ import { useInstant } from '../modality.js'
 import './CommandMenu.css'
 
 export function CommandShortcut({ keys }) {
-  return <Keys keys={keys} className="cmdm-keys" />
+  return <span className="cmdm-keys"><Keys keys={keys} /></span>
 }
 
 const matches = (it, t) => [it.label, it.group, ...(it.keywords || [])].some(s => s && String(s).toLowerCase().includes(t))

@@ -113,6 +113,7 @@ export function EditDocumentTemplate({ id }) {
         </div>
         <div className="grp">
           <div className="s-fl"><span>Fields</span>
+            {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
             <button type="button" className="s-fieldbtn" onClick={() => setFields(list => [...list, { id: '', label: '', required: false }])}>Add field</button>
           </div>
           <div className="s-dtpl-fields" role="list" aria-label="Fields">

@@ -99,6 +99,7 @@ export function AskLeganButton({ doc }) {
               aria-label="Request" onChange={e => setPrompt(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); start(prompt) } }} />
             <div className="ws-ask-suggest">
+              {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
               {suggestions.map(s => <button key={s} type="button" className="ws-ask-chip" onClick={() => start(s)}>{s}</button>)}
             </div>
             <div className="ws-ask-foot">

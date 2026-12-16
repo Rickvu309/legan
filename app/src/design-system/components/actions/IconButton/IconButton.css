@@ -1,4 +1,5 @@
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: var(--control-md); height: var(--control-md); border-radius: var(--r-pill); color: var(--muted); flex: none; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out), transform var(--duration-medium) var(--ease-out); }
+.icon-btn.inherit { color: inherit; }
 .icon-btn:disabled { opacity: .45; pointer-events: none; cursor: default; }
 .icon-btn:hover { color: var(--heading); background: var(--hover-control); transition-duration: var(--speed-highlight-in), var(--speed-highlight-in), var(--duration-medium); }
 /* secondary and tinted wear the Button ring: an outer .5px hairline, and secondary lifts like Linear's toolbar buttons */

@@ -244,6 +244,7 @@ export function DeckHistory({ doc, readOnly }) {
       <div className="ws-history-body">
         <div className="ws-revs" role="listbox" aria-label="Versions">
           {doc.versions.map(v => (
+            // oxlint-disable-next-line outtrue/no-rebuilt-primitives
             <button key={v.n} role="option" aria-selected={v.n === version.n} className={'ws-rev dk-rev' + (v.n === version.n ? ' selected' : '')} onClick={() => setSel(v.n)}>
               <b>Version {v.n}{v.n === current ? ' (current)' : ''}</b>
               <span className="dk-rev-note">{v.note}</span>

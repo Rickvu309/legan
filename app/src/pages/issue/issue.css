@@ -10,11 +10,9 @@
 .ni-legan { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 7px; border-radius: 9999px; font-size: 12px; font-weight: 500; color: var(--heading); }
 .ni-legan:hover { background: var(--hover-control); }
 .ni-legan[aria-pressed=false] { color: var(--caption); }
-.ni-ico { width: 24px; height: 24px; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex: none; }
-.ni-ico:hover { background: var(--hover-control); color: var(--heading); }
-.ni-head .ni-ico { margin-left: 4px; }
-.ni-tabs + .ni-ico { margin-left: 6px; }
 .ni-head .icon-btn { margin-left: 6px; }
+.ni-head .icon-btn.ni-ico { margin-left: 4px; }
+.ni-head .ni-tabs + .icon-btn.ni-ico { margin-left: 6px; }
 .ni-body { background: var(--raised); border-radius: 15px; box-shadow: inset 0 0 0 1px var(--separator); min-height: 174.5px; display: flex; flex-direction: column; padding: 0 0 13px; }
 /* Expanded, Linear's composer is 820 wide and fills the window but for 54px above and below. */
 .dialog.ni.wide { height: calc(100dvh - 108px); max-height: none; }
@@ -57,8 +55,7 @@
 .ni-drop { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 9px 0 9px; border-radius: 9999px; font-size: 13px; font-weight: 500; color: var(--heading); margin-right: 8px; }
 .ni-drop:hover { background: var(--hover-control); }
 .ni-drop .ico:last-child { color: var(--muted); margin-left: 1px; }
-.ni-plus, .ni-send { width: 24px; height: 24px; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
-.ni-plus:hover, .ni-plus.on { background: var(--hover-control); color: var(--heading); }
+.ni-send { width: 24px; height: 24px; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .ni-send { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--key-edge), var(--shadow-card); margin-left: 4px; }
 .ni-send.ready { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .ni-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 19px 0; }
@@ -66,8 +63,6 @@
 .ni-sub { display: flex; align-items: center; gap: 8px; height: 32px; padding-left: 2px; }
 .ni-sub-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; color: var(--heading); }
 .ni-sub-title::placeholder { color: var(--caption); opacity: 1; }
-.ni-sub-rm { width: 24px; height: 24px; flex: none; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
-.ni-sub-rm:hover { background: var(--hover-control); color: var(--heading); }
 .ni-file { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px 0 8px; border-radius: 9999px; font-size: 12px; font-weight: 500; color: var(--muted); box-shadow: inset 0 0 0 .5px var(--key-edge); }
 .ni-file button { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
 .ni-file button:hover { background: var(--hover-control); }

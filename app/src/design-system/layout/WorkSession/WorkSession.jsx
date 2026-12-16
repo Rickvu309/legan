@@ -70,7 +70,7 @@ export function WorkSessionItem({
             <span className="wsess-item-end">
               {badge && <span className="wsess-item-badge" aria-hidden="true">{badge}</span>}
               {icon && <span className="wsess-item-icon"><Icon name={icon} /></span>}
-              {action && <IconButton className="wsess-item-action" size="sm" icon={action.icon} label={action.label} onClick={action.onClick} />}
+              {action && <span className="wsess-item-action"><IconButton size="sm" icon={action.icon} label={action.label} onClick={action.onClick} /></span>}
             </span>
           )}
         </div>
@@ -137,7 +137,7 @@ export function WorkSessionGroup({ label, icon = 'project', defaultOpen = true, 
         <span className="wsess-group-label">{label}</span>
         <Icon name="caretRight" className={'wsess-caret' + (open ? ' open' : '')} />
       </button>
-      {action && <IconButton className="wsess-group-action" size="sm" icon={action.icon} label={action.label} onClick={action.onClick} />}
+      {action && <span className="wsess-group-action"><IconButton size="sm" icon={action.icon} label={action.label} onClick={action.onClick} /></span>}
     </div>
   )
   return (

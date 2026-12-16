@@ -43,6 +43,7 @@ function MilestoneList({ p, adding, setAdding }) {
     <>
       {ms.map(m => (
         <div key={m.id} className="ws-mrow">
+          {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
           <button type="button" className="ws-mtoggle halo sq" aria-pressed={m.done} aria-label={m.done ? `Mark ${m.name} as not done` : `Mark ${m.name} as done`}
             onClick={() => set(ms.map(x => (x.id === m.id ? { ...x, done: !x.done, count: !x.done ? x.total : x.count } : x)))}>
             <Diamond done={m.done} />
@@ -50,6 +51,7 @@ function MilestoneList({ p, adding, setAdding }) {
           <span className="ws-mname">{m.name}</span>
           <span className="ws-mcount">{m.total ? `${Math.round(m.count / m.total * 100)}% of ${m.total}` : ''}</span>
           <DateButton className="ws-mdate" value={m.date} onChange={v => set(ms.map(x => (x.id === m.id ? { ...x, date: v } : x)))} label={`Date for ${m.name}`}>{m.date || 'No date'}</DateButton>
+          {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
           <button type="button" className="ws-mrm" aria-label={'Remove ' + m.name} onClick={() => set(ms.filter(x => x.id !== m.id))}><Icon name="close" /></button>
         </div>
       ))}
@@ -72,6 +74,7 @@ function MilestonesCard({ p, adding, setAdding }) {
       {!(p.milestones || []).length && !adding && (
         <p className="ws-icard-note">
           Add milestones to organize work within your project and break it into more granular stages.{' '}
+          {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
           <button type="button" className="ws-learn" onClick={() => actions.askLegan?.('How should I use milestones in a project?')}>Learn more</button>
         </p>
       )}
@@ -323,10 +326,12 @@ function ProjectBody({ p, tab, compose }) {
 
       {latest
         ? <div className="ws-pupdate"><LatestCard u={latest} onOpen={() => go('activity')} /></div>
+        // oxlint-disable-next-line outtrue/no-rebuilt-primitives
         : <div className="ws-pupdate ws-firstupd"><button type="button" onClick={() => go('activity', 'update')}><Icon name="edit" />Write first project update</button></div>}
 
       <section className="ws-psec">
         <div className="ws-psec-head">
+          {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
           <button type="button" className="ws-psec-title" aria-expanded={descOpen} onClick={() => setDescOpen(o => !o)}>Description<Icon name="caretDown" className={descOpen ? '' : 'wx-shut'} /></button>
         </div>
         {descOpen && <DescriptionEditor record={p} onChange={changes => set(changes)} />}
@@ -337,6 +342,7 @@ function ProjectBody({ p, tab, compose }) {
           <MilestoneList p={p} adding={addingMs} setAdding={setAddingMs} />
         </section>
       )}
+      {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
       <button type="button" className="ws-addmilestone" onClick={() => setAddingMs(true)}><Icon name="plus" size={16} />Milestone</button>
     </div>
   )

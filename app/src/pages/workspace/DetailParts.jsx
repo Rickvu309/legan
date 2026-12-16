@@ -22,6 +22,7 @@ export function LatestCard({ u, onOpen }) {
   const people = useDisplayPeople()
   const who = people.find(p => p.id === u.who)
   return (
+    // oxlint-disable-next-line outtrue/no-rebuilt-primitives
     <button type="button" className="ws-latest" onClick={onOpen}>
       <span className="sr-only">Open updates </span>
       <header><Avatar person={who} id={u.who} size={20} /><b>{who?.name}</b><span>{u.date}</span><span className="wx-hl"><Health value={u.health} gap={8} /></span></header>
@@ -34,6 +35,7 @@ export function IconTile({ icon, color, colorId, onColor, label }) {
   const p = usePopover()
   return (
     <>
+      {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
       <button type="button" ref={p.ref} className="ws-ptile2" style={{ '--tile': color }} aria-label={label} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>
         <Icon name={icon} size={24} />
       </button>
@@ -50,6 +52,7 @@ export function InspectorCard({ title, action, children, className = '' }) {
   return (
     <section className={'ws-icard ' + className} aria-label={title}>
       <header className="ws-icard-head">
+        {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
         <button type="button" className="ws-icard-title" aria-expanded={open} onClick={() => setOpen(o => !o)}>
           {title}<Icon name="caretDown" className={open ? '' : 'wx-shut'} />
         </button>

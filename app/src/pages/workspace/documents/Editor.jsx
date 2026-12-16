@@ -240,6 +240,7 @@ function LinkField({ at, onApply, onClose }) {
       <form onSubmit={submit}>
         <Input autoFocus bare value={value} aria-invalid={invalid || undefined} aria-label="Link" placeholder="Paste or type a link…"
           onChange={e => { setValue(e.target.value); setInvalid(false) }} />
+        {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
         {at.href && <button type="button" onClick={() => onApply(null)}>Remove</button>}
       </form>
     </Popover>

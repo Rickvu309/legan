@@ -63,7 +63,7 @@ export function ShortcutSheet({ open, onClose, title = 'Keyboard shortcuts', gro
               {g.items.map(it => (
                 <li key={it.label} className="shsheet-row">
                   <span className="shsheet-label">{it.label}</span>
-                  <Keys keys={it.keys} className="shsheet-keys" />
+                  <span className="shsheet-keys"><Keys keys={it.keys} /></span>
                 </li>
               ))}
             </ul>

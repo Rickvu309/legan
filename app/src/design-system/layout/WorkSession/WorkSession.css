@@ -23,7 +23,7 @@
 .wsess-item-icon { color: var(--wsess-faint); transition: opacity var(--speed-highlight-out); }
 .wsess-item-icon .ico { max-width: 14px; max-height: 14px; }
 /* the action sits over the icon, 24px centred on its 14px slot, and stays in the tab order */
-.wsess-item-action { position: absolute; z-index: 1; top: 50%; right: -5px; margin-top: -12px; opacity: 0; transition: opacity var(--speed-highlight-out); }
+.wsess-item-action { display: flex; position: absolute; z-index: 1; top: 50%; right: -5px; margin-top: -12px; opacity: 0; transition: opacity var(--speed-highlight-out); }
 .wsess-item.has-action:is(:hover, :focus-within) .wsess-item-action { opacity: 1; transition-duration: var(--speed-highlight-in); }
 .wsess-item.has-action:is(:hover, :focus-within) .wsess-item-icon { opacity: 0; transition-duration: var(--speed-highlight-in); }
 /* the status line, and a timestamp at its end when the list shows one */
@@ -93,7 +93,7 @@
 
 /* project header: 28px, the project's icon, its name and a caret; its action (New chat) shows on hover at the right */
 .wsess-group-row { position: relative; display: flex; align-items: center; }
-.wsess-group-action { position: absolute; right: 2px; opacity: 0; transition: opacity var(--speed-highlight-out); }
+.wsess-group-action { display: flex; position: absolute; right: 2px; opacity: 0; transition: opacity var(--speed-highlight-out); }
 .wsess-group-row:is(:hover, :focus-within) .wsess-group-action { opacity: 1; transition-duration: var(--speed-highlight-in); }
 .wsess-group-head { display: flex; align-items: center; gap: var(--space-1-5); width: 100%; height: 28px; padding: 0 9px; border-radius: var(--r-item); color: var(--muted); font-size: var(--text-sm); font-weight: var(--weight-medium); text-align: left; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .wsess-group-head:hover { background: var(--hover-row); color: var(--body); transition-duration: var(--speed-highlight-in); }

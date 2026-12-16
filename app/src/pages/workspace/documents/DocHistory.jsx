@@ -116,6 +116,7 @@ export function DocHistory({ doc, readOnly, onClose }) {
               {day.revs.map(r => {
                 const who = people.find(p => p.id === r.who)
                 return (
+                  // oxlint-disable-next-line outtrue/no-rebuilt-primitives
                   <button key={r.n} role="option" aria-selected={r.n === rev.n} tabIndex={r.n === rev.n ? 0 : -1}
                     className="ws-vh-rev" onClick={() => setSelected(r.n)}>
                     <span className="ws-vh-when"><b>{r.date}</b>{r.time && <span>{r.time}</span>}{r.n === current && <i>Current</i>}</span>

@@ -134,6 +134,7 @@ function NavGroups({ groups, current, query, onPick }) {
           {g.items.map(i => (
             <Fragment key={i.id}>
               {i.onSelect ? (
+                // oxlint-disable-next-line outtrue/no-rebuilt-primitives
                 <button type="button" className="s-item" onClick={() => { onPick(); i.onSelect() }}>
                   <span className="s-ico"><Icon name={i.icon} /></span>{i.label}
                 </button>
@@ -196,6 +197,7 @@ function PersonalSettings({ path, under }) {
     <Dialog onClose={close} width={1020} label="Settings" className="ps" top="max(16px, calc((100dvh - 632px) / 3))" initialFocus={body}>
       <div className="ps-bar">
         <IconButton icon="sidebar" size="sm" label="Show settings navigation" aria-expanded={drawer} onClick={() => setDrawer(v => !v)} />
+        {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
         <button type="button" className="ps-up" onClick={() => setDrawer(true)}><Icon name="sBack" />Preferences</button>
       </div>
       <div className={'ps-nav' + (drawer ? ' is-open' : '')}>

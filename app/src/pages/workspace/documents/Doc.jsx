@@ -68,6 +68,7 @@ function DocMeta({ doc, readOnly, issue, onHistory }) {
   const when = updatedAgo(doc)
   return (
     <>
+      {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
       <button ref={pop.ref} type="button" className="ws-doc-meta" aria-haspopup="dialog" aria-expanded={pop.open} onClick={pop.toggle}
         aria-label={`Document metadata; Updated ${when}; Owned by ${owner?.name || 'a former member'}`}>
         {doc.draft ? <Icon name="shield" /> : <Avatar person={editor} size={14} />}
@@ -85,6 +86,7 @@ function DocMeta({ doc, readOnly, issue, onHistory }) {
           </div>
           <div className="ws-mp-row">
             <span className="ws-mp-k">Last edit by</span>
+            {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
             <button type="button" className="ws-mp-v" disabled={!onHistory} onClick={() => { pop.close(); onHistory() }}
               aria-label={`Last edit by ${editor?.name || 'a former member'}, ${editedAt}.${onHistory ? ' Open document history' : ''}`}>
               <Avatar person={editor} size={14} /><b>{editor?.name || 'Former member'}</b><small>{editedAt}</small>

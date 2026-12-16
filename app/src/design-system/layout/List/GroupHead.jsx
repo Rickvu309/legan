@@ -11,7 +11,7 @@ export function GroupHead({ label, count, glyph, tint, open = true, onToggle, on
         {glyph}<span className="list-label">{label}</span>{count != null && <span className="count">{count}</span>}
       </Tag>
       {actions}
-      {onAdd && <IconButton className="list-add" icon="plus" label={addLabel.replace('…', '') + ' to ' + label} tooltip={addLabel} onClick={onAdd} />}
+      {onAdd && <span className="list-add"><IconButton tone="inherit" icon="plus" label={addLabel.replace('…', '') + ' to ' + label} tooltip={addLabel} onClick={onAdd} /></span>}
     </div>
   )
 }

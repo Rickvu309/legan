@@ -22,7 +22,7 @@
 .cmdm-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cmdm-caret { color: var(--caption); }
 
-.cmdm-keys { margin-left: auto; }
+.cmdm-keys { display: flex; flex: none; margin-left: auto; }
 .cmdm-keys .kbd {
   height: auto; min-width: var(--space-5); padding: var(--space-1);
   border: 1px solid var(--separator); border-radius: var(--r-xs); box-shadow: none;

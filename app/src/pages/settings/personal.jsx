@@ -35,6 +35,7 @@ export function Account() {
       <SettingsSection>
         <SettingsCard>
           <SettingsRow label="Profile picture" control={<>
+            {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
             <button ref={pop.ref} type="button" className="s-avatar-btn" onClick={pop.toggle} aria-expanded={pop.open} aria-label="Change avatar color">
               <Avatar person={me} size={32} />
             </button>

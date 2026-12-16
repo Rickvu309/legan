@@ -207,7 +207,7 @@ function NewIssue({ opts, chosen, close }) {
               <LeganLogo size={18} />Legan
             </button>
           )}
-          <button className="ni-ico" aria-label="More options" onClick={e => open('head', e)}><Icon name="isNwMore" /></button>
+          <IconButton className="ni-ico" size="sm" icon="isNwMore" label="More options" tooltip={false} onClick={e => open('head', e)} />
           <span className="spacer" />
           {!chat && <IconButton ref={tplButton} size="sm" icon="isNwTemplate" label="Templates" keys="⌃ ⌥ T" aria-expanded={pop?.kind === 'tpl'} onClick={e => open('tpl', e)} />}
           <IconButton size="sm" icon={wide ? 'isNwCollapse' : 'isNwExpand'} label={wide ? 'Collapse' : 'Expand'} onClick={() => setWide(v => !v)} />
@@ -235,7 +235,7 @@ function NewIssue({ opts, chosen, close }) {
                             if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) { e.preventDefault(); addSub(i + 1) }
                             else if (e.key === 'Backspace' && !s) { e.preventDefault(); dropSub(i) }
                           }} />
-                        <button className="ni-sub-rm" aria-label={`Remove sub-issue ${i + 1}`} onClick={() => dropSub(i)}><Icon name="close" /></button>
+                        <IconButton size="sm" icon="close" label={`Remove sub-issue ${i + 1}`} tooltip={false} onClick={() => dropSub(i)} />
                       </div>
                     ))}
                   </div>
@@ -266,7 +266,7 @@ function NewIssue({ opts, chosen, close }) {
                 {dueLabel && <button className="ni-chip on" onClick={e => open('due', e)}><Icon name="calendar" />{dueLabel}</button>}
                 <button ref={moreChip} className="ni-chip solo" aria-label="More actions" aria-expanded={pop?.kind === 'more'} onClick={e => open('more', e)}><Icon name="isNwMore" /></button>
                 <div className="ni-submit">
-                  <button className="ni-ico" aria-label="Attach file" onClick={() => file.current?.click()}><Icon name="isCAttach" /></button>
+                  <IconButton size="sm" icon="isCAttach" label="Attach file" tooltip={false} onClick={() => file.current?.click()} />
                   <SplitButton variant="primary" size="sm" className="ni-split" onClick={() => create(false)} menuLabel="More create options" menuWidth={236}
                     menuItems={[
                       { id: 'build', label: 'Create issue & build', icon: 'isCode', shortcut: '⌃ ⇧ B', disabled: !canDraft, onSelect: () => create(true) },
@@ -293,7 +293,7 @@ function NewIssue({ opts, chosen, close }) {
                   <Icon name="project" />{projects.find(p => p.id === project)?.name ?? 'Project'}<Icon name="isCCaret" />
                 </button>
                 <div className="ni-submit">
-                  <button className={'ni-plus' + (pop?.kind === 'add' ? ' on' : '')} aria-label="Add" onClick={addMenu}><Icon name="plusSmall" /></button>
+                  <IconButton size="sm" icon="plusSmall" label="Add" tooltip={false} aria-expanded={pop?.kind === 'add'} onClick={addMenu} />
                   <Tooltip label="Send" keys="↵"><button className={'ni-send' + (text.trim() ? ' ready on-fill' : '')} aria-label="Send" disabled={!text.trim()} onClick={send}><Icon name="send" /></button></Tooltip>
                 </div>
               </div>
