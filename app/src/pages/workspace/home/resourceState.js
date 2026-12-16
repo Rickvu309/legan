@@ -11,7 +11,7 @@ export function webLink(value) {
   try {
     const url = new URL(value.trim())
     if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) return url
-  } catch { /* The form reports the error next to the field. */ }
+  } catch {}
   return null
 }
 

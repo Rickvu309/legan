@@ -3,7 +3,7 @@ export async function copyText(text) {
     try {
       await navigator.clipboard.writeText(text)
       return true
-    } catch { /* Try the browser's synchronous copy command. */ }
+    } catch {}
   }
   const selection = window.getSelection()
   const saved = selection?.rangeCount ? selection.getRangeAt(0) : null

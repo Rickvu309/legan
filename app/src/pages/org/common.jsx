@@ -65,5 +65,5 @@ export function downloadCsv(name, header, rows) {
     const a = Object.assign(document.createElement('a'), { href: url, download: name })
     document.body.appendChild(a); a.click(); a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
-  } catch { /* downloads unavailable */ }
+  } catch {}
 }
