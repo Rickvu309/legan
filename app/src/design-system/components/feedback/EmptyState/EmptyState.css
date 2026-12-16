@@ -45,7 +45,7 @@
 /* "N then I" on a primary button */
 .empty-chord { display: inline-flex; align-items: center; gap: var(--space-1); }
 .empty-chord-step { display: inline-flex; align-items: center; gap: var(--space-1); }
-.empty-chord-then { font-size: var(--text-2xs); font-weight: var(--weight-normal); line-height: normal; opacity: .8; }
+.empty-chord-then { font-size: var(--text-2xs); font-weight: var(--weight-normal); line-height: normal; }
 
 /* illustration tones: Linear's four grays (lch 19.6, 39.2, 64.6, 84.4) on a panel fill */
 .empty-illus { --empty-illus-1: var(--body); --empty-illus-3: color-mix(in srgb, var(--muted) 45%, var(--field)); --empty-illus-4: var(--field); display: block; flex: none; overflow: visible; color: var(--muted); }
