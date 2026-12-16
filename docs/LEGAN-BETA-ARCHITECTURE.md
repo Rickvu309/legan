@@ -124,13 +124,29 @@ Mutating requests from a browser must carry `Content-Type: application/json` (or
 
 ### identity (block B02)
 
-Owns accounts, sign-in codes and sessions.
+Owns accounts, sign-in attempts and sessions. Tables: `identity_accounts`, `identity_sign_ins`, `identity_sessions`.
 
-- `POST /api/auth/start { email }` always answers 204, sends one email, and allows at most 1 send per 60 seconds and 5 per hour per address.
-- `POST /api/auth/verify { email, code }` or `GET /api/auth/link?token=` creates the session. A code allows 5 wrong tries, then it is dead. A used or expired code or link is refused with `auth_code_invalid`.
-- `POST /api/auth/sign-out` deletes the session row. `GET /api/auth/session` returns `{ account }` or 401.
-- For other modules: `requireAccount(c): AccountId`.
-- The first sign-in for an address creates the account. There is no password.
+- An address is trimmed, lowercased and NFC-normalised. The first sign-in for an address creates the account. There is no password.
+- `POST /api/auth/start { email }` makes one sign-in attempt with a 6-digit code and a separate 256-bit link token, both hashed, single use and valid for 10 minutes, and sends one email holding both. After the send, it closes every earlier unused attempt for the address. It answers 204 once the mail provider accepted the email, 429 `auth_rate_limited` with `Retry-After` (seconds), or 502 `mail_failed`. A failed send deletes its attempt, so it neither works nor counts. Limits: per address 1 send per 60 seconds and 5 per hour; per client address (`x-legan-client-ip`, set by the edge Worker; skipped when absent) 10 per 60 seconds and 50 per hour.
+- The link in the email is `<SITE_ORIGIN>/login#token=<token>`. There is no `GET /api/auth/link`: mail scanners fetch links and would burn a single-use GET link, and a fragment never reaches server or edge logs. The sign-in page reads the fragment and posts it to `verify`.
+- `POST /api/auth/verify` takes `{ email, code }` or `{ token }`. Success sets the session cookie and returns `{ account: { id, email } }`. A wrong, used or expired code or token answers 400 `auth_code_invalid`. A code checks the newest attempt for the address and allows 5 wrong tries; the fifth kills the attempt and its link and answers 400 `auth_too_many_tries`, as does every later code for that attempt. A code that is not 6 digits is refused without spending a try.
+- Session: a random 256-bit token in `__Host-legan_session` (`HttpOnly; Secure; SameSite=Lax; Path=/`, 30 days). The table keeps only its SHA-256. A request more than an hour after the last extension moves the expiry to 30 days from now and sets the cookie again.
+- `POST /api/auth/sign-out` deletes the session row, clears the cookie and answers 204. `GET /api/auth/session` returns `{ account: { id, email } }` or 401 `unauthenticated`.
+- `/api/auth/start` also deletes sign-in attempts older than a day and expired sessions, 500 rows at a time.
+- For other modules:
+
+```ts
+export type TestPlatform = Pick<Platform, 'config'> & { mail: { sent: readonly MailMessage[] } }
+export type TestSignIn = { accountId: AccountId; cookie: string; headers: Record<string, string> }
+export type IdentityHandle = {
+  requireAccount(c: Context<Env>): Promise<AccountId>
+  testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
+}
+export const identity: Module<IdentityHandle>
+export function testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
+```
+
+`requireAccount` throws `HttpError(401, 'unauthenticated')` without a live session. `TestPlatform` here is the part of the platform's test platform that `testSignIn` reads; pass the `platform` from `testApp`. Product code may not import `platform/testing`, so identity names only what it needs. `testSignIn` runs the real start and verify over HTTP and returns headers for a signed-in browser (`cookie`, `origin` set to the site, `content-type: application/json`). Without `email` it uses a fresh random address, so repeated calls never hit the rate limit.
 
 ### workspace (block B03)
 

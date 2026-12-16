@@ -4,4 +4,4 @@ dependencies:
   - server/src/platform#testing
 public: [index.ts]
 enforce_public_types: true
-owns_tables: []
+owns_tables: [identity_accounts, identity_sign_ins, identity_sessions]
