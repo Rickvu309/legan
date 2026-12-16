@@ -1,8 +1,10 @@
 # A change runs the CI lanes its paths need, and a path the map cannot place runs everything
 
-`ci/changes.mjs` checks each changed path against an ordered list of rows. The first row that matches decides that path. A change runs the union of its paths' lanes. Everything means all eight lanes with every story.
+`ci/changes.mjs` checks each changed path against an ordered list of rows. The first row that matches decides that path. A change runs the union of its paths' lanes. Everything means all nine lanes with every story.
 
-- A change under `server/` or `runner/`, its own `package.json`, lockfile and Markdown included, runs the server lane.
+- A change under `server/`, its own `package.json`, lockfile, Dockerfile and Markdown included, runs the server and image lanes.
+- A change under `runner/`, its own `package.json`, lockfile and Markdown included, runs the server lane.
+- A change under `.railway/`, its own `package.json` and lockfile included, runs the image lane.
 - A change under `site/`, its own `package.json`, lockfile and Markdown included, runs the site lane.
 - A `package.json` or `package-lock.json` anywhere else runs everything.
 - A change under `ci/`, its Markdown included, runs everything.
@@ -21,5 +23,6 @@
 A path no row matches runs everything. So does a diff that cannot be read. A skipped check can break main, and an extra run only costs minutes.
 Page changes do not narrow to one page area. Six of the seven page areas import each other in a cycle, and every Pages story mounts the whole App through `StoryPage`.
 App changes also run the cli lane. `cli/test` parses every page area's `routes` with Babel and runs `check-harness --strict` over a copy of all of `app/src`. A route edit can pass every static check and still fail `cli test`.
+The image lane typechecks `.railway/railway.ts` and runs `ci/image.mjs`, which builds `server/Dockerfile`, starts it against Railway's Postgres image and checks migrations, health, the edge secret, the files volume, SIGTERM and the `.railway/pg-*.sh` backup scripts. The image holds only `server/`, so a `runner/` change does not run it. `node ci/run.mjs changed` skips the lane with a line saying so when Docker is not installed. CI always has Docker.
 `node ci/run.mjs all` and every push to main run everything.
 `ci/changes.test.mjs` holds this rule. Change the rows, this file and the tests together.

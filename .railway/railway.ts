@@ -1,0 +1,47 @@
+import { defineRailway, postgres, project, service, volume } from 'railway/iac'
+
+export default defineRailway(() => {
+  const db = postgres('postgres')
+  const files = volume('api-files')
+
+  const api = service('api', {
+    build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile' },
+    preDeploy: 'node src/migrate.ts',
+    healthcheck: '/api/health',
+    healthcheckTimeout: 120,
+    replicas: 1,
+    volumeMounts: { '/data': files },
+    deploy: {
+      restartPolicyType: 'ON_FAILURE',
+      restartPolicyMaxRetries: 10,
+      drainingSeconds: 30,
+      preDeployTimeoutSeconds: 300,
+    },
+    env: {
+      DATABASE_URL: db.env.DATABASE_URL,
+      SITE_ORIGIN: 'https://legan.app',
+      HOST: '0.0.0.0',
+      FILES_DIR: '/data/files',
+      LOG_LEVEL: 'info',
+      RAILWAY_RUN_UID: '0',
+    },
+  })
+
+  return project('legan', {
+    id: '47929477-d4e1-42a9-98ef-73442ccab8e7',
+    environments: ['production'],
+    variables: {
+      ignore: [
+        'api/EDGE_SECRET',
+        'api/LEGAN_VERSION',
+        'api/RESEND_API_KEY',
+        'api/MAIL_FROM',
+        'api/S3_*',
+        'api/CHANNELS_EMAIL_SECRET',
+        'api/TELEGRAM_*',
+        'api/TASK_EMAIL_DOMAIN',
+      ],
+    },
+    resources: [db, files, api],
+  })
+})

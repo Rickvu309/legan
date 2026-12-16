@@ -1,0 +1,32 @@
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { Readable } from 'node:stream'
+import worker from '../site/worker/index.js'
+
+const LANDING = '<!doctype html><title>Legan</title>'
+
+export async function startSite({ backendOrigin = '', edgeSecret = '' } = {}) {
+  const env = {
+    BACKEND_ORIGIN: backendOrigin,
+    EDGE_SECRET: edgeSecret,
+    ASSETS: { fetch: async () => new Response(LANDING, { headers: { 'content-type': 'text/html; charset=utf-8' } }) },
+  }
+  const server = createServer(async (req, res) => {
+    try {
+      const headers = new Headers()
+      for (const [name, value] of Object.entries(req.headers)) if (name !== 'host' && value !== undefined) headers.set(name, String(value))
+      const hasBody = req.method !== 'GET' && req.method !== 'HEAD'
+      const request = new Request(new URL(req.url, `http://${req.headers.host}`), { method: req.method, headers, body: hasBody ? Readable.toWeb(req) : null, duplex: 'half' })
+      const response = await worker.fetch(request, env)
+      res.writeHead(response.status, Object.fromEntries(response.headers))
+      if (response.body) for await (const chunk of response.body) res.write(chunk)
+      res.end()
+    } catch (error) {
+      res.writeHead(502, { 'content-type': 'text/plain' })
+      res.end(`local site failed: ${error.message}`)
+    }
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return { origin: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(resolve => server.close(resolve)) }
+}

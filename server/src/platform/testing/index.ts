@@ -6,7 +6,7 @@ import EmbeddedPostgres from 'embedded-postgres'
 import type { Hono } from 'hono'
 import pg from 'pg'
 import { fixedClock, type FixedClock } from '../clock.ts'
-import { Secret, type Config } from '../config.ts'
+import { PACKAGE_VERSION, Secret, type Config } from '../config.ts'
 import { createDb } from '../db.ts'
 import { diskFileStore } from '../files.ts'
 import { createApp } from '../http.ts'
@@ -96,6 +96,7 @@ export async function testPlatform(options: TestPlatformOptions = {}): Promise<T
   const config: Config = {
     databaseUrl: new Secret(s.url(database)),
     port: 0,
+    host: '127.0.0.1',
     siteOrigin: TEST_SITE_ORIGIN,
     filesDir: mkdtempSync(join(tmpdir(), 'legan-files-')),
     logLevel: 'debug',
@@ -111,6 +112,7 @@ export async function testPlatform(options: TestPlatformOptions = {}): Promise<T
       ...options.channels,
     },
     s3: null,
+    version: PACKAGE_VERSION,
   }
   const clock = fixedClock(options.start)
   const logs: Array<Record<string, unknown>> = []

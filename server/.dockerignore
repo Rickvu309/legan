@@ -1,0 +1,8 @@
+*
+!package.json
+!package-lock.json
+!docker-entrypoint.sh
+!src/
+src/**/*.test.ts
+src/**/testing/
+src/**/fixtures/
