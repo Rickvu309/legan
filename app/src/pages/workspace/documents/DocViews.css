@@ -7,20 +7,11 @@
 .ws-doc-panel .btn.secondary { margin: 0 4px; }
 .ws-doc-panel .ws-doc { padding-inline: 52px; }
 .ws-doc-panel .ws-doc-title { resize: none; min-height: 1lh; overflow-wrap: anywhere; }
-.ws-doc-panel .ws-editor { max-width: none; }
-.ws-doc-panel .ws-b { min-width: 0; }
-.ws-doc-panel .ws-b.wx-h { margin: var(--space-7) 0 9px; }
-.ws-doc-panel .ws-b.wx-h:first-child { margin-top: 18px; }
 .ws-doc-panel .ws-doc-meta { flex-wrap: wrap; height: auto; }
 .ws-doc-panel .ws-doc-linked { margin-top: 24px; }
 .ws-doc-panel .ws-li { grid-template-columns: 24px 65px 25px minmax(0,1fr) 110px 36px auto; padding: 0 8px; }
-.ws-doc-panel .ws-table-wrap { overflow-x: auto; }
-.ws-doc-panel .ws-table input { min-width: 90px; }
-.ws-doc-panel .ws-linkblock a span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-doc-panel .ws-doc-chips { flex-wrap: wrap; }
 .ws-doc-panel .ws-chip { max-width: 100%; overflow: hidden; }
-.ws-doc-panel .ws-li-row .wx-dot { margin-top: 10px; }
-.ws-doc-panel .ws-check .checkbox { margin-top: 5px; }
 .dr-anchor { position: sticky; top: 0; height: 0; z-index: 2; }
 .dr-rail { position: absolute; top: min(76px, 10vh); left: 10px; display: flex; align-items: flex-start; }
 .dr-trigger { display: flex; flex-direction: column; justify-content: center; gap: min(5px, .65vh); min-height: 32px; padding: 10px; width: 40px; max-height: 65vh; border-radius: 8px; }

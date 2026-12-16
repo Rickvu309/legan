@@ -117,42 +117,6 @@
 .ws-chip:hover { background: var(--hover-raised); color: var(--heading); }
 .ws-chip.noval { color: var(--caption); }
 .ws-doc-body { margin-top: 22px; border-top: .5px solid var(--rule); padding-top: 10px; }
-.ws-editor { position: relative; max-width: 622px; }
-.ws-b { outline: none; white-space: pre-wrap; word-break: break-word; min-height: 1lh; color: var(--body); caret-color: var(--accent); }
-.ws-b.wx-h { margin: 18px 0 var(--space-2); color: var(--heading); }
-.ws-b.p + .ws-b.p { margin-top: 8px; }
-.ws-b:empty::before { content: attr(data-ph); color: var(--caption); pointer-events: none; }
-.ws-b.wx-done { color: var(--caption); text-decoration: line-through; }
-.ws-li-row { display: flex; gap: 12px; align-items: flex-start; margin-top: 4px; }
-.ws-li-row .wx-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--heading); margin: 9px 0 0 8px; flex: none; }
-.ws-li-row .ws-b { flex: 1; }
-.ws-check { display: flex; gap: 12px; align-items: flex-start; margin-top: 4px; }
-.ws-check .checkbox { margin-top: 4.5px; width: 15px; height: 15px; }
-.ws-check .ws-b { flex: 1; }
-.ws-editor-tail { height: 14px; cursor: text; }
-.ws-table-wrap { margin: 12px 0; }
-.ws-table { border-collapse: collapse; width: 100%; }
-.ws-table td { border: .5px solid var(--field); padding: 0; }
-.ws-table td.wx-head { background: var(--shell); }
-.ws-table input { width: 100%; height: 32px; padding: 0 10px; font-size: 14px; }
-.ws-table td.wx-head input { font-weight: 600; }
-.ws-table-tools { display: flex; gap: 4px; margin-top: 6px; opacity: 0; transition: opacity .12s; }
-.ws-table-wrap:hover .ws-table-tools, .ws-table-wrap:focus-within .ws-table-tools { opacity: 1; }
-.ws-table-tools button { height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--muted); }
-.ws-table-tools button:hover { background: var(--hover-control); color: var(--heading); }
-.ws-linkblock { display: flex; align-items: center; margin: 8px 0; height: 32px; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--field); padding: 0 6px 0 10px; font-size: 13px; font-weight: 500; }
-.ws-linkblock a { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 0; }
-.ws-linkblock .wx-id { color: var(--muted); }
-.ws-linkblock button { color: var(--caption); border-radius: 6px; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; }
-.ws-linkblock button:hover { background: var(--hover-control); }
-.ws-slash { position: absolute; left: 0; width: 272px; z-index: 20; background: var(--raised); border-radius: 12px; box-shadow: var(--shadow-menu); overflow: hidden; }
-.ws-slash-head { height: 40px; padding: 14px 18px 0; font-size: 12px; font-weight: 500; color: var(--muted); border-bottom: .5px solid var(--separator); }
-.ws-slash-list { padding: 4px 8px; }
-.ws-slash-item { display: flex; align-items: center; gap: 14px; height: 34px; padding: 0 11px; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--body); cursor: default; }
-.ws-slash-item .ico { width: 14px; justify-content: center; color: var(--muted); }
-.ws-slash-item .ico:has(svg[width="18"]) { width: 18px; margin-left: -2px; }
-.ws-slash-item.active { background: var(--hover-raised); }
-.ws-slash-foot { padding: 8px 12px 10px; font-size: 12px; font-weight: 400; color: var(--caption); border-top: .5px solid var(--rule); margin-top: 8px; }
 .ws-doc-linked { margin-top: 16px; border-top: .5px solid var(--rule); padding-top: 22px; }
 .ws-doc-linked-h { height: 15px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .ws-li { display: grid; grid-template-columns: 24px 65px 25px 256px 144px 36px 1fr; align-items: center; height: 44px; margin: 9px -8px 0; padding-left: 36px; border-radius: 8px; font-size: 13px; font-weight: 500; }
@@ -497,7 +461,6 @@
 .ws-propval { font-size: 13px; }
 
 .ws-doc input:focus-visible, .ws-detail input:focus-visible, .ws-detail textarea:focus-visible, .ws-pform input:focus-visible, .ws-pform textarea:focus-visible, .ws-share input:focus-visible, .ws-sw input:focus-visible, .ws-b:focus-visible, .ws-bullets div:focus-visible, .ws-updates [contenteditable]:focus-visible { outline: none; }
-.ws-table-wrap input:focus-visible { outline: none; background: var(--accent-tint); }
 
 .ws-dlg > :is(.ws-dhead, .ws-dfoot) { flex: none; }
 .ws-dlg > :is(.ws-pform, .ws-share, .ws-sw) { overflow: auto; overscroll-behavior: contain; }
@@ -742,8 +705,7 @@ input.ws-mname { font-weight: 400; }
 .ws-deleted li { display: flex; align-items: center; gap: var(--space-2); min-height: var(--row-height); border-bottom: .5px solid var(--separator); }
 .ws-deleted li > span:not(.ico) { flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 
-/* Numbered list blocks and the fields of a document made from a template */
-.ws-li-row .wx-num { min-width: 18px; margin-left: 2px; flex: none; color: var(--heading); font-feature-settings: var(--features-id); }
+/* The fields of a document made from a template */
 .ws-tfields { display: grid; grid-template-columns: 132px minmax(0, 1fr); column-gap: var(--space-3); row-gap: 2px; margin-top: var(--space-5); padding: var(--space-2) 0; border-top: .5px solid var(--rule); }
 .ws-tfield { display: contents; }
 .ws-tfield label { font-size: var(--text-sm); color: var(--muted); padding-top: 6px; line-height: 20px; }
