@@ -29,7 +29,9 @@ if (typeof window !== 'undefined') window.addEventListener('keydown', e => {
   const seq = pending && Date.now() - pendingAt < 1200 ? pending + ' ' + k : null
   // A complete sequence (G then S) wins over a page's single-key binding (S).
   const list = [...handlers].reverse().filter(h => (!typing || h.allowInInput) && (!modal || h.inOverlay || h.global))
-  const hit = (seq && list.find(h => h.keys.includes(seq))) || list.find(h => h.keys.includes(k))
+  // A page's own key beats a frame-wide fallback (Triage's 2 beats the rail's 2).
+  const find = key => list.find(h => !h.fallback && h.keys.includes(key)) || list.find(h => h.fallback && h.keys.includes(key))
+  const hit = (seq && find(seq)) || find(k)
   if (hit) {
     e.preventDefault()
     pending = null
@@ -39,7 +41,8 @@ if (typeof window !== 'undefined') window.addEventListener('keydown', e => {
   if (!modal && !typing && /^[a-z]$/.test(k)) { pending = k; pendingAt = Date.now() } else pending = null
 })
 
-// useHotkey('c', () => ..., { allowInInput, inOverlay })
+// useHotkey('c', () => ..., { allowInInput, inOverlay, fallback })
+// fallback: the binding yields to any other binding for the same key, wherever it was registered.
 export function useHotkey(keys, run, opts = {}) {
   const ref = useRef(run)
   ref.current = run
@@ -49,5 +52,5 @@ export function useHotkey(keys, run, opts = {}) {
     const h = { keys: key.split('|'), run: e => ref.current(e), ...opts }
     handlers.add(h)
     return () => handlers.delete(h)
-  }, [key, opts.enabled, opts.allowInInput, opts.inOverlay, opts.global])
+  }, [key, opts.enabled, opts.allowInInput, opts.inOverlay, opts.global, opts.fallback])
 }

@@ -29,9 +29,9 @@ export function WorkspaceFrame({ area, children, sidebar }) {
   useHotkey('g w', () => navigate('/workbench'))
   useHotkey('g r', () => navigate('/reviews'))
   useHotkey('/', () => navigate('/search'))
-  useHotkey('b', () => navigate('/workbench'), { enabled: showWork })
-  // Linear: 1 to 9 go to the rail's items in order
-  useHotkey(rail.map((_, i) => String(i + 1)), e => navigate(rail[Number(e.key) - 1].to))
+  useHotkey('b', () => navigate('/workbench'), { enabled: showWork, fallback: true })
+  // Linear: 1 to 9 go to the rail's items in order, unless the page uses the number (Triage's 1 and 2)
+  useHotkey(rail.map((_, i) => String(i + 1)), e => navigate(rail[Number(e.key) - 1].to), { fallback: true })
   const wsMenu = usePopover()
   const help = usePopover()
   const navigation = {
