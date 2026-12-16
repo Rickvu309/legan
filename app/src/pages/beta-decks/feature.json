@@ -1,0 +1,7 @@
+{
+  "key": "beta-decks",
+  "label": "Decks",
+  "icon": "file",
+  "to": "/beta/decks",
+  "item": "deck"
+}
