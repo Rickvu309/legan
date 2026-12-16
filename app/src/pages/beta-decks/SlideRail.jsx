@@ -56,8 +56,8 @@ export function SlideRail({ slides, selected, onSelect, onMove, onAdd, onDuplica
   }
 
   return (
-    <nav className="bd-rail" aria-label="Slides">
-      <div ref={list} className="bd-rail-list" role="listbox" aria-label="Slides" aria-orientation="vertical"
+    <nav className="dk-rail" aria-label="Slides">
+      <div ref={list} className="dk-rail-list" role="listbox" aria-label="Slides" aria-orientation="vertical"
         aria-activedescendant={undefined} onKeyDown={keyDown}
         onDragOver={e => { if (drag) e.preventDefault() }}
         onDrop={e => { e.preventDefault(); drop(drag?.over ?? slides.length) }}>
@@ -66,7 +66,7 @@ export function SlideRail({ slides, selected, onSelect, onMove, onAdd, onDuplica
           const thumb = (
             <div role="option" aria-selected={current} tabIndex={current ? 0 : -1}
               aria-label={`Slide ${i + 1}, ${layoutLabel(slide.layout)}: ${slide.title || 'Untitled'}`}
-              className={'bd-thumb' + (current ? ' selected' : '') + (drag?.from === i ? ' dragging' : '')
+              className={'dk-thumb' + (current ? ' selected' : '') + (drag?.from === i ? ' dragging' : '')
                 + (drag && drag.over === i && drag.from !== i && drag.from !== i - 1 ? ' drop-before' : '')
                 + (drag && drag.over === slides.length && i === slides.length - 1 && drag.from !== i ? ' drop-after' : '')}
               draggable={!readOnly}
@@ -82,8 +82,8 @@ export function SlideRail({ slides, selected, onSelect, onMove, onAdd, onDuplica
                 if (over !== drag.over) setDrag({ ...drag, over })
               }}
               onDrop={e => { e.preventDefault(); e.stopPropagation(); drop(drag?.over ?? i) }}>
-              <span className="bd-thumb-no" aria-hidden="true">{i + 1}</span>
-              <SlideView slide={slide} number={i + 1} section={sectionNumber(slides, i)} className="bd-thumb-slide" label="" />
+              <span className="dk-thumb-no" aria-hidden="true">{i + 1}</span>
+              <SlideView slide={slide} number={i + 1} section={sectionNumber(slides, i)} className="dk-thumb-slide" label="" />
             </div>
           )
           return readOnly ? <div key={slide.id}>{thumb}</div> : (
@@ -92,11 +92,11 @@ export function SlideRail({ slides, selected, onSelect, onMove, onAdd, onDuplica
         })}
       </div>
       {!readOnly && (
-        <div className="bd-rail-foot">
-          <Button ref={add.ref} kind="ghost" icon="plus" className="bd-rail-add" aria-expanded={add.open} onClick={add.toggle}>New slide</Button>
+        <div className="dk-rail-foot">
+          <Button ref={add.ref} kind="ghost" icon="plus" className="dk-rail-add" aria-expanded={add.open} onClick={add.toggle}>New slide</Button>
           {add.open && (
             <Menu anchor={add.anchor} onClose={add.close} side="top" width={232} label="New slide"
-              items={LAYOUTS.map(l => ({ id: l.id, label: l.label, icon: l.icon, trail: <span className="bd-menu-hint">{l.hint}</span>, onSelect: () => onAdd(l.id) }))} />
+              items={LAYOUTS.map(l => ({ id: l.id, label: l.label, icon: l.icon, trail: <span className="dk-menu-hint">{l.hint}</span>, onSelect: () => onAdd(l.id) }))} />
           )}
         </div>
       )}

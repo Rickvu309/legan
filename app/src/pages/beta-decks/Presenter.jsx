@@ -34,26 +34,26 @@ export function Presenter({ slides, start = 0, showNotes = false, onClose }) {
   const slide = slides[at]
 
   return createPortal(
-    <div ref={root} className={'bd-present' + (notes ? ' with-notes' : '')} role="dialog" aria-modal="true" aria-label="Presenting"
+    <div ref={root} className={'dk-present' + (notes ? ' with-notes' : '')} role="dialog" aria-modal="true" aria-label="Presenting"
       tabIndex={-1} onKeyDown={keyDown}>
-      <div className="bd-present-stage" onClick={e => { if (!e.target.closest('button')) go(at + 1) }}>
-        <div className="bd-present-slide">
+      <div className="dk-present-stage" onClick={e => { if (!e.target.closest('button')) go(at + 1) }}>
+        <div className="dk-present-slide">
           <SlideView slide={slide} number={at + 1} section={sectionNumber(slides, at)} />
         </div>
       </div>
       {notes && (
-        <aside className="bd-present-notes" aria-label="Speaker notes">
-          <p className="bd-present-notes-h">Speaker notes</p>
+        <aside className="dk-present-notes" aria-label="Speaker notes">
+          <p className="dk-present-notes-h">Speaker notes</p>
           <p>{slide.notes || 'No notes for this slide.'}</p>
         </aside>
       )}
-      <div className="bd-present-bar">
+      <div className="dk-present-bar">
         <IconButton icon="arrowLeft" label="Previous slide" keys="←" className="on-fill" disabled={at === 0} onClick={() => go(at - 1)} />
-        <span className="bd-present-count" aria-live="polite">{at + 1} / {slides.length}</span>
+        <span className="dk-present-count" aria-live="polite">{at + 1} / {slides.length}</span>
         <IconButton icon="arrowRight" label="Next slide" keys="→" className="on-fill" disabled={at === slides.length - 1} onClick={() => go(at + 1)} />
-        <span className="bd-present-sep" />
-        <Button kind="ghost" size="sm" className="bd-present-btn" aria-pressed={notes} onClick={() => setNotes(v => !v)}>Notes</Button>
-        <Button kind="ghost" size="sm" className="bd-present-btn" kbd="Esc" onClick={onClose}>End show</Button>
+        <span className="dk-present-sep" />
+        <Button kind="ghost" size="sm" className="dk-present-btn" aria-pressed={notes} onClick={() => setNotes(v => !v)}>Notes</Button>
+        <Button kind="ghost" size="sm" className="dk-present-btn" kbd="Esc" onClick={onClose}>End show</Button>
       </div>
     </div>,
     document.body,

@@ -37,17 +37,17 @@ export function NewDeck({ query }) {
   }
 
   return (
-    <Panel className="bd-new-panel" title={<Crumbs items={[{ label: 'Decks', to: '/beta/decks' }, { label: 'New deck' }]} />}>
-      <form className="bd-new" onSubmit={submit} noValidate>
-        <div className="bd-new-head">
+    <Panel className="dk-new-panel" title={<Crumbs items={[{ label: 'Decks', to: '/beta/decks' }, { label: 'New deck' }]} />}>
+      <form className="dk-new" onSubmit={submit} noValidate>
+        <div className="dk-new-head">
           <Text as="h1" variant="title" tone="heading">New deck</Text>
           <Text as="p" tone="muted">A deck lives in its project and opens from the task it answers.</Text>
         </div>
         <SegmentedControl label="How to start" options={MODES} value={mode} onChange={setMode} />
 
-        <div className="bd-new-fields">
+        <div className="dk-new-fields">
           {!building && (
-            <Field label="Title" className="bd-new-title">
+            <Field label="Title" className="dk-new-title">
               <Input value={title} placeholder="Untitled deck" onChange={e => setTitle(e.target.value)} />
             </Field>
           )}
@@ -71,26 +71,26 @@ export function NewDeck({ query }) {
           </Field>
         )}
         {building && (
-          <div className="bd-new-prompts" role="group" aria-label="Example prompts">
+          <div className="dk-new-prompts" role="group" aria-label="Example prompts">
             {PROMPTS.map(p => <Button key={p} kind="secondary" size="sm" onClick={() => setPrompt(p)}>{p}</Button>)}
           </div>
         )}
 
-        <section className="bd-new-section" aria-label="Template">
+        <section className="dk-new-section" aria-label="Template">
           <Text as="h2" variant="section" tone="heading">{building ? 'Structure' : 'Template'}</Text>
-          <div className="bd-templates" role="radiogroup" aria-label="Template">
+          <div className="dk-templates" role="radiogroup" aria-label="Template">
             {templates.map(t => (
-              <button key={t.id} type="button" role="radio" aria-checked={template === t.id} className="bd-template" onClick={() => setTemplate(t.id)}>
-                <span className="bd-template-cover"><SlideView slide={{ notes: '', source: '', body: '', ...(t.slides[1] || t.slides[0]) }} number={2} label="" /></span>
-                <span className="bd-template-name">{t.name}</span>
-                <span className="bd-template-text">{t.description}</span>
-                <span className="bd-template-count">{t.slides.length} {t.slides.length === 1 ? 'slide' : 'slides'}</span>
+              <button key={t.id} type="button" role="radio" aria-checked={template === t.id} className="dk-template" onClick={() => setTemplate(t.id)}>
+                <span className="dk-template-cover"><SlideView slide={{ notes: '', source: '', body: '', ...(t.slides[1] || t.slides[0]) }} number={2} label="" /></span>
+                <span className="dk-template-name">{t.name}</span>
+                <span className="dk-template-text">{t.description}</span>
+                <span className="dk-template-count">{t.slides.length} {t.slides.length === 1 ? 'slide' : 'slides'}</span>
               </button>
             ))}
           </div>
         </section>
 
-        <div className="bd-new-actions">
+        <div className="dk-new-actions">
           <Button kind="ghost" onClick={() => navigate('/beta/decks')}>Cancel</Button>
           <Button kind="primary" type="submit" disabled={!canCreate} kbd={building ? '⌘↵' : undefined}>{building ? 'Build deck' : 'Create deck'}</Button>
         </div>

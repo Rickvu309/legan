@@ -40,7 +40,7 @@ function crumbsFor(deck, project) {
     <Crumbs items={[
       { label: 'Decks', to: '/beta/decks' },
       ...(project ? [{ label: project.name, to: '/beta/decks?project=' + encodeURIComponent(project.id) }] : []),
-      { label: <span className="bd-crumb"><Icon name="bdDeck" /><span className="bd-crumb-title" title={deck.title}>{deck.title}</span></span> },
+      { label: <span className="dk-crumb"><Icon name="bdDeck" /><span className="dk-crumb-title" title={deck.title}>{deck.title}</span></span> },
     ]} />
   )
 }
@@ -103,7 +103,7 @@ function Editor({ deck, query }) {
     const i = before.findIndex(s => s.id === id)
     write(before.filter(s => s.id !== id))
     setSelected(before[i + 1]?.id || before[i - 1]?.id)
-    toast(`Deleted slide ${i + 1}`, { replaceKey: 'bd-delete', action: 'Undo', onAction: () => { write(before); setSelected(id) } })
+    toast(`Deleted slide ${i + 1}`, { replaceKey: 'dk-delete', action: 'Undo', onAction: () => { write(before); setSelected(id) } })
   }
   const setLayout = (id, layout) => write(deck.slides.map(s => s.id === id ? changeLayout(s, layout) : s))
 
@@ -146,7 +146,7 @@ function Editor({ deck, query }) {
 
   const actions = (
     <>
-      <span className="bd-save-state" aria-live="polite">
+      <span className="dk-save-state" aria-live="polite">
         {dirty
           ? <Text tone="muted" size="xs">Edited since version {deck.versions[0].n}</Text>
           : <><Icon name="check" /><Text tone="muted" size="xs">Version {deck.versions[0]?.n || 1} saved</Text></>}
@@ -161,43 +161,43 @@ function Editor({ deck, query }) {
   )
 
   return (
-    <Panel className="bd-editor" title={crumbsFor(deck, project)} actions={actions} bodyClassName="bd-editor-body">
+    <Panel className="dk-editor" title={crumbsFor(deck, project)} actions={actions} bodyClassName="dk-editor-body">
       <SlideRail slides={shown} selected={slide.id} onSelect={setSelected} readOnly={readOnly}
         onMove={move} onAdd={add} onDuplicate={duplicate} onDelete={remove} onLayout={setLayout} />
-      <div className="bd-stage">
+      <div className="dk-stage">
         {version && (
-          <Banner tone="pending" icon="clock" className="bd-stage-banner">
+          <Banner tone="pending" icon="clock" className="dk-stage-banner">
             Viewing version {version.n}, saved {formatWhen(version.at)}. Restore it to edit.
           </Banner>
         )}
         {proposal && proposal.changes.length > 0 ? (
           <Compare proposal={proposal} slides={deck.slides} focus={slide.id} onFocus={setSelected} />
         ) : (
-          <div className="bd-canvas-wrap">
-            <div className="bd-canvas">
+          <div className="dk-canvas-wrap">
+            <div className="dk-canvas">
               <SlideView slide={slide} number={index + 1} section={sectionNumber(shown, index)}
                 label={`Slide ${index + 1} editor`} onChange={readOnly ? undefined : changes => editSlide(slide.id, changes)} />
             </div>
           </div>
         )}
         {version ? (
-          <div className="bd-stage-foot">
+          <div className="dk-stage-foot">
             <Button kind="secondary" onClick={() => setPreview(null)}>Back to current</Button>
             <Button kind="primary" onClick={restore}>Restore version {version.n}</Button>
           </div>
         ) : !proposal && (
-          <div className="bd-notes">
-            <label className="bd-notes-label" htmlFor="bd-notes"><Icon name="bdNotes" />Speaker notes</label>
-            <Textarea id="bd-notes" bare autoSize rows={2} className="bd-notes-input" value={slide.notes || ''} readOnly={readOnly}
+          <div className="dk-notes">
+            <label className="dk-notes-label" htmlFor="dk-notes"><Icon name="bdNotes" />Speaker notes</label>
+            <Textarea id="dk-notes" bare autoSize rows={2} className="dk-notes-input" value={slide.notes || ''} readOnly={readOnly}
               placeholder="Add notes for the presenter" onChange={e => editSlide(slide.id, { notes: e.target.value })} />
           </div>
         )}
       </div>
-      <aside className="bd-inspector" aria-label="Deck tools">
-        <div className="bd-inspector-tabs">
-          <Tabs tabs={PANELS} value={panel} onChange={openPanel} label="Deck tools" variant="compact" panelId="bd-inspector-panel" />
+      <aside className="dk-inspector" aria-label="Deck tools">
+        <div className="dk-inspector-tabs">
+          <Tabs tabs={PANELS} value={panel} onChange={openPanel} label="Deck tools" variant="compact" panelId="dk-inspector-panel" />
         </div>
-        <div className="bd-inspector-body" id="bd-inspector-panel" role="tabpanel" aria-labelledby={'bd-inspector-panel-' + panel}>
+        <div className="dk-inspector-body" id="dk-inspector-panel" role="tabpanel" aria-labelledby={'dk-inspector-panel-' + panel}>
           {panel === 'slide' && (
             <SlidePanel deck={deck} slide={slide} index={index} project={project} task={task} template={template}
               onLayout={readOnly ? () => {} : setLayout} onChange={changes => !readOnly && editSlide(slide.id, changes)} />
@@ -223,15 +223,15 @@ function Editor({ deck, query }) {
 function Compare({ proposal, slides, focus, onFocus }) {
   const list = proposal.scope === 'deck' ? proposal.changes : proposal.changes.filter(c => c.after.id === focus).concat(proposal.changes).slice(0, 1)
   return (
-    <div className={'bd-compare' + (list.length === 1 ? ' single' : '')} aria-label="Before and after">
+    <div className={'dk-compare' + (list.length === 1 ? ' single' : '')} aria-label="Before and after">
       {list.map(c => (
-        <section key={c.after.id} className="bd-compare-pair" aria-label={`Slide ${c.index + 1}`} onClick={() => onFocus(c.after.id)}>
-          <div className="bd-compare-side">
-            <Text size="xs" tone="muted" weight="medium" className="bd-compare-h">Before</Text>
+        <section key={c.after.id} className="dk-compare-pair" aria-label={`Slide ${c.index + 1}`} onClick={() => onFocus(c.after.id)}>
+          <div className="dk-compare-side">
+            <Text size="xs" tone="muted" weight="medium" className="dk-compare-h">Before</Text>
             <SlideView slide={c.before} number={c.index + 1} section={sectionNumber(slides, c.index)} label={`Slide ${c.index + 1} before`} />
           </div>
-          <div className="bd-compare-side after">
-            <Text size="xs" weight="medium" className="bd-compare-h"><LeganLogo size={12} color="var(--accent)" />After</Text>
+          <div className="dk-compare-side after">
+            <Text size="xs" weight="medium" className="dk-compare-h"><LeganLogo size={12} color="var(--accent)" />After</Text>
             <SlideView slide={c.after} number={c.index + 1} section={sectionNumber(proposal.slides, c.index)} label={`Slide ${c.index + 1} after`} />
           </div>
         </section>
@@ -280,7 +280,7 @@ export function deleteDeck(deck) {
   const at = getState().decks.findIndex(d => d.id === deck.id)
   update(s => ({ decks: s.decks.filter(d => d.id !== deck.id) }))
   toast(`Deleted ${deck.title}`, {
-    replaceKey: 'bd-deck-delete', action: 'Undo',
+    replaceKey: 'dk-deck-delete', action: 'Undo',
     onAction: () => update(s => ({ decks: [...s.decks.slice(0, at), deck, ...s.decks.slice(at)] })),
   })
 }
@@ -290,13 +290,13 @@ export function deleteDeck(deck) {
 function StatePanel({ deck, loading, children }) {
   const { project } = useDeckContext(deck)
   return (
-    <Panel className="bd-editor" title={crumbsFor(deck, project)} bodyClassName="bd-editor-body">
-      {loading && <nav className="bd-rail" aria-label="Slides">
-        <div className="bd-rail-list" aria-hidden="true">
-          {[0, 1, 2, 3, 4].map(i => <div key={i} className="bd-thumb"><span className="bd-thumb-no">{i + 1}</span><Skeleton shape="rect" className="bd-thumb-skeleton" /></div>)}
+    <Panel className="dk-editor" title={crumbsFor(deck, project)} bodyClassName="dk-editor-body">
+      {loading && <nav className="dk-rail" aria-label="Slides">
+        <div className="dk-rail-list" aria-hidden="true">
+          {[0, 1, 2, 3, 4].map(i => <div key={i} className="dk-thumb"><span className="dk-thumb-no">{i + 1}</span><Skeleton shape="rect" className="dk-thumb-skeleton" /></div>)}
         </div>
       </nav>}
-      <div className="bd-stage bd-stage-state">{children}</div>
+      <div className="dk-stage dk-stage-state">{children}</div>
     </Panel>
   )
 }
@@ -305,24 +305,24 @@ function DeckBuilding({ deck }) {
   const step = deck.build?.step || 0
   return (
     <StatePanel deck={deck} loading>
-      <div className="bd-build" role="status" aria-label="Building deck">
-        <div className="bd-build-head">
+      <div className="dk-build" role="status" aria-label="Building deck">
+        <div className="dk-build-head">
           <LeganLogo size={20} color="var(--accent)" />
           <div>
             <Text as="h2" tone="heading" weight="semibold" size="md">Legan is building this deck</Text>
             <Text as="p" tone="muted" size="xs">Running on your local worker. You can leave this page.</Text>
           </div>
         </div>
-        <blockquote className="bd-build-prompt">{deck.build?.prompt}</blockquote>
-        <ol className="bd-build-steps">
+        <blockquote className="dk-build-prompt">{deck.build?.prompt}</blockquote>
+        <ol className="dk-build-steps">
           {BUILD_STEPS.map((label, i) => (
             <li key={label} data-state={i < step ? 'done' : i === step ? 'active' : 'pending'}>
-              {i < step ? <Icon name="checkCircle" /> : i === step ? <Spinner size="sm" label="In progress" /> : <span className="bd-build-dot" />}
+              {i < step ? <Icon name="checkCircle" /> : i === step ? <Spinner size="sm" label="In progress" /> : <span className="dk-build-dot" />}
               <Text tone={i <= step ? 'heading' : 'muted'}>{label}</Text>
             </li>
           ))}
         </ol>
-        <div className="bd-build-actions">
+        <div className="dk-build-actions">
           <Button kind="secondary" onClick={() => stopBuild(deck.id)}>Stop</Button>
         </div>
       </div>

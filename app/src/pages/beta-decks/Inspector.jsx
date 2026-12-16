@@ -6,11 +6,11 @@ import { DECK_SUGGESTIONS, LAYOUTS, SLIDE_SUGGESTIONS, formatWhen, layoutLabel }
 
 export function SlidePanel({ deck, slide, index, project, task, template, onLayout, onChange }) {
   return (
-    <PropertyList className="bd-props">
+    <PropertyList className="dk-props">
       <PropertySection title="Layout">
-        <div className="bd-layouts" role="radiogroup" aria-label="Layout">
+        <div className="dk-layouts" role="radiogroup" aria-label="Layout">
           {LAYOUTS.map(l => (
-            <button key={l.id} type="button" role="radio" aria-checked={slide.layout === l.id} className="bd-layout"
+            <button key={l.id} type="button" role="radio" aria-checked={slide.layout === l.id} className="dk-layout"
               onClick={() => onLayout(slide.id, l.id)} title={l.hint}>
               <Icon name={l.icon} size={18} />
               <span>{l.label}</span>
@@ -24,8 +24,8 @@ export function SlidePanel({ deck, slide, index, project, task, template, onLayo
         <PropertyRow icon="docLink" label="Source" placeholder="No source footnote">{slide.source ? 'Has a source footnote' : null}</PropertyRow>
       </PropertySection>
       <PropertySection title="Deck">
-        {project && <PropertyRow icon="projects" label="Project"><a className="bd-prop-link" href={'#/beta/project/' + project.id}>{project.name}</a></PropertyRow>}
-        {task && <PropertyRow icon="issue" label="Task"><a className="bd-prop-link" href={'#/beta/task/' + task.id}><span className="bd-task-id">{task.id}</span>{task.title}</a></PropertyRow>}
+        {project && <PropertyRow icon="projects" label="Project"><a className="dk-prop-link" href={'#/beta/project/' + project.id}>{project.name}</a></PropertyRow>}
+        {task && <PropertyRow icon="issue" label="Task"><a className="dk-prop-link" href={'#/beta/task/' + task.id}><span className="dk-task-id">{task.id}</span>{task.title}</a></PropertyRow>}
         <PropertyRow icon="bdDeck" label="Template">{template?.name || 'Custom'}</PropertyRow>
         <PropertyRow icon="clock" label="Edited">{formatWhen(deck.updatedAt)}</PropertyRow>
       </PropertySection>
@@ -40,10 +40,10 @@ function ChartData({ chart, onChange }) {
       <IconButton icon="plus" size="sm" label="Add bar" disabled={chart.series.length >= 8}
         onClick={() => onChange({ ...chart, series: [...chart.series, { label: 'New', value: chart.series.at(-1)?.value || 10 }] })} />
     }>
-      <div className="bd-chartdata">
+      <div className="dk-chartdata">
         <Input size="sm" value={chart.label} aria-label="Chart label" onChange={e => onChange({ ...chart, label: e.target.value })} />
         {chart.series.map((p, i) => (
-          <div key={i} className="bd-chartdata-row">
+          <div key={i} className="dk-chartdata-row">
             <Input size="sm" value={p.label} aria-label={`Bar ${i + 1} label`} onChange={e => set(i, { label: e.target.value })} />
             <Input size="sm" inputMode="decimal" value={String(p.value)} aria-label={`Bar ${i + 1} value`}
               onChange={e => set(i, { value: Number(e.target.value.replace(',', '.')) || 0 })} />
@@ -65,22 +65,22 @@ export function LeganPanel({ index, scope, onScope, pending, proposal, onAsk, on
   if (proposal) {
     const n = proposal.changes.length
     return (
-      <div className="bd-legan">
-        <div className="bd-legan-request">
+      <div className="dk-legan">
+        <div className="dk-legan-request">
           <Avatar id="legan" size={16} />
           <Text tone="muted" size="xs">{proposal.scope === 'deck' ? 'Whole deck' : `Slide ${index + 1}`}</Text>
         </div>
-        <Text as="p" tone="heading" className="bd-legan-prompt">{proposal.prompt}</Text>
-        <div className="bd-legan-result" role="status">
+        <Text as="p" tone="heading" className="dk-legan-prompt">{proposal.prompt}</Text>
+        <div className="dk-legan-result" role="status">
           <Text as="p" tone="heading" weight="medium">{n ? `Legan proposes changes to ${n} ${n === 1 ? 'slide' : 'slides'}` : 'Nothing to change'}</Text>
           <Text as="p" tone="muted" size="xs">{n ? 'Compare them on the canvas. Accepting saves a new version.' : 'The slides already follow this request.'}</Text>
           {n > 0 && (
-            <ul className="bd-legan-changes">
+            <ul className="dk-legan-changes">
               {proposal.changes.map(c => <li key={c.after.id}><span>Slide {c.index + 1}</span>{changedFields(c)}</li>)}
             </ul>
           )}
         </div>
-        <div className="bd-legan-actions">
+        <div className="dk-legan-actions">
           <Button kind="ghost" onClick={onReject}>{n ? 'Reject' : 'Close'}</Button>
           {n > 0 && <Button kind="primary" onClick={onAccept}>Accept</Button>}
         </div>
@@ -88,22 +88,22 @@ export function LeganPanel({ index, scope, onScope, pending, proposal, onAsk, on
     )
   }
   return (
-    <div className="bd-legan">
+    <div className="dk-legan">
       <SegmentedControl label="Edit scope" value={scope} onChange={onScope}
         options={[{ id: 'slide', label: `Slide ${index + 1}` }, { id: 'deck', label: 'Whole deck' }]} />
       {pending ? (
-        <div className="bd-legan-pending" role="status">
+        <div className="dk-legan-pending" role="status">
           <Spinner size="sm" label="Working" />
           <Text tone="muted">{scope === 'deck' ? 'Legan is editing the deck…' : `Legan is editing slide ${index + 1}…`}</Text>
         </div>
       ) : (
         <>
-          <div className="bd-legan-suggest" role="group" aria-label="Suggestions">
+          <div className="dk-legan-suggest" role="group" aria-label="Suggestions">
             {suggestions.map(s => <Button key={s} kind="secondary" size="sm" onClick={() => ask(s)}>{s}</Button>)}
           </div>
           <Composer variant="comment" value={prompt} onChange={setPrompt} onSubmit={ask} submitLabel="Ask Legan"
             placeholder={scope === 'deck' ? 'Ask Legan to edit the whole deck' : 'Ask Legan to edit this slide'} rows={3} />
-          <Text as="p" tone="muted" size="xs" className="bd-legan-hint">Legan shows a before and after. Nothing changes until you accept.</Text>
+          <Text as="p" tone="muted" size="xs" className="dk-legan-hint">Legan shows a before and after. Nothing changes until you accept.</Text>
         </>
       )}
     </div>
@@ -125,18 +125,18 @@ function changedFields({ before, after }) {
 
 export function HistoryPanel({ deck, dirty, preview, onPreview, onSave }) {
   return (
-    <div className="bd-history">
-      <div className="bd-history-head">
+    <div className="dk-history">
+      <div className="dk-history-head">
         <Text tone="muted" size="xs">{deck.versions.length} {deck.versions.length === 1 ? 'version' : 'versions'}</Text>
         <Button kind="secondary" size="sm" onClick={onSave} disabled={!dirty}>Save version</Button>
       </div>
-      <div className="bd-versions" role="listbox" aria-label="Versions">
+      <div className="dk-versions" role="listbox" aria-label="Versions">
         {dirty && (
-          <button type="button" role="option" aria-selected={preview == null} className="bd-version" onClick={() => onPreview(null)}>
-            <span className="bd-version-dot current" aria-hidden="true" />
-            <span className="bd-version-main">
+          <button type="button" role="option" aria-selected={preview == null} className="dk-version" onClick={() => onPreview(null)}>
+            <span className="dk-version-dot current" aria-hidden="true" />
+            <span className="dk-version-main">
               <Text tone="heading" weight="medium">Current draft</Text>
-              <Text tone="muted" size="xs" as="span" className="bd-version-meta">Edited {formatWhen(deck.updatedAt)}, not saved as a version</Text>
+              <Text tone="muted" size="xs" as="span" className="dk-version-meta">Edited {formatWhen(deck.updatedAt)}, not saved as a version</Text>
             </span>
           </button>
         )}
@@ -152,15 +152,15 @@ export function HistoryPanel({ deck, dirty, preview, onPreview, onSave }) {
 function Version({ version, latest, selected, onClick }) {
   const person = usePerson(version.by)
   return (
-    <button type="button" role="option" aria-selected={selected} className="bd-version" onClick={onClick}>
-      <span className={'bd-version-dot' + (latest ? ' current' : '')} aria-hidden="true" />
-      <span className="bd-version-main">
-        <span className="bd-version-title">
+    <button type="button" role="option" aria-selected={selected} className="dk-version" onClick={onClick}>
+      <span className={'dk-version-dot' + (latest ? ' current' : '')} aria-hidden="true" />
+      <span className="dk-version-main">
+        <span className="dk-version-title">
           <Text tone="heading" weight="medium">Version {version.n}</Text>
-          {latest && <span className="bd-version-badge">Current</span>}
+          {latest && <span className="dk-version-badge">Current</span>}
         </span>
-        <Text as="span" size="sm" className="bd-version-note">{version.note}</Text>
-        <span className="bd-version-meta">
+        <Text as="span" size="sm" className="dk-version-note">{version.note}</Text>
+        <span className="dk-version-meta">
           <Avatar id={version.by} size={14} />
           <Text tone="muted" size="xs">{person?.name || 'Legan'}, {formatWhen(version.at)}</Text>
         </span>

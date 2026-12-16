@@ -43,7 +43,7 @@ export function DecksIndex({ query }) {
         value={text} onChange={setText} />}
       tools={decks.length > 0 && <SegmentedControl label="View" options={VIEWS} value={view} onChange={setView} />}
       filters={filteredProject && (
-        <div className="bd-filters">
+        <div className="dk-filters">
           <Chip icon="projects">{filteredProject.name}</Chip>
           <IconButton icon="close" size="sm" label="Show all projects" onClick={() => navigate('/beta/decks')} />
         </div>
@@ -59,7 +59,7 @@ export function DecksIndex({ query }) {
           <Button onClick={() => { setText(''); if (projectFilter) navigate('/beta/decks') }}>Clear filter</Button>
         </EmptyState>
       ) : view === 'gallery' ? (
-        <div className="bd-gallery">
+        <div className="dk-gallery">
           {matches.map(r => <DeckCard key={r.deck.id} {...r} />)}
         </div>
       ) : groups.map(g => (
@@ -84,22 +84,22 @@ function deckActions(deck) {
 }
 
 function DeckStatus({ deck }) {
-  if (deck.status === 'building') return <span className="bd-status building"><Spinner size="sm" label="Building" />Building</span>
-  if (deck.status === 'failed') return <span className="bd-status failed"><Icon name="alertCircle" />Failed</span>
-  return <Text tone="muted" size="xs" className="bd-count">{deck.slides.length} slides</Text>
+  if (deck.status === 'building') return <span className="dk-status building"><Spinner size="sm" label="Building" />Building</span>
+  if (deck.status === 'failed') return <span className="dk-status failed"><Icon name="alertCircle" />Failed</span>
+  return <Text tone="muted" size="xs" className="dk-count">{deck.slides.length} slides</Text>
 }
 
 function DeckRow({ deck, task }) {
   return (
     <ContextMenu items={deckActions(deck)}>
-      <Row title={deck.title} href={'#/beta/deck/' + deck.id} className="bd-row"
-        leading={<span className="bd-row-icon"><Icon name="bdDeck" /></span>}
+      <Row title={deck.title} href={'#/beta/deck/' + deck.id} className="dk-row"
+        leading={<span className="dk-row-icon"><Icon name="bdDeck" /></span>}
         trailing={
-          <span className="bd-row-meta">
-            {task && <a className="bd-task" href={'#/beta/task/' + task.id} title={task.title}><Icon name="issue" />{task.id}</a>}
+          <span className="dk-row-meta">
+            {task && <a className="dk-task" href={'#/beta/task/' + task.id} title={task.title}><Icon name="issue" />{task.id}</a>}
             <DeckStatus deck={deck} />
             <Avatar id={deck.updatedBy} size={18} />
-            <Text tone="muted" size="xs" className="bd-row-date">{formatWhen(deck.updatedAt)}</Text>
+            <Text tone="muted" size="xs" className="dk-row-date">{formatWhen(deck.updatedAt)}</Text>
           </span>
         } />
     </ContextMenu>
@@ -109,15 +109,15 @@ function DeckRow({ deck, task }) {
 function DeckCard({ deck, project }) {
   const cover = deck.slides[0]
   return (
-    <ContextMenu items={deckActions(deck)} className="bd-card-wrap">
-      <a className="bd-card" href={'#/beta/deck/' + deck.id}>
-        <span className="bd-card-cover">
+    <ContextMenu items={deckActions(deck)} className="dk-card-wrap">
+      <a className="dk-card" href={'#/beta/deck/' + deck.id}>
+        <span className="dk-card-cover">
           {cover ? <SlideView slide={cover} number={1} label="" /> : (
-            <span className="bd-card-empty">{deck.status === 'building' ? <Spinner size="sm" label="Building" /> : <Icon name="alertCircle" />}</span>
+            <span className="dk-card-empty">{deck.status === 'building' ? <Spinner size="sm" label="Building" /> : <Icon name="alertCircle" />}</span>
           )}
         </span>
-        <span className="bd-card-title">{deck.title}</span>
-        <span className="bd-card-meta">
+        <span className="dk-card-title">{deck.title}</span>
+        <span className="dk-card-meta">
           <Text tone="muted" size="xs" truncate>{project?.name || 'No project'}</Text>
           <DeckStatus deck={deck} />
         </span>
