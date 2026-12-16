@@ -31,7 +31,7 @@ export function update(fn) {
   listeners.forEach(l => l())
 }
 
-function freshState(info) {
+export function freshState(info) {
   const base = initial()
   const next = { ...base, ...fresh(base, info), session: { ...base.session, signedIn: state.session.signedIn } }
   for (const mod of areas) {
@@ -72,14 +72,14 @@ export function reset() {
   listeners.forEach(l => l())
 }
 
-const subscribe = l => { listeners.add(l); return () => listeners.delete(l) }
+export const subscribe = l => { listeners.add(l); return () => listeners.delete(l) }
 
 export function useStore(select = s => s) {
   return useSyncExternalStore(subscribe, () => select(state))
 }
 
-let seq = 1000
-export const uid = (prefix = 'id') => `${prefix}-${++seq}`
+const ID_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz'
+export const uid = (prefix = 'id') => `${prefix}-${Array.from(crypto.getRandomValues(new Uint8Array(14)), b => ID_ALPHABET[b % 36]).join('')}`
 
 export function patch(key, id, changes) {
   update(s => ({ [key]: s[key].map(x => x.id === id ? { ...x, ...(typeof changes === 'function' ? changes(x) : changes) } : x) }))
