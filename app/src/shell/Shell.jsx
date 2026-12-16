@@ -40,6 +40,8 @@ export function WorkspaceFrame({ area, children, sidebar }) {
     items: rail.map(item => ({
       ...item, label: label(item.label), href: '#' + item.to,
       unread: (item.id === 'inbox' && unread > 0) || (item.id === 'reviews' && pendingReviews > 0),
+      // Linear's Inbox tooltip reports the inbox's state instead of naming it
+      ...(item.id === 'inbox' && { keys: undefined, tooltip: unread ? `${unread} unread notification${unread === 1 ? '' : 's'}` : label('No notifications') }),
     })),
     // Linear keeps settings in the workspace menu; the rail's foot holds the agent and "Help and changelog".
     footer: [
