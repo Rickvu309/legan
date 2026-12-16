@@ -1,0 +1,312 @@
+# Deploying the Legan backend
+
+This runbook is the only source you need to set up, deploy, roll back, back up and restore the Legan backend. Run every command from the repository root of a clean checkout of `rickvu309/legan` unless a step says otherwise. Never paste a secret value into a command line, a file, a PR or a chat. Commands below read secrets from your shell or from stdin.
+
+## What runs where
+
+```text
+browser ──► legan.app (Cloudflare Worker legan-web, site/worker/index.js)
+              │  /api/* + x-legan-edge: <EDGE_SECRET> + x-legan-client-ip
+              ▼
+            Railway project legan, environment production
+              api       server/Dockerfile, node src/main.ts, volume api-files at /data
+              postgres  Railway's Postgres 18 template, private network only
+```
+
+| Fact | Value |
+| --- | --- |
+| Railway project | `legan`, id `47929477-d4e1-42a9-98ef-73442ccab8e7`, environment `production`, workspace on the Hobby plan |
+| Railway services | `api` (the backend), `postgres` (database), volume `api-files` mounted on `api` at `/data` |
+| Settings as code | `.railway/railway.ts`, applied with `railway config apply`. Railway does not read it during a deploy. |
+| Image | `server/Dockerfile`: Node 24.24.0, production dependencies only, runs as user `node` |
+| Health check | `GET /api/health` answers `{ ok, version, db }`. `version` is the deployed commit. |
+| Variables | `server/src/platform/config.ts` on `main` is the source of truth for every variable name and format |
+| CI proof | The `image` lane (`ci/image.mjs`) builds the image and checks it against Railway's Postgres image on every PR that touches `server/` or `.railway/` |
+
+## Tools
+
+1. Railway CLI 5.90 or newer: `npm install -g @railway/cli` or `bash <(curl -fsSL railway.com/install.sh)`. Check with `railway --version`.
+2. Sign in with `railway login` (it prints a pairing code when no browser opens), or export an account token as `RAILWAY_API_TOKEN`. Check with `railway whoami`.
+3. Link the checkout once: `railway link --project 47929477-d4e1-42a9-98ef-73442ccab8e7 --environment production --service api`. The CLI keeps the link in `~/.railway/config.json`, outside the repository. Run `git status` afterwards. It must show nothing new.
+4. Node 24.24.0 (`.node-version`), `openssl`, `gh` signed in to GitHub, and `jq`.
+5. Wrangler runs through `npx --yes wrangler@4.173.1` inside `site/`. Sign in once with `npx --yes wrangler@4.173.1 login`.
+
+## 1. First setup
+
+Run these steps once, in order.
+
+### 1.1 Create Postgres, the volume and the api service
+
+```sh
+npm ci --prefix .railway
+railway config plan
+```
+
+The plan must say `Plan: 3 to add, 1 to change, 0 to destroy`: `+ Create database postgres`, `~ Set postgres source during creation`, `+ Create volume api-files`, `+ Create service api`. Warnings that an ignore pattern "matches no variable" are expected until the secrets below exist. Then apply:
+
+```sh
+railway config apply --yes
+railway service status --service postgres
+```
+
+Wait until `postgres` shows a successful deployment. `api` has no deployment yet.
+
+`railway config apply` sets on `api`: the Dockerfile builder, the pre-deploy command `node src/migrate.ts`, the health check `/api/health` with a 120 second timeout, one replica, the restart policy `ON_FAILURE` with 10 retries, 30 seconds of draining after SIGTERM, a 300 second pre-deploy limit, the volume at `/data`, and these variables: `DATABASE_URL` (a reference to `postgres`), `SITE_ORIGIN=https://legan.app`, `HOST=0.0.0.0`, `FILES_DIR=/data/files`, `LOG_LEVEL=info` and `RAILWAY_RUN_UID=0`.
+
+`RAILWAY_RUN_UID=0` is the fix Railway names for images that run as a non-root user: Railway mounts volumes owned by root. The image's entrypoint (`server/docker-entrypoint.sh`) starts as root, makes `/data/files` belong to `node`, then runs Node as `node`.
+
+### 1.2 Set the secrets on the backend
+
+The edge secret, generated in your shell and never printed:
+
+```sh
+EDGE_SECRET=$(openssl rand -hex 32)
+printf %s "$EDGE_SECRET" | railway variable set EDGE_SECRET --stdin --service api --skip-deploys
+```
+
+Keep this shell open. Step 1.5 puts the same value on the Worker.
+
+Set each other variable the same way, with `printf %s "$VALUE" | railway variable set NAME --stdin --service api --skip-deploys`. Set only the variables that `server/src/platform/config.ts` on `main` reads today. A variable the code does not read yet does no harm, but a wrong format in one it does read stops the server at start.
+
+| Variable | Where the value comes from | Secret |
+| --- | --- | --- |
+| `RESEND_API_KEY` | Resend dashboard, API Keys, Create API key with Sending access for the `legan.app` domain. Set it with `MAIL_FROM` or neither: one without the other stops the server at start. Without both, sign-in answers `mail_failed` | yes |
+| `MAIL_FROM` | The sender on the Resend-verified domain, for example `Legan <sign-in@legan.app>` | no |
+| `CHANNELS_EMAIL_SECRET` | `openssl rand -hex 32`, kept in the shell like `EDGE_SECRET`. The same value goes on the `legan-web` Worker in step 1.5, which signs task email from `in.legan.app` with it | yes |
+| `TELEGRAM_BOT_TOKEN` | Telegram @BotFather, `/newbot` or `/token`. Format `123456:ABC-def` | yes |
+| `TELEGRAM_WEBHOOK_SECRET` | `openssl rand -hex 32` (32 to 256 characters of `A-Z a-z 0-9 _ -`) | yes |
+| `TELEGRAM_BOT_NAME` | The bot username without `@` | no |
+| `TASK_EMAIL_DOMAIN` | Leave unset. It defaults to `in.legan.app` | no |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` | Leave all unset while files live on the volume: with none set the server uses the disk store at `FILES_DIR`. Setting some but not all stops the server at start. See section 7 | yes |
+
+`.railway/railway.ts` lists every one of these names under `variables.ignore`, so `railway config apply` never changes or deletes them. When a module adds a variable to `config.ts`, add its name to that list in the same PR.
+
+Check the names, never the values: `railway variable list --service api --json | jq -r 'keys[]'`. Without the `jq`, that command prints the values.
+
+### 1.3 Deploy for the first time
+
+Follow section 2. The first deploy creates every table through the pre-deploy step.
+
+### 1.4 Give the api service a public address
+
+```sh
+railway domain --service api --json
+```
+
+Note the `*.up.railway.app` host it prints. That is the backend origin, `BACKEND=https://<host>`. It is public but refuses every `/api/*` request that lacks the edge secret, except `GET /api/health`.
+
+### 1.5 Connect the Worker
+
+In the shell that still holds `EDGE_SECRET` and `CHANNELS_EMAIL_SECRET` (skip the second line if you did not set it):
+
+```sh
+cd site
+printf %s "$EDGE_SECRET" | npx --yes wrangler@4.173.1 secret put EDGE_SECRET
+printf %s "$CHANNELS_EMAIL_SECRET" | npx --yes wrangler@4.173.1 secret put CHANNELS_EMAIL_SECRET
+cd ..
+unset EDGE_SECRET CHANNELS_EMAIL_SECRET
+```
+
+`BACKEND_ORIGIN` is a plain variable in `site/wrangler.jsonc`, so it lives in the repository. Open a PR that sets `"BACKEND_ORIGIN": "https://<host>"` there, let it merge, then publish the Worker from a clean checkout of green `main`:
+
+```sh
+cd site && npm ci && npm run deploy && cd ..
+```
+
+### 1.6 Check it
+
+```sh
+node ci/smoke.mjs https://legan.app --backend "$BACKEND" --version "$(git rev-parse origin/main)"
+```
+
+Every line must start with `pass`. Section 5 says what each check means.
+
+### 1.7 Run the restore drill once
+
+Follow section 4.3 and write the result in the drill log at the end of this file through a PR.
+
+## 2. Deploy
+
+Deploys are manual, from a clean checkout of a `main` whose newest `ci` run is green.
+
+```sh
+git switch main && git pull --ff-only
+test -z "$(git status --porcelain)" || echo "STOP: the checkout is not clean"
+gh run list --workflow ci --branch main --limit 1 --json headSha,conclusion --jq '.[0]'
+SHA=$(git rev-parse HEAD)
+```
+
+The `gh run list` line must show `"conclusion":"success"` and `headSha` equal to `$SHA`. Then:
+
+```sh
+railway variable set "LEGAN_VERSION=$SHA" --service api --skip-deploys
+railway up server --path-as-root --service api --message "$SHA"
+```
+
+`railway up` uploads `server/` as the build root (it skips paths in `.gitignore`, and `server/.dockerignore` keeps tests and dev tools out of the image), builds `server/Dockerfile`, and streams the logs. Railway then:
+
+1. Builds the image. `LEGAN_VERSION` reaches the build as a build argument and is baked into the image.
+2. Runs `node src/migrate.ts` in a separate container (the pre-deploy step). The old deployment keeps serving meanwhile. If a migration fails, the deploy stops here and the old deployment keeps running.
+3. Stops the old deployment: SIGTERM, then up to 30 seconds. The server stops taking connections, ends open streams, lets requests in flight finish for up to 25 seconds and exits 0.
+4. Starts the new deployment. `main.ts` migrates again, which finds nothing to do, then listens.
+5. Marks it Active once `GET /api/health` answers 200.
+
+### What a deploy looks like to a connected browser
+
+Because `api` has a volume, Railway never runs two of its deployments at once, so a deploy has a short gap between steps 3 and 5 (Railway's volume docs say "there will be a small amount of downtime when re-deploying a service that has a volume attached"). Expect roughly 5 to 40 seconds during which `legan.app/api/*` answers 502 or 503 from Railway's edge. An open event stream ends when the old process stops. The browser reconnects with its cursor and replays what it missed. A request sent inside the gap fails and must be retried by the client. Runners keep long-polling and retry on their own. Deploy when few people are working.
+
+Migrations run before the old deployment stops, so each migration must work with the code that is still running: add columns and tables, never rename or drop in the same release that stops using them.
+
+### See that it finished
+
+The deploy is done when the site answers with the new commit:
+
+```sh
+for i in $(seq 1 30); do node ci/smoke.mjs https://legan.app --backend "$BACKEND" --version "$SHA" && break; sleep 10; done
+```
+
+It passes within five minutes, or the deploy failed. On a failure read `railway deployment list --service api` (the newest row's status is `SUCCESS`, `FAILED` or `CRASHED`) and `railway logs --service api --build --lines 200` or `railway logs --service api --deployment --lines 200`.
+
+## 3. Roll back
+
+Migrations only go forward. A rollback runs older code against the newer schema, which is safe as long as the rule above (add, never rename or drop) held. If it did not, restore the database instead (section 4.4).
+
+Fastest, within 72 hours of the deployment being replaced (Hobby keeps old images for 72 hours, Pro for 120, per https://docs.railway.com/pricing/plans):
+
+```sh
+railway deployment list --service api
+railway api 'mutation($id: String!) { deploymentRollback(id: $id) }' --var id=<deployment id of the last good row>
+```
+
+The dashboard does the same: `api`, Deployments, the last good deployment, the menu, Rollback. A rollback brings back that deployment's image, settings and variables, so `/api/health` shows its commit again. Check with the smoke command from section 2, passing the old commit as `--version`.
+
+Older than that, deploy the old commit again:
+
+```sh
+git switch --detach <good commit>
+SHA=$(git rev-parse HEAD)
+railway variable set "LEGAN_VERSION=$SHA" --service api --skip-deploys
+railway up server --path-as-root --service api --message "rollback to $SHA"
+git switch main
+```
+
+## 4. Back up and restore
+
+### 4.1 What Railway gives on each plan
+
+- Railway's backups page (https://docs.railway.com/volumes/backups) describes manual backups and Daily (kept 6 days), Weekly (kept 27 days) and Monthly (kept 89 days) schedules for any service with a volume, Postgres included. It says new template databases in Pro and Enterprise workspaces start with all three schedules on, and "everything else starts with no schedule". A restore mounts the backup as a new volume next to the old one, which is kept, and redeploys.
+- Railway's database tools page (https://docs.railway.com/ai/agent-database-tools) says "Manual backups and backup schedules require the Pro plan" and "Turning on point-in-time recovery requires the Pro plan".
+- So on **Hobby**, which this workspace is on, plan on no Railway-made backups. Open `postgres`, Backups once to confirm. On **Pro**, turn on Daily and Weekly in that tab for `postgres` and `api-files`, and keep the steps below as the copy that lives off Railway.
+
+The steps below work on every plan. They run scripts from `.railway/` inside the `postgres` container through `railway ssh`, keep dumps on the Postgres volume under `/legan-backups`, and copy them off Railway with `railway volume files download`. CI runs the same scripts against Railway's Postgres 18 image on every change to them.
+
+Find the Postgres volume's name once: `railway volume list --json`. Use the volume attached to `postgres` as `PGVOLUME` below.
+
+### 4.2 Back up
+
+```sh
+railway ssh --service postgres -- "echo $(base64 -w0 .railway/pg-backup.sh) | base64 -d | sh"
+```
+
+It prints one line: `backup /legan-backups/legan-<UTC time>.dump sha256 <hash> bytes <size>`. The volume keeps the newest 7 dumps. Copy the new one off Railway and compare the hash:
+
+```sh
+mkdir -p ~/legan-backups
+railway volume files download /legan-backups/legan-<UTC time>.dump ~/legan-backups/legan-<UTC time>.dump --volume "$PGVOLUME"
+sha256sum ~/legan-backups/legan-<UTC time>.dump
+```
+
+The two hashes must match. Back up the files volume too:
+
+```sh
+railway volume files download /files ~/legan-backups/files-$(date -u +%Y%m%dT%H%M%SZ) --volume api-files
+```
+
+Take a backup before every deploy that adds a migration and before every restore.
+
+### 4.3 Restore drill
+
+The drill restores a dump into a scratch database next to the live one, compares row counts table by table, and drops the scratch database. It never touches the live database.
+
+```sh
+railway ssh --service postgres -- "echo $(base64 -w0 .railway/pg-restore-drill.sh) | base64 -d | sh -s -- /legan-backups/legan-<UTC time>.dump"
+```
+
+Leave out the file to drill the newest dump. It prints `drill file ... sha256 <hash>` (the same hash as the backup line and your downloaded copy), a table of `table rows_in_backup rows_live_now`, and ends with `drill ok: ...`. Rows written after the backup make the live count larger; any other difference needs a look. Write the date, the dump name, its hash and the `drill ok` line in the drill log below.
+
+### 4.4 Restore the database
+
+This overwrites the live database with the dump. Everything written after the dump is lost.
+
+1. Back up first (4.2), so the restore itself can be undone.
+2. If the dump is only on your computer, put it back on the volume: `railway volume files upload ~/legan-backups/<name>.dump /legan-backups/<name>.dump --volume "$PGVOLUME"`.
+3. Stop the backend so nothing writes during the restore: `railway down --service api --yes`. `legan.app/api/*` answers 502 or 503 from now on.
+4. Restore. The second argument must be the database name, `railway`, or the script refuses:
+
+   ```sh
+   railway ssh --service postgres -- "echo $(base64 -w0 .railway/pg-restore.sh) | base64 -d | sh -s -- /legan-backups/<name>.dump railway"
+   ```
+
+   It runs `pg_restore --clean --if-exists --single-transaction`, so a failure leaves the database as it was. It ends with `restore done: <n> applied migrations`.
+5. Deploy the commit that was running (section 2, after `git switch --detach <commit>`), or a newer one. The pre-deploy step applies any migration the dump is missing.
+6. Run the smoke check.
+
+To restore files: `railway volume files upload ~/legan-backups/files-<time> /files --volume api-files`.
+
+If `railway ssh` cannot run a command (it fails or hangs), open a shell with `railway ssh --service postgres`, paste the script's contents, and run it with `sh`.
+
+## 5. Smoke check
+
+```sh
+node ci/smoke.mjs <site origin> [--backend <direct backend origin>] [--version <commit>] [--timeout <ms>]
+```
+
+| Check | Passes when | A failure means |
+| --- | --- | --- |
+| `landing` | `GET /` on the site is 200 HTML | The Worker or its assets are down |
+| `site health` | `GET /api/health` through the site is 200 with `ok: true` and, with `--version`, that version | The backend is down, the database is unreachable, another build answered, or the Worker has no `BACKEND_ORIGIN` |
+| `site edge secret` | A `POST /api/edge-probe` from a foreign origin through the site gets 403 `origin_refused` | The Worker's `EDGE_SECRET` is missing or differs from the backend's: the backend answered 404 |
+| `backend health` | `GET /api/health` on the backend origin is 200 | Railway's health check would fail too |
+| `backend refuses` | The same probe sent straight to the backend, with no secret, gets 404 `not_found` | `EDGE_SECRET` is not set on the backend, so anyone can call it directly |
+
+It prints one line per check and exits 1 when any check fails. `ci/smoke.test.mjs` tests it against the real Worker code, and the `image` lane runs it against the built image.
+
+## 6. Read the logs for one request, run or account
+
+The backend writes one JSON line per event. Every line of a request carries `requestId`, and the response carries it as `x-request-id`. Lines about a run carry `runId`, and lines about an account carry `accountId`.
+
+```sh
+railway logs --service api --since 24h --filter '"req_01JABCDEFGHJKMNPQRSTVWXYZ0"'
+railway logs --service api --since 1w --filter '"run_01JABCDEFGHJKMNPQRSTVWXYZ0"'
+railway logs --service api --since 1w --filter '"acct_01JABCDEFGHJKMNPQRSTVWXYZ0"'
+railway logs --service api --since 1h --filter '@level:error'
+```
+
+Add `--json` for machine-readable lines. `railway logs --service api --http --since 1h --filter '@httpStatus:>=500'` shows Railway's own edge log of requests. Logs never contain codes, tokens, cookies or document bodies.
+
+## 7. Switch files to Cloudflare R2 later
+
+Files live on the `api-files` volume today. The architecture's target is R2, and the S3 file store in `server/src/platform/files.ts` is ready for it: it stores each file under the same key the disk store uses as its path under `FILES_DIR`.
+
+1. Create the bucket: `cd site && npx --yes wrangler@4.173.1 r2 bucket create legan-files && cd ..`.
+2. Create its S3 credentials in the Cloudflare dashboard: R2, Manage API tokens, Create API token, permission Object Read & Write, applied to the `legan-files` bucket only. It shows an Access Key ID and a Secret Access Key once. The endpoint is `https://<Cloudflare account id>.r2.cloudflarestorage.com` and the region is `auto`.
+3. Set `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` on `api` with `printf %s "$VALUE" | railway variable set NAME --stdin --service api --skip-deploys`.
+4. Copy the files before the deploy: download them (`railway volume files download /files ./legan-files --volume api-files`), then upload them with the same keys using any S3 client pointed at the R2 endpoint, for example `aws s3 sync ./legan-files s3://legan-files --endpoint-url <endpoint>`. Files uploaded between this copy and the deploy stay on the volume, so copy again right after the deploy.
+5. Deploy (section 2) and check that an existing file downloads.
+6. In a PR, remove the volume, `FILES_DIR` and `RAILWAY_RUN_UID` from `.railway/railway.ts`. Apply it with `railway config plan` then `railway config apply --yes --confirm-destructive`. Without a volume Railway overlaps the old and new deployments again, so deploys no longer have the gap from section 2.
+
+## What has not been proven on Railway yet
+
+The `image` lane proves the image, the migrations, the edge secret, the volume ownership fix, SIGTERM and the backup scripts in Docker. These steps have only been read in Railway's docs and CLI help, and the first real deploy proves them:
+
+- That `railway up server --path-as-root` builds from `server/Dockerfile`, and that `LEGAN_VERSION` reaches the build.
+- That the pre-deploy step and `RAILWAY_RUN_UID=0` behave as described, and how long the deploy gap really is.
+- That `railway ssh -- "<command>"` runs the command through a shell and returns its output.
+- That with a volume Railway stops the old deployment before it starts the new one, and runs the pre-deploy step while the old one still serves.
+- That Hobby has no Railway backups.
+
+## Drill log
+
+| Date (UTC) | Who | Dump | sha256 | Result |
+| --- | --- | --- | --- | --- |
+| | | | | Not run yet |

@@ -39,10 +39,10 @@ export async function runServer(modules: readonly Module[], env: Record<string, 
   log.info('server.migrated', { applied: await migrate(db, modules) })
   const app = createApp(modules, platform)
   outbox.start()
-  const server = serve({ fetch: app.fetch, port: config.port })
+  const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host })
   await once(server, 'listening')
-  const { port } = server.address() as AddressInfo
-  log.info('server.listening', { port })
+  const { address: host, port } = server.address() as AddressInfo
+  log.info('server.listening', { host, port, version: config.version })
 
   let stopping: Promise<void> | null = null
   const stop = (signal: string) =>

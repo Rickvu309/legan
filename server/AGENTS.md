@@ -9,7 +9,8 @@ Run these commands from `server/`. Tests start a real Postgres through `embedded
 - `npm ci`: installs the dependencies once.
 - `npm run check`: runs everything CI runs here: `tsc`, oxlint over `server/` and `runner/`, ts-packwerk boundaries, then every test.
 - `node --test 'src/modules/runs/**/*.test.ts'`: runs one module's tests. `node --test src/platform/outbox.test.ts` runs one file.
-- `DATABASE_URL=postgres://... SITE_ORIGIN=http://localhost:5173 npm start`: serves on `PORT` (default 8787). `npm run migrate` only applies migrations. The variables are in `src/platform/config.ts`.
+- `DATABASE_URL=postgres://... SITE_ORIGIN=http://localhost:5173 npm start`: serves on `HOST` (default `0.0.0.0`) and `PORT` (default 8787). `npm run migrate` only applies migrations. The variables are in `src/platform/config.ts`. When you add one, add its name to `variables.ignore` in `.railway/railway.ts` and to the table in [docs/LEGAN-DEPLOY.md](../docs/LEGAN-DEPLOY.md).
+- `Dockerfile` builds the deployed image. The `image` CI lane (`node ci/run.mjs image`, Docker required) builds it and checks it against Postgres.
 
 ## Layout
 

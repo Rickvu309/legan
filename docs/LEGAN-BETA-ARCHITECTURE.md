@@ -29,18 +29,18 @@ The browser store is a replica. The backend holds the truth, and its modules are
 
 | Topic | Decision | State |
 | --- | --- | --- |
-| Hosting | Backend on Railway. Static web and `/api` pass-through on a Cloudflare Worker at legan.app. Design system at design.legan.app. | to verify |
+| Hosting | Backend on Railway, built from `server/Dockerfile`, with Railway's Postgres 18. Settings live in `.railway/railway.ts`. Static web and `/api` pass-through on a Cloudflare Worker at legan.app. Design system at design.legan.app. [LEGAN-DEPLOY.md](LEGAN-DEPLOY.md) holds every command. | to verify |
 | Language | TypeScript run directly by Node 24, no build step. Only erasable syntax: no `enum`, no parameter properties, no namespaces. | decided |
 | HTTP | Hono on `@hono/node-server`. zod parses every request body, query and config value at the edge of the process. | decided |
 | Database | PostgreSQL through `pg`. Plain SQL, no ORM. SQL must run on Postgres 16 and newer. | decided |
 | Tests | `node --test` against a real Postgres started by `embedded-postgres`. No mocks of our own modules. | decided |
-| Files | One `FileStore` interface with a disk adapter (tests, local) and an S3 adapter (deployed, Cloudflare R2). | to verify |
+| Files | One `FileStore` interface with a disk adapter and an S3 adapter. Tests and local runs use a temp folder. The first deploy uses the disk adapter on a Railway volume at `/data/files`, because it sets no `S3_*` variables. Cloudflare R2 through the S3 adapter comes later, and the runbook says how to switch. | to verify |
 | Sign-in | Email only. One email carries a 6-digit code and a link. Both are single use and expire in 10 minutes. | decided |
 | Session | Random 256-bit token in the `__Host-legan_session` cookie (HttpOnly, Secure, SameSite=Lax). Stored hashed. 30 days, sliding. | decided |
 | Runner link | The runner long-polls the backend over HTTPS. No inbound port on the user's computer, no WebSocket. | decided |
 | Browser updates | Server-sent events on one stream, replayed from the database by cursor. Railway closes any response after 15 minutes, or after 5 minutes without data, so every stream client reconnects from its cursor. | decided |
 | Change wake-ups | Postgres `LISTEN/NOTIFY` wakes stream listeners. During a deploy the old and new processes run at once, so an in-process notifier alone would miss changes the other process commits. | decided |
-| Deploys | `node src/migrate.ts` runs before each deploy and exits non-zero on failure. `main.ts` also migrates on start, which the advisory lock makes safe. On SIGTERM the process stops accepting connections, ends open streams, gives requests in flight up to 25 seconds, closes the pool and exits 0. Railway's drain time must be longer than 25 seconds. | to verify |
+| Deploys | `node src/migrate.ts` runs before each deploy and exits non-zero on failure. `main.ts` also migrates on start, which the advisory lock makes safe. On SIGTERM the process stops accepting connections, ends open streams, gives requests in flight up to 25 seconds, closes the pool and exits 0. Railway's drain time is 30 seconds. While `api` has a volume, Railway never runs two of its deployments at once, so a deploy leaves a gap of seconds in which `/api/*` answers 502 or 503 and streams reconnect. The pre-deploy step runs while the old deployment still serves, so a migration must work with the code already running. | to verify |
 | Edge | The legan.app Worker adds `x-legan-edge: <EDGE_SECRET>` to every `/api/*` request. With `EDGE_SECRET` set, the backend answers any request without it with the 404 envelope, compared in constant time. `GET /api/health` is exempt, since Railway's health check calls the backend directly. | to verify |
 | Queue | Pending runs live in Postgres and are claimed with `FOR UPDATE SKIP LOCKED`. No separate queue service. | decided |
 | Task email in | Cloudflare Email Routing hands mail for `in.legan.app` to a Worker, which posts it signed to the backend. | to verify |
@@ -94,9 +94,9 @@ Rules:
 
 | Part | Interface | Notes |
 | --- | --- | --- |
-| `config` | `loadConfig(env): Config` | Parses and validates the environment once: `DATABASE_URL`, `SITE_ORIGIN`, `PORT`, `FILES_DIR`, `LOG_LEVEL`, and the optional `EDGE_SECRET`, `RESEND_API_KEY` and `MAIL_FROM` (the last two together or not at all), and `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (all four or none; some is a start-up error naming the missing ones) with `S3_REGION` (default `auto`). The optional channel settings are `CHANNELS_EMAIL_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_NAME` and `TASK_EMAIL_DOMAIN` (default `in.legan.app`). Secrets are wrapped in `Secret<string>`, which prints as `[secret]`. |
+| `config` | `loadConfig(env): Config` | Parses and validates the environment once: `DATABASE_URL`, `SITE_ORIGIN`, `PORT`, `HOST` (default `0.0.0.0`), `FILES_DIR`, `LOG_LEVEL`, and the optional `EDGE_SECRET`, `RESEND_API_KEY` and `MAIL_FROM` (the last two together or not at all), and `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (all four or none; some is a start-up error naming the missing ones) with `S3_REGION` (default `auto`). The version is `RAILWAY_GIT_COMMIT_SHA`, else `LEGAN_VERSION`, else the version in `server/package.json`. The optional channel settings are `CHANNELS_EMAIL_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_NAME` and `TASK_EMAIL_DOMAIN` (default `in.legan.app`). Secrets are wrapped in `Secret<string>`, which prints as `[secret]`. |
 | `db` | `db.query(sql, params)`, `db.tx(fn)`, `db.listen(channel, onNotify)`, `migrate(db, modules)` | `migrate` takes an advisory lock so two processes never apply the same file, records each file by `(module, file)` with its hash, and refuses an applied file that changed. `tx.afterCommit(fn)` runs after commit only. `listen` keeps one connection per channel, reconnects, and then calls `onNotify(null)` to say notifications may have been missed. |
-| `http` | `createApp(modules, platform)`, `HttpError(status, code, message)` | Every response to an error is `{ "error": { "code", "message" } }`. Every request gets a request id, returned as `x-request-id` and logged. `GET /api/health` returns `{ ok, version, db }`, with 503 when the database does not answer. |
+| `http` | `createApp(modules, platform)`, `HttpError(status, code, message)` | Every response to an error is `{ "error": { "code", "message" } }`. Every request gets a request id, returned as `x-request-id` and logged. `GET /api/health` returns `{ ok, version, db }`, with 503 when the database does not answer. `version` is the config's version, the deployed commit on Railway. |
 | `server` | `runServer(modules, env)` | Loads config, migrates, listens, and stops on SIGTERM as the Deploys decision says. `platform.shutdown` aborts when stopping starts. |
 | `log` | `log.info(event, fields)` | One JSON line per event. Fields named `runId`, `issueId`, `messageId`, `accountId` and `requestId` link a failure back to its source. Never log codes, tokens, cookies, file contents or document bodies. A field named `code`, `token`, `cookie`, `password`, `secret`, `authorization`, `body`, `content`, `text`, `slides` or `data`, or ending in `Code`, `Token`, `Cookie`, `Secret` or `Password`, prints as `[redacted]` at any depth. |
 | `ids` | `newId(prefix)`, branded id types | Ids are `<prefix>_<26 char ULID>`, for example `run_01J...`. |
@@ -357,5 +357,5 @@ The agent asks the user a question by ending its turn with a line that starts `L
 
 ## Still needed from a person
 
-- A Railway project and token, a Resend key and sending domain, and a Telegram bot token.
+- A Resend key and sending domain, and a Telegram bot token. The Railway project exists. [LEGAN-DEPLOY.md](LEGAN-DEPLOY.md) lists each variable and where its value comes from.
 - `EDGE_SECRET`, set both on the backend and on the `legan-web` Worker.

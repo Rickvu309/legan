@@ -1,0 +1,12 @@
+{
+  "name": "legan-railway",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "railway": "3.23.1",
+    "typescript": "7.0.2"
+  }
+}

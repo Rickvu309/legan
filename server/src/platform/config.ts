@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { z } from 'zod'
+
+export const PACKAGE_VERSION: string = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version
 
 export class Secret<T> {
   readonly #value: T
@@ -20,10 +23,12 @@ export class Secret<T> {
 }
 
 const secret = z.string().min(1).transform(value => new Secret(value))
+const optionalText = z.string().trim().optional().transform(value => value || undefined)
 
 const schema = z.object({
   DATABASE_URL: secret,
   PORT: z.coerce.number().int().min(0).max(65535).default(8787),
+  HOST: z.string().trim().min(1).default('0.0.0.0'),
   SITE_ORIGIN: z.url().transform(url => new URL(url).origin),
   FILES_DIR: z.string().min(1).default('data/files'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
@@ -83,6 +88,8 @@ const schema = z.object({
     .optional()
     .transform(value => (value ? new Secret(value) : null)),
   S3_REGION: z.string().min(1).default('auto'),
+  RAILWAY_GIT_COMMIT_SHA: optionalText,
+  LEGAN_VERSION: optionalText,
 })
   .refine(e => Boolean(e.RESEND_API_KEY) === Boolean(e.MAIL_FROM), { path: ['MAIL_FROM'], message: 'set RESEND_API_KEY and MAIL_FROM together, or neither' })
   .superRefine((e, ctx) => {
@@ -110,6 +117,7 @@ export type S3Config = {
 export type Config = {
   databaseUrl: Secret<string>
   port: number
+  host: string
   siteOrigin: string
   filesDir: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
@@ -118,6 +126,7 @@ export type Config = {
   mailFrom: string | null
   channels: ChannelsConfig
   s3: S3Config | null
+  version: string
 }
 
 export function loadConfig(env: Record<string, string | undefined>): Config {
@@ -130,6 +139,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   return {
     databaseUrl: e.DATABASE_URL,
     port: e.PORT,
+    host: e.HOST,
     siteOrigin: e.SITE_ORIGIN,
     filesDir: e.FILES_DIR,
     logLevel: e.LOG_LEVEL,
@@ -147,5 +157,6 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       e.S3_ENDPOINT && e.S3_BUCKET && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY
         ? { endpoint: e.S3_ENDPOINT, bucket: e.S3_BUCKET, accessKeyId: e.S3_ACCESS_KEY_ID, secretAccessKey: e.S3_SECRET_ACCESS_KEY, region: e.S3_REGION }
         : null,
+    version: e.RAILWAY_GIT_COMMIT_SHA ?? e.LEGAN_VERSION ?? PACKAGE_VERSION,
   }
 }
