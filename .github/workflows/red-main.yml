@@ -1,5 +1,7 @@
-# Keeps one open "main is red" issue while `ci` fails on main, and closes it when main is green again.
-# Recheck any finished ci run by hand with: gh workflow run red-main.yml -f run_id=<id>
+# Keeps one open "<branch> is red" issue while the newest finished ci run on that branch failed, and closes it once
+# the newest one passes. Every report syncs the issue to the newest result, so runs that finish out of order, or a
+# report the queue replaced, still end in the right state.
+# Sync by hand, or for another branch: gh workflow run red-main.yml -f branch=<branch>
 name: red-main
 
 on:
@@ -9,60 +11,62 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      run_id:
-        description: The ci run to report on
-        required: true
+      branch:
+        description: The branch whose newest finished ci run decides the issue
+        default: main
 
 permissions:
   contents: read
   issues: write
   actions: read
 
-concurrency:
-  group: red-main
-  cancel-in-progress: false
-
 jobs:
   report:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    concurrency:
+      group: red-main-${{ inputs.branch || 'main' }}
+      cancel-in-progress: false
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
+          BRANCH: ${{ inputs.branch || 'main' }}
         run: |
-          run=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")
+          # Main counts only pushes. Any other branch counts its pull request runs too.
+          query=(-X GET -f branch="$BRANCH" -f status=completed -F per_page=30)
+          if [ "$BRANCH" = main ]; then query+=(-f event=push); fi
+          run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs" "${query[@]}" \
+            --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure" or .conclusion == "timed_out")] | first // empty')
+          if [ -z "$run" ]; then echo "No finished ci run on $BRANCH." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          id=$(echo "$run" | jq -r .id)
           conclusion=$(echo "$run" | jq -r .conclusion)
           sha=$(echo "$run" | jq -r .head_sha)
           url=$(echo "$run" | jq -r .html_url)
           minutes=$(echo "$run" | jq -r '((.updated_at | fromdate) - (.run_started_at | fromdate)) / 60 | floor')
-          echo "ci run $RUN_ID on ${sha:0:7}: $conclusion in ${minutes} min" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Newest ci run on $BRANCH: $id at ${sha:0:7}, $conclusion in $minutes min" | tee -a "$GITHUB_STEP_SUMMARY"
 
-          title="main is red"
-          open=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          title="$BRANCH is red"
+          open=$(gh api "repos/$GH_REPO/issues?state=open&per_page=100" --paginate \
+            | jq -r --arg title "$title" '.[] | select(.pull_request == null and .title == $title) | .number' | head -1)
 
-          case "$conclusion" in
-            success)
-              if [ -n "$open" ]; then
-                gh issue close "$open" --comment "Green again at $sha: $url"
-              fi ;;
-            failure|timed_out)
-              failed=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" --paginate --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- \(.name)"')
-              body="ci failed on \`main\` at $sha.
+          if [ "$conclusion" = success ]; then
+            if [ -n "$open" ]; then gh issue close "$open" --comment "Green again at $sha: $url"; fi
+            exit 0
+          fi
+          failed=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- \(.name)"')
+          body="ci failed on \`$BRANCH\` at $sha.
 
           Failed jobs:
           $failed
 
           Run: $url
-          Read the log: \`gh run view $RUN_ID --log-failed\`
-          Fix or revert the commit that broke it. The next green run on main closes this issue."
-              if [ -n "$open" ]; then
-                gh issue comment "$open" --body "$body"
-              else
-                gh issue create --title "$title" --body "$body"
-              fi ;;
-            *)
-              echo "Nothing to report for a $conclusion run." ;;
-          esac
+          Read the log: \`gh run view $id --log-failed\`
+          Fix or revert the commit that broke it. The next green run on $BRANCH closes this issue."
+          if [ -z "$open" ]; then
+            gh issue create --title "$title" --body "$body"
+          elif ! { gh api "repos/$GH_REPO/issues/$open" --jq .body; gh api "repos/$GH_REPO/issues/$open/comments?per_page=100" --paginate --jq '.[].body'; } | grep -qF "$url"; then
+            gh issue comment "$open" --body "$body"
+          fi
