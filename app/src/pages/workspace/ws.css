@@ -155,12 +155,8 @@
 .ws-slash-foot { padding: 8px 12px 10px; font-size: 12px; font-weight: 400; color: var(--caption); border-top: .5px solid var(--rule); margin-top: 8px; }
 .ws-doc-linked { margin-top: 16px; border-top: .5px solid var(--rule); padding-top: 22px; }
 .ws-doc-linked-h { height: 15px; font-size: 12px; font-weight: 500; color: var(--muted); }
-.ws-li { display: grid; grid-template-columns: 24px 65px 25px 256px 144px 36px 1fr; align-items: center; height: 44px; margin: 9px -8px 0; padding-left: 36px; border-radius: 8px; font-size: 13px; font-weight: 500; }
-.ws-li:hover { background: var(--row-highlight); }
-.ws-li .ico { color: var(--muted); }
-.ws-li .wx-id { color: var(--muted); }
-.ws-li .wx-t { color: var(--heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-li .wx-d { font-size: 12px; color: var(--muted); }
+/* The linked issue is a list row; its icons hang into the margin so the text lines up with the document. */
+.ws-doc-linked .issue-row.ws-doc-issue { margin: var(--space-2) calc(-1 * var(--space-3)) 0; padding-inline: var(--space-3); }
 
 /* share dialog */
 .ws-dhead { display: flex; align-items: flex-start; justify-content: space-between; padding: 24px 24px 0; }

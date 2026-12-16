@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { copyWithToast, Input, Textarea, Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, LabelChip, Menu, openDialog, toast, usePopover, Panel, Crumbs, SegmentedControl, WorkspaceAvatar } from '../../../design-system'
+import { copyWithToast, Input, Textarea, Avatar, Button, EmptyState, Icon, IconButton, IssueRow, StatusIcon, Menu, openDialog, toast, usePopover, Panel, Crumbs, SegmentedControl, WorkspaceAvatar } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { getState, patch, insert, uid, update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
@@ -212,6 +212,7 @@ export function DocPage({ params, query, documentId }) {
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams).filter(availableTeam)
   const issues = useStore(s => s.issues)
+  const allLabels = useStore(s => s.labels)
   const pins = useStore(s => s.pins)
   const me = useStore(s => s.session.me)
   const people = useStore(s => s.people)
@@ -493,15 +494,9 @@ export function DocPage({ params, query, documentId }) {
           {issue && (
             <div className="ws-doc-linked">
               <div className="ws-doc-linked-h">Linked issue</div>
-              <a className="ws-li" href={'#/issue/' + issue.id}>
-                <Icon name="priorityNone" />
-                <span className="wx-id">{issue.id}</span>
-                <StatusIcon status={issue.status} />
-                <span className="wx-t">{issue.title}</span>
-                <span className="wx-l">{issue.labels?.[0] && <LabelChip id={issue.labels[0]} />}</span>
-                <Avatar id={issue.assignee} size={18} />
-                <span className="wx-d">{issue.due}</span>
-              </a>
+              <IssueRow className="ws-doc-issue" id={issue.id} title={issue.title} href={'#/issue/' + issue.id} onOpen={() => navigate('/issue/' + issue.id)}
+                priority={issue.priority} status={issue.status} assignee={issue.assignee ?? null} due={issue.due}
+                labels={(issue.labels || []).map(l => allLabels.find(x => x.id === l)).filter(Boolean)} />
             </div>
           )}
         </div>
