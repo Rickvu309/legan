@@ -124,7 +124,7 @@ export const UndoWhileCreating = {
     await c.findByRole('tab', { name: 'All issues' })
     await userEvent.keyboard('c')
     const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
-    await userEvent.click(dialog.getByRole('button', { name: 'Legan drafts the first step' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Delegate to Legan' }))
     await userEvent.type(dialog.getByRole('textbox', { name: 'Issue title' }), 'Check contract details')
     await userEvent.click(dialog.getByRole('button', { name: 'Create issue' }))
     await screen.findByText('MKT-94 created')

@@ -12,7 +12,8 @@ export const PauseAndResume = {
     await expect(c.getByRole('button', { name: 'Test with a brief' })).toBeDisabled()
     navigate('/issue/MKT-1')
     await c.findByRole('button', { name: 'Add to favorites' })
-    await expect(c.queryByRole('button', { name: 'Build' })).toBeNull()
+    // Like Linear, Build stays where it is, turned off, while Legan can't work here.
+    await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
     navigate('/workbench')
     await expect(await c.findByText('Legan is paused')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Manage permissions' }))
