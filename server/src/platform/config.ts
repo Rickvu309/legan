@@ -32,7 +32,16 @@ const schema = z.object({
     .optional()
     .refine(value => !value || value.length >= 32, 'must be at least 32 characters')
     .transform(value => (value ? new Secret(value) : null)),
+  RESEND_API_KEY: z
+    .string()
+    .optional()
+    .transform(value => (value ? new Secret(value) : null)),
+  MAIL_FROM: z
+    .string()
+    .optional()
+    .transform(value => value?.trim() || null),
 })
+  .refine(e => Boolean(e.RESEND_API_KEY) === Boolean(e.MAIL_FROM), { path: ['MAIL_FROM'], message: 'set RESEND_API_KEY and MAIL_FROM together, or neither' })
 
 export type Config = {
   databaseUrl: Secret<string>
@@ -41,6 +50,8 @@ export type Config = {
   filesDir: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
   edgeSecret: Secret<string> | null
+  resendApiKey: Secret<string> | null
+  mailFrom: string | null
 }
 
 export function loadConfig(env: Record<string, string | undefined>): Config {
@@ -50,5 +61,5 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     throw new Error(`Invalid environment. ${problems.join('; ')}`)
   }
   const e = parsed.data
-  return { databaseUrl: e.DATABASE_URL, port: e.PORT, siteOrigin: e.SITE_ORIGIN, filesDir: e.FILES_DIR, logLevel: e.LOG_LEVEL, edgeSecret: e.EDGE_SECRET }
+  return { databaseUrl: e.DATABASE_URL, port: e.PORT, siteOrigin: e.SITE_ORIGIN, filesDir: e.FILES_DIR, logLevel: e.LOG_LEVEL, edgeSecret: e.EDGE_SECRET, resendApiKey: e.RESEND_API_KEY, mailFrom: e.MAIL_FROM }
 }

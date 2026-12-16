@@ -7,6 +7,6 @@ export { newId, parseId, type AccountId, type FileId, type Id, type MachineId, t
 export { systemClock, type Clock } from './clock.ts'
 export { createOutbox, type Outbox, type OutboxHandler, type OutboxMessage } from './outbox.ts'
 export { diskFileStore, type FileStore, type StoredFile } from './files.ts'
-export { unconfiguredMail, type Mail, type MailMessage } from './mail.ts'
+export { MailError, resendMail, unconfiguredMail, type Mail, type MailMessage, type ResendMailOptions } from './mail.ts'
 export { runServer, type RunningServer } from './server.ts'
 export { startModules, type Env, type Module, type ModuleHandle, type Platform, type Use } from './module.ts'
