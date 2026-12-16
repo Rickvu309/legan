@@ -171,8 +171,8 @@ function Overview({ p, head, tasks, work }) {
             <PropertyList className="bp-plist">
               <Prop label="Client"><PropertyRow icon="person" placeholder="No client">{p.client}</PropertyRow></Prop>
               <Prop label="Created"><PropertyRow icon="calendar">{formatDate(p.createdAt)}</PropertyRow></Prop>
-              <Prop label="Open tasks"><PropertyRow icon="issues">{String(open.length)}</PropertyRow></Prop>
-              <Prop label="Documents"><PropertyRow icon="file">{String(p.files.length)}</PropertyRow></Prop>
+              <Prop label="Open tasks"><PropertyRow icon="issues" placeholder="No open tasks">{open.length ? String(open.length) : null}</PropertyRow></Prop>
+              <Prop label="Documents"><PropertyRow icon="file" placeholder="No documents">{p.files.length ? String(p.files.length) : null}</PropertyRow></Prop>
             </PropertyList>
           </Card>
           <Card title="Context">

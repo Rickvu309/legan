@@ -88,16 +88,25 @@ export function createProject({ name, client, description }) {
   return id
 }
 
+// The project's tasks, documents and decks stay, in no project. Undo puts the project and those links back.
+const LINKED = ['tasks', 'betaDocs', 'decks']
+
 export function deleteProject(id) {
-  const list = getState().betaProjects
-  const index = list.findIndex(p => p.id === id)
+  const state = getState()
+  const index = state.betaProjects.findIndex(p => p.id === id)
   if (index < 0) return
-  const project = list[index]
+  const project = state.betaProjects[index]
+  const linked = Object.fromEntries(LINKED.map(key => [key, state[key].filter(r => r.project === id).map(r => r.id)]))
+  const relink = to => update(s => Object.fromEntries(LINKED.map(key => [key, s[key].map(r => linked[key].includes(r.id) ? { ...r, project: to } : r)])))
   setProjects(all => all.filter(p => p.id !== id))
   update(s => ({ betaProjectUploads: s.betaProjectUploads.filter(u => u.project !== id) }))
+  relink(null)
   toast('Project deleted', {
     action: 'Undo',
-    onAction: () => setProjects(all => all.some(p => p.id === id) ? all : [...all.slice(0, index), project, ...all.slice(index)]),
+    onAction: () => {
+      setProjects(all => all.some(p => p.id === id) ? all : [...all.slice(0, index), project, ...all.slice(index)])
+      relink(id)
+    },
   })
 }
 
