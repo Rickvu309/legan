@@ -129,7 +129,7 @@ export const TaskWithWork = {
     await expect(await m.findByRole('heading', { name: 'Documents and decks' })).toBeVisible()
     await expect(m.getByRole('link', { name: 'New document' })).toHaveAttribute('href', '#/beta/doc/new?project=lease-renewal&task=T-16')
     await expect(m.getByRole('link', { name: 'New deck' })).toHaveAttribute('href', '#/beta/deck/new?project=lease-renewal&task=T-16')
-    await userEvent.click(m.getByRole('link', { name: 'Open Rủi ro khi gia hạn hợp đồng thuê văn phòng Sông Hồng Tower' }))
+    await userEvent.click(m.getByRole('button', { name: 'Open Rủi ro khi gia hạn hợp đồng thuê văn phòng Sông Hồng Tower' }))
     m = await main(canvasElement)
     await expect((await m.findAllByRole('link', { name: /T-16/ }))[0]).toHaveAttribute('href', '#/beta/task/T-16')
   },
@@ -155,7 +155,7 @@ export const NewTaskSetupAgent = {
     await userEvent.click(await c.findByRole('button', { name: /^Default agent: Claude Code/ }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /^Codex/ }))
     navigate('/beta/tasks')
-    await (await main(canvasElement)).findByText('Preview, no local worker')
+    await c.findByText('Preview, no local worker')
     actions.newTask()
     const dialog = within(await screen.findByRole('dialog', { name: 'New task' }))
     await expect(dialog.getByRole('button', { name: 'Run with: Codex' })).toBeInTheDocument()

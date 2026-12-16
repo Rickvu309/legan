@@ -104,8 +104,8 @@ function Written({ task }) {
   const decks = useStore(s => s.decks)
   const heading = useId()
   const items = useMemo(() => [
-    ...docs.filter(d => d.task === task.id).map(d => ({ id: d.id, title: d.title, href: '#/beta/doc/' + d.id, icon: 'docRow', kind: 'Document' })),
-    ...decks.filter(d => d.task === task.id).map(d => ({ id: d.id, title: d.title, href: '#/beta/deck/' + d.id, icon: 'file', kind: 'Deck' })),
+    ...docs.filter(d => d.task === task.id).map(d => ({ id: d.id, title: d.title, to: '/beta/doc/' + d.id, icon: 'docRow', kind: 'Document' })),
+    ...decks.filter(d => d.task === task.id).map(d => ({ id: d.id, title: d.title, to: '/beta/deck/' + d.id, icon: 'file', kind: 'Deck' })),
   ], [docs, decks, task.id])
   const prefill = '?' + new URLSearchParams({ ...(task.project && { project: task.project }), task: task.id })
   return (
@@ -120,10 +120,11 @@ function Written({ task }) {
       {items.length === 0 ? <p className="tk-none">Documents and decks written for this task show up here.</p> : (
         <div className="tk-linked-rows">
           {items.map(d => (
-            <Row key={d.id} className="tk-linked-row" title={d.title} href={d.href} leading={<Icon name={d.icon} />}
+            <Row key={d.id} className="tk-linked-row" title={d.title} href={'#' + d.to} leading={<Icon name={d.icon} />}
               trailing={<>
                 <Text variant="caption" tone="muted" className="tk-linked-meta">{d.kind}</Text>
-                <Button size="sm" href={d.href} aria-label={'Open ' + d.title}>Open</Button>
+                {/* A button, so it sits above the row's stretched title link. */}
+                <Button size="sm" onClick={() => navigate(d.to)} aria-label={'Open ' + d.title}>Open</Button>
               </>} />
           ))}
         </div>
