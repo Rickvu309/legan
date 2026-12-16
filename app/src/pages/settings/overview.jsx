@@ -38,7 +38,7 @@ export function Overview() {
         </SettingsSection>
       )}
 
-      <SettingsSection className="s-section" title="Workspace" style={attention ? { marginTop: 44.6 } : undefined}>
+      <SettingsSection className="s-section" title="Workspace">
         <div className="s-stats">
           <a className="s-stat" href="#/settings/members">
             <div className="k"><Icon name="members" />Members</div>
@@ -58,7 +58,7 @@ export function Overview() {
         </div>
       </SettingsSection>
 
-      <SettingsSection className="s-section" title="Agents and connections" style={{ marginTop: 36.6 }}>
+      <SettingsSection className="s-section" title="Agents and connections">
         <SettingsCard flush>
           <SettingsRow href="#/settings/agents/legan" label="Legan" description="Reads linked items. Prepares private drafts. Never sends without approval.">
             <Val>{agentOn ? 'Enabled' : 'Paused'}</Val><Go />

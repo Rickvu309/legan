@@ -71,3 +71,7 @@ export const SettingsTelegramLink = {
     await c.findByRole('button', { name: 'Send test message' })
   },
 }
+
+export const SettingsPreferences = { ...page('/settings/preferences'), name: 'Preferences' }
+export const SettingsNotifications = { ...page('/settings/notifications'), name: 'Notifications' }
+export const SettingsGmail = { ...page('/settings/connections/gmail'), name: 'Gmail' }

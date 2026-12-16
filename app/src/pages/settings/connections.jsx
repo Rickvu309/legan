@@ -72,7 +72,7 @@ export function Connections() {
       </label>
 
       {attention && (
-        <SettingsSection className="s-section" title="Needs attention" style={{ marginTop: 28.6 }}>
+        <SettingsSection className="s-section" title="Needs attention">
           <SettingsCard flush>
             <div className="s-alert">
               <Icon name="mail" />
@@ -101,7 +101,7 @@ export function Connections() {
       )}
 
       {available.length + channelsOff.length > 0 && (
-        <SettingsSection className="s-section" title="Available" style={{ marginTop: 42.6 }}>
+        <SettingsSection className="s-section" title="Available">
           <SettingsCard flush>
             {channelsOff.map(c => (
               <SettingsRow key={c.kind} label={c.label} description={c.description} onClick={() => goChannel(c.kind)}>
@@ -153,14 +153,8 @@ export function Gmail() {
     : <><span className="s-live off" />Not connected</>
 
   return (
-    <Page crumbs={{ to: '/settings/connections', icon: 'connection', label: 'Connections', current: 'Gmail' }}>
-      <div className="s-brand" style={{ paddingLeft: 15 }}>
-        <span className="s-icon-box"><Icon name="mail" /></span>
-        <div style={{ marginTop: 1.5 }}>
-          <h1>Gmail</h1>
-          <p>{status}</p>
-        </div>
-      </div>
+    <Page crumbs={{ to: '/settings/connections', icon: 'connection', label: 'Connections', current: 'Gmail' }}
+      icon={<Icon name="mail" />} title="Gmail" sub={status}>
 
       {connected && g.draftRestored && draft && (
         <SettingsSection className="s-section">

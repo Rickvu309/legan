@@ -7,7 +7,7 @@ export default {
   id: 'components-forms-toggle',
   component: Toggle,
   args: { checked: true, label: 'Notifications', size: 'md', disabled: false, onChange: fn() },
-  parameters: { docs: { description: { component: 'Switch a setting on or off immediately. Use the larger size for settings rows.' } } },
+  parameters: { docs: { description: { component: 'Switch a setting on or off immediately. Inside a SettingsRow a default switch takes the large size.' } } },
   argTypes: {
     size: { control: 'radio', options: ['md', 'lg'] },
     label: { control: 'text', description: 'Name the setting independently of its current value.' },

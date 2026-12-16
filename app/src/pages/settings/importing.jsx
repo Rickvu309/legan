@@ -113,7 +113,7 @@ export function ImportPage() {
         </SettingsSection>
       )}
 
-      <SettingsSection className="s-section" title="Import from" style={job ? { marginTop: 32.5 } : undefined}>
+      <SettingsSection className="s-section" title="Import from">
         <SettingsCard flush>
           <SettingsRow label="CSV file" description="Issues with title, owner, team and due date."><Button style={{ width: 100 }} disabled={running} onClick={() => fileRef.current?.click()}>Choose file</Button></SettingsRow>
           <SettingsRow label="Google Sheets" description="Pick a sheet and match columns."><Button style={{ width: 100 }} disabled={running} onClick={sheets}>Connect</Button></SettingsRow>
