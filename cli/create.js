@@ -4,6 +4,16 @@ import { inventory, load, ownsPath, read } from './project.js'
 
 const templates = { collection: 'file', issues: 'issues', settings: 'railSettings' }
 
+// A file named pack.yml in templates/ would itself be a pack, so the template lives here.
+const pack = `layer: feature
+public: [data.js, feature.json, index.jsx]
+dependencies:
+  - app/src/data
+  - app/src/design-system#runtime
+  - app/src/lib
+  - app/src/shell
+`
+
 export function validateSlug(slug) {
   if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 100) {
     throw new Error('Use a short lowercase feature name like release-notes.')
@@ -64,7 +74,10 @@ export async function planFeature(app, slug, options = {}) {
     item: template === 'collection' ? options.item ?? 'item' : undefined,
   })
 
-  const sources = { 'feature.json': JSON.stringify(feature, null, 2) + '\n' }
+  const sources = {
+    'feature.json': JSON.stringify(feature, null, 2) + '\n',
+    'pack.yml': pack,
+  }
   const { inspectModule } = await load(app, 'scripts/atomic-design.mjs')
   const entry = inspectModule(read(join(app, 'src/design-system/index.js')))
   const exported = new Set(entry.reexports.flatMap(dep => dep.names))
