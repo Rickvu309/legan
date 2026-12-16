@@ -1,0 +1,7 @@
+{
+  "key": "beta-projects",
+  "label": "Beta projects",
+  "icon": "project",
+  "to": "/beta/projects",
+  "item": "project"
+}
