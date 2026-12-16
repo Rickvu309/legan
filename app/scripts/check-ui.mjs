@@ -20,6 +20,7 @@ const ROUTES = [
   '/review/MKT-1', '/review/MKT-1?view=compare', '/review/FIN-32', '/review/MKT-82',
   '/settings/preferences', '/settings/import', '/settings/import/map', '/settings/audit', '/settings/billing',
   '/settings/agents', '/settings/connections/gmail', '/settings/teams', '/settings/templates/new',
+  '/beta/tasks', '/beta/task/task-vat-advice', '/beta/task/task-contract-summary', '/beta/task/task-partner-letter', '/beta/task/task-board-minutes',
   '/design-system',
 ]
 const EXCEPTIONS = [

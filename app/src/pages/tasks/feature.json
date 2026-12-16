@@ -1,0 +1,6 @@
+{
+  "key": "tasks",
+  "label": "Tasks",
+  "icon": "checkCircle",
+  "to": "/beta/tasks"
+}

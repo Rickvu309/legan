@@ -25,9 +25,10 @@ export default {
   },
   core: { disableTelemetry: true, disableWhatsNewNotifications: true },
   features: { sidebarOnboardingChecklist: false },
-  // the app build packs everything into one HTML file; Storybook needs normal chunks, so drop that plugin here
+  // the app build packs everything into one HTML file; Storybook needs normal chunks, so drop that plugin here.
+  // Stories use the preview engine, never the local worker that runs Claude Code.
   async viteFinal(config) {
-    config.plugins = (config.plugins || []).flat().filter(p => !(p && p.name === 'vite:singlefile'))
+    config.plugins = (config.plugins || []).flat().filter(p => !(p && ['vite:singlefile', 'legan-worker'].includes(p.name)))
     config.plugins.push(partCatalog())
     config.server = { ...config.server, strictPort: false }
     return config
