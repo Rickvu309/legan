@@ -21,7 +21,7 @@ import './icons.js'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
 import { FilePreview } from './FilePreview.jsx'
-import { IssueSource, TriageBar } from './TriageBar.jsx'
+import { IssueSource, TriageActions } from './TriageActions.jsx'
 import { clock, personName, setStatus, toggleLabel, nextIssueId, isSubscribed } from './lib.js'
 
 export function IssuePage({ params, actions: headerActions }) {
@@ -214,7 +214,7 @@ function IssueView({ issue, headerActions }) {
   )
 
   return (
-    <Panel title={crumb} actions={headerActions} bodyClassName="iss-body" className="iss-page" data-drawer={agentOpen || undefined}>
+    <Panel title={crumb} actions={<><TriageActions issue={issue} />{headerActions}</>} bodyClassName="iss-body" className="iss-page" data-drawer={agentOpen || undefined}>
       <div className="iss-tools">
         {agentOpen && build}
         <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copyWithToast(link, 'Link copied')} />
@@ -225,7 +225,6 @@ function IssueView({ issue, headerActions }) {
 
       <div className="iss-grid">
         <div className="iss-main">
-          <TriageBar issue={issue} />
           <Textarea bare autoSize className="iss-title type-title" rows={1} value={title} aria-label="Title" placeholder="Issue title"
             onChange={e => setTitle(e.target.value.replace(/\n/g, ' '))}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { setTitle(issue.title); e.currentTarget.blur() } }}

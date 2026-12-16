@@ -1,6 +1,6 @@
 // What the issue page adds for Triage: where the request came from, and Accept or Decline while it waits.
 import { useState } from 'react'
-import { Button, Dialog, Icon, StatusIcon, Textarea, openDialog, useHotkey } from '../../design-system'
+import { Button, Dialog, Icon, Textarea, Tooltip, openDialog, useHotkey } from '../../design-system'
 import { useTime } from '../../lib/presentation.js'
 import { SOURCES, TRIAGE } from '../issues-list/triage.js'
 import { acceptIssues, declineIssues } from '../issues-list/triageActions.js'
@@ -40,21 +40,16 @@ function DeclineDialog({ ids, close, onDone }) {
 
 export const openDecline = (ids, onDone) => openDialog(close => <DeclineDialog ids={ids} close={close} onDone={onDone} />)
 
-// Shown at the top of an issue while it waits in Triage. 1 or A accepts, 2 declines, like Linear.
-export function TriageBar({ issue }) {
+// Accept and Decline sit in the issue's header while it waits in Triage, like Linear. 1 or A accepts, 2 declines.
+export function TriageActions({ issue }) {
   const waiting = issue.status === TRIAGE
   useHotkey('1', () => acceptIssues([issue.id]), { enabled: waiting })
   useHotkey('2', () => openDecline([issue.id]), { enabled: waiting })
   if (!waiting) return null
   return (
-    <div className="tri-bar" role="group" aria-label="Triage">
-      <StatusIcon status={TRIAGE} />
-      <div className="tri-bar-text">
-        <span className="tri-bar-title">In Triage</span>
-        <span className="tri-bar-sub">Accept it to add it to the team’s issues, or decline it.</span>
-      </div>
-      <Button kbd="2" onClick={() => openDecline([issue.id])}>Decline</Button>
-      <Button kind="primary" kbd="1" onClick={() => acceptIssues([issue.id])}>Accept</Button>
+    <div className="tri-actions" role="group" aria-label="Triage">
+      <Tooltip label="Accept into the team’s issues" keys="1"><Button kind="ghost" icon="checkCircle" onClick={() => acceptIssues([issue.id])}>Accept</Button></Tooltip>
+      <Tooltip label="Decline and move to Canceled" keys="2"><Button kind="ghost" icon="statusCanceled" onClick={() => openDecline([issue.id])}>Decline</Button></Tooltip>
     </div>
   )
 }
