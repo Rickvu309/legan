@@ -5,7 +5,7 @@ import { getState, patch, update } from '../../lib/store.js'
 import { pageLink } from '../pageLink.js'
 import { availableTeam } from '../org/teamState.js'
 import { addActivity } from './Updates.jsx'
-import { PRIORITY_LABEL, projectStatusItems } from './common.jsx'
+import { ALT, PRIORITY_LABEL, projectStatusItems } from './common.jsx'
 
 export const teamIcon = t => (t?.id === 'fin' ? 'finance' : t?.icon)
 
@@ -117,7 +117,7 @@ export function projectRowMenu(p, ctx, { onDate, onDelete }) {
     { id: 'copy', label: 'Copy', icon: 'copy', submenu: copyItems(p) },
     { id: 'move', label: 'Move', icon: 'wsMove', submenu: pick.teams.map(t => ({ ...t, label: 'To ' + t.label })), submenuWidth: 220 },
     { separator: true },
-    { id: 'fav', label: p.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: () => toggleFavorite(p) },
+    { id: 'fav', label: p.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: ALT + ' F', onSelect: () => toggleFavorite(p) },
     { id: 'sub', label: p.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', onSelect: () => toggleSubscribed(p) },
     { id: 'remind', label: 'Remind me', icon: 'wsAlarm', shortcut: '⇧ H', submenu: remindItems(p), submenuWidth: 184 },
     { separator: true },
@@ -130,7 +130,7 @@ export function projectMoreMenu(p, { onDelete, onActivity }) {
   return [
     { id: 'copy', label: 'Copy', icon: 'copy', submenu: copyItems(p) },
     { separator: true },
-    { id: 'fav', label: p.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: () => toggleFavorite(p) },
+    { id: 'fav', label: p.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: ALT + ' F', onSelect: () => toggleFavorite(p) },
     { id: 'sub', label: p.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', onSelect: () => toggleSubscribed(p) },
     { id: 'remind', label: 'Remind me', icon: 'wsAlarm', shortcut: '⇧ H', submenu: remindItems(p), submenuWidth: 184 },
     { separator: true },

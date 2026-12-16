@@ -98,7 +98,7 @@ export function Initiatives({ query }) {
   const create = { label: 'New initiative', onClick: openNewInitiative }
   const tabs = [{ id: 'active', label: 'Active' }, { id: 'planned', label: 'Planned' }, { id: 'all', label: 'All initiatives' }]
   const empty = !initiatives.length
-  const tools = !empty && (
+  const tools = (
     <>
       <MenuButton icon="filter" label="Filter" items={filterItems} active={filtered} />
       <MenuButton icon="display" label="Display" items={[{ header: 'Ordering' }, ...orderItems]} />

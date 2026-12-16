@@ -7,7 +7,7 @@ import { patch, update, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import { pageLink } from '../pageLink.js'
-import { useProjects, HEALTH, INITIATIVE_STATUS, DateButton, PickButton, healthId, pctOf, personItems, projectColor } from './common.jsx'
+import { useProjects, ALT, HEALTH, INITIATIVE_STATUS, DateButton, PickButton, healthId, pctOf, personItems, projectColor } from './common.jsx'
 import { Editable, IconTile, InspectorCard, LatestCard, MoreButton, PropRow } from './DetailParts.jsx'
 import { UpdatesTab, addActivity } from './Updates.jsx'
 import { sumCounts } from './Initiatives.jsx'
@@ -110,7 +110,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }) {
             { id: 'name', label: 'Copy name', icon: 'copy', onSelect: () => copyWithToast(ini.name, 'Name copied') },
           ] },
           { separator: true },
-          { id: 'fav', label: ini.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: favorite },
+          { id: 'fav', label: ini.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: ALT + ' F', onSelect: favorite },
           { id: 'sub', label: ini.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', onSelect: () => { set({ unsubscribed: !ini.unsubscribed }); toast(ini.unsubscribed ? 'Subscribed to initiative' : 'Unsubscribed from initiative') } },
           { separator: true },
           { id: 'activity', label: 'Show updates and activity', icon: 'insights', onSelect: () => go('updates') },

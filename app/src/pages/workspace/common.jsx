@@ -154,6 +154,9 @@ export const scopeSeries = c => {
 
 /* ---------- general helpers ---------- */
 
+// The Option key as Linear writes it: ⌥ on a Mac, Alt elsewhere.
+export const ALT = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt'
+
 export const slug = (s, taken = []) => {
   const base = s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item'
   let id = base, n = 2
