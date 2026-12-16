@@ -228,7 +228,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
 
 // The issue the answer cited is delegated to Legan with the task, so the session works on it.
 export function startTask(prompt, issue, context) {
-  const id = startWork({ issue, prompt, project: issue ? null : context?.project })
+  const id = startWork({ issue, prompt, project: issue ? null : context?.project, parent: context?.id ?? null })
   if (!id) {
     toast('Legan doesn’t have access here')
     return false

@@ -46,6 +46,8 @@ function settled(id, runId) {
   const session = sessionById(getState(), id)
   const run = session?.runs.find(r => r.id === runId)
   if (!run) return
+  // Snoozed until it needs you: the run has ended, so it does.
+  if (session.snooze === 'attention') change(id, x => ({ ...x, snooze: null }))
   const response = responseOf(session, runId)
   if (session.issue && response) {
     feed(session.issue, { id: uid('act'), kind: 'comment', who: 'legan', text: response.body, time: clock(), replies: [], attach: [], session: id })
@@ -142,7 +144,8 @@ const titleOf = text => {
 //   prompt: the person's message; without it, Legan works from the issue.
 //   project: the project for a session without an issue. document: a document or deck id the brief names.
 //   sources: document and issue ids picked in the composer. files, connection: attached to the prompt, as in a chat.
-export function startWork({ issue: issueId = null, prompt, project = null, document = null, agent, sources = [], files = [], connection = null } = {}) {
+//   parent: the chat or session this work was started from. Work nests the new session under it.
+export function startWork({ issue: issueId = null, prompt, project = null, document = null, agent, sources = [], files = [], connection = null, parent = null } = {}) {
   const s = getState()
   const issue = issueId ? s.issues.find(i => i.id === issueId) : null
   if (issueId && (!issue || !agentIssue(s, issue))) return null
@@ -159,6 +162,7 @@ export function startWork({ issue: issueId = null, prompt, project = null, docum
       // a new workspace's MIN-1 must not open the files an earlier MIN-1 left behind.
       folder: (issue ? issue.id : 'work') + '-' + Date.now().toString(36),
     })
+    if (parent) session = { ...session, parent }
     write(list => [session, ...list])
   } else if (document && session.document !== document) {
     change(session.id, x => ({ ...x, document }))

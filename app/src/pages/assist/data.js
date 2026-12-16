@@ -39,8 +39,17 @@ function demoSessions() {
         { id: 'run-demo-email-end', runId: 'run-demo-email', at: at(170), type: 'response', body: 'Revision 2 is ready for Lan’s review.\n\nI shortened the introduction to one sentence and kept the Jan 15 date.' },
       ],
     }),
+    // Started from the email session, and marked done: Done shows it under its open parent, faded.
+    session('subjects', {
+      title: 'Write three subject lines', project: 'q1-launch', parent: 'email', createdAt: at(160), seenAt: at(150), doneAt: at(140),
+      runs: [run('run-demo-subjects', at(160), at(150))],
+      activities: [
+        prompt('run-demo-subjects', at(160), 'Write three subject lines for the Q1 launch email.'),
+        { id: 'run-demo-subjects-end', runId: 'run-demo-subjects', at: at(150), type: 'response', body: 'Three subject lines are ready.\n\n1. Q1 is here: what changes on Jan 15\n2. Your Q1 launch guide\n3. Everything new this quarter' },
+      ],
+    }),
     session('nda', {
-      title: 'Compare the two NDA templates', createdAt: at(1500), seenAt: at(1490),
+      title: 'Compare the two NDA templates', createdAt: at(1500), seenAt: at(1490), doneAt: at(1400),
       runs: [run('run-demo-nda', at(1500), at(1490))],
       activities: [
         prompt('run-demo-nda', at(1500), 'Compare our 2024 and 2025 NDA templates.'),
@@ -91,6 +100,7 @@ export const data = () => ({
       status: 'ready',
       live: '2 items left before send',
       startedAt: '8:40 AM',
+      createdAt: new Date(Date.now() - 50 * 60000).toISOString(),
       messages: [
         { id: 'm1', role: 'user', text: 'What is blocking the Q1 launch before Jan 15?', time: '8:40 AM' },
         { id: 'm2', role: 'assistant', text: 'Two sub-issues on MKT-1 remain open: Lan is confirming the 248 active recipients in MKT-92, and final approval on revision 2 sits with you in MKT-93.', time: '8:40 AM', elapsed: 4, steps: [{ title: 'Checked Q1 launch project', detail: '8 issues, 25% complete' }] },
@@ -99,7 +109,7 @@ export const data = () => ({
     },
   ],
   agentSessions: demoSessions(),
-  workView: { collapseRunning: false, tip: true },
+  workView: { collapseRunning: false, tip: true, ordering: 'activity', autoArchive: '1w', doneOpen: true },
   recents: ['launch email', 'invoice'],
   searchView: { order: 'relevance', done: true, filters: [] },
   agentPanel: null,
@@ -108,5 +118,5 @@ export const data = () => ({
 })
 
 export function fresh() {
-  return { inbox: [], inboxUnread: 0, runs: [], agentSessions: [], workView: { collapseRunning: false, tip: true }, recents: [], agentPanel: null, workDraft: null }
+  return { inbox: [], inboxUnread: 0, runs: [], agentSessions: [], workView: { collapseRunning: false, tip: true, ordering: 'activity', autoArchive: '1w', doneOpen: true }, recents: [], agentPanel: null, workDraft: null }
 }

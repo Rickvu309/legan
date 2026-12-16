@@ -20,7 +20,7 @@ export function newRun({ prompt, team, project, sources = [], issue = null, titl
   const text = prompt.trim()
   const run = {
     id: uid('run'), kind: 'chat', title: title || sentence(text).slice(0, 60), prompt: text, issue, model, team: target || null, project: project || null,
-    status: 'ready', startedAt: clock(), messages: [], sources,
+    status: 'ready', startedAt: clock(), createdAt: new Date().toISOString(), messages: [], sources,
     // This preview keeps attachment names in memory. No file contents are uploaded.
     files, connection: state.connections.find(c => c.id === connection && c.status === 'connected')?.id,
   }
@@ -30,4 +30,13 @@ export function newRun({ prompt, team, project, sources = [], issue = null, titl
   return run.id
 }
 
-export const patchRun = (id, changes) => update(s => ({ runs: s.runs.map(r => r.id === id ? { ...r, ...(typeof changes === 'function' ? changes(r) : changes) } : r) }))
+// A new message moves the chat up in Work (updatedAt); the person's own message also reopens it if it was done (askedAt).
+export const patchRun = (id, changes) => update(s => ({
+  runs: s.runs.map(r => {
+    if (r.id !== id) return r
+    const next = { ...r, ...(typeof changes === 'function' ? changes(r) : changes) }
+    if (next.messages === r.messages || next.messages.length <= (r.messages?.length ?? 0)) return next
+    const at = new Date().toISOString()
+    return { ...next, updatedAt: at, ...(next.messages.at(-1)?.role === 'user' && { askedAt: at }) }
+  }),
+}))
