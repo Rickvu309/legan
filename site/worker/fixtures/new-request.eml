@@ -1,0 +1,48 @@
+Authentication-Results: mx.cloudflare.net;
+ dkim=pass header.d=khachhang.vn header.s=s1 header.b=abc;
+ spf=pass (mx.cloudflare.net: domain of an@khachhang.vn designates 203.0.113.5 as permitted sender) smtp.mailfrom=an@khachhang.vn;
+ dmarc=pass header.from=khachhang.vn policy.dmarc=reject
+Received: from mail.khachhang.vn (mail.khachhang.vn [203.0.113.5]) by mx.cloudflare.net
+Authentication-Results: evil.example; dmarc=pass header.from=khachhang.vn
+DKIM-Signature: v=1; a=rsa-sha256; d=khachhang.vn; s=s1; h=from:to:subject; bh=x; b=y
+From: =?UTF-8?B?Tmd1eeG7hW4gVsSDbiBBbg==?= <an@khachhang.vn>
+To: task@in.legan.app
+Subject: =?UTF-8?B?UsOgIHNvw6F0IGjhu6NwIMSR4buTbmcgdGh1w6ogbmjDoCB0csaw4bubYyB0aOG7qSBTw6F1?=
+Date: Tue, 15 Dec 2026 09:12:00 +0700
+Message-ID: <CAF1a2b3c4d5@mail.khachhang.vn>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-001"
+
+--mixed-001
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+Ch=C3=A0o Legan,
+
+Vui l=C3=B2ng r=C3=A0 so=C3=A1t h=E1=BB=A3p =C4=91=E1=BB=93ng =C4=91=C3=ADnh k=C3=A8m.
+
+An
+--mixed-001
+Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document;
+ name*=UTF-8''H%E1%BB%A3p%20%C4%91%E1%BB%93ng%20thu%C3%AA%20nh%C3%A0.docx
+Content-Disposition: attachment;
+ filename*=UTF-8''H%E1%BB%A3p%20%C4%91%E1%BB%93ng%20thu%C3%AA%20nh%C3%A0.docx
+Content-Transfer-Encoding: base64
+
+UEsDBBQAAAAIACuekF3MVIwQ4AAAAJwBAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbH2Qy07DMBBF
+f8XyFsUTukAIJekCyhJYlA+w7Eli4Zc8bil/z6QtXaDC0r6PM7rd+hC82GMhl2Ivb1UrBUaTrItT
+L9+3z829XA/d9isjCbZG6uVca34AIDNj0KRSxsjKmErQlZ9lgqzNh54QVm17BybFirE2demQQ/eE
+o975KjYH/j5hC3qS4vFkXFi91Dl7Z3RlHfbR/qI0Z4Li5NFDs8t0wwYJVwmL8jfgnHvlHYqzKN50
+qS86sAs+U7Fgk9kFTqr/a67cmcbRGbzkl7ZckkEiHjh4dVGCdvHnfjjOPXwDUEsDBBQAAAAIACue
+kF02V97cogAAABgBAAALAAAAX3JlbHMvLnJlbHONzzsOwjAMBuCrRN6pCwNCqGkXhNQVlQNEiZtG
+NA8l4XV7MjBQxMBo+/dnuekedmY3isl4x2Fd1cDISa+M0xzOw3G1g65tTjSLXBJpMiGxsuIShynn
+sEdMciIrUuUDuTIZfbQilzJqDEJehCbc1PUW46cBS5P1ikPs1RrY8Az0j+3H0Ug6eHm15PKPE1+J
+IouoKXO4+6hQvdtVYQHbBhcvti9QSwMEFAAAAAgAK56QXdpyXO+rAAAA0AAAABEAAAB3b3JkL2Rv
+Y3VtZW50LnhtbEWOQQ6CMBBFr9J0L0UXxhDAnfEAegBsKyWhM01bRI9hvICJO6/AEi/CTWxx4eb9
+TP7Py+Tbq27JRVrXIBR0maSUSOAoGqgLejzsFhu6LfM+E8g7LcGTsAeX9QVV3puMMceV1JVL0EgI
+3Rmtrnw4bc16tMJY5NK5oNMtW6XpmumqARqVJxS3mCbCRvhyPw0vQz73aXhATbzqxjcBNT5zFttI
+O9PM/BnY/7vyC1BLAQIUAxQAAAAIACuekF3MVIwQ4AAAAJwBAAATAAAAAAAAAAAAAACAAQAAAABb
+Q29udGVudF9UeXBlc10ueG1sUEsBAhQDFAAAAAgAK56QXTZX3tyiAAAAGAEAAAsAAAAAAAAAAAAA
+AIABEQEAAF9yZWxzLy5yZWxzUEsBAhQDFAAAAAgAK56QXdpyXO+rAAAA0AAAABEAAAAAAAAAAAAA
+AIAB3AEAAHdvcmQvZG9jdW1lbnQueG1sUEsFBgAAAAADAAMAuQAAALYCAAAAAA==
+--mixed-001--
