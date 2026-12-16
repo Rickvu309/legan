@@ -68,6 +68,9 @@ jobs:
           Fix or revert the commit that broke it. The next green run on $BRANCH closes this issue."
           if [ -z "$open" ]; then
             gh issue create --title "$title" --body "$body"
-          elif ! { gh api "repos/$GH_REPO/issues/$open" --jq .body; gh api "repos/$GH_REPO/issues/$open/comments?per_page=100" --paginate --jq '.[].body'; } | grep -qF "$url"; then
+            exit 0
+          fi
+          reported=$(gh api "repos/$GH_REPO/issues/$open" --jq .body; gh api "repos/$GH_REPO/issues/$open/comments?per_page=100" --paginate --jq '.[].body')
+          if ! grep -qF "$url" <<< "$reported"; then
             gh issue comment "$open" --body "$body"
           fi
