@@ -15,8 +15,14 @@ const RUN_ICON = { queued: 'clock', done: 'checkCircle', failed: 'alertCircle', 
 
 export const useEngine = () => useSyncExternalStore(engine.subscribe, engine.get)
 
+// The agents that can do a task here: installed, and able to save files.
+const working = info => info.agents.filter(a => a.available && !a.problem)
+
 export function engineLabel(info) {
-  if (info.kind === 'local') return `${info.agents.filter(a => a.available).map(a => a.name).join(' and ')} on this computer`
+  if (info.kind === 'local') {
+    const names = working(info).map(a => a.name)
+    return names.length ? `${names.join(' and ')} on this computer` : 'No agent can save files on this computer'
+  }
   if (info.kind === 'preview') return 'Preview, no local worker'
   return 'Looking for a local worker'
 }
@@ -29,14 +35,18 @@ export function agentOptions(info) {
   }))
 }
 
-// Which engine runs tasks: the real Claude Code on this computer, or the recorded preview.
+// Which engine runs tasks: the real Claude Code on this computer, or the recorded preview. It opens Setup's computer page.
 export function EngineNote() {
   const info = useEngine()
+  const versions = info.kind === 'local'
+    ? info.agents.filter(a => a.available).map(a => `${a.name} ${a.version}` + (a.problem === 'sandbox' ? ', can’t write files' : '')).join('; ')
+    : undefined
   return (
-    <span className={'tk-engine is-' + info.kind} role="status"
-      title={info.kind === 'local' ? info.agents.filter(a => a.available).map(a => `${a.name} ${a.version}`).join(', ') : undefined}>
-      <span className="tk-engine-dot" aria-hidden="true" />
-      {engineLabel(info)}
+    <span className={'tk-engine is-' + info.kind + (info.kind === 'local' && !working(info).length ? ' is-blocked' : '')} role="status">
+      <a className="tk-engine-link" href="#/beta/setup/computer" title={versions}>
+        <span className="tk-engine-dot" aria-hidden="true" />
+        <span className="tk-engine-label">{engineLabel(info)}</span>
+      </a>
     </span>
   )
 }

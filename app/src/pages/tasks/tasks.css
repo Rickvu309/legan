@@ -1,10 +1,14 @@
 /* Tasks: the beta's list of work handed to Legan and the task page with its runs, outputs and follow-ups. */
 
 /* ---------- list ---------- */
-.tk-engine { display: inline-flex; align-items: center; gap: var(--space-1-5); font: var(--type-caption); color: var(--muted); white-space: nowrap; }
+.tk-engine { display: inline-flex; min-width: 0; max-width: 100%; font: var(--type-caption); color: var(--muted); }
+.tk-engine-link { display: inline-flex; align-items: center; gap: var(--space-1-5); min-width: 0; color: inherit; transition: color var(--speed-highlight-out) var(--ease-quad-out); }
+.tk-engine-link:hover { color: var(--heading); transition-duration: var(--speed-highlight-in); }
+.tk-engine-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tk-engine-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--control-off); flex: none; }
 .tk-engine.is-local .tk-engine-dot { background: var(--accent); }
 .tk-engine.is-preview .tk-engine-dot { background: var(--pending); }
+.tk-engine.is-blocked .tk-engine-dot { background: var(--error); }
 
 .row.tk-row { padding-left: var(--space-5); }
 .tk-row-status { display: inline-flex; flex: none; margin-right: var(--space-0-5); }
@@ -18,6 +22,8 @@
   .tk-row-project, .tk-owner-name, .tk-row-date { display: none; }
   .tk-owner { min-width: 0; }
   .tk-row-meta { gap: var(--space-2); }
+  .tk-row-run { width: auto; }
+  .tk-row-run:empty { display: none; }
 }
 
 .tk-state { display: inline-flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-xs); color: var(--muted); }
@@ -29,12 +35,15 @@
 @keyframes tk-spin { to { transform: rotate(1turn); } }
 
 .tk-field-pair { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--space-3); }
+@media (max-width: 520px) { .tk-field-pair { grid-template-columns: minmax(0, 1fr); } }
 .tk-hand { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-3); border-radius: var(--r-md); background: var(--shell); }
 .tk-hand-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-0-5); }
 
 /* ---------- task page: the issue page's two columns ---------- */
 .tk-page { container: task-detail / inline-size; }
 .tk-body { overflow: auto; }
+/* The parent crumb keeps its full name; a long task title is the part that shortens. */
+.tk-page .crumb-item:first-child { flex: none; }
 .tk-crumb-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52ch; }
 .tk-grid {
   --column-gap: clamp(var(--space-5), 8cqi - var(--space-12), 56px);
@@ -50,6 +59,8 @@
 .tk-side { min-width: 0; padding-top: var(--space-1); }
 .tk-title { overflow-wrap: anywhere; }
 .tk-request { margin-top: var(--space-5); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--body); }
+.tk-request.is-folded { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+.tk-request-more { align-self: flex-start; margin: var(--space-1) 0 0 calc(-1 * var(--space-2)); }
 
 .tk-handoff { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-8); padding: var(--space-5); border-radius: var(--r-card); box-shadow: inset 0 0 0 1px var(--hairline); }
 .tk-handoff .btn { margin-top: var(--space-2); }
@@ -101,6 +112,7 @@
 .tk-ask { display: flex; justify-content: flex-end; margin-bottom: var(--space-2); }
 .tk-bubble { max-width: 80%; padding: var(--space-2) var(--space-3); border-radius: 12px; background: var(--pressed); font-size: var(--text-md); line-height: 24px; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tk-run-head { display: flex; align-items: center; gap: var(--space-2); min-height: 28px; }
+.tk-run-count { white-space: nowrap; }
 .tk-run-toggle, .tk-run-label { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-md); line-height: 24px; color: var(--muted); }
 .tk-run-toggle { margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); border-radius: var(--r-sm); transition: background var(--duration-base), color var(--duration-base); }
 .tk-run-toggle:hover { background: var(--hover-control); color: var(--heading); }
@@ -109,8 +121,9 @@
 .tk-caret.open { transform: rotate(90deg); }
 .tk-run.is-failed .tk-run-toggle, .tk-run.is-failed .tk-run-label { color: var(--error-text); }
 .tk-steps { display: flex; flex-direction: column; margin-inline: calc(-1 * var(--space-2)); }
-.tk-reply { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-md); line-height: 24px; color: var(--body); }
-.tk-reply.is-live { color: var(--muted); }
+.tk-reply { overflow-wrap: anywhere; }
+.tk-reply .tk-md { font-size: var(--text-md); line-height: 24px; }
+.tk-reply.is-live .tk-md { color: var(--muted); }
 .tk-run-foot { display: flex; gap: var(--space-2); margin-top: var(--space-1); }
 .tk-shimmer { color: transparent; background: linear-gradient(90deg, var(--caption) 40%, var(--heading) 50%, var(--caption) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: tk-sweep 2.4s linear infinite; }
 @keyframes tk-sweep { to { background-position: 0 0; } }
@@ -129,6 +142,8 @@
 }
 @container task-detail (max-width: 480px) {
   .tk-grid { padding-inline: var(--space-4); }
+  .tk-run-agent { display: none; }
   .tk-bubble { max-width: 92%; }
 }
 .tk-menu-note { color: var(--caption); font-size: var(--text-xs); }
+.tk-run .callout a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
