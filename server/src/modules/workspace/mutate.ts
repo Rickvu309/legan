@@ -26,7 +26,7 @@ const REFUSALS: Record<RefusalReason, string> = {
   too_large: `A record's data may be at most ${LIMITS.recordBytes} bytes.`,
   not_found: 'No record has this id.',
   deleted: 'This record was deleted.',
-  server_owned: 'Only the server may change this field.',
+  server_owned: 'Only the server may change this record or field.',
 }
 
 type Row = { data: Record<string, unknown> | null; rev: string; deleted: boolean }
@@ -54,6 +54,7 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
   const current = live ? row.data : null
   const record = () => (row ? toRecord(m.collection, m.id, row) : null)
 
+  if (origin === 'browser' && rules?.serverOwned) return { outcome: refused('server_owned') }
   if (m.baseRev !== undefined && m.baseRev !== rev) return { outcome: { status: 'conflict', record: record() } }
   if (m.op === 'delete') {
     if (!row) return { outcome: refused('not_found') }

@@ -80,7 +80,7 @@ export const machines: Module<MachinesHandle> = {
   start(platform, use) {
     const accounts = use(identity)
     const records = use(workspace)
-    records.policy(COLLECTION, { serverOwnedFields: SHOWN_FIELDS })
+    records.policy(COLLECTION, { serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
     const mirror = createMirror(platform, records, OFFLINE_AFTER_MS)
     const store = createStore(platform, mirror)
     const sweeping = setInterval(() => {
