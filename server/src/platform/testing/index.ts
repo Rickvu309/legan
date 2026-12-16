@@ -110,6 +110,7 @@ export async function testPlatform(options: TestPlatformOptions = {}): Promise<T
       taskEmailDomain: 'in.legan.app',
       ...options.channels,
     },
+    s3: null,
   }
   const clock = fixedClock(options.start)
   const logs: Array<Record<string, unknown>> = []
