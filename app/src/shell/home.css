@@ -6,14 +6,17 @@
 .home-team-pages { padding-left: 19px; }
 .home-team-pages .nav-item { padding-left: var(--space-1-5); }
 
-/* Linear's team row: a 179px toggle, then the 24px "Team menu" (…) at the right edge, always shown.
+/* Linear's team row: a 179px toggle, then the 24px "Team menu" (…) at the right edge.
    The row fills on hover and while its menu is open; the … only darkens. */
 .home-team-row { display: flex; align-items: center; margin-bottom: 1px; border-radius: var(--r-item); transition: background var(--speed-highlight-out) var(--ease-quad-out); }
 .home-team-row > .home-team { flex: 1; width: auto; min-width: 0; margin-bottom: 0; background: none; }
 .home-team-row:is(:hover, .is-open) { background: var(--hover-row); transition-duration: var(--speed-highlight-in); }
 .home-team-row:is(:hover, .is-open) > .home-team { color: var(--heading); }
 .home-team-row:has(> .home-team[aria-current=page]) { background: var(--current); }
-.home-team-more { margin-right: 2px; color: var(--muted); }
+/* Like Linear, the … shows only while the row is hovered or focused, or its menu is open; touch screens always show it */
+.home-team-more { margin-right: 2px; color: var(--muted); opacity: 0; transition: opacity var(--speed-highlight-out) var(--ease-quad-out); }
+.home-team-row:is(:hover, :focus-within, .is-open) .home-team-more { opacity: 1; transition-duration: var(--speed-highlight-in); }
+@media (hover: none) { .home-team-more { opacity: 1; } }
 .home-team-more:is(:hover, [aria-expanded=true]) { background: none; color: var(--heading); }
 /* Team icons wear the team's color, as in Linear */
 .nav-item .ico.team-ico, .nav-item:is(:hover, [aria-current=page]) .ico.team-ico, .cmdm-icon > .ico.team-ico { color: var(--team, var(--muted)); }
