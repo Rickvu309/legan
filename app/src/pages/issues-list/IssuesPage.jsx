@@ -1,7 +1,7 @@
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { availableTeam } from '../org/teamState.js'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon } from '../../design-system'
+import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon, IssueRow } from '../../design-system'
 import { getRoute, navigate } from '../../lib/router.js'
 import { useStore, update } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
@@ -361,9 +361,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
           cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
       )
     }
-    // like Linear, the ID column is as wide as the longest ID in the list
-    const idChars = Math.max(...flat.map(i => i.id.length), 5)
-    return <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={{ '--issue-key-width': idChars + 'ch' }}>{model.sections.map(renderSection)}</div>
+    // like Linear, the ID column is as wide as the widest ID in the list
+    return <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={IssueRow.keyColumn(flat.map(i => i.id))}>{model.sections.map(renderSection)}</div>
   })()
   function emptyState() {
     const [title, text] = issues.length ? EMPTY_COPY[emptyKey] : FIRST_ISSUE

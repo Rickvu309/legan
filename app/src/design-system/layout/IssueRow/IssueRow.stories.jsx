@@ -70,6 +70,23 @@ export const WideIdentifier = {
   },
 }
 export const Selected = { args: { selected: true } }
+// Linear's ID column: the widest ID in the list plus 3px, so every status icon and title lines up
+export const SharedIdColumn = {
+  render: () => {
+    const rows = [['MKT-1', 'Draft the Q1 launch email', 'in-review'], ['MKT-82', 'Review the launch FAQ', 'in-progress'], ['CL-104', 'Send the meeting summary', 'todo']]
+    return (
+      <div role="list" aria-label="Issues" style={IssueRow.keyColumn(rows.map(r => r[0]))}>
+        {rows.map(([id, title, status]) => <IssueRow key={id} role="listitem" id={id} title={title} status={status} priority="none" />)}
+      </div>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    const c = within(canvasElement)
+    const statuses = c.getAllByRole('button', { name: /^Status/ }).map(b => b.getBoundingClientRect().x)
+    await expect(new Set(statuses).size).toBe(1)
+  },
+}
 export const SubIssue = { args: { depth: 1, last: true, id: 'MKT-92', title: 'Confirm the recipients', status: 'todo', progress: null, draft: false } }
 export const ReadOnly = {
   render: args => <IssueRow {...args} onSelect={undefined} onProperty={undefined} onOpen={undefined}

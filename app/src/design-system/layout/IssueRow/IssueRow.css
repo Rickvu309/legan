@@ -5,13 +5,16 @@
    Reserve at least 70% of a narrow row for the controls and title. */
 .issue-row .issue-key {
   width: max-content;
-  min-width: min(var(--issue-key-width) + 5px, 30cqi);
+  min-width: min(var(--issue-key-width) + 3px, 30cqi);
   max-width: 30cqi;
   margin-right: var(--space-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Linear's ID column is the widest ID in the list plus 3px. A list names its longest IDs in --issue-key-sizer
+   (IssueRow.keyColumn); this hidden, zero-height copy under the ID gives every row that width. */
+.issue-row .issue-key::after { content: var(--issue-key-sizer, none); display: block; height: 0; padding-right: 3px; overflow: hidden; visibility: hidden; white-space: pre; }
 .issue-meta { margin-left: var(--space-3); flex: none; }
 .issue-tags { display: flex; align-items: center; gap: var(--space-1); border-radius: var(--r-pill); }
 button.issue-tags:hover .chip { background: var(--hover-control); color: var(--heading); }

@@ -51,3 +51,17 @@ export const IssueRow = forwardRef(function IssueRow({
   return <Row ref={ref} data-id={id} className={'issue-row ' + className} title={title} selectLabel={'Select ' + id}
     leading={leading} trailing={trailing} {...row} />
 })
+
+// Linear sizes the ID column to the widest ID in the list, plus 3px. Pass this to the list's style: it names the
+// longest ID of each team, and every row lays out a hidden copy of them in the real ID type (tabular digits,
+// tracking), so the column is exact and follows font loading. Digits are tabular, so within a team the longest is widest.
+IssueRow.keyColumn = function keyColumn(ids) {
+  const longest = new Map()
+  for (const id of ids) {
+    const key = String(id).replace(/["\\]/g, '')
+    const team = key.split('-')[0]
+    if ((longest.get(team)?.length ?? -1) < key.length) longest.set(team, key)
+  }
+  if (!longest.size) return undefined
+  return { '--issue-key-width': '0px', '--issue-key-sizer': `"${[...longest.values()].join('\\A ')}"` }
+}
