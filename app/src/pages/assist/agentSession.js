@@ -7,8 +7,8 @@
 //
 // Session  { id, issue, document, project, title, folder?, creator, createdAt, agent: 'claude'|'codex',
 //            sessionId, activities: Activity[], plan: PlanItem[]|null, runs: Run[] }
-//   issue: the issue the session works on, whose id names the run folder. Null for a session started from Work,
-//   which works in a folder named after the session. document: a document or deck the session works on.
+//   issue: the issue the session works on. Null for a session started from Work.
+//   folder: the run folder, the issue id (or "work") plus a creation stamp, so reused ids never share files. document: a document or deck the session works on.
 //   sessionId: the latest run's engine session, whichever agent ran it.
 // Activity { id, runId?, at, type: 'prompt'|'thought'|'action'|'elicitation'|'response'|'error', body?,
 //            action?: { tool, label, detail, state: 'active'|'done'|'failed' }, signal?: 'stop', link?: { label, to }, reason? }

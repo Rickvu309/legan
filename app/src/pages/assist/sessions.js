@@ -145,8 +145,9 @@ export function startWork({ issue: issueId = null, prompt, project = null, docum
     session = createSession({
       id: uid('ses'), issue: issue?.id ?? null, document, project: issue ? issue.project ?? null : project,
       title: issue ? issue.title : titleOf(ask), creator: s.session.me, agent: agent ?? s.computer?.agent ?? 'claude', now: now(),
-      // Store ids start over with each page load, so a session from Work gets a folder of its own.
-      ...(!issue && { folder: 'work-' + Date.now().toString(36) }),
+      // Store ids start over with each page load, so every session gets a folder of its own:
+      // a new workspace's MIN-1 must not open the files an earlier MIN-1 left behind.
+      folder: (issue ? issue.id : 'work') + '-' + Date.now().toString(36),
     })
     write(list => [session, ...list])
   } else if (document && session.document !== document) {
