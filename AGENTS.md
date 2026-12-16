@@ -2,6 +2,18 @@
 
 Storybook is the current deliverable. Start with the [glossary map](GLOSSARY-MAP.md) and follow the [app guide](app/AGENTS.md) when changing pages or components.
 
-Work directly on `main`. Push directly to `origin/main` when publishing changes. Keep deployment manual, without CI or pull requests. Run `npm run deploy` in `app/` to publish Storybook to https://legan.app. The demo app and offline HTML exports stay local.
+## Landing a change
 
-[LeganDsCli](cli/README.md) is a standalone development tool. The ts-packwerk modular monolith remains future work. Keep both out of the app build and deployment.
+Many agents work on Legan at once. Every change lands through a pull request, and the `ci` check decides when it merges.
+
+1. One task is one branch and one PR. Branch from the newest `origin/main`.
+2. Before you push, run `node ci/run.mjs changed` from the repository root. It runs the lanes CI runs for your diff and lists the ones it skipped. CI owns the full suite, so don't run every check by hand.
+3. Push the branch with `git push -u origin HEAD`, then open the PR with `gh pr create --base main --title "<type(scope): subject>" --body-file <file>`. Fill the body from `.github/pull_request_template.md`, and write `Fixes LEG-<n>` when the work has a Linear issue.
+4. Turn on auto-merge with `gh pr merge --auto --squash`. GitHub merges the PR when `ci` is green. Your work is done when the PR is merged, not when it is pushed.
+5. When `ci` is red, read the failure with `gh pr checks` and `gh run view <run-id> --log-failed`, then fix it and push. Tests never retry. Rerun a failed job at most once, and only when its log shows a failure outside your change.
+6. Rebase only when GitHub reports a conflict, not because `main` moved. Then run `git rebase origin/main`, resolve the conflict, rerun `node ci/run.mjs changed` and push with `git push --force-with-lease`.
+7. Never push to `main`. Every push to `main` runs all lanes, and a red run opens a "main is red" issue. Fixing or reverting that comes before any other work.
+
+Deployment stays manual. Run `npm run deploy` in `app/` from a clean checkout of a green `main` to publish Storybook to https://legan.app. The demo app and offline HTML exports stay local.
+
+[LeganDsCli](cli/README.md) is a standalone development tool. Keep it out of the app build and deployment. ts-packwerk enforces pack boundaries; read Packs in the [app guide](app/AGENTS.md).

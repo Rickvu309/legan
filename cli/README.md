@@ -1,6 +1,6 @@
 # LeganDsCli
 
-Build a Legan page from the shared components, store and navigation. Use Node.js 22.12 or newer. Run `npm ci --prefix app` once from the checkout root. The CLI uses those dependencies.
+Build a Legan page from the shared components, store and navigation. Use Node.js 24 or newer. Run `npm ci --prefix app` once from the checkout root. The CLI uses those dependencies.
 
 ## Create a feature
 
