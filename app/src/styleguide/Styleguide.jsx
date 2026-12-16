@@ -376,7 +376,7 @@ export function Styleguide() {
           <Section id="empty" title="Empty states, banners and skeletons" text="Linear isometric empty states, notice callouts, footer bars and loading skeletons.">
             <div className="sg-stack">
               <Banner compact actionLabel="Show options" onAction={() => toast('Display options')}>1 issue hidden by display options</Banner>
-              <Callout tone="accent" title="Linear source of truth">Legan uses Linear's layout, motion and interaction patterns with Legan logo, Work naming and Legan Green.</Callout>
+              <Callout tone="accent" title="Linear source of truth">Legan uses Linear’s layout, motion and interaction patterns with Legan logo, Work naming and Legan Green.</Callout>
               <Card title="Skeleton rows" className="flush"><SkeletonRow /><SkeletonRow /></Card>
               <Card className="flush"><div style={{ height: 320 }}><EmptyState illustration="issues" variant="feature" title="Active issues" text="Active issues represent work that is currently in flight or should be worked on next."><Button kind="primary" onClick={create}>Create new issue <EmptyChord keys={['C']} /></Button><Button onClick={() => go('composition')}>Documentation</Button></EmptyState></div></Card>
             </div>

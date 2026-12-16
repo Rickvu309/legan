@@ -1,0 +1,7 @@
+layer: server-platform
+dependencies: []
+public:
+  runtime: [index.ts]
+  testing: [testing/index.ts]
+enforce_public_types: true
+owns_tables: [platform_outbox, platform_migrations]

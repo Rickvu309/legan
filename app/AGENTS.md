@@ -50,6 +50,16 @@ changed for the session, and each screen looks like its design.
 
 If you truly need a change in a shared file, keep it minimal and additive, and say so in your report.
 
+## Packs
+
+A pack is a folder with a `pack.yml`. It owns every file under it, down to the next pack. A file may use another pack only when its own `pack.yml` lists that pack under `dependencies`, only through the files that pack lists under `public`, and only at its own layer or lower (`layers` in `../packwerk.yml`, top first).
+
+- `npm run check:boundaries` checks every import in under a second. Each failure is one line, `file:line:col  rule  message`, and the message ends with the fix. `npx ts-packwerk context <pack>` shows what one pack may use and what it exposes.
+- Fix a failure in the import first: use the other pack's public file, or move the shared code into a pack both sides may use.
+- Each `pack_todo.yml` records violations that existed when packs were adopted. They pass and a new one fails. After you remove one, run `npx ts-packwerk update-todo`, which only deletes entries, or the check fails on the stale entry.
+- A new entry under `dependencies` or `public`, or a new todo entry, is a design decision. Give the reason in the PR. `npx ts-packwerk update-todo --all` records every current violation, so run it only when the check lists exactly the ones you mean to record.
+- A new page area is a new pack, and `node cli create` writes its `pack.yml`. For an area you make by hand, copy a sibling's `pack.yml`. `src/areas.js` loads every area's `data.js` and `feature.json`, so also list the area's `feature.json` under `public` when it has one.
+
 ## Your area
 
 Use the [glossary map](../GLOSSARY-MAP.md) for product and design terms. Keep document editing, viewing and export code in `src/pages/workspace/documents/`. The workspace entry owns the document routes.
@@ -95,8 +105,9 @@ Check the browser console (`agent-browser --session <yourArea> errors`). At the 
 must succeed (other builders work at the same time, so never build into `dist/`). Other areas are being built in parallel:
 a link to a page that does not exist yet is fine, as long as it uses the route table above.
 
-`npm run check:tokens`, `npm run check:icons` and `npm run check:ui` must pass before you hand work back. It builds a copy and opens every main route in a real browser.
-`npm run demo` runs it first and refuses to export when it fails.
+Before you push, run `node ci/run.mjs changed` from the repository root. It runs the lanes CI will run for your diff: `static` (tokens, icons, harness, boundaries, lint and contracts), `ui` (`check:ui`, which builds a copy and opens every main route in a real browser), `stories`, `a11y`, `parity` and `cli`. Run one lane with `node ci/run.mjs <lane>`, for example `node ci/run.mjs static`.
+`npm run demo` runs tokens, icons and `check:ui` first and refuses to export when one fails.
+`npm run lint` (oxlint with [outtrue](https://github.com/jakubkrehel/outtrue)'s interface rules, about 4 seconds) must exit 0 too: errors such as an undefined name, a hook called conditionally, a raw `<button>` where the design system has `Button`, or a `className` that restyles a design-system part fail it, and warnings only print. Comments are banned. Lint fails on any comment except tool directives such as `oxlint-disable`, and it lets a comment inside an empty block such as `catch {}` through, so don't write one there either. Name things so the code reads without one, and put the reason for a change in its commit message. Rules live in `oxlint.config.ts`. `lint/outtrue-baseline.json` counts the outtrue violations each file already had, so only new ones fail. When you remove one, lint asks you to lower that count: run `npm run lint:baseline` and commit the smaller file. Never raise a count to get a new violation through.
 
 ## Rules and what enforces them
 

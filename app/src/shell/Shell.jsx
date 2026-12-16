@@ -6,7 +6,7 @@ import { useStore } from '../lib/store.js'
 import './home.css'
 import { actions } from './actions.js'
 import { HelpMenu } from './HelpMenu.jsx'
-import { sidebarItems } from './sidebarItems.js'
+import { featurePages, sidebarItems } from './sidebarItems.js'
 import { inTriage, showsTriage } from '../pages/issues-list/triage.js'
 
 const RAIL = [
@@ -140,9 +140,10 @@ export function HomeSidebar() {
   const addTeam = usePopover()
   const more = usePopover()
   const menu = usePopover()
+  const onFeature = featurePages.some(page => page.to === path)
   const section = { project: '/projects', initiative: '/initiatives', document: '/documents', library: '/documents',
     view: '/views', automation: '/automations', person: '/members', invitation: '/members' }[path.split('/')[1]]
-  const is = p => path === p || path.startsWith(p + '/') || p === section
+  const is = p => path === p || (!onFeature && (path.startsWith(p + '/') || p === section))
   const pinned = teams.filter(t => t.pinned && t.joined && !t.archived).sort((a, b) => a.name.localeCompare(b.name))
   const features = useStore(s => s.settings.features)
   const items = sidebarItems(features)

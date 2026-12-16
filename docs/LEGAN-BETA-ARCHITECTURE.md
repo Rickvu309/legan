@@ -1,0 +1,332 @@
+# Legan Beta architecture
+
+This is the contract every backend, runner and web change builds against. It turns the proposals in the Linear document "Legan Beta v0.1.1" into decisions. Change this file in the same pull request that changes a decision.
+
+Each decision is marked **decided** (chosen, build on it) or **to verify** (chosen, but not yet proven on the deployed product).
+
+## The shape
+
+```text
+Browser ── HTTPS ──> legan.app (Cloudflare Worker "legan-web")
+                       ├─ /            landing page, static
+                       ├─ /app, /login the product, static bundle
+                       └─ /api/*       passed through to the backend
+                                          │
+                              Backend (one Node process, Railway)
+                              ├─ Postgres            all records
+                              ├─ File store (S3 API) uploaded and produced files
+                              └─ Resend              sign-in email
+                                          ▲
+                                          │ HTTPS, the computer calls out
+                              Runner on the user's computer
+                              └─ Claude Code or Codex
+design.legan.app ── Storybook (Cloudflare Worker "legan-storybook")
+```
+
+The browser store is a replica. The backend holds the truth, and its modules are the only writers of anything a module owns. Everything reaches the browser as record changes over one stream.
+
+## Decisions
+
+| Topic | Decision | State |
+| --- | --- | --- |
+| Hosting | Backend on Railway. Static web and `/api` pass-through on a Cloudflare Worker at legan.app. Design system at design.legan.app. | to verify |
+| Language | TypeScript run directly by Node 24, no build step. Only erasable syntax: no `enum`, no parameter properties, no namespaces. | decided |
+| HTTP | Hono on `@hono/node-server`. zod parses every request body, query and config value at the edge of the process. | decided |
+| Database | PostgreSQL through `pg`. Plain SQL, no ORM. SQL must run on Postgres 16 and newer. | decided |
+| Tests | `node --test` against a real Postgres started by `embedded-postgres`. No mocks of our own modules. | decided |
+| Files | One `FileStore` interface with a disk adapter (tests, local) and an S3 adapter (deployed, Cloudflare R2). | to verify |
+| Sign-in | Email only. One email carries a 6-digit code and a link. Both are single use and expire in 10 minutes. | decided |
+| Session | Random 256-bit token in the `__Host-legan_session` cookie (HttpOnly, Secure, SameSite=Lax). Stored hashed. 30 days, sliding. | decided |
+| Runner link | The runner long-polls the backend over HTTPS. No inbound port on the user's computer, no WebSocket. | decided |
+| Browser updates | Server-sent events on one stream, replayed from the database by cursor. Railway closes any response after 15 minutes, or after 5 minutes without data, so every stream client reconnects from its cursor. | decided |
+| Change wake-ups | Postgres `LISTEN/NOTIFY` wakes stream listeners. During a deploy the old and new processes run at once, so an in-process notifier alone would miss changes the other process commits. | decided |
+| Deploys | `node src/migrate.ts` runs before each deploy and exits non-zero on failure. `main.ts` also migrates on start, which the advisory lock makes safe. On SIGTERM the process stops accepting connections, ends open streams, gives requests in flight up to 25 seconds, closes the pool and exits 0. Railway's drain time must be longer than 25 seconds. | to verify |
+| Edge | The legan.app Worker adds `x-legan-edge: <EDGE_SECRET>` to every `/api/*` request. With `EDGE_SECRET` set, the backend answers any request without it with the 404 envelope, compared in constant time. `GET /api/health` is exempt, since Railway's health check calls the backend directly. | to verify |
+| Queue | Pending runs live in Postgres and are claimed with `FOR UPDATE SKIP LOCKED`. No separate queue service. | decided |
+| Task email in | Cloudflare Email Routing hands mail for `in.legan.app` to a Worker, which posts it signed to the backend. | to verify |
+| Task email out | Resend, from an `in.legan.app` address, with a reply address that names the work item. | to verify |
+| Telegram | Bot API webhook checked by its secret header. One bot, accounts linked by a one-time code. | to verify |
+
+## Repository layout
+
+```text
+server/                  the backend; server/AGENTS.md says how to run, test and add to it
+  src/main.ts            starts the process: runServer(modules, process.env)
+  src/migrate.ts         applies migrations and exits, the pre-deploy step
+  src/modules.ts         the ordered module list, the only file that names every module
+  src/platform/          config, db, migrate, http, log, ids, clock, outbox, files, mail, server, testing/
+  src/modules/<name>/    one folder per module, each its own pack
+runner/                  the program on the user's computer, its own package
+site/                    the landing page and the Worker that serves legan.app
+app/                     the product's React app and the design system (existing)
+```
+
+`server/src/platform` and each `server/src/modules/<name>` is a ts-packwerk pack. The root `packwerk.yml` covers `app/` and `server/` together, because ts-packwerk reads every `pack.yml` in the repository. A module may import `platform` and the public file of a module listed in its `pack.yml`. Dependencies point one way, in this order: `identity`, `workspace`, `files`, `machines`, `runs`, `documents`, `channels`. A later module may use an earlier one, never the reverse. Each module is its own ts-packwerk layer in that order (`server-identity` through `server-channels`), so `ts-packwerk check` fails an import that points backwards even when the `pack.yml` lists it. A module's tables carry its name as a prefix and are listed under `owns_tables` in its `pack.yml`, so the check also fails any other pack that names them.
+
+## What a module is
+
+A module is a folder with a small interface and everything else private. Its public file is `index.ts`, which exports one value:
+
+```ts
+// H is what the module offers later modules, for example { requireAccount(c): AccountId }.
+export type Module<H extends object = object> = {
+  name: string
+  migrations: URL                                   // new URL('./migrations/', import.meta.url): NNN_name.sql files, applied in name order
+  start(platform: Platform, use: Use): H & ModuleHandle  // builds the module once per process; registers outbox handlers, does no I/O
+}
+export type ModuleHandle = {
+  routes?(app: Hono<Env>): void                     // the app is already mounted at /api
+}
+export type Use = <H extends object>(module: Module<H>) => H  // the handle of a module started earlier, typed by its export
+```
+
+Modules start in list order. `use(m)` throws when `m` is not started yet, so at run time, too, a module can only reach modules before it. Adding a route, a table or a function touches only the module's own folder. `modules.ts` already lists all seven.
+
+Rules:
+
+- Functions other modules call take typed ids and return typed results. They never take a Hono context.
+- Every function that reads or writes account data takes an `AccountId` first. There is no function that reads across accounts.
+- A migration is recorded by `(module, file name)`. Never edit an applied migration. Add a new file.
+- Tests exercise a module through its interface or through HTTP, against real Postgres.
+- A module's tables are private. Another module reads them only through the owning module's functions.
+
+## Platform
+
+| Part | Interface | Notes |
+| --- | --- | --- |
+| `config` | `loadConfig(env): Config` | Parses and validates the environment once: `DATABASE_URL`, `SITE_ORIGIN`, `PORT`, `FILES_DIR`, `LOG_LEVEL`, and the optional `EDGE_SECRET`, `RESEND_API_KEY` and `MAIL_FROM` (the last two together or not at all), and `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (all four or none; some is a start-up error naming the missing ones) with `S3_REGION` (default `auto`). The optional channel settings are `CHANNELS_EMAIL_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_NAME` and `TASK_EMAIL_DOMAIN` (default `in.legan.app`). Secrets are wrapped in `Secret<string>`, which prints as `[secret]`. |
+| `db` | `db.query(sql, params)`, `db.tx(fn)`, `db.listen(channel, onNotify)`, `migrate(db, modules)` | `migrate` takes an advisory lock so two processes never apply the same file, records each file by `(module, file)` with its hash, and refuses an applied file that changed. `tx.afterCommit(fn)` runs after commit only. `listen` keeps one connection per channel, reconnects, and then calls `onNotify(null)` to say notifications may have been missed. |
+| `http` | `createApp(modules, platform)`, `HttpError(status, code, message)` | Every response to an error is `{ "error": { "code", "message" } }`. Every request gets a request id, returned as `x-request-id` and logged. `GET /api/health` returns `{ ok, version, db }`, with 503 when the database does not answer. |
+| `server` | `runServer(modules, env)` | Loads config, migrates, listens, and stops on SIGTERM as the Deploys decision says. `platform.shutdown` aborts when stopping starts. |
+| `log` | `log.info(event, fields)` | One JSON line per event. Fields named `runId`, `issueId`, `messageId`, `accountId` and `requestId` link a failure back to its source. Never log codes, tokens, cookies, file contents or document bodies. A field named `code`, `token`, `cookie`, `password`, `secret`, `authorization`, `body`, `content`, `text`, `slides` or `data`, or ending in `Code`, `Token`, `Cookie`, `Secret` or `Password`, prints as `[redacted]` at any depth. |
+| `ids` | `newId(prefix)`, branded id types | Ids are `<prefix>_<26 char ULID>`, for example `run_01J...`. |
+| `clock` | `clock.now()` | Tests pass a fixed clock. |
+| `outbox` | `outbox.add(tx, topic, key, payload)`, `outbox.on(topic, handler)` | A row is written in the caller's transaction and delivered after commit, at least once. `(topic, key)` makes a repeat add a no-op. A claimed row holds a 60-second lease, so a row whose process died is delivered again. A handler that throws is retried with backoff. Handlers must give the same result when called twice. |
+| `files`, `mail` | `FileStore.put/open/remove`, `Mail.send` | The disk store and the in-memory mail serve tests. `resendMail({ apiKey, from })` posts to `https://api.resend.com/emails` with a 10-second timeout and sends `MailMessage.idempotencyKey` as `Idempotency-Key` (Resend keeps it 24 hours; identity uses the sign-in id). `runServer` uses Resend when `RESEND_API_KEY` and `MAIL_FROM` are set, and otherwise keeps a mail that always fails and logs `mail.unconfigured` at start. `s3FileStore({ endpoint, bucket, accessKeyId, secretAccessKey, region })` speaks the S3 API path-style with its own SigV4 signer, no AWS SDK. `put` spools the body to a temp file to learn its true size and SHA-256, then sends one signed `PutObject` whose payload hash is that SHA-256. `open` streams `GetObject`, and `remove` treats 404 as done. Errors name the S3 code, never a key. `runServer` uses S3 when the four `S3_*` variables are set, and the disk store in `FILES_DIR` otherwise. One contract suite (`platform/files.test.ts`) runs against the disk store, a local fake S3 that checks signatures and payload hashes, and a real bucket when `S3_TEST_ENDPOINT`, `S3_TEST_BUCKET`, `S3_TEST_ACCESS_KEY_ID` and `S3_TEST_SECRET_ACCESS_KEY` are set. |
+| `testing` | `testPlatform()`, `testApp(modules)` | One embedded Postgres per test process, and a fresh database for each `testPlatform()`. A fixed clock, a disk file store in a temp folder, a mail adapter that keeps messages in memory, and the log lines in `platform.logs`. |
+
+```ts
+export type Platform = {
+  config: Config
+  db: Db
+  log: Log
+  clock: Clock
+  outbox: Outbox
+  files: FileStore
+  mail: Mail
+  shutdown: AbortSignal  // aborts when the process starts to stop; long-lived responses end on it
+}
+```
+
+Mutating requests from a browser must carry `Content-Type: application/json` (or multipart for uploads) and an `Origin` that matches the configured site. A browser request is any request with an `Origin` or a `Cookie` header, and a cookie without an Origin is refused. The site is `SITE_ORIGIN` from config, never the request's `Host`: behind the Worker, `Host` is the backend's Railway address. Runner requests carry `Authorization: Bearer <device token>` and are exempt from the Origin check. Webhooks carry neither header and check their own secret.
+
+## Modules
+
+### identity (block B02)
+
+Owns accounts, sign-in attempts and sessions. Tables: `identity_accounts`, `identity_sign_ins`, `identity_sessions`.
+
+- An address is trimmed, lowercased and NFC-normalised. The first sign-in for an address creates the account. There is no password.
+- `POST /api/auth/start { email }` makes one sign-in attempt with a 6-digit code and a separate 256-bit link token, both hashed, single use and valid for 10 minutes, and sends one email holding both. After the send, it closes every earlier unused attempt for the address. It answers 204 once the mail provider accepted the email, 429 `auth_rate_limited` with `Retry-After` (seconds), or 502 `mail_failed`. A failed send deletes its attempt, so it neither works nor counts. Limits: per address 1 send per 60 seconds and 5 per hour; per client address (`x-legan-client-ip`, set by the edge Worker; skipped when absent) 10 per 60 seconds and 50 per hour.
+- The link in the email is `<SITE_ORIGIN>/login#token=<token>`. There is no `GET /api/auth/link`: mail scanners fetch links and would burn a single-use GET link, and a fragment never reaches server or edge logs. The sign-in page reads the fragment and posts it to `verify`.
+- `POST /api/auth/verify` takes `{ email, code }` or `{ token }`. Success sets the session cookie and returns `{ account: { id, email } }`. A wrong, used or expired code or token answers 400 `auth_code_invalid`. A code checks the newest attempt for the address and allows 5 wrong tries; the fifth kills the attempt and its link and answers 400 `auth_too_many_tries`, as does every later code for that attempt. A code that is not 6 digits is refused without spending a try.
+- Session: a random 256-bit token in `__Host-legan_session` (`HttpOnly; Secure; SameSite=Lax; Path=/`, 30 days). The table keeps only its SHA-256. A request more than an hour after the last extension moves the expiry to 30 days from now and sets the cookie again.
+- `POST /api/auth/sign-out` deletes the session row, clears the cookie and answers 204. `GET /api/auth/session` returns `{ account: { id, email } }` or 401 `unauthenticated`.
+- `/api/auth/start` also deletes sign-in attempts older than a day and expired sessions, 500 rows at a time.
+- For other modules:
+
+```ts
+export type TestPlatform = Pick<Platform, 'config'> & { mail: { sent: readonly MailMessage[] } }
+export type TestSignIn = { accountId: AccountId; cookie: string; headers: Record<string, string> }
+export type IdentityHandle = {
+  requireAccount(c: Context<Env>): Promise<AccountId>
+  testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
+  account(accountId: AccountId): Promise<Account | null>
+  accountByEmail(email: string): Promise<Account | null>
+}
+export const identity: Module<IdentityHandle>
+export function testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
+```
+
+`requireAccount` throws `HttpError(401, 'unauthenticated')` without a live session. `TestPlatform` here is the part of the platform's test platform that `testSignIn` reads; pass the `platform` from `testApp`. Product code may not import `platform/testing`, so identity names only what it needs. `testSignIn` runs the real start and verify over HTTP and returns headers for a signed-in browser (`cookie`, `origin` set to the site, `content-type: application/json`). Without `email` it uses a fresh random address, so repeated calls never hit the rate limit. `account` and `accountByEmail` return `{ id, email }` or null. `channels` uses them to allow an account's sign-in address from the start.
+
+### workspace (block B03)
+
+Owns the replicated records: every collection the browser store keeps (projects, issues, activity, documents, templates, agent sessions, settings and the rest).
+
+```sql
+workspace_records   (account_id, collection, id, data jsonb, rev bigint, deleted bool, primary key (account_id, collection, id))
+workspace_changes   (seq bigserial primary key, account_id, collection, id, op, data jsonb, rev, origin, mutation_id, created_at,
+                     unique (account_id, mutation_id))
+workspace_mutations (account_id, mutation_id, collection, id, status, reason, seq, created_at, primary key (account_id, mutation_id))
+```
+
+`workspace_mutations` remembers the result of every mutation, applied or not, so a resent `mutationId` returns its first result even when that result was a refusal. A change row carries the record's whole `data` after the change, so replaying changes in `seq` order rebuilds exactly what `snapshot` returns.
+
+The handle, exported from `server/src/modules/workspace/index.ts` as `WorkspaceHandle`:
+
+```ts
+mutate(accountId, origin: 'browser' | `server:${string}`, mutations: Mutation[], options?: { tx?: Tx }): Promise<MutationResult[]>
+snapshot(accountId): Promise<{ seq, records: WorkspaceRecord[] }>
+get(accountId, collection, id): Promise<WorkspaceRecord | null>
+list(accountId, collection): Promise<WorkspaceRecord[]>
+changesSince(accountId, after, options?: { limit? }): Promise<{ resync: false, seq, changes: Change[], more } | { resync: true }>
+subscribe(accountId, onChange: () => void): Promise<() => void>
+policy(collection, { serverOwned?, strictFields?, serverOwnedFields? }): void
+listenerCount(): number
+```
+
+- A mutation is `{ mutationId, collection, id, op: 'put' | 'patch' | 'delete', data?, baseRev? }`. `mutate` applies a batch in one transaction under a per-account advisory lock (`pg_advisory_xact_lock`), so one account's changes take their `seq` and commit in order, and a reader never sees seq 12 before seq 11. Each mutation gets its own result, in order: `applied` (with `seq` and the record), `duplicate` (with `first`, the first result), `conflict` (with the server's record, nothing written) or `refused` (with a named `reason`). One bad mutation does not stop the others. A malformed batch (bad origin, a `mutationId` that is not 1 to 128 of `A-Za-z0-9_.:-`, more than 500 mutations) throws `WorkspaceError` and changes nothing.
+- `put` replaces `data` whole. It creates the record, or brings back a deleted one (undo). `patch` merges top-level fields into the current `data`, and refuses a missing record (`not_found`) or a deleted one (`deleted`), so a late patch never brings a record back. `delete` keeps a tombstone (`deleted = true`, `data` null). `rev` is 1 on creation and rises by one on every change. When `baseRev` is given it must equal the current `rev`, else `conflict`. `rev` is 0 when no row exists, so `put` with `baseRev: 0` means "create only if this id never existed", which is how defaults are made exactly once.
+- Limits, each refused by name: `data` must be an object of at most 1,000,000 bytes as JSON (`too_large`), collection names match `^[a-z][A-Za-z0-9_]{0,63}$` (`invalid_collection`), ids are 1 to 128 characters without control characters (`invalid_id`), `op` and `baseRev` must be valid (`invalid_mutation`). A request body is at most 8,000,000 bytes (`request_too_large`).
+- `policy(collection, { serverOwned, strictFields, serverOwnedFields })` lets an owning module protect a collection, once per collection. With `serverOwned: true` every browser `put`, `patch` and `delete` in that collection is refused (`server_owned`), whatever its fields, and `server:` origins pass. `computers` (machines) and `runs` use it. A browser change to a strict field of an existing record must carry the current `baseRev`, else the result is `conflict` with the server's record and nothing is written. Creating a record needs no `baseRev`. A browser write that changes a server-owned field is refused (`server_owned`). A browser `put` that leaves a server-owned field out keeps the server's value. Origins starting `server:` are exempt from these rules but still honour a `baseRev` they send. A field counts as changed only when its value differs from the stored one.
+- `get(accountId, collection, id)` returns one live record, or null when it is missing or deleted. `list(accountId, collection)` returns a collection's live records ordered by id. Both read one account only, for a module that needs some records without the whole snapshot.
+- `mutate(..., { tx })` runs inside the caller's open transaction. It takes the same per-account lock in that transaction, which holds it until the caller commits, so ordering holds and the workspace change commits or rolls back with the caller's own writes. Take it late in the transaction: everything after it waits on that account's lock.
+- `snapshot` reads the live records and the latest `seq` in one repeatable-read transaction. `changesSince` returns at most 1000 changes a page with `more` set when there are others. It answers `{ resync: true }` for a cursor the server never issued: negative, not a whole number, or past this account's latest `seq` (a restored database, or another account's cursor). Retention for the beta: `workspace_changes` keeps every change, so no cursor this account was given is ever too old. A pruning rule must answer `resync` below the oldest kept `seq`.
+- A commit with an applied change sends `pg_notify('workspace_changes', accountId)`. Each process holds one `db.listen` on that channel and wakes the subscribers of that account. `onNotify(null)` wakes every subscriber, which re-reads from its cursor.
+- HTTP: `GET /api/sync/snapshot` → `{ seq, records }`. `POST /api/sync/mutations { mutations }` → `{ results }`, always as origin `browser`. `GET /api/sync/stream?after=<seq>`: server-sent events with `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`. A `Last-Event-ID` header wins over `after`. The stream first replays from the cursor, sends `event: ready` with `{ seq }`, then follows. Each `event: change` has the change as `data` and its `seq` as `id`. A comment heartbeat goes out every 15 seconds. An unknown cursor gets `event: resync` and the stream ends, and the client reloads the snapshot. The stream ends when `platform.shutdown` aborts or the client goes away, and it always drops its subscriber.
+- Other modules call `mutate` with origin `server:<module>`. A channel message and a browser click change work through the same function.
+
+Record ids come from the client for client-made records and must be unique per account. The browser's `uid()` therefore returns random ids, not a counter that restarts on reload.
+
+### files (block B04)
+
+Owns uploaded and produced files and their extracted text, in `files_files`. The bytes live in the platform `FileStore` under `<accountId>/<fileId>`, a key the server makes. The uploaded name is data only: path parts and control characters removed, NFC, at most 200 characters.
+
+```ts
+type FileKind = 'txt' | 'md' | 'csv' | 'docx' | 'pptx' | 'xlsx' | 'pdf' | 'doc' | 'xls' | 'ppt' | 'img' | 'other'
+type TextStatus = 'ok' | 'none' | 'unsupported' | 'failed'
+type FileRef = { id: FileId; name: string; kind: FileKind; size: number; sha256: string; text: { status: TextStatus; lineCount: number; truncated: boolean } }
+type FileMeta = FileRef & { contentType: string; source: 'upload' | 'run' | 'channel' | 'export'; createdAt: string }
+type TextLine = { text: string; page?: number; slide?: number; sheet?: string; row?: number }
+type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean }
+type FilesHandle = {
+  put(accountId, { name, body: Uint8Array | Readable, source, idempotencyKey? }): Promise<FileRef>
+  meta(accountId, fileId): Promise<FileMeta | null>
+  open(accountId, fileId): Promise<{ meta: FileMeta; stream: Readable } | null>
+  text(accountId, fileId): Promise<FileText | null>
+}
+```
+
+- `FileRef` carries the line count, not the lines: a 50 MB spreadsheet's text does not belong in every record and response. The lines come from `text()` and `GET /api/files/:id/text`.
+- A line is one paragraph, slide paragraph, sheet row (cells joined by a tab), CSV row or PDF line, in reading order, whitespace collapsed, in NFC. `page` (PDF), `slide` (PPTX, its position in the deck), `sheet` and `row` (XLSX, `row` also for CSV) let a prompt name the source. Text is capped at 2,000,000 characters or 100,000 lines, and `truncated` says when the cap cut it.
+- `put` stores the bytes first, saves the row, then extracts once and saves the result. `(account, idempotencyKey)` is unique: a repeat `put` returns the first file and stores nothing. A row a crash left mid-extraction is extracted on its next read.
+- The kind comes from the content and the extension together: `%PDF` is a PDF whatever its name, a zip is DOCX, PPTX or XLSX by extension, an OLE file is `.doc`, `.xls` or `.ppt`, bytes with no NUL are text. Status: `ok` with lines; `none` for images, a PDF with no text layer and a document with no text; `unsupported` for `doc`, `xls`, `ppt` and `other`; `failed` for a broken file, text that is not UTF-8 or UTF-16 with a BOM, a timeout or a cap.
+- Extraction runs in a worker thread with a 30-second limit and a 512 MB heap, two at a time. Zips: at most 5,000 entries, 64 MB per entry, 192 MB in all, sizes checked against the declared size. XML with a DTD is refused, so entities never expand. PDFs: at most 500 pages, through unpdf (pdf.js).
+- `POST /api/files`: multipart, one file, at most 50 MB, streamed to the store. An optional `Idempotency-Key` header works as in `put`. Answers 201 with a `FileRef`. Refusals: `file_too_large` (413, from `Content-Length` before reading, and while streaming), `file_empty`, `file_missing`, `too_many_files`, `multipart_invalid`, `idempotency_key_invalid` (400), `multipart_required` and `file_type_unsupported` (415, a person's upload must be a kind other than `other`). Files from runs, channels and exports may be empty or `other`.
+- `GET /api/files/:id` sends the original as an attachment (`filename*=UTF-8''...` and an ASCII fallback), with the content type of the detected kind (text kinds as `text/plain`, `text/markdown` or `text/csv`, never HTML), `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`. `GET /api/files/:id/text` returns `FileText`. Both answer another account's file with 404 `file_not_found`.
+- A file path on the user's computer is never stored as a file's address.
+
+### machines (block B05)
+
+Owns connected computers and their device tokens.
+
+```sql
+machines_pairing_codes (code_hash primary key, account_id, created_at, expires_at, used_at)
+machines_computers     (id primary key, account_id, name, os, token_hash unique, agents jsonb, created_at, last_seen_at, revoked_at, shown jsonb, shown_rev)
+machines_pair_failures (client, failed_at)
+```
+
+- `POST /api/machines/pairing` (signed in) returns `{ code, expiresAt }`. The code is 8 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no `0 O 1 I L`), valid 10 minutes, single use, stored as its SHA-256. Pairing accepts it in any case and with spaces or a hyphen.
+- `POST /api/runner/pair { code, name, os }` returns `{ token, machineId }`. The device token is `lgn_` and 32 random bytes, shown this once and stored as its SHA-256. A wrong, used or expired code answers 400 `pairing_code_invalid`. Ten wrong codes in 10 minutes from one client address (`x-legan-client-ip`) answer 429 `too_many_tries` for any code from that address until the window passes.
+- `GET /api/machines` (signed in) returns `{ computers }`, the account's computers, each `{ id, name, os, status: 'online' | 'offline', lastSeenAt, agents }`. A bad or unknown id answers 404. `DELETE /api/machines/:id` revokes one and answers 204, again on a repeat. Another account's computer answers 404.
+- Runner requests carry `Authorization: Bearer <token>` and no `Origin` or `Cookie`; a device token sent with either answers 403 `origin_refused`. A revoked or unknown token answers 401 `device_unauthorized`, including a poll held at the moment of revocation: the revoke sends `pg_notify('machines_revoked', machineId)` in its transaction, and every server process ends the polls it holds for that computer.
+- Presence is computed at read time from the last poll, through `platform.clock`: a computer with no poll for 45 seconds is `offline`. A poll records the heartbeat when it arrives, and a held poll lasts at most 25 seconds, so a polling runner never reads as offline.
+- `agents` is what the runner reports on each poll, `[{ id, name, version, model, problem? }]`, validated (at most 10, `id` lower-case like `claude`) and kept on the computer.
+- The poll route belongs to machines. It authenticates, records the heartbeat and the agents, then calls the one handler registered with `onPoll` (runs registers it) and returns its commands. The handler's `signal` aborts after the 25-second hold, when the runner disconnects, when `platform.shutdown` aborts, or when the computer is revoked. With no handler the poll is held until the signal and answers `{ commands: [] }`. Tests shorten the hold with `setPollHold(platform, ms)`.
+- The browser sees computers in the workspace collection `computers`: record id is the machine id, data `{ name, os, status, lastSeenAt, agents }`, written with origin `server:machines`. The collection is server-owned through `workspace.policy`, so a browser put, patch or delete there is refused. `shown` on the computer's row holds what was last written, so a pair, a poll, a revoke or the sweep writes only when name, OS, status or agents change, or `lastSeenAt` of an offline computer. While a computer is online the record's `lastSeenAt` is when it came online, not its latest poll. A revoke deletes the record.
+- Going offline has no request behind it, so each process sweeps every 5 seconds for computers shown online whose last poll is 45 seconds old. A sweep compares under the computer's row lock and writes with `mutationId` `machines:<machineId>:<shown_rev>`, so two processes sweeping during a deploy write once. The browser therefore hears of offline 45 to 50 seconds after the last poll.
+- For other modules:
+
+```ts
+export type MachinesHandle = {
+  requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId }>
+  onPoll(handler: PollHandler): void
+  list(accountId: AccountId): Promise<Computer[]>
+  get(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
+  createPairingCode(accountId: AccountId): Promise<PairingCode>
+  revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
+  sweep(): Promise<number>
+}
+export type PollHandler = (poll: PollRequest) => Promise<RunnerCommand[]>
+export type PollRequest = { machineId: MachineId; accountId: AccountId; agents: ComputerAgent[]; running: RunId[]; signal: AbortSignal }
+```
+
+### runs (block B06)
+
+Owns runs, their events, questions and settlement.
+
+```text
+queued ──claim──> running ──> done | failed
+   │                 ├──question──> waiting_input ──answer──> (a new run in the same session)
+   │                 ├──stop asked──> stopping ──runner confirms──> stopped
+   │                 └──lease expires──> lost ──same lease reports again──> running
+   └──stop asked──> stopped
+```
+
+- A run belongs to one agent session and one account. A rerun or an answer makes a new run with a new id, so an old run's result can never land on a new one.
+- `start(accountId, { sessionId, issueId?, documentId?, message, agent, model })` saves the run before any computer sees it, and builds the prompt on the server from the issue, the project's files and the chosen sources.
+- The runner claims with `POST /api/runner/poll` (held up to 25 seconds). A claim gives a `leaseToken` valid for 60 seconds. Each event batch extends it. Only an account's own computers can claim its runs.
+- Events are `{ seq, type, ... }` with the types the app already renders: `started`, `step`, `stepDone`, `text`, `plan`, `done`, `failed`, `stopped`, plus `question`. `(run_id, seq)` is unique, so a resent batch changes nothing.
+- Stop is saved first, handed to the runner on its next poll or event post, and shown as stopped only after the runner's `stopped` event. A run nobody claimed stops at once.
+- A lease that expires marks the run `lost`. Nothing reruns it automatically. The user chooses Run again.
+- Settlement happens once, on the server, in the transaction that records the terminal event: the result is posted to the work item's activity, result files are attached, the session record is updated, and an outbox row tells channels to reply. The browser never settles a run.
+- The runner uploads result files before it sends `done`. `done` lists their ids.
+
+### documents (blocks B07 and B08)
+
+Owns the content rules for documents and decks, which are records in the `documents` collection.
+
+- `body` (documents) and `slides` (decks) are strict fields. A save from a stale copy is a conflict. The stale content is kept as a saved version, never dropped and never written over the newer one.
+- An agent's result goes through the same save. If the document changed while the agent worked, the agent's content becomes a version marked as not applied, and the work item says so.
+- The agent reads and writes files, not the editor's format. A document is handed to it as `report.md` and a deck as `deck.json` in the task folder. The server converts what comes back into blocks and slides.
+- Export builds DOCX from a document and PPTX from a deck on the server, so a result can be sent back over a channel with no browser open.
+
+### channels (block B09)
+
+Owns Telegram and task email.
+
+- Every incoming message is stored first, keyed by its source id: `channels_inbound` is unique on `(channel, source_id)`, with the email `Message-ID` (or `sha256:<hash of the raw bytes>` when the header is missing) and `<bot id>:<update_id>` for Telegram. A repeat is a no-op that answers success. The raw email is kept in the file store under `channels/email/<sha256>.eml`.
+- Each stored message is `accepted` (it names its account), `held` (`dmarc`, `unknown_sender`, `no_account`, `too_large`, `malformed`, and for Telegram `not_private`, `link_code_invalid`) or `ignored` (`automatic`, `sender_verified`, `linked`, `unsupported`, `empty`). A held or ignored message never becomes work and is never answered. A held email is replaced by a later trusted copy with the same `Message-ID`, so a forged copy cannot block the real one.
+- Email: `POST /api/channels/email/inbound` takes the raw message from the legan.app Worker, signed with HMAC-SHA256 over `v1\n<unix ts>\n<envelope from>\n<envelope to>\n<raw size>\n<sha256 of the body>` with `CHANNELS_EMAIL_SECRET`. A timestamp more than 300 seconds off or a wrong signature gets 401. It answers 202 when stored, 200 for a repeat. A message over 20 MiB arrives as its header block alone and is held as `too_large`.
+- An email is trusted only when Cloudflare's first `Authentication-Results` field (authserv-id `mx.cloudflare.net`) says `dmarc=pass` with `header.from` equal to the From domain, there is exactly one From, the recipient is `task@` or `task+w-<token>@` on `TASK_EMAIL_DOMAIN`, and the From address is allowed for an account. Automatic replies are `ignored`.
+- An account's sign-in address is allowed from the start: it is added the first time the account opens its channel settings or sends mail from that address, and once removed it stays removed. Any other address stays pending until its owner sends one email from it, passing the same DMARC check, to the `task+v-<code>@` address shown when it was added (one day, single use). This stops one account from listing another person's address and receiving their mail. An address is allowed on at most one account.
+- Telegram: `POST /api/channels/telegram/webhook` checks `X-Telegram-Bot-Api-Secret-Token` in constant time (401 otherwise) and answers 200 to everything it stores. `/start <code>` links the sender's `from.id` with a single-use code that expires in 10 minutes. A message from an unlinked user or outside a private chat is held.
+- A message continues an existing work item when it is sent to the item's `task+w-<token>@` address, cites a sent `Message-ID` in `In-Reply-To` or `References`, or replies to a Telegram message the bot sent for that item. `/new` or a new email subject starts a new one. Otherwise a Telegram message continues the chat's most recent open item, which the later half decides with `workspace`.
+- Browser: `GET /api/channels`, `POST /api/channels/email/senders { address }`, `DELETE /api/channels/email/senders/:address`, `POST /api/channels/telegram/link` → `{ url, expiresAt }`, `DELETE /api/channels/telegram/link`. A channel without its settings answers `{ available: false }` here and 404 on its webhook.
+- For the later half: `claimNextInbound()` leases the oldest accepted message for 60 seconds with `FOR UPDATE SKIP LOCKED` (at most 5 attempts), `finishInbound(claim, workItemId)` marks it processed, and `mutationId` (`channels:<inbound id>`) makes creating the work item safe to repeat. `replyAddress(accountId, workItemId)` and `recordSent(accountId, sent)` record what Legan sends so replies resolve. An accepted message sends `pg_notify('channels_inbound', id)`.
+- Replies and results go back on the channel the request came from, driven by outbox rows from `runs`.
+
+## The browser
+
+`app/src/lib/remote/` holds the client. At start it asks `GET /api/auth/session`. With a session it loads the snapshot into the store, sends each store change as mutations, and applies stream changes. Without a backend (Storybook, the offline demo) the app keeps its in-memory demo behaviour. One flag decides the mode at start.
+
+## The runner protocol
+
+All requests carry the device token. Bodies are JSON unless noted.
+
+| Request | Purpose |
+| --- | --- |
+| `POST /api/runner/pair { code, name, os }` → `{ token, machineId }` | Link a computer. No token needed. |
+| `GET /api/runner/me` → `{ machineId }` | Whether the token still works: 200, or 401 once revoked. |
+| `POST /api/runner/poll { agents, running: [runId] }` → `{ commands }` | Heartbeat and work, held up to 25 seconds. `agents` is `[{ id, name, version, model, problem? }]`. Commands: `{ type: 'run', run }`, `{ type: 'stop', runId }`. |
+| `POST /api/runner/runs/:id/events { leaseToken, events }` → `{ stop?: true }` | Ordered events, safe to resend. 409 `lease_lost` means stop the agent. |
+| `GET /api/runner/runs/:id/inputs/:fileId` | Download an input file. |
+| `POST /api/runner/runs/:id/artifacts` (multipart: `leaseToken`, `path`, `file`) → `{ fileId }` | Upload a result file. Same run, path and content returns the same id. |
+
+`run` is `{ id, leaseToken, sessionId, agent: 'claude' | 'codex', model, prompt, resumeSessionId?, folder, inputs: [{ fileId, path }] }`.
+
+The agent asks the user a question by ending its turn with a line that starts `LEGAN_QUESTION:`. The runner turns that into a `question` event and ends the run as `waiting_input`. The answer starts a new run that resumes the same agent session.
+
+## Rules that hold everywhere
+
+- A step that can run twice must give the same result twice. Name the key that makes it so.
+- Save first, then act. A command, a message or a run exists in the database before any side effect.
+- No work is held open by a browser request. Closing the tab cancels nothing.
+- Never report a state the system has not confirmed.
+- An unknown or failed state gets a name and a next step the user can take.
+
+## Still needed from a person
+
+- A Railway project and token, a Resend key and sending domain, and a Telegram bot token.
+- `EDGE_SECRET`, set both on the backend and on the `legan-web` Worker.

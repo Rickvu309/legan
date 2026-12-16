@@ -39,7 +39,7 @@ export default {
       </Sidebar>
     )
     return (
-      <Frame style={{ height: 'min(100vh, 640px)', maxWidth: narrow ? 860 : undefined }} navigation={{ current: area, items: destinations, onNavigate: setArea }} sidebar={sidebar}>
+      <Frame style={{ height: 'min(100dvh, 640px)', maxWidth: narrow ? 860 : undefined }} navigation={{ current: area, items: destinations, onNavigate: setArea }} sidebar={sidebar}>
         <Panel title={title}><EmptyState title={'No items in ' + title} /></Panel>
       </Frame>
     )

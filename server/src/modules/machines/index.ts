@@ -1,0 +1,186 @@
+import type { Context } from 'hono'
+import { z } from 'zod'
+import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type RunId } from '../../platform/index.ts'
+import { identity } from '../identity/index.ts'
+import { workspace } from '../workspace/index.ts'
+import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
+import { createStore, OFFLINE_AFTER_MS, REVOKED_CHANNEL, type Computer, type ComputerAgent, type ComputerStatus, type PairingCode } from './store.ts'
+
+export type { Computer, ComputerAgent, ComputerStatus, PairingCode }
+
+export type RunSpec = {
+  id: RunId
+  leaseToken: string
+  sessionId: string
+  agent: 'claude' | 'codex'
+  model: string | null
+  prompt: string
+  resumeSessionId?: string
+  folder: string
+  inputs: Array<{ fileId: FileId; path: string }>
+}
+
+export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId }
+
+export type PollRequest = {
+  machineId: MachineId
+  accountId: AccountId
+  agents: ComputerAgent[]
+  running: RunId[]
+  signal: AbortSignal
+}
+
+export type PollHandler = (poll: PollRequest) => Promise<RunnerCommand[]>
+
+export type MachinesHandle = {
+  requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId }>
+  onPoll(handler: PollHandler): void
+  list(accountId: AccountId): Promise<Computer[]>
+  get(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
+  createPairingCode(accountId: AccountId): Promise<PairingCode>
+  revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
+  sweep(): Promise<number>
+}
+
+export const POLL_HOLD_MS = 25_000
+export const SWEEP_EVERY_MS = 5_000
+
+const holds = new WeakMap<Platform, number>()
+
+export function setPollHold(platform: Platform, ms: number): void {
+  holds.set(platform, ms)
+}
+
+const text = (max: number) => z.string().trim().min(1).max(max)
+
+const pairBody = z.object({ code: z.string().max(32), name: text(100), os: text(100) })
+
+const agentSchema = z.object({
+  id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+  name: text(80),
+  version: text(40),
+  model: z.string().max(64).nullable().optional().transform(value => value ?? null),
+  problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).optional(),
+})
+
+const pollBody = z.object({
+  agents: z.array(agentSchema).max(10),
+  running: z.array(z.string().max(64)).max(200),
+})
+
+function bearer(c: Context<Env>): string | null {
+  return /^Bearer\s+(\S+)$/i.exec(c.req.header('authorization') ?? '')?.[1] ?? null
+}
+
+const unauthorized = () => new HttpError(401, 'device_unauthorized', 'This computer is not linked to Legan, or it was removed. Pair it again with a new code.')
+
+export const machines: Module<MachinesHandle> = {
+  name: 'machines',
+  migrations: new URL('./migrations/', import.meta.url),
+  start(platform, use) {
+    const accounts = use(identity)
+    const records = use(workspace)
+    records.policy(COLLECTION, { serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
+    const mirror = createMirror(platform, records, OFFLINE_AFTER_MS)
+    const store = createStore(platform, mirror)
+    const sweeping = setInterval(() => {
+      mirror.sweep().catch(error => platform.log.warn('machines.sweep_failed', { error }))
+    }, SWEEP_EVERY_MS)
+    sweeping.unref()
+    platform.shutdown.addEventListener('abort', () => clearInterval(sweeping), { once: true })
+    const held = new Map<MachineId, Set<AbortController>>()
+    let handler: PollHandler | null = null
+    let listening: Promise<unknown> | null = null
+
+    const endHeld = (machineId: MachineId) => {
+      for (const hold of held.get(machineId) ?? []) hold.abort(unauthorized())
+    }
+
+    const recheck = async () => {
+      for (const machineId of await store.revokedAmong([...held.keys()])) endHeld(machineId)
+    }
+
+    const listen = () => {
+      listening ??= platform.db
+        .listen(REVOKED_CHANNEL, payload => {
+          const machineId = parseId('mach', payload)
+          if (machineId) endHeld(machineId)
+          else if (payload === null) recheck().catch(error => platform.log.warn('machines.recheck_failed', { error }))
+        })
+        .then(() => recheck())
+        .catch(error => {
+          listening = null
+          platform.log.warn('machines.listen_failed', { error })
+        })
+    }
+
+    async function requireMachine(c: Context<Env>) {
+      const token = bearer(c)
+      if (!token) throw unauthorized()
+      if (c.req.header('origin') !== undefined || c.req.header('cookie') !== undefined) {
+        throw new HttpError(403, 'origin_refused', 'A device token is only accepted from the Legan runner.')
+      }
+      const machine = await store.byToken(token)
+      if (!machine) throw unauthorized()
+      return { machineId: machine.machineId, accountId: machine.accountId }
+    }
+
+    async function poll(c: Context<Env>) {
+      const { machineId, accountId } = await requireMachine(c)
+      const body = pollBody.parse(await c.req.json())
+      if (!(await store.heartbeat(machineId, body.agents))) throw unauthorized()
+      listen()
+      const running = body.running.flatMap(id => parseId('run', id) ?? [])
+      const revoked = new AbortController()
+      const set = held.get(machineId) ?? new Set()
+      held.set(machineId, set.add(revoked))
+      const signal = AbortSignal.any([AbortSignal.timeout(holds.get(platform) ?? POLL_HOLD_MS), c.req.raw.signal, platform.shutdown, revoked.signal])
+      try {
+        const commands = handler
+          ? await handler({ machineId, accountId, agents: body.agents, running, signal })
+          : await new Promise<RunnerCommand[]>(resolve => {
+              if (signal.aborted) resolve([])
+              else signal.addEventListener('abort', () => resolve([]), { once: true })
+            })
+        if (revoked.signal.aborted) throw unauthorized()
+        return c.json({ commands })
+      } finally {
+        set.delete(revoked)
+        if (!set.size) held.delete(machineId)
+      }
+    }
+
+    return {
+      requireMachine,
+      onPoll(next) {
+        if (handler) throw new Error('machines.onPoll already has a handler. Only one module may answer runner polls.')
+        handler = next
+      },
+      list: accountId => store.list(accountId),
+      get: (accountId, machineId) => store.get(accountId, machineId),
+      createPairingCode: accountId => store.createPairingCode(accountId),
+      sweep: () => mirror.sweep(),
+      revoke: (accountId, machineId) => store.revoke(accountId, machineId, () => endHeld(machineId)),
+      routes(app) {
+        app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))
+        app.get('/machines', async c => c.json({ computers: await store.list(await accounts.requireAccount(c)) }))
+        app.delete('/machines/:id', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const machineId = parseId('mach', c.req.param('id'))
+          if (!machineId || !(await store.revoke(accountId, machineId, () => endHeld(machineId)))) throw new HttpError(404, 'not_found', 'Nothing is here.')
+          return c.body(null, 204)
+        })
+        app.post('/runner/pair', async c => {
+          const body = pairBody.parse(await c.req.json())
+          const client = (c.req.header('x-legan-client-ip') ?? '').trim().slice(0, 64) || 'unknown'
+          return c.json(await store.pair(client, body))
+        })
+        app.get('/runner/me', async c => {
+          const { machineId } = await requireMachine(c)
+          return c.json({ machineId })
+        })
+        app.post('/runner/poll', c => poll(c))
+      },
+    }
+  },
+}

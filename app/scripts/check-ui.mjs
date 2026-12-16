@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, readdirSync, rmSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { findChrome } from './chrome.mjs'
 
 const file = resolve(process.argv[2] || 'dist/index.html')
 const session = 'legan-check-ui'
@@ -19,17 +19,6 @@ const ROUTES = [
 ]
 const EXCEPTIONS = [
 ]
-
-function findChrome() {
-  if (process.env.CHROME) return process.env.CHROME
-  const base = join(homedir(), '.cache/ms-playwright')
-  const dirs = existsSync(base) ? readdirSync(base).filter(d => d.startsWith('chromium_headless_shell-')).sort().reverse() : []
-  for (const d of dirs) {
-    const bin = join(base, d, 'chrome-headless-shell-linux64/chrome-headless-shell')
-    if (existsSync(bin)) return bin
-  }
-  throw new Error('chrome-headless-shell not found (install agent-browser or set CHROME=/path/to/chrome-headless-shell)')
-}
 
 async function createCdpDriver() {
   const userDir = join(process.env.TMPDIR || '/tmp', `legan-check-ui-${process.pid}`)

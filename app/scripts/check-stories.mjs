@@ -1,34 +1,49 @@
 import { createServer } from 'node:http'
-import { mkdtempSync, readdirSync, rmSync, existsSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { parseArgs } from 'node:util'
-import { waitForPreview } from './story-probe.mjs'
+import { findChrome } from './chrome.mjs'
+import { browserError, waitForPreview } from './story-probe.mjs'
 
-const { values: { only, theme, a11y, capture, narrow, browse }, positionals } = parseArgs({
+const { values: { only, theme, a11y, capture, narrow, browse, shard: shardArg, list }, positionals } = parseArgs({
   options: {
     a11y: { type: 'boolean' }, only: { type: 'string' }, theme: { type: 'string', default: 'light' },
     capture: { type: 'string' }, narrow: { type: 'boolean' }, browse: { type: 'boolean' },
+    shard: { type: 'string' }, list: { type: 'boolean' },
   },
   allowPositionals: true,
 })
 if (!['light', 'dark'].includes(theme)) throw new Error('Expected --theme light or --theme dark')
+const shard = shardArg?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number)
+if (shardArg !== undefined && !(shard && shard[0] >= 1 && shard[0] <= shard[1])) throw new Error('Expected --shard k/n with 1 <= k <= n, got ' + shardArg)
 const filter = only && new RegExp(only, 'i')
 const root = resolve(positionals[0] || 'storybook-static')
 const { viewport, measured: { typography } } = JSON.parse(await readFile(new URL('./linear-spec.json', import.meta.url), 'utf8'))
 const scale = capture ? typography.reference.scale : 1
 const index = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'))
-const entries = Object.values(index.entries).filter(entry => {
+const selected = Object.values(index.entries).filter(entry => {
   if (filter) return filter.test(entry.id)
   if (!a11y) return true
   if (entry.type === 'docs') return entry.id === 'introduction-overview--docs'
   return entry.id.endsWith('--playground') || (entry.title.startsWith('Pages/') && entry.title !== 'Pages/Workflows') || entry.title.startsWith('Foundations/')
 })
+if (!selected.length) throw new Error('No matching entries in ' + root)
+const entries = shard
+  ? selected.sort((a, b) => a.id < b.id ? -1 : 1).filter((_, i) => i % shard[1] === shard[0] - 1)
+  : selected
+if (!entries.length) {
+  await new Promise(ok => process.stderr.write(`Shard ${shardArg} is empty: ${selected.length} selected for ${shard[1]} shards\n`, ok))
+  process.exit(0)
+}
 const stories = entries.filter(e => e.type === 'story')
 const docs = entries.filter(e => e.type === 'docs')
-if (!stories.length && !docs.length) throw new Error('No matching entries in ' + root)
+if (list) {
+  await new Promise(ok => process.stdout.write([...stories, ...docs].map(e => e.id + '\n').join(''), ok))
+  process.exit(0)
+}
 if (capture && (entries.length !== 1 || !capture.endsWith('.png'))) {
   throw new Error('Use --only to select one story or docs page and --capture to specify a .png path')
 }
@@ -120,23 +135,6 @@ async function checkPageNavigation(cdp, origin, id) {
     await new Promise(ok => setTimeout(ok, 50))
   }
   return opened ? 'Document did not retain its title in the preview' : 'Picker did not open inside Storybook'
-}
-
-function findChrome() {
-  if (process.env.CHROME && existsSync(process.env.CHROME)) return process.env.CHROME
-  const cache = join(homedir(), '.cache', 'ms-playwright')
-  if (existsSync(cache)) {
-    for (const dir of readdirSync(cache).sort().reverse()) {
-      for (const rel of ['chrome-headless-shell-linux64/chrome-headless-shell', 'chrome-linux/headless_shell', 'chrome-linux64/chrome']) {
-        const p = join(cache, dir, rel)
-        if (existsSync(p)) return p
-      }
-    }
-  }
-  for (const p of ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome']) {
-    if (existsSync(p)) return p
-  }
-  throw new Error('No headless Chromium binary found; set CHROME=/path/to/chrome')
 }
 
 async function settleVisuals() {
@@ -347,6 +345,7 @@ async function launchCdp() {
   })
   let seq = 0
   const pending = new Map()
+  const errors = []
   ws.addEventListener('close', () => {
     for (const { bad } of pending.values()) bad(new Error('Chromium connection closed'))
     pending.clear()
@@ -357,6 +356,9 @@ async function launchCdp() {
       const { ok, bad } = pending.get(m.id)
       pending.delete(m.id)
       m.error ? bad(new Error(m.error.message)) : ok(m.result)
+    } else {
+      const error = browserError(m)
+      if (error) errors.push(error)
     }
   })
   const send = (method, params = {}) => new Promise((ok, bad) => {
@@ -366,6 +368,7 @@ async function launchCdp() {
   })
   await send('Page.enable')
   await send('Runtime.enable')
+  await send('Log.enable')
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
   await send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: scale, mobile: false })
   const evalJS = async (expr, contextId) => {
@@ -383,7 +386,8 @@ async function launchCdp() {
     }
     rmSync(userDataDir, { recursive: true, force: true, maxRetries: 3 })
   }
-  return { send, evalJS, close }
+  const takeErrors = () => [...new Set(errors.splice(0))]
+  return { send, evalJS, close, takeErrors }
 }
 
 let missNextSheet = false
@@ -449,6 +453,7 @@ try {
     const url = new URL('/iframe.html', `http://127.0.0.1:${port}`)
     url.search = new URLSearchParams({ id, viewMode: type, globals: 'theme:' + theme })
     if ((browse || capture) && type === 'story' && title !== 'Pages/Workflows') url.searchParams.set('embed', 'true')
+    cdp.takeErrors()
     await cdp.send('Page.navigate', { url: url.href })
     const r = await waitForPreview(cdp.evalJS, entry)
     const missing = r.links?.filter(target => !index.entries[target])
@@ -488,6 +493,8 @@ try {
         await cdp.send('Emulation.setDeviceMetricsOverride', metrics)
       }
     }
+    const errors = cdp.takeErrors()
+    if (errors.length && !r.error && !r.play && !r.timeout) r.error = errors.join('\n    ')
     if (id === 'introduction-overview--docs' && !r.error && !r.timeout) {
       r.error = await checkFonts(cdp, url.origin)
     }

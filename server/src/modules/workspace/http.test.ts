@@ -1,0 +1,260 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import type { AddressInfo } from 'node:net'
+import { after, test } from 'node:test'
+import { serve } from '@hono/node-server'
+import { createApp, migrate, type Module } from '../../platform/index.ts'
+import { testPlatform, TEST_SITE_ORIGIN } from '../../platform/testing/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { workspace, type Change, type MutationResult, type WorkspaceHandle } from './index.ts'
+
+async function boot(database?: string) {
+  const platform = await testPlatform(database ? { database } : {})
+  if (!database) await migrate(platform.db, [identity, workspace])
+  const probe: { ws?: WorkspaceHandle } = {}
+  const probeModule: Module = {
+    name: 'probe',
+    migrations: new URL('./migrations/', import.meta.url),
+    start(_platform, use) {
+      probe.ws = use(workspace)
+      return {}
+    },
+  }
+  const app = createApp([identity, workspace, probeModule], platform)
+  if (!probe.ws) throw new Error('no handle')
+  return { app, platform, ws: probe.ws }
+}
+
+const main = await boot()
+after(() => main.platform.close())
+const { app, platform } = main
+
+type Event = { event: string; id?: string; data?: string; comment?: string }
+
+function reader(body: ReadableStream<Uint8Array>) {
+  const r = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const events: Event[] = []
+  let ended = false
+  const pump = (async () => {
+    for (;;) {
+      const { value, done } = await r.read().catch(() => ({ value: undefined, done: true }))
+      if (done) {
+        ended = true
+        return
+      }
+      buffer += decoder.decode(value, { stream: true })
+      let at: number
+      while ((at = buffer.indexOf('\n\n')) >= 0) {
+        const block = buffer.slice(0, at)
+        buffer = buffer.slice(at + 2)
+        const event: Event = { event: 'message' }
+        for (const line of block.split('\n')) {
+          if (line.startsWith(':')) event.comment = line.slice(1).trim()
+          else if (line.startsWith('event: ')) event.event = line.slice(7)
+          else if (line.startsWith('id: ')) event.id = line.slice(4)
+          else if (line.startsWith('data: ')) event.data = line.slice(6)
+        }
+        events.push(event)
+      }
+    }
+  })()
+  return {
+    events,
+    ended: () => ended,
+    changes: () => events.filter(e => e.event === 'change').map(e => JSON.parse(e.data ?? '') as Change),
+    async until(check: () => boolean, ms = 5000) {
+      const end = Date.now() + ms
+      while (!check()) {
+        if (Date.now() > end) throw new Error(`timed out; got ${JSON.stringify(events)}`)
+        await new Promise(resolve => setTimeout(resolve, 10))
+      }
+    },
+    async cancel() {
+      await r.cancel()
+      await pump
+    },
+    pump,
+  }
+}
+
+const json = (headers: Record<string, string>, body: unknown) => ({ method: 'POST', headers, body: JSON.stringify(body) })
+let n = 0
+const put = (collection: string, id: string, data: Record<string, unknown>) => ({ mutationId: `h-${++n}-${Date.now()}`, collection, id, op: 'put', data })
+
+async function send(headers: Record<string, string>, mutations: unknown[]): Promise<MutationResult[]> {
+  const res = await app.request('/api/sync/mutations', json(headers, { mutations }))
+  assert.equal(res.status, 200, await res.clone().text())
+  return ((await res.json()) as { results: MutationResult[] }).results
+}
+
+test('every sync route needs a session', async () => {
+  for (const [path, init] of [
+    ['/api/sync/snapshot', {}],
+    ['/api/sync/stream?after=0', {}],
+    ['/api/sync/mutations', json({ origin: TEST_SITE_ORIGIN, 'content-type': 'application/json' }, { mutations: [] })],
+  ] as const) {
+    const res = await app.request(path, init)
+    assert.equal(res.status, 401, path)
+    assert.equal(((await res.json()) as { error: { code: string } }).error.code, 'unauthenticated')
+  }
+})
+
+test('mutations from the browser apply as origin browser, and the snapshot returns them', async () => {
+  const a = await testSignIn(app, platform)
+  main.ws.policy('httpDocs', { serverOwnedFields: ['state'] })
+  const results = await send(a.headers, [put('projects', 'p-1', { name: 'Alpha' }), put('httpDocs', 'd', { state: 'x' })])
+  assert.deepEqual(results.map(r => r.status), ['applied', 'refused'])
+  const snap = await app.request('/api/sync/snapshot', { headers: a.headers })
+  assert.equal(snap.headers.get('cache-control'), 'no-store')
+  const body = (await snap.json()) as { seq: number; records: Array<{ id: string; data: unknown }> }
+  assert.deepEqual(body.records.map(r => [r.id, r.data]), [['p-1', { name: 'Alpha' }]])
+  const changes = await main.ws.changesSince(a.accountId, 0)
+  assert.ok(!changes.resync && changes.changes[0]?.origin === 'browser')
+})
+
+test('the mutations route refuses bad requests by name', async () => {
+  const a = await testSignIn(app, platform)
+  const tooMany = await app.request('/api/sync/mutations', json(a.headers, { mutations: Array.from({ length: 501 }, (_, i) => put('p', `x${i}`, {})) }))
+  assert.equal(tooMany.status, 413)
+  assert.equal(((await tooMany.json()) as { error: { code: string } }).error.code, 'too_many_mutations')
+  const shapeless = await app.request('/api/sync/mutations', json(a.headers, { mutations: [{ op: 'put' }] }))
+  assert.equal(shapeless.status, 400)
+  const badId = await app.request('/api/sync/mutations', json(a.headers, { mutations: [{ ...put('p', 'x', {}), mutationId: 'has space' }] }))
+  assert.equal(((await badId.json()) as { error: { code: string } }).error.code, 'invalid_mutation_id')
+  const huge = await app.request('/api/sync/mutations', json(a.headers, { mutations: [put('p', 'x', { t: 'x'.repeat(8_100_000) })] }))
+  assert.equal(huge.status, 413)
+  assert.equal(((await huge.json()) as { error: { code: string } }).error.code, 'request_too_large')
+  const fromElsewhere = await app.request('/api/sync/mutations', json({ ...a.headers, origin: 'https://evil.test' }, { mutations: [] }))
+  assert.equal(fromElsewhere.status, 403)
+  const badCursor = await app.request('/api/sync/stream?after=abc', { headers: a.headers })
+  assert.equal(badCursor.status, 400)
+})
+
+test('the stream replays from the cursor, then follows, with the right headers and the seq as each event id', async () => {
+  const a = await testSignIn(app, platform)
+  const [first] = await send(a.headers, [put('issues', 'i-1', { t: 1 })])
+  await send(a.headers, [put('issues', 'i-2', { t: 2 })])
+  assert.ok(first?.status === 'applied')
+
+  const res = await app.request(`/api/sync/stream?after=${first.seq}`, { headers: a.headers })
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('content-type'), 'text/event-stream; charset=utf-8')
+  assert.equal(res.headers.get('cache-control'), 'no-cache, no-transform')
+  assert.equal(res.headers.get('x-accel-buffering'), 'no')
+  const s = reader(res.body as ReadableStream<Uint8Array>)
+  await s.until(() => s.events.some(e => e.event === 'ready'))
+  assert.deepEqual(s.changes().map(c => c.id), ['i-2'])
+
+  await send(a.headers, [put('issues', 'i-3', { t: 3 }), put('issues', 'i-4', { t: 4 })])
+  await s.until(() => s.changes().length === 3)
+  assert.deepEqual(s.changes().map(c => c.id), ['i-2', 'i-3', 'i-4'])
+  for (const e of s.events.filter(x => x.event === 'change')) assert.equal(e.id, String((JSON.parse(e.data ?? '') as Change).seq))
+  await s.cancel()
+})
+
+test('Last-Event-ID wins over the query cursor, so a reconnect neither repeats nor skips', async () => {
+  const a = await testSignIn(app, platform)
+  const results = await send(a.headers, [put('issues', 'a', {}), put('issues', 'b', {}), put('issues', 'c', {})])
+  const seqs = results.map(r => (r.status === 'applied' ? r.seq : 0))
+  const res = await app.request('/api/sync/stream?after=0', { headers: { ...a.headers, 'last-event-id': String(seqs[1]) } })
+  const s = reader(res.body as ReadableStream<Uint8Array>)
+  await s.until(() => s.events.some(e => e.event === 'ready'))
+  assert.deepEqual(s.changes().map(c => c.id), ['c'])
+  assert.deepEqual(JSON.parse(s.events.find(e => e.event === 'ready')?.data ?? ''), { seq: seqs[2] })
+  await s.cancel()
+})
+
+test('a cursor the server never issued gets a resync event and the stream ends', async () => {
+  const a = await testSignIn(app, platform)
+  const res = await app.request('/api/sync/stream?after=999999999', { headers: a.headers })
+  const s = reader(res.body as ReadableStream<Uint8Array>)
+  await s.pump
+  assert.ok(s.ended())
+  assert.deepEqual(s.events.filter(e => e.event !== 'message').map(e => e.event), ['resync'])
+})
+
+test('account B never sees account A on any route', async () => {
+  const a = await testSignIn(app, platform)
+  const b = await testSignIn(app, platform)
+  const streamB = reader((await app.request('/api/sync/stream?after=0', { headers: b.headers })).body as ReadableStream<Uint8Array>)
+  await streamB.until(() => streamB.events.some(e => e.event === 'ready'))
+  await send(a.headers, [put('projects', 'secret', { name: 'A only' })])
+  const bResults = await send(b.headers, [{ mutationId: 'b-1', collection: 'projects', id: 'secret', op: 'patch', data: { name: 'B was here' } }])
+  assert.deepEqual(bResults.map(r => r.status === 'refused' && r.reason), ['not_found'])
+  const snapB = (await (await app.request('/api/sync/snapshot', { headers: b.headers })).json()) as { records: unknown[] }
+  assert.deepEqual(snapB.records, [])
+  await new Promise(resolve => setTimeout(resolve, 200))
+  assert.deepEqual(streamB.changes(), [])
+  const aSeq = ((await (await app.request('/api/sync/snapshot', { headers: a.headers })).json()) as { seq: number }).seq
+  const peek = reader((await app.request(`/api/sync/stream?after=${aSeq - 1}`, { headers: b.headers })).body as ReadableStream<Uint8Array>)
+  await peek.pump
+  assert.deepEqual(peek.changes(), [])
+  assert.ok(peek.events.some(e => e.event === 'resync'))
+  await streamB.cancel()
+  const snapA = (await (await app.request('/api/sync/snapshot', { headers: a.headers })).json()) as { records: Array<{ data: unknown }> }
+  assert.deepEqual(snapA.records.map(r => r.data), [{ name: 'A only' }])
+})
+
+test('a stream sends a heartbeat comment every 15 seconds', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const a = await testSignIn(app, platform)
+  const s = reader((await app.request('/api/sync/stream?after=0', { headers: a.headers })).body as ReadableStream<Uint8Array>)
+  await s.until(() => s.events.some(e => e.event === 'ready'))
+  t.mock.timers.tick(14_999)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(!s.events.some(e => e.comment === 'heartbeat'))
+  t.mock.timers.tick(1)
+  await s.until(() => s.events.some(e => e.comment === 'heartbeat'))
+  await s.cancel()
+})
+
+test('over real HTTP, a client that goes away and a server that shuts down both end the stream and leave no listener', async () => {
+  const own = await boot()
+  const server = serve({ fetch: own.app.fetch, port: 0, hostname: '127.0.0.1' })
+  await once(server, 'listening')
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const a = await testSignIn(own.app, own.platform)
+
+  const gone = new AbortController()
+  const first = await fetch(`${base}/api/sync/stream?after=0`, { headers: a.headers, signal: gone.signal })
+  const s1 = reader(first.body as ReadableStream<Uint8Array>)
+  await s1.until(() => s1.events.some(e => e.event === 'ready'))
+  assert.equal(own.ws.listenerCount(), 1)
+  gone.abort()
+  await waitFor(() => own.ws.listenerCount() === 0)
+
+  const second = await fetch(`${base}/api/sync/stream?after=0`, { headers: a.headers })
+  const s2 = reader(second.body as ReadableStream<Uint8Array>)
+  await s2.until(() => s2.events.some(e => e.event === 'ready'))
+  assert.equal(own.ws.listenerCount(), 1)
+  const closing = own.platform.close()
+  await s2.pump
+  assert.ok(s2.ended())
+  assert.equal(own.ws.listenerCount(), 0)
+  await closing
+  server.close()
+})
+
+test('a change made through one server process reaches a stream held by another on the same database', async t => {
+  const other = await boot(platform.database)
+  t.after(() => other.platform.close())
+  const a = await testSignIn(app, platform)
+  const s = reader((await other.app.request('/api/sync/stream?after=0', { headers: a.headers })).body as ReadableStream<Uint8Array>)
+  await s.until(() => s.events.some(e => e.event === 'ready'))
+  await send(a.headers, [put('projects', 'cross', { via: 'process one' })])
+  await s.until(() => s.changes().length === 1)
+  assert.deepEqual(s.changes()[0]?.data, { via: 'process one' })
+  await s.cancel()
+  await waitFor(() => other.ws.listenerCount() === 0)
+})
+
+async function waitFor(check: () => boolean, ms = 5000) {
+  const end = Date.now() + ms
+  while (!check()) {
+    if (Date.now() > end) throw new Error('timed out')
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+}
+

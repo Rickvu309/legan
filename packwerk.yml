@@ -1,0 +1,23 @@
+include:
+  - "app/src/**/*.{js,jsx,mjs}"
+  - "app/src/pages/*/feature.json"
+  - "server/src/**/*.ts"
+exclude:
+  - "**/*.stories.{js,jsx}"
+  - "app/src/design-system/docs/Guide.jsx"
+  - "app/src/design-system/docs/withTestClipboard.js"
+tests: true
+layers:
+  - entry
+  - feature
+  - platform
+  - design
+  - server-entry
+  - server-channels
+  - server-documents
+  - server-runs
+  - server-machines
+  - server-files
+  - server-workspace
+  - server-identity
+  - server-platform

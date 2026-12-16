@@ -1,3 +1,4 @@
+import '../areas.js'
 import { useLayoutEffect, useState } from 'react'
 import { resetAuth } from '../auth/Auth.jsx'
 import { App } from '../App.jsx'

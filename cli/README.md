@@ -1,6 +1,6 @@
 # LeganDsCli
 
-Build a Legan page from the shared components, store and navigation. Use Node.js 22.12 or newer. Run `npm ci --prefix app` once from the checkout root. The CLI uses those dependencies.
+Build a Legan page from the shared components, store and navigation. Use Node.js 24 or newer. Run `npm ci --prefix app` once from the checkout root. The CLI uses those dependencies.
 
 ## Create a feature
 
@@ -28,6 +28,7 @@ The only files created live in `app/src/pages/<slug>/`. The app and Storybook di
 | File | Edit |
 | --- | --- |
 | `feature.json` | Sidebar label, icon and route. Keep `key` equal to the folder name. |
+| `pack.yml` | What the page may import. `npm run check:boundaries` in `app/` checks it. Give the reason in the PR for each dependency you add. |
 | `index.jsx` | Page behavior and layout. Import UI from `../../design-system`. |
 | `data.js` | Session data for demo and fresh workspaces. |
 | `Feature.stories.jsx` | Keep `Page` and `Fresh`. Match the title to `Pages/Features/<label>`. Extra story exports appear in the Overview. |

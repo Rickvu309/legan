@@ -1,26 +1,14 @@
 import { createServer } from 'node:http'
-import { readFile, readdir, rm } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { readFile, rm } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
-import { homedir } from 'node:os'
-import { waitForPreview } from './story-probe.mjs'
+import { findChrome } from './chrome.mjs'
+import { browserError, waitForPreview } from './story-probe.mjs'
 
 const root = resolve(process.argv[2] || 'storybook-static')
 const spec = JSON.parse(await readFile(new URL('./linear-spec.json', import.meta.url), 'utf8'))
 const T = spec.thresholds
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null
-
-async function findChrome() {
-  if (process.env.CHROME) return process.env.CHROME
-  const base = join(homedir(), '.cache/ms-playwright')
-  const dirs = existsSync(base) ? (await readdir(base)).filter(d => d.startsWith('chromium_headless_shell-')).sort().reverse() : []
-  for (const d of dirs) {
-    const bin = join(base, d, 'chrome-headless-shell-linux64/chrome-headless-shell')
-    if (existsSync(bin)) return bin
-  }
-  throw new Error('chrome-headless-shell not found: set CHROME=/path/to/chrome-headless-shell')
-}
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.txt': 'text/plain' }
 const server = createServer(async (req, res) => {
@@ -34,7 +22,7 @@ await new Promise(ok => server.listen(0, '127.0.0.1', ok))
 const origin = `http://127.0.0.1:${server.address().port}`
 
 const profile = join(process.env.TMPDIR || '/tmp', `legan-parity-${process.pid}`)
-const chrome = spawn(await findChrome(), [
+const chrome = spawn(findChrome(), [
   '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--hide-scrollbars',
   `--window-size=${T.viewport.width},${T.viewport.height}`, '--user-data-dir=' + profile, 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe'] })
@@ -76,10 +64,8 @@ await page('Emulation.setDeviceMetricsOverride', { width: T.viewport.width, heig
 
 let errors = []
 handlers.add(m => {
-  if (m.sessionId !== sessionId) return
-  if (m.method === 'Runtime.exceptionThrown') errors.push('uncaught: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split('\n')[0])
-  if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push('console.error: ' + m.params.args.map(a => a.value ?? a.description ?? '').join(' ').slice(0, 300))
-  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') errors.push('log: ' + m.params.entry.text.slice(0, 300) + (m.params.entry.url ? ' ' + m.params.entry.url : ''))
+  const error = m.sessionId === sessionId && browserError(m)
+  if (error) errors.push(error)
 })
 
 const evaluate = async expr => {
@@ -317,9 +303,9 @@ const parity = `(() => {
 })()`
 
 const index = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'))
-const stories = Object.values(index.entries).filter(e => e.type === 'story' && (!only || only.test(e.id)))
 const SECTIONS = ['Introduction', 'Foundations', 'Atoms', 'Molecules', 'Organisms', 'Templates', 'Pages']
 const sectionOf = s => s.title.split('/')[0]
+const stories = Object.values(index.entries).filter(e => e.type === 'story' && (only ? only.test(e.id) : sectionOf(e) === 'Pages'))
 const results = []
 
 try {
@@ -345,7 +331,7 @@ try {
         for (const k of ['frame', 'rhythm', 'brand', 'integrity']) for (const msg of p[k]) r.problems.push([k, msg])
       } catch (e) { r.problems.push(['parity', 'probe failed: ' + e.message.split('\n')[0]]) }
     }
-    for (const e of [...new Set(errors)]) r.problems.push(['console', e])
+    for (const e of new Set(errors)) r.problems.push(['console', e])
     results.push(r)
     process.stdout.write(r.problems.length ? 'x' : '.')
   }

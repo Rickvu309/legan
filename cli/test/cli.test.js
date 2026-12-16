@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -26,7 +27,7 @@ test('discovers the real Storybook examples and public exports from a nested fol
   assert.ok(templates.every(part => part.layer === 'Templates'))
   const part = json(cwd, 'show', 'AvatarStack')
   assert.ok(part.exports.includes('Avatar'))
-  assert.match(part.docs, /legan\.app\/\?path=\/docs\/.+--docs$/)
+  assert.match(part.docs, /^https:\/\/design\.legan\.app\/\?path=\/docs\/.+--docs$/)
   assert.match(part.code, /from '\.\.\/\.\.\/design-system'/)
   assert.equal(run(cwd, 'show', 'AvatarStack', '--code').stdout.trim(), part.code)
   fails(cwd, /Unknown part/, 'show', 'MissingPart')
@@ -58,7 +59,7 @@ test('dry run previews the exact output, including safe JSX and a custom route',
   const result = json(pages, ...args)
   assert.equal(result.dryRun, false)
   assert.equal(result.sources, undefined)
-  assert.equal(result.files.length, 4)
+  assert.equal(result.files.length, 5)
   for (const [file, expected] of Object.entries(plan.sources)) {
     assert.equal(readFileSync(join(dir, file), 'utf8'), expected)
   }
@@ -124,13 +125,17 @@ test('a racing creator keeps its files and an interrupted write leaves no partia
 })
 
 test('all generated pages pass strict checks and a broken import fails the command', t => {
-  const { root, pages } = checkout(t)
+  const { root, app, pages } = checkout(t)
   for (const template of ['collection', 'settings', 'issues']) {
     const slug = 'qa-' + template
     const result = json(root, 'create', slug, '--template', template)
     assert.equal(result.template, template)
     assert.equal(result.feature.to, '/' + slug)
+    assert.ok(existsSync(join(pages, slug, 'pack.yml')))
   }
+  const boundaries = spawnSync(process.execPath, [join(app, 'node_modules/ts-packwerk/bin/ts-packwerk.js'), 'check'], { cwd: root, encoding: 'utf8' })
+  assert.equal(boundaries.status, 0, boundaries.stdout + boundaries.stderr)
+  assert.match(boundaries.stdout, / 0 new violations, 0 stale todos/)
   assert.deepEqual(json(root, 'check').checks, ['Tokens', 'Icons', 'Design system'])
   fails(root, /No feature metadata/, 'check', 'missing')
   const path = join(pages, 'qa-issues', 'index.jsx')

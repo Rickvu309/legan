@@ -801,7 +801,7 @@ export function Digest({ r, as }) {
       <Sub light loose>{d.date}, for review by {personName(r.owner)}</Sub>
       <Gap h={32} />
       <div className="rv-card rv-mail" style={{ padding: '10px 24px 17px', borderColor: 'var(--separator)' }}>
-        {[['From', <Addr name={r.email.from} address={r.email.fromAddress} />], ['To', `${r.email.to.label}, ${r.email.to.count}`], ['Subject', r.email.subject]].map(([k, v]) => (
+        {[['From', <Addr key="from" name={r.email.from} address={r.email.fromAddress} />], ['To', `${r.email.to.label}, ${r.email.to.count}`], ['Subject', r.email.subject]].map(([k, v]) => (
           <div className="rowf" style={{ height: 44 }} key={k}><span className="lab">{k}</span><span className="val">{v}</span></div>
         ))}
         <hr style={{ margin: '14px 0 22px' }} />

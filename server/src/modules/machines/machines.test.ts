@@ -1,0 +1,384 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { after, test } from 'node:test'
+import { newId, type AccountId, type Module, type RunId } from '../../platform/index.ts'
+import { testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { machines, setPollHold, type MachinesHandle } from './index.ts'
+
+const CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/
+const closers: Array<() => Promise<void>> = []
+after(() => Promise.all(closers.map(close => close())))
+
+async function setup(options: TestPlatformOptions = {}) {
+  let handle: MachinesHandle | undefined
+  let records: WorkspaceHandle | undefined
+  const probe: Module = {
+    name: 'probe',
+    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    start(_platform, use) {
+      handle = use(machines)
+      records = use(workspace)
+      return {}
+    },
+  }
+  const { app, platform } = await testApp([identity, workspace, machines, probe], options)
+  closers.push(() => platform.close())
+  if (!handle || !records) throw new Error('machines did not start')
+  const workspaceHandle: WorkspaceHandle = records
+  const machinesHandle: MachinesHandle = handle
+  const request = (method: string, path: string, init: { token?: string; body?: unknown; headers?: Record<string, string>; signal?: AbortSignal } = {}) =>
+    app.request(path, {
+      method,
+      headers: {
+        ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(init.token ? { authorization: `Bearer ${init.token}` } : {}),
+        ...init.headers,
+      },
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      ...(init.signal ? { signal: init.signal } : {}),
+    })
+  const pair = async (accountId: AccountId, name = 'Quan laptop') => {
+    const { code } = await machinesHandle.createPairingCode(accountId)
+    const res = await request('POST', '/api/runner/pair', { body: { code, name, os: 'Ubuntu 24.04' } })
+    assert.equal(res.status, 200)
+    return { code, ...((await res.json()) as { token: string; machineId: ReturnType<typeof newId<'mach'>> }) }
+  }
+  const poll = (token: string, body: unknown = { agents: [], running: [] }, signal?: AbortSignal) =>
+    request('POST', '/api/runner/poll', { token, body, ...(signal ? { signal } : {}) })
+  return { app, platform, handle: machinesHandle, records: workspaceHandle, request, pair, poll }
+}
+
+async function until(check: () => Promise<boolean> | boolean, label: string) {
+  for (const end = Date.now() + 5000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 10))) if (await check()) return
+  throw new Error(`Timed out waiting for ${label}`)
+}
+
+const errorCode = async (res: Response) => ((await res.json()) as { error: { code: string } }).error.code
+
+test('a pairing code links a computer once, and the device token opens the runner routes', async () => {
+  const { handle, request, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { code, expiresAt } = await handle.createPairingCode(account)
+  assert.match(code, CODE)
+  assert.equal(new Date(expiresAt).getTime() - platform.clock.now().getTime(), 10 * 60_000)
+
+  const typed = `${code.slice(0, 4).toLowerCase()}-${code.slice(4)}`
+  const paired = await request('POST', '/api/runner/pair', { body: { code: typed, name: ' Quan laptop ', os: 'Ubuntu 24.04' } })
+  assert.equal(paired.status, 200)
+  const { token, machineId } = (await paired.json()) as { token: string; machineId: string }
+  assert.match(machineId, /^mach_/)
+  assert.ok(token.length >= 40)
+
+  const again = await request('POST', '/api/runner/pair', { body: { code, name: 'Other', os: 'macOS' } })
+  assert.equal(again.status, 400)
+  assert.equal(await errorCode(again), 'pairing_code_invalid')
+
+  const me = await request('GET', '/api/runner/me', { token })
+  assert.equal(me.status, 200)
+  assert.deepEqual(await me.json(), { machineId })
+  assert.equal((await request('GET', '/api/runner/me', { token: 'lgn_not-a-token' })).status, 401)
+  assert.equal((await request('GET', '/api/runner/me')).status, 401)
+  const fromPage = await request('GET', '/api/runner/me', { token, headers: { origin: 'https://legan.test' } })
+  assert.equal(fromPage.status, 403)
+
+  assert.deepEqual(await handle.list(account), [{ id: machineId, name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: null, agents: [] }])
+})
+
+test('a pairing code expires after 10 minutes', async () => {
+  const { handle, request, platform } = await setup()
+  const account = newId('acct')
+  const late = await handle.createPairingCode(account)
+  const inTime = await handle.createPairingCode(account)
+  platform.clock.advance(10 * 60_000 - 1)
+  const ok = await request('POST', '/api/runner/pair', { body: { code: inTime.code, name: 'A', os: 'Linux' } })
+  assert.equal(ok.status, 200)
+  platform.clock.advance(1)
+  const expired = await request('POST', '/api/runner/pair', { body: { code: late.code, name: 'B', os: 'Linux' } })
+  assert.equal(expired.status, 400)
+  assert.equal(await errorCode(expired), 'pairing_code_invalid')
+})
+
+test('ten wrong codes from one address lock that address out for ten minutes', async () => {
+  const { handle, request, platform } = await setup()
+  const account = newId('acct')
+  const from = (ip: string, code: string) => request('POST', '/api/runner/pair', { body: { code, name: 'A', os: 'Linux' }, headers: { 'x-legan-client-ip': ip } })
+  for (let i = 0; i < 10; i++) assert.equal((await from('203.0.113.7', 'WRONGCD' + i)).status, 400)
+  const { code } = await handle.createPairingCode(account)
+  const locked = await from('203.0.113.7', code)
+  assert.equal(locked.status, 429)
+  assert.equal(await errorCode(locked), 'too_many_tries')
+  assert.equal((await from('198.51.100.2', code)).status, 200)
+  platform.clock.advance(10 * 60_000)
+  const fresh = await handle.createPairingCode(account)
+  assert.equal((await from('203.0.113.7', fresh.code)).status, 200)
+})
+
+test('the device token and the pairing code are never stored or logged in the clear', async () => {
+  const { pair, poll, request, platform } = await setup()
+  setPollHold(platform, 0)
+  const { code, token } = await pair(newId('acct'))
+  assert.equal((await poll(token)).status, 200)
+  assert.equal((await request('GET', '/api/runner/me', { token })).status, 200)
+  for (const table of ['machines_pairing_codes', 'machines_computers', 'machines_pair_failures']) {
+    const { rows } = await platform.db.query(`select * from ${table}`)
+    const dump = JSON.stringify(rows)
+    assert.ok(!dump.includes(token), `${table} holds the token`)
+    assert.ok(!dump.includes(code), `${table} holds the code`)
+  }
+  const logs = JSON.stringify(platform.logs)
+  assert.ok(logs.includes('/api/runner/poll'))
+  assert.ok(!logs.includes(token))
+  assert.ok(!logs.includes(code))
+})
+
+test('a computer is online while it polls and offline 45 seconds after its last poll, with no flicker through a held poll', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  const status = async () => (await handle.get(account, machineId))?.status
+  assert.equal(await status(), 'offline')
+  await poll(token)
+  const seen = platform.clock.now().toISOString()
+  assert.equal(await status(), 'online')
+  assert.equal((await handle.get(account, machineId))?.lastSeenAt, seen)
+  platform.clock.advance(25_000)
+  await poll(token)
+  platform.clock.advance(25_000)
+  assert.equal(await status(), 'online')
+  platform.clock.advance(19_999)
+  assert.equal(await status(), 'online')
+  platform.clock.advance(1)
+  assert.equal(await status(), 'offline')
+})
+
+test('a poll keeps the agents the runner reports and refuses a malformed list', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  const agents = [
+    { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' },
+    { id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'sandbox' },
+  ]
+  assert.equal((await poll(token, { agents, running: [] })).status, 200)
+  assert.deepEqual((await handle.get(account, machineId))?.agents, agents)
+
+  const bad = await poll(token, { agents: [{ id: 'Claude Code', name: 'x', version: '1' }], running: [] })
+  assert.equal(bad.status, 400)
+  assert.equal(await errorCode(bad), 'invalid_request')
+  assert.equal((await poll(token, { agents: 'claude', running: [] })).status, 400)
+  assert.deepEqual((await handle.get(account, machineId))?.agents, agents)
+
+  assert.equal((await poll(token, { agents: [], running: [] })).status, 200)
+  assert.deepEqual((await handle.get(account, machineId))?.agents, [])
+})
+
+test('revoking a computer ends its held poll with 401, and every later request is refused', async () => {
+  const { handle, pair, poll, request, platform } = await setup()
+  setPollHold(platform, 60_000)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  const started = Date.now()
+  const held = poll(token)
+  await until(async () => (await handle.get(account, machineId))?.status === 'online', 'the poll to arrive')
+  assert.equal(await handle.revoke(account, machineId), true)
+  const res = await held
+  assert.equal(res.status, 401)
+  assert.equal(await errorCode(res), 'device_unauthorized')
+  assert.ok(Date.now() - started < 5000)
+  assert.equal((await poll(token)).status, 401)
+  assert.equal((await request('GET', '/api/runner/me', { token })).status, 401)
+  assert.equal(await handle.get(account, machineId), null)
+  assert.deepEqual(await handle.list(account), [])
+  assert.equal(await handle.revoke(account, machineId), true)
+})
+
+test('a revoke committed by another server process ends the poll this process holds', async () => {
+  const first = await setup()
+  setPollHold(first.platform, 60_000)
+  const second = await setup({ database: first.platform.database })
+  const account = newId('acct')
+  const { token, machineId } = await first.pair(account)
+  const held = first.poll(token)
+  await until(async () => (await first.handle.get(account, machineId))?.status === 'online', 'the poll to arrive')
+  assert.equal(await second.handle.revoke(account, machineId), true)
+  assert.equal((await held).status, 401)
+})
+
+test('one account can never see or remove another account’s computer', async () => {
+  const { handle, pair } = await setup()
+  const a = newId('acct')
+  const b = newId('acct')
+  const { machineId } = await pair(a)
+  await pair(b, 'B desktop')
+  assert.equal(await handle.get(b, machineId), null)
+  assert.equal(await handle.revoke(b, machineId), false)
+  assert.deepEqual((await handle.list(b)).map(m => m.name), ['B desktop'])
+  assert.equal((await handle.get(a, machineId))?.name, 'Quan laptop')
+})
+
+test('the poll handler gets the computer, its agents and its runs, and its commands go back to the runner', async () => {
+  const { handle, pair, poll } = await setup()
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  const runId = newId('run') as RunId
+  const seen: unknown[] = []
+  handle.onPoll(async ({ signal, ...request }) => {
+    seen.push({ ...request, aborted: signal.aborted })
+    return [{ type: 'stop', runId }]
+  })
+  assert.throws(() => handle.onPoll(async () => []), /already has a handler/)
+  const agents = [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }]
+  const res = await poll(token, { agents, running: [runId, 'not-a-run'] })
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { commands: [{ type: 'stop', runId }] })
+  assert.deepEqual(seen, [{ machineId, accountId: account, agents, running: [runId], aborted: false }])
+})
+
+test('with no handler a poll is held until the hold time, the runner leaving, or shutdown', async () => {
+  const { pair, poll, platform } = await setup()
+  const { token } = await pair(newId('acct'))
+
+  setPollHold(platform, 50)
+  const timed = await poll(token)
+  assert.equal(timed.status, 200)
+  assert.deepEqual(await timed.json(), { commands: [] })
+
+  setPollHold(platform, 60_000)
+  const leaving = new AbortController()
+  const left = poll(token, undefined, leaving.signal)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  leaving.abort()
+  assert.deepEqual(await (await left).json(), { commands: [] })
+
+  const started = Date.now()
+  const held = poll(token)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  await platform.close()
+  const res = await held
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { commands: [] })
+  assert.ok(Date.now() - started < 5000)
+})
+
+test('a signed-in browser makes a pairing code, lists its computers and removes one, and never touches another account’s', async () => {
+  const { app, platform, request, poll } = await setup()
+  setPollHold(platform, 60_000)
+  const a = await testSignIn(app, platform)
+  const b = await testSignIn(app, platform)
+  const browser = (who: { headers: Record<string, string> }, method: string, path: string) => app.request(path, { method, headers: who.headers })
+
+  const made = await browser(a, 'POST', '/api/machines/pairing')
+  assert.equal(made.status, 200)
+  const { code } = (await made.json()) as { code: string }
+  assert.match(code, CODE)
+  const paired = await request('POST', '/api/runner/pair', { body: { code, name: 'Quan laptop', os: 'macOS 26.1' } })
+  const { token, machineId } = (await paired.json()) as { token: string; machineId: string }
+
+  const held = poll(token, { agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }], running: [] })
+  const listed = async (who: { headers: Record<string, string> }) => ((await (await browser(who, 'GET', '/api/machines')).json()) as { computers: Array<{ id: string; status: string }> }).computers
+  await until(async () => (await listed(a))[0]?.status === 'online', 'the computer to come online')
+  assert.deepEqual(await listed(a), [
+    { id: machineId, name: 'Quan laptop', os: 'macOS 26.1', status: 'online', lastSeenAt: platform.clock.now().toISOString(), agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }] },
+  ])
+  assert.deepEqual(await listed(b), [])
+
+  const theirs = await browser(b, 'DELETE', `/api/machines/${machineId}`)
+  assert.equal(theirs.status, 404)
+  assert.equal(await errorCode(theirs), 'not_found')
+  assert.equal((await browser(a, 'DELETE', '/api/machines/mach_nope')).status, 404)
+  assert.equal((await app.request('/api/machines')).status, 401)
+  assert.equal((await app.request('/api/machines/pairing', { method: 'POST', headers: { cookie: a.cookie } })).status, 403)
+
+  assert.equal((await browser(a, 'DELETE', `/api/machines/${machineId}`)).status, 204)
+  assert.equal((await held).status, 401)
+  assert.equal((await poll(token)).status, 401)
+  assert.equal((await browser(a, 'DELETE', `/api/machines/${machineId}`)).status, 204)
+  assert.deepEqual(await listed(a), [])
+})
+
+test('the account’s workspace shows each computer, written only when what the browser shows changes', async () => {
+  const first = await setup()
+  setPollHold(first.platform, 0)
+  const second = await setup({ database: first.platform.database })
+  const { app, platform, records, handle, poll } = first
+  const browser = await testSignIn(app, platform)
+  const account = browser.accountId
+  const { code } = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string }
+  const paired = await first.request('POST', '/api/runner/pair', { body: { code, name: 'Quan laptop', os: 'Ubuntu 24.04' } })
+  const { token, machineId } = (await paired.json()) as { token: string; machineId: string }
+
+  const writes = async () => {
+    const changes = await records.changesSince(account, 0)
+    assert.equal(changes.resync, false)
+    return changes.resync ? [] : changes.changes.filter(change => change.collection === 'computers')
+  }
+  const shown = async () => (await records.snapshot(account)).records.find(record => record.collection === 'computers' && record.id === machineId)?.data
+  assert.deepEqual(await shown(), { name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: null, agents: [] })
+
+  const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
+  await poll(token, { agents: [claude], running: [] })
+  const onlineAt = platform.clock.now().toISOString()
+  assert.deepEqual(await shown(), { name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'online', lastSeenAt: onlineAt, agents: [claude] })
+  assert.equal((await writes()).length, 2)
+
+  for (let i = 0; i < 3; i++) {
+    platform.clock.advance(20_000)
+    await poll(token, { agents: [claude], running: [] })
+  }
+  assert.equal((await handle.sweep()), 0)
+  assert.equal((await writes()).length, 2)
+
+  const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'sandbox' }
+  await poll(token, { agents: [claude, codex], running: [] })
+  const lastPoll = platform.clock.now().toISOString()
+  assert.equal((await writes()).length, 3)
+  assert.deepEqual((await shown())?.['agents'], [claude, codex])
+
+  platform.clock.advance(44_999)
+  assert.equal(await handle.sweep(), 0)
+  platform.clock.advance(1)
+  second.platform.clock.set(platform.clock.now())
+  const swept = await Promise.all([handle.sweep(), second.handle.sweep(), handle.sweep()])
+  assert.ok(swept.reduce((a, b) => a + b, 0) >= 1)
+  assert.deepEqual(await shown(), { name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: lastPoll, agents: [claude, codex] })
+  assert.equal((await writes()).length, 4)
+  assert.equal(await handle.sweep(), 0)
+
+  const refused = await app.request('/api/sync/mutations', {
+    method: 'POST',
+    headers: browser.headers,
+    body: JSON.stringify({ mutations: [{ mutationId: 'm1', collection: 'computers', id: machineId, op: 'patch', data: { status: 'online' } }] }),
+  })
+  assert.equal(refused.status, 200)
+  assert.deepEqual(((await refused.json()) as { results: Array<{ status: string; reason?: string }> }).results.map(r => [r.status, r.reason]), [['refused', 'server_owned']])
+  const wholeRecord = await app.request('/api/sync/mutations', {
+    method: 'POST',
+    headers: browser.headers,
+    body: JSON.stringify({
+      mutations: [
+        { mutationId: 'm2', collection: 'computers', id: machineId, op: 'delete' },
+        { mutationId: 'm3', collection: 'computers', id: machineId, op: 'put', data: { name: 'Quan laptop' } },
+        { mutationId: 'm4', collection: 'computers', id: 'mach_made_up', op: 'put', data: { name: 'Fake' } },
+      ],
+    }),
+  })
+  assert.deepEqual(((await wholeRecord.json()) as { results: Array<{ status: string; reason?: string }> }).results.map(r => [r.status, r.reason]), [['refused', 'server_owned'], ['refused', 'server_owned'], ['refused', 'server_owned']])
+  assert.equal((await shown())?.['name'], 'Quan laptop')
+
+  await poll(token, { agents: [claude, codex], running: [] })
+  assert.equal((await shown())?.['status'], 'online')
+  assert.equal((await app.request(`/api/machines/${machineId}`, { method: 'DELETE', headers: browser.headers })).status, 204)
+  assert.equal(await shown(), undefined)
+  const all = await writes()
+  assert.deepEqual(all.map(change => change.op), ['put', 'put', 'put', 'put', 'put', 'delete'])
+  assert.ok(all.every(change => change.origin === 'server:machines'))
+  assert.deepEqual(all.map(change => change.mutationId), [1, 2, 3, 4, 5, 6].map(n => `machines:${machineId}:${n}`))
+})

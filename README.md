@@ -1,10 +1,10 @@
 # Legan Design System
 
-[Legan.app](https://legan.app) hosts the design system in Storybook. The React app supplies interactive examples for the Pages stories. Storybook is the only production deployment.
+[design.legan.app](https://design.legan.app) hosts the design system in Storybook. The React app supplies interactive examples for the Pages stories. Storybook is the only production deployment.
 
 ## Storybook
 
-Use Node.js 22.12 or newer. From a fresh checkout, run
+Use Node.js 24 (the exact version CI uses is in `.node-version`). From a fresh checkout, run
 
 ```sh
 cd app
@@ -20,18 +20,17 @@ The browser checks (`test:stories`, `check:ui`, `check:parity`) drive headless C
 
 Storybook and the local app share the self-hosted upright and italic [Inter Variable](https://rsms.me/inter/) fonts under the [SIL Open Font License](app/src/design-system/fonts/Inter-OFL.txt). See the [Linear typography comparison](docs/LINEAR-TYPOGRAPHY.md) for the measured settings and 2× PNG capture commands. The original canvas exports used by the icon extraction script stay local and are optional for Storybook.
 
-## Publishing to Legan.app
+## Publishing to design.legan.app
 
-Push commits directly to `main` and deploy manually. A push alone does not publish the site. There is no CI or pull request step.
+Changes land through pull requests. GitHub Actions runs one required check, `ci`, which runs only the lanes a change needs (see [AGENTS.md](AGENTS.md) and `ci/changes.rule.md`). Run the same lanes locally with `node ci/run.mjs changed` from the repository root. A merge alone does not publish the site; deployment stays manual.
 
-From `app/`, use a clean checkout of the commit you want to publish. Authenticate Wrangler with the Cloudflare account that owns `legan.app` if needed.
+From `app/`, use a clean checkout of a green `main`. Authenticate Wrangler with the Cloudflare account that owns `legan.app` if needed.
 
 ```sh
-git push origin main
 npm run deploy
 ```
 
-The deploy command rebuilds Storybook and uploads only `app/storybook-static/` to the `legan-storybook` Worker. The [Cloudflare configuration](app/wrangler.jsonc) binds it to the root domain. Check the introduction and a Pages story after publishing.
+The deploy command rebuilds Storybook and uploads only `app/storybook-static/` to the `legan-storybook` Worker. The [Cloudflare configuration](app/wrangler.jsonc) binds it to `design.legan.app`. It also still answers on `legan.app` until the landing page takes that domain over. Check the introduction and a Pages story after publishing.
 
 ## LeganDsCli
 
@@ -43,7 +42,7 @@ node cli show Collection --code
 node cli create triage --template issues --dry-run
 ```
 
-Remove `--dry-run` to create the page, then run `node cli check triage`. The [CLI guide](cli/README.md) covers all three templates, discovery and browser checks. LeganDsCli runs separately from Storybook. The ts-packwerk modular monolith remains future work.
+Remove `--dry-run` to create the page, then run `node cli check triage`. The [CLI guide](cli/README.md) covers all three templates, discovery and browser checks. LeganDsCli runs separately from Storybook. ts-packwerk enforces the app's pack boundaries with `npm run check:boundaries`; see Packs in the [app guide](app/AGENTS.md).
 
 ## Local offline exports
 
@@ -88,7 +87,7 @@ Each directory under [app/src/pages](app/src/pages) owns its routes in `index.js
 | `npm run dev` | Dev server at http://localhost:5173 (`?in` signs in, `?in&fresh` opens an empty workspace) |
 | `npm run storybook` | Storybook for the design system at http://localhost:6006 |
 | `npm run build-storybook` | Builds the static Storybook site locally |
-| `npm run deploy` | Builds and publishes Storybook to https://legan.app |
+| `npm run deploy` | Builds and publishes Storybook to https://design.legan.app |
 | `npm run check:tokens` | Checks token references, alias cycles, theme coverage and text contrast in both themes |
 | `npm run check:icons` | Enforces one drawing per icon name |
 | `npm run check:harness -- --strict` | Checks layer dependencies, shared control use, styling, naming, icons and stories |

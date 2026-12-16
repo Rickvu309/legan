@@ -1,0 +1,15 @@
+layer: server-channels
+dependencies:
+  - server/src/platform#runtime
+  - server/src/platform#testing
+  - server/src/modules/identity
+public: [index.ts]
+enforce_public_types: true
+owns_tables:
+  - channels_accounts
+  - channels_inbound
+  - channels_email_senders
+  - channels_reply_tokens
+  - channels_telegram_links
+  - channels_telegram_codes
+  - channels_outbound

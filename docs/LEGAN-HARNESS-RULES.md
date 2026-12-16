@@ -322,7 +322,7 @@ Exceptions to a `check:ui` rule go in `EXCEPTIONS` in `scripts/check-ui.mjs`: `{
 
 ### `check-stories.mjs` (`npm run test:stories`)
 
-This builds Storybook into `storybook-static/` and serves it on an available loopback port. It renders every story and documentation page at 1440×900 and listens to the preview channel. A render error, failed interaction, empty page, timeout or invalid Storybook link fails the run. Each shared part’s documentation must include a public import. The list of imports and direct dependencies comes from the same source graph as the layer check.
+This builds Storybook into `storybook-static/` and serves it on an available loopback port. It renders every story and documentation page at 1440×900 and listens to the preview channel. A render error, failed interaction, empty page, timeout or invalid Storybook link fails the run. So does an uncaught exception, a `console.error` call or a browser error log entry, such as a failed request, in the entry's preview. Each shared part’s documentation must include a public import. The list of imports and direct dependencies comes from the same source graph as the layer check.
 
 Chromium reports the actual fonts used for the wordmark, sidebar and overview heading. The [type contract](LINEAR-TYPOGRAPHY.md) also checks each bundled font’s digest. Use an existing build for a second theme, one lossless capture or a narrower set of story IDs.
 
@@ -332,6 +332,15 @@ node scripts/check-stories.mjs --only '^pages--issue$' --capture /tmp/legan-issu
 node scripts/check-stories.mjs --only '^(templates-|pages-workflows-)'
 ```
 
+`--shard k/n` splits a run so that n parallel runs against one build check each story and documentation page exactly once. It splits whatever `--only` or `--a11y` selects and works with `--narrow` and `--theme`. When the selection has fewer entries than n, each extra shard prints a note and passes. `--list` prints the IDs a run would check and starts no browser.
+
+```sh
+node scripts/check-stories.mjs storybook-static --narrow --shard 2/4
+node scripts/check-stories.mjs storybook-static --shard 2/4 --list
+```
+
+Every browser check (`check-ui.mjs`, `check-stories.mjs` and `check-linear-parity.mjs`) uses chrome-headless-shell revision 1254 from Playwright 1.65.0 through `scripts/chrome.mjs`. Install it with `npx --yes playwright@1.65.0 install --only-shell chromium`, or point `CHROME=/path/to/chrome-headless-shell` at another binary.
+
 ### Accessibility (`npm run check:a11y`)
 
 The browser runner loads axe in an isolated JavaScript context, waits for fonts and short transitions and checks the rendered DOM with WCAG 2.0 and 2.1 A and AA rules. By default it covers Introduction → Overview, every Playground, Foundations and every group under Pages except Workflows. Run `npm run check:a11y -- --theme dark` to repeat the check in dark mode. An explicit `--only` regular expression replaces that selection, so `npm run check:a11y -- --only layout-board` also covers other board states and its docs.
@@ -340,9 +349,9 @@ Each failure names the rule, affected entry and an example element. Check keyboa
 
 ### `check-linear-parity.mjs` (`npm run check:parity`)
 
-Run after building Storybook. The script checks browser errors and interactions across stories. For Pages it also checks frame dimensions, title positions, row heights, document width, type sizes, weight, line height, tracking, optical size, OpenType features, identifier clipping, control insets, brand colors, copy, icons and images against [the measured specification](../app/scripts/linear-spec.json).
+Run after building Storybook. The script renders every `Pages/*` story and checks its browser errors and interactions. It also checks frame dimensions, title positions, row heights, document width, type sizes, weight, line height, tracking, optical size, OpenType features, identifier clipping, control insets, brand colors, copy, icons and images against [the measured specification](../app/scripts/linear-spec.json). `check-stories.mjs` checks browser errors and interactions for every other story.
 
-Use `ONLY='^pages' npm run check:parity` to focus on the workspace and workflows. Compare the rendered state with the source capture separately when local reference files are available.
+`ONLY` replaces the default selection with a story ID regular expression, such as `ONLY='^pages--issue$' npm run check:parity`. The parity rules apply only to Pages, so other stories get only the browser error and interaction checks. Compare the rendered state with the source capture separately when local reference files are available.
 
 ---
 
@@ -388,7 +397,7 @@ const EXCEPTIONS = [
 
 ---
 
-## Pre-deploy checklist for https://legan.app
+## Pre-deploy checklist for https://design.legan.app
 
 Storybook is the deliverable. Deployment is manual from `main`, with no CI and no pull requests (see [AGENTS.md](../AGENTS.md)). Run each step from `app/` in this order, and stop at the first failure.
 
@@ -414,7 +423,7 @@ Storybook is the deliverable. Deployment is manual from `main`, with no CI and n
 5. **Brand pass.** Check for the Legan logo only, "Work" (never "Workbench") in visible copy, and Legan Green as the only accent, with no indigo anywhere.
 6. **Exceptions.** In `check-harness.mjs` and `check-ui.mjs`, no exception is expired or near expiry without a plan, and each one has a reason and an approver.
 7. **Commit and push.** Commit to `main` with a message that says what changed and how it was checked, then run `git push origin main`.
-8. **Deploy.** Run `npm run deploy`. It builds `storybook-static/` and runs `wrangler deploy` with `wrangler.jsonc` (custom domain `legan.app`).
-9. **Verify live.** Open https://legan.app. Load Introduction and one story from each section (Foundations, Atoms, Molecules, Organisms, Templates, Pages). Confirm the new change is there, and that the browser console shows no errors.
+8. **Deploy.** Run `npm run deploy`. It builds `storybook-static/` and runs `wrangler deploy` with `wrangler.jsonc` (custom domain `design.legan.app`).
+9. **Verify live.** Open https://design.legan.app. Load Introduction and one story from each section (Foundations, Atoms, Molecules, Organisms, Templates, Pages). Confirm the new change is there, and that the browser console shows no errors.
 
 The demo app (`npm run demo`) and the offline HTML exports stay local and are never deployed.

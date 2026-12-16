@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"01a27d0b-9e00-7483-9b3b-68167cd22470"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"- **Phạm vi sử dụng văn phòng** gồm diện tích thực tế, giờ làm việc, quyền cải tạo, lắp đặt biển hiệu và chỗ đậu xe.","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":72283,"cached_input_tokens":66858,"cache_write_input_tokens":0,"output_tokens":374,"reasoning_output_tokens":0}}

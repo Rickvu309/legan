@@ -1,0 +1,70 @@
+app/src:
+  app/src/pages/pageLink.js:
+    violations:
+      - dependency
+      - layer
+      - privacy
+    files:
+      - app/src/pages/assist/Agent.jsx
+      - app/src/pages/assist/chat.jsx
+app/src/pages/issue:
+  app/src/pages/issue/IssuePage.jsx:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/assist/Inbox.jsx
+  app/src/pages/issue/fields.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/assist/AgentPanel.jsx
+      - app/src/pages/assist/access.js
+  app/src/pages/issue/lib.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/assist/CommandMenu.jsx
+      - app/src/pages/assist/Inbox.jsx
+app/src/pages/org:
+  app/src/pages/org/teamState.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/assist/access.js
+app/src/pages/reviews:
+  app/src/pages/reviews/data.js:
+    violations:
+      - dependency
+    files:
+      - app/src/pages/assist/runs.js
+  app/src/pages/reviews/model.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/assist/runs.js
+  app/src/pages/reviews/revisions.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/assist/Workbench.jsx
+app/src/pages/workspace:
+  app/src/pages/workspace/documents/documentState.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/assist/CommandMenu.jsx
+      - app/src/pages/assist/access.js
+      - app/src/pages/assist/match.js
+  app/src/pages/workspace/projectProgress.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/assist/match.js

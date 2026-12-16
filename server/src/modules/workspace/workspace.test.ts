@@ -1,0 +1,335 @@
+import assert from 'node:assert/strict'
+import { after, test } from 'node:test'
+import { migrate, newId, type AccountId, type Platform } from '../../platform/index.ts'
+import { testPlatform, type TestPlatform } from '../../platform/testing/index.ts'
+import { identity } from '../identity/index.ts'
+import { workspace, WorkspaceError, type Change, type Mutation, type MutationResult, type WorkspaceHandle } from './index.ts'
+
+const platform = await testPlatform()
+after(() => platform.close())
+await migrate(platform.db, [identity, workspace])
+
+function start(p: Platform): WorkspaceHandle {
+  const id = identity.start(p, () => {
+    throw new Error('identity uses no other module')
+  })
+  return workspace.start(p, <H extends object>() => id as unknown as H)
+}
+
+const ws = start(platform)
+ws.policy('documents', { strictFields: ['body'], serverOwnedFields: ['agentState'] })
+
+const account = () => newId('acct')
+let counter = 0
+const mid = () => `m-${++counter}-${Math.random().toString(36).slice(2, 8)}`
+const put = (collection: string, id: string, data: Record<string, unknown>, extra: Partial<Mutation> = {}): Mutation => ({ mutationId: mid(), collection, id, op: 'put', data, ...extra })
+const patch = (collection: string, id: string, data: Record<string, unknown>, extra: Partial<Mutation> = {}): Mutation => ({ mutationId: mid(), collection, id, op: 'patch', data, ...extra })
+const del = (collection: string, id: string, extra: Partial<Mutation> = {}): Mutation => ({ mutationId: mid(), collection, id, op: 'delete', ...extra })
+
+const statuses = (results: MutationResult[]) => results.map(r => (r.status === 'refused' ? `refused:${r.reason}` : r.status))
+
+async function changesAll(handle: WorkspaceHandle, accountId: AccountId, from = 0): Promise<Change[]> {
+  const all: Change[] = []
+  let cursor = from
+  for (;;) {
+    const page = await handle.changesSince(accountId, cursor)
+    assert.equal(page.resync, false)
+    if (page.resync) return all
+    all.push(...page.changes)
+    cursor = page.seq
+    if (!page.more) return all
+  }
+}
+
+function replay(changes: Change[]) {
+  const records = new Map<string, { data: unknown; rev: number }>()
+  for (const c of changes) {
+    const key = `${c.collection}/${c.id}`
+    if (c.deleted) records.delete(key)
+    else records.set(key, { data: c.data, rev: c.rev })
+  }
+  return records
+}
+
+test('put creates, patch merges top-level fields, delete leaves a tombstone, and rev rises by one each time', async () => {
+  const a = account()
+  const [created] = await ws.mutate(a, 'browser', [put('projects', 'p-1', { name: 'Alpha', meta: { color: 'red', icon: 'x' } })])
+  assert.equal(created?.status, 'applied')
+  assert.equal(created?.status === 'applied' && created.record.rev, 1)
+
+  const [patched] = await ws.mutate(a, 'browser', [patch('projects', 'p-1', { meta: { color: 'blue' }, lead: 'u-1' })])
+  assert.ok(patched?.status === 'applied')
+  assert.deepEqual(patched.record.data, { name: 'Alpha', meta: { color: 'blue' }, lead: 'u-1' })
+  assert.equal(patched.record.rev, 2)
+
+  const [replaced] = await ws.mutate(a, 'browser', [put('projects', 'p-1', { name: 'Beta' })])
+  assert.ok(replaced?.status === 'applied')
+  assert.deepEqual(replaced.record.data, { name: 'Beta' })
+  assert.equal(replaced.record.rev, 3)
+
+  const [gone] = await ws.mutate(a, 'browser', [del('projects', 'p-1')])
+  assert.ok(gone?.status === 'applied')
+  assert.equal(gone.record.rev, 4)
+  assert.equal(gone.record.deleted, true)
+  assert.deepEqual((await ws.snapshot(a)).records, [])
+
+  const late = await ws.mutate(a, 'browser', [patch('projects', 'p-1', { name: 'Late' }), del('projects', 'p-1'), patch('projects', 'nope', { x: 1 }), del('projects', 'nope')])
+  assert.deepEqual(statuses(late), ['refused:deleted', 'refused:deleted', 'refused:not_found', 'refused:not_found'])
+
+  const [onlyIfNew] = await ws.mutate(a, 'browser', [put('projects', 'p-1', { name: 'Default' }, { baseRev: 0 })])
+  assert.equal(onlyIfNew?.status, 'conflict')
+  const [revived] = await ws.mutate(a, 'browser', [put('projects', 'p-1', { name: 'Undo' })])
+  assert.ok(revived?.status === 'applied')
+  assert.equal(revived.record.rev, 5)
+  assert.deepEqual((await ws.snapshot(a)).records.map(r => [r.id, r.data, r.rev]), [['p-1', { name: 'Undo' }, 5]])
+
+  const changes = await changesAll(ws, a)
+  assert.deepEqual(changes.map(c => [c.op, c.rev, c.deleted]), [['put', 1, false], ['patch', 2, false], ['put', 3, false], ['delete', 4, true], ['put', 5, false]])
+  assert.deepEqual(changes[1]?.data, { name: 'Alpha', meta: { color: 'blue' }, lead: 'u-1' })
+})
+
+test('a resent batch changes nothing and returns the first results, and a half-new batch applies only the new half', async () => {
+  const a = account()
+  const batch = [put('issues', 'i-1', { title: 'One' }), patch('issues', 'missing', { title: 'x' }), put('issues', 'i-2', { title: 'Two' })]
+  const first = await ws.mutate(a, 'browser', batch)
+  assert.deepEqual(statuses(first), ['applied', 'refused:not_found', 'applied'])
+
+  await ws.mutate(a, 'browser', [put('issues', 'missing', { title: 'now exists' })])
+  const again = await ws.mutate(a, 'browser', batch)
+  assert.deepEqual(statuses(again), ['duplicate', 'duplicate', 'duplicate'])
+  assert.deepEqual(again.map(r => r.status === 'duplicate' && r.first), first.map(r => Object.fromEntries(Object.entries(r).filter(([key]) => key !== 'mutationId'))))
+
+  const half = [batch[2] as Mutation, patch('issues', 'i-1', { title: 'One!' }), patch('issues', 'i-1', { title: 'One!!' })]
+  const halfResults = await ws.mutate(a, 'browser', [...half, half[1] as Mutation])
+  assert.deepEqual(statuses(halfResults), ['duplicate', 'applied', 'applied', 'duplicate'])
+  assert.deepEqual(halfResults.map(r => r.mutationId), [...half, half[1] as Mutation].map(m => m.mutationId))
+
+  const changes = await changesAll(ws, a)
+  assert.equal(changes.length, 5)
+  assert.deepEqual((await ws.snapshot(a)).records.find(r => r.id === 'i-1')?.data, { title: 'One!!' })
+})
+
+test('a browser change to a strict field needs the current baseRev, and a conflict writes nothing and returns the server record', async () => {
+  const a = account()
+  const [made] = await ws.mutate(a, 'browser', [put('documents', 'd-1', { title: 'Plan', body: 'v1' })])
+  assert.ok(made?.status === 'applied')
+
+  const [noBase] = await ws.mutate(a, 'browser', [patch('documents', 'd-1', { body: 'mine' })])
+  assert.ok(noBase?.status === 'conflict')
+  assert.deepEqual(noBase.record, { collection: 'documents', id: 'd-1', data: { title: 'Plan', body: 'v1' }, rev: 1, deleted: false })
+
+  const [titleOnly] = await ws.mutate(a, 'browser', [patch('documents', 'd-1', { title: 'Plan B', body: 'v1' })])
+  assert.equal(titleOnly?.status, 'applied')
+
+  const [stale] = await ws.mutate(a, 'browser', [patch('documents', 'd-1', { body: 'stale' }, { baseRev: 1 })])
+  assert.ok(stale?.status === 'conflict')
+  assert.equal(stale.record?.rev, 2)
+
+  const [fresh] = await ws.mutate(a, 'browser', [patch('documents', 'd-1', { body: 'v2' }, { baseRev: 2 })])
+  assert.ok(fresh?.status === 'applied')
+  assert.equal(fresh.record.rev, 3)
+
+  const [stalePut] = await ws.mutate(a, 'browser', [put('documents', 'd-1', { title: 'Plan B', body: 'overwrite' })])
+  assert.equal(stalePut?.status, 'conflict')
+
+  const [server] = await ws.mutate(a, 'server:documents', [patch('documents', 'd-1', { body: 'agent' })])
+  assert.equal(server?.status, 'applied')
+  assert.deepEqual((await ws.snapshot(a)).records[0]?.data, { title: 'Plan B', body: 'agent' })
+  assert.equal((await changesAll(ws, a)).length, 4)
+})
+
+test('a browser write to a server-owned field is refused, a server origin may write it, and a browser put keeps it', async () => {
+  const a = account()
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('documents', 'd-2', { title: 'x', agentState: 'running' })])), ['refused:server_owned'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('documents', 'd-2', { title: 'x' })])), ['applied'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'server:runs', [patch('documents', 'd-2', { agentState: 'running' })])), ['applied'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [patch('documents', 'd-2', { agentState: 'done' })])), ['refused:server_owned'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [patch('documents', 'd-2', { agentState: 'running', title: 'y' })])), ['applied'])
+  const [kept] = await ws.mutate(a, 'browser', [put('documents', 'd-2', { title: 'z' })])
+  assert.ok(kept?.status === 'applied')
+  assert.deepEqual(kept.record.data, { title: 'z', agentState: 'running' })
+  assert.throws(() => ws.policy('documents', {}), /already has a policy/)
+})
+
+test('limits refuse one mutation by name without sinking the others, and results come back in order', async () => {
+  const a = account()
+  const big = { text: 'x'.repeat(1_000_001) }
+  const results = await ws.mutate(a, 'browser', [
+    put('projects', 'ok-1', { n: 1 }),
+    put('projects', 'big', big),
+    put('Bad Collection', 'x', {}),
+    put('projects', 'x'.repeat(129), {}),
+    put('projects', 'tab\there', {}),
+    { mutationId: mid(), collection: 'projects', id: 'x', op: 'upsert' as 'put', data: {} },
+    { mutationId: mid(), collection: 'projects', id: 'x', op: 'put', data: [1] as unknown as Record<string, unknown> },
+    put('projects', 'ok-2', { n: 2 }),
+  ])
+  assert.deepEqual(statuses(results), ['applied', 'refused:too_large', 'refused:invalid_collection', 'refused:invalid_id', 'refused:invalid_id', 'refused:invalid_mutation', 'refused:invalid_mutation', 'applied'])
+  assert.deepEqual((await ws.snapshot(a)).records.map(r => r.id), ['ok-1', 'ok-2'])
+
+  const tooMany = Array.from({ length: 501 }, (_, i) => put('projects', `p${i}`, {}))
+  await assert.rejects(ws.mutate(a, 'browser', tooMany), (e: unknown) => e instanceof WorkspaceError && e.code === 'too_many_mutations')
+  await assert.rejects(ws.mutate(a, 'browser', [{ ...put('projects', 'x', {}), mutationId: '' }]), (e: unknown) => e instanceof WorkspaceError && e.code === 'invalid_mutation_id')
+  await assert.rejects(ws.mutate(a, 'someone' as 'browser', []), (e: unknown) => e instanceof WorkspaceError && e.code === 'invalid_origin')
+})
+
+test('many parallel mutates commit in seq order: a reader polling meanwhile misses nothing, and replay equals the snapshot', async () => {
+  const a = account()
+  const b = account()
+  const writers = 40
+  const state = { writing: true }
+  const seen: Change[] = []
+  const reader = (async () => {
+    let cursor = 0
+    while (state.writing || cursor < (await ws.snapshot(a)).seq) {
+      const page = await ws.changesSince(a, cursor)
+      assert.ok(!page.resync)
+      if (page.resync) return
+      seen.push(...page.changes)
+      cursor = page.seq
+    }
+  })()
+  const results = await Promise.all(
+    Array.from({ length: writers }, (_, w) => {
+      const own = w % 5 === 0 ? b : a
+      const id = `r-${w % 7}`
+      return ws.mutate(own, 'browser', [put('issues', `w-${w}`, { w }), patch('issues', id, { w }), put('issues', id, { w, last: true }), patch('issues', `w-${w}`, { done: true })])
+    }),
+  )
+  state.writing = false
+  await reader
+
+  const appliedSeqs = results.flat().flatMap(r => (r.status === 'applied' ? [r.seq] : []))
+  const all = [...(await changesAll(ws, a)), ...(await changesAll(ws, b))]
+  assert.deepEqual(all.map(c => c.seq).toSorted((x, y) => x - y), appliedSeqs.toSorted((x, y) => x - y))
+
+  const list = await changesAll(ws, a)
+  for (let i = 1; i < list.length; i++) assert.ok((list[i]?.seq ?? 0) > (list[i - 1]?.seq ?? 0), 'strictly rising')
+  assert.deepEqual(seen.map(c => c.seq), list.map(c => c.seq), 'the live reader saw every change in order, none skipped')
+
+  for (const who of [a, b]) {
+    const snap = await ws.snapshot(who)
+    const replayed = replay(await changesAll(ws, who))
+    assert.deepEqual(new Map(snap.records.map(r => [`${r.collection}/${r.id}`, { data: r.data, rev: r.rev }])), replayed)
+  }
+  const revs = new Map<string, number[]>()
+  for (const c of list) revs.set(c.id, [...(revs.get(c.id) ?? []), c.rev])
+  for (const [, seq] of revs) assert.deepEqual(seq, seq.map((_, i) => i + 1), 'rev rises by one on every change')
+})
+
+test('mutate inside a caller transaction commits with it, rolls back with it, and wakes subscribers only after commit', async () => {
+  const a = account()
+  let woken = 0
+  const stop = await ws.subscribe(a, () => woken++)
+  await assert.rejects(
+    platform.db.tx(async tx => {
+      await ws.mutate(a, 'server:runs', [put('activity', 'act-1', { text: 'done' })], { tx })
+      throw new Error('the terminal event failed')
+    }),
+  )
+  assert.deepEqual((await ws.snapshot(a)).records, [])
+
+  await platform.db.tx(async tx => {
+    const [r] = await ws.mutate(a, 'server:runs', [put('activity', 'act-1', { text: 'done' })], { tx })
+    assert.equal(r?.status, 'applied')
+    const [again] = await ws.mutate(a, 'server:runs', [patch('activity', 'act-1', { more: 1 })], { tx })
+    assert.ok(again?.status === 'applied' && again.record.rev === 2)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    assert.equal(woken, 0)
+  })
+  await until(() => woken > 0)
+  assert.equal((await ws.snapshot(a)).records.length, 1)
+  stop()
+})
+
+test('a change made through one process wakes a subscriber in another process on the same database', async t => {
+  const other: TestPlatform = await testPlatform({ database: platform.database })
+  t.after(() => other.close())
+  const ws2 = start(other)
+  const a = account()
+  const b = account()
+  const heard: string[] = []
+  const stopA = await ws2.subscribe(a, () => heard.push('a'))
+  const stopB = await ws2.subscribe(b, () => heard.push('b'))
+  assert.equal(ws2.listenerCount(), 2)
+  await ws.mutate(a, 'browser', [put('projects', 'p', { name: 'x' })])
+  await until(() => heard.length > 0)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual(heard, ['a'])
+  const page = await ws2.changesSince(a, 0)
+  assert.ok(!page.resync && page.changes.length === 1)
+  stopA()
+  stopA()
+  stopB()
+  assert.equal(ws2.listenerCount(), 0)
+})
+
+test('one account can never read or change another account’s records', async () => {
+  const a = account()
+  const b = account()
+  const shared = put('projects', 'same-id', { owner: 'a' })
+  await ws.mutate(a, 'browser', [shared])
+  const [sameMutation] = await ws.mutate(b, 'browser', [{ ...shared, data: { owner: 'b' } }])
+  assert.equal(sameMutation?.status, 'applied')
+  assert.deepEqual(statuses(await ws.mutate(b, 'browser', [patch('projects', 'other', { x: 1 }), del('projects', 'other')])), ['refused:not_found', 'refused:not_found'])
+  await ws.mutate(a, 'browser', [put('projects', 'other', { owner: 'a' })])
+  assert.deepEqual((await ws.snapshot(a)).records.map(r => r.data?.['owner']), ['a', 'a'])
+  assert.deepEqual((await ws.snapshot(b)).records.map(r => r.data?.['owner']), ['b'])
+  assert.deepEqual((await changesAll(ws, b)).map(c => c.data?.['owner']), ['b'])
+  const aLatest = (await ws.snapshot(a)).seq
+  assert.deepEqual(await ws.changesSince(b, aLatest), { resync: true })
+})
+
+test('a cursor the server never issued asks for a resync, and an empty account starts at zero', async () => {
+  const a = account()
+  assert.deepEqual(await ws.snapshot(a), { seq: 0, records: [] })
+  assert.deepEqual(await ws.changesSince(a, 0), { resync: false, seq: 0, changes: [], more: false })
+  assert.deepEqual(await ws.changesSince(a, 5), { resync: true })
+  assert.deepEqual(await ws.changesSince(a, -1), { resync: true })
+  assert.deepEqual(await ws.changesSince(a, 1.5), { resync: true })
+})
+
+test('changesSince pages through long histories', async () => {
+  const a = account()
+  for (let i = 0; i < 3; i++) await ws.mutate(a, 'browser', Array.from({ length: 400 }, (_, j) => put('issues', `i-${i}-${j}`, { j })))
+  const first = await ws.changesSince(a, 0)
+  assert.ok(!first.resync && first.changes.length === 1000 && first.more)
+  assert.equal((await changesAll(ws, a)).length, 1200)
+  const small = await ws.changesSince(a, 0, { limit: 10 })
+  assert.ok(!small.resync && small.changes.length === 10 && small.more)
+})
+
+async function until(check: () => boolean, ms = 5000) {
+  const end = Date.now() + ms
+  while (!check()) {
+    if (Date.now() > end) throw new Error('timed out')
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+}
+
+test('a server-owned collection refuses every browser put, patch and delete, and lets server origins through', async () => {
+  ws.policy('serverRuns', { serverOwned: true })
+  const a = account()
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('serverRuns', 'r-1', { status: 'queued' })])), ['refused:server_owned'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'server:runs', [put('serverRuns', 'r-1', { status: 'queued' })])), ['applied'])
+  assert.deepEqual(
+    statuses(await ws.mutate(a, 'browser', [patch('serverRuns', 'r-1', { status: 'done' }), del('serverRuns', 'r-1'), put('serverRuns', 'r-1', { status: 'done' }, { baseRev: 1 }), put('serverRuns', 'r-2', {})])),
+    ['refused:server_owned', 'refused:server_owned', 'refused:server_owned', 'refused:server_owned'],
+  )
+  assert.deepEqual(statuses(await ws.mutate(a, 'server:runs', [patch('serverRuns', 'r-1', { status: 'done' }), del('serverRuns', 'r-1')])), ['applied', 'applied'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('projects', 'still-open', {})])), ['applied'])
+})
+
+test('get and list read one record or one collection of live records, for one account only', async () => {
+  const a = account()
+  const b = account()
+  await ws.mutate(a, 'browser', [put('issues', 'i-2', { t: 2 }), put('issues', 'i-1', { t: 1 }), put('issues', 'gone', { t: 0 }), put('projects', 'p', { n: 1 })])
+  await ws.mutate(a, 'browser', [del('issues', 'gone'), patch('issues', 'i-1', { t: 11 })])
+  assert.deepEqual(await ws.get(a, 'issues', 'i-1'), { collection: 'issues', id: 'i-1', data: { t: 11 }, rev: 2, deleted: false })
+  assert.equal(await ws.get(a, 'issues', 'gone'), null)
+  assert.equal(await ws.get(a, 'issues', 'never'), null)
+  assert.equal(await ws.get(b, 'issues', 'i-1'), null)
+  assert.deepEqual((await ws.list(a, 'issues')).map(r => [r.id, r.data]), [['i-1', { t: 11 }], ['i-2', { t: 2 }]])
+  assert.deepEqual(await ws.list(b, 'issues'), [])
+  assert.deepEqual(await ws.list(a, 'nothing'), [])
+})
