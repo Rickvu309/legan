@@ -88,7 +88,7 @@ export function intake(state, message, { time = '', force = false } = {}) {
   const activity = { id: 'act-' + message.id, kind: 'event', who: creator, text: `created the issue from ${source.noun}`, time }
   const notification = {
     id: 'n-' + message.id, issue: id, who: creator, kind: 'triage', line: `New request in ${team.name} Triage from ${source.label}`,
-    time, read: false, archived: false, snoozed: null,
+    time: time.replace(/\s?[AP]M$/, ''), read: false, archived: false, snoozed: null,
     body: {
       time, text: issue.description,
       card: { icon: source.icon, title: issue.title, meta: [message.from, 'In Triage'], to: '/issue/' + id },

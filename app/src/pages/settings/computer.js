@@ -57,7 +57,7 @@ sudo systemctl reload apparmor`
 export function agentIssue(c, id) {
   const a = AGENTS[id]
   const st = agentOf(c, id)
-  const check = { title: 'Check again', text: `Legan tests ${a.label} and starts the tasks that were waiting.` }
+  const check = { title: 'Check again', text: `Legan tests ${a.label} again. Sessions can use it once it works.` }
   if (st.state === 'missing') return {
     title: `${a.label} not found`,
     text: `The Legan worker is running, but it can’t find ${a.label} on this computer.`,
