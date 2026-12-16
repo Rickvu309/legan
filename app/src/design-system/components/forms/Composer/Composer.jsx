@@ -30,6 +30,8 @@ export function Composer({
     if (!controlled) setOwn('')
   }
   const pickMode = id => { if (mode === undefined) setOwnMode(id); onModeChange?.(id) }
+  // The one-line boxes keep the send row beside the text, so attachments wrap onto a row of their own.
+  const left = footerLeft && <div className="composer-left">{footerLeft}</div>
 
   return (
     <div className={`composer ${variant} ${className}`} data-disabled={disabled || undefined}>
@@ -48,8 +50,9 @@ export function Composer({
             // Linear: Escape leaves a comment or reply box and keeps what you typed.
             else if (e.key === 'Escape' && inline) e.currentTarget.blur()
           }} />
+        {inline && left}
         <div className="composer-foot">
-          {footerLeft && <div className="composer-left">{footerLeft}</div>}
+          {!inline && left}
           <div className="composer-right">
             {footerRight}
             <IconButton icon="send" label={submitLabel} keys="⌘ ↵" kind="secondary" size={inline ? 'sm' : 'md'}

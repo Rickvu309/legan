@@ -48,8 +48,8 @@ export function TriageActions({ issue }) {
   if (!waiting) return null
   return (
     <div className="tri-actions" role="group" aria-label="Triage">
-      <Tooltip label="Accept into the team’s issues" keys="1"><Button kind="ghost" icon="checkCircle" onClick={() => acceptIssues([issue.id])}>Accept</Button></Tooltip>
-      <Tooltip label="Decline and move to Canceled" keys="2"><Button kind="ghost" icon="statusCanceled" onClick={() => openDecline([issue.id])}>Decline</Button></Tooltip>
+      <Tooltip label="Accept into the team’s issues" keys="1"><Button kind="ghost" icon="checkCircle" aria-label="Accept" onClick={() => acceptIssues([issue.id])}><span className="tri-label">Accept</span></Button></Tooltip>
+      <Tooltip label="Decline and move to Canceled" keys="2"><Button kind="ghost" icon="statusCanceled" aria-label="Decline" onClick={() => openDecline([issue.id])}><span className="tri-label">Decline</span></Button></Tooltip>
     </div>
   )
 }

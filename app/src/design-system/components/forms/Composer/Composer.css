@@ -19,7 +19,7 @@
 .composer:is(.comment, .reply) .composer-card { flex-flow: row wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); padding: 11px var(--space-3) 11px var(--space-4); }
 .composer:is(.comment, .reply) .composer-lead { display: inline-flex; align-items: center; align-self: flex-start; height: var(--control-sm); }
 .composer:is(.comment, .reply) .composer-input { flex: 1 1 0; min-width: 0; font: var(--type-reading); line-height: 24px; }
-.composer:is(.comment, .reply) .composer-foot { display: contents; }
+.composer:is(.comment, .reply) .composer-foot { min-height: 0; }
 .composer:is(.comment, .reply) .composer-right { flex-wrap: nowrap; }
 .composer:is(.comment, .reply) .composer-left { order: 1; flex-basis: 100%; margin-left: 0; }
 .composer.reply .composer-card { padding-inline: var(--space-4) var(--space-3); border-radius: 0; background: none; box-shadow: none; }
