@@ -1,4 +1,5 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getState, update } from '../../../lib/store.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 import { addCongVan, addDeck } from './storySetups.js'
 
@@ -14,6 +15,66 @@ export const MyDocuments = { ...page('/documents?tab=mine'), name: 'My documents
 export const SharedWithMe = { ...page('/documents?tab=shared'), name: 'Shared with me' }
 export const Library = page('/library')
 export const DocumentDetail = { ...page('/document/q1-brief'), name: 'Document detail' }
+
+// Every block and mark the editor writes, in one document.
+function addRichText() {
+  const me = getState().session.me
+  let n = 0
+  const b = (type, text, extra) => ({ id: 'rich-' + ++n, type, text, ...extra })
+  const body = [
+    b('callout', 'In one paragraph. Every agent works on its own branch and opens a PR that merges itself into main when checks pass.', { html: '<b>In one paragraph.</b> Every agent works on its own branch and opens a PR that merges itself into <code>main</code> when checks pass.' }),
+    b('h', 'Why we need this'),
+    b('p', 'Today every agent pushes straight to main. Read the brief first.', { html: 'Today every agent pushes straight to <code>main</code>. Read <a href="https://linear.app">the brief</a> first.' }),
+    b('code', 'agent A --push--> main <--push-- agent B\n          nobody checks anything'),
+    b('li', 'One bad push breaks main for everyone.', { html: 'One bad push breaks <code>main</code> for everyone.' }),
+    b('li', 'Nobody knows which push broke it.'),
+    b('h', 'The plan', { level: 3 }),
+    b('ol', 'One result to wait for. The PR shows one check called ci.', { html: '<b>One result to wait for.</b> The PR shows one check called <code>ci</code>.' }),
+    b('ol', 'Run only what a PR needs.'),
+    b('p', 'Marks: bold, italic, underline, strikethrough and inline code.', { html: 'Marks: <b>bold</b>, <i>italic</i>, <u>underline</u>, <s>strikethrough</s> and <code>inline code</code>.' }),
+    b('quote', 'A quote keeps the text style and adds a rule on the left.'),
+    b('check', 'Merge queue on', { done: true }),
+    b('check', 'Flaky test report', { done: false }),
+    b('table', '', { rows: [['Check', 'What it catches', 'Time'], ['check:tokens', 'A token that does not exist', '<1s'], ['test:stories', 'A story that fails to render', '515s']] }),
+  ]
+  update(s => ({ documents: [{
+    id: 'rich-text', title: 'Merge on green', owner: me, pinned: false, body, team: 'mkt', visibility: 'Marketing',
+    revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body }], updated: 'Jan 15', group: 'week', touched: Date.now(),
+  }, ...s.documents] }))
+}
+export const RichTextDocument = {
+  ...page('/document/rich-text', { setup: addRichText }), name: 'Rich text document',
+  play: async ({ canvasElement }) => {
+    const words = await waitFor(() => {
+      const el = [...canvasElement.querySelectorAll('.ws-editor [data-block]')].find(e => e.textContent.startsWith('Today every agent'))
+      if (!el) throw new Error('paragraph not rendered')
+      return el
+    })
+    await expect(words.querySelector('code')).toHaveTextContent('main')
+    await expect(words.querySelector('a')).toHaveAttribute('href', 'https://linear.app')
+    await expect(canvasElement.querySelector('.ed-callout b')).toHaveTextContent('In one paragraph.')
+    await expect(canvasElement.querySelector('.wx-h3')).toHaveTextContent('The plan')
+    await expect(canvasElement.querySelectorAll('.ed-code-gutter > div')).toHaveLength(2)
+    // Select "agent" and make it bold with the keyboard.
+    words.focus()
+    const node = words.firstChild, start = node.data.indexOf('agent')
+    const range = document.createRange()
+    range.setStart(node, start)
+    range.setEnd(node, start + 5)
+    getSelection().removeAllRanges()
+    getSelection().addRange(range)
+    await userEvent.keyboard('{Control>}b{/Control}')
+    await waitFor(() => expect(words.querySelector('b')).toHaveTextContent('agent'))
+  },
+}
+export const RichTextLayout = {
+  ...page('/document/rich-text?view=layout', { setup: addRichText }), name: 'Rich text document, layout',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.dl-page b')).toHaveTextContent('In one paragraph.'))
+    await expect(canvasElement.querySelector('.dl-page .dl-code')).toHaveTextContent('nobody checks anything')
+    await expect(canvasElement.querySelector('.dl-page .dl-h3')).toHaveTextContent('The plan')
+  },
+}
 
 export const TemplatedDocument = {
   ...page('/document/cong-van-gia-han', { setup: addCongVan }), name: 'Templated document',
