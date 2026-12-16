@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
-  Button, Callout, Composer, Crumbs, EmptyState, Icon, Menu, Panel, PropertyList, PropertyRow, PropertySection, RunStep, SkeletonRow,
+  Button, Callout, Composer, Crumbs, EmptyState, Icon, Menu, Panel, PropertyList, PropertyRow, PropertySection, Row, RunStep, SkeletonRow,
   StatusIcon, Text,
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
@@ -43,11 +43,16 @@ function TaskDetail({ task }) {
         <div className="tk-main">
           <Text as="h1" variant="title" tone="heading" className="tk-title">{task.title}</Text>
           {task.request && <Text as="p" variant="reading" className="tk-request">{task.request}</Text>}
+          <FromChannels task={task} />
           {started ? <>
             <Outputs task={task} />
+            <Written task={task} />
             <Conversation task={task} />
             <FollowUp task={task} />
-          </> : <Handoff task={task} />}
+          </> : <>
+            <Handoff task={task} />
+            <Written task={task} />
+          </>}
         </div>
         <aside className="tk-side" aria-label="Task details"><Properties task={task} /></aside>
       </div>
@@ -62,6 +67,67 @@ function Handoff({ task }) {
       <Text as="h2" weight="medium" tone="heading">{mine ? 'You’re handling this task' : 'Legan hasn’t started yet'}</Text>
       <Text as="p" size="sm" tone="muted">Legan runs it with {AGENT_NAME[task.agent]}. You see each step it takes and the files it saves, and you can ask for changes.</Text>
       <Button kind="primary" onClick={() => runner.start(task.id)}>{mine ? 'Hand to Legan' : 'Start now'}</Button>
+    </section>
+  )
+}
+
+const CHANNEL = { email: { label: 'email', icon: 'mail' }, telegram: { label: 'Telegram', icon: 'send' } }
+
+// The email and Telegram messages that started or continued this task.
+function FromChannels({ task }) {
+  const messages = useStore(s => s.channelMessages)
+  const mine = useMemo(() => messages.filter(m => m.task === task.id), [messages, task.id])
+  const when = useWhen()
+  const heading = useId()
+  if (!mine.length) return null
+  const channels = [...new Set(mine.map(m => m.channel))].map(c => CHANNEL[c].label)
+  return (
+    <section className="tk-linked" aria-labelledby={heading}>
+      <header className="tk-section-head">
+        <Text as="h2" id={heading} weight="medium" tone="heading">From {channels.join(' and ')}</Text>
+        <Text variant="caption" tone="muted">{mine.length}</Text>
+      </header>
+      <div className="tk-linked-rows">
+        {mine.map(m => (
+          <Row key={m.id} className="tk-linked-row" title={m.subject || m.text.split('\n')[0]} href={'#/beta/channels/message/' + m.id}
+            leading={<Icon name={CHANNEL[m.channel].icon} />}
+            trailing={<Text variant="caption" tone="muted" className="tk-linked-meta">{m.fromName || m.from}, {when(m.receivedAt)}</Text>} />
+        ))}
+      </div>
+    </section>
+  )
+}
+
+// The documents and decks written for this task, and shortcuts to start one in its project.
+function Written({ task }) {
+  const docs = useStore(s => s.betaDocs)
+  const decks = useStore(s => s.decks)
+  const heading = useId()
+  const items = useMemo(() => [
+    ...docs.filter(d => d.task === task.id).map(d => ({ id: d.id, title: d.title, href: '#/beta/doc/' + d.id, icon: 'docRow', kind: 'Document' })),
+    ...decks.filter(d => d.task === task.id).map(d => ({ id: d.id, title: d.title, href: '#/beta/deck/' + d.id, icon: 'file', kind: 'Deck' })),
+  ], [docs, decks, task.id])
+  const prefill = '?' + new URLSearchParams({ ...(task.project && { project: task.project }), task: task.id })
+  return (
+    <section className="tk-linked" aria-labelledby={heading}>
+      <header className="tk-section-head">
+        <Text as="h2" id={heading} weight="medium" tone="heading">Documents and decks</Text>
+        {items.length > 0 && <Text variant="caption" tone="muted">{items.length}</Text>}
+        <span className="spacer" />
+        <Button size="sm" kind="ghost" icon="plus" href={'#/beta/doc/new' + prefill}>New document</Button>
+        <Button size="sm" kind="ghost" icon="plus" href={'#/beta/deck/new' + prefill}>New deck</Button>
+      </header>
+      {items.length === 0 ? <p className="tk-none">Documents and decks written for this task show up here.</p> : (
+        <div className="tk-linked-rows">
+          {items.map(d => (
+            <Row key={d.id} className="tk-linked-row" title={d.title} href={d.href} leading={<Icon name={d.icon} />}
+              trailing={<>
+                <Text variant="caption" tone="muted" className="tk-linked-meta">{d.kind}</Text>
+                <Button size="sm" href={d.href} aria-label={'Open ' + d.title}>Open</Button>
+              </>} />
+          ))}
+        </div>
+      )}
     </section>
   )
 }

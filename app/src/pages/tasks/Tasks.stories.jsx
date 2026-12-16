@@ -118,3 +118,29 @@ export const TaskCodexBlocked = {
     await expect(m.getByRole('button', { name: 'Runs with: Claude Code' })).toBeDisabled()
   },
 }
+
+// A task shows the documents and decks written for it and the channel messages that reached it.
+export const TaskWithWork = {
+  ...page('/beta/task/T-16'),
+  name: 'Task with its documents',
+  play: async ({ canvasElement }) => {
+    let m = await main(canvasElement)
+    await expect(await m.findByRole('heading', { name: 'Documents and decks' })).toBeVisible()
+    await expect(m.getByRole('link', { name: 'New document' })).toHaveAttribute('href', '#/beta/doc/new?project=lease-renewal&task=T-16')
+    await expect(m.getByRole('link', { name: 'New deck' })).toHaveAttribute('href', '#/beta/deck/new?project=lease-renewal&task=T-16')
+    await userEvent.click(m.getByRole('link', { name: 'Open Rủi ro khi gia hạn hợp đồng thuê văn phòng Sông Hồng Tower' }))
+    m = await main(canvasElement)
+    await expect((await m.findAllByRole('link', { name: /T-16/ }))[0]).toHaveAttribute('href', '#/beta/task/T-16')
+  },
+}
+
+export const TaskFromChannels = {
+  ...page('/beta/task/T-14'),
+  name: 'Task from email',
+  play: async ({ canvasElement }) => {
+    const m = await main(canvasElement)
+    await expect(await m.findByRole('heading', { name: 'From email' })).toBeVisible()
+    await expect(m.getByRole('link', { name: 'Soạn hợp đồng dịch vụ tư vấn cho Công ty An Phát' })).toHaveAttribute('href', '#/beta/channels/message/msg-102')
+    await expect(m.getByRole('link', { name: 'Re: [T-14] Hợp đồng dịch vụ tư vấn An Phát' })).toBeVisible()
+  },
+}
