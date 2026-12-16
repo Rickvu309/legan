@@ -62,7 +62,7 @@ export const Removable = {
   args: { ...issues[2], progress: undefined, onRemove: fn() },
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
-    const trigger = c.getByRole('button', { name: 'Blocked by MKT-17 Approve the pricing copy' })
+    const trigger = c.getByRole('button', { name: 'MKT-17 Approve the pricing copy', description: 'Blocked by' })
     await userEvent.click(trigger)
     await expect(args.onClick).toHaveBeenCalledWith('MKT-17')
     await expect(await screen.findByRole('dialog', { name: 'MKT-17' })).toHaveTextContent('In Progress')

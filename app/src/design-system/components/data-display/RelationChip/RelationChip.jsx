@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { Icon } from '../../../icons/Icon.jsx'
 import { ProgressRing } from '../ProgressRing/ProgressRing.jsx'
 import { StatusIcon } from '../Status/Status.jsx'
@@ -13,11 +14,11 @@ export const RELATION_TYPES = {
   duplicate: { label: 'Duplicate of', icon: 'copy' },
 }
 
-// The kind sits outside the link, as in Linear, so only "status id title" highlights on hover.
+// The kind sits outside the link, as in Linear, so only "status id title" highlights on hover; the link names it as its description.
 // status shows the linked issue's status icon before its id. progress: { done, total } adds the sub-issue ring chip (0/3).
 export function RelationChip({ type = 'related', issueId, title, status, progress, onClick, onRemove, className = '', ...props }) {
   const t = RELATION_TYPES[type] || RELATION_TYPES.related
-  const name = [t.label, issueId, title].filter(Boolean).join(' ')
+  const kindId = useId()
   const body = (
     <>
       {status && <StatusIcon status={status} />}
@@ -27,9 +28,9 @@ export function RelationChip({ type = 'related', issueId, title, status, progres
   )
   return (
     <span className={`relchip is-${type} ${className}`}>
-      <span className="relchip-kind">{t.icon && <Icon name={t.icon} size={14} className="relchip-icon" />}{t.label}</span>
+      <span className="relchip-kind" id={kindId}>{t.icon && <Icon name={t.icon} size={14} className="relchip-icon" />}{t.label}</span>
       {onClick
-        ? <button type="button" className="relchip-main" aria-label={name} {...props} onClick={onClick}>{body}</button>
+        ? <button type="button" className="relchip-main" aria-describedby={kindId} {...props} onClick={onClick}>{body}</button>
         : <span className="relchip-main" {...props}>{body}</span>}
       {progress && <ProgressRing done={progress.done} total={progress.total} pill className="relchip-progress" />}
       {onRemove && (
