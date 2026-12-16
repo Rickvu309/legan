@@ -114,8 +114,9 @@
 .iss-add { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-top: 26px; padding: 0 6px; border-radius: var(--r-item); font-size: 12px; font-weight: 500; color: var(--muted); transition: color .12s, background .12s; }
 .iss-add:hover { color: var(--heading); background: var(--hover-row); }
 .iss-sub-head { display: flex; align-items: center; justify-content: space-between; height: 28px; margin-top: 26px; }
-.iss-sub-toggle { display: inline-flex; align-items: center; gap: var(--space-2); height: var(--control-md); padding: 0 var(--space-1-5) 0 var(--space-0-5); border-radius: var(--r-item); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--heading); }
-.iss-sub-toggle:hover { background: var(--hover-row); }
+/* Linear: a 24px pill whose caret lines up with the column edge, label in the muted tone. */
+.iss-sub-toggle { display: inline-flex; align-items: center; gap: var(--space-2); height: var(--control-sm); margin-left: calc(-1 * var(--space-1-5)); padding: 0 var(--space-3) 0 var(--space-1-5); border-radius: var(--r-pill); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); }
+.iss-sub-toggle:hover { color: var(--heading); background: var(--hover-row); }
 .iss-sub-caret { color: var(--status); transition: transform .2s var(--ease-out); }
 .iss-subs { margin-top: 4px; }
 .iss-sub { display: flex; align-items: center; height: 36px; padding: 0 8px; margin: 0 -8px; border-radius: var(--r-item); font-size: 13px; font-weight: 500; }
@@ -126,25 +127,20 @@
 .iss-sub-title:hover { text-decoration: underline; }
 .iss-rule { height: 1px; background: var(--rule); margin-top: 14px; }
 .iss-activity { margin-top: 20px; }
-.iss-unsub { height: 24px; padding: 0 6px; margin-right: 12px; border-radius: var(--r-item); font-size: 12px; font-weight: 500; color: var(--caption); transition: color .12s; }
+.iss-unsub { height: var(--control-lg); padding: 0 var(--space-3); border-radius: var(--r-pill); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--caption); transition: color .12s; }
 .iss-unsub:hover { color: var(--heading); }
 .ev-link { margin-left: 10px; color: var(--body); text-decoration: underline; text-underline-offset: 2px; }
 .ev-link:hover { color: var(--heading); }
 .iss-composer { margin-top: 8px; }
-.iss-composer.reply { margin-top: 4px; }
-.cm-head { display: flex; align-items: center; height: 20px; gap: 8px; }
+.iss-composer.reply { margin-top: 0; }
+.cm-head { display: flex; align-items: center; height: 18px; gap: 8px; }
 .cm-head b { font-size: 13px; font-weight: 500; color: var(--heading); }
 .cm-head > span:not(.avatar) { font-size: 12px; color: var(--caption); }
-.cm-body { font-size: 14px; line-height: 20px; color: var(--body); white-space: pre-wrap; word-break: break-word; }
-.rp .cm-body, .rp .cm-files, .rp .rp-draft { margin-left: 28px; }
+.cm-body { color: var(--body); white-space: pre-wrap; word-break: break-word; }
+.rp .cm-body, .rp .cm-files, .rp .rp-draft { margin-left: 26px; }
 .cm-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .composer .cm-files { margin-top: 0; }
-.cm-toggle { display: flex; align-items: center; gap: 7px; margin-top: 8px; height: 16px; font-size: 12px; font-weight: 500; color: var(--muted); }
-.cm-toggle .ico { color: var(--muted); transition: transform .16s var(--ease-out); }
-.cm-toggle:hover { color: var(--heading); }
-.iss-cm.open .cm-toggle .ico { transform: rotate(90deg); }
-.cm-replies { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--separator); }
-.rp { margin-bottom: 14px; }
+.cm-replies { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-2); }
 .rp-draft { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12px; font-weight: 500; color: var(--body); height: 16px; }
 .rp-draft .ico { color: var(--muted); margin-right: 2px; }
 .rp-draft a:hover { text-decoration: underline; }
@@ -178,7 +174,7 @@
 .iss-muted { color: var(--caption); font-weight: 400; }
 .iss-proj { color: var(--pending); }
 .iss-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 4px; padding: 0 8px; }
-.iss-label { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px 0 10px; border-radius: 9999px; font-size: 12px; font-weight: 500; color: var(--muted); background: var(--panel); box-shadow: inset 0 0 0 .5px var(--field); }
+.iss-label { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px 0 10px; border-radius: 9999px; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--body); background: var(--panel); box-shadow: inset 0 0 0 .5px var(--field); }
 .iss-label .dot { width: 8px; height: 8px; border-radius: 50%; }
 .iss-label .x { width: 0; height: 16px; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; }
 .iss-label:hover .x { width: 16px; margin: 0 -4px 0 -3px; }

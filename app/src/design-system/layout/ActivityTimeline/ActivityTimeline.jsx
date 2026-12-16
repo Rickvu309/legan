@@ -22,12 +22,13 @@ export function ActivityTimeline({ title = 'Activity', actions, children, footer
 // One timeline entry. Without children it is a compact event ("Lan Nguyen changed status, 2h ago");
 // with children it is a comment card: header, body (paragraphs, lists, code, quotes) and optional reactions.
 // actor: a person id or 'legan'; actorName overrides the shown name; icon replaces the avatar for system events.
-export function ActivityItem({ actor, actorName, icon, action, time, children, reactions, actions, className = '' }) {
+// footer: the card's last row, edge to edge under a hairline, for Linear's "Leave a reply…" box.
+export function ActivityItem({ actor, actorName, icon, action, time, children, reactions, actions, footer, className = '' }) {
   const person = usePerson(actor)
   const name = actorName ?? person?.name
   const lead = icon
     ? <span className="actfeed-glyph">{typeof icon === 'string' ? <Icon name={icon} /> : icon}</span>
-    : actor && <span className="actfeed-glyph"><Avatar id={actor} size={children ? 20 : 16} /></span>
+    : actor && <span className="actfeed-glyph"><Avatar id={actor} size={children ? 18 : 16} /></span>
   if (children == null) {
     return (
       <Text as="li" variant="caption" tone="muted" className={'actfeed-event ' + className}>
@@ -52,6 +53,7 @@ export function ActivityItem({ actor, actorName, icon, action, time, children, r
         </header>
         <div className="actfeed-body">{children}</div>
         {reactions && <div className="actfeed-reactions">{reactions}</div>}
+        {footer && <div className="actfeed-card-foot">{footer}</div>}
       </article>
     </li>
   )

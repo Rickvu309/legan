@@ -46,7 +46,8 @@ export default {
     disabled: false, submitting: false, onChange: fn(), onSubmit: fn(), onModeChange: fn(),
   },
   argTypes: {
-    variant: { control: 'inline-radio', options: ['prompt', 'comment'], description: 'prompt: roomy, with mode pills above. comment: compact box under an issue.' },
+    variant: { control: 'inline-radio', options: ['prompt', 'comment', 'reply'], description: 'prompt: roomy, with mode pills above. comment: Linear\'s one-line box under an issue that grows as you write. reply: the same line, flush, for the foot of a comment card.' },
+    leading: { control: false, description: 'An avatar before the text (comment and reply).' },
     value: { control: 'text', description: 'Controlled text. Leave unset to let the Composer keep its own (cleared after submit).' },
     defaultValue: { control: 'text', description: 'Starting text when uncontrolled.' },
     onChange: { description: 'Called with the new text on every keystroke.' },

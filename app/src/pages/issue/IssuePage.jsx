@@ -192,7 +192,8 @@ function IssueView({ issue, headerActions }) {
   const labelsAndProject = (
     <>
       <PropertySection title="Labels">
-        {myLabels.length > 0 && (
+        {/* Linear: the chips with a + after them; the "Add label" row only while there are none. */}
+        {myLabels.length > 0 ? (
           <div className="iss-labels">
             {myLabels.map(l => (
               <span key={l.id} className="iss-label">
@@ -200,9 +201,9 @@ function IssueView({ issue, headerActions }) {
                 <button className="x" aria-label={`Remove ${l.name}`} onClick={() => toggleLabel([id], l.id)}><Icon name="close" /></button>
               </span>
             ))}
+            <IconButton ref={refs.labels} icon="plusSmall" size="sm" label="Add label" aria-expanded={menu?.kind === 'labels'} onClick={() => openMenu('labels')} />
           </div>
-        )}
-        <PropertyRow ref={refs.labels} icon="tag" label="Labels" placeholder="Add label" aria-expanded={menu?.kind === 'labels'} onClick={() => openMenu('labels')} />
+        ) : <PropertyRow ref={refs.labels} icon="tag" label="Labels" placeholder="Add label" aria-expanded={menu?.kind === 'labels'} onClick={() => openMenu('labels')} />}
       </PropertySection>
       <PropertySection title="Project">
         <PropertyRow ref={refs.project} icon={<Icon name="project" className={project ? 'iss-proj' : ''} />} label="Project" placeholder="Add to project" aria-expanded={menu?.kind === 'project'} onClick={() => openMenu('project')}>
@@ -260,7 +261,7 @@ function IssueView({ issue, headerActions }) {
                   <span>Sub-issues</span>
                   <ProgressRing done={doneCount} total={children.length} size="sm" pill />
                 </button>
-                <IconButton icon="plus" label="Add sub-issue" size="sm" onClick={addSub} />
+                <IconButton icon="plus" label="Add sub-issue" kind="secondary" onClick={addSub} />
               </div>
               {subOpen && (
                 <div className="iss-subs">
@@ -365,7 +366,6 @@ function Activity({ issue, feed, subscribed, onSub }) {
   const meId = useStore(s => s.session.me)
   const [text, setText] = useState('')
   const [attach, setAttach] = useState([])
-  const [open, setOpen] = useState({})
   const fileRef = useRef(null)
 
   // @Legan in a comment asks Legan: the issue's session continues with the comment, or starts with it.
@@ -380,6 +380,8 @@ function Activity({ issue, feed, subscribed, onSub }) {
     if (session && isLive(latestRun(session))) return toast('Legan is still working. Ask again when it finishes, or stop it.')
     if (!startWork({ issue: id, prompt: ask })) toast('Legan doesn’t have access here')
   }
+  // A session's answer also arrives as Legan's comment; while its card is in the feed, the card already shows it.
+  const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
   const reply = (cid, body, names) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, time: clock(), attach: names }] } : a))
   // the people who get updates: the assignee, the creator and me while subscribed
   const watchers = [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter(Boolean))].filter(w => w !== meId || subscribed)
@@ -392,12 +394,13 @@ function Activity({ issue, feed, subscribed, onSub }) {
       </>}
       footer={<>
         <Composer variant="comment" className="iss-composer" value={text} onChange={setText} onSubmit={post} placeholder="Leave a comment…" submitLabel="Comment"
+          leading={<Avatar id={meId} size={18} />}
           footerLeft={attach.length > 0 && <Files names={attach} onRemove={n => setAttach(a => a.filter(x => x !== n))} />}
           footerRight={<IconButton icon="attach" label="Attach file" size="sm" onClick={() => fileRef.current?.click()} />} />
         <input ref={fileRef} type="file" multiple hidden onChange={e => pickNames(e, setAttach)} />
       </>}>
-      {feed.map(a => a.kind === 'comment'
-        ? <Comment key={a.id} c={a} issueId={id} open={!!open[a.id]} onToggle={() => setOpen(o => ({ ...o, [a.id]: !o[a.id] }))} onReply={reply} />
+      {feed.filter(a => !(a.kind === 'comment' && a.session && sessions.has(a.session))).map(a => a.kind === 'comment'
+        ? <Comment key={a.id} c={a} issueId={id} onReply={reply} />
         : a.kind === 'session' ? <SessionEntry key={a.id} a={a} />
           : <Event key={a.id} a={a} />)}
     </ActivityTimeline>
@@ -431,9 +434,11 @@ function Event({ a }) {
   )
 }
 
-function Comment({ c, issueId, open, onToggle, onReply }) {
+// Linear's comment card: the comment, its replies, then a "Reply to …" line under a hairline.
+function Comment({ c, issueId, onReply }) {
   const time = useTime()
   const people = useDisplayPeople()
+  const meId = useStore(s => s.session.me)
   const author = people.find(p => p.id === c.who)
   const replies = c.replies || []
   const [text, setText] = useState('')
@@ -444,18 +449,24 @@ function Comment({ c, issueId, open, onToggle, onReply }) {
     if (!t && !attach.length) return
     onReply(c.id, t, attach); setText(''); setAttach([])
   }
+  const reply = (
+    <>
+      <Composer variant="reply" className="iss-composer reply" value={text} onChange={setText} onSubmit={send} placeholder={`Reply to ${author?.first ?? 'comment'}…`} submitLabel="Reply"
+        leading={<Avatar id={meId} size={18} />}
+        footerLeft={attach.length > 0 && <Files names={attach} onRemove={n => setAttach(a => a.filter(x => x !== n))} />}
+        footerRight={<IconButton icon="attach" label="Attach file" size="sm" onClick={() => fileRef.current?.click()} />} />
+      <input ref={fileRef} type="file" multiple hidden onChange={e => pickNames(e, setAttach)} />
+    </>
+  )
   return (
-    <ActivityItem actor={c.who} actorName={personName(c.who)} time={time(c.time)} className={'iss-cm' + (open ? ' open' : '')}>
+    <ActivityItem actor={c.who} actorName={personName(c.who)} time={time(c.time)} className="iss-cm" footer={reply}>
       {c.who === 'legan' ? <div className="cm-body legan"><Markdown text={c.text} breaks /></div> : <div className="cm-body">{c.text}</div>}
       {c.attach?.length > 0 && <Files names={c.attach} />}
-      <button className="cm-toggle" aria-expanded={open} onClick={onToggle}>
-        <Icon name="isCaretMini" />{open ? (replies.length ? 'Hide reply' : 'Hide') : replies.length === 0 ? 'Reply' : replies.length === 1 ? '1 reply' : `${replies.length} replies`}
-      </button>
-      {open && (
+      {replies.length > 0 && (
         <div className="cm-replies">
           {replies.map(r => (
             <div key={r.id} className="rp">
-              <div className="cm-head"><Avatar id={r.who} size={20} /><b>{personName(r.who)}</b><span>{time(r.time)}</span></div>
+              <div className="cm-head"><Avatar id={r.who} size={18} /><b>{personName(r.who)}</b><span>{time(r.time)}</span></div>
               <div className="cm-body">{r.text}</div>
               {r.attach?.length > 0 && <Files names={r.attach} />}
               {r.draft && (
@@ -466,10 +477,6 @@ function Comment({ c, issueId, open, onToggle, onReply }) {
               )}
             </div>
           ))}
-          <Composer variant="comment" className="iss-composer reply" value={text} onChange={setText} onSubmit={send} placeholder={`Reply to ${author?.first ?? 'comment'}…`} submitLabel="Reply"
-            footerLeft={attach.length > 0 && <Files names={attach} onRemove={n => setAttach(a => a.filter(x => x !== n))} />}
-            footerRight={<IconButton icon="attach" label="Attach file" size="sm" onClick={() => fileRef.current?.click()} />} />
-          <input ref={fileRef} type="file" multiple hidden onChange={e => pickNames(e, setAttach)} />
         </div>
       )}
     </ActivityItem>

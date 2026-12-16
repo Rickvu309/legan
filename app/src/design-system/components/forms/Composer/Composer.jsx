@@ -5,11 +5,12 @@ import { Textarea } from '../Input/Input.jsx'
 import './Composer.css'
 
 // A raised writing card with a growing text area and a round send button, like Linear's Workbench prompt and issue comment box.
-// variant: 'prompt' (mode pills above, roomy) or 'comment' (compact). ⌘↵ or Ctrl+↵ submits.
-// modes: [{ id, label, icon }] shown as pills above a prompt.
+// variant: 'prompt' (mode pills above, roomy), 'comment' (Linear's one-line comment box that grows as you write)
+// or 'reply' (the same line, borderless, for the foot of a comment card). ⌘↵ or Ctrl+↵ submits.
+// modes: [{ id, label, icon }] shown as pills above a prompt. leading: an avatar before the text (comment and reply).
 export function Composer({
   variant = 'prompt', value, defaultValue = '', onChange, onSubmit, placeholder,
-  modes, mode, onModeChange, footerLeft, footerRight, submitLabel = 'Send',
+  modes, mode, onModeChange, leading, footerLeft, footerRight, submitLabel = 'Send',
   disabled = false, submitting = false, rows, className = '',
 }) {
   const controlled = value !== undefined
@@ -18,7 +19,8 @@ export function Composer({
   const [ownMode, setOwnMode] = useState(mode ?? modes?.[0]?.id)
   const currentMode = mode ?? ownMode
   const area = useRef(null)
-  const minRows = rows ?? (variant === 'comment' ? 1 : 2)
+  const inline = variant === 'comment' || variant === 'reply'
+  const minRows = rows ?? (inline ? 1 : 2)
 
   const set = v => { if (!controlled) setOwn(v); onChange?.(v) }
   const canSend = !disabled && !submitting && text.trim().length > 0
@@ -36,6 +38,7 @@ export function Composer({
           variant="pills" className="composer-modes" disabled={disabled} />
       )}
       <div className="composer-card" onMouseDown={e => { if (e.target === e.currentTarget) { e.preventDefault(); area.current?.focus() } }}>
+        {leading && inline && <span className="composer-lead">{leading}</span>}
         <Textarea bare autoSize ref={area} className="composer-input" rows={minRows} value={text} placeholder={placeholder}
           aria-label={placeholder || 'Message'} disabled={disabled}
           onChange={e => set(e.target.value)}
@@ -44,7 +47,7 @@ export function Composer({
           {footerLeft && <div className="composer-left">{footerLeft}</div>}
           <div className="composer-right">
             {footerRight}
-            <IconButton icon="send" label={submitLabel} keys="⌘ ↵" kind="secondary" size={variant === 'comment' ? 'sm' : 'md'}
+            <IconButton icon="send" label={submitLabel} keys="⌘ ↵" kind="secondary" size={inline ? 'sm' : 'md'}
               className="composer-send" disabled={!canSend} aria-busy={submitting || undefined} onClick={submit} />
           </div>
         </div>

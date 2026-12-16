@@ -3,7 +3,7 @@ import { expect, fn, userEvent, within } from 'storybook/test'
 import { ActivityTimeline, ActivityItem } from './ActivityTimeline.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
 import { Composer } from '../../components/forms/Composer/Composer.jsx'
-import { AvatarStack } from '../../components/data-display/Avatar/Avatar.jsx'
+import { Avatar, AvatarStack } from '../../components/data-display/Avatar/Avatar.jsx'
 import { Chip } from '../../components/data-display/Chip/Chip.jsx'
 import { StatusIcon } from '../../components/data-display/Status/Status.jsx'
 
@@ -34,7 +34,7 @@ function Conversation({ onUnsubscribe, children, ...args }) {
     }}>{subscribed ? 'Unsubscribe' : 'Subscribe'}</Button>
     <AvatarStack ids={subscribed ? ['mv', 'ln'] : ['ln']} size={20} />
   </>
-  const footer = <Composer variant="comment" placeholder="Leave a comment" submitLabel="Comment"
+  const footer = <Composer variant="comment" placeholder="Leave a comment" submitLabel="Comment" leading={<Avatar id="mv" size={18} />}
     onSubmit={message => setComments(previous => [...previous, message])} />
   return (
     <ActivityTimeline {...args} actions={actions} footer={footer}>
@@ -67,7 +67,8 @@ export const EventsAndComments = {
     <Conversation {...args}>
       <ActivityItem actor="mv" action="created the issue" time="Jan 3" />
       <ActivityItem icon={<StatusIcon status="in-review" />} actorName="Lan Nguyen" action={<>moved from In Progress to <strong>In Review</strong></>} time="Jan 4" />
-      <ActivityItem actor="ln" time="Jan 4" reactions={<Reactions />}>
+      <ActivityItem actor="ln" time="Jan 4" reactions={<Reactions />}
+        footer={<Composer variant="reply" placeholder="Reply to Lan…" submitLabel="Reply" leading={<Avatar id="mv" size={18} />} />}>
         <p>The draft reads well. Two things before we send it:</p>
         <ul>
           <li>Use the <strong>Jan 15</strong> date in the subject line.</li>
@@ -89,6 +90,7 @@ export const EventsAndComments = {
     await expect(c.getByRole('button', { name: 'Subscribe' })).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Agree (2)' }))
     await expect(c.getByRole('button', { name: 'Agree (3)' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(c.getByRole('textbox', { name: 'Reply to Lan…' })).toBeVisible()
     await userEvent.type(c.getByRole('textbox', { name: 'Leave a comment' }), 'Ready to send.')
     await userEvent.click(c.getByRole('button', { name: 'Comment' }))
     await expect(c.getByText('Ready to send.')).toBeVisible()
