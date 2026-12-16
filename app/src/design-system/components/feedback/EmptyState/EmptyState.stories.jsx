@@ -139,7 +139,9 @@ export const Views = {
 
 export const ReviewsCompact = { args: { illustration: 'reviews', variant: 'compact', title: 'Nothing to review', text: undefined } }
 
-export const InboxCompact = { args: { illustration: 'inbox', variant: 'compact', title: 'All caught up', text: 'New notifications show up here' } }
+export const InboxCompact = { args: { illustration: 'inbox', variant: 'compact', title: 'No notification selected', text: undefined } }
+
+export const SearchCompact = { args: { illustration: 'search', variant: 'compact', title: 'Search', text: 'Find issues, projects, initiatives, documents, and reviews' } }
 
 // Compact without a drawing: a split pane, side panel or popover body with nothing selected
 export const CompactTextOnly = {

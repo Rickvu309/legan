@@ -23,7 +23,8 @@
 .empty-feature .empty-text .ico { vertical-align: -2px; }
 .empty-feature .empty-acts { margin-top: var(--space-6); }
 
-/* compact: drawing and one caption, centered. Linear's Reviews and Inbox detail */
+/* compact: drawing and one caption, centered in its pane on both axes, as Linear's Reviews and Inbox detail are */
+.empty-compact { padding-bottom: var(--space-10); }
 .empty-compact-col { display: flex; flex-direction: column; align-items: center; max-width: min(340px, 100%); text-align: center; text-wrap: balance; }
 .empty-compact .empty-art { margin-bottom: var(--space-8); }
 .empty-compact .empty-caption { margin: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 16px; color: var(--muted); }

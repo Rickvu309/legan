@@ -1,10 +1,9 @@
-import { useId } from 'react'
 import './EmptyState.css'
 
 // Linear-style wireframe empty-state drawings on one shared system:
 // - one 2:1 isometric grid. A point on the plane (u, v) at height z lands at x = u - v, y = (u + v) / 2 - z,
 //   so every edge runs at the pixel-clean 2:1 slope and every circle is a 2:1 ellipse;
-// - one unit is one pixel at the natural size, and every stroke is 1.5px on screen, at any `size`;
+// - one unit is one pixel at the natural size, and every stroke is 1.5px on screen, at any `size` (the tray is 1.875, as Linear draws it);
 // - four gray tones mapped to tokens in EmptyState.css: 1 darkest (--body), 2 currentColor (--muted), 3 mid gray,
 //   4 lightest (--field). Top faces take 2, sides 3, guides 4, and the one focal object 1. `f` fills with --panel.
 const s = n => `empty-illus-s${n}`
@@ -112,31 +111,52 @@ const Views = () => (
   </>
 )
 
-// Reviews: a page with an approval stamp standing on it
-const Reviews = () => {
-  const [x, y] = xy(28, 40, 11)
-  return (
-    <>
-      <Slab w={44} d={56} r={3} h={2} />
-      {[24, 28, 16].map((l, i) => <Stroke key={i} from={[8, 9 + i * 7, 2]} to={[8 + l, 9 + i * 7, 2]} tone={i ? 4 : 3} />)}
-      <Slab u={16} v={28} w={24} d={24} r={12} z={2} h={9} top={1} />
-      <path className={s(1)} {...line} fill="none" d={`M${x - 6} ${y}l4 2.25 8.5-4.5`} />
-    </>
-  )
-}
+// Reviews: a flask over three dashed rings, Linear's "Nothing to review". Drawn front on, like Linear's, not on the grid
+const ring = (cy, rx, ry, tone, offset) => (
+  <ellipse className={s(tone)} {...line} fill="none" cx={64.5} cy={cy} rx={rx} ry={ry} strokeDasharray="3 4" strokeDashoffset={offset} />
+)
+const Flask = () => (
+  <>
+    {ring(90.5, 63.5, 39.5, 4, 15)}
+    {ring(89, 59.5, 36, 3, -20)}
+    {ring(87.5, 53.5, 31.5, 2, 10)}
+    <path className={s(4)} {...line} fill="none" d="M31 79.5A34 18 0 0 1 99 79.5" />
+    <path className={`${F} ${s(1)}`} {...line} d="M46 22V37L32 75.5Q31 77.5 31 79.5A34 18 0 0 0 99 79.5Q99 77.5 98 75.5L84 37V22A19 7 0 0 0 46 22Z" />
+    <path className={s(4)} {...line} fill="none" d="M46 37A19 10.5 0 0 0 84 37" />
+    <path className={s(3)} {...line} fill="none" d="M46 22A19 8.5 0 0 0 84 22" />
+    <ellipse className={s(2)} {...line} fill="none" cx={65} cy={21.5} rx={15.5} ry={5.5} />
+  </>
+)
 
-// Inbox: an empty tray, its floor seen through the rim
-const Inbox = () => {
-  const clip = useId()
+// Inbox: an empty letter tray seen from the front, Linear's "No notification selected". Front on, not on the grid:
+// the rim in the mid tone and the floor inside it in the darkest, both dipping at the front where a hand reaches in
+const TRAY_RIM = 'M25 1.5H73Q83.5 1.5 85.2 11.6L94.8 63.5Q96.4 78.5 82 78.5H69Q63 78.5 60.7 82.6Q58.4 86.5 53.4 86.5H44.6Q39.6 86.5 37.3 82.6Q35 78.5 29 78.5H16Q1.6 78.5 3.2 63.5L12.8 11.6Q14.5 1.5 25 1.5Z'
+const TRAY_FLOOR = 'M24.5 6.5H73.5Q78.2 6.5 79.2 11L89.2 64.5Q90.6 74.5 81.5 74.5H66.5Q61.5 74.5 59.4 78.4Q57.4 82 53 82H45Q40.6 82 38.6 78.4Q36.5 74.5 31.5 74.5H16.5Q7.4 74.5 8.8 64.5L18.8 11Q19.8 6.5 24.5 6.5Z'
+const trayLine = { ...line, strokeWidth: 1.875 }
+const Inbox = () => (
+  <>
+    <path className={`${F} ${s(2)}`} {...trayLine} d={TRAY_RIM} />
+    <path className={s(1)} {...trayLine} fill="none" d={TRAY_FLOOR} />
+    <path className={s(2)} {...trayLine} fill="none" d="M3 69.5L6.6 87Q9.2 98.5 21.5 98.5H76.5Q88.8 98.5 91.4 87L95 69.5" />
+  </>
+)
+
+// Search: a magnifier held over a cross of cards on the grid; the cards show through the lens
+const ellipse = (r, z) => {
+  const [x, y] = xy(0, 0, z), rx = n2(r * Math.SQRT2), ry = n2(r * Math.SQRT1_2)
+  return `M${n2(x - rx)} ${y}a${rx} ${ry} 0 1 0 ${n2(2 * rx)} 0a${rx} ${ry} 0 1 0 ${n2(-2 * rx)} 0Z`
+}
+const Search = () => {
+  const R = 31, z = 16, h = 4
   return (
     <>
-      <Slab w={44} d={44} r={8} h={12} />
-      <clipPath id={clip}><path d={plate(6, 6, 32, 32, 4, 12)} /></clipPath>
-      <g clipPath={`url(#${clip})`}>
-        <path className={s(3)} {...line} fill="none" d={plate(6, 6, 32, 32, 4, 4)} />
-        <Stroke from={[6, 6, 4]} to={[6, 6, 12]} tone={3} />
-      </g>
-      <path className={s(2)} {...line} fill="none" d={plate(6, 6, 32, 32, 4, 12)} />
+      {[[-26, -26], [-26, 26], [26, -26], [0, 0], [26, 26]].map(([u, v]) => (
+        <Slab key={u + ',' + v} u={u - 11} v={v - 11} w={22} d={22} r={4} h={3} top={u === v && u > 0 ? 3 : 4} side={4} />
+      ))}
+      <Slab u={-4} v={R - 6} w={8} d={40} r={4} z={z - 1} h={h} top={1} side={1} />
+      <path className={`${F} ${s(1)}`} {...line} fillRule="evenodd" d={ellipse(R, z) + ellipse(R - 5, z)} />
+      <path className={`${F} ${s(1)}`} {...line} fillRule="evenodd" d={ellipse(R, z + h) + ellipse(R - 5, z + h)} />
+      <path className={s(1)} {...line} fill="none" d={M(R * Math.SQRT1_2, -R * Math.SQRT1_2, z) + L(R * Math.SQRT1_2, -R * Math.SQRT1_2, z + h) + M(-R * Math.SQRT1_2, R * Math.SQRT1_2, z) + L(-R * Math.SQRT1_2, R * Math.SQRT1_2, z + h)} />
     </>
   )
 }
@@ -205,8 +225,9 @@ export const EMPTY_ILLUSTRATIONS = {
   issues: { viewBox: '-50 -16 100 58', label: 'Issue status discs', Draw: Issues },
   initiatives: { viewBox: '-53 -4 100 54', label: 'Initiative progress bars', Draw: Initiatives },
   views: { viewBox: '-39 -30 78 70', label: 'Stacked view sheets', Draw: Views },
-  reviews: { viewBox: '-56 -3 100 54', label: 'A page with an approval stamp', Draw: Reviews },
-  inbox: { viewBox: '-41 -11 82 54', label: 'Empty inbox tray', Draw: Inbox },
+  reviews: { viewBox: '0 0 130 131', label: 'A flask over dashed rings', Draw: Flask },
+  inbox: { viewBox: '0 0 98 100', label: 'Empty inbox tray', Draw: Inbox },
+  search: { viewBox: '-90 -62 180 120', label: 'A magnifier over cards', Draw: Search },
   work: { viewBox: '-42 -35 84 79', label: 'Agent spark over a pad', Draw: Work },
   projects: { viewBox: '-37 -37 74 74', label: 'Project box', Draw: Projects },
   documents: { viewBox: '-11 -49 58 72', label: 'Document pages', Draw: Documents },
