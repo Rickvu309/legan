@@ -1,14 +1,13 @@
 import workspace from './workspaceItems.json'
 
-// Load navigation before the store or any page components are initialized.
-export const featurePages = Object.values(import.meta.glob('../pages/*/feature.json', {
-  eager: true, import: 'default',
-}))
+export let featurePages
+export let SIDEBAR_ITEMS
 
-export const SIDEBAR_ITEMS = [
-  ...workspace,
-  ...featurePages.map(page => ({ ...page, key: 'feature:' + page.key })),
-]
+// The entry calls this once with every src/pages/<area>/feature.json.
+export function setFeaturePages(pages) {
+  featurePages = pages
+  SIDEBAR_ITEMS = [...workspace, ...pages.map(page => ({ ...page, key: 'feature:' + page.key }))]
+}
 
 export const HOME_VIEWS = {
   'My issues': '/issues', Home: '/workspace', Inbox: '/inbox', Work: '/workbench', Reviews: '/reviews',

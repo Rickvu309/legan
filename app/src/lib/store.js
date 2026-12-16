@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { fresh, seed } from '../data/seed.js'
 
-const areas = Object.values(import.meta.glob('../pages/*/data.js', { eager: true }))
+let areas = []
 
 function initial() {
   const state = seed()
@@ -12,11 +12,18 @@ function initial() {
   return state
 }
 
-let state = initial()
-// Dev and QA shortcut: ?in opens the app signed in; ?in&fresh starts an empty workspace.
-const qs = new URLSearchParams(location.search)
-if (qs.has('in')) state = { ...state, session: { ...state.session, signedIn: true } }
+let state
 const listeners = new Set()
+
+// The entry calls this once with every src/pages/<area>/data.js.
+// Dev and QA shortcut: ?in opens the app signed in; ?in&fresh starts an empty workspace.
+export function startStore(areaModules) {
+  areas = areaModules
+  state = initial()
+  const qs = new URLSearchParams(location.search)
+  if (qs.has('in')) state = { ...state, session: { ...state.session, signedIn: true } }
+  if (qs.has('fresh')) startFresh({ name: 'Minh Quân Vũ', workspace: 'Minh Corp', email: 'quan@minhcorp.vn' })
+}
 
 export const getState = () => state
 
@@ -73,8 +80,6 @@ export function reset() {
   state = initial()
   listeners.forEach(l => l())
 }
-
-if (qs.has('fresh')) startFresh({ name: 'Minh Quân Vũ', workspace: 'Minh Corp', email: 'quan@minhcorp.vn' })
 
 const subscribe = l => { listeners.add(l); return () => listeners.delete(l) }
 
