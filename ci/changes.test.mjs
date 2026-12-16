@@ -10,6 +10,7 @@ const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli']
 const app = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli'], stories: 'pages' }
 const cli = { lanes: ['cli'], stories: null }
 const staticOnly = { lanes: ['static'], stories: null }
+const packs = { lanes: ['static', 'cli'], stories: null }
 const nothing = { lanes: [], stories: null }
 
 function assertSelects(paths, want) {
@@ -25,8 +26,9 @@ test('each row selects its lanes', () => {
     ['ci/changes.mjs', everything], ['ci/changes.rule.md', everything],
     ['docs/README.md', nothing], ['README.md', nothing], ['cli/README.md', nothing], ['app/AGENTS.md', nothing],
     ['.github/pull_request_template.md', nothing],
-    ['packwerk.yml', staticOnly], ['app/.oxlintrc.json', staticOnly], ['app/src/pack.yml', staticOnly],
-    ['app/src/design-system/pack.yml', staticOnly], ['app/src/pages/org/pack_todo.yml', staticOnly], ['app/src/lib/pack_todo.yml', staticOnly],
+    ['app/.oxlintrc.json', staticOnly],
+    ['packwerk.yml', packs], ['app/src/pack.yml', packs], ['app/src/design-system/pack.yml', packs],
+    ['app/src/pages/org/pack_todo.yml', packs], ['app/src/lib/pack_todo.yml', packs],
     ['cli/check.js', cli],
     ['app/src/design-system/index.js', everything],
     ['app/src/data/seed.js', everything],
@@ -39,7 +41,7 @@ test('each row selects its lanes', () => {
 test('an earlier row wins over a later one', () => {
   assertSelects(['app/src/pages/GLOSSARY.md'], app)
   assertSelects(['cli/package.json'], everything)
-  assertSelects(['app/src/design-system/pack.yml'], staticOnly)
+  assertSelects(['app/src/design-system/pack.yml'], packs)
   assertSelects(['app/.storybook/notes.md'], everything)
 })
 
