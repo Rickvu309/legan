@@ -180,10 +180,33 @@ Owns uploaded and produced files and their extracted text.
 
 Owns connected computers and their device tokens.
 
-- The browser asks for a pairing code (`POST /api/machines/pairing`, 8 characters, 10 minutes, single use). The runner trades it for a device token (`POST /api/runner/pair { code, name, os }`).
-- A device token is shown once, stored hashed, and can be revoked (`DELETE /api/machines/:id`). A revoked token gets 401 on its next request.
-- Presence comes from the runner's polls. A computer with no poll for 45 seconds is `offline`. The record the browser reads (`computer`) carries name, OS, status and the agents the runner reports as usable.
-- For other modules: `requireMachine(c): { machineId, accountId }`.
+```sql
+machines_pairing_codes (code_hash primary key, account_id, created_at, expires_at, used_at)
+machines_computers     (id primary key, account_id, name, os, token_hash unique, agents jsonb, created_at, last_seen_at, revoked_at)
+machines_pair_failures (client, failed_at)
+```
+
+- `POST /api/machines/pairing` (signed in) returns `{ code, expiresAt }`. The code is 8 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no `0 O 1 I L`), valid 10 minutes, single use, stored as its SHA-256. Pairing accepts it in any case and with spaces or a hyphen.
+- `POST /api/runner/pair { code, name, os }` returns `{ token, machineId }`. The device token is `lgn_` and 32 random bytes, shown this once and stored as its SHA-256. A wrong, used or expired code answers 400 `pairing_code_invalid`. Ten wrong codes in 10 minutes from one client address (`x-legan-client-ip`) answer 429 `too_many_tries` for any code from that address until the window passes.
+- `GET /api/machines` (signed in) returns `{ computers }`, the account's computers, each `{ id, name, os, status: 'online' | 'offline', lastSeenAt, agents }`. A bad or unknown id answers 404. `DELETE /api/machines/:id` revokes one and answers 204, again on a repeat. Another account's computer answers 404.
+- Runner requests carry `Authorization: Bearer <token>` and no `Origin` or `Cookie`; a device token sent with either answers 403 `origin_refused`. A revoked or unknown token answers 401 `device_unauthorized`, including a poll held at the moment of revocation: the revoke sends `pg_notify('machines_revoked', machineId)` in its transaction, and every server process ends the polls it holds for that computer.
+- Presence is computed at read time from the last poll, through `platform.clock`: a computer with no poll for 45 seconds is `offline`. A poll records the heartbeat when it arrives, and a held poll lasts at most 25 seconds, so a polling runner never reads as offline.
+- `agents` is what the runner reports on each poll, `[{ id, name, version, model, problem? }]`, validated (at most 10, `id` lower-case like `claude`) and kept on the computer.
+- The poll route belongs to machines. It authenticates, records the heartbeat and the agents, then calls the one handler registered with `onPoll` (runs registers it) and returns its commands. The handler's `signal` aborts after the 25-second hold, when the runner disconnects, when `platform.shutdown` aborts, or when the computer is revoked. With no handler the poll is held until the signal and answers `{ commands: [] }`. Tests shorten the hold with `setPollHold(platform, ms)`.
+- For other modules:
+
+```ts
+export type MachinesHandle = {
+  requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId }>
+  onPoll(handler: PollHandler): void
+  list(accountId: AccountId): Promise<Computer[]>
+  get(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
+  createPairingCode(accountId: AccountId): Promise<PairingCode>
+  revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
+}
+export type PollHandler = (poll: PollRequest) => Promise<RunnerCommand[]>
+export type PollRequest = { machineId: MachineId; accountId: AccountId; agents: ComputerAgent[]; running: RunId[]; signal: AbortSignal }
+```
 
 ### runs (block B06)
 
@@ -235,7 +258,8 @@ All requests carry the device token. Bodies are JSON unless noted.
 | Request | Purpose |
 | --- | --- |
 | `POST /api/runner/pair { code, name, os }` → `{ token, machineId }` | Link a computer. No token needed. |
-| `POST /api/runner/poll { agents, running: [runId] }` → `{ commands }` | Heartbeat and work. Commands: `{ type: 'run', run }`, `{ type: 'stop', runId }`. |
+| `GET /api/runner/me` → `{ machineId }` | Whether the token still works: 200, or 401 once revoked. |
+| `POST /api/runner/poll { agents, running: [runId] }` → `{ commands }` | Heartbeat and work, held up to 25 seconds. `agents` is `[{ id, name, version, model, problem? }]`. Commands: `{ type: 'run', run }`, `{ type: 'stop', runId }`. |
 | `POST /api/runner/runs/:id/events { leaseToken, events }` → `{ stop?: true }` | Ordered events, safe to resend. 409 `lease_lost` means stop the agent. |
 | `GET /api/runner/runs/:id/inputs/:fileId` | Download an input file. |
 | `POST /api/runner/runs/:id/artifacts` (multipart: `leaseToken`, `path`, `file`) → `{ fileId }` | Upload a result file. Same run, path and content returns the same id. |
