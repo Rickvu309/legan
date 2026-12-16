@@ -33,7 +33,7 @@ export function NewDoc({ query }) {
   const [chosen, setChosen] = useState(initial.guidelines)
   const [prompt, setPrompt] = useState('')
   const current = templates.find(t => t.id === template)
-  const projectTasks = project ? tasksFor(tasks, project) : []
+  const projectTasks = tasksFor(tasks, project)
   const pickTemplate = id => { setTemplate(id); setChosen(templates.find(t => t.id === id).guidelines) }
   const toggle = id => setChosen(list => list.includes(id) ? list.filter(g => g !== id) : [...list, id])
   // ?draft opens the page ready to describe the document to Legan.
@@ -44,7 +44,7 @@ export function NewDoc({ query }) {
     else { setProject(v); setTask('') }
   }
   const projectHint = projects.length ? undefined : 'Optional. Projects keep a client’s documents and tasks together.'
-  const taskHint = !project ? 'Pick a project to link one of its tasks.' : !projectTasks.length ? 'This project has no tasks yet.' : undefined
+  const taskHint = projectTasks.length ? undefined : project ? 'This project has no tasks yet.' : 'Pick a project to link one of its tasks.'
   return (
     <Panel className="bd-panel" title={<Crumbs items={[{ label: 'Documents', to: '/beta/docs' }, { label: 'New document' }]} />}>
       <form className="bd-new" onSubmit={e => { e.preventDefault(); submit() }} aria-label="New document">
@@ -69,7 +69,7 @@ export function NewDoc({ query }) {
               onChange={pickProject} />
           </Field>
           <Field label="Task" description={taskHint}>
-            <Select ariaLabel="Task" value={task} disabled={!project || !projectTasks.length} width={360}
+            <Select ariaLabel="Task" value={task} disabled={!projectTasks.length} width={360}
               options={[{ value: '', label: 'No task' }, ...projectTasks.map(t => ({ value: t.id, label: `${t.id} ${t.title}`, icon: 'issue' }))]}
               onChange={setTask} />
           </Field>

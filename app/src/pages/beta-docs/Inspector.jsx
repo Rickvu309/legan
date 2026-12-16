@@ -59,7 +59,7 @@ function Details({ doc, template, showAuthors, onShowAuthors }) {
         <MenuRow icon="issue" label="Task" value={doc.task && `${doc.task} ${taskTitle(tasks, doc.task)}`} placeholder="Link a task" search
           items={[{ id: 'none', label: 'No task', checked: !doc.task, onSelect: () => setDocProps(doc.id, { task: null }) },
             ...options.map(t => ({ id: t.id, label: `${t.id} ${t.title}`, icon: 'issue', checked: t.id === doc.task, onSelect: () => setDocProps(doc.id, { task: t.id }) })),
-            ...options.length ? [] : [{ id: 'hint', label: doc.project ? 'This project has no tasks yet' : 'Add the document to a project first', disabled: true }]]} />
+            ...options.length ? [] : [{ id: 'hint', label: doc.project ? 'This project has no tasks yet' : 'No tasks outside a project yet', disabled: true }]]} />
         {doc.task && <a className="bd-task-link type-caption" href={taskHref(doc.task)}>Open {doc.task}</a>}
       </PropertySection>
       <PropertySection title="Guidelines">

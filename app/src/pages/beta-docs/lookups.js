@@ -5,7 +5,8 @@ export const useProjects = () => useStore(s => s.betaProjects)
 export const useTasks = () => useStore(s => s.tasks)
 
 export const projectName = (projects, id) => projects.find(p => p.id === id)?.name ?? ''
-export const tasksFor = (tasks, projectId) => tasks.filter(t => t.project === projectId)
+// The tasks a document in this project can link. A document in no project links tasks in no project.
+export const tasksFor = (tasks, projectId) => tasks.filter(t => (t.project || null) === (projectId || null))
 export const taskTitle = (tasks, id) => tasks.find(t => t.id === id)?.title ?? ''
 
 export const taskHref = id => '#/beta/task/' + id
