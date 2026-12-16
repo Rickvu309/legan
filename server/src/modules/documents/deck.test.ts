@@ -117,7 +117,7 @@ test('wrong shapes and broken JSON are refused, not thrown', () => {
 
 test('hostile deck.json is refused quickly', () => {
   const started = performance.now()
-  assert.deepEqual(problems('x'.repeat(4_000_001)), ['deck.json: is larger than 4 MB'])
+  assert.deepEqual(problems('x'.repeat(1_000_001)), ['deck.json: is larger than 1 MB'])
   assert.deepEqual(problems('['.repeat(100_000) + ']'.repeat(100_000)), ['deck.json: nests objects or lists deeper than a deck can'])
   assert.deepEqual(problems(JSON.stringify({ slides: Array.from({ length: 501 }, () => ({ layout: 'title' })) })), ['slides is too long: at most 500 items'])
   assert.deepEqual(problems(JSON.stringify({ slides: [{ layout: 'title', title: 'x'.repeat(100_001) }] })), ['slide 1: title is too long: at most 100000 characters'])

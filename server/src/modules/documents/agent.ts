@@ -1,0 +1,280 @@
+import { buffer } from 'node:stream/consumers'
+import { type AccountId, type MachineId, type OutboxMessage, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import type { FilesHandle } from '../files/index.ts'
+import type { Agent, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
+import { WORKSPACE_LIMITS, type WorkspaceHandle } from '../workspace/index.ts'
+import { ConvertError, readReport, writeReport } from './convert.ts'
+import { deckFromJson, deckToJson } from './deckJson.ts'
+import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
+import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
+import type { DocumentKind, VersionContent, VersionSummary } from './versions.ts'
+
+export const SETTLED_TOPIC = 'runs.settled.documents'
+export const ACTIVITY_COLLECTION = 'activity'
+export const ISSUES_COLLECTION = 'issues'
+
+const CONTENT_BUDGET = WORKSPACE_LIMITS.recordBytes - 100_000
+
+export const FILE_FOR: Readonly<Record<DocumentKind, string>> = { document: 'report.md', deck: 'deck.json' }
+
+const REPORT_RULES = [
+  'The document is the file report.md in this folder. Edit that file in place and save it as Markdown. When you finish, Legan reads report.md back and it becomes the whole document, so keep every part that should stay.',
+  'Write it this way:',
+  '- Headings with #, ## and ### only. Paragraphs separated by a blank line.',
+  '- Lists with - or 1. on one level only. Tasks with - [ ] and - [x]. Quotes with >. A callout is a quote that starts with [!NOTE] on its own line.',
+  '- Tables in GitHub form, with a header row. Code in ``` fences.',
+  '- **bold**, *italic*, ~~struck~~, <u>underlined</u>, `code` and [links](https://example.com). Use <br> for a line break inside a paragraph.',
+  '- A paragraph that holds only [REF](legan:issue/REF) or [REF](legan:doc/REF) links a work item or a document. Keep these as they are.',
+  '- Images and horizontal rules are dropped. Write no other copy of the document; only report.md is read.',
+].join('\n')
+
+const DECK_RULES = [
+  'The slide deck is the file deck.json in this folder. Edit that file in place and keep it valid JSON. When you finish, Legan reads deck.json back and it becomes the whole deck, so keep every slide that should stay.',
+  'The file is { "slides": [ ... ] }. Each slide has "layout" and may have "id", "title", "body", "notes" (speaker notes) and "source".',
+  '- "layout" is one of "title", "action", "chart", "twoColumn", "table", "section".',
+  '- A "chart" slide needs "chart": { "label": "Revenue", "unit": "bn VND", "series": [{ "label": "Q1", "value": 12 }] } with at least one point.',
+  '- A "twoColumn" slide needs "columns": [{ "heading": "...", "text": "..." }, { "heading": "...", "text": "..." }], exactly two.',
+  '- A "table" slide needs "table": { "columns": ["Heading", ...], "rows": [["cell", ...]] }, each row as wide as the headings.',
+  `- Keep the "id" of a slide you change or move. Leave "id" out for a new slide. At most ${LIMITS.slides} slides.`,
+  '- Write no other copy of the deck; only deck.json is read.',
+].join('\n')
+
+export function agentInstructions(kind: DocumentKind): string {
+  return kind === 'deck' ? DECK_RULES : REPORT_RULES
+}
+
+export type AskInput = {
+  requestId: string
+  sessionId: string
+  message: string
+  agent: Agent
+  model?: string | null
+  machineId?: MachineId | null
+  issueId?: string | null
+}
+
+type AskedRow = { run_id: string; document_id: string; kind: DocumentKind; base_rev: string }
+
+type Outcome =
+  | { outcome: 'applied'; document: string; version: number }
+  | { outcome: 'not_applied'; document: string; version: number }
+  | { outcome: 'created'; document: string; version: number }
+  | { outcome: 'invalid'; document: string | null; problems: string[] }
+  | { outcome: 'ignored'; why: string }
+
+const quote = (title: string) => `“${title}”`
+const noun = (kind: DocumentKind) => (kind === 'deck' ? 'deck' : 'document')
+
+function rootFile(run: RunView, name: string) {
+  return run.files.find(f => f.path === name) ?? null
+}
+
+function attachOf(run: RunView, name: string) {
+  const file = rootFile(run, name)
+  return file ? [{ fileId: file.fileId, path: file.path, name }] : []
+}
+
+function firstTitle(content: VersionContent): string {
+  if ('slides' in content) return content.slides.find(s => s.title.trim())?.title.trim() ?? ''
+  for (const block of content.body) if (block.type === 'h' && block.text.trim()) return block.text.trim()
+  return ''
+}
+
+export type AgentWork = {
+  ask(accountId: AccountId, documentId: string, input: AskInput): Promise<RunView>
+  onSettled(message: OutboxMessage<RunSettled>): Promise<void>
+}
+
+export function createAgentWork(platform: Platform, store: Store, records: WorkspaceHandle, stored: FilesHandle, runs: RunsHandle): AgentWork {
+  const { db, clock, log } = platform
+
+  const ask: AgentWork['ask'] = async (accountId, documentId, input) => {
+    const doc = await store.read(accountId, documentId)
+    if (!doc) throw notFound()
+    const name = FILE_FOR[doc.kind]
+    const text = 'slides' in doc.content ? deckToJson({ slides: doc.content.slides }) : await writeReport(doc.content.body)
+    const file = await stored.put(accountId, { name, body: new TextEncoder().encode(text), source: 'export', idempotencyKey: `documents:ask:${input.requestId}` })
+    const message = [input.message.trim(), agentInstructions(doc.kind)].filter(Boolean).join('\n\n')
+    const run = await runs.start(accountId, {
+      requestId: input.requestId,
+      sessionId: input.sessionId,
+      issueId: input.issueId ?? doc.issue,
+      documentId,
+      message,
+      agent: input.agent,
+      model: input.model ?? null,
+      machineId: input.machineId ?? null,
+      inputs: [{ fileId: file.id, path: name }],
+    })
+    await db.query(
+      `insert into documents_runs (account_id, run_id, session_id, document_id, kind, base_rev, file_id, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict do nothing`,
+      [accountId, run.id, run.sessionId, documentId, doc.kind, doc.rev, file.id, clock.now()],
+    )
+    return run
+  }
+
+  const asked = async (accountId: AccountId, run: RunView, documentId: string): Promise<AskedRow | null> => {
+    const { rows } = await db.query<AskedRow>(
+      `select run_id, document_id, kind, base_rev from documents_runs
+       where account_id = $1 and document_id = $2 and (run_id = $3 or session_id = $4)
+       order by (run_id = $3) desc, created_at desc limit 1`,
+      [accountId, documentId, run.id, run.sessionId],
+    )
+    return rows[0] ?? null
+  }
+
+  const remembersBase = async (tx: Tx, accountId: AccountId, run: RunView, documentId: string, kind: DocumentKind, rev: number, fileId: string) => {
+    await tx.query(
+      `insert into documents_runs (account_id, run_id, session_id, document_id, kind, base_rev, file_id, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)
+       on conflict (account_id, run_id) do update set base_rev = excluded.base_rev, created_at = excluded.created_at`,
+      [accountId, run.id, run.sessionId, documentId, kind, rev, fileId, clock.now()],
+    )
+  }
+
+  const readResult = async (accountId: AccountId, fileId: RunView['files'][number]['fileId'], kind: DocumentKind, previous: DocState | null): Promise<{ ok: true; content: VersionContent } | { ok: false; problems: Problem[] }> => {
+    const name = FILE_FOR[kind]
+    const opened = await stored.open(accountId, fileId)
+    if (!opened) return { ok: false, problems: [problem(name, 'is gone from the file store')] }
+    const cap = kind === 'deck' ? LIMITS.deckJsonBytes : LIMITS.markdownBytes
+    if (opened.meta.size > cap) {
+      opened.stream.destroy()
+      return { ok: false, problems: [problem(name, `is larger than ${cap / 1_000_000} MB`)] }
+    }
+    const text = new TextDecoder().decode(await buffer(opened.stream))
+    let content: VersionContent
+    try {
+      if (kind === 'deck') {
+        const deck = deckFromJson(text)
+        if (!deck.ok) return deck
+        content = { slides: deck.value.slides }
+      } else {
+        const before: DocumentBody = previous && 'body' in previous.content ? previous.content.body : []
+        const body = await readReport(text, before, AGENT)
+        if (!body.ok) return body
+        content = { body: body.value }
+      }
+    } catch (error) {
+      if (error instanceof ConvertError) return { ok: false, problems: [problem(name, error.reason === 'timeout' ? 'took too long to read; make it shorter or simpler' : 'is too complex to read; make it shorter or simpler')] }
+      throw error
+    }
+    if (Buffer.byteLength(JSON.stringify(content)) > CONTENT_BUDGET) {
+      return { ok: false, problems: [problem(name, `holds more than a ${noun(kind)} can keep; make it shorter or split it into two`)] }
+    }
+    return { ok: true, content }
+  }
+
+  const activity = async (tx: Tx, accountId: AccountId, run: RunView, text: string, extra: Record<string, unknown>) => {
+    if (!run.issueId) return
+    await records.mutate(accountId, 'server:documents', [{
+      mutationId: `documents:${run.id}:activity`,
+      collection: ACTIVITY_COLLECTION,
+      id: `act-${run.id}-document`,
+      op: 'put',
+      baseRev: 0,
+      data: { issue: run.issueId, kind: 'comment', who: AGENT, text, at: clock.now().toISOString(), replies: [], attach: [], session: run.sessionId, run: run.id, ...extra },
+    }], { tx })
+  }
+
+  const invalid = async (tx: Tx, accountId: AccountId, run: RunView, kind: DocumentKind, title: string | null, document: string | null, problems: Problem[]): Promise<Outcome> => {
+    const name = FILE_FOR[kind]
+    const subject = title ? `Legan’s changes to ${quote(title)} were not applied` : `Legan’s ${noun(kind)} was not created`
+    const text = [
+      `${subject}, because ${name} has ${problems.length === 1 ? 'a problem' : 'problems'}:`,
+      ...problems.map(p => `- ${p.message}`),
+      `Ask Legan to fix ${name}, or make the change yourself. The file is attached.`,
+    ].join('\n')
+    await activity(tx, accountId, run, text, { attach: attachOf(run, name), ...(document ? { document } : {}) })
+    return { outcome: 'invalid', document, problems: problems.map(p => p.message) }
+  }
+
+  const toExisting = async (accountId: AccountId, run: RunView, documentId: string): Promise<Outcome> => {
+    const before = await store.read(accountId, documentId)
+    const kind: DocumentKind = before?.kind ?? (rootFile(run, FILE_FOR.deck) ? 'deck' : 'document')
+    const file = rootFile(run, FILE_FOR[kind])
+    if (!file) return { outcome: 'ignored', why: 'no_file' }
+    const read = await readResult(accountId, file.fileId, kind, before)
+    const base = await asked(accountId, run, documentId)
+    return store.locked(accountId, documentId, async tx => {
+      const first = await store.remembered<Outcome>(tx, accountId, `run:${run.id}`)
+      if (first) return first
+      const doc = await store.read(accountId, documentId)
+      let result: Outcome
+      if (!read.ok) result = await invalid(tx, accountId, run, kind, doc?.title ?? null, documentId, read.problems)
+      else if (!doc) {
+        await activity(tx, accountId, run, `Legan finished, but the ${noun(kind)} was deleted while it worked, so its changes were not applied. The file is attached.`, { attach: attachOf(run, FILE_FOR[kind]) })
+        result = { outcome: 'ignored', why: 'deleted' }
+      } else {
+        const baseRev = base ? Number(base.base_rev) : null
+        const applied = baseRev === doc.rev ? await store.commit(tx, accountId, doc, read.content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id }) : null
+        if (applied?.status === 'applied') {
+          await remembersBase(tx, accountId, run, doc.id, doc.kind, applied.rev, file.fileId)
+          const kept = doc.kind === 'deck' ? 'The earlier slides are kept in the deck’s history.' : 'The earlier text is kept in the document’s history.'
+          await activity(tx, accountId, run, `Legan updated ${quote(doc.title)}. ${kept}`, { document: doc.id, version: applied.version.n })
+          result = { outcome: 'applied', document: doc.id, version: applied.version.n }
+        } else {
+          const version: VersionSummary = await store.versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'agent_not_applied', by: AGENT, run: run.id, rev: baseRev, title: doc.title, content: read.content })
+          const why = baseRev === null
+            ? `Legan could not tell whether ${quote(doc.title)} changed while it worked`
+            : `${quote(doc.title)} was edited while Legan worked`
+          await activity(tx, accountId, run, `${why}, so Legan’s version was not applied and nothing was overwritten. It is saved as version ${version.n} in the ${noun(doc.kind)}’s history: open the history to compare it with the current ${doc.kind === 'deck' ? 'slides' : 'text'} and restore it if you want it.`, { document: doc.id, version: version.n })
+          result = { outcome: 'not_applied', document: doc.id, version: version.n }
+        }
+      }
+      await store.remember(tx, accountId, `run:${run.id}`, result)
+      return result
+    })
+  }
+
+  const fromIssue = async (accountId: AccountId, run: RunView, issueId: string): Promise<Outcome> => {
+    const issue = await records.get(accountId, ISSUES_COLLECTION, issueId)
+    const issueData = issue && !issue.deleted ? issue.data : null
+    const linked = typeof issueData?.['document'] === 'string' ? docState(await records.get(accountId, DOCUMENTS_COLLECTION, issueData['document'])) : null
+    if (linked) return toExisting(accountId, run, linked.id)
+    const kind: DocumentKind | null = rootFile(run, FILE_FOR.document) ? 'document' : rootFile(run, FILE_FOR.deck) ? 'deck' : null
+    if (!kind) return { outcome: 'ignored', why: 'no_file' }
+    const file = rootFile(run, FILE_FOR[kind])
+    if (!file) return { outcome: 'ignored', why: 'no_file' }
+    const read = await readResult(accountId, file.fileId, kind, null)
+    const documentId = `${kind === 'deck' ? 'deck' : 'doc'}-${run.id}`
+    return store.locked(accountId, documentId, async tx => {
+      const first = await store.remembered<Outcome>(tx, accountId, `run:${run.id}`)
+      if (first) return first
+      let result: Outcome
+      if (!read.ok) result = await invalid(tx, accountId, run, kind, null, null, read.problems)
+      else {
+        const title = firstTitle(read.content) || (typeof issueData?.['title'] === 'string' ? issueData['title'].trim() : '') || (kind === 'deck' ? 'Untitled deck' : 'Untitled')
+        const owner = (typeof issueData?.['assignee'] === 'string' && issueData['assignee']) || (typeof issueData?.['creator'] === 'string' && issueData['creator']) || null
+        const place = { issue: issueId, project: issueData?.['project'] ?? null, team: issueData?.['team'] ?? null }
+        const at = clock.now().toISOString()
+        const data = kind === 'deck'
+          ? { kind: 'deck', title, autoTitle: false, owner, pinned: false, body: [], ...read.content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
+          : { title, owner, pinned: false, ...read.content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
+        const [created] = await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:create`, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'put', baseRev: 0, data }], { tx })
+        if (created?.status !== 'applied') throw new Error(`The ${noun(kind)} for run ${run.id} was not created: ${created?.status}`)
+        const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content: read.content })
+        await remembersBase(tx, accountId, run, documentId, kind, created.record.rev, file.fileId)
+        if (issue && issueData) {
+          await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:link`, collection: ISSUES_COLLECTION, id: issueId, op: 'patch', data: { document: documentId } }], { tx })
+        }
+        await activity(tx, accountId, run, `Legan made the ${noun(kind)} ${quote(title)} for this work item.`, { document: documentId, version: version.n })
+        result = { outcome: 'created', document: documentId, version: version.n }
+      }
+      await store.remember(tx, accountId, `run:${run.id}`, result)
+      return result
+    })
+  }
+
+  const onSettled: AgentWork['onSettled'] = async message => {
+    const { runId, accountId, state } = message.payload
+    if (state !== 'done') return
+    if (await store.remembered(db, accountId, `run:${runId}`)) return
+    const run = await runs.get(accountId, runId as RunId)
+    if (!run) return
+    const result = run.documentId ? await toExisting(accountId, run, run.documentId) : run.issueId ? await fromIssue(accountId, run, run.issueId) : { outcome: 'ignored' as const, why: 'no_target' }
+    log.info('documents.run_result', { runId, outcome: result.outcome, ...('document' in result && result.document ? { documentId: result.document } : {}) })
+  }
+
+  return { ask, onSettled }
+}
