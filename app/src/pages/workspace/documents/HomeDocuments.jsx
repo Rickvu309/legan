@@ -10,23 +10,10 @@ import { useDocumentActions } from './DocumentActions.jsx'
 
 const created = doc => (doc.created || doc.revisions?.at(-1)?.date || doc.updated).split(',')[0]
 
-function DocumentArt() {
-  return (
-    <div className="home-paper" aria-hidden="true">
-      {['Security policy', 'Client handbook', 'Meeting notes'].map((title, i) => (
-        <span key={title}>
-          <Icon name={['shield', 'building', 'docRow'][i]} size={12} />
-          {title}
-          <i /><i />
-        </span>
-      ))}
-    </div>
-  )
-}
-
+// Home is a page section, so its empty state is text only: illustrations are for full-page empties.
 export function FirstDocument({ team, create }) {
   return (
-    <EmptyState variant="compact" illustration={<DocumentArt />} title="Create your first document"
+    <EmptyState variant="compact" title="Create your first document"
       text={team ? `Documents shared with ${team.name} appear here.` : 'Documents for everyone in the workspace appear here.'}>
       <Button kind="primary" onClick={create}>Create document</Button>
     </EmptyState>

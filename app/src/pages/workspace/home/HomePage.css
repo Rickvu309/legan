@@ -50,30 +50,6 @@
 .home-panel .empty-art { margin-bottom: var(--space-6); }
 .home-panel .empty-acts { margin-top: var(--space-4); }
 
-/* The three miniature pages use real type and vector icons, including at 2x. */
-.home-paper { position: relative; width: 340px; max-width: 100%; height: 112px; mask-image: linear-gradient(currentColor 25%, transparent); }
-.home-paper > span {
-  position: absolute;
-  inset: 22px auto auto 3%;
-  width: 38%;
-  height: 120px;
-  padding: var(--space-2-5);
-  border-radius: var(--r-item);
-  box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control);
-  background: var(--raised);
-  font-size: 10px;
-  font-weight: var(--weight-medium);
-  line-height: 13px;
-  text-align: left;
-  color: var(--muted);
-  transform: rotate(-7deg);
-}
-.home-paper > span:nth-child(2) { top: 5px; left: 31%; transform: rotate(-2deg); }
-.home-paper > span:last-child { top: 18px; left: 59%; transform: rotate(6deg); }
-.home-paper .ico { display: block; margin-bottom: var(--space-1-5); }
-.home-paper i { display: block; height: 4px; margin-top: var(--space-2); background: var(--separator); width: 72%; }
-.home-paper i:last-child { width: 52%; margin-top: var(--space-1); }
-
 .home-section { margin-top: var(--space-8); margin-inline: calc(-1 * var(--space-2)); }
 .home-section > header, .home-section .home-hint { margin-inline: var(--space-2); }
 .home-section > header { display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-2); }
