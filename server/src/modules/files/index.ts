@@ -1,7 +1,31 @@
-import type { Module } from '../../platform/index.ts'
+import type { Readable } from 'node:stream'
+import type { AccountId, FileId, Module } from '../../platform/index.ts'
+import { identity } from '../identity/index.ts'
+import { fileRoutes } from './routes.ts'
+import { fileStore, toRef, type FileMeta, type FileRef, type FileText, type PutInput } from './store.ts'
 
-export const files: Module = {
+export type { FileKind, TextLine, TextStatus } from './text.ts'
+export type { FileMeta, FileRef, FileSource, FileText, PutInput } from './store.ts'
+
+export type FilesHandle = {
+  put(accountId: AccountId, input: PutInput): Promise<FileRef>
+  meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
+  open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
+  text(accountId: AccountId, fileId: FileId): Promise<FileText | null>
+}
+
+export const files: Module<FilesHandle> = {
   name: 'files',
   migrations: new URL('./migrations/', import.meta.url),
-  start: () => ({}),
+  start(platform, use) {
+    const accounts = use(identity)
+    const store = fileStore(platform)
+    return {
+      put: async (accountId, input) => toRef(await store.put(accountId, input)),
+      meta: store.meta,
+      open: store.open,
+      text: store.text,
+      routes: app => fileRoutes(app, store, c => accounts.requireAccount(c)),
+    }
+  },
 }

@@ -1,0 +1,191 @@
+import { buffer } from 'node:stream/consumers'
+import { pipeline, Readable, Transform } from 'node:stream'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { HttpError, newId, parseId, type AccountId, type FileId, type Platform, type Row } from '../../platform/index.ts'
+import { EXTRACT_LIMITS, extract } from './extract.ts'
+import { cleanName, detect, type FileKind, type TextLine, type TextStatus } from './text.ts'
+
+export const MAX_FILE_BYTES: number = 50 * 1024 * 1024
+const HEAD_BYTES = 4096
+const STALE_CLAIM_MS = 2 * 60_000
+
+export type FileSource = 'upload' | 'run' | 'channel' | 'export'
+
+export type FileRef = {
+  id: FileId
+  name: string
+  kind: FileKind
+  size: number
+  sha256: string
+  text: { status: TextStatus; lineCount: number; truncated: boolean }
+}
+
+export type FileMeta = FileRef & { contentType: string; source: FileSource; createdAt: string }
+
+export type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean }
+
+export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; idempotencyKey?: string }
+
+type FileRow = {
+  id: FileId
+  account_id: AccountId
+  name: string
+  kind: FileKind
+  content_type: string
+  size: string
+  sha256: string
+  source: FileSource
+  text_status: TextStatus | 'pending'
+  text_line_count: number
+  text_truncated: boolean
+  created_at: Date
+}
+
+const COLUMNS = 'id, account_id, name, kind, content_type, size, sha256, source, text_status, text_line_count, text_truncated, created_at'
+
+const storeKey = (row: { account_id: AccountId; id: FileId }) => `${row.account_id}/${row.id}`
+
+function toMeta(row: FileRow): FileMeta {
+  return {
+    id: row.id,
+    name: row.name,
+    kind: row.kind,
+    size: Number(row.size),
+    sha256: row.sha256,
+    text: { status: row.text_status === 'pending' ? 'failed' : row.text_status, lineCount: row.text_line_count, truncated: row.text_truncated },
+    contentType: row.content_type,
+    source: row.source,
+    createdAt: row.created_at.toISOString(),
+  }
+}
+
+export function toRef(meta: FileMeta): FileRef {
+  return { id: meta.id, name: meta.name, kind: meta.kind, size: meta.size, sha256: meta.sha256, text: meta.text }
+}
+
+export type FileFunctions = {
+  put(accountId: AccountId, input: PutInput): Promise<FileMeta>
+  meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
+  open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
+  text(accountId: AccountId, fileId: FileId): Promise<FileText | null>
+  remove(accountId: AccountId, fileId: FileId): Promise<void>
+}
+
+export function fileStore(platform: Platform): FileFunctions {
+  const { db, files, clock, log } = platform
+
+  const one = async (sql: string, params: unknown[]) => (await db.query<FileRow & Row>(sql, params)).rows[0] ?? null
+
+  const find = (accountId: AccountId, fileId: FileId) => one(`select ${COLUMNS} from files_files where account_id = $1 and id = $2`, [accountId, fileId])
+
+  async function extractAndSave(row: FileRow): Promise<FileRow> {
+    let result
+    try {
+      const bytes = await buffer(files.open(storeKey(row)))
+      result = await extract(row.kind, bytes)
+    } catch (error) {
+      result = { status: 'failed' as const, lines: [], truncated: false, reason: error instanceof Error ? error.message.slice(0, 200) : 'unknown' }
+    }
+    if (result.status === 'failed') log.warn('files.extract_failed', { accountId: row.account_id, fileId: row.id, kind: row.kind, reason: result.reason ?? 'unknown' })
+    const saved = await one(
+      `update files_files set text_status = $3, text_lines = $4::jsonb, text_line_count = $5, text_truncated = $6
+       where account_id = $1 and id = $2 and text_status = 'pending' returning ${COLUMNS}`,
+      [row.account_id, row.id, result.status, JSON.stringify(result.lines), result.lines.length, result.truncated],
+    )
+    return saved ?? (await find(row.account_id, row.id)) ?? row
+  }
+
+  async function settled(row: FileRow): Promise<FileRow> {
+    if (row.text_status !== 'pending') return row
+    const deadline = Date.now() + EXTRACT_LIMITS.ms * 2
+    for (let current: FileRow | null = row; current; current = await find(row.account_id, row.id)) {
+      if (current.text_status !== 'pending') return current
+      const now = clock.now()
+      const claimed = await one(
+        `update files_files set text_claimed_at = $3 where account_id = $1 and id = $2 and text_status = 'pending'
+         and (text_claimed_at is null or text_claimed_at < $4 or $5) returning ${COLUMNS}`,
+        [row.account_id, row.id, now, new Date(now.getTime() - STALE_CLAIM_MS), Date.now() > deadline],
+      )
+      if (claimed) return extractAndSave(claimed)
+      await sleep(100)
+    }
+    throw new Error(`File ${row.id} disappeared while its text was read`)
+  }
+
+  async function byKey(accountId: AccountId, key: string): Promise<FileMeta | null> {
+    const row = await one(`select ${COLUMNS} from files_files where account_id = $1 and idempotency_key = $2`, [accountId, key])
+    return row ? toMeta(await settled(row)) : null
+  }
+
+  async function put(accountId: AccountId, input: PutInput): Promise<FileMeta> {
+    const key = input.idempotencyKey
+    if (key !== undefined && (key.length === 0 || key.length > 200)) throw new HttpError(400, 'idempotency_key_invalid', 'The idempotency key must be 1 to 200 characters.')
+    if (key !== undefined) {
+      const first = await byKey(accountId, key)
+      if (first) {
+        if (input.body instanceof Readable) input.body.resume()
+        return first
+      }
+    }
+    const name = cleanName(input.name)
+    const id = newId('file')
+    const target = storeKey({ account_id: accountId, id })
+    let head = Buffer.alloc(0)
+    let size = 0
+    const limit = new Transform({
+      transform(chunk: Buffer, _encoding, done) {
+        size += chunk.length
+        if (size > MAX_FILE_BYTES) return done(new HttpError(413, 'file_too_large', 'The file is larger than 50 MB.'))
+        if (head.length < HEAD_BYTES) head = Buffer.concat([head, chunk.subarray(0, HEAD_BYTES - head.length)])
+        done(null, chunk)
+      },
+    })
+    const body = input.body instanceof Readable ? input.body : Readable.from([Buffer.from(input.body.buffer, input.body.byteOffset, input.body.byteLength)])
+    const stored = await files.put(target, pipeline(body, limit, () => {}))
+    const refuse = async (status: number, code: string, message: string): Promise<never> => {
+      await files.remove(target)
+      throw new HttpError(status, code, message)
+    }
+    if (input.source === 'upload' && stored.size === 0) await refuse(400, 'file_empty', 'The file is empty.')
+    const { kind, contentType } = detect(head, name)
+    if (input.source === 'upload' && kind === 'other') await refuse(415, 'file_type_unsupported', 'Legan takes Word, PowerPoint, Excel, PDF, text, Markdown, CSV and image files.')
+    const row = await one(
+      `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, idempotency_key, text_claimed_at, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+       on conflict (account_id, idempotency_key) do nothing returning ${COLUMNS}`,
+      [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, key ?? null, clock.now()],
+    )
+    if (!row) {
+      await files.remove(target)
+      const first = key === undefined ? null : await byKey(accountId, key)
+      if (!first) throw new Error('A file with this idempotency key vanished')
+      return first
+    }
+    return toMeta(await extractAndSave(row))
+  }
+
+  async function meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null> {
+    const id = parseId('file', fileId)
+    const row = id ? await find(accountId, id) : null
+    return row ? toMeta(await settled(row)) : null
+  }
+
+  async function open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null> {
+    const found = await meta(accountId, fileId)
+    return found ? { meta: found, stream: files.open(`${accountId}/${found.id}`) } : null
+  }
+
+  async function text(accountId: AccountId, fileId: FileId): Promise<FileText | null> {
+    const found = await meta(accountId, fileId)
+    if (!found) return null
+    const row = await db.query<{ text_lines: TextLine[] }>(`select text_lines from files_files where account_id = $1 and id = $2`, [accountId, found.id])
+    return { status: found.text.status, lines: row.rows[0]?.text_lines ?? [], truncated: found.text.truncated }
+  }
+
+  async function remove(accountId: AccountId, fileId: FileId): Promise<void> {
+    const gone = await db.query(`delete from files_files where account_id = $1 and id = $2`, [accountId, fileId])
+    if (gone.rowCount) await files.remove(`${accountId}/${fileId}`)
+  }
+
+  return { put, meta, open, text, remove }
+}
