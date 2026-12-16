@@ -17,3 +17,7 @@
 .callout-text { text-wrap: pretty; }
 .callout-text b, .callout-text strong { font-weight: var(--weight-semibold); color: var(--heading); }
 .callout-text > * + * { margin-top: var(--space-1-5); }
+/* sm: settings notices stay at 13px, like the rest of a settings page */
+.callout.is-sm { font-size: var(--text-sm); font-weight: var(--weight-normal); line-height: 20px; }
+.callout.is-sm .callout-icon { height: 20px; }
+.callout.is-sm .callout-title { font-weight: var(--weight-medium); }

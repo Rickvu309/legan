@@ -8,7 +8,7 @@ export const CalendarStart = {
   ...page('/settings/preferences'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: /^First day of the week:/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /^First day of the week:/ }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Saturday' }))
     navigate('/issues')
     await c.findByRole('checkbox', { name: 'Select MKT-1' })
@@ -63,7 +63,7 @@ export const DisplayPreferences = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const select = async (name, choice) => {
-      await userEvent.click(await c.findByRole('button', { name }))
+      await userEvent.click(await screen.findByRole('button', { name }))
       await userEvent.click(await screen.findByRole('menuitemradio', { name: choice }))
     }
     await select(/^Display names:/, 'First name')

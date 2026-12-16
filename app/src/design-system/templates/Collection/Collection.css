@@ -1,4 +1,9 @@
 .collection .panel-head { container: collection-head / inline-size; }
+/* Linear drops the "New issue" label in windows 1024px and narrower (it keeps it at 1030), and in any cramped header */
+@media (max-width: 1024px) {
+  .collection .collection-create { flex: none; width: var(--control-md); padding: 0; }
+  .collection-create > span:not(.ico) { display: none; }
+}
 @container collection-head (max-width: 320px) {
   .collection .collection-create { flex: none; width: var(--control-md); padding: 0; }
   .collection-create > span:not(.ico) { display: none; }
@@ -14,4 +19,5 @@
 .collection-main { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
 .collection-results { flex: 1; min-height: 0; overflow: auto; }
 .collection-results.is-contained { overflow: hidden; display: flex; flex-direction: column; }
-.collection-results > .empty { height: 100%; padding-bottom: min(12vh, 96px); }
+/* Linear centers an empty view in the pane under the toolbar, with no extra room below */
+.collection-results > .empty { height: 100%; }

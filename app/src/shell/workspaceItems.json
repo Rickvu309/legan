@@ -1,8 +1,8 @@
 [
-  { "key": "documents", "label": "Documents", "icon": "documents", "to": "/documents" },
-  { "key": "home", "label": "Home", "icon": "home", "to": "/workspace" },
-  { "key": "initiatives", "label": "Initiatives", "icon": "initiatives", "to": "/initiatives" },
-  { "key": "projects", "label": "Projects", "icon": "projects", "to": "/projects" },
-  { "key": "views", "label": "Views", "icon": "views", "to": "/views" },
-  { "key": "automations", "label": "Automations", "icon": "automations", "to": "/automations" }
+  { "key": "documents", "label": "Documents", "icon": "documents", "to": "/documents", "tip": "Go to Documents" },
+  { "key": "home", "label": "Home", "icon": "home", "to": "/workspace", "tip": "Go to home", "keys": "G then H" },
+  { "key": "initiatives", "label": "Initiatives", "icon": "initiatives", "to": "/initiatives", "tip": "Go to initiatives", "keys": "G then N" },
+  { "key": "projects", "label": "Projects", "icon": "projects", "to": "/projects", "tip": "Go to projects", "keys": "G then P" },
+  { "key": "views", "label": "Views", "icon": "views", "to": "/views", "tip": "Go to views", "keys": "G then U" },
+  { "key": "automations", "label": "Automations", "icon": "automations", "to": "/automations", "tip": "Go to Automations", "keys": "G then L" }
 ]

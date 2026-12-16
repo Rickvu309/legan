@@ -15,11 +15,11 @@ const destinations = [
 export default {
   title: 'Templates/Frame',
   component: Frame,
-  parameters: { layout: 'fullscreen', docs: { description: { component: 'Persistent navigation around a page. Pass destinations as navigation, a Sidebar as sidebar and a Panel or Collection as children.' } } },
+  parameters: { layout: 'fullscreen', docs: { description: { component: 'Persistent navigation around a page. Pass destinations as navigation, a Sidebar as sidebar and a Panel or Collection as children. As in Linear, below 900px the panel fills the window beside the rail (no inset, corners or edge) and a navigation sidebar becomes a drawer opened from a 28px button in the panel header.' } } },
   args: { showSidebar: true, narrow: false },
   argTypes: {
     showSidebar: { control: 'boolean', table: { category: 'Example' } },
-    narrow: { control: 'boolean', table: { category: 'Example' } },
+    narrow: { control: 'boolean', description: 'Shows the frame 860px wide, under Linear\'s 900px breakpoint.', table: { category: 'Example' } },
     navigation: { control: false, table: { type: { summary: 'Rail props' } } },
     sidebar: { control: false, description: 'Navigation slot. Supply a unique Sidebar id to persist width and visibility.' },
     children: { control: false, description: 'The current page.' },
@@ -30,7 +30,7 @@ export default {
     const name = destinations.find(item => item.id === area).label
     const title = area === 'home' && showSidebar ? section : name
     const sidebar = showSidebar && area === 'home' && (
-      <Sidebar id="frame-story" label="Home">
+      <Sidebar id="frame-story" label="Home" navigation>
         <div className="side-head"><span className="side-title">Home</span></div>
         {['Issues', 'Projects', 'Documents'].map(item => (
           <button key={item} type="button" className="nav-item" aria-current={section === item ? 'page' : undefined}
@@ -39,8 +39,8 @@ export default {
       </Sidebar>
     )
     return (
-      <Frame style={{ height: 'min(100vh, 640px)', maxWidth: narrow ? 480 : undefined }} navigation={{ current: area, items: destinations, onNavigate: setArea }} sidebar={sidebar}>
-        <Panel title={title}><EmptyState icon={area === 'home' ? 'home' : 'checkCircle'} title={'No items in ' + title} /></Panel>
+      <Frame style={{ height: 'min(100vh, 640px)', maxWidth: narrow ? 860 : undefined }} navigation={{ current: area, items: destinations, onNavigate: setArea }} sidebar={sidebar}>
+        <Panel title={title}><EmptyState title={'No items in ' + title} /></Panel>
       </Frame>
     )
   },
@@ -53,6 +53,7 @@ export const Narrow = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const trigger = await c.findByRole('button', { name: 'Expand navigation sidebar' })
+    await expect(getComputedStyle(c.getByRole('main')).borderRadius).toBe('0px')
     await userEvent.click(trigger)
     const drawer = await screen.findByRole('dialog', { name: 'Home' })
     await expect(drawer).toHaveAttribute('aria-modal', 'true')

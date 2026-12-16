@@ -17,9 +17,10 @@ export default {
     initial: { control: false, table: { type: { summary: 'number' }, defaultValue: { summary: '244' } } },
     min: { control: false, table: { type: { summary: 'number' }, defaultValue: { summary: '180' } } },
     max: { control: false, table: { type: { summary: 'number' }, defaultValue: { summary: '360' } } },
+    navigation: { control: 'boolean', table: { defaultValue: { summary: 'false' } }, description: 'Marks the app\'s main navigation. Like Linear\'s, it becomes a drawer below 900px; other sidebars wait until 760px.' },
     children: { control: false, table: { type: { summary: 'ReactNode' } } },
   },
-  parameters: { layout: 'fullscreen', docs: { description: { component: 'Resizable, hideable sidebar: drag the right edge (180 to 360px); drag past the minimum and let go to hide it, or press [. While hidden, the Panel header shows a toggle: hover to peek, click to dock. Arrow keys on the focused edge, double-click to reset. Width and hidden state are remembered per id. Items are 28px, 1px apart; section heads hover full width and their caret only darkens.' } } },
+  parameters: { layout: 'fullscreen', docs: { description: { component: 'Resizable, hideable sidebar: drag the right edge (180 to 360px); drag past the minimum and let go to hide it, or press [. While hidden, the Panel header shows a toggle: hover to peek, click to dock. Arrow keys on the focused edge, double-click to reset. Width and hidden state are remembered per id. Items are 28px, 1px apart; a section head never fills on hover, its label and caret only darken. The header stays put while the list scrolls. Below 760px every sidebar becomes a drawer; a navigation sidebar does so below 900px. The drawer is 330px wide and runs the full height beside the rail.' } } },
 }
 
 const NAV = [['home', 'Home'], ['initiatives', 'Initiatives'], ['projects', 'Projects'], ['views', 'Views'], ['automations', 'Automations']]
@@ -43,7 +44,7 @@ function SidebarDemo(args) {
 export const Playground = { render: args => <SidebarDemo {...args} /> }
 export const Navigation = {
   ...Playground,
-  args: { id: 'story-navigation' },
+  args: { id: 'story-navigation', navigation: true },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const expand = c.queryByRole('button', { name: 'Expand navigation sidebar' })

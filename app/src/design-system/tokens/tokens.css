@@ -165,7 +165,7 @@
   --control-off: #7D7E83;
   --tree-line: #D4D4D7;
   --scrim: rgba(13, 16, 22, .24);
-  --selection-bg: rgba(40, 129, 100, .2);
+  --selection-bg: rgba(91, 92, 94, .2);
 
   /* Hover & selection overlays: translucent, so they always contrast with any surface */
   --hover-row: rgba(13, 16, 22, .04);
@@ -241,7 +241,7 @@
   --control-off: #747880;
   --tree-line: #303033;
   --scrim: rgba(0, 0, 0, .55);
-  --selection-bg: rgba(54, 166, 127, .28);
+  --selection-bg: rgba(200, 201, 204, .22);
 
   --hover-row: rgba(255, 255, 255, .045);
   --hover-control: rgba(255, 255, 255, .08);

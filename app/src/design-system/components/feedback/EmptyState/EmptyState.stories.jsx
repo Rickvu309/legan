@@ -74,16 +74,15 @@ export default {
     text: 'Issues in Todo or In Progress show up here. This team has none right now.',
   },
   argTypes: {
-    illustration: { control: 'select', options: [undefined, ...Object.keys(EMPTY_ILLUSTRATIONS)], description: 'A drawing name, or any node. Replaces the icon tile.' },
+    illustration: { control: 'select', options: [undefined, ...Object.keys(EMPTY_ILLUSTRATIONS)], description: 'A drawing name, or any node. Without one the block is text only.' },
     variant: { control: 'inline-radio', options: ['feature', 'compact', 'inline'], description: 'feature: drawing, title, body and actions, for a full page. compact: a caption centered in its pane, with or without a drawing. inline: one quiet muted line inside a section, never a drawing.' },
-    icon: { description: 'Icon for the tile, when there is no illustration.' },
     title: { description: 'Two to four words. In compact and inline, the caption.' },
     text: { description: 'What fills the page and how. One or two sentences.' },
     secondaryText: { control: false, description: 'A second paragraph, like a shortcut tip with inline keys.' },
     children: { control: false, description: 'Actions: one primary, at most one secondary. Each one must do something. In inline, small secondary buttons after the line.' },
     after: { control: false, description: 'Content below the actions, like recent searches.' },
   },
-  parameters: { layout: 'fullscreen', docs: { description: { component: 'One empty state for every page. Size it to the space: feature (drawing, title, body, actions) for a full page; compact (a centered caption, drawing optional) for a pane or side panel; inline (one muted line, no drawing) for a section inside a page, a menu or a popover. Without an illustration or variant it keeps the icon tile. In these stories each action creates a record, and its shortcut does the same.' } } },
+  parameters: { layout: 'fullscreen', docs: { description: { component: 'One empty state for every page. Size it to the space: feature (drawing, title, body, actions) for a full page; compact (a centered caption, drawing optional) for a pane or side panel; inline (one muted line, no drawing) for a section inside a page, a menu or a popover. Without an illustration or variant it is text only, as Linear\'s not-found pages are; Linear never draws an icon tile. In these stories each action creates a record, and its shortcut does the same.' } } },
   decorators: [frame()],
 }
 
@@ -232,9 +231,9 @@ export const Documents = {
   render: args => <Fill {...args} actions={[{ label: 'Create new document', chord: ['N', 'D'], created: 'Untitled document' }]} />,
 }
 
-export const IconTileLegacy = {
-  name: 'Icon tile in a page section',
-  args: { illustration: undefined, variant: undefined, icon: 'issues', title: 'No issues yet', text: 'Add a task or client request. Legan drafts the first step.' },
+export const TextOnly = {
+  name: 'Text only in a page section',
+  args: { illustration: undefined, variant: undefined, title: 'No issues yet', text: 'Add a task or client request. Legan drafts the first step.' },
   render: args => <Fill {...args} actions={[...issueActions, { label: 'Ask Legan', created: 'Draft from Legan' }]} />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)

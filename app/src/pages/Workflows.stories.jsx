@@ -71,9 +71,9 @@ export const CreateTeam = {
 export const EditProfile = {
   name: 'Edit profile',
   ...page('/settings/account'),
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    const name = await c.findByRole('textbox', { name: 'Full name' })
+  play: async () => {
+    // Personal settings open as a modal, which renders outside the story canvas.
+    const name = await screen.findByRole('textbox', { name: 'Full name' })
     const before = name.value
     await userEvent.clear(name)
     await userEvent.type(name, 'Cancel this{Escape}')
@@ -88,12 +88,11 @@ export const EditProfile = {
 
 export const ChangeTheme = {
   name: 'Change theme',
-  ...page('/settings/preferences'),
+  ...page('/settings/appearance'),
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
     const root = canvasElement.ownerDocument.documentElement
     const initial = root.dataset.theme
-    const trigger = await c.findByRole('button', { name: 'Interface theme: System' })
+    const trigger = await screen.findByRole('button', { name: 'Interface theme: System' })
     const choose = async name => {
       await userEvent.click(trigger)
       await userEvent.click(await screen.findByRole('menuitemradio', { name }))

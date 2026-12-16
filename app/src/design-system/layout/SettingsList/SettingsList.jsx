@@ -1,8 +1,8 @@
+import { Icon } from '../../icons/Icon.jsx'
 import './SettingsList.css'
 
 // One settings page: a 640px column with a title, an optional description and SettingsSections below.
-// A description draws a rule under the header. Pass icon for an integration or device page, above for
-// a breadcrumb, and wide for a page built around a table.
+// Pass icon for an integration or device page, above for a back link, and wide for a page built around a table.
 export function SettingsPage({ title, description, icon, actions, above, wide = false, children, className = '', ...props }) {
   const head = title != null || description != null || icon != null || actions != null
   return (
@@ -23,13 +23,18 @@ export function SettingsPage({ title, description, icon, actions, above, wide = 
   )
 }
 
-export function SettingsSection({ title, description, children, className = '', ...props }) {
+// size sm is the 13px heading Linear uses on Workspace General ("Time & region", "Danger zone").
+// actions sit at the right of the heading, like "View all" or "Show completed".
+export function SettingsSection({ title, description, actions, size = 'md', children, className = '', ...props }) {
   return (
-    <section className={'setlist-section ' + className} aria-label={typeof title === 'string' ? title : undefined} {...props}>
-      {(title || description) && (
+    <section className={['setlist-section', size === 'sm' && 'is-sm', className].filter(Boolean).join(' ')} aria-label={typeof title === 'string' ? title : undefined} {...props}>
+      {(title || description || actions) && (
         <div className="setlist-head">
-          {title && <h2 className="setlist-title">{title}</h2>}
-          {description && <p className="setlist-desc">{description}</p>}
+          <div className="setlist-head-text">
+            {title && <h2 className="setlist-title">{title}</h2>}
+            {description && <p className="setlist-desc">{description}</p>}
+          </div>
+          {actions && <div className="setlist-head-actions">{actions}</div>}
         </div>
       )}
       {children}
@@ -42,8 +47,9 @@ export function SettingsCard({ children, flush = false, className = '', ...props
 }
 
 // Use href or onClick when the whole row is the action. Rows with an interactive control stay static.
+// icon puts Linear's 32px tile before the text: an icon name or a node.
 export function SettingsRow({
-  label, description, control, children, locked, disabled = false, danger = false, compact = false,
+  label, description, control, children, icon, locked, disabled = false, danger = false, compact = false,
   htmlFor, href, onClick, className = '', ...props
 }) {
   const off = disabled || !!locked
@@ -57,6 +63,7 @@ export function SettingsRow({
     <Tag {...props} className={classes.filter(Boolean).join(' ')} aria-disabled={off || undefined}
       type={Tag === 'button' ? 'button' : undefined} disabled={Tag === 'button' && off || undefined}
       href={off ? undefined : href} onClick={off ? undefined : onClick}>
+      {icon != null && <span className="setlist-icon" aria-hidden="true">{typeof icon === 'string' ? <Icon name={icon} /> : icon}</span>}
       <span className="setlist-text">
         <Label className="setlist-label" htmlFor={Label === 'label' ? htmlFor : undefined}>{label}</Label>
         {description && <span className="setlist-note">{description}</span>}
