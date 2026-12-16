@@ -200,6 +200,7 @@ jobs:
           node-version-file: .node-version
       - if: hashFiles('site/package-lock.json') != ''
         run: npm ci --prefix site
+      - run: npx --yes "playwright@$PLAYWRIGHT" install --only-shell chromium
       - run: node ci/run.mjs site
 
   # The only required check. Green when every lane the change map selected passed, red otherwise.
