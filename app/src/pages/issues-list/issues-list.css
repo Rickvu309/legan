@@ -128,4 +128,3 @@
 .il-disp > .dpop { display: contents; }
 .il-disp > .dpop > :nth-child(n+3) { order: 2; }
 .il-disp-sub { order: 1; padding-top: 0; margin-top: -8px; }
-.tri-row-from { max-width: 220px; font-size: var(--text-xs); }

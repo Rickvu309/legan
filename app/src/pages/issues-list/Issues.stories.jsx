@@ -68,7 +68,8 @@ export const TriageView = { ...page('/team/cl/triage', { setup: twoRequests }), 
 export const TriageEmpty = { ...page('/issues', { fresh: true, setup: () => `/team/${getState().teams[0].id}/triage` }), name: 'Triage, empty' }
 export const IssueInTriage = { ...page('/issues', { setup: () => '/issue/' + sendTestMessage('email').id }), name: 'Issue in Triage' }
 
-// Send a test message, find it in Triage, accept it, and it is a normal issue in the team.
+// Send a test message, find it in Triage, open it beside the list and accept it: the next request opens in its place,
+// and the accepted one is a normal issue in the team.
 export const AcceptFromTriage = {
   ...page('/settings/connections/email', { fresh: true }),
   name: 'Accept a request from Triage',
@@ -86,6 +87,8 @@ export const AcceptFromTriage = {
     await expect(c.getByLabelText('Source')).toHaveTextContent(/Email from/)
     await userEvent.click(within(bar).getByRole('button', { name: /Accept/ }))
     await waitFor(() => expect(c.queryByRole('group', { name: 'Triage' })).toBeNull())
+    await expect(within(list).queryAllByRole('listitem')).toHaveLength(0)
+    await userEvent.click(await screen.findByRole('button', { name: 'View' }))
     await c.findByText(/accepted the issue and moved it to Backlog/)
     await userEvent.click(c.getByRole('link', { name: /.+ Issues$/ }))
     await c.findByText('Soạn thư chào mừng khách hàng mới')

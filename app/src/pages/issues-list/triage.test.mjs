@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  acceptChanges, declineChanges, defaultStatus, inTriage, intake, issueFromMessage, messageBody, messageTitle, routeMessage, showsTriage, triageTeam,
+  acceptChanges, ago, declineChanges, defaultStatus, inTriage, intake, issueFromMessage, messageBody, messageTitle, nextPick, routeMessage, senderName,
+  showsTriage, triageList, triageTeam,
 } from './triage.js'
 
 const teams = [
@@ -113,4 +114,47 @@ test('Triage shows under a team with requests waiting or a channel feeding it', 
   assert.equal(showsTriage({ id: 'ops' }, ctx), false)
   assert.equal(showsTriage({ id: 'cl' }, { ...ctx, channels: { email: { status: 'not_connected' } } }), false)
   assert.deepEqual(inTriage(ctx.issues, 'fin').map(i => i.id), ['FIN-1'])
+})
+
+test('the list is newest first, filters by source and sender, and turns around for oldest first', () => {
+  const issues = [
+    { id: 'CL-3', team: 'cl', status: 'triage', source: { kind: 'telegram', from: '@quanvu' } },
+    { id: 'CL-2', team: 'cl', status: 'triage', source: { kind: 'email', from: 'quan@minhcorp.vn', name: 'Minh Quân Vũ' } },
+    { id: 'CL-1', team: 'cl', status: 'triage' },
+    { id: 'CL-0', team: 'cl', status: 'todo', source: { kind: 'email', from: 'quan@minhcorp.vn' } },
+  ]
+  const ids = list => list.map(i => i.id)
+  assert.deepEqual(ids(triageList(issues, 'cl')), ['CL-3', 'CL-2', 'CL-1'])
+  assert.deepEqual(ids(triageList(issues, 'cl', { order: 'old' })), ['CL-1', 'CL-2', 'CL-3'])
+  assert.deepEqual(ids(triageList(issues, 'cl', { filters: [{ field: 'source', values: ['email'] }] })), ['CL-2'])
+  assert.deepEqual(ids(triageList(issues, 'cl', { filters: [{ field: 'source', values: ['email'], not: true }] })), ['CL-3', 'CL-1'])
+  assert.deepEqual(ids(triageList(issues, 'cl', { filters: [{ field: 'from', values: ['@quanvu', 'none'] }] })), ['CL-3', 'CL-1'])
+  assert.equal(senderName(issues[1]), 'Minh Quân Vũ')
+  assert.equal(senderName(issues[0]), '@quanvu')
+  assert.equal(senderName(issues[2]), '')
+})
+
+test('an item shows its age the way Linear does', () => {
+  const now = Date.parse('2026-12-16T12:00:00.000Z')
+  const before = ms => new Date(now - ms).toISOString()
+  const m = 60000, h = 60 * m, d = 24 * h
+  assert.equal(ago(before(20 * 1000), now), 'Just now')
+  assert.equal(ago(before(5 * m), now), '5m ago')
+  assert.equal(ago(before(3 * h), now), '3h ago')
+  assert.equal(ago(before(5 * d), now), '5d ago')
+  assert.equal(ago(before(7 * d), now), '1w ago')
+  assert.equal(ago(before(12 * d), now), '12d ago')
+  assert.equal(ago(before(65 * d), now), '2mo ago')
+  assert.equal(ago(before(800 * d), now), '2y ago')
+  assert.equal(ago(new Date(now + m).toISOString(), now), 'Just now')
+  assert.equal(ago(undefined, now), '')
+})
+
+test('when the previewed issue leaves Triage, the next one takes its place', () => {
+  const before = ['CL-4', 'CL-3', 'CL-2', 'CL-1']
+  assert.equal(nextPick(before, ['CL-4', 'CL-2', 'CL-1'], 'CL-3'), 'CL-2')
+  assert.equal(nextPick(before, ['CL-4', 'CL-3', 'CL-2'], 'CL-1'), 'CL-2')
+  assert.equal(nextPick(before, [], 'CL-1'), null)
+  assert.equal(nextPick(before, before, 'CL-3'), 'CL-3')
+  assert.equal(nextPick(before, before, null), null)
 })

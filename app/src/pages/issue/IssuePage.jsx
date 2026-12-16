@@ -27,20 +27,21 @@ import { FilePreview } from './FilePreview.jsx'
 import { IssueSource, TriageActions } from './TriageActions.jsx'
 import { clock, personName, setStatus, nextIssueId, isSubscribed, logActivity } from './lib.js'
 
-export function IssuePage({ params, actions: headerActions }) {
+// as: the element the page renders as, 'section' when another page shows the issue in a pane (Triage)
+export function IssuePage({ params, actions: headerActions, as }) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
   // Linear: no header, just the drawing and two quiet lines in the middle of the page.
   if (!issue) {
     return (
-      <Panel>
+      <Panel as={as}>
         <EmptyState variant="compact" illustration="issues" title="Issue not found" text={`${params.id} was moved, deleted or never existed.`} />
       </Panel>
     )
   }
-  return <IssueView key={issue.id} issue={issue} headerActions={headerActions} />
+  return <IssueView key={issue.id} issue={issue} headerActions={headerActions} as={as} />
 }
 
-function IssueView({ issue, headerActions }) {
+function IssueView({ issue, headerActions, as }) {
   const id = issue.id
   const time = useTime()
   const canUseAgent = useStore(s => canAssign(s, issue.team))
@@ -261,7 +262,7 @@ function IssueView({ issue, headerActions }) {
   )
 
   return (
-    <Panel title={crumb} actions={<><TriageActions issue={issue} />{list && list.ids.length > 1 && (
+    <Panel as={as} title={crumb} actions={<><TriageActions issue={issue} />{list && list.ids.length > 1 && (
       <div className="iss-pager" role="group" aria-label="Issues in this list">
         <span className="iss-pager-at"><b>{at + 1}</b> / {list.ids.length}</span>
         <IconButton icon="chevronUp" label="Previous issue" keys="K" disabled={at <= 0} onClick={() => step(-1)} />

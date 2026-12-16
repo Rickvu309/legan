@@ -27,6 +27,41 @@ export function showsTriage(team, { issues, channels, teams }) {
   return Object.values(channels || {}).some(ch => ch.status === 'connected' && triageTeam(ch, teams)?.id === team.id)
 }
 
+/* ---------- The Triage list ---------- */
+
+// The list as shown. New requests and new issues go to the front of the store, so its order is newest first.
+// filters: [{ field: 'source' | 'from', values, not }]
+export function triageList(issues, teamId, { order = 'new', filters = [] } = {}) {
+  const value = (field, i) => (field === 'source' ? i.source?.kind : i.source?.from) ?? 'none'
+  const list = inTriage(issues, teamId).filter(i => filters.every(f => f.values.includes(value(f.field, i)) !== !!f.not))
+  return order === 'old' ? list.reverse() : list
+}
+
+// Who sent it: their name, else the address or handle.
+export const senderName = issue => issue.source?.name || issue.source?.from || ''
+
+// Linear's age on a triage item: "Just now", "5m ago", "3h ago", "5d ago", "1w ago", "2mo ago".
+export function ago(iso, now = Date.now()) {
+  const time = Date.parse(iso)
+  if (Number.isNaN(time)) return ''
+  const minutes = Math.max(0, Math.floor((now - time) / 60000))
+  if (minutes < 1) return 'Just now'
+  if (minutes < 60) return minutes + 'm ago'
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return hours + 'h ago'
+  const days = Math.floor(hours / 24)
+  if (days < 30) return days % 7 === 0 ? days / 7 + 'w ago' : days + 'd ago'
+  return days < 365 ? Math.floor(days / 30) + 'mo ago' : Math.floor(days / 365) + 'y ago'
+}
+
+// When the previewed issue leaves Triage (accepted or declined), the one after it takes its place, else the one before.
+export function nextPick(before, ids, picked) {
+  if (!picked || ids.includes(picked)) return picked
+  const at = before.indexOf(picked)
+  if (at < 0) return null
+  return before.slice(at + 1).find(id => ids.includes(id)) ?? before.slice(0, at).reverse().find(id => ids.includes(id)) ?? null
+}
+
 /* ---------- Message to issue ---------- */
 
 const COMMAND = /^\/new(@\w+)?\s*/i

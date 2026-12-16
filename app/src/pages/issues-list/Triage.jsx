@@ -1,39 +1,51 @@
 // A team's Triage: requests that arrived by email or Telegram, waiting for someone to accept or decline them (Linear Asks).
+// Linear's split view: the requests in a list on the left, the one you pick open on the right.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Chip, Collection, Crumbs, EmptyState, Inline, Menu, Row, SelectionBar, StatusIcon, Text, statusLabel, useHotkey } from '../../design-system'
-import { getRoute, navigate } from '../../lib/router.js'
-import { useStore } from '../../lib/store.js'
-import { useTime } from '../../lib/presentation.js'
+import {
+  Avatar, Button, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Inline, Menu, Panel, Popover, Row, Select, SelectionBar, Text,
+  statusLabel, toast, useHotkey, usePerson,
+} from '../../design-system'
+import { getRoute, navigate, useRoute } from '../../lib/router.js'
+import { update, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { availableTeam } from '../org/teamState.js'
+import { IssuePage } from '../issue/IssuePage.jsx'
 import { openDecline } from '../issue/TriageActions.jsx'
 import { openFromList } from '../issue/issueNav.js'
 import { sendTestMessage } from '../settings/channels.js'
-import { SOURCES, TRIAGE, defaultStatus, inTriage, triageTeam } from './triage.js'
+import { SOURCES, TRIAGE, ago, defaultStatus, inTriage, nextPick, senderName, triageList, triageTeam } from './triage.js'
 import { acceptIssues } from './triageActions.js'
 import { noAnchor } from './Parts.jsx'
-import './issues-list.css'
+import './triage.css'
 
-const dayFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
 const fullFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+const ORDERS = [{ value: 'new', label: 'Newest' }, { value: 'old', label: 'Oldest' }]
+const FIELDS = { source: { label: 'Source', icon: 'mail' }, from: { label: 'From', icon: 'person' } }
+const plural = (n, word) => `${n} ${n === 1 ? word : word + 's'}`
 
-function TriageRow({ issue, focused, selected, selecting, onOpen, onSelect, onContext, onHover, rowRef }) {
-  const time = useTime()
+// Two lines, like Linear: the title and the ID, then where it came from and how long ago.
+function TriageRow({ issue, current, selected, onOpen, onContext, onHover, rowRef }) {
   const src = issue.source && SOURCES[issue.source.kind]
+  const creator = usePerson(src ? null : issue.creator)
+  const sender = src ? senderName(issue) : creator?.name
+  const at = issue.source?.at
   return (
-    <Row role="listitem" ref={rowRef} data-id={issue.id} className="issue-row il-row" title={issue.title} selectLabel={'Select ' + issue.id}
-      focused={focused} selected={selected} selecting={selecting} onOpen={onOpen} onSelect={onSelect}
-      onContextMenu={onContext} onMouseEnter={onHover}
-      leading={<>
-        <Text variant="id" tone="muted" className="id issue-key">{issue.id}</Text>
-        <span className="list-cell list-status" title="Triage"><StatusIcon status={TRIAGE} /></span>
+    <Row role="listitem" ref={rowRef} data-id={issue.id} className={'tri-row' + (current ? ' is-current' : '')} aria-current={current || undefined}
+      selected={selected} onOpen={onOpen} onContextMenu={onContext} onMouseEnter={onHover}
+      title={<>
+        <span className="tri-row-title">{issue.title}</span>
+        <span className="tri-row-meta">
+          {src ? <Icon name={src.icon} /> : <Avatar person={creator} id={issue.creator} size={16} />}
+          {sender
+            ? <span className="tri-row-from" title={issue.source?.from}>{src ? `${src.label} from ${sender}` : sender}</span>
+            : src && <span className="tri-row-from">{src.label}</span>}
+        </span>
       </>}
       trailing={
-        <Inline as="span" gap={1} className="issue-meta">
-          {src && <Chip icon={src.icon}>{src.label}</Chip>}
-          {issue.source?.from && <Text tone="muted" truncate className="tri-row-from">{issue.source.from}</Text>}
-          {issue.source?.at && <span className="list-cell issue-due" title={time(fullFmt.format(new Date(issue.source.at)))}><span className="date">{dayFmt.format(new Date(issue.source.at))}</span></span>}
-        </Inline>
+        <span className="tri-row-side">
+          <Text variant="id" tone="muted" className="id">{issue.id}</Text>
+          {at && <time className="date" dateTime={at} title={fullFmt.format(new Date(at))}>{ago(at)}</time>}
+        </span>
       } />
   )
 }
@@ -44,44 +56,93 @@ export function Triage({ params }) {
   const issues = useStore(s => s.issues)
   const channels = useStore(s => s.channels)
   const teams = useStore(s => s.teams)
-  const list = useMemo(() => inTriage(issues, teamId), [issues, teamId])
+  const favorites = useStore(s => s.favorites)
+  const route = useRoute()
+  const [order, setOrder] = useState('new')
+  const [filters, setFilters] = useState([])
+  const all = useMemo(() => inTriage(issues, teamId), [issues, teamId])
+  const list = useMemo(() => triageList(issues, teamId, { order, filters }), [issues, teamId, order, filters])
   const ids = useMemo(() => list.map(i => i.id), [list])
-  const [focusId, setFocusId] = useState(null)
   const [sel, setSel] = useState(() => new Set())
   const [menu, setMenu] = useState(null)
+  const [pop, setPop] = useState(null) // 'filter' | 'display'
+  const filterBtn = useRef(null), displayBtn = useRef(null)
   const hover = useRef(null)
   const rows = useRef({})
-  useEffect(() => {
-    if (focusId && !ids.includes(focusId)) setFocusId(null)
-    if ([...sel].some(id => !ids.includes(id))) setSel(new Set([...sel].filter(id => ids.includes(id))))
-  }, [ids, focusId, sel])
+  const base = `/team/${teamId}/triage`
 
-  const targets = () => sel.size ? ids.filter(id => sel.has(id)) : (focusId ?? hover.current) ? [focusId ?? hover.current] : []
+  // The open issue lives in the URL, so Back closes it and a link opens it.
+  const here = route.path === base
+  const picked = here && ids.includes(route.query.issue) ? route.query.issue : null
+  const pick = (id, replace = true) => navigate(base + (id ? '?issue=' + id : ''), { replace })
+  // When the open issue is accepted or declined, the next one opens in its place. Runs only when the list changes.
+  const before = useRef(ids)
+  useEffect(() => {
+    const wanted = here ? route.query.issue ?? null : null
+    const next = nextPick(before.current, ids, wanted)
+    before.current = ids
+    if (here && next !== wanted) pick(next)
+  }, [ids])
+  useEffect(() => {
+    if ([...sel].some(id => !ids.includes(id))) setSel(new Set([...sel].filter(id => ids.includes(id))))
+  }, [ids, sel])
+
+  const previewing = !!picked && sel.size === 0
+  const targets = () => sel.size ? ids.filter(id => sel.has(id)) : (picked ?? hover.current) ? [picked ?? hover.current] : []
   const accept = (t = targets()) => { if (t.length) { acceptIssues(t); setSel(new Set()) } }
   const decline = (t = targets()) => { if (t.length) openDecline(t, () => setSel(new Set())) }
   const open = id => openFromList(id, { ids, to: getRoute().raw, crumbs: [{ label: team.name, icon: team.icon || 'teamClient', to: '/team/' + teamId }, { label: 'Triage' }] })
   const move = dir => {
     if (!ids.length) return
-    const at = ids.indexOf(focusId ?? hover.current ?? '')
+    const at = ids.indexOf(picked ?? hover.current ?? '')
     const next = ids[Math.min(ids.length - 1, Math.max(0, at < 0 ? (dir > 0 ? 0 : ids.length - 1) : at + dir))]
-    setFocusId(next)
+    pick(next)
     rows.current[next]?.scrollIntoView({ block: 'nearest' })
   }
   const toggle = id => setSel(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   useHotkey('j|arrowdown', () => move(1))
   useHotkey('k|arrowup', () => move(-1))
-  useHotkey('enter', () => focusId && open(focusId), { enabled: !!focusId })
-  useHotkey('x', () => { const id = focusId ?? hover.current; if (id) { toggle(id); setFocusId(id) } })
-  useHotkey('1|a', () => accept())
-  useHotkey('2', () => decline())
-  useHotkey('escape', () => { if (sel.size) setSel(new Set()); else setFocusId(null) })
+  useHotkey('enter', () => picked && open(picked), { enabled: !!picked })
+  useHotkey('x', () => { const id = picked ?? hover.current; if (id) toggle(id) })
+  // While an issue is open, its own Accept and Decline take 1 and 2, and A assigns it, as on the issue page.
+  useHotkey('1|a', () => accept(), { enabled: !previewing })
+  useHotkey('2', () => decline(), { enabled: !previewing })
+  useHotkey('f', () => setPop('filter'))
+  useHotkey('escape', () => { if (sel.size) setSel(new Set()); else if (picked) pick(null) })
 
   if (!team) {
-    return <Collection title="Triage"><EmptyState title="Team not found" text="This team was moved or never existed."><Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button></EmptyState></Collection>
+    return <Panel title="Triage"><EmptyState title="Team not found" text="This team was moved or never existed."><Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button></EmptyState></Panel>
   }
 
+  const fav = favorites.some(f => f.kind === 'team-triage' && f.id === teamId)
+  const toggleFav = () => {
+    update(s => ({ favorites: fav ? s.favorites.filter(f => !(f.kind === 'team-triage' && f.id === teamId)) : [...s.favorites, { kind: 'team-triage', id: teamId, label: team.name + ' triage' }] }))
+    toast(fav ? 'Removed from favorites' : 'Added to favorites')
+  }
+
+  // ----- filters: by source and by sender -----
+  const toggleFilter = (field, value) => setFilters(cur => {
+    const f = cur.find(x => x.field === field)
+    if (!f) return [...cur, { field, values: [value] }]
+    const values = f.values.includes(value) ? f.values.filter(v => v !== value) : [...f.values, value]
+    return values.length ? cur.map(x => x === f ? { ...f, values } : x) : cur.filter(x => x !== f)
+  })
+  const senders = [...new Map(all.filter(i => i.source?.from).map(i => [i.source.from, senderName(i)])).entries()]
+  const options = {
+    source: Object.entries(SOURCES).map(([value, s]) => ({ value, label: s.label, icon: s.icon })),
+    from: senders.map(([value, label]) => ({ value, label, icon: 'person' })),
+  }
+  const available = Object.entries(FIELDS).map(([id, field]) => ({
+    id, ...field, search: id === 'from',
+    options: options[id].map(o => ({ ...o, checked: !!filters.find(f => f.field === id)?.values.includes(o.value) })),
+  }))
+  const shown = filters.map(f => {
+    const names = f.values.map(v => options[f.field].find(o => o.value === v)?.label ?? v)
+    return { id: f.field, field: FIELDS[f.field].label, fieldIcon: FIELDS[f.field].icon, operator: f.not ? 'is not' : 'is', value: names.join(', ') }
+  })
+
   const feeding = Object.entries(channels).filter(([, ch]) => ch.status === 'connected' && triageTeam(ch, teams)?.id === teamId).map(([kind]) => kind)
-  const empty = (
+  const firstRun = (
     <EmptyState illustration="issues" variant="feature" title="Triage"
       text={feeding.length
         ? `Requests sent by ${feeding.map(k => SOURCES[k].label).join(' and ')} land here. Accept one to add it to ${team.name}, or decline it.`
@@ -91,33 +152,76 @@ export function Triage({ params }) {
         : <Button kind="primary" onClick={() => navigate('/settings/connections/email')}>Connect email</Button>}
     </EmptyState>
   )
+  const createTriage = () => actions.newIssue?.({ team: teamId, status: TRIAGE })
+  const detail = !all.length ? firstRun
+    : sel.size > 0 ? <EmptyState illustration="inbox" variant="compact" title={plural(sel.size, 'issue') + ' selected'} />
+    : picked ? <IssuePage as="section" params={{ id: picked }} actions={<IconButton className="tri-back" icon="arrowLeft" label="Back to Triage" onClick={() => pick(null)} />} />
+    : (
+      <EmptyState illustration="inbox" variant="compact" title={list.length ? plural(list.length, 'issue') + ' to triage' : 'No matching issues'}>
+        {list.length ? <Button size="sm" icon="plus" onClick={createTriage}>Create triage issue</Button>
+          : <Button size="sm" onClick={() => setFilters([])}>Clear filters</Button>}
+      </EmptyState>
+    )
+
   const rowMenu = t => [
     { id: 'accept', label: `Accept to ${statusLabel(defaultStatus(team))}`, icon: 'check', shortcut: '1', onSelect: () => accept(t) },
     { id: 'decline', label: 'Decline…', icon: 'close', shortcut: '2', onSelect: () => decline(t) },
     { separator: true },
     { id: 'open', label: 'Open issue', icon: 'issues', onSelect: () => open(t[0]), disabled: t.length > 1 },
   ]
+  const title = (
+    <>
+      <span className="tri-title"><Icon name={team.icon || 'teamClient'} size={16} /><span>Triage</span></span>
+      <IconButton icon="star" className={'star' + (fav ? ' on' : '')} label={fav ? 'Remove from favorites' : 'Add to favorites'} onClick={toggleFav} />
+    </>
+  )
+  const tools = (
+    <Inline gap={1}>
+      <IconButton ref={filterBtn} icon="filter" label="Filter" keys="F" pressed={pop === 'filter' || filters.length > 0} onClick={() => setPop(p => p === 'filter' ? null : 'filter')} />
+      <IconButton ref={displayBtn} icon="display" label="Display options" pressed={pop === 'display'} onClick={() => setPop(p => p === 'display' ? null : 'display')} />
+    </Inline>
+  )
 
   return (
-    <Collection label="Triage" title={<Crumbs items={[{ label: team.name, to: '/team/' + teamId }, { label: 'Triage' }]} />}
-      create={{ label: 'New issue', onClick: () => actions.newIssue?.({ team: teamId, status: TRIAGE }) }}
-      onMouseLeave={() => { hover.current = null }}
-      footer={<SelectionBar count={sel.size} onClear={() => setSel(new Set())} actions={[
-        { id: 'accept', label: 'Accept', icon: 'check', shortcut: '1', onClick: () => accept() },
-        { id: 'decline', label: 'Decline', icon: 'close', shortcut: '2', onClick: () => decline() },
-      ]} />}>
-      {list.length === 0 ? empty : (
-        <div className="il-list" role="list" aria-label="Triage" style={{ '--issue-key-width': Math.max(...ids.map(id => id.length), 5) + 'ch' }}>
+    <Panel title={title} actions={all.length > 0 && tools} className="tri-page" bodyClassName="tri-body"
+      data-picked={previewing || undefined} data-empty={!all.length || undefined}>
+      <div className="tri-list-pane" onMouseLeave={() => { hover.current = null }}>
+        {filters.length > 0 && (
+          <FilterBar className="tri-filters" filters={shown} availableFilters={available} onAdd={(_, def, option) => toggleFilter(def.id, option.value)}
+            onRemove={field => setFilters(cur => cur.filter(f => f.field !== field))}
+            onToggleOperator={(field, op) => setFilters(cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f))}
+            onClear={() => setFilters([])} />
+        )}
+        <div role="list" aria-label="Triage">
           {list.map(issue => (
-            <TriageRow key={issue.id} issue={issue} focused={focusId === issue.id} selected={sel.has(issue.id)} selecting={sel.size > 0}
+            <TriageRow key={issue.id} issue={issue} current={picked === issue.id} selected={sel.has(issue.id)}
               rowRef={el => { if (el) rows.current[issue.id] = el; else delete rows.current[issue.id] }}
-              onOpen={e => { if (e.metaKey || e.ctrlKey || e.shiftKey) { e.preventDefault(); toggle(issue.id) } else open(issue.id) }}
-              onSelect={() => toggle(issue.id)} onHover={() => { hover.current = issue.id }}
+              onOpen={e => { if (e.metaKey || e.ctrlKey || e.shiftKey) { e.preventDefault(); toggle(issue.id) } else pick(issue.id, false) }}
+              onHover={() => { hover.current = issue.id }}
               onContext={e => { e.preventDefault(); setMenu({ anchor: noAnchor(e.clientX, e.clientY), ids: sel.has(issue.id) ? ids.filter(id => sel.has(id)) : [issue.id] }) }} />
           ))}
         </div>
-      )}
+      </div>
+      <div className="tri-detail">{detail}</div>
+      <SelectionBar count={sel.size} onClear={() => setSel(new Set())} actions={[
+        { id: 'accept', label: 'Accept', icon: 'check', shortcut: '1', onClick: () => accept() },
+        { id: 'decline', label: 'Decline', icon: 'close', shortcut: '2', onClick: () => decline() },
+      ]} />
       {menu && <Menu anchor={menu.anchor} onClose={() => setMenu(null)} width={220} items={rowMenu(menu.ids)} />}
-    </Collection>
+      {pop === 'filter' && <FilterMenu anchor={filterBtn.current} onClose={() => setPop(null)} align="start"
+        placeholder="Add filter…" searchShortcut="F" availableFilters={available} onAdd={(_, def, option) => toggleFilter(def.id, option.value)} />}
+      {pop === 'display' && (
+        <Popover anchor={displayBtn.current} onClose={() => setPop(null)} align="start" width={302} label="Display options">
+          <div className="dpop">
+            <div className="dpop-section">
+              <div className="dpop-row">
+                <span className="dpop-row-label">Ordering</span>
+                <Select size="sm" value={order} options={ORDERS} onChange={setOrder} ariaLabel="Ordering" />
+              </div>
+            </div>
+          </div>
+        </Popover>
+      )}
+    </Panel>
   )
 }
