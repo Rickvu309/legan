@@ -144,13 +144,15 @@ const ThemeChip = ({ theme }) => <span className={'s-theme-chip is-' + theme.toL
 const THEMES = ['System', 'Light', 'Dark'].map(value => ({ value, label: value, iconNode: <ThemeChip theme={value} /> }))
 
 export function Appearance() {
-  const theme = useStore(s => s.settings.preferences.theme)
+  const { theme, pointerCursors } = useStore(s => s.settings.preferences)
   return (
     <Page title="Appearance">
       <SettingsSection title="Interface and theme">
         <SettingsCard>
           <SettingsRow label="App sidebar" description="Customize sidebar item visibility and ordering"
             control={<Button kind="ghost" size="lg" onClick={openCustomize}>Customize</Button>} />
+          <SettingsRow label="Use pointer cursors" description="Change the cursor to a pointer when hovering over any interactive elements"
+            control={<Toggle checked={!!pointerCursors} onChange={v => setIn('preferences', { pointerCursors: v })} label="Use pointer cursors" />} />
         </SettingsCard>
         <SettingsCard>
           <SettingsRow label="Interface theme" description="Select or customize your interface color scheme" control={

@@ -45,6 +45,9 @@ export function App() {
   const labels = useStore(s => s.labels)
   const themePref = useStore(s => s.settings?.preferences?.theme)
   const theme = themePref === 'Dark' ? 'dark' : themePref === 'Light' ? 'light' : undefined
+  // Linear's "Use pointer cursors": base.css shows the pointer on interactive elements only under this attribute.
+  const pointerCursors = useStore(s => !!s.settings?.preferences?.pointerCursors)
+  useEffect(() => { document.documentElement.toggleAttribute('data-pointer-cursors', pointerCursors) }, [pointerCursors])
   const { path, query, raw } = useRoute()
   const isAuth = path.startsWith('/auth') || path === '/login' || path === '/signup'
   const isSystem = path === '/design-system'

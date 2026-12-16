@@ -26,7 +26,20 @@ export const SettingsPersonal = {
     await expect(canvasElement.ownerDocument.location.hash).not.toContain('/settings')
   },
 }
-export const SettingsAppearance = { ...page('/settings/appearance'), name: 'Appearance' }
+// "Use pointer cursors" marks the whole document, so base.css can give interactive elements the pointer.
+export const SettingsAppearance = {
+  ...page('/settings/appearance'),
+  name: 'Appearance',
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.ownerDocument.documentElement
+    const pointer = await screen.findByRole('switch', { name: 'Use pointer cursors' })
+    await expect(root).not.toHaveAttribute('data-pointer-cursors')
+    await userEvent.click(pointer)
+    await waitFor(() => expect(root).toHaveAttribute('data-pointer-cursors'))
+    await userEvent.click(pointer)
+    await waitFor(() => expect(root).not.toHaveAttribute('data-pointer-cursors'))
+  },
+}
 export const SettingsAccount = { ...page('/settings/account'), name: 'Account' }
 export const Settings = { ...page('/settings/workspace'), name: 'Workspace' }
 export const SettingsMembers = { ...page('/settings/members'), name: 'Members' }
