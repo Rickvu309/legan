@@ -40,7 +40,7 @@ export const SearchRunsOnEnter = {
     await expect(c.queryByRole('listbox', { name: 'Search results' })).toBeNull()
     await userEvent.keyboard('{Enter}')
     const results = within(await c.findByRole('listbox', { name: 'Search results' }))
-    await expect(results.getByRole('option', { name: /Follow up on invoice 1042/ })).toBeVisible()
+    await expect(results.getByRole('option', { name: /^Issue Follow up on invoice 1042/ })).toBeVisible()
     await userEvent.keyboard('{Escape}')
     await expect(field).not.toHaveFocus()
     await expect(field).toHaveValue('invoice')
