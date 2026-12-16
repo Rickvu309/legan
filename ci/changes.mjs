@@ -1,5 +1,7 @@
 // Maps changed paths to the CI lanes they need. The rules in plain sentences: ci/changes.rule.md.
 export const LANES = ['static', 'ui', 'stories', 'a11y', 'parity', 'cli']
+// The pages story scope, as a check-stories --only regex. Docs pages link to page stories, and check-stories fails a broken link.
+export const PAGES_STORIES = '^(pages|checks)-|--docs$'
 
 const everything = { lanes: LANES, stories: 'all' }
 const nothing = { lanes: [], stories: null }
@@ -8,6 +10,7 @@ const nothing = { lanes: [], stories: null }
 const ROWS = [
   { name: 'package file', match: p => /(^|\/)package(-lock)?\.json$/.test(p), selects: everything },
   { name: 'ci', match: p => p.startsWith('ci/'), selects: everything },
+  { name: 'Storybook config', match: p => p.startsWith('app/.storybook/'), selects: everything },
   { name: 'docs', match: p => p.endsWith('.md') && !p.startsWith('app/src/'), selects: nothing },
   {
     name: 'static config',
@@ -18,7 +21,6 @@ const ROWS = [
   { name: 'design system', match: p => p.startsWith('app/src/design-system/'), selects: everything },
   { name: 'seed data', match: p => p === 'app/src/data/seed.js', selects: everything },
   { name: 'Vite config', match: p => p === 'app/vite.config.js', selects: everything },
-  { name: 'Storybook config', match: p => p.startsWith('app/.storybook/'), selects: everything },
   {
     name: 'app',
     match: p => /^app\/src\/(pages|shell|lib)\//.test(p) || p === 'app/src/App.jsx',
@@ -35,10 +37,9 @@ export function changes(paths) {
     if (row.selects === everything) return { ...everything, reason: `${path} matches the ${row.name} row` }
     picked.push(row.selects)
   }
-  const scopes = picked.map(s => s.stories)
   return {
     lanes: LANES.filter(lane => picked.some(s => s.lanes.includes(lane))),
-    stories: scopes.includes('all') ? 'all' : scopes.includes('pages') ? 'pages' : null,
+    stories: picked.some(s => s.stories === 'pages') ? 'pages' : null,
     reason: null,
   }
 }

@@ -8,7 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { LANES, changes } from './changes.mjs'
+import { LANES, PAGES_STORIES, changes } from './changes.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
@@ -87,7 +87,7 @@ const STEPS = {
   ui: [inApp('npm run -s check:ui')],
   cli: [atRoot('npm --prefix cli test'), atRoot('npm --prefix cli run test:stories')],
   storybook: [inApp('LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
-  stories: [inApp(`node scripts/check-stories.mjs storybook-static --narrow${stories === 'pages' ? ` --only '^(pages|checks)-'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
+  stories: [inApp(`node scripts/check-stories.mjs storybook-static --narrow${stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
   a11y: [inApp('npm run -s check:a11y')],
   parity: [inApp('npm run -s check:parity')],
 }
@@ -127,5 +127,6 @@ const skipped = LANES.flatMap(l => {
   if (l !== 'stories') return []
   return stories === 'pages' ? ['stories:all'] : shard ? ['stories:all other shards'] : []
 })
-console.log(`CI also runs: ${skipped.length ? skipped.join(', ') : 'nothing else.'}`)
+const lead = mode === 'changed' ? 'Skipped for this change' : 'Not run here'
+console.log(skipped.length ? `${lead}: ${skipped.join(', ')}. Main runs every lane after merge.` : 'Every lane ran.')
 process.exit(failed ? 1 : 0)

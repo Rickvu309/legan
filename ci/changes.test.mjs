@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { changes } from './changes.mjs'
+import { PAGES_STORIES, changes } from './changes.mjs'
 
 const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli'], stories: 'all' }
 const app = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli'], stories: 'pages' }
@@ -40,6 +40,7 @@ test('an earlier row wins over a later one', () => {
   assertSelects(['app/src/pages/GLOSSARY.md'], app)
   assertSelects(['cli/package.json'], everything)
   assertSelects(['app/src/design-system/pack.yml'], staticOnly)
+  assertSelects(['app/.storybook/notes.md'], everything)
 })
 
 test('anything the map cannot place runs everything and says why', () => {
@@ -62,29 +63,40 @@ test('a change runs the union of its paths, in canonical lane order', () => {
   assert.ok(assertSelects(['app/src/pages/org/Views.jsx', 'app/src/design-system/index.js'], everything).includes('app/src/design-system/index.js'))
 })
 
+test('the pages story scope keeps every docs page, since docs link to page stories', () => {
+  const pages = new RegExp(PAGES_STORIES, 'i')
+  for (const id of ['pages--members', 'checks-assist--opens-a-draft', 'introduction-domain-model--docs', 'atoms-button--docs']) {
+    assert.ok(pages.test(id), id)
+  }
+  for (const id of ['atoms-button--playground', 'molecules-menu--default', 'foundations-color--palette']) {
+    assert.ok(!pages.test(id), id)
+  }
+})
+
 test('run.mjs changed --json reads committed and untracked changes since origin/main', () => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-ci-'))
   // A git hook exports GIT_DIR and GIT_INDEX_FILE, which would point these commands at the real repo.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
   const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, env, stdio: 'pipe' })
   // Run from outside the repo: run.mjs must find the repo from its own location.
-  const run = () => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', '--json'], { cwd: tmpdir(), env, encoding: 'utf8' }).trim()
+  const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env, encoding: 'utf8' }).trim()
   try {
     mkdirSync(join(dir, 'ci'))
     for (const file of ['changes.mjs', 'run.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
     git('init', '-q')
     git('add', '.')
     git('commit', '-qm', 'ci')
-    assert.equal(run(), '{"lanes":["static","ui","stories","a11y","parity","cli"],"stories":"all"}')
+    assert.equal(run('--json'), '{"lanes":["static","ui","stories","a11y","parity","cli"],"stories":"all"}')
 
     git('update-ref', 'refs/remotes/origin/main', 'HEAD')
     mkdirSync(join(dir, 'docs'))
     writeFileSync(join(dir, 'docs/a.md'), 'a\n')
     git('add', 'docs')
     git('commit', '-qm', 'docs')
+    assert.equal(run().split('\n').at(-1), 'Skipped for this change: static, ui, stories:all, a11y, parity, cli. Main runs every lane after merge.')
     mkdirSync(join(dir, 'cli'))
     writeFileSync(join(dir, 'cli/x.js'), '')
-    assert.equal(run(), '{"lanes":["cli"],"stories":null}')
+    assert.equal(run('--json'), '{"lanes":["cli"],"stories":null}')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
