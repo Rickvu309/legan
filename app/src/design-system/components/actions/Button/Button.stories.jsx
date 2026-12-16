@@ -107,3 +107,5 @@ export const Sizes = {
   argTypes: { size: { table: { disable: true } } },
   render: args => <CreateButton {...args} sizes />,
 }
+
+export const PlantedCiFailure = { render: () => { throw new Error('planted CI failure') } }
