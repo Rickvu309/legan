@@ -155,9 +155,9 @@ function NewIssue({ opts, close }) {
           )}
           <button className="ni-ico" aria-label="More options" onClick={e => open('head', e)}><Icon name="isNwMore" /></button>
           <span className="spacer" />
-          {!chat && <IconButton className="s24" icon="isNwTemplate" label="Templates" onClick={e => open('tpl', e)} />}
-          <IconButton className="s24" icon="isNwExpand" label={wide ? 'Collapse' : 'Expand'} onClick={() => setWide(v => !v)} />
-          <IconButton className="s24" icon="isNwClose" label="Close" keys="Esc" onClick={close} />
+          {!chat && <IconButton size="sm" icon="isNwTemplate" label="Templates" onClick={e => open('tpl', e)} />}
+          <IconButton size="sm" icon="isNwExpand" label={wide ? 'Collapse' : 'Expand'} onClick={() => setWide(v => !v)} />
+          <IconButton size="sm" icon="isNwClose" label="Close" keys="Esc" onClick={close} />
         </div>
 
         <div className="ni-body" role="tabpanel" id="new-issue-body" aria-labelledby={`new-issue-body-${mode}`}>
