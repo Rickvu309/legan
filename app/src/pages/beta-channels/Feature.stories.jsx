@@ -53,7 +53,7 @@ export const Page = {
   play: async ({ canvasElement }) => {
     const c = await main(canvasElement)
     await c.findByRole('region', { name: 'Needs your confirmation' })
-    await expect(c.getByRole('link', { name: 'Email, manage' })).toBeVisible()
+    await expect(c.getByRole('link', { name: /^Email Connected/ })).toBeVisible()
     await userEvent.click(c.getByRole('tab', { name: 'Telegram' }))
     const table = within(c.getByRole('table', { name: 'Messages' }))
     await expect(table.getAllByText('Telegram')).toHaveLength(2)

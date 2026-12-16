@@ -21,7 +21,7 @@ function ChannelCard({ kind }) {
     : (ch.username ? <Text size="sm" tone="heading">@{ch.username}</Text> : <Text size="sm" tone="muted">Link your Telegram account</Text>)
   const off = ch.status === 'not_connected'
   return (
-    <a className="ch-card" href={'#/beta/channels/' + kind} aria-label={CHANNELS[kind].label + ', ' + (off ? 'set up' : 'manage')}>
+    <a className="ch-card" href={'#/beta/channels/' + kind}>
       <div className="ch-card-top">
         <ChannelTile kind={kind} />
         <div className="ch-card-name">
