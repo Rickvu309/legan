@@ -6,11 +6,13 @@ import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { testPlatform } from './platform/testing/index.ts'
 
-test('main migrates, serves health, and stops cleanly on SIGTERM', async t => {
+const VERSION = 'fedcba9876543210fedcba9876543210fedcba98'
+
+test('main migrates, binds every address, serves health with its version, and stops cleanly on SIGTERM', async t => {
   const platform = await testPlatform()
   t.after(() => platform.close())
   const child = spawn(process.execPath, [new URL('./main.ts', import.meta.url).pathname], {
-    env: { PATH: process.env['PATH'], DATABASE_URL: platform.config.databaseUrl.reveal(), SITE_ORIGIN: 'https://legan.test', PORT: '0', FILES_DIR: platform.config.filesDir },
+    env: { PATH: process.env['PATH'], DATABASE_URL: platform.config.databaseUrl.reveal(), SITE_ORIGIN: 'https://legan.test', PORT: '0', FILES_DIR: platform.config.filesDir, LEGAN_VERSION: VERSION },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
   t.after(() => child.kill('SIGKILL'))
@@ -26,8 +28,11 @@ test('main migrates, serves health, and stops cleanly on SIGTERM', async t => {
 
   const response = await fetch(`http://127.0.0.1:${port}/api/health`)
   assert.equal(response.status, 200)
-  assert.deepEqual(await response.json(), { ok: true, version: '0.1.1', db: 'ok' })
+  assert.deepEqual(await response.json(), { ok: true, version: VERSION, db: 'ok' })
   assert.match(response.headers.get('x-request-id') ?? '', /^req_/)
+  const listening = lines.find(line => line['event'] === 'server.listening')
+  assert.equal(listening?.['host'], '0.0.0.0')
+  assert.equal(listening?.['version'], VERSION)
   const migrated = lines.find(line => line['event'] === 'server.migrated')
   assert.ok((migrated?.['applied'] as string[] | undefined)?.includes('platform/001_outbox.sql'))
 

@@ -895,6 +895,161 @@ svg { display: block; }
 .note__inner p { margin-top: 20px; font-size: 1.125rem; color: var(--on-field-muted); text-wrap: pretty; }
 .note__inner .button { margin-top: 36px; }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.page-auth { min-height: 100svh; display: grid; }
+.auth {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: 48px 20px calc(48px + 8vh);
+}
+.auth__mark {
+  display: grid;
+  place-items: center;
+  margin-bottom: 28px;
+  color: var(--pine);
+  border-radius: 12px;
+}
+.auth__mark .mark { width: 44px; height: 44px; }
+.auth__step {
+  display: grid;
+  justify-items: center;
+  width: min(100%, 320px);
+  text-align: center;
+}
+.auth__step[hidden] { display: none; }
+.auth__title {
+  font-size: 1.25rem;
+  font-weight: 560;
+  line-height: 1.3;
+  letter-spacing: -.012em;
+  color: var(--heading);
+  text-wrap: balance;
+}
+.auth__title:focus { outline: none; }
+.auth__lead {
+  margin-top: 10px;
+  font-size: .9375rem;
+  line-height: 1.5;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.auth__address { display: inline-block; max-width: 100%; font-weight: 500; color: var(--heading); overflow-wrap: anywhere; }
+.auth__form {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  margin-top: 24px;
+}
+.auth__input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 16px;
+  border: 1px solid rgba(0, 0, 0, .14);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+  text-align: center;
+  box-shadow: 0 1px 2px rgba(13, 16, 22, .04);
+  transition: border-color var(--duration-base) var(--ease-quad-out), box-shadow var(--duration-base) var(--ease-quad-out);
+}
+.auth__input::placeholder { color: #8A8A8E; opacity: 1; }
+.auth__input:focus-visible {
+  outline: none;
+  border-color: var(--pine);
+  box-shadow: 0 0 0 3px rgba(14, 74, 46, .16);
+}
+.auth__input[aria-invalid="true"] { border-color: var(--error-text); }
+.auth__input[aria-invalid="true"]:focus-visible { box-shadow: 0 0 0 3px rgba(179, 44, 57, .14); }
+.auth__input--code {
+  font-size: 1.25rem;
+  font-weight: 520;
+  letter-spacing: .3em;
+  font-variant-numeric: tabular-nums;
+  text-indent: .3em;
+}
+.auth__input--code::placeholder { font-size: 1rem; font-weight: 400; letter-spacing: normal; }
+.auth__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 20px;
+  border: 1px solid rgba(0, 0, 0, .12);
+  border-radius: var(--r-pill);
+  background: #fff;
+  color: var(--heading);
+  font: inherit;
+  font-size: .9375rem;
+  font-weight: 520;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--duration-base) var(--ease-quad-out), transform var(--duration-base) var(--ease-out), opacity var(--duration-base) var(--ease-quad-out);
+}
+.auth__button--primary { border-color: transparent; background: var(--pine); color: #fff; }
+.auth__button:active:not(:disabled) { transform: scale(.98); }
+.auth__button:disabled { cursor: default; }
+.auth__button[aria-busy="true"] { opacity: .72; cursor: progress; }
+@media (hover: hover) and (pointer: fine) {
+  .auth__button:hover:not(:disabled) { background: #F0F0EC; }
+  .auth__button--primary:hover:not(:disabled) { background: var(--pine-hover); }
+}
+.auth__error {
+  font-size: .875rem;
+  line-height: 1.45;
+  color: var(--error-text);
+  text-wrap: pretty;
+}
+.auth__error:empty, .auth__status:empty { display: none; }
+.auth__status { margin-top: 12px; font-size: .875rem; line-height: 1.45; color: var(--muted); }
+.auth__note {
+  margin-top: 28px;
+  font-size: .8125rem;
+  line-height: 1.5;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.auth__links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+  margin-top: 20px;
+}
+.auth__link {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--heading);
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--duration-base) var(--ease-quad-out);
+}
+.auth__link:disabled { color: var(--muted); cursor: default; }
+@media (hover: hover) and (pointer: fine) {
+  .auth__link:hover:not(:disabled) { background: var(--hover-control); }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .hero__copy > *, .hero__labels {
     animation: rise .7s var(--ease-out) both;

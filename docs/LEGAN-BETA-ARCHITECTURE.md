@@ -29,18 +29,18 @@ The browser store is a replica. The backend holds the truth, and its modules are
 
 | Topic | Decision | State |
 | --- | --- | --- |
-| Hosting | Backend on Railway. Static web and `/api` pass-through on a Cloudflare Worker at legan.app. Design system at design.legan.app. | to verify |
+| Hosting | Backend on Railway, built from `server/Dockerfile`, with Railway's Postgres 18. Settings live in `.railway/railway.ts`. Static web and `/api` pass-through on a Cloudflare Worker at legan.app. Design system at design.legan.app. [LEGAN-DEPLOY.md](LEGAN-DEPLOY.md) holds every command. | to verify |
 | Language | TypeScript run directly by Node 24, no build step. Only erasable syntax: no `enum`, no parameter properties, no namespaces. | decided |
 | HTTP | Hono on `@hono/node-server`. zod parses every request body, query and config value at the edge of the process. | decided |
 | Database | PostgreSQL through `pg`. Plain SQL, no ORM. SQL must run on Postgres 16 and newer. | decided |
 | Tests | `node --test` against a real Postgres started by `embedded-postgres`. No mocks of our own modules. | decided |
-| Files | One `FileStore` interface with a disk adapter (tests, local) and an S3 adapter (deployed, Cloudflare R2). | to verify |
+| Files | One `FileStore` interface with a disk adapter and an S3 adapter. Tests and local runs use a temp folder. The first deploy uses the disk adapter on a Railway volume at `/data/files`, because it sets no `S3_*` variables. Cloudflare R2 through the S3 adapter comes later, and the runbook says how to switch. | to verify |
 | Sign-in | Email only. One email carries a 6-digit code and a link. Both are single use and expire in 10 minutes. | decided |
 | Session | Random 256-bit token in the `__Host-legan_session` cookie (HttpOnly, Secure, SameSite=Lax). Stored hashed. 30 days, sliding. | decided |
 | Runner link | The runner long-polls the backend over HTTPS. No inbound port on the user's computer, no WebSocket. | decided |
 | Browser updates | Server-sent events on one stream, replayed from the database by cursor. Railway closes any response after 15 minutes, or after 5 minutes without data, so every stream client reconnects from its cursor. | decided |
 | Change wake-ups | Postgres `LISTEN/NOTIFY` wakes stream listeners. During a deploy the old and new processes run at once, so an in-process notifier alone would miss changes the other process commits. | decided |
-| Deploys | `node src/migrate.ts` runs before each deploy and exits non-zero on failure. `main.ts` also migrates on start, which the advisory lock makes safe. On SIGTERM the process stops accepting connections, ends open streams, gives requests in flight up to 25 seconds, closes the pool and exits 0. Railway's drain time must be longer than 25 seconds. | to verify |
+| Deploys | `node src/migrate.ts` runs before each deploy and exits non-zero on failure. `main.ts` also migrates on start, which the advisory lock makes safe. On SIGTERM the process stops accepting connections, ends open streams, gives requests in flight up to 25 seconds, closes the pool and exits 0. Railway's drain time is 30 seconds. While `api` has a volume, Railway never runs two of its deployments at once, so a deploy leaves a gap of seconds in which `/api/*` answers 502 or 503 and streams reconnect. The pre-deploy step runs while the old deployment still serves, so a migration must work with the code already running. | to verify |
 | Edge | The legan.app Worker adds `x-legan-edge: <EDGE_SECRET>` to every `/api/*` request. With `EDGE_SECRET` set, the backend answers any request without it with the 404 envelope, compared in constant time. `GET /api/health` is exempt, since Railway's health check calls the backend directly. | to verify |
 | Queue | Pending runs live in Postgres and are claimed with `FOR UPDATE SKIP LOCKED`. No separate queue service. | decided |
 | Task email in | Cloudflare Email Routing hands mail for `in.legan.app` to a Worker, which posts it signed to the backend. | to verify |
@@ -94,9 +94,9 @@ Rules:
 
 | Part | Interface | Notes |
 | --- | --- | --- |
-| `config` | `loadConfig(env): Config` | Parses and validates the environment once: `DATABASE_URL`, `SITE_ORIGIN`, `PORT`, `FILES_DIR`, `LOG_LEVEL`, and the optional `EDGE_SECRET`, `RESEND_API_KEY` and `MAIL_FROM` (the last two together or not at all), and `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (all four or none; some is a start-up error naming the missing ones) with `S3_REGION` (default `auto`). The optional channel settings are `CHANNELS_EMAIL_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_NAME` and `TASK_EMAIL_DOMAIN` (default `in.legan.app`). Secrets are wrapped in `Secret<string>`, which prints as `[secret]`. |
+| `config` | `loadConfig(env): Config` | Parses and validates the environment once: `DATABASE_URL`, `SITE_ORIGIN`, `PORT`, `HOST` (default `0.0.0.0`), `FILES_DIR`, `LOG_LEVEL`, and the optional `EDGE_SECRET`, `RESEND_API_KEY` and `MAIL_FROM` (the last two together or not at all), and `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (all four or none; some is a start-up error naming the missing ones) with `S3_REGION` (default `auto`). The version is `RAILWAY_GIT_COMMIT_SHA`, else `LEGAN_VERSION`, else the version in `server/package.json`. The optional channel settings are `CHANNELS_EMAIL_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_NAME` and `TASK_EMAIL_DOMAIN` (default `in.legan.app`). Secrets are wrapped in `Secret<string>`, which prints as `[secret]`. |
 | `db` | `db.query(sql, params)`, `db.tx(fn)`, `db.listen(channel, onNotify)`, `migrate(db, modules)` | `migrate` takes an advisory lock so two processes never apply the same file, records each file by `(module, file)` with its hash, and refuses an applied file that changed. `tx.afterCommit(fn)` runs after commit only. `listen` keeps one connection per channel, reconnects, and then calls `onNotify(null)` to say notifications may have been missed. |
-| `http` | `createApp(modules, platform)`, `HttpError(status, code, message)` | Every response to an error is `{ "error": { "code", "message" } }`. Every request gets a request id, returned as `x-request-id` and logged. `GET /api/health` returns `{ ok, version, db }`, with 503 when the database does not answer. |
+| `http` | `createApp(modules, platform)`, `HttpError(status, code, message)` | Every response to an error is `{ "error": { "code", "message" } }`. Every request gets a request id, returned as `x-request-id` and logged. `GET /api/health` returns `{ ok, version, db }`, with 503 when the database does not answer. `version` is the config's version, the deployed commit on Railway. |
 | `server` | `runServer(modules, env)` | Loads config, migrates, listens, and stops on SIGTERM as the Deploys decision says. `platform.shutdown` aborts when stopping starts. |
 | `log` | `log.info(event, fields)` | One JSON line per event. Fields named `runId`, `issueId`, `messageId`, `accountId` and `requestId` link a failure back to its source. Never log codes, tokens, cookies, file contents or document bodies. A field named `code`, `token`, `cookie`, `password`, `secret`, `authorization`, `body`, `content`, `text`, `slides` or `data`, or ending in `Code`, `Token`, `Cookie`, `Secret` or `Password`, prints as `[redacted]` at any depth. |
 | `ids` | `newId(prefix)`, branded id types | Ids are `<prefix>_<26 char ULID>`, for example `run_01J...`. |
@@ -264,14 +264,38 @@ queued ──claim──> running ──> done | failed
    └──stop asked──> stopped
 ```
 
-- A run belongs to one agent session and one account. A rerun or an answer makes a new run with a new id, so an old run's result can never land on a new one.
-- `start(accountId, { sessionId, issueId?, documentId?, message, agent, model })` saves the run before any computer sees it, and builds the prompt on the server from the issue, the project's files and the chosen sources.
-- The runner claims with `POST /api/runner/poll` (held up to 25 seconds). A claim gives a `leaseToken` valid for 60 seconds. Each event batch extends it. Only an account's own computers can claim its runs.
-- Events are `{ seq, type, ... }` with the types the app already renders: `started`, `step`, `stepDone`, `text`, `plan`, `done`, `failed`, `stopped`, plus `question`. `(run_id, seq)` is unique, so a resent batch changes nothing.
-- Stop is saved first, handed to the runner on its next poll or event post, and shown as stopped only after the runner's `stopped` event. A run nobody claimed stops at once.
-- A lease that expires marks the run `lost`. Nothing reruns it automatically. The user chooses Run again.
-- Settlement happens once, on the server, in the transaction that records the terminal event: the result is posted to the work item's activity, result files are attached, the session record is updated, and an outbox row tells channels to reply. The browser never settles a run.
-- The runner uploads result files before it sends `done`. `done` lists their ids.
+Tables: `runs_runs`, `runs_events`, `runs_artifacts`, `runs_sessions`.
+
+- A run belongs to one agent session and one account. A rerun or an answer makes a new run with a new id, so an old run's result can never land on a new one. A session has at most one live run (`queued`, `running`, `stopping`); a start while one is live answers 409 `session_busy`. Answering or rerunning a run that is no longer the session's latest answers 409 `run_superseded`. Starting a new run in a session clears the lease of any `lost` run there, so its late reports get `lease_lost`.
+- `start` saves the run before any computer sees it. A start with a `requestId` already used by the account returns the first run (`unique (account_id, request_id)`). The prompt is built on the server by a pure function (`buildPrompt`): the rules, the `LEGAN_QUESTION:` convention, the files line, then the work item, the document, the project with its notes, and the chosen sources. A later run in a session resumes that agent's own latest session id and sends only the message and new files. Prompts are never logged.
+- Inputs are `[{ fileId, path }]`, the path relative to the task folder. The browser route places attached files at `inputs/<name>`; a project's files with a file id go there too. A caller such as documents may place a file at the root (`report.md`). The runner writes each input at exactly that path and fails a run whose path leaves the folder. Every input file must belong to the account (404 `file_not_found`).
+- Which computer: only the account's own. The person may name one (`machineId`). Otherwise any online computer of the account whose poll reports the chosen agent without a `problem`. While none can, the run stays `queued` and `queuedReason` says what to do; a sweep every 5 seconds keeps that sentence current.
+- The poll handler holds until there is work or the signal aborts. The transaction that queues a run or asks for a stop sends `pg_notify('runs_work', accountId)`, so a poll held by any process wakes. A claim (`FOR UPDATE SKIP LOCKED`, at most 5 runs a poll) gives each run a random `leaseToken`, stored as its SHA-256, valid 60 seconds; each event batch from it, empty ones too, extends it. A claimed run that sent no event, is not in the runner's `running` list and was claimed 20 seconds ago is sent again with a new lease, since the first answer never reached the runner.
+- Events are `{ seq, type, ... }`: `started`, `step`, `stepDone`, `text`, `plan`, `done`, `failed`, `stopped`, `question`. `(run_id, seq)` is unique. A batch must be consecutive; events at or below the stored seq are skipped, so a resent batch changes nothing; a first new seq that is not the next one answers 422 `events_gap`. Events after the terminal one in a batch answer 422. `done.files` must be ids the run uploaded (422 `unknown_file`). A report on a final run answers 200 when it carries nothing new, else 409 `lease_lost`.
+- Stop is saved first. A queued run stops at once. A running one becomes `stopping`; the runner hears it as `{ type: 'stop', runId }` on its next poll (again after 10 seconds while it lists the run) and as `{ stop: true }` on every event post, and the run is `stopped` only after the runner's `stopped` event. A `done` that arrives while stopping is kept: the work finished.
+- A sweep every second marks a run whose lease expired `lost`, with `lostWhile` `running` or `stopping`. A report from the same lease brings it back to that state. Nothing reruns a lost run. A stop asked while lost is kept and delivered if the computer returns.
+- Result files: `POST /api/runner/runs/:id/artifacts` stores the file through `files.put` with `source: 'run'` and the idempotency key `run:<runId>:<sha256(path + "\n" + content sha256)>`, and remembers `(run, path, sha256) → fileId`.
+- Settlement happens once, in the transaction that records the terminal event (`done`, `failed`, `stopped`, or `question`, which ends the run as `waiting_input`): the run record and the session record are written, a `done` run on a work item posts a comment to `activity`, and one outbox row per consumer topic is written. The browser never settles a run.
+- What the browser sees, all through the one workspace stream, written with origin `server:runs`:
+  - `agentRuns`, one record per run, id the run id, the whole collection server-owned: `{ session, issue, document, state, agent, model, machine, requestedMachine, queuedReason, stopRequested, lostWhile, agentSessionId, question, text, error, reason, files: [{ fileId, path }], costUsd, durationMs, events, createdAt, claimedAt, endedAt }`. `events` is the last stored seq. It moves on every state change and otherwise at most once a second; the browser fetches `GET /api/runs/:id/events?after=<seq>` when it moves.
+  - `agentSessions`, id the session id. The server owns `runs`, `activities`, `plan`, `sessionId` and `folder`; the browser owns the rest (`title`, `seenAt`, `model`, …). A start creates the record when it does not exist. `runs` is `[{ id, state, startedAt, endedAt?, agent, model?, sessionId?, error?, reason?, costUsd?, durationMs? }]`. `activities` follow the shapes in `app/src/pages/assist/agentSession.js`: the person's message is a `prompt`; when a run is lost or settles its events are folded into `action`, `thought`, and one ending `response`, `elicitation` or `error` (a stop is a `response` with `signal: 'stop'`).
+  - `activity`, id `act-<runId>`: `{ issue, kind: 'comment', who: 'legan', text, at, replies: [], attach: [{ fileId, path, name }], session, run }`, for a `done` run with an issue.
+- Browser routes, signed in, another account's run answers 404: `POST /api/runs { requestId, sessionId, issueId?, documentId?, projectId?, title?, message?, agent, model?, machineId?, sources?, files?: [{ fileId }] }` → `{ run }`; `GET /api/runs/:id` → `{ run }`; `GET /api/runs/:id/events?after=<seq>` → `{ events, lastSeq, more }` (500 a page); `POST /api/runs/:id/stop` → `{ run }`; `POST /api/runs/:id/answer { requestId, text }` → `{ run }` (the new run); `POST /api/runs/:id/rerun { requestId, agent?, model? }` → `{ run }` (the new run).
+- For other modules:
+
+```ts
+export type RunsHandle = {
+  start(accountId: AccountId, input: StartInput): Promise<RunView>
+  answer(accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView>
+  rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
+  stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  get(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  events(accountId: AccountId, runId: RunId, after?: number): Promise<{ events: RunEvent[]; lastSeq: number; more: boolean } | null>
+  sweep(): Promise<{ lost: number; shown: number; reasons: number }>
+}
+```
+
+  `RunView.files` and `RunView.text` are the result. A run that settles adds `{ runId, accountId, sessionId, state, issueId, documentId }` to the outbox under `runs.settled.documents` and `runs.settled.channels`, keyed by run id, for `done`, `failed`, `stopped` and `waiting_input`. `platform.outbox.on` takes one handler per topic, so each consumer has its own topic and its own retries. A consumer reads the rest with `get`.
 
 ### documents (blocks B07 and B08)
 
@@ -281,6 +305,9 @@ Owns the content rules for documents and decks, which are records in the `docume
 - An agent's result goes through the same save. If the document changed while the agent worked, the agent's content becomes a version marked as not applied, and the work item says so.
 - The agent reads and writes files, not the editor's format. A document is handed to it as `report.md` and a deck as `deck.json` in the task folder. The server converts what comes back into blocks and slides.
 - Export builds DOCX from a document and PPTX from a deck on the server, so a result can be sent back over a channel with no browser open.
+- `report.md` is CommonMark with GFM tables, strikethrough and task items. Underline is `<u>`, a line break inside a block is `<br>`, a callout is `> [!NOTE]`, and a linked issue or document is a paragraph that holds only `[ref](legan:issue/<ref>)` or `[ref](legan:doc/<ref>)`. Blocks to Markdown to blocks gives the same blocks. Markdown the editor cannot hold is flattened: nested lists become one level, headings 4 to 6 become heading 3, images become their alt text, rules are dropped.
+- `deck.json` is `{ "slides": [...] }` in the editor's slide shape. An agent may leave out `id`, `title`, `body`, `notes` and `source`. A file that fails gets named problems, such as `slide 3: chart series needs at least one point`, for the work item to show.
+- `exportDocx({ title, body })` and `exportPptx({ title, slides })` return `{ fileName, contentType, bytes }`. Both write Arial, `vi-VN` and NFC text, with real headings, lists, tables, links, native charts and speaker notes.
 
 ### channels (block B09)
 
@@ -311,10 +338,12 @@ All requests carry the device token. Bodies are JSON unless noted.
 | `GET /api/runner/me` → `{ machineId }` | Whether the token still works: 200, or 401 once revoked. |
 | `POST /api/runner/poll { agents, running: [runId] }` → `{ commands }` | Heartbeat and work, held up to 25 seconds. `agents` is `[{ id, name, version, model, problem? }]`. Commands: `{ type: 'run', run }`, `{ type: 'stop', runId }`. |
 | `POST /api/runner/runs/:id/events { leaseToken, events }` → `{ stop?: true }` | Ordered events, safe to resend. 409 `lease_lost` means stop the agent. |
-| `GET /api/runner/runs/:id/inputs/:fileId` | Download an input file. |
+| `GET /api/runner/runs/:id/inputs/:fileId` | Download an input file of a run this computer claimed and that has not ended. |
 | `POST /api/runner/runs/:id/artifacts` (multipart: `leaseToken`, `path`, `file`) → `{ fileId }` | Upload a result file. Same run, path and content returns the same id. |
 
-`run` is `{ id, leaseToken, sessionId, agent: 'claude' | 'codex', model, prompt, resumeSessionId?, folder, inputs: [{ fileId, path }] }`.
+`run` is `{ id, leaseToken, sessionId, agent: 'claude' | 'codex', model, prompt, resumeSessionId?, folder, inputs: [{ fileId, path }] }`. The runner hands `prompt` to the agent unchanged and writes each input at `path` inside `folder`.
+
+What the runner may rely on: an event batch with `events: []` renews the lease, and the runner sends one every 20 seconds; `question` ends the run as `waiting_input` with no `done` after it; result file ids come in `done.files`; `failed.reason` may be `runner_restarted`, `folder_busy`, `agent_missing` or `sandbox`; stop wins over upload; any 4xx other than 401 and 409 on an event post means the run is gone for this runner.
 
 The agent asks the user a question by ending its turn with a line that starts `LEGAN_QUESTION:`. The runner turns that into a `question` event and ends the run as `waiting_input`. The answer starts a new run that resumes the same agent session.
 
@@ -328,5 +357,5 @@ The agent asks the user a question by ending its turn with a line that starts `L
 
 ## Still needed from a person
 
-- A Railway project and token, a Resend key and sending domain, and a Telegram bot token.
+- A Resend key and sending domain, and a Telegram bot token. The Railway project exists. [LEGAN-DEPLOY.md](LEGAN-DEPLOY.md) lists each variable and where its value comes from.
 - `EDGE_SECRET`, set both on the backend and on the `legan-web` Worker.

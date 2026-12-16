@@ -1,5 +1,6 @@
+import { handleEmail } from './email.js'
+
 const CANONICAL_HOST = 'legan.app'
-const PRODUCT_PAGE = '/soon'
 
 export default {
   async fetch(request, env) {
@@ -12,8 +13,9 @@ export default {
 
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return proxy(request, env, url)
 
-    if (isProductRoute(url.pathname)) {
-      const page = await env.ASSETS.fetch(new URL(PRODUCT_PAGE, url))
+    const product = productPage(url.pathname)
+    if (product) {
+      const page = await env.ASSETS.fetch(new URL(product, url))
       const headers = new Headers(page.headers)
       headers.set('cache-control', 'no-store')
       return new Response(page.body, { status: page.status, headers })
@@ -21,10 +23,16 @@ export default {
 
     return env.ASSETS.fetch(request)
   },
+
+  async email(message, env) {
+    await handleEmail(message, env)
+  },
 }
 
-export function isProductRoute(path) {
-  return path === '/login' || path === '/login/' || path === '/app' || path.startsWith('/app/')
+export function productPage(path) {
+  if (path === '/login' || path === '/login/') return '/login'
+  if (path === '/app' || path.startsWith('/app/')) return '/app'
+  return null
 }
 
 async function proxy(request, env, url) {

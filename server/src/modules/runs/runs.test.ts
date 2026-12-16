@@ -1,0 +1,438 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { after, test } from 'node:test'
+import { newId, type AccountId, type OutboxMessage, type MachineId, type Module, type RunId } from '../../platform/index.ts'
+import { testApp } from '../../platform/testing/index.ts'
+import { files, type FilesHandle } from '../files/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { runs, SETTLED_TOPICS, type RunsHandle, type RunView } from './index.ts'
+
+const closers: Array<() => Promise<void>> = []
+after(() => Promise.all(closers.map(close => close())))
+
+const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }
+
+async function setup() {
+  const settled: OutboxMessage[] = []
+  let handles: { machines: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; files: FilesHandle } | undefined
+  const probe: Module = {
+    name: 'probe',
+    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    start(platform, use) {
+      handles = { machines: use(machines), records: use(workspace), runs: use(runs), files: use(files) }
+      for (const topic of SETTLED_TOPICS) platform.outbox.on(topic, async message => void settled.push(message))
+      return {}
+    },
+  }
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, probe])
+  closers.push(() => platform.close())
+  if (!handles) throw new Error('runs did not start')
+  const h = handles
+  setPollHold(platform, 0)
+  const request = (method: string, path: string, init: { token?: string; body?: unknown; headers?: Record<string, string> } = {}) =>
+    app.request(path, {
+      method,
+      headers: {
+        ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(init.token ? { authorization: `Bearer ${init.token}` } : {}),
+        ...init.headers,
+      },
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+    })
+  const pair = async (accountId: AccountId, name = 'Quan laptop') => {
+    const { code } = await h.machines.createPairingCode(accountId)
+    const res = await request('POST', '/api/runner/pair', { body: { code, name, os: 'Ubuntu 24.04' } })
+    assert.equal(res.status, 200)
+    return (await res.json()) as { token: string; machineId: MachineId }
+  }
+  const poll = async (token: string, running: string[] = [], agents: unknown[] = [CLAUDE]): Promise<RunnerCommand[]> => {
+    const res = await request('POST', '/api/runner/poll', { token, body: { agents, running } })
+    assert.equal(res.status, 200)
+    return ((await res.json()) as { commands: RunnerCommand[] }).commands
+  }
+  const claim = async (token: string, running: string[] = []): Promise<RunSpec[]> =>
+    (await poll(token, running)).flatMap(c => (c.type === 'run' ? [c.run] : []))
+  const report = (token: string, runId: string, leaseToken: string, events: unknown[]) =>
+    request('POST', `/api/runner/runs/${runId}/events`, { token, body: { leaseToken, events } })
+  const record = async (accountId: AccountId, collection: string, id: string) =>
+    (await h.records.snapshot(accountId)).records.find(r => r.collection === collection && r.id === id)?.data ?? null
+  const changes = async (accountId: AccountId) => {
+    const page = await h.records.changesSince(accountId, 0)
+    return page.resync ? [] : page.changes
+  }
+  const outbox = async () => {
+    await platform.outbox.drain()
+    return settled
+  }
+  const start = (accountId: AccountId, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}) =>
+    h.runs.start(accountId, { sessionId: `ses-${Math.random().toString(36).slice(2, 10)}`, agent: 'claude', message: 'Tóm tắt hợp đồng', ...extra })
+  return { app, platform, ...h, request, pair, poll, claim, report, record, changes, outbox, start }
+}
+
+type Setup = Awaited<ReturnType<typeof setup>>
+
+const newAccount = (): AccountId => newId('acct')
+
+const errorCode = async (res: Response) => ((await res.json()) as { error: { code: string } }).error.code
+
+async function claimedRun(s: Setup) {
+  const accountId = newAccount()
+  const { token, machineId } = await s.pair(accountId)
+  const run = await s.start(accountId)
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  return { accountId, token, machineId, run, spec }
+}
+
+test('a start is saved as queued before any computer sees it, says why it waits, and a repeated request returns the first run', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const first = await s.start(accountId, { requestId: 'req-1', sessionId: 'ses-a' })
+  assert.equal(first.state, 'queued')
+  assert.match(first.queuedReason ?? '', /No computer is connected yet/)
+  const again = await s.start(accountId, { requestId: 'req-1', sessionId: 'ses-a' })
+  assert.equal(again.id, first.id)
+  const { rows } = await s.platform.db.query('select id from runs_runs')
+  assert.equal(rows.length, 1)
+  const shown = await s.record(accountId, 'agentRuns', first.id)
+  assert.equal(shown?.['state'], 'queued')
+  assert.equal(shown?.['session'], 'ses-a')
+  const session = await s.record(accountId, 'agentSessions', 'ses-a')
+  assert.deepEqual(((session?.['runs'] ?? []) as RunView[]).map(r => [r.id, r.state]), [[first.id, 'queued']])
+  assert.deepEqual(((session?.['activities'] ?? []) as Array<{ type: string; body: string }>).map(a => [a.type, a.body]), [['prompt', 'Tóm tắt hợp đồng']])
+
+  await s.pair(accountId)
+  await s.runs.sweep()
+  assert.match((await s.runs.get(accountId, first.id))?.queuedReason ?? '', /None of your computers is online/)
+
+  const busy = s.start(accountId, { requestId: 'req-2', sessionId: 'ses-a' })
+  await assert.rejects(busy, { code: 'session_busy' })
+})
+
+test('the browser routes start, read and stop a run, and another account gets 404', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const other = await testSignIn(s.app, s.platform)
+  const upload = await s.files.put(browser.accountId, { name: 'hợp đồng.docx', body: new TextEncoder().encode('x'), source: 'upload' })
+  const foreign = await s.files.put(other.accountId, { name: 'secret.txt', body: new TextEncoder().encode('y'), source: 'upload' })
+  const begin = (fileId: string) =>
+    s.app.request('/api/runs', {
+      method: 'POST',
+      headers: browser.headers,
+      body: JSON.stringify({ requestId: `r-${fileId}`, sessionId: 'ses-http', agent: 'claude', message: 'Viết báo cáo', files: [{ fileId }] }),
+    })
+  assert.equal(await errorCode(await begin(foreign.id)), 'file_not_found')
+  const started = await begin(upload.id)
+  assert.equal(started.status, 200)
+  const { run } = (await started.json()) as { run: RunView }
+  assert.deepEqual(run.inputs.map(i => i.path), ['inputs/hợp đồng.docx'])
+  for (const path of [`/api/runs/${run.id}`, `/api/runs/${run.id}/events`]) {
+    assert.equal((await s.app.request(path, { headers: other.headers })).status, 404)
+    assert.equal((await s.app.request(path, { headers: browser.headers })).status, 200)
+  }
+  for (const action of ['stop', 'answer', 'rerun']) {
+    const res = await s.app.request(`/api/runs/${run.id}/${action}`, { method: 'POST', headers: other.headers, body: JSON.stringify({ requestId: 'x', text: 'y' }) })
+    assert.equal(res.status, 404, action)
+  }
+  const stopped = await s.app.request(`/api/runs/${run.id}/stop`, { method: 'POST', headers: browser.headers, body: '{}' })
+  assert.equal(((await stopped.json()) as { run: RunView }).run.state, 'stopped')
+  assert.equal((await s.app.request('/api/runs/run_nope', { headers: browser.headers })).status, 404)
+})
+
+test('many polls at once claim each queued run exactly once', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const computers = await Promise.all(Array.from({ length: 6 }, (_, i) => s.pair(accountId, `PC ${i}`)))
+  const queued = await Promise.all(Array.from({ length: 12 }, (_, i) => s.start(accountId, { sessionId: `ses-${i}` })))
+  const claimed: RunSpec[] = []
+  for (let round = 0; round < 4 && claimed.length < queued.length; round++) {
+    const results = await Promise.all(computers.flatMap(c => [s.claim(c.token), s.claim(c.token)]))
+    claimed.push(...results.flat())
+  }
+  assert.deepEqual(claimed.map(r => r.id).toSorted(), queued.map(r => r.id).toSorted())
+  assert.equal(new Set(claimed.map(r => r.leaseToken)).size, queued.length)
+})
+
+test('only the account’s own computers claim, and a named computer gets the run', async () => {
+  const s = await setup()
+  const mine = newAccount()
+  const theirs = newAccount()
+  const a = await s.pair(mine, 'A')
+  const b = await s.pair(mine, 'B')
+  const stranger = await s.pair(theirs)
+  const run = await s.start(mine, { machineId: b.machineId })
+  assert.deepEqual(await s.claim(stranger.token), [])
+  assert.deepEqual(await s.claim(a.token), [])
+  assert.equal((await s.poll(b.token, [], [{ ...CLAUDE, problem: 'sandbox' }])).length, 0)
+  const [spec] = await s.claim(b.token)
+  assert.equal(spec?.id, run.id)
+  assert.equal(spec?.agent, 'claude')
+  assert.match(spec?.folder ?? '', /^ses-[a-z0-9-]+-[0-9a-f]{8}$/)
+  const other = await s.report(stranger.token, run.id, spec?.leaseToken ?? '', [])
+  assert.equal(other.status, 404)
+})
+
+test('a held poll wakes when a run is queued, through pg_notify', async () => {
+  const s = await setup()
+  setPollHold(s.platform, 10_000)
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const began = Date.now()
+  const held = s.claim(token)
+  await new Promise(resolve => setTimeout(resolve, 300))
+  const run = await s.start(accountId)
+  const [spec] = await held
+  assert.equal(spec?.id, run.id)
+  assert.ok(Date.now() - began < 5000)
+})
+
+test('events are ordered and idempotent: a resent batch changes nothing and a gap is refused', async () => {
+  const s = await setup()
+  const { accountId, token, spec } = await claimedRun(s)
+  const batch = [
+    { seq: 1, type: 'started', sessionId: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'claude-haiku-5-5' },
+    { seq: 2, type: 'text', text: 'Đang đọc hợp đồng.' },
+  ]
+  assert.equal((await s.report(token, spec.id, spec.leaseToken, batch)).status, 200)
+  const before = (await s.changes(accountId)).length
+  assert.equal((await s.report(token, spec.id, spec.leaseToken, batch)).status, 200)
+  assert.equal((await s.changes(accountId)).length, before)
+  const gap = await s.report(token, spec.id, spec.leaseToken, [{ seq: 4, type: 'text', text: 'x' }])
+  assert.equal(gap.status, 422)
+  assert.equal(await errorCode(gap), 'events_gap')
+  const page = await s.runs.events(accountId, spec.id, 0)
+  assert.deepEqual(page?.events.map(e => [e.seq, e.type]), [[1, 'started'], [2, 'text']])
+  assert.equal((await s.runs.events(accountId, spec.id, 1))?.events.length, 1)
+  const view = await s.runs.get(accountId, spec.id)
+  assert.equal(view?.agentSessionId, 'b5a0c2d4-0000-4000-8000-000000000001')
+  assert.equal(view?.model, 'claude-haiku-5-5')
+})
+
+test('the run record’s event counter moves at most once a second, and the sweep catches it up', async () => {
+  const s = await setup()
+  const { accountId, token, spec } = await claimedRun(s)
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: 'b5a0c2d4-0000-4000-8000-000000000001' }])
+  assert.equal((await s.record(accountId, 'agentRuns', spec.id))?.['events'], 1)
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 2, type: 'text', text: 'a' }])
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 3, type: 'text', text: 'b' }])
+  assert.equal((await s.record(accountId, 'agentRuns', spec.id))?.['events'], 1)
+  s.platform.clock.advance(1000)
+  await s.runs.sweep()
+  assert.equal((await s.record(accountId, 'agentRuns', spec.id))?.['events'], 3)
+})
+
+test('a lease expires to lost, comes back on a report from the same lease, and an old lease gets lease_lost', async () => {
+  const s = await setup()
+  const { accountId, token, spec } = await claimedRun(s)
+  s.platform.clock.advance(59_000)
+  assert.equal((await s.report(token, spec.id, spec.leaseToken, [])).status, 200)
+  s.platform.clock.advance(59_000)
+  await s.runs.sweep()
+  assert.equal((await s.runs.get(accountId, spec.id))?.state, 'running')
+  s.platform.clock.advance(2000)
+  await s.runs.sweep()
+  const lost = await s.runs.get(accountId, spec.id)
+  assert.equal(lost?.state, 'lost')
+  assert.equal(lost?.lostWhile, 'running')
+  assert.equal((await s.record(accountId, 'agentRuns', spec.id))?.['state'], 'lost')
+  assert.deepEqual(await s.claim(token), [])
+
+  const wrong = await s.report(token, spec.id, 'lease_not-the-one', [])
+  assert.equal(wrong.status, 409)
+  assert.equal(await errorCode(wrong), 'lease_lost')
+  assert.equal((await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'text', text: 'still here' }])).status, 200)
+  assert.equal((await s.runs.get(accountId, spec.id))?.state, 'running')
+})
+
+test('a lost run is never rerun by the server, and once the person runs it again its late report is refused', async () => {
+  const s = await setup()
+  const { accountId, token, spec } = await claimedRun(s)
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  assert.deepEqual(await s.claim(token), [])
+  const again = await s.runs.rerun(accountId, spec.id, { requestId: 'again-1' })
+  assert.notEqual(again.id, spec.id)
+  assert.equal(again.state, 'queued')
+  const late = await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'old result' }])
+  assert.equal(late.status, 409)
+  assert.equal((await s.runs.get(accountId, again.id))?.text, null)
+  assert.equal((await s.runs.get(accountId, spec.id))?.state, 'lost')
+})
+
+test('stop: a queued run stops at once, a running one waits for the runner to confirm', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const queued = await s.start(accountId)
+  assert.equal((await s.runs.stop(accountId, queued.id))?.state, 'stopped')
+  const session = await s.record(accountId, 'agentSessions', queued.sessionId)
+  assert.deepEqual(((session?.['activities'] ?? []) as Array<{ type: string; signal?: string }>).map(a => [a.type, a.signal ?? null]), [['prompt', null], ['response', 'stop']])
+
+  const { token } = await s.pair(accountId)
+  const run = await s.start(accountId)
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  assert.equal((await s.runs.stop(accountId, run.id))?.state, 'stopping')
+  assert.equal((await s.record(accountId, 'agentRuns', run.id))?.['state'], 'stopping')
+  assert.deepEqual(await s.poll(token, [run.id]), [{ type: 'stop', runId: run.id }])
+  const post = await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'text', text: 'x' }])
+  assert.deepEqual(await post.json(), { stop: true })
+  assert.equal((await s.runs.get(accountId, run.id))?.state, 'stopping')
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 2, type: 'stopped' }])
+  assert.equal((await s.runs.get(accountId, run.id))?.state, 'stopped')
+})
+
+test('a lease that expires while stopping is named as lost while stopping, and a return finishes the stop', async () => {
+  const s = await setup()
+  const { accountId, token, spec } = await claimedRun(s)
+  await s.runs.stop(accountId, spec.id)
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  const lost = await s.runs.get(accountId, spec.id)
+  assert.deepEqual([lost?.state, lost?.lostWhile, lost?.stopRequested], ['lost', 'stopping', true])
+  const back = await s.report(token, spec.id, spec.leaseToken, [])
+  assert.deepEqual(await back.json(), { stop: true })
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'stopped' }])
+  assert.equal((await s.runs.get(accountId, spec.id))?.state, 'stopped')
+})
+
+test('a question ends the run as waiting_input, and the answer is a new run that resumes the agent’s session', async () => {
+  const s = await setup()
+  const { accountId, token, spec } = await claimedRun(s)
+  await s.report(token, spec.id, spec.leaseToken, [
+    { seq: 1, type: 'started', sessionId: 'b5a0c2d4-0000-4000-8000-000000000001' },
+    { seq: 2, type: 'question', text: 'Năm nào?' },
+  ])
+  const asked = await s.runs.get(accountId, spec.id)
+  assert.deepEqual([asked?.state, asked?.question], ['waiting_input', 'Năm nào?'])
+  const session = await s.record(accountId, 'agentSessions', asked?.sessionId ?? '')
+  assert.equal(((session?.['activities'] ?? []) as Array<{ type: string }>).at(-1)?.type, 'elicitation')
+  assert.equal(session?.['sessionId'], 'b5a0c2d4-0000-4000-8000-000000000001')
+
+  const answer = await s.runs.answer(accountId, spec.id, { text: '2025', requestId: 'ans-1' })
+  assert.notEqual(answer.id, spec.id)
+  assert.equal((await s.runs.answer(accountId, spec.id, { text: '2025', requestId: 'ans-1' })).id, answer.id)
+  const [next] = await s.claim(token)
+  assert.equal(next?.id, answer.id)
+  assert.equal(next?.resumeSessionId, 'b5a0c2d4-0000-4000-8000-000000000001')
+  assert.match(next?.prompt ?? '', /\n---\n\n2025$/)
+  const late = await s.report(token, spec.id, spec.leaseToken, [{ seq: 3, type: 'done', text: 'late' }])
+  assert.equal(late.status, 409)
+  await assert.rejects(s.runs.answer(accountId, spec.id, { text: 'again', requestId: 'ans-2' }), { code: 'run_superseded' })
+})
+
+test('done settles once: the work item gets the result, the session is updated, and each consumer gets one outbox message', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const run = await s.start(accountId, { issueId: 'MKT-1', sessionId: 'ses-done' })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  const finish = [
+    { seq: 1, type: 'started', sessionId: 'b5a0c2d4-0000-4000-8000-000000000001' },
+    { seq: 2, type: 'step', id: 't1', tool: 'Read', label: 'Read inputs/brief.md', detail: '' },
+    { seq: 3, type: 'stepDone', id: 't1', ok: true },
+    { seq: 4, type: 'plan', items: [{ text: 'Đọc', state: 'completed' }] },
+    { seq: 5, type: 'text', text: 'Xong rồi.' },
+    { seq: 6, type: 'done', text: 'Xong rồi.', files: [], costUsd: 0.01, durationMs: 900 },
+  ]
+  assert.deepEqual(await (await s.report(token, run.id, spec.leaseToken, finish)).json(), {})
+  const changed = (await s.changes(accountId)).length
+  assert.equal((await s.report(token, run.id, spec.leaseToken, finish)).status, 200)
+  assert.equal((await s.changes(accountId)).length, changed)
+
+  const view = await s.runs.get(accountId, run.id)
+  assert.deepEqual([view?.state, view?.text, view?.files, view?.costUsd], ['done', 'Xong rồi.', [], 0.01])
+  const comment = await s.record(accountId, 'activity', `act-${run.id}`)
+  assert.deepEqual([comment?.['issue'], comment?.['kind'], comment?.['who'], comment?.['text'], comment?.['session']], ['MKT-1', 'comment', 'legan', 'Xong rồi.', 'ses-done'])
+  const session = await s.record(accountId, 'agentSessions', 'ses-done')
+  assert.deepEqual(((session?.['activities'] ?? []) as Array<{ type: string; action?: { state: string } }>).map(a => [a.type, a.action?.state ?? null]), [
+    ['prompt', null],
+    ['action', 'done'],
+    ['response', null],
+  ])
+  assert.deepEqual(session?.['plan'], [{ text: 'Đọc', state: 'completed' }])
+  assert.deepEqual(((session?.['runs'] ?? []) as Array<{ state: string }>).map(r => r.state), ['done'])
+  const rows = await s.outbox()
+  assert.deepEqual(rows.map(r => [r.topic, r.key]), SETTLED_TOPICS.map(topic => [topic, run.id]))
+  assert.deepEqual(rows[0]?.payload, { runId: run.id, accountId, sessionId: 'ses-done', state: 'done', issueId: 'MKT-1', documentId: null })
+  const unknown = await s.start(accountId, { sessionId: 'ses-files' })
+  const [other] = await s.claim(token)
+  const refused = await s.report(token, unknown.id, other?.leaseToken ?? '', [{ seq: 1, type: 'done', text: 'x', files: [newId('file')] }])
+  assert.equal(await errorCode(refused), 'unknown_file')
+})
+
+test('a browser cannot write a run record or the server-owned parts of a session', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const run = await s.start(accountId, { sessionId: 'ses-own' })
+  const [toRun, toSession] = await s.records.mutate(accountId, 'browser', [
+    { mutationId: 'b-1', collection: 'agentRuns', id: run.id, op: 'patch', data: { state: 'done' } },
+    { mutationId: 'b-2', collection: 'agentSessions', id: 'ses-own', op: 'patch', data: { runs: [] } },
+  ])
+  assert.equal(toRun?.status, 'refused')
+  assert.equal(toSession?.status, 'refused')
+  const title = await s.records.mutate(accountId, 'browser', [{ mutationId: 'b-3', collection: 'agentSessions', id: 'ses-own', op: 'patch', data: { title: 'Hợp đồng' } }])
+  assert.equal(title[0]?.status, 'applied')
+})
+
+test('every log line about a run names the run, the account and the computer, and no lease token or prompt', async () => {
+  const s = await setup()
+  const { accountId, token, machineId, spec } = await claimedRun(s)
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'ok', files: [] }])
+  const lines = s.platform.logs.filter(l => typeof l['event'] === 'string' && (l['event'] as string).startsWith('runs.'))
+  assert.ok(lines.length >= 3)
+  for (const line of lines) {
+    assert.equal(line['runId'], spec.id)
+    assert.equal(line['accountId'], accountId)
+    if (line['event'] !== 'runs.queued') assert.equal(line['machineId'], machineId)
+  }
+  const all = JSON.stringify(s.platform.logs)
+  assert.ok(!all.includes(spec.leaseToken))
+  assert.ok(!all.includes('Tóm tắt hợp đồng'))
+  const id: RunId = spec.id
+  assert.ok(id)
+})
+
+test('the runner downloads only its run’s inputs, and a result file uploads once and reaches the account', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const accountId = browser.accountId
+  const { token } = await s.pair(accountId)
+  const brief = await s.files.put(accountId, { name: 'brief.md', body: new TextEncoder().encode('thuê văn phòng'), source: 'upload' })
+  const elsewhere = await s.files.put(accountId, { name: 'other.md', body: new TextEncoder().encode('khác'), source: 'upload' })
+  const run = await s.start(accountId, { issueId: 'MKT-7', inputs: [{ fileId: brief.id, path: 'inputs/brief.md' }] })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  assert.deepEqual(spec.inputs, [{ fileId: brief.id, path: 'inputs/brief.md' }])
+  const got = await s.request('GET', `/api/runner/runs/${run.id}/inputs/${brief.id}`, { token })
+  assert.equal(got.status, 200)
+  assert.equal(await got.text(), 'thuê văn phòng')
+  assert.equal((await s.request('GET', `/api/runner/runs/${run.id}/inputs/${elsewhere.id}`, { token })).status, 404)
+
+  const send = (path: string, text: string, lease = spec.leaseToken) => {
+    const form = new FormData()
+    form.set('leaseToken', lease)
+    form.set('path', path)
+    form.set('file', new Blob([text]), path.split('/').at(-1) ?? path)
+    return s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
+  }
+  const first = (await (await send('summary.md', 'Tóm tắt')).json()) as { fileId: string }
+  const again = (await (await send('summary.md', 'Tóm tắt')).json()) as { fileId: string }
+  assert.equal(again.fileId, first.fileId)
+  assert.equal((await send('../escape.md', 'x')).status, 400)
+  assert.equal((await send('summary.md', 'x', 'lease_wrong')).status, 409)
+  await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'Đã tóm tắt.', files: [first.fileId] }])
+  const done = await s.runs.get(accountId, run.id)
+  assert.deepEqual(done?.files, [{ fileId: first.fileId, path: 'summary.md' }])
+  const comment = await s.record(accountId, 'activity', `act-${run.id}`)
+  assert.deepEqual(comment?.['attach'], [{ fileId: first.fileId, path: 'summary.md', name: 'summary.md' }])
+  const download = await s.app.request(`/api/files/${first.fileId}`, { headers: browser.headers })
+  assert.equal(download.status, 200)
+  assert.equal(await download.text(), 'Tóm tắt')
+  assert.equal((await s.request('GET', `/api/runner/runs/${run.id}/inputs/${brief.id}`, { token })).status, 404)
+})

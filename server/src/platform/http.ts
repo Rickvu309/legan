@@ -1,12 +1,9 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { ZodError } from 'zod'
 import type { Secret } from './config.ts'
 import { newId } from './ids.ts'
 import { startModules, type Env, type Module, type Platform } from './module.ts'
-
-const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }
 
 export type ErrorBody = { error: { code: string; message: string } }
 
@@ -73,7 +70,7 @@ export function createApp(modules: readonly Module[], platform: Platform): Hono<
   const api = new Hono<Env>()
   api.get('/health', async c => {
     const ok = await platform.db.ping()
-    return c.json({ ok, version, db: ok ? 'ok' : 'unreachable' }, ok ? 200 : 503)
+    return c.json({ ok, version: platform.config.version, db: ok ? 'ok' : 'unreachable' }, ok ? 200 : 503)
   })
   for (const handle of handles) handle.routes?.(api)
   app.route('/api', api)

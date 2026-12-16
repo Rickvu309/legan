@@ -200,12 +200,28 @@ jobs:
           node-version-file: .node-version
       - if: hashFiles('site/package-lock.json') != ''
         run: npm ci --prefix site
+      - run: npx --yes "playwright@$PLAYWRIGHT" install --only-shell chromium
       - run: node ci/run.mjs site
+
+  image:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'image')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: .railway/package-lock.json
+      - run: npm ci --prefix .railway
+      - run: node ci/run.mjs image
 
   # The only required check. Green when every lane the change map selected passed, red otherwise.
   ci:
     if: always()
-    needs: [changes, static, ui, storybook, stories, a11y, parity, cli, server, site]
+    needs: [changes, static, ui, storybook, stories, a11y, parity, cli, server, site, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

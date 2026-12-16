@@ -2,6 +2,10 @@ layer: server-runs
 dependencies:
   - server/src/platform#runtime
   - server/src/platform#testing
+  - server/src/modules/identity
+  - server/src/modules/workspace
+  - server/src/modules/files
+  - server/src/modules/machines
 public: [index.ts]
 enforce_public_types: true
-owns_tables: []
+owns_tables: [runs_runs, runs_events, runs_artifacts, runs_sessions]

@@ -1,0 +1,438 @@
+import { fromMarkdown } from 'mdast-util-from-markdown'
+import { gfmStrikethroughFromMarkdown } from 'mdast-util-gfm-strikethrough'
+import { gfmTableFromMarkdown } from 'mdast-util-gfm-table'
+import { gfmTaskListItemFromMarkdown } from 'mdast-util-gfm-task-list-item'
+import { gfmStrikethrough } from 'micromark-extension-gfm-strikethrough'
+import { gfmTable } from 'micromark-extension-gfm-table'
+import { gfmTaskListItem } from 'micromark-extension-gfm-task-list-item'
+import { blockRuns, hrefOfAttrs, inlineFields, markOfTag, MARK_ORDER, nfc, pushRun, safeHref, textOf, withoutControls, type Mark, type Run } from './inline.ts'
+import { LIMITS, problem, problemsOf, type Block, type DocumentBody, type Result } from './model.ts'
+import { DocumentBodySchema } from './schemas.ts'
+
+type Root = ReturnType<typeof fromMarkdown>
+type RootContent = Root['children'][number]
+type Nodes = Root | RootContent
+type Paragraph = Extract<RootContent, { type: 'paragraph' }>
+type PhrasingContent = Paragraph['children'][number]
+type Table = Extract<RootContent, { type: 'table' }>
+type Definition = Extract<RootContent, { type: 'definition' }>
+type BlockContent = RootContent
+
+type Draft = Block extends infer B ? (B extends Block ? Omit<B, 'id' | 'by'> : never) : never
+
+export type MarkdownToBlocksOptions = {
+  previous?: DocumentBody
+  newBlockId?: () => string
+  by?: string
+}
+
+function parseTree(markdown: string): Root {
+  return fromMarkdown(markdown, {
+    extensions: [gfmTable(), gfmStrikethrough(), gfmTaskListItem()],
+    mdastExtensions: [gfmTableFromMarkdown(), gfmStrikethroughFromMarkdown(), gfmTaskListItemFromMarkdown()],
+  })
+}
+
+const CONTAINER = /^[ \t]*(?:>|[-+*][ \t]|\d{1,9}[.)][ \t])/
+
+function guard(markdown: string): string | null {
+  if (Buffer.byteLength(markdown, 'utf8') > LIMITS.markdownBytes) return `is larger than ${LIMITS.markdownBytes / 1_000_000} MB`
+  const lines = markdown.split('\n')
+  let fence: string | null = null
+  let block = { depth: 0, brackets: 0, delimiters: 0 }
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n] as string
+    const where = `line ${n + 1}`
+    const indent = /^[ \t]*/.exec(line)?.[0].replace(/\t/g, '    ').length ?? 0
+    if (indent > LIMITS.markdownIndent) return `${where} is indented more than ${LIMITS.markdownIndent} spaces`
+    let rest = line
+    let depth = 0
+    for (let m = CONTAINER.exec(rest); m; m = CONTAINER.exec(rest)) {
+      if (++depth > LIMITS.markdownQuoteDepth) return `${where} nests quotes or lists more than ${LIMITS.markdownQuoteDepth} levels deep`
+      rest = rest.slice(m[0].length)
+    }
+    const marker = /^[ \t]*(`{3,}|~{3,})/.exec(rest)?.[1]
+    if (fence) {
+      if (marker && marker[0] === fence[0] && marker.length >= fence.length && !rest.trim().slice(marker.length).trim()) fence = null
+      continue
+    }
+    if (marker) { fence = marker; continue }
+    if (!line.trim()) { block = { depth: 0, brackets: 0, delimiters: 0 }; continue }
+    const count = /^\s*\|/.test(rest) ? { depth: 0, brackets: 0, delimiters: 0 } : block
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i]
+      if (c === '\\') i++
+      else if (c === '[') {
+        if (++count.depth > LIMITS.markdownBracketDepth) return `${where} opens more than ${LIMITS.markdownBracketDepth} square brackets without closing them`
+        if (++count.brackets > LIMITS.markdownBracketsPerParagraph) return `${where} takes a paragraph past ${LIMITS.markdownBracketsPerParagraph} square brackets`
+      }
+      else if (c === ']' && count.depth > 0) count.depth--
+      else if ((c === '*' || c === '_' || c === '~') && ++count.delimiters > LIMITS.markdownDelimitersPerParagraph) {
+        return `${where} takes a paragraph past ${LIMITS.markdownDelimitersPerParagraph} unescaped * _ ~ characters`
+      }
+    }
+  }
+  return null
+}
+
+type Walk = { src: string; defs: Map<string, string>; out: Draft[] }
+type HtmlFrame = { tag: string; mark: Mark | null; href?: string }
+
+function phrasing(nodes: PhrasingContent[], walk: Walk, plain = false): Run[] {
+  const runs: Run[] = []
+  const html: HtmlFrame[] = []
+  const visit = (node: PhrasingContent, marks: Omit<Run, 'text'>) => {
+    const withHtml = (): Omit<Run, 'text'> => {
+      const m = { ...marks }
+      for (const f of html) {
+        if (f.mark === 'href') { if (f.href) m.href = f.href }
+        else if (f.mark) m[f.mark] = 1
+      }
+      return plain ? {} : m
+    }
+    switch (node.type) {
+      case 'text': pushRun(runs, node.value.replace(/[ \t]*\n[ \t]*/g, ' '), withHtml()); return
+      case 'break': pushRun(runs, '\n', withHtml()); return
+      case 'inlineCode': pushRun(runs, node.value, { ...withHtml(), code: 1 }); return
+      case 'emphasis': for (const c of node.children) visit(c, { ...marks, i: 1 }); return
+      case 'strong': for (const c of node.children) visit(c, { ...marks, b: 1 }); return
+      case 'delete': for (const c of node.children) visit(c, { ...marks, s: 1 }); return
+      case 'link': {
+        const href = safeHref(node.url)
+        for (const c of node.children) visit(c, href ? { ...marks, href } : marks)
+        return
+      }
+      case 'linkReference': {
+        const href = safeHref(walk.defs.get(node.identifier.toLowerCase()))
+        for (const c of node.children) visit(c, href ? { ...marks, href } : marks)
+        return
+      }
+      case 'image': case 'imageReference': pushRun(runs, node.alt ?? '', withHtml()); return
+      case 'html': {
+        const m = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)>$/.exec(node.value.trim())
+        if (!m) return
+        const [, close, rawTag, attrs] = m
+        const tag = (rawTag as string).toLowerCase()
+        if (tag === 'br') { if (!close) pushRun(runs, '\n', withHtml()); return }
+        if (close) {
+          const at = html.findLastIndex(f => f.tag === tag)
+          if (at >= 0) html.length = at
+          return
+        }
+        if (/\/\s*$/.test(attrs ?? '')) return
+        const mark = markOfTag(tag)
+        if (!mark) return
+        const href = mark === 'href' ? hrefOfAttrs(attrs ?? '') : null
+        html.push(href ? { tag, mark, href } : { tag, mark: mark === 'href' ? null : mark })
+        return
+      }
+      default: return
+    }
+  }
+  for (const n of nodes) visit(n, {})
+  return runs
+}
+
+const CALLOUT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i
+
+function startsUnescaped(node: Nodes, walk: Walk, char: string): boolean {
+  const at = node.position?.start.offset
+  return at !== undefined && walk.src[at] === char
+}
+
+function legan(node: Paragraph): Draft | null {
+  const [only, ...rest] = node.children
+  if (!only || rest.length || only.type !== 'link') return null
+  const m = /^legan:(issue|doc)\/(.+)$/.exec(only.url)
+  if (!m) return null
+  try {
+    return { type: m[1] as 'issue' | 'doc', ref: decodeURIComponent(m[2] as string) }
+  } catch {
+    return null
+  }
+}
+
+function tableRows(node: Table, walk: Walk): string[][] {
+  const rows = node.children.map(row => row.children.map(cell => textOf(phrasing(cell.children, walk, true))))
+  const width = Math.max(1, rows[0]?.length ?? 1)
+  return rows.map(r => [...r.slice(0, width), ...Array<string>(Math.max(0, width - r.length)).fill('')])
+}
+
+type As = { type: 'quote' | 'callout' } | null
+
+function flow(node: RootContent | BlockContent, walk: Walk, as: As) {
+  const push = (d: Draft) => walk.out.push(d)
+  switch (node.type) {
+    case 'heading': {
+      const runs = phrasing(node.children, walk)
+      push({ type: 'h', ...(node.depth === 1 ? { level: 1 as const } : node.depth > 2 ? { level: 3 as const } : {}), ...inlineFields(runs) })
+      return
+    }
+    case 'paragraph': {
+      const link = as ? null : legan(node)
+      if (link) { push(link); return }
+      push({ type: as?.type ?? 'p', ...inlineFields(phrasing(node.children, walk)) })
+      return
+    }
+    case 'html': {
+      if (/^<br\s*\/?>$/i.test(node.value.trim())) { push({ type: as?.type ?? 'p', text: '' }); return }
+      const runs = phrasing([{ type: 'text', value: node.value.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() }], walk)
+      if (textOf(runs)) push({ type: as?.type ?? 'p', ...inlineFields(runs) })
+      return
+    }
+    case 'code': push({ type: 'code', text: node.value }); return
+    case 'table': push({ type: 'table', rows: tableRows(node, walk) }); return
+    case 'blockquote': {
+      if (!node.children.length) { push({ type: as?.type ?? 'quote', text: '' }); return }
+      let kind: As = as ?? { type: 'quote' }
+      node.children.forEach((child, i) => {
+        if (i === 0 && child.type === 'paragraph' && startsUnescaped(child, walk, '[')) {
+          const first = child.children[0]
+          if (first?.type === 'text' && CALLOUT.test(first.value)) {
+            kind = { type: 'callout' }
+            const value = first.value.replace(CALLOUT, '')
+            const children: PhrasingContent[] = [...(value ? [{ ...first, value }] : []), ...child.children.slice(1)]
+            const lead = children[0]
+            if (lead?.type === 'break') children.shift()
+            push({ type: 'callout', ...inlineFields(phrasing(children, walk)) })
+            return
+          }
+        }
+        flow(child, walk, kind)
+      })
+      return
+    }
+    case 'list': {
+      node.children.forEach(item => {
+        const [first, ...rest] = item.children
+        let checked = item.checked
+        let lead: Run[] = []
+        let tail = rest
+        if (first?.type === 'paragraph') {
+          const only = first.children.length === 1 ? first.children[0] : undefined
+          if ((checked === null || checked === undefined) && only?.type === 'text' && /^\[( |x|X)\]$/.test(only.value) && startsUnescaped(first, walk, '[')) checked = only.value !== '[ ]'
+          else lead = phrasing(first.children, walk)
+        } else if (first) tail = item.children
+        const extra: (BlockContent | RootContent)[] = []
+        for (const child of tail) {
+          if (child.type === 'paragraph' && !extra.length) {
+            const more = phrasing(child.children, walk)
+            lead = textOf(lead) ? [...lead, { text: '\n' }, ...more].reduce<Run[]>((acc, r) => { pushRun(acc, r.text, r); return acc }, []) : more
+          } else extra.push(child)
+        }
+        const fields = inlineFields(lead)
+        if (checked !== null && checked !== undefined) push({ type: 'check', done: checked, ...fields })
+        else push({ type: node.ordered ? 'ol' : 'li', ...fields })
+        for (const child of extra) flow(child, walk, null)
+      })
+      return
+    }
+    default: return
+  }
+}
+
+function contentKey(b: Block | Draft): string {
+  const { id: _id, by: _by, ...rest } = b as Block
+  return JSON.stringify(canonical(rest as Draft))
+}
+
+export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOptions = {}): Result<DocumentBody> {
+  if (typeof markdown !== 'string') return { ok: false, problems: [problem('report.md', 'must be text')] }
+  const source = nfc(withoutControls(markdown.replace(/\r\n?/g, '\n')))
+  const refused = guard(source)
+  if (refused) return { ok: false, problems: [problem('report.md', refused)] }
+  const tree = parseTree(source)
+  const defs = new Map<string, string>()
+  for (const node of tree.children) if (node.type === 'definition') defs.set((node as Definition).identifier.toLowerCase(), (node as Definition).url)
+  const walk: Walk = { src: source, defs, out: [] }
+  for (const node of tree.children) flow(node, walk, null)
+
+  const previous = options.previous ?? []
+  const pool = new Map<string, Block[]>()
+  for (const b of previous) {
+    const key = contentKey(b)
+    pool.set(key, [...(pool.get(key) ?? []), b])
+  }
+  const taken = new Set(previous.map(b => b.id))
+  let seq = 0
+  const fresh = options.newBlockId ?? (() => {
+    let candidate = `md${++seq}`
+    while (taken.has(candidate)) candidate = `md${++seq}`
+    return candidate
+  })
+  const blocks = walk.out.map(draft => {
+    const match = pool.get(contentKey(draft))?.shift()
+    if (match) return { id: match.id, ...draft, ...(match.by !== undefined ? { by: match.by } : {}) } as Block
+    const id = fresh()
+    taken.add(id)
+    return { id, ...draft, ...(options.by !== undefined ? { by: options.by } : {}) } as Block
+  })
+  const parsed = DocumentBodySchema.safeParse(blocks)
+  return parsed.success ? { ok: true, value: parsed.data } : { ok: false, problems: problemsOf(parsed.error, 'block') }
+}
+
+function canonical(b: Draft): Draft {
+  switch (b.type) {
+    case 'code': return { type: 'code', text: b.text }
+    case 'table': return { type: 'table', rows: b.rows }
+    case 'issue': case 'doc': return { type: b.type, ref: b.ref }
+    case 'h': return { type: 'h', ...(b.level === 1 || b.level === 3 ? { level: b.level } : {}), ...inlineFields(blockRuns(b)) }
+    case 'check': return { type: 'check', done: b.done, ...inlineFields(blockRuns(b)) }
+    default: return { type: b.type, ...inlineFields(blockRuns(b)) }
+  }
+}
+
+const SPACE_ENTITY: Record<string, string> = { ' ': '&#32;', '\t': '&#9;' }
+
+function escapeText(text: string, at: { start: boolean; end: boolean }): string {
+  let out = text
+    .replace(/[\\`*_~[\]<>|]/g, '\\$&')
+    .replace(/&(?=#?[A-Za-z0-9]+;)/g, '\\&')
+  if (at.start) {
+    out = out.replace(/^[ \t]/, c => SPACE_ENTITY[c] as string)
+      .replace(/^([#=+-])/, '\\$1')
+      .replace(/^(\d+)([.)])/, '$1\\$2')
+  }
+  if (at.end) out = out.replace(/[ \t]$/, c => SPACE_ENTITY[c] as string)
+  return out
+}
+
+function destination(href: string): string {
+  const safe = href.replace(/&(?=#?[A-Za-z0-9]+;)/g, '\\&')
+  return /[\s()<>\\]/.test(href) ? `<${safe.replace(/[\\<>]/g, '\\$&')}>` : safe
+}
+
+function codeSpan(text: string): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map(t => t.length))
+  const fence = '`'.repeat(longest + 1)
+  const pad = /^[ `]|[ `]$/.test(text) && text.trim() !== '' ? ' ' : ''
+  return fence + pad + text + pad + fence
+}
+
+const MD_OPEN: Record<Exclude<Mark, 'href' | 'code'>, string> = { b: '**', i: '*', s: '~~', u: '<u>' }
+const MD_CLOSE: Record<Exclude<Mark, 'href' | 'code'>, string> = { b: '**', i: '*', s: '~~', u: '</u>' }
+const MD_ORDER: Exclude<Mark, 'code'>[] = ['href', 'b', 'i', 's', 'u']
+
+function splitBreaks(text: string, at: { start: boolean; end: boolean }, encode: (part: string, at: { start: boolean; end: boolean }) => string): string {
+  const parts = text.split('\n')
+  return parts.map((part, i) => encode(part, { start: at.start && i === 0, end: at.end && i === parts.length - 1 })).join('<br>')
+}
+
+const closeMarkdown = (frame: [Exclude<Mark, 'code'>, string | 1]) => (frame[0] === 'href' ? `](${destination(String(frame[1]))})` : MD_CLOSE[frame[0]])
+
+function inlineMarkdown(runs: Run[]): string {
+  let out = ''
+  let open: [Exclude<Mark, 'code'>, string | 1][] = []
+  runs.forEach((r, n) => {
+    const want: [Exclude<Mark, 'code'>, string | 1][] = []
+    for (const k of MD_ORDER) { const v = r[k]; if (v) want.push([k, v]) }
+    let same = 0
+    while (same < open.length && same < want.length && open[same]?.[0] === want[same]?.[0] && open[same]?.[1] === want[same]?.[1]) same++
+    for (let i = open.length - 1; i >= same; i--) out += closeMarkdown(open[i] as [Exclude<Mark, 'code'>, string | 1])
+    for (let i = same; i < want.length; i++) {
+      const [k] = want[i] as [Exclude<Mark, 'code'>, string | 1]
+      out += k === 'href' ? '[' : MD_OPEN[k]
+    }
+    open = want
+    const at = { start: n === 0, end: n === runs.length - 1 }
+    out += r.code ? r.text.split('\n').map(codeSpan).join('<br>') : splitBreaks(r.text, at, escapeText)
+  })
+  for (let i = open.length - 1; i >= 0; i--) out += closeMarkdown(open[i] as [Exclude<Mark, 'code'>, string | 1])
+  return out
+}
+
+const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+const closeHtml = ([k]: [Mark, string | 1]) => (k === 'href' ? '</a>' : `</${k}>`)
+
+function inlineHtml(runs: Run[]): string {
+  let out = ''
+  let open: [Mark, string | 1][] = []
+  runs.forEach((r, n) => {
+    const want: [Mark, string | 1][] = []
+    for (const k of MARK_ORDER) { const v = r[k]; if (v) want.push([k, v]) }
+    let same = 0
+    while (same < open.length && same < want.length && open[same]?.[0] === want[same]?.[0] && open[same]?.[1] === want[same]?.[1]) same++
+    for (let i = open.length - 1; i >= same; i--) out += closeHtml(open[i] as [Mark, string | 1])
+    for (let i = same; i < want.length; i++) {
+      const [k, v] = want[i] as [Mark, string | 1]
+      out += k === 'href' ? `<a href="${escapeAttr(String(v))}">` : `<${k}>`
+    }
+    open = want
+    out += splitBreaks(r.text, { start: n === 0, end: n === runs.length - 1 }, escapeText)
+  })
+  for (let i = open.length - 1; i >= 0; i--) out += closeHtml(open[i] as [Mark, string | 1])
+  return out
+}
+
+function tableCell(text: string): string {
+  return splitBreaks(text, { start: true, end: true }, escapeText)
+}
+
+function serialize(b: Draft, number: number, inline: (runs: Run[]) => string): string {
+  const content = (x: { text: string; html?: string | undefined }) => inline(blockRuns(x))
+  switch (b.type) {
+    case 'p': return b.text ? content(b) : '<br>'
+    case 'h': {
+      const marks = '#'.repeat(b.level === 1 ? 1 : b.level === 3 ? 3 : 2)
+      const s = content(b).replace(/#$/, '\\#')
+      return s ? `${marks} ${s}` : marks
+    }
+    case 'li': return b.text ? `- ${content(b)}` : '-'
+    case 'ol': return b.text ? `${number}. ${content(b)}` : `${number}.`
+    case 'check': return `- [${b.done ? 'x' : ' '}]${b.text ? ' ' + content(b) : ''}`
+    case 'quote': return b.text ? `> ${content(b)}` : '>'
+    case 'callout': return b.text ? `> [!NOTE]\n> ${content(b)}` : '> [!NOTE]'
+    case 'code': {
+      const text = withoutControls(b.text.replace(/\r\n?/g, '\n'))
+      const longest = Math.max(0, ...(text.match(/`{3,}/g) ?? []).map(t => t.length))
+      const fence = '`'.repeat(Math.max(3, longest + 1))
+      return `${fence}\n${text}${text ? '\n' : ''}${fence}`
+    }
+    case 'table': {
+      const [head = [], ...body] = b.rows
+      const line = (row: string[]) => `| ${row.map(tableCell).join(' | ')} |`
+      return [line(head), `|${head.map(() => ' --- ').join('|')}|`, ...body.map(line)].join('\n')
+    }
+    case 'issue': case 'doc':
+      return `[${escapeText(b.ref, { start: true, end: true })}](legan:${b.type}/${encodeURIComponent(b.ref)})`
+  }
+}
+
+function roundTrips(md: string, want: Draft): boolean {
+  const tree = parseTree(md)
+  const walk: Walk = { src: md, defs: new Map(), out: [] }
+  for (const node of tree.children) flow(node, walk, null)
+  return walk.out.length === 1 && JSON.stringify(canonical(walk.out[0] as Draft)) === JSON.stringify(want)
+}
+
+function cleanText<T extends { text: string; html?: string | undefined }>(b: T): T {
+  const runs = blockRuns(b).map(r => ({ ...r, text: withoutControls(r.text.replace(/\r\n?/g, '\n')) }))
+  const merged: Run[] = []
+  for (const r of runs) pushRun(merged, r.text, r)
+  const { html: _html, ...rest } = b
+  return { ...rest, ...inlineFields(merged) } as T
+}
+
+function cleanDraft(b: Draft): Draft {
+  if (b.type === 'table') return { ...b, rows: b.rows.map(row => row.map(c => withoutControls(c.replace(/\r\n?/g, '\n')))) }
+  if (b.type === 'issue' || b.type === 'doc' || b.type === 'code') return b
+  return cleanText(b)
+}
+
+const bullet = (t: string | undefined) => t === 'li' || t === 'check'
+
+export function blocksToMarkdown(body: DocumentBody): string {
+  const out: string[] = []
+  let number = 0
+  body.forEach((block, i) => {
+    const prev = body[i - 1]
+    number = block.type === 'ol' ? number + 1 : 0
+    const want = canonical(cleanDraft(block as Draft))
+    let md = serialize(want, number, inlineMarkdown)
+    if (!roundTrips(md, want)) md = serialize(want, number, inlineHtml)
+    const sameList = prev && ((bullet(prev.type) && bullet(block.type)) || (prev.type === 'ol' && block.type === 'ol'))
+    out.push(i === 0 ? md : (sameList ? '\n' : '\n\n') + md)
+  })
+  return out.length ? nfc(out.join('')) + '\n' : ''
+}
