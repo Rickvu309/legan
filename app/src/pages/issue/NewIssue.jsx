@@ -62,7 +62,11 @@ function NewIssue({ opts, close }) {
   const open = (kind, e) => { const el = e.currentTarget; setPop(p => p?.kind === kind ? null : { kind, el }) }
   const shut = () => setPop(null)
 
+  // The dialog focuses the title or prompt when it opens. Switching tabs moves focus to the new field,
+  // unless the person is moving through the tabs with the keyboard.
+  const mounted = useRef(false)
   useEffect(() => {
+    if (!mounted.current) { mounted.current = true; return }
     if (document.activeElement?.closest('.ni-tabs') && document.documentElement.dataset.input === 'key') return
     const t = setTimeout(() => (mode === 'issue' ? title.current : prompt.current)?.focus(), 40)
     return () => clearTimeout(t)
@@ -137,7 +141,8 @@ function NewIssue({ opts, close }) {
 
   const chat = mode !== 'issue'
   return (
-    <Dialog width={wide ? 960 : 750} top={117} className={'ni' + (wide ? ' wide' : '')} label="New issue" onClose={close}>
+    <Dialog width={wide ? 960 : 750} top={117} className={'ni' + (wide ? ' wide' : '')} label="New issue" onClose={close}
+      initialFocus={mode === 'issue' ? title : prompt}>
       <div onKeyDown={onKey}>
         <div className="ni-head">
           <Tabs className="ni-tabs" variant="compact" label="Create" panelId="new-issue-body"
