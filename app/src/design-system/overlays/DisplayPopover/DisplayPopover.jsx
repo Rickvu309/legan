@@ -7,6 +7,7 @@ import { Toggle } from '../../components/forms/Toggle/Toggle.jsx'
 import './DisplayPopover.css'
 
 // Linear's Display options for Issues, Projects and Views: layout, grouping, ordering, view options, list options and display properties.
+// properties: chips that show or hide a part of each row, under propertiesLabel (Linear's Workbench says List properties).
 // toggles, orderingToggles (rows under Ordering) and listOptions (under a List options heading) share one row shape and onToggleOption.
 // inline renders the panel as a Raised card on its own; pass inline={false} when it sits inside a Popover that already draws the surface.
 const VIEWS = [
@@ -46,7 +47,7 @@ export function DisplayPopover({
   orderingDirection, onOrderingDirectionChange, orderingToggles = [],
   toggles = [], onToggleOption,
   listOptions = [],
-  properties = [], onToggleProperty,
+  properties = [], propertiesLabel = 'Display properties', onToggleProperty,
   onReset, inline = true, className = '',
 }) {
   const propsId = useId()
@@ -59,7 +60,7 @@ export function DisplayPopover({
   const rows = groupingOptions.length > 0 || orderingOptions.length > 0
   const props = properties.length > 0 && (
     <div className="dpop-props">
-      <div className="dpop-heading" id={propsId}>Display properties</div>
+      <div className="dpop-heading" id={propsId}>{propertiesLabel}</div>
       <div className="dpop-chips" role="group" aria-labelledby={propsId}>
         {properties.map(p => (
           <button key={p.id} type="button" className="dpop-chip" aria-pressed={!!p.visible}

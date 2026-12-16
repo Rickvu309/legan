@@ -66,7 +66,8 @@ export function WorkSessionItem({
   const said = [SESSION_LABEL[status], unread && 'Unread', badgeLabel, iconLabel].filter(Boolean).join(', ')
   // A status line that changes after the row first showed fades in, as Linear's does.
   const [firstLine] = useState(subtitle)
-  const classes = `wsess-item is-${status}${active && !faded ? ' active' : ''}${unread ? ' unread' : ''}${faded ? ' faded' : ''}${action ? ' has-action' : ''} ${className}`
+  const single = faded || !(subtitle || time)
+  const classes = `wsess-item is-${status}${active && !faded ? ' active' : ''}${unread ? ' unread' : ''}${single ? ' single' : ''}${faded ? ' faded' : ''}${action ? ' has-action' : ''} ${className}`
   const row = (
     <div className={classes} style={depth ? { '--wsess-indent': depth * INDENT + 'px' } : undefined}>
       <Guides depth={depth} guides={guides} last={last} branch={expanded === true} />
@@ -90,7 +91,7 @@ export function WorkSessionItem({
             </span>
           )}
         </div>
-        {!faded && (subtitle || time) && (
+        {!single && (
           <span className="wsess-item-subline">
             <span key={subtitle} className={'wsess-item-sub' + (subtitle !== firstLine ? ' fresh' : '')}>{subtitle}</span>
             {time && <span className="wsess-item-time">{time}</span>}
@@ -172,7 +173,8 @@ export function WorkSessionGroup({ label, icon = 'project', defaultOpen = true, 
 }
 
 // A section pinned under the list, such as Done: a hairline, its label and caret, and its own scrolling body.
-// size: the open body's height in px; dragging the top edge (or arrow keys on it) calls onResize with a new one.
+// size: the open body's greatest height in px (never past 60% of the window); dragging the top edge, or the arrow keys
+// on it, calls onResize with a new one.
 export function WorkSessionFold({ label, open, onToggle, size, onResize, minSize = 84, maxSize = 640, children }) {
   const drag = useRef(null)
   const clamp = px => Math.round(Math.min(maxSize, Math.max(minSize, px)))
@@ -201,7 +203,7 @@ export function WorkSessionFold({ label, open, onToggle, size, onResize, minSize
         {label}<Icon name="caretRight" className={'wsess-caret' + (open ? ' open' : '')} />
       </button>
       <Collapse open={open}>
-        <div className="wsess-fold-body" style={size != null ? { height: size } : undefined}>{children}</div>
+        <div className="wsess-fold-body" style={size != null ? { maxHeight: `min(${size}px, 60vh)` } : undefined}>{children}</div>
       </Collapse>
     </section>
   )

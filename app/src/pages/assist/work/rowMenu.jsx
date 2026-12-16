@@ -39,7 +39,7 @@ export function workItemMenu(item, { header = false, archived = false } = {}) {
   if (!record) return []
   const kind = kindOf(s, item.id)
   const live = kind === 'session' ? isLive(latestRun(record)) : !!record.busy
-  const answer = kind === 'session' ? record.activities.findLast(a => a.type === 'response' && !a.signal)?.body : record.messages?.findLast(m => m.role === 'assistant')?.text
+  const answer = kind === 'session' ? record.activities.findLast(a => a.type === 'response' && !a.signal)?.body : record.messages?.findLast(m => m.role !== 'user')?.text
   const projects = s.projects.filter(p => canAssign(s, p.team))
   const link = location.origin + location.pathname + location.search + '#/workbench/' + item.id
   if (archived) {
@@ -75,10 +75,9 @@ export function workItemMenu(item, { header = false, archived = false } = {}) {
         answer && { id: 'answer', label: 'Copy response', icon: 'copy', onSelect: () => copyWithToast(answer, 'Response copied') },
       ].filter(Boolean),
     },
-    (record.issue || record.document) && { separator: true },
+    (record.issue || record.document || kind === 'session') && { separator: true },
     record.issue && { id: 'issue', label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + record.issue) },
     record.document && { id: 'document', label: 'Open document', icon: 'documents', onSelect: () => navigate('/document/' + record.document) },
-    kind === 'session' && { separator: true },
     kind === 'session' && (live
       ? { id: 'stop', label: 'Stop', icon: 'asStop', onSelect: () => stopWork(item.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(item.id) }),

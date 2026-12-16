@@ -66,6 +66,7 @@ export default {
     orderingDirection: { description: 'asc or desc; shown as an icon button before the Ordering select', control: 'inline-radio', options: ['asc', 'desc'] },
     orderingOptions: { description: 'Choices for Ordering: [{ id, label }] or strings' },
     properties: { description: 'Display properties shown as pressable chips: [{ id, label, visible }]' },
+    propertiesLabel: { description: 'Heading over the chips, such as List properties in Work', control: 'text' },
     toggles: { description: 'View options: a Toggle [{ id, label, checked }] or, with options, a Select [{ id, label, value, options }]' },
     orderingToggles: { description: 'Options in the same shape, shown under Ordering (Linear: Order completed by recency)' },
     listOptions: { description: 'Options in the same shape under a List options heading, followed by Display properties' },

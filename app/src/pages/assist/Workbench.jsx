@@ -46,7 +46,7 @@ export function Workbench({ params, query }) {
             <Button onClick={() => navigate('/settings/agents/legan')}>Manage permissions</Button>
           </EmptyState>
         </Panel>
-      ) : !params.id ? <NewSession />
+      ) : !params.id ? <NewSession key={query.project ?? ''} />
         : session ? <SessionPage key={session.id} session={session} />
           : run ? <ChatPage key={run.id} run={run} />
             : (

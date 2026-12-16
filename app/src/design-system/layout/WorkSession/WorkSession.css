@@ -32,9 +32,12 @@
 /* a status line that changes fades in, a beat after the change */
 .wsess-item-sub.fresh { animation: wsess-sub-in var(--duration-slow) var(--ease-out) var(--duration-fast) backwards; }
 @keyframes wsess-sub-in { from { opacity: 0; } }
-/* a parent shown for context in the other section: one quiet line */
-.wsess-item.faded { height: 30px; }
-.wsess-item.faded .wsess-item-box { height: 28px; padding-top: 6px; opacity: .6; }
+/* one line: a row with its summary hidden, or a parent shown faded for context in the section its child sits in */
+.wsess-item.single { height: 30px; }
+.wsess-item.single .wsess-item-box { height: 28px; padding-top: 6px; }
+.wsess-item.single .wsess-elbow { top: 6px; }
+.wsess-item.single .wsess-guide.end { height: 7px; }
+.wsess-item.faded .wsess-item-box { opacity: .6; }
 /* the row under keyboard focus takes the hover background, as in Linear */
 [data-focus=key] .wsess-item:focus-within .wsess-item-box { background: var(--hover-row); }
 .wsess-item:is(.unread, .active) .wsess-item-title, .wsess-item-box:hover .wsess-item-title { color: var(--body); }
@@ -119,7 +122,6 @@
 .wsess-fold-head:hover { background: var(--hover-row); transition-duration: var(--speed-highlight-in); }
 .wsess-fold-head .wsess-caret { color: var(--wsess-faint); margin-left: -1px; }
 .wsess-fold-body { max-height: 40vh; overflow: auto; margin-top: var(--space-1); scrollbar-width: none; }
-.wsess-fold-body[style] { max-height: none; }
 
 /* Run step: a 32px row with a status mark; folds open to an inset body. */
 .wsess-step { border-radius: var(--r-item); }

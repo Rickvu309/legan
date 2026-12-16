@@ -22,3 +22,5 @@
 .as-find input { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; color: var(--heading); caret-color: var(--accent); }
 .as-find input:focus-visible { outline: none; }
 
+/* the pill's clear button sits inside its right edge */
+.as-find-clear { margin-right: -5px; }

@@ -43,9 +43,11 @@ export function markUnread(id, on = true) {
   if (!on && kindOf(getState(), id) === 'session') markSeen(id)
 }
 
+// Undo puts it back where it was, done or not.
 export function archive(id) {
+  const doneAt = itemOf(getState(), id)?.doneAt ?? null
   patchItem(id, { archivedAt: now() })
-  toast('Archived', { action: 'Undo', onAction: () => patchItem(id, { archivedAt: null, doneAt: null }) })
+  toast('Archived', { action: 'Undo', onAction: () => patchItem(id, { archivedAt: null, doneAt }) })
 }
 
 // Unarchiving returns work to the open list, even if auto-archive took it from Done.
@@ -55,13 +57,13 @@ export const rename = (id, title) => patchItem(id, { title })
 export const setProject = (id, project) => patchItem(id, { project })
 export const removeFromParent = id => patchItem(id, { parent: null })
 
-// Linear's "Mark all merged work as done": Legan's work lands when its issue is completed or canceled.
+// Linear's "Mark all merged work as done", as "Mark all closed work as done": work is closed when its issue is done or canceled.
 export function markCompletedIssuesDone() {
   const s = getState()
   const closed = new Set(s.issues.filter(i => i.status === 'done' || i.status === 'canceled').map(i => i.id))
   const ids = s.agentSessions.filter(x => x.issue && closed.has(x.issue) && !x.doneAt && !isLive(latestRun(x))).map(x => x.id)
   ids.forEach(id => markDone(id))
-  toast(ids.length ? `Marked ${ids.length} as done` : 'No work on completed issues')
+  toast(ids.length ? `Marked ${ids.length} as done` : 'No work on closed issues')
   return ids.length
 }
 

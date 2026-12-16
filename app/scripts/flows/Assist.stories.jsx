@@ -70,6 +70,36 @@ export const WorkSessionShowsIssueAnswer = {
   },
 }
 
+// Like Linear's Workbench, work stays in the list until the person marks it done, whatever state it ended in.
+// Done takes it to the panel at the bottom, Mark as not done brings it back, and Archive moves it to the archive with Undo.
+export const WorkStaysUntilMarkedDone = {
+  ...page('/workbench'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const open = within(await c.findByRole('navigation', { name: 'Chats' }))
+    const brief = /^Tighten the Q1 launch brief/
+    open.getByRole('link', { name: brief }).focus()
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark as done' }))
+    const done = within(c.getByRole('region', { name: 'Done' }))
+    await expect(done.getByRole('link', { name: brief })).toBeVisible()
+    await expect(open.queryByRole('link', { name: brief })).toBeNull()
+    const row = done.getByRole('link', { name: brief }).closest('.wsess-item')
+    await userEvent.click(within(row).getByRole('button', { name: 'Mark as not done' }))
+    await expect(open.getByRole('link', { name: brief })).toBeVisible()
+    open.getByRole('link', { name: brief }).focus()
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }))
+    await expect(open.queryByRole('link', { name: brief })).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Work options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Open archive' }))
+    const archive = within(c.getByRole('navigation', { name: 'Archive' }))
+    await userEvent.click(within(archive.getByRole('link', { name: brief }).closest('.wsess-item')).getByRole('button', { name: 'Unarchive' }))
+    await userEvent.click(c.getByRole('button', { name: 'Back to Work' }))
+    await expect(within(c.getByRole('navigation', { name: 'Chats' })).getByRole('link', { name: brief })).toBeVisible()
+  },
+}
+
 // C in Work starts a new chat, as the New chat button shows, instead of opening New issue.
 export const WorkCStartsNewChat = {
   ...page('/workbench/email'),
