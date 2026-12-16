@@ -6,7 +6,7 @@ function Field({ doc, field, missing, readOnly, className = '', multiline }) {
   const value = doc.fields?.[field.id] || ''
   const Control = multiline ? Textarea : Input
   return (
-    <Control bare autoSize={multiline || undefined} rows={multiline ? 1 : undefined} value={value} readOnly={readOnly}
+    <Control bare {...multiline && { autoSize: true, rows: 1 }} value={value} readOnly={readOnly}
       aria-label={field.label} aria-invalid={missing.includes(field.id) || undefined}
       placeholder={field.placeholder || field.label} className={'bd-field ' + className + (missing.includes(field.id) ? ' is-missing' : '')}
       onChange={e => saveField(doc.id, field.id, e.target.value)} />
