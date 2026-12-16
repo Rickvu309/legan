@@ -1,0 +1,113 @@
+export type FileKind = 'txt' | 'md' | 'csv' | 'docx' | 'pptx' | 'xlsx' | 'pdf' | 'doc' | 'xls' | 'ppt' | 'img' | 'other'
+export type TextStatus = 'ok' | 'none' | 'unsupported' | 'failed'
+export type TextLine = { text: string; page?: number; slide?: number; sheet?: string; row?: number }
+export type Extracted = { status: TextStatus; lines: TextLine[]; truncated: boolean; reason?: string }
+
+export const TEXT_LIMITS = { chars: 2_000_000, lines: 100_000 }
+
+const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
+
+const CONTENT_TYPES: Record<FileKind, string> = {
+  txt: 'text/plain; charset=utf-8',
+  md: 'text/markdown; charset=utf-8',
+  csv: 'text/csv; charset=utf-8',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  xls: 'application/vnd.ms-excel',
+  ppt: 'application/vnd.ms-powerpoint',
+  img: 'application/octet-stream',
+  other: 'application/octet-stream',
+}
+
+const startsWith = (head: Uint8Array, bytes: number[], at = 0) => bytes.every((byte, i) => head[at + i] === byte)
+
+function imageType(head: Uint8Array): string | null {
+  if (startsWith(head, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'png'
+  if (startsWith(head, [0xff, 0xd8, 0xff])) return 'jpeg'
+  if (startsWith(head, [0x47, 0x49, 0x46, 0x38])) return 'gif'
+  if (startsWith(head, [0x52, 0x49, 0x46, 0x46]) && startsWith(head, [0x57, 0x45, 0x42, 0x50], 8)) return 'webp'
+  return null
+}
+
+function looksLikeText(head: Uint8Array): boolean {
+  if (startsWith(head, [0xff, 0xfe]) || startsWith(head, [0xfe, 0xff])) return true
+  return !head.includes(0)
+}
+
+export function extensionOf(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
+}
+
+export function detect(head: Uint8Array, name: string): { kind: FileKind; contentType: string } {
+  const ext = extensionOf(name)
+  const of = (kind: FileKind) => ({ kind, contentType: CONTENT_TYPES[kind] })
+  const pdfAt = Buffer.from(head.subarray(0, 1024)).indexOf('%PDF-')
+  if (pdfAt >= 0) return of('pdf')
+  const image = imageType(head)
+  if (image) return { kind: 'img', contentType: IMAGE_TYPES[image] ?? 'application/octet-stream' }
+  if (startsWith(head, [0x50, 0x4b, 0x03, 0x04])) {
+    if (ext === 'docx' || ext === 'pptx' || ext === 'xlsx') return of(ext)
+    return of('other')
+  }
+  if (startsWith(head, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) {
+    const legacy: Record<string, FileKind> = { doc: 'doc', docx: 'doc', xls: 'xls', xlsx: 'xls', ppt: 'ppt', pptx: 'ppt' }
+    return of(legacy[ext] ?? 'other')
+  }
+  if (!head.length) return of(ext === 'md' || ext === 'markdown' ? 'md' : ext === 'csv' ? 'csv' : ext === 'txt' ? 'txt' : 'other')
+  if (looksLikeText(head)) return of(ext === 'md' || ext === 'markdown' ? 'md' : ext === 'csv' ? 'csv' : 'txt')
+  return of('other')
+}
+
+export function cleanText(value: string): string {
+  return value
+    .normalize('NFC')
+    .replace(/\p{Cf}/gu, '')
+    .replace(/[[\p{Cc}\p{Zl}\p{Zp}\s]--[\t]]+/gv, ' ')
+    .replace(/ ?\t ?/g, '\t')
+    .trim()
+}
+
+export function cleanName(raw: string): string {
+  const last = raw.split(/[/\\]/).pop() ?? ''
+  const cleaned = last
+    .normalize('NFC')
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+$/, '')
+  const chars = [...cleaned]
+  return chars.length ? chars.slice(0, 200).join('') : 'file'
+}
+
+export function asciiName(name: string): string {
+  const plain = name
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .replace(/[^\x20-\x7e]|["\\;%]/g, '_')
+  return plain || 'file'
+}
+
+export function decodePlain(bytes: Uint8Array): string {
+  if (startsWith(bytes, [0xff, 0xfe])) return new TextDecoder('utf-16le').decode(bytes.subarray(2))
+  if (startsWith(bytes, [0xfe, 0xff])) return new TextDecoder('utf-16be').decode(bytes.subarray(2))
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)
+}
+
+export function finish(raw: TextLine[]): Extracted {
+  const lines: TextLine[] = []
+  let chars = 0
+  for (const line of raw) {
+    const text = cleanText(line.text)
+    if (!text) continue
+    if (lines.length >= TEXT_LIMITS.lines || chars + text.length > TEXT_LIMITS.chars) return { status: 'ok', lines, truncated: true }
+    lines.push({ ...line, text })
+    chars += text.length
+  }
+  return { status: lines.length ? 'ok' : 'none', lines, truncated: false }
+}

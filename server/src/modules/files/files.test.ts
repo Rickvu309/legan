@@ -1,0 +1,329 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync, readdirSync } from 'node:fs'
+import { Readable } from 'node:stream'
+import { buffer } from 'node:stream/consumers'
+import { after, describe, test } from 'node:test'
+import { deflateRawSync } from 'node:zlib'
+import { HttpError, newId, type FileId } from '../../platform/index.ts'
+import { testApp } from '../../platform/testing/index.ts'
+import { identity } from '../identity/index.ts'
+import { files, type FilesHandle, type TextLine } from './index.ts'
+
+const { platform } = await testApp([identity, files])
+after(() => platform.close())
+const startFiles = (): FilesHandle => {
+  const identityHandle = identity.start(platform, () => {
+    throw new Error('identity uses no module')
+  })
+  return files.start(platform, (module => {
+    if (module !== identity) throw new Error(`files does not use ${module.name}`)
+    return identityHandle
+  }) as Parameters<typeof files.start>[1])
+}
+const handle = startFiles()
+
+const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url))
+const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+
+async function putAndRead(name: string, body: Uint8Array = fixture(name), source: 'upload' | 'run' = 'upload') {
+  const account = newId('acct')
+  const ref = await handle.put(account, { name, body, source })
+  const text = await handle.text(account, ref.id)
+  assert.ok(text)
+  return { account, ref, text }
+}
+
+function zip(entries: Array<{ name: string; data: Buffer; declaredSize?: number }>): Buffer {
+  const locals: Buffer[] = []
+  const centrals: Buffer[] = []
+  let offset = 0
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name)
+    const packed = deflateRawSync(entry.data)
+    const size = entry.declaredSize ?? entry.data.length
+    const local = Buffer.alloc(30)
+    local.writeUInt32LE(0x04034b50, 0)
+    local.writeUInt16LE(20, 4)
+    local.writeUInt16LE(8, 8)
+    local.writeUInt32LE(packed.length, 18)
+    local.writeUInt32LE(size, 22)
+    local.writeUInt16LE(name.length, 26)
+    const central = Buffer.alloc(46)
+    central.writeUInt32LE(0x02014b50, 0)
+    central.writeUInt16LE(20, 4)
+    central.writeUInt16LE(20, 6)
+    central.writeUInt16LE(8, 10)
+    central.writeUInt32LE(packed.length, 20)
+    central.writeUInt32LE(size, 24)
+    central.writeUInt16LE(name.length, 28)
+    central.writeUInt32LE(offset, 42)
+    locals.push(local, name, packed)
+    centrals.push(central, name)
+    offset += local.length + name.length + packed.length
+  }
+  const directory = Buffer.concat(centrals)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(entries.length, 8)
+  end.writeUInt16LE(entries.length, 10)
+  end.writeUInt32LE(directory.length, 12)
+  end.writeUInt32LE(offset, 16)
+  return Buffer.concat([...locals, directory, end])
+}
+
+const documentXml = (body: string) => Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="w"><w:body>${body}</w:body></w:document>`)
+
+describe('text from each kind of file', () => {
+  const cases: Array<{ file: string; kind: string; lines: TextLine[] }> = [
+    { file: 'notes.txt', kind: 'txt', lines: [{ text: 'Biên bản họp' }, { text: 'Người tham dự: Trần Văn Đức' }, { text: 'Nội dung\tchính' }] },
+    { file: 'plan.md', kind: 'md', lines: [{ text: '# Kế hoạch tuần' }, { text: '- Gửi báo giá cho khách' }, { text: '- Họp lúc 9 giờ' }] },
+    {
+      file: 'orders.csv',
+      kind: 'csv',
+      lines: [
+        { text: 'Sản phẩm,Số lượng', row: 1 },
+        { text: '"Bánh mì, pate",2', row: 2 },
+        { text: 'Cà phê sữa đá,3', row: 4 },
+      ],
+    },
+    {
+      file: 'report.docx',
+      kind: 'docx',
+      lines: [
+        { text: 'Báo cáo dự án Legan' },
+        { text: 'Hợp đồng thuê văn phòng tại Đà Nẵng' },
+        { text: 'Người ký: Nguyễn Thị Hằng' },
+        { text: 'Hạng mục' },
+        { text: 'Chi phí' },
+        { text: 'Tiền thuê' },
+        { text: '12.000.000 ₫' },
+        { text: 'Ghi chú: <khẩn> & "quan trọng"' },
+      ],
+    },
+    {
+      file: 'deck.pptx',
+      kind: 'pptx',
+      lines: [
+        { text: 'Mở đầu', slide: 1 },
+        { text: 'Xin chào các bạn', slide: 1 },
+        { text: 'Mục tiêu quý', slide: 2 },
+        { text: 'Tăng doanh thu 20%', slide: 2 },
+        { text: 'Kế hoạch', slide: 3 },
+        { text: 'Mở chi nhánh ở Huế', slide: 3 },
+      ],
+    },
+    {
+      file: 'budget.xlsx',
+      kind: 'xlsx',
+      lines: [
+        { text: 'Tháng\tSố tiền', sheet: 'Doanh thu', row: 1 },
+        { text: 'Một\t1500', sheet: 'Doanh thu', row: 2 },
+        { text: 'Hai\t2750.5', sheet: 'Doanh thu', row: 3 },
+        { text: 'Điện nước\t300', sheet: 'Chi phí', row: 1 },
+        { text: 'Lương\tTRUE', sheet: 'Chi phí', row: 3 },
+      ],
+    },
+    {
+      file: 'two-pages.pdf',
+      kind: 'pdf',
+      lines: [
+        { text: 'Trang một: Quyết định của Ủy ban', page: 1 },
+        { text: 'Nghị quyết số 12 về đất đai', page: 1 },
+        { text: 'Trang hai: Kết luận', page: 2 },
+      ],
+    },
+  ]
+  for (const { file, kind, lines } of cases) {
+    test(`${file} gives its lines in reading order, in NFC`, async () => {
+      const bytes = fixture(file)
+      const { ref, text } = await putAndRead(file)
+      assert.deepEqual(ref, { id: ref.id, name: file, kind, size: bytes.length, sha256: sha(bytes), text: { status: 'ok', lineCount: lines.length, truncated: false } })
+      assert.deepEqual(text, { status: 'ok', lines, truncated: false })
+      for (const line of text.lines) assert.equal(line.text, line.text.normalize('NFC'))
+    })
+  }
+
+  test('the fixtures hold decomposed Vietnamese, so NFC in the lines is the extractor’s work', () => {
+    for (const file of ['notes.txt', 'plan.md', 'orders.csv']) {
+      const raw = fixture(file).toString('utf8')
+      assert.notEqual(raw, raw.normalize('NFC'), file)
+    }
+  })
+
+  test('every fixture is covered by a test', () => {
+    const used = ['notes.txt', 'plan.md', 'orders.csv', 'report.docx', 'deck.pptx', 'budget.xlsx', 'two-pages.pdf', 'scan.pdf', 'photo.png', 'legacy.xls', 'latin1.txt']
+    assert.deepEqual(readdirSync(new URL('./fixtures/', import.meta.url)).toSorted(), used.toSorted())
+  })
+})
+
+describe('files with no text say why', () => {
+  test('a scanned PDF with no text layer is none, not an empty ok', async () => {
+    const { ref, text } = await putAndRead('scan.pdf')
+    assert.equal(ref.kind, 'pdf')
+    assert.deepEqual(text, { status: 'none', lines: [], truncated: false })
+  })
+
+  test('an image is none', async () => {
+    const { ref, text } = await putAndRead('photo.png')
+    assert.equal(ref.kind, 'img')
+    assert.equal(text.status, 'none')
+  })
+
+  test('legacy .xls, .doc and .ppt are unsupported', async () => {
+    assert.deepEqual((await putAndRead('legacy.xls')).ref.text, { status: 'unsupported', lineCount: 0, truncated: false })
+    const ole = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(504, 1)])
+    for (const name of ['old.doc', 'old.ppt']) {
+      const { ref } = await putAndRead(name, ole)
+      assert.equal(ref.kind, name.slice(-3))
+      assert.equal(ref.text.status, 'unsupported')
+    }
+  })
+
+  test('a text file that is not UTF-8 is failed', async () => {
+    assert.equal((await putAndRead('latin1.txt')).text.status, 'failed')
+  })
+
+  test('the kind comes from the content: a PDF named .docx is a PDF, and text named .docx is text', async () => {
+    assert.equal((await putAndRead('renamed.docx', fixture('two-pages.pdf'))).ref.kind, 'pdf')
+    assert.equal((await putAndRead('notes.docx', fixture('notes.txt'))).ref.kind, 'txt')
+  })
+})
+
+describe('hostile files fail and stay stored', () => {
+  test('a broken DOCX is failed, and the upload is kept byte for byte', async () => {
+    const broken = fixture('report.docx').subarray(0, 5000)
+    const { account, ref, text } = await putAndRead('broken.docx', broken)
+    assert.equal(ref.kind, 'docx')
+    assert.deepEqual(text, { status: 'failed', lines: [], truncated: false })
+    const opened = await handle.open(account, ref.id)
+    assert.ok(opened)
+    assert.deepEqual(await buffer(opened.stream), broken)
+  })
+
+  test('a zip bomb that declares its size is refused by the entry cap', async () => {
+    const bomb = zip([{ name: 'word/document.xml', data: Buffer.alloc(70 * 1024 * 1024, 0x61) }])
+    assert.ok(bomb.length < 200_000)
+    assert.equal((await putAndRead('bomb.docx', bomb)).text.status, 'failed')
+  })
+
+  test('a zip bomb that lies about its size is stopped at the declared size', async () => {
+    const bomb = zip([{ name: 'word/document.xml', data: Buffer.alloc(70 * 1024 * 1024, 0x61), declaredSize: 1000 }])
+    assert.equal((await putAndRead('liar.docx', bomb)).text.status, 'failed')
+  })
+
+  test('a zip with too many entries is failed', async () => {
+    const many = zip(Array.from({ length: 5001 }, (_, i) => ({ name: `x/${i}.xml`, data: Buffer.from('a') })))
+    assert.equal((await putAndRead('many.xlsx', many)).text.status, 'failed')
+  })
+
+  test('XML with a DTD is refused, so entities never expand', async () => {
+    const xml = Buffer.from(
+      '<?xml version="1.0"?><!DOCTYPE w [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]><w:document xmlns:w="w"><w:body><w:p><w:r><w:t>&b;</w:t></w:r></w:p></w:body></w:document>',
+    )
+    assert.equal((await putAndRead('dtd.docx', zip([{ name: 'word/document.xml', data: xml }]))).text.status, 'failed')
+  })
+
+  test('a hand-made DOCX with breaks, tabs and character references reads as written', async () => {
+    const body = '<w:p><w:r><w:t>Một</w:t><w:tab/><w:t>hai</w:t><w:br/><w:t>&#x42;a &#98;ốn</w:t></w:r></w:p><w:p/><w:p><w:r><w:delText>xoá</w:delText></w:r></w:p>'
+    const { text } = await putAndRead('hand.docx', zip([{ name: 'word/document.xml', data: documentXml(body) }]))
+    assert.deepEqual(text.lines, [{ text: 'Một hai' }, { text: 'Ba bốn' }])
+  })
+})
+
+describe('put', () => {
+  test('an idempotency key returns the first file and stores nothing new', async () => {
+    const account = newId('acct')
+    const first = await handle.put(account, { name: 'a.txt', body: Buffer.from('một'), source: 'run', idempotencyKey: 'run_1/out.txt' })
+    const again = await handle.put(account, { name: 'b.txt', body: Buffer.from('hai'), source: 'run', idempotencyKey: 'run_1/out.txt' })
+    assert.deepEqual(again, first)
+    const other = await handle.put(newId('acct'), { name: 'a.txt', body: Buffer.from('một'), source: 'run', idempotencyKey: 'run_1/out.txt' })
+    assert.notEqual(other.id, first.id)
+    const opened = await handle.open(account, first.id)
+    assert.equal((await buffer(opened!.stream)).toString(), 'một')
+  })
+
+  test('two puts racing on one key give one file', async () => {
+    const account = newId('acct')
+    const results = await Promise.all(
+      Array.from({ length: 4 }, (_, i) => handle.put(account, { name: `r${i}.txt`, body: Buffer.from(`race ${i}`), source: 'channel', idempotencyKey: 'update-42' })),
+    )
+    assert.equal(new Set(results.map(r => r.id)).size, 1)
+    const rows = await platform.db.query(`select count(*)::int as n from files_files where account_id = $1`, [account])
+    assert.equal(rows.rows[0]?.['n'], 1)
+  })
+
+  test('a stream body is stored and hashed', async () => {
+    const account = newId('acct')
+    const chunks = [Buffer.from('Dòng một\n'), Buffer.from('Dòng hai\n')]
+    const ref = await handle.put(account, { name: 'stream.txt', body: Readable.from(chunks), source: 'run' })
+    assert.equal(ref.sha256, sha(Buffer.concat(chunks)))
+    assert.deepEqual((await handle.text(account, ref.id))?.lines, [{ text: 'Dòng một' }, { text: 'Dòng hai' }])
+  })
+
+  test('the name is kept as clean data: no path, no control characters, NFC', async () => {
+    const ref = await handle.put(newId('acct'), { name: '../../etc/\u0000Ho\u031b\u0323p\u202e \u0111o\u0302\u0300ng.txt', body: Buffer.from('x'), source: 'upload' })
+    assert.equal(ref.name, 'Hợp đồng.txt')
+    const bare = await handle.put(newId('acct'), { name: '..', body: Buffer.from('x'), source: 'run' })
+    assert.equal(bare.name, 'file')
+  })
+
+  test('an empty upload is refused with file_empty, and an empty run file is kept', async () => {
+    await assert.rejects(handle.put(newId('acct'), { name: 'empty.txt', body: Buffer.alloc(0), source: 'upload' }), (e: unknown) => e instanceof HttpError && e.code === 'file_empty' && e.status === 400)
+    const kept = await handle.put(newId('acct'), { name: 'empty.txt', body: Buffer.alloc(0), source: 'run' })
+    assert.deepEqual(kept.text, { status: 'none', lineCount: 0, truncated: false })
+  })
+
+  test('an unknown binary upload is refused with file_type_unsupported', async () => {
+    const binary = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 0, 0, 1])
+    await assert.rejects(handle.put(newId('acct'), { name: 'tool.exe', body: binary, source: 'upload' }), (e: unknown) => e instanceof HttpError && e.code === 'file_type_unsupported' && e.status === 415)
+    const kept = await handle.put(newId('acct'), { name: 'out.bin', body: binary, source: 'run' })
+    assert.deepEqual([kept.kind, kept.text.status], ['other', 'unsupported'])
+  })
+
+  test('a body over 50 MB is refused with file_too_large while streaming, and leaves nothing behind', async () => {
+    const account = newId('acct')
+    let sent = 0
+    const huge = new Readable({
+      read() {
+        if (sent > 60 * 1024 * 1024) {
+          this.push(null)
+          return
+        }
+        sent += 1024 * 1024
+        this.push(Buffer.alloc(1024 * 1024, 0x61))
+      },
+    })
+    await assert.rejects(handle.put(account, { name: 'huge.txt', body: huge, source: 'upload' }), (e: unknown) => e instanceof HttpError && e.code === 'file_too_large' && e.status === 413)
+    assert.ok(sent < 55 * 1024 * 1024)
+    assert.deepEqual(readdirSync(platform.config.filesDir, { recursive: true }).filter(p => String(p).startsWith(account)), [account])
+  })
+})
+
+describe('reading files', () => {
+  test('another account gets null for meta, open and text', async () => {
+    const { ref } = await putAndRead('notes.txt')
+    const stranger = newId('acct')
+    assert.equal(await handle.meta(stranger, ref.id), null)
+    assert.equal(await handle.open(stranger, ref.id), null)
+    assert.equal(await handle.text(stranger, ref.id), null)
+    assert.equal(await handle.meta(stranger, 'file_nope' as FileId), null)
+  })
+
+  test('a file survives a restart of the module', async () => {
+    const { account, ref } = await putAndRead('report.docx')
+    const restarted = startFiles()
+    const opened = await restarted.open(account, ref.id)
+    assert.ok(opened)
+    assert.equal(opened.meta.contentType, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+    assert.equal(sha(await buffer(opened.stream)), ref.sha256)
+    assert.equal((await restarted.text(account, ref.id))?.lines.length, 8)
+  })
+
+  test('text a crash left pending is extracted on the next read', async () => {
+    const { account, ref } = await putAndRead('plan.md')
+    await platform.db.query(`update files_files set text_status = 'pending', text_lines = '[]', text_claimed_at = $2 where id = $1`, [ref.id, new Date(platform.clock.now().getTime() - 3_600_000)])
+    assert.deepEqual((await handle.text(account, ref.id))?.lines[0], { text: '# Kế hoạch tuần' })
+    assert.equal((await handle.meta(account, ref.id))?.text.status, 'ok')
+  })
+})

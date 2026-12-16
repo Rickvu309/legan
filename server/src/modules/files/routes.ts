@@ -1,0 +1,109 @@
+import { Readable } from 'node:stream'
+import type { ReadableStream as WebReadableStream } from 'node:stream/web'
+import { Busboy, type BusboyInstance } from '@fastify/busboy'
+import type { Context, Hono } from 'hono'
+import { HttpError, parseId, type AccountId, type Env } from '../../platform/index.ts'
+import { MAX_FILE_BYTES, toRef, type FileFunctions, type FileMeta, type FileRef } from './store.ts'
+import { asciiName } from './text.ts'
+
+const MULTIPART_OVERHEAD = 64 * 1024
+
+const tooLarge = () => new HttpError(413, 'file_too_large', 'The file is larger than 50 MB.')
+const notFound = () => new HttpError(404, 'file_not_found', 'This file does not exist.')
+
+function disposition(name: string): string {
+  const encoded = encodeURIComponent(name).replace(/['()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+  return `attachment; filename="${asciiName(name)}"; filename*=UTF-8''${encoded}`
+}
+
+function receive(c: Context<Env>, accountId: AccountId, store: FileFunctions): Promise<FileRef> {
+  const type = c.req.header('content-type') ?? ''
+  if (!/^multipart\/form-data\s*;/i.test(type)) throw new HttpError(415, 'multipart_required', 'Send the file as multipart/form-data.')
+  const length = c.req.header('content-length')
+  if (length !== undefined && Number(length) > MAX_FILE_BYTES + MULTIPART_OVERHEAD) throw tooLarge()
+  const idempotencyKey = c.req.header('idempotency-key')
+  const body = c.req.raw.body
+  if (!body) throw new HttpError(400, 'file_missing', 'Attach one file.')
+
+  return new Promise<FileRef>((resolve, reject) => {
+    const input = Readable.fromWeb(body as WebReadableStream<Uint8Array>)
+    let parser: BusboyInstance
+    try {
+      parser = new Busboy({ headers: { 'content-type': type }, defCharset: 'utf8', limits: { files: 1, fileSize: MAX_FILE_BYTES, fields: 20, fieldSize: 4096, parts: 40 } })
+    } catch {
+      throw new HttpError(400, 'multipart_invalid', 'The upload is not valid multipart/form-data.')
+    }
+    let upload: Promise<FileMeta> | null = null
+    let extra = false
+    const fail = (error: unknown) => {
+      input.unpipe(parser)
+      input.destroy()
+      reject(error)
+    }
+    parser.on('file', (_field, stream, filename) => {
+      if (upload) {
+        stream.resume()
+        return
+      }
+      stream.on('limit', () => {
+        stream.destroy(tooLarge())
+        fail(tooLarge())
+      })
+      upload = store.put(accountId, { name: filename ?? '', body: stream, source: 'upload', ...(idempotencyKey === undefined ? {} : { idempotencyKey }) })
+      upload.catch(fail)
+    })
+    parser.on('filesLimit', () => {
+      extra = true
+    })
+    parser.on('error', () => fail(new HttpError(400, 'multipart_invalid', 'The upload is not valid multipart/form-data.')))
+    parser.on('finish', () => {
+      if (!upload) return fail(new HttpError(400, 'file_missing', 'Attach one file.'))
+      upload
+        .then(async meta => {
+          if (!extra) return toRef(meta)
+          if (idempotencyKey === undefined) await store.remove(accountId, meta.id)
+          throw new HttpError(400, 'too_many_files', 'Send one file per upload.')
+        })
+        .then(resolve, fail)
+    })
+    input.on('error', fail)
+    input.pipe(parser)
+  })
+}
+
+export function fileRoutes(
+  app: Hono<Env>,
+  store: FileFunctions,
+  requireAccount: (c: Context<Env>) => Promise<AccountId>,
+): void {
+  app.post('/files', async c => {
+    const accountId = await requireAccount(c)
+    return c.json(await receive(c, accountId, store), 201)
+  })
+
+  app.get('/files/:id', async c => {
+    const accountId = await requireAccount(c)
+    const id = parseId('file', c.req.param('id'))
+    const opened = id ? await store.open(accountId, id) : null
+    if (!opened) throw notFound()
+    const { meta, stream } = opened
+    return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
+      headers: {
+        'content-type': meta.contentType,
+        'content-length': String(meta.size),
+        'content-disposition': disposition(meta.name),
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'; sandbox",
+        'cache-control': 'private, no-store',
+      },
+    })
+  })
+
+  app.get('/files/:id/text', async c => {
+    const accountId = await requireAccount(c)
+    const id = parseId('file', c.req.param('id'))
+    const text = id ? await store.text(accountId, id) : null
+    if (!text) throw notFound()
+    return c.json(text)
+  })
+}

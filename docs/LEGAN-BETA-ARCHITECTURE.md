@@ -191,12 +191,30 @@ Record ids come from the client for client-made records and must be unique per a
 
 ### files (block B04)
 
-Owns uploaded and produced files and their extracted text.
+Owns uploaded and produced files and their extracted text, in `files_files`. The bytes live in the platform `FileStore` under `<accountId>/<fileId>`, a key the server makes. The uploaded name is data only: path parts and control characters removed, NFC, at most 200 characters.
 
-- `POST /api/files` (multipart, one file, at most 50 MB) stores the bytes, extracts text, and returns `{ id, name, kind, size, sha256, text: { status: 'ok' | 'none' | 'unsupported' | 'failed', lines } }`.
-- `GET /api/files/:id` downloads the original. `GET /api/files/:id/text` returns the extracted lines. Both refuse another account's file with 404.
-- Text comes from TXT, MD, CSV, DOCX, PPTX, XLSX and PDF. Images and anything unreadable give `none` or `failed`, and the browser says so. Legacy `.doc`, `.xls` and `.ppt` are `unsupported`.
-- For other modules: `put(accountId, input): FileRef`, `open(accountId, fileId): { meta, stream }`, `text(accountId, fileId)`.
+```ts
+type FileKind = 'txt' | 'md' | 'csv' | 'docx' | 'pptx' | 'xlsx' | 'pdf' | 'doc' | 'xls' | 'ppt' | 'img' | 'other'
+type TextStatus = 'ok' | 'none' | 'unsupported' | 'failed'
+type FileRef = { id: FileId; name: string; kind: FileKind; size: number; sha256: string; text: { status: TextStatus; lineCount: number; truncated: boolean } }
+type FileMeta = FileRef & { contentType: string; source: 'upload' | 'run' | 'channel' | 'export'; createdAt: string }
+type TextLine = { text: string; page?: number; slide?: number; sheet?: string; row?: number }
+type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean }
+type FilesHandle = {
+  put(accountId, { name, body: Uint8Array | Readable, source, idempotencyKey? }): Promise<FileRef>
+  meta(accountId, fileId): Promise<FileMeta | null>
+  open(accountId, fileId): Promise<{ meta: FileMeta; stream: Readable } | null>
+  text(accountId, fileId): Promise<FileText | null>
+}
+```
+
+- `FileRef` carries the line count, not the lines: a 50 MB spreadsheet's text does not belong in every record and response. The lines come from `text()` and `GET /api/files/:id/text`.
+- A line is one paragraph, slide paragraph, sheet row (cells joined by a tab), CSV row or PDF line, in reading order, whitespace collapsed, in NFC. `page` (PDF), `slide` (PPTX, its position in the deck), `sheet` and `row` (XLSX, `row` also for CSV) let a prompt name the source. Text is capped at 2,000,000 characters or 100,000 lines, and `truncated` says when the cap cut it.
+- `put` stores the bytes first, saves the row, then extracts once and saves the result. `(account, idempotencyKey)` is unique: a repeat `put` returns the first file and stores nothing. A row a crash left mid-extraction is extracted on its next read.
+- The kind comes from the content and the extension together: `%PDF` is a PDF whatever its name, a zip is DOCX, PPTX or XLSX by extension, an OLE file is `.doc`, `.xls` or `.ppt`, bytes with no NUL are text. Status: `ok` with lines; `none` for images, a PDF with no text layer and a document with no text; `unsupported` for `doc`, `xls`, `ppt` and `other`; `failed` for a broken file, text that is not UTF-8 or UTF-16 with a BOM, a timeout or a cap.
+- Extraction runs in a worker thread with a 30-second limit and a 512 MB heap, two at a time. Zips: at most 5,000 entries, 64 MB per entry, 192 MB in all, sizes checked against the declared size. XML with a DTD is refused, so entities never expand. PDFs: at most 500 pages, through unpdf (pdf.js).
+- `POST /api/files`: multipart, one file, at most 50 MB, streamed to the store. An optional `Idempotency-Key` header works as in `put`. Answers 201 with a `FileRef`. Refusals: `file_too_large` (413, from `Content-Length` before reading, and while streaming), `file_empty`, `file_missing`, `too_many_files`, `multipart_invalid`, `idempotency_key_invalid` (400), `multipart_required` and `file_type_unsupported` (415, a person's upload must be a kind other than `other`). Files from runs, channels and exports may be empty or `other`.
+- `GET /api/files/:id` sends the original as an attachment (`filename*=UTF-8''...` and an ASCII fallback), with the content type of the detected kind (text kinds as `text/plain`, `text/markdown` or `text/csv`, never HTML), `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`. `GET /api/files/:id/text` returns `FileText`. Both answer another account's file with 404 `file_not_found`.
 - A file path on the user's computer is never stored as a file's address.
 
 ### machines (block B05)
