@@ -48,6 +48,17 @@ export const SettingsAppearance = {
 export const SettingsAccount = { ...page('/settings/account'), name: 'Account' }
 export const Settings = { ...page('/settings/workspace'), name: 'Workspace' }
 export const SettingsMembers = { ...page('/settings/members'), name: 'Members' }
+// Project statuses: grouped by category, each with its icon and how many projects use it.
+export const SettingsProjectStatuses = {
+  ...page('/settings/project-statuses'),
+  name: 'Project statuses',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const started = within(await c.findByRole('group', { name: 'In progress' }))
+    await expect(started.getByText('Paused')).toBeVisible()
+    await expect(started.getByText(/^\d+ projects?$/)).toBeVisible()
+  },
+}
 // Search finds settings inside pages too, and lists them under their page.
 export const SettingsSearch = {
   ...page('/settings/members'),

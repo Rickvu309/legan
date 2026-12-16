@@ -80,7 +80,7 @@ export function AgentSetup() {
       <SettingsSection className="s-section" title="Review and sending">
         <SettingsCard flush>
           <SettingsRow label="Approver" description="Approves the message and sends it.">
-            <Select value={a.approver} options={APPROVERS} onChange={v => set({ approver: v })} ariaLabel="Approver" width={160} />
+            <Select variant="field" align="end" value={a.approver} options={APPROVERS} onChange={v => set({ approver: v })} ariaLabel="Approver" width={160} />
           </SettingsRow>
           <SettingsRow label="Second reviewer for 50+ recipients" description="Checks the recipient list before the owner sends."><Val strong>Always on</Val></SettingsRow>
           <SettingsRow label="Send on a schedule" description="An approved message must be sent immediately."><Val strong>Blocked</Val></SettingsRow>
