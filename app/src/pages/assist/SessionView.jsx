@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ActivityItem, Avatar, Badge, Button, Callout, Composer, Dialog, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, openDialog, toast, usePopover,
 } from '../../design-system'
@@ -77,22 +77,28 @@ export function SessionActivities({ session, skipFirstPrompt = false }) {
   const last = latestRun(session)
   const live = isLive(last)
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
+  // What was there when the session opened stays still; what Legan adds while it is open fades up.
+  const known = useRef(null)
+  known.current ??= { activities: new Set(session.activities.map(a => a.id)), ended: new Set(session.runs.filter(r => !isLive(r)).map(r => r.id)) }
+  const fresh = id => known.current.activities.has(id) ? '' : 'ses-new'
   return (
     <div className="ses-thread">
       {segments.map(({ run, activities }, i) => {
-        if (!run) return <div key={'loose' + i} className="ses-seg">{activities.map(a => <Activity key={a.id} a={a} />)}</div>
+        if (!run) return <div key={'loose' + i} className="ses-seg">{activities.map(a => <Activity key={a.id} a={a} className={fresh(a.id)} />)}</div>
         const prompts = activities.filter(a => a.type === 'prompt' && a !== first)
         const work = activities.filter(a => a.type === 'thought' || a.type === 'action')
         const ended = activities.filter(a => ENDED.has(a.type))
         return (
           <div key={run.id} className="ses-seg">
-            {prompts.map(a => <Activity key={a.id} a={a} />)}
+            {prompts.map(a => <Activity key={a.id} a={a} className={fresh(a.id)} />)}
             {live && run === last
-              ? <RunWork items={work} run={run} live />
+              ? <RunWork items={work} run={run} live fresh={fresh} />
               : work.length > 0 && (
-                <WorkedFor seconds={runSeconds(run)} stopped={run.state === 'stopped'}><RunWork items={work} run={run} /></WorkedFor>
+                <WorkedFor seconds={runSeconds(run)} stopped={run.state === 'stopped'} className={known.current.ended.has(run.id) ? '' : 'ses-new'}>
+                  <RunWork items={work} run={run} />
+                </WorkedFor>
               )}
-            {ended.map(a => <Activity key={a.id} a={a} />)}
+            {ended.map(a => <Activity key={a.id} a={a} className={fresh(a.id)} />)}
           </div>
         )
       })}
@@ -104,7 +110,7 @@ const stepOf = a => ({ id: a.id, title: a.action.label, detail: a.action.detail,
 
 // Thoughts as paragraphs, with the tools used between them folded as "Used N tools". While the run is live,
 // a tool still running is the shimmering line at the end, or "Thinking…" when Legan is between steps.
-function RunWork({ items, run, live = false }) {
+function RunWork({ items, run, live = false, fresh = () => '' }) {
   const active = live ? items.filter(a => a.type === 'action' && a.action.state === 'active') : []
   const parts = []
   for (const a of items) {
@@ -117,7 +123,9 @@ function RunWork({ items, run, live = false }) {
   const now = active.at(-1)?.action
   return (
     <div className="ses-work">
-      {parts.map(p => Array.isArray(p) ? <ToolsFold key={p[0].id} steps={p.map(stepOf)} /> : <Activity key={p.id} a={p} />)}
+      {parts.map(p => Array.isArray(p)
+        ? <ToolsFold key={p[0].id} steps={p.map(stepOf)} className={fresh(p[0].id)} />
+        : <Activity key={p.id} a={p} className={fresh(p.id)} />)}
       {live && (
         <Shimmer key={now ? active.at(-1).id : run.state} className={now ? 'ses-live-tool' : ''}>
           {run.state === 'queued' ? 'Starting…' : now ? [now.label, now.detail].filter(Boolean).join('  ') : 'Thinking…'}
@@ -127,21 +135,21 @@ function RunWork({ items, run, live = false }) {
   )
 }
 
-function Activity({ a }) {
+function Activity({ a, className = '' }) {
   switch (a.type) {
-    case 'prompt': return <div className="ses-prompt"><PromptBubble text={a.body} files={a.files} connection={a.connection} /></div>
-    case 'thought': return <div className="ses-thought"><Markdown text={a.body} breaks /></div>
+    case 'prompt': return <div className={'ses-prompt ' + className}><PromptBubble text={a.body} files={a.files} connection={a.connection} /></div>
+    case 'thought': return <div className={'ses-thought ' + className}><Markdown text={a.body} breaks /></div>
     case 'response': return a.signal === 'stop'
-      ? <p className="ses-note">{a.body}</p>
-      : <div className="ses-response"><Markdown text={a.body} breaks /></div>
+      ? <p className={'ses-note ' + className}>{a.body}</p>
+      : <div className={'ses-response ' + className}><Markdown text={a.body} breaks /></div>
     case 'error': return (
-      <Callout tone="error" title={a.reason === 'sandbox' ? 'Codex can’t write files on this computer' : 'Legan couldn’t finish'} className="ses-callout">
+      <Callout tone="error" title={a.reason === 'sandbox' ? 'Codex can’t write files on this computer' : 'Legan couldn’t finish'} className={'ses-callout ' + className}>
         <p>{a.body}</p>
         {a.reason === 'sandbox' && <Button size="sm" onClick={() => navigate('/settings/agents/computer')}>Fix in This computer</Button>}
       </Callout>
     )
     case 'elicitation': return (
-      <Callout tone="pending" icon="agent" title="Legan needs your input" className="ses-callout">
+      <Callout tone="pending" icon="agent" title="Legan needs your input" className={'ses-callout ' + className}>
         <p>{a.body}</p>
         {a.link && <Button size="sm" kind="primary" onClick={() => navigate(a.link.to)}>{a.link.label}</Button>}
       </Callout>

@@ -32,7 +32,8 @@
 .ses-seg .as-shimmer { font-size: var(--text-sm); line-height: 20px; }
 /* the step Legan is on, then what it touches */
 .as-shimmer.ses-live-tool { white-space: pre; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.ses-seg > :not(.as-shimmer), .ses-work > :not(.as-shimmer) { animation: as-enter var(--duration-slow) var(--ease-quart-out); }
+/* what Legan adds while the session is open fades up; what was there stays still */
+.ses-new { animation: as-enter var(--duration-slow) var(--ease-quart-out); }
 .ses-seg .as-worked { margin: 0; }
 .ses-callout .callout-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 

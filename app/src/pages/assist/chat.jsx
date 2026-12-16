@@ -143,27 +143,30 @@ export function stampOf(at, now = new Date()) {
 }
 
 // A muted line that opens what it folds: "Worked for 11 minutes ▸", "Used 3 tools ▸".
-function Fold({ head, className = '', children, defaultOpen = false }) {
-  const [open, setOpen] = useState(defaultOpen)
+// What it folds mounts on the first open, so a long session doesn't build every run's work up front.
+function Fold({ head, className = '', children }) {
+  const [open, setOpen] = useState(false)
+  const [shown, setShown] = useState(false)
+  const toggle = () => { setShown(true); setOpen(o => !o) }
   return (
     <div className={'as-fold ' + className}>
-      <button type="button" className="as-fold-head" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+      <button type="button" className="as-fold-head" aria-expanded={open} onClick={toggle}>
         {head}<Icon name="caretRight" className={open ? 'open' : ''} />
       </button>
-      <Collapse open={open}><div className="as-fold-body">{children}</div></Collapse>
+      <Collapse open={open}>{shown && <div className="as-fold-body">{children}</div>}</Collapse>
     </div>
   )
 }
 
 // Linear's "Worked for N minutes ▸": once a run is done, what Legan thought and did on the way folds under it.
-export function WorkedFor({ seconds, stopped, children }) {
-  return <Fold className="as-worked" head={`${stopped ? 'Stopped after' : 'Worked for'} ${duration(seconds)}`}>{children}</Fold>
+export function WorkedFor({ seconds, stopped, children, className = '' }) {
+  return <Fold className={'as-worked ' + className} head={`${stopped ? 'Stopped after' : 'Worked for'} ${duration(seconds)}`}>{children}</Fold>
 }
 
 // Tools Legan used in a row, folded as "Used 3 tools": one line each, the step then what it touched.
-export function ToolsFold({ steps }) {
+export function ToolsFold({ steps, className = '' }) {
   return (
-    <Fold className="as-tools-fold" head={steps.length === 1 ? 'Used 1 tool' : `Used ${steps.length} tools`}>
+    <Fold className={'as-tools-fold ' + className} head={steps.length === 1 ? 'Used 1 tool' : `Used ${steps.length} tools`}>
       <ul className="as-tools">
         {steps.map((s, i) => (
           <li key={s.id ?? i} className={'as-tool' + (s.status === 'error' ? ' is-failed' : '')}>
