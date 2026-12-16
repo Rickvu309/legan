@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AccountId } from '../../platform/index.ts'
+import type { RunSpec } from '../machines/index.ts'
+import { DOCUMENT_WAIT_ATTEMPTS } from './reply.ts'
+import { fixture, runner, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
+
+const NEW = fixture('1-new-request.eml')
+const REPORT = '# Báo cáo rà soát hợp đồng\n\nHợp đồng có ba điểm cần sửa.\n'
+const DECK = JSON.stringify({ slides: [{ layout: 'title', title: 'Kế hoạch thuê nhà' }, { layout: 'action', body: 'Ký trước thứ Sáu' }] })
+
+async function started(s: Setup) {
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  s.platform.mail.sent.length = 0
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await sendEmail(s, NEW)
+  await s.handle.processNext()
+  await s.platform.outbox.drain()
+  const [spec] = await computer.claim()
+  assert.ok(spec)
+  return { accountId, computer, spec }
+}
+
+const settleFirst = (s: Setup, accountId: AccountId, spec: RunSpec) =>
+  s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.settled.channels', `${spec.id}:first`, { runId: spec.id, accountId }))
+
+async function drainUntilSent(s: Setup, rounds = DOCUMENT_WAIT_ATTEMPTS + 1) {
+  for (let i = 0; i < rounds && s.platform.mail.sent.length === 0; i++) {
+    await s.platform.outbox.drain()
+    s.platform.clock.advance(10 * 60_000)
+  }
+  await s.platform.outbox.drain()
+}
+
+const names = (s: Setup) => (s.platform.mail.sent[0]?.attachments ?? []).map(a => a.filename)
+const isZip = (bytes: Uint8Array | undefined) => Buffer.from(bytes ?? []).subarray(0, 2).toString() === 'PK'
+
+test('documents first: the reply carries the Word export and the other result files, not report.md', async t => {
+  const s = await setup(t)
+  const { accountId, computer, spec } = await started(s)
+  await computer.finish(spec, 'Đã rà soát.', [{ path: 'report.md', content: REPORT }, { path: 'ghi-chu.txt', content: 'ghi chú' }])
+  await drainUntilSent(s)
+
+  const issue = await s.records.get(accountId, 'issues', 'ISS-1')
+  assert.equal(issue?.data?.['document'], `doc-${spec.id}`)
+  assert.equal(s.platform.mail.sent.length, 1)
+  assert.deepEqual(names(s), ['ghi-chu.txt', 'Báo cáo rà soát hợp đồng.docx'])
+  assert.ok(isZip(s.platform.mail.sent[0]?.attachments?.[1]?.content))
+  assert.equal(s.platform.mail.sent[0]?.text, 'Đã rà soát.')
+})
+
+test('channels first: the reply waits for documents, then carries the export, and is sent once', async t => {
+  const s = await setup(t)
+  const { accountId, computer, spec } = await started(s)
+  await settleFirst(s, accountId, spec)
+  await computer.finish(spec, 'Đã rà soát.', [{ path: 'report.md', content: REPORT }])
+  await s.platform.outbox.drain()
+  assert.ok(s.platform.logs.some(l => l['event'] === 'outbox.handler_failed' && l['outboxKey'] === `${spec.id}:first`), 'the first channels delivery waited for documents')
+  await drainUntilSent(s)
+  s.platform.clock.advance(60 * 60_000)
+  await s.platform.outbox.drain()
+
+  assert.equal(s.platform.mail.sent.length, 1)
+  assert.deepEqual(names(s), ['Báo cáo rà soát hợp đồng.docx'])
+})
+
+test('a deck result goes back as PowerPoint, not deck.json', async t => {
+  const s = await setup(t)
+  const { computer, spec } = await started(s)
+  await computer.finish(spec, 'Xong slide.', [{ path: 'deck.json', content: DECK }])
+  await drainUntilSent(s)
+  const [file] = s.platform.mail.sent[0]?.attachments ?? []
+  assert.match(file?.filename ?? '', /\.pptx$/)
+  assert.ok(isZip(file?.content))
+})
+
+test('when documents never takes the run, the reply goes after the bound with the working file and says so', async t => {
+  const s = await setup(t)
+  const { accountId, computer, spec } = await started(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'taken', collection: 'documents', id: `doc-${spec.id}`, op: 'put', data: { title: 'Đã có', body: [] } }])
+  await settleFirst(s, accountId, spec)
+  await computer.finish(spec, 'Đã rà soát.', [{ path: 'report.md', content: REPORT }])
+  await s.platform.outbox.drain()
+  assert.equal(s.platform.mail.sent.length, 0)
+  await drainUntilSent(s)
+
+  assert.equal(s.platform.mail.sent.length, 1)
+  assert.deepEqual(names(s), ['report.md'])
+  assert.match(s.platform.mail.sent[0]?.text ?? '', /The Word or PowerPoint file was not ready, so Legan’s working file is attached instead/)
+  assert.ok(s.platform.logs.some(l => l['event'] === 'channels.document_not_ready'))
+})
+
+test('when the linked document was edited while the agent worked, the reply keeps the working file and says why', async t => {
+  const s = await setup(t)
+  const { accountId, computer, spec } = await started(s)
+  await computer.finish(spec, 'Bản một.', [{ path: 'report.md', content: REPORT }])
+  await drainUntilSent(s)
+  s.platform.mail.sent.length = 0
+
+  const address = await s.handle.replyAddress(accountId, 'ISS-1')
+  const reply = fixture('2-reply.eml').replace('task+w-7kq2xz9mpa@in.legan.app', address)
+  await sendEmail(s, reply, { to: address })
+  await s.handle.processNext()
+  await s.platform.outbox.drain()
+  const [second] = await computer.claim()
+  assert.ok(second)
+  s.platform.mail.sent.length = 0
+  const doc = await s.records.get(accountId, 'documents', `doc-${spec.id}`)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'edit', collection: 'documents', id: `doc-${spec.id}`, op: 'patch', baseRev: doc?.rev, data: { title: 'Sửa tay' } }])
+  await computer.finish(second, 'Bản hai.', [{ path: 'report.md', content: '# Bản hai\n\nĐã thêm tiền cọc.\n' }])
+  await drainUntilSent(s)
+
+  assert.deepEqual(names(s), ['report.md'])
+  assert.match(s.platform.mail.sent[0]?.text ?? '', /was edited while Legan worked, so Legan’s version was not applied/)
+})

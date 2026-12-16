@@ -1,6 +1,7 @@
 import type { Readable } from 'node:stream'
 import { z } from 'zod'
 import { HttpError, type AccountId, type InboundId, type Module, type Platform } from '../../platform/index.ts'
+import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { runs, type RunSettled } from '../runs/index.ts'
@@ -71,9 +72,10 @@ export const channels: Module<ChannelsHandle> = {
     const work = use(runs)
     const c = platform.config.channels
     const sender = createSender(platform, stored, queue)
-    const replies = createReplies(platform, records, work, sender)
-    const processClaim = createProcessor({ platform, records, stored, work, queue, telegram: sender.telegram, onSettledLate: replies.settled })
-    platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload.accountId, message.payload.runId))
+    const replies = createReplies({ platform, records, work, sender, docs: use(documents), stored })
+    const settleLater = (accountId: AccountId, runId: string) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId }))
+    const processClaim = createProcessor({ platform, records, stored, work, queue, telegram: sender.telegram, onSettledLate: settleLater })
+    platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload.accountId, message.payload.runId, message.attempt))
     platform.outbox.on<Notice>(NOTICE_TOPIC, message => replies.notice(message.payload))
 
     const processNext = async (): Promise<boolean> => {
