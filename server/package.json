@@ -18,9 +18,19 @@
   "dependencies": {
     "@fastify/busboy": "3.2.7",
     "@hono/node-server": "2.1.13",
+    "docx": "9.17.0",
     "hono": "5.0.3",
+    "jszip": "3.10.2",
+    "mdast-util-from-markdown": "2.1.0",
+    "mdast-util-gfm-strikethrough": "2.0.1",
+    "mdast-util-gfm-table": "2.0.1",
+    "mdast-util-gfm-task-list-item": "2.0.1",
+    "micromark-extension-gfm-strikethrough": "2.1.0",
+    "micromark-extension-gfm-table": "2.1.2",
+    "micromark-extension-gfm-task-list-item": "2.1.0",
     "pg": "8.23.1",
     "postal-mime": "4.2.1",
+    "pptxgenjs": "4.0.1",
     "unpdf": "3.1.0",
     "yauzl": "3.4.0",
     "zod": "4.6.7"
@@ -37,5 +47,8 @@
   },
   "allowScripts": {
     "@embedded-postgres/linux-x64@19.0.0-beta.20": true
+  },
+  "overrides": {
+    "image-size": "2.4.0"
   }
 }

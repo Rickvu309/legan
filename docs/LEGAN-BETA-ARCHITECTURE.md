@@ -305,6 +305,9 @@ Owns the content rules for documents and decks, which are records in the `docume
 - An agent's result goes through the same save. If the document changed while the agent worked, the agent's content becomes a version marked as not applied, and the work item says so.
 - The agent reads and writes files, not the editor's format. A document is handed to it as `report.md` and a deck as `deck.json` in the task folder. The server converts what comes back into blocks and slides.
 - Export builds DOCX from a document and PPTX from a deck on the server, so a result can be sent back over a channel with no browser open.
+- `report.md` is CommonMark with GFM tables, strikethrough and task items. Underline is `<u>`, a line break inside a block is `<br>`, a callout is `> [!NOTE]`, and a linked issue or document is a paragraph that holds only `[ref](legan:issue/<ref>)` or `[ref](legan:doc/<ref>)`. Blocks to Markdown to blocks gives the same blocks. Markdown the editor cannot hold is flattened: nested lists become one level, headings 4 to 6 become heading 3, images become their alt text, rules are dropped.
+- `deck.json` is `{ "slides": [...] }` in the editor's slide shape. An agent may leave out `id`, `title`, `body`, `notes` and `source`. A file that fails gets named problems, such as `slide 3: chart series needs at least one point`, for the work item to show.
+- `exportDocx({ title, body })` and `exportPptx({ title, slides })` return `{ fileName, contentType, bytes }`. Both write Arial, `vi-VN` and NFC text, with real headings, lists, tables, links, native charts and speaker notes.
 
 ### channels (block B09)
 

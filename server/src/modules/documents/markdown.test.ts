@@ -1,0 +1,301 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { blocksToMarkdown, markdownToBlocks, parseDocumentBody, type Block, type DocumentBody } from './index.ts'
+
+function blocks(markdown: string): DocumentBody {
+  const result = markdownToBlocks(markdown)
+  if (!result.ok) assert.fail(result.problems.map(p => p.message).join('\n'))
+  return result.value
+}
+
+const strip = (body: DocumentBody) => body.map(({ id: _id, by: _by, ...rest }) => rest)
+
+const EDITOR: DocumentBody = [
+  { id: 'b1', type: 'h', level: 1, text: 'Báo cáo thẩm định' },
+  { id: 'b2', type: 'h', text: 'I. Tóm tắt' },
+  { id: 'b3', type: 'h', level: 3, text: 'Chi tiết' },
+  { id: 'b4', type: 'p', text: 'Doanh thu đạt 1.250 tỷ đồng, tăng 18%.' },
+  { id: 'b5', type: 'p', text: 'Đậm, nghiêng, gạch, gạch chân, mã và liên kết.', html: '<b>Đậm</b>, <i>nghiêng</i>, <s>gạch</s>, <u>gạch chân</u>, <code>mã</code> và <a href="https://legan.app/a?b=1&amp;c=2">liên kết</a>.' },
+  { id: 'b6', type: 'p', text: 'Dòng một\nDòng hai' },
+  { id: 'b7', type: 'p', text: '' },
+  { id: 'b8', type: 'li', text: 'Ý thứ nhất' },
+  { id: 'b9', type: 'li', text: 'Ý thứ hai', html: '<b>Ý</b> thứ hai' },
+  { id: 'b10', type: 'check', done: true, text: 'Đã rà soát' },
+  { id: 'b11', type: 'check', done: false, text: '' },
+  { id: 'b12', type: 'ol', text: 'Bước một' },
+  { id: 'b13', type: 'ol', text: 'Bước hai' },
+  { id: 'b14', type: 'quote', text: 'Bảo mật, đặc quyền luật sư và khách hàng.' },
+  { id: 'b15', type: 'callout', text: 'Cần đối chiếu bản gốc.' },
+  { id: 'b16', type: 'code', text: 'const a = `x`\n  return **a**' },
+  { id: 'b17', type: 'table', text: '', rows: [['Rủi ro', 'Mức độ'], ['Mất quyền | gia hạn', 'Cao'], ['', 'Dòng 1\nDòng 2']] },
+  { id: 'b18', type: 'issue', ref: 'MKT-1' },
+  { id: 'b19', type: 'doc', ref: 'q1 brief/2026' },
+  { id: 'b20', type: 'ol', text: 'Danh sách mới' },
+]
+
+const EDITOR_MD = `# Báo cáo thẩm định
+
+## I. Tóm tắt
+
+### Chi tiết
+
+Doanh thu đạt 1.250 tỷ đồng, tăng 18%.
+
+**Đậm**, *nghiêng*, ~~gạch~~, <u>gạch chân</u>, \`mã\` và [liên kết](https://legan.app/a?b=1&c=2).
+
+Dòng một<br>Dòng hai
+
+<br>
+
+- Ý thứ nhất
+- **Ý** thứ hai
+- [x] Đã rà soát
+- [ ]
+
+1. Bước một
+2. Bước hai
+
+> Bảo mật, đặc quyền luật sư và khách hàng.
+
+> [!NOTE]
+> Cần đối chiếu bản gốc.
+
+\`\`\`
+const a = \`x\`
+  return **a**
+\`\`\`
+
+| Rủi ro | Mức độ |
+| --- | --- |
+| Mất quyền \\| gia hạn | Cao |
+|  | Dòng 1<br>Dòng 2 |
+
+[MKT-1](legan:issue/MKT-1)
+
+[q1 brief/2026](legan:doc/q1%20brief%2F2026)
+
+1. Danh sách mới
+`
+
+test('blocks become the Markdown an agent reads, exactly', () => {
+  assert.equal(blocksToMarkdown(EDITOR), EDITOR_MD)
+})
+
+test('that Markdown becomes the same blocks again, ids aside', () => {
+  const canonicalTable = EDITOR.map(b => (b.type === 'table' ? { id: b.id, type: b.type, rows: b.rows } : b))
+  assert.deepEqual(strip(blocks(EDITOR_MD)), strip(canonicalTable))
+})
+
+test('passing the previous body keeps the ids and authors of blocks that did not change', () => {
+  const previous: DocumentBody = [
+    { id: 'keep', type: 'p', text: 'Giữ nguyên', by: 'legan' },
+    { id: 'gone', type: 'p', text: 'Bị xoá' },
+    { id: 'md1', type: 'li', text: 'Mục' },
+  ]
+  const result = markdownToBlocks('Giữ nguyên\n\nMới\n\n- Mục\n', { previous, by: 'legan' })
+  assert.ok(result.ok)
+  assert.deepEqual(result.value, [
+    { id: 'keep', type: 'p', text: 'Giữ nguyên', by: 'legan' },
+    { id: 'md2', type: 'p', text: 'Mới', by: 'legan' },
+    { id: 'md1', type: 'li', text: 'Mục' },
+  ])
+})
+
+test('an empty document is an empty file, and an empty file is an empty document', () => {
+  assert.equal(blocksToMarkdown([]), '')
+  assert.deepEqual(blocks(''), [])
+  assert.deepEqual(blocks('\n\n   \n'), [])
+})
+
+test('Vietnamese in decomposed form comes out precomposed, both ways', () => {
+  const precomposed = 'Tiếng Việt có dấu: ắ ặ ề ộ ữ'
+  const decomposed = precomposed.normalize('NFD')
+  assert.notEqual(precomposed, decomposed)
+  assert.deepEqual(strip(blocks(decomposed)), [{ type: 'p', text: precomposed }])
+  assert.deepEqual(strip(blocks(precomposed)), [{ type: 'p', text: precomposed }])
+  assert.equal(blocksToMarkdown([{ id: 'a', type: 'p', text: decomposed }]), precomposed + '\n')
+})
+
+test('characters that mean something in Markdown stay plain text', () => {
+  const tricky = [
+    '# not a heading', '- not a list', '+ not a list', '1. not a list', '2024) năm', '> not a quote', '=== not a rule',
+    '*a* _b_ ~c~ `d` [e](f) <b>g</b> \\h | i', 'C# ends with #', '&amp; &copy; & AT&T', '  two leading spaces', 'trailing spaces  ',
+    '[ ] not a task', '[!NOTE] not a callout', '<br>', '---', '    four spaces', '\tTab',
+  ]
+  for (const text of tricky) {
+    for (const type of ['p', 'h', 'li', 'ol', 'quote', 'callout', 'check'] as const) {
+      const block = (type === 'check' ? { id: 'x', type, done: false, text } : { id: 'x', type, text }) as Block
+      const md = blocksToMarkdown([block])
+      assert.deepEqual(strip(blocks(md)), strip([block]), `${type} ${JSON.stringify(text)} via ${JSON.stringify(md)}`)
+    }
+    const table: Block = { id: 't', type: 'table', rows: [[text, 'x'], ['y', text]] }
+    assert.deepEqual(strip(blocks(blocksToMarkdown([table]))), strip([table]), `table ${JSON.stringify(text)}`)
+  }
+})
+
+test('marks that Markdown cannot spell fall back to inline tags and still come back', () => {
+  const cases: Block[] = [
+    { id: 'a', type: 'p', text: 'bold space x', html: '<b>bold </b>space x' },
+    { id: 'b', type: 'p', text: '"quoted"word', html: '<b>"quoted"</b>word' },
+    { id: 'c', type: 'p', text: 'intra word bold', html: 'in<b>tra</b> word <i>bo</i>ld' },
+    { id: 'd', type: 'p', text: 'line\nbreak', html: '<code>line\nbreak</code>' },
+    { id: 'e', type: 'p', text: 'all marks', html: '<a href="https://x.vn/(a)"><code><b><i><u><s>all</s></u></i></b></code></a> marks' },
+    { id: 'f', type: 'p', text: ' `tick` ', html: '<code> `tick` </code>' },
+    { id: 'g', type: 'p', text: 'a*b*c', html: 'a<i>*b*</i>c' },
+  ]
+  for (const b of cases) assert.deepEqual(strip(blocks(blocksToMarkdown([b]))), strip([b]), JSON.stringify(b))
+})
+
+test('random marked text survives the round trip', () => {
+  let seed = 7
+  const rand = (n: number) => { seed = (seed * 1103515245 + 12345) % 2 ** 31; return seed % n }
+  const pieces = ['a', 'ắ', ' ', '*', '_', '~', '`', '[', ']', '(', ')', '<', '>', '&', '#', '|', '\\', '!', '.', '1', '-', '\n', '"', 'x y']
+  const marks = ['b', 'i', 'u', 's', 'code'] as const
+  for (let n = 0; n < 400; n++) {
+    let html = ''
+    let text = ''
+    for (let k = 1 + rand(5); k > 0; k--) {
+      let piece = ''
+      for (let c = 1 + rand(4); c > 0; c--) piece += pieces[rand(pieces.length)]
+      text += piece
+      const escaped = piece.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      const on = marks.filter(() => rand(3) === 0)
+      html += on.map(m => `<${m}>`).join('') + escaped + on.toReversed().map(m => `</${m}>`).join('')
+    }
+    const block: Block = { id: 'r', type: (['p', 'li', 'quote', 'h'] as const)[rand(4)] ?? 'p', text, html }
+    const result = parseDocumentBody([block])
+    assert.ok(result.ok)
+    const back = blocks(blocksToMarkdown([block]))
+    assert.equal(back.length, 1, JSON.stringify(block))
+    const want = blocks(blocksToMarkdown(back))
+    assert.deepEqual(strip(back), strip(want), JSON.stringify(block))
+    assert.equal(back[0] && 'text' in back[0] ? back[0].text : null, text, JSON.stringify(block))
+  }
+})
+
+test('Markdown the editor cannot hold is flattened, as documented', () => {
+  const md = [
+    '#### Level four', '',
+    'Setext', '======', '',
+    'Soft', 'wrapped line', '',
+    '- outer', '  - inner', '    1. deeper', '- second', '',
+    '3. starts at three', '',
+    '- item with', '', '  two paragraphs', '',
+    '> quote', '>', '> second paragraph', '> - list in quote', '',
+    '***', '',
+    '![alt text](https://x.vn/a.png) and <sup>tag</sup>', '',
+    '[ref link][r]', '',
+    '[r]: https://legan.app', '',
+    '<div>raw <b>html</b> block</div>', '',
+    '[bad](javascript:alert(1)) [mail](mailto:a@b.vn)', '',
+    '    indented code', '',
+    '```js', 'fenced', '```', '',
+    '| a | b |', '|:--|--:|', '| 1 |', '| 1 | 2 | 3 |',
+  ].join('\n')
+  assert.deepEqual(strip(blocks(md)), [
+    { type: 'h', level: 3, text: 'Level four' },
+    { type: 'h', level: 1, text: 'Setext' },
+    { type: 'p', text: 'Soft wrapped line' },
+    { type: 'li', text: 'outer' },
+    { type: 'li', text: 'inner' },
+    { type: 'ol', text: 'deeper' },
+    { type: 'li', text: 'second' },
+    { type: 'ol', text: 'starts at three' },
+    { type: 'li', text: 'item with\ntwo paragraphs' },
+    { type: 'quote', text: 'quote' },
+    { type: 'quote', text: 'second paragraph' },
+    { type: 'li', text: 'list in quote' },
+    { type: 'p', text: 'alt text and tag' },
+    { type: 'p', text: 'ref link', html: '<a href="https://legan.app">ref link</a>' },
+    { type: 'p', text: 'raw html block' },
+    { type: 'p', text: 'bad mail', html: 'bad <a href="mailto:a@b.vn">mail</a>' },
+    { type: 'code', text: 'indented code' },
+    { type: 'code', text: 'fenced' },
+    { type: 'table', rows: [['a', 'b'], ['1', ''], ['1', '2']] },
+  ])
+})
+
+test('a very long table survives both ways', () => {
+  const rows = [['STT', 'Tên', 'Giá trị'], ...Array.from({ length: 4000 }, (_, i) => [String(i + 1), `Hàng số ${i + 1}`, `${(i * 1.5).toFixed(1)}%`])]
+  const body: DocumentBody = [{ id: 't', type: 'table', rows }]
+  const md = blocksToMarkdown(body)
+  assert.equal(md.split('\n').length, 4003)
+  assert.deepEqual(blocks(md), [{ id: 'md1', type: 'table', rows }])
+})
+
+function refuse(md: string, message: string) {
+  const started = performance.now()
+  const result = markdownToBlocks(md)
+  assert.ok(performance.now() - started < 2000, `took ${performance.now() - started} ms`)
+  assert.equal(result.ok, false)
+  if (!result.ok) assert.deepEqual(result.problems.map(p => p.message), [message])
+}
+
+test('hostile Markdown is refused with a reason, quickly', () => {
+  refuse('a'.repeat(1_000_001), 'report.md: is larger than 1 MB')
+  refuse('x\n' + '>'.repeat(10_000) + ' deep', 'report.md: line 2 nests quotes or lists more than 16 levels deep')
+  refuse(Array.from({ length: 30 }, (_, i) => '  '.repeat(i) + '- x').join('\n'), 'report.md: line 26 is indented more than 48 spaces')
+  refuse('- '.repeat(40) + 'x', 'report.md: line 1 nests quotes or lists more than 16 levels deep')
+  refuse('['.repeat(100_000) + 'a', 'report.md: line 1 opens more than 32 square brackets without closing them')
+  refuse('[a]'.repeat(100_000), 'report.md: line 1 takes a paragraph past 2000 square brackets')
+  refuse('_*'.repeat(20_000), 'report.md: line 1 takes a paragraph past 2000 unescaped * _ ~ characters')
+  refuse('a\n' + '**a_'.repeat(1_000), 'report.md: line 2 takes a paragraph past 2000 unescaped * _ ~ characters')
+  refuse(Array.from({ length: 20_001 }, (_, i) => `p${i}`).join('\n\n'), 'document is too long: at most 20000 items')
+})
+
+test('large but ordinary Markdown parses in reasonable time', () => {
+  const para = 'Đoạn văn **đậm** với *nghiêng*, `mã`, [liên kết](https://legan.app) và [ngoặc] lẻ * sao _ gạch.'
+  const md = Array.from({ length: 5000 }, (_, i) => (i % 10 === 0 ? `## Mục ${i}` : para)).join('\n\n')
+  let started = performance.now()
+  const body = blocks(md)
+  assert.ok(performance.now() - started < 5000, `parse took ${performance.now() - started} ms`)
+  started = performance.now()
+  const back = blocksToMarkdown(body)
+  assert.ok(performance.now() - started < 10000, `serialise took ${performance.now() - started} ms`)
+  assert.deepEqual(strip(blocks(back)), strip(body))
+  const code = '```\n' + '[_*~'.repeat(20_000) + '\n```'
+  assert.deepEqual(strip(blocks(code)), [{ type: 'code', text: '[_*~'.repeat(20_000) }])
+  const table = '| a | b |\n|---|---|\n' + Array.from({ length: 3000 }, () => '| [x] _y_ | *z* |').join('\n')
+  assert.equal(blocks(table).length, 1)
+  const nasty = ['*a '.repeat(600), '_*'.repeat(1_000), '**a_'.repeat(600), '~a'.repeat(1_900), '`'.repeat(1) + 'a``'.repeat(60_000), '<'.repeat(200_000), '[a]'.repeat(1_900), '_*'.repeat(100_000), '![a]('.repeat(30) + 'x']
+  for (const text of nasty) {
+    started = performance.now()
+    markdownToBlocks(text)
+    assert.ok(performance.now() - started < 3000, `${JSON.stringify(text.slice(0, 12))} took ${performance.now() - started} ms`)
+  }
+})
+
+test('wrong input types are refused, not thrown', () => {
+  const result = markdownToBlocks(42 as unknown as string)
+  assert.deepEqual(result, { ok: false, problems: [{ path: [], where: 'report.md', message: 'report.md: must be text' }] })
+})
+
+test('control characters are dropped and line endings normalised', () => {
+  assert.deepEqual(strip(blocks('a\u0000b\u0007c\r\n\r\nd\re')), [{ type: 'p', text: 'abc' }, { type: 'p', text: 'd e' }])
+  assert.equal(blocksToMarkdown([{ id: 'a', type: 'p', text: 'x\u0001y\rz' }]), 'xy<br>z\n')
+})
+
+test('a stored body is validated with named, located problems', () => {
+  const result = parseDocumentBody([
+    { id: 'a', type: 'p', text: 'ok' },
+    { id: 'a', type: 'p', text: 'dup' },
+    { id: 'c', type: 'picture', text: '' },
+    { id: 'd', type: 'table', rows: [['a', 'b'], ['c']] },
+    { id: 'e', type: 'check', text: 'x' },
+    { id: 'f', type: 'h', level: 4, text: 'x', color: 'red' },
+    'nope',
+  ])
+  assert.equal(result.ok, false)
+  if (!result.ok) {
+    assert.deepEqual(result.problems.map(p => p.message), [
+      'block 3: type has an unknown type',
+      'block 5: done must be a boolean',
+      'block 6: level must be one of 1, 2, 3',
+      'block 6: has unknown field "color"',
+      'block 7: must be an object',
+    ])
+  }
+  const second = parseDocumentBody([{ id: 'a', type: 'p', text: 'ok' }, { id: 'a', type: 'p', text: 'dup' }, { id: 'd', type: 'table', rows: [['a', 'b'], ['c']] }])
+  assert.equal(second.ok, false)
+  if (!second.ok) assert.deepEqual(second.problems.map(p => p.message), ['block 2: id "a" is already used by block 1', 'block 3: row 2 has 1 cells, but the first row has 2'])
+})
