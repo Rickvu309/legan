@@ -51,8 +51,8 @@ export const TeamDocument = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'New document' }))
-    // The sidebar's team row is a button with the same name, so look in the page.
-    await waitFor(() => expect(c.getAllByRole('button', { name: 'Client work' }).filter(b => !b.closest('.side'))).toHaveLength(1))
+    // The crumb names the team; the sidebar's team row has the same name, so look in the page.
+    await waitFor(() => expect(within(c.getByRole('main')).getAllByRole('link', { name: 'Client work' })).toHaveLength(1))
     await userEvent.type(c.getByRole('textbox', { name: 'Title' }), 'Statement of work')
     navigate('/team/cl/documents')
     await expect(await c.findByRole('link', { name: 'Statement of work' })).toBeVisible()

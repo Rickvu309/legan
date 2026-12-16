@@ -29,6 +29,7 @@ export const DocumentDefaults = {
     await userEvent.click(c.getByRole('switch', { name: 'Allow export' }))
     await userEvent.click(c.getByRole('button', { name: 'Open documents' }))
     await userEvent.click(await c.findByRole('button', { name: 'New document' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^New document/ }))
     const title = await c.findByRole('textbox', { name: 'Title' })
     await userEvent.type(title, 'New project briefing')
     await expect(title).toHaveValue('New project briefing')

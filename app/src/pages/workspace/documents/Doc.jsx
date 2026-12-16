@@ -75,7 +75,7 @@ function DocMeta({ doc, readOnly, issue, onHistory }) {
       <button ref={pop.ref} type="button" className="ws-doc-meta" aria-haspopup="dialog" aria-expanded={pop.open} onClick={pop.toggle}
         aria-label={`Document metadata; Updated ${when}; Owned by ${owner?.name || 'a former member'}`}>
         {doc.draft ? <Icon name="shield" /> : <Avatar person={editor} size={14} />}
-        <span>{doc.draft && 'Private draft · '}Updated {when}</span>
+        <span>{doc.draft ? `Private draft, updated ${when}` : `Updated ${when}`}</span>
       </button>
       {pop.open && (
         <Popover anchor={pop.anchor} onClose={pop.close} className="ws-metapop" label="Document metadata">
