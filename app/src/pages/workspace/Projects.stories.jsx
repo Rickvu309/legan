@@ -1,4 +1,4 @@
-import { expect, screen, userEvent, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { addDeck, addProjectFiles } from './documents/storySetups.js'
 
@@ -18,7 +18,7 @@ export const Projects = {
     const c = within(canvasElement)
     await userEvent.pointer({ keys: '[MouseRight]', target: await c.findByText('Q1 launch') })
     const menu = within(await screen.findByRole('menu'))
-    await expect(menu.getByRole('menuitem', { name: /Project lead/ })).toBeVisible()
+    await waitFor(() => expect(menu.getByRole('menuitem', { name: /Project lead/ })).toBeVisible())
     await expect(menu.getByRole('menuitem', { name: /Remind me/ })).toBeVisible()
     await userEvent.keyboard('{Escape}')
   },
@@ -29,7 +29,8 @@ export const ProjectDetail = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: /^Status In Progress/ }))
-    await expect(await screen.findByPlaceholderText('Change status…')).toBeVisible()
+    const search = await screen.findByPlaceholderText('Change status…')
+    await waitFor(() => expect(search).toBeVisible())
     await userEvent.keyboard('2')
     await c.findByRole('button', { name: /^Status Planned/ })
     await expect(c.queryByRole('complementary', { name: 'Project details' })).toBeNull()
@@ -53,7 +54,7 @@ export const NewProject = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'New project' }))
     const d = within(await screen.findByRole('dialog', { name: 'New project' }))
-    await expect(d.getByRole('button', { name: /^Status Backlog/ })).toBeVisible()
+    await waitFor(() => expect(d.getByRole('button', { name: /^Status Backlog/ })).toBeVisible())
     await expect(d.queryByRole('button', { name: 'Cancel' })).toBeNull()
     await expect(d.getByRole('button', { name: 'Create project' })).toBeVisible()
   },

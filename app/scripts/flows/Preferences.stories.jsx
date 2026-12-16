@@ -98,11 +98,12 @@ export const ProjectHealth = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('switch', { name: 'Project health' }))
     await userEvent.click(c.getByRole('button', { name: 'Open projects' }))
-    await c.findByRole('button', { name: 'Progress' })
-    await expect(c.queryByRole('button', { name: 'Health' })).toBeNull()
+    await c.findByRole('columnheader', { name: 'Status' })
+    await expect(c.queryByRole('columnheader', { name: 'Health' })).toBeNull()
     await userEvent.click(c.getByRole('button', { name: 'Filter' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^Status/ }))
     await screen.findByRole('menuitemcheckbox', { name: 'Planned' })
-    await expect(screen.queryByRole('menuitemcheckbox', { name: 'At risk' })).toBeNull()
+    await expect(screen.queryByRole('menuitem', { name: /^Health/ })).toBeNull()
     await userEvent.keyboard('{Escape}')
   },
 }

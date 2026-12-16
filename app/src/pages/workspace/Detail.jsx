@@ -131,6 +131,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }) {
     <>
       <Tabs tabs={tabs} value={tab} onChange={t => go(t)} />
       <div className="panel-tool-group">
+        {tab === 'projects' && <IconButton icon="plus" kind="secondary" label="New project" onClick={newProject} />}
         <IconButton icon="details" kind="secondary" label={shown ? 'Close initiative details' : 'Open initiative details'} pressed={!!shown} onClick={toggleSide} />
         <AgentButton className="ws-agent" onOpen={() => actions.askLegan?.(`Summarize the ${ini.name} initiative`, { type: 'initiative', id: ini.id })} />
       </div>
@@ -174,7 +175,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }) {
         {ps.length ? <ProjectTable projects={ps} /> : (
           <EmptyState illustration="projects" variant="feature" title="No projects in this initiative"
             text="Add the projects that work toward this goal to follow their health and progress together.">
-            <Button kind="primary" onClick={newProject}>New project</Button>
+            <Button kind="primary" onClick={newProject}>Create new project</Button>
           </EmptyState>
         )}
       </div>
