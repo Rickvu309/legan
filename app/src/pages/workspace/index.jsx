@@ -8,7 +8,7 @@ import { getRoute, navigate } from '../../lib/router.js'
 import { DeletedDocuments, Documents } from './documents/Documents.jsx'
 import { DocPage as DocPageBase } from './documents/Doc.jsx'
 import { WorkspaceHome } from './Home.jsx'
-import { openSwitchWorkspace, workspaceMenu } from './WorkspaceMenu.jsx'
+import { logOut, openSwitchWorkspace, workspaceMenu } from './WorkspaceMenu.jsx'
 import { Initiatives } from './Initiatives.jsx'
 import { Projects, openNewProject } from './Projects.jsx'
 import { InitiativePage, ProjectPage } from './Detail.jsx'
@@ -43,6 +43,7 @@ export function Host() {
   useHotkey('g s', () => navigate('/settings/preferences'))
   useHotkey('g k', () => navigate('/settings/workspace'))
   useHotkey('o w', () => openSwitchWorkspace())
+  useHotkey('alt+shift+q', logOut)
   return null
 }
 

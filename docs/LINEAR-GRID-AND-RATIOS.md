@@ -166,7 +166,7 @@ Legan copies Linear's geometry and behavior with three deliberate differences:
 | Kbd (command menu) | | 23.2 high, min-width 20, padding 4, r **3**, 12/450, `1px solid lch(97.3 0 282)`, no shadow, transparent background |
 | Kbd (menus) | | 19.2 high, min-width 18, padding 2, r 4, 12/400 |
 | Key sequence | | `N` then `P` with a "then" word at 12/450 muted between the keys |
-| Dialog | | not measured: opening the composer could create a draft. Keep Legan's `--r-dialog`. |
+| Dialog | | r **12**, measured from the public demo's "Add link to workspace" dialog at 2× (corner profile matches the 12px menus). Its content inset is 32; Legan keeps 24 until a signed-in dialog is measured. |
 
 ## 7. Typography
 

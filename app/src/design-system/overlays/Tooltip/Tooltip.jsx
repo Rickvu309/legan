@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Kbd } from '../../components/data-display/Kbd/Kbd.jsx'
+import { Keys } from '../../components/data-display/Kbd/Kbd.jsx'
 import './Tooltip.css'
 
 let tipClosedAt = 0
@@ -67,7 +67,7 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
       {tip && createPortal(
         <div ref={ref} id={id} role="tooltip" className={'tooltip' + (side === 'top' ? ' up' : side === 'right' ? ' tip-right' : '')}
           data-instant={tip.instant || undefined} style={pos || { visibility: 'hidden' }}>
-          {label}{keys && keys.split(' ').map((k, i) => <Kbd key={i}>{k}</Kbd>)}
+          {label}{keys && <Keys keys={keys} />}
         </div>, document.body)}
     </span>
   )

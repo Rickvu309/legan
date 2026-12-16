@@ -1,7 +1,8 @@
-/* CommandMenu: ⌘K palette. Raised card, borderless search, grouped results */
+/* CommandMenu: ⌘K palette. Raised card, borderless search, grouped results.
+   Like Linear, the card is 450 high when results fill it and shrinks to fit fewer, down to a single "No results" line. */
 .cmdm-scrim { position: fixed; inset: 0; z-index: var(--z-popover); background: transparent; display: flex; align-items: flex-start; justify-content: center; padding: 0 var(--space-4); }
-.cmdm { position: relative; margin-top: 13vh; width: 720px; max-width: 100%; height: 450px; max-height: 74dvh; display: flex; flex-direction: column; background: var(--raised); border-radius: var(--r-menu); box-shadow: var(--shadow-command); overflow: hidden; animation: zoom .18s var(--ease-out); }
-.cmdm-inline { margin-top: 0; height: auto; max-height: min(450px, 74dvh); box-shadow: var(--shadow-menu); animation: none; }
+.cmdm { position: relative; margin-top: 13vh; width: 720px; max-width: 100%; max-height: min(450px, 74dvh); display: flex; flex-direction: column; background: var(--raised); border-radius: var(--r-menu); box-shadow: var(--shadow-command); overflow: hidden; animation: zoom .18s var(--ease-out); }
+.cmdm-inline { margin-top: 0; box-shadow: var(--shadow-menu); animation: none; }
 .cmdm-scrim[data-instant] .cmdm { animation: none; }
 
 .cmdm-crumbs { display: flex; align-items: center; gap: var(--space-1-5); padding: var(--space-3) var(--space-3) 0; overflow-x: auto; flex: none; }
@@ -21,10 +22,9 @@
 .cmdm-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cmdm-caret { color: var(--caption); }
 
-.cmdm-keys { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; flex: none; }
+.cmdm-keys { margin-left: auto; }
 .cmdm-keys .kbd {
   height: auto; min-width: var(--space-5); padding: var(--space-1);
   border: 1px solid var(--separator); border-radius: var(--r-xs); box-shadow: none;
 }
-.cmdm-then { font: var(--weight-normal) var(--text-xs)/1.1 var(--font-sans); color: var(--muted); padding: 0 1px; }
-.cmdm-empty { padding: var(--space-7) var(--space-3) var(--space-6); text-align: center; font-size: var(--text-sm); color: var(--caption); }
+.cmdm-empty { display: flex; align-items: center; height: var(--command-item-height); padding: 0 var(--space-1-5); font-size: var(--text-sm); color: var(--caption); }

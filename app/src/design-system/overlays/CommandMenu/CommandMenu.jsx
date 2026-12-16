@@ -2,23 +2,16 @@ import { Input } from '../../components/forms/Input/Input.jsx'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../../icons/Icon.jsx'
-import { Kbd } from '../../components/data-display/Kbd/Kbd.jsx'
+import { Keys } from '../../components/data-display/Kbd/Kbd.jsx'
 import { useLayer } from '../layers.js'
 import { useInstant } from '../modality.js'
 import './CommandMenu.css'
 
 /* ---------- CommandMenu: Linear's ⌘K command palette ---------- */
 
-// 'C', 'Alt C', '⌘ K' or a chord like 'N then P'
+// 'C', 'Alt C', '⌘ K' or a sequence like 'N then P'
 export function CommandShortcut({ keys }) {
-  const tokens = Array.isArray(keys) ? keys : String(keys).trim().split(/\s+/)
-  return (
-    <span className="cmdm-keys">
-      {tokens.map((k, i) => /^then$/i.test(k)
-        ? <span key={i} className="cmdm-then">then</span>
-        : <Kbd key={i}>{k}</Kbd>)}
-    </span>
-  )
+  return <Keys keys={keys} className="cmdm-keys" />
 }
 
 const matches = (it, t) => [it.label, it.group, ...(it.keywords || [])].some(s => s && String(s).toLowerCase().includes(t))

@@ -122,6 +122,9 @@ export const EmptySearch = {
     await userEvent.type(input, 'zzqx')
     await expect(canvas.getByText('No matching commands')).toBeInTheDocument()
     await expect(canvas.queryAllByRole('option')).toHaveLength(0)
+    // Like Linear, the palette shrinks to the message instead of keeping an empty 450px box.
+    const panel = canvas.getByRole('dialog', { name: 'Command menu' })
+    await expect(panel.getBoundingClientRect().height).toBeLessThan(120)
     await userEvent.clear(input)
     await expect(canvas.getAllByRole('option').length).toBeGreaterThan(5)
   },

@@ -1,15 +1,11 @@
-.home-team { position: relative; }
-.home-team .nav-item { padding-right: var(--space-8); }
-.home-team .nav-twisty {
-  position: absolute; right: 0; top: 0; margin: 0; align-items: center; justify-content: center;
-  width: var(--control-md); height: var(--control-md); border-radius: var(--r-md); color: var(--muted);
-}
-.home-team .nav-twisty:hover { background: var(--hover-control); }
-.home-team-pages { padding-left: 18px; }
+.home-team .txt-trunc { flex: 0 1 auto; min-width: 0; }
+.home-team .chev { color: var(--status); }
+.home-team:hover .chev { color: var(--muted); }
+.home-team-pages { padding-left: 19px; }
 
-.home-teams-heading { display: flex; align-items: center; margin: 18px 0 var(--space-0-5); gap: var(--space-1); }
-.home-teams-heading .side-section { margin: 0; flex: 1; }
+.home-teams-heading { display: flex; align-items: center; margin: var(--space-4) 0 var(--space-0-5); gap: var(--space-1); }
+.home-teams-heading .side-section { margin: 0 0 0 5px; flex: 1; }
 .home-teams-heading .icon-btn { color: var(--muted); }
-.nav-item[aria-expanded=true] { background: var(--hover-row); color: var(--heading); }
+.nav-item[aria-haspopup][aria-expanded=true] { background: var(--hover-row); color: var(--heading); }
 /* The lead section sits right under the sidebar header, so it needs less room above it. */
 .home-lead > .side-section { margin-top: var(--space-1); }
