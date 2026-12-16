@@ -112,7 +112,7 @@ unset EDGE_SECRET CHANNELS_EMAIL_SECRET
 `BACKEND_ORIGIN` is a plain variable in `site/wrangler.jsonc`, so it lives in the repository. Open a PR that sets `"BACKEND_ORIGIN": "https://<host>"` there, let it merge, then publish the Worker from a clean checkout of green `main`:
 
 ```sh
-cd site && npm ci && npm run deploy && cd ..
+npm ci --prefix app && npm ci --prefix site && npm --prefix site run deploy
 ```
 
 ### 1.6 Check it

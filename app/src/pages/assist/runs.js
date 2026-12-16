@@ -1,4 +1,5 @@
 import { getState, update, uid } from '../../lib/store.js'
+import { remoteMode } from '../../lib/mode.js'
 import { agentDocument, agentIssue, canAssign } from './access.js'
 import { findRelated } from './match.js'
 import { askLegan } from '../reviews/model.js'
@@ -38,6 +39,7 @@ function plan(state, prompt, sources, given, project) {
 }
 
 export function newRun({ prompt, kind = 'action', team, project, sources = [], issue = null, title, model, files = [], connection }) {
+  if (remoteMode()) return null
   const given = issue
   const state = getState()
   const projectTeam = state.projects.find(p => p.id === project)?.team

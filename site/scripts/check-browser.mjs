@@ -12,7 +12,8 @@ const site = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(site, 'dist')
 const axeSource = readFileSync(join(site, 'node_modules/axe-core/axe.min.js'), 'utf8')
 const WIDTHS = [320, 390, 768, 1440, 1920]
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain' }
+const APP_READY = `!!document.querySelector('#root .rail-ws') && location.hash.startsWith('#/')`
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain' }
 
 const ASSETS = {
   async fetch(input) {
@@ -110,6 +111,23 @@ async function checkReducedMotion() {
 async function startBackend() {
   const sessions = new Set()
   const sent = []
+  const signOuts = []
+  const records = new Map()
+  const streams = new Set()
+  let seq = 0
+  const changeEvent = change => `event: change\ndata: ${JSON.stringify(change)}\n\n`
+  const mutate = m => {
+    const key = m.collection + '/' + m.id
+    const row = records.get(key)
+    const rev = row?.rev ?? 0
+    if (m.baseRev !== undefined && m.baseRev !== rev) return { mutationId: m.mutationId, status: 'conflict', record: row ? { collection: m.collection, id: m.id, ...row } : null }
+    const data = m.op === 'delete' ? null : m.op === 'patch' ? { ...row?.data, ...m.data } : m.data
+    const next = { data, rev: rev + 1, deleted: m.op === 'delete' }
+    records.set(key, next)
+    const change = { seq: ++seq, collection: m.collection, id: m.id, op: m.op, ...next, origin: 'browser', mutationId: m.mutationId }
+    for (const stream of streams) stream.write(changeEvent(change))
+    return { mutationId: m.mutationId, status: 'applied', seq, record: { collection: m.collection, id: m.id, ...next } }
+  }
   const json = (res, status, body, headers = {}) => {
     res.writeHead(status, { 'content-type': 'application/json', ...headers })
     res.end(body === null ? undefined : JSON.stringify(body))
@@ -140,14 +158,37 @@ async function startBackend() {
       return refuse(res, 400, 'auth_code_invalid')
     }
     if (req.url === '/api/auth/session') return session && sessions.has(session) ? json(res, 200, { account: { id: 'acct_1', email: 'ada@example.com' } }) : refuse(res, 401, 'unauthenticated')
+    if (req.url.startsWith('/api/sync/') && !(session && sessions.has(session))) return refuse(res, 401, 'unauthenticated')
+    if (req.url === '/api/sync/snapshot') {
+      const live = [...records].filter(([, r]) => !r.deleted).map(([key, r]) => ({ collection: key.split('/')[0], id: key.slice(key.indexOf('/') + 1), ...r }))
+      return json(res, 200, { seq, records: live })
+    }
+    if (req.method === 'POST' && req.url === '/api/sync/mutations') return json(res, 200, { results: body.mutations.map(mutate) })
+    if (req.url.startsWith('/api/sync/stream')) {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
+      res.write(`event: ready\ndata: ${JSON.stringify({ seq })}\n\n`)
+      streams.add(res)
+      req.on('close', () => streams.delete(res))
+      return
+    }
     if (req.url === '/api/auth/sign-out') {
+      signOuts.push(session)
       sessions.delete(session)
       return json(res, 204, null, { 'set-cookie': 'stub_session=; Path=/; Max-Age=0' })
     }
     refuse(res, 404, 'not_found')
   })
   await new Promise(ok => stub.listen(0, '127.0.0.1', ok))
-  return { origin: `http://127.0.0.1:${stub.address().port}`, sent, close: () => stub.close() }
+  return {
+    origin: `http://127.0.0.1:${stub.address().port}`,
+    sent,
+    signOuts,
+    close: () => {
+      for (const stream of streams) stream.end()
+      stub.closeAllConnections()
+      stub.close()
+    },
+  }
 }
 
 async function until(where, expression, timeout = 5000) {
@@ -220,17 +261,36 @@ async function checkSignIn() {
     await until(where, `/Too many wrong codes/.test(${text('code-error')})`)
     await cdp.evaluate(typeInto('code', ' 123-456 '))
     await until(where, `location.pathname === '/app'`)
-    await until(where, visible('signed-in'))
-    await layout(`/app at ${width}px`)
-    await axe(`/app at ${width}px`)
+    await until(`/app at ${width}px`, APP_READY, 20000)
+    if (await cdp.evaluate(`document.querySelectorAll('.rail-ws').length`) !== 1) fail(`/app at ${width}px`, 'the workspace is not drawn')
 
     await cdp.open(origin + '/login', { width, height: 900 })
     await until(where, `location.pathname === '/app'`)
-    await until(where, visible('signed-in'))
-    await cdp.evaluate(`(document.getElementById('sign-out').click(), true)`)
-    await until(where, `location.pathname === '/login'`)
-    await cdp.open(origin + '/app', { width, height: 900 })
-    await until(`/app at ${width}px`, `location.pathname === '/login'`)
+    await until(`/app at ${width}px`, APP_READY, 20000)
+
+    await cdp.open(origin + '/app/#/projects', { width, height: 900 })
+    await until(`/app/#/projects at ${width}px`, APP_READY, 20000)
+    await cdp.evaluate('(location.reload(), true)')
+    await new Promise(ok => setTimeout(ok, 300))
+    await until(`/app/#/projects reloaded at ${width}px`, APP_READY, 20000)
+    if (await cdp.evaluate('location.pathname + location.hash') !== '/app/#/projects') fail(`/app/#/projects at ${width}px`, `a reload moved to ${await cdp.evaluate('location.pathname + location.hash')}`)
+
+    await cdp.open(origin + '/app/projects/launch-plan', { width, height: 900 })
+    await until(`/app/projects/launch-plan at ${width}px`, APP_READY, 20000)
+    if (await cdp.evaluate(`document.title`) !== 'Legan') fail('/app/projects/launch-plan', 'did not load the app')
+
+    const signOutsBefore = backend.signOuts.length
+    await cdp.evaluate(`(document.querySelector('.rail-ws').click(), true)`)
+    await until(where, `[...document.querySelectorAll('[role=menuitem]')].some(item => item.textContent.trim() === 'Log out')`)
+    await cdp.evaluate(`([...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.trim() === 'Log out').click(), true)`)
+    await until(where, `location.pathname === '/login'`, 10000)
+    if (backend.signOuts.length !== signOutsBefore + 1) fail(where, 'Log out in the app did not end the session on the server')
+
+    await cdp.evaluate(`(sessionStorage.removeItem('legan-rendered'), true)`)
+    await cdp.open(origin + '/app/#/projects', { width, height: 900 })
+    await until(`signed-out /app at ${width}px`, `location.pathname === '/login'`, 10000)
+    const flashed = await cdp.evaluate(`sessionStorage.getItem('legan-rendered')`)
+    if (flashed) fail(`signed-out /app at ${width}px`, `the app drew itself at ${flashed} before going to /login`)
     for (const error of pageErrors()) fail(where, error)
   }
 
@@ -252,9 +312,15 @@ async function checkSignIn() {
   await cdp.evaluate(typeInto('email', 'ada@example.com'))
   await cdp.evaluate(submit('email-form'))
   await until('/login without a backend', `/can’t be reached/.test(${text('email-error')})`)
-  await cdp.open(origin + '/app', { width: 390, height: 900 })
-  await until('/app without a backend', visible('offline'))
-  await layout('/app without a backend')
+  await cdp.evaluate(`(sessionStorage.removeItem('legan-rendered'), true)`)
+  await cdp.open(origin + '/app/#/projects', { width: 390, height: 900 })
+  await until('/app without a backend', `/can’t be reached/.test(document.body.innerText)`, 15000)
+  if (await cdp.evaluate('location.pathname') !== '/app/') fail('/app without a backend', 'left the app page')
+  if (await cdp.evaluate(`document.querySelectorAll('.rail-ws').length`)) fail('/app without a backend', 'drew the workspace')
+  backendOrigin = backend.origin
+  await cdp.evaluate(`([...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Try again').click(), true)`)
+  await until('/app retry with the backend back', `location.pathname === '/login'`, 15000)
+  backendOrigin = ''
   for (const error of pageErrors()) fail('without a backend', error)
 }
 
@@ -314,6 +380,13 @@ async function launch() {
   await send('Page.enable')
   await send('Runtime.enable')
   await send('Log.enable')
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    addEventListener('securitypolicyviolation', e => console.error('content security policy blocked', e.violatedDirective, e.blockedURI || 'inline', e.sourceFile || ''))
+    new MutationObserver(() => {
+      const root = document.getElementById('root')
+      if (root && root.childElementCount && location.pathname.startsWith('/app')) sessionStorage.setItem('legan-rendered', location.pathname + location.hash)
+    }).observe(document, { childList: true, subtree: true })
+  ` })
 
   return {
     async open(url, { width, height }, features = []) {

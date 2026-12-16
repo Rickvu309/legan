@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { fresh, seed } from '../data/seed.js'
+import { remoteMode } from './mode.js'
 
 let areas = []
 
@@ -18,6 +19,7 @@ const listeners = new Set()
 export function startStore(areaModules) {
   areas = areaModules
   state = initial()
+  if (remoteMode()) return
   const qs = new URLSearchParams(location.search)
   if (qs.has('in')) state = { ...state, session: { ...state.session, signedIn: true } }
   if (qs.has('fresh')) startFresh({ name: 'Minh Quân Vũ', workspace: 'Minh Corp', email: 'quan@minhcorp.vn' })
@@ -42,11 +44,13 @@ export function freshState(info) {
 }
 
 export function startFresh(info) {
+  if (remoteMode()) return
   state = freshState(info)
   listeners.forEach(l => l())
 }
 
 export function changeWorkspace(targetId, { discardCurrent = false } = {}) {
+  if (remoteMode()) return
   const { session, workspaces, workspaceSnapshots, ...current } = state
   let list = workspaces.filter(w => !discardCurrent || w.id !== session.workspace)
     .map(w => w.id === session.workspace ? { ...w, name: current.workspace.name, initials: current.workspace.initials } : w)
@@ -68,6 +72,7 @@ export function changeWorkspace(targetId, { discardCurrent = false } = {}) {
 }
 
 export function reset() {
+  if (remoteMode()) return
   state = initial()
   listeners.forEach(l => l())
 }
