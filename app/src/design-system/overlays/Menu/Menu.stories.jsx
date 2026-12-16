@@ -14,8 +14,8 @@ function StatusPicker({ onSelect, ...args }) {
   const [status, setStatus] = useState('todo')
   const [priority, setPriority] = useState('high')
   const items = [
-    ...STATUSES.map(s => ({
-      ...s, radio: true, checked: s.id === status,
+    ...STATUSES.map((s, i) => ({
+      ...s, shortcut: String(i + 1), radio: true, checked: s.id === status,
       onSelect: () => { setStatus(s.id); onSelect(s.id) },
     })),
     { separator: true },
@@ -51,7 +51,9 @@ export default {
     width: { control: { type: 'range', min: 184, max: 400, step: 4 } },
     onSelect: { table: { disable: true } },
     inline: { control: false, table: { type: { summary: 'boolean' } }, description: 'Render in place without moving focus.' },
-    create: { control: false, table: { type: { summary: '{ label, onCreate, keepOpen? }' } } },
+    create: { control: false, table: { type: { summary: '{ label, onCreate, keepOpen?, header? }' } } },
+    searchShortcut: { control: 'text', if: { arg: 'search' }, description: 'Key hint beside the search field.' },
+    checkboxes: { control: false, table: { type: { summary: 'boolean' } }, description: 'Show a leading box on checkable rows, for menus that pick several values.' },
     items: { control: false, table: { type: { summary: 'MenuItem[]' } }, description: 'Actions, dividers, headings and submenus.' },
     anchor: { control: false, table: { type: { summary: 'Element' } } },
     onClose: { control: false },
@@ -70,6 +72,26 @@ export const FilterAndChoose = {
     await userEvent.keyboard('{Enter}')
     await expect(args.onSelect).toHaveBeenCalledWith('done')
     await expect(within(canvasElement).getByRole('status')).toHaveTextContent('Done')
+  },
+}
+
+// Opens on the current value. Number keys pick a row until you type, then they go into the field.
+export const NumberKeys = {
+  name: 'Number keys',
+  args: { searchShortcut: 'S' },
+  play: async ({ canvasElement, args }) => {
+    const trigger = within(canvasElement).getByRole('button', { name: 'Change status' })
+    await userEvent.click(trigger)
+    const field = await screen.findByPlaceholderText('Change status…')
+    await expect(field).toHaveAttribute('aria-activedescendant', screen.getByRole('menuitemradio', { name: /^Todo/ }).id)
+    await userEvent.type(field, 'in 6')
+    await expect(field).toHaveValue('in 6')
+    await expect(args.onSelect).not.toHaveBeenCalled()
+    await userEvent.clear(field)
+    await userEvent.keyboard('6')
+    await expect(args.onSelect).toHaveBeenCalledWith('done')
+    await expect(within(canvasElement).getByRole('status')).toHaveTextContent('Done')
+    await expect(screen.queryByRole('menu')).toBeNull()
   },
 }
 
@@ -123,7 +145,7 @@ function LabelPicker({ onSelect }) {
     <Stack align="center">
       <Button ref={p.ref} onClick={p.toggle} aria-haspopup="menu" aria-expanded={p.open}>Apply labels</Button>
       <Text role="status" tone="muted" size="xs">{active.join(', ') || 'No labels'}</Text>
-      {p.open && <Menu anchor={p.anchor} onClose={p.close} placeholder="Find labels" width={250}
+      {p.open && <Menu anchor={p.anchor} onClose={p.close} placeholder="Find labels" width={250} checkboxes
         items={labels.map(label => ({
           label, checked: active.includes(label), keepOpen: true, onSelect: () => toggle(label),
         }))}

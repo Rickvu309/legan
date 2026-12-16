@@ -7,24 +7,35 @@
 .menu-search { display: flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 14px; margin: calc(-1 * var(--space-1-5)) 0 var(--space-1-5); border-bottom: .5px solid var(--separator); }
 .menu-search input { flex: 1; min-width: 0; font-size: var(--text-sm); }
 .menu-search input::placeholder { color: var(--caption); }
-.menu-item { font-weight: var(--weight-normal); display: flex; align-items: center; gap: var(--space-2-5); width: calc(100% - 12px); margin: 0 var(--space-1-5); height: var(--menu-item-height); padding: 0 var(--space-3) 0 var(--space-2); border-radius: var(--r-item); font-size: var(--text-sm); color: var(--body); cursor: default; white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+.menu-item { font-weight: var(--weight-normal); display: flex; align-items: center; gap: var(--space-2); width: calc(100% - 12px); margin: 0 var(--space-1-5); height: var(--menu-item-height); padding: 0 var(--space-3) 0 var(--space-2); border-radius: var(--r-item); font-size: var(--text-sm); color: var(--body); cursor: default; white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .menu-item .ico { color: var(--muted); }
 .menu-item.active, .menu-item:focus-visible { background: var(--hover-raised); outline: none; transition-duration: var(--speed-highlight-in); }
-.menu-item .trail { margin-left: auto; display: flex; align-items: center; gap: var(--space-1-5); color: var(--caption); font-size: var(--text-xs); }
+.menu-item .trail { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); color: var(--caption); font-size: var(--text-xs); }
 .menu-item.danger { color: var(--error-text); }
 .menu-item[aria-disabled=true] { opacity: .45; }
 .menu-sep { height: .5px; background: var(--separator); margin: var(--space-1-5) 0; }
-.menu-label { padding: var(--space-2) 14px var(--space-1); font-size: var(--text-xs); color: var(--caption); }
-.menu-check { margin-left: auto; color: var(--heading); }
+.menu-label { padding: var(--space-2) 14px; font-size: var(--text-xs); color: var(--caption); }
+/* Linear's check sits before the shortcut, 16px, in the row's text color */
+.menu-item .trail .ico.menu-check { color: var(--body); }
+.menu-item.active .trail .ico.menu-check { color: var(--heading); }
+/* Multi-select rows: a leading box that shows on the highlighted row and stays filled once checked */
+.menu-checkbox { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--control-off); opacity: 0; }
+.menu-item.active .menu-checkbox, .menu-checkbox[data-on] { opacity: 1; }
+.menu-checkbox[data-on] { background: var(--accent); box-shadow: none; }
+.menu-item .menu-checkbox[data-on] .ico { color: var(--on-accent); }
 .menu-item .trail:empty { display: none; }
 .menu-item .ico { min-width: 14px; }
+/* Linear's leading icon slot is 16px, so labels line up whether the icon is 14px or 16px */
+.menu-item > .ico { min-width: 16px; }
 .menu-list { outline: none; }
+/* Linear's search key hint: 18px boxes, 11/400, 3px apart */
+.menu-search .keys { gap: 3px; }
 .menu-search .kbd {
-  height: auto; min-width: 18px; padding: var(--space-0-5); font-weight: var(--weight-regular);
+  height: 18px; min-width: 18px; padding: var(--space-0-5); font-size: var(--text-2xs); font-weight: var(--weight-regular);
   border: 1px solid var(--separator); background: transparent; box-shadow: none;
 }
-/* Linear's menu rows show shortcuts as plain text: 12/500 keys, 3px apart, in the muted color */
+/* Linear's menu rows show shortcuts as plain text: 11/500 keys, 3px apart, in the muted color */
 .menu-list .keys { gap: 3px; }
-.menu-list .kbd { height: auto; min-width: 0; padding: 0; background: none; box-shadow: none; font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); }
+.menu-list .kbd { height: auto; min-width: 0; padding: 0; background: none; box-shadow: none; font-size: var(--text-2xs); font-weight: var(--weight-medium); color: var(--muted); font-feature-settings: "cv08", "zero"; font-variant-numeric: tabular-nums; }
 .menu-list .keys-then { padding: 0; }
 .menu-item-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
