@@ -78,6 +78,7 @@ export const RecoverPrivateDocument = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'New document' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^New document/ }))
     await userEvent.type(await c.findByRole('textbox', { name: 'Title' }), 'Workshop notes')
     await userEvent.click(c.getAllByRole('link', { name: 'Documents' }).at(-1))
     const row = await c.findByRole('link', { name: 'Workshop notes' })
