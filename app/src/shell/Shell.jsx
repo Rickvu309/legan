@@ -64,10 +64,8 @@ function NavItem({ to, icon, size, children, current, is, name, tip, keys }) {
   return tip ? <Tooltip label={tip} keys={keys} side="right">{link}</Tooltip> : link
 }
 
-function Favorites() {
-  const label = useNavigationLabel()
-  const { favorites, issues, teams, documents, projects, initiatives, orgViews, savedViews, automations, agentStarred } = useStore()
-  const [open, setOpen] = useState(true)
+// Favorites as [path, icon, label, team colour], in the sidebar's order. O then F opens the same list.
+export function favoriteEntries({ favorites, issues, teams, documents, projects, initiatives, orgViews = [], savedViews = [], automations = [], agentStarred }) {
   const entries = []
   if (agentStarred) entries.push(['agent', 'bot', 'Legan'])
   for (const fav of favorites) {
@@ -87,6 +85,13 @@ function Favorites() {
       if (record.starred || record.favorite) entries.push([route + '/' + record.id, icon, record.title || record.name])
     }
   }
+  return entries
+}
+
+function Favorites() {
+  const label = useNavigationLabel()
+  const entries = favoriteEntries(useStore())
+  const [open, setOpen] = useState(true)
   if (!entries.length) return null
   return <>
     <button type="button" className="side-section" onClick={() => setOpen(!open)} aria-expanded={open}>

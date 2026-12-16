@@ -16,7 +16,7 @@
 .home-team-more { margin-right: 2px; color: var(--muted); }
 .home-team-more:is(:hover, [aria-expanded=true]) { background: none; color: var(--heading); }
 /* Team icons wear the team's color, as in Linear */
-.nav-item .ico.team-ico, .nav-item:is(:hover, [aria-current=page]) .ico.team-ico { color: var(--team, var(--muted)); }
+.nav-item .ico.team-ico, .nav-item:is(:hover, [aria-current=page]) .ico.team-ico, .cmdm-icon > .ico.team-ico { color: var(--team, var(--muted)); }
 
 /* "Your teams": Linear shows its + (Join a team) only while the heading is hovered or focused */
 .home-teams-heading { display: flex; align-items: center; margin: var(--space-4) 0 var(--space-0-5); gap: var(--space-1); }

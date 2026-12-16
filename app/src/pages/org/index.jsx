@@ -5,7 +5,8 @@ import { actions } from '../../shell/actions.js'
 import { useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { homeMenu, moreMenu, teamMenu, teamItems, toggleTeamFavorite } from './Sidebar.jsx'
-import { showShortcuts, showHelp, NotFound } from './Misc.jsx'
+import { showShortcuts, showHelp, openPicker, NotFound } from './Misc.jsx'
+import { logOut } from '../workspace/WorkspaceMenu.jsx'
 import { getRoute } from '../../lib/router.js'
 import { getState } from '../../lib/store.js'
 import { Views, ViewPage } from './Views.jsx'
@@ -49,6 +50,8 @@ export function Host() {
   useHotkey('g a', () => toTeam('/issues?tab=active'))
   useHotkey('g b', () => toTeam('/issues?tab=backlog'))
   useHotkey('g e', () => toTeam('/issues?tab=all'))
+  useHotkey(['o f', 'o t', 'o p', 'o d', 'o v', 'o u'], e => openPicker(e.key.toLowerCase()))
+  useHotkey('alt+shift+q', logOut)
   // Linear: Ctrl ⇧ 1 to 9 open the sidebar's teams in order
   useHotkey(Array.from({ length: 9 }, (_, i) => 'mod+shift+' + (i + 1)), e => {
     const team = sidebarTeams()[Number(e.code.slice(-1)) - 1]
