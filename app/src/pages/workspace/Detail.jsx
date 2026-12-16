@@ -521,7 +521,7 @@ function ProjectBody({ p, tab }) {
               <Editable className="ws-pdesc2 type-reading" multiline value={p.description || ''} label="Description" placeholder="Add description…" onChange={v => set({ description: v })} />
             </section>
 
-            <button type="button" className="ws-addmilestone" onClick={() => { setInspector(true); setAddingMs(true) }}><Icon name="plus" />Milestone</button>
+            <button type="button" className="ws-addmilestone" onClick={() => { if (!inspector) toggleDetails(); setAddingMs(true) }}><Icon name="plus" />Milestone</button>
           </div>
 
           {inspector && (

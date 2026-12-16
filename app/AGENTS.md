@@ -107,6 +107,7 @@ a link to a page that does not exist yet is fine, as long as it uses the route t
 
 `npm run check:tokens`, `npm run check:icons` and `npm run check:ui` must pass before you hand work back. It builds a copy and opens every main route in a real browser.
 `npm run demo` runs it first and refuses to export when it fails.
+`npm run lint` (oxlint, under a second) must exit 0 too: errors such as an undefined name or a hook called conditionally fail it, warnings only print. Rules live in `.oxlintrc.json`.
 
 ## Rules and what enforces them
 
