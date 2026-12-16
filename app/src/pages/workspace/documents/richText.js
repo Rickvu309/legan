@@ -32,6 +32,7 @@ function* tokens(html) {
 export function safeHref(href) {
   const h = String(href ?? '').trim()
   if (!h) return null
+  // oxlint-disable-next-line no-control-regex
   const probe = h.replace(/[\s\u0000-\u001F]/g, '').toLowerCase()
   if (/^[a-z][a-z0-9+.-]*:/.test(probe) && !/^(https?|mailto|tel):/.test(probe)) return null
   return h

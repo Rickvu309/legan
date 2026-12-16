@@ -39,7 +39,7 @@ export default defineConfig(withBaseline({
     'outtrue/no-comments': 'error',
   },
   overrides: [
-    { files: ['scripts/**', '*.config.js', '.storybook/**'], env: { node: true } },
+    { files: ['scripts/**', 'worker/**', '*.config.js', '.storybook/**'], env: { node: true } },
     { files: ['.storybook/examples/**'], rules: { 'outtrue/no-duplicate-primitives': 'off' } },
   ],
 }, baseline))

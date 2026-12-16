@@ -13,7 +13,7 @@ export function IssueSource({ issue }) {
   if (!src) return null
   const sender = issue.source.name && issue.source.name !== issue.source.from ? `${issue.source.name} (${issue.source.from})` : issue.source.from
   return (
-    <div className="tri-source" aria-label="Source">
+    <div className="tri-source" role="group" aria-label="Source">
       <Icon name={src.icon} />
       <span>{src.label} from <span className="tri-from">{sender}</span>{issue.source.at && <>, {time(timeFmt.format(new Date(issue.source.at)))}</>}</span>
     </div>
