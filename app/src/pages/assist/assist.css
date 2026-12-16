@@ -76,6 +76,8 @@ kbd { font-family: inherit; }
   .side.in-side:not(.side-peek) + .side-resize { display: none; }
   .side.in-side:not(.side-peek):not(.side-hidden):not(.in-picked) ~ .in-detail-empty { display: none; }
   .in-back { display: inline-flex; }
+  /* the panel's sidebar toggle would open the same list as a drawer; Back already leads there */
+  .in-issue .side-toggle { display: none; }
 }
 
 /* ---------- Work sidebar ---------- */
