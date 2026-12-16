@@ -1,0 +1,39 @@
+// Maps changed paths to the CI lanes they need. The rules in plain sentences: ci/changes.rule.md.
+export const LANES = ['static', 'ui', 'stories', 'a11y', 'parity', 'cli']
+
+const everything = { lanes: LANES, stories: 'all' }
+const nothing = { lanes: [], stories: null }
+
+// The first row that matches a path decides it, so order matters.
+const ROWS = [
+  { name: 'package file', match: p => /(^|\/)package(-lock)?\.json$/.test(p), selects: everything },
+  { name: 'ci', match: p => p.startsWith('ci/'), selects: everything },
+  { name: 'docs', match: p => p.endsWith('.md') && !p.startsWith('app/src/'), selects: nothing },
+  { name: 'cli', match: p => p.startsWith('cli/'), selects: { lanes: ['cli'], stories: null } },
+  { name: 'design system', match: p => p.startsWith('app/src/design-system/'), selects: everything },
+  { name: 'seed data', match: p => p === 'app/src/data/seed.js', selects: everything },
+  { name: 'Vite config', match: p => p === 'app/vite.config.js', selects: everything },
+  { name: 'Storybook config', match: p => p.startsWith('app/.storybook/'), selects: everything },
+  {
+    name: 'app',
+    match: p => /^app\/src\/(pages|shell|lib)\//.test(p) || p === 'app/src/App.jsx',
+    selects: { lanes: LANES, stories: 'pages' },
+  },
+]
+
+export function changes(paths) {
+  if (!paths) return { ...everything, reason: 'could not read the diff' }
+  const picked = []
+  for (const path of paths) {
+    const row = ROWS.find(r => r.match(path))
+    if (!row) return { ...everything, reason: `${path} matches no row` }
+    if (row.selects === everything) return { ...everything, reason: `${path} matches the ${row.name} row` }
+    picked.push(row.selects)
+  }
+  const scopes = picked.map(s => s.stories)
+  return {
+    lanes: LANES.filter(lane => picked.some(s => s.lanes.includes(lane))),
+    stories: scopes.includes('all') ? 'all' : scopes.includes('pages') ? 'pages' : null,
+    reason: null,
+  }
+}

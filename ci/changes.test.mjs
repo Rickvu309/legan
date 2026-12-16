@@ -1,0 +1,87 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { changes } from './changes.mjs'
+
+const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli'], stories: 'all' }
+const app = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli'], stories: 'pages' }
+const cli = { lanes: ['cli'], stories: null }
+const nothing = { lanes: [], stories: null }
+
+function assertSelects(paths, want) {
+  const { reason, ...got } = changes(paths)
+  assert.deepEqual(got, want, String(paths))
+  if (want !== everything) assert.equal(reason, null, String(paths))
+  return reason
+}
+
+test('each row selects its lanes', () => {
+  for (const [path, want] of [
+    ['app/package.json', everything], ['app/package-lock.json', everything], ['cli/package.json', everything],
+    ['ci/changes.mjs', everything], ['ci/changes.rule.md', everything],
+    ['docs/README.md', nothing], ['README.md', nothing], ['cli/README.md', nothing], ['app/AGENTS.md', nothing],
+    ['.github/pull_request_template.md', nothing],
+    ['cli/check.js', cli],
+    ['app/src/design-system/index.js', everything],
+    ['app/src/data/seed.js', everything],
+    ['app/vite.config.js', everything],
+    ['app/.storybook/preview.jsx', everything],
+    ['app/src/pages/org/Views.jsx', app], ['app/src/shell/Shell.jsx', app], ['app/src/lib/store.js', app], ['app/src/App.jsx', app],
+  ]) assertSelects([path], want)
+})
+
+test('an earlier row wins over a later one', () => {
+  assertSelects(['app/src/pages/GLOSSARY.md'], app)
+  assertSelects(['cli/package.json'], everything)
+})
+
+test('anything the map cannot place runs everything and says why', () => {
+  for (const path of ['app/index.html', 'app/scripts/check-ui.mjs', 'app/src/auth/SignIn.jsx', '.github/workflows/ci.yml']) {
+    assert.ok(assertSelects([path], everything).includes(path), path)
+  }
+  assert.ok(assertSelects(['cli/check.js', 'app/index.html'], everything).includes('app/index.html'))
+  assert.ok(assertSelects(['app/package.json'], everything).includes('app/package.json'))
+  assert.ok(assertSelects(null, everything))
+})
+
+test('an empty diff runs nothing', () => {
+  assertSelects([], nothing)
+})
+
+test('a change runs the union of its paths, in canonical lane order', () => {
+  assertSelects(['docs/a.md', 'cli/check.js'], cli)
+  assertSelects(['cli/check.js', 'app/src/pages/org/Views.jsx'], app)
+  assertSelects(['app/src/pages/org/Views.jsx', 'cli/check.js'], app)
+  assert.ok(assertSelects(['app/src/pages/org/Views.jsx', 'app/src/design-system/index.js'], everything).includes('app/src/design-system/index.js'))
+})
+
+test('run.mjs changed --json reads committed and untracked changes since origin/main', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-ci-'))
+  // A git hook exports GIT_DIR and GIT_INDEX_FILE, which would point these commands at the real repo.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, env, stdio: 'pipe' })
+  // Run from outside the repo: run.mjs must find the repo from its own location.
+  const run = () => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', '--json'], { cwd: tmpdir(), env, encoding: 'utf8' }).trim()
+  try {
+    mkdirSync(join(dir, 'ci'))
+    for (const file of ['changes.mjs', 'run.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    git('init', '-q')
+    git('add', '.')
+    git('commit', '-qm', 'ci')
+    assert.equal(run(), '{"lanes":["static","ui","stories","a11y","parity","cli"],"stories":"all"}')
+
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    mkdirSync(join(dir, 'docs'))
+    writeFileSync(join(dir, 'docs/a.md'), 'a\n')
+    git('add', 'docs')
+    git('commit', '-qm', 'docs')
+    mkdirSync(join(dir, 'cli'))
+    writeFileSync(join(dir, 'cli/x.js'), '')
+    assert.equal(run(), '{"lanes":["cli"],"stories":null}')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
