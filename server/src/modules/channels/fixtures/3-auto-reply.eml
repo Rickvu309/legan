@@ -1,0 +1,19 @@
+Authentication-Results: mx.cloudflare.net;
+ dkim=pass header.d=khachhang.vn;
+ spf=pass smtp.mailfrom=an@khachhang.vn;
+ dmarc=pass header.from=khachhang.vn
+From: An <an@khachhang.vn>
+To: task+w-7kq2xz9mpa@in.legan.app
+Subject: =?UTF-8?Q?T=E1=BB=B1_=C4=91=E1=BB=99ng_tr=E1=BA=A3_l=E1=BB=9Di?=: Out of Office
+Date: Tue, 15 Dec 2026 13:41:00 +0700
+Message-ID: <OOO-5566@mail.khachhang.vn>
+In-Reply-To: <out.01JF8Q.w-7kq2xz9mpa@send.legan.app>
+Auto-Submitted: auto-replied
+X-Auto-Response-Suppress: All
+X-Autoreply: yes
+Precedence: auto_reply
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Tôi đang nghỉ phép đến 20/12. I am out of the office until 20 December.

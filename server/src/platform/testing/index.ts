@@ -76,7 +76,7 @@ function release() {
   }, 100)
 }
 
-export type TestPlatformOptions = { database?: string; start?: Date; edgeSecret?: string }
+export type TestPlatformOptions = { database?: string; start?: Date; edgeSecret?: string; channels?: Partial<Config['channels']> }
 
 export async function testPlatform(options: TestPlatformOptions = {}): Promise<TestPlatform> {
   open++
@@ -102,6 +102,14 @@ export async function testPlatform(options: TestPlatformOptions = {}): Promise<T
     edgeSecret: options.edgeSecret ? new Secret(options.edgeSecret) : null,
     resendApiKey: null,
     mailFrom: null,
+    channels: {
+      emailSecret: null,
+      telegramBotToken: null,
+      telegramWebhookSecret: null,
+      telegramBotName: null,
+      taskEmailDomain: 'in.legan.app',
+      ...options.channels,
+    },
   }
   const clock = fixedClock(options.start)
   const logs: Array<Record<string, unknown>> = []

@@ -40,8 +40,40 @@ const schema = z.object({
     .string()
     .optional()
     .transform(value => value?.trim() || null),
+  CHANNELS_EMAIL_SECRET: z
+    .string()
+    .optional()
+    .refine(value => !value || value.length >= 32, 'must be at least 32 characters')
+    .transform(value => (value ? new Secret(value) : null)),
+  TELEGRAM_BOT_TOKEN: z
+    .string()
+    .optional()
+    .refine(value => !value || /^\d+:[A-Za-z0-9_-]+$/.test(value), 'must look like 123456:ABC-def')
+    .transform(value => (value ? new Secret(value) : null)),
+  TELEGRAM_WEBHOOK_SECRET: z
+    .string()
+    .optional()
+    .refine(value => !value || /^[A-Za-z0-9_-]{32,256}$/.test(value), 'must be 32 to 256 characters of A-Z a-z 0-9 _ -')
+    .transform(value => (value ? new Secret(value) : null)),
+  TELEGRAM_BOT_NAME: z
+    .string()
+    .optional()
+    .refine(value => !value || /^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(value), 'must be the bot username without @')
+    .transform(value => value || null),
+  TASK_EMAIL_DOMAIN: z
+    .string()
+    .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'must be a lowercase domain')
+    .default('in.legan.app'),
 })
   .refine(e => Boolean(e.RESEND_API_KEY) === Boolean(e.MAIL_FROM), { path: ['MAIL_FROM'], message: 'set RESEND_API_KEY and MAIL_FROM together, or neither' })
+
+export type ChannelsConfig = {
+  emailSecret: Secret<string> | null
+  telegramBotToken: Secret<string> | null
+  telegramWebhookSecret: Secret<string> | null
+  telegramBotName: string | null
+  taskEmailDomain: string
+}
 
 export type Config = {
   databaseUrl: Secret<string>
@@ -52,6 +84,7 @@ export type Config = {
   edgeSecret: Secret<string> | null
   resendApiKey: Secret<string> | null
   mailFrom: string | null
+  channels: ChannelsConfig
 }
 
 export function loadConfig(env: Record<string, string | undefined>): Config {
@@ -61,5 +94,21 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     throw new Error(`Invalid environment. ${problems.join('; ')}`)
   }
   const e = parsed.data
-  return { databaseUrl: e.DATABASE_URL, port: e.PORT, siteOrigin: e.SITE_ORIGIN, filesDir: e.FILES_DIR, logLevel: e.LOG_LEVEL, edgeSecret: e.EDGE_SECRET, resendApiKey: e.RESEND_API_KEY, mailFrom: e.MAIL_FROM }
+  return {
+    databaseUrl: e.DATABASE_URL,
+    port: e.PORT,
+    siteOrigin: e.SITE_ORIGIN,
+    filesDir: e.FILES_DIR,
+    logLevel: e.LOG_LEVEL,
+    edgeSecret: e.EDGE_SECRET,
+    resendApiKey: e.RESEND_API_KEY,
+    mailFrom: e.MAIL_FROM,
+    channels: {
+      emailSecret: e.CHANNELS_EMAIL_SECRET,
+      telegramBotToken: e.TELEGRAM_BOT_TOKEN,
+      telegramWebhookSecret: e.TELEGRAM_WEBHOOK_SECRET,
+      telegramBotName: e.TELEGRAM_BOT_NAME,
+      taskEmailDomain: e.TASK_EMAIL_DOMAIN,
+    },
+  }
 }
