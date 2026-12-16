@@ -74,7 +74,7 @@ export default {
     text: 'Issues in Todo or In Progress show up here. This team has none right now.',
   },
   argTypes: {
-    illustration: { control: 'select', options: [undefined, ...Object.keys(EMPTY_ILLUSTRATIONS)], description: 'A drawing name, or any node. Without one the block is text only.' },
+    illustration: { control: 'select', options: [undefined, ...Object.keys(EMPTY_ILLUSTRATIONS)], description: 'A drawing name, or any node. Without one the block is text only.', table: { type: { summary: 'string | ReactNode' } } },
     variant: { control: 'inline-radio', options: ['feature', 'compact', 'inline'], description: 'feature: drawing, title, body and actions, for a full page. compact: a caption centered in its pane, with or without a drawing. inline: one quiet muted line inside a section, never a drawing.' },
     title: { description: 'Two to four words. In compact and inline, the caption.' },
     text: { description: 'What fills the page and how. One or two sentences.' },

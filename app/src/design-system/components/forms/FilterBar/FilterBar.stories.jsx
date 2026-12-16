@@ -60,10 +60,10 @@ export const Interactive = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
 
-    // add Status: In Progress from the submenu
+    // add Status: In Progress from the submenu, where every value is a checkbox as in Linear
     await userEvent.click(c.getByRole('button', { name: 'Filter' }))
     await userEvent.hover(await screen.findByRole('menuitem', { name: 'Status' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'In Progress' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'In Progress' }))
     await expect(args.onAdd).toHaveBeenCalledWith(expect.objectContaining({ id: 'status:in-progress', field: 'Status', operator: 'is', value: 'In Progress' }), expect.anything(), expect.anything())
     const status = await c.findByRole('group', { name: 'Status filter' })
     await expect(status).toHaveTextContent('In Progress')

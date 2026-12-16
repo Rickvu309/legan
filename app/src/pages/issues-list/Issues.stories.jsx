@@ -44,9 +44,11 @@ export const IssueFromList = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Review the launch FAQ' }))
     const pager = () => c.getByRole('group', { name: 'Issues in this list' })
-    await waitFor(() => expect(pager()).toHaveTextContent(/^1 \/ \d+/))
+    // In Review lists before In Progress, so the issue is wherever its group puts it
+    await waitFor(() => expect(pager()).toHaveTextContent(/^\d+ \/ \d+/))
+    const at = Number(pager().textContent.split(' / ')[0])
     await userEvent.keyboard('j')
-    await waitFor(() => expect(pager()).toHaveTextContent(/^2 \/ \d+/))
+    await waitFor(() => expect(pager()).toHaveTextContent(new RegExp(`^${at + 1} / \\d+`)))
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/team/mkt/issues'))
   },

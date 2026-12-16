@@ -76,7 +76,7 @@ export const SharedIdColumn = {
     const rows = [['MKT-1', 'Draft the Q1 launch email', 'in-review'], ['MKT-82', 'Review the launch FAQ', 'in-progress'], ['CL-104', 'Send the meeting summary', 'todo']]
     return (
       <div role="list" aria-label="Issues" style={IssueRow.keyColumn(rows.map(r => r[0]))}>
-        {rows.map(([id, title, status]) => <IssueRow key={id} role="listitem" id={id} title={title} status={status} priority="none" />)}
+        {rows.map(([id, title, status]) => <IssueRow key={id} role="listitem" id={id} title={title} status={status} priority="none" onProperty={fn()} />)}
       </div>
     )
   },
@@ -90,7 +90,7 @@ export const SharedIdColumn = {
 // A narrow list, as beside the sidebar and an inspector: the title truncates first, then the chips,
 // and nothing is pushed past the row. A sub-issue keeps its priority icon at the same list width.
 export const Narrow = {
-  decorators: [Story => <div style={{ width: 660 }}><Story /></div>],
+  decorators: [Story => <div style={{ width: '100%', maxWidth: 660 }}><Story /></div>],
   render: () => {
     const labels = [{ name: 'Email', color: 'var(--email)' }, { name: 'Launch', color: 'var(--pending)' }, { name: 'Review', color: 'var(--review)' }]
     return (
@@ -129,7 +129,7 @@ export const FadedParent = {
 }
 // A sub-issue listed without its parent, or with Nested sub-issues off: "Title › Parent", the parent truncating first.
 export const WithParent = {
-  decorators: [Story => <div style={{ width: 520 }}><Story /></div>],
+  decorators: [Story => <div style={{ width: '100%', maxWidth: 520 }}><Story /></div>],
   args: { id: 'MKT-93', title: 'Get final approval', parentTitle: 'Draft the Q1 launch email for every audience', status: 'todo', progress: null, draft: false },
   play: async ({ canvasElement }) => {
     await document.fonts.ready

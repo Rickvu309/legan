@@ -385,7 +385,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const renderList = ({ rows, g }) => rows.length > 0 && (
     <div role="list" aria-label={g.label || 'Issues'}>
       {rows.map(({ issue, depth, last, faded, parentTitle }) => (
-        <IssueListRow key={issue.id} issue={issue} depth={depth} last={last} faded={faded} parentTitle={parentTitle} props={prefs.props}
+        <IssueListRow key={faded ? issue.id + ':context' : issue.id} issue={issue} depth={depth} last={last} faded={faded} parentTitle={parentTitle} props={prefs.props}
           note={notes?.get(issue.id)?.note}
           menuOpen={!faded && menu?.kind === 'row' && menu.ids.includes(issue.id)}
           selected={sel.has(issue.id)} focused={focusId === issue.id} selecting={sel.size > 0}
