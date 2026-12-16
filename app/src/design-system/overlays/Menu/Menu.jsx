@@ -1,13 +1,16 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Input } from '../../components/forms/Input/Input.jsx'
-import { Kbd } from '../../components/data-display/Kbd/Kbd.jsx'
+import { Kbd, Keys, shortcutSteps } from '../../components/data-display/Kbd/Kbd.jsx'
 import { Icon } from '../../icons/Icon.jsx'
 import { Popover } from '../Popover/Popover.jsx'
 import './Menu.css'
 
 const KEYS = { '⌫': 'Backspace', '↵': 'Enter' }
+// A sequence such as 'G then S' is only a hint here; the app binds it globally.
 function matchesShortcut(shortcut, e) {
-  const parts = shortcut.split(/\s+/)
+  const steps = shortcutSteps(shortcut)
+  if (steps.length !== 1) return false
+  const parts = [...steps[0]]
   const key = parts.pop()
   if (e.shiftKey !== parts.includes('⇧') || e.altKey !== parts.includes('⌥')) return false
   if (parts.includes('⌘') ? !(e.metaKey || e.ctrlKey) : e.metaKey || e.ctrlKey !== parts.includes('⌃')) return false
@@ -152,7 +155,7 @@ export function Menu({
             <span className="menu-item-label">{it.label}</span>
             <span className="trail">
               {it.trail}
-              {it.shortcut && it.shortcut.split(' ').map((k, j) => <Kbd key={j} kind="plain">{k}</Kbd>)}
+              {it.shortcut && <Keys keys={it.shortcut} kind="plain" />}
               {it.checked && <Icon name="check" />}
               {it.submenu && <Icon name="caretRight" />}
             </span>

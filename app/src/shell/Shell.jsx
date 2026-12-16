@@ -174,15 +174,12 @@ export function HomeSidebar() {
         const docs = path === base + '/documents' || (path === base && query.tab === 'documents')
         const named = text => t.name + ' ' + label(text)
         return <div key={t.id}>
-          <div className="home-team">
-            <NavItem to={base} icon={t.icon} current={!expanded && active}>
-              <Text tone="inherit" truncate title={t.name}>{t.name}</Text>
-            </NavItem>
-            <button type="button" className="nav-twisty" aria-label={label(expanded ? 'Collapse' : 'Expand') + ' ' + t.name}
-              aria-expanded={expanded} onClick={() => setTeamOpen(o => ({ ...o, [t.id]: !expanded }))}>
-              <Icon name="caretDown" className={'chev' + (expanded ? '' : ' shut')} />
-            </button>
-          </div>
+          {/* Linear: the team row toggles its pages, with the caret right after the name */}
+          <button type="button" className="nav-item home-team" aria-expanded={expanded}
+            aria-current={!expanded && active ? 'page' : undefined} onClick={() => setTeamOpen(o => ({ ...o, [t.id]: !expanded }))}>
+            <Icon name={t.icon} /><Text tone="inherit" truncate title={t.name}>{t.name}</Text>
+            <Icon name="caretDown" className={'chev' + (expanded ? '' : ' shut')} />
+          </button>
           <Collapse open={expanded}>
             <div className="home-team-pages">
               <NavItem to={base} name={named('Home')} icon="home" current={path === base && !docs}>{label('Home')}</NavItem>
