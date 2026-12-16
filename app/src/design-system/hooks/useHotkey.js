@@ -21,7 +21,7 @@ function norm(e) {
 if (typeof window !== 'undefined') window.addEventListener('keydown', e => {
   if (e.defaultPrevented || e.isComposing) return
   if (['Enter', ' '].includes(e.key) && !e.metaKey && !e.ctrlKey && e.target.closest?.('button, a[href], [role=button]')) return
-  const typing = e.target instanceof Element ? e.target.closest('input,textarea,[contenteditable=true],select') : null
+  const typing = e.target instanceof Element && (e.target.closest('input,textarea,select') || e.target.isContentEditable)
   const modal = hasOpenLayer()
   const k = norm(e)
   const seq = pending && Date.now() - pendingAt < 1200 ? pending + ' ' + k : null

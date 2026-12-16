@@ -67,12 +67,6 @@ export function StaticBlock({ b, number, showAuthors, className = '' }) {
   )
 }
 
-// The app's single-key shortcuts (C, G then I, [) skip fields they recognize as typing, which misses
-// contenteditable="plaintext-only". Keep plain keystrokes in the block so typing never opens a dialog.
-const keepTyping = e => {
-  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) e.stopPropagation()
-}
-
 function TextBlock({ b, number, reg, ph, lone, showAuthors, readOnly, onInput, onKey, onPaste }) {
   const ref = useRef(null)
   useLayoutEffect(() => { const el = ref.current; if (el && el.textContent !== b.text) el.textContent = b.text }, [b.text, b.type])
@@ -87,7 +81,7 @@ function TextBlock({ b, number, reg, ph, lone, showAuthors, readOnly, onInput, o
         contentEditable={readOnly ? 'false' : 'plaintext-only'} suppressContentEditableWarning
         role="textbox" aria-multiline="false" aria-label={label} aria-readonly={readOnly || undefined}
         onInput={readOnly ? undefined : e => onInput(b, e.currentTarget)}
-        onKeyDown={readOnly ? undefined : e => { keepTyping(e); onKey(e, b, e.currentTarget) }}
+        onKeyDown={readOnly ? undefined : e => onKey(e, b, e.currentTarget)}
         onPaste={readOnly ? undefined : e => onPaste(e, b)} />
     </div>
   )
