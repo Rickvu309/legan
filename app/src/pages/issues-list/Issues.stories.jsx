@@ -80,7 +80,7 @@ export const IssueSession = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
-    await waitFor(() => expect(card.getByText('Done')).toBeVisible(), { timeout: 15000 })
+    await waitFor(() => expect(card.getByText('finished')).toBeVisible(), { timeout: 15000 })
     await expect(card.getByRole('region', { name: 'Plan' })).toBeVisible()
     await expect(c.getAllByText('In Progress').length).toBeGreaterThan(0)
     await userEvent.click(card.getByRole('button', { name: /^draft\.md/ }))
@@ -110,7 +110,7 @@ export const IssueNoComputer = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
-    await expect(await card.findByText('Needs input')).toBeVisible()
+    await expect(await card.findByText('needs your input')).toBeVisible()
     await userEvent.click(card.getByRole('button', { name: 'Connect this computer' }))
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/settings/agents/computer'))
   },

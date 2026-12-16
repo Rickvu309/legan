@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import {
-  ActivityItem, Badge, Button, Callout, Composer, Dialog, Icon, IconButton, Menu, ResourceLink, RunStep, StatusIcon, copyWithToast, openDialog, toast, usePopover,
+  ActivityItem, Avatar, Badge, Button, Callout, Composer, Dialog, Icon, IconButton, Menu, ResourceLink, RunStep, StatusIcon, copyWithToast, openDialog, toast, usePopover,
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
+import { useStore } from '../../lib/store.js'
 import { AGENT_NAME, isLive, latestRun, runSeconds, sessionState, stateLabel, thread } from './agentSession.js'
 import { followUp, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { Shimmer, WorkedFor } from './chat.jsx'
@@ -121,6 +122,9 @@ function Activity({ a }) {
   }
 }
 
+// The header's state, as words after "Legan".
+const DOING = { pending: 'is starting', active: 'is working', awaitingInput: 'needs your input', error: 'couldn’t finish', complete: 'finished', stale: 'stopped responding', stopped: 'was stopped' }
+
 const sizes = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
 const fileSize = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${sizes.format(bytes / 1024)} KB` : `${sizes.format(bytes / 1048576)} MB`
 
@@ -177,32 +181,38 @@ export async function openSessionFile(session, name) {
 }
 
 // Replying continues the session. While Legan works, the box waits.
+// In the card it is Linear's "Leave a reply…" line: your avatar, the text, Stop while Legan works, send.
 export function SessionReply({ session, placeholder = 'Reply to Legan…' }) {
   const [text, setText] = useState('')
+  const me = useStore(s => s.session.me)
   const live = isLive(latestRun(session))
   const send = body => {
     if (followUp(session.id, body ?? text)) setText('')
   }
   return (
-    <Composer variant="comment" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply"
+    <Composer variant="reply" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply"
+      leading={<Avatar id={me} size={18} />}
       placeholder={live ? 'Legan is working…' : placeholder} disabled={live}
       footerRight={live && <Button size="sm" icon="asStop" onClick={() => stopWork(session.id)}>Stop</Button>} />
   )
 }
 
-// The session in an issue's activity. time: when it joined the activity.
+// The session in an issue's activity, as Linear shows an agent session: "Legan is working" in the header,
+// the agent and model at the right, then the plan, what Legan did and said, its files, and a reply line.
+// time: when it joined the activity.
 export function SessionCard({ session, time }) {
   const run = latestRun(session)
   const agent = run && [AGENT_NAME[run.agent], run.model].filter(Boolean).join(', ')
+  const state = sessionState(session)
   return (
     <ActivityItem actor="legan" actorName="Legan" className="ses-card" time={time}
-      action={<><SessionBadge session={session} />{agent && <span className="ses-agent">{agent}</span>}</>}
-      actions={<SessionMenu session={session} />}>
+      action={<span className="ses-state" data-state={state}>{DOING[state]}</span>}
+      actions={<>{agent && <span className="ses-agent">{agent}</span>}<SessionMenu session={session} /></>}
+      footer={<SessionReply session={session} />}>
       <div className="ses-body" data-session={session.id}>
         <SessionPlan plan={session.plan} />
         <SessionActivities session={session} />
         <SessionFiles session={session} />
-        <SessionReply session={session} />
       </div>
     </ActivityItem>
   )
