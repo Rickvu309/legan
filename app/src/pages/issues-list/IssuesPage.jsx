@@ -2,7 +2,7 @@ import { useDisplayPeople } from '../../lib/presentation.js'
 import { availableTeam } from '../org/teamState.js'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon } from '../../design-system'
-import { navigate } from '../../lib/router.js'
+import { getRoute, navigate } from '../../lib/router.js'
 import { useStore, update } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
@@ -13,6 +13,7 @@ import {
   FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS,
 } from './model.js'
 import { PROP_MENUS } from '../issue/menus.jsx'
+import { openFromList } from '../issue/issueNav.js'
 import { DisplayMenu } from './DisplayMenu.jsx'
 import { Insights, Details } from './SidePanels.jsx'
 import { Board } from './Board.jsx'
@@ -242,7 +243,11 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const addInGroup = g => newIssue(groupDefaults(grouping, g))
   const collapse = key => setPrefs(scope, p => ({ collapsed: { ...p.collapsed, [key]: !p.collapsed[key] } }))
   const moveTo = (id, g) => moveToGroup(id, grouping, g.key)
-  const open = id => navigate('/issue/' + id)
+  // The issue page steps through the list as it is shown here, and Escape comes back to it.
+  const open = id => openFromList(id, {
+    ids: flatIds, to: getRoute().raw,
+    crumbs: savedView ? [{ label: 'Views', to: '/views' }, { label: savedView.name }] : mode === 'my' ? [{ label: 'Issues' }] : [{ label: team.name, icon: team.icon || 'teamClient', to: '/team/' + teamId }, { label: 'Issues' }],
+  })
   const onRowClick = (e, issue) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey) { e.preventDefault(); select(e, issue); return }
     open(issue.id)

@@ -72,6 +72,7 @@ export const icons = {
   "search": '<svg viewBox="0 0 14 14"><circle cx="6.1" cy="6.1" r="3.7" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M9 9l2.6 2.6" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   "chevronRight": '<svg viewBox="0 0 14 14"><path d="M5.5 3.5L9 7l-3.5 3.5" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   "chevronDown": '<svg viewBox="0 0 14 14"><path d="M3.5 5.5L7 9l3.5-3.5" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
+  "chevronUp": '<svg viewBox="0 0 14 14"><path d="M3.5 8.5L7 5l3.5 3.5" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   "arrowLeft": '<svg viewBox="0 0 14 14"><path d="M11 7H3M6.5 3.5L3 7l3.5 3.5" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   "arrowRight": '<svg viewBox="0 0 14 14"><path d="M3 7h8M7.5 3.5L11 7l-3.5 3.5" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   "link": '<svg viewBox="0 0 14 14"><path d="M6 8a2.6 2.6 0 003.7 0l1.8-1.8a2.6 2.6 0 00-3.7-3.7l-.7.7M8 6a2.6 2.6 0 00-3.7 0L2.5 7.8a2.6 2.6 0 003.7 3.7l.7-.7" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',

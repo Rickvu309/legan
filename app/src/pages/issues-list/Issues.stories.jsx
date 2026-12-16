@@ -1,5 +1,5 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { insert } from '../../lib/store.js'
+import { insert, update } from '../../lib/store.js'
 import { startWork } from '../assist/sessions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { sendTestMessage } from '../settings/channels.js'
@@ -91,6 +91,26 @@ export const IssueSession = {
     const again = await screen.findByRole('menuitem', { name: 'Run again' })
     await waitFor(() => expect(again).toBeVisible())
     await userEvent.keyboard('{Escape}')
+  },
+}
+
+// Asking @Legan in a comment: Legan's work is the last reply in that comment's thread, and the reply line continues it.
+export const IssueMention = {
+  ...page('/issue/MKT-84', {
+    setup: () => {
+      const ask = { id: 'act-ask', kind: 'comment', who: 'mv', text: '@Legan draft five survey questions', time: '9:00 AM', replies: [] }
+      update(s => ({ activity: { ...s.activity, 'MKT-84': [...(s.activity['MKT-84'] || []), ask] } }))
+      startWork({ issue: 'MKT-84', prompt: 'draft five survey questions' })
+    },
+  }),
+  name: 'Issue asked @Legan in a comment',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const thread = within(await c.findByRole('article', { name: /^Comment by Minh/ }))
+    await waitFor(() => expect(thread.getByText('finished')).toBeVisible(), { timeout: 15000 })
+    await expect(c.queryByRole('article', { name: 'Comment by Legan' })).toBeNull()
+    await expect(thread.getAllByText(/draft five survey questions/)).toHaveLength(1)
+    await expect(thread.getByRole('textbox', { name: 'Leave a reply…' })).toBeEnabled()
   },
 }
 

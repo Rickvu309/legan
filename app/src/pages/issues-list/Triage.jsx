@@ -1,12 +1,13 @@
 // A team's Triage: requests that arrived by email or Telegram, waiting for someone to accept or decline them (Linear Asks).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Chip, Collection, Crumbs, EmptyState, Inline, Menu, Row, SelectionBar, StatusIcon, Text, statusLabel, useHotkey } from '../../design-system'
-import { navigate } from '../../lib/router.js'
+import { getRoute, navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { useTime } from '../../lib/presentation.js'
 import { actions } from '../../shell/actions.js'
 import { availableTeam } from '../org/teamState.js'
 import { openDecline } from '../issue/TriageActions.jsx'
+import { openFromList } from '../issue/issueNav.js'
 import { sendTestMessage } from '../settings/channels.js'
 import { SOURCES, TRIAGE, defaultStatus, inTriage, triageTeam } from './triage.js'
 import { acceptIssues } from './triageActions.js'
@@ -58,7 +59,7 @@ export function Triage({ params }) {
   const targets = () => sel.size ? ids.filter(id => sel.has(id)) : (focusId ?? hover.current) ? [focusId ?? hover.current] : []
   const accept = (t = targets()) => { if (t.length) { acceptIssues(t); setSel(new Set()) } }
   const decline = (t = targets()) => { if (t.length) openDecline(t, () => setSel(new Set())) }
-  const open = id => navigate('/issue/' + id)
+  const open = id => openFromList(id, { ids, to: getRoute().raw, crumbs: [{ label: team.name, icon: team.icon || 'teamClient', to: '/team/' + teamId }, { label: 'Triage' }] })
   const move = dir => {
     if (!ids.length) return
     const at = ids.indexOf(focusId ?? hover.current ?? '')

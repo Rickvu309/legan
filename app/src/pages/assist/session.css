@@ -8,10 +8,9 @@
 /* While Legan works, the words shimmer like Linear's "Working". */
 .ses-state[data-state=active] { color: transparent; background: linear-gradient(90deg, var(--muted) 40%, var(--heading) 50%, var(--muted) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: as-sweep 2.4s steps(54) infinite; }
 @media (prefers-reduced-motion: reduce) { .ses-state[data-state=active] { color: var(--muted); background: none; animation: none; } }
-.ses-agent { margin-inline-end: var(--space-1); font-size: var(--text-xs); color: var(--caption); white-space: nowrap; }
 /* A person's message to Legan quotes like a Linear prompt: a bar at the left, no bubble. */
-.ses-card .ses-prompt { justify-content: flex-start; }
-.ses-card .ses-prompt .as-bubble { max-width: none; padding: 0 0 0 var(--space-3); border-radius: 0; background: none; box-shadow: inset 3px 0 0 var(--rule); font: var(--type-reading); color: var(--muted); }
+:is(.ses-card, .ses-threaded) .ses-prompt { justify-content: flex-start; }
+:is(.ses-card, .ses-threaded) .ses-prompt .as-bubble { max-width: none; padding: 0 0 0 var(--space-3); border-radius: 0; background: none; box-shadow: inset 3px 0 0 var(--rule); font: var(--type-reading); color: var(--muted); }
 .ses-body { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 
 .ses-label { display: flex; align-items: center; gap: var(--space-1-5); margin-bottom: var(--space-1); font-size: var(--text-xs); line-height: 16px; font-weight: var(--weight-medium); color: var(--muted); }
@@ -68,8 +67,8 @@
 .as-ses-props dt { color: var(--muted); }
 .as-ses-props dd { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; margin: 0; color: var(--heading); }
 /* Inside the card Legan's words read at the comment size (15px, 24px lines), like any comment beside it. */
-.ses-card .ses-body { padding-top: var(--space-1); }
+:is(.ses-card, .ses-threaded) .ses-body { padding-top: var(--space-1); }
 /* Steps keep their hover pad but line their marks up with the plan's. */
-.ses-card .ses-seg .wsess-step { width: auto; margin-inline: calc(-1 * var(--space-2)); }
-.ses-card :is(.ses-response, .ses-thought) .as-md, .ses-card .ses-note { font: var(--type-reading); }
-.ses-card .ses-seg .as-shimmer, .ses-card .as-worked-head { font-size: var(--text-lg); line-height: 24px; }
+:is(.ses-card, .ses-threaded) .ses-seg .wsess-step { width: auto; margin-inline: calc(-1 * var(--space-2)); }
+:is(.ses-card, .ses-threaded) :is(.ses-response, .ses-thought) .as-md, :is(.ses-card, .ses-threaded) .ses-note { font: var(--type-reading); }
+:is(.ses-card, .ses-threaded) .ses-seg .as-shimmer, :is(.ses-card, .ses-threaded) .as-worked-head { font-size: var(--text-lg); line-height: 24px; }

@@ -16,10 +16,12 @@
 .actfeed-event .actfeed-time { margin-inline-start: var(--space-2); }
 .actfeed-time { font-size: var(--text-xs); color: var(--caption); white-space: nowrap; }
 
-.actfeed-comment { position: relative; padding: var(--space-1) 0; }
-.actfeed-card { display: flex; flex-direction: column; gap: var(--space-1-5); padding: var(--space-4); border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
+/* Linear: cards and the comment box stand 8px out of the column, so a card's avatar sits on the timeline line. */
+.actfeed-comment { position: relative; padding: var(--space-1) 0; margin-inline: calc(-1 * var(--space-2)); }
+.actfeed-card { display: flex; flex-direction: column; gap: var(--space-1-5); padding: var(--space-4); border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 1px var(--separator), var(--shadow-control); }
 .actfeed-card-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
 .actfeed-card-head .actfeed-glyph { width: 18px; height: 18px; background: transparent; box-shadow: none; }
+.actfeed-card-head .actfeed-time { font-size: var(--text-sm); }
 .actfeed-action { color: var(--muted); }
 .actfeed-card-actions { display: flex; align-items: center; gap: var(--space-1); }
 
@@ -37,4 +39,4 @@
 .actfeed-card-foot { margin: var(--space-2-5) calc(-1 * var(--space-4)) calc(-1 * var(--space-4)); border-top: 1px solid var(--separator); }
 .actfeed-reactions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); }
 
-.actfeed-foot { padding-top: var(--space-2); }
+.actfeed-foot { padding-top: var(--space-2); margin-inline: calc(-1 * var(--space-2)); }

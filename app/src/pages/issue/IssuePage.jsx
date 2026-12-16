@@ -8,12 +8,13 @@ import {
 } from '../../design-system'
 import { detachIssue } from './lifecycle.js'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.js'
-import { navigate } from '../../lib/router.js'
+import { navigate, useRoute } from '../../lib/router.js'
+import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
 import { canAssign } from '../assist/access.js'
 import { sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
 import { isLive, latestRun } from '../assist/agentSession.js'
-import { SessionCard } from '../assist/SessionView.jsx'
+import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState } from '../assist/SessionView.jsx'
 import { Markdown } from '../assist/Markdown.jsx'
 import { canAgentRead } from './fields.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
@@ -77,6 +78,15 @@ function IssueView({ issue, headerActions }) {
   useHotkey('alt+f', () => toggleStar())
   useHotkey('shift+s', () => toggleSub())
 
+  // Opened from a list: step through it, and Escape goes back to it. Not when another page shows this issue (Inbox).
+  const route = useRoute()
+  const list = route.path === '/issue/' + id ? listOf(id) : null
+  const at = list ? list.ids.indexOf(id) : -1
+  const step = d => { const next = list?.ids[at + d]; if (next) navigate('/issue/' + next) }
+  useHotkey('j', () => step(1), { enabled: !!list })
+  useHotkey('k', () => step(-1), { enabled: !!list })
+  useHotkey('escape', () => navigate(list.to), { enabled: !!list })
+
   const [title, setTitle] = useState(issue.title)
   const [desc, setDesc] = useState(issue.description || '')
   useEffect(() => { setTitle(issue.title) }, [issue.title])
@@ -106,7 +116,8 @@ function IssueView({ issue, headerActions }) {
   const crumb = (
     <Crumbs
       items={[
-        { label: <span className="iss-crumb-team"><Icon name={team?.icon || 'teamClient'} /><span>{team?.name ?? 'Issues'}</span></span>, to: team ? `/team/${team.id}/issues` : '/issues' },
+        ...(list ? list.crumbs.map(c => ({ to: c.to ?? list.to, label: c.icon ? <span className="iss-crumb-team"><Icon name={c.icon} /><span>{c.label}</span></span> : c.label }))
+          : [{ label: <span className="iss-crumb-team"><Icon name={team?.icon || 'teamClient'} /><span>{team?.name ?? 'Issues'}</span></span>, to: team ? `/team/${team.id}/issues` : '/issues' }]),
         { label: <span className="iss-crumb-record"><span className="iss-crumb-id">{id}</span><span className="iss-crumb-title" title={issue.title}>{issue.title}</span></span> },
       ]}
       after={<>
@@ -214,7 +225,13 @@ function IssueView({ issue, headerActions }) {
   )
 
   return (
-    <Panel title={crumb} actions={<><TriageActions issue={issue} />{headerActions}</>} bodyClassName="iss-body" className="iss-page" data-drawer={agentOpen || undefined}>
+    <Panel title={crumb} actions={<><TriageActions issue={issue} />{list && list.ids.length > 1 && (
+      <div className="iss-pager" role="group" aria-label="Issues in this list">
+        <span className="iss-pager-at"><b>{at + 1}</b> / {list.ids.length}</span>
+        <IconButton icon="chevronUp" label="Previous issue" keys="K" disabled={at <= 0} onClick={() => step(-1)} />
+        <IconButton icon="chevronDown" label="Next issue" keys="J" disabled={at >= list.ids.length - 1} onClick={() => step(1)} />
+      </div>
+    )}{headerActions}</>} bodyClassName="iss-body" className="iss-page" data-drawer={agentOpen || undefined}>
       <div className="iss-tools">
         {agentOpen && build}
         <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copyWithToast(link, 'Link copied')} />
@@ -323,18 +340,23 @@ function IssueView({ issue, headerActions }) {
       {menu?.kind === 'project' && <ProjectMenu anchor={menu.el} onClose={shut} ids={[id]} />}
       {menu?.kind === 'due' && <DueDateMenu anchor={menu.el} onClose={shut} ids={[id]} />}
       {menu?.kind === 'issue' && (
-        <Menu anchor={menu.el} onClose={shut} width={216} items={[
-          { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(link, 'Link copied') },
-          { id: 'id', label: 'Copy issue ID', icon: 'copy', onSelect: () => copyWithToast(id, 'ID copied') },
-          { id: 'branch', label: 'Copy git branch name', icon: 'isBranch', onSelect: copyBranch },
+        // Linear's issue menu: properties first, then making things from the issue, copying, following, and Delete last.
+        <Menu anchor={menu.el} onClose={shut} width={237} items={[
+          { id: 'due', label: 'Due date', icon: 'calendar', shortcut: '⇧ D', onSelect: () => openMenu('due') },
           { id: 'brief', label: 'Open brief', icon: 'agentPanel', disabled: !issue.links?.length, onSelect: () => preview(issue.links[0]) },
           { separator: true },
-          { id: 'dup', label: 'Make a copy', icon: 'compose', onSelect: dupIssue },
           { id: 'sub', label: 'Add sub-issue', icon: 'plus', onSelect: addSub },
-          { id: 'subscribe', label: subscribed ? 'Unsubscribe' : 'Subscribe', icon: 'attach', onSelect: toggleSub },
-          { id: 'fav', label: starred ? 'Remove from favorites' : 'Add to favorites', icon: 'star', onSelect: toggleStar },
+          { id: 'dup', label: 'Make a copy…', icon: 'compose', onSelect: dupIssue },
+          { id: 'copy', label: 'Copy', icon: 'copy', submenuWidth: 236, submenu: [
+            { id: 'link', label: 'Copy issue URL', icon: 'link', onSelect: () => copyWithToast(link, 'Link copied') },
+            { id: 'id', label: 'Copy issue ID', icon: 'copy', onSelect: () => copyWithToast(id, 'ID copied') },
+            { id: 'branch', label: 'Copy git branch name', icon: 'isBranch', onSelect: copyBranch },
+          ] },
           { separator: true },
-          { id: 'del', label: 'Delete issue', icon: 'trash', danger: true, onSelect: deleteIssue },
+          { id: 'fav', label: starred ? 'Remove from favorites' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: toggleStar },
+          { id: 'subscribe', label: subscribed ? 'Unsubscribe' : 'Subscribe', icon: 'bell', shortcut: '⇧ S', onSelect: toggleSub },
+          { separator: true },
+          { id: 'del', label: 'Delete', icon: 'trash', onSelect: deleteIssue },
         ]} />
       )}
     </Panel>
@@ -381,6 +403,7 @@ function Activity({ issue, feed, subscribed, onSub }) {
   }
   // A session's answer also arrives as Legan's comment; while its card is in the feed, the card already shows it.
   const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
+  const threads = threadSessions(feed)
   const reply = (cid, body, names) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, time: clock(), attach: names }] } : a))
   // the people who get updates: the assignee, the creator and me while subscribed
   const watchers = [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter(Boolean))].filter(w => w !== meId || subscribed)
@@ -398,12 +421,28 @@ function Activity({ issue, feed, subscribed, onSub }) {
           footerRight={<IconButton icon="attach" label="Attach file" size="sm" onClick={() => fileRef.current?.click()} />} />
         <input ref={fileRef} type="file" multiple hidden onChange={e => pickNames(e, setAttach)} />
       </>}>
-      {feed.filter(a => !(a.kind === 'comment' && a.session && sessions.has(a.session))).map(a => a.kind === 'comment'
-        ? <Comment key={a.id} c={a} issueId={id} onReply={reply} />
+      {feed.filter(a => !(a.kind === 'comment' && a.session && sessions.has(a.session)) && !(a.kind === 'session' && threads.started.has(a.session))).map(a => a.kind === 'comment'
+        ? <Comment key={a.id} c={a} issueId={id} onReply={reply} session={threads.of[a.id]} />
         : a.kind === 'session' ? <SessionEntry key={a.id} a={a} />
           : <Event key={a.id} a={a} />)}
     </ActivityTimeline>
   )
+}
+
+// Like Linear, a session started by an @Legan comment is Legan's reply in that comment's thread.
+// It joins the feed right after the comment; only events (Legan moving the status) can sit between them.
+function threadSessions(feed) {
+  const of = {}, started = new Set()
+  let asking = null
+  for (const a of feed) {
+    if (a.kind === 'comment') asking = a.who !== 'legan' && /@legan\b/i.test(a.text) ? a : null
+    else if (a.kind === 'session' && asking && !started.has(a.session)) {
+      of[asking.id] = { id: a.session, time: a.time }
+      started.add(a.session)
+      asking = null
+    }
+  }
+  return { of, started }
 }
 
 function SessionEntry({ a }) {
@@ -433,12 +472,12 @@ function Event({ a }) {
   )
 }
 
-// Linear's comment card: the comment, its replies, then a "Reply to …" line under a hairline.
-function Comment({ c, issueId, onReply }) {
+// Linear's comment card: the comment, its replies, then a "Leave a reply…" line under a hairline.
+// session: the session this @Legan comment started. Legan's work is the last reply, and replying continues it.
+function Comment({ c, issueId, onReply, session: thread }) {
   const time = useTime()
-  const people = useDisplayPeople()
   const meId = useStore(s => s.session.me)
-  const author = people.find(p => p.id === c.who)
+  const session = useStore(s => thread && sessionById(s, thread.id))
   const replies = c.replies || []
   const [text, setText] = useState('')
   const [attach, setAttach] = useState([])
@@ -450,7 +489,7 @@ function Comment({ c, issueId, onReply }) {
   }
   const reply = (
     <>
-      <Composer variant="reply" className="iss-composer reply" value={text} onChange={setText} onSubmit={send} placeholder={`Reply to ${author?.first ?? 'comment'}…`} submitLabel="Reply"
+      <Composer variant="reply" className="iss-composer reply" value={text} onChange={setText} onSubmit={send} placeholder="Leave a reply…" submitLabel="Reply"
         leading={<Avatar id={meId} size={18} />}
         footerLeft={attach.length > 0 && <Files names={attach} onRemove={n => setAttach(a => a.filter(x => x !== n))} />}
         footerRight={<IconButton icon="attach" label="Attach file" size="sm" onClick={() => fileRef.current?.click()} />} />
@@ -458,7 +497,7 @@ function Comment({ c, issueId, onReply }) {
     </>
   )
   return (
-    <ActivityItem actor={c.who} actorName={personName(c.who)} time={time(c.time)} className="iss-cm" footer={reply}>
+    <ActivityItem actor={c.who} actorName={personName(c.who)} time={time(c.time)} className="iss-cm" footer={session ? <SessionReply session={session} placeholder="Leave a reply…" /> : reply}>
       {c.who === 'legan' ? <div className="cm-body legan"><Markdown text={c.text} breaks /></div> : <div className="cm-body">{c.text}</div>}
       {c.attach?.length > 0 && <Files names={c.attach} />}
       {replies.length > 0 && (
@@ -476,6 +515,15 @@ function Comment({ c, issueId, onReply }) {
               )}
             </div>
           ))}
+        </div>
+      )}
+      {session && (
+        <div className="cm-replies">
+          <div className="rp ses-threaded">
+            <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{time(thread.time)}</span>
+              <span className="cm-head-end"><SessionMenu session={session} /></span></div>
+            <SessionBody session={session} skipFirstPrompt />
+          </div>
         </div>
       )}
     </ActivityItem>

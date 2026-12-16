@@ -71,6 +71,10 @@
 .iss-crumb-team { display: inline-flex; align-items: center; gap: 6px; }
 .iss-crumb-team > span { overflow: hidden; text-overflow: ellipsis; }
 .iss-crumb-id { margin-right: 8px; }
+/* Linear: "8 / 12" (the position darker) and the up and down arrows at the header's right. */
+.iss-pager { display: flex; align-items: center; gap: var(--space-0-5); }
+.iss-pager-at { margin-inline-end: var(--space-1-5); font-size: var(--text-sm); color: var(--caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.iss-pager-at b { font-weight: inherit; color: var(--muted); }
 .iss-tools { position: absolute; top: 8px; right: 12px; display: flex; align-items: center; gap: 6px; z-index: 2; }
 .iss-agent { height: 28px; }
 .iss-grid {
@@ -135,9 +139,11 @@
 .iss-composer.reply { margin-top: 0; }
 .cm-head { display: flex; align-items: center; height: 18px; gap: 8px; }
 .cm-head b { font-size: 13px; font-weight: 500; color: var(--heading); }
-.cm-head > span:not(.avatar) { font-size: 12px; color: var(--caption); }
+.cm-head > span:not(.avatar, .ses-state, .cm-head-end) { font-size: var(--text-sm); color: var(--caption); }
 .cm-body { color: var(--body); white-space: pre-wrap; word-break: break-word; }
-.rp .cm-body, .rp .cm-files, .rp .rp-draft { margin-left: 26px; }
+.rp .cm-body, .rp .cm-files, .rp .rp-draft, .rp .ses-body { margin-left: 26px; }
+.cm-head-end { margin-left: auto; }
+.cm-head .ses-state { font-size: var(--text-sm); }
 .cm-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .composer .cm-files { margin-top: 0; }
 .cm-replies { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-2); }
