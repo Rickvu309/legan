@@ -2,22 +2,10 @@ import { Input } from '../../components/forms/Input/Input.jsx'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../../icons/Icon.jsx'
 import { Dialog } from '../Dialog/Dialog.jsx'
-import { Kbd } from '../../components/data-display/Kbd/Kbd.jsx'
+import { Keys } from '../../components/data-display/Kbd/Kbd.jsx'
 import './ShortcutSheet.css'
 
 /* ---------- ShortcutSheet: Linear's keyboard shortcuts reference ---------- */
-
-// keys: 'G then I', '⌘ K' or ['⌘', 'K']
-function Keys({ keys }) {
-  const tokens = Array.isArray(keys) ? keys : String(keys).trim().split(/\s+/)
-  return (
-    <span className="shsheet-keys">
-      {tokens.map((k, i) => /^then$/i.test(k)
-        ? <span key={i} className="shsheet-then">then</span>
-        : <Kbd key={i}>{k}</Kbd>)}
-    </span>
-  )
-}
 
 const keyText = keys => (Array.isArray(keys) ? keys.join(' ') : String(keys))
 
@@ -52,7 +40,7 @@ export function ShortcutSheet({ open, onClose, title = 'Keyboard shortcuts', gro
               {g.items.map(it => (
                 <li key={it.label} className="shsheet-row">
                   <span className="shsheet-label">{it.label}</span>
-                  <Keys keys={it.keys} />
+                  <Keys keys={it.keys} className="shsheet-keys" />
                 </li>
               ))}
             </ul>

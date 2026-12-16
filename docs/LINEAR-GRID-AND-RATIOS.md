@@ -153,7 +153,7 @@ Legan copies Linear's geometry and behavior with three deliberate differences:
 | Anchor gap | | **4** (Issue options trigger bottom 44.5 → menu top 49); the menu's start edge aligns to the trigger's x (705 = 705) |
 | Menu | box | width **240** (min 229), r **12**, `1px solid lch(90.55 0 282)` |
 | Menu | shadow | `0 6px 18px lch(0 0 0/.02), 0 3px 9px lch(0 0 0/.04), 0 1px 1px lch(0 0 0/.04)` |
-| Menu | padding-y | 7 |
+| Menu | padding-y | 7 from the outer edge, 1 of it the border (6 inside) |
 | Menu row | | **32** high, padding 0 18 0 14, 13px/450, icon 14 with the label at +24 |
 | Menu separator block | | 12 (row bottom 539 → next row 551) |
 | Menu search field | | 36 high, with a Kbd hint on the right |
@@ -166,7 +166,14 @@ Legan copies Linear's geometry and behavior with three deliberate differences:
 | Kbd (command menu) | | 23.2 high, min-width 20, padding 4, r **3**, 12/450, `1px solid lch(97.3 0 282)`, no shadow, transparent background |
 | Kbd (menus) | | 19.2 high, min-width 18, padding 2, r 4, 12/400 |
 | Key sequence | | `N` then `P` with a "then" word at 12/450 muted between the keys |
-| Dialog | | not measured: opening the composer could create a draft. Keep Legan's `--r-dialog`. |
+| Dialog | | r **12** for small dialogs ("Add link to workspace", public demo at 2×; title 15/500, content inset 32). The New issue composer is r **21** with the command menu shadow (live). Legan keeps a 24 inset for now. |
+| Menu shortcut (live) | | Plain text, no key cap: keys 12/500 and "then" 12/450 in `lch(40 1 282)`, 3px apart, ending 18px from the row's right edge. The search field's hint keeps the 19.2px key cap. |
+| Workspace menu (live) | | 229 wide (fits its longest row), at trigger x + 5 and 5px below it. Groups: Preferences… / Workspace settings, Invite and manage members / Switch workspace ▸, Log out. Shortcuts 11/500 with an 11/450 "then": `G then S`, `G then K`, `O then W`, `Alt ⇧ Q`. No header. |
+| Workspace button (live) | | Logo 24 with r 8; a 10px chevron in the muted color at x 36 |
+| Tooltip (live) | | r 8, `1px solid lch(91.9 0 282)`, shadow `0 3px 6px -2px lch(0 0 0/.02), 0 1px 1px lch(0 0 0/.04)`, padding 5 8, label 11/450/16.5 in `lch(20 1 282)`, 8px from the trigger. Keys: 18×18 caps, r 4, the same 1px border, 11/400 in `lch(40 1 282)`, 3px apart with a 10/450 "then"; 8px after the label. 30 high with keys. |
+| Command menu, no results (live) | | The card shrinks to its content (134 high with Linear's "Quick results" heading): a 46px row with a search icon and "No results found" in the primary text color. |
+| Sidebar counts (live) | | 11/450 muted, tabular, 9px from the row's right edge |
+| Team row (live) | | A toggle, padding-left 9, icon 14 then the name 7px after it, a 16px caret 6px after the name in `lch(62.33 1.25 282)`. Its pages indent 19 with padding-left 6. |
 
 ## 7. Typography
 

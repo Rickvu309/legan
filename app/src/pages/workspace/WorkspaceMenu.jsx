@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Input, Button, Icon, Menu, openDialog, toast } from '../../design-system'
+import { Input, Button, Icon, Menu, WorkspaceAvatar, openDialog, toast } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useNavigationLabel } from '../../lib/presentation.js'
 import { changeWorkspace, update, useStore } from '../../lib/store.js'
@@ -64,28 +64,37 @@ function SwitchDialog({ close }) {
 }
 export const openSwitchWorkspace = () => openDialog(close => <SwitchDialog close={close} />)
 
+export function logOut() {
+  update(s => ({ session: { ...s.session, signedIn: false } }))
+  navigate('/login')
+}
+
+// Linear's workspace menu: your preferences, then the workspace, then switching and signing out.
 function WorkspaceMenu({ popover }) {
   const label = useNavigationLabel()
-  const ws = useStore(s => s.workspace)
-  const me = useStore(s => s.people.find(p => p.id === s.session.me))
-  const keys = t => <span className="ws-keys">{t}</span>
-  const logOut = () => { update(s => ({ session: { ...s.session, signedIn: false } })); navigate('/login') }
+  const workspaces = useStore(s => s.workspaces)
+  const workspace = useStore(s => s.workspace)
+  const cur = useStore(s => s.session.workspace)
+  const list = workspaces.map(w => w.id === cur ? workspace : w)
   const items = [
-    {
-      header: (
-        <div className="ws-menu-head">
-          <span className="ws-menu-av">{ws.initials}</span>
-          <div><b>{ws.name}</b><small>{me?.email}<MetaGap />{me?.role || 'Admin'}</small></div>
-        </div>
-      ),
-    },
-    { id: 'pref', label: 'Preferences', trail: keys('G then S'), onSelect: () => navigate('/settings/preferences') },
-    { id: 'ws', label: 'Workspace settings', trail: keys('G then K'), onSelect: () => navigate('/settings/workspace') },
+    { id: 'pref', label: 'Preferences', shortcut: 'G then S', onSelect: () => navigate('/settings/preferences') },
+    { separator: true },
+    { id: 'ws', label: 'Workspace settings', shortcut: 'G then K', onSelect: () => navigate('/settings/workspace') },
     { id: 'members', label: 'Invite and manage members', onSelect: () => navigate('/settings/members') },
     { separator: true },
-    { id: 'switch', label: 'Switch workspace', trail: keys('O then W'), onSelect: openSwitchWorkspace },
-    { id: 'out', label: 'Log out', onSelect: logOut },
+    {
+      id: 'switch', label: 'Switch workspace', shortcut: 'O then W', submenuWidth: 220,
+      submenu: [
+        ...list.map(w => ({
+          id: w.id, label: w.name, searchText: w.name, iconNode: <WorkspaceAvatar size={16} label={w.initials} />,
+          checked: w.id === cur, radio: true, onSelect: () => { if (w.id !== cur) switchWorkspace(w.id) },
+        })),
+        { separator: true },
+        { id: 'find', label: label('Find a workspace…'), onSelect: openSwitchWorkspace },
+      ],
+    },
+    { id: 'out', label: 'Log out', shortcut: '⌥ ⇧ Q', onSelect: logOut },
   ]
-  return <Menu anchor={popover.anchor} onClose={popover.close} items={items.map(item => item.label ? { ...item, label: label(item.label) } : item)} width={248} className="ws-menu" />
+  return <Menu anchor={popover.anchor} onClose={popover.close} width="max-content" className="ws-menu" items={items.map(item => item.label ? { ...item, label: label(item.label) } : item)} />
 }
 export const workspaceMenu = popover => <WorkspaceMenu popover={popover} />

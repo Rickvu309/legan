@@ -60,7 +60,7 @@
   --r-card: 10px;
   --r-panel: 12px;
   --r-menu: 12px;
-  --r-dialog: 21px;
+  --r-dialog: 12px; /* Linear "Add link to workspace" dialog, measured from the 2x demo screenshot */
   --r-pill: 9999px;
 
   --z-base: 1;

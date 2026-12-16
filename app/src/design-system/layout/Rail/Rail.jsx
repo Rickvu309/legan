@@ -27,6 +27,7 @@ export function Rail({ label = 'Main', workspace, items, footer = [], current, o
           <button type="button" className="rail-ws" ref={workspace.ref}
             aria-haspopup="menu" aria-expanded={workspace.expanded} onClick={workspace.onClick}>
             <WorkspaceAvatar label={workspace.initials} />
+            <Icon name="chevronDown" size={10} />
             <span className="sr-only"> Workspace menu{workspace.name && ' for ' + workspace.name}</span>
           </button>
         </Tooltip>
