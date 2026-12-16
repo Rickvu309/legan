@@ -46,3 +46,9 @@ test('collapse running work moves live sessions into Running; filters narrow eve
   assert.deepEqual(ids(workList({ projects, sessions, query: 'B' }).loose), ['b'])
   assert.equal(workList({ projects, sessions, chats: [{ id: 'chat', title: 'Ask' }], show: 'chat' }).total, 1)
 })
+
+test('without grouping, open work lists in order with no project headers', () => {
+  const list = workList({ projects, grouping: 'none', sessions: [running('a', { project: 'q1' }), asking('b')] })
+  assert.deepEqual(list.groups, [])
+  assert.deepEqual(ids(list.loose), ['a', 'b'])
+})

@@ -8,7 +8,7 @@ export const unreadCount = inbox => inbox.filter(n => !n.read && !n.archived && 
 function demoSessions() {
   const at = minutesAgo => new Date(Date.now() - minutesAgo * 60000).toISOString()
   const session = (id, fields) => ({ id, issue: null, document: null, project: null, creator: 'mv', agent: 'claude', sessionId: 'demo-' + id, plan: null, folder: 'work-demo-' + id, ...fields })
-  const run = (id, startedAt, endedAt) => ({ id, state: endedAt ? 'done' : 'running', startedAt, ...(endedAt && { endedAt }), agent: 'claude', model: 'claude-sonnet-5-5' })
+  const run = (id, startedAt, endedAt) => ({ id, state: endedAt ? 'done' : 'running', startedAt, ...(endedAt && { endedAt }), agent: 'claude', model: 'sonnet' })
   const prompt = (runId, at, body) => ({ id: runId + '-ask', runId, at, type: 'prompt', body })
   const step = (runId, n, at, label, detail, state = 'done') => ({ id: `${runId}:s${n}`, runId, at, type: 'action', action: { tool: 'Read', label, detail, state } })
   return [

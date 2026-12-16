@@ -4,7 +4,7 @@ import { agentIssue, canAssign } from './access.js'
 import { addActivity, createSession, folderOf, isLive, latestRun, projectBrief, responseOf } from './agentSession.js'
 import { createRunner } from './agentRunner.js'
 import { transport } from './agentTransport.js'
-import { agentChoice } from '../settings/computer.js'
+import { AGENTS, agentChoice } from '../settings/computer.js'
 import { clock, updateInbox } from './runs.js'
 
 // Agent sessions in the app: state.agentSessions, one per issue delegated to Legan, plus sessions started from Work.
@@ -111,7 +111,9 @@ async function begin(id, { ask, agent } = {}) {
   let session = sessionById(getState(), id)
   if (!session) return null
   const choice = computer && agentChoice(computer, agent ?? session.agent)
-  if (choice) return runner.start(id, { ask, agent: choice.agent, model: choice.model })
+  // The model picked in the session's reply wins when the agent that runs offers it.
+  const model = AGENTS[choice?.agent]?.models.some(m => m.value === session.model) ? session.model : choice?.model
+  if (choice) return runner.start(id, { ask, agent: choice.agent, model })
   const at = now()
   if (ask) session = addActivity(session, { id: uid('act'), at, type: 'prompt', body: ask })
   const question = computer ? ENABLE : CONNECT
@@ -168,6 +170,9 @@ export function followUp(id, text) {
 }
 
 export const runAgain = id => begin(id)
+
+// The model the session's next run uses, picked in its reply.
+export const setSessionModel = (id, model) => change(id, s => ({ ...s, model }))
 
 // The person has the session open: everything in it so far is seen.
 export function markSeen(id) {

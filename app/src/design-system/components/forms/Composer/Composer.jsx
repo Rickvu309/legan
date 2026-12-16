@@ -6,10 +6,11 @@ import './Composer.css'
 
 // A raised writing card with a growing text area and a round send button, like Linear's Workbench prompt and issue comment box.
 // variant: 'prompt' (mode pills above, roomy) or 'comment' (compact). ⌘↵ or Ctrl+↵ submits.
-// modes: [{ id, label, icon }] shown as pills above a prompt.
+// modes: [{ id, label, icon }] shown as pills above a prompt. modeTools: controls after the pills, past a divider,
+// such as where the prompt runs.
 export function Composer({
   variant = 'prompt', value, defaultValue = '', onChange, onSubmit, placeholder,
-  modes, mode, onModeChange, footerLeft, footerRight, submitLabel = 'Send',
+  modes, mode, onModeChange, modeTools, footerLeft, footerRight, submitLabel = 'Send',
   disabled = false, submitting = false, rows, className = '',
 }) {
   const controlled = value !== undefined
@@ -32,8 +33,11 @@ export function Composer({
   return (
     <div className={`composer ${variant} ${className}`} data-disabled={disabled || undefined}>
       {modes?.length > 0 && (
-        <SegmentedControl options={modes} value={currentMode} onChange={pickMode} label="Mode"
-          variant="pills" className="composer-modes" disabled={disabled} />
+        <div className="composer-modes-row">
+          <SegmentedControl options={modes} value={currentMode} onChange={pickMode} label="Mode"
+            variant="pills" className="composer-modes" disabled={disabled} />
+          {modeTools && <><span className="composer-modes-divider" aria-hidden="true" />{modeTools}</>}
+        </div>
       )}
       <div className="composer-card" onMouseDown={e => { if (e.target === e.currentTarget) { e.preventDefault(); area.current?.focus() } }}>
         <Textarea bare autoSize ref={area} className="composer-input" rows={minRows} value={text} placeholder={placeholder}

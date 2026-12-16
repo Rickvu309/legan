@@ -6,12 +6,13 @@
 //   { type: 'failed', error, reason? }  { type: 'stopped' }
 //
 // Session  { id, issue, document, project, title, folder?, creator, createdAt, agent: 'claude'|'codex',
-//            sessionId, activities: Activity[], plan: PlanItem[]|null, runs: Run[], seenAt?, parent? }
+//            sessionId, activities: Activity[], plan: PlanItem[]|null, runs: Run[], seenAt?, parent?, model? }
 //   issue: the issue the session works on. Null for a session started from Work.
 //   folder: the run folder, the issue id (or "work") plus a creation stamp, so reused ids never share files. document: a document or deck the session works on.
 //   sessionId: the latest run's engine session, whichever agent ran it.
 //   seenAt: the time of the latest activity the person has seen in the open session. Anything Legan adds after it is unread.
 //   parent: the session this one continues from, when it was started from another. Work nests it under its parent.
+//   model: the model picked for the next run in the session's reply. Unset, This computer's choice applies.
 // Activity { id, runId?, at, type: 'prompt'|'thought'|'action'|'elicitation'|'response'|'error', body?,
 //            action?: { tool, label, detail, state: 'active'|'done'|'failed' }, signal?: 'stop', link?: { label, to }, reason? }
 //   prompt: the person's message. thought: what Legan says while it works. action: a tool it used.

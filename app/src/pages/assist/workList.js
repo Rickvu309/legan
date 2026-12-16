@@ -4,7 +4,8 @@ import { firstLine, isLive, isUnread, latestRun, sessionState, statusLine } from
 // without a project; a session started from another nests under it; finished sessions wait in Done.
 // With collapseRunning on, sessions Legan is still running wait in Running until they need the person.
 //
-// workList({ sessions, chats, projects, show, query, collapseRunning })
+// workList({ sessions, chats, projects, show, grouping, query, collapseRunning })
+//   grouping: 'project' (the default) or 'none', which lists open work without project headers.
 //   → { groups: [{ id, name, items }], loose: Item[], running: Item[], done: Item[], live: number, total: number }
 // Item { id, kind: 'session'|'chat', title, subtitle, status, unread, icon, children: Item[] }
 //   status: the WorkSessionItem mark. icon: documents for a session on a document, server for code, asChat for a chat.
@@ -40,7 +41,7 @@ function nest(entries) {
   return top
 }
 
-export function workList({ sessions = [], chats = [], projects = [], show = 'all', query = '', collapseRunning = false }) {
+export function workList({ sessions = [], chats = [], projects = [], show = 'all', grouping = 'project', query = '', collapseRunning = false }) {
   const q = query.trim().toLowerCase()
   const entries = [
     ...(show === 'chat' ? [] : sessions.map(sessionItem)),
@@ -52,7 +53,7 @@ export function workList({ sessions = [], chats = [], projects = [], show = 'all
   const groups = []
   const loose = []
   for (const e of pick('open')) {
-    const project = e.project && projects.find(p => p.id === e.project)
+    const project = grouping === 'project' && e.project && projects.find(p => p.id === e.project)
     if (!project) { loose.push(e.item); continue }
     let group = groups.find(g => g.id === project.id)
     if (!group) groups.push(group = { id: project.id, name: project.name, items: [] })

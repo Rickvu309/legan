@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { copyWithToast, Input, Icon, IconButton, RunStep, toast, Tooltip } from '../../design-system'
+import { copyWithToast, Input, Icon, IconButton, RunStep, Select, toast, Tooltip } from '../../design-system'
 import { getState, uid, useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { answer } from './match.js'
@@ -201,7 +201,8 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
 
 // The bottom reply pill (44px, 22px radius). While Legan works, Send becomes Stop.
 // Without onSourcesChange it has no source picker, as in an agent session that works from its issue.
-export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder = 'Reply…', inputRef, sources = [], onSourcesChange }) {
+// model: { value, options: [{ value, label }], onChange, placeholder? } adds Linear's model picker before the tools.
+export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder = 'Reply…', inputRef, sources = [], onSourcesChange, model }) {
   const picker = useSources(sources, onSourcesChange ?? (() => {}))
   const { tools, selected } = onSourcesChange ? picker : {}
   const ready = value.trim().length > 0
@@ -212,6 +213,10 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
         <Input bare ref={inputRef} value={value} placeholder={placeholder} aria-label={placeholder.replace('…', '')}
           onChange={e => onChange(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy) onSend() } }} />
+        {model && (
+          <Select variant="ghost" ariaLabel="Model" placeholder={model.placeholder ?? 'Model'} className="as-reply-model" value={model.value} options={model.options}
+            onChange={model.onChange} align="end" width={220} />
+        )}
         {tools}
         {busy
           ? <Tooltip label="Stop responding"><button key="stop" type="button" className="as-circle send pop" aria-label="Stop responding" onClick={onStop}><Icon name="asStop" /></button></Tooltip>
