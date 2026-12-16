@@ -13,7 +13,7 @@ export function checkout(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const app = join(root, 'app')
   mkdirSync(app)
-  for (const path of ['src', 'scripts', '.storybook', 'public', 'index.html', 'vite.config.js', 'package.json', 'package-lock.json']) {
+  for (const path of ['src', 'scripts', 'worker', '.storybook', 'public', 'index.html', 'vite.config.js', 'package.json', 'package-lock.json']) {
     cpSync(join(repo, 'app', path), join(app, path), { recursive: true })
   }
   cpSync(join(repo, 'packwerk.yml'), join(root, 'packwerk.yml'))

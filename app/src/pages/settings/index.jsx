@@ -269,7 +269,11 @@ function Settings({ params, query, path }) {
 }
 
 export const routes = [
-  ...PERSONAL_ITEMS.map(i => ({ path: i.to, area: 'settings', layout: 'modal', Component: PersonalSettings })),
+  { path: '/settings/preferences', area: 'settings', layout: 'modal', Component: PersonalSettings },
+  { path: '/settings/appearance', area: 'settings', layout: 'modal', Component: PersonalSettings },
+  { path: '/settings/notifications', area: 'settings', layout: 'modal', Component: PersonalSettings },
+  { path: '/settings/agents/computer', area: 'settings', layout: 'modal', Component: PersonalSettings },
+  { path: '/settings/account', area: 'settings', layout: 'modal', Component: PersonalSettings },
   { path: '/settings', area: 'settings', layout: 'bare', Component: Settings },
   { path: '/settings/:section', area: 'settings', layout: 'bare', Component: Settings },
   { path: '/settings/:section/:id', area: 'settings', layout: 'bare', Component: Settings },
