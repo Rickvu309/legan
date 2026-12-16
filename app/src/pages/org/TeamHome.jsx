@@ -34,7 +34,6 @@ function TeamDetails({ team }) {
   const menu = usePopover()
   const people = useDisplayPeople()
   const invite = useStore(canInvite)
-  const lead = people.find(p => p.id === team.lead)
   const members = team.members.map(id => people.find(p => p.id === id)).filter(Boolean)
   return <>
     <button type="button" ref={menu.ref} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>
@@ -46,8 +45,6 @@ function TeamDetails({ team }) {
         trail: p.id === team.lead ? 'Lead' : undefined, onSelect: () => navigate('/person/' + p.id) })),
       ...(invite ? [{ separator: true }, { id: 'invite', label: 'Invite people', icon: 'plus', onSelect: () => openInvite(team.id) }] : []),
     ]} />}
-    {lead && <a href={'#/person/' + lead.id}>Lead {lead.name}</a>}
-    <span>{team.key}</span>
   </>
 }
 

@@ -10,7 +10,7 @@ export function HomeSection({ title, actions, children, open: expanded, onChange
       <header>
         <h2 id={id}>
           <button type="button" aria-expanded={open} onClick={() => (onChange || setLocal)(!open)}>
-            {title}<Icon name="caretDown" size={7} className={open ? 'chev' : 'chev shut'} />
+            {title}<span className={'home-caret' + (open ? '' : ' shut')} aria-hidden="true"><Icon name="caretDown" /></span>
           </button>
         </h2>
         {actions}
