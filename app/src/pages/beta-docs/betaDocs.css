@@ -218,3 +218,12 @@ a.bd-row-task:hover { color: var(--heading); text-decoration: underline; }
 /* Document lines are prose. Wrap them instead of scrolling sideways. */
 .bd-compare .diffv-line { grid-template-columns: 36px 36px 16px minmax(0, 1fr); }
 .bd-compare .diffv-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* First-run library: start from a template */
+.bd-start { display: grid; gap: 2px; }
+.bd-start-head { padding: 0 var(--space-2) var(--space-1); }
+.bd-start-row { display: flex; align-items: center; gap: var(--space-2-5); min-width: 0; padding: var(--space-2) var(--space-2); border-radius: var(--r-card); color: var(--heading); }
+.bd-start-row:hover { background: var(--hover-row); }
+.bd-start-row > .ico { flex: none; color: var(--muted); }
+.bd-start-text { flex: 1; display: grid; min-width: 0; }
+.bd-start-row > .bd-start-go { color: var(--caption); }
