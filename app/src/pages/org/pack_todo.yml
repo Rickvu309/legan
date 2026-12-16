@@ -39,7 +39,6 @@ app/src/pages/reviews:
   app/src/pages/reviews/data.js:
     violations:
       - dependency
-      - privacy
     files:
       - app/src/pages/org/automationModel.js
 app/src/pages/workspace:

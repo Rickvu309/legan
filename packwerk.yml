@@ -1,5 +1,6 @@
 include:
   - "app/src/**/*.{js,jsx,mjs}"
+  - "app/src/pages/*/feature.json"
 exclude:
   - "**/*.stories.{js,jsx}"
   - "app/src/design-system/docs/Guide.jsx"
