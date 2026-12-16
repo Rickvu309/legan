@@ -141,22 +141,23 @@ const Inbox = () => (
   </>
 )
 
-// Search: a magnifier held over a cross of cards on the grid; the cards show through the lens
-const ellipse = (r, z) => {
-  const [x, y] = xy(0, 0, z), rx = n2(r * Math.SQRT2), ry = n2(r * Math.SQRT1_2)
+// Search: a magnifier held over a grid of cards; the card under the lens shows magnified
+const ellipse = (r, u, v, z) => {
+  const [x, y] = xy(u, v, z), rx = n2(r * Math.SQRT2), ry = n2(r * Math.SQRT1_2)
   return `M${n2(x - rx)} ${y}a${rx} ${ry} 0 1 0 ${n2(2 * rx)} 0a${rx} ${ry} 0 1 0 ${n2(-2 * rx)} 0Z`
 }
+const CARDS = [[-1, -1], [-1, 0], [0, -1], [1, 0], [0, 1], [1, 1]]
 const Search = () => {
-  const R = 31, z = 16, h = 4
+  const S = 28, R = 32, z = 18, h = 4, c = -2
+  const rim = R * Math.SQRT1_2
   return (
     <>
-      {[[-26, -26], [-26, 26], [26, -26], [0, 0], [26, 26]].map(([u, v]) => (
-        <Slab key={u + ',' + v} u={u - 11} v={v - 11} w={22} d={22} r={4} h={3} top={u === v && u > 0 ? 3 : 4} side={4} />
-      ))}
-      <Slab u={-4} v={R - 6} w={8} d={40} r={4} z={z - 1} h={h} top={1} side={1} />
-      <path className={`${F} ${s(1)}`} {...line} fillRule="evenodd" d={ellipse(R, z) + ellipse(R - 5, z)} />
-      <path className={`${F} ${s(1)}`} {...line} fillRule="evenodd" d={ellipse(R, z + h) + ellipse(R - 5, z + h)} />
-      <path className={s(1)} {...line} fill="none" d={M(R * Math.SQRT1_2, -R * Math.SQRT1_2, z) + L(R * Math.SQRT1_2, -R * Math.SQRT1_2, z + h) + M(-R * Math.SQRT1_2, R * Math.SQRT1_2, z) + L(-R * Math.SQRT1_2, R * Math.SQRT1_2, z + h)} />
+      {CARDS.map(([a, b]) => <Slab key={a + ',' + b} u={a * S - 10} v={b * S - 10} w={20} d={20} r={4} h={3} top={3} side={3} />)}
+      <Slab u={-16} v={-16} w={32} d={32} r={6} h={3} top={3} side={3} />
+      <Slab u={c - 4} v={-c + R - 6} w={8} d={36} r={4} z={z - 2} h={h} top={1} side={1} />
+      <path className={`${F} ${s(1)}`} {...line} fillRule="evenodd" d={ellipse(R, c, -c, z) + ellipse(R - 5, c, -c, z)} />
+      <path className={`${F} ${s(1)}`} {...line} fillRule="evenodd" d={ellipse(R, c, -c, z + h) + ellipse(R - 5, c, -c, z + h)} />
+      <path className={s(1)} {...line} fill="none" d={M(c + rim, -c - rim, z) + L(c + rim, -c - rim, z + h) + M(c - rim, -c + rim, z) + L(c - rim, -c + rim, z + h)} />
     </>
   )
 }
@@ -227,7 +228,7 @@ export const EMPTY_ILLUSTRATIONS = {
   views: { viewBox: '-39 -30 78 70', label: 'Stacked view sheets', Draw: Views },
   reviews: { viewBox: '0 0 130 131', label: 'A flask over dashed rings', Draw: Flask },
   inbox: { viewBox: '0 0 98 100', label: 'Empty inbox tray', Draw: Inbox },
-  search: { viewBox: '-90 -62 180 120', label: 'A magnifier over cards', Draw: Search },
+  search: { viewBox: '-90 -85 180 120', label: 'A magnifier over cards', Draw: Search },
   work: { viewBox: '-42 -35 84 79', label: 'Agent spark over a pad', Draw: Work },
   projects: { viewBox: '-37 -37 74 74', label: 'Project box', Draw: Projects },
   documents: { viewBox: '-11 -49 58 72', label: 'Document pages', Draw: Documents },
