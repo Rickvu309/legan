@@ -19,6 +19,8 @@ export const PauseAndResume = {
     await userEvent.click(c.getByRole('button', { name: 'Manage permissions' }))
     await userEvent.click(await c.findByRole('switch', { name: 'Enable Legan' }))
     await userEvent.click(c.getByRole('button', { name: 'Test with a brief' }))
+    // Like Linear, Work's composer opens on Chat; Code starts work on this computer again.
+    await userEvent.click(await c.findByRole('radio', { name: 'Code' }))
     await expect(await c.findByRole('button', { name: 'Start coding' })).toBeVisible()
   },
 }
