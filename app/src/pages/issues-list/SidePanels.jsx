@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { copyWithToast, Chip, Menu, Icon, IconButton, Avatar, PriorityIcon, StatusIcon, Tabs } from '../../design-system'
-import { useStore } from '../../lib/store.js'
+import { copyWithToast, Menu, Icon, IconButton, PriorityIcon, Select, StatusIcon, STATUSES } from '../../design-system'
 import { groupIssues, isClosed } from './model.js'
 
 const SLICES = [
@@ -13,16 +12,26 @@ const SLICES = [
 const SEGMENTS = [{ id: 'none', label: 'No value' }, ...SLICES.slice(0, 3)]
 const MEASURES = [{ id: 'count', label: 'Issue count' }, { id: 'done', label: 'Completed issues' }]
 const RAMP = ['var(--accent)', 'var(--chart-mid)', 'var(--chart-low)', 'var(--status)', 'var(--chart-neutral)', 'var(--rule)']
+const STATUS_RANK = Object.fromEntries(STATUSES.map((s, i) => [s.id, i]))
+// Linear draws the moving statuses in their own hue and the resting ones (Backlog, Todo, Canceled) in a light neutral
+const NEUTRAL = ['backlog', 'todo', 'canceled']
+const opts = list => list.map(o => ({ value: o.id, label: o.label }))
+
+// Whole-number ticks like Linear's: every number up to 10, then the smallest 2, 5 or 10 step that keeps ten or fewer
+function ticksFor(max) {
+  const nice = [1, 2, 5]
+  let step = 1
+  for (let k = 1; Math.ceil(max / step) > 10; k++) step = nice[k % 3] * 10 ** Math.floor(k / 3)
+  const top = Math.ceil(max / step) * step
+  return { top, ticks: Array.from({ length: top / step + 1 }, (_, i) => i * step) }
+}
 
 function Pick({ label, value, options, onChange }) {
-  const ref = useRef(null)
-  const [open, setOpen] = useState(false)
   return (
     <div className="il-pick">
-      <div className="il-pick-label">{label}</div>
-      <Chip ref={ref} as="button" className="il-pick-btn" onClick={() => setOpen(o => !o)}>{options.find(o => o.id === value)?.label}</Chip>
-      {open && <Menu anchor={ref.current} onClose={() => setOpen(false)} width={180}
-        items={options.map(o => ({ id: o.id, label: o.label, checked: o.id === value, onSelect: () => onChange(o.id) }))} />}
+      <span className="il-pick-label" aria-hidden="true">{label}</span>
+      <Select variant="field" className={'il-pick-sel' + (value === 'none' ? ' is-empty' : '')} value={value} options={opts(options)}
+        onChange={onChange} ariaLabel={label} width={180} />
     </div>
   )
 }
@@ -31,7 +40,8 @@ export function Insights({ issues, state, onClose }) {
   const [measure, setMeasure] = useState('count')
   const [slice, setSlice] = useState('status')
   const [segment, setSegment] = useState('none')
-  const [byName, setByName] = useState(false)
+  // Rows and bars follow the slice's own order (the workflow for statuses) until you sort by the count
+  const [sort, setSort] = useState({ by: 'slice', reversed: false })
   const sliceMeta = SLICES.find(s => s.id === slice)
   const optMenu = useRef(null)
   const moreMenu = useRef(null)
@@ -39,73 +49,118 @@ export function Insights({ issues, state, onClose }) {
 
   const counted = useMemo(() => measure === 'done' ? issues.filter(isClosed) : issues, [issues, measure])
   const groups = useMemo(() => {
-    let g = groupIssues(counted, slice, state).map(x => ({ key: x.key, label: x.label, n: x.count, items: x.items }))
-    if (byName) g = [...g].sort((a, b) => String(a.label).localeCompare(String(b.label)))
-    else g = [...g].sort((a, b) => b.n - a.n)
-    return g
-  }, [counted, slice, state, byName])
+    const name = g => slice === 'label' ? state.labels.find(l => l.id === g.key)?.name ?? 'No label' : g.label
+    let g = groupIssues(counted, slice, state).map(x => ({ ...x, label: name(x), n: x.count }))
+    if (slice === 'status') g.sort((a, b) => STATUS_RANK[a.key] - STATUS_RANK[b.key])
+    if (sort.by === 'count') g.sort((a, b) => b.n - a.n)
+    return sort.reversed ? g.reverse() : g
+  }, [counted, slice, state, sort])
   const segs = useMemo(() => segment === 'none' ? [] : groupIssues(counted, segment, state).map(x => ({ key: x.key, label: x.label })), [counted, segment, state])
   const total = counted.length
-  const max = Math.max(1, ...groups.map(g => g.n))
+  const { top, ticks } = ticksFor(Math.max(1, ...groups.map(g => g.n)))
   const measureLabel = MEASURES.find(m => m.id === measure).label
+  const sortBy = by => setSort(s => ({ by, reversed: s.by === by ? !s.reversed : false }))
+
+  const colorOf = g => {
+    if (slice === 'status') return NEUTRAL.includes(g.key) ? 'var(--chart-neutral)' : STATUSES.find(s => s.id === g.key)?.color
+    if (slice === 'label') return state.labels.find(l => l.id === g.key)?.color ?? 'var(--chart-neutral)'
+    return RAMP[0]
+  }
+  const glyphOf = g => slice === 'status' ? <StatusIcon status={g.key} />
+    : slice === 'priority' ? <PriorityIcon priority={g.key} />
+    : slice === 'label' && g.key !== 'none' ? <span className="il-dot" style={{ background: colorOf(g) }} />
+    : null
 
   const csv = () => {
     const text = [sliceMeta.label + ',' + measureLabel, ...groups.map(g => `${g.label},${g.n}`)].join('\n')
     copyWithToast(text, 'Copied as CSV')
   }
+  const head = (by, label) => {
+    const on = sort.by === by
+    // Status reads in workflow order, a count from the highest down
+    const ascending = by === 'slice' ? !sort.reversed : sort.reversed
+    return (
+      <div role="columnheader" className="il-td il-th" aria-sort={on ? (ascending ? 'ascending' : 'descending') : 'none'}>
+        <button type="button" className="il-th-btn" onClick={() => sortBy(by)}>
+          <span>{label}</span>
+          <Icon name="arrowRight" className={'il-th-dir' + (on ? ' on' : '') + (on && sort.reversed ? ' up' : '')} />
+        </button>
+      </div>
+    )
+  }
 
   return (
-    <aside className="il-side" aria-label="Insights">
-      <div className="il-ins-head">
-        <div className="il-ins-title">{total ? `${total} ${total === 1 ? 'issue' : 'issues'}` : 'Insights'}</div>
-        <IconButton ref={optMenu} icon="display" label="Chart options" size="sm" onClick={() => setMenu('opts')} pressed={menu === 'opts'} />
-        <IconButton ref={moreMenu} icon="more" label="More" size="sm" onClick={() => setMenu('more')} pressed={menu === 'more'} />
-      </div>
-      {menu === 'opts' && <Menu anchor={optMenu.current} align="end" onClose={() => setMenu(null)} width={184} items={[
-        { header: 'Sort by' },
-        { id: 'count', label: 'Count', checked: !byName, onSelect: () => setByName(false) },
-        { id: 'name', label: 'Name', checked: byName, onSelect: () => setByName(true) },
-      ]} />}
-      {menu === 'more' && <Menu anchor={moreMenu.current} align="end" onClose={() => setMenu(null)} width={184} items={[
-        { id: 'csv', label: 'Copy as CSV', icon: 'copy', onSelect: csv },
-        { id: 'close', label: 'Close insights', icon: 'close', onSelect: onClose },
-      ]} />}
-      <div className="il-picks">
-        <Pick label="Measure" value={measure} options={MEASURES} onChange={setMeasure} />
-        <Pick label="Slice" value={slice} options={SLICES} onChange={setSlice} />
-        <Pick label="Segment" value={segment} options={SEGMENTS} onChange={setSegment} />
+    <aside className="il-side il-insights" aria-label="Insights">
+      <div className="il-ins-top">
+        <div className="il-ins-head">
+          <div className="il-ins-title"><span className="il-ins-count">{total}</span><span className="il-ins-unit">{total === 1 ? 'issue' : 'issues'}</span></div>
+          <IconButton ref={optMenu} icon="display" label="Chart options" size="sm" onClick={() => setMenu('opts')} pressed={menu === 'opts'} />
+          <IconButton ref={moreMenu} icon="more" label="More" size="sm" onClick={() => setMenu('more')} pressed={menu === 'more'} />
+        </div>
+        {menu === 'opts' && <Menu anchor={optMenu.current} align="end" onClose={() => setMenu(null)} width={184} items={[
+          { header: 'Sort by' },
+          { id: 'slice', label: sliceMeta.label, checked: sort.by === 'slice', onSelect: () => setSort({ by: 'slice', reversed: false }) },
+          { id: 'count', label: measureLabel, checked: sort.by === 'count', onSelect: () => setSort({ by: 'count', reversed: false }) },
+        ]} />}
+        {menu === 'more' && <Menu anchor={moreMenu.current} align="end" onClose={() => setMenu(null)} width={184} items={[
+          { id: 'csv', label: 'Copy as CSV', icon: 'copy', onSelect: csv },
+          { id: 'close', label: 'Close insights', icon: 'close', onSelect: onClose },
+        ]} />}
+        <div className="il-picks">
+          <Pick label="Measure" value={measure} options={MEASURES} onChange={setMeasure} />
+          <Pick label="Slice" value={slice} options={SLICES} onChange={setSlice} />
+          <Pick label="Segment" value={segment} options={SEGMENTS} onChange={setSegment} />
+        </div>
       </div>
       <div className="il-chart">
         {total === 0 ? (
           <p className="il-chart-empty">{issues.length ? 'No completed issues to chart yet' : 'Charts fill in once this view has issues'}</p>
-        ) : (
-          <div className="il-bars">
-            {groups.map(g => (
-              <div key={g.key} className="il-bar-col" title={`${g.label}: ${g.n}`}>
-                <span className="il-bar-n">{g.n}</span>
-                <div className="il-bar" style={{ height: `${(g.n / max) * 100}%` }}>
-                  {segment === 'none' ? <i style={{ background: RAMP[0], flex: 1 }} /> : segs.map((s, k) => {
-                    const c = groupIssues(g.items, segment, state).find(x => x.key === s.key)?.count || 0
-                    return c ? <i key={s.key} title={`${s.label}: ${c}`} style={{ background: RAMP[k % RAMP.length], flex: c }} /> : null
-                  })}
-                </div>
-                <span className="il-bar-l">{g.label}</span>
+        ) : <>
+          <div className="il-grid" aria-hidden="true">
+            {ticks.map(t => (
+              <div key={t} className={'il-gridline' + (t === 0 ? ' base' : '')} style={{ bottom: `${(t / top) * 100}%` }}>
+                <span className="il-tick">{t}</span>
               </div>
             ))}
           </div>
-        )}
+          <div className="il-cols">
+            {groups.map(g => (
+              <div key={g.key} className="il-col" title={`${g.label}: ${g.n}`}>
+                <div className="il-col-plot">
+                  <div className="il-bar" style={{ height: `${(g.n / top) * 100}%` }}>
+                    {segment === 'none' ? <i style={{ background: colorOf(g), flex: 1 }} /> : segs.map((s, k) => {
+                      const c = groupIssues(g.items, segment, state).find(x => x.key === s.key)?.count || 0
+                      return c ? <i key={s.key} title={`${s.label}: ${c}`} style={{ background: RAMP[k % RAMP.length], flex: c }} /> : null
+                    })}
+                  </div>
+                </div>
+                <div className="il-col-tick">{glyphOf(g) ?? <span className="il-col-label">{g.label}</span>}</div>
+              </div>
+            ))}
+          </div>
+        </>}
       </div>
       {segment !== 'none' && total > 0 && (
         <div className="il-legend">{segs.map((s, k) => <span key={s.key}><i style={{ background: RAMP[k % RAMP.length] }} />{s.label}</span>)}</div>
       )}
-      {total > 0 && <div className="il-table">
-        <div className="il-table-head"><span>{sliceMeta.label}</span><span>{measureLabel}</span></div>
-        {groups.map(g => <div key={g.key} className="il-table-row"><span>{g.label}</span><span>{g.n}</span></div>)}
-        <div className="il-table-row"><span>Across all {sliceMeta.plural}</span><span>{total}</span></div>
+      {total > 0 && <div className="il-table" role="table" aria-label={`${measureLabel} by ${sliceMeta.label.toLowerCase()}`}>
+        <div className="il-tr" role="row">{head('slice', sliceMeta.label)}{head('count', measureLabel)}</div>
+        <div className="il-tr" role="row">
+          <div role="rowheader" className="il-td il-td-all">Across all {sliceMeta.plural}</div>
+          <div role="cell" className="il-td il-td-n">{total}</div>
+        </div>
+        {groups.map(g => (
+          <div key={g.key} className="il-tr" role="row">
+            <div role="rowheader" className="il-td il-td-name">{glyphOf(g)}<span>{g.label}</span></div>
+            <div role="cell" className="il-td il-td-n">{g.n}</div>
+          </div>
+        ))}
       </div>}
     </aside>
   )
 }
+
+const DIMENSIONS = [{ id: 'labels', label: 'Labels' }, { id: 'priority', label: 'Priority' }, { id: 'projects', label: 'Projects' }, { id: 'teams', label: 'Teams' }]
 
 export function Details({ issues, state, filters, onToggle }) {
   const [tab, setTab] = useState('labels')
@@ -132,15 +187,18 @@ export function Details({ issues, state, filters, onToggle }) {
   // priority and teams always have a row once there are issues
   const empty = !issues.length ? 'No issues in this view' : { labels: 'None of these issues have labels', projects: 'None of these issues are in a project' }[tab]
   return (
-    <aside className="il-side" aria-label="Details">
-      <Tabs className="il-detail-tabs" value={tab} onChange={setTab} tabs={[{ id: 'labels', label: 'Labels' }, { id: 'priority', label: 'Priority' }, { id: 'projects', label: 'Projects' }, { id: 'teams', label: 'Teams' }]} />
+    <aside className="il-side il-details" aria-label="Details">
+      <div className="il-detail-pick">
+        <Select variant="field" className="il-detail-sel" value={tab} options={opts(DIMENSIONS)} onChange={setTab} ariaLabel="Details by" width={120} />
+      </div>
       {rows.length === 0 ? <div className="il-detail-empty">{empty}</div> : (
         <div className="il-detail-list">
           {rows.map(r => {
             const on = r.field && filters.find(f => f.field === r.field)?.values.includes(r.id)
             const Tag = r.field ? 'button' : 'div'
             return (
-              <Tag key={r.id} className={'il-detail-row' + (r.field ? ' link' : '') + (on ? ' on' : '')} onClick={r.field ? () => onToggle(r.field, r.id) : undefined}>
+              <Tag key={r.id} type={r.field ? 'button' : undefined} className={'il-detail-row' + (r.field ? ' link' : '') + (on ? ' on' : '')}
+                aria-pressed={r.field ? !!on : undefined} onClick={r.field ? () => onToggle(r.field, r.id) : undefined}>
                 {r.lead}<span className="name">{r.label}</span><span className="n">{r.n}</span>
               </Tag>
             )
