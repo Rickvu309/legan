@@ -139,18 +139,18 @@ function IssueView({ issue, headerActions }) {
     })
   }
 
-  // Build delegates the issue to Legan, which starts or continues its session. The menu asks for a particular piece of work.
-  const session = useStore(s => sessionOfIssue(s, id))
-  const start = prompt => {
-    if (!startWork({ issue: id, prompt })) return toast('Legan doesn’t have access here')
-    requestAnimationFrame(() => document.querySelector('.ses-card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
-  }
+  // Build delegates the issue to Legan, which starts or continues its session in the activity below.
+  // Planning and drafting an email are a chat with Legan first.
   const run = kind => {
     const about = `${id}: ${issue.title}`
-    if (kind === 'build') return start()
-    if (kind === 'plan') return start('Plan the steps for this issue before doing any work.')
-    if (kind === 'draft') return start('Draft an email for this issue and save it as a file.')
-    if (kind === 'work') return session ? navigate('/workbench/' + session.id) : navigate('/workbench')
+    if (kind === 'build' || kind === 'work') {
+      const started = startWork({ issue: id })
+      if (!started) return toast('Legan doesn’t have access here')
+      if (kind === 'work') return navigate('/workbench/' + started)
+      return requestAnimationFrame(() => document.querySelector('.ses-card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+    }
+    if (kind === 'plan') return askAgent(`Plan the steps for ${about}`, `${id} Plan the steps`)
+    if (kind === 'draft') return askAgent(`Draft an email for ${about}`, `${id} Email draft`)
     if (kind === 'prompt') return copyWithToast(`Work on ${about}\n\n${issue.description || ''}`.trim(), 'Prompt copied')
   }
   const hasPriority = issue.priority && issue.priority !== 'none'
@@ -162,11 +162,11 @@ function IssueView({ issue, headerActions }) {
   }}>Share with Legan</Button> : (
     <SplitButton variant="secondary" size="sm" icon="isCode" className="iss-run" onClick={() => run('build')} menuLabel="More agent runs" menuWidth={220}
       menuItems={[
-        { id: 'build', label: 'Build with Legan', icon: 'isCode', onSelect: () => run('build') },
+        { id: 'build', label: 'Delegate to Legan', icon: 'isCode', onSelect: () => run('build') },
         { id: 'plan', label: 'Plan the steps', icon: 'sparkle', onSelect: () => run('plan') },
         { id: 'draft', label: 'Draft an email', icon: 'mail', onSelect: () => run('draft') },
         { separator: true },
-        { id: 'work', label: 'Open in Work', icon: 'arrowRight', disabled: !session, onSelect: () => run('work') },
+        { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
         { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
       ]}>Build</SplitButton>
   )

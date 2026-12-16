@@ -6,13 +6,14 @@ import { navigate } from '../lib/router.js'
 import { initialPage } from './pageLink.js'
 
 // The real app, rendered from the design system. Each story opens one route with demo data.
-function Page({ path, fresh, signedOut }) {
+// setup() runs on the story's data before the page opens, and may return the path to open instead.
+function Page({ path, fresh, signedOut, setup }) {
   useState(() => {
     resetAuth()
     reset()
     if (fresh) startFresh({ name: 'Linh Tran', workspace: 'Tran Advisory', email: 'linh@tranadvisory.vn' })
     update(s => ({ session: { ...s.session, signedIn: !signedOut } }))
-    navigate(initialPage(path), { replace: true })
+    navigate(initialPage(setup?.() ?? path), { replace: true })
   })
   useLayoutEffect(() => {
     // Keep app links in the preview. Storybook defaults links to _parent, which
