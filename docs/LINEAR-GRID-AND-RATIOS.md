@@ -226,4 +226,4 @@ node scripts/check-linear-parity.mjs storybook-static
 # ONLY='^pages--' to check a subset, VERBOSE=1 for per-page measurements, CHROME=/path/to/chrome-headless-shell to override the binary
 ```
 
-The script loads every story in `index.json` and exits non-zero when any check fails. It prints a pass/fail table for Foundations, Components, Layout, Overlays and Pages.
+By default the script loads every `Pages/*` story in `index.json`. It prints a pass/fail table with a row for each section it checked, and it exits non-zero when any check fails.

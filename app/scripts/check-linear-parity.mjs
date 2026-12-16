@@ -1,7 +1,8 @@
-// Renders every Storybook story in chrome-headless-shell over CDP and checks Linear parity on the Pages stories.
+// Renders the Pages stories in chrome-headless-shell over CDP and checks their Linear parity.
 //   node scripts/check-linear-parity.mjs [storybook-static]
+//   ONLY='<story id regex>' node scripts/check-linear-parity.mjs   checks other stories. Only Pages get check 2.
 // Needs only Node 24 (built-in WebSocket) and chrome-headless-shell. scripts/chrome.mjs names the pinned binary. Set CHROME to use another one.
-// 1. Every story: no uncaught error, no console error, no failed play() (same preview probe as check-stories.mjs).
+// 1. Each story: no uncaught error, no console error, no failed play(). check-stories.mjs runs the same checks on every story.
 // 2. Pages/* at 1440x900: typography, frame geometry, header rhythm, Legan brand (no "Workbench", no Linear blue, green primary),
 //    visual integrity (no missing icon, no control within 2px of its rounded surface edge, no broken image).
 // Thresholds come from scripts/linear-spec.json (measured from Linear, see docs/LINEAR-GRID-AND-RATIOS.md).
@@ -10,7 +11,7 @@ import { readFile, rm } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
 import { findChrome } from './chrome.mjs'
-import { waitForPreview } from './story-probe.mjs'
+import { browserError, waitForPreview } from './story-probe.mjs'
 
 const root = resolve(process.argv[2] || 'storybook-static')
 const spec = JSON.parse(await readFile(new URL('./linear-spec.json', import.meta.url), 'utf8'))
@@ -74,10 +75,8 @@ await page('Emulation.setDeviceMetricsOverride', { width: T.viewport.width, heig
 // console errors and uncaught exceptions for the story being checked
 let errors = []
 handlers.add(m => {
-  if (m.sessionId !== sessionId) return
-  if (m.method === 'Runtime.exceptionThrown') errors.push('uncaught: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split('\n')[0])
-  if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push('console.error: ' + m.params.args.map(a => a.value ?? a.description ?? '').join(' ').slice(0, 300))
-  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') errors.push('log: ' + m.params.entry.text.slice(0, 300) + (m.params.entry.url ? ' ' + m.params.entry.url : ''))
+  const error = m.sessionId === sessionId && browserError(m)
+  if (error) errors.push(error)
 })
 
 const evaluate = async expr => {
@@ -318,9 +317,9 @@ const parity = `(() => {
 })()`
 
 const index = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'))
-const stories = Object.values(index.entries).filter(e => e.type === 'story' && (!only || only.test(e.id)))
 const SECTIONS = ['Introduction', 'Foundations', 'Atoms', 'Molecules', 'Organisms', 'Templates', 'Pages']
 const sectionOf = s => s.title.split('/')[0]
+const stories = Object.values(index.entries).filter(e => e.type === 'story' && (only ? only.test(e.id) : sectionOf(e) === 'Pages'))
 const results = []
 
 try {
@@ -346,7 +345,7 @@ try {
         for (const k of ['frame', 'rhythm', 'brand', 'integrity']) for (const msg of p[k]) r.problems.push([k, msg])
       } catch (e) { r.problems.push(['parity', 'probe failed: ' + e.message.split('\n')[0]]) }
     }
-    for (const e of [...new Set(errors)]) r.problems.push(['console', e])
+    for (const e of new Set(errors)) r.problems.push(['console', e])
     results.push(r)
     process.stdout.write(r.problems.length ? 'x' : '.')
   }

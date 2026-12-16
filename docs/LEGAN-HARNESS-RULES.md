@@ -322,7 +322,7 @@ Exceptions to a `check:ui` rule go in `EXCEPTIONS` in `scripts/check-ui.mjs`: `{
 
 ### `check-stories.mjs` (`npm run test:stories`)
 
-This builds Storybook into `storybook-static/` and serves it on an available loopback port. It renders every story and documentation page at 1440×900 and listens to the preview channel. A render error, failed interaction, empty page, timeout or invalid Storybook link fails the run. Each shared part’s documentation must include a public import. The list of imports and direct dependencies comes from the same source graph as the layer check.
+This builds Storybook into `storybook-static/` and serves it on an available loopback port. It renders every story and documentation page at 1440×900 and listens to the preview channel. A render error, failed interaction, empty page, timeout or invalid Storybook link fails the run. So does an uncaught exception, a `console.error` call or a browser error log entry, such as a failed request, in the entry's preview. Each shared part’s documentation must include a public import. The list of imports and direct dependencies comes from the same source graph as the layer check.
 
 Chromium reports the actual fonts used for the wordmark, sidebar and overview heading. The [type contract](LINEAR-TYPOGRAPHY.md) also checks each bundled font’s digest. Use an existing build for a second theme, one lossless capture or a narrower set of story IDs.
 
@@ -349,9 +349,9 @@ Each failure names the rule, affected entry and an example element. Check keyboa
 
 ### `check-linear-parity.mjs` (`npm run check:parity`)
 
-Run after building Storybook. The script checks browser errors and interactions across stories. For Pages it also checks frame dimensions, title positions, row heights, document width, type sizes, weight, line height, tracking, optical size, OpenType features, identifier clipping, control insets, brand colors, copy, icons and images against [the measured specification](../app/scripts/linear-spec.json).
+Run after building Storybook. The script renders every `Pages/*` story and checks its browser errors and interactions. It also checks frame dimensions, title positions, row heights, document width, type sizes, weight, line height, tracking, optical size, OpenType features, identifier clipping, control insets, brand colors, copy, icons and images against [the measured specification](../app/scripts/linear-spec.json). `check-stories.mjs` checks browser errors and interactions for every other story.
 
-Use `ONLY='^pages' npm run check:parity` to focus on the workspace and workflows. Compare the rendered state with the source capture separately when local reference files are available.
+`ONLY` replaces the default selection with a story ID regular expression, such as `ONLY='^pages--issue$' npm run check:parity`. The parity rules apply only to Pages, so other stories get only the browser error and interaction checks. Compare the rendered state with the source capture separately when local reference files are available.
 
 ---
 
