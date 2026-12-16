@@ -1,0 +1,21 @@
+{
+  "name": "legan-web",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "legan.app", "custom_domain": true },
+    { "pattern": "www.legan.app", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": true
+  },
+  "vars": {
+    "BACKEND_ORIGIN": ""
+  },
+  "observability": { "enabled": true }
+}
