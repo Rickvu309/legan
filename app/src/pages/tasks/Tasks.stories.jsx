@@ -52,25 +52,84 @@ export const Fresh = {
   name: 'Fresh workspace',
   play: async ({ canvasElement }) => {
     let m = await main(canvasElement)
-    await expect(await m.findByText('No tasks yet')).toBeVisible()
-    await userEvent.keyboard('c')
+    // The empty list says what Tasks are for, with no row of zero counts.
+    await expect(await m.findByText(/^Write what you need and hand it to Legan/)).toBeVisible()
+    await expect(m.getByRole('tab', { name: 'Active' })).toBeVisible()
+    await expect(m.getByRole('tab', { name: 'Done' })).toBeVisible()
+
+    // Try an example fills in a first task that saves a file.
+    await userEvent.click(m.getByRole('button', { name: 'Try an example' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'New task' }))
+    await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('Ghi nhớ hạn nộp tờ khai thuế GTGT quý 4/2026')
+    await expect(dialog.getByText('No projects yet. A task works on its own too.')).toBeInTheDocument()
     await expect(dialog.getByRole('switch', { name: 'Hand to Legan' })).toBeChecked()
-    await userEvent.type(dialog.getByRole('textbox', { name: 'Title' }), 'Ghi nhớ gia hạn, lưu vào memo.md')
     await userEvent.click(dialog.getByRole('button', { name: 'Create and hand to Legan' }))
 
     // The preview run reaches Done and its file appears in Outputs.
     m = await main(canvasElement)
-    await expect(await m.findByRole('heading', { name: 'Ghi nhớ gia hạn, lưu vào memo.md' })).toBeVisible()
+    await expect(await m.findByRole('heading', { name: 'Ghi nhớ hạn nộp tờ khai thuế GTGT quý 4/2026' })).toBeVisible()
     await expect(await m.findByText(/^Worked for/, {}, RUN)).toBeVisible()
-    await expect(await m.findByRole('button', { name: /memo\.md/ })).toBeVisible()
-    await expect(m.getByRole('region', { name: 'Preview of memo.md' })).toHaveTextContent('Rủi ro chính')
+    await expect(await m.findByRole('button', { name: /ghi-nho-thue\.md/ })).toBeVisible()
+    await expect(m.getByRole('region', { name: 'Preview of ghi-nho-thue.md' })).toHaveTextContent('Rủi ro chính')
+
+    // Back on the list, Active is empty but points to the finished task.
+    await userEvent.click(m.getByRole('link', { name: 'Tasks' }))
+    m = await main(canvasElement)
+    await expect(await m.findByText('No active tasks')).toBeVisible()
+    await userEvent.click(m.getByRole('button', { name: 'Show Done' }))
+    await expect(m.getByRole('tab', { name: 'Done 1' })).toHaveAttribute('aria-selected', 'true')
+    await userEvent.click(await m.findByRole('link', { name: 'Ghi nhớ hạn nộp tờ khai thuế GTGT quý 4/2026' }))
 
     // A follow-up starts a second run that resumes the session and edits the same file.
-    await userEvent.type(m.getByRole('textbox', { name: 'Ask Legan for a change…' }), 'Thêm một mục khuyến nghị{Enter}')
+    m = await main(canvasElement)
+    await userEvent.type(await m.findByRole('textbox', { name: 'Ask Legan for a change…' }), 'Thêm một mục khuyến nghị{Enter}')
     await expect(await m.findByText('Thêm một mục khuyến nghị')).toBeVisible()
-    await expect(await m.findByText('Read memo.md', {}, RUN)).toBeVisible()
+    await expect(await m.findByText('Read ghi-nho-thue.md', {}, RUN)).toBeVisible()
     await expect(m.getByRole('textbox', { name: 'Ask Legan for a change…' })).toBeDisabled()
+  },
+}
+
+// A person keeps a task, then marks it Done from the Status property.
+export const FreshTaskMine = {
+  ...page('/beta/tasks', { fresh: true }),
+  name: 'Fresh task handled by me',
+  play: async ({ canvasElement }) => {
+    let m = await main(canvasElement)
+    await m.findByText(/^Write what you need/)
+    await userEvent.keyboard('c')
+    const dialog = within(await screen.findByRole('dialog', { name: 'New task' }))
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Title' }), 'Gọi khách hàng xác nhận lịch họp')
+    await userEvent.click(dialog.getByRole('switch', { name: 'Hand to Legan' }))
+    await expect(dialog.getByText('You keep the task. Hand it to Legan from the task page any time.')).toBeInTheDocument()
+    await userEvent.click(dialog.getByRole('button', { name: 'Create task' }))
+    m = await main(canvasElement)
+    await expect(await m.findByText('You’re handling this task')).toBeVisible()
+    await userEvent.click(m.getByRole('button', { name: 'Status: Todo' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Done' }))
+    await expect(await m.findByText('You finished this task')).toBeVisible()
+    await userEvent.click(m.getByRole('link', { name: 'Tasks' }))
+    m = await main(canvasElement)
+    await expect(await m.findByText('No active tasks')).toBeVisible()
+    await userEvent.click(m.getByRole('tab', { name: 'Done 1' }))
+    await expect(await m.findByRole('link', { name: 'Gọi khách hàng xác nhận lịch họp' })).toBeVisible()
+  },
+}
+
+// A 2,000-character request folds to a few lines until the person opens it.
+export const TaskLongRequest = {
+  ...page('/beta/tasks', { fresh: true }),
+  name: 'Task with a long request',
+  play: async ({ canvasElement }) => {
+    let m = await main(canvasElement)
+    await m.findByText(/^Write what you need/)
+    actions.createTask({ title: 'Rà soát hợp đồng thuê văn phòng Sông Hồng Tower', request: 'Đọc kỹ hợp đồng và liệt kê các điều khoản bất lợi cho bên thuê. '.repeat(32).slice(0, 2000), owner: 'me' })
+    navigate('/beta/task/T-1')
+    await within(canvasElement).findByRole('heading', { name: 'Rà soát hợp đồng thuê văn phòng Sông Hồng Tower' })
+    m = await main(canvasElement)
+    const more = await m.findByRole('button', { name: 'Show more' })
+    await expect(more).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(more)
+    await expect(m.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true')
   },
 }
 
