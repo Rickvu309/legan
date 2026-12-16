@@ -15,6 +15,38 @@ export const MyDocuments = { ...page('/documents?tab=mine'), name: 'My documents
 export const SharedWithMe = { ...page('/documents?tab=shared'), name: 'Shared with me' }
 export const Library = page('/library')
 export const DocumentDetail = { ...page('/document/q1-brief'), name: 'Document detail' }
+export const DocumentShare = {
+  ...page('/document/q1-brief'), name: 'Document share',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const share = await c.findByRole('button', { name: 'Share' })
+    await userEvent.click(share)
+    const d = within(await screen.findByRole('dialog', { name: 'Share' }))
+    await expect(d.getByRole('combobox', { name: 'Add people' })).toHaveFocus()
+    await waitFor(() => expect(d.getByText('Lan Nguyen')).toBeVisible())
+    await expect(d.getByRole('button', { name: /^Move document, currently in Q1 launch/ })).toHaveTextContent('Q1 launch')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Share' })).toBeNull())
+    await expect(share).toHaveFocus()
+  },
+}
+export const DocumentHistory = {
+  ...page('/document/q1-brief'), name: 'Document history',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Document options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Show document history' }))
+    const d = within(await screen.findByRole('dialog', { name: 'History for Q1 launch brief' }))
+    await expect(d.getByRole('option', { name: /Current/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(d.getByRole('button', { name: 'Restore version' })).toBeDisabled()
+    await userEvent.click(d.getByRole('option', { name: /Jan 11/ }))
+    await expect(d.getByRole('toolbar', { name: 'History' })).toHaveTextContent('1 of 3')
+    await expect(d.getByRole('button', { name: 'Restore version' })).toBeEnabled()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for Q1 launch brief' })).toBeNull())
+    await expect(c.getByRole('textbox', { name: 'Title' })).toBeVisible()
+  },
+}
 
 // Every block and mark the editor writes, in one document.
 function addRichText() {
@@ -83,8 +115,9 @@ export const TemplatedDocumentMissingFields = {
   ...page('/document/cong-van-gia-han', { setup: () => addCongVan({ missing: true }) }), name: 'Templated document, missing fields',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Export' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download Word (.docx)' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Document options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as Word' }))
     const d = within(await screen.findByRole('dialog', { name: 'Some required fields are empty' }))
     await expect(d.getByRole('list')).toHaveTextContent('NumberTo')
     await userEvent.click(d.getByRole('button', { name: 'Fill in fields' }))

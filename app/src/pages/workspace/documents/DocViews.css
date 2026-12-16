@@ -1,15 +1,22 @@
 /* Reading */
 .ws-doc-panel { container-type: inline-size; }
 .ws-doc-panel .panel-head { gap: 5px; }
+/* Linear's crumb: 16px icons, 24px hover targets with 8px around the separator, 28px star and more */
+.ws-doc-panel .crumb, .ws-doc-panel .crumb-item { gap: 3px; }
+.ws-doc-panel .crumb-label { display: inline-flex; align-items: center; height: 24px; padding: 0 5px 0 4px; border-radius: var(--r-item); color: var(--body); }
+.ws-doc-panel .crumb > .crumb-item:first-child { margin-left: -4px; }
+.ws-doc-panel .ws-crumb { gap: 6px; }
 .ws-doc-panel .ws-crumb-title { overflow: hidden; text-overflow: ellipsis; }
 .ws-doc-panel .crumb-item:first-child { flex: none; }
-.ws-doc-panel .ws-doc-view { margin-right: 6px; }
+.ws-doc-panel .ws-crumb-acts { margin-left: -4px; gap: 6px; }
+.ws-doc-panel .ws-doc-view { margin-right: 2px; }
 .ws-doc-panel .btn.secondary { margin: 0 4px; }
+.ws-doc-panel .btn.secondary.ws-agent { margin: 0; }
 .ws-doc-panel .ws-doc { padding-inline: 52px; }
 .ws-doc-panel .ws-doc-title { resize: none; min-height: 1lh; overflow-wrap: anywhere; }
-.ws-doc-panel .ws-doc-meta { flex-wrap: wrap; height: auto; }
-.ws-doc-panel .ws-doc-linked { margin-top: 24px; }
-.ws-doc-panel .ws-li { grid-template-columns: 24px 65px 25px minmax(0,1fr) 110px 36px auto; padding: 0 8px; }
+.ws-doc-panel .ws-addpage { margin-top: 14px; }
+/* The body starts 33px under the metadata pill for a heading and 38px for text, as in Linear */
+.ws-doc-panel .ws-editor > :not(.wx-h):first-child { margin-top: 5px; }
 .ws-doc-panel .ws-doc-chips { flex-wrap: wrap; }
 .ws-doc-panel .ws-chip { max-width: 100%; overflow: hidden; }
 
@@ -32,7 +39,6 @@
   .ws-doc-panel .panel-head { flex-wrap: wrap; height: auto; padding: 7px 10px; }
   .ws-doc-panel .panel-title { flex: 1; }
   .ws-doc-panel .panel-head .spacer { flex-basis: 100%; height: 0; }
-  .ws-doc-panel .ws-doc-view { margin-right: auto; }
   .ws-doc-panel .ws-doc-col { padding-top: 32px; }
   .ws-doc-panel .ws-doc-titlerow { flex-direction: column; gap: var(--space-2); }
   .ws-doc-panel .ws-doc-titlerow .ws-doc-title { flex: none; }
