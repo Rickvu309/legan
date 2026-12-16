@@ -88,11 +88,15 @@ function Favorites() {
 }
 
 // The Home sidebar (rail destination "Home").
-export function HomeSidebar() {
+// page: the src/pages folder of the current route. A feature page's other routes, like a task, light up its item.
+export function HomeSidebar({ page }) {
   const label = useNavigationLabel()
   const { path, query } = useRoute()
   const teams = useStore(s => s.teams)
-  const [open, setOpen] = useState({ workspace: true, teams: true })
+  // A new workspace leads with the section it was made for (the store's sidebarLead). Workspace and Your teams
+  // then start closed, unless the current page is in them.
+  const lead = useStore(s => s.sidebarLead)
+  const [open, setOpen] = useState({})
   const [teamOpen, setTeamOpen] = useState({})
   const addTeam = usePopover()
   const more = usePopover()
@@ -100,7 +104,8 @@ export function HomeSidebar() {
   const onFeature = featurePages.some(page => page.to === path)
   const section = { project: '/projects', initiative: '/initiatives', document: '/documents', library: '/documents',
     view: '/views', automation: '/automations', person: '/members', invitation: '/members' }[path.split('/')[1]]
-  const is = p => path === p || (!onFeature && (path.startsWith(p + '/') || p === section))
+  const owner = featurePages.find(feature => feature.key === page)?.to
+  const is = p => path === p || p === owner || (!onFeature && (path.startsWith(p + '/') || p === section))
   const pinned = teams.filter(t => t.pinned && t.joined && !t.archived).sort((a, b) => a.name.localeCompare(b.name))
   // Sidebar layout (hidden items and folders) is edited from the "More" menu and "Customize sidebar".
   const features = useStore(s => s.settings.features)
@@ -122,8 +127,15 @@ export function HomeSidebar() {
     )
   }
   const nav = key => inFolder.has(key) ? null : link(key)
-  // A new workspace leads with the section it was made for (the store's sidebarLead), above Issues and Workspace.
-  const lead = useStore(s => s.sidebarLead)
+  const inWorkspace = path === '/issues' || [...visible.values()].some(item => !item.section && is(item.to))
+    || ['/members', '/person', '/invitation', '/teams'].some(is)
+  const inTeams = pinned.some(t => is('/team/' + t.id) || (t.key && path.startsWith('/issue/' + t.key + '-')))
+  const workspaceOpen = open.workspace ?? (!lead || inWorkspace)
+  const teamsOpen = open.teams ?? (!lead || inTeams)
+  const issuesAndDocuments = <>
+    <NavItem is={is} to="/issues" icon="issues" current={path === '/issues' || path === '/'}>{label('Issues')}</NavItem>
+    {nav('documents')}
+  </>
   const featureSection = name => {
     const links = items.filter(item => item.section === name).map(item => nav(item.key)).filter(Boolean)
     const shut = open[name] === false
@@ -144,13 +156,13 @@ export function HomeSidebar() {
       </div>
       {menu.open && actions.homeMenu?.(menu)}
       {lead && sections.includes(lead) && featureSection(lead)}
-      <NavItem is={is} to="/issues" icon="issues" current={path === '/issues' || path === '/'}>{label('Issues')}</NavItem>
-      {nav('documents')}
+      {!lead && issuesAndDocuments}
 
-      <button className="side-section" onClick={() => setOpen(o => ({ ...o, workspace: !o.workspace }))} aria-expanded={open.workspace}>
-        {label('Workspace')} <Icon name="caretDown" className={'chev' + (open.workspace ? '' : ' shut')} />
+      <button className="side-section" onClick={() => setOpen(o => ({ ...o, workspace: !workspaceOpen }))} aria-expanded={workspaceOpen}>
+        {label('Workspace')} <Icon name="caretDown" className={'chev' + (workspaceOpen ? '' : ' shut')} />
       </button>
-      <Collapse open={open.workspace}>
+      <Collapse open={workspaceOpen}>
+        {lead && issuesAndDocuments}
         {workspaceItems.map(item => nav(item.key))}
         {(is('/members') || is('/person') || is('/invitation')) && <NavItem is={is} to="/members" icon="people">{label('Members')}</NavItem>}
         {is('/teams') && <NavItem is={is} to="/teams" icon="teamClient">{label('Teams')}</NavItem>}
@@ -174,13 +186,13 @@ export function HomeSidebar() {
       ))}
 
       <div className="home-teams-heading">
-        <button type="button" className="side-section" onClick={() => setOpen(o => ({ ...o, teams: !o.teams }))} aria-expanded={open.teams}>
-          {label('Your teams')} <Icon name="caretDown" className={'chev' + (open.teams ? '' : ' shut')} />
+        <button type="button" className="side-section" onClick={() => setOpen(o => ({ ...o, teams: !teamsOpen }))} aria-expanded={teamsOpen}>
+          {label('Your teams')} <Icon name="caretDown" className={'chev' + (teamsOpen ? '' : ' shut')} />
         </button>
         <IconButton ref={addTeam.ref} icon="plus" size="sm" label={label('Add team')} aria-haspopup="menu" aria-expanded={addTeam.open} onClick={addTeam.toggle} />
         {addTeam.open && actions.teamMenu(addTeam)}
       </div>
-      <Collapse open={open.teams}>{pinned.map(t => {
+      <Collapse open={teamsOpen}>{pinned.map(t => {
         const base = '/team/' + t.id
         const issue = t.key && path.startsWith('/issue/' + t.key + '-')
         const active = is(base) || !!issue

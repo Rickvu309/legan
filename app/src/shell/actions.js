@@ -18,4 +18,5 @@ export const actions = {
   createTask: null,      // ({ title, request?, project?, source?, owner?, start? }) => task id, adds a beta task without a dialog; Legan starts unless owner is 'me'
   createProject: null,   // ({ name, client?, description? }) => beta project id
   sectionTop: {},        // { [Home sidebar section]: Component } drawn first inside that section, like the beta's Get started item
+  leadHome: null,        // (state) => the route a workspace led by its sidebarLead section opens on, like the beta's start guide
 }

@@ -39,6 +39,8 @@ function GetStartedNav() {
   )
 }
 actions.sectionTop[feature.section] = GetStartedNav
+// A new workspace opens on the start guide until it is done, then on Tasks.
+actions.leadHome = s => s.betaSetup.onboarding.step === 'done' ? '/beta/tasks' : '/beta/start'
 
 const NAV = [
   { id: 'overview', label: 'Overview', icon: 'sOverview', to: '/beta/setup' },
