@@ -1,0 +1,71 @@
+import type { Context, Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import { z } from 'zod'
+import { HttpError, type AccountId, type Env, type Platform } from '../../platform/index.ts'
+import type { Mutation, WorkspaceHandle } from './index.ts'
+import { LIMITS } from './limits.ts'
+import { WorkspaceError } from './mutate.ts'
+import { changeStream, STREAM_HEADERS } from './stream.ts'
+
+const MutationBody = z.object({
+  mutations: z
+    .array(
+      z.object({
+        mutationId: z.string(),
+        collection: z.string(),
+        id: z.string(),
+        op: z.string(),
+        data: z.record(z.string(), z.unknown()).optional(),
+        baseRev: z.number().optional(),
+      }),
+    )
+    .max(LIMITS.mutationsPerBatch, `Send at most ${LIMITS.mutationsPerBatch} mutations at once.`),
+})
+
+const CURSOR = /^(0|[1-9][0-9]{0,15})$/
+
+function cursor(value: string | undefined): number {
+  if (value === undefined || value === '') return 0
+  if (!CURSOR.test(value)) throw new HttpError(400, 'invalid_cursor', 'The cursor must be a whole number.')
+  return Number(value)
+}
+
+export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, requireAccount: (c: Context<Env>) => Promise<AccountId>) {
+  app.get('/sync/snapshot', async c => {
+    const accountId = await requireAccount(c)
+    c.header('cache-control', 'no-store')
+    return c.json(await ws.snapshot(accountId))
+  })
+
+  app.post(
+    '/sync/mutations',
+    bodyLimit({
+      maxSize: LIMITS.requestBytes,
+      onError: () => {
+        throw new HttpError(413, 'request_too_large', `Send at most ${LIMITS.requestBytes} bytes at once.`)
+      },
+    }),
+    async c => {
+      const accountId = await requireAccount(c)
+      const raw = (await c.req.json()) as { mutations?: unknown }
+      if (Array.isArray(raw?.mutations) && raw.mutations.length > LIMITS.mutationsPerBatch) {
+        throw new HttpError(413, 'too_many_mutations', `Send at most ${LIMITS.mutationsPerBatch} mutations at once.`)
+      }
+      const body = MutationBody.parse(raw)
+      try {
+        return c.json({ results: await ws.mutate(accountId, 'browser', body.mutations as Mutation[]) })
+      } catch (error) {
+        if (error instanceof WorkspaceError) throw new HttpError(400, error.code, error.message)
+        throw error
+      }
+    },
+  )
+
+  app.get('/sync/stream', async c => {
+    const accountId = await requireAccount(c)
+    const lastEventId = c.req.header('last-event-id')
+    const after = lastEventId !== undefined && lastEventId !== '' ? cursor(lastEventId) : cursor(c.req.query('after'))
+    const body = changeStream(ws, accountId, after, { shutdown: platform.shutdown, request: c.req.raw.signal }, c.get('log'))
+    return new Response(body, { status: 200, headers: STREAM_HEADERS })
+  })
+}
