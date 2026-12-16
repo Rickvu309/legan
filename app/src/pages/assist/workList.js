@@ -121,3 +121,11 @@ export function workList({
     total: listed.length,
   }
 }
+
+// One session or chat as its Work row describes it (no children), for the session header and its menu.
+export function itemFor(state, id) {
+  const session = state.agentSessions.find(s => s.id === id)
+  if (session) return sessionItem(session, state.issues)
+  const chat = state.runs.find(r => r.id === id)
+  return chat ? chatItem(chat) : null
+}

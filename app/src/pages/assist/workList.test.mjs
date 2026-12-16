@@ -99,3 +99,11 @@ test('a session on an issue carries the issue status', () => {
   const list = workList({ sessions: [asking('a', { issue: 'MKT-1' })], issues: [{ id: 'MKT-1', status: 'in-progress' }] })
   assert.equal(list.loose[0].issueStatus, 'in-progress')
 })
+
+test('itemFor describes one session or chat as its row does', async () => {
+  const { itemFor } = await import('./workList.js')
+  const state = { agentSessions: [finished('a', { doneAt: LATER })], runs: [{ id: 'chat', title: 'Ask', markedUnread: true }], issues: [] }
+  assert.equal(itemFor(state, 'a').done, true)
+  assert.equal(itemFor(state, 'chat').unread, true)
+  assert.equal(itemFor(state, 'nope'), null)
+})
