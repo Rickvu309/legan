@@ -8,7 +8,7 @@ export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral',
     <>
       <span className="reslink-icon">{typeof icon === 'string' ? <Icon name={icon} /> : icon}</span>
       <span className="reslink-title">{title}</span>
-      {subtitle && <span className="reslink-sub">{subtitle}</span>}
+      {subtitle && <>{' '}<span className="reslink-sub">{subtitle}</span></>}
       {tone !== 'neutral' && <span className={`reslink-dot is-${tone}`} role="img" aria-label={TONE_LABEL[tone] || tone} />}
     </>
   )

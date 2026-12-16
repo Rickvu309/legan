@@ -25,6 +25,7 @@
 .cmdm-keys { display: flex; flex: none; margin-left: auto; }
 .cmdm-keys .kbd {
   height: auto; min-width: var(--space-5); padding: var(--space-1);
+  font-size: var(--text-xs); line-height: 1.1;
   border: 1px solid var(--separator); border-radius: var(--r-xs); box-shadow: none;
 }
 /* Linear's "No results found": a row like an option, with a search icon and the label in the heading color */

@@ -37,7 +37,7 @@
 .wsess-item.single .wsess-item-box { height: 28px; padding-top: 6px; }
 .wsess-item.single .wsess-elbow { top: 6px; }
 .wsess-item.single .wsess-guide.end { height: 7px; }
-.wsess-item.faded .wsess-item-box { opacity: .6; }
+.wsess-item.faded .wsess-item-title { color: var(--caption); }
 /* the row under keyboard focus takes the hover background, as in Linear */
 [data-focus=key] .wsess-item:focus-within .wsess-item-box { background: var(--hover-row); }
 .wsess-item:is(.unread, .active) .wsess-item-title, .wsess-item-box:hover .wsess-item-title { color: var(--body); }

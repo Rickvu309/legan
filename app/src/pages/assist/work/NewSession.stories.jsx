@@ -1,6 +1,8 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState } from '../../../lib/store.js'
 import { demoState } from '../../../lib/agent/computer.js'
+import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
+import { stopWork } from '../sessions.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 
 export default {
@@ -30,6 +32,9 @@ export const WorkHomeCode = {
     const input = c.getByRole('textbox', { name: 'What should Legan work on?' })
     await userEvent.type(input, 'Tidy the launch notes{Enter}')
     await waitFor(() => expect(getState().agentSessions.find(s => s.title === 'Tidy the launch notes')?.model).toBe('sonnet'))
+    const { id } = getState().agentSessions.find(s => s.title === 'Tidy the launch notes')
+    stopWork(id)
+    await waitFor(() => expect(isLive(latestRun(getState().agentSessions.find(s => s.id === id)))).toBe(false))
   },
 }
 

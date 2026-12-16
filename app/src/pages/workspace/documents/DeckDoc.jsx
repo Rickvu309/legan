@@ -68,7 +68,6 @@ function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, on
           const current = slide.id === selected
           const thumb = (
             <div role="option" aria-selected={current} tabIndex={current ? 0 : -1}
-              aria-label={`Slide ${i + 1}, ${layoutLabel(slide.layout)}: ${slide.title || 'Untitled'}`}
               className={'dk-thumb' + (current ? ' selected' : '') + (drag?.from === i ? ' dragging' : '')
                 + (drag && drag.over === i && drag.from !== i && drag.from !== i - 1 ? ' drop-before' : '')
                 + (drag && drag.over === slides.length && i === slides.length - 1 && drag.from !== i ? ' drop-after' : '')}
@@ -85,6 +84,7 @@ function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, on
                 if (over !== drag.over) setDrag({ ...drag, over })
               }}
               onDrop={e => { e.preventDefault(); e.stopPropagation(); drop(drag?.over ?? i) }}>
+              <span className="sr-only">{`Slide ${i + 1}, ${layoutLabel(slide.layout)}: ${slide.title || 'Untitled'}`}</span>
               <span className="dk-thumb-no" aria-hidden="true">{i + 1}</span>
               <SlideView slide={slide} number={i + 1} section={sectionNumber(slides, i)} className="dk-thumb-slide" label="" />
             </div>

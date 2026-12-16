@@ -69,10 +69,11 @@ function DocMeta({ doc, readOnly, issue, onHistory }) {
   return (
     <>
       {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
-      <button ref={pop.ref} type="button" className="ws-doc-meta" aria-haspopup="dialog" aria-expanded={pop.open} onClick={pop.toggle}
-        aria-label={`Document metadata; Updated ${when}; Owned by ${owner?.name || 'a former member'}`}>
-        {doc.draft ? <Icon name="shield" /> : <Avatar person={editor} size={14} />}
+      <button ref={pop.ref} type="button" className="ws-doc-meta" aria-haspopup="dialog" aria-expanded={pop.open} onClick={pop.toggle}>
+        <span className="ws-doc-meta-face" aria-hidden="true">{doc.draft ? <Icon name="shield" /> : <Avatar person={editor} size={14} />}</span>
+        <span className="sr-only">Document metadata; </span>
         <span>{doc.draft ? `Private draft, updated ${when}` : `Updated ${when}`}</span>
+        <span className="sr-only">; Owned by {owner?.name || 'a former member'}</span>
       </button>
       {pop.open && (
         <Popover anchor={pop.anchor} onClose={pop.close} className="ws-metapop" label="Document metadata">
@@ -347,7 +348,7 @@ export function DocPage({ params, query, documentId }) {
       <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName="dk-doc-body">
         <DeckBody doc={doc} readOnly={readOnly} selected={slide} onSelect={setSlide} head={
           <div className="dk-head">
-            <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
+            <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="dk-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
               onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
             {chips}
           </div>

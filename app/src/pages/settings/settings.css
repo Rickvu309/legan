@@ -62,9 +62,11 @@
 .s-backlink:hover { color: var(--heading); }
 .s-strongval { font-size: 13px; font-weight: 450; color: var(--heading); overflow-wrap: anywhere; }
 .s-avatar-btn { display: flex; border-radius: 50%; box-shadow: 0 0 0 1px var(--hairline); cursor: default; }
+.s-avatar-face { display: flex; }
 /* Linear's theme chip: "Aa" on the theme's own surface with an accent dot, 5px before the label */
 .s-theme-chip { display: inline-flex; align-items: center; gap: var(--space-1); height: 22px; padding: 0 6px 0 5px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--hairline); font-size: 12px; font-weight: 450; }
 .s-theme-chip i { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+.s-theme-chip::after { content: 'Aa'; }
 .s-theme-chip.is-light { background: var(--on-fill); color: var(--on-signal); }
 /* System shows the theme in use now. The Dark chip carries data-theme="dark", so it reads the dark theme's own tokens. */
 .s-theme-chip:is(.is-dark, .is-system) { background: var(--raised); color: var(--body); }

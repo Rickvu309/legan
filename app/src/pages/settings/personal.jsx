@@ -36,8 +36,9 @@ export function Account() {
         <SettingsCard>
           <SettingsRow label="Profile picture" control={<>
             {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
-            <button ref={pop.ref} type="button" className="s-avatar-btn" onClick={pop.toggle} aria-expanded={pop.open} aria-label="Change avatar color">
-              <Avatar person={me} size={32} />
+            <button ref={pop.ref} type="button" className="s-avatar-btn" onClick={pop.toggle} aria-expanded={pop.open}>
+              <span className="s-avatar-face" aria-hidden="true"><Avatar person={me} size={32} /></span>
+              <span className="sr-only">Change avatar color</span>
             </button>
             {pop.open && (
               <Popover anchor={pop.anchor} onClose={pop.close} align="end" width={216}>
@@ -139,7 +140,7 @@ export function Preferences() {
   )
 }
 
-const ThemeChip = ({ theme }) => <span className={'s-theme-chip is-' + theme.toLowerCase()} data-theme={theme === 'Dark' ? 'dark' : undefined} aria-hidden="true"><i />Aa</span>
+const ThemeChip = ({ theme }) => <span className={'s-theme-chip is-' + theme.toLowerCase()} data-theme={theme === 'Dark' ? 'dark' : undefined} aria-hidden="true"><i /></span>
 const THEMES = ['System', 'Light', 'Dark'].map(value => ({ value, label: value, iconNode: <ThemeChip theme={value} /> }))
 
 export function Appearance() {

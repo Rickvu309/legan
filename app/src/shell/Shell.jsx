@@ -218,14 +218,15 @@ export function HomeSidebar() {
         const expanded = teamOpen[t.id] ?? true
         const docs = path === base + '/documents' || (path === base && query.tab === 'documents')
         const named = text => t.name + ' ' + label(text)
+        const waiting = inTriage(issues, t.id).length
         return <div key={t.id}>
           <TeamRow team={t} active={active} expanded={expanded} onToggle={() => toggleTeam(t.id, expanded)} />
           <Collapse open={expanded}>
             <div className="home-team-pages">
               <NavItem to={base} name={named('Home')} icon="home" current={path === base && !docs}>{label('Home')}</NavItem>
               {showsTriage(t, { issues, channels, teams }) && (
-                <NavItem to={base + '/triage'} name={named('Triage')} icon="triage" size={14} current={is(base + '/triage') || triaging}>
-                  {label('Triage')}{inTriage(issues, t.id).length > 0 && <span className="count">{inTriage(issues, t.id).length}</span>}
+                <NavItem to={base + '/triage'} name={named('Triage') + (waiting ? ' ' + waiting : '')} icon="triage" size={14} current={is(base + '/triage') || triaging}>
+                  {label('Triage')}{waiting > 0 && <>{' '}<span className="count">{waiting}</span></>}
                 </NavItem>
               )}
               <NavItem to={base + '/issues'} name={named('Issues')} icon="teamIssues" size={14} current={is(base + '/issues') || (!!issue && !triaging)}>{label('Issues')}</NavItem>

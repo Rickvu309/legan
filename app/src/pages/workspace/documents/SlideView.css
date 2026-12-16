@@ -30,7 +30,7 @@
 /* Section */
 .dk-slide[data-layout=section] { background: var(--paper-header); }
 .dk-slide-section { flex: 1; display: flex; flex-direction: column; justify-content: center; }
-.dk-slide-section-no { font-size: 7cqw; line-height: 1; font-weight: var(--weight-semibold); color: var(--accent); letter-spacing: -.03em; margin-bottom: 2cqw; font-feature-settings: var(--features-id); }
+.dk-slide-section-no { font-size: 7cqw; line-height: 1; font-weight: var(--weight-semibold); color: var(--accent-text); letter-spacing: -.03em; margin-bottom: 2cqw; font-feature-settings: var(--features-id); }
 .dk-slide .dk-slide-section-title { font-size: 3.6cqw; line-height: 1.2; }
 .dk-slide-section .dk-slide-subtitle { margin-top: 1.6cqw; }
 

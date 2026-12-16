@@ -24,7 +24,9 @@
 /* stage: the document's title and properties, the slide toolbar, the canvas and the notes */
 .dk-stage { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--shell); }
 .dk-head { flex: none; padding: var(--space-4) var(--space-6) var(--space-2); background: var(--panel); border-bottom: .5px solid var(--rule); }
-.dk-head .ws-doc-title { margin-top: 0; }
+.dk-title { display: block; width: 100%; height: 1lh; min-height: 1lh; resize: none; overflow-wrap: anywhere; color: var(--heading); }
+.dk-title::placeholder { color: var(--caption); }
+.dk-title:focus, .dk-title:focus-visible { outline: none; }
 .dk-head .ws-doc-chips { margin-top: var(--space-2); flex-wrap: wrap; align-items: center; }
 .dk-slidebar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-4) 0 var(--space-6); }
 .dk-slidebar .spacer { flex: 1; }

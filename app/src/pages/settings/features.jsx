@@ -1,7 +1,7 @@
 import { useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { Button, Icon, Select, Toggle, SettingsSection, SettingsCard, SettingsRow } from '../../design-system'
-import { PROJECT_STATUS } from '../workspace/common.jsx'
+import { PROJECT_STATUS, ProjectStatusIcon } from '../workspace/common.jsx'
 import { Page, Val, setIn } from './kit.jsx'
 
 const opts = list => list.map(v => ({ value: v, label: v }))
@@ -111,7 +111,7 @@ export function FeaturePage({ id }) {
   )
 }
 
-const TINT = { statusBacklog: 'var(--status-backlog)', statusTodo: 'var(--status-todo)', statusInProgress: 'var(--pending)', statusDone: 'var(--accent)', statusCanceled: 'var(--status)' }
+const TINT = { statusTodo: 'var(--status-todo)' }
 const status = id => PROJECT_STATUS.find(x => x.id === id)
 const STATUS_GROUPS = [
   { label: 'Planned', statuses: [{ ...status('planned'), note: 'Default' }] },
@@ -133,7 +133,7 @@ function ProjectStatuses({ title }) {
               const n = count(st.id)
               return (
                 <div key={st.id} className="s-strow">
-                  <span className="s-sttile" style={{ '--tint': TINT[st.icon] }}><Icon name={st.icon} /></span>
+                  <span className="s-sttile" style={{ '--tint': st.color || TINT[st.icon] }}>{st.icon ? <Icon name={st.icon} /> : <ProjectStatusIcon status={st.id} size={14} />}</span>
                   <div className="s-sttext">
                     <div className="a">{st.label}</div>
                     {n > 0 && <div className="b">{n} {n === 1 ? 'project' : 'projects'}</div>}

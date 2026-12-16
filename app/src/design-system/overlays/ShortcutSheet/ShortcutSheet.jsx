@@ -55,7 +55,7 @@ export function ShortcutSheet({ open, onClose, title = 'Keyboard shortcuts', gro
           <Input bare ref={field} type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search shortcuts" aria-label="Search shortcuts" autoComplete="off" spellCheck={false} />
         </label>
       )}
-      <div className="shsheet-body">
+      <div className="shsheet-body" role="region" aria-label="Shortcuts" tabIndex={0}>
         {shown.map(g => (
           <section key={g.title} className="shsheet-group" aria-label={g.title}>
             <h3 className="shsheet-group-title">{g.title}</h3>

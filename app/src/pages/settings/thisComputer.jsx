@@ -60,7 +60,7 @@ function CheckAgain({ id }) {
     const now = agentOf(computerOf(), id)
     toast(now.state !== 'ready' ? `${label}: ${AGENT_STATE[now.state].label}` : was === 'sandbox' ? `${label} can write files now` : `${label} ${now.version} found`)
   }
-  return <Button kind="primary" loading={busy} onClick={check} aria-label={`Check ${label} again`}>{busy ? 'Checking' : 'Check again'}</Button>
+  return <Button kind="primary" loading={busy} onClick={check} aria-label={busy ? `Checking ${label}` : `Check again for ${label}`}>{busy ? 'Checking' : 'Check again'}</Button>
 }
 
 function AgentIssue({ c, id }) {
