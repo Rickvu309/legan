@@ -62,7 +62,7 @@ function NewProject({ close, teamId, initiative }) {
         <span className="ws-np-sep" aria-hidden="true">›</span>
         <span className="ws-np-title">New project</span>
         <span className="spacer" />
-        <Button size="sm" className="ws-np-agent" icon="agent" onClick={draftWithLegan}>Create with Legan</Button>
+        <Button size="sm" className="ws-np-agent" icon="agent" aria-label="Create with Legan" onClick={draftWithLegan}><span className="ws-np-agent-text">Create with Legan</span></Button>
         <IconButton icon="close" label="Discard project" onClick={close} />
       </div>
       <div className="ws-pform">

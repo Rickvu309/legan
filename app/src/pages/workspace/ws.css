@@ -541,6 +541,12 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
   .ws-pm-date, .ws-pm em { margin-right: 0; width: auto; }
   .ws-pm button:not(.ws-pick) { margin-left: 0; flex: none; opacity: 1; }
   .ws-pm .ico { margin-inline: 0; }
+  /* The dialog keeps its "New project" name; the header keeps the team, Legan and close. */
+  .ws-np-sep, .ws-np-title { display: none; }
+  .ws-np-head { padding-inline: 14px 12px; }
+  .ws-np-agent-text { display: none; }
+  .ws-np-agent.btn.sm { width: 24px; padding: 0; justify-content: center; }
+  .ws-newproj .ws-pform { padding-inline: 20px; }
 }
 
 /* ---------- Linear 2026 alignment: Projects, Project detail, Initiatives, Documents ---------- */
