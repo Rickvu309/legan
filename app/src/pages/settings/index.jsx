@@ -156,7 +156,7 @@ function SettingsSidebar({ section, id }) {
     if (top < list.scrollTop || top + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top - (list.clientHeight - item.offsetHeight) / 2
   }, [cur])
   return (
-    <Sidebar id="settings" className="s-side" label="Settings">
+    <Sidebar id="settings" navigation className="s-side" label="Settings">
       <a href="#/issues" className="s-back" onClick={e => { e.preventDefault(); backToApp() }}><Icon name="sBack" />Back to app</a>
       <NavSearch value={q} onChange={setQ} onEnter={() => { const first = groups[0]?.items[0]; if (first) navigate(first.to); return !!first }} />
       <nav ref={nav} className={'s-nav' + (t ? ' is-search' : '')} aria-label="Settings sections">
