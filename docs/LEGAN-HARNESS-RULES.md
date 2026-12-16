@@ -332,6 +332,13 @@ node scripts/check-stories.mjs --only '^pages--issue$' --capture /tmp/legan-issu
 node scripts/check-stories.mjs --only '^(templates-|pages-workflows-)'
 ```
 
+`--shard k/n` splits a run so that n parallel runs against one build check each story and documentation page exactly once. It splits whatever `--only` or `--a11y` selects and works with `--narrow` and `--theme`. `--list` prints the IDs a run would check and starts no browser.
+
+```sh
+node scripts/check-stories.mjs storybook-static --narrow --shard 2/4
+node scripts/check-stories.mjs storybook-static --shard 2/4 --list
+```
+
 Every browser check (`check-ui.mjs`, `check-stories.mjs` and `check-linear-parity.mjs`) uses chrome-headless-shell revision 1254 from Playwright 1.65.0 through `scripts/chrome.mjs`. Install it with `npx --yes playwright@1.65.0 install --only-shell chromium`, or point `CHROME=/path/to/chrome-headless-shell` at another binary.
 
 ### Accessibility (`npm run check:a11y`)

@@ -12,28 +12,41 @@ import { waitForPreview } from './story-probe.mjs'
 
 // Reuse a build for focused checks: node scripts/check-stories.mjs --only '^templates-' --theme dark
 // --browse checks the resting state shown in the catalog. A normal run also plays each interaction.
-const { values: { only, theme, a11y, capture, narrow, browse }, positionals } = parseArgs({
+// Split one build across parallel runs: node scripts/check-stories.mjs storybook-static --narrow --shard 2/4
+// --list prints the ids a run would check and starts no browser.
+const { values: { only, theme, a11y, capture, narrow, browse, shard: shardArg, list }, positionals } = parseArgs({
   options: {
     a11y: { type: 'boolean' }, only: { type: 'string' }, theme: { type: 'string', default: 'light' },
     capture: { type: 'string' }, narrow: { type: 'boolean' }, browse: { type: 'boolean' },
+    shard: { type: 'string' }, list: { type: 'boolean' },
   },
   allowPositionals: true,
 })
 if (!['light', 'dark'].includes(theme)) throw new Error('Expected --theme light or --theme dark')
+const shard = shardArg && shardArg.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number)
+if (shardArg && !(shard && shard[0] >= 1 && shard[0] <= shard[1])) throw new Error('Expected --shard k/n with 1 <= k <= n, got ' + shardArg)
 const filter = only && new RegExp(only, 'i')
 const root = resolve(positionals[0] || 'storybook-static')
 const { viewport, measured: { typography } } = JSON.parse(await readFile(new URL('./linear-spec.json', import.meta.url), 'utf8'))
 const scale = capture ? typography.reference.scale : 1
 const index = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'))
-const entries = Object.values(index.entries).filter(entry => {
+const selected = Object.values(index.entries).filter(entry => {
   if (filter) return filter.test(entry.id)
   if (!a11y) return true
   if (entry.type === 'docs') return entry.id === 'introduction-overview--docs'
   return entry.id.endsWith('--playground') || (entry.title.startsWith('Pages/') && entry.title !== 'Pages/Workflows') || entry.title.startsWith('Foundations/')
 })
+// Sort by code unit so every machine splits the same way. Round-robin spreads the slow pages across shards.
+const entries = shard
+  ? selected.sort((a, b) => a.id < b.id ? -1 : 1).filter((_, i) => i % shard[1] === shard[0] - 1)
+  : selected
 const stories = entries.filter(e => e.type === 'story')
 const docs = entries.filter(e => e.type === 'docs')
-if (!stories.length && !docs.length) throw new Error('No matching entries in ' + root)
+if (!stories.length && !docs.length) throw new Error('No matching entries in ' + root + (shard ? ' for --shard ' + shardArg : ''))
+if (list) {
+  await new Promise(ok => process.stdout.write([...stories, ...docs].map(e => e.id + '\n').join(''), ok))
+  process.exit(0)
+}
 if (capture && (entries.length !== 1 || !capture.endsWith('.png'))) {
   throw new Error('Use --only to select one story or docs page and --capture to specify a .png path')
 }
