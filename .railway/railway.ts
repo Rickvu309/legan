@@ -40,6 +40,7 @@ export default defineRailway(() => {
         'api/CHANNELS_EMAIL_SECRET',
         'api/TELEGRAM_*',
         'api/TASK_EMAIL_DOMAIN',
+        'api/TASK_EMAIL_FROM',
       ],
     },
     resources: [db, files, api],

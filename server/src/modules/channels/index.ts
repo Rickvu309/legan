@@ -1,12 +1,18 @@
 import type { Readable } from 'node:stream'
 import { z } from 'zod'
-import { HttpError, type AccountId, type InboundId, type Module } from '../../platform/index.ts'
+import { HttpError, type AccountId, type InboundId, type Module, type Platform } from '../../platform/index.ts'
+import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
+import { runs, type RunSettled } from '../runs/index.ts'
+import { workspace } from '../workspace/index.ts'
 import { createAccounts, type ChannelState, type EmailSender } from './accounts.ts'
 import { sameSecret } from './crypto.ts'
 import { checkSignature, MAX_SIGNED_BYTES } from './email.ts'
+import { createProcessor, NOTICE_TOPIC, type Notice } from './process.ts'
 import { createQueue, type InboundClaim, type InboundMessage, type SentMessage } from './queue.ts'
 import { receiveEmail } from './receive-email.ts'
+import { createReplies } from './reply.ts'
+import { createSender } from './send.ts'
 import { receiveTelegram } from './receive-telegram.ts'
 import { INBOUND_NOTIFY } from './store.ts'
 import { botId, MAX_UPDATE_BYTES, parseUpdate } from './telegram.ts'
@@ -29,7 +35,11 @@ export type ChannelsHandle = {
   removeSender(accountId: AccountId, address: string): Promise<boolean>
   createTelegramLink(accountId: AccountId): Promise<{ url: string; expiresAt: string }>
   unlinkTelegram(accountId: AccountId): Promise<boolean>
+  processNext(): Promise<boolean>
 }
+
+export const SETTLED_TOPIC = 'runs.settled.channels'
+export const POLL_MS = 5000
 
 const senderBody = z.object({ address: z.string().max(320) })
 
@@ -56,10 +66,31 @@ export const channels: Module<ChannelsHandle> = {
     const signedIn = use(identity)
     const accounts = createAccounts(platform, signedIn)
     const queue = createQueue(platform)
+    const records = use(workspace)
+    const stored = use(files)
+    const work = use(runs)
     const c = platform.config.channels
+    const sender = createSender(platform, stored, queue)
+    const replies = createReplies(platform, records, work, sender)
+    const processClaim = createProcessor({ platform, records, stored, work, queue, telegram: sender.telegram, onSettledLate: replies.settled })
+    platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload.accountId, message.payload.runId))
+    platform.outbox.on<Notice>(NOTICE_TOPIC, message => replies.notice(message.payload))
+
+    const processNext = async (): Promise<boolean> => {
+      const claim = await queue.claimNextInbound()
+      if (!claim) return false
+      try {
+        await processClaim(claim)
+      } catch (error) {
+        platform.log.warn('channels.process_failed', { inboundId: claim.id, attempt: claim.attempt, accountId: claim.accountId, error: error instanceof Error ? error.message : String(error) })
+      }
+      return true
+    }
+    if (c.worker) startWorker(platform, processNext)
 
     return {
       inboundNotifyChannel: INBOUND_NOTIFY,
+      processNext,
       ...queue,
       ...accounts,
       routes(app) {
@@ -130,4 +161,38 @@ export const channels: Module<ChannelsHandle> = {
       },
     }
   },
+}
+
+function startWorker(platform: Platform, processNext: () => Promise<boolean>) {
+  let running = false
+  let again = false
+  let listening = false
+  const tick = async (): Promise<void> => {
+    if (platform.shutdown.aborted) return
+    if (running) {
+      again = true
+      return
+    }
+    running = true
+    try {
+      if (!listening) {
+        listening = true
+        const stop = await platform.db.listen(INBOUND_NOTIFY, () => void tick())
+        platform.shutdown.addEventListener('abort', () => void stop(), { once: true })
+      }
+      do {
+        again = false
+        while (!platform.shutdown.aborted && (await processNext())) {}
+      } while (again && !platform.shutdown.aborted)
+    } catch (error) {
+      listening = false
+      platform.log.warn('channels.worker_failed', { error: error instanceof Error ? error.message : String(error) })
+    } finally {
+      running = false
+    }
+  }
+  const timer = setInterval(() => void tick(), POLL_MS)
+  timer.unref()
+  platform.shutdown.addEventListener('abort', () => clearInterval(timer), { once: true })
+  setImmediate(() => void tick())
 }

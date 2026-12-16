@@ -1,6 +1,20 @@
 import type { Secret } from './config.ts'
 
-export type MailMessage = { to: string; subject: string; text: string; html?: string; replyTo?: string; idempotencyKey?: string }
+export type MailAttachment = { filename: string; content: Uint8Array; contentType?: string }
+
+export type MailMessage = {
+  to: string
+  subject: string
+  text: string
+  html?: string
+  from?: string
+  replyTo?: string
+  headers?: Record<string, string>
+  attachments?: MailAttachment[]
+  idempotencyKey?: string
+}
+
+export const MAX_MAIL_ATTACHMENT_BYTES: number = 40 * 1024 * 1024
 export type Mail = { send(message: MailMessage): Promise<void> }
 
 export type MemoryMail = Mail & { sent: MailMessage[] }
@@ -39,13 +53,25 @@ export function resendMail({ apiKey, from, url = 'https://api.resend.com/emails'
     async send(message) {
       const headers: Record<string, string> = { authorization: `Bearer ${apiKey.reveal()}`, 'content-type': 'application/json' }
       if (message.idempotencyKey) headers['idempotency-key'] = message.idempotencyKey
+      const attachmentBytes = (message.attachments ?? []).reduce((sum, a) => sum + Math.ceil(a.content.byteLength / 3) * 4, 0)
+      if (attachmentBytes > MAX_MAIL_ATTACHMENT_BYTES) throw new MailError(null, 'the attachments are over 40 MB after encoding')
       const payload = {
-        from,
+        from: message.from ?? from,
         to: [message.to],
         subject: message.subject,
         text: message.text,
         ...(message.html === undefined ? {} : { html: message.html }),
         ...(message.replyTo === undefined ? {} : { reply_to: message.replyTo }),
+        ...(message.headers === undefined ? {} : { headers: message.headers }),
+        ...(message.attachments === undefined
+          ? {}
+          : {
+              attachments: message.attachments.map(a => ({
+                filename: a.filename,
+                content: Buffer.from(a.content).toString('base64'),
+                ...(a.contentType === undefined ? {} : { content_type: a.contentType }),
+              })),
+            }),
       }
       let response: Response
       try {

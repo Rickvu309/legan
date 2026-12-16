@@ -3,6 +3,10 @@ dependencies:
   - server/src/platform#runtime
   - server/src/platform#testing
   - server/src/modules/identity
+  - server/src/modules/workspace
+  - server/src/modules/files
+  - server/src/modules/machines
+  - server/src/modules/runs
 public: [index.ts]
 enforce_public_types: true
 owns_tables:
@@ -13,3 +17,6 @@ owns_tables:
   - channels_telegram_links
   - channels_telegram_codes
   - channels_outbound
+  - channels_threads
+  - channels_runs
+  - channels_sends

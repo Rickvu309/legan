@@ -69,6 +69,10 @@ const schema = z.object({
     .string()
     .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'must be a lowercase domain')
     .default('in.legan.app'),
+  TASK_EMAIL_FROM: z
+    .string()
+    .optional()
+    .transform(value => value?.trim() || null),
   S3_ENDPOINT: z
     .string()
     .optional()
@@ -92,11 +96,19 @@ const schema = z.object({
   LEGAN_VERSION: optionalText,
 })
   .refine(e => Boolean(e.RESEND_API_KEY) === Boolean(e.MAIL_FROM), { path: ['MAIL_FROM'], message: 'set RESEND_API_KEY and MAIL_FROM together, or neither' })
+  .refine(e => !e.TASK_EMAIL_FROM || Boolean(e.RESEND_API_KEY), { path: ['TASK_EMAIL_FROM'], message: 'needs RESEND_API_KEY and MAIL_FROM' })
+  .refine(e => !e.TASK_EMAIL_FROM || senderDomain(e.TASK_EMAIL_FROM) === e.TASK_EMAIL_DOMAIN, { path: ['TASK_EMAIL_FROM'], message: 'must be an address on TASK_EMAIL_DOMAIN, like Legan <task@in.legan.app>' })
+
   .superRefine((e, ctx) => {
     const s3 = { S3_ENDPOINT: e.S3_ENDPOINT, S3_BUCKET: e.S3_BUCKET, S3_ACCESS_KEY_ID: e.S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY: e.S3_SECRET_ACCESS_KEY }
     const missing = Object.entries(s3).filter(([, value]) => !value).map(([name]) => name)
     if (missing.length && missing.length < 4) ctx.addIssue({ code: 'custom', path: [missing[0] ?? 'S3_ENDPOINT'], message: `set all of S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or none; missing ${missing.join(', ')}` })
   })
+
+function senderDomain(from: string): string | null {
+  const address = /<([^<>\s]+)>\s*$/.exec(from)?.[1] ?? from
+  return /^[^\s@<>]+@([a-z0-9.-]+)$/i.exec(address)?.[1]?.toLowerCase() ?? null
+}
 
 export type ChannelsConfig = {
   emailSecret: Secret<string> | null
@@ -104,6 +116,9 @@ export type ChannelsConfig = {
   telegramWebhookSecret: Secret<string> | null
   telegramBotName: string | null
   taskEmailDomain: string
+  taskEmailFrom: string | null
+  telegramApiUrl: string
+  worker: boolean
 }
 
 export type S3Config = {
@@ -152,6 +167,9 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       telegramWebhookSecret: e.TELEGRAM_WEBHOOK_SECRET,
       telegramBotName: e.TELEGRAM_BOT_NAME,
       taskEmailDomain: e.TASK_EMAIL_DOMAIN,
+      taskEmailFrom: e.TASK_EMAIL_FROM,
+      telegramApiUrl: 'https://api.telegram.org',
+      worker: true,
     },
     s3:
       e.S3_ENDPOINT && e.S3_BUCKET && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY
