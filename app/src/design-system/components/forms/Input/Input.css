@@ -1,6 +1,7 @@
 /* Standalone fields own their edge. Bare fields inherit their enclosing control. */
 .input-bare, .textarea-bare { min-width: 0; }
-.input { height: var(--control-lg); width: 100%; padding: 0 var(--space-2-5); border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 1px var(--field); font-size: var(--text-sm); color: var(--heading); transition: box-shadow var(--duration-base) var(--ease-quad-out); }
+/* Linear's text field: 32px, 8px corners, a 1px field edge, 13px book text 12px in. Typed text is regular weight, not the UI's medium */
+.input { height: var(--control-lg); width: 100%; padding: 0 var(--space-3); border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 1px var(--field); font-size: var(--text-sm); font-weight: var(--weight-regular); color: var(--heading); transition: box-shadow var(--duration-base) var(--ease-quad-out); }
 .input.sm { height: var(--control-md); padding: 0 var(--space-2); font-size: var(--text-xs); }
 .input.lg { height: var(--control-touch); padding: 0 var(--space-3); font-size: var(--text-md); }
 .input.pill { border-radius: var(--r-pill); height: var(--control-md); padding: 0 var(--space-3); font-size: var(--text-xs); box-shadow: inset 0 0 0 .5px var(--hairline); }
@@ -8,8 +9,8 @@
 .input:focus, .input.focus { box-shadow: inset 0 0 0 1px var(--accent); }
 .input[aria-invalid=true], .input.error { box-shadow: inset 0 0 0 1px var(--error); }
 .input:disabled, .textarea:disabled { opacity: .5; cursor: default; }
-.textarea { width: 100%; resize: none; font-size: var(--text-sm); line-height: 20px; color: var(--heading); }
-.textarea.bordered { padding: var(--space-2) var(--space-2-5); border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 1px var(--field); transition: box-shadow var(--duration-base) var(--ease-quad-out); }
+.textarea { width: 100%; resize: none; font-size: var(--text-sm); font-weight: var(--weight-regular); line-height: 20px; color: var(--heading); }
+.textarea.bordered { padding: var(--space-2) var(--space-3); border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 1px var(--field); transition: box-shadow var(--duration-base) var(--ease-quad-out); }
 .textarea.bordered:focus { box-shadow: inset 0 0 0 1px var(--accent); }
 .textarea.bordered[aria-invalid=true], .textarea.bordered.error { box-shadow: inset 0 0 0 1px var(--error); }
 .field-label { font-size: var(--text-xs); color: var(--body); margin-bottom: var(--space-2); display: block; }
