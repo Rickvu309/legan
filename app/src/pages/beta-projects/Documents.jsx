@@ -7,11 +7,12 @@ import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import {
-  ACCEPT, FILE_SORTS, KINDS, deleteFiles, dismissUpload, formatDate, formatSize, setContext, sortFiles, uploadFiles,
+  EMPTY_FILE, FILE_SORTS, KINDS, TOO_LARGE, deleteFiles, dismissUpload, formatDate, formatSize, setContext, sortFiles, uploadFiles,
 } from './model.js'
-import { FileIcon, MenuButton, Owner } from './parts.jsx'
+import { FileIcon, MenuButton, Owner, useUpload } from './parts.jsx'
 
-const FORMATS = 'DOCX, PDF, XLSX, PPTX, Markdown or images, up to 50 MB each'
+const TYPES = 'DOCX, PDF, XLSX, PPTX, text, Markdown or images'
+const FORMATS = TYPES + ', up to 50\u00a0MB each'
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files')
 
 export function DocumentsTab({ p, head, fileId }) {
@@ -23,7 +24,7 @@ export function DocumentsTab({ p, head, fileId }) {
   const [dragging, setDragging] = useState(false)
   const depth = useRef(0)
   const anchor = useRef(null)
-  const picker = useRef(null)
+  const { input, choose } = useUpload(p.id)
 
   const q = query.trim().toLocaleLowerCase('vi')
   const files = useMemo(() => sortFiles(q ? p.files.filter(f => f.name.toLocaleLowerCase('vi').includes(q)) : p.files, sort), [p.files, sort, q])
@@ -34,7 +35,6 @@ export function DocumentsTab({ p, head, fileId }) {
   const closePreview = () => navigate(base, { replace: true })
   useHotkey('escape', closePreview, { enabled: !!preview && !selIds.length })
 
-  const choose = () => picker.current?.click()
   const clear = () => { setSel(new Set()); anchor.current = null }
   const remove = ids => {
     deleteFiles(p.id, ids)
@@ -85,7 +85,7 @@ export function DocumentsTab({ p, head, fileId }) {
     { key: 'size', label: 'Size', width: 88, align: 'right', sortable: true, render: f => <span className="bp-muted">{formatSize(f.size)}</span> },
     { key: 'addedAt', label: 'Added', width: 112, sortable: true, render: f => <span className="bp-muted">{formatDate(f.addedAt)}</span> },
     { key: 'addedBy', label: 'Added by', width: 104, render: f => <span className="bp-by"><Owner owner={f.addedBy} size={16} />{f.addedBy === 'legan' ? 'Legan' : 'You'}</span> },
-    { key: 'context', label: 'Used by Legan', width: 120, render: f => (
+    { key: 'context', label: 'Used by Legan', width: 144, render: f => (
       <Toggle size="sm" label={'Use ' + f.name + ' as context'} checked={!!f.usedByLegan} onChange={on => setContext(p.id, [f.id], on)} />
     ) },
   ]
@@ -115,8 +115,7 @@ export function DocumentsTab({ p, head, fileId }) {
   return (
     <Collection {...head} search={search} tools={tools} footer={selection} inspector={inspector}>
       <div className={'bp-docs' + (dragging ? ' is-dragging' : '')} {...drop}>
-        <input ref={picker} type="file" multiple hidden accept={ACCEPT} aria-label="Choose files to upload"
-          onChange={e => { uploadFiles(p.id, e.target.files); e.target.value = '' }} />
+        {input}
         {uploads.length > 0 && <Uploads items={uploads} />}
         {p.files.length ? (
           <DataTable label="Documents" stackOnNarrow minWidth={720} className="bp-table bp-files" columns={columns} rows={files}
@@ -124,8 +123,8 @@ export function DocumentsTab({ p, head, fileId }) {
             onRowClick={openFile} rowActions={rowActions}
             empty={<span className="bp-muted">No documents match “{query.trim()}”.</span>} />
         ) : !uploads.length && (
-          <EmptyState illustration="documents" variant="feature" title="No documents yet"
-            text="Add the files Legan should know about for this project. Drop them here or choose them from your computer."
+          <EmptyState illustration="documents" variant="feature" title="Add this project’s documents"
+            text="Briefs, contracts, data and notes you add here become Legan’s context: it reads them whenever it works on a task in this project. Drop files here or choose them from your computer."
             secondaryText={FORMATS + '.'}>
             <Button kind="primary" icon="bpUpload" onClick={choose}>Upload files</Button>
           </EmptyState>
@@ -134,7 +133,7 @@ export function DocumentsTab({ p, head, fileId }) {
           <div className="bp-drop" aria-hidden="true">
             <div className="bp-drop-inner">
               <span className="bp-drop-icon"><Icon name="bpUpload" size={20} /></span>
-              <b>Drop files to add them to {p.name}</b>
+              <b>Drop files to add them to this project</b>
               <span>{FORMATS}</span>
             </div>
           </div>
@@ -155,9 +154,9 @@ function Uploads({ items }) {
       {items.map(u => (
         <div key={u.id} className={'bp-upload' + (u.error ? ' is-error' : '')} role={u.error ? 'alert' : undefined}>
           {u.error ? <span className="bp-upload-err"><Icon name="alertCircle" /></span> : <FileIcon kind={u.kind} />}
-          <span className="bp-upload-name">{u.name}</span>
+          <span className="bp-upload-name" title={u.name}>{u.name}</span>
           {u.error ? (
-            <span className="bp-upload-msg">{u.error === 'Larger than 50 MB' ? `${formatSize(u.size)}, larger than 50 MB` : `${u.error}. Use ${FORMATS.replace(', up to 50 MB each', '')}.`}</span>
+            <span className="bp-upload-msg">{uploadError(u)}</span>
           ) : (
             <span className="bp-progress">
               <span className="bp-bar" role="progressbar" aria-label={'Uploading ' + u.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(u.progress * 100)}>
@@ -173,6 +172,12 @@ function Uploads({ items }) {
   )
 }
 
+function uploadError(u) {
+  if (u.error === TOO_LARGE) return `${formatSize(u.size)} is larger than 50 MB. Split it or upload a smaller copy.`
+  if (u.error === EMPTY_FILE) return 'This file is empty, so Legan would have nothing to read.'
+  return `${u.error}. Use ${TYPES}.`
+}
+
 function download(f) {
   const body = [f.name, '', ...(f.excerpt || [])].join('\n')
   const url = URL.createObjectURL(new Blob([body], { type: 'text/plain' }))
@@ -184,9 +189,21 @@ function download(f) {
 }
 
 const LINES = [92, 100, 84, 96, 70, 100, 88, 60]
+const PREVIEW_LINES = 24
 
 function Paper({ f }) {
   const title = f.name.replace(/\.[^.]+$/, '')
+  const text = f.excerpt?.length > 0
+  if (f.kind === 'xlsx' && text) {
+    const rows = f.excerpt.slice(0, 12).map(line => line.split('\t').slice(0, 4))
+    return (
+      <div className="bp-paper bp-sheet">
+        {rows.map((cells, r) => (
+          <div key={r} className="bp-sheet-row">{[0, 1, 2, 3].map(c => <span key={c} className={r === 0 ? 'is-head' : ''}>{cells[c] ?? ''}</span>)}</div>
+        ))}
+      </div>
+    )
+  }
   if (f.kind === 'xlsx') {
     return (
       <div className="bp-paper bp-sheet" aria-hidden="true">
@@ -196,7 +213,7 @@ function Paper({ f }) {
       </div>
     )
   }
-  if (f.kind === 'pptx') {
+  if (f.kind === 'pptx' && !text) {
     return (
       <div className="bp-paper bp-slide" aria-hidden="true">
         <b>{title}</b>
@@ -210,9 +227,10 @@ function Paper({ f }) {
   return (
     <div className="bp-paper bp-page">
       <b>{title}</b>
-      {f.excerpt
-        ? f.excerpt.map((line, i) => <p key={i}>{line}</p>)
+      {f.excerpt?.length
+        ? f.excerpt.slice(0, PREVIEW_LINES).map((line, i) => <p key={i}>{line}</p>)
         : LINES.map((w, i) => <i key={i} style={{ width: w + '%' }} aria-hidden="true" />)}
+      {f.excerpt?.length > PREVIEW_LINES && <p className="bp-page-more">…</p>}
     </div>
   )
 }
@@ -226,10 +244,13 @@ function Preview({ f, projectId, onClose, onDelete }) {
         <IconButton icon="close" size="sm" label="Close preview" keys="Esc" onClick={onClose} />
       </header>
       <Paper f={f} />
+      {!f.excerpt?.length && <p className="bp-preview-note">No text preview for this file.</p>}
       <label className="bp-ctx-row bp-preview-ctx">
         <span>
           <span className="bp-ctx-title">Used by Legan</span>
-          <span className="bp-ctx-sub">{f.usedByLegan ? 'Legan reads this file when it works on your tasks.' : 'Legan won’t read this file.'}</span>
+          <span className="bp-ctx-sub">{!f.usedByLegan ? 'Legan won’t read this file.'
+            : f.excerpt?.length ? 'Legan reads this file when it works on your tasks.'
+            : 'Legan sees this file’s name, but can’t read its contents yet.'}</span>
         </span>
         <Toggle label="Used by Legan" checked={!!f.usedByLegan} onChange={on => setContext(projectId, [f.id], on)} />
       </label>

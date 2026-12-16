@@ -1,6 +1,17 @@
+import { useRef } from 'react'
 import { Avatar, Badge, Icon, IconButton, Menu, Spinner, StatusIcon, usePopover } from '../../design-system'
 import { useStore } from '../../lib/store.js'
-import { KINDS } from './model.js'
+import { ACCEPT, KINDS, uploadFiles } from './model.js'
+
+// The computer's file picker for a project. Render `input` once; `choose` opens it. `onPick` runs after files are chosen.
+export function useUpload(projectId, onPick) {
+  const picker = useRef(null)
+  const input = (
+    <input ref={picker} type="file" multiple hidden accept={ACCEPT} aria-label="Choose files to upload"
+      onChange={e => { if (!e.target.files.length) return; uploadFiles(projectId, e.target.files); e.target.value = ''; onPick?.() }} />
+  )
+  return { input, choose: () => picker.current?.click() }
+}
 
 export function MenuButton({ icon, label, items, width = 224, active }) {
   const p = usePopover()

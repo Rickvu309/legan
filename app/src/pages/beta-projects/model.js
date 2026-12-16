@@ -3,6 +3,7 @@ import { toast } from '../../design-system'
 import { TODAY } from '../../data/seed.js'
 import { getState, update, uid, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
+import { extractText } from './extract.js'
 
 const KB = 1024
 const MB = 1024 * KB
@@ -14,17 +15,19 @@ export const KINDS = {
   xlsx: { label: 'Spreadsheet', icon: 'bpSheet' },
   pptx: { label: 'Presentation', icon: 'bpSlides' },
   md: { label: 'Markdown', icon: 'file' },
+  txt: { label: 'Text', icon: 'file' },
   img: { label: 'Image', icon: 'bpImage' },
 }
 const EXTENSIONS = {
   docx: 'docx', doc: 'docx', pdf: 'pdf', xlsx: 'xlsx', xls: 'xlsx', csv: 'xlsx', pptx: 'pptx', ppt: 'pptx',
-  md: 'md', txt: 'md', png: 'img', jpg: 'img', jpeg: 'img', webp: 'img',
+  md: 'md', txt: 'txt', png: 'img', jpg: 'img', jpeg: 'img', webp: 'img',
 }
 export const ACCEPT = Object.keys(EXTENSIONS).map(ext => '.' + ext).join(',')
 export const kindOf = name => EXTENSIONS[name.split('.').pop()?.toLowerCase()] ?? null
 
 export const UNSUPPORTED = 'This file type isn’t supported'
 export const TOO_LARGE = 'Larger than 50 MB'
+export const EMPTY_FILE = 'This file is empty'
 
 export function formatSize(bytes) {
   if (bytes < KB) return bytes + ' B'
@@ -124,12 +127,22 @@ let timer = null
 export function uploadFiles(projectId, files) {
   const items = [...files].map(f => {
     const kind = kindOf(f.name)
-    const error = !kind ? UNSUPPORTED : f.size > MAX_BYTES ? TOO_LARGE : null
-    return { id: uid('upload'), project: projectId, name: f.name, kind, size: f.size, progress: 0, error }
+    const error = !kind ? UNSUPPORTED : f.size > MAX_BYTES ? TOO_LARGE : !f.size ? EMPTY_FILE : null
+    return { id: uid('upload'), fileId: uid('f'), project: projectId, name: f.name, kind, size: f.size, progress: 0, error, source: f }
   })
   if (!items.length) return
-  update(s => ({ betaProjectUploads: [...s.betaProjectUploads, ...items] }))
+  update(s => ({ betaProjectUploads: [...s.betaProjectUploads, ...items.map(({ source, ...u }) => u)] }))
+  for (const item of items) if (!item.error) readInto(item)
   resumeUploads()
+}
+
+// The file's text becomes what Legan reads (excerpt), on the upload while it runs or on the file once it is added.
+async function readInto({ id, fileId, project, kind, source }) {
+  const excerpt = await extractText(source, kind)
+  if (!excerpt?.length) return
+  update(s => s.betaProjectUploads.some(u => u.id === id)
+    ? { betaProjectUploads: s.betaProjectUploads.map(u => u.id === id ? { ...u, excerpt } : u) }
+    : { betaProjects: s.betaProjects.map(p => p.id !== project ? p : { ...p, files: p.files.map(f => f.id === fileId ? { ...f, excerpt } : f) }) })
 }
 
 // Continue any upload in the store, for example after a session is restored.
@@ -160,7 +173,10 @@ function step() {
     betaProjects: done.length ? s.betaProjects.map(p => {
       const mine = done.filter(u => u.project === p.id)
       if (!mine.length) return p
-      const added = mine.map(u => ({ id: uid('f'), name: u.name, kind: u.kind, size: u.size, addedAt: TODAY, addedBy: 'me', usedByLegan: true }))
+      const added = mine.map(u => ({
+        id: u.fileId ?? uid('f'), name: u.name, kind: u.kind, size: u.size, addedAt: TODAY, addedBy: 'me', usedByLegan: true,
+        ...(u.excerpt ? { excerpt: u.excerpt } : {}),
+      }))
       return { ...p, files: [...added, ...p.files] }
     }) : s.betaProjects,
   }))
