@@ -1,12 +1,13 @@
 // Renders Storybook stories and docs in a real headless browser over CDP and fails on render errors or failing play() tests.
 //   npm run test:stories   (builds Storybook first)
 import { createServer } from 'node:http'
-import { mkdtempSync, readdirSync, rmSync, existsSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { parseArgs } from 'node:util'
+import { findChrome } from './chrome.mjs'
 import { waitForPreview } from './story-probe.mjs'
 
 // Reuse a build for focused checks: node scripts/check-stories.mjs --only '^templates-' --theme dark
@@ -132,23 +133,6 @@ async function checkPageNavigation(cdp, origin, id) {
     await new Promise(ok => setTimeout(ok, 50))
   }
   return opened ? 'Document did not retain its title in the preview' : 'Picker did not open inside Storybook'
-}
-
-function findChrome() {
-  if (process.env.CHROME && existsSync(process.env.CHROME)) return process.env.CHROME
-  const cache = join(homedir(), '.cache', 'ms-playwright')
-  if (existsSync(cache)) {
-    for (const dir of readdirSync(cache).sort().reverse()) {
-      for (const rel of ['chrome-headless-shell-linux64/chrome-headless-shell', 'chrome-linux/headless_shell', 'chrome-linux64/chrome']) {
-        const p = join(cache, dir, rel)
-        if (existsSync(p)) return p
-      }
-    }
-  }
-  for (const p of ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome']) {
-    if (existsSync(p)) return p
-  }
-  throw new Error('No headless Chromium binary found; set CHROME=/path/to/chrome')
 }
 
 async function settleVisuals() {

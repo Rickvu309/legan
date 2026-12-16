@@ -332,6 +332,8 @@ node scripts/check-stories.mjs --only '^pages--issue$' --capture /tmp/legan-issu
 node scripts/check-stories.mjs --only '^(templates-|pages-workflows-)'
 ```
 
+Every browser check (`check-ui.mjs`, `check-stories.mjs` and `check-linear-parity.mjs`) uses chrome-headless-shell revision 1254 from Playwright 1.65.0 through `scripts/chrome.mjs`. Install it with `npx --yes playwright@1.65.0 install --only-shell chromium`, or point `CHROME=/path/to/chrome-headless-shell` at another binary.
+
 ### Accessibility (`npm run check:a11y`)
 
 The browser runner loads axe in an isolated JavaScript context, waits for fonts and short transitions and checks the rendered DOM with WCAG 2.0 and 2.1 A and AA rules. By default it covers Introduction → Overview, every Playground, Foundations and every group under Pages except Workflows. Run `npm run check:a11y -- --theme dark` to repeat the check in dark mode. An explicit `--only` regular expression replaces that selection, so `npm run check:a11y -- --only layout-board` also covers other board states and its docs.
