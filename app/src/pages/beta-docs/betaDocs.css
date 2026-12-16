@@ -54,8 +54,11 @@
 .bd-slash-item .ico { color: var(--muted); }
 .bd-slash-item.active { background: var(--hover-raised); color: var(--heading); }
 .bd-bubble { position: absolute; z-index: var(--z-dropdown); transform: translate(-50%, calc(-100% - 6px)); box-shadow: var(--shadow-menu); border-radius: var(--r-md); }
-.bd-empty { display: grid; gap: var(--space-3); margin-top: var(--space-4); padding: var(--space-4); border-radius: var(--r-card); box-shadow: inset 0 0 0 .5px var(--rule); }
-.bd-empty-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.bd-empty { display: grid; gap: var(--space-1-5); margin-top: var(--space-4); padding: var(--space-4); border-radius: var(--r-card); box-shadow: inset 0 0 0 .5px var(--rule); }
+.bd-empty-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.bd-empty-foot { display: flex; align-items: flex-start; gap: var(--space-1-5); margin-top: var(--space-2); }
+.bd-empty-foot > .ico { flex: none; margin-top: 1px; color: var(--muted); }
+.chip.bd-ready.is-error { color: var(--error-text); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--error-text) 40%, transparent); }
 .bd-skeleton { display: grid; gap: var(--space-3); margin-top: var(--space-8); }
 .bd-skeleton > :nth-child(5) { margin-top: var(--space-4); }
 
@@ -206,6 +209,8 @@ a.bd-row-task:hover { color: var(--heading); text-decoration: underline; }
 }
 @container beta-doc (max-width: 420px) {
   .bd-ask-btn { padding-inline: var(--space-1-5); }
+  /* Room for the document title: drop the save status, the button label and the Documents crumb. */
+  .bd-save, .bd-ask-label, .bd-panel .crumb > .crumb-item:first-child, .bd-panel .crumb > .crumb-item:nth-child(2) > .sep { display: none; }
   .bd-row-time { display: none; }
   .bd-crumb-title { max-width: 140px; }
 }
