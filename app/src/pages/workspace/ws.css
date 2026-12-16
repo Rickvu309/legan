@@ -527,6 +527,8 @@ button.ws-psec-title:hover { color: var(--heading); }
 .ws-psec:hover .ws-psec-add, .ws-psec-add:focus-visible, .ws-psec-add[aria-expanded=true] { opacity: 1; }
 .ws-psec-add:hover, .ws-psec-add[aria-expanded=true] { background: var(--hover-control); color: var(--heading); }
 .ws-reslist { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 4px; }
+/* Linked documents sit in two columns of plain rows, like Linear's project Resources; the rows overhang by their padding so icons align with the heading. */
+.ws-resdocs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); align-self: stretch; margin-inline: calc(-1 * var(--space-2)); }
 .ws-res-empty { height: 28px; font-size: 13px; color: var(--caption); }
 .ws-res-empty:hover { color: var(--heading); }
 

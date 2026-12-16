@@ -80,10 +80,12 @@ export function ProjectResources({ p, who, set }) {
       </div>
       {open && (
         <div className="ws-reslist">
-          {resources.map(d => (
-            <ResourceLink key={d.id} className="ws-res" icon={d.kind === 'deck' ? 'dkDeck' : 'docRow'} title={d.title} onClick={() => navigate('/document/' + d.id)}
-              onRemove={() => set({ resources: p.resources.filter(x => x !== d.id) }, `${who} removed ${d.title}`)} />
-          ))}
+          {resources.length > 0 && <div className="ws-resdocs">
+            {resources.map(d => (
+              <ResourceLink key={d.id} variant="plain" className="ws-res" icon={d.kind === 'deck' ? 'dkDeck' : 'docRow'} title={d.title} onClick={() => navigate('/document/' + d.id)}
+                onRemove={() => set({ resources: p.resources.filter(x => x !== d.id) }, `${who} removed ${d.title}`)} />
+            ))}
+          </div>}
           {files.map(f => (
             <ContextMenu key={f.id} items={fileItems(f)} width={220} className="ws-res-ctx">
               <ResourceLink className="ws-res ws-res-file" icon={KINDS[f.kind]?.icon || 'file'} title={f.name}

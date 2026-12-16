@@ -7,7 +7,8 @@ const TONE_LABEL = { neutral: '', accent: 'Open', review: 'In review', pending: 
 
 // icon: an icon name or a node (a brand mark). tone colors the status dot. href opens in a new tab; onClick makes it a button.
 // onRemove adds a remove button beside the link, shown on hover.
-export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral', href, onClick, onRemove, className = '', ...props }) {
+// variant: 'pill' (default) for links on an issue; 'plain' for a borderless 32px row, like a project's Resources grid.
+export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral', variant = 'pill', href, onClick, onRemove, className = '', ...props }) {
   const body = (
     <>
       <span className="reslink-icon">{typeof icon === 'string' ? <Icon name={icon} /> : icon}</span>
@@ -17,7 +18,7 @@ export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral',
     </>
   )
   return (
-    <span className={`reslink${onRemove ? ' has-remove' : ''}${className ? ' ' + className : ''}`}>
+    <span className={`reslink${variant === 'plain' ? ' is-plain' : ''}${onRemove ? ' has-remove' : ''}${className ? ' ' + className : ''}`}>
       {href
         ? <a className="reslink-main" {...props} href={href} target="_blank" rel="noreferrer" onClick={onClick}>{body}</a>
         : onClick
