@@ -23,6 +23,8 @@ registerIcons({
 registerIcons({
   asTerminal: '<svg viewBox="0 0 14 14"><path d="M2.2 3.4l4 3.6-4 3.6M7.6 11h4.2" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   asStop: '<svg viewBox="0 0 14 14"><rect x="4" y="4" width="6" height="6" rx="1.2" fill="currentColor"/></svg>',
+  // Latest: back to the newest message, the send arrow's stroke pointing down
+  asDown: '<svg viewBox="0 0 14 14"><path d="M7 2.9v8.1M3.9 7.9 7 11l3.1-3.1" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   asBranch: '<svg viewBox="0 0 14 14"><circle cx="4" cy="3.2" r="1.4" stroke="currentColor" stroke-width="1.2" fill="none"/><circle cx="4" cy="10.8" r="1.4" stroke="currentColor" stroke-width="1.2" fill="none"/><circle cx="10.2" cy="5" r="1.4" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M4 4.6v4.8M10.2 6.4c0 2-2 2.6-6.2 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" fill="none"/></svg>',
   asEnv: '<svg viewBox="0 0 14 14"><path d="M7 1.8a5.2 5.2 0 1 1 0 10.4A5.2 5.2 0 0 1 7 1.8z" stroke="currentColor" stroke-width="1.25" stroke-dasharray="1.6 1.7" fill="none"/></svg>',
   asModel: '<svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="2" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M7 1.6v2.2M7 10.2v2.2M1.6 7h2.2M10.2 7h2.2M3.2 3.2l1.5 1.5M9.3 9.3l1.5 1.5M3.2 10.8l1.5-1.5M9.3 4.7l1.5-1.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" fill="none"/></svg>',

@@ -100,6 +100,68 @@ export const WorkStaysUntilMarkedDone = {
   },
 }
 
+// Like Linear, a finished run folds its work: "Worked for…" opens to what Legan thought and "Used N tools",
+// which opens to one row per tool. The answer stays in view below.
+export const WorkedForOpensTools = {
+  ...issueSession('MKT-84'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const worked = await waitFor(() => c.getByRole('button', { name: /^Worked for/ }), { timeout: 9000 })
+    await expect(worked).toHaveAttribute('aria-expanded', 'false')
+    await expect(c.queryByRole('button', { name: /^Used \d+ tools?$/ })).toBeNull()
+    await userEvent.click(worked)
+    await expect(worked).toHaveAttribute('aria-expanded', 'true')
+    const tools = c.getAllByRole('button', { name: /^Used \d+ tools?$/ })[0]
+    await userEvent.click(tools)
+    await expect(tools).toHaveAttribute('aria-expanded', 'true')
+    const rows = within(tools.closest('.as-tools-fold').querySelector('.as-tools')).getAllByRole('listitem')
+    await waitFor(() => expect(rows[0]).toBeVisible())
+    await expect(rows).toHaveLength(Number(tools.textContent.match(/\d+/)[0]))
+    await expect(canvasElement.querySelector('.as-ses-col .ses-response')).toBeVisible()
+  },
+}
+
+// The session header's menu is the Work row's: Mark as unread holds while the session is open, and Rename… (or ⇧R) renames it.
+export const SessionHeaderMenu = {
+  ...page('/workbench/email'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Session options' }))
+    const rename = await screen.findByRole('menuitem', { name: /^Rename…/ })
+    await waitFor(() => expect(rename).toBeVisible())
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Mark as unread' }))
+    await userEvent.click(c.getByRole('button', { name: 'Session options' }))
+    const read = await screen.findByRole('menuitem', { name: 'Mark as read' })
+    await waitFor(() => expect(read).toBeVisible())
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Rename…/ }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Rename session' }))
+    const name = dialog.getByRole('textbox', { name: 'Session name' })
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Q1 launch email{Enter}')
+    await waitFor(() => expect(canvasElement.querySelector('.as-sess-name')).toHaveTextContent('Q1 launch email'))
+    canvasElement.ownerDocument.activeElement?.blur()
+    await userEvent.keyboard('{Shift>}R{/Shift}')
+    await expect(await screen.findByRole('dialog', { name: 'Rename session' })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+// The reply card sends on Enter and starts a new line on Shift+Enter.
+export const ReplyCardKeys = {
+  ...page('/workbench/email'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const reply = await c.findByRole('textbox', { name: 'Reply' })
+    await userEvent.type(reply, 'First line{Shift>}{Enter}{/Shift}second line')
+    await expect(reply).toHaveValue('First line\nsecond line')
+    await expect(c.getByRole('button', { name: 'Send' })).toBeEnabled()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(reply).toHaveValue(''))
+    await waitFor(() => expect(c.getAllByText(/^First line/)[0]).toBeVisible())
+    await expect(c.getByRole('button', { name: 'Stop responding' })).toBeVisible()
+  },
+}
+
 // C in Work starts a new chat, as the New chat button shows, instead of opening New issue.
 export const WorkCStartsNewChat = {
   ...page('/workbench/email'),

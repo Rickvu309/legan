@@ -24,12 +24,16 @@
 
 .ses-thread { display: flex; flex-direction: column; gap: var(--space-4); }
 .ses-seg { display: flex; flex-direction: column; gap: var(--space-2); }
-.ses-seg .wsess-step { width: 100%; }
 .ses-prompt { display: flex; justify-content: flex-end; }
 .ses-prompt .as-bubble { max-width: 85%; font-size: var(--text-md); line-height: 22px; }
-.ses-thought .as-md { color: var(--muted); }
+/* what Legan thought on the way reads like its answer; the folds around it are muted */
+.ses-work { display: flex; flex-direction: column; gap: var(--space-2); }
 .ses-note { font-size: var(--text-sm); line-height: 20px; color: var(--muted); }
 .ses-seg .as-shimmer { font-size: var(--text-sm); line-height: 20px; }
+/* the step Legan is on, then what it touches */
+.as-shimmer.ses-live-tool { white-space: pre; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+/* what Legan adds while the session is open fades up; what was there stays still */
+.ses-new { animation: as-enter var(--duration-slow) var(--ease-quart-out); }
 .ses-seg .as-worked { margin: 0; }
 .ses-callout .callout-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 
@@ -60,15 +64,16 @@
 .as-md th { font-weight: var(--weight-medium); color: var(--heading); background: var(--row-highlight); }
 
 /* Work: the session full-screen. */
-.as-ses-col .ses-thread { padding: var(--space-6) 0; }
-.as-ses-col .ses-response .as-md, .as-ses-col .ses-thought .as-md { font-size: var(--text-md); line-height: 24px; }
+/* Linear's stream: 15px prose on 24px lines, the thread 12px under the date and 20px above what follows */
+.as-ses-col .ses-thread { padding: 12px 0 20px; }
+.as-ses-col :is(.ses-response, .ses-thought) .as-md { font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; }
+.as-ses-col .ses-seg .as-shimmer { font-size: 15px; line-height: 24px; }
+.as-ses-col > .ses-files { padding-bottom: var(--space-6); animation: as-enter var(--duration-slow) var(--ease-quart-out); }
 .as-ses-side { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-4); }
 .as-ses-props { display: grid; grid-template-columns: 88px 1fr; gap: var(--space-2) var(--space-3); align-items: center; font-size: var(--text-sm); }
 .as-ses-props dt { color: var(--muted); }
 .as-ses-props dd { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; margin: 0; color: var(--heading); }
 /* Inside the card Legan's words read at the comment size (15px, 24px lines), like any comment beside it. */
 :is(.ses-card, .ses-threaded) .ses-body { padding-top: var(--space-1); }
-/* Steps keep their hover pad but line their marks up with the plan's. */
-:is(.ses-card, .ses-threaded) .ses-seg .wsess-step { width: auto; margin-inline: calc(-1 * var(--space-2)); }
 :is(.ses-card, .ses-threaded) :is(.ses-response, .ses-thought) .as-md, :is(.ses-card, .ses-threaded) .ses-note { font: var(--type-reading); }
-:is(.ses-card, .ses-threaded) .ses-seg .as-shimmer, :is(.ses-card, .ses-threaded) .as-worked-head { font-size: var(--text-lg); line-height: 24px; }
+:is(.ses-card, .ses-threaded) .ses-seg .as-shimmer, :is(.ses-card, .ses-threaded) .as-fold-head { font-size: var(--text-lg); line-height: 24px; }

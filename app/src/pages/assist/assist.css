@@ -83,19 +83,18 @@ kbd { font-family: inherit; }
 .as-sources { display: flex; flex-wrap: wrap; gap: var(--space-1-5); max-height: min(120px, 20vh); overflow: auto; padding: var(--space-1); }
 .as-sources .reslink { flex: none; }
 .as-sources:not(:has(.reslink)) { display: none; }
-.as-sources + .as-reply-pill { margin-top: var(--space-1); }
+.as-sources + .as-reply { margin-top: var(--space-1); }
 .popover.as-attach { max-height: 340px; }
 
 /* ---------- Thread (Work and the Agent drawer) ---------- */
 .as-thread { display: flex; flex-direction: column; gap: 16px; padding-bottom: 24px; }
-.as-stamp { padding: 8px 0; text-align: center; font-size: 12px; font-weight: 500; color: var(--caption); }
+.as-stamp { padding: 6px 0; text-align: center; font-size: 13px; line-height: 19px; font-weight: 500; color: var(--caption); font-variant-numeric: tabular-nums; }
 .as-msg { animation: as-enter var(--duration-slow) var(--ease-quart-out); }
 .as-msg.user { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .as-attached { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-1); font: var(--type-caption); color: var(--muted); overflow-wrap: anywhere; }
 .as-attached .ico { flex: none; }
 .as-bubble { max-width: 70%; padding: 8px 12px; border-radius: 12px; background: var(--pressed); font-size: 15px; line-height: 24px; font-weight: 450; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .as-msg.agent { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.as-msg.agent .wsess-step { width: 100%; }
 .as-prose p { white-space: pre-wrap; font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; color: var(--body); overflow-wrap: anywhere; }
 .as-prose p + p { margin-top: 16px; }
 .as-prose b { font-weight: 600; color: var(--heading); }
@@ -107,12 +106,21 @@ kbd { font-family: inherit; }
 @media (hover: none) { .as-msg-acts { opacity: 1; } }
 .as-shimmer { width: fit-content; font-size: 15px; line-height: 24px; font-weight: 450; color: transparent; background: linear-gradient(90deg, var(--caption) 40%, var(--heading) 50%, var(--caption) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: as-reveal 300ms linear, as-sweep 2.4s steps(54) infinite; }
 .as-caret { display: inline-block; width: 2px; height: 15px; margin-left: 1px; background: var(--accent); vertical-align: -2px; animation: as-blink .8s infinite; }
-.as-worked { width: 100%; }
-.as-worked-head { display: inline-flex; align-items: center; gap: 6px; margin: 0 -8px; padding: 0 8px; border-radius: 4px; font-size: 15px; line-height: 24px; font-weight: 450; color: var(--muted); transition: background var(--duration-base), color var(--duration-base); }
-.as-worked-head:hover { background: var(--hover-control); color: var(--heading); }
-.as-worked-head .ico { width: 8px; transition: transform var(--duration-medium) var(--ease-out); }
-.as-worked-head .ico.open { transform: rotate(90deg); }
-.as-worked-steps { display: flex; flex-direction: column; margin-top: 4px; animation: as-enter var(--duration-slow) var(--ease-quart-out); }
+/* folds: "Worked for 11 minutes ▸" and "Used 3 tools ▸", muted lines that open in place */
+.as-fold { width: 100%; }
+.as-fold-head { display: inline-flex; align-items: center; gap: 6px; margin: 0 -8px; padding: 0 8px; border-radius: 4px; font-size: 15px; line-height: 24px; font-weight: 450; color: var(--muted); transition: background var(--duration-base), color var(--duration-base); }
+.as-fold-head:hover { background: var(--hover-control); color: var(--heading); }
+.as-fold-head .ico { width: 8px; transition: transform var(--duration-medium) var(--ease-out); }
+.as-fold-head .ico.open { transform: rotate(90deg); }
+.as-fold-body { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
+/* the tools: a bordered box of one-line rows, the step then what it touched in mono */
+.as-fold .as-tools { display: flex; flex-direction: column; gap: 6px; width: min(640px, 100%); max-height: 480px; margin: 0; padding: 12px; overflow: auto; list-style: none; border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 1px var(--separator), var(--shadow-control); }
+.as-tools .as-tool { display: flex; margin: 0; align-items: baseline; gap: 8px; min-width: 0; font-size: 13px; line-height: 18px; font-weight: 450; color: var(--body); white-space: nowrap; }
+.as-tool-name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+/* the comment's code chip doesn't apply here: the detail is plain mono, as in Linear's rows */
+.as-tools .as-tool-detail { min-width: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; border-radius: 0; background: none; font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.as-tool-state { flex: none; margin-left: auto; font-size: 12px; color: var(--error-text); }
+.as-tool.is-failed .as-tool-name { color: var(--error-text); }
 .as-cites { display: flex; flex-wrap: wrap; gap: 6px; }
 .as-cite { display: inline-flex; align-items: center; gap: 4px; padding: 1.5px 4.5px 1.5px 3px; border-radius: 4px; background: var(--pressed); box-shadow: inset 0 0 0 1px var(--hover-raised); font-size: 13px; font-weight: 500; color: var(--body); transition: background var(--duration-base); }
 .as-cite:hover { background: var(--current); color: var(--heading); }
@@ -121,14 +129,21 @@ kbd { font-family: inherit; }
 .as-suggest:hover { background: var(--hover-raised); color: var(--heading); }
 .as-suggest:active { transform: scale(.97); }
 
-/* reply pill: 44px tall, 22px radius; Send turns Legan Green once there is text and becomes Stop while Legan works */
-.as-reply-pill { display: flex; align-items: center; gap: 6px; height: 44px; padding: 8px 8px 8px 16px; border-radius: 22px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); transition: box-shadow var(--duration-base); }
-.as-reply-pill:focus-within { box-shadow: inset 0 0 0 .5px var(--field), var(--shadow-control); }
-.as-reply-pill input { flex: 1; min-width: 0; font-size: 15px; font-weight: 450; letter-spacing: -.1px; color: var(--body); caret-color: var(--accent); }
-.as-reply-pill input::placeholder { color: var(--caption); }
-.as-reply-pill input:focus-visible { outline: none; }
+/* reply card, as Linear's: the text on top, then the model, tools and send at the right of a 28px row.
+   Send turns Legan Green once there is text and becomes Stop while Legan works. */
+.as-reply { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 8px 10px; border-radius: 20px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); cursor: text; transition: box-shadow var(--duration-base); }
+.as-reply:focus-within { box-shadow: inset 0 0 0 .5px var(--field), var(--shadow-control); }
+.as-reply textarea { display: block; width: calc(100% + 12px); max-height: min(240px, 40vh); min-height: 28px; margin: 0 -6px; padding: 2px 12px; resize: none; overflow-y: auto; font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; color: var(--body); caret-color: var(--accent); }
+.as-reply textarea::placeholder { color: var(--caption); }
+.as-reply textarea:focus-visible { outline: none; }
+.as-reply-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 28px; cursor: text; }
+.as-reply-foot > * { cursor: default; }
 /* the model, as Linear shows it before the tools: 12px medium in body ink */
-.as-reply-pill .as-reply-model { flex: none; padding: 0 6px; color: var(--body); }
+.as-reply .as-reply-model { flex: none; padding: 0 6px; color: var(--body); }
+/* Latest: centered above the reply while the person reads further up */
+.as-latest { position: absolute; left: 50%; bottom: calc(100% + 2px); z-index: 1; opacity: 0; transform: translate(-50%, 4px); pointer-events: none; transition: opacity var(--duration-base) var(--ease-out), transform var(--duration-medium) var(--ease-out); }
+.as-latest[data-show] { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.as-latest .btn { border-radius: 15px; }
 .as-circle { width: 28px; height: 28px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--body); transition: background var(--duration-base), color var(--duration-base), opacity var(--duration-base); }
 .as-circle.send { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); color: var(--heading); }
 .as-circle.send:disabled { color: var(--body); cursor: default; }
@@ -244,7 +259,8 @@ kbd { font-family: inherit; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .as-msg, .as-sess-name, .as-widget, .as-worked-steps, .as-circle.pop { animation: none; }
+  .as-msg, .as-sess-name, .as-widget, .as-circle.pop { animation: none; }
+  .as-fold-head .ico, .as-latest { transition: none; }
   .as-shimmer { animation: as-reveal 300ms linear; color: var(--caption); background: none; }
   .as-caret { animation: none; }
 }
