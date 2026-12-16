@@ -155,7 +155,7 @@ export function Gmail() {
 
   return (
     <Page crumbs={{ to: '/settings/connections', icon: 'connection', label: 'Integrations', current: 'Gmail' }}
-      icon={<Icon name="mail" />} title="Gmail" sub={status}>
+      icon={<Icon name="mail" size={24} />} title="Gmail" sub={status}>
 
       {connected && g.draftRestored && draft && (
         <SettingsSection className="s-section">

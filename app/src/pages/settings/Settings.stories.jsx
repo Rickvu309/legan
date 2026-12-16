@@ -10,12 +10,17 @@ export default {
 }
 
 // Personal settings open as a modal over the page you came from (here, Home). They render outside the
-// story canvas, so plays query the whole document.
+// story canvas, so plays query the whole document, and wait out the dialog's fade-in before checking visibility.
+const settingsDialog = async () => {
+  const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+  await waitFor(() => expect(dialog).toBeVisible())
+  return within(dialog)
+}
 export const SettingsPersonal = {
   ...page('/settings/preferences'),
   name: 'Personal settings',
   play: async ({ canvasElement }) => {
-    const dialog = within(await screen.findByRole('dialog', { name: 'Settings' }))
+    const dialog = await settingsDialog()
     const nav = within(dialog.getByRole('navigation', { name: 'Personal settings' }))
     await expect(nav.getByRole('link', { name: 'General' })).toHaveAttribute('aria-current', 'page')
     await expect(nav.getByText('Code')).toBeVisible()
@@ -32,7 +37,7 @@ export const SettingsAppearance = {
   name: 'Appearance',
   play: async ({ canvasElement }) => {
     const root = canvasElement.ownerDocument.documentElement
-    const pointer = await screen.findByRole('switch', { name: 'Use pointer cursors' })
+    const pointer = (await settingsDialog()).getByRole('switch', { name: 'Use pointer cursors' })
     await expect(root).not.toHaveAttribute('data-pointer-cursors')
     await userEvent.click(pointer)
     await waitFor(() => expect(root).toHaveAttribute('data-pointer-cursors'))
@@ -58,7 +63,7 @@ export const SettingsComputerCodexSandbox = {
   ...page('/settings/agents/computer', { setup: () => demoState('codex_sandbox') }),
   name: 'This computer, Codex can’t write files',
   play: async () => {
-    const c = within(await screen.findByRole('dialog', { name: 'Settings' }))
+    const c = await settingsDialog()
     await c.findByRole('group', { name: 'Codex can’t write files on this computer' })
     await expect(c.getByText(/bubblewrap isn’t installed/)).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Use Claude Code instead' }))
@@ -76,12 +81,26 @@ export const SettingsEmailConnect = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Connect' }))
-    await c.findByRole('region', { name: 'Allowed senders' })
-    const field = c.getByRole('textbox', { name: 'Sender email' })
-    await userEvent.type(field, 'lan@minhcorp.vn{Enter}')
-    await expect(c.getByText('lan@minhcorp.vn')).toBeVisible()
-    await userEvent.type(field, 'lan@minhcorp.vn{Enter}')
-    await expect(field).toHaveAccessibleDescription('This address is already allowed.')
+    const senders = within(await c.findByRole('region', { name: 'Allowed senders' }))
+    // Senders are added from the heading's "+ Add", in a dialog outside the canvas.
+    const addSender = async () => {
+      await userEvent.click(senders.getByRole('button', { name: 'Add' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Add a sender' })
+      await waitFor(() => expect(dialog).toBeVisible())
+      return within(dialog).getByRole('textbox', { name: 'Sender email' })
+    }
+    await userEvent.type(await addSender(), 'lan@minhcorp.vn{Enter}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
+    await expect(senders.getByText('lan@minhcorp.vn')).toBeVisible()
+    const again = await addSender()
+    await userEvent.type(again, 'lan@minhcorp.vn{Enter}')
+    await expect(again).toHaveAccessibleDescription('This address is already allowed.')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
+    // Each sender's actions sit behind its "…" menu.
+    await userEvent.click(senders.getByRole('button', { name: 'Actions for lan@minhcorp.vn' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove sender' }))
+    await waitFor(() => expect(senders.queryByText('lan@minhcorp.vn')).toBeNull())
   },
 }
 export const SettingsTelegram = { ...page('/settings/connections/telegram'), name: 'Telegram' }

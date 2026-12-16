@@ -10,8 +10,13 @@
 .setlist-page-title { font-size: var(--text-2xl); font-weight: var(--weight-medium); line-height: var(--space-8); letter-spacing: -.01em; color: var(--heading); overflow-wrap: anywhere; }
 .setlist-page-desc { margin-top: var(--space-1-5); font-size: var(--text-sm); font-weight: var(--weight-normal); line-height: 20px; color: var(--muted); text-wrap: pretty; }
 .setlist-page-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-0-5); }
-.setlist-page-icon { flex: none; display: flex; align-items: center; justify-content: center; width: var(--space-12); height: var(--space-12); border-radius: var(--r-item); background: var(--raised); box-shadow: 0 0 0 1px var(--hairline); color: var(--muted); }
-.setlist-page-head.has-icon { align-items: center; }
+/* An integration or device page, measured on Linear's: a 48px logo tile on the card edge, 12px lower than a
+   plain title, with the 18px title and a 15px description 16px to its right, and the first card 36px below. */
+.setlist-page-icon { flex: none; display: flex; align-items: center; justify-content: center; width: var(--space-12); height: var(--space-12); border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); color: var(--muted); }
+.setlist-page-head.has-icon { flex-wrap: nowrap; gap: var(--space-4); margin-top: var(--space-3); padding-inline: 0; }
+.setlist-page-head.has-icon .setlist-page-title { font-size: 18px; line-height: 21px; letter-spacing: normal; }
+.setlist-page-head.has-icon .setlist-page-desc { margin-top: 0; font-size: var(--text-lg); line-height: 23px; }
+.setlist-page-head.has-icon + :is(.setlist-section, .setlist-card) { margin-top: 36px; }
 .setlist-page-head + :is(.setlist-section, .setlist-card) { margin-top: var(--space-8); }
 .setlist-section + .setlist-card, .setlist-card + .setlist-section { margin-top: 48px; }
 
@@ -30,7 +35,7 @@
 .setlist-icon { flex: none; display: flex; align-items: center; justify-content: center; width: var(--space-8); height: var(--space-8); margin-right: calc(var(--space-3) - var(--space-4)); border-radius: 6px; background: var(--pressed); color: var(--body); }
 .setlist-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .setlist-label { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); line-height: 16px; }
-.setlist-note { margin-top: 3px; font-size: var(--text-xs); font-weight: var(--weight-normal); color: var(--muted); line-height: 15px; }
+.setlist-note { text-wrap: pretty; margin-top: 3px; font-size: var(--text-xs); font-weight: var(--weight-normal); color: var(--muted); line-height: 15px; }
 .setlist-note a { text-decoration: underline; text-underline-offset: 2px; color: var(--heading); font-weight: var(--weight-medium); }
 /* Switches in a row use the large size, 30 by 20, unless a page asks for sm. */
 .setlist-control { --toggle-width: 30px; --toggle-height: var(--space-5); --toggle-knob: 14px; --toggle-inset: 3px; flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; }

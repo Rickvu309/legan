@@ -3,8 +3,8 @@
 import { useMemo, useState } from 'react'
 import { useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, copyWithToast, toast } from '../../design-system'
-import { Page, Val, MenuRow, MetaGap, confirmDialog, logAudit, me } from './kit.jsx'
+import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, openDialog, copyWithToast, toast } from '../../design-system'
+import { Page, Val, MenuRow, MetaGap, RowMenu, confirmDialog, logAudit, me } from './kit.jsx'
 import {
   CHANNELS, DEMO_CODE, EMAIL, MATCH, RULES, addSender, cancelTelegramLink, connectEmail, disconnect, ignoreMessage, removeSender,
   sendTestMessage, sendToTriage, setChannel, startTelegramLink, useDates, verifyTelegramCode,
@@ -14,17 +14,8 @@ import './channels.css'
 
 const CRUMB = { to: '/settings/connections', icon: 'connection', label: 'Integrations' }
 
-function Brand({ kind, status }) {
-  return (
-    <div className="s-brand" style={{ paddingLeft: 15 }}>
-      <span className="s-icon-box"><Icon name={CHANNELS[kind].icon} /></span>
-      <div style={{ marginTop: 1.5 }}>
-        <h1>{CHANNELS[kind].label}</h1>
-        <p>{status}</p>
-      </div>
-    </div>
-  )
-}
+// Integration pages lead with the channel's logo, as Linear's do.
+const brand = kind => ({ icon: <Icon name={CHANNELS[kind].icon} size={24} />, title: CHANNELS[kind].label })
 
 // Which team's Triage new requests land in, and the demo test.
 function Requests({ kind, ch, children }) {
@@ -63,26 +54,30 @@ function Rules({ kind }) {
 
 /* ---------- Email ---------- */
 
-function AddSender() {
+// Linear adds list entries from a "+ Add" action on the section heading and keeps row actions behind "…".
+function AddSenderDialog({ close }) {
   const [v, setV] = useState('')
   const [err, setErr] = useState('')
   const add = () => {
     const msg = addSender(v)
     if (msg) { setErr(msg); return }
     logAudit(me().id, `Allowed ${v.trim().toLowerCase()} to send requests by email`)
-    setV(''); setErr('')
+    close()
   }
   return (
-    <SettingsRow label="Add a sender" description="Requests from this address go to Triage.">
-      <div className="s-fieldbox ch-add">
-        <PrefixInput value={v} placeholder="name@company.vn" aria-label="Sender email" error={err || undefined} spellCheck={false}
+    <Dialog onClose={close} width={460} title="Add a sender" className="s-dlg"
+      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={add} disabled={!EMAIL.test(v.trim())}>Add sender</Button></>}>
+      <div className="dialog-body" style={{ paddingTop: 0 }}>
+        <div className="fl">Email address</div>
+        <PrefixInput autoFocus value={v} placeholder="name@company.vn" aria-label="Sender email" error={err || undefined} spellCheck={false}
           onChange={x => { setV(x); if (err) setErr('') }}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add() } }} />
-        <Button onClick={add} disabled={!EMAIL.test(v.trim())}>Add</Button>
       </div>
-    </SettingsRow>
+    </Dialog>
   )
 }
+
+const openAddSender = () => openDialog(close => <AddSenderDialog close={close} />)
 
 function Held() {
   const messages = useStore(s => s.channelMessages)
@@ -112,8 +107,7 @@ export function Email() {
     ? <><span className="s-live" />Connected<MetaGap />{ch.address}</>
     : <><span className="s-live off" />Not connected</>
   return (
-    <Page crumbs={{ ...CRUMB, current: 'Email' }}>
-      <Brand kind="email" status={status} />
+    <Page crumbs={{ ...CRUMB, current: 'Email' }} {...brand('email')} sub={status}>
       {!connected && (
         <SettingsSection className="s-section">
           <SettingsCard flush>
@@ -130,15 +124,19 @@ export function Email() {
               <IconButton icon="copy" size="sm" label="Copy address" onClick={() => copyWithToast(ch.address, 'Address copied')} /></span>
           </SettingsRow>
         </Requests>
-        <SettingsSection className="s-section" title="Allowed senders" description="Mail from anyone else waits below until you send it to Triage.">
-          <SettingsCard flush>
-            {ch.allowedSenders.map(a => (
-              <SettingsRow key={a} label={a}>
-                <Button kind="ghost" onClick={() => { removeSender(a); toast(`${a} removed`) }}>Remove</Button>
-              </SettingsRow>
-            ))}
-            <AddSender />
-          </SettingsCard>
+        <SettingsSection className="s-section" title="Allowed senders" description="Mail from anyone else waits below until you send it to Triage."
+          actions={<Button size="sm" icon="plus" onClick={openAddSender}>Add</Button>}>
+          {ch.allowedSenders.length > 0 && (
+            <SettingsCard flush>
+              {ch.allowedSenders.map(a => (
+                <SettingsRow key={a} label={a}>
+                  <RowMenu label={`Actions for ${a}`} items={[
+                    { id: 'remove', label: 'Remove sender', icon: 'trash', danger: true, onSelect: () => { removeSender(a); toast(`${a} removed`) } },
+                  ]} />
+                </SettingsRow>
+              ))}
+            </SettingsCard>
+          )}
         </SettingsSection>
         <Held />
         <Rules kind="email" />
@@ -201,8 +199,7 @@ export function Telegram() {
     : ch.status === 'connecting' ? <><span className="s-live off" />Waiting for code</>
     : <><span className="s-live off" />Not connected</>
   return (
-    <Page crumbs={{ ...CRUMB, current: 'Telegram' }}>
-      <Brand kind="telegram" status={status} />
+    <Page crumbs={{ ...CRUMB, current: 'Telegram' }} {...brand('telegram')} sub={status}>
       {ch.status === 'not_connected' && (
         <SettingsSection className="s-section">
           <SettingsCard flush>
