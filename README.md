@@ -4,7 +4,7 @@
 
 ## Storybook
 
-Use Node.js 22.12 or newer. From a fresh checkout, run
+Use Node.js 24 (the exact version CI uses is in `.node-version`). From a fresh checkout, run
 
 ```sh
 cd app
