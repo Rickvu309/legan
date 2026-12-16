@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { Collapse, Sidebar, Icon, IconButton, Frame, LeganLogo, Text, usePopover, useHotkey } from '../design-system'
+import { Collapse, Sidebar, Icon, IconButton, Frame, Kbd, LeganLogo, Menu, Text, Tooltip, usePopover, useHotkey } from '../design-system'
 import { navigate, useRoute } from '../lib/router.js'
 import { useNavigationLabel } from '../lib/presentation.js'
 import { useStore } from '../lib/store.js'
 import './home.css'
 import { actions } from './actions.js'
+import { HelpMenu } from './HelpMenu.jsx'
 import { sidebarItems } from './sidebarItems.js'
 import { inTriage, showsTriage } from '../pages/issues-list/triage.js'
 
@@ -22,34 +23,43 @@ export function WorkspaceFrame({ area, children, sidebar }) {
   const showWork = useStore(s => s.settings.features?.work?.enabled !== false)
   const pendingReviews = useStore(s => s.reviewsPending ?? 0)
   const unread = useStore(s => s.inboxUnread ?? 0)
+  const rail = RAIL.filter(item => item.id !== 'workbench' || showWork)
   useHotkey('g h', () => navigate('/workspace'))
   useHotkey('g i', () => navigate('/inbox'))
   useHotkey('g w', () => navigate('/workbench'))
   useHotkey('g r', () => navigate('/reviews'))
   useHotkey('/', () => navigate('/search'))
+  useHotkey('b', () => navigate('/workbench'), { enabled: showWork })
+  // Linear: 1 to 9 go to the rail's items in order
+  useHotkey(rail.map((_, i) => String(i + 1)), e => navigate(rail[Number(e.key) - 1].to))
   const wsMenu = usePopover()
+  const help = usePopover()
   const navigation = {
     current: area,
     workspace: { ...ws, ref: wsMenu.ref, expanded: wsMenu.open, onClick: wsMenu.toggle },
-    items: RAIL.filter(item => item.id !== 'workbench' || showWork).map(item => ({
+    items: rail.map(item => ({
       ...item, label: label(item.label), href: '#' + item.to,
       unread: (item.id === 'inbox' && unread > 0) || (item.id === 'reviews' && pendingReviews > 0),
     })),
+    // Linear keeps settings in the workspace menu; the rail's foot holds the agent and "Help and changelog".
     footer: [
-      { id: 'settings', label: label('Settings'), icon: 'railSettings', keys: 'G S', href: '#/settings/preferences' },
       { id: 'agent', label: label('Legan agent'), glyph: <LeganLogo size={18} />, href: '#/agent' },
+      { id: 'help', label: label('Help and changelog'), glyph: <Icon name="help" />, ref: help.ref, expanded: help.open, onClick: help.toggle },
     ],
   }
   return (
     <Frame navigation={navigation} sidebar={sidebar}>
       {wsMenu.open && actions.workspaceMenu?.(wsMenu)}
+      {help.open && <HelpMenu anchor={help.anchor} onClose={help.close} />}
       {children}
     </Frame>
   )
 }
 
-function NavItem({ to, icon, children, current, is, name }) {
-  return <a href={'#' + to} className="nav-item" aria-label={name} aria-current={(current ?? is(to)) ? 'page' : undefined}><Icon name={icon} />{children}</a>
+// Linear: each sidebar row says where it goes and its key, 8px to its right.
+function NavItem({ to, icon, size, children, current, is, name, tip, keys }) {
+  const link = <a href={'#' + to} className="nav-item" aria-label={name} aria-current={(current ?? is(to)) ? 'page' : undefined}><Icon name={icon} size={size} />{children}</a>
+  return tip ? <Tooltip label={tip} keys={keys} side="right">{link}</Tooltip> : link
 }
 
 function Favorites() {
@@ -62,9 +72,9 @@ function Favorites() {
     if (fav.kind === 'issue') {
       const issue = issues.find(i => i.id === fav.id)
       if (issue) entries.push(['issue/' + issue.id, 'issue', issue.title])
-    } else if (fav.kind === 'team-issues') {
+    } else if (fav.kind === 'team-issues' || fav.kind === 'team') {
       const team = teams.find(t => t.id === fav.id && !t.archived)
-      if (team) entries.push(['team/' + team.id + '/issues', team.icon, team.name + ' issues'])
+      if (team) entries.push(fav.kind === 'team' ? ['team/' + team.id, team.icon, team.name, team.color] : ['team/' + team.id + '/issues', team.icon, team.name + ' issues', team.color])
     }
   }
   for (const [records, route, icon] of [
@@ -81,11 +91,42 @@ function Favorites() {
       {label('Favorites')} <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} />
     </button>
     <Collapse open={open}>
-      {entries.map(([path, icon, label]) => (
-        <a key={path} className="nav-item" href={'#/' + path}><Icon name={icon} /><Text tone="inherit" truncate title={label}>{label}</Text></a>
+      {entries.map(([path, icon, label, color]) => (
+        <a key={path} className="nav-item" href={'#/' + path}>
+          <Icon name={icon} className={color ? 'team-ico' : ''} style={color ? { '--team': color } : undefined} />
+          <Text tone="inherit" truncate title={label}>{label}</Text>
+        </a>
       ))}
     </Collapse>
   </>
+}
+
+// Linear opens every team on first run and remembers the ones you fold.
+const TEAMS_KEY = 'legan.sidebar.teams'
+const loadTeams = () => { try { return JSON.parse(localStorage.getItem(TEAMS_KEY)) || {} } catch { return {} } }
+const saveTeams = value => { try { localStorage.setItem(TEAMS_KEY, JSON.stringify(value)) } catch {} }
+
+// A team row: the toggle with its caret after the name, then Linear's "Team menu" (…), which right-click opens too.
+function TeamRow({ team, active, expanded, onToggle }) {
+  const label = useNavigationLabel()
+  const button = usePopover()
+  const [point, setPoint] = useState(null)
+  const anchor = point || (button.open ? button.anchor : null)
+  const close = () => { setPoint(null); button.close() }
+  return (
+    <div className={'home-team-row' + (anchor ? ' is-open' : '')}
+      onContextMenu={e => { e.preventDefault(); button.close(); setPoint({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY, width: 0, height: 0 }) }}>
+      <button type="button" className="nav-item home-team" aria-expanded={expanded}
+        aria-current={!expanded && active ? 'page' : undefined} onClick={onToggle}>
+        <Icon name={team.icon} className="team-ico" style={team.color ? { '--team': team.color } : undefined} />
+        <Text tone="inherit" truncate title={team.name}>{team.name}</Text>
+        <Icon name="caretDown" className={'chev' + (expanded ? '' : ' shut')} />
+      </button>
+      <IconButton ref={button.ref} icon="more" size="sm" className="home-team-more" label={label('Team menu')} tooltip={false}
+        aria-haspopup="menu" aria-expanded={button.open} onClick={() => { setPoint(null); button.toggle() }} />
+      {anchor && <Menu anchor={anchor} onClose={close} width="max-content" className="team-menu" label={team.name} items={actions.teamItems?.(team) || []} />}
+    </div>
+  )
 }
 
 // The Home sidebar (rail destination "Home").
@@ -96,7 +137,7 @@ export function HomeSidebar() {
   const issues = useStore(s => s.issues)
   const channels = useStore(s => s.channels)
   const [open, setOpen] = useState({ workspace: true, teams: true })
-  const [teamOpen, setTeamOpen] = useState({})
+  const [teamOpen, setTeamOpen] = useState(loadTeams)
   const addTeam = usePopover()
   const more = usePopover()
   const menu = usePopover()
@@ -117,21 +158,26 @@ export function HomeSidebar() {
     const item = visible.get(key)
     if (!item) return null
     return (
-      <NavItem is={is} key={key} to={item.to} icon={item.icon}>
+      <NavItem is={is} key={key} to={item.to} icon={item.icon} tip={label(item.tip)} keys={item.keys}>
         <Text tone="inherit" truncate title={label(item.label)}>{label(item.label)}</Text>
       </NavItem>
     )
   }
   const nav = key => inFolder.has(key) ? null : link(key)
+  const toggleTeam = (id, expanded) => setTeamOpen(o => { const next = { ...o, [id]: !expanded }; saveTeams(next); return next })
   return (
-    <Sidebar id="home" label={label('Home')}>
+    <Sidebar id="home" label={label('Home')} navigation>
       <div className="side-head">
         <span className="side-title">{label('Home')}</span>
-        <IconButton ref={menu.ref} icon="more" label={label('Home options')} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
-        <IconButton icon="compose" label={label('New issue')} keys="C" kind="tinted" onClick={() => actions.newIssue?.()} />
+        <IconButton ref={menu.ref} icon="more" label={label('Sidebar options')} tooltip={false} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
+        <IconButton icon="compose" label={label('New issue')} kind="tinted" className="home-compose" onClick={() => actions.newIssue?.()}
+          tooltip={<span className="tip-lines">
+            <span><Kbd>C</Kbd>{label('to create an issue')}</span>
+            <span><Kbd>B</Kbd>{label('to start a chat in Work')}</span>
+          </span>} />
       </div>
       {menu.open && actions.homeMenu?.(menu)}
-      <NavItem is={is} to="/issues" icon="issues" current={path === '/issues' || path === '/'}>{label('Issues')}</NavItem>
+      <NavItem is={is} to="/issues" icon="issues" current={path === '/issues' || path === '/'} tip={label('Go to issues')} keys="G then M">{label('Issues')}</NavItem>
       {nav('documents')}
 
       <button className="side-section" onClick={() => setOpen(o => ({ ...o, workspace: !o.workspace }))} aria-expanded={open.workspace}>
@@ -170,25 +216,20 @@ export function HomeSidebar() {
         const issue = t.key && path.startsWith('/issue/' + t.key + '-')
         const triaging = issue && issues.find(i => i.id === path.slice(7))?.status === 'triage'
         const active = is(base) || !!issue
-        const expanded = teamOpen[t.id] ?? active
+        const expanded = teamOpen[t.id] ?? true
         const docs = path === base + '/documents' || (path === base && query.tab === 'documents')
         const named = text => t.name + ' ' + label(text)
         return <div key={t.id}>
-          {/* Linear: the team row toggles its pages, with the caret right after the name */}
-          <button type="button" className="nav-item home-team" aria-expanded={expanded}
-            aria-current={!expanded && active ? 'page' : undefined} onClick={() => setTeamOpen(o => ({ ...o, [t.id]: !expanded }))}>
-            <Icon name={t.icon} /><Text tone="inherit" truncate title={t.name}>{t.name}</Text>
-            <Icon name="caretDown" className={'chev' + (expanded ? '' : ' shut')} />
-          </button>
+          <TeamRow team={t} active={active} expanded={expanded} onToggle={() => toggleTeam(t.id, expanded)} />
           <Collapse open={expanded}>
             <div className="home-team-pages">
               <NavItem to={base} name={named('Home')} icon="home" current={path === base && !docs}>{label('Home')}</NavItem>
               {showsTriage(t, { issues, channels, teams }) && (
-                <NavItem to={base + '/triage'} name={named('Triage')} icon="railInbox" current={is(base + '/triage') || triaging}>
+                <NavItem to={base + '/triage'} name={named('Triage')} icon="triage" size={14} current={is(base + '/triage') || triaging}>
                   {label('Triage')}{inTriage(issues, t.id).length > 0 && <span className="count">{inTriage(issues, t.id).length}</span>}
                 </NavItem>
               )}
-              <NavItem to={base + '/issues'} name={named('Issues')} icon="issues" current={is(base + '/issues') || (!!issue && !triaging)}>{label('Issues')}</NavItem>
+              <NavItem to={base + '/issues'} name={named('Issues')} icon="teamIssues" size={14} current={is(base + '/issues') || (!!issue && !triaging)}>{label('Issues')}</NavItem>
               <NavItem to={base + '/projects'} name={named('Projects')} icon="projects" is={is}>{label('Projects')}</NavItem>
               <NavItem to={base + '/documents'} name={named('Documents')} icon="documents" current={docs}>{label('Documents')}</NavItem>
             </div>

@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { IconButton, Menu, Dialog, Field, Input, FormDialog, openDialog, toast, Button, Icon, Toggle, Checkbox, Text } from '../../design-system'
-import { useStore, update, uid } from '../../lib/store.js'
+import { IconButton, Menu, Dialog, Field, Input, FormDialog, openDialog, toast, Button, Icon, Toggle, Checkbox, Text, copyText } from '../../design-system'
+import { useStore, update, uid, getState, patch } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { openNewTeam } from './Teams.jsx'
+import { openNewTeam, setMembership } from './Teams.jsx'
 import { sidebarItems } from '../../shell/sidebarItems.js'
 
 export { SIDEBAR_ITEMS } from '../../shell/sidebarItems.js'
@@ -80,10 +80,10 @@ export const openAddFolder = () => openDialog(c => <AddFolder close={c} />)
 
 export function homeMenu(p) {
   return (
-    <Menu anchor={p.anchor} onClose={p.close} items={[
-      { id: 'folder', label: 'Add folder', icon: 'docRow', onSelect: openAddFolder },
+    <Menu anchor={p.anchor} onClose={p.close} width={184} items={[
+      { id: 'folder', label: 'Add folder', iconNode: <Icon name="folder" />, onSelect: openAddFolder },
       { separator: true },
-      { id: 'customize', label: 'Customize sidebar…', icon: 'orgSliders', onSelect: openCustomize },
+      { id: 'customize', label: 'Customize sidebar…', iconNode: <Icon name="customize" />, onSelect: openCustomize },
     ]} />
   )
 }
@@ -92,12 +92,12 @@ function MoreMenu({ p }) {
   const hidden = useStore(s => s.sidebar.hidden)
   const shown = sidebarItems(useStore(s => s.settings.features)).filter(i => hidden.includes(i.key))
   return (
-    <Menu anchor={p.anchor} onClose={p.close} items={[
+    <Menu anchor={p.anchor} onClose={p.close} width={184} items={[
       ...shown.map(i => ({ id: i.key, label: named(i), icon: i.icon, onSelect: () => navigate(i.to) })),
       { id: 'members', label: 'Members', icon: 'members', onSelect: () => navigate('/members') },
       { id: 'teams', label: 'Teams', icon: 'teams', onSelect: () => navigate('/teams') },
       { separator: true },
-      { id: 'customize', label: 'Customize sidebar…', icon: 'orgSliders', onSelect: openCustomize },
+      { id: 'customize', label: 'Customize sidebar…', iconNode: <Icon name="customize" />, onSelect: openCustomize },
     ]} />
   )
 }
@@ -115,3 +115,31 @@ function TeamMenu({ p }) {
 }
 
 export const teamMenu = p => <TeamMenu p={p} />
+
+// A team's favorite sits in Favorites, like Linear's Alt F.
+export function toggleTeamFavorite(team) {
+  const on = getState().favorites.some(f => f.kind === 'team' && f.id === team.id)
+  update(s => ({ favorites: on ? s.favorites.filter(f => !(f.kind === 'team' && f.id === team.id)) : [...s.favorites, { kind: 'team', id: team.id }] }))
+  toast(on ? `${team.name} removed from favorites` : `${team.name} added to favorites`)
+}
+
+// Linear's team menu ("…" on a team row, or right-click it): copy, favorite, settings, then leave.
+export function teamItems(team) {
+  const state = getState()
+  const me = state.people.find(p => p.id === state.session.me)
+  const favorite = state.favorites.some(f => f.kind === 'team' && f.id === team.id)
+  const copy = (text, what) => copyText(text).then(ok => toast(ok ? what + ' copied' : 'Couldn’t copy ' + what.toLowerCase()))
+  return [
+    { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
+      { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copy(location.href.split('#')[0] + '#/team/' + team.id, 'Link') },
+      { id: 'key', label: 'Copy team key', icon: 'copy', onSelect: () => copy(team.key, 'Team key') },
+    ] },
+    { separator: true },
+    { id: 'favorite', label: favorite ? 'Remove from favorites' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: () => toggleTeamFavorite(team) },
+    { separator: true },
+    { id: 'settings', label: 'Team settings', iconNode: <Icon name="gear" size={14} />, onSelect: () => navigate('/settings/teams') },
+    { id: 'hide', label: 'Hide from sidebar', iconNode: <Icon name="sidebar" />, onSelect: () => { patch('teams', team.id, { pinned: false }); toast(`${team.name} hidden. Add it back from the + next to Your teams.`) } },
+    { separator: true },
+    { id: 'leave', label: 'Leave team', iconNode: <Icon name="leave" size={14} />, disabled: !me, onSelect: () => setMembership(team, me, false) },
+  ]
+}

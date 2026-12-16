@@ -4,8 +4,10 @@ import './org.css'
 import { actions } from '../../shell/actions.js'
 import { useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { homeMenu, moreMenu, teamMenu } from './Sidebar.jsx'
-import { showShortcuts, NotFound } from './Misc.jsx'
+import { homeMenu, moreMenu, teamMenu, teamItems, toggleTeamFavorite } from './Sidebar.jsx'
+import { showShortcuts, showHelp, NotFound } from './Misc.jsx'
+import { getRoute } from '../../lib/router.js'
+import { getState } from '../../lib/store.js'
 import { Views, ViewPage } from './Views.jsx'
 import { Automations, AutomationPage, AutomationForm } from './Automations.jsx'
 import { Members, Person, Invitation } from './Members.jsx'
@@ -15,12 +17,35 @@ import { TeamHome } from './TeamHome.jsx'
 actions.homeMenu = homeMenu
 actions.moreMenu = moreMenu
 actions.teamMenu = teamMenu
+actions.teamItems = teamItems
+actions.toggleTeamFavorite = toggleTeamFavorite
 actions.shortcuts = showShortcuts
+actions.help = showHelp
 actions.NotFound = NotFound
 
+// The team a team chord (G then T, A, B, E) means: the one on screen, else the first in the sidebar.
+function currentTeam() {
+  const { teams } = getState()
+  const [, area, id] = getRoute().path.split('/')
+  const key = area === 'issue' && id?.split('-')[0]
+  const mine = teams.filter(t => t.joined && !t.archived)
+  return mine.find(t => (area === 'team' && t.id === id) || (key && t.key === key)) || mine.find(t => t.pinned) || mine[0]
+}
+const toTeam = path => { const team = currentTeam(); navigate(team ? '/team/' + team.id + path : '/teams') }
+
+// Linear's global keys: ? opens Help in the command menu, Ctrl / the shortcuts panel, G then a letter goes somewhere.
 export function Host() {
-  useHotkey('?', showShortcuts)
+  useHotkey('?', showHelp)
+  useHotkey('mod+/', showShortcuts, { allowInInput: true })
   useHotkey('g m', () => navigate('/issues'))
+  useHotkey('g n', () => navigate('/initiatives'))
+  useHotkey('g p', () => navigate('/projects'))
+  useHotkey('g u', () => navigate('/views'))
+  useHotkey('g l', () => navigate('/automations'))
+  useHotkey('g t', () => toTeam('/triage'))
+  useHotkey('g a', () => toTeam('/issues?tab=active'))
+  useHotkey('g b', () => toTeam('/issues?tab=backlog'))
+  useHotkey('g e', () => toTeam('/issues?tab=all'))
   return null
 }
 

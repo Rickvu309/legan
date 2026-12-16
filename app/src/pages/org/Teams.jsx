@@ -151,7 +151,7 @@ function NewTeam({ close }) {
     let id = slug(name), n = 2
     while (teams.some(t => t.id === id)) id = slug(name) + '-' + n++
     const members = [...new Set([me.id, leadId])]
-    insert('teams', { id, name: name.trim(), key, icon: 'teamClient', description: desc.trim(), lead: leadId, members, joined: true, pinned: true, access, created: 'Today' })
+    insert('teams', { id, name: name.trim(), key, icon: 'teamClient', color: TEAM_COLORS[teams.length % TEAM_COLORS.length], description: desc.trim(), lead: leadId, members, joined: true, pinned: true, access, created: 'Today' })
     update(s => ({
       people: s.people.map(p => members.includes(p.id) ? { ...p, teams: [...new Set([...p.teams, id])] } : p),
       teamActivity: { ...s.teamActivity, [id]: [] },
@@ -192,4 +192,7 @@ function NewTeam({ close }) {
     </FormDialog>
   )
 }
+// A new team gets the next color, as Linear picks one for each team's icon.
+const TEAM_COLORS = ['#26B5CE', '#F2994A', '#4CB782', '#8B7FE0', '#EB5757', '#E88BD6']
+
 export const openNewTeam = () => openDialog(c => <NewTeam close={c} />)
