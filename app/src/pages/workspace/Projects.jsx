@@ -1,11 +1,13 @@
 import { useDisplayPeople } from '../../lib/presentation.js'
-import { useMemo, useState } from 'react'
-import { PRIORITIES, Input, Textarea, Avatar, Button, Crumbs, DataTable, EmptyChord, EmptyState, HealthBadge, Icon, ProgressRing, Sparkline, Collection, openDialog, toast } from '../../design-system'
+import { useMemo, useRef, useState } from 'react'
+import { PRIORITIES, Input, Textarea, Avatar, AvatarStack, Board, BoardCard, BoardColumn, Button, Crumbs, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, HealthBadge, Icon, IconButton, Menu, Popover, Select, Sparkline, Collection, openDialog, toast, useHotkey } from '../../design-system'
 import { navigate } from '../../lib/router.js'
-import { getState, insert, patch, uid, useStore } from '../../lib/store.js'
+import { getState, insert, patch, uid, update, useStore } from '../../lib/store.js'
+import { actions } from '../../shell/actions.js'
 import { availableTeam } from '../org/teamState.js'
 import { documentRole } from './documents/documentState.js'
-import { useProjects, HEALTH, InfoButton, MenuButton, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_RANK, PROJECT_STATUS, PickButton, DateButton, WsDialog, dv, healthId, healthRank, pctOf, personItems, progressSeries, slug, sortBy } from './common.jsx'
+import { useProjects, HEALTH, InfoButton, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_RANK, PROJECT_STATUS, PickButton, DateButton, ProjectStatusIcon, StoryDatePopover, WsDialog, dv, healthId, healthRank, pctOf, personItems, progressSeries, scopeSeries, slug, sortBy } from './common.jsx'
+import { deleteProject, projectRowMenu, setProject, teamIcon, toggleFavorite } from './projectActions.jsx'
 
 
 function NewProject({ close, teamId, initiative }) {
@@ -104,85 +106,260 @@ function NewProject({ close, teamId, initiative }) {
 export const openNewProject = ({ team, initiative } = {}) =>
   openDialog(close => <NewProject close={close} teamId={team} initiative={initiative} />)
 
+const PROPS = [
+  { id: 'summary', label: 'Summary' }, { id: 'priority', label: 'Priority' }, { id: 'status', label: 'Status' }, { id: 'health', label: 'Health' },
+  { id: 'teams', label: 'Teams' }, { id: 'initiatives', label: 'Initiatives' }, { id: 'lead', label: 'Lead' }, { id: 'members', label: 'Members' },
+  { id: 'start', label: 'Start date' }, { id: 'target', label: 'Target date' }, { id: 'issues', label: 'Issues' }, { id: 'labels', label: 'Labels' },
+]
+const GROUPINGS = [['none', 'No grouping'], ['status', 'Status'], ['priority', 'Priority'], ['health', 'Health'], ['lead', 'Lead'], ['team', 'Team'], ['initiative', 'Initiative']]
+const ORDERINGS = [['manual', 'Manual'], ['name', 'Name'], ['status', 'Status'], ['priority', 'Priority'], ['health', 'Health'], ['lead', 'Lead'], ['start', 'Start date'], ['target', 'Target date'], ['issues', 'Issues']]
+export const PROJECT_VIEW = { layout: 'list', grouping: 'none', ordering: 'manual', dir: 'asc', closed: 'all', props: { priority: true, status: true, health: true, lead: true, target: true, issues: true } }
+const STATUS_RANK = Object.fromEntries(PROJECT_STATUS.map((s, i) => [s.id, i]))
+const CLOSED = ['completed', 'canceled']
+const noAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })
+
+// Two lines like Linear's Status cell: scope in gray, completed in the done tone. Nothing until the project has issues.
+function StatusCell({ p }) {
+  const c = p.counts || { done: 0, active: 0, todo: 0 }
+  const total = c.done + c.active + c.todo
+  const pct = pctOf(c)
+  return (
+    <span className="ws-lstatus">
+      <ProjectStatusIcon status={p.status} progress={pct} />
+      <span className="ws-lpct">{pct}%</span>
+      {total > 0 && p.status !== 'backlog' && <Sparkline className="ws-lspark" data={progressSeries(c)} target={scopeSeries(c)} width={32} height={14} tone="accent" showDot={false} label={`${pct}% complete`} />}
+    </span>
+  )
+}
+
+function ProjectBoard({ groups, onOpen, onContext }) {
+  return (
+    <Board className="ws-pboard">
+      {groups.map(g => (
+        <BoardColumn key={g.id} title={g.label} count={g.rows.length} glyph={g.glyph} width={320}>
+          {g.rows.map(p => (
+            <div key={p.id} onContextMenu={e => onContext(e, p)}>
+              <BoardCard title={p.name} glyph={<Icon name="project" className="ws-pjicon" />} onClick={() => onOpen(p)}
+                chips={<><HealthBadge health={healthId(p.health)} />{p.target && <span className="ws-bcard-date"><Icon name="calendar" />{p.target}</span>}</>}
+                footer={<span className="ws-bcard-foot"><ProjectStatusIcon status={p.status} progress={pctOf(p.counts)} />{pctOf(p.counts)}%{p.lead && <Avatar id={p.lead} size={16} />}</span>} />
+            </div>
+          ))}
+        </BoardColumn>
+      ))}
+    </Board>
+  )
+}
+
 export function Projects({ team }) {
   const health = useStore(s => s.settings.features?.['project-statuses']?.health !== false)
   const all = useProjects()
   const projects = useMemo(() => team ? all.filter(p => p.team === team.id) : all, [all, team])
-  const title = team ? <Crumbs items={[{ label: team.name, to: '/team/' + team.id }, { label: 'Projects' }]} /> : 'Projects'
+  const favorite = useStore(s => !!team && s.favorites.some(f => f.kind === 'team-projects' && f.id === team.id))
   const newProject = () => openNewProject({ team: team?.id })
   const people = useDisplayPeople()
-  const [sort, setSort] = useState({ key: 'manual', dir: 'asc' })
-  const [fHealth, setFHealth] = useState([])
-  const [fLead, setFLead] = useState([])
-  const [fStatus, setFStatus] = useState([])
+  const teams = useStore(s => s.teams)
+  const labels = useStore(s => s.labels)
+  const initiatives = useStore(s => s.initiatives)
+  const saved = useStore(s => s.projectsView)
+  const view = { ...PROJECT_VIEW, ...saved, props: { ...PROJECT_VIEW.props, ...saved?.props } }
+  const setView = changes => update(s => ({ projectsView: { ...PROJECT_VIEW, ...s.projectsView, ...(typeof changes === 'function' ? changes({ ...PROJECT_VIEW, ...s.projectsView }) : changes) } }))
+  const [filters, setFilters] = useState([])
+  const [pop, setPop] = useState(null)
+  const [dateFor, setDateFor] = useState(null)
+  const [focusId, setFocusId] = useState(null)
+  const filterBtn = useRef(null), displayBtn = useRef(null), lastClick = useRef({ x: 0, y: 0 }), hoverId = useRef(null)
+  const ctx = { people, teams, labels, initiatives }
 
+  const fields = useMemo(() => [
+    { id: 'status', label: 'Status', icon: 'wsHexagon', options: PROJECT_STATUS.map(st => ({ value: st.id, label: st.label, iconNode: <ProjectStatusIcon status={st.id} /> })) },
+    { id: 'priority', label: 'Priority', icon: 'priorityHigh', options: PRIORITIES.map(pr => ({ value: pr.id, label: pr.label, icon: pr.icon })) },
+    { id: 'labels', label: 'Labels', icon: 'tag', options: labels.map(l => ({ value: l.id, label: l.name, iconNode: <i className="ws-ldot" style={{ background: l.color }} /> })) },
+    ...(team ? [] : [{ id: 'team', label: 'Teams', icon: 'teams', options: teams.filter(availableTeam).map(t => ({ value: t.id, label: t.name, icon: teamIcon(t) })) }]),
+    { id: 'lead', label: 'Lead', icon: 'wsLead', options: [...people.map(x => ({ value: x.id, label: x.name, iconNode: <Avatar person={x} size={16} /> })), { value: 'none', label: 'No lead', icon: 'person' }] },
+    { id: 'members', label: 'Members', icon: 'members', options: people.map(x => ({ value: x.id, label: x.name, iconNode: <Avatar person={x} size={16} /> })) },
+    ...(health ? [{ id: 'health', label: 'Health', icon: 'insights', options: HEALTH.map(h => ({ value: h.id, label: h.id, iconNode: <HealthBadge health={h.health} showLabel={false} /> })) }] : []),
+    { id: 'initiative', label: 'Initiative', icon: 'initiatives', options: [...initiatives.map(i => ({ value: i.id, label: i.name, icon: 'initiative14' })), { value: 'none', label: 'No initiative', icon: 'initiatives' }] },
+  ].map(f => ({ ...f, search: f.options.length > 6, options: f.options.map(o => ({ ...o, checked: !!filters.find(x => x.field === f.id)?.values.includes(o.value) })) })), [labels, teams, people, initiatives, health, team, filters])
+
+  const valueOf = (p, field) => ({ status: [p.status], priority: [p.priority || 'none'], labels: p.labels || [], team: [p.team], lead: [p.lead || 'none'], members: p.members || [], health: [p.health], initiative: [p.initiative || 'none'] })[field] || []
   const list = useMemo(() => {
     let r = projects
-    if (fStatus.length) r = r.filter(p => fStatus.includes(p.status))
-    if (fHealth.length) r = r.filter(p => fHealth.includes(p.health))
-    if (fLead.length) r = r.filter(p => fLead.includes(p.lead))
-    return sortBy(r, sort, {
-      name: p => p.name.toLowerCase(), health: p => healthRank(p.health), priority: p => PRIORITY_RANK[p.priority] ?? 9, lead: p => people.find(x => x.id === p.lead)?.name || '',
-      target: p => dv(p.target) || 9999, issues: p => p.issues ?? 0, progress: p => pctOf(p.counts),
+    if (view.closed === 'none') r = r.filter(p => !CLOSED.includes(p.status))
+    for (const f of filters) r = r.filter(p => valueOf(p, f.field).some(v => f.values.includes(v)) !== !!f.not)
+    if (view.ordering === 'manual') return r
+    return sortBy(r, { key: view.ordering, dir: view.dir }, {
+      name: p => p.name.toLowerCase(), status: p => STATUS_RANK[p.status] ?? 9, health: p => healthRank(p.health), priority: p => PRIORITY_RANK[p.priority] ?? 9,
+      lead: p => people.find(x => x.id === p.lead)?.name || '~', start: p => dv(p.start) || 9999, target: p => dv(p.target) || 9999, issues: p => p.issues ?? 0,
     })
-  }, [projects, fStatus, fHealth, fLead, sort, people])
+  }, [projects, filters, view.ordering, view.dir, view.closed, people]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const toggleIn = (arr, set, v) => set(arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v])
-  const filtering = fHealth.length + fLead.length + fStatus.length > 0
-  const clearFilters = () => { setFHealth([]); setFLead([]); setFStatus([]) }
-  const filterItems = [
-    { header: 'Status' },
-    ...PROJECT_STATUS.map(s => ({ id: 's' + s.id, label: s.label, icon: s.icon, checked: fStatus.includes(s.id), keepOpen: true, onSelect: () => toggleIn(fStatus, setFStatus, s.id) })),
-    ...(health ? [{ header: 'Health' },
-      ...HEALTH.map(h => ({ id: h.id, label: h.id, iconNode: <HealthBadge health={h.health} showLabel={false} />, checked: fHealth.includes(h.id), keepOpen: true, onSelect: () => toggleIn(fHealth, setFHealth, h.id) }))] : []),
-    { header: 'Lead' },
-    ...people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: fLead.includes(p.id), keepOpen: true, onSelect: () => toggleIn(fLead, setFLead, p.id) })),
-    ...(filtering ? [{ separator: true }, { id: 'clear', label: 'Clear filters', onSelect: clearFilters }] : []),
-  ]
-  const orderItems = [['manual', 'Manual'], ['name', 'Name'], ['health', 'Health'], ['priority', 'Priority'], ['lead', 'Lead'], ['target', 'Target date'], ['issues', 'Issues'], ['progress', 'Progress']].filter(([id]) => health || id !== 'health').map(([id, label]) => ({
-    id, label, checked: sort.key === id, keepOpen: true, onSelect: () => setSort(s => ({ key: id, dir: s.key === id && id !== 'manual' ? (s.dir === 'asc' ? 'desc' : 'asc') : 'asc' })),
-  }))
+  const groupDefs = {
+    status: () => PROJECT_STATUS.map(st => ({ id: st.id, label: st.label, glyph: <ProjectStatusIcon status={st.id} />, test: p => p.status === st.id })),
+    priority: () => PRIORITIES.map(pr => ({ id: pr.id, label: pr.label, glyph: <Icon name={pr.icon} />, test: p => (p.priority || 'none') === pr.id })),
+    health: () => HEALTH.map(h => ({ id: h.id, label: h.id, glyph: <HealthBadge health={h.health} showLabel={false} />, test: p => p.health === h.id })),
+    lead: () => [...people.map(x => ({ id: x.id, label: x.name, glyph: <Avatar person={x} size={16} />, test: p => p.lead === x.id })), { id: 'none', label: 'No lead', glyph: <Icon name="person" />, test: p => !p.lead }],
+    team: () => teams.map(t => ({ id: t.id, label: t.name, glyph: <Icon name={teamIcon(t) || 'teamClient'} />, test: p => p.team === t.id })),
+    initiative: () => [...initiatives.map(i => ({ id: i.id, label: i.name, glyph: <Icon name="initiative14" />, test: p => p.initiative === i.id })), { id: 'none', label: 'No initiative', glyph: <Icon name="initiatives" />, test: p => !p.initiative }],
+  }
+  const grouping = view.layout === 'board' && view.grouping === 'none' ? 'status' : view.grouping
+  const groups = groupDefs[grouping]
+    ? groupDefs[grouping]().map(g => ({ ...g, rows: list.filter(g.test), open: !view.collapsed?.[g.id], onToggle: () => setView(v => ({ collapsed: { ...v.collapsed, [g.id]: !v.collapsed?.[g.id] } })), keepEmpty: view.layout === 'board' }))
+      .filter(g => g.rows.length || view.layout === 'board')
+    : null
+  const flat = groups ? groups.filter(g => g.open !== false).flatMap(g => g.rows) : list
 
+  // ----- row menu, keyboard -----
+  const open = p => navigate('/project/' + p.id)
+  const rowMenu = p => projectRowMenu(p, ctx, {
+    onDate: kind => setDateFor({ kind, id: p.id, anchor: noAnchor(lastClick.current.x, lastClick.current.y) }),
+    onDelete: () => deleteProject(p.id),
+  })
+  const [boardMenu, setBoardMenu] = useState(null)
+  const onBoardContext = (e, p) => { e.preventDefault(); lastClick.current = { x: e.clientX, y: e.clientY }; setBoardMenu({ anchor: noAnchor(e.clientX, e.clientY), id: p.id }) }
+  const move = dir => {
+    if (!flat.length) return
+    const at = flat.findIndex(p => p.id === (focusId ?? hoverId.current))
+    const next = flat[Math.min(flat.length - 1, Math.max(0, at < 0 ? (dir > 0 ? 0 : flat.length - 1) : at + dir))]
+    setFocusId(next.id)
+    document.querySelector(`[data-project="${next.id}"]`)?.closest('tr')?.scrollIntoView({ block: 'nearest' })
+  }
+  const live = view.layout === 'list' && !!flat.length
+  useHotkey('j|arrowdown', () => move(1), { enabled: live })
+  useHotkey('k|arrowup', () => move(-1), { enabled: live })
+  useHotkey('enter|o', () => focusId && navigate('/project/' + focusId), { enabled: live && !!focusId })
+  useHotkey('escape', () => setFocusId(null), { enabled: !!focusId })
+  useHotkey('f', () => setPop('filter'))
+  useHotkey('alt+f', () => { const p = all.find(x => x.id === (focusId ?? hoverId.current)); if (p) toggleFavorite(p) })
+
+  // ----- filters -----
+  const toggleFilter = (field, value) => setFilters(cur => {
+    const f = cur.find(x => x.field === field)
+    if (!f) return [...cur, { field, values: [value] }]
+    const values = f.values.includes(value) ? f.values.filter(v => v !== value) : [...f.values, value]
+    return values.length ? cur.map(x => x === f ? { ...f, values } : x) : cur.filter(x => x !== f)
+  })
+  const chooseFilter = (_, field, option) => toggleFilter(field.id, option.value)
+  const clearFilters = () => setFilters([])
+  const barFilters = filters.map(f => {
+    const def = fields.find(x => x.id === f.field)
+    const names = f.values.map(v => def?.options.find(o => o.value === v)?.label ?? v)
+    return { id: f.field, field: def?.label ?? f.field, fieldIcon: def?.icon, operator: f.not ? 'is not' : 'is', value: names.length > 2 ? `${names.length} values` : names.join(', ') }
+  })
+  const filterStrip = filters.length > 0 && (
+    <div className="ws-fstrip">
+      <FilterBar filters={barFilters} availableFilters={fields} onClear={clearFilters} onAdd={chooseFilter}
+        onRemove={field => setFilters(cur => cur.filter(f => f.field !== field))}
+        onToggleOperator={(field, op) => setFilters(cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f))} />
+    </div>
+  )
+
+  const shown = PROPS.filter(x => view.props[x.id] && (health || x.id !== 'health'))
+  const display = (
+    <Popover anchor={displayBtn.current} onClose={() => setPop(null)} align="end" width={330} className="ws-pdisp">
+      <DisplayPopover inline={false}
+        view={view.layout} onViewChange={v => setView({ layout: v })}
+        grouping={view.grouping} groupingOptions={GROUPINGS.map(([value, label]) => ({ value, label }))} onGroupingChange={g => setView({ grouping: g })}
+        ordering={view.ordering} orderingOptions={ORDERINGS.map(([value, label]) => ({ value, label }))} onOrderingChange={o => setView({ ordering: o, dir: 'asc' })}
+        properties={view.layout === 'list' ? PROPS.filter(x => health || x.id !== 'health').map(x => ({ ...x, visible: !!view.props[x.id] })) : []}
+        onToggleProperty={(id, v) => setView(cur => ({ props: { ...PROJECT_VIEW.props, ...cur.props, [id]: v } }))}
+        onReset={() => update({ projectsView: undefined })} />
+      <div className="dpop-section ws-pdisp-closed">
+        <div className="dpop-row">
+          <span className="dpop-row-label">Show closed projects</span>
+          <Select size="sm" value={view.closed} options={[{ value: 'all', label: 'All' }, { value: 'none', label: 'None' }]} onChange={v => setView({ closed: v })} ariaLabel="Show closed projects" width={180} />
+        </div>
+      </div>
+    </Popover>
+  )
+
+  const toggleTeamFavorite = () => {
+    update(s => ({ favorites: favorite ? s.favorites.filter(f => !(f.kind === 'team-projects' && f.id === team.id)) : [...s.favorites, { kind: 'team-projects', id: team.id, label: team.name + ' projects' }] }))
+    toast(favorite ? 'Removed from favorites' : 'Added to favorites')
+  }
+  const title = team ? (
+    <Crumbs items={[{ label: <span className="ws-crumb"><Icon name={teamIcon(team) || 'teamClient'} />{team.name}</span>, to: '/team/' + team.id }, { label: 'Projects' }]}
+      after={<span className="ws-crumb-acts"><IconButton icon="star" label={favorite ? 'Remove from favorites' : 'Favorite'} pressed={favorite} onClick={toggleTeamFavorite} /></span>} />
+  ) : 'Projects'
   const create = { label: 'New project', onClick: newProject }
   const tools = (
     <>
-      <MenuButton icon="filter" label="Filter" items={filterItems} active={filtering} />
-      <MenuButton icon="display" label="Display" items={[{ header: 'Ordering' }, ...orderItems]} />
+      <IconButton ref={filterBtn} icon="filter" label="Filter" keys="F" kind="secondary" pressed={pop === 'filter' || filters.length > 0} onClick={() => setPop(x => x === 'filter' ? null : 'filter')} />
+      <IconButton ref={displayBtn} icon="display" label="Display options" kind="secondary" pressed={pop === 'display'} onClick={() => setPop(x => x === 'display' ? null : 'display')} />
       <InfoButton icon="details" label="Details" title="Details" rows={[['Projects', projects.length], ...(health ? HEALTH.map(h => [h.id, projects.filter(p => p.health === h.id).length]) : [])]} note="Open a project to see its updates, milestones and linked issues." />
+    </>
+  )
+  const overlays = (
+    <>
+      {pop === 'filter' && <FilterMenu anchor={filterBtn.current} onClose={() => setPop(null)} align="end" width={220}
+        placeholder="Add filter…" searchShortcut="F" availableFilters={fields} onAdd={chooseFilter}
+        actions={[{ id: 'ask', label: 'Ask Legan to filter', icon: 'sparkle', onSelect: () => actions.askLegan?.('Filter these projects', { kind: 'filter' }) }]} />}
+      {pop === 'display' && display}
+      {dateFor && (() => {
+        const p = all.find(x => x.id === dateFor.id)
+        if (!p) return null
+        const label = dateFor.kind === 'start' ? 'Start date' : 'Target date'
+        return <StoryDatePopover anchor={dateFor.anchor} label={label} onClose={() => setDateFor(null)} value={p[dateFor.kind]}
+          onChange={v => setProject(p.id, { [dateFor.kind]: v }, v ? `${myName(people)} set the ${label.toLowerCase()} to ${v}` : `${myName(people)} cleared the ${label.toLowerCase()}`)} />
+      })()}
+      {boardMenu && (() => { const p = all.find(x => x.id === boardMenu.id); return p && <Menu anchor={boardMenu.anchor} onClose={() => setBoardMenu(null)} items={rowMenu(p)} width={232} /> })()}
     </>
   )
 
   if (!projects.length) {
     return (
-      <Collection title={title} label="Projects" create={create} tabs={[{ id: 'all', label: 'All projects' }]} value="all">
+      <Collection title={title} label="Projects" create={create} tabs={[{ id: 'all', label: 'All projects' }]} value="all" tools={tools}>
         <EmptyState illustration="projects" variant="feature" title={team ? 'No projects in ' + team.name + ' yet' : 'No projects yet'}
           text="Group the issues and documents for one outcome, like a launch, and follow its progress to a target date.">
           <Button kind="primary" onClick={newProject}>Create new project<EmptyChord keys={['N', 'P']} /></Button>
         </EmptyState>
+        {overlays}
       </Collection>
     )
   }
 
+  const column = {
+    summary: null,
+    health: { key: 'health', label: 'Health', width: 136, render: p => <HealthBadge health={healthId(p.health)} interactive title={p.health ? `${p.health}. Write an update.` : 'No updates. Write an update.'} onClick={e => { e.stopPropagation(); navigate('/project/' + p.id + '?tab=activity&compose=1') }} /> },
+    priority: { key: 'priority', label: 'Priority', width: 68, render: p => <span className="ws-lpri" role="img" aria-label={PRIORITY_LABEL[p.priority] || 'No priority'} title={PRIORITY_LABEL[p.priority] || 'No priority'}><Icon name={PRIORITY_ICON[p.priority] || 'priorityNone'} /></span> },
+    teams: { key: 'teams', label: 'Teams', width: 120, render: p => { const t = teams.find(x => x.id === p.team); return t ? <span className="ws-lmeta"><Icon name={teamIcon(t) || 'teamClient'} />{t.name}</span> : null } },
+    initiatives: { key: 'initiatives', label: 'Initiatives', width: 132, render: p => { const i = initiatives.find(x => x.id === p.initiative); return i ? <span className="ws-lmeta"><Icon name="initiative14" />{i.name}</span> : null } },
+    lead: { key: 'lead', label: 'Lead', width: 60, render: p => (p.lead ? <Avatar id={p.lead} size={18} /> : null) },
+    members: { key: 'members', label: 'Members', width: 88, render: p => (p.members?.length ? <AvatarStack ids={p.members.slice(0, 3)} size={18} /> : null) },
+    start: { key: 'start', label: 'Start date', width: 93, render: p => <span className="ws-ldate">{p.start || ''}</span> },
+    target: { key: 'target', label: 'Target date', width: 93, render: p => <span className="ws-ldate">{p.target || ''}</span> },
+    issues: { key: 'issues', label: 'Issues', width: 63, render: p => <span className="ws-lcount">{p.issues ?? 0}</span> },
+    labels: { key: 'labels', label: 'Labels', width: 140, render: p => <span className="ws-llabels">{(p.labels || []).map(id => labels.find(l => l.id === id)).filter(Boolean).slice(0, 2).map(l => <span key={l.id} className="ws-plabel"><i className="ws-ldot" style={{ background: l.color }} />{l.name}</span>)}</span> },
+    status: { key: 'status', label: 'Status', width: 133, render: p => <StatusCell p={p} /> },
+  }
   const columns = [
-    { key: 'name', label: 'Name', sortable: true, render: p => <span className="ws-lname"><Icon name="project" className="ws-pjicon" /><b>{p.name}</b></span> },
-    { key: 'health', label: 'Health', width: 136, sortable: true, render: p => <HealthBadge health={healthId(p.health)} /> },
-    { key: 'priority', label: 'Priority', width: 88, sortable: true, render: p => <span className="ws-lpri" role="img" aria-label={PRIORITY_LABEL[p.priority] || 'No priority'} title={PRIORITY_LABEL[p.priority] || 'No priority'}><Icon name={PRIORITY_ICON[p.priority] || 'priorityNone'} /></span> },
-    { key: 'lead', label: 'Lead', width: 72, sortable: true, render: p => (p.lead ? <Avatar id={p.lead} size={18} /> : null) },
-    { key: 'target', label: 'Target date', width: 116, sortable: true, render: p => <span className="ws-lmuted">{p.target || ''}</span> },
-    { key: 'issues', label: 'Issues', width: 80, align: 'right', sortable: true, render: p => p.issues ?? 0 },
-    { key: 'progress', label: 'Progress', width: 128, sortable: true, render: p => (
-      <span className="ws-lstatus"><ProgressRing value={pctOf(p.counts)} tone={p.status === 'completed' ? 'accent' : 'pending'} /><Sparkline data={progressSeries(p.counts)} width={34} showDot={false} label={`${pctOf(p.counts)}% complete`} /></span>
+    { key: 'name', label: 'Name', render: p => (
+      <span className="ws-lname" data-project={p.id} data-focused={focusId === p.id || undefined}>
+        <Icon name="project" size={16} className="ws-pjicon" /><b>{p.name}</b>
+        {view.props.summary && p.summary && <span className="ws-lsummary">{p.summary}</span>}
+      </span>
     ) },
+    ...['health', 'priority', 'teams', 'initiatives', 'lead', 'members', 'start', 'target', 'issues', 'labels', 'status'].filter(k => shown.some(x => x.id === k)).map(k => column[k]),
   ]
 
+  const body = !list.length ? (
+    <EmptyState icon="filter" title="No projects match" text="Try other filters, or clear them to see every project."><Button onClick={() => { clearFilters(); setView({ closed: 'all' }) }}>Clear filters</Button></EmptyState>
+  ) : view.layout === 'board' ? (
+    <ProjectBoard groups={groups} onOpen={open} onContext={onBoardContext} />
+  ) : (
+    <div className="ws-ptable-wrap" onContextMenuCapture={e => { lastClick.current = { x: e.clientX, y: e.clientY } }}
+      onMouseOver={e => { hoverId.current = e.target.closest?.('tr')?.querySelector('[data-project]')?.dataset.project ?? hoverId.current }}
+      onMouseLeave={() => { hoverId.current = null }}>
+      <DataTable label="Projects" className="ws-dtable ws-ptable" columns={columns} rows={groups ? undefined : list} groups={groups || undefined}
+        selectedIds={focusId ? [focusId] : undefined} onRowClick={open} rowActions={rowMenu} />
+    </div>
+  )
+
   return (
-    <Collection title={title} label="Projects" create={create} tabs={[{ id: 'all', label: 'All projects' }]} value="all" tools={tools}>
-      {list.length ? (
-        <DataTable label="Projects" stackOnNarrow minWidth={health ? 864 : 728} className="ws-dtable" columns={health ? columns : columns.filter(c => c.key !== 'health')} rows={list} sort={sort.key === 'manual' ? null : sort} onSort={setSort}
-          onRowClick={p => navigate('/project/' + p.id)} />
-      ) : (
-        <EmptyState title="No projects match" text="Try other filters, or clear them to see every project."><Button onClick={clearFilters}>Clear filters</Button></EmptyState>
-      )}
+    <Collection title={title} label="Projects" create={create} tabs={[{ id: 'all', label: 'All projects' }]} value="all" tools={tools} filters={filterStrip} contained={view.layout === 'board'}>
+      {body}
+      {overlays}
     </Collection>
   )
 }
+
+const myName = people => people.find(x => x.id === getState().session.me)?.first || 'Someone'
