@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Legan</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#F7F7F4">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="{{font}}" as="font" type="font/woff2" crossorigin>
+<style>{{css}}</style>
+<script type="module" src="/app.js"></script>
+</head>
+<body class="page-auth">
+<main id="main" class="auth" aria-busy="true">
+  <a class="auth__mark" href="/" aria-label="Legan home">{{mark}}</a>
+
+  <section class="auth__step" data-step="loading" aria-labelledby="loading-title">
+    <h1 class="auth__title" id="loading-title">Opening Legan…</h1>
+  </section>
+
+  <section class="auth__step" data-step="signed-in" aria-labelledby="signed-in-title" hidden>
+    <h1 class="auth__title" id="signed-in-title" tabindex="-1">You are signed in</h1>
+    <p class="auth__lead">Signed in as <b class="auth__address" id="account-email"></b></p>
+    <p class="auth__note">The Legan app is not on this site yet. It will open here when it ships.</p>
+    <div class="auth__form">
+      <button class="auth__button" id="sign-out" type="button" data-busy-label="Signing out…">Sign out</button>
+      <p class="auth__error" id="sign-out-error" role="alert"></p>
+    </div>
+  </section>
+
+  <section class="auth__step" data-step="offline" aria-labelledby="offline-title" hidden>
+    <h1 class="auth__title" id="offline-title" tabindex="-1">Legan can't be reached</h1>
+    <p class="auth__lead" id="offline-message">Check your connection, then try again.</p>
+    <div class="auth__form">
+      <button class="auth__button auth__button--primary" id="retry" type="button">Try again</button>
+    </div>
+  </section>
+</main>
+</body>
+</html>
