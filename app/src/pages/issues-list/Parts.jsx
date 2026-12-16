@@ -44,7 +44,7 @@ export function HiddenByDisplay({ count, onShow, boxed, className = '' }) {
 
 /* ---------- row menu (2.25) ---------- */
 
-export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, onCopyIssue, onDelete, align }) {
+export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, onCopyIssue, onDelete, align, side }) {
   const one = ids.length === 1
   const link = id => pageLink('/issue/' + id)
   // Linear: each property opens its picker as a flyout, 230 wide, with the picker's own field and number keys
@@ -71,7 +71,7 @@ export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, 
     { separator: true },
     { id: 'delete', label: 'Delete', icon: 'trash', shortcut: '⌘\u00a0⌫', onSelect: () => onDelete?.(ids) },
   ]
-  return <Menu anchor={anchor} onClose={onClose} items={items} width={188} align={align} className="il-rowmenu" />
+  return <Menu anchor={anchor} onClose={onClose} items={items} width={188} align={align} side={side} className="il-rowmenu" />
 }
 
 /* ---------- row ---------- */

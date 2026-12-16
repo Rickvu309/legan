@@ -184,6 +184,8 @@
 
   --shadow-control: 0 3px 6px -2px rgba(0, 0, 0, .02), 0 1px 1px rgba(0, 0, 0, .04);
   --shadow-menu: 0 0 0 1px var(--rule), 0 6px 18px rgba(0, 0, 0, .02), 0 3px 9px rgba(0, 0, 0, .04), 0 1px 1px rgba(0, 0, 0, .04);
+  /* Linear's selection pill: the menu shadow without its ring */
+  --shadow-bar: 0 6px 18px rgba(0, 0, 0, .02), 0 3px 9px rgba(0, 0, 0, .04), 0 1px 1px rgba(0, 0, 0, .04);
   --shadow-command: 0 0 0 1px var(--rule), 0 9px 48px rgba(0, 0, 0, .08), 0 6px 24px rgba(0, 0, 0, .10), 0 1px 1px rgba(0, 0, 0, .04);
   --shadow-dialog: 0 0 0 .5px rgba(0, 0, 0, .1), 0 16px 48px -8px rgba(0, 0, 0, .18), 0 4px 12px rgba(0, 0, 0, .06);
 }
@@ -262,6 +264,7 @@
 
   --shadow-control: 0 1px 2px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .03);
   --shadow-menu: 0 0 0 .5px rgba(255, 255, 255, .1), 0 8px 28px -4px rgba(0, 0, 0, .55), 0 2px 6px rgba(0, 0, 0, .35);
+  --shadow-bar: var(--shadow-menu);
   --shadow-command: var(--shadow-dialog);
   --shadow-dialog: 0 0 0 .5px rgba(255, 255, 255, .1), 0 24px 64px -12px rgba(0, 0, 0, .7), 0 6px 16px rgba(0, 0, 0, .4);
 }

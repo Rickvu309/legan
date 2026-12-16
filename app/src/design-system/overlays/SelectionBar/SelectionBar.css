@@ -1,14 +1,15 @@
-/* Linear's bulk-action bar: floats bottom-center while rows are Selected. */
-.selbar { position: fixed; left: 50%; bottom: 24px; z-index: var(--z-selection); transform: translateX(-50%); display: flex; align-items: center; gap: var(--space-0-5); height: 40px; padding: 0 var(--space-1-5); border-radius: var(--r-menu); background: var(--raised); box-shadow: var(--shadow-menu); animation: selbar-rise .2s var(--ease-out); max-width: calc(100vw - 32px); }
-.selbar.is-inline { max-width: 100%; height: auto; min-height: 40px; flex-wrap: wrap; padding-block: var(--space-1-5); position: relative; left: auto; bottom: auto; transform: none; display: inline-flex; animation: rise .2s var(--ease-out); }
+/* Linear's selection pill: 44 tall, floating bottom-center while rows are Selected. */
+.selbar { position: fixed; left: 50%; bottom: var(--space-6); z-index: var(--z-selection); transform: translateX(-50%); display: flex; align-items: center; height: var(--space-11); padding: 0 var(--space-2); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--shadow-bar); animation: selbar-rise .2s var(--ease-out); max-width: calc(100% - var(--space-8)); }
+.selbar.is-inline { max-width: 100%; height: auto; min-height: var(--space-11); flex-wrap: wrap; padding-block: var(--space-1); position: relative; left: auto; bottom: auto; transform: none; display: inline-flex; animation: rise .2s var(--ease-out); box-shadow: var(--shadow-menu); }
 @keyframes selbar-rise { from { opacity: 0; transform: translate(-50%, 8px); } }
-.selbar-count { display: inline-flex; align-items: center; gap: var(--space-1); height: 26px; padding: 0 var(--space-1) 0 var(--space-2-5); margin-right: var(--space-0-5); border-radius: var(--r-item); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--heading); white-space: nowrap; box-shadow: inset 0 0 0 1px var(--field); border: 0; font-variant-numeric: tabular-nums; }
-.selbar-clear { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 5px; color: var(--muted); transition: background .12s, color .12s; }
+.selbar-count { flex: none; padding: 0 var(--space-3); font-size: var(--text-sm); font-weight: var(--weight-normal); color: var(--heading); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.btn.selbar-menu { flex: none; gap: var(--space-2); padding: 0 var(--space-3); }
+.selbar-cmd { line-height: 1; }
+.selbar-clear { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--control-md); height: var(--control-md); margin-left: var(--space-2); border-radius: var(--r-pill); color: var(--muted); transition: background .12s, color .12s; }
 .selbar-clear:hover { background: var(--hover-control); color: var(--heading); }
-.div-vertical.selbar-div { align-self: auto; height: 20px; margin: 0 var(--space-1-5); }
 .selbar-actions { display: flex; align-items: center; gap: var(--space-0-5); min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .selbar.is-inline .selbar-actions { flex-wrap: wrap; }
-.selbar-act { display: inline-flex; align-items: center; gap: var(--space-1-5); height: 28px; padding: 0 9px; border-radius: var(--r-item); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--body); white-space: nowrap; transition: background .12s, color .12s; }
+.selbar-act { display: inline-flex; align-items: center; gap: var(--space-1-5); height: var(--control-md); padding: 0 9px; border-radius: var(--r-pill); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--body); white-space: nowrap; transition: background .12s, color .12s; }
 .selbar-act:hover { background: var(--hover-control); color: var(--heading); }
 .selbar-act .ico { color: var(--muted); }
 .selbar-act.is-danger, .selbar-act.is-danger .ico { color: var(--error-text); }

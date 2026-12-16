@@ -39,7 +39,6 @@ const EMPTY_COPY = {
   // A team with no issues at all, like the one a new workspace starts with, on any tab.
   newTeam: FIRST_ISSUE,
 }
-const BULK = [['status', 'Status', 'issue', 'S'], ['assignee', 'Assign', 'person', 'A'], ['priority', 'Priority', 'ilPriority', 'P'], ['labels', 'Labels', 'ilLabels', 'L'], ['due', 'Due date', 'calendar', '⇧ D'], ['project', 'Project', 'project', '⇧ P']]
 const PLURAL = { owner: 'owners', prepared: 'people', creator: 'creators', review: 'states', labels: 'labels', project: 'projects', due: 'dates' }
 
 function GroupGlyph({ g }) {
@@ -299,6 +298,9 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     if (el) setMenu({ kind, anchor: el.querySelector('.title') || el, ids })
   }
   const live = tab !== 'activity'
+  // Linear's "⌘ Actions", and ⌘K while rows are selected, open the row menu for the whole selection
+  const actionsBtn = useRef(null)
+  const openActions = () => setMenu(m => m?.bar ? null : { kind: 'row', bar: true, anchor: actionsBtn.current, ids: selIds, side: 'top', align: 'center' })
   useHotkey('j|arrowdown', () => move(1), { enabled: live })
   useHotkey('k|arrowup', () => move(-1), { enabled: live })
   useHotkey('enter', () => { const id = focusId; if (id) open(id) }, { enabled: live && !!focusId })
@@ -314,7 +316,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   useHotkey('alt+v', saveView)
   useHotkey('f', () => setPop('filter'))
   useHotkey('alt+f', () => { const id = targetId(); if (id && live) toggleFav(selIds.length ? selIds : [id]) })
-  useHotkey('mod+backspace', () => { const id = targetId(); if (id || selIds.length) deleteIssues(selIds.length ? selIds : [id]) }, { enabled: live })
+useHotkey('mod+k', openActions, { enabled: live && selIds.length > 0 })
+    useHotkey('mod+backspace', () => { const id = targetId(); if (id || selIds.length) deleteIssues(selIds.length ? selIds : [id]) }, { enabled: live })
   useEffect(() => {
     if (focusId && !flatIds.includes(focusId)) setFocusId(null)
   }, [flatIds, focusId])
@@ -449,9 +452,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     </div>
   )
   const selection = (
-    <SelectionBar count={selIds.length} onClear={() => setSel(new Set())} actions={BULK.map(([id, label, icon, shortcut]) => ({
-      id, label, icon, shortcut, onClick: e => setMenu({ kind: id, anchor: e.currentTarget, ids: selIds }),
-    }))} />
+    <SelectionBar count={selIds.length} onClear={() => setSel(new Set())} onActions={openActions} actionsRef={actionsBtn}
+      actionsOpen={menu?.kind === 'row' && menu.bar} />
   )
   const inspector = panel === 'insights'
     ? <Insights issues={shown} state={ctx} onClose={() => setPanel(null)} />
@@ -472,7 +474,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       {pop === 'display' && <DisplayMenu anchor={displayBtn.current} onClose={() => setPop(null)} prefs={{ ...prefs, view }} set={setPrefsHere} defaults={defaultPrefs(scope)} />}
 
       {menu && (menu.kind === 'row'
-        ? <RowMenu anchor={menu.anchor} ids={menu.ids} align={menu.align} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)}
+        ? <RowMenu anchor={menu.anchor} ids={menu.ids} align={menu.align} side={menu.side} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)}
             onCopyIssue={copyIssue} onDelete={deleteIssues}
             openProp={kind => setMenu({ kind, anchor: menu.anchor, ids: menu.ids })} onClose={() => setMenu(m => m?.kind === 'row' ? null : m)} />
         : (() => { const M = PROP_MENUS[menu.kind]; return <M key={menu.kind} anchor={menu.anchor} ids={menu.ids} onClose={closeMenu} /> })())}
