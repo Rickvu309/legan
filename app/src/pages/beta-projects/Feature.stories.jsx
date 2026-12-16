@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef } from 'react'
+import { Document, Packer, Paragraph } from 'docx'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
+import { TODAY } from '../../data/seed.js'
+import { navigate } from '../../lib/router.js'
 import { update } from '../../lib/store.js'
 import { page } from '../StoryPage.jsx'
 import feature from './feature.json'
@@ -16,6 +19,11 @@ const MB = 1024 * 1024
 const ABC = '/beta/project/abc-acquisition'
 const EMPTY = '/beta/project/series-b-prep'
 const mainOf = async canvasElement => within(await within(canvasElement).findByRole('main'))
+// Seeded stories add their project after the first render, which mounts a new main landmark.
+async function seededMain(canvasElement) {
+  await waitFor(() => expect(within(canvasElement).queryByText('Project not found')).toBeNull())
+  return mainOf(canvasElement)
+}
 const rowOf = (main, name) => main.getAllByRole('row').find(row => row.textContent.includes(name))
 // A file of any size without allocating it.
 function file(name, size = 2048) {
@@ -25,16 +33,19 @@ function file(name, size = 2048) {
 }
 // Opens a route, then puts the session into a state the page reaches through uploads.
 // Browsing in Storybook skips play, so these states come from data rather than interactions.
-function Seeded({ path, setup }) {
+function Seeded({ path, setup, opts }) {
   const done = useRef(false)
   useLayoutEffect(() => {
     if (done.current) return
     done.current = true
     setup()
   }, [setup])
-  return page(path).render()
+  return page(path, opts).render()
 }
-const seeded = (path, setup) => ({ render: () => <Seeded path={path} setup={setup} /> })
+const seeded = (path, setup, opts) => ({ render: () => <Seeded path={path} setup={setup} opts={opts} /> })
+// A fresh workspace with the one project a person just created: no documents, no tasks.
+const FIRST = { id: 'first-project', name: 'Thẩm định Công ty XYZ', client: 'Quỹ Sao Việt', description: '', createdAt: TODAY, files: [] }
+const firstProject = (path = '') => seeded('/beta/project/first-project' + path, () => update({ betaProjects: [FIRST] }), { fresh: true })
 // Chromium won't build a DragEvent around a fake DataTransfer, so dispatch plain events React still reads.
 function drag(zone, type, files) {
   const event = new Event(type, { bubbles: true, cancelable: true })
@@ -42,6 +53,9 @@ function drag(zone, type, files) {
   zone.dispatchEvent(event)
 }
 const dropZone = async main => (await main.findByRole('table', { name: 'Documents' })).closest('.bp-docs')
+// The Documents tab before it has a table.
+const emptyZone = canvasElement => waitFor(() => canvasElement.querySelector('.bp-docs') ?? Promise.reject(new Error('No documents tab')))
+const docx = async (name, lines) => new File([await Packer.toBlob(new Document({ sections: [{ children: lines.map(t => new Paragraph(t)) }] }))], name)
 async function dropFiles(main, files) {
   const zone = await dropZone(main)
   for (const type of ['dragenter', 'dragover', 'drop']) drag(zone, type, files)
@@ -66,8 +80,12 @@ export const Fresh = {
   name: 'Fresh workspace',
   play: async ({ canvasElement }) => {
     const main = await mainOf(canvasElement)
-    await expect(await main.findByRole('heading', { name: 'Projects' })).toBeVisible()
+    await expect(await main.findByRole('heading', { name: 'No projects yet' })).toBeVisible()
+    await expect(main.getByText('Create a project, add its documents, then hand Legan a task.')).toBeVisible()
     await expect(main.getAllByRole('button', { name: 'New project' }).length).toBeGreaterThan(0)
+    // Nothing to sort yet, so no table and no display options.
+    await expect(main.queryByRole('table')).toBeNull()
+    await expect(main.queryByRole('button', { name: 'Display options' })).toBeNull()
   },
 }
 
@@ -79,10 +97,11 @@ export const NewProjectDialog = {
     await userEvent.click(await main.findByRole('button', { name: 'New project' }))
     const dialog = within(await screen.findByRole('dialog'))
     const create = dialog.getByRole('button', { name: 'Create project' })
-    await expect(create).toBeDisabled()
+    await userEvent.click(create)
+    await waitFor(() => expect(dialog.getByText('Enter a name for the project.')).toBeVisible())
     const name = dialog.getByRole('textbox', { name: /Name/ })
     await userEvent.type(name, 'family office: báo cáo quý')
-    await expect(await dialog.findByText('You already have a project with this name')).toBeVisible()
+    await waitFor(() => expect(dialog.getByText('You already have a project with this name. Choose another name.')).toBeVisible())
     await expect(create).toBeDisabled()
     await userEvent.clear(name)
     await userEvent.type(name, 'Rà soát hợp đồng phân phối Công ty Hoa Sen')
@@ -98,13 +117,23 @@ export const CreateProject = {
     const main = await mainOf(canvasElement)
     await userEvent.click(main.getAllByRole('button', { name: 'New project' })[0])
     const dialog = within(await screen.findByRole('dialog'))
+    // A name of only spaces asks for a name instead of doing nothing.
+    await userEvent.type(dialog.getByRole('textbox', { name: /Name/ }), '   ')
+    await userEvent.click(dialog.getByRole('button', { name: 'Create project' }))
+    await waitFor(() => expect(dialog.getByText('Enter a name for the project.')).toBeVisible())
+    await userEvent.clear(dialog.getByRole('textbox', { name: /Name/ }))
     await userEvent.type(dialog.getByRole('textbox', { name: /Name/ }), 'Thẩm định Công ty XYZ')
     await userEvent.click(dialog.getByRole('button', { name: 'Create project' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     // The project page mounts a new main landmark.
     const project = await mainOf(canvasElement)
     await expect(await project.findByRole('textbox', { name: 'Project name' })).toHaveValue('Thẩm định Công ty XYZ')
-    await expect(project.getByText('Add documents so Legan has context for this project')).toBeVisible()
+    await expect(project.getByText('Legan has no context for this project yet')).toBeVisible()
+    // No zero counts and no switch that can't do anything yet.
+    await expect(project.getByRole('tab', { name: 'Tasks' })).toHaveTextContent(/^Tasks$/)
+    await expect(project.getByRole('tab', { name: 'Documents' })).toHaveTextContent(/^Documents$/)
+    await expect(project.queryByRole('switch', { name: 'Use all documents as context' })).toBeNull()
+    await expect(project.getByText('No documents yet. The documents you add become Legan’s context for this project.')).toBeVisible()
   },
 }
 
@@ -156,8 +185,8 @@ export const ProjectFresh = {
   name: 'Project without documents',
   play: async ({ canvasElement }) => {
     const main = await mainOf(canvasElement)
-    await expect(await main.findByText('Add documents so Legan has context for this project')).toBeVisible()
-    await expect(main.getByText('No tasks yet.')).toBeVisible()
+    await expect(await main.findByText('Legan has no context for this project yet')).toBeVisible()
+    await expect(main.getByText('No tasks yet. Do one yourself or hand it to Legan, and it shows up here.')).toBeVisible()
   },
 }
 
@@ -181,6 +210,8 @@ export const ProjectTasksEmpty = {
   play: async ({ canvasElement }) => {
     const main = await mainOf(canvasElement)
     await expect(await main.findByRole('heading', { name: 'No tasks yet' })).toBeVisible()
+    await expect(main.getByText('This project has no documents yet. Add them first so Legan has context.')).toBeVisible()
+    await expect(main.getAllByRole('button', { name: 'New task in this project' })).toHaveLength(1)
   },
 }
 
@@ -209,7 +240,7 @@ export const DocumentsEmpty = {
   name: 'Documents, empty',
   play: async ({ canvasElement }) => {
     const main = await mainOf(canvasElement)
-    await expect(await main.findByRole('heading', { name: 'No documents yet' })).toBeVisible()
+    await expect(await main.findByRole('heading', { name: 'Add this project’s documents' })).toBeVisible()
     await expect(main.getByRole('button', { name: 'Upload files' })).toBeVisible()
   },
 }
@@ -220,7 +251,7 @@ export const DocumentsDragOver = {
   play: async ({ canvasElement }) => {
     const main = await mainOf(canvasElement)
     drag(await dropZone(main), 'dragenter', [file('Báo cáo ngành.pdf')])
-    await expect(await main.findByText('Drop files to add them to Thẩm định mua lại Công ty ABC')).toBeVisible()
+    await expect(await main.findByText('Drop files to add them to this project')).toBeVisible()
   },
 }
 
@@ -253,7 +284,7 @@ export const DocumentsUploadErrors = {
     await main.findByRole('table', { name: 'Documents' })
     const alerts = await main.findAllByRole('alert')
     await expect(alerts).toHaveLength(2)
-    await expect(main.getByText('120 MB, larger than 50 MB')).toBeVisible()
+    await expect(main.getByText('120 MB is larger than 50 MB. Split it or upload a smaller copy.')).toBeVisible()
     await expect(main.getByText(/This file type isn’t supported/)).toBeVisible()
     await dropFiles(main, [file('setup.exe')])
     await expect(await main.findAllByRole('alert')).toHaveLength(3)
@@ -339,5 +370,81 @@ export const ProjectNotFound = {
   play: async ({ canvasElement }) => {
     const main = await mainOf(canvasElement)
     await expect(await main.findByRole('heading', { name: 'Project not found' })).toBeVisible()
+  },
+}
+
+export const FreshFirstUpload = {
+  ...firstProject('?tab=documents'),
+  name: 'Fresh: first documents',
+  play: async ({ canvasElement }) => {
+    const main = await seededMain(canvasElement)
+    await expect(await main.findByRole('heading', { name: 'Add this project’s documents' })).toBeVisible()
+    const zone = await emptyZone(canvasElement)
+    // Dragging over the empty tab hides its text under the drop target.
+    drag(zone, 'dragenter', [file('Thư chào phí.pdf')])
+    await expect(await main.findByText('Drop files to add them to this project')).toBeVisible()
+    await waitFor(() => expect(zone.querySelector('.empty')).not.toBeVisible())
+    const contract = await docx('Hợp đồng khung.docx', ['Điều 2. Phí dịch vụ 1.200.000.000 đồng, thanh toán làm hai đợt.'])
+    const notes = new File(['Biên bản họp khởi động\nBên bán gửi data room trước 15/01.'], 'Biên bản họp.txt')
+    for (const type of ['dragover', 'drop']) drag(zone, type, [contract, notes, new File([], 'Ghi chú trống.md')])
+    await expect(await main.findByText('This file is empty, so Legan would have nothing to read.')).toBeVisible()
+    await expect(await screen.findByText('2 files added', {}, { timeout: 5000 })).toBeInTheDocument()
+    // The text Legan reads comes from the file itself.
+    await userEvent.click(within(rowOf(main, 'Hợp đồng khung.docx')).getByText('Hợp đồng khung.docx'))
+    const preview = within(await main.findByRole('complementary', { name: 'Preview of Hợp đồng khung.docx' }))
+    await expect(await preview.findByText(/Phí dịch vụ 1\.200\.000\.000 đồng/)).toBeVisible()
+    await expect(preview.getByText('Legan reads this file when it works on your tasks.')).toBeVisible()
+    await userEvent.click(within(rowOf(main, 'Biên bản họp.txt')).getByText('Biên bản họp.txt'))
+    await expect(await main.findByText('Bên bán gửi data room trước 15/01.')).toBeVisible()
+    await expect(main.getByRole('tab', { name: /Documents/ })).toHaveTextContent('2')
+  },
+}
+
+export const FreshNoTextPreview = {
+  ...seeded('/beta/project/first-project?tab=documents&file=f-scan', () => update({ betaProjects: [{
+    ...FIRST, files: [{ id: 'f-scan', name: 'Bản scan giấy phép.pdf', kind: 'pdf', size: 912000, addedAt: TODAY, addedBy: 'me', usedByLegan: true }],
+  }] }), { fresh: true }),
+  name: 'Fresh: file without text',
+  play: async ({ canvasElement }) => {
+    const main = await seededMain(canvasElement)
+    const preview = within(await main.findByRole('complementary', { name: 'Preview of Bản scan giấy phép.pdf' }))
+    await expect(preview.getByText('No text preview for this file.')).toBeVisible()
+    await expect(preview.getByText('Legan sees this file’s name, but can’t read its contents yet.')).toBeVisible()
+  },
+}
+
+export const FreshNewTask = {
+  ...firstProject(),
+  name: 'Fresh: first task in the project',
+  play: async ({ canvasElement }) => {
+    const main = await seededMain(canvasElement)
+    await userEvent.click(await main.findByRole('button', { name: 'New task in this project' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'New task' }))
+    await expect(dialog.getByRole('button', { name: 'Project: Thẩm định Công ty XYZ' })).toBeInTheDocument()
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Title' }), 'Lập danh mục tài liệu cần yêu cầu bên bán')
+    await userEvent.click(dialog.getByRole('switch', { name: 'Hand to Legan' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Create task' }))
+    await waitFor(() => expect(location.hash).toMatch(/^#\/beta\/task\//))
+    navigate('/beta/project/first-project?tab=tasks')
+    // The project page replaces the task page's main landmark.
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('link', { name: /Lập danh mục tài liệu cần yêu cầu bên bán/ })).toBeVisible()
+    await expect(canvas.getByRole('tab', { name: /Tasks/ })).toHaveTextContent('1')
+  },
+}
+
+export const FreshDeleteOnlyProject = {
+  ...firstProject(),
+  name: 'Fresh: delete the only project',
+  play: async ({ canvasElement }) => {
+    const main = await seededMain(canvasElement)
+    await userEvent.click(await main.findByRole('button', { name: 'Project options' }))
+    await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /Delete project/ }))
+    // The list replaces the project page's main landmark.
+    const list = within(canvasElement)
+    await expect(await list.findByRole('heading', { name: 'No projects yet' })).toBeVisible()
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await expect(await list.findByRole('table', { name: 'Projects' })).toBeVisible()
+    await expect(rowOf(list, 'Thẩm định Công ty XYZ')).toBeDefined()
   },
 }
