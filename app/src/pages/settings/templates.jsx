@@ -99,9 +99,14 @@ export function Templates() {
           { id: 'issue', label: 'Issue template', icon: 'issue', onSelect: () => navigate('/settings/templates/new?type=issue') },
         ]} />}
       </>}>
-      <SettingsTable label="Templates" className="s-templates" rowActions={menu}
+      {templates.length === 0 ? (
+        <EmptyState title="No templates yet" text="A template fills in a new issue or draft with the same title, fields and text, so repeat work starts from the same place.">
+          <Button kind="primary" onClick={() => navigate('/settings/templates/new?type=issue')}>New issue template</Button>
+          <Button onClick={() => navigate('/settings/templates/new?type=draft')}>New draft template</Button>
+        </EmptyState>
+      ) : <SettingsTable label="Templates" className="s-templates" rowActions={menu}
         onRowClick={t => navigate('/settings/templates/' + t.id)}
-        groups={groups.map(([label, id, rows]) => ({ label, id, rows, keepEmpty: templates.length > 0 }))}
+        groups={groups.map(([label, id, rows]) => ({ label, id, rows }))}
         columns={[
           { key: 'name', label: 'Name', width: 360, render: t => (
             <a className="s-cell-title" href={'#/settings/templates/' + t.id}>
@@ -113,8 +118,7 @@ export function Templates() {
             <span className="s-cell-person"><Avatar id={t.owner} size={18} /><span>{nameOf(t.owner)}</span></span>
           ) },
           { key: 'updated', label: 'Updated' },
-        ]}
-        empty="No templates yet. Create one to reuse a draft or an issue." />
+        ]} />}
     </Page>
   )
 }

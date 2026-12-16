@@ -1,4 +1,4 @@
-import { Avatar, AvatarStack, Button, Crumbs, Icon, IconButton, Menu, Panel, StatusIcon, toast, usePopover } from '../../design-system'
+import { Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, IconButton, Menu, Panel, StatusIcon, toast, usePopover } from '../../design-system'
 import { useDisplayPeople, useTime } from '../../lib/presentation.js'
 import { navigate } from '../../lib/router.js'
 import { patch, useStore } from '../../lib/store.js'
@@ -6,7 +6,7 @@ import { actions } from '../../shell/actions.js'
 import { Health, useProjects } from '../workspace/common.jsx'
 import { HomePage } from '../workspace/home/HomePage.jsx'
 import { HomeSection } from '../workspace/home/Section.jsx'
-import { OrgEmpty, useMe } from './common.jsx'
+import { useMe } from './common.jsx'
 import { openInvite } from './Members.jsx'
 import { setMembership } from './Teams.jsx'
 import { availableTeam, canInvite } from './teamState.js'
@@ -110,7 +110,7 @@ function TeamWork({ team }) {
   </>
 }
 
-function TeamAutomations({ team }) {
+function TeamAutomations({ team, canCreate }) {
   const list = useStore(s => s.automations).filter(a => a.team === team.id)
   return (
     <div className="home-content">
@@ -122,7 +122,12 @@ function TeamAutomations({ team }) {
             <span className="home-date">{a.lastRun}</span>
           </a></li>
         ))}
-      </ul> : <OrgEmpty plain icon="orgAuto" title="No automations yet" text={'Automations for ' + team.name + ' appear here.'} />}
+      </ul> : (
+        <EmptyState icon="orgAuto" title={'No automations for ' + team.name}
+          text="An automation runs on a schedule or when an issue changes. Each run ends as a draft that a person approves.">
+          {canCreate && <Button kind="primary" onClick={() => navigate('/automation/new?team=' + team.id)}>New automation</Button>}
+        </EmptyState>
+      )}
     </div>
   )
 }
@@ -133,18 +138,19 @@ export function TeamHome({ params, path, query }) {
   const me = useMe()
   if (!team) return (
     <Panel title={<Crumbs items={[{ label: 'Teams', to: '/teams' }, { label: 'Not found' }]} />}>
-      <OrgEmpty plain icon="teams" title="Team not found" text="It may have been deleted.">
+      <EmptyState icon="teams" title="Team not found" text="It may have been deleted.">
         <Button kind="primary" href="#/teams">Back to Teams</Button>
-      </OrgEmpty>
+      </EmptyState>
     </Panel>
   )
-  const automations = settings?.enabled !== false && <TeamAutomations team={team} />
+  const canAutomate = settings?.who !== 'Admins only' || me.role === 'Admin'
+  const automations = settings?.enabled !== false && <TeamAutomations team={team} canCreate={canAutomate} />
   const tab = path.endsWith('/documents') || query.tab === 'documents' ? 'documents'
     : automations && query.tab === 'automations' ? 'automations' : 'overview'
   return (
     <HomePage key={team.id} team={team} tab={tab} options={<TeamOptions team={team} />}
       description={team.description && <p className="home-description">{team.description}</p>}
-      details={<TeamDetails team={team} />} automations={automations} canAutomate={settings?.who !== 'Admins only' || me.role === 'Admin'}>
+      details={<TeamDetails team={team} />} automations={automations} canAutomate={canAutomate}>
       <TeamWork team={team} />
     </HomePage>
   )

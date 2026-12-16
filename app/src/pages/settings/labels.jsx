@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
-import { Chip, Input, Select, Button, ColorField, Field, FormDialog, isHexColor, LABEL_COLORS, PrefixInput, openDialog, toast } from '../../design-system'
+import { Chip, Input, Select, Button, EmptyState, ColorField, Field, FormDialog, isHexColor, LABEL_COLORS, PrefixInput, openDialog, toast } from '../../design-system'
 import { Page, RowMenu, SettingsTable, confirmDialog } from './kit.jsx'
 
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -141,10 +141,16 @@ export function Labels() {
       <Button onClick={() => openDialog(close => <GroupDialog close={close} />)}>New group</Button>
       <Button kind="primary" onClick={() => openDialog(close => <LabelDialog close={close} />)}>New label</Button>
     </>}>
-      <div className="s-filterbar">
+      {(labels.length > 0 || groups.length > 0) && <div className="s-filterbar">
         <PrefixInput bare icon="search16" value={q} onChange={setQ} placeholder="Filter by name…" aria-label="Filter by name" clearable spellCheck={false} />
-      </div>
-      <SettingsTable label="Issue labels" columns={columns} rowActions={menu} onRowClick={edit}
+      </div>}
+      {q && !sorted.length ? (
+        <EmptyState title={`No labels match “${q}”`}><Button onClick={() => setQ('')}>Clear filter</Button></EmptyState>
+      ) : !labels.length && !groups.length ? (
+        <EmptyState title="No labels yet" text="Labels sort issues by type, client or anything else your team tracks, so you can filter for them later.">
+          <Button kind="primary" onClick={() => openDialog(close => <LabelDialog close={close} />)}>New label</Button>
+        </EmptyState>
+      ) : <SettingsTable label="Issue labels" columns={columns} rowActions={menu} onRowClick={edit}
         sort={{ key: 'name', dir: dir === 1 ? 'asc' : 'desc' }} onSort={sort => setDir(sort.dir === 'asc' ? 1 : -1)}
         groups={[
           { id: 'ungrouped', rows: ungrouped },
@@ -152,8 +158,7 @@ export function Labels() {
             id: group.id, label: group.name, keepEmpty: !q, actions: <GroupMenu g={group} />,
             rows: sorted.filter(label => label.group === group.id),
           })),
-        ]}
-        empty={q ? `No labels match “${q}”` : 'No labels yet'} />
+        ]} />}
     </Page>
   )
 }

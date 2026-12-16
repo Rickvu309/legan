@@ -169,7 +169,7 @@ export function Billing() {
       </SettingsSection>
       <SettingsSection className="s-section" title="Invoices">
         <SettingsCard flush>
-          {invoices.length === 0 && <div className="s-empty" style={{ padding: '28px 16px' }}>No invoices yet</div>}
+          {invoices.length === 0 && <div className="s-empty">No invoices yet. They appear here after your first paid month.</div>}
           {invoices.map(inv => (
             <div key={inv.id} className="s-invoice" style={{ borderTop: inv === invoices[0] ? 0 : '.5px solid var(--separator)' }}>
               <div className="dt">{inv.date}</div>

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useStore, update } from '../../lib/store.js'
 import { reconnectGmail as connectMailbox } from '../reviews/model.js'
 import { navigate } from '../../lib/router.js'
-import { Input, SettingsSection, SettingsCard, SettingsRow, Button, Icon, LeganLogo, Dialog, Menu, usePopover, openDialog, toast } from '../../design-system'
+import { Input, SettingsSection, SettingsCard, SettingsRow, Button, EmptyState, Icon, LeganLogo, Dialog, Menu, usePopover, openDialog, toast } from '../../design-system'
 import { Page, Go, Val, MetaGap, logAudit, me } from './kit.jsx'
 
 const ICONS = { gmail: 'mail', drive: 'docRow', calendar: 'calendar' }
@@ -100,7 +100,9 @@ export function Connections() {
         </SettingsSection>
       )}
 
-      {!attention && enabled.length === 0 && available.length === 0 && <div className="s-empty">No connections match “{q}”</div>}
+      {!attention && enabled.length === 0 && available.length === 0 && (
+        <EmptyState title={`No connections match “${q.trim()}”`}><Button onClick={() => setQ('')}>Clear search</Button></EmptyState>
+      )}
     </Page>
   )
 }

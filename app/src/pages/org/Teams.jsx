@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { DataTable, Button, IconButton, Icon, Avatar, PrefixInput, Select, Menu, Field, Input, FormDialog, Text, openDialog, toast, usePopover, Panel } from '../../design-system'
+import { DataTable, Button, EmptyState, IconButton, Icon, Avatar, PrefixInput, Select, Menu, Field, Input, FormDialog, Text, openDialog, toast, usePopover, Panel } from '../../design-system'
 import { getRoute, navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid } from '../../lib/store.js'
 import { useMe, firstName, downloadCsv } from './common.jsx'
@@ -98,10 +98,26 @@ export function Teams() {
           <Button size="md" onClick={exportCsv}>Export CSV</Button>
           <Button size="md" kind="primary" onClick={openNewTeam}>Create team</Button>
         </div>
-        <DataTable stackOnNarrow label="Teams" className="org-table" minWidth={842} columns={columns} sort={sort} onSort={setSort}
-          groups={[{ id: member, label: MEMBERSHIP.find(m => m.value === member).label, rows: shown,
-            open: !closed, onToggle: () => setClosed(c => !c) }]}
-          onRowClick={team => navigate('/team/' + team.id)} empty="No teams match." />
+        {shown.length ? (
+          <DataTable stackOnNarrow label="Teams" className="org-table" minWidth={842} columns={columns} sort={sort} onSort={setSort}
+            groups={[{ id: member, label: MEMBERSHIP.find(m => m.value === member).label, rows: shown,
+              open: !closed, onToggle: () => setClosed(c => !c) }]}
+            onRowClick={team => navigate('/team/' + team.id)} />
+        ) : q.trim() ? (
+          <EmptyState title={`No teams match “${q.trim()}”`}><Button onClick={() => setQ('')}>Clear filter</Button></EmptyState>
+        ) : member === 'not' ? (
+          <EmptyState title="You’re in every team" text="Teams you haven’t joined show up here.">
+            <Button onClick={() => setMember('any')}>Show all teams</Button>
+          </EmptyState>
+        ) : member === 'joined' ? (
+          <EmptyState title="You haven’t joined a team" text="Join a team to see its issues and projects in your sidebar.">
+            <Button onClick={() => setMember('any')}>Show all teams</Button>
+          </EmptyState>
+        ) : (
+          <EmptyState title="No teams yet" text="A team holds its own issues, projects and documents. Create one for each group that works together.">
+            <Button kind="primary" onClick={openNewTeam}>Create team</Button>
+          </EmptyState>
+        )}
       </div>
     </Panel>
   )
