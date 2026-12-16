@@ -6,7 +6,7 @@ import {
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { CHANNELS, MATCH, clock, fullDate, ignoreMessage, legan, routeSteps, useTasks, when } from './model.js'
-import { AttachButton, ChannelPanel, ChannelTile, ChatPreview, EmailPreview, FileChip, RoutingChip, Section, TaskLink, openCreateTask } from './parts.jsx'
+import { AttachButton, attachItems, ChannelPanel, ChannelTile, ChatPreview, EmailPreview, FileChip, RoutingChip, Section, TaskLink, openCreateTask } from './parts.jsx'
 
 const headline = m => m.subject || m.text.replace(/^\/new\s+/, '').split('\n')[0]
 
@@ -40,10 +40,14 @@ function rawOf(m, address) {
 
 function MoreMenu({ message }) {
   const p = usePopover()
+  const tasks = useTasks()
   return (
     <>
       <IconButton ref={p.ref} icon="more" label="More actions" aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle} />
-      {p.open && <Menu anchor={p.anchor} onClose={p.close} align="end" width={200} items={[
+      {p.open && <Menu anchor={p.anchor} onClose={p.close} align="end" width={220} items={[
+        { id: 'create', label: 'Create task', icon: 'plus', onSelect: () => openCreateTask(message) },
+        { id: 'attach', label: message.task ? 'Move to task' : 'Attach to task', icon: 'link', submenu: attachItems(tasks, message), submenuWidth: 320 },
+        { separator: true },
         { id: 'ignore', label: 'Ignore message', icon: 'close', disabled: message.routing === 'ignored', onSelect: () => { ignoreMessage(message.id); toast('Message ignored') } },
       ]} />}
     </>
@@ -81,12 +85,14 @@ export function Message({ id, view = 'formatted' }) {
   }
   const live = m.task && tasks.find(t => t.id === m.task.id && t.live)
   const allowed = m.channel === 'email' ? channels.email.allowedSenders.includes(m.from) : true
-  const via = m.channel === 'email' ? `by email to ${m.from}` : 'in Telegram'
+  const via = m.channel === 'email' ? 'by email' : 'in Telegram'
 
   return (
     <ChannelPanel crumb={headline(m)} actions={<>
-      <AttachButton message={m} />
-      <Button onClick={() => openCreateTask(m)}>Create task</Button>
+      <span className="ch-head-acts">
+        <AttachButton message={m} />
+        <Button onClick={() => openCreateTask(m)}>Create task</Button>
+      </span>
       <MoreMenu message={m} />
     </>}>
       <div className="ch-page wide">

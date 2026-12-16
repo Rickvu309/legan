@@ -1,5 +1,11 @@
 /* Channels: email and Telegram setup, the message log and one message. Every class starts with ch-. */
 .ch-body { container: channels / inline-size; }
+.ch-panel { container: ch-panel / inline-size; }
+.ch-head-acts { display: inline-flex; align-items: center; gap: var(--space-2); }
+.ch-section-head .tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+@container ch-panel (max-width: 640px) {
+  .ch-head-acts { display: none; }
+}
 .ch-page { width: min(100%, 1000px); margin-inline: auto; padding: var(--space-10) var(--space-10) var(--space-12); display: flex; flex-direction: column; gap: var(--space-10); }
 .ch-page.wide { width: min(100%, 1120px); }
 .ch-intro { max-width: 640px; margin-bottom: calc(-1 * var(--space-4)); }
@@ -158,3 +164,4 @@
   .ch-bot { flex-direction: column; align-items: flex-start; }
 }
 .ch-raw .cblock-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ch-timeline .actfeed-card-head { flex-wrap: wrap; row-gap: var(--space-0-5); }
