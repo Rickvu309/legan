@@ -37,6 +37,15 @@ const vi = {
   'New notifications show up here': 'Thông báo mới sẽ xuất hiện ở đây', 'Mark as done': 'Đánh dấu đã xong',
   Subscribe: 'Theo dõi', Unsubscribe: 'Bỏ theo dõi', Snooze: 'Tạm ẩn', Expand: 'Mở rộng', Collapse: 'Thu gọn',
   'Later today': 'Hôm nay', Tomorrow: 'Ngày mai', 'Next week': 'Tuần sau',
+  'Show unreads only': 'Chỉ hiện mục chưa đọc', 'Display options': 'Tùy chọn hiển thị', 'Create new…': 'Tạo mới…',
+  'to create an issue': 'để tạo nhiệm vụ', 'to start an agent chat': 'để trò chuyện với trợ lý', 'Go to settings': 'Mở cài đặt',
+  'Add Filter…': 'Thêm bộ lọc…', 'Notification type': 'Loại thông báo', From: 'Từ', Team: 'Nhóm', Project: 'Dự án',
+  Initiative: 'Sáng kiến', 'Issue priority': 'Độ ưu tiên', 'Issue status type': 'Loại trạng thái', Assignments: 'Lượt giao việc',
+  'Agent updates': 'Cập nhật từ trợ lý', Priority: 'Ưu tiên', Other: 'Khác', Read: 'Đã đọc', 'Enable priority inbox': 'Bật hộp thư ưu tiên',
+  'Group unreads by': 'Nhóm mục chưa đọc theo', 'Priority inbox': 'Hộp thư ưu tiên', 'No grouping': 'Không nhóm', Ordering: 'Sắp xếp',
+  Newest: 'Mới nhất', Oldest: 'Cũ nhất', 'Show snoozed': 'Hiện mục tạm ẩn', 'Show unread first': 'Hiện mục chưa đọc trước',
+  'No notifications': 'Không có thông báo', 'No matching notifications': 'Không có thông báo phù hợp',
+  'No unread notifications': 'Không có thông báo chưa đọc', 'Clear filters': 'Xóa bộ lọc', 'Back to inbox': 'Quay lại hộp thư',
 }
 const translated = text => vi[text] ?? text
 export function useNavigationLabel() {

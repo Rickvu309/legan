@@ -32,7 +32,7 @@ export const data = () => ({
     },
   ],
   inboxUnread: 1,
-  inboxView: { filter: 'all', order: 'new', showRead: true },
+  inboxView: { unreadOnly: false, filters: [], order: 'new', grouping: 'none', priorityInbox: false, showSnoozed: false, unreadFirst: false },
   runs: [
     {
       id: 'run-q1-check',

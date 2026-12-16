@@ -4,13 +4,12 @@ import { page } from '../../src/pages/StoryPage.jsx'
 
 export default { title: 'Checks/Assist', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
 
-// Opening an unread notification under the Unread filter marks it read and keeps it open.
+// Opening an unread notification while only unreads show marks it read and keeps it open.
 export const InboxUnreadKeepsOpenItem = {
   ...page('/inbox'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Filter' }))
-    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Unread' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Show unreads only' }))
     const list = within(c.getByRole('listbox', { name: 'Notifications' }))
     await userEvent.click(list.getByRole('option', { name: /FIN-32/ }))
     await waitFor(() => expect(list.getByRole('option', { name: /FIN-32/ })).toHaveAttribute('aria-selected', 'true'))
