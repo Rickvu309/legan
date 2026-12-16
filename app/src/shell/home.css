@@ -6,3 +6,8 @@
 }
 .home-team .nav-twisty:hover { background: var(--hover-control); }
 .home-team-pages { padding-left: 18px; }
+
+.home-teams-heading { display: flex; align-items: center; margin: 18px 0 var(--space-0-5); gap: var(--space-1); }
+.home-teams-heading .side-section { margin: 0; flex: 1; }
+.home-teams-heading .icon-btn { color: var(--muted); }
+.nav-item[aria-expanded=true] { background: var(--hover-row); color: var(--heading); }

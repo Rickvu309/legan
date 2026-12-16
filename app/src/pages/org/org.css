@@ -108,35 +108,6 @@
 .oteamopt .ico { color: var(--muted); }
 .oteamopt .tag { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; color: var(--caption); font-size: 12px; }
 
-/* Team home */
-.oteam { padding: 0 24px 56px 57px; }
-.oteam .hero { padding-top: 22px; }
-.oteam-panel { container: team-detail / inline-size; }
-.oteam-empty { height: 300px; margin: var(--space-5) -24px 0 -57px; }
-.oteam .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 45%); gap: min(7cqi, 84px); margin-top: 44px; }
-@container team-detail (max-width: 800px) {
-  .oteam { padding-inline: var(--space-4); overflow-wrap: anywhere; }
-  .oteam .grid { grid-template-columns: minmax(0, 1fr); }
-  .oteam-empty { margin-inline: 0; }
-  .oteam .osec-h { height: auto; flex-wrap: wrap; row-gap: var(--space-1); }
-  .oteam .oact { gap: var(--space-2); }
-  .oteam .oact .tm { width: auto; }
-}
-@container team-detail (max-width: 360px) {
-  .oteam-panel .tab { font-size: var(--text-2xs); padding-inline: var(--space-1-5); }
-}
-.osec-h { display: flex; align-items: baseline; justify-content: space-between; font-size: 15px; font-weight: 600; line-height: 19px; color: var(--heading); margin-bottom: 12px; }
-.osec-h span { font-size: 13px; font-weight: 500; color: var(--muted); margin-right: 5px; }
-.oact { display: flex; gap: 14px; padding: 11px 0 16px; border-bottom: .5px solid var(--rule); text-decoration: none; }
-.oact:hover .tt { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--idle); }
-.oact .tt { font-size: 13px; font-weight: 500; color: var(--heading); }
-.oact .ss { font-size: 13px; font-weight: 400; color: var(--muted); margin-top: 6px; }
-.oact .tm { margin-left: auto; width: 88px; font-size: 12px; font-weight: 500; color: var(--muted); padding-top: 1px; flex: none; }
-.ocoming { display: flex; align-items: flex-start; gap: 11px; padding: 12px 0 10px; }
-.ocoming .ico { margin-top: 2px; }
-.ocoming .tt { font-size: 13px; font-weight: 500; color: var(--heading); }
-.ocoming .ss { font-size: 12px; font-weight: 500; color: var(--muted); margin-top: 5px; }
-
 /* No access / not found */
 .ocenter { display: flex; flex-direction: column; justify-content: flex-start; height: 100%; padding-top: 239px; }
 

@@ -25,4 +25,7 @@ function Page({ path, fresh, signedOut }) {
   return <App />
 }
 
+// Page groups share the "pages" id prefix so moving a screen between areas
+// doesn't break existing links. Keep named exports unique across those files.
+export const pageParameters = { layout: 'fullscreen', controls: { disable: true }, actions: { disable: true } }
 export const page = (path, opts = {}) => ({ render: () => <Page path={path} {...opts} /> })

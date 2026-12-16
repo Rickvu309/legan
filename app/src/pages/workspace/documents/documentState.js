@@ -18,10 +18,22 @@ export function documentScope(query, teams, access) {
 
 export const canEditDocument = (doc, me) => ['Owner', 'Can edit'].includes(documentRole(doc, me))
 export const documentTeam = (doc, projects) => projects.find(p => p.id === doc.project)?.team || doc.team
+export const canLinkFromHome = doc => !doc.draft && doc.visibility !== 'Only you'
+
+// A team pin belongs to a location. Moving a document away and back must
+// never silently publish it again on the original team's home.
+export function documentLocationChange(doc, changes, projects) {
+  const next = { ...doc, ...changes }
+  if (doc.pinnedToTeam && (!canLinkFromHome(next) || doc.pinnedToTeam !== documentTeam(next, projects))) {
+    return { ...changes, pinnedToTeam: null }
+  }
+  return changes
+}
 
 export function documentsForTab({ documents, library, projects, me }, tab, teamId) {
   const available = documents.filter(doc => documentRole(doc, me))
-  if (teamId) return available.filter(doc => documentTeam(doc, projects) === teamId)
+  if (teamId) return available.filter(doc => canLinkFromHome(doc) && documentTeam(doc, projects) === teamId)
+  if (tab === 'workspace') return available.filter(doc => !doc.draft && doc.visibility === 'Workspace')
   if (tab === 'library') {
     const byId = new Map(available.map(doc => [doc.id, doc]))
     return library.filter(row => byId.has(row.doc)).map(row => ({

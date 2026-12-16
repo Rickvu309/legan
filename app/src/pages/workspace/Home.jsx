@@ -1,238 +1,76 @@
-import { useMemo, useState } from 'react'
-import { Input, Avatar, Button, EmptyState, Icon, IconButton, Tabs, Menu, openDialog, toast, usePopover, Panel } from '../../design-system'
+import { Avatar, AvatarStack, Button, Icon, IconButton, Menu, Textarea, usePopover } from '../../design-system'
+import { useDisplayPeople } from '../../lib/presentation.js'
 import { navigate } from '../../lib/router.js'
-import { useNavigationLabel } from '../../lib/presentation.js'
-import { changeWorkspace, update, useStore } from '../../lib/store.js'
-import { actions } from '../../shell/actions.js'
-import { AgentButton } from '../../shell/AgentButton.jsx'
-import { MetaGap, Health, WsDialog, dv, firstName, projectOrTeam } from './common.jsx'
-import { documentRole } from './documents/documentState.js'
-import { DocumentPinPicker } from './documents/DocumentPins.jsx'
-import { openNewProject } from './Projects.jsx'
-import { openNewInitiative } from './Initiatives.jsx'
+import { update, useStore } from '../../lib/store.js'
+import { availableTeam } from '../org/teamState.js'
+import { Health, dv } from './common.jsx'
+import { HomePage } from './home/HomePage.jsx'
+import { HomeSection } from './home/Section.jsx'
+import { openSwitchWorkspace } from './WorkspaceMenu.jsx'
 
-/* ---------- workspace switching ---------- */
-
-export function switchWorkspace(targetId) {
-  const target = changeWorkspace(targetId)
-  if (!target) return
-  requestAnimationFrame(() => toast(`Switched to ${target.name}`))
-  navigate('/workspace')
-}
-
-function SwitchDialog({ close }) {
-  const workspaces = useStore(s => s.workspaces)
-  const cur = useStore(s => s.session.workspace)
-  const workspace = useStore(s => s.workspace)
-  const snapshots = useStore(s => s.workspaceSnapshots)
-  const people = useStore(s => s.people)
-  const [q, setQ] = useState('')
-  const [sel, setSel] = useState(cur)
-  const note = w => {
-    const count = w.id === cur ? people.length : snapshots[w.id]?.people.length ?? 1
-    return <>{w.id === cur && <>Current workspace<MetaGap /></>}{count === 1 ? 'Only you' : count + ' people'}</>
-  }
-  const list = workspaces.map(w => w.id === cur ? workspace : w).filter(w => w.name.toLowerCase().includes(q.trim().toLowerCase()))
-  const selected = list.some(w => w.id === sel) ? sel : list[0]?.id
-  const canOpen = !!selected && selected !== cur
-  const open = id => { close(); switchWorkspace(id) }
-  return (
-    <WsDialog title="Switch workspace" onClose={close} width={500} top={240}>
-      <div className="ws-sw" onKeyDown={e => {
-        if (e.key === 'Enter' && canOpen) {
-          e.preventDefault()
-          open(selected)
-        } else if (list.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-          e.preventDefault()
-          const index = list.findIndex(w => w.id === selected)
-          const step = e.key === 'ArrowDown' ? 1 : -1
-          setSel(list[(index + step + list.length) % list.length].id)
-        }
-      }}>
-        <label className="ws-sw-search"><Icon name="search16" /><Input bare autoFocus placeholder="Find a workspace" value={q} onChange={e => setQ(e.target.value)} aria-label="Find a workspace" /></label>
-        <div className="ws-sw-list" role="listbox" aria-label="Workspaces">
-          {list.map(w => (
-            <button key={w.id} role="option" aria-selected={selected === w.id} className={'ws-sw-row' + (selected === w.id ? ' selected' : '')} onFocus={() => setSel(w.id)} onClick={() => setSel(w.id)} onDoubleClick={() => w.id !== cur && open(w.id)}>
-              <span className="ws-sw-av">{w.initials}</span>
-              <span className="wx-t"><b>{w.name}</b><small>{note(w)}</small></span>
-              {w.id === cur && <Icon name="checkSel" />}
-            </button>
-          ))}
-          {!list.length && <div className="ws-nomatch">No workspace found.</div>}
-        </div>
-      </div>
-      <div className="ws-dfoot wx-tall">
-        <Button kind="ghost" onClick={close}>Cancel</Button>
-        <Button kind={canOpen ? 'primary' : 'secondary'} disabled={!canOpen} onClick={() => open(selected)}>Open workspace</Button>
-      </div>
-    </WsDialog>
-  )
-}
-export const openSwitchWorkspace = () => openDialog(close => <SwitchDialog close={close} />)
-
-function WorkspaceMenu({ popover }) {
-  const label = useNavigationLabel()
-  const ws = useStore(s => s.workspace)
-  const me = useStore(s => s.people.find(p => p.id === s.session.me))
-  const keys = t => <span className="ws-keys">{t}</span>
-  const logOut = () => { update(s => ({ session: { ...s.session, signedIn: false } })); navigate('/login') }
-  const items = [
-    {
-      header: (
-        <div className="ws-menu-head">
-          <span className="ws-menu-av">{ws.initials}</span>
-          <div><b>{ws.name}</b><small>{me?.email}<MetaGap />{me?.role || 'Admin'}</small></div>
-        </div>
-      ),
-    },
-    { id: 'pref', label: 'Preferences', trail: keys('G then S'), onSelect: () => navigate('/settings/preferences') },
-    { id: 'ws', label: 'Workspace settings', trail: keys('G then K'), onSelect: () => navigate('/settings/workspace') },
-    { id: 'members', label: 'Invite and manage members', onSelect: () => navigate('/settings/members') },
-    { separator: true },
-    { id: 'switch', label: 'Switch workspace', trail: keys('O then W'), onSelect: openSwitchWorkspace },
-    { id: 'out', label: 'Log out', onSelect: logOut },
-  ]
-  return <Menu anchor={popover.anchor} onClose={popover.close} items={items.map(item => item.label ? { ...item, label: label(item.label) } : item)} width={248} className="ws-menu" />
-}
-export const workspaceMenu = popover => <WorkspaceMenu popover={popover} />
-
-/* ---------- home ---------- */
-
-const TEAM_ICON = { fin: 'finance', mkt: 'teamMarketing', cl: 'teamClient' }
-
-export function PinCard({ doc }) {
-  const teams = useStore(s => s.teams)
+function ProjectUpdates() {
   const projects = useStore(s => s.projects)
-  const people = useStore(s => s.people)
-  const team = teams.find(t => t.id === (doc.team || projects.find(p => p.id === doc.project)?.team))
-  const owner = people.find(p => p.id === doc.owner)
+  const updates = useStore(s => s.updates)
+  const people = useDisplayPeople()
+  const latest = new Map()
+  for (const entry of updates) {
+    if (entry.kind !== 'project') continue
+    const previous = latest.get(entry.target)
+    if (!previous || dv(entry.date) > dv(previous.date)) latest.set(entry.target, entry)
+  }
+  const feed = projects.filter(p => latest.has(p.id)).map(project => ({ project, post: latest.get(project.id) }))
+    .sort((a, b) => dv(b.post.date) - dv(a.post.date)).slice(0, 5)
+  if (!feed.length) return null
   return (
-    <a className="ws-pin" href={'#/document/' + doc.id}>
-      <Icon name="docRow" />
-      <b>{doc.title}</b>
-      <span>{team && <Icon name={TEAM_ICON[team.id] || team.icon} />}{team?.name}{team && <MetaGap />}Updated {doc.updated} by {firstName(owner)}</span>
-    </a>
+    <HomeSection title="Project updates" actions={<Button kind="ghost" href="#/projects">All projects</Button>}>
+      <ul className="home-updates">
+        {feed.map(({ project, post }) => (
+          <li key={post.id}>
+            <a href={'#/project/' + project.id + '?tab=activity'}>
+              <strong>{project.name}</strong>
+              <Health value={post.health} gap={6} />
+              <span className="home-author"><Avatar id={post.who} size={16} /><span>{people.find(p => p.id === post.who)?.name}</span></span>
+              <span className="home-date">{post.date}</span>
+              <span className="home-summary">{post.summary}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </HomeSection>
   )
 }
 
 export function WorkspaceHome({ query }) {
   const ws = useStore(s => s.workspace)
-  const people = useStore(s => s.people)
-  const teams = useStore(s => s.teams)
-  const projects = useStore(s => s.projects)
-  const documents = useStore(s => s.documents)
-  const updates = useStore(s => s.updates)
-  const pins = useStore(s => s.pins)
-  const tab = query.tab === 'documents' ? 'documents' : 'overview'
-  const setTab = next => navigate(next === 'overview' ? '/workspace' : '/workspace?tab=documents')
-  const editPins = usePopover()
-  const me = useStore(s => s.session.me)
-  const shared = documents.filter(d => d.visibility === 'Workspace' && !d.draft && documentRole(d, me))
-  const add = usePopover()
-  const wsMore = usePopover()
-
-  const pinned = pins.map(id => documents.find(d => d.id === id)).filter(Boolean)
-  const feed = useMemo(() => {
-    const seen = new Set(), out = []
-    for (const u of updates) {
-      if (u.kind !== 'project' || seen.has(u.target)) continue
-      const p = projects.find(x => x.id === u.target)
-      if (!p) continue
-      seen.add(u.target)
-      out.push({ u, p })
-    }
-    return out.sort((a, b) => dv(b.u.date) - dv(a.u.date)).slice(0, 5)
-  }, [updates, projects])
-
-  const empty = documents.length === 0
-  const description = ws.description || ''
-  const addItems = [
-    { id: 'doc', label: 'New document', icon: 'docRow', onSelect: () => navigate('/document/new?scope=workspace') },
-    { id: 'project', label: 'New project', icon: 'project', onSelect: () => openNewProject() },
-    { id: 'init', label: 'New initiative', icon: 'initiatives', onSelect: () => openNewInitiative() },
-    { id: 'issue', label: 'New issue', icon: 'issues', onSelect: () => actions.newIssue?.() },
-  ]
-  const wsItems = [
-    { id: 's', label: 'Workspace settings', onSelect: () => navigate('/settings/workspace') },
-    { id: 'm', label: 'Invite and manage members', onSelect: () => navigate('/settings/members') },
-    { id: 'sw', label: 'Switch workspace', onSelect: openSwitchWorkspace },
-  ]
-
-  const title = (
+  const people = useDisplayPeople()
+  const teams = useStore(s => s.teams).filter(availableTeam)
+  const admin = useStore(s => s.people.find(p => p.id === s.session.me)?.role === 'Admin')
+  const menu = usePopover()
+  const options = (
     <>
-      <span className="ws-tile sm">{ws.initials}</span>{ws.name}
-      <IconButton ref={wsMore.ref} icon="more" label="Workspace options" size="sm" pressed={wsMore.open} onClick={wsMore.toggle} />
-      {wsMore.open && <Menu anchor={wsMore.anchor} onClose={wsMore.close} items={wsItems} width={220} />}
+      <IconButton ref={menu.ref} icon="more" label="Workspace options" size="sm"
+        aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
+      {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} width={232} items={[
+        { id: 'settings', label: 'Workspace settings', icon: 'railSettings', onSelect: () => navigate('/settings/workspace') },
+        { id: 'members', label: 'Invite and manage members', icon: 'members', onSelect: () => navigate('/settings/members') },
+        { id: 'switch', label: 'Switch workspace', onSelect: openSwitchWorkspace },
+      ]} />}
     </>
   )
-  const right = <IconButton icon="detailsTop" label="Workspace settings" onClick={() => navigate('/settings/workspace')} />
-  const toolbar = (
-    <>
-      <Tabs tabs={[{ id: 'overview', label: 'Overview' }, { id: 'documents', label: 'Documents' }]} value={tab} onChange={setTab} />
-      <div className="panel-tool-group">
-        <Button ref={add.ref} kind="secondary" icon="plus" onClick={add.toggle} aria-expanded={add.open}>Add</Button>
-        {add.open && <Menu anchor={add.anchor} onClose={add.close} items={addItems} width={200} align="end" />}
-        <AgentButton onOpen={() => actions.askLegan?.(`Summarize ${ws.name}`)} />
-      </div>
-    </>
-  )
-
+  const description = admin
+    ? <Textarea bare autoSize rows={1} className="home-description" value={ws.description || ''} placeholder="Add a description…"
+        aria-label="Description" onChange={e => update(s => ({ workspace: { ...s.workspace, description: e.target.value } }))} />
+    : ws.description && <p className="home-description">{ws.description}</p>
+  const details = <>
+    <a href="#/teams"><Icon name="teams" />{teams.length} {teams.length === 1 ? 'team' : 'teams'}</a>
+    <a href="#/members">
+      <span aria-hidden="true"><AvatarStack people={people.slice(0, 3)} size={16} /></span>
+      {people.length} {people.length === 1 ? 'member' : 'members'}
+    </a>
+  </>
   return (
-    <Panel className="ws-home-panel" title={title} actions={right} toolbar={toolbar}>
-      {tab === 'documents' ? (
-        <div className="ws-home">
-          <h2 className="ws-h2">Documents</h2>
-          <div className="ws-wsdocs">
-            {shared.map(d => (
-              <a key={d.id} className="ws-wsdoc" href={'#/document/' + d.id}>
-                <Icon name="docRow" /><b>{d.title}</b><span>{projectOrTeam(d, projects, teams)}</span><span>Updated {d.updated}</span>
-              </a>
-            ))}
-            {!shared.length && <div className="ws-nomatch">Documents shared with everyone in {ws.name} appear here.</div>}
-          </div>
-        </div>
-      ) : (
-        <div className="ws-home">
-          <span className="ws-tile">{ws.initials}</span>
-          <h1 className="ws-home-title">{ws.name}</h1>
-          <Input bare className="ws-home-desc" value={description} placeholder="Add a description…" aria-label="Description" onChange={e => update(s => ({ workspace: { ...s.workspace, description: e.target.value } }))} />
-          <div className="ws-home-people">
-            <span className="wx-stack">{people.slice(0, 4).map((p, i) => <span key={p.id} style={{ marginLeft: i ? -3 : 0 }}><Avatar person={p} size={18} /></span>)}</span>
-            <span>{people.length === 1 ? '1 member' : <>{people.length} people<MetaGap />{teams.length} {teams.length === 1 ? 'team' : 'teams'}<MetaGap />Legan</>}</span>
-          </div>
-          {empty ? (
-            <div className="ws-import">
-              <EmptyState icon="documents" title="Import your existing documents" text="Legan brings over documents from the tools you already use.">
-                <Button kind="primary" onClick={() => (actions.askLegan ? actions.askLegan('Import my existing documents') : navigate('/settings/import'))}>Import with Legan</Button>
-                <Button kind="secondary" onClick={() => navigate('/document/new?scope=workspace')}>Create document</Button>
-              </EmptyState>
-            </div>
-          ) : (
-            <>
-              <div className="ws-sechead">
-                <h2 className="ws-h2">Pinned</h2>
-                <button ref={editPins.ref} type="button" aria-haspopup="menu" aria-expanded={editPins.open} onClick={editPins.toggle}>Edit pins</button>
-                {editPins.open && <DocumentPinPicker home anchor={editPins.anchor} onClose={editPins.close} />}
-              </div>
-              <div className="ws-pins">
-                {pinned.map(d => <PinCard key={d.id} doc={d} />)}
-                {!pinned.length && <div className="ws-nomatch wx-wide">Nothing pinned. Choose Edit pins to add documents.</div>}
-              </div>
-              <div className="ws-sechead"><h2 className="ws-h2">Project updates</h2><a href="#/projects">All projects</a></div>
-              <div className="ws-feed">
-                {feed.map(({ u, p }) => (
-                  <a key={u.id} className="ws-feed-row" href={'#/project/' + p.id}>
-                    <b>{p.name}</b><span className="wx-h"><Health value={u.health} /></span>
-                    <span className="wx-a"><Avatar id={u.who} size={18} />{people.find(x => x.id === u.who)?.name}</span><span className="wx-d">{u.date}</span>
-                    <span className="wx-s">{u.summary}</span>
-                  </a>
-                ))}
-                {!feed.length && <div className="ws-nomatch wx-wide">No project updates yet.</div>}
-              </div>
-            </>
-          )}
-        </div>
-      )}
-    </Panel>
+    <HomePage tab={query.tab === 'documents' ? 'documents' : 'overview'} options={options} description={description} details={details}>
+      <ProjectUpdates />
+    </HomePage>
   )
 }

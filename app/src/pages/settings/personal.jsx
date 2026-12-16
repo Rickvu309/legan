@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useStore, update, patch, changeWorkspace } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAvatar, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Popover, usePopover, openDialog, toast } from '../../design-system'
+import { HOME_VIEWS } from '../../shell/sidebarItems.js'
 import { Page, TextField, setIn, initialsOf } from './kit.jsx'
 
 function useMe() {
@@ -115,7 +116,7 @@ export function Preferences() {
     <Page title="Preferences" sub="Personal settings. They don’t affect other members.">
       <SettingsSection title="General">
         <SettingsCard>
-          {S('home', 'Default home view', ['Home', 'Inbox', 'Work', 'Reviews'], 'Where you land when you open Legan.')}
+          {S('home', 'Default home view', Object.keys(HOME_VIEWS), 'Where you land when you open Legan.')}
           {S('names', 'Display names', ['Full name', 'First name'], 'How people are named across the app.')}
           {S('weekStart', 'First day of the week', ['Monday', 'Sunday', 'Saturday'], 'Used in date pickers and calendars.')}
         </SettingsCard>

@@ -1,8 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { toId } from 'storybook/internal/csf'
-import { loadCsf } from 'storybook/internal/csf-tools'
+import { getStorySortParameter, loadCsf } from 'storybook/internal/csf-tools'
 import { attachExamples, checkLayers, partDirectories } from '../scripts/atomic-design.mjs'
 import { vesselRing, vesselBody } from '../src/design-system/foundations/brand.js'
 import { readThemes } from '../scripts/token-contract.mjs'
@@ -74,25 +74,37 @@ export function readParts(watch = () => {}) {
   return catalog
 }
 
-// Use Storybook's own IDs and names so additional feature states appear in the
-// Overview without importing the app or duplicating a list of story exports.
-function readFeatureStories(watch) {
-  const stories = []
-  for (const dir of readdirSync(pages, { withFileTypes: true })) {
-    if (!dir.isDirectory()) continue
-    const manifest = join(pages, dir.name, 'feature.json')
-    if (!existsSync(manifest)) continue
-    watch(manifest)
-    const { key, label, icon } = JSON.parse(readFileSync(manifest, 'utf8'))
-    const fileName = join(pages, dir.name, 'Feature.stories.jsx')
+// Read the public page index from CSF, without loading the app into Overview.
+// The same section order, titles and links drive both ways into a screen.
+export function readPageSections(watch = () => {}) {
+  const preview = fileURLToPath(new URL('./preview.jsx', import.meta.url))
+  watch(preview)
+  const { order } = getStorySortParameter(readFileSync(preview, 'utf8'))
+  const ids = new Set()
+  const groups = new Map(order[order.indexOf('Pages') + 1].map(name => [name, []]))
+  for (const file of readdirSync(pages, { recursive: true }).sort()) {
+    if (!/\.stories\.jsx?$/.test(file)) continue
+    const fileName = join(pages, file)
     watch(fileName)
     const csf = loadCsf(readFileSync(fileName, 'utf8'), { fileName, makeTitle: title => title }).parse()
-    for (const story of csf.stories) {
-      const name = story.name === 'Page' ? label : label + ' (' + story.name + ')'
-      stories.push({ id: story.id, name, icon, slug: key })
+    const [root, group] = csf.meta.title.split('/')
+    if (root !== 'Pages') continue
+    if (!groups.has(group)) groups.set(group, [])
+    const manifest = join(dirname(fileName), 'feature.json')
+    let feature
+    if (group === 'Features' && existsSync(manifest)) {
+      watch(manifest)
+      feature = JSON.parse(readFileSync(manifest, 'utf8'))
+    }
+    for (const { id, name } of csf.stories) {
+      if (ids.has(id)) throw new Error('Duplicate page id ' + id + ' in ' + file)
+      ids.add(id)
+      groups.get(group).push(feature
+        ? { id, name: name === 'Page' ? feature.label : feature.label + ' (' + name + ')', icon: feature.icon, slug: feature.key }
+        : { id, name, slug: id.split('--')[1] })
     }
   }
-  return stories
+  return [...groups].filter(([, items]) => items.length).map(([label, items]) => ({ label, items }))
 }
 
 export function partCatalog() {
@@ -108,7 +120,7 @@ export function partCatalog() {
       }
       if (name !== '\0' + id) return
       const watch = path => this.addWatchFile(path)
-      return 'export const featureStories = ' + JSON.stringify(readFeatureStories(watch))
+      return 'export const pageSections = ' + JSON.stringify(readPageSections(watch))
         + '\nexport default ' + JSON.stringify(readParts(watch))
     },
   }

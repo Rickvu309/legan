@@ -3,7 +3,7 @@ import { Button, Dialog, Icon, IconButton, Inline, Kbd, Popover, PrefixInput, Se
 import { IssuePreview } from './Composition.jsx'
 import { StoryLink } from './Guide.jsx'
 import { ComponentSample, FoundationSample } from './OverviewSamples.jsx'
-import catalog, { featureStories } from 'virtual:legan-parts'
+import catalog, { pageSections } from 'virtual:legan-parts'
 import './Overview.css'
 
 const parts = Object.entries(catalog).map(([title, meta]) => {
@@ -19,52 +19,11 @@ const foundations = [
   ['color', 'Color'], ['typography', 'Typography'], ['layout', 'Spacing'],
   ['radius-and-elevation', 'Radius and elevation'], ['motion', 'Motion'], ['motion-lab', 'Motion lab'], ['icons', 'Icons'],
 ]
-const pages = [
-  ['Issues', [
-    ['my-issues', 'My issues', 'issues'], ['marketing-issues', 'Team issues', 'teamMarketing'],
-    ['marketing-board', 'Board', 'views'], ['issue', 'Issue detail', 'issue'],
-  ]],
-  ['Workspace', [
-    ['workspace-home', 'Home', 'home'], ['inbox', 'Inbox', 'railInbox'], ['inbox-issue', 'Inbox issue', 'issue'],
-    ['reviews', 'Reviews', 'railReviews'], ['review-detail', 'Review detail', 'mail'],
-    ['recipients', 'Recipients', 'members'], ['choose-recipient', 'Choose recipient', 'mail'],
-    ['search', 'Search', 'search'], ['search-results', 'Search results', 'search'],
-    ['views', 'Views', 'views'], ['saved-view', 'Saved view', 'views'],
-  ]],
-  ['Work', [
-    ['work', 'Work', 'railWorkbench'], ['work-session', 'Work session', 'railWorkbench'],
-    ['agent-profile', 'Agent profile', 'agent'],
-    ['automations', 'Automations', 'automations'], ['automation-detail', 'Automation detail', 'clock'],
-  ]],
-  ['Projects and documents', [
-    ['projects', 'Projects', 'projects'], ['project-detail', 'Project detail', 'project'],
-    ['project-issues', 'Project issues', 'issues'],
-    ['initiatives', 'Initiatives', 'initiatives'], ['initiative-detail', 'Initiative detail', 'details'],
-    ['documents', 'Documents', 'documents'], ['document-detail', 'Document detail', 'docRow'], ['library', 'Library', 'file'],
-  ]],
-  ['People', [
-    ['members', 'Members', 'members'], ['member-profile', 'Member profile', 'user'],
-    ['teams', 'Teams', 'teams'], ['team-overview', 'Team overview', 'teamMarketing'],
-  ]],
-  ['Settings', [
-    ['settings', 'Workspace', 'railSettings'], ['settings-account', 'Account', 'user'],
-    ['settings-labels', 'Labels', 'tag'],
-    ['settings-members', 'Members', 'members'], ['settings-teams', 'Teams', 'teams'],
-    ['settings-templates', 'Templates', 'file'], ['settings-import', 'Import', 'file'], ['settings-billing', 'Billing', 'details'],
-  ]],
-  ['Getting started', [['sign-in', 'Sign in', 'mail'], ['empty-workspace', 'Empty workspace', 'home']]],
-  ['Workflows', [
-    ['select-issues', 'Select issues', 'checkSel'], ['filter-issues', 'Filter issues', 'filter'],
-    ['schedule-issue', 'Schedule issue', 'calendar'],
-    ['pin-documents', 'Pin documents', 'documents'],
-    ['plan-issue', 'Plan issue', 'agent'], ['open-chat-in-work', 'Open chat in Work', 'railWorkbench'],
-    ['continue-draft-in-work', 'Continue draft in Work', 'pencil'],
-    ['project-dates', 'Project dates', 'clock'], ['create-label', 'Create label', 'tag'],
-    ['manage-label-group', 'Manage label group', 'details'],
-    ['create-team', 'Create team', 'teams'], ['edit-profile', 'Edit profile', 'pencil'],
-    ['change-theme', 'Change theme', 'display'],
-  ]],
-]
+const pageIcons = {
+  Workspace: 'home', Issues: 'issues', Documents: 'documents', Projects: 'projects', 'People and teams': 'members',
+  Views: 'views', Inbox: 'railInbox', Work: 'railWorkbench', Reviews: 'railReviews', Search: 'search',
+  Settings: 'railSettings', Access: 'user', Workflows: 'connection',
+}
 
 const guides = [
   ['introduction-composition--playground', 'Composition', 'views'],
@@ -114,13 +73,6 @@ function Inspect({ close }) {
   )
 }
 
-const pageSections = pages.map(([label, entries]) => ({
-  label,
-  items: entries.map(([slug, name, icon]) => ({
-    id: (label === 'Workflows' ? 'pages-workflows--' : 'pages--') + slug, name, icon, slug,
-  })),
-}))
-if (featureStories.length) pageSections.push({ label: 'Features', items: featureStories })
 const sections = {
   components: layers.map(label => ({
     label, items: parts.filter(p => p.layer === label).sort((a, b) => a.name.localeCompare(b.name)),
@@ -136,19 +88,26 @@ function results(view, query, layer) {
     : sections[view]
   const search = normalize(query)
   if (!search) return groups
+  const words = query.trim().split(/\s+/).map(normalize)
   return groups.map(({ label, items }) => ({
     label,
-    items: items.filter(item => [label, item.name, item.slug, item.token, item.title, ...(item.exports || [])]
-      .some(text => text && normalize(text).includes(search))),
+    items: items.filter(item => {
+      if (view === 'pages') {
+        const haystack = normalize([label, item.name, item.slug].join(' '))
+        return words.every(word => haystack.includes(word))
+      }
+      return [label, item.name, item.token, item.title, ...(item.exports || [])].some(text => text && normalize(text).includes(search))
+    }),
   })).filter(section => section.items.length)
 }
 
 function Index({ groups, layout, view }) {
+  const pages = view === 'pages'
   return (
-    <nav className={'overview-results is-' + layout} aria-label={views.find(tab => tab.id === view).label}>
+    <nav className={'overview-results is-' + layout + (pages ? ' overview-pages' : '')} aria-label={views.find(tab => tab.id === view).label}>
       {groups.map(({ label, items }) => (
         <section key={label}>
-          <h2>{label}<span>{items.length}</span></h2>
+          <h2>{pages && <Icon name={pageIcons[label] || 'file'} />}{label}{!pages && <span>{items.length}</span>}</h2>
           <ul className="overview-links">
             {items.map(item => (
               <li key={item.id} className="overview-entry">
@@ -157,7 +116,7 @@ function Index({ groups, layout, view }) {
                     {item.token ? <FoundationSample token={item.token} /> : <ComponentSample name={item.exports[0]} />}
                   </div>
                 )}
-                <StoryLink id={item.id}>
+                <StoryLink id={item.id} aria-label={pages && label !== item.name ? item.name + ', ' + label : undefined}>
                   {item.icon && <Icon name={item.icon} />}
                   {item.name}
                   <Icon className="overview-arrow" name="arrowRight" size={14} />

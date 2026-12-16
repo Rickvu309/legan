@@ -28,7 +28,7 @@ const entries = Object.values(index.entries).filter(entry => {
   if (filter) return filter.test(entry.id)
   if (!a11y) return true
   if (entry.type === 'docs') return entry.id === 'introduction-overview--docs'
-  return entry.id.endsWith('--playground') || entry.title === 'Pages/Workspace' || entry.title.startsWith('Pages/Features/') || entry.title.startsWith('Foundations/')
+  return entry.id.endsWith('--playground') || (entry.title.startsWith('Pages/') && entry.title !== 'Pages/Workflows') || entry.title.startsWith('Foundations/')
 })
 const stories = entries.filter(e => e.type === 'story')
 const docs = entries.filter(e => e.type === 'docs')
@@ -224,12 +224,29 @@ async function checkNarrowPreview(id, inventory) {
       const entries = [...panel.querySelectorAll('.overview-entry > a')]
       const links = entries.map(a => new URL(a.href).searchParams.get('path')?.split('/').at(-1))
       if (widthError(name)) return widthError(name)
-      const missing = inventory[name].filter(entry => !links.includes(entry))
-      const extra = links.filter(entry => !inventory[name].includes(entry))
-      if (missing.length || extra.length || links.length !== inventory[name].length) {
+      const expected = name === 'Pages' ? inventory.Pages.map(p => p.id) : inventory[name]
+      const missing = expected.filter(entry => !links.includes(entry))
+      const extra = links.filter(entry => !expected.includes(entry))
+      if (missing.length || extra.length || links.length !== expected.length) {
         return name + ' links differ from the catalog: ' + [...missing, ...extra].join(', ')
       }
-      if (name === 'Pages') continue
+      if (name === 'Pages') {
+        for (const [i, page] of inventory.Pages.entries()) {
+          const group = entries[i].closest('section')?.querySelector('h2')?.textContent.trim()
+          if (links[i] !== page.id || group !== page.group ||
+            (group !== 'Features' && entries[i].textContent.trim() !== page.name)) {
+            return 'Pages directory disagrees with the sidebar at ' + page.id
+          }
+        }
+        const search = document.querySelector('input[aria-label="Filter pages"]')
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+        set.call(search, 'settings members')
+        search.dispatchEvent(new Event('input', { bubbles: true }))
+        await frame()
+        const member = panel.querySelector('.overview-entry a[href*="pages--settings-members"]')
+        if (!member || panel.querySelector('.overview-entry a[href*="pages--members"]')) return 'Settings search mixed up the two member pages'
+        continue
+      }
       for (const link of entries) {
         const sample = link.parentElement.querySelector('.overview-sample')
         if (!sample?.firstElementChild || !sample.inert) return 'Missing inert preview for ' + link.textContent
@@ -447,7 +464,8 @@ try {
   const inventory = {
     Components: all.filter(e => e.type === 'docs' && /^(Atoms|Molecules|Organisms|Templates)\//.test(e.title)).map(e => e.id),
     Foundations: all.filter(e => e.type === 'docs' && e.title.startsWith('Foundations/')).map(e => e.id),
-    Pages: all.filter(e => e.type === 'story' && e.title.startsWith('Pages/')).map(e => e.id),
+    Pages: all.filter(e => e.type === 'story' && e.title.startsWith('Pages/'))
+      .map(e => ({ id: e.id, name: e.name, group: e.title.split('/')[1] })),
   }
   for (const entry of [...stories, ...docs]) {
     const { id, type, title } = entry

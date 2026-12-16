@@ -1,0 +1,234 @@
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { navigate } from '../../src/lib/router.js'
+import { page } from '../../src/pages/StoryPage.jsx'
+
+export default { title: 'Checks/Home', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
+
+const button = (root, name) => root.findByRole('button', { name })
+const click = async target => userEvent.click(await target)
+const menu = name => screen.findByRole('menuitem', { name })
+const option = name => screen.findByRole('menuitemradio', { name })
+const tick = name => screen.findByRole('menuitemcheckbox', { name })
+
+export const FirstDocument = {
+  ...page('/workspace', { fresh: true }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await click(button(c, 'Create document'))
+    const title = await c.findByRole('textbox', { name: 'Title' })
+    await userEvent.type(title, 'How to onboard a client')
+    await click(within(c.getByRole('main')).findByRole('link', { name: 'Documents' }))
+    const list = within(await c.findByRole('table', { name: 'Workspace documents' }))
+    await expect(list.getByRole('link', { name: 'How to onboard a client' })).toBeVisible()
+    await click(c.findByRole('tab', { name: 'Overview' }))
+    await click(button(c, 'Pin most recent'))
+    const pins = within(await c.findByRole('group', { name: 'Pinned documents' }))
+    await expect(pins.getByRole('link', { name: /^How to onboard a client/ })).toBeVisible()
+    navigate('/team/cl')
+    await expect(await button(c, 'Create document')).toBeVisible()
+    await expect(c.queryByRole('link', { name: /^How to onboard/ })).toBeNull()
+  },
+}
+
+export const PrivateDraft = {
+  ...page('/document/new'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Title' }), 'My private notes')
+    navigate('/workspace')
+    await click(button(c, 'Edit pins'))
+    const picker = within(await screen.findByRole('menu', { name: 'Workspace pins' }))
+    await expect(picker.queryByRole('menuitemcheckbox', { name: 'My private notes' })).toBeNull()
+    await expect(picker.queryByRole('menuitemcheckbox', { name: 'January client letter' })).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    await click(c.findByRole('tab', { name: 'Documents' }))
+    await c.findByRole('table', { name: 'Workspace documents' })
+    await expect(c.queryByRole('link', { name: 'My private notes' })).toBeNull()
+    navigate('/documents?tab=mine')
+    await expect(await c.findByRole('link', { name: 'My private notes' })).toBeVisible()
+  },
+}
+
+export const TeamPins = {
+  ...page('/team/mkt'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await click(button(c, 'Choose documents'))
+    const picker = within(await screen.findByRole('menu', { name: 'Marketing pins' }))
+    await expect(picker.queryByRole('menuitemcheckbox', { name: 'Client handbook' })).toBeNull()
+    await userEvent.type(screen.getByPlaceholderText('Search documents…'), 'brand{Enter}')
+    await expect(picker.getByRole('menuitemcheckbox', { name: 'Brand voice guide' })).toBeChecked()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(c.getByRole('button', { name: 'Edit pins' })).toHaveFocus())
+    const pins = within(c.getByRole('group', { name: 'Pinned documents' }))
+    await expect(pins.getByRole('link', { name: /^Brand voice guide/ })).toBeVisible()
+    navigate('/workspace')
+    await button(c, 'Workspace options')
+    await expect(c.queryByRole('link', { name: /^Brand voice guide/ })).toBeNull()
+    navigate('/team/mkt')
+    await button(c, 'Team options')
+    await click(button(c, 'Edit pins'))
+    await click(tick('Brand voice guide'))
+    await expect(await tick('Brand voice guide')).not.toBeChecked()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(c.getByRole('button', { name: 'Choose documents' })).toHaveFocus())
+  },
+}
+
+export const TabScroll = {
+  ...page('/team/mkt'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const panel = await c.findByRole('tabpanel')
+    panel.scrollTop = panel.scrollHeight
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    const position = panel.scrollTop
+    await expect(position).toBeGreaterThan(0)
+    await click(c.findByRole('tab', { name: 'Documents' }))
+    await c.findByRole('table', { name: 'Marketing documents' })
+    await expect(panel.scrollTop).toBe(0)
+    await click(c.findByRole('tab', { name: 'Overview' }))
+    await button(c, 'Choose documents')
+    await waitFor(() => expect(panel.scrollTop).toBe(position))
+  },
+}
+
+export const DocumentDisplay = {
+  ...page('/workspace'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const overview = await c.findByRole('tab', { name: 'Overview' })
+    overview.focus()
+    await userEvent.keyboard('{ArrowRight}')
+    await c.findByRole('table', { name: 'Workspace documents' })
+    await expect(c.getByRole('tab', { name: 'Documents' })).toHaveFocus()
+    await userEvent.keyboard('f')
+    await click(menu('Owner'))
+    await click(tick('Lan Nguyen'))
+    await c.findByRole('link', { name: 'Writing project updates' })
+    await expect(c.queryByRole('link', { name: 'Email review checklist' })).toBeNull()
+    await click(button(c, 'is'))
+    await expect(c.queryByRole('link', { name: 'Writing project updates' })).toBeNull()
+    await click(button(c, 'Clear all'))
+    await click(button(c, 'Display'))
+    const display = within(await screen.findByRole('dialog', { name: 'Display options' }))
+    await click(button(display, 'Grouping: Recency'))
+    await click(option('Owner'))
+    await click(button(display, 'Created'))
+    await userEvent.keyboard('{Escape}')
+    await expect(c.queryByRole('columnheader', { name: 'Created' })).toBeNull()
+    await click(c.findByRole('link', { name: 'Writing project updates' }))
+    await c.findByRole('textbox', { name: 'Title' })
+    await click(within(c.getByRole('main')).findByRole('link', { name: 'Documents' }))
+    await c.findByRole('rowgroup', { name: 'Lan Nguyen' })
+    await expect(c.queryByRole('columnheader', { name: 'Created' })).toBeNull()
+    await click(button(c, 'Display'))
+    await click(button(screen, 'Reset to default'))
+    await userEvent.keyboard('{Escape}')
+    await expect(await c.findByRole('columnheader', { name: 'Created' })).toBeVisible()
+  },
+}
+
+export const TeamTabs = {
+  ...page('/team/mkt?tab=documents'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('table', { name: 'Marketing documents' })
+    await expect(c.getByRole('link', { name: 'Marketing Documents' })).toHaveAttribute('aria-current', 'page')
+    await click(button(c, 'Display'))
+    await click(button(screen, 'Grouping: Recency'))
+    await click(option('Project'))
+    await userEvent.keyboard('{Escape}')
+    await c.findByRole('rowgroup', { name: 'Q1 launch' })
+    c.getByRole('tab', { name: 'Documents' }).focus()
+    await userEvent.keyboard('{ArrowRight}')
+    await button(c, 'New automation')
+    await expect(c.getByRole('tab', { name: 'Automations' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowLeft}')
+    await c.findByRole('rowgroup', { name: 'Q1 launch' })
+    await expect(location.hash).toBe('#/team/mkt/documents')
+    await expect(c.getByRole('tab', { name: 'Documents' })).toHaveFocus()
+    await userEvent.keyboard('gm')
+    await c.findByRole('checkbox', { name: 'Select MKT-1' })
+    await userEvent.keyboard('gh')
+    await expect(await button(c, 'Copy workspace URL')).toBeVisible()
+    await click(c.findByRole('tab', { name: 'Documents' }))
+    await expect(await c.findByRole('rowgroup', { name: 'This month' })).toBeVisible()
+  },
+}
+
+export const DocumentActions = {
+  ...page('/workspace?tab=documents'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const docs = within(await c.findByRole('table', { name: 'Workspace documents' }))
+    docs.getByRole('link', { name: 'Writing project updates' }).focus()
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(docs.getByRole('row', { name: /Email review checklist/ })).toHaveFocus()
+    await userEvent.keyboard('{Shift>}r{/Shift}')
+    const title = await screen.findByRole('textbox', { name: 'Document title' })
+    await userEvent.clear(title)
+    await userEvent.type(title, 'Review a draft{Enter}')
+    const renamed = await docs.findByRole('link', { name: 'Review a draft' })
+    renamed.focus()
+    await userEvent.keyboard('{Alt>}f{/Alt}{Shift>}s{/Shift}{Shift>}h{/Shift}')
+    await click(tick('Tomorrow'))
+    renamed.focus()
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+    await expect(await menu(/^Unfavorite/)).toBeVisible()
+    await expect(await menu(/^Subscribe/)).toBeVisible()
+    await click(menu(/^Remind me/))
+    await expect(await tick('Tomorrow')).toBeChecked()
+    await userEvent.keyboard('{Escape}{Escape}')
+    await click(c.findByRole('tab', { name: 'Overview' }))
+    const recent = within(await c.findByRole('region', { name: 'Recently updated' }))
+    await expect(recent.getByRole('link', { name: /^Review a draft/ })).toBeVisible()
+  },
+}
+
+export const Sections = {
+  ...page('/workspace'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await click(button(c, 'Add to workspace home'))
+    await click(menu('New section'))
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Section name' }), 'Guides{Enter}')
+    await click(button(c, 'Add to workspace home'))
+    await click(menu('New section'))
+    const duplicate = await screen.findByRole('textbox', { name: 'Section name' })
+    await userEvent.type(duplicate, ' guides ')
+    await click(button(screen, 'Add section'))
+    await expect(duplicate).toHaveAttribute('aria-invalid', 'true')
+    await expect(duplicate).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await click(button(c, 'Add to Guides'))
+    await click(menu('Existing documents'))
+    await click(menu('Writing project updates'))
+    const section = within(await c.findByRole('region', { name: 'Guides' }))
+    await expect(section.getByRole('link', { name: 'Writing project updates' })).toBeVisible()
+    await click(button(c, 'Guides'))
+    await expect(c.getByRole('button', { name: 'Guides' })).toHaveAttribute('aria-expanded', 'false')
+    await click(button(c, 'Add to Guides'))
+    await click(menu('New link…'))
+    const url = await screen.findByRole('textbox', { name: 'URL' })
+    await userEvent.type(url, 'file:///tmp/draft')
+    await click(button(screen, 'Add link'))
+    await expect(url).toHaveAttribute('aria-invalid', 'true')
+    await userEvent.clear(url)
+    await userEvent.type(url, 'https://example.org/handbook')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Title (optional)' }), 'Handbook')
+    await click(button(screen, 'Add link'))
+    const link = await section.findByRole('link', { name: /Handbook/ })
+    await expect(link).toHaveAttribute('href', 'https://example.org/handbook')
+    await expect(link).toHaveAttribute('rel', 'noreferrer')
+    await expect(c.getByRole('button', { name: 'Guides' })).toHaveAttribute('aria-expanded', 'true')
+    await click(button(c, 'Guides section options'))
+    await click(menu('Remove section'))
+    await expect(c.queryByRole('region', { name: 'Guides' })).toBeNull()
+    await click(button(screen, 'Undo'))
+    await c.findByRole('region', { name: 'Guides' })
+    navigate('/team/mkt')
+    await button(c, 'Team options')
+    await expect(c.queryByRole('region', { name: 'Guides' })).toBeNull()
+  },
+}

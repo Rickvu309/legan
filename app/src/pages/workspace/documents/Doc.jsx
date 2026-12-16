@@ -9,8 +9,8 @@ import { NoAccess } from '../../org/NoAccess.jsx'
 import { Editor, newBlock, toSections } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
 import { documentContent } from './documentPages.js'
-import { toggleDocumentPin, toggleHomePin } from './DocumentPins.jsx'
-import { canEditDocument, deleteSnapshot, documentRole, documentScope, documentTeam, restoreSnapshot } from './documentState.js'
+import { toggleDocumentPin, toggleHomePin, toggleTeamPin } from './DocumentPins.jsx'
+import { canEditDocument, canLinkFromHome, deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, restoreSnapshot } from './documentState.js'
 import { saveWord } from './documentWord.js'
 import { PickButton, WsDialog, docUrl, longDate, nowTime, slug, TODAY_SHORT } from '../common.jsx'
 
@@ -286,7 +286,8 @@ export function DocPage({ params, query, documentId }) {
   const readOnly = role === 'Can view'
   const project = doc && projects.find(p => p.id === doc.project)
   const team = doc ? teams.find(t => t.id === documentTeam(doc, projects)) : initialTeam
-  const documentsPath = team ? '/team/' + team.id + '/documents' : '/documents'
+  const workspaceDoc = doc ? doc.visibility === 'Workspace' && !doc.draft : query.scope === 'workspace'
+  const documentsPath = team ? '/team/' + team.id + '/documents' : workspaceDoc ? '/workspace?tab=documents' : '/documents'
   const issue = doc?.issue && issues.find(i => i.id === doc.issue)
   const parent = doc?.parent && documents.find(d => d.id === doc.parent && documentRole(d, me))
   const name = (doc?.title || title).trim() || 'New document'
@@ -318,6 +319,8 @@ export function DocPage({ params, query, documentId }) {
 
   const moreItems = doc ? [
     { id: 'pin', label: doc.pinned ? 'Unpin from Documents' : 'Pin to Documents', onSelect: () => toggleDocumentPin(id) },
+    ...(team && canLinkFromHome(doc) ? [{ id: 'team-home', label: (doc.pinnedToTeam === team.id ? 'Remove from ' : 'Pin to ') + team.name + ' home',
+      onSelect: () => toggleTeamPin(id, team.id) }] : []),
     { id: 'home', label: pinnedHome ? 'Remove from workspace home' : 'Add to workspace home', onSelect: () => toggleHomePin(id) },
     { id: 'copy', label: 'Copy link', onSelect: () => copyWithToast(docUrl(id), 'Link copied') },
     { id: 'dup', label: 'Duplicate', onSelect: () => {
@@ -329,7 +332,8 @@ export function DocPage({ params, query, documentId }) {
     } },
     { separator: true },
     { id: 'del', label: 'Delete document', danger: true, onSelect: del },
-  ].filter(item => !readOnly || ['pin', 'copy', 'dup'].includes(item.id)) : [{ id: 'ask', label: 'Ask Legan to draft', onSelect: askLegan }]
+  ].filter(item => (item.id !== 'home' || canLinkFromHome(doc) || pinnedHome) &&
+    (!readOnly || ['pin', 'team-home', 'copy', 'dup'].includes(item.id))) : [{ id: 'ask', label: 'Ask Legan to draft', onSelect: askLegan }]
 
   const setView = v => {
     if (v === view) return
@@ -388,12 +392,12 @@ export function DocPage({ params, query, documentId }) {
   }
 
   const projectItems = [
-    { id: 'none', label: 'No project', checked: !doc?.project, onSelect: () => doc ? patch('documents', id, { project: undefined }) : ensureAndPatch({ project: undefined }) },
+    { id: 'none', label: 'No project', checked: !doc?.project, onSelect: () => ensureAndPatch({ project: undefined }) },
     ...projects.map(p => ({ id: p.id, label: p.name, icon: 'projects', checked: doc?.project === p.id, onSelect: () => ensureAndPatch({ project: p.id, team: p.team, draft: false, visibility: teams.find(t => t.id === p.team)?.name || 'Restricted' }) })),
   ]
   function ensureAndPatch(changes) {
     const nid = ensure(titleRef.current, pending.current || [newBlock()])
-    patch('documents', nid, changes)
+    patch('documents', nid, current => documentLocationChange(current, changes, projects))
   }
   const teamItems = [
     { id: 'none', label: 'No team', checked: !team, onSelect: () => ensureAndPatch({ team: undefined, project: undefined, visibility: 'Restricted', draft: !doc?.access }) },

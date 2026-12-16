@@ -2,11 +2,13 @@ import { useMemo } from 'react'
 import { useHotkey } from '../../design-system'
 import { useStore, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
+import { TeamHome } from '../org/TeamHome.jsx'
 import { availableTeam } from '../org/teamState.js'
 import { getRoute, navigate } from '../../lib/router.js'
 import { DeletedDocuments, Documents } from './documents/Documents.jsx'
 import { DocPage as DocPageBase } from './documents/Doc.jsx'
-import { WorkspaceHome, openSwitchWorkspace, workspaceMenu } from './Home.jsx'
+import { WorkspaceHome } from './Home.jsx'
+import { openSwitchWorkspace, workspaceMenu } from './WorkspaceMenu.jsx'
 import { Initiatives } from './Initiatives.jsx'
 import { Projects, openNewProject } from './Projects.jsx'
 import { InitiativePage, ProjectPage } from './Detail.jsx'
@@ -18,11 +20,10 @@ function DocPage(props) {
   return <DocPageBase key={documentId} documentId={documentId} {...props} />
 }
 
-function TeamCollection({ params, path, query }) {
+function TeamProjects({ params, path, query }) {
   const team = useStore(s => s.teams.find(t => t.id === params.id && availableTeam(t)))
   if (!team) return <actions.NotFound path={path} />
-  const Collection = path.endsWith('/projects') ? Projects : Documents
-  return <Collection key={team.id} path={path} query={query} team={team} />
+  return <Projects key={team.id} path={path} query={query} team={team} />
 }
 
 actions.workspaceMenu = workspaceMenu
@@ -49,8 +50,8 @@ export const routes = [
   { path: '/documents', area: 'home', layout: 'home', Component: Documents },
   { path: '/documents/recently-deleted', area: 'home', layout: 'home', Component: DeletedDocuments },
   { path: '/library', area: 'home', layout: 'home', Component: Documents },
-  { path: '/team/:id/documents', area: 'home', layout: 'home', Component: TeamCollection },
-  { path: '/team/:id/projects', area: 'home', layout: 'home', Component: TeamCollection },
+  { path: '/team/:id/documents', area: 'home', layout: 'home', Component: TeamHome },
+  { path: '/team/:id/projects', area: 'home', layout: 'home', Component: TeamProjects },
   { path: '/document/new', area: 'home', layout: 'home', Component: DocPage },
   { path: '/document/:id', area: 'home', layout: 'home', Component: DocPage },
   { path: '/workspace', area: 'home', layout: 'home', Component: WorkspaceHome },

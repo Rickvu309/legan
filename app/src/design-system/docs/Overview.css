@@ -83,6 +83,27 @@
 .is-list .overview-links { gap: var(--space-0-5) var(--space-2); }
 .is-list .overview-entry a { padding: var(--space-2); }
 .is-list .overview-entry a:is(:hover, :focus-visible) { color: var(--heading); background: var(--hover-row); }
+
+/* Each row has the same label and reading order as the Storybook sidebar. */
+.overview-pages.is-list > section {
+  display: grid; grid-template-columns: 18% minmax(0, 1fr); align-items: start;
+  gap: var(--space-3); padding-block: var(--space-3); margin: 0;
+}
+.overview-pages > section + section { border-block-start: 1px solid var(--rule); }
+.overview-pages.is-list > section > h2 {
+  align-items: center; margin: 0; min-height: var(--control-lg);
+  font-size: var(--text-sm); font-weight: var(--weight-semibold);
+}
+.overview-pages h2 .ico { color: var(--muted); }
+.overview-pages .overview-links { grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)); }
+.overview-pages .overview-entry a { font-weight: var(--weight-normal); }
+@container composition (max-width: 832px) {
+  .overview-pages.is-list > section { grid-template-columns: 148px minmax(0, 1fr); }
+}
+@container composition (max-width: 614px) {
+  .overview-pages.is-list > section { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .overview-pages .overview-links { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-0-5); }
+}
 .overview-swatch { display: inline-flex; align-items: center; gap: var(--space-1); height: var(--space-8); color: var(--heading); }
 .swatch-typography { font-size: calc(var(--text-2xl) * 2); font-weight: var(--weight-semibold); letter-spacing: -.04em; }
 .swatch-color i { width: 22px; height: 40px; border-radius: var(--r-sm); }

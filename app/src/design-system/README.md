@@ -24,6 +24,8 @@ In Docs, try the **Example**, copy its **Code** or adjust props in **Playground*
 
 Pages, the shell and sign-in import the [public entry](index.js). It also sets the CSS cascade order.
 
+Keep page stories next to the area that owns the route. Follow [Workspace](../pages/workspace/Workspace.stories.jsx) for a `Pages/<area>` group. Keep existing IDs and choose unique exports for groups sharing `id: 'pages'`. The [sidebar order](../../.storybook/preview.jsx) and story exports generate the Overview directory. Put new feature examples under `Pages/Features`.
+
 ```jsx
 import { Collection, IssueRow } from '../../design-system'
 
@@ -81,7 +83,7 @@ npm run check:a11y -- --theme dark
 npm run check:parity
 ```
 
-For a focused run against an existing build, use `node scripts/check-stories.mjs --theme dark --only '^(templates-|pages-workflows-)'`. Omit `--only` to render every story and documentation page in that theme. The runner checks types, links and rendered fonts. `npm run test:stories` also passes `--narrow` to check 320px layouts, the reference tabs and both copy actions. The accessibility check covers the Overview, Playgrounds, Foundations stories and workspace pages. Use `npm run check:a11y -- --only layout-board` to inspect all the board states. See the [harness guide](../../../docs/LEGAN-HARNESS-RULES.md) for details.
+For a focused run against an existing build, use `node scripts/check-stories.mjs --theme dark --only '^(templates-|pages-workflows-)'`. Omit `--only` to render every story and documentation page in that theme. The runner checks types, links and rendered fonts. `npm run test:stories` also passes `--narrow` to check 320px layouts, the reference tabs and both copy actions. The accessibility check covers Overview, Playgrounds, Foundations and every page example. Use `npm run check:a11y -- --only layout-board` to inspect all the board states. See the [harness guide](../../../docs/LEGAN-HARNESS-RULES.md) for details.
 
 ### Capture a screen
 

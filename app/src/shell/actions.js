@@ -7,6 +7,7 @@ export const actions = {
   newDocument: null,     // () => void, uses the current team or workspace
   workspaceMenu: null,   // (popover) => element, opened from the rail avatar (render <Menu anchor={popover.anchor} onClose={popover.close} .../>)
   homeMenu: null,        // (popover) => element, the "More" menu in the Home sidebar header
+  teamMenu: null,      // add or open a team from Your teams
   moreMenu: null,        // (popover) => element, the "More" item in the Home sidebar
   commandMenu: null,     // () => void, Cmd+K
   shortcuts: null,       // () => void, "?" help

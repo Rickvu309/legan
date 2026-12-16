@@ -24,7 +24,7 @@ function useDisplay(args) {
     onOrderingChange: v => { set(x => ({ ...x, ordering: v })); args.onOrderingChange(v) },
     onToggleProperty: (id, v) => { set(x => ({ ...x, properties: x.properties.map(p => p.id === id ? { ...p, visible: v } : p) })); args.onToggleProperty(id, v) },
     onToggleOption: (id, v) => { set(x => ({ ...x, toggles: x.toggles.map(t => t.id === id ? { ...t, checked: v } : t) })); args.onToggleOption(id, v) },
-    onReset: () => { set({ ...DEFAULTS }); args.onReset() },
+    onReset: args.onReset && (() => { set({ ...DEFAULTS }); args.onReset() }),
   }
 }
 
@@ -37,7 +37,7 @@ export default {
     onViewChange: fn(), onGroupingChange: fn(), onOrderingChange: fn(), onToggleProperty: fn(), onToggleOption: fn(), onReset: fn(),
   },
   argTypes: {
-    view: { description: 'Layout of the list being displayed', control: 'inline-radio', options: ['list', 'board'] },
+    view: { description: 'Pass null for a table with a fixed layout.', control: 'inline-radio', options: ['list', 'board', null] },
     grouping: { description: 'Field the rows are grouped by', control: 'select', options: GROUPING.map(o => o.id) },
     ordering: { description: 'Field the rows are ordered by inside a group', control: 'select', options: ORDERING.map(o => o.id) },
     groupingOptions: { description: 'Choices for Grouping: [{ id, label }] or strings' },
@@ -101,5 +101,20 @@ export const InsidePopover = {
     await userEvent.click(c.getByRole('button', { name: 'Display options' }))
     const body = within(canvasElement.ownerDocument.body)
     await expect(await body.findByRole('radiogroup', { name: 'Layout' })).toBeInTheDocument()
+  },
+}
+
+export const Documents = {
+  args: {
+    view: null, grouping: 'recency', groupingOptions: ['recency', 'owner', 'none'].map(id => ({ id, label: id[0].toUpperCase() + id.slice(1) })),
+    ordering: 'updated', orderingOptions: [{ id: 'updated', label: 'Last edited' }, { id: 'name', label: 'Name' }],
+    properties: [{ id: 'owner', label: 'Owner', visible: true }, { id: 'updated', label: 'Last edited', visible: true }],
+    toggles: [], onReset: undefined,
+  },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    await expect(c.queryByRole('radiogroup', { name: 'Layout' })).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Owner' }))
+    await expect(args.onToggleProperty).toHaveBeenCalledWith('owner', false)
   },
 }

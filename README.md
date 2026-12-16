@@ -12,9 +12,9 @@ npm ci
 npm run storybook
 ```
 
-Open http://localhost:6006 and start with **Introduction → Overview**. Open Atoms, toggle the checkbox, then follow it through a row, an issue, a collection and the working My issues screen. The first four steps share the same selection. The page has its own demo workspace.
+Open http://localhost:6006 and start with **Introduction → Overview**. Search Components, Foundations or Pages. The Pages tab follows the sidebar order. Try `settings members` to distinguish access settings from the member directory.
 
-Use Foundations for live token values. Browse Atoms, Molecules, Organisms and Templates for reusable parts. Pages → Workspace shows app screens and Pages → Workflows tests tasks across several parts.
+Open **Pages → Workspace → Home** to try shared pins, resource sections and recent documents. **People and teams → Team home** has its own documents. **Documents → Recent** is personal. **Workflows** runs tasks across pages. Each example starts a new demo session.
 
 The browser checks (`test:stories`, `check:ui`, `check:parity`) drive headless Chromium directly over CDP (using Playwright's cached Chromium or `CHROME=/path/to/chrome`). Run `npm run test:stories` to build Storybook and verify every story, interaction test and documentation page. Run `npm run demo` to check the app and generate both offline HTML files locally.
 
@@ -77,7 +77,7 @@ Each directory under [app/src/pages](app/src/pages) owns its routes in `index.js
 
 - [App.jsx](app/src/App.jsx) connects page routes to the [shell](app/src/shell) and [sign-in flow](app/src/auth). The [store and router](app/src/lib) manage session state and navigation.
 - [Design system](app/src/design-system) holds tokens, controls, layouts, overlays, templates and their stories. The [style guide](app/src/styleguide) presents them at `#/design-system`.
-- [Storybook configuration](app/.storybook) sets up the preview. [Page stories](app/src/pages/Pages.stories.jsx) exercise the app with demo data.
+- [Storybook configuration](app/.storybook) sets up the preview. [Page stories](app/src/pages) live with their product area and use [StoryPage](app/src/pages/StoryPage.jsx) to load demo data.
 - [Scripts](app/scripts) check tokens, icons, harness lint rules, Linear geometry/brand parity, pages and stories, and extract icons from local design references.
 - [Research and specs](docs) holds the extracted Linear 2026 architecture, domain schema, complete component catalog, motion deep dive, grid and ratios, color system, keyboard/action registry, interactive flow specs, and Legan harness rules.
 
@@ -93,7 +93,7 @@ Each directory under [app/src/pages](app/src/pages) owns its routes in `index.js
 | `npm run check:icons` | Enforces one drawing per icon name |
 | `npm run check:harness -- --strict` | Checks layer dependencies, shared control use, styling, naming, icons and stories |
 | `npm run test:contracts` | Tests the layer and token checks against valid and invalid examples |
-| `npm run check:a11y` | Checks rendered Playgrounds, Foundations, the Overview and workspace pages with axe. Add `-- --theme dark` for dark mode |
+| `npm run check:a11y` | Checks Playgrounds, Foundations, Overview and all page examples with axe. Add `-- --theme dark` for dark mode |
 | `npm run check:parity` | Checks the existing Storybook build in Chromium against measured workspace geometry and brand rules |
 | `npm run test:stories` | Builds Storybook and checks stories, interactions, documentation, public imports and internal links |
 | `npm run check:ui` | Runs the UI checks against a fresh build |

@@ -2,16 +2,17 @@ import { useState } from 'react'
 import { IconButton, Menu, Dialog, Field, Input, FormDialog, openDialog, toast, Button, Icon, Toggle, Checkbox, Text } from '../../design-system'
 import { useStore, update, uid } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { SIDEBAR_ITEMS } from '../../shell/sidebarItems.js'
+import { openNewTeam } from './Teams.jsx'
+import { sidebarItems } from '../../shell/sidebarItems.js'
 
-export { SIDEBAR_ITEMS }
+export { SIDEBAR_ITEMS } from '../../shell/sidebarItems.js'
 
 function AddFolder({ close }) {
   const [name, setName] = useState('')
   const [items, setItems] = useState([])
   const taken = useStore(s => s.sidebar)
   const used = new Set(taken.folders.flatMap(f => f.items))
-  const free = SIDEBAR_ITEMS.filter(i => !used.has(i.key) && !taken.hidden.includes(i.key))
+  const free = sidebarItems(useStore(s => s.settings.features)).filter(i => !used.has(i.key) && !taken.hidden.includes(i.key))
   const ok = name.trim() && items.length
   const flip = key => setItems(xs => xs.includes(key) ? xs.filter(k => k !== key) : [...xs, key])
   const create = () => {
@@ -41,6 +42,7 @@ function AddFolder({ close }) {
 
 function Customize({ close }) {
   const sidebar = useStore(s => s.sidebar)
+  const available = sidebarItems(useStore(s => s.settings.features))
   const toggle = key => update(s => {
     const hidden = s.sidebar.hidden.includes(key) ? s.sidebar.hidden.filter(k => k !== key) : [...s.sidebar.hidden, key]
     return { sidebar: { ...s.sidebar, hidden } }
@@ -49,7 +51,7 @@ function Customize({ close }) {
   return (
     <Dialog onClose={close} width={440} top={150} title="Customize sidebar" footer={<Button kind="primary" onClick={close}>Done</Button>}>
       <div className="dialog-body" style={{ paddingTop: 8 }}>
-        {SIDEBAR_ITEMS.map(i => (
+        {available.map(i => (
           <div key={i.key} style={{ display: 'flex', alignItems: 'center', gap: 10, height: 36, fontSize: 13, color: 'var(--heading)' }}>
             <Icon name={i.icon} /><Text tone="inherit" truncate title={i.label} style={{ flex: 1 }}>{i.label}</Text>
             <Toggle checked={!sidebar.hidden.includes(i.key)} onChange={() => toggle(i.key)} label={`Show ${i.label}`} />
@@ -85,7 +87,7 @@ export function homeMenu(p) {
 
 function MoreMenu({ p }) {
   const hidden = useStore(s => s.sidebar.hidden)
-  const shown = SIDEBAR_ITEMS.filter(i => hidden.includes(i.key))
+  const shown = sidebarItems(useStore(s => s.settings.features)).filter(i => hidden.includes(i.key))
   return (
     <Menu anchor={p.anchor} onClose={p.close} items={[
       ...shown.map(i => ({ id: i.key, label: i.label, icon: i.icon, onSelect: () => navigate(i.to) })),
@@ -98,3 +100,15 @@ function MoreMenu({ p }) {
 }
 
 export const moreMenu = p => <MoreMenu p={p} />
+
+function TeamMenu({ p }) {
+  const other = useStore(s => s.teams).filter(t => t.joined && !t.pinned && !t.archived)
+  return <Menu anchor={p.anchor} onClose={p.close} align="end" width={224} items={[
+    { id: 'create', label: 'Create team', icon: 'plus', onSelect: openNewTeam },
+    { id: 'all', label: 'Browse teams', icon: 'teams', onSelect: () => navigate('/teams') },
+    ...(other.length ? [{ separator: true }, { header: 'Other teams' }] : []),
+    ...other.map(t => ({ id: 'team-' + t.id, label: t.name, icon: t.icon, onSelect: () => navigate('/team/' + t.id) })),
+  ]} />
+}
+
+export const teamMenu = p => <TeamMenu p={p} />

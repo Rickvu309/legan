@@ -5,7 +5,7 @@ import { useStore } from '../../lib/store.js'
 const GROUPS = [
   { title: 'Navigate', items: [
     ['Command menu', ['⌘', 'K']], ['Search', ['/']], ['Go to Inbox', ['G', 'then', 'I']],
-    ['Go to My issues', ['G', 'then', 'M']], ['Go to Reviews', ['G', 'then', 'R']], ['Show shortcuts', ['?']],
+    ['Go to workspace home', ['G', 'then', 'H']], ['Go to My issues', ['G', 'then', 'M']], ['Go to Reviews', ['G', 'then', 'R']], ['Show shortcuts', ['?']],
   ] },
   { title: 'Issues', items: [
     ['New issue', ['C']], ['Change status', ['S']], ['Assign owner', ['A']],
@@ -37,7 +37,7 @@ export function NotFound({ path = '' }) {
   const workspace = useStore(s => s.workspace)
   const crumbs = m
     ? [{ label: team?.name || 'Issues', to: team ? '/team/' + team.id : '/issues' }, { label: ref }]
-    : [{ label: 'Home', to: '/issues' }, { label: ref }]
+    : [{ label: 'Home', to: '/workspace' }, { label: ref }]
   return (
     <Panel title={<Crumbs items={crumbs} />}>
       <EmptyState icon="search" title={m ? 'Issue not found' : 'Page not found'} text={`Check the link for ${ref} or search ${workspace.name}.`}>

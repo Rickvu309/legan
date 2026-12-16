@@ -34,9 +34,9 @@ export function DisplayPopover({
   const propsId = useId()
   return (
     <div className={`dpop${inline ? ' dpop-inline' : ''} ${className}`}>
-      <div className="dpop-section">
+      {view !== null && <div className="dpop-section">
         <SegmentedControl label="Layout" options={VIEWS} value={view} onChange={v => onViewChange?.(v)} className="dpop-layout" />
-      </div>
+      </div>}
       {(groupingOptions.length > 0 || orderingOptions.length > 0) && (
         <div className="dpop-section">
           {groupingOptions.length > 0 && <Row label="Grouping" value={grouping} options={groupingOptions} onChange={onGroupingChange} />}

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { pageLink } from '../../pageLink.js'
-import { copyWithToast, Input, Avatar, Button, Collapse, Crumbs, Dialog, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, Icon, IconButton, Menu, Collection, ColumnHeader, Panel, openDialog, registerIcons, toast, useHotkey, usePopover } from '../../../design-system'
+import { copyWithToast, Avatar, Button, Collapse, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, Icon, IconButton, Menu, Collection, ColumnHeader, Panel, registerIcons, toast, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
-import { getState, patch, useStore } from '../../../lib/store.js'
+import { useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
-import { MenuButton, TODAY_SHORT, dayOf, docUrl, dv, projectOrTeam, sortBy } from '../common.jsx'
-import { DocumentPinPicker, toggleDocumentPin, toggleHomePin } from './DocumentPins.jsx'
-import { activityTime, canEditDocument, documentsForTab, recentDeletions } from './documentState.js'
-import { deleteDocument, openShareDialog, restoreDocument } from './Doc.jsx'
+import { MenuButton, TODAY_SHORT, dayOf, dv, projectOrTeam, sortBy } from '../common.jsx'
+import { DocumentPinPicker } from './DocumentPins.jsx'
+import { activityTime, documentsForTab, recentDeletions } from './documentState.js'
+import { useDocumentActions } from './DocumentActions.jsx'
+import { restoreDocument } from './Doc.jsx'
 
 registerIcons({
   pinnedDocument: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><rect x="2.5" y="1.5" width="9" height="11" rx="1.5"/><path d="M5.2 4h.5M5.2 7h3.6M5.2 9.5h3.6"/></svg>',
@@ -26,59 +27,6 @@ const lastActivity = d => {
   return ((d.viewed || 0) > (d.touched || 0) ? 'Viewed ' : 'Edited ') + elapsed
 }
 const whereOf = (d, projects, teams) => projectOrTeam(d, projects, teams) || (d.visibility === 'Workspace' ? 'Workspace' : 'Private')
-
-function RenameDialog({ doc, close }) {
-  const [title, setTitle] = useState(doc.title)
-  const save = () => {
-    if (!title.trim()) return
-    patch('documents', doc.id, { title: title.trim(), updated: TODAY_SHORT, touched: Date.now() })
-    toast('Document renamed')
-    close()
-  }
-  return (
-    <Dialog title="Rename document" onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!title.trim()} onClick={save}>Save</Button></>}>
-      <div className="dialog-body"><Input autoFocus value={title} onChange={e => setTitle(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } }} aria-label="Document title" /></div>
-    </Dialog>
-  )
-}
-
-// Right-click menu for a document, the same on pinned cards and table rows (Linear's order)
-export function docMenuItems(doc, pins) {
-  const url = docUrl(doc.id)
-  const editable = canEditDocument(doc, getState().session.me)
-  return [
-    { id: 'pin', label: doc.pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => toggleDocumentPin(doc.id) },
-    { separator: true },
-    { id: 'rename', label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: () => openDialog(close => <RenameDialog doc={doc} close={close} />) },
-    { id: 'share', label: 'Share…', icon: 'user', onSelect: () => openShareDialog(doc.id) },
-    { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
-      { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(url, 'Link copied') },
-      { id: 'title', label: 'Copy title', onSelect: () => copyWithToast(doc.title, 'Title copied') },
-    ] },
-    { separator: true },
-    { id: 'add', label: 'Add to', icon: 'plus', submenu: [
-      { id: 'home', label: pins.includes(doc.id) ? 'Remove from workspace home' : 'Workspace home', onSelect: () => toggleHomePin(doc.id) },
-    ], submenuWidth: 220 },
-    { id: 'fav', label: doc.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: () => { patch('documents', doc.id, { starred: !doc.starred }); toast(doc.starred ? 'Removed from favorites' : 'Added to favorites') } },
-    { id: 'sub', label: doc.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', shortcut: '⇧ S', onSelect: () => { patch('documents', doc.id, { unsubscribed: !doc.unsubscribed }); toast(doc.unsubscribed ? 'Subscribed' : 'Unsubscribed') } },
-    { id: 'remind', label: 'Remind me', icon: 'clock', shortcut: '⇧ H', submenu: reminderItems(doc) },
-    { separator: true },
-    { id: 'del', label: 'Delete', icon: 'trash', danger: true, onSelect: () => deleteDocument(doc.id) },
-  ].filter(item => editable || !['rename', 'share', 'del', 'add'].includes(item.id))
-}
-
-function reminderItems(doc) {
-  const set = reminder => {
-    patch('documents', doc.id, { reminder })
-    toast(reminder ? 'Reminder set for ' + reminder.toLowerCase() : 'Reminder removed')
-  }
-  return [
-    ...['Later today', 'Tomorrow', 'Next week'].map(label => ({
-      id: label, label, checked: label === doc.reminder, onSelect: () => set(label),
-    })),
-    ...(doc.reminder ? [{ separator: true }, { id: 'remove', label: 'Remove reminder', onSelect: () => set(null) }] : []),
-  ]
-}
 
 function DocCard({ doc, onContextMenu, onKeyDown, onHover }) {
   return (
@@ -111,7 +59,7 @@ const GROUPERS = {
   none: { label: 'No grouping', key: () => '' },
 }
 
-export function Documents({ query, path, team }) {
+export function Documents({ query, path }) {
   const documents = useStore(s => s.documents)
   const library = useStore(s => s.library)
   const people = useStore(s => s.people)
@@ -119,7 +67,7 @@ export function Documents({ query, path, team }) {
   const teams = useStore(s => s.teams)
   const me = useStore(s => s.session.me)
   const isLibrary = path === '/library'
-  const tab = team ? 'team' : isLibrary ? 'library' : (['recent', 'mine', 'shared'].includes(query.tab) ? query.tab : 'recent')
+  const tab = isLibrary ? 'library' : (['recent', 'mine', 'shared'].includes(query.tab) ? query.tab : 'recent')
   const [sort, setSort] = useState({ key: 'updated', dir: 'desc' })
   const [group, setGroup] = useState('date')
   const [owners, setOwners] = useState([])
@@ -130,8 +78,8 @@ export function Documents({ query, path, team }) {
   const listRef = useRef(null)
 
   const ctx = { people, projects, teams }
-  const base = useMemo(() => documentsForTab({ documents, library, projects, me }, tab, team?.id),
-    [documents, library, projects, me, tab, team])
+  const base = useMemo(() => documentsForTab({ documents, library, projects, me }, tab),
+    [documents, library, projects, me, tab])
   const filtered = useMemo(() => (owners.length ? base.filter(d => owners.includes(d.owner)) : base), [base, owners])
 
   const getters = useMemo(() => ({
@@ -164,10 +112,10 @@ export function Documents({ query, path, team }) {
     setClosed({})
     setRowMenu(null)
     setHoverDoc(null)
-  }, [tab, team?.id])
+  }, [tab])
 
   const open = d => navigate('/document/' + d.id)
-  const newDoc = () => navigate(team ? '/document/new?team=' + team.id : '/document/new')
+  const newDoc = () => navigate('/document/new')
   const showContextMenu = (e, doc) => {
     if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
     e.preventDefault()
@@ -194,8 +142,8 @@ export function Documents({ query, path, team }) {
     }
   }
 
-  const goTab = id => !team && navigate(id === 'library' ? '/library' : id === 'recent' ? '/documents' : '/documents?tab=' + id)
-  const tabs = team ? [{ id: 'team', label: 'All documents' }] : [{ id: 'recent', label: 'Recent' }, { id: 'mine', label: 'My documents' }, { id: 'shared', label: 'Shared with me' }, ...(library.length || isLibrary ? [{ id: 'library', label: 'Library' }] : [])]
+  const goTab = id => navigate(id === 'library' ? '/library' : id === 'recent' ? '/documents' : '/documents?tab=' + id)
+  const tabs = [{ id: 'recent', label: 'Recent' }, { id: 'mine', label: 'My documents' }, { id: 'shared', label: 'Shared with me' }, ...(library.length || isLibrary ? [{ id: 'library', label: 'Library' }] : [])]
 
   const ownerIds = [...new Set(base.map(d => d.owner))]
   const filterItems = [
@@ -226,39 +174,30 @@ export function Documents({ query, path, team }) {
     </>
   )
 
-  const title = <>
-    {team ? <Crumbs items={[{ label: team.name, to: '/team/' + team.id }, { label: 'Documents' }]} /> : 'Documents'}
-    <TitleMenu allowPins={!team && documents.length > 0} />
-  </>
+  const title = <>Documents<TitleMenu allowPins={documents.length > 0} /></>
   const create = { label: 'New document', onClick: newDoc }
 
-  const pinsHome = useStore(s => s.pins) || []
   const lib = tab === 'library'
   const onCtx = (e, doc) => {
     e.preventDefault()
     const anchor = e.clientX || e.clientY ? { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY } : e.target
     setRowMenu({ anchor, doc })
   }
-  const runShortcut = id => {
-    const focused = document.activeElement?.closest('[data-doc]')?.dataset.doc
-    const doc = base.find(x => x.id === (focused || hoverDoc || sel?.id))
-    if (!doc) return
-    if (id === 'remind') {
-      const anchor = Array.from(listRef.current?.querySelectorAll('[data-doc]') || []).find(row => row.dataset.doc === doc.id)
-      setRowMenu({ anchor: anchor || listRef.current, doc, remind: true })
-    } else docMenuItems(doc, pinsHome).find(item => item.id === id)?.onSelect?.()
-  }
-  useHotkey('shift+r', () => runShortcut('rename'))
-  useHotkey('alt+f', () => runShortcut('fav'))
-  useHotkey('shift+s', () => runShortcut('sub'))
-  useHotkey('shift+h', () => runShortcut('remind'))
+  const { itemsFor, reminder } = useDocumentActions(() => {
+    const focused = document.activeElement?.closest('[data-doc]')
+    const id = focused?.dataset.doc || hoverDoc || sel?.id
+    if (!id || !listRef.current) return {}
+    const doc = visible.find(d => d.id === id) || pinnedDocs.find(d => d.id === id)
+    const anchor = focused || [...listRef.current.querySelectorAll('[data-doc]')].find(row => row.dataset.doc === id)
+    return { doc, anchor: anchor || listRef.current }
+  })
 
   if (!base.length && tab !== 'library') {
     const mine = tab === 'mine', shared = tab === 'shared'
     return (
       <Collection title={title} create={create} label="Documents" tabs={tabs} value={tab} onChange={goTab} tools={tools}>
         <EmptyState illustration="documents" variant="feature" title={mine ? 'No documents of yours yet' : shared ? 'Nothing shared with you yet' : 'Documents'}
-          text={shared ? 'Documents shared directly with you appear here.' : team ? 'Create a document for ' + team.name + '.' : 'Write briefs, notes and client letters next to your work.'}>
+          text={shared ? 'Documents shared directly with you appear here.' : 'Write briefs, notes and client letters next to your work.'}>
           <Button kind="primary" onClick={newDoc}>Create new document<EmptyChord keys={['N', 'D']} /></Button>
           <Button kind="secondary" onClick={() => (actions.askLegan ? actions.askLegan('Import a document') : navigate('/settings/import'))}>Import with Legan</Button>
         </EmptyState>
@@ -277,7 +216,7 @@ export function Documents({ query, path, team }) {
             <b>Pinned documents</b>
             <span>Keep the documents you go back to most at the top</span>
             <Button ref={chooser.ref} kind="secondary" aria-haspopup="menu" aria-expanded={chooser.open} onClick={chooser.open ? closeChooser : chooser.show}>Choose documents</Button>
-            {chooser.open && <DocumentPinPicker anchor={chooser.anchor} onClose={closeChooser} />}
+            {chooser.open && <DocumentPinPicker align="center" anchor={chooser.anchor} onClose={closeChooser} />}
           </div>
         ))}
         <div className="ws-list" role="table" aria-label={lib ? 'Library' : 'Documents'} ref={listRef} tabIndex={0} onKeyDown={onKey}>
@@ -322,9 +261,9 @@ export function Documents({ query, path, team }) {
           : 'No documents in the library yet.'}</div>}
         {lib && <div className="ws-libnote"><Icon name="shield" />Legan uses only the sources you link.</div>}
       </div>
-      {rowMenu && <Menu anchor={rowMenu.anchor} onClose={() => setRowMenu(null)} width={rowMenu.remind ? 184 : 232}
-        label={rowMenu.remind ? 'Remind me' : rowMenu.doc.title}
-        items={rowMenu.remind ? reminderItems(rowMenu.doc) : docMenuItems(documents.find(x => x.id === rowMenu.doc.id) || rowMenu.doc, pinsHome)} />}
+      {reminder}
+      {rowMenu && <Menu anchor={rowMenu.anchor} onClose={() => setRowMenu(null)} width={232}
+        label={rowMenu.doc.title} items={itemsFor(documents.find(x => x.id === rowMenu.doc.id) || rowMenu.doc)} />}
     </Collection>
   )
 }

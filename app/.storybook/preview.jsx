@@ -97,7 +97,10 @@ export default {
           'Molecules', ['Actions', 'Forms', 'Navigation', 'Data display', 'Feedback', 'Disclosure', 'Layout', 'Overlays'],
           'Organisms', ['Forms', 'Layout', 'Overlays'],
           'Templates',
-          'Pages',
+          'Pages', [
+            'Workspace', 'Issues', 'Documents', 'Projects', 'People and teams', 'Views',
+            'Inbox', 'Work', 'Reviews', 'Search', 'Settings', 'Access', 'Features', 'Workflows',
+          ],
         ],
       },
     },

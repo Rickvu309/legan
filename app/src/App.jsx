@@ -1,3 +1,4 @@
+import { HOME_VIEWS } from './shell/sidebarItems.js'
 import { useEffect } from 'react'
 import { useRoute, match, navigate } from './lib/router.js'
 import { useDisplayPeople } from './lib/presentation.js'
@@ -28,17 +29,15 @@ function NotFound() {
   return (
     <Panel title="Page not found">
       <EmptyState title="Page not found" text="This page was moved or never existed.">
-        <Button kind="primary" onClick={() => navigate('/issues')}>Back to Home</Button>
+        <Button kind="primary" onClick={() => navigate('/workspace')}>Back to Home</Button>
       </EmptyState>
     </Panel>
   )
 }
 
-const HOME = { Home: '/issues', Inbox: '/inbox', Work: '/workbench', Reviews: '/reviews' }
-
 export function App() {
   const { signedIn, workspace } = useStore(s => s.session)
-  const home = useStore(s => HOME[s.settings.preferences.home] || '/issues')
+  const home = useStore(s => HOME_VIEWS[s.settings.preferences.home] || '/issues')
   const people = useDisplayPeople()
   const agent = useStore(s => s.agent)
   const labels = useStore(s => s.labels)

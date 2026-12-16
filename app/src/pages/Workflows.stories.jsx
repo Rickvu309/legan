@@ -1,13 +1,14 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { page } from './StoryPage.jsx'
+import { page, pageParameters } from './StoryPage.jsx'
 
 export default {
   title: 'Pages/Workflows',
   tags: ['!autodocs'],
-  parameters: { layout: 'fullscreen', controls: { disable: true }, actions: { disable: true } },
+  parameters: pageParameters,
 }
 
 export const PinDocuments = {
+  name: 'Pin documents',
   ...page('/documents', { fresh: true }),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -25,6 +26,7 @@ export const PinDocuments = {
 }
 
 export const SelectIssues = {
+  name: 'Select issues',
   ...page('/issues'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -44,6 +46,7 @@ export const SelectIssues = {
 }
 
 export const CreateTeam = {
+  name: 'Create team',
   ...page('/teams'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -65,6 +68,7 @@ export const CreateTeam = {
 }
 
 export const EditProfile = {
+  name: 'Edit profile',
   ...page('/settings/account'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -82,6 +86,7 @@ export const EditProfile = {
 }
 
 export const ChangeTheme = {
+  name: 'Change theme',
   ...page('/settings/preferences'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -103,6 +108,7 @@ export const ChangeTheme = {
 }
 
 export const ScheduleIssue = {
+  name: 'Schedule issue',
   ...page('/issues'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -121,6 +127,7 @@ export const ScheduleIssue = {
 }
 
 export const FilterIssues = {
+  name: 'Filter issues',
   ...page('/issues'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -154,6 +161,7 @@ export const FilterIssues = {
 }
 
 export const ProjectDates = {
+  name: 'Project dates',
   ...page('/project/q1-launch'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -176,6 +184,7 @@ export const ProjectDates = {
 }
 
 export const CreateLabel = {
+  name: 'Create label',
   ...page('/settings/labels'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -198,6 +207,7 @@ export const CreateLabel = {
 }
 
 export const ManageLabelGroup = {
+  name: 'Manage label group',
   ...page('/settings/labels'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -237,6 +247,7 @@ async function planIssue(canvasElement) {
 }
 
 export const PlanIssue = {
+  name: 'Plan issue',
   ...page('/issue/MKT-1'),
   play: async ({ canvasElement }) => {
     const drawer = await planIssue(canvasElement)
@@ -248,6 +259,7 @@ export const PlanIssue = {
 }
 
 export const OpenChatInWork = {
+  name: 'Open chat in Work',
   ...page('/issue/MKT-1'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -266,6 +278,7 @@ export const OpenChatInWork = {
 }
 
 export const ContinueDraftInWork = {
+  name: 'Continue draft in Work',
   ...page('/issue/MKT-1'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)

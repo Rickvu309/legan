@@ -1,3 +1,4 @@
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { Popover, usePopover } from './Popover.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
 
@@ -16,9 +17,28 @@ export default {
   id: 'overlays-popover',
   component: Popover,
   args: { align: 'start', side: 'bottom' },
-  argTypes: { align: { control: 'inline-radio', options: ['start', 'end'] }, side: { control: 'inline-radio', options: ['bottom', 'top', 'right'] } },
+  argTypes: { align: { control: 'inline-radio', options: ['start', 'center', 'end'] }, side: { control: 'inline-radio', options: ['bottom', 'top', 'right'] } },
   render: args => <Demo {...args} />,
   decorators: [Story => <div style={{ minHeight: 220, padding: 80 }}><Story /></div>],
 }
 
 export const Playground = {}
+
+export const Centered = {
+  args: { align: 'center' },
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole('button', { name: 'Open popover' })
+    await userEvent.click(trigger)
+    const popover = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Open popover' })
+    await waitFor(() => {
+      const button = trigger.getBoundingClientRect()
+      const panel = popover.getBoundingClientRect()
+      const center = (button.left + button.right - panel.width) / 2
+      const left = Math.max(8, Math.min(center, window.innerWidth - panel.width - 8))
+      expect(Math.abs(panel.left - left)).toBeLessThan(1)
+      expect(Math.abs(panel.top - button.bottom - 4)).toBeLessThan(1)
+    })
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(trigger).toHaveFocus())
+  },
+}

@@ -8,7 +8,7 @@ import './Popover.css'
 /* ---------- Popover: anchored like Linear (edge aligned to trigger, 4px gap) ---------- */
 
 // Position a floating box against an anchor rect.
-// align: 'start' (left edges match) | 'end' (right edges match); side: 'bottom' | 'top' | 'right'
+// align: 'start' (left edges match) | 'center' | 'end' (right edges match); side: 'bottom' | 'top' | 'right'
 export function place(anchor, box, { align = 'start', side = 'bottom', gap = 4 } = {}) {
   const vw = innerWidth, vh = innerHeight
   let x, y
@@ -16,7 +16,8 @@ export function place(anchor, box, { align = 'start', side = 'bottom', gap = 4 }
     x = anchor.right + gap; y = anchor.top - 6
     if (x + box.width > vw - 8) x = anchor.left - gap - box.width
   } else {
-    x = align === 'end' ? anchor.right - box.width : anchor.left
+    x = align === 'center' ? (anchor.left + anchor.right - box.width) / 2
+      : align === 'end' ? anchor.right - box.width : anchor.left
     y = side === 'top' ? anchor.top - gap - box.height : anchor.bottom + gap
     const above = anchor.top - gap - box.height
     const below = anchor.bottom + gap

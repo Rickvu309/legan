@@ -8,6 +8,10 @@ const reviewed = (prefix, rows) => rows.map(([d, n], i) => run(`${prefix}-${i}`,
 export const data = state => ({
   teams: state.teams.map(t => ({
     ...t,
+    homeSections: t.id === 'mkt' ? [{
+      id: 'resources', name: 'Resources',
+      items: [{ id: 'voice', doc: 'brand-voice' }, { id: 'campaign', doc: 'q4-report' }],
+    }] : [],
     icon: t.id === 'fin' ? 'finance' : t.id === 'ops' ? 'teamOps' : t.icon,
     access: t.access || (t.id === 'fin' || t.id === 'ops' ? 'invite' : 'open'),
   })),
@@ -21,7 +25,7 @@ export const data = state => ({
 
   invites: [],
   accessRequests: {},
-  sidebar: { hidden: [], folders: [] },
+  sidebar: { hidden: ['automations'], folders: [] },
 
   orgViews: [
     { id: 'due-this-week', kind: 'issues', name: 'Due this week', rules: ['due:week', 'assignee:me', 'status:open'], owner: 'mv', shared: 'Only me', updated: 'Jan 14' },
@@ -100,7 +104,7 @@ export function fresh(state) {
     automations: [],
     automationRuns: {},
     teamActivity: {},
-    sidebar: { hidden: [], folders: [] },
+    sidebar: { hidden: ['automations'], folders: [] },
     teams: state.teams.map(t => ({ ...t, access: t.access || 'open' })),
   }
 }

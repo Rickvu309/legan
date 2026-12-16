@@ -334,7 +334,7 @@ node scripts/check-stories.mjs --only '^(templates-|pages-workflows-)'
 
 ### Accessibility (`npm run check:a11y`)
 
-The browser runner loads axe in an isolated JavaScript context, waits for fonts and short transitions and checks the rendered DOM with WCAG 2.0 and 2.1 A and AA rules. By default it covers Introduction → Overview, every Playground, Foundations stories and Pages → Workspace. Run `npm run check:a11y -- --theme dark` to repeat the check in dark mode. An explicit `--only` regular expression replaces that selection, so `npm run check:a11y -- --only layout-board` also covers other board states and its docs.
+The browser runner loads axe in an isolated JavaScript context, waits for fonts and short transitions and checks the rendered DOM with WCAG 2.0 and 2.1 A and AA rules. By default it covers Introduction → Overview, every Playground, Foundations and every group under Pages except Workflows. Run `npm run check:a11y -- --theme dark` to repeat the check in dark mode. An explicit `--only` regular expression replaces that selection, so `npm run check:a11y -- --only layout-board` also covers other board states and its docs.
 
 Each failure names the rule, affected entry and an example element. Check keyboard flows, focus order and assistive technology behavior by hand as well.
 

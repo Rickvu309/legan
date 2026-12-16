@@ -19,7 +19,8 @@ const GO = [
   ['Go to Inbox', 'railInbox', '/inbox', 'G then I'],
   ['Go to Work', 'railWorkbench', '/workbench', 'G then W'],
   ['Go to Reviews', 'railReviews', '/reviews', 'G then R'],
-  ['Go to My issues', 'issues', '/issues', 'G then H'],
+  ['Go to workspace home', 'home', '/workspace', 'G then H'],
+  ['Go to My issues', 'issues', '/issues', 'G then M'],
   ['Go to Search', 'railSearch', '/search'],
   ['Go to Documents', 'documents', '/documents'],
   ['Go to Projects', 'projects', '/projects'],
@@ -42,6 +43,7 @@ export function CommandMenu({ onClose }) {
   const documents = useStore(s => s.documents)
   const me = useStore(s => s.session.me)
   const teams = useStore(s => s.teams)
+  const features = useStore(s => s.settings.features)
   const [issueId] = useState(() => contextIssue(null, true))
   const issue = issues.find(i => i.id === issueId) || null
   const review = useStore(s => issue && s.reviews?.find(r => r.issue === issue.id)) || null
@@ -80,12 +82,15 @@ export function CommandMenu({ onClose }) {
         children: documents.filter(d => documentRole(d, me)).map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => navigate('/document/' + d.id) })) },
       { id: 'ask', group: 'Legan', label: issue ? `Ask Legan about ${issue.id}` : 'Ask Legan…', iconNode: <LeganLogo size={14} />, shortcut: issue ? 'J' : undefined, onSelect: () => actions.askLegan?.(undefined, issue ? { issue: issue.id } : undefined) },
       { id: 'new-chat', group: 'Legan', label: 'New chat in Work', icon: 'compose', onSelect: () => navigate('/workbench') },
-      ...GO.map(([label, icon, to, keys]) => ({ id: to, group: 'Navigation', label, icon, shortcut: keys, onSelect: () => navigate(to) })),
+      ...GO.filter(([, , to]) => features?.[to === '/workbench' ? 'work' : to.slice(1)]?.enabled !== false).map(([label, icon, to, keys]) => ({ id: to, group: 'Navigation', label, icon, shortcut: keys, onSelect: () => navigate(to) })),
       ...teams.filter(t => t.joined && !t.archived).map(t => ({ id: 'team-' + t.id, group: 'Navigation', label: `Go to ${t.name} issues`, icon: t.icon, onSelect: () => navigate(`/team/${t.id}/issues`) })),
       { id: 'search', group: 'Search', label: 'Search everything…', iconNode: <Icon name="search" />, shortcut: '/', onSelect: () => navigate('/search') },
     )
+    for (const team of teams.filter(t => t.joined && !t.archived)) {
+      out.push({ id: 'home-' + team.id, group: 'Navigation', label: 'Go to ' + team.name + ' home', icon: team.icon, onSelect: () => navigate('/team/' + team.id) })
+    }
     return defer(out)
-  }, [issue, review, issues, people, projects, documents, teams, me])
+  }, [issue, review, issues, people, projects, documents, teams, me, features])
 
   return <Palette open onClose={onClose} items={items} context={issue ? issue.id : undefined} placeholder="Type a command or search…" emptyText="No results" />
 }

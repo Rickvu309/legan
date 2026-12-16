@@ -27,6 +27,9 @@ const docBodies = {
   'onboarding-checklist': [['Before kickoff', 'Contract signed. Billing contact confirmed. Shared folder created.'], ['After kickoff', 'Send the meeting summary within one working day.']],
   'q4-report': [['Results', 'Four campaigns sent. Open rate held at 41 percent.'], ['Lessons', 'Short subject lines worked best. Send on Tuesday mornings.']],
   'client-handbook': [['Working together', 'How we plan, review and deliver work for every client.'], ['Contacts', 'Thao Nguyen is the first contact for new clients.']],
+  'writing-updates': [['Friday updates', 'Name the result, what changed since last week and what needs a decision.'], ['Risks', 'If a date moves, flag the new target and who needs to know.']],
+  'email-review': [['Before sending', 'Confirm the sender, check the audience and review exclusions.'], ['Approval', 'Read the final draft and check every link before you approve.']],
+  'meeting-notes': [['After a client call', 'Record the decisions, the next meeting and an owner for each open question.'], ['Sharing', 'Keep client details in the team project.']],
   'invoice-policy': [['Payment terms', 'Invoices are due 14 days after issue.'], ['Reminders', 'Hai approves every reminder before it is sent.']],
   'kickoff-notes': [['Attendees', 'Thao, Lan and two people from the client team.'], ['Decisions', 'Weekly check-in on Mondays. One shared folder.']],
   'client-letter': [['Letter', 'Dear Ms. Linh, thank you for a productive January. Here is what we agreed.']],
@@ -64,6 +67,9 @@ export const data = state => {
     }
   })
   const extra = [
+    mk('writing-updates', { title: 'Writing project updates', owner: 'ln', updated: 'Jan 14', unlisted: true, visibility: 'Workspace' }),
+    mk('email-review', { title: 'Email review checklist', owner: 'mv', updated: 'Jan 10', unlisted: true, visibility: 'Workspace' }),
+    mk('meeting-notes', { title: 'Client meeting notes', owner: 'tn', updated: 'Dec 18', unlisted: true, visibility: 'Workspace' }),
     mk('client-handbook', { title: 'Client handbook', team: 'cl', owner: 'tn', updated: 'Jan 6', unlisted: true }),
     mk('invoice-policy', { title: 'Invoice policy', team: 'fin', owner: 'hp', updated: 'Dec 18', unlisted: true, access: [{ person: 'hp', role: 'Owner' }] }),
     mk('kickoff-notes', { title: 'Client kickoff notes', team: 'cl', owner: 'tn', updated: 'Jan 11', unlisted: true, visibility: 'Client work' }),
@@ -150,7 +156,7 @@ export const data = state => {
     documents: [...documents, ...extra], deletedDocuments: [],
     projects, initiatives, library, updates, drafts,
     pins: ['q1-brief', 'client-handbook', 'invoice-policy'],
-    workspaceSnapshots: {},
+    homeDocumentViews: {}, workspaceSnapshots: {},
     workspaces: [
       { id: 'minhcorp', name: 'Minh Corp', initials: 'MC', note: 'Admin, 4 people' },
       { id: 'personal', name: 'Personal', initials: 'MV', note: 'Only you' },
@@ -160,6 +166,6 @@ export const data = state => {
 
 export function fresh(state) {
   const { id, name, initials } = state.workspace
-  return { library: [], updates: [], drafts: {}, pins: [], deletedDocuments: [], workspaceSnapshots: {},
+  return { library: [], updates: [], drafts: {}, pins: [], deletedDocuments: [], homeDocumentViews: {}, workspaceSnapshots: {},
     workspaces: [{ id, name, initials }, ...state.workspaces.filter(w => w.id !== id && w.id === 'personal')] }
 }

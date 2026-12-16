@@ -5,13 +5,10 @@ import { useNavigationLabel } from '../lib/presentation.js'
 import { useStore } from '../lib/store.js'
 import './home.css'
 import { actions } from './actions.js'
-import { featurePages, SIDEBAR_ITEMS } from './sidebarItems.js'
-
-const workspaceItems = SIDEBAR_ITEMS.filter(item => item.key !== 'documents')
-const itemsByKey = new Map(SIDEBAR_ITEMS.map(item => [item.key, item]))
+import { featurePages, sidebarItems } from './sidebarItems.js'
 
 const RAIL = [
-  { id: 'home', icon: 'railHome', label: 'Home', to: '/issues', keys: 'G H' },
+  { id: 'home', icon: 'railHome', label: 'Home', to: '/workspace', keys: 'G H' },
   { id: 'inbox', icon: 'railInbox', label: 'Inbox', to: '/inbox', keys: 'G I' },
   { id: 'workbench', icon: 'railWorkbench', label: 'Work', to: '/workbench', keys: 'G W' },
   { id: 'reviews', icon: 'railReviews', label: 'Reviews', to: '/reviews', keys: 'G R' },
@@ -24,7 +21,7 @@ export function WorkspaceFrame({ area, children, sidebar }) {
   const showWork = useStore(s => s.settings.features?.work?.enabled !== false)
   const pendingReviews = useStore(s => s.reviewsPending ?? 0)
   const unread = useStore(s => s.inboxUnread ?? 0)
-  useHotkey('g h', () => navigate('/issues'))
+  useHotkey('g h', () => navigate('/workspace'))
   useHotkey('g i', () => navigate('/inbox'))
   useHotkey('g w', () => navigate('/workbench'))
   useHotkey('g r', () => navigate('/reviews'))
@@ -50,8 +47,8 @@ export function WorkspaceFrame({ area, children, sidebar }) {
   )
 }
 
-function NavItem({ to, icon, children, current, is }) {
-  return <a href={'#' + to} className="nav-item" aria-current={(current ?? is(to)) ? 'page' : undefined}><Icon name={icon} />{children}</a>
+function NavItem({ to, icon, children, current, is, name }) {
+  return <a href={'#' + to} className="nav-item" aria-label={name} aria-current={(current ?? is(to)) ? 'page' : undefined}><Icon name={icon} />{children}</a>
 }
 
 function Favorites() {
@@ -93,25 +90,30 @@ function Favorites() {
 // The Home sidebar (rail destination "Home").
 export function HomeSidebar() {
   const label = useNavigationLabel()
-  const { path } = useRoute()
+  const { path, query } = useRoute()
   const teams = useStore(s => s.teams)
   const [open, setOpen] = useState({ workspace: true, teams: true })
   const [teamOpen, setTeamOpen] = useState({})
+  const addTeam = usePopover()
   const more = usePopover()
   const menu = usePopover()
   const onFeature = featurePages.some(page => page.to === path)
   const section = { project: '/projects', initiative: '/initiatives', document: '/documents', library: '/documents',
     view: '/views', automation: '/automations', person: '/members', invitation: '/members' }[path.split('/')[1]]
   const is = p => path === p || (!onFeature && (path.startsWith(p + '/') || p === section))
-  const pinned = teams.filter(t => t.pinned && t.joined).sort((a, b) => a.name.localeCompare(b.name))
+  const pinned = teams.filter(t => t.pinned && t.joined && !t.archived).sort((a, b) => a.name.localeCompare(b.name))
   // Sidebar layout (hidden items and folders) is edited from the "More" menu and "Customize sidebar".
-  const showInitiatives = useStore(s => s.settings.features?.initiatives?.enabled !== false)
+  const features = useStore(s => s.settings.features)
+  const items = sidebarItems(features)
+  const workspaceItems = items.filter(item => item.key !== 'documents')
   const side = useStore(s => s.sidebar) || { hidden: [], folders: [] }
   const [folderOpen, setFolderOpen] = useState({})
-  const inFolder = new Set(side.folders.flatMap(f => f.items))
+  const visible = new Map(items.filter(item => !side.hidden.includes(item.key)).map(item => [item.key, item]))
+  const folders = side.folders.filter(f => f.items.some(key => visible.has(key)))
+  const inFolder = new Set(folders.flatMap(f => f.items))
   const link = key => {
-    const item = itemsByKey.get(key)
-    if (!item || side.hidden.includes(key) || (key === 'initiatives' && !showInitiatives)) return null
+    const item = visible.get(key)
+    if (!item) return null
     return (
       <NavItem is={is} key={key} to={item.to} icon={item.icon}>
         <Text tone="inherit" truncate title={label(item.label)}>{label(item.label)}</Text>
@@ -123,13 +125,12 @@ export function HomeSidebar() {
     <Sidebar id="home" label={label('Home')}>
       <div className="side-head">
         <span className="side-title">{label('Home')}</span>
-        <IconButton ref={menu.ref} icon="more" label={label('Home options')} pressed={menu.open} onClick={menu.toggle} />
+        <IconButton ref={menu.ref} icon="more" label={label('Home options')} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
         <IconButton icon="compose" label={label('New issue')} keys="C" kind="tinted" onClick={() => actions.newIssue?.()} />
       </div>
       {menu.open && actions.homeMenu?.(menu)}
       <NavItem is={is} to="/issues" icon="issues" current={path === '/issues' || path === '/'}>{label('Issues')}</NavItem>
       {nav('documents')}
-      <Favorites />
 
       <button className="side-section" onClick={() => setOpen(o => ({ ...o, workspace: !o.workspace }))} aria-expanded={open.workspace}>
         {label('Workspace')} <Icon name="caretDown" className={'chev' + (open.workspace ? '' : ' shut')} />
@@ -138,13 +139,15 @@ export function HomeSidebar() {
         {workspaceItems.map(item => nav(item.key))}
         {(is('/members') || is('/person') || is('/invitation')) && <NavItem is={is} to="/members" icon="people">{label('Members')}</NavItem>}
         {is('/teams') && <NavItem is={is} to="/teams" icon="teamClient">{label('Teams')}</NavItem>}
-        <button ref={more.ref} className="nav-item" aria-pressed={more.open} onClick={more.toggle} style={more.open ? { background: 'var(--current)' } : undefined}>
+        <button ref={more.ref} className="nav-item" aria-haspopup="menu" aria-expanded={more.open} onClick={more.toggle}
+          aria-current={items.some(i => side.hidden.includes(i.key) && is(i.to)) ? 'page' : undefined}>
           <Icon name="more" />{label('More')}
         </button>
         {more.open && actions.moreMenu?.(more)}
       </Collapse>
 
-      {side.folders.map(f => (
+      <Favorites />
+      {folders.map(f => (
         <div key={f.id}>
           <button className="side-section" onClick={() => setFolderOpen(o => ({ ...o, [f.id]: o[f.id] === false }))} aria-expanded={folderOpen[f.id] !== false}>
             {f.name} <Icon name="caretDown" className={'chev' + (folderOpen[f.id] === false ? ' shut' : '')} />
@@ -153,16 +156,23 @@ export function HomeSidebar() {
         </div>
       ))}
 
-      <button className="side-section" onClick={() => setOpen(o => ({ ...o, teams: !o.teams }))} aria-expanded={open.teams}>
-        {label('Your teams')} <Icon name="caretDown" className={'chev' + (open.teams ? '' : ' shut')} />
-      </button>
+      <div className="home-teams-heading">
+        <button type="button" className="side-section" onClick={() => setOpen(o => ({ ...o, teams: !o.teams }))} aria-expanded={open.teams}>
+          {label('Your teams')} <Icon name="caretDown" className={'chev' + (open.teams ? '' : ' shut')} />
+        </button>
+        <IconButton ref={addTeam.ref} icon="plus" size="sm" label={label('Add team')} aria-haspopup="menu" aria-expanded={addTeam.open} onClick={addTeam.toggle} />
+        {addTeam.open && actions.teamMenu(addTeam)}
+      </div>
       <Collapse open={open.teams}>{pinned.map(t => {
         const base = '/team/' + t.id
-        const expanded = !!teamOpen[t.id]
         const issue = t.key && path.startsWith('/issue/' + t.key + '-')
+        const active = is(base) || !!issue
+        const expanded = teamOpen[t.id] ?? active
+        const docs = path === base + '/documents' || (path === base && query.tab === 'documents')
+        const named = text => t.name + ' ' + label(text)
         return <div key={t.id}>
           <div className="home-team">
-            <NavItem to={base} icon={t.icon} current={!expanded && (is(base) || !!issue)}>
+            <NavItem to={base} icon={t.icon} current={!expanded && active}>
               <Text tone="inherit" truncate title={t.name}>{t.name}</Text>
             </NavItem>
             <button type="button" className="nav-twisty" aria-label={label(expanded ? 'Collapse' : 'Expand') + ' ' + t.name}
@@ -172,10 +182,10 @@ export function HomeSidebar() {
           </div>
           <Collapse open={expanded}>
             <div className="home-team-pages">
-              <NavItem to={base} icon="home" current={path === base}>{label('Home')}</NavItem>
-              <NavItem to={base + '/issues'} icon="issues" current={is(base + '/issues') || !!issue}>{label('Issues')}</NavItem>
-              <NavItem to={base + '/projects'} icon="projects" is={is}>{label('Projects')}</NavItem>
-              <NavItem to={base + '/documents'} icon="documents" is={is}>{label('Documents')}</NavItem>
+              <NavItem to={base} name={named('Home')} icon="home" current={path === base && !docs}>{label('Home')}</NavItem>
+              <NavItem to={base + '/issues'} name={named('Issues')} icon="issues" current={is(base + '/issues') || !!issue}>{label('Issues')}</NavItem>
+              <NavItem to={base + '/projects'} name={named('Projects')} icon="projects" is={is}>{label('Projects')}</NavItem>
+              <NavItem to={base + '/documents'} name={named('Documents')} icon="documents" current={docs}>{label('Documents')}</NavItem>
             </div>
           </Collapse>
         </div>

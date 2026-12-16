@@ -24,7 +24,7 @@ const vi = {
   Issues: 'Nhiệm vụ', Documents: 'Tài liệu', 'New issue': 'Tạo nhiệm vụ', Favorites: 'Yêu thích',
   Workspace: 'Không gian làm việc', Initiatives: 'Sáng kiến', Projects: 'Dự án', Views: 'Chế độ xem',
   Automations: 'Tự động hóa', Members: 'Thành viên', Teams: 'Nhóm', More: 'Thêm', 'Your teams': 'Nhóm của bạn',
-  Preferences: 'Tùy chọn', 'Workspace settings': 'Cài đặt không gian làm việc',
+  'Add team': 'Thêm nhóm', Preferences: 'Tùy chọn', 'Workspace settings': 'Cài đặt không gian làm việc',
   'Invite and manage members': 'Mời và quản lý thành viên', 'Switch workspace': 'Chuyển không gian làm việc', 'Log out': 'Đăng xuất',
   'Inbox options': 'Tùy chọn hộp thư', 'Mark all as read': 'Đánh dấu tất cả đã đọc', 'Archive read': 'Lưu trữ mục đã đọc',
   Filter: 'Lọc', Display: 'Hiển thị', All: 'Tất cả', Unread: 'Chưa đọc', Mentions: 'Lượt nhắc',

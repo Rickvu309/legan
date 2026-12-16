@@ -4,15 +4,17 @@ import './org.css'
 import { actions } from '../../shell/actions.js'
 import { useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { homeMenu, moreMenu } from './Sidebar.jsx'
+import { homeMenu, moreMenu, teamMenu } from './Sidebar.jsx'
 import { showShortcuts, NotFound } from './Misc.jsx'
 import { Views, ViewPage } from './Views.jsx'
 import { Automations, AutomationPage, AutomationForm } from './Automations.jsx'
 import { Members, Person, Invitation } from './Members.jsx'
-import { Teams, TeamHome } from './Teams.jsx'
+import { Teams } from './Teams.jsx'
+import { TeamHome } from './TeamHome.jsx'
 
 actions.homeMenu = homeMenu
 actions.moreMenu = moreMenu
+actions.teamMenu = teamMenu
 actions.shortcuts = showShortcuts
 actions.NotFound = NotFound
 
