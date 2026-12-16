@@ -3,7 +3,7 @@ import './EmptyState.css'
 // Linear's isometric wireframe empty-state drawings, redrawn on Legan tokens.
 // Linear draws with four gray tones on a panel fill; the tone classes in EmptyState.css map them to tokens:
 // 1 darkest (--body), 2 currentColor (--muted), 3 mid gray, 4 lightest (--field). `f` fills with --panel.
-// issues, initiatives, views, inbox and reviews come from Linear's SVGs; work, projects and documents are drawn in the same style.
+// issues, initiatives, views, inbox and reviews come from Linear's SVGs; work, projects, documents and decks are drawn in the same style.
 const s = n => `empty-illus-s${n}`
 const k = n => `empty-illus-k${n}`
 const F = 'empty-illus-f'
@@ -133,6 +133,20 @@ const Documents = () => (
   </>
 )
 
+// Decks: a slide on an easel, with a chart and notes on its face
+const Decks = () => (
+  <>
+    <path className={s(3)} {...line} d="M46 58v18M30 76l16-18 16 18" />
+    <path className={`${F} ${s(3)}`} {...line} d="M10 12h76v46H10Z" transform="translate(-2 2)" />
+    <path className={`${F} ${s(2)}`} {...line} d="M12 8h72v46H12Z" />
+    <path className={s(1)} {...line} d="M20 18h26" />
+    <path className={s(4)} {...line} d="M20 24h44" />
+    <path className={k(2)} d="M24 46h6V36h-6ZM34 46h6V31h-6ZM44 46h6V27h-6Z" />
+    <path className={s(3)} {...line} d="M58 32h18M58 38h14M58 44h16" />
+    <path className={s(2)} {...line} d="M42 4h12" />
+  </>
+)
+
 // name: viewBox, natural width and height (Linear's rendered size), drawing, accessible label
 export const EMPTY_ILLUSTRATIONS = {
   issues: { viewBox: '0 0 80 74', w: 86, h: 80, label: 'Issue status discs', Draw: Issues },
@@ -143,6 +157,7 @@ export const EMPTY_ILLUSTRATIONS = {
   work: { viewBox: '0 0 96 88', w: 96, h: 88, label: 'Agent spark over a pad', Draw: Work },
   projects: { viewBox: '0 0 80 76', w: 84, h: 80, label: 'Project cube', Draw: Projects },
   documents: { viewBox: '0 0 68 86', w: 63, h: 80, label: 'Document pages', Draw: Documents },
+  decks: { viewBox: '0 0 92 80', w: 92, h: 80, label: 'A slide on an easel', Draw: Decks },
 }
 
 // size sets the height in px; the width follows the drawing's proportions

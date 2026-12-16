@@ -33,9 +33,9 @@ export function EmptyState({ icon, illustration, variant, title, text, secondary
     <div className={'empty' + (kind ? ' empty-' + kind : '')}>
       <div className="empty-col">
         {art ? <div className="empty-art">{art}</div> : icon && <span className="empty-tile"><Icon name={icon} size={26} /></span>}
-        {title && <h2>{title}</h2>}
-        {text && <p>{text}</p>}
-        {secondaryText && <p className="empty-second">{secondaryText}</p>}
+        {title && <h2 className="empty-title">{title}</h2>}
+        {text && <p className="empty-text">{text}</p>}
+        {secondaryText && <p className="empty-text empty-second">{secondaryText}</p>}
         {children && <div className="empty-acts">{children}</div>}
         {after && <div className="empty-after">{after}</div>}
       </div>

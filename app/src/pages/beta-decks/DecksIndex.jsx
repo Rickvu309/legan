@@ -131,7 +131,7 @@ function DecksEmpty({ project, onCreate, onBuild }) {
   const templates = useStore(s => s.deckTemplates)
   const start = template => navigate('/beta/deck/' + createDeck({ title: '', template, project }))
   return (
-    <EmptyState illustration={<DeckIllustration />} title="No decks yet"
+    <EmptyState illustration="decks" title="No decks yet"
       text="A deck is a slide presentation that lives with your work. Edit it here or ask Legan to change it, then present it full screen or export a PDF."
       after={(
         <section className="dk-empty-templates" aria-labelledby="dk-empty-templates-h">
@@ -151,22 +151,5 @@ function DecksEmpty({ project, onCreate, onBuild }) {
       <Button kind="primary" onClick={onCreate}>New deck</Button>
       <Button kind="secondary" icon="sparkle" onClick={onBuild}>Ask Legan to build</Button>
     </EmptyState>
-  )
-}
-
-// A slide on an easel, drawn in the empty-state illustration style and tones so it sits with the other areas' drawings.
-function DeckIllustration() {
-  const line = { strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', vectorEffect: 'non-scaling-stroke' }
-  return (
-    <svg className="empty-illus" width="92" height="80" viewBox="0 0 92 80" fill="none" role="img" aria-label="A slide on an easel">
-      <path className="empty-illus-s3" {...line} d="M46 58v18M30 76l16-18 16 18" />
-      <path className="empty-illus-f empty-illus-s3" {...line} d="M10 12h76v46H10Z" transform="translate(-2 2)" />
-      <path className="empty-illus-f empty-illus-s2" {...line} d="M12 8h72v46H12Z" />
-      <path className="empty-illus-s1" {...line} d="M20 18h26" />
-      <path className="empty-illus-s4" {...line} d="M20 24h44" />
-      <path className="empty-illus-k2" d="M24 46h6V36h-6ZM34 46h6V31h-6ZM44 46h6V27h-6Z" />
-      <path className="empty-illus-s3" {...line} d="M58 32h18M58 38h14M58 44h16" />
-      <path className="empty-illus-s2" {...line} d="M42 4h12" />
-    </svg>
   )
 }

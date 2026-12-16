@@ -2,8 +2,6 @@
 .dk-slide { container-type: inline-size; width: 100%; aspect-ratio: 16 / 9; background: var(--paper); color: var(--paper-ink); position: relative; overflow: hidden; font-family: var(--font-sans); font-feature-settings: var(--features-prose); }
 .dk-slide-page { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 4.6cqw 5.2cqw 2.6cqw; }
 .dk-slide p, .dk-slide h2, .dk-slide h3, .dk-slide ul, .dk-slide figure { margin: 0; }
-/* A slide can sit inside app chrome that styles bare p and h2 (the empty state does), so it resets them and names its own text with two classes. */
-.dk-slide p { font: inherit; color: inherit; max-width: none; text-wrap: inherit; }
 .dk-slide textarea, .dk-slide input { display: block; width: 100%; padding: 0; resize: none; overflow: hidden; color: inherit; border-radius: .3cqw; }
 .dk-slide textarea::placeholder, .dk-slide input::placeholder { color: var(--paper-caption); opacity: .7; }
 .dk-slide :is(textarea, input):hover { box-shadow: 0 0 0 .25cqw color-mix(in srgb, var(--paper-rule) 70%, transparent); }
