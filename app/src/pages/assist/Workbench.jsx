@@ -2,8 +2,8 @@ import { useDisplayPeople } from '../../lib/presentation.js'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Input,
-  Avatar, Button, Composer, EmptyState, Icon, IconButton, LeganLogo, Menu, Panel, PriorityIcon,
-  Select, Sidebar, StatusIcon, WorkSessionItem, openDialog, priorityLabel, statusLabel, toast, useHotkey, usePopover,
+  Avatar, Button, Composer, DisplayPopover, EmptyState, Icon, IconButton, LeganLogo, Menu, Panel, Popover, PriorityIcon,
+  Select, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup, WorkSessionTip, WorkSessionTree, WorkSpinner, openDialog, priorityLabel, statusLabel, toast, useHotkey, usePopover,
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { remove, update, useStore } from '../../lib/store.js'
@@ -13,44 +13,57 @@ import { RenameChat } from './AgentPanel.jsx'
 import { MODELS } from './data.js'
 import { canAssign } from './access.js'
 import { useSources } from './Sources.jsx'
-import { AGENT_NAME, isLive, latestRun, sessionState, stateLabel } from './agentSession.js'
-import { followUp, sessionById, startWork, stopWork } from './sessions.js'
+import { AGENT_NAME, isLive, isUnread, latestRun } from './agentSession.js'
+import { COMPUTER_LINK, followUp, markSeen, sessionById, setSessionModel, startWork, stopWork } from './sessions.js'
+import { AGENTS, AGENT_IDS, modelOf } from '../settings/computer.js'
+import { workList } from './workList.js'
 import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, sessionMenuItems } from './SessionView.jsx'
 
 // Linear's Workbench, called Work in Legan. The route stays /workbench.
 
-
-// What the sidebar row shows: a status mark and the live step or the outcome under the title.
-// A chat is a run; an agent session has activities.
-const MARK = { pending: 'running', active: 'running', awaitingInput: 'needs-review', complete: 'done', error: 'failed', stopped: 'failed', stale: 'idle' }
-function sessionOf(r) {
-  if (r.kind === 'chat') return { status: r.busy ? 'running' : 'idle', sub: r.live || 'Working…' }
-  const state = sessionState(r)
-  const action = isLive(latestRun(r)) && r.activities.findLast(a => a.type === 'action')
-  return { status: MARK[state], sub: action ? action.action.label : stateLabel(r) }
-}
-
 /* ---------- Sidebar: Work ---------- */
 
 const SHOW = [['all', 'All'], ['chat', 'Chats'], ['action', 'Code']]
+const ICON_LABEL = { documents: 'Document', server: 'Runs on this computer', asChat: 'Chat' }
 
+const setView = changes => update(s => ({ workView: { ...s.workView, ...changes } }))
+
+// Sessions as Linear's Workbench lists them: under their project, then the rest, with Running and Done folded at the bottom.
 function History({ runs: chats, selectedId }) {
   const sessions = useStore(s => s.agentSessions)
-  const runs = useMemo(() => [...sessions.map(x => ({ ...x, kind: 'action' })), ...chats], [sessions, chats])
-  const [mode, setMode] = useState('all')
+  const projects = useStore(s => s.projects)
+  const view = useStore(s => s.workView)
+  const collapseRunning = !!view?.collapseRunning
+  const show = view?.show ?? 'all'
+  const grouping = view?.grouping ?? 'project'
   const [q, setQ] = useState('')
   const [finding, setFinding] = useState(false)
+  const [doneOpen, setDoneOpen] = useState(false)
+  const [runningOpen, setRunningOpen] = useState(false)
   const display = usePopover()
   const more = usePopover()
   useHotkey('mod+f', () => setFinding(true))
-  const list = useMemo(() => runs.filter(r => (mode === 'all' || r.kind === mode) && r.title.toLowerCase().includes(q.trim().toLowerCase())), [runs, mode, q])
+  const list = useMemo(() => workList({ sessions, chats, projects, show, grouping, query: q, collapseRunning }), [sessions, chats, projects, show, grouping, q, collapseRunning])
+  const unread = sessions.filter(isUnread)
+  // The open session stays in view: a fold opens when the session in it is the one on screen, as when it finishes.
+  const inDone = list.done.some(function has(i) { return i.id === selectedId || i.children.some(has) })
+  const inRunning = list.running.some(function has(i) { return i.id === selectedId || i.children.some(has) })
+  useEffect(() => { if (inDone) setDoneOpen(true) }, [inDone])
+  useEffect(() => { if (inRunning) setRunningOpen(true) }, [inRunning])
   const closeFind = () => { setFinding(false); setQ('') }
+  const item = i => ({
+    ...i, iconLabel: ICON_LABEL[i.icon], href: '#/workbench/' + i.id,
+    children: i.children.map(item),
+  })
+  const tree = items => <WorkSessionTree items={items.map(item)} activeId={selectedId} />
+  const empty = list.total === 0
   return (
     <Sidebar id="work" label="Work" className="as-work-side" initial={244} min={220} max={420}>
       <div className="side-head as-work-head">
         {finding ? (
+          // Linear's find field: a grey pill in place of the title, with Find still pressed beside it
           <div className="as-find">
-            <Icon name="asSearch14" />
+            <Icon name="asSearch14" size={16} />
             <Input bare autoFocus placeholder="Find chat…" aria-label="Find chat" value={q} onChange={e => setQ(e.target.value)}
               onBlur={() => { if (!q) setFinding(false) }} onKeyDown={e => { if (e.key === 'Escape') closeFind() }} />
           </div>
@@ -59,32 +72,58 @@ function History({ runs: chats, selectedId }) {
             <span className="side-title as-work-title">Work</span>
             <IconButton ref={more.ref} icon="more" label="Work options" pressed={more.open} onClick={more.toggle} />
             <span className="spacer" />
-            <IconButton ref={display.ref} icon="display" label="Display options" pressed={display.open || mode !== 'all'} onClick={display.toggle} />
-            <IconButton icon="asSearch14" label="Find chat" keys="Ctrl F" onClick={() => setFinding(true)} />
+            <IconButton ref={display.ref} icon="display" label="Display options" aria-haspopup="dialog" aria-expanded={display.open}
+              pressed={display.open || show !== 'all' || grouping !== 'project'} onClick={display.toggle} />
           </>
         )}
+        <IconButton icon="asSearch14" label="Find session" keys="Ctrl F" pressed={finding}
+          onMouseDown={e => { if (finding) e.preventDefault() }} onClick={() => (finding ? closeFind() : setFinding(true))} />
         <IconButton icon="compose" label="New chat" keys="C" kind="tinted" onClick={() => navigate('/workbench')} />
       </div>
       {display.open && (
-        <Menu anchor={display.anchor} onClose={display.close} align="end" width={200}
-          items={[{ header: 'Show' }, ...SHOW.map(([id, label]) => ({ id, label, checked: mode === id, onSelect: () => setMode(id) }))]} />
+        <Popover anchor={display.anchor} onClose={display.close} align="start" width={300} label="Display options" className="as-work-display">
+          <DisplayPopover inline={false} view={null}
+            grouping={grouping} groupingOptions={[{ id: 'project', label: 'Project' }, { id: 'none', label: 'No grouping' }]}
+            onGroupingChange={g => setView({ grouping: g })}
+            toggles={[
+              { id: 'collapseRunning', label: 'Collapse running work', checked: collapseRunning },
+              { id: 'tip', label: 'Show suggestions', checked: view?.tip !== false },
+            ]}
+            onToggleOption={(id, on) => setView({ [id]: on })} />
+          <div className="dpop-section">
+            <div className="dpop-row">
+              <span className="dpop-row-label">Show</span>
+              <Select size="sm" ariaLabel="Show" value={show} options={SHOW.map(([value, label]) => ({ value, label }))} onChange={v => setView({ show: v })} width={180} />
+            </div>
+          </div>
+        </Popover>
       )}
       {more.open && (
         <Menu anchor={more.anchor} onClose={more.close} width={249}
           items={[
             { id: 'profile', label: 'Agent personalization', icon: 'agent', onSelect: () => navigate('/agent') },
-            { id: 'perm', label: 'Agent permissions', icon: 'shield', onSelect: () => navigate('/settings/agents') },
+            { id: 'computer', label: 'This computer settings', icon: 'railSettings', onSelect: () => navigate(COMPUTER_LINK) },
+            { separator: true },
+            { id: 'read', label: 'Mark all as read', icon: 'checkCircle', disabled: !unread.length, onSelect: () => unread.forEach(x => markSeen(x.id)) },
             { separator: true },
             { id: 'clear', label: 'Clear chats', icon: 'trash', danger: true, disabled: !chats.length, onSelect: () => { update({ runs: [] }); navigate('/workbench'); toast('Chats cleared') } },
           ]} />
       )}
-      <div className="as-sessions" role="list" aria-label="Chats">
-        {list.map(r => {
-          const s = sessionOf(r)
-          return <div key={r.id} role="listitem"><WorkSessionItem title={r.title} subtitle={s.sub} status={s.status} active={r.id === selectedId} onClick={() => navigate('/workbench/' + r.id)} /></div>
-        })}
-        {list.length === 0 && <div role="listitem" className="as-side-empty">{runs.length ? 'No matching chats' : 'No chats yet'}</div>}
-      </div>
+      <nav className="as-sessions" aria-label="Chats">
+        {list.groups.map(g => <WorkSessionGroup key={g.id} label={g.name}>{tree(g.items)}</WorkSessionGroup>)}
+        {tree(list.loose)}
+        {empty && <p className="as-side-empty">{q || show !== 'all' ? 'No matching chats' : 'No chats yet'}</p>}
+      </nav>
+      {!collapseRunning && view?.tip !== false && list.live > 0 && (
+        <WorkSessionTip title="Collapse running work" text="Out of the way until it needs you"
+          onAccept={() => setView({ collapseRunning: true })} onDismiss={() => setView({ tip: false })} />
+      )}
+      {list.running.length > 0 && (
+        <WorkSessionFold label="Running" open={runningOpen} onToggle={() => setRunningOpen(o => !o)}>{tree(list.running)}</WorkSessionFold>
+      )}
+      {list.done.length > 0 && (
+        <WorkSessionFold label="Done" open={doneOpen} onToggle={() => setDoneOpen(o => !o)}>{tree(list.done)}</WorkSessionFold>
+      )}
     </Sidebar>
   )
 }
@@ -92,27 +131,29 @@ function History({ runs: chats, selectedId }) {
 /* ---------- New chat: the hero composer ---------- */
 
 const MODES = [{ id: 'chat', label: 'Chat', icon: 'asChat' }, { id: 'action', label: 'Code', icon: 'asTerminal' }]
-const ENVS = [
-  { value: 'none', label: 'No environment', icon: 'asEnv' },
-  { value: 'workspace', label: 'Legan workspace', icon: 'asCube' },
-  { value: 'new', label: 'New environment…', icon: 'plus' },
-]
 
+// Like Linear's Workbench prompt: Chat by default, then past a divider where Code runs (this computer) and which agent runs it.
+// The card keeps only the project, attachments, dictation and send. The model is picked in the session's reply.
 function NewChat() {
   const workspace = useStore()
   const projects = workspace.projects.filter(p => canAssign(workspace, p.team))
+  const computer = workspace.computer ?? {}
   const handoff = useStore(s => s.workDraft)
   const [initial] = useState(handoff)
   const model = useStore(s => s.agentModel) || MODELS[0]
-  const [mode, setMode] = useState(initial ? 'chat' : 'action')
+  const [mode, setMode] = useState('chat')
   const [text, setText] = useState(initial?.text || '')
-  const [env, setEnv] = useState('none')
+  const [agent, setAgent] = useState(null)
   const [project, setProject] = useState(initial?.project || null)
   const [sources, setSources] = useState(initial?.sources || [])
   const { tools, selected } = useSources(sources, setSources)
+  const where = usePopover()
+  const agents = usePopover()
   useEffect(() => { if (initial) update({ workDraft: null }) }, [initial])
   const wrap = useRef(null)
   useEffect(() => { wrap.current?.querySelector('textarea')?.focus() }, [mode])
+  const online = computer.status === 'online'
+  const runsWith = agent ?? computer.agent ?? AGENT_IDS[0]
 
   const send = () => {
     const t = text.trim()
@@ -120,25 +161,33 @@ function NewChat() {
     const p = projects.find(x => x.id === project)
     // Code starts an agent session on this computer; Chat asks Legan about your work.
     const id = mode === 'action'
-      ? startWork({ prompt: t, issue: initial?.issue, project })
+      ? startWork({ prompt: t, issue: initial?.issue, project, agent: agent ?? undefined })
       : newRun({ prompt: t, team: p?.team || initial?.team, project, sources, issue: initial?.issue, files: initial?.files, connection: initial?.connection })
     if (!id) return toast('Legan doesn’t have access here')
     if (mode !== 'action') patchRun(id, { model })
     navigate('/workbench/' + id)
   }
-  const projectSelect = (
-    <Select key="project" variant="ghost" size="sm" ariaLabel="Project" placeholder="Project" value={project ?? 'none'} search={projects.length > 6}
-      options={[{ value: 'none', label: 'No project', icon: 'asCube' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'asCube' }))]}
-      onChange={v => setProject(v === 'none' ? null : v)} width={200} />
-  )
-  const left = mode === 'action' ? [
-    <Select key="env" variant="ghost" size="sm" ariaLabel="Environment" value={env} options={ENVS} width={200}
-      onChange={v => (v === 'new' ? navigate('/settings/agents') : setEnv(v))} />,
-    <Select key="model" variant="ghost" size="sm" ariaLabel="Model" value={model} search searchPlaceholder="Search models…" width={240}
-      options={MODELS.map((m, i) => ({ value: m, label: m.replace('Claude ', ''), icon: 'asModel', description: i === 0 ? 'Default' : undefined }))}
-      onChange={v => update({ agentModel: v })} />,
-    projectSelect,
-  ] : [projectSelect]
+  const modeTools = <>
+    <Button ref={where.ref} kind="ghost" size="sm" icon="server" className="as-where" aria-haspopup="menu" aria-expanded={where.open} onClick={where.toggle}>
+      <span className="as-where-name">{online ? computer.name : 'No computer'}</span>
+    </Button>
+    <IconButton ref={agents.ref} icon="more" size="sm" label="More destinations" aria-haspopup="menu" aria-expanded={agents.open} pressed={agents.open} onClick={agents.toggle} />
+    {where.open && (
+      <Menu anchor={where.anchor} onClose={where.close} width={240}
+        items={[
+          online && { id: 'computer', label: computer.name, icon: 'server', checked: true, onSelect: () => setMode('action') },
+          online && { separator: true },
+          { id: 'settings', label: online ? 'This computer settings…' : 'Connect this computer…', icon: 'railSettings', onSelect: () => navigate(COMPUTER_LINK) },
+        ].filter(Boolean)} />
+    )}
+    {agents.open && (
+      <Menu anchor={agents.anchor} onClose={agents.close} width={220}
+        items={[
+          { header: 'Code runs with' },
+          ...AGENT_IDS.map(id => ({ id, label: AGENTS[id].label, checked: runsWith === id, onSelect: () => { setAgent(id); setMode('action') } })),
+        ]} />
+    )}
+  </>
 
   return (
     <Panel bodyClassName="as-hero">
@@ -146,11 +195,15 @@ function NewChat() {
         onKeyDownCapture={e => {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.target.tagName === 'TEXTAREA') { e.preventDefault(); e.stopPropagation(); send() }
         }}>
-        <div className="as-watermark" aria-hidden="true"><LeganLogo size={320} /></div>
-        <Composer className="as-hero-composer" modes={MODES} mode={mode} onModeChange={setMode} value={text} onChange={setText} onSubmit={send}
+        <div className="as-watermark" aria-hidden="true"><LeganLogo size={336} /></div>
+        <Composer className="as-hero-composer" rows={1} modes={MODES} mode={mode} onModeChange={setMode} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
           placeholder={mode === 'action' ? 'What would you like to build?' : 'Ask Legan…'}
           submitLabel={mode === 'action' ? 'Start coding' : 'Start chat'}
-          footerLeft={left}
+          footerLeft={
+            <Select variant="ghost" size="sm" ariaLabel="Project" placeholder="Project" value={project ?? 'none'} search={projects.length > 6}
+              options={[{ value: 'none', label: 'Project', icon: 'asCube' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'asCube' }))]}
+              onChange={v => setProject(v === 'none' ? null : v)} width={200} />
+          }
           footerRight={tools} />
         {selected}
       </div>
@@ -191,7 +244,9 @@ function AgentSession({ session }) {
   const [requested, setRequested] = useState(null)
   const [text, setText] = useState('')
   const more = usePopover()
-  const side = requested ?? !compact
+  const computer = useStore(s => s.computer) ?? {}
+  // Like Linear, the details open from the header and start closed.
+  const side = requested ?? false
   const run = latestRun(session)
   const live = isLive(run)
   useLayoutEffect(() => {
@@ -203,24 +258,34 @@ function AgentSession({ session }) {
   }, [])
   useEffect(() => { document.title = session.title; return () => { document.title = 'Legan' } }, [session.title])
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [session.activities.length])
+  // The person is looking at the session, so what Legan has said is read.
+  useEffect(() => { markSeen(session.id) }, [session.id, session.activities.length, live])
   const closeSide = () => {
     setRequested(false)
     requestAnimationFrame(() => toggle.current?.focus())
   }
   useHotkey('escape', closeSide, { enabled: compact && side })
   const send = () => { if (followUp(session.id, text)) setText('') }
+  const agent = latestRun(session)?.agent ?? session.agent ?? computer.agent ?? AGENT_IDS[0]
+  // The model picked here, else the one the last run used, else This computer's; the worker's own default shows as Default.
+  const model = {
+    value: session.model ?? latestRun(session)?.model ?? modelOf(computer, agent).value,
+    placeholder: 'Default',
+    options: AGENTS[agent].models.map(m => ({ value: m.value, label: m.label.replace(/^Claude /, '') })),
+    onChange: value => setSessionModel(session.id, value),
+  }
+  // Like the sidebar row: the spinner while Legan works, otherwise what the session works on.
   const title = (
     <span className="as-sess-title">
-      <LeganLogo size={16} />
-      <span className="as-sess-name">{session.issue ? `${session.issue} ${session.title}` : session.title}</span>
-      <SessionBadge session={session} />
+      <span className="as-sess-mark">{live ? <WorkSpinner /> : <Icon name={session.document ? 'documents' : 'server'} />}</span>
+      <span className="as-sess-name">{session.title}</span>
       <IconButton ref={more.ref} icon="more" label="Session options" pressed={more.open} onClick={more.toggle} />
     </span>
   )
   return (
     <div ref={root} className="as-session">
       <Panel hidden={compact && side} className={'as-sess' + (side ? ' split' : '')} title={title} bodyClassName="as-sess-body"
-        actions={<IconButton ref={toggle} icon="asSideRight" label={side ? 'Collapse details' : 'Expand details'} aria-expanded={side} onClick={() => setRequested(!side)} />}>
+        actions={<IconButton ref={toggle} icon="asSideRight" label="Session details" aria-expanded={side} pressed={side} onClick={() => setRequested(!side)} />}>
         {more.open && <Menu anchor={more.anchor} onClose={more.close} width={220} items={sessionMenuItems(session, { workbench: true })} />}
         <div className="as-sess-scroll">
           <div className="as-sess-col as-ses-col">
@@ -229,7 +294,7 @@ function AgentSession({ session }) {
           </div>
         </div>
         <div className="as-sess-col foot">
-          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopWork(session.id)} busy={live} placeholder="Reply to Legan…" />
+          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopWork(session.id)} busy={live} model={model} />
         </div>
       </Panel>
       {side && (
@@ -288,7 +353,7 @@ function Session({ run }) {
 
   const title = (
     <span className="as-sess-title">
-      <LeganLogo size={16} />
+      <span className="as-sess-mark">{conv.busy ? <WorkSpinner /> : <Icon name="asChat" />}</span>
       <span className="as-sess-name">{run.title}</span>
       <IconButton ref={more.ref} icon="more" label="Chat options" pressed={more.open} onClick={more.toggle} />
     </span>
@@ -315,7 +380,8 @@ function Session({ run }) {
         </div>
         <div className="as-sess-col foot">
           <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send} onStop={conv.stop} busy={conv.busy}
-            sources={run.sources} onSourcesChange={sources => patchRun(run.id, { sources })} />
+            sources={run.sources} onSourcesChange={sources => patchRun(run.id, { sources })}
+            model={{ value: run.model || MODELS[0], options: MODELS.map(m => ({ value: m, label: m.replace(/^Claude /, '') })), onChange: m => patchRun(run.id, { model: m }) }} />
         </div>
       </Panel>
     </div>

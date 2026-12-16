@@ -1,8 +1,54 @@
-// Data owned by the assist area: inbox, chats (runs), agent sessions, search history, agent panel state.
+// Data owned by the assist area: inbox, chats (runs), agent sessions, the Work sidebar's view, search history, agent panel state.
 
 export const MODELS = ['Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Haiku 5.5']
 
 export const unreadCount = inbox => inbox.filter(n => !n.read && !n.archived && !n.snoozed).length
+
+// Demo agent sessions, timed from page load: one Legan is running, one waiting on a question, two done and read.
+function demoSessions() {
+  const at = minutesAgo => new Date(Date.now() - minutesAgo * 60000).toISOString()
+  const session = (id, fields) => ({ id, issue: null, document: null, project: null, creator: 'mv', agent: 'claude', sessionId: 'demo-' + id, plan: null, folder: 'work-demo-' + id, ...fields })
+  const run = (id, startedAt, endedAt) => ({ id, state: endedAt ? 'done' : 'running', startedAt, ...(endedAt && { endedAt }), agent: 'claude', model: 'sonnet' })
+  const prompt = (runId, at, body) => ({ id: runId + '-ask', runId, at, type: 'prompt', body })
+  const step = (runId, n, at, label, detail, state = 'done') => ({ id: `${runId}:s${n}`, runId, at, type: 'action', action: { tool: 'Read', label, detail, state } })
+  return [
+    session('recipients', {
+      title: 'Check the 248 active recipients', project: 'q1-launch', createdAt: at(3),
+      runs: [run('run-demo-recipients', at(3))],
+      activities: [
+        prompt('run-demo-recipients', at(3), 'Check the 248 active recipients against the 12 unsubscribes before the Jan 15 send.'),
+        { id: 'run-demo-recipients:t1', runId: 'run-demo-recipients', at: at(2), type: 'thought', body: 'I’ll compare the recipient list with the unsubscribes from the last two sends.' },
+        step('run-demo-recipients', 1, at(1), 'Reading recipients.csv', '248 rows', 'active'),
+      ],
+    }),
+    session('brief', {
+      title: 'Tighten the Q1 launch brief', project: 'q1-launch', document: 'q1-brief', createdAt: at(26),
+      runs: [run('run-demo-brief', at(26), at(24))],
+      activities: [
+        prompt('run-demo-brief', at(26), 'Tighten the Q1 launch brief to one page.'),
+        step('run-demo-brief', 1, at(25), 'Read Q1 launch brief', 'Revision 3'),
+        { id: 'run-demo-brief-end', runId: 'run-demo-brief', at: at(24), type: 'elicitation', body: 'Keep the send on Jan 15, or move it to Jan 19 with the webinar?' },
+      ],
+    }),
+    session('email', {
+      title: 'Draft the Q1 launch email', project: 'q1-launch', createdAt: at(180), seenAt: at(170),
+      runs: [run('run-demo-email', at(180), at(170))],
+      activities: [
+        prompt('run-demo-email', at(180), 'Draft the Q1 launch email for the 248 active customers.'),
+        step('run-demo-email', 1, at(178), 'Read Q1 launch brief', 'Revision 3'),
+        { id: 'run-demo-email-end', runId: 'run-demo-email', at: at(170), type: 'response', body: 'Revision 2 is ready for Lan’s review.\n\nI shortened the introduction to one sentence and kept the Jan 15 date.' },
+      ],
+    }),
+    session('nda', {
+      title: 'Compare the two NDA templates', createdAt: at(1500), seenAt: at(1490),
+      runs: [run('run-demo-nda', at(1500), at(1490))],
+      activities: [
+        prompt('run-demo-nda', at(1500), 'Compare our 2024 and 2025 NDA templates.'),
+        { id: 'run-demo-nda-end', runId: 'run-demo-nda', at: at(1490), type: 'response', body: 'The 2025 template adds a three-year term.\n\nEverything else matches, word for word.' },
+      ],
+    }),
+  ]
+}
 
 export const data = () => ({
   inbox: [
@@ -52,7 +98,8 @@ export const data = () => ({
       sources: [],
     },
   ],
-  agentSessions: [],
+  agentSessions: demoSessions(),
+  workView: { collapseRunning: false, tip: true },
   recents: ['launch email', 'invoice'],
   recentResults: [{ type: 'issues', id: 'MKT-1' }, { type: 'projects', id: 'q1-launch' }, { type: 'documents', id: 'q1-brief' }],
   searchView: { grouped: true, team: 'all', done: true },
@@ -62,5 +109,5 @@ export const data = () => ({
 })
 
 export function fresh() {
-  return { inbox: [], inboxUnread: 0, runs: [], agentSessions: [], recents: [], recentResults: [], agentPanel: null, workDraft: null }
+  return { inbox: [], inboxUnread: 0, runs: [], agentSessions: [], workView: { collapseRunning: false, tip: true }, recents: [], recentResults: [], agentPanel: null, workDraft: null }
 }

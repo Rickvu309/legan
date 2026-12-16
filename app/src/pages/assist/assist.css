@@ -48,17 +48,32 @@ kbd { font-family: inherit; }
 .side.in-side .side-head { gap: 4px; }
 
 /* ---------- Work sidebar ---------- */
-.side.as-work-side .side-head { gap: 4px; padding-right: 2px; }
+.side.as-work-side .side-head { gap: 4px; }
 .as-work-title { flex: none; margin-right: 0; }
-.as-sessions { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow: auto; }
-.as-sessions .wsess-item { min-height: 54px; padding: 9px 4px 9px 8px; align-items: center; }
-.as-sessions .wsess-item-sub { color: var(--muted); }
-.as-find { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 9999px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--accent), var(--shadow-control); color: var(--muted); }
-.as-find input { flex: 1; min-width: 0; font-size: 13px; color: var(--heading); caret-color: var(--accent); }
+/* The list scrolls between the header and the folds pinned at the bottom, and fades out at its bottom edge when it
+   overflows (see .wsess-item-title). The 32px end padding is what shows faded once the list is scrolled to its end. */
+.side.as-work-side:not(.side-peek) { overflow: hidden; }
+.as-work-side .side-inner { height: 100%; }
+.as-sessions { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; margin: 0 calc(var(--space-3) * -1); padding: 0 var(--space-3) var(--space-2); scrollbar-width: none; }
+@supports (animation-timeline: scroll()) {
+  .as-sessions { padding-bottom: 32px; animation: as-list-fade linear infinite both; animation-timeline: scroll(self); }
+  @keyframes as-list-fade { from, to { mask-image: linear-gradient(to bottom, currentColor calc(100% - 32px), transparent); } }
+}
+/* Work's Display panel, as Linear's Workbench draws it: one run of 32px rows with small labels, no rules between them */
+.as-work-display { padding: 9px 0; }
+.as-work-display .dpop-section { gap: 0; padding: 0 16px 0 17px; }
+.as-work-display .dpop-section + .dpop-section { border-top: 0; }
+.as-work-display .dpop-row { min-height: 32px; }
+.as-work-display .dpop-row-label { font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); }
+.as-find { flex: 1; min-width: 0; margin-left: calc(var(--space-2) * -1); display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 var(--space-2) 0 9px; border: 1px solid var(--field); border-radius: var(--r-pill); background: var(--shell); color: var(--muted); }
+/* focused, the pill's edge turns to the accent, as Linear's does */
+.as-find:focus-within { border-color: var(--accent); }
+.as-find input { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; color: var(--heading); caret-color: var(--accent); }
 .as-find input:focus-visible { outline: none; }
 
 /* ---------- Work: new chat (hero) ---------- */
-.as-hero { display: flex; align-items: safe center; justify-content: center; padding: min(120px, 18vh) clamp(var(--space-3), 4vw, var(--space-6)) var(--space-10); }
+/* centered a little above the middle, where Linear's sits: the extra 56px under it lifts it 28px */
+.as-hero { display: flex; align-items: safe center; justify-content: center; padding: min(120px, 18vh) clamp(var(--space-3), 4vw, var(--space-6)) calc(var(--space-10) + 56px); }
 .as-hero-col { position: relative; width: 700px; max-width: 100%; min-width: 0; container: work-prompt / inline-size; }
 @container work-prompt (max-width: 520px) {
   .as-hero-col .as-watermark { width: min(72%, 240px); top: auto; bottom: calc(100% - 40px); }
@@ -72,14 +87,20 @@ kbd { font-family: inherit; }
 /* the faint Legan mark above the composer, fading into the surface */
 .as-watermark { position: absolute; left: 50%; top: -230px; transform: translateX(-50%); opacity: .05; filter: grayscale(1); pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, currentColor 35%, transparent 80%); mask-image: linear-gradient(to bottom, currentColor 35%, transparent 80%); }
 .as-hero-composer { position: relative; gap: 10px; }
-.as-hero-composer .composer-modes { gap: 2px; padding-left: 4px; }
+/* the mode row: Chat and Code, a divider, where Code runs and which agent runs it */
+.as-hero-composer .composer-modes-row { padding-left: 2px; }
+.as-hero-composer .composer-modes-divider { margin: 0 3px; }
+.as-hero-composer .composer-modes { gap: 3px; }
 .as-hero-composer .composer-modes .segment { height: 24px; padding: 0 8px; }
-.as-hero-composer .composer-card { min-height: 110px; padding: 12px; gap: 6px; border-radius: 15px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--separator), var(--shadow-control); }
-.as-hero-composer .composer-card:focus-within { box-shadow: inset 0 0 0 1px var(--rule), var(--shadow-control); }
-.as-hero-composer .composer-input { min-height: 48px; padding: 2px 18px 2px 6px; font-size: 15px; line-height: 24px; font-weight: 450; caret-color: var(--accent); }
+.as-hero-composer .as-where { min-width: 0; max-width: 220px; padding: 0 8px; }
+.as-where-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.as-hero-composer .composer-card { min-height: 110px; padding: 12px; gap: 8px; border: 1px solid var(--rule); border-radius: 15px; background: var(--panel); box-shadow: var(--shadow-control); }
+.as-hero-composer .composer-card:focus-within { box-shadow: var(--shadow-control); }
+.as-hero-composer .composer-input { min-height: 48px; padding: 2px 18px 2px 6px; font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; color: var(--body); caret-color: var(--accent); }
 .as-hero-composer .composer-left { margin-left: 0; gap: 6px; }
+.as-hero-composer .composer-right { gap: 6px; }
 .as-hero-composer .composer-send { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); }
-.as-hero-composer .composer-send:disabled { opacity: 1; color: var(--muted); }
+.as-hero-composer .composer-send:disabled { opacity: 1; color: var(--body); }
 /* Linear fills Send with its accent as soon as there is text; here that is Legan Green */
 .as-hero-composer .composer-send:not(:disabled) { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .as-hero-composer .composer-send:not(:disabled):hover { background: var(--accent-hover); }
@@ -110,8 +131,11 @@ kbd { font-family: inherit; }
   .as-art .as-art-props { gap: var(--space-3); }
   .as-art .as-art-overview h1 { font-size: var(--text-xl); line-height: 1.25; }
 }
-.as-sess-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.as-sess-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 500; color: var(--heading); animation: as-enter var(--duration-slow) var(--ease-quart-out); }
+.as-sess-title { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; }
+.as-sess-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--muted); }
+/* Linear's session header has no rule under it */
+.panel.as-sess > .panel-head { border-bottom: 0; }
+.as-sess-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 500; color: var(--body); animation: as-enter var(--duration-slow) var(--ease-quart-out); }
 .as-sess-body { display: flex; flex-direction: column; overflow: hidden; }
 .as-sess-scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px 0; }
 .as-sess-col { width: 800px; max-width: 100%; margin: 0 auto; }
@@ -167,14 +191,16 @@ kbd { font-family: inherit; }
 .as-widget-act:hover { background: var(--hover-control); }
 
 /* reply pill: 44px tall, 22px radius; Send turns Legan Green once there is text and becomes Stop while Legan works */
-.as-reply-pill { display: flex; align-items: center; gap: 2px; height: 44px; padding: 8px 8px 8px 16px; border-radius: 22px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); transition: box-shadow var(--duration-base); }
+.as-reply-pill { display: flex; align-items: center; gap: 6px; height: 44px; padding: 8px 8px 8px 16px; border-radius: 22px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); transition: box-shadow var(--duration-base); }
 .as-reply-pill:focus-within { box-shadow: inset 0 0 0 .5px var(--field), var(--shadow-control); }
-.as-reply-pill input { flex: 1; min-width: 0; font-size: 15px; font-weight: 450; color: var(--heading); caret-color: var(--accent); }
+.as-reply-pill input { flex: 1; min-width: 0; font-size: 15px; font-weight: 450; letter-spacing: -.1px; color: var(--body); caret-color: var(--accent); }
 .as-reply-pill input::placeholder { color: var(--caption); }
 .as-reply-pill input:focus-visible { outline: none; }
+/* the model, as Linear shows it before the tools: 12px medium in body ink */
+.as-reply-pill .as-reply-model { flex: none; padding: 0 6px; color: var(--body); }
 .as-circle { width: 28px; height: 28px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--body); transition: background var(--duration-base), color var(--duration-base), opacity var(--duration-base); }
-.as-circle.send { margin-left: 4px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); color: var(--heading); }
-.as-circle.send:disabled { color: var(--muted); cursor: default; }
+.as-circle.send { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); color: var(--heading); }
+.as-circle.send:disabled { color: var(--body); cursor: default; }
 .as-circle.send.ready { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .as-circle.send.ready:hover { background: var(--accent-hover); }
 .as-circle.pop { animation: as-pop var(--duration-medium) var(--ease-out); }

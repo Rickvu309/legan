@@ -1,4 +1,4 @@
-import { expect, waitFor, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { startWork } from './sessions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 
@@ -16,6 +16,8 @@ export const WorkSession = {
   name: 'Work session',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
+    // Like Linear, the details start closed and open from the header.
+    await userEvent.click(await c.findByRole('button', { name: 'Session details' }))
     const details = within(await c.findByRole('complementary', { name: 'Session details' }))
     await waitFor(() => expect(details.getByText('Done')).toBeVisible(), { timeout: 15000 })
     await expect(details.getByRole('button', { name: /^draft\.md/ })).toBeVisible()

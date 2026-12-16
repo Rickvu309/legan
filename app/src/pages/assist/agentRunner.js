@@ -8,6 +8,7 @@ import { TERMINAL, addRun, applyEvent, folderOf, isLive, latestRun, nextPrompt, 
 // settled(sessionId, runId) runs once a run ends, after its last event is folded in.
 export function createRunner({ transport, read, write, request = () => '', model = () => null, settled = () => {} }) {
   const starting = new Set()
+  const watching = new Set()
   const change = (sessionId, fn) => write(sessions => sessions.map(s => s.id === sessionId ? fn(s) : s))
   const now = () => new Date().toISOString()
 
@@ -38,19 +39,25 @@ export function createRunner({ transport, read, write, request = () => '', model
       return runId
     }
     // A subscription ends by itself after the run's last event.
+    watching.add(runId)
     transport.subscribe(runId, event => {
       const state = () => read().find(s => s.id === sessionId)?.runs.find(r => r.id === runId)?.state
       const before = state()
       change(sessionId, s => applyEvent(s, runId, event, now()))
-      if (!TERMINAL.has(before) && TERMINAL.has(state())) settled(sessionId, runId)
+      if (!TERMINAL.has(before) && TERMINAL.has(state())) { watching.delete(runId); settled(sessionId, runId) }
     })
     return runId
   }
 
-  // Stops the session's live run, if it has one.
+  // Stops the session's live run, if it has one. A run this page isn't following (it started before the page loaded)
+  // has no events left to wait for, so it stops here.
   async function stop(sessionId) {
     const run = latestRun(read().find(s => s.id === sessionId) ?? { runs: [] })
-    if (isLive(run)) await transport.stop(run.id)
+    if (!isLive(run)) return
+    if (watching.has(run.id)) return transport.stop(run.id)
+    await transport.stop(run.id).catch(() => {})
+    change(sessionId, s => applyEvent(s, run.id, { type: 'stopped' }, now()))
+    settled(sessionId, run.id)
   }
 
   return { start, stop }
