@@ -24,6 +24,8 @@
 .composer:is(.comment, .reply) .composer-left { order: 1; flex-basis: 100%; margin-left: 0; }
 .composer.reply .composer-card { padding-inline: var(--space-4) var(--space-3); border-radius: 0; background: none; box-shadow: none; }
 .composer.reply .composer-card:focus-within { box-shadow: none; }
+/* Linear's comment box matches the comment cards: radius 10, a 1px border, and no change on focus. */
+.composer.comment .composer-card, .composer.comment .composer-card:focus-within { border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--separator), var(--shadow-control); }
 
 .composer[data-disabled] .composer-card { background: var(--panel); cursor: default; }
 .composer.reply[data-disabled] .composer-card { background: none; }
