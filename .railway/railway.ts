@@ -2,7 +2,7 @@ import { defineRailway, postgres, project, service, volume } from 'railway/iac'
 
 export default defineRailway(() => {
   const db = postgres('postgres')
-  const files = volume('api-files')
+  const files = volume('api-files', { region: 'asia-southeast1-eqsg3a', sizeMB: 5000 })
 
   const api = service('api', {
     build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile' },
@@ -40,6 +40,7 @@ export default defineRailway(() => {
         'api/CHANNELS_EMAIL_SECRET',
         'api/TELEGRAM_*',
         'api/TASK_EMAIL_DOMAIN',
+        'api/TASK_EMAIL_FROM',
       ],
     },
     resources: [db, files, api],

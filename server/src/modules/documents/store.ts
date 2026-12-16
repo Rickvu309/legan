@@ -1,0 +1,179 @@
+import { randomUUID } from 'node:crypto'
+import { HttpError, type AccountId, type Platform, type Queryable, type Row, type Tx } from '../../platform/index.ts'
+import type { Origin, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import { parseDeck, parseDocumentBody, type DocumentBody, type Problem, type Slide } from './model.ts'
+import { SAVED_GROUP_MS, createVersions, type DocumentKind, type VersionContent, type VersionReason, type VersionSummary, type Versions } from './versions.ts'
+
+export const DOCUMENTS_COLLECTION = 'documents'
+export const AGENT = 'legan'
+
+export type DocState = {
+  id: string
+  rev: number
+  kind: DocumentKind
+  title: string
+  issue: string | null
+  data: Record<string, unknown>
+  content: VersionContent
+}
+
+export type SaveInput = { requestId: string; baseRev: number; title?: string | undefined; body?: unknown; slides?: unknown }
+
+export type SaveResult =
+  | { status: 'saved'; rev: number; version: VersionSummary }
+  | { status: 'conflict'; rev: number; version: VersionSummary }
+
+export type RestoreResult = { status: 'restored'; rev: number; version: VersionSummary }
+
+export type Commit = { status: 'applied'; rev: number; version: VersionSummary } | { status: 'conflict'; rev: number }
+
+const str = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+export function docState(record: WorkspaceRecord | null): DocState | null {
+  if (!record || record.deleted || !record.data) return null
+  const data = record.data
+  const kind: DocumentKind = data['kind'] === 'deck' ? 'deck' : 'document'
+  const content: VersionContent = kind === 'deck'
+    ? { slides: Array.isArray(data['slides']) ? (data['slides'] as Slide[]) : [] }
+    : { body: Array.isArray(data['body']) ? (data['body'] as DocumentBody) : [] }
+  return {
+    id: record.id,
+    rev: record.rev,
+    kind,
+    title: str(data['title']).trim() || (kind === 'deck' ? 'Untitled deck' : 'Untitled'),
+    issue: str(data['issue']) || null,
+    data,
+    content,
+  }
+}
+
+export function contentFor(kind: DocumentKind, input: { body?: unknown; slides?: unknown }): { ok: true; content: VersionContent } | { ok: false; problems: Problem[] } {
+  if (kind === 'deck') {
+    if (input.body !== undefined || input.slides === undefined) throw new HttpError(400, 'wrong_kind', 'This is a deck. Send its slides.')
+    const parsed = parseDeck({ slides: input.slides })
+    return parsed.ok ? { ok: true, content: { slides: parsed.value.slides } } : parsed
+  }
+  if (input.slides !== undefined || input.body === undefined) throw new HttpError(400, 'wrong_kind', 'This is a document. Send its body.')
+  const parsed = parseDocumentBody(input.body)
+  return parsed.ok ? { ok: true, content: { body: parsed.value } } : parsed
+}
+
+async function remembered<T>(q: Queryable, accountId: AccountId, key: string): Promise<T | null> {
+  const { rows } = await q.query<{ response: T } & Row>('select response from documents_requests where account_id = $1 and key = $2', [accountId, key])
+  return rows[0]?.response ?? null
+}
+
+export const notFound = (): HttpError => new HttpError(404, 'not_found', 'Nothing is here.')
+
+export type Store = {
+  versions: Versions
+  read(accountId: AccountId, documentId: string): Promise<DocState | null>
+  locked<T>(accountId: AccountId, lockKey: string, fn: (tx: Tx) => Promise<T>): Promise<T>
+  remembered<T>(q: Queryable, accountId: AccountId, key: string): Promise<T | null>
+  remember(tx: Tx, accountId: AccountId, key: string, response: unknown): Promise<void>
+  commit(tx: Tx, accountId: AccountId, doc: DocState, next: VersionContent, how: { origin: Origin; by: string; reason: VersionReason; run?: string | null; restoredFrom?: number | null; title?: string | undefined }): Promise<Commit>
+  save(accountId: AccountId, documentId: string, by: string, input: SaveInput): Promise<SaveResult>
+  restore(accountId: AccountId, documentId: string, n: number, by: string, requestId: string): Promise<RestoreResult>
+}
+
+export function createStore(platform: Platform, records: WorkspaceHandle): Store {
+  const { db, clock } = platform
+  const versions = createVersions(records, () => clock.now())
+
+  const read = async (accountId: AccountId, documentId: string) => docState(await records.get(accountId, DOCUMENTS_COLLECTION, documentId))
+
+  const locked = <T>(accountId: AccountId, lockKey: string, fn: (tx: Tx) => Promise<T>) =>
+    db.tx(async tx => {
+      await tx.query(`select pg_advisory_xact_lock(hashtextextended('documents:' || $1 || ':' || $2, 0))`, [accountId, lockKey])
+      return fn(tx)
+    })
+
+  const remember = async (tx: Tx, accountId: AccountId, key: string, response: unknown) => {
+    await tx.query('insert into documents_requests (account_id, key, response, created_at) values ($1, $2, $3, $4)', [accountId, key, JSON.stringify(response), clock.now()])
+  }
+
+  const keepCurrent = async (tx: Tx, accountId: AccountId, doc: DocState) => {
+    const current = await versions.latest(tx, accountId, doc.id, { applied: true })
+    if (current?.rev === doc.rev) return
+    const by = str(doc.data['updatedBy']) || null
+    await versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'saved', by, rev: doc.rev, title: doc.title, content: doc.content })
+  }
+
+  const commit: Store['commit'] = async (tx, accountId, doc, next, how) => {
+    await keepCurrent(tx, accountId, doc)
+    const latest = await versions.latest(tx, accountId, doc.id)
+    const at = clock.now()
+    const [result] = await records.mutate(accountId, how.origin, [{
+      mutationId: `documents:${randomUUID()}`,
+      collection: DOCUMENTS_COLLECTION,
+      id: doc.id,
+      op: 'patch',
+      baseRev: doc.rev,
+      data: { ...next, ...(how.title === undefined ? {} : { title: how.title }), updatedAt: at.toISOString(), updatedBy: how.by },
+    }], { tx })
+    if (!result || result.status === 'duplicate') throw new Error('A document save was not applied once.')
+    if (result.status === 'conflict') return { status: 'conflict', rev: result.record?.rev ?? doc.rev }
+    if (result.status === 'refused') {
+      if (result.reason === 'too_large') throw new HttpError(413, 'too_large', 'This document is too large to save. Split it into two documents.')
+      if (result.reason === 'deleted' || result.reason === 'not_found') throw notFound()
+      throw new HttpError(400, result.reason, result.message)
+    }
+    const rev = result.record.rev
+    const title = how.title ?? doc.title
+    const version = { kind: doc.kind, reason: how.reason, by: how.by, run: how.run ?? null, restoredFrom: how.restoredFrom ?? null, rev, title, content: next }
+    const grouped = latest !== null && how.reason === 'saved' && latest.reason === 'saved' && latest.by === how.by && latest.rev === doc.rev
+      && at.getTime() - latest.openedAt.getTime() < SAVED_GROUP_MS
+    const written = grouped ? await versions.replace(tx, accountId, doc.id, latest.n, version) : await versions.add(tx, accountId, doc.id, version)
+    return { status: 'applied', rev, version: written }
+  }
+
+  const save: Store['save'] = async (accountId, documentId, by, input) => {
+    const key = `save:${input.requestId}`
+    const first = await remembered<SaveResult>(db, accountId, key)
+    if (first) return first
+    const before = await read(accountId, documentId)
+    if (!before) throw notFound()
+    const checked = contentFor(before.kind, input)
+    if (!checked.ok) throw new HttpError(400, 'invalid_content', checked.problems.map(p => p.message).join('; '))
+    return locked(accountId, documentId, async tx => {
+      const again = await remembered<SaveResult>(tx, accountId, key)
+      if (again) return again
+      const doc = await read(accountId, documentId)
+      if (!doc || doc.kind !== before.kind) throw notFound()
+      const title = input.title?.trim() || undefined
+      const stale = async (rev: number): Promise<SaveResult> => {
+        const version = await versions.add(tx, accountId, documentId, { kind: doc.kind, reason: 'conflict', by, rev: input.baseRev, title: title ?? doc.title, content: checked.content })
+        return { status: 'conflict', rev, version }
+      }
+      let result: SaveResult
+      if (input.baseRev !== doc.rev) result = await stale(doc.rev)
+      else {
+        const done = await commit(tx, accountId, doc, checked.content, { origin: 'browser', by, reason: 'saved', title })
+        result = done.status === 'applied' ? { status: 'saved', rev: done.rev, version: done.version } : await stale(done.rev)
+      }
+      await remember(tx, accountId, key, result)
+      return result
+    })
+  }
+
+  const restore: Store['restore'] = async (accountId, documentId, n, by, requestId) => {
+    const key = `restore:${requestId}`
+    const first = await remembered<RestoreResult>(db, accountId, key)
+    if (first) return first
+    return locked(accountId, documentId, async tx => {
+      const again = await remembered<RestoreResult>(tx, accountId, key)
+      if (again) return again
+      const doc = await read(accountId, documentId)
+      const chosen = doc && (await versions.one(tx, accountId, documentId, n))
+      if (!doc || !chosen || chosen.kind !== doc.kind) throw notFound()
+      const content: VersionContent = doc.kind === 'deck' ? { slides: chosen.slides ?? [] } : { body: chosen.body ?? [] }
+      const done = await commit(tx, accountId, doc, content, { origin: 'browser', by, reason: 'restore', restoredFrom: n })
+      if (done.status === 'conflict') throw new HttpError(409, 'document_changed', 'The document changed just now. Try the restore again.')
+      const result: RestoreResult = { status: 'restored', rev: done.rev, version: done.version }
+      await remember(tx, accountId, key, result)
+      return result
+    })
+  }
+
+  return { versions, read, locked, remembered, remember, commit, save, restore }
+}

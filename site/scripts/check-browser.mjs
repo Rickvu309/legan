@@ -130,7 +130,7 @@ async function startBackend() {
     if (req.url === '/api/auth/start') {
       sent.push(body.email)
       if (body.email === 'limited@example.com') return refuse(res, 429, 'auth_rate_limited', { 'retry-after': '42' })
-      if (body.email === 'down@example.com') return refuse(res, 502, 'mail_failed')
+      if (body.email === 'down@example.com') return refuse(res, 503, 'mail_failed')
       return json(res, 204, null)
     }
     if (req.url === '/api/auth/verify') {

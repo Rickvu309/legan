@@ -1,0 +1,419 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { after, test } from 'node:test'
+import JSZip from 'jszip'
+import { type AccountId, type Module, type RunId } from '../../platform/index.ts'
+import { testApp } from '../../platform/testing/index.ts'
+import { files } from '../files/index.ts'
+import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
+import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
+import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
+import { documents, type DocumentsHandle, type DocumentVersion, type SaveResult, type VersionSummary } from './index.ts'
+
+const closers: Array<() => Promise<void>> = []
+after(() => Promise.all(closers.map(close => close())))
+
+const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }
+
+const p = (id: string, text: string) => ({ type: 'p', id, text })
+const BODY = [{ type: 'h', level: 1, id: 'b1', text: 'Báo cáo thuê văn phòng' }, p('b2', 'Đoạn mở đầu.')]
+const TAB_A = [...BODY, p('b3', 'Tab A viết thêm.')]
+const TAB_B = [...BODY, p('b4', 'Tab B viết khác.')]
+const SLIDES = [{ id: 's1', layout: 'title', title: 'Kế hoạch quý 1', body: 'Nội bộ', notes: '', source: '' }]
+
+async function setup() {
+  let h: { records: WorkspaceHandle; runs: RunsHandle; machines: MachinesHandle; documents: DocumentsHandle } | undefined
+  const probe: Module = {
+    name: 'probe',
+    migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
+    start(_platform, use) {
+      h = { records: use(workspace), runs: use(runs), machines: use(machines), documents: use(documents) }
+      return {}
+    },
+  }
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, documents, probe])
+  closers.push(() => platform.close())
+  if (!h) throw new Error('documents did not start')
+  setPollHold(platform, 0)
+  const handles = h
+  const call = async (browser: TestSignIn, method: string, path: string, body?: unknown) =>
+    app.request(path, { method, headers: browser.headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  const ok = async <T>(browser: TestSignIn, method: string, path: string, body?: unknown): Promise<T> => {
+    const res = await call(browser, method, path, body)
+    assert.equal(res.status, 200, await res.clone().text())
+    return (await res.json()) as T
+  }
+  const sync = async (browser: TestSignIn, mutations: unknown[]) =>
+    (await ok<{ results: MutationResult[] }>(browser, 'POST', '/api/sync/mutations', { mutations })).results
+  const doc = async (accountId: AccountId, id: string) => {
+    const record = await handles.records.get(accountId, 'documents', id)
+    return { rev: record?.rev ?? 0, data: record?.data ?? {} }
+  }
+  const versions = async (browser: TestSignIn, id: string) => (await ok<{ versions: VersionSummary[] }>(browser, 'GET', `/api/documents/${id}/versions`)).versions
+  const version = async (browser: TestSignIn, id: string, n: number) => (await ok<{ version: DocumentVersion }>(browser, 'GET', `/api/documents/${id}/versions/${n}`)).version
+  const save = (browser: TestSignIn, id: string, body: Record<string, unknown>) => ok<SaveResult>(browser, 'POST', `/api/documents/${id}/save`, body)
+  const newDocument = async (browser: TestSignIn, id: string, data: Record<string, unknown>) => {
+    const [result] = await sync(browser, [{ mutationId: `m-${id}`, collection: 'documents', id, op: 'put', data }])
+    assert.equal(result?.status, 'applied')
+  }
+  const activity = async (accountId: AccountId) => (await handles.records.list(accountId, 'activity')).map(r => r.data ?? {})
+
+  const pair = async (accountId: AccountId) => {
+    const { code } = await handles.machines.createPairingCode(accountId)
+    const res = await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Laptop', os: 'Ubuntu 24.04' }) })
+    assert.equal(res.status, 200)
+    return ((await res.json()) as { token: string }).token
+  }
+  const runner = (token: string) => {
+    const auth = { authorization: `Bearer ${token}` }
+    const claim = async (): Promise<RunSpec> => {
+      const res = await app.request('/api/runner/poll', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agents: [CLAUDE], running: [] }) })
+      const commands = ((await res.json()) as { commands: RunnerCommand[] }).commands
+      const run = commands.flatMap(c => (c.type === 'run' ? [c.run] : []))[0]
+      if (!run) throw new Error('nothing to claim')
+      return run
+    }
+    const input = async (spec: RunSpec, path: string) => {
+      const fileId = spec.inputs.find(i => i.path === path)?.fileId
+      const res = await app.request(`/api/runner/runs/${spec.id}/inputs/${fileId}`, { headers: auth })
+      assert.equal(res.status, 200)
+      return res.text()
+    }
+    const finish = async (spec: RunSpec, result: Record<string, string>) => {
+      const fileIds: string[] = []
+      for (const [path, text] of Object.entries(result)) {
+        const form = new FormData()
+        form.set('leaseToken', spec.leaseToken)
+        form.set('path', path)
+        form.set('file', new Blob([text]), path)
+        const res = await app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: auth, body: form })
+        assert.equal(res.status, 200, await res.clone().text())
+        fileIds.push(((await res.json()) as { fileId: string }).fileId)
+      }
+      const res = await app.request(`/api/runner/runs/${spec.id}/events`, {
+        method: 'POST',
+        headers: { ...auth, 'content-type': 'application/json' },
+        body: JSON.stringify({ leaseToken: spec.leaseToken, events: [{ seq: 1, type: 'done', text: 'Xong.', files: fileIds }] }),
+      })
+      assert.equal(res.status, 200)
+      await platform.outbox.drain()
+    }
+    return { claim, input, finish }
+  }
+  const ask = (browser: TestSignIn, id: string, body: Record<string, unknown> = {}) =>
+    ok<{ run: RunView }>(browser, 'POST', `/api/documents/${id}/ask`, { requestId: `ask-${id}-${Math.random().toString(36).slice(2, 8)}`, sessionId: `ses-${Math.random().toString(36).slice(2, 10)}`, message: 'Viết thêm phần chi phí.', agent: 'claude', ...body })
+
+  let deliveries = 0
+  const redeliver = async (accountId: AccountId, run: RunView) => {
+    const payload = { runId: run.id, accountId, sessionId: run.sessionId, state: 'done', issueId: run.issueId, documentId: run.documentId }
+    await platform.db.tx(tx => platform.outbox.add(tx, 'runs.settled.documents', `${run.id}:again-${++deliveries}`, payload))
+    return platform.outbox.drain()
+  }
+
+  return { app, platform, ...handles, redeliver, call, ok, sync, doc, versions, version, save, newDocument, activity, pair, runner, ask }
+}
+
+test('the sync routes keep body and slides strict: two saves from the same base, the second is a conflict and nothing is written over', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+  await s.newDocument(browser, 'deck-1', { kind: 'deck', title: 'Kế hoạch', body: [], slides: SLIDES })
+
+  const [first] = await s.sync(browser, [{ mutationId: 'a-1', collection: 'documents', id: 'doc-1', op: 'patch', baseRev: 1, data: { body: TAB_A } }])
+  const [second] = await s.sync(browser, [{ mutationId: 'b-1', collection: 'documents', id: 'doc-1', op: 'patch', baseRev: 1, data: { body: TAB_B } }])
+  assert.equal(first?.status, 'applied')
+  assert.equal(second?.status, 'conflict')
+  const [blind] = await s.sync(browser, [{ mutationId: 'c-1', collection: 'documents', id: 'doc-1', op: 'patch', data: { body: TAB_B } }])
+  assert.equal(blind?.status, 'conflict')
+  const [titleOnly] = await s.sync(browser, [{ mutationId: 'd-1', collection: 'documents', id: 'doc-1', op: 'patch', data: { title: 'Báo cáo mới' } }])
+  assert.equal(titleOnly?.status, 'applied')
+  assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], TAB_A)
+
+  const moved = [{ ...SLIDES[0], title: 'Đổi tên' }]
+  const [deckA] = await s.sync(browser, [{ mutationId: 'a-2', collection: 'documents', id: 'deck-1', op: 'patch', baseRev: 1, data: { slides: moved } }])
+  const [deckB] = await s.sync(browser, [{ mutationId: 'b-2', collection: 'documents', id: 'deck-1', op: 'patch', baseRev: 1, data: { slides: [] } }])
+  assert.deepEqual([deckA?.status, deckB?.status], ['applied', 'conflict'])
+  assert.deepEqual((await s.doc(browser.accountId, 'deck-1')).data['slides'], moved)
+
+  const [forged] = await s.sync(browser, [{ mutationId: 'v-1', collection: 'documentVersions', id: 'x', op: 'put', data: { n: 1 } }])
+  assert.equal(forged?.status, 'refused')
+})
+
+test('two tabs save from the same base: the first wins, the second is kept as a conflict version, and a resent save changes nothing', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+
+  const a = await s.save(browser, 'doc-1', { requestId: 'tab-a-1', baseRev: 1, body: TAB_A })
+  const b = await s.save(browser, 'doc-1', { requestId: 'tab-b-1', baseRev: 1, body: TAB_B })
+  assert.equal(a.status, 'saved')
+  assert.equal(a.rev, 2)
+  assert.equal(b.status, 'conflict')
+  assert.equal(b.rev, 2)
+  assert.deepEqual([b.version.reason, b.version.applied, b.version.rev, b.version.by], ['conflict', false, 1, browser.accountId])
+  const now = await s.doc(browser.accountId, 'doc-1')
+  assert.deepEqual(now.data['body'], TAB_A)
+  assert.equal(now.data['updatedBy'], browser.accountId)
+  assert.equal(now.data['updatedAt'], s.platform.clock.now().toISOString())
+
+  assert.deepEqual((await s.versions(browser, 'doc-1')).map(v => [v.n, v.reason, v.rev, v.applied]), [[3, 'conflict', 1, false], [2, 'saved', 2, true], [1, 'saved', 1, true]])
+  assert.deepEqual((await s.version(browser, 'doc-1', 3)).body, TAB_B)
+  assert.deepEqual((await s.version(browser, 'doc-1', 1)).body, BODY)
+
+  assert.deepEqual(await s.save(browser, 'doc-1', { requestId: 'tab-b-1', baseRev: 1, body: TAB_B }), b)
+  assert.deepEqual(await s.save(browser, 'doc-1', { requestId: 'tab-a-1', baseRev: 1, body: TAB_A }), a)
+  assert.equal((await s.versions(browser, 'doc-1')).length, 3)
+  assert.equal((await s.doc(browser.accountId, 'doc-1')).rev, 2)
+  const mirrored = (await s.records.list(browser.accountId, 'documentVersions')).map(r => r.data?.['n']).toSorted()
+  assert.deepEqual(mirrored, [1, 2, 3])
+  assert.equal((await s.records.list(browser.accountId, 'documentVersions'))[0]?.data?.['body'], undefined)
+
+  const bad = await s.call(browser, 'POST', '/api/documents/doc-1/save', { requestId: 'tab-a-bad', baseRev: 2, body: [{ type: 'p', id: 'x' }] })
+  assert.equal(bad.status, 400)
+  const wrongKind = await s.call(browser, 'POST', '/api/documents/doc-1/save', { requestId: 'tab-a-deck', baseRev: 2, slides: SLIDES })
+  assert.equal(wrongKind.status, 400)
+})
+
+test('saves by one person within ten minutes update one version, later saves add one, and a restore keeps what it replaced', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+
+  await s.save(browser, 'doc-1', { requestId: 'r1', baseRev: 1, body: TAB_A })
+  s.platform.clock.advance(60_000)
+  const second = await s.save(browser, 'doc-1', { requestId: 'r2', baseRev: 2, body: [...TAB_A, p('b5', 'Thêm.')] })
+  assert.equal(second.version.n, 2)
+  s.platform.clock.advance(10 * 60_000)
+  const third = await s.save(browser, 'doc-1', { requestId: 'r3', baseRev: 3, body: TAB_B })
+  assert.equal(third.version.n, 3)
+  assert.deepEqual((await s.versions(browser, 'doc-1')).map(v => [v.n, v.rev]), [[3, 4], [2, 3], [1, 1]])
+
+  const [typed] = await s.sync(browser, [{ mutationId: 'typed', collection: 'documents', id: 'doc-1', op: 'patch', baseRev: 4, data: { body: [p('t', 'Gõ qua sync.')] } }])
+  assert.equal(typed?.status, 'applied')
+  const restored = await s.ok<{ status: string; rev: number; version: VersionSummary }>(browser, 'POST', '/api/documents/doc-1/versions/1/restore', { requestId: 'restore-1' })
+  assert.deepEqual([restored.status, restored.rev, restored.version.reason, restored.version.restoredFrom, restored.version.n], ['restored', 6, 'restore', 1, 5])
+  assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], BODY)
+  const list = await s.versions(browser, 'doc-1')
+  assert.deepEqual(list.map(v => [v.n, v.reason, v.rev]), [[5, 'restore', 6], [4, 'saved', 5], [3, 'saved', 4], [2, 'saved', 3], [1, 'saved', 1]])
+  assert.deepEqual((await s.version(browser, 'doc-1', 4)).body, [p('t', 'Gõ qua sync.')])
+
+  const again = await s.ok<{ rev: number }>(browser, 'POST', '/api/documents/doc-1/versions/1/restore', { requestId: 'restore-1' })
+  assert.equal(again.rev, 6)
+  assert.equal((await s.versions(browser, 'doc-1')).length, 5)
+  assert.equal((await s.call(browser, 'POST', '/api/documents/doc-1/versions/99/restore', { requestId: 'restore-2' })).status, 404)
+})
+
+test('another account gets 404 for every document route', async () => {
+  const s = await setup()
+  const owner = await testSignIn(s.app, s.platform)
+  const other = await testSignIn(s.app, s.platform)
+  await s.newDocument(owner, 'doc-1', { title: 'Báo cáo', body: BODY })
+  await s.save(owner, 'doc-1', { requestId: 'r1', baseRev: 1, body: TAB_A })
+  for (const [method, path, body] of [
+    ['POST', '/api/documents/doc-1/save', { requestId: 'x1', baseRev: 2, body: TAB_B }],
+    ['GET', '/api/documents/doc-1/versions'],
+    ['GET', '/api/documents/doc-1/versions/1'],
+    ['POST', '/api/documents/doc-1/versions/1/restore', { requestId: 'x2' }],
+    ['POST', '/api/documents/doc-1/ask', { requestId: 'x3', sessionId: 'ses-x', message: 'hi', agent: 'claude' }],
+    ['GET', '/api/documents/doc-1/export'],
+  ] as const) {
+    const res = await s.call(other, method, path, body)
+    assert.equal(res.status, 404, `${method} ${path}`)
+  }
+  assert.equal(await s.documents.exportFor(other.accountId, 'doc-1'), null)
+  assert.deepEqual((await s.doc(owner.accountId, 'doc-1')).data['body'], TAB_A)
+})
+
+test('asking Legan hands it report.md; a result on an unchanged document is applied and the old text becomes a version', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [{ mutationId: 'issue', collection: 'issues', id: 'MKT-1', op: 'put', data: { title: 'Thuê văn phòng', team: 'mkt' } }])
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY, issue: 'MKT-1' })
+
+  const { run } = await s.ask(browser, 'doc-1')
+  assert.equal(run.issueId, 'MKT-1')
+  assert.equal(run.documentId, 'doc-1')
+  const spec = await runner.claim()
+  assert.deepEqual(spec.inputs.map(i => i.path), ['report.md'])
+  const markdown = await runner.input(spec, 'report.md')
+  assert.equal(markdown, '# Báo cáo thuê văn phòng\n\nĐoạn mở đầu.\n')
+  assert.match(spec.prompt, /Viết thêm phần chi phí\./)
+  assert.match(spec.prompt, /Edit that file in place and save it as Markdown/)
+
+  await runner.finish(spec, { 'report.md': `${markdown}\n## Chi phí\n\n- Thuê: **20 triệu**/tháng\n` })
+  const now = await s.doc(browser.accountId, 'doc-1')
+  assert.equal(now.rev, 2)
+  assert.equal(now.data['updatedBy'], 'legan')
+  const body = now.data['body'] as Array<{ id: string; type: string; text: string; by?: string }>
+  assert.deepEqual(body.map(b => [b.type, b.text]), [['h', 'Báo cáo thuê văn phòng'], ['p', 'Đoạn mở đầu.'], ['h', 'Chi phí'], ['li', 'Thuê: 20 triệu/tháng']])
+  assert.deepEqual(body.slice(0, 2).map(b => b.id), ['b1', 'b2'])
+  assert.deepEqual((await s.versions(browser, 'doc-1')).map(v => [v.n, v.reason, v.by, v.run]), [[2, 'agent', 'legan', run.id], [1, 'saved', null, null]])
+  assert.deepEqual((await s.version(browser, 'doc-1', 1)).body, BODY)
+  const said = (await s.activity(browser.accountId)).find(a => a['run'] === run.id && a['document'] === 'doc-1')
+  assert.equal(said?.['text'], 'Legan updated “Báo cáo”. The earlier text is kept in the document’s history.')
+  assert.equal(said?.['issue'], 'MKT-1')
+})
+
+test('a result that arrives after someone edited the document is kept as a version, not applied, and the work item says what to do', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY, issue: 'MKT-2' })
+  const { run } = await s.ask(browser, 'doc-1')
+  const spec = await runner.claim()
+  const saved = await s.save(browser, 'doc-1', { requestId: 'edit-1', baseRev: 1, body: TAB_A })
+  assert.equal(saved.status, 'saved')
+
+  await runner.finish(spec, { 'report.md': '# Báo cáo của Legan\n\nNội dung mới.\n' })
+  const now = await s.doc(browser.accountId, 'doc-1')
+  assert.equal(now.rev, 2)
+  assert.deepEqual(now.data['body'], TAB_A)
+  const list = await s.versions(browser, 'doc-1')
+  assert.deepEqual(list.map(v => [v.n, v.reason, v.rev, v.applied]), [[3, 'agent_not_applied', 1, false], [2, 'saved', 2, true], [1, 'saved', 1, true]])
+  assert.deepEqual((await s.version(browser, 'doc-1', 3)).body?.map(b => ('text' in b ? b.text : '')), ['Báo cáo của Legan', 'Nội dung mới.'])
+  const said = (await s.activity(browser.accountId)).find(a => a['run'] === run.id && a['document'] === 'doc-1')
+  assert.equal(said?.['text'], '“Báo cáo” was edited while Legan worked, so Legan’s version was not applied and nothing was overwritten. It is saved as version 3 in the document’s history: open the history to compare it with the current text and restore it if you want it.')
+  assert.equal(said?.['version'], 3)
+
+  const restored = await s.ok<{ rev: number }>(browser, 'POST', '/api/documents/doc-1/versions/3/restore', { requestId: 'take-legan' })
+  assert.equal(restored.rev, 3)
+  assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], (await s.version(browser, 'doc-1', 3)).body)
+})
+
+test('a broken deck.json applies nothing and the work item lists its problems; delivering the result twice changes nothing more', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.newDocument(browser, 'deck-1', { kind: 'deck', title: 'Kế hoạch quý 1', body: [], slides: SLIDES })
+  const { run } = await s.ask(browser, 'deck-1', { issueId: 'MKT-3' })
+  const spec = await runner.claim()
+  assert.deepEqual(spec.inputs.map(i => i.path), ['deck.json'])
+  assert.deepEqual(JSON.parse(await runner.input(spec, 'deck.json')), { slides: SLIDES })
+  assert.match(spec.prompt, /The slide deck is the file deck\.json/)
+
+  const broken = { slides: [...SLIDES, { layout: 'chart', title: 'Doanh thu', chart: { label: 'Doanh thu', unit: 'tỷ', series: [] } }, { layout: 'twoColumn' }] }
+  await runner.finish(spec, { 'deck.json': JSON.stringify(broken) })
+  const now = await s.doc(browser.accountId, 'deck-1')
+  assert.equal(now.rev, 1)
+  assert.deepEqual(now.data['slides'], SLIDES)
+  assert.deepEqual(await s.ok(browser, 'GET', '/api/documents/deck-1/versions'), { versions: [] })
+  const said = (await s.activity(browser.accountId)).filter(a => a['run'] === run.id && a['document'] === 'deck-1')
+  assert.equal(said.length, 1)
+  assert.equal(said[0]?.['text'], [
+    'Legan’s changes to “Kế hoạch quý 1” were not applied, because deck.json has problems:',
+    '- slide 2: chart series needs at least one point',
+    '- slide 3: columns must hold exactly two columns, not 0',
+    'Ask Legan to fix deck.json, or make the change yourself. The file is attached.',
+  ].join('\n'))
+  assert.deepEqual((said[0]?.['attach'] as Array<{ path: string }> | undefined)?.map(f => f.path), ['deck.json'])
+
+  const seq = async () => (await s.records.changesSince(browser.accountId, 0)).resync ? -1 : ((await s.records.changesSince(browser.accountId, 0)) as { seq: number }).seq
+  const before = await seq()
+  assert.equal(await s.redeliver(browser.accountId, run), 1)
+  assert.equal(await seq(), before)
+})
+
+test('delivering an applied result twice applies it once', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+  const { run } = await s.ask(browser, 'doc-1')
+  const spec = await runner.claim()
+  await runner.finish(spec, { 'report.md': '# Báo cáo\n\nBản của Legan.\n' })
+  assert.equal((await s.doc(browser.accountId, 'doc-1')).rev, 2)
+  assert.equal(await s.redeliver(browser.accountId, run), 1)
+  assert.equal(await s.redeliver(browser.accountId, run), 1)
+  assert.equal((await s.doc(browser.accountId, 'doc-1')).rev, 2)
+  assert.equal((await s.versions(browser, 'doc-1')).length, 2)
+})
+
+test('a run on a work item with no document that writes report.md or deck.json makes a document linked to the work item', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [
+    { mutationId: 'i-1', collection: 'issues', id: 'MKT-4', op: 'put', data: { title: 'Soạn báo cáo', team: 'mkt', project: 'p-1', assignee: 'mv' } },
+    { mutationId: 'i-2', collection: 'issues', id: 'MKT-5', op: 'put', data: { title: 'Làm slide', team: 'mkt' } },
+  ])
+  const report = await s.runs.start(browser.accountId, { sessionId: 'ses-r', issueId: 'MKT-4', agent: 'claude', message: 'Viết báo cáo' })
+  await runner.finish(await runner.claim(), { 'report.md': '# Báo cáo thị trường\n\nNội dung.\n', 'notes.txt': 'x' })
+  const made = await s.doc(browser.accountId, `doc-${report.id}`)
+  assert.deepEqual([made.data['title'], made.data['issue'], made.data['project'], made.data['team'], made.data['owner'], made.data['createdBy']], ['Báo cáo thị trường', 'MKT-4', 'p-1', 'mkt', 'mv', 'legan'])
+  assert.equal((await s.records.get(browser.accountId, 'issues', 'MKT-4'))?.data?.['document'], `doc-${report.id}`)
+  assert.deepEqual((await s.versions(browser, `doc-${report.id}`)).map(v => [v.n, v.reason]), [[1, 'agent']])
+  const said = (await s.activity(browser.accountId)).find(a => a['run'] === report.id && a['document'])
+  assert.equal(said?.['text'], 'Legan made the document “Báo cáo thị trường” for this work item.')
+
+  const deck = await s.runs.start(browser.accountId, { sessionId: 'ses-d', issueId: 'MKT-5', agent: 'claude', message: 'Làm slide' })
+  await runner.finish(await runner.claim(), { 'deck.json': JSON.stringify({ slides: [{ layout: 'section', title: '' }] }) })
+  const madeDeck = await s.doc(browser.accountId, `deck-${deck.id}`)
+  assert.deepEqual([madeDeck.data['kind'], madeDeck.data['title'], (madeDeck.data['slides'] as unknown[]).length], ['deck', 'Làm slide', 1])
+
+  const follow = await s.runs.start(browser.accountId, { sessionId: 'ses-r', issueId: 'MKT-4', agent: 'claude', message: 'Thêm một dòng' })
+  await runner.finish(await runner.claim(), { 'report.md': '# Báo cáo thị trường\n\nNội dung.\n\nMột dòng nữa.\n' })
+  const updated = await s.doc(browser.accountId, `doc-${report.id}`)
+  assert.equal(updated.rev, 2)
+  assert.deepEqual((await s.versions(browser, `doc-${report.id}`)).map(v => [v.n, v.reason, v.run]), [[2, 'agent', follow.id], [1, 'agent', report.id]])
+
+  const plain = await s.runs.start(browser.accountId, { sessionId: 'ses-p', agent: 'claude', message: 'Không có việc' })
+  await runner.finish(await runner.claim(), { 'report.md': '# x\n' })
+  assert.equal(await s.doc(browser.accountId, `doc-${plain.id}`).then(d => d.rev), 0)
+  assert.equal((await s.runs.get(browser.accountId, plain.id as RunId))?.state, 'done')
+})
+
+test('export returns DOCX and PPTX with an encoded Vietnamese file name, the platform date, and linked items by their titles', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.sync(browser, [{ mutationId: 'i-1', collection: 'issues', id: 'MKT-9', op: 'put', data: { title: 'Ký hợp đồng thuê' } }])
+  await s.newDocument(browser, 'doc-2', { title: 'Phụ lục giá', body: [p('x', 'Phụ lục')] })
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo "Quý 1" đầy đủ', body: [...BODY, { type: 'issue', id: 'r1', ref: 'MKT-9' }, { type: 'doc', id: 'r2', ref: 'doc-2' }, { type: 'issue', id: 'r3', ref: 'MKT-404' }] })
+  await s.newDocument(browser, 'deck-1', { kind: 'deck', title: 'Kế hoạch quý 1', body: [], slides: SLIDES })
+
+  const res = await s.call(browser, 'GET', '/api/documents/doc-1/export')
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+  assert.equal(res.headers.get('content-disposition'), `attachment; filename="Bao cao -Quy 1- day du.docx"; filename*=UTF-8''${encodeURIComponent('Báo cáo -Quý 1- đầy đủ.docx')}`)
+  const zip = await JSZip.loadAsync(new Uint8Array(await res.arrayBuffer()))
+  const xml = await zip.file('word/document.xml')?.async('string')
+  assert.match(xml ?? '', /MKT-9 Ký hợp đồng thuê/)
+  assert.match(xml ?? '', /Phụ lục giá/)
+  assert.match(xml ?? '', />MKT-404</)
+  assert.match((await zip.file('docProps/core.xml')?.async('string')) ?? '', /<dcterms:created[^>]*>2026-01-01T00:00:00Z</)
+
+  const deck = await s.call(browser, 'GET', '/api/documents/deck-1/export')
+  assert.equal(deck.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.presentationml.presentation')
+  assert.match(deck.headers.get('content-disposition') ?? '', /filename="Ke hoach quy 1.pptx"; filename\*=UTF-8''K%E1%BA%BF%20ho%E1%BA%A1ch%20qu%C3%BD%201\.pptx$/)
+  const handed = await s.documents.exportFor(browser.accountId, 'deck-1')
+  assert.equal(handed?.fileName, 'Kế hoạch quý 1.pptx')
+  assert.equal((await s.call(browser, 'GET', '/api/documents/nope/export')).status, 404)
+})
+
+test('a report.md over the size cap is refused with a plain reason and nothing is applied', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY, issue: 'MKT-6' })
+  const { run } = await s.ask(browser, 'doc-1')
+  await runner.finish(await runner.claim(), { 'report.md': `# Dài\n\n${'Một đoạn rất dài. '.repeat(40_000)}\n` })
+  assert.equal((await s.doc(browser.accountId, 'doc-1')).rev, 1)
+  const said = (await s.activity(browser.accountId)).find(a => a['run'] === run.id && a['document'] === 'doc-1')
+  assert.match(String(said?.['text']), /because report\.md has a problem:\n- report\.md: is larger than 0\.5 MB\n/)
+})
+
+test('a report.md under the size cap that would not fit in a document is refused with a plain reason', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY, issue: 'MKT-7' })
+  const { run } = await s.ask(browser, 'doc-1')
+  await runner.finish(await runner.claim(), { 'report.md': Array.from({ length: 12_000 }, (_, i) => `- mục ${i} ${'x'.repeat(25)}`).join('\n') })
+  assert.equal((await s.doc(browser.accountId, 'doc-1')).rev, 1)
+  const said = (await s.activity(browser.accountId)).find(a => a['run'] === run.id && a['document'] === 'doc-1')
+  assert.match(String(said?.['text']), /- report\.md: holds more than a document can keep; make it shorter or split it into two\n/)
+})

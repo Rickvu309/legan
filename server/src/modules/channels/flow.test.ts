@@ -1,0 +1,319 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AccountId } from '../../platform/index.ts'
+import type { RunView } from '../runs/index.ts'
+import { fixture, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
+
+const NEW = fixture('1-new-request.eml')
+const REPLY = fixture('2-reply.eml')
+const AUTO = fixture('3-auto-reply.eml')
+const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
+
+const issues = async (s: Setup, accountId: AccountId) => (await s.records.list(accountId, 'issues')).filter(r => !r.deleted)
+const activity = async (s: Setup, accountId: AccountId, issue: string) => (await s.records.list(accountId, 'activity')).filter(r => r.data?.['issue'] === issue)
+const agentRuns = async (s: Setup, accountId: AccountId) => (await s.records.list(accountId, 'agentRuns')).map(r => r.data as Record<string, unknown> & { state: string })
+const drain = (s: Setup) => s.platform.outbox.drain()
+const run = async (s: Setup, accountId: AccountId, id: string) => (await s.runs.get(accountId, id as RunView['id'])) as RunView
+
+async function signedIn(s: Setup) {
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  s.platform.mail.sent.length = 0
+  return accountId
+}
+
+async function linkTelegram(s: Setup, accountId: AccountId, user: TelegramUser = an) {
+  const { url } = await s.handle.createTelegramLink(accountId)
+  await postUpdate(s, privateMessage(user, { text: `/start ${new URL(url).searchParams.get('start')}` }))
+}
+
+async function settleAgain(s: Setup, accountId: AccountId, runId: string) {
+  await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.settled.channels', `${runId}:again`, { runId, accountId }))
+  await drain(s)
+}
+
+test('an email becomes a Triage work item with its attachment, runs, and gets one threaded reply with the result file', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  assert.equal((await sendEmail(s, NEW)).status, 202)
+  assert.equal(await s.handle.processNext(), true)
+  assert.equal(await s.handle.processNext(), false)
+
+  const [issue] = await issues(s, accountId)
+  assert.equal(issue?.id, 'ISS-1')
+  assert.equal(issue?.data?.['status'], 'triage')
+  assert.equal(issue?.data?.['title'], 'Rà soát hợp đồng thuê nhà trước thứ Sáu')
+  assert.match(String(issue?.data?.['description']), /Vui lòng rà soát hợp đồng/)
+  assert.equal((issue?.data?.['source'] as { kind: string } | undefined)?.kind, 'email')
+  const [created] = await activity(s, accountId, 'ISS-1')
+  const attach = created?.data?.['attach'] as Array<{ fileId: string; name: string; path: string }>
+  assert.equal(attach[0]?.name, 'Hợp đồng thuê nhà.docx')
+  assert.equal((await s.files.meta(accountId, attach[0]?.fileId as never))?.source, 'channel')
+
+  await drain(s)
+  assert.equal(s.platform.mail.sent.length, 0, 'email gets no acknowledgement')
+
+  const [spec] = await computer.claim()
+  assert.ok(spec)
+  assert.deepEqual(spec.inputs.map(i => i.path), ['inputs/Hợp đồng thuê nhà.docx'])
+  await computer.finish(spec, 'Đã rà soát. Xem báo cáo đính kèm.', [{ path: 'Bao-cao.md', content: 'Báo cáo' }])
+  await drain(s)
+  await settleAgain(s, accountId, spec.id)
+
+  assert.equal(s.platform.mail.sent.length, 1)
+  const [reply] = s.platform.mail.sent
+  assert.equal(reply?.to, 'an@khachhang.vn')
+  assert.equal(reply?.from, 'Legan <task@in.legan.app>')
+  assert.equal(reply?.subject, 'Re: Rà soát hợp đồng thuê nhà trước thứ Sáu')
+  assert.match(reply?.text ?? '', /^Đã rà soát/)
+  assert.equal(reply?.headers?.['In-Reply-To'], '<CAF1a2b3c4d5@mail.khachhang.vn>')
+  assert.equal(reply?.headers?.['References'], '<CAF1a2b3c4d5@mail.khachhang.vn>')
+  assert.match(reply?.headers?.['Message-ID'] ?? '', /^<legan\.[0-9a-f]{32}@in\.legan\.app>$/)
+  assert.equal(reply?.replyTo, await s.handle.replyAddress(accountId, 'ISS-1'))
+  assert.equal(reply?.idempotencyKey, `channels:reply:${spec.id}`)
+  assert.equal(reply?.attachments?.[0]?.filename, 'Bao-cao.md')
+  assert.equal(Buffer.from(reply?.attachments?.[0]?.content ?? []).toString(), 'Báo cáo')
+})
+
+test('a question goes back by email, and a reply to the item address answers it with the quote stripped', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await sendEmail(s, NEW.replace(/Content-Type: multipart\/mixed[\s\S]*$/, 'Content-Type: text/plain; charset=UTF-8\r\n\r\nSoạn hợp đồng.\r\n'))
+  await s.handle.processNext()
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.ask(first, 'Hợp đồng cho năm nào?')
+  await drain(s)
+  const question = s.platform.mail.sent.at(-1)
+  assert.match(question?.text ?? '', /Hợp đồng cho năm nào\?/)
+  assert.match(question?.text ?? '', /Reply to this message/)
+
+  const replyTo = question?.replyTo ?? ''
+  const answer = REPLY.replace('task+w-7kq2xz9mpa@in.legan.app', replyTo).replace('<out.01JF8Q.w-7kq2xz9mpa@send.legan.app>', question?.headers?.['Message-ID'] ?? '')
+  assert.equal((await sendEmail(s, answer, { to: replyTo })).status, 202)
+  await s.handle.processNext()
+  assert.equal((await issues(s, accountId)).length, 1)
+  const runsNow = await agentRuns(s, accountId)
+  assert.equal(runsNow.length, 2)
+  const [second] = await computer.claim()
+  assert.ok(second)
+  const answered = await run(s, accountId, second.id)
+  assert.equal(answered.message, 'Cảm ơn. Thêm giúp mình điều khoản về tiền cọc nhé.')
+  assert.equal(answered.sessionId, (await run(s, accountId, first.id)).sessionId)
+  const comments = (await activity(s, accountId, 'ISS-1')).filter(a => a.data?.['kind'] === 'comment' && a.data?.['source'])
+  assert.equal(comments[0]?.data?.['text'], 'Cảm ơn. Thêm giúp mình điều khoản về tiền cọc nhé.')
+})
+
+test('a reply citing a sent Message-ID continues the item, and a new subject starts another', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await sendEmail(s, NEW)
+  await s.handle.processNext()
+  const [spec] = await computer.claim()
+  assert.ok(spec)
+  await computer.finish(spec, 'Xong.')
+  await drain(s)
+  const sentId = s.platform.mail.sent.at(-1)?.headers?.['Message-ID'] ?? ''
+  const follow = REPLY.replace('<out.01JF8Q.w-7kq2xz9mpa@send.legan.app>', sentId).replace('<out.01JF8Q.w-7kq2xz9mpa@send.legan.app>', sentId)
+  await sendEmail(s, follow, { to: 'task@in.legan.app' })
+  await s.handle.processNext()
+  assert.equal((await issues(s, accountId)).length, 1)
+  const other = NEW.replace('<CAF1a2b3c4d5@', '<other@').replace(/^Subject: .*$/m, `Subject: =?UTF-8?B?${Buffer.from('Slide cho buổi họp').toString('base64')}?=`)
+  await sendEmail(s, other)
+  await s.handle.processNext()
+  assert.deepEqual((await issues(s, accountId)).map(i => i.data?.['title']).toSorted(), ['Rà soát hợp đồng thuê nhà trước thứ Sáu', 'Slide cho buổi họp'])
+})
+
+test('the same email twice makes one item and one run', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  await sendEmail(s, NEW)
+  await sendEmail(s, NEW)
+  while (await s.handle.processNext()) {}
+  assert.equal((await issues(s, accountId)).length, 1)
+  assert.equal((await agentRuns(s, accountId)).length, 1)
+})
+
+test('a crash between claim and finish creates one item, one comment, one file and one run', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  await sendEmail(s, NEW)
+  await s.handle.processNext()
+  await s.platform.db.query(`update channels_inbound set status = 'accepted', work_item_id = null, processed_at = null, claimed_until = null, claim_token = null`)
+  assert.equal(await s.handle.processNext(), true)
+  assert.equal((await issues(s, accountId)).length, 1)
+  assert.equal((await activity(s, accountId, 'ISS-1')).length, 1)
+  assert.equal((await agentRuns(s, accountId)).length, 1)
+  const attach = (await activity(s, accountId, 'ISS-1'))[0]?.data?.['attach'] as unknown[]
+  assert.equal(attach.length, 1)
+})
+
+test('held, unknown and automatic mail never gets a work item or any message back', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  await sendEmail(s, NEW.replace('dmarc=pass header.from=khachhang.vn policy.dmarc=reject', 'dmarc=fail header.from=khachhang.vn'))
+  await sendEmail(s, NEW.replace('<CAF1a2b3c4d5@', '<x@').replace('<an@khachhang.vn>', '<stranger@khachhang.vn>'))
+  await sendEmail(s, AUTO, { to: 'task@in.legan.app' })
+  assert.equal(await s.handle.processNext(), false)
+  await drain(s)
+  assert.equal((await issues(s, accountId)).length, 0)
+  assert.equal(s.platform.mail.sent.length, 0)
+})
+
+test('with no computer online the email reply says so in plain words, and the run waits', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  await sendEmail(s, NEW)
+  await s.handle.processNext()
+  await drain(s)
+  assert.equal((await agentRuns(s, accountId))[0]?.state, 'queued')
+  assert.equal(s.platform.mail.sent.length, 1)
+  assert.match(s.platform.mail.sent[0]?.text ?? '', /Legan saved your request as ISS-1 .*\n\nIt has not started yet: No computer is connected yet/)
+})
+
+test('a message while the item is busy is kept on the item, starts nothing, and the result reply says so', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await sendEmail(s, NEW)
+  await s.handle.processNext()
+  const [spec] = await computer.claim()
+  assert.ok(spec)
+  const address = await s.handle.replyAddress(accountId, 'ISS-1')
+  await sendEmail(s, REPLY.replace('task+w-7kq2xz9mpa@in.legan.app', address), { to: address })
+  await s.handle.processNext()
+  assert.equal((await agentRuns(s, accountId)).length, 1)
+  assert.equal((await activity(s, accountId, 'ISS-1')).filter(a => a.data?.['kind'] === 'comment').length, 1)
+  await drain(s)
+  assert.equal(s.platform.mail.sent.length, 0)
+  await computer.finish(spec, 'Xong.')
+  await drain(s)
+  assert.match(s.platform.mail.sent.at(-1)?.text ?? '', /A message you sent while Legan was working is saved/)
+})
+
+test('Telegram: a message makes an item with an acknowledgement, the result comes back with its file, and a reply continues it', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  await linkTelegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await postUpdate(s, privateMessage(an, { text: 'Làm báo cáo tháng 12' }, 501))
+  await s.handle.processNext()
+  await drain(s)
+  const [ack] = s.telegramCalls
+  assert.equal(ack?.method, 'sendMessage')
+  assert.equal(ack?.body['chat_id'], an.id)
+  assert.match(String(ack?.body['text']), /^Got it\. Legan is working on this as ISS-1 \(Làm báo cáo tháng 12\)\.$/)
+  assert.deepEqual(ack?.body['reply_parameters'], { message_id: 501, allow_sending_without_reply: true })
+
+  const [spec] = await computer.claim()
+  assert.ok(spec)
+  await computer.finish(spec, 'Báo cáo xong.', [{ path: 'bao-cao.docx', content: 'docx bytes' }])
+  await drain(s)
+  await settleAgain(s, accountId, spec.id)
+  const after = s.telegramCalls.slice(1)
+  assert.deepEqual(after.map(c => c.method), ['sendMessage', 'sendDocument'])
+  assert.equal(after[0]?.body['text'], 'Báo cáo xong.')
+  assert.match(after[1]?.raw.toString('latin1') ?? '', /filename="bao-cao\.docx"[\s\S]*docx bytes/)
+
+  const botMessage = 9002
+  await postUpdate(s, privateMessage(an, { text: 'Thêm phần chi phí', reply_to_message: { message_id: botMessage } }, 502))
+  await s.handle.processNext()
+  assert.equal((await issues(s, accountId)).length, 1)
+  const [next] = await computer.claim()
+  assert.equal((await run(s, accountId, next?.id ?? '')).message, 'Thêm phần chi phí')
+
+  await computer.finish(next as never, 'Đã thêm.')
+  await drain(s)
+  await postUpdate(s, privateMessage(an, { text: 'ok cảm ơn' }, 503))
+  await s.handle.processNext()
+  assert.equal((await issues(s, accountId)).length, 1, 'a plain message continues the chat’s open item')
+
+  await postUpdate(s, privateMessage(an, { text: '/new Soạn slide giới thiệu' }, 504))
+  await s.handle.processNext()
+  const titles = (await issues(s, accountId)).map(i => i.data?.['title']).toSorted()
+  assert.deepEqual(titles, ['Làm báo cáo tháng 12', 'Soạn slide giới thiệu'])
+})
+
+test('Telegram: a question and its answer, and a file sent in the chat reaches the run', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  await linkTelegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await postUpdate(s, privateMessage(an, { caption: 'Tóm tắt file này', document: { file_id: 'F1', file_unique_id: 'U1', file_name: 'hop-dong.docx', file_size: 19 } }, 601))
+  await s.handle.processNext()
+  const [spec] = await computer.claim()
+  assert.ok(spec)
+  assert.deepEqual(spec.inputs.map(i => i.path), ['inputs/hop-dong.docx'])
+  await computer.ask(spec, 'Bản tóm tắt dài bao nhiêu?')
+  await drain(s)
+  const asked = s.telegramCalls.at(-1)
+  assert.match(String(asked?.body['text']), /Bản tóm tắt dài bao nhiêu\?/)
+  await postUpdate(s, privateMessage(an, { text: 'Một trang', reply_to_message: { message_id: 9002 } }, 602))
+  await s.handle.processNext()
+  const [answer] = await computer.claim()
+  const answered = await run(s, accountId, answer?.id ?? '')
+  assert.equal(answered.message, 'Một trang')
+  assert.equal(answered.sessionId, (await run(s, accountId, spec.id)).sessionId)
+})
+
+test('Telegram: a part whose send was unclear is never sent again, a rate limit is retried, and long text is split', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  await linkTelegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await postUpdate(s, privateMessage(an, { text: 'Việc 1' }, 701))
+  await s.handle.processNext()
+  await drain(s)
+  const texts = () => s.telegramCalls.filter(c => c.method === 'sendMessage').slice(1).map(c => String(c.body['text']))
+
+  const [spec] = await computer.claim()
+  assert.ok(spec)
+  await computer.finish(spec, 'x'.repeat(5000))
+  s.telegramAnswer.next = () => ({ status: 500, body: { ok: false, error_code: 500, description: 'Internal' } })
+  await drain(s)
+  assert.deepEqual(texts().map(text => text.length), [4096, 904])
+  await settleAgain(s, accountId, spec.id)
+  assert.deepEqual(texts().map(text => text.length), [4096, 904], 'the first part may have arrived, so it is not sent again')
+  assert.ok(s.platform.logs.some(l => l['event'] === 'channels.telegram_send_unknown'))
+
+  await postUpdate(s, privateMessage(an, { text: 'Thêm nữa', reply_to_message: { message_id: 9003 } }, 702))
+  await s.handle.processNext()
+  await drain(s)
+  const [next] = await computer.claim()
+  assert.ok(next)
+  await computer.finish(next, 'Xong việc 2.')
+  s.telegramAnswer.next = () => ({ status: 429, body: { ok: false, error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 1 } } })
+  await drain(s)
+  s.platform.clock.advance(120_000)
+  await drain(s)
+  assert.deepEqual(texts().filter(text => text === 'Xong việc 2.').length, 2, 'one refused, one sent')
+  await settleAgain(s, accountId, next.id)
+  assert.deepEqual(texts().filter(text => text === 'Xong việc 2.').length, 2)
+})
+
+test('the account default agent from its settings record is used', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent: 'codex', models: { codex: 'gpt-5-codex' } } }])
+  await sendEmail(s, NEW)
+  await s.handle.processNext()
+  const [first] = await agentRuns(s, accountId)
+  assert.deepEqual([first?.['agent'], first?.['model']], ['codex', 'gpt-5-codex'])
+})
+
+test('the worker loop picks up an accepted message without being asked', async t => {
+  const s = await setup(t, { worker: true })
+  const accountId = await signedIn(s)
+  await sendEmail(s, NEW)
+  for (let i = 0; i < 100 && (await issues(s, accountId)).length === 0; i++) await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal((await issues(s, accountId)).length, 1)
+})

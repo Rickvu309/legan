@@ -87,3 +87,34 @@ test('config takes RESEND_API_KEY and MAIL_FROM together or not at all', () => {
   assert.throws(() => loadConfig({ ...base, RESEND_API_KEY: 're_live' }), /MAIL_FROM/)
   assert.throws(() => loadConfig({ ...base, MAIL_FROM: 'hello@legan.app' }), /MAIL_FROM/)
 })
+
+test('resendMail sends a per-message sender, reply headers and base64 attachments', async t => {
+  const { seen, url } = await listener(t, json(200, { id: 'x' }))
+  await resendMail({ apiKey: new Secret('re_test_key'), from: 'Legan <sign-in@legan.app>', url }).send({
+    to: 'an@example.com',
+    from: 'Legan <task@in.legan.app>',
+    subject: 'Re: Báo cáo',
+    text: 't',
+    replyTo: 'task+w-abcdefghijklmnop@in.legan.app',
+    headers: { 'In-Reply-To': '<a@x>', References: '<root@x> <a@x>', 'Message-ID': '<legan.1@in.legan.app>' },
+    attachments: [{ filename: 'Báo cáo.docx', content: new Uint8Array([1, 2, 3]), contentType: 'application/octet-stream' }, { filename: 'a.txt', content: new TextEncoder().encode('hi') }],
+    idempotencyKey: 'channels:run_1:result',
+  })
+  assert.equal(seen[0]?.headers['idempotency-key'], 'channels:run_1:result')
+  assert.deepEqual(seen[0]?.body, {
+    from: 'Legan <task@in.legan.app>',
+    to: ['an@example.com'],
+    subject: 'Re: Báo cáo',
+    text: 't',
+    reply_to: 'task+w-abcdefghijklmnop@in.legan.app',
+    headers: { 'In-Reply-To': '<a@x>', References: '<root@x> <a@x>', 'Message-ID': '<legan.1@in.legan.app>' },
+    attachments: [{ filename: 'Báo cáo.docx', content: 'AQID', content_type: 'application/octet-stream' }, { filename: 'a.txt', content: 'aGk=' }],
+  })
+})
+
+test('attachments over 40 MB after base64 are refused before anything is sent', async t => {
+  const { seen, url } = await listener(t, json(200, { id: 'x' }))
+  const big = new Uint8Array(31 * 1024 * 1024)
+  await assert.rejects(resendMail({ apiKey: new Secret('re_test_key'), from: 'a@legan.app', url }).send({ to: 'b@example.com', subject: 's', text: 't', attachments: [{ filename: 'big.bin', content: big }] }), /40 MB/)
+  assert.equal(seen.length, 0)
+})
