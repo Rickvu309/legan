@@ -15,7 +15,7 @@
     "run_worker_first": true
   },
   "vars": {
-    "BACKEND_ORIGIN": ""
+    "BACKEND_ORIGIN": "https://api-production-cd61333c.up.railway.app"
   },
   "observability": { "enabled": true }
 }
