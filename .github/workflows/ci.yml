@@ -1,0 +1,202 @@
+# One required check, `ci`. The change map (ci/changes.mjs) picks the lanes a pull request needs.
+# A push to main runs every lane. Locally, `node ci/run.mjs changed` runs the same lanes.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops its old run. Runs on main are never stopped, so every commit gets a result.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PLAYWRIGHT: 1.65.0 # installs chrome-headless-shell 1254, the revision app/scripts/chrome.mjs pins
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      lanes: ${{ steps.map.outputs.lanes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - id: map
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then mode=changed; else mode=all; fi
+          lanes=$(node ci/run.mjs "$mode" --json)
+          echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
+          echo "### Lanes: \`$lanes\`" >> "$GITHUB_STEP_SUMMARY"
+
+  static:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'static')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --prefix app
+      - run: node ci/run.mjs static
+
+  ui:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'ui')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --prefix app
+      - run: npx --yes "playwright@$PLAYWRIGHT" install --only-shell chromium
+      - run: node ci/run.mjs ui
+
+  storybook:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'stories') || contains(fromJSON(needs.changes.outputs.lanes).lanes, 'a11y') || contains(fromJSON(needs.changes.outputs.lanes).lanes, 'parity')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --prefix app
+      - run: node ci/run.mjs storybook
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: storybook
+          path: app/storybook-static
+          retention-days: 1
+          if-no-files-found: error
+
+  stories:
+    name: stories (${{ matrix.shard }}/4)
+    needs: [changes, storybook]
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'stories')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --prefix app
+      - run: npx --yes "playwright@$PLAYWRIGHT" install --only-shell chromium
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: storybook
+          path: app/storybook-static
+      - run: node ci/run.mjs "stories:${{ fromJSON(needs.changes.outputs.lanes).stories }}" --shard "${{ matrix.shard }}/4" --no-build
+
+  a11y:
+    needs: [changes, storybook]
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'a11y')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --prefix app
+      - run: npx --yes "playwright@$PLAYWRIGHT" install --only-shell chromium
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: storybook
+          path: app/storybook-static
+      - run: node ci/run.mjs a11y --no-build
+
+  parity:
+    needs: [changes, storybook]
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'parity')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --prefix app
+      - run: npx --yes "playwright@$PLAYWRIGHT" install --only-shell chromium
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: storybook
+          path: app/storybook-static
+      - run: node ci/run.mjs parity --no-build
+
+  cli:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'cli')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --prefix app
+      - run: npx --yes "playwright@$PLAYWRIGHT" install --only-shell chromium
+      - run: node ci/run.mjs cli
+
+  # The only required check. Green when every lane the change map selected passed, red otherwise.
+  ci:
+    if: always()
+    needs: [changes, static, ui, storybook, stories, a11y, parity, cli]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+          LANES: ${{ needs.changes.outputs.lanes }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"' | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$(echo "$NEEDS" | jq -r .changes.result)" != success ]; then
+            echo "::error::The change map failed, so no lane ran."; exit 1
+          fi
+          if ! echo "$LANES" | jq -e '.lanes | type == "array"' > /dev/null 2>&1; then
+            echo "::error::The change map printed no valid lane list: '$LANES'"; exit 1
+          fi
+          selected=$(echo "$LANES" | jq -r '.lanes[]')
+          bad=$(echo "$NEEDS" | jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key' | xargs)
+          if [ -n "$bad" ]; then
+            echo "::error::Failed: $bad. Read the log with: gh run view $GITHUB_RUN_ID --log-failed"; exit 1
+          fi
+          for lane in $selected; do
+            result=$(echo "$NEEDS" | jq -r --arg lane "$lane" '.[$lane].result')
+            if [ "$result" != success ]; then
+              echo "::error::Lane $lane was selected but ended as $result."; exit 1
+            fi
+          done
