@@ -46,7 +46,7 @@ export default defineConfig(withBaseline({
     'outtrue/index-in-sync': 'off',
   },
   overrides: [
-    { files: ['scripts/**', '*.config.js', '*.config.ts', '.storybook/**'], env: { node: true } },
+    { files: ['scripts/**', '*.config.js', '.storybook/**'], env: { node: true } },
     // Each example is named after the part it demonstrates; PartDocs finds it by that name.
     { files: ['.storybook/examples/**'], rules: { 'outtrue/no-duplicate-primitives': 'off' } },
   ],
