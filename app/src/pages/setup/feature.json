@@ -1,0 +1,6 @@
+{
+  "key": "setup",
+  "label": "Setup",
+  "icon": "railSettings",
+  "to": "/beta/setup"
+}
