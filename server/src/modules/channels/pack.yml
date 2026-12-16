@@ -7,6 +7,7 @@ dependencies:
   - server/src/modules/files
   - server/src/modules/machines
   - server/src/modules/runs
+  - server/src/modules/documents
 public: [index.ts]
 enforce_public_types: true
 owns_tables:
