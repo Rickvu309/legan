@@ -18,7 +18,6 @@ export function copyChatItem(run) {
     copyWithToast(lines.join('\n\n'), 'Conversation copied')
   }
   const text = { id: 'text', label: 'Copy conversation', onSelect: copyText }
-  // A fresh Storybook tab can restore seeded sessions only.
   if (run.sessionOnly) return { ...text, icon: 'copy' }
   return { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
     { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(pageLink('/workbench/' + run.id), 'Link copied') },
@@ -35,7 +34,6 @@ export function Cite({ c }) {
 }
 
 
-// The tool steps Legan "runs" before it answers, from what the reply cites.
 function stepsFor(prompt, reply) {
   const short = prompt.length > 32 ? prompt.slice(0, 32) + '…' : prompt
   const steps = [{ live: 'Searching your work', title: 'Searched your work', detail: `“${short}”` }]
@@ -50,9 +48,6 @@ function stepsFor(prompt, reply) {
 }
 export const summaryOf = steps => steps.map(s => s.title.charAt(0).toLowerCase() + s.title.slice(1)).join(', ').replace(/^./, c => c.toUpperCase())
 
-// Messages live with the caller (store or local state); the live reply lives here.
-// The live reply moves through Linear's phases: "Thinking…", a step label, then streamed text.
-// onStatus(text, busy) reports the live step, so the Work sidebar can show it under the title.
 export function useConversation(messages, commit, onStatus) {
   const [stream, setStream] = useState(null)
   const ref = useRef(messages)
@@ -115,12 +110,9 @@ export function useConversation(messages, commit, onStatus) {
   return { stream, send, stop, busy: !!stream }
 }
 
-/* ---------- Pieces shared by the Work thread and the Agent drawer ---------- */
 
-// "Thinking…" or the live step, revealed after 150ms with a highlight band sweeping across it.
 export const Shimmer = ({ children }) => <p className="as-shimmer" role="status">{children}</p>
 
-// Linear's "Worked for N seconds ▸": folds the tool steps away once the run is done.
 export function WorkedFor({ seconds, steps, stopped }) {
   const [open, setOpen] = useState(false)
   return (
@@ -169,7 +161,6 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
             <PromptBubble text={m.text} files={m.files} connection={m.connection} />
             <MsgActions align="end" items={[
               { icon: 'copy', label: 'Copy message', onClick: () => copyWithToast(m.text) },
-              // like Linear, Edit appears once the reply is done
               onEdit && !(stream && i === messages.length - 1) && { icon: 'edit', label: 'Edit message', onClick: () => onEdit(m) },
             ]} />
           </div>
@@ -198,7 +189,6 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
   )
 }
 
-// The bottom reply pill (44px, 22px radius). While Legan works, Send becomes Stop.
 export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder = 'Reply…', inputRef, sources, onSourcesChange }) {
   const { tools, selected } = useSources(sources, onSourcesChange)
   const ready = value.trim().length > 0
@@ -218,7 +208,6 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
   )
 }
 
-// The issue the answer cited travels with the task, so the run works on it.
 export function startTask(prompt, issue, context) {
   const id = newRun({ ...context, kind: 'action', prompt, issue })
   if (!id) {

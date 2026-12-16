@@ -13,7 +13,6 @@ const urlFor = (q, type) => {
   return '/search' + (s ? '?' + s : '')
 }
 
-// Linear's search drawing: a lens over isometric tiles. Strokes follow the text color.
 const SearchArt = () => (
   <svg className="as-s-art" width="120" height="90" viewBox="0 0 120 90" fill="none" role="img" aria-label="Magnifier over tiles">
     <g stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round">

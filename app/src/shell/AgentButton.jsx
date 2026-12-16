@@ -2,7 +2,6 @@ import { Button } from '../design-system'
 import { useStore } from '../lib/store.js'
 import { actions } from './actions.js'
 
-// The same trigger anchors the drawer and receives focus when it closes.
 export function AgentButton({ onOpen, className = '' }) {
   const open = useStore(s => !!s.agentPanel)
   const toggle = () => open || !onOpen ? actions.askLegan?.() : onOpen()

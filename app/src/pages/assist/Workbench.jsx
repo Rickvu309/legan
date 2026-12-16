@@ -16,10 +16,8 @@ import { canAssign } from './access.js'
 import { draftDiff } from '../reviews/revisions.js'
 import { useSources } from './Sources.jsx'
 
-// Linear's Workbench, called Work in Legan. The route stays /workbench.
 
 
-// What the sidebar row shows: a status mark and the live step or the outcome under the title.
 function sessionOf(r) {
   if (r.kind === 'chat') return { status: r.busy ? 'running' : 'idle', sub: r.live || 'Working…' }
   if (r.status === 'running') return { status: 'running', sub: r.steps?.find(s => s.state === 'active')?.title || 'Working…' }
@@ -27,7 +25,6 @@ function sessionOf(r) {
   return { status: 'needs-review', sub: 'Prepared ' + (r.noun || 'a draft') }
 }
 
-/* ---------- Sidebar: Work ---------- */
 
 const SHOW = [['all', 'All'], ['chat', 'Chats'], ['action', 'Code']]
 
@@ -84,7 +81,6 @@ function History({ runs, selectedId }) {
   )
 }
 
-/* ---------- New chat: the hero composer ---------- */
 
 const MODES = [{ id: 'chat', label: 'Chat', icon: 'asChat' }, { id: 'action', label: 'Code', icon: 'asTerminal' }]
 const ENVS = [
@@ -150,7 +146,6 @@ function NewChat() {
   )
 }
 
-/* ---------- Session: thread, reply pill and artifact ---------- */
 
 function IssueWidget({ issue, link }) {
   const people = useDisplayPeople()
@@ -173,7 +168,6 @@ function IssueWidget({ issue, link }) {
   )
 }
 
-// A Code run: the prompt, the steps under "Worked for…", the result, then follow-up notes.
 function ActionThread({ run, issue, onBranch, onReply }) {
   const link = reviewLink(issue)
   const running = run.status === 'running', stopped = run.status === 'stopped'
@@ -412,7 +406,6 @@ function Session({ run }) {
   )
 }
 
-/* ---------- Route ---------- */
 
 export function Workbench({ params, query }) {
   const runs = useStore(s => s.runs)

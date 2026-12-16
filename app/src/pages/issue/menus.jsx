@@ -14,7 +14,6 @@ const useSelected = ids => {
   return useMemo(() => issues.filter(i => ids.includes(i.id)), [issues, ids])
 }
 const same = (sel, f, v) => sel.length > 0 && sel.every(i => f(i) === v)
-// Menus work on stored issues (`ids`) or, when `onPick` is given, on a draft whose current value is `value`.
 const isOn = (controlled, value, sel, f, v) => controlled ? value === v : same(sel, f, v)
 
 export function StatusMenu({ anchor, onClose, ids = [], value, onPick }) {
@@ -72,7 +71,6 @@ export function ProjectMenu({ anchor, onClose, ids = [], team: teamOverride, val
   return <Menu anchor={anchor} onClose={onClose} search width={272} placeholder="Move to project" items={rows} create={create} />
 }
 
-// The picker works with local calendar days. Store ISO days without a UTC conversion.
 const dayKey = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-')
 
 export function DueDateMenu({ anchor, onClose, ids = [], value, onPick }) {

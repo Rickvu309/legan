@@ -5,8 +5,6 @@ import { useNavigationLabel } from '../../lib/presentation.js'
 import { changeWorkspace, update, useStore } from '../../lib/store.js'
 import { MetaGap, WsDialog } from './common.jsx'
 
-/* ---------- workspace switching ---------- */
-
 export function switchWorkspace(targetId) {
   const target = changeWorkspace(targetId)
   if (!target) return

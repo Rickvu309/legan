@@ -9,7 +9,6 @@ import { PriorityIcon, priorityLabel } from '../../components/data-display/Prior
 import { EmptyState } from '../../components/feedback/EmptyState/EmptyState.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
 
-// Progress is the share of done issues, so every value matches its issue count.
 const PROJECTS = [
   { id: 'q1-launch', name: 'Q1 launch', health: 'on-track', priority: 'high', lead: 'ln', target: 'Jan 15', targetSort: 15, issues: 8, done: 2 },
   { id: 'q1-webinar', name: 'Q1 webinar', health: 'on-track', priority: 'medium', lead: 'hp', target: 'Jan 19', targetSort: 19, issues: 4, done: 2 },
@@ -46,13 +45,11 @@ function sortRows(rows, sort) {
   })
 }
 
-// Row actions change the record, so the result shows in the table, its groups and their counts.
 const healthActions = (row, setHealth) => [
   { header: 'Health' },
   ...HEALTH_STATES.map(h => ({ id: h.id, label: 'Mark ' + h.label.toLowerCase(), radio: true, checked: row.health === h.id, onSelect: () => setHealth(row, h.id) })),
 ]
 
-// Records, sort, selection and health live in the story, as they would in a page.
 function useProjects(args, initialSort = null) {
   const [projects, setProjects] = useState(PROJECTS)
   const [sort, setSort] = useState(initialSort)
@@ -67,7 +64,6 @@ function useProjects(args, initialSort = null) {
   }
 }
 
-// A row that moves to another group remounts. Put keyboard focus back on it.
 function useRefocus(box, moved) {
   useLayoutEffect(() => {
     if (!moved) return
@@ -103,7 +99,6 @@ export default {
   decorators: [Story => <div style={{ padding: 'var(--space-2) 0', background: 'var(--panel)', minHeight: 360 }}><Story /></div>],
 }
 
-// Sort, selection and the row menu all work. Sort and Selected ids stay in sync with Controls.
 export const Playground = {
   args: { sort: { key: 'name', dir: 'asc' }, selectedIds: [] },
   argTypes: { empty: { table: { disable: true } } },

@@ -7,9 +7,6 @@ import { useLayer } from '../layers.js'
 import { useInstant } from '../modality.js'
 import './CommandMenu.css'
 
-/* ---------- CommandMenu: Linear's ⌘K command palette ---------- */
-
-// 'C', 'Alt C', '⌘ K' or a chord like 'N then P'
 export function CommandShortcut({ keys }) {
   const tokens = Array.isArray(keys) ? keys : String(keys).trim().split(/\s+/)
   return (
@@ -23,7 +20,6 @@ export function CommandShortcut({ keys }) {
 
 const matches = (it, t) => [it.label, it.group, ...(it.keywords || [])].some(s => s && String(s).toLowerCase().includes(t))
 
-// group items in order of first appearance; items without a group come first, without a heading
 function groupItems(list) {
   const groups = []
   for (const it of list) {
@@ -35,7 +31,6 @@ function groupItems(list) {
   return groups
 }
 
-// items: [{ id, label, group, icon, iconNode, shortcut, keywords, children, placeholder, onSelect, danger }]
 export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a command or search…', context, emptyText = 'No matching commands', inline = false, className = '' }) {
   const [stack, setStack] = useState([])
   const [q, setQ] = useState('')
@@ -45,7 +40,6 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const id = useId()
   const instant = useInstant()
 
-  // every open starts at the root with an empty query
   useEffect(() => { if (open) { setStack([]); setQ(''); setActive(0) } }, [open])
   const panelRef = useRef(null)
   useLayer(panelRef, { active: open && !inline, modal: true, onDismiss: onClose, initialFocus: input })
@@ -61,7 +55,6 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
 
   useEffect(() => { setActive(0) }, [q, stack.length])
   useEffect(() => {
-    // Keep the highlighted option visible without also scrolling the host page.
     const list = listRef.current
     const option = list?.querySelector('[aria-selected=true]')
     if (!option) return

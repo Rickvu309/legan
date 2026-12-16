@@ -1,6 +1,3 @@
-// Settings area data: preferences, connections, templates, billing, import and audit log.
-// Members, teams and labels stay in the shared seed (people, teams, labels).
-
 const SEED_LABEL_META = {
   email: { description: 'Outbound messages that need approval', issues: 24, applied: 'Today', created: 'Oct 12', order: 1 },
   brief: { description: 'Source documents for a draft', issues: 17, applied: 'Jan 12', created: 'Oct 12', order: 2 },

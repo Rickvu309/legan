@@ -30,7 +30,6 @@ function Pins({ team, documents, me, create }) {
   const edit = usePopover()
   const pinned = team ? documents.filter(d => d.pinnedToTeam === team.id)
     : pins.map(id => all.find(d => d.id === id && canLinkFromHome(d))).filter(Boolean)
-  // Keep the trigger in place when the first pin is added or the last is removed.
   const [startedEmpty, setStartedEmpty] = useState(false)
   const choosing = edit.open ? startedEmpty : !pinned.length
   const suggestions = recentlyEdited(documents).filter(d => team || canEditDocument(d, me)).slice(0, 3)
@@ -67,8 +66,6 @@ function Pins({ team, documents, me, create }) {
 
 const homeTabs = [{ id: 'overview', label: 'Overview' }, { id: 'documents', label: 'Documents' }]
 
-// Tabs share a scroll container. A long overview must not open the next tab
-// at the bottom of its list, or lose the reader's place on the way back.
 function useTabScroll(tab) {
   const results = useRef(null)
   const offsets = useRef({})
@@ -82,8 +79,6 @@ function useTabScroll(tab) {
   return results
 }
 
-// A team's canonical documents URL and the original ?tab=documents link open
-// the same collection. Both tabs keep their toolbar and keyboard focus in place.
 export function HomePage({ team, tab, options, description, details, automations, canAutomate, children }) {
   const workspace = useStore(s => s.workspace)
   const all = useStore(s => s.documents)

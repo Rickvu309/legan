@@ -41,7 +41,6 @@ function NewIssue({ opts, close }) {
   }, [])
   const enabled = canAssign(state)
   const [mode, setMode] = useState(enabled ? opts.mode || 'issue' : 'issue')
-  // Callers prefill from where the issue starts: a group, a board column, a person or a parent
   const [d, setD] = useState({
     team: opts.team, status: opts.status || 'backlog', priority: opts.priority || 'none', assignee: opts.assignee ?? null, labels: opts.labels || [],
     project: opts.project ?? null, due: opts.due ?? null, parent: opts.parent ?? null, title: '', description: '',

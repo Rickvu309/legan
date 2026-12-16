@@ -14,7 +14,6 @@ import { Projects, openNewProject } from './Projects.jsx'
 import { InitiativePage, ProjectPage } from './Detail.jsx'
 
 function DocPage(props) {
-  // Keep the editor and its selection mounted when a new draft gets its own URL.
   const { id } = props.params
   const documentId = useMemo(() => id || uid('doc'), [id])
   return <DocPageBase key={documentId} documentId={documentId} {...props} />

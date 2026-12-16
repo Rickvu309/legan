@@ -10,7 +10,6 @@ import { Row } from '../Row/Row.jsx'
 import { Text } from '../../components/primitives/Text/Text.jsx'
 import './IssueRow.css'
 
-// Omit a property to hide it. Null represents an empty value, such as an unassigned issue.
 export const IssueRow = forwardRef(function IssueRow({
   id, title, showId = true, priority, status, progress, draft, labels = [], project,
   reviewers, assignee, due, onProperty, className = '', ...row

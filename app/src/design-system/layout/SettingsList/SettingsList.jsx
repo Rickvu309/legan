@@ -18,7 +18,6 @@ export function SettingsCard({ children, flush = false, className = '', ...props
   return <div className={`setlist-card${flush ? ' is-flush' : ''} ${className}`} {...props}>{children}</div>
 }
 
-// Use href or onClick when the whole row is the action. Rows with an interactive control stay static.
 export function SettingsRow({
   label, description, control, children, locked, disabled = false, danger = false, compact = false,
   htmlFor, href, onClick, className = '', ...props

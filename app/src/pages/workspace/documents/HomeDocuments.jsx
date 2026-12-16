@@ -33,8 +33,6 @@ export function FirstDocument({ team, create }) {
   )
 }
 
-// The overview and the full list share a title, destination and edit date.
-// Opening a document changes personal recents, never the team's edit order.
 export function RecentDocuments({ documents }) {
   const people = useDisplayPeople()
   return (

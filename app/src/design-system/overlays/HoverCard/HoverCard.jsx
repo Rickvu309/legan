@@ -4,7 +4,6 @@ import { useAnchorPosition } from '../Popover/Popover.jsx'
 import { useInstant } from '../modality.js'
 import './HoverCard.css'
 
-// A read-only preview describes its trigger. Use a Popover for interactive content.
 export function HoverCard({
   children, content, side = 'bottom', align = 'start', gap = 6, width = 280,
   openDelay = 300, closeDelay = 120, disabled = false, className = '',

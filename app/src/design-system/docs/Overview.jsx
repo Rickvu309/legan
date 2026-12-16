@@ -147,8 +147,6 @@ function LayoutSwitch({ value, onChange }) {
   )
 }
 
-// Storybook can replace the entire preview when opening a page. Restore a single
-// visit in this tab, including the filter and scroll position, on the way back.
 const returnKey = 'legan.overview.return'
 function previousView() {
   try {

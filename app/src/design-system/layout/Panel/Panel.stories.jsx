@@ -37,7 +37,6 @@ const ORDERS = {
   title: { label: 'Title', compare: (a, b) => a.title.localeCompare(b.title) },
 }
 
-// One issue opened from the list. The breadcrumb's parent link returns to the list.
 function IssueDetail({ issue }) {
   return (
     <Stack gap={4} padding={6} style={{ maxWidth: 640 }}>
@@ -51,8 +50,6 @@ function IssueDetail({ issue }) {
   )
 }
 
-// A working issues panel: tabs filter the list, Filter and Display change it,
-// New issue adds a record, and opening a record swaps the title for breadcrumbs.
 function IssuesPanel({ title = 'Issues', initialOpen = null, onCreate, onOpen }) {
   const [issues, setIssues] = useState(ISSUES)
   const [view, setView] = useState('all')
@@ -81,7 +78,6 @@ function IssuesPanel({ title = 'Issues', initialOpen = null, onCreate, onOpen })
     toast(`Created ${issue.id}`)
   }
   const openIssue = id => { setOpenId(id); onOpen?.(id) }
-  // Crumbs renders real links. The story keeps navigation local instead of changing the iframe hash.
   const followCrumb = e => {
     if (!e.target.closest('.crumb a')) return
     e.preventDefault()
@@ -209,7 +205,6 @@ export const WithBreadcrumbs = {
   },
 }
 
-// 320px is the narrowest supported width: the toolbar fits and every control stays reachable.
 export const Narrow = {
   decorators: [Story => <div style={{ display: 'flex', width: 'min(320px, 100%)', height: 460 }}><Story /></div>],
   play: async ({ canvasElement }) => {

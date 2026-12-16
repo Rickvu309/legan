@@ -18,8 +18,6 @@ const nameFromEmail = email => {
 const joinAnd = list => list.length <= 1 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]
 const inviteAvatar = email => ({ id: email, name: email, initials: nameFromEmail(email).initials, color: 'var(--external-avatar)' })
 
-/* ---------------- Members table ---------------- */
-
 const SEEN = { Online: 0, 'Today': 0, '2 hours ago': 1, Yesterday: 2 }
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All' },
@@ -145,8 +143,6 @@ function MemberRole({ person, editable, renderMenu }) {
     </>
   )
 }
-
-/* ---------------- Person ---------------- */
 
 export function Person({ params }) {
   const labels = useStore(s => s.labels)
@@ -277,8 +273,6 @@ export function Person({ params }) {
   )
 }
 
-/* ---------------- Invite ---------------- */
-
 function Invite({ close, teamId }) {
   const focus = useAutoFocus()
   const teams = useStore(s => s.teams).filter(availableTeam)
@@ -382,8 +376,6 @@ export function openInvite(teamId) {
   if (!canInvite(getState())) return toast('Ask an admin to invite members')
   openDialog(c => <Invite close={c} teamId={teamId} />)
 }
-
-/* ---------------- Invitation sent ---------------- */
 
 function InviteMenu({ inv }) {
   const menu = usePopover()

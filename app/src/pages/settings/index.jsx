@@ -17,7 +17,6 @@ import { Billing, PlanDetails } from './billing.jsx'
 import { Security, AuditLog } from './security.jsx'
 import { FEATURES, FeaturePage } from './features.jsx'
 
-/* "Back to app" returns to the last page outside settings. */
 let lastApp = null
 const trackApp = () => {
   const p = location.hash.slice(1) || '/'

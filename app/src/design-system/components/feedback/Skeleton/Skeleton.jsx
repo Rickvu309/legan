@@ -1,9 +1,7 @@
-// Skeleton: gray placeholders that hold the shape of content while it loads, so nothing jumps when it arrives.
 import './Skeleton.css'
 
 const px = v => typeof v === 'number' ? v + 'px' : v
 
-// shape: 'line' (text, 8px tall, rounded), 'circle' (avatar or status icon) or 'rect' (any block, card radius).
 export function Skeleton({ shape = 'line', width, height, radius, className = '', style, ...rest }) {
   const size = shape === 'circle' ? (width ?? height ?? 14) : undefined
   return (
@@ -12,7 +10,6 @@ export function Skeleton({ shape = 'line', width, height, radius, className = ''
   )
 }
 
-// A list row placeholder on the 44px .row rhythm: id, status, title, chip, avatar, date.
 export function SkeletonRow({ titleWidth = '48%', className = '', ...rest }) {
   return (
     <div className={`skel-row ${className}`} aria-hidden="true" {...rest}>
@@ -28,7 +25,6 @@ export function SkeletonRow({ titleWidth = '48%', className = '', ...rest }) {
   )
 }
 
-// A board card placeholder matching .board-card: id line, status and title, chips, created date.
 export function SkeletonCard({ titleWidth = '72%', className = '', ...rest }) {
   return (
     <div className={`skel-card ${className}`} aria-hidden="true" {...rest}>

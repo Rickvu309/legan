@@ -10,7 +10,6 @@ const pick = async (button, option) => {
   await userEvent.click([...menu.querySelectorAll('[role^=menuitem]')].find(el => el.textContent.trim().startsWith(option)))
 }
 
-// A first connect in an empty workspace must not claim a CL-16 draft was restored.
 export const GmailFirstConnectRestoresNothing = {
   ...page('/settings/connections/gmail', { fresh: true }),
   play: async ({ canvasElement }) => {
@@ -22,7 +21,6 @@ export const GmailFirstConnectRestoresNothing = {
   },
 }
 
-// Opening the audit log from Security shows every event, including ones settings just logged.
 export const AuditLogShowsNewEvents = {
   ...page('/settings/security'),
   play: async ({ canvasElement }) => {
@@ -35,7 +33,6 @@ export const AuditLogShowsNewEvents = {
   },
 }
 
-// Reviews > Default approver and Agents > Legan > Approver are one setting.
 export const ReviewsApproverMatchesAgent = {
   ...page('/settings/reviews'),
   play: async ({ canvasElement }) => {
@@ -47,7 +44,6 @@ export const ReviewsApproverMatchesAgent = {
   },
 }
 
-// The help under "Who can assign work" describes the chosen value.
 export const AssignersHelpFollowsValue = {
   ...page('/settings/agents'),
   play: async ({ canvasElement }) => {
@@ -58,7 +54,6 @@ export const AssignersHelpFollowsValue = {
   },
 }
 
-// Change plan works with arrow keys, like a radio group.
 export const ChangePlanArrowKeys = {
   ...page('/settings/billing'),
   play: async ({ canvasElement }) => {
@@ -74,7 +69,6 @@ export const ChangePlanArrowKeys = {
   },
 }
 
-// An expired card is rejected, and Enter in the card number field submits.
 export const ExpiredCardRejected = {
   ...page('/settings/billing'),
   play: async ({ canvasElement }) => {
@@ -88,7 +82,6 @@ export const ExpiredCardRejected = {
   },
 }
 
-// A free workspace with no card asks for one before switching to a paid plan.
 export const PaidPlanNeedsCard = {
   ...page('/settings/billing', { fresh: true }),
   play: async ({ canvasElement }) => {
@@ -104,7 +97,6 @@ export const PaidPlanNeedsCard = {
   },
 }
 
-// Leaving one of your own teams removes it from Your teams.
 export const LeaveOwnTeamUpdatesSidebar = {
   ...page('/settings/members/mv'),
   play: async ({ canvasElement }) => {
@@ -116,7 +108,6 @@ export const LeaveOwnTeamUpdatesSidebar = {
   },
 }
 
-// Moving between two members resets the form instead of carrying the first one's edits.
 export const MemberFormResetsPerPerson = {
   ...page('/settings/members/ln'),
   play: async ({ canvasElement }) => {
@@ -127,7 +118,6 @@ export const MemberFormResetsPerPerson = {
   },
 }
 
-// The code screen opened cold, with no code sent, goes back to the email step.
 export const CodeScreenNeedsEmail = {
   ...page('/auth/code', { signedOut: true }),
   play: async ({ canvasElement }) => {

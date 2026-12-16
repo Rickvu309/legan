@@ -9,11 +9,6 @@ import { Auth } from './auth/Auth.jsx'
 import { actions } from './shell/actions.js'
 import { Styleguide } from './styleguide/Styleguide.jsx'
 
-// Every area folder exports `routes`: [{ path, area, layout, Component }]
-//   area:   which rail item is current ('home' | 'inbox' | 'workbench' | 'reviews' | 'search' | 'settings' | 'agent')
-//   layout: 'home'  -> rail + Home sidebar + Component (render a <Panel> yourself)
-//           'rail'  -> rail + Component (draws its own side column and panel)
-//           'bare'  -> Component only (full window, e.g. settings)
 const modules = import.meta.glob('./pages/*/index.jsx', { eager: true })
 const hosts = Object.values(modules).map(m => m.Host).filter(Boolean)
 const routes = Object.values(modules).flatMap(m => m.routes || [])

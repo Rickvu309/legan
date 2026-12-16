@@ -1,4 +1,3 @@
-// Clipboard access can be unavailable in an embedded story or a local HTML export.
 export async function copyText(text) {
   if (navigator.clipboard?.writeText) {
     try {

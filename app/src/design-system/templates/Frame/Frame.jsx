@@ -3,8 +3,6 @@ import { Rail } from '../../layout/Rail/Rail.jsx'
 import { SidebarContext } from '../../layout/Sidebar/Sidebar.jsx'
 import './Frame.css'
 
-// Each frame owns its navigation. A small story or a narrow window can use the
-// drawer without hiding the sidebar in another example or saving a preference.
 export function Frame({ navigation, sidebar, children, className = '', ...props }) {
   const frame = useRef(null)
   const [control, setControl] = useState(null)

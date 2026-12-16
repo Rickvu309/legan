@@ -16,8 +16,6 @@ test('text, control and navigation colors match the measured demo in each theme'
   }
 })
 
-// Derived from the two independently served public files. No network or
-// signed-in workspace is needed to verify an installed copy.
 for (const [filename, digest] of Object.entries(typography.reference.sha256)) {
   test(`${filename} matches Inter ${typography.reference.version} measured in the Linear demo`, () => {
     const font = readFileSync(new URL('../src/design-system/fonts/' + filename, import.meta.url))

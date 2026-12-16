@@ -3,8 +3,6 @@ import { DocsContext } from '@storybook/addon-docs/blocks'
 import { STORY_ARGS_UPDATED, UPDATE_STORY_ARGS } from 'storybook/internal/core-events'
 import { Input, Select, Toggle } from '../src/design-system'
 
-// Only offer inline controls for values that round-trip through Storybook.
-// React children, functions and nested objects stay intact in the story.
 function editorFor(arg, value) {
   if (arg.control === false || arg.control?.disable || !arg.control) return
   if (arg.options?.length && arg.options.every(x => x == null || ['number', 'boolean', 'string'].includes(typeof x))) return 'select'

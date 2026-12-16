@@ -3,8 +3,6 @@ import { Avatar, usePerson } from '../../components/data-display/Avatar/Avatar.j
 import { Text } from '../../components/primitives/Text/Text.jsx'
 import './ActivityTimeline.css'
 
-// An issue's Activity: a heading with optional actions on the right (Unsubscribe, subscribers), then timeline items.
-// `footer` sits under the list, for a comment box.
 export function ActivityTimeline({ title = 'Activity', actions, children, footer, className = '' }) {
   return (
     <section className={'actfeed ' + className} aria-label={title}>
@@ -19,9 +17,6 @@ export function ActivityTimeline({ title = 'Activity', actions, children, footer
   )
 }
 
-// One timeline entry. Without children it is a compact event ("Lan Nguyen changed status, 2h ago");
-// with children it is a comment card: header, body (paragraphs, lists, code, quotes) and optional reactions.
-// actor: a person id or 'legan'; actorName overrides the shown name; icon replaces the avatar for system events.
 export function ActivityItem({ actor, actorName, icon, action, time, children, reactions, actions, className = '' }) {
   const person = usePerson(actor)
   const name = actorName ?? person?.name

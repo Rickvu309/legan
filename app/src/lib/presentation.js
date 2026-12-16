@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
 import { useStore } from './store.js'
 
-// A personal display preference must not change the saved account or a sender's identity.
 export function useDisplayPeople() {
   const people = useStore(s => s.people)
   const first = useStore(s => s.settings.preferences.names === 'First name')
