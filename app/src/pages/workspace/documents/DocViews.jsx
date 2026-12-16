@@ -43,14 +43,14 @@ export function restorePosition(root, pending) {
   }
 }
 
-export function DocRail({ blocks, root, title }) {
-  const [active, setActive] = useState('title')
+// Linear's outline: a tick per heading at the panel's left edge, and on hover a list of headings over it.
+export function DocRail({ blocks, root }) {
+  const headings = blocks.filter(b => b.type === 'h' && b.text.trim())
+  const [active, setActive] = useState(headings[0]?.id)
   const [open, setOpen] = useState(false)
   const trigger = useRef(null)
   const nav = useRef(null)
   const jumped = useRef(null)
-  const headings = blocks.filter(b => b.type === 'h' && b.text.trim())
-  const entries = [{ id: 'title', text: title }, ...headings]
   useEffect(() => {
     const pane = root.current.closest('.panel-body')
     const nodes = [...root.current.querySelectorAll('.wx-h[data-block]')]
@@ -59,8 +59,8 @@ export function DocRail({ blocks, root, title }) {
       jumped.current = null
       const line = pane.getBoundingClientRect().top + 120
       const atEnd = pane.scrollTop > 0 && pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1
-      const current = nodes.findLast(node => atEnd || node.getBoundingClientRect().top <= line)
-      setActive(current?.dataset.block || 'title')
+      const current = nodes.findLast(node => atEnd || node.getBoundingClientRect().top <= line) || nodes[0]
+      setActive(current?.dataset.block)
     }
     sync()
     pane.addEventListener('scroll', sync)
@@ -84,22 +84,20 @@ export function DocRail({ blocks, root, title }) {
     const pane = root.current.closest('.panel-body')
     const target = [...root.current.querySelectorAll('[data-block]')].find(el => el.dataset.block === id)
     if (target) {
-      pane.scrollTop = id === 'title' ? 0 : pane.scrollTop + target.getBoundingClientRect().top - pane.getBoundingClientRect().top - 64
+      pane.scrollTop = pane.scrollTop + target.getBoundingClientRect().top - pane.getBoundingClientRect().top - 64
       target.focus({ preventScroll: true })
     }
     jumped.current = pane.scrollTop
     setActive(id)
     setOpen(false)
   }
-  const marks = [{ id: 'title', type: 'title' }, ...blocks]
-  const count = Math.min(60, marks.length)
-  const current = Math.max(0, marks.findIndex(b => b.id === active))
+  const ticks = headings.slice(0, 60)
   return (
     <div className="dr-anchor">
-      <nav ref={nav} className="dr-rail" aria-label="Document outline" onMouseEnter={() => setOpen(true)}
+      <nav ref={nav} className={'dr-rail' + (open ? ' open' : '')} aria-label="Document outline" onMouseEnter={() => setOpen(true)}
         onMouseLeave={() => { if (!nav.current.contains(document.activeElement)) setOpen(false) }}
         onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) }}>
-        <button ref={trigger} className="dr-trigger" aria-label="Table of contents" aria-expanded={open}
+        <button ref={trigger} className="dr-trigger" aria-label="Open table of contents" aria-expanded={open}
           onClick={() => setOpen(true)} onKeyDown={e => {
             if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
               e.preventDefault()
@@ -107,11 +105,7 @@ export function DocRail({ blocks, root, title }) {
               requestAnimationFrame(() => nav.current?.querySelector('[aria-current]')?.focus())
             }
           }}>
-          {Array.from({ length: count }, (_, i) => {
-            const start = Math.floor(i * marks.length / count), end = Math.floor((i + 1) * marks.length / count)
-            const major = marks.slice(start, end).some(b => b.type === 'h')
-            return <span key={i} className={current >= start && current < end ? 'on' : major ? 'major' : ''} />
-          })}
+          {ticks.map(b => <span key={b.id} className={b.id === active ? 'on' : ''} />)}
         </button>
         {open && <div className="dr-list" onKeyDown={e => {
           if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return
@@ -119,7 +113,7 @@ export function DocRail({ blocks, root, title }) {
           const next = e.key === 'ArrowDown' ? e.target.nextElementSibling : e.target.previousElementSibling
           next?.focus()
         }}>
-          {entries.map(b => <button key={b.id} aria-current={active === b.id ? 'location' : undefined} onClick={() => jump(b.id)}>{b.text}</button>)}
+          {headings.map(b => <button key={b.id} aria-current={active === b.id ? 'location' : undefined} onClick={() => jump(b.id)}>{b.text}</button>)}
         </div>}
       </nav>
     </div>
