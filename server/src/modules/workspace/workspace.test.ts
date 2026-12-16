@@ -306,3 +306,30 @@ async function until(check: () => boolean, ms = 5000) {
     await new Promise(resolve => setTimeout(resolve, 10))
   }
 }
+
+test('a server-owned collection refuses every browser put, patch and delete, and lets server origins through', async () => {
+  ws.policy('serverRuns', { serverOwned: true })
+  const a = account()
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('serverRuns', 'r-1', { status: 'queued' })])), ['refused:server_owned'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'server:runs', [put('serverRuns', 'r-1', { status: 'queued' })])), ['applied'])
+  assert.deepEqual(
+    statuses(await ws.mutate(a, 'browser', [patch('serverRuns', 'r-1', { status: 'done' }), del('serverRuns', 'r-1'), put('serverRuns', 'r-1', { status: 'done' }, { baseRev: 1 }), put('serverRuns', 'r-2', {})])),
+    ['refused:server_owned', 'refused:server_owned', 'refused:server_owned', 'refused:server_owned'],
+  )
+  assert.deepEqual(statuses(await ws.mutate(a, 'server:runs', [patch('serverRuns', 'r-1', { status: 'done' }), del('serverRuns', 'r-1')])), ['applied', 'applied'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('projects', 'still-open', {})])), ['applied'])
+})
+
+test('get and list read one record or one collection of live records, for one account only', async () => {
+  const a = account()
+  const b = account()
+  await ws.mutate(a, 'browser', [put('issues', 'i-2', { t: 2 }), put('issues', 'i-1', { t: 1 }), put('issues', 'gone', { t: 0 }), put('projects', 'p', { n: 1 })])
+  await ws.mutate(a, 'browser', [del('issues', 'gone'), patch('issues', 'i-1', { t: 11 })])
+  assert.deepEqual(await ws.get(a, 'issues', 'i-1'), { collection: 'issues', id: 'i-1', data: { t: 11 }, rev: 2, deleted: false })
+  assert.equal(await ws.get(a, 'issues', 'gone'), null)
+  assert.equal(await ws.get(a, 'issues', 'never'), null)
+  assert.equal(await ws.get(b, 'issues', 'i-1'), null)
+  assert.deepEqual((await ws.list(a, 'issues')).map(r => [r.id, r.data]), [['i-1', { t: 11 }], ['i-2', { t: 2 }]])
+  assert.deepEqual(await ws.list(b, 'issues'), [])
+  assert.deepEqual(await ws.list(a, 'nothing'), [])
+})
