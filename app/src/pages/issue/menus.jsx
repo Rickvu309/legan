@@ -1,7 +1,10 @@
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { useMemo } from 'react'
-import { Avatar, DatePopover, Icon, Menu, PriorityIcon, StatusIcon, STATUSES, PRIORITIES } from '../../design-system'
+import { Avatar, DatePopover, Icon, LeganLogo, Menu, PriorityIcon, StatusIcon, STATUSES, PRIORITIES } from '../../design-system'
 import { useStore, getState } from '../../lib/store.js'
+import { actions } from '../../shell/actions.js'
+import { agentIssue } from '../assist/access.js'
+import { undelegate } from '../assist/sessions.js'
 import { TODAY } from '../../data/seed.js'
 import './icons.js'
 import './issue.css'
@@ -29,13 +32,25 @@ export function PriorityMenu({ anchor, onClose, ids = [], value, onPick }) {
   return <Menu anchor={anchor} onClose={onClose} search width={272} placeholder="Set priority" items={rows} />
 }
 
-export function AssigneeMenu({ anchor, onClose, ids = [], value, onPick }) {
+// People are assignees. Legan, under Agents, is a delegate: the person stays the assignee and Legan works on the issue.
+// A draft passes delegate and onDelegate(on); stored issues start or stop Legan's session.
+export function AssigneeMenu({ anchor, onClose, ids = [], value, onPick, delegate, onDelegate }) {
   const sel = useSelected(ids)
   const people = useDisplayPeople()
   const c = !!onPick
+  const agentCan = useStore(s => c ? !!onDelegate : sel.length > 0 && sel.every(i => agentIssue(s, i)))
+  const delegated = c ? !!delegate : sel.length > 0 && sel.every(i => i.delegate === 'legan')
+  const toggleLegan = () => {
+    if (c) return onDelegate(!delegated)
+    ids.forEach(id => (delegated ? undelegate(id) : actions.startWork?.({ issue: id })))
+  }
   const rows = [
     { id: 'none', label: 'Unassigned', icon: 'person', radio: true, checked: isOn(c, value ?? null, sel, i => i.assignee ?? null, null), onSelect: () => (c ? onPick(null) : setAssignee(ids, null)) },
     ...people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={18} />, radio: true, checked: isOn(c, value, sel, i => i.assignee, p.id), onSelect: () => (c ? onPick(p.id) : setAssignee(ids, p.id)) })),
+    ...(agentCan ? [
+      { header: 'Agents' },
+      { id: 'legan', label: delegated ? 'Legan is working on this' : 'Delegate to Legan', iconNode: <LeganLogo size={18} />, checked: delegated, onSelect: toggleLegan },
+    ] : []),
   ]
   return <Menu anchor={anchor} onClose={onClose} search width={272} placeholder="Assign to" items={rows} />
 }

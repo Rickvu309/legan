@@ -23,7 +23,8 @@ import { createStreamParser } from './stream-json.mjs'
 const ROOT = join(homedir(), '.legan', 'tasks')
 const TASK_ID = /^[a-z0-9-]+$/i
 const SESSION_ID = /^[a-z0-9-]{8,64}$/i
-const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch']
+// TodoWrite only keeps Legan's plan, which the session shows.
+const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite']
 const TERMINAL = new Set(['done', 'failed', 'stopped'])
 const MAX_READ = 1024 * 1024
 

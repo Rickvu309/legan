@@ -22,7 +22,7 @@ export function contextIssue(context, strict) {
   const n = inbox && s.inbox.find(x => x.id === inbox.id)
   if (n) return n.issue
   const run = match('/workbench/:id', path)
-  const r = run && s.runs.find(x => x.id === run.id)
+  const r = run && (s.runs.find(x => x.id === run.id) || s.agentSessions.find(x => x.id === run.id))
   if (r?.issue) return r.issue
   return strict ? null : s.issues.find(i => i.drafts?.length)?.id || null
 }
@@ -132,7 +132,7 @@ function PanelBody({ st }) {
   const conv = useConversation(messages, next => {
     if (!chatId.current) {
       const prompt = next[0].text
-      chatId.current = newRun({ prompt, kind: 'chat', title: st.title || prompt, ...context, model })
+      chatId.current = newRun({ prompt, title: st.title || prompt, ...context, model })
     }
     patchRun(chatId.current, { messages: next })
   }, (live, busy) => patchRun(chatId.current, { live, busy }))

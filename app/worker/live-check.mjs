@@ -1,20 +1,21 @@
-// Drives the Tasks pages against the real local worker and Claude Code, and saves screenshots.
+// Drives an issue delegated to Legan against the real local worker and Claude Code, and saves screenshots.
 //   LEGAN_CLAUDE_MODEL=haiku npx vite --port 5199 --strictPort    (in app/, separately)
-//   node worker/live-check.mjs --port 5199 --out /tmp/legan-tasks-shots [--codex]
-// Creates a task handed to Legan, waits for Done and the output file, sends a follow-up that must resume
-// the same Claude session and change the file, then stops a third run and checks its process is gone.
-// --codex instead asks Codex a question and waits for its reply, then gives Codex a task that writes a file:
-// where its sandbox can't start, that run must show the sandbox failure, and Claude Code must finish it.
+//   node worker/live-check.mjs --port 5199 --out /tmp/legan-session-shots
+// In a fresh workspace: C, type the request, delegate to Legan, Create. The issue page must show the session's real
+// steps, move the issue to In Progress, end with the output file and Legan's comment, and notify the Inbox.
+// A reply must resume the same Claude session and change the file. A third run is stopped and its process must be gone.
+// Then the seeded workspace's issue page and assignee menu, without starting a run there.
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 
-const options = { port: { type: 'string', default: '5173' }, out: { type: 'string', default: '/tmp/legan-tasks-shots' }, codex: { type: 'boolean' } }
+const options = { port: { type: 'string', default: '5173' }, out: { type: 'string', default: '/tmp/legan-session-shots' } }
 const { values } = parseArgs({ options })
-const base = `http://localhost:${values.port}/?in#`
-const TITLE = 'Viết bản ghi nhớ ngắn tóm tắt rủi ro khi gia hạn hợp đồng thuê văn phòng, lưu vào memo.md'
+const origin = `http://localhost:${values.port}`
+const TITLE = 'Viết tóm tắt 5 dòng về Nghị định 13/2023, lưu vào tom-tat.md'
+const FILE = 'tom-tat.md'
 mkdirSync(values.out, { recursive: true })
 
 function findChrome() {
@@ -71,156 +72,138 @@ async function browser() {
 }
 
 const sleep = ms => new Promise(ok => setTimeout(ok, ms))
+const VIETNAMESE = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i
 const button = name => `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(name)})`
 const click = name => `(${button(name)})?.click() ?? false`
-const count = text => `document.querySelectorAll('.tk-run').length && [...document.querySelectorAll('.tk-run-toggle, .tk-run-label')].filter(e => e.textContent.startsWith(${JSON.stringify(text)})).length`
-const preview = `(document.querySelector('.tk-preview-text')?.textContent ?? '')`
+const badge = `(document.querySelector('.ses-card .ses-badge')?.textContent ?? '')`
+const responses = `document.querySelectorAll('.ses-card .ses-response').length`
 const claudeIn = folder => readdirSync('/proc').filter(p => /^\d+$/.test(p)).filter(pid => {
   try { return readlinkSync(`/proc/${pid}/cwd`) === folder && execFileSync('cat', [`/proc/${pid}/cmdline`]).toString().includes('stream-json') } catch { return false }
 })
+const TASKS = join(homedir(), '.legan/tasks')
+const step = text => console.log('-', text)
+// The store lives in the page, so moving around keeps to hash changes.
+const go = path => b.evaluate(`location.hash = ${JSON.stringify('#' + path)}`)
+
+// Opens the file from the session's Files and returns its text.
+async function readOutput() {
+  await b.until(FILE + ' in Files', `[...document.querySelectorAll('.ses-card .ses-files .reslink-title')].some(e => e.textContent === ${JSON.stringify(FILE)})`, 30)
+  await b.evaluate(`[...document.querySelectorAll('.ses-card .ses-files .reslink-main')].find(e => e.textContent.includes(${JSON.stringify(FILE)})).click()`)
+  await b.until('file dialog', `(document.querySelector('.ses-file-body')?.textContent ?? '').length > 20`, 20)
+  return b.evaluate(`document.querySelector('.ses-file-body').textContent`)
+}
+const closeDialog = async () => { await b.press('Escape', 'Escape'); await b.until('dialog closed', `!document.querySelector('.ses-file-dialog')`, 5) }
+
+async function reply(text) {
+  await b.evaluate(`document.querySelector('.ses-card .ses-reply textarea').focus()`)
+  await b.type(text)
+  await b.evaluate(`document.querySelector('.ses-card .ses-reply .composer-send').click()`)
+}
 
 const b = await browser()
-// A task's worker folder is its id plus a creation stamp, so the newest one with this id is this task's.
-const TASKS = join(homedir(), '.legan/tasks')
-const folderOf = id => join(TASKS, readdirSync(TASKS).filter(name => name.startsWith(id + '-')).sort().at(-1) ?? id)
-const step = text => console.log('-', text)
-async function codexFlow() {
-  step('a question for Codex')
-  const question = 'Trả lời ngắn bằng tiếng Việt: khi gia hạn hợp đồng thuê văn phòng cần kiểm tra ba điều khoản nào?'
-  const taskId = await create(question, 'Codex', 'codex-new-task')
-  await b.until('Codex working', count('Working for'), 60)
-  await b.shot('codex-running')
-  await b.until('Codex done', count('Worked for'), 300)
-  const reply = await b.evaluate(`document.querySelector('.tk-reply')?.textContent ?? ''`)
-  if (!/[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(reply)) throw new Error('The Codex reply is not Vietnamese')
-  console.log('  reply starts:', JSON.stringify(reply.slice(0, 160)))
-  console.log('  caption:', await b.evaluate(`[...document.querySelectorAll('.tk-section-head')].map(e => e.textContent).join(' | ')`))
-  if (b.runs.at(-1)?.agent !== 'codex') throw new Error('The run was not sent to Codex')
-  await b.shot('codex-done')
-
-  step('a Codex task that writes a file')
-  const writing = await create('Viết ghi chú ngắn ba dòng về rủi ro khi gia hạn hợp đồng thuê, lưu vào note.md', 'Codex')
-  await b.until('Codex run ended', `${count('Worked for')} || ${count('Failed after')}`, 300)
-  const sandbox = await b.evaluate(`document.body.textContent.includes('sandbox isn’t available on this computer')`)
-  console.log('  sandbox failure shown:', sandbox, '| files:', JSON.stringify(readdirSync(folderOf(writing))))
-  if (sandbox) {
-    await b.shot('codex-sandbox')
-    step('run it with Claude Code instead')
-    await b.evaluate(click('Run with Claude Code instead'))
-    await b.until('Claude Code done', `${count('Worked for')} === 1`, 240)
-    await b.until('note.md in Outputs', `[...document.querySelectorAll('.tk-file-name')].some(e => e.textContent === 'note.md')`, 20)
-    if (b.runs.at(-1)?.agent !== 'claude' || b.runs.at(-1)?.sessionId !== null) throw new Error('Claude Code did not start its own session')
-    await b.shot('codex-then-claude')
-  } else {
-    await b.shot('codex-wrote-file')
-  }
-  if (b.errors.length) throw new Error('Page errors: ' + b.errors.join('\n'))
-  console.log(`live-check: ok (Codex tasks ${taskId}, ${writing})`)
-}
-
-// Opens New task with c, picks the agent and hands the task to Legan. Returns the task id.
-async function create(title, agent, shot) {
-  await b.open(base + '/beta/tasks')
-  await b.until('local engine', `document.querySelector('.tk-engine')?.textContent.includes('on this computer')`)
-  await b.press('c', 'KeyC')
-  await b.until('new task dialog', `!!document.querySelector('[role=dialog]')`)
-  await b.type(title)
-  await b.evaluate(`document.querySelector('[role=dialog] [aria-label^="Run with"]').click()`)
-  await b.until('agent menu', `!!document.querySelector('[role=menu]')`)
-  await b.evaluate(`[...document.querySelectorAll('[role=menuitemradio]')].find(i => i.textContent.trim().startsWith(${JSON.stringify(agent)})).click()`)
-  await b.until('agent picked', `document.querySelector('[role=dialog] [aria-label^="Run with"]').getAttribute('aria-label') === ${JSON.stringify('Run with: ' + agent)}`)
-  if (shot) await b.shot(shot)
-  await b.evaluate(click('Create and hand to Legan'))
-  await b.until('task page', `location.hash.startsWith('#/beta/task/')`)
-  return (await b.evaluate('location.hash')).split('/').pop()
-}
-
-async function claudeFlow() {
-    step('list with the real engine')
-    await b.open(base + '/beta/tasks')
-    await b.until('local engine', `document.querySelector('.tk-engine')?.textContent.includes('on this computer')`)
-    console.log('  engine:', await b.evaluate(`document.querySelector('.tk-engine').textContent`))
-    await b.shot('list')
-
-    step('create a task handed to Legan')
-    await b.press('c', 'KeyC')
-    await b.until('new task dialog', `!!document.querySelector('[role=dialog]')`)
-    await b.type(TITLE)
-    await b.shot('new-task')
-    await b.evaluate(click('Create and hand to Legan'))
-    await b.until('task page', `location.hash.startsWith('#/beta/task/')`)
-    const taskId = (await b.evaluate('location.hash')).split('/').pop()
-    await b.until('first run working', count('Working for'), 60)
-    const folder = folderOf(taskId)
-    await b.until('a live step', `document.querySelectorAll('.tk-steps .wsess-step').length > 0 || !${count('Working for')}`, 120)
-    await b.shot('running')
-
-    step('wait for Done and memo.md')
-    await b.until('first run done', count('Worked for'), 240)
-    await b.until('memo.md in Outputs', `[...document.querySelectorAll('.tk-file-name')].some(e => e.textContent === 'memo.md')`, 20)
-    await b.until('preview text', `${preview}.length > 50`, 20)
-    const first = await b.evaluate(preview)
-    if (!/[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(first)) throw new Error('memo.md is not Vietnamese')
-    console.log('  memo.md starts:', JSON.stringify(first.slice(0, 120)))
-    await b.shot('done')
-
-    step('follow-up resumes the session and updates the file')
-    await b.evaluate(`document.querySelector('.tk-composer textarea').focus()`)
-    await b.type('Thêm một mục khuyến nghị')
-    await b.press('Enter', 'Enter')
-    await b.until('second run working', count('Working for'), 60)
-    await b.shot('follow-up-running')
-    await b.until('second run done', `${count('Worked for')} === 2`, 240)
-    await b.until('preview changed', `${preview} !== ${JSON.stringify(first)} && ${preview}.length > 0`, 30)
-    const second = await b.evaluate(preview)
-    const sessions = b.sse.filter(e => e.type === 'started').map(e => e.sessionId)
-    console.log('  POST /runs bodies:', JSON.stringify(b.runs.map(r => ({ sessionId: r.sessionId, prompt: r.prompt.slice(0, 40) }))))
-    console.log('  started sessions:', sessions.join(', '))
-    if (!b.runs[1]?.sessionId || b.runs[1].sessionId !== sessions[0]) throw new Error('The follow-up did not resume the first session')
-    if (second.length <= first.length || !/khuyến nghị/i.test(second)) throw new Error('The follow-up did not add to memo.md')
-    const added = second.split('\n').filter(line => line.trim() && !first.includes(line))
-    console.log(`  memo.md went from ${first.length} to ${second.length} characters. New lines:`, JSON.stringify(added.slice(0, 3)))
-    await b.shot('done-follow-up')
-
-    step('stop a third run')
-    await b.evaluate(`document.querySelector('.tk-composer textarea').focus()`)
-    await b.type('Viết thêm một phụ lục dài về các điều khoản cần đàm phán lại, mỗi điều khoản một đoạn.')
-    await b.press('Enter', 'Enter')
-    await b.until('third run working', count('Working for'), 60)
-    await sleep(1500)
-    const before = claudeIn(folder)
-    await b.evaluate(click('Stop'))
-    await b.until('stopped', count('Stopped after'), 20)
-    await sleep(500)
-    const after = claudeIn(folder)
-    console.log('  claude processes in the task folder before Stop:', before.length, 'after:', after.length)
-    if (!before.length || after.length) throw new Error('Stop did not end the Claude Code process')
-    await b.shot('stopped')
-    if (!(await b.evaluate(`!!${button('Run again')}`))) throw new Error('No Run again after Stop')
-    await b.open(base + '/beta/tasks')
-    await b.until('the new task in the list', `document.body.textContent.includes(${JSON.stringify(TITLE)})`)
-    await b.shot('list-after-runs')
-
-    step('the failed demo task')
-    await b.open(base + '/beta/task/T-5')
-    await b.until('failed callout', `document.body.textContent.includes('This run failed')`)
-    await b.shot('failed')
-    step('other states')
-    await b.open(base + '/beta/tasks?tab=done')
-    await b.until('done tab', `document.querySelector('[role=tab][aria-selected=true]')?.textContent.startsWith('Done')`)
-    await b.shot('list-done')
-    await b.open(base + '/beta/task/T-7')
-    await b.until('hand to Legan', `!!${button('Hand to Legan')}`)
-    await b.shot('handled-by-me')
-    await b.open(base.replace('?in#', '?in&fresh#') + '/beta/tasks')
-    await b.until('empty state', `document.body.textContent.includes('No tasks yet')`)
-    await b.shot('empty')
-    if (b.errors.length) throw new Error('Page errors: ' + b.errors.join('\n'))
-    console.log(`live-check: ok (task ${taskId}, folder ${folder}, files: ${existsSync(folder) ? readdirSync(folder).join(', ') : 'none'})`)
-}
-
 try {
-  await (values.codex ? codexFlow() : claudeFlow())
+  step('a fresh workspace with the real engine')
+  await b.open(origin + '/?in&fresh#/')
+  await b.until('issues page', `location.hash.includes('/issues')`, 20)
+  await b.until('engine probed', `fetch('/api/worker/probe').then(r => r.json()).then(i => i.available)`, 30)
+
+  step('C, type the request, delegate to Legan')
+  await b.press('c', 'KeyC')
+  await b.until('new issue dialog', `!!document.querySelector('.ni [aria-label="Issue title"]')`)
+  await sleep(300)
+  await b.evaluate(`document.querySelector('.ni [aria-label="Issue title"]').focus()`)
+  await b.type(TITLE)
+  const key = await b.evaluate(`document.querySelector('.ni-foot .ni-chip').textContent.trim()`)
+  const issueId = `${key}-1`
+  const folder = join(TASKS, issueId)
+  // Issue ids start over in a fresh workspace, so an earlier check's folder would show its files here.
+  rmSync(folder, { recursive: true, force: true })
+  await b.evaluate(`document.querySelectorAll('.ni-foot .ni-chip')[3].click()`)
+  await b.until('assignee menu', `!!document.querySelector('[role=menu]') && document.querySelector('[role=menu]').textContent.includes('Delegate to Legan')`)
+  await b.shot('1-assignee-menu-agents')
+  await b.evaluate(`[...document.querySelectorAll('[role=menu] [role^=menuitem]')].find(e => e.textContent.includes('Delegate to Legan')).click()`)
+  await b.until('delegated', `document.querySelector('.ni-legan')?.getAttribute('aria-pressed') === 'true'`)
+  await b.shot('2-new-issue-delegated')
+  await b.evaluate(click('Create issue'))
+  await b.until('created', `!document.querySelector('.ni')`)
+
+  step(`the issue page shows Legan's session (${issueId})`)
+  await go('/issue/' + issueId)
+  await b.until('session card', `!!document.querySelector('.ses-card')`, 20)
+  await b.until('a real step', `document.querySelectorAll('.ses-card .wsess-step').length > 0 || ${badge} === 'Done'`, 120)
+  if (!(await b.evaluate(`document.querySelector('.iss-side')?.textContent.includes('In Progress')`))) throw new Error('Delegating did not move the issue to In Progress')
+  if (!(await b.evaluate(`!!document.querySelector('.iss-delegate')`))) throw new Error('The assignee row does not show Legan')
+  await b.shot('3-running')
+
+  step('wait for Done, the output file and the comment')
+  await b.until('first run done', `${badge} === 'Done'`, 240)
+  const first = await readOutput()
+  if (!VIETNAMESE.test(first)) throw new Error(FILE + ' is not Vietnamese')
+  console.log('  ' + FILE + ' starts:', JSON.stringify(first.slice(0, 160)))
+  await b.shot('4-file')
+  await closeDialog()
+  if (!(await b.evaluate(`!!document.querySelector('.cm-body.legan')`))) throw new Error('The response was not posted as a comment')
+  await b.shot('5-done')
+
+  step('a reply resumes the session and updates the file')
+  await reply('Thêm 1 dòng về phạm vi áp dụng')
+  await b.until('second run working', `${badge} === 'Working' || ${badge} === 'Pending'`, 60)
+  await sleep(1500)
+  await b.shot('6-follow-up-running')
+  await b.until('second run done', `${badge} === 'Done' && ${responses} === 2`, 240)
+  const second = await readOutput()
+  await b.shot('7-follow-up-file')
+  await closeDialog()
+  const sessions = b.sse.filter(e => e.type === 'started').map(e => e.sessionId)
+  console.log('  POST /runs bodies:', JSON.stringify(b.runs.map(r => ({ taskId: r.taskId, sessionId: r.sessionId, prompt: r.prompt.slice(0, 50) }))))
+  console.log('  started sessions:', sessions.join(', '))
+  if (b.runs[0]?.taskId !== issueId) throw new Error('The run folder is not the issue id')
+  if (!b.runs[1]?.sessionId || b.runs[1].sessionId !== sessions[0]) throw new Error('The reply did not resume the first session')
+  // The model words the new line itself, so the check is that the file changed and still speaks of where the decree applies.
+  if (second === first || !/phạm vi|áp dụng/i.test(second)) throw new Error('The reply did not change ' + FILE)
+  console.log(`  ${FILE} went from ${first.length} to ${second.length} characters`)
+  await b.shot('8-follow-up-done')
+
+  step('stop a third run')
+  await reply('Viết thêm một phụ lục dài về từng điều của Nghị định, mỗi điều một đoạn.')
+  await b.until('third run working', `${badge} === 'Working'`, 60)
+  let before = []
+  for (let i = 0; i < 40 && !before.length; i++) { await sleep(250); before = claudeIn(folder) }
+  await b.evaluate(`document.querySelector('.ses-card .ses-reply .btn').click()`)
+  await b.until('stopped', `${badge} === 'Stopped'`, 20)
+  await sleep(500)
+  const after = claudeIn(folder)
+  console.log('  claude processes in the issue folder before Stop:', before.length, 'after:', after.length)
+  if (!before.length || after.length) throw new Error('Stop did not end the Claude Code process')
+  await b.shot('9-stopped')
+  const menu = await b.evaluate(`document.querySelector('.ses-card [aria-label="Session options"]').click(); new Promise(ok => setTimeout(() => ok(document.querySelector('[role=menu]')?.textContent ?? ''), 300))`)
+  if (!menu.includes('Run again')) throw new Error('No Run again after Stop')
+  await b.shot('10-session-menu')
+  await b.press('Escape', 'Escape')
+
+  step('Inbox and Work')
+  const sessionId = await b.evaluate(`document.querySelector('.ses-body').dataset.session`)
+  await go('/inbox')
+  await b.until('inbox notice', `document.body.textContent.includes('Legan finished working on this')`, 10)
+  await b.shot('11-inbox')
+  await go('/workbench/' + sessionId)
+  await b.until('work session', `!!document.querySelector('.as-ses-col .ses-thread')`, 10)
+  await b.shot('12-work-session')
+
+  step('the seeded workspace still works')
+  await b.open(origin + '/?in#/issue/MKT-1')
+  await b.until('seeded issue', `document.body.textContent.includes('MKT-1')`, 20)
+  await b.shot('13-seeded-issue')
+  await b.press('a', 'KeyA')
+  await b.until('assignee menu', `document.querySelector('[role=menu]')?.textContent.includes('Delegate to Legan')`, 5)
+  await b.shot('14-seeded-assignee-menu')
+  await b.press('Escape', 'Escape')
+  await b.open(origin + '/?in#/workbench')
+  await b.until('work', `!!document.querySelector('.as-sessions')`, 10)
+  await b.shot('15-seeded-work')
+
+  if (b.errors.length) throw new Error('Page errors: ' + b.errors.join('\n'))
+  console.log(`live-check: ok (issue ${issueId}, folder ${folder}, files: ${existsSync(folder) ? readdirSync(folder).join(', ') : 'none'})`)
 } catch (error) {
   await b.shot('failure').catch(() => {})
   console.error('live-check: failed.', error.message)

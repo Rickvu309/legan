@@ -44,13 +44,12 @@ function NewIssue({ opts, close }) {
   // Callers prefill from where the issue starts: a group, a board column, a person or a parent
   const [d, setD] = useState({
     team: opts.team, status: opts.status || 'backlog', priority: opts.priority || 'none', assignee: opts.assignee ?? null, labels: opts.labels || [],
-    project: opts.project ?? null, due: opts.due ?? null, parent: opts.parent ?? null, title: '', description: '',
+    project: opts.project ?? null, due: opts.due ?? null, parent: opts.parent ?? null, title: '', description: '', delegate: false,
   })
   const [text, setText] = useState('')
   const [pop, setPop] = useState(null)
   const [more, setMore] = useState(false)
   const [wide, setWide] = useState(false)
-  const [legan, setLegan] = useState(true)
   const [files, setFiles] = useState([])
   const [sources, setSources] = useState([])
   const [connection, setConnection] = useState(null)
@@ -80,11 +79,9 @@ function NewIssue({ opts, close }) {
     }, true)
     const feed = [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', time: clock() }]
     files.forEach(n => feed.push({ id: uid('act'), kind: 'event', who: meId, text: `attached ${n}`, time: clock() }))
-    if (legan && canDraft && !['done', 'canceled'].includes(d.status)) {
-      const run = actions.startWork?.({ issue: id, prompt: d.description.trim() || d.title.trim(), team: d.team, project: d.project })
-      if (run) feed.push({ id: uid('act'), kind: 'event', who: 'legan', text: 'started the first draft', link: { label: 'Open in Work', to: '/workbench/' + run }, time: clock() })
-    }
     update(s => ({ activity: { ...s.activity, [id]: feed } }))
+    // Delegating starts Legan's session on the new issue, which joins its activity.
+    if (d.delegate && canDraft && !['done', 'canceled'].includes(d.status)) actions.startWork?.({ issue: id })
     toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
     if (more && !openAfter) {
       setD(o => ({ ...o, title: '', description: '' })); setFiles([]); setError(false)
@@ -133,6 +130,7 @@ function NewIssue({ opts, close }) {
   const labelObjs = labels.filter(l => d.labels.includes(l.id))
   const proj = projects.find(p => p.id === d.project)
   const assignee = people.find(p => p.id === d.assignee)
+  const delegated = d.delegate && canDraft
   const parent = issues.find(i => i.id === d.parent)
   const dueLabel = d.due ? dueFields(d.due).due : null
   const issueTemplates = (templates || []).filter(t => t.type === 'issue')
@@ -146,7 +144,7 @@ function NewIssue({ opts, close }) {
             tabs={enabled ? TABS : TABS.slice(0, 1)} value={mode} onChange={next => { setMode(next); shut() }} />
           {!chat && canDraft && <span className="ni-sep" />}
           {!chat && canDraft && (
-            <button className="ni-legan" aria-label="Legan drafts the first step" aria-pressed={legan} onClick={() => setLegan(v => !v)} title="Legan drafts the first step">
+            <button className="ni-legan" aria-label="Delegate to Legan" aria-pressed={d.delegate} onClick={() => set('delegate', !d.delegate)} title="Delegate to Legan">
               <LeganLogo size={18} />Legan
             </button>
           )}
@@ -175,8 +173,10 @@ function NewIssue({ opts, close }) {
                 <button className={'ni-chip' + (d.priority !== 'none' ? ' on' : '')} onClick={e => open('priority', e)}>
                   {d.priority === 'none' ? <Icon name="isCPriority" /> : <PriorityIcon priority={d.priority} />}{d.priority === 'none' ? 'Priority' : priorityName(d.priority)}
                 </button>
-                <button className={'ni-chip' + (assignee ? ' on' : '')} onClick={e => open('assignee', e)}>
-                  {assignee ? <Avatar person={assignee} size={14} /> : <Icon name="isCAssignee" />}{assignee ? assignee.name : 'Assignee'}
+                <button className={'ni-chip' + (assignee || delegated ? ' on' : '')} onClick={e => open('assignee', e)}>
+                  {assignee ? <Avatar person={assignee} size={14} /> : delegated ? <LeganLogo size={14} /> : <Icon name="isCAssignee" />}
+                  {assignee ? assignee.name : delegated ? 'Legan' : 'Assignee'}
+                  {assignee && delegated && <LeganLogo size={14} />}
                 </button>
                 <button className={'ni-chip' + (proj ? ' on' : '')} onClick={e => open('project', e)}><Icon name="isCProject" />{proj ? proj.name : 'Project'}</button>
                 <button className={'ni-chip' + (labelObjs.length ? ' on' : '')} onClick={e => open('labels', e)}>
@@ -231,7 +231,8 @@ function NewIssue({ opts, close }) {
       )}
       {pop?.kind === 'status' && <StatusMenu anchor={pop.el} onClose={shut} value={d.status} onPick={v => set('status', v)} />}
       {pop?.kind === 'priority' && <PriorityMenu anchor={pop.el} onClose={shut} value={d.priority} onPick={v => set('priority', v)} />}
-      {pop?.kind === 'assignee' && <AssigneeMenu anchor={pop.el} onClose={shut} value={d.assignee} onPick={v => set('assignee', v)} />}
+      {pop?.kind === 'assignee' && <AssigneeMenu anchor={pop.el} onClose={shut} value={d.assignee} onPick={v => set('assignee', v)}
+        delegate={delegated} onDelegate={canDraft ? on => set('delegate', on) : undefined} />}
       {pop?.kind === 'labels' && <LabelsMenu anchor={pop.el} onClose={shut} value={d.labels} onPick={v => set('labels', v)} />}
       {pop?.kind === 'project' && <ProjectMenu anchor={pop.el} onClose={shut} team={d.team} value={d.project} onPick={v => set('project', v)} />}
       {pop?.kind === 'cproject' && <ProjectMenu anchor={pop.el} onClose={shut} value={project} onPick={setProject} allowedTeams={teams.filter(t => canAssign(state, t.id)).map(t => t.id)} />}
@@ -245,7 +246,7 @@ function NewIssue({ opts, close }) {
       {pop?.kind === 'head' && (
         <Menu anchor={pop.el} onClose={shut} width={200} items={[
           { id: 'more', label: 'Create more', icon: 'plus', checked: more, keepOpen: true, onSelect: () => setMore(v => !v) },
-          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null })); setText(''); setFiles([]); setSources([]); setConnection(null); setProject(null); setError(false) } },
+          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false })); setText(''); setFiles([]); setSources([]); setConnection(null); setProject(null); setError(false) } },
         ]} />
       )}
       {pop?.kind === 'tpl' && (
