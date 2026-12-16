@@ -2,12 +2,13 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import './icons.js'
 import './settings.css'
 import { ROWS } from './search.js'
-import { Input, Sidebar, Frame, Panel, Icon, IconButton, Dialog, EmptyState, Button, useHotkey } from '../../design-system'
+import { Input, Sidebar, Frame, Panel, Icon, IconButton, Dialog, EmptyState, Button, useHotkey, usePopover } from '../../design-system'
+import { HelpMenu } from '../../shell/HelpMenu.jsx'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { Overview } from './overview.jsx'
 import { Account, Appearance, Notifications, Preferences, Workspace } from './personal.jsx'
-import { Members, MemberAccess, Teams } from './people.jsx'
+import { Members, MemberAccess, Teams, TeamSettings, openCreateTeam } from './people.jsx'
 import { Labels } from './labels.jsx'
 import { Templates, EditTemplate } from './templates.jsx'
 import { Connections, Gmail } from './connections.jsx'
@@ -89,6 +90,7 @@ function activeNav(section, id) {
   if (section === 'audit') return 'security'
   if (section === 'connections') return ['gmail', 'email', 'telegram'].includes(id) ? id : 'connections'
   if (section === 'projects') return id === 'updates' ? 'project-updates' : 'project-statuses'
+  if (section === 'teams' && id) return 'team-' + id
   return section
 }
 
@@ -135,9 +137,15 @@ function NavGroups({ groups, current, query, onPick }) {
           {g.group && <div className="s-group">{g.group}</div>}
           {g.items.map(i => (
             <Fragment key={i.id}>
-              <a href={'#' + i.to} className="s-item" aria-current={!query && current === i.id ? 'page' : undefined} onClick={onPick}>
-                <span className="s-ico"><Icon name={i.icon} /></span>{i.label}
-              </a>
+              {i.onSelect ? (
+                <button type="button" className="s-item" onClick={() => { onPick(); i.onSelect() }}>
+                  <span className="s-ico"><Icon name={i.icon} /></span>{i.label}
+                </button>
+              ) : (
+                <a href={'#' + i.to} className="s-item" aria-current={!query && current === i.id ? 'page' : undefined} onClick={onPick}>
+                  <span className="s-ico" style={i.color ? { color: i.color } : undefined}><Icon name={i.icon} /></span>{i.label}
+                </a>
+              )}
               {i.hits?.map(h => <a key={h} href={'#' + i.to} className="s-item s-hit" onClick={onPick}><span className="s-hit-text">{h}</span></a>)}
             </Fragment>
           ))}
@@ -152,9 +160,14 @@ function SettingsSidebar({ section, id }) {
   const teams = useStore(s => s.teams)
   const [q, setQ] = useState('')
   const nav = useRef(null)
+  const help = usePopover()
   const cur = activeNav(section, id)
   const t = q.trim().toLowerCase()
-  const teamItems = useMemo(() => teams.filter(x => x.joined !== false && !x.archived).map(x => ({ id: 'team-' + x.id, label: x.name, icon: TEAM_ICON[x.id] || 'teamClient', to: '/team/' + x.id, words: 'team' })), [teams])
+  // Like Linear, each team opens its settings here, in its own colour, and the list ends with "Create a team".
+  const teamItems = useMemo(() => [
+    ...teams.filter(x => x.joined !== false && !x.archived).map(x => ({ id: 'team-' + x.id, label: x.name, icon: x.icon || TEAM_ICON[x.id] || 'teamClient', color: x.color, to: '/settings/teams/' + x.id, words: 'team' })),
+    { id: 'create-team', label: 'Create a team', icon: 'plus', onSelect: openCreateTeam, words: 'new team' },
+  ], [teams])
   const groups = useMemo(() => filterGroups([...NAV, { group: 'Your teams', items: teamItems }], t), [t, teamItems])
   // Like Linear, the list scrolls to the current page when it would be out of view.
   useLayoutEffect(() => {
@@ -166,10 +179,14 @@ function SettingsSidebar({ section, id }) {
   return (
     <Sidebar id="settings" navigation className="s-side" label="Settings">
       <a href="#/issues" className="s-back" onClick={e => { e.preventDefault(); backToApp() }}><Icon name="sBack" />Back to app</a>
-      <NavSearch value={q} onChange={setQ} onEnter={() => { const first = groups[0]?.items[0]; if (first) navigate(first.to); return !!first }} />
+      <NavSearch value={q} onChange={setQ} onEnter={() => { const first = groups[0]?.items[0]; if (first) first.onSelect ? first.onSelect() : navigate(first.to); return !!first }} />
       <nav ref={nav} className={'s-nav' + (t ? ' is-search' : '')} aria-label="Settings sections">
         <NavGroups groups={groups} current={cur} query={q} onPick={() => setQ('')} />
       </nav>
+      {/* Linear keeps the rail's Help button at the sidebar's foot while you are in settings. */}
+      <IconButton ref={help.ref} icon="help" size="sm" className="s-help" label="Help and changelog" align="start"
+        aria-haspopup="menu" aria-expanded={help.open} onClick={help.toggle} />
+      {help.open && <HelpMenu anchor={help.anchor} onClose={help.close} />}
     </Sidebar>
   )
 }
@@ -220,7 +237,7 @@ function Body({ section, id, query }) {
     case undefined: return <Overview />
     case 'workspace': return <Workspace openDelete={id === 'delete'} />
     case 'members': return id ? <MemberAccess id={id} /> : <Members />
-    case 'teams': return <Teams />
+    case 'teams': return id ? <TeamSettings id={id} /> : <Teams />
     case 'labels': return <Labels />
     case 'templates': return id ? <EditTemplate id={id} type={query.type} /> : <Templates />
     case 'connections': return id === 'gmail' ? <Gmail /> : id === 'email' ? <Email /> : id === 'telegram' ? <Telegram /> : <Connections />

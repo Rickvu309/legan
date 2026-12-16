@@ -3,8 +3,9 @@ import { useStore, update, patch, insert, uid } from '../../lib/store.js'
 import { teamVisibility, privateTeam, canInvite } from '../org/teamState.js'
 import { navigate } from '../../lib/router.js'
 import { copyWithToast, Input, Button, Icon, Avatar, Badge, EmptyState, LeganLogo, PrefixInput, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
-import { Page, SettingsTable, confirmDialog, logAudit, download, csvCell, me } from './kit.jsx'
+import { Page, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.jsx'
 import { openInvite } from '../org/Members.jsx'
+import { inTriage, triageTeam } from '../issues-list/triage.js'
 
 const JOINED = { mv: 'Oct 2026', ln: 'Oct 2026', hp: 'Nov 2026', tn: 'Dec 2026', legan: 'Oct 2026' }
 const TEAM_ICON = { mkt: 'teamMarketing', cl: 'teamClient', fin: 'finance', ops: 'teamOps' }
@@ -298,12 +299,12 @@ export function Teams() {
             {archived.length > 0 && <Button onClick={() => setView('Archived')}>Show archived teams</Button>}
           </EmptyState>
         )
-      ) : <SettingsTable label="Teams" rowActions={menu} onRowClick={t => navigate('/team/' + t.id)}
+      ) : <SettingsTable label="Teams" rowActions={menu} onRowClick={t => navigate('/settings/teams/' + t.id)}
         sort={{ key: 'name', dir: dir === 1 ? 'asc' : 'desc' }} onSort={sort => setDir(sort.dir === 'asc' ? 1 : -1)}
         groups={groups.map(([label, rows]) => ({ id: label, label, rows }))}
         columns={[
           { key: 'name', label: 'Name', width: 344, sortable: true, render: t => (
-            <a className="s-cell-title" href={'#/team/' + t.id}>
+            <a className="s-cell-title" href={'#/settings/teams/' + t.id}>
               <Icon name={TEAM_ICON[t.id] || 'teamClient'} /><span>{t.name}</span>
               <span className="s-team-key">{t.key}</span>
             </a>
@@ -315,6 +316,49 @@ export function Teams() {
           { key: 'created', label: 'Created', render: t => metaOf(t, issues).created },
         ]} />}
       <div className="s-note">Private teams are visible only to their members. Agents read a team’s items only when linked to the work.</div>
+    </Page>
+  )
+}
+
+export const openCreateTeam = () => openDialog(close => <TeamDialog close={close} />)
+
+// One team's settings, like Linear's team hub: what the team is, then where its issues come from and live.
+export function TeamSettings({ id }) {
+  const team = useStore(s => s.teams.find(t => t.id === id))
+  const teams = useStore(s => s.teams)
+  const issues = useStore(s => s.issues)
+  const projects = useStore(s => s.projects)
+  const channels = useStore(s => s.channels)
+  const crumbs = { to: '/settings/teams', label: 'Teams' }
+  if (!team) return <Page crumbs={crumbs}><EmptyState title="Team not found" description="It may have been deleted." /></Page>
+  const vis = teamVisibility(team)
+  const intake = kind => channels[kind]?.status === 'connected' && triageTeam(channels[kind], teams)?.id === team.id ? 'Lands here' : 'Off'
+  const setVis = v => { patch('teams', team.id, { access: v === 'Private' ? 'invite' : 'open' }); toast(`${team.name} is now ${v.toLowerCase()}`) }
+  return (
+    <Page crumbs={crumbs} icon={<span style={{ display: 'contents', color: team.color }}><Icon name={team.icon} size={24} /></span>}
+      title={team.name} sub={vis === 'Private' ? 'Only its members can see this team' : 'Accessible to all workspace members'}>
+      <SettingsSection className="s-section">
+        <SettingsCard flush>
+          <SettingsRow icon="sGeneral" label="General" description="Name and identifier" onClick={() => openDialog(close => <TeamDialog close={close} team={team} />)}><Val>{team.key}</Val><Go /></SettingsRow>
+          <SettingsRow icon="people" label="Members" description="Who is on this team" href={'#/team/' + team.id}><Val>{plural(team.members.length, 'member')}</Val><Go /></SettingsRow>
+          <SettingsRow icon="sSecurity" label="Visibility" description="Private teams are hidden from everyone else"
+            control={<Select variant="field" align="end" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" />} />
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection className="s-section" title="Issues">
+        <SettingsCard flush>
+          <SettingsRow icon="triage" label="Triage" description="Accept or decline new requests" href={'#/team/' + team.id + '/triage'}><Val>{plural(inTriage(issues, team.id).length, 'request')}</Val><Go /></SettingsRow>
+          <SettingsRow icon="mail" label="Email intake" description="Requests sent to the forwarding address" href="#/settings/connections/email"><Val>{intake('email')}</Val><Go /></SettingsRow>
+          <SettingsRow icon="telegram" label="Telegram intake" description="Requests from the linked Telegram account" href="#/settings/connections/telegram"><Val>{intake('telegram')}</Val><Go /></SettingsRow>
+          <SettingsRow icon="sLabels" label="Labels" description="Shared by every team in the workspace" href="#/settings/labels"><Go /></SettingsRow>
+          <SettingsRow icon="teamOps" label="Templates" description="Start issues and documents from a template" href="#/settings/templates"><Go /></SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection className="s-section" title="Projects">
+        <SettingsCard flush>
+          <SettingsRow icon="projects" label="Projects" description="Projects this team leads" href={'#/team/' + team.id + '/projects'}><Val>{plural(projects.filter(p => p.team === team.id).length, 'project')}</Val><Go /></SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
     </Page>
   )
 }

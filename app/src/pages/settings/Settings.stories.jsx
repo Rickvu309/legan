@@ -75,6 +75,21 @@ export const SettingsSearch = {
   },
 }
 export const SettingsTeams = { ...page('/settings/teams'), name: 'Teams' }
+// One team's settings hub, opened from "Your teams" in the settings sidebar or from the Teams list.
+export const SettingsTeam = {
+  ...page('/settings/teams/mkt'),
+  name: 'Team',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('heading', { level: 1, name: 'Marketing' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Visibility: Workspace' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Private' }))
+    await expect(await c.findByText('Only its members can see this team')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: /^General/ }))
+    const rename = await screen.findByRole('dialog', { name: 'Rename team' })
+    await waitFor(() => expect(rename).toBeVisible())
+  },
+}
 export const SettingsLabels = { ...page('/settings/labels'), name: 'Labels' }
 export const SettingsTemplates = { ...page('/settings/templates'), name: 'Templates' }
 export const SettingsDocumentTemplate = { ...page('/settings/templates/cong-van'), name: 'Document template' }
