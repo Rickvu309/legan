@@ -9,6 +9,7 @@ import {
   completePairing, disconnectComputer, setDefaultAgent, setModel, checkAgent, setComputer, demoState, demoStateOf, seenLabel,
   computerOf,
 } from './model.js'
+import { recheckLocal } from './live.js'
 
 // A task run's state, as the computer reports it.
 export const RUN_STATUS = {
@@ -107,19 +108,23 @@ function Offline({ c }) {
   )
 }
 
+const wait = ms => new Promise(ok => setTimeout(ok, ms))
+
+// The worker on this computer looks again. The demo computer always finds the agent fixed.
 function CheckAgain({ id }) {
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    if (!busy) return
-    const t = setTimeout(() => {
-      const was = agentOf(computerOf(), id).state
-      checkAgent(id)
-      toast(was === 'sandbox' ? `${AGENTS[id].label} can write files now` : `${AGENTS[id].label} ${AGENTS[id].version} found`)
-    }, 1200)
-    return () => clearTimeout(t)
-  }, [busy])
+  const label = AGENTS[id].label
+  const check = async () => {
+    setBusy(true)
+    const was = agentOf(computerOf(), id).state
+    if (computerOf().local) await recheckLocal()
+    else await wait(1200).then(() => checkAgent(id))
+    setBusy(false)
+    const now = agentOf(computerOf(), id)
+    toast(now.state !== 'ready' ? `${label}: ${AGENT_STATE[now.state].label}` : was === 'sandbox' ? `${label} can write files now` : `${label} ${now.version} found`)
+  }
   return (
-    <Button kind="primary" loading={busy} onClick={() => setBusy(true)} aria-label={`Check ${AGENTS[id].label} again`}>
+    <Button kind="primary" loading={busy} onClick={check} aria-label={`Check ${label} again`}>
       {busy ? 'Checking' : 'Check again'}
     </Button>
   )

@@ -1,14 +1,15 @@
 import { execFile, spawn } from 'node:child_process'
 import { mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { homedir, hostname } from 'node:os'
 import { join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
-import { createCodexParser } from './codex-json.mjs'
+import { SANDBOX_OUTPUT, createCodexParser } from './codex-json.mjs'
 import { createStreamParser } from './stream-json.mjs'
 
 // The local worker: runs a task with the real Claude Code or Codex on this computer.
 // A Vite plugin with apply: 'serve', so it exists only on the dev server. Builds and Storybook never include it.
-//   GET  /api/worker/probe                        { available, agents: [{ id, name, available, version }], defaultAgent }
+//   GET  /api/worker/probe[?again]                { available, agents: [{ id, name, available, version, problem? }], defaultAgent,
+//                                                   computer: { name, os }, worker }   ?again checks the agents again
 //   POST /api/worker/runs { taskId, prompt, sessionId?, agent? }  { runId }
 //   GET  /api/worker/runs/:runId/events           server-sent task events, replayed from the start
 //   POST /api/worker/runs/:runId/stop
@@ -161,7 +162,7 @@ export function createWorker({ root = ROOT, commands = { claude: 'claude', codex
     const url = new URL(req.url, 'http://worker')
     const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent)
     const route = `${req.method} /${parts.map((p, i) => i % 2 ? ':' : p).join('/')}`
-    if (route === 'GET /probe') return send(res, 200, await probe())
+    if (route === 'GET /probe') return send(res, 200, await probe(url.searchParams.has('again')))
     if (route === 'POST /runs') {
       if (!req.headers['content-type']?.startsWith('application/json')) return send(res, 415, { error: 'Send JSON.' })
       const [status, body] = await start(await json(req))
@@ -184,20 +185,31 @@ export function createWorker({ root = ROOT, commands = { claude: 'claude', codex
     send(res, 404, { error: 'Unknown worker endpoint.' })
   }
 
-  // "2.1.347 (Claude Code)" and "codex-cli 0.177.3".
-  function probe() {
-    probed ??= Promise.all(Object.entries(AGENTS).map(([id, { name }]) => new Promise(ok => {
-      if (!commands[id]) return ok({ id, name, available: false })
-      execFile(commands[id], ['--version'], { timeout: 10000 }, (error, stdout) => {
-        const version = !error && stdout.match(/\d+\.\d+\.\d+/)?.[0]
-        ok(version ? { id, name, available: true, version } : { id, name, available: false })
-      })
-    }))).then(agents => {
+  // "2.1.347 (Claude Code)" and "codex-cli 0.177.3". An installed Codex whose sandbox can't start has problem 'sandbox'.
+  function probe(again) {
+    if (again) probed = null
+    probed ??= Promise.all(Object.entries(AGENTS).map(async ([id, { name }]) => {
+      const version = commands[id] && (await run(commands[id], ['--version'])).stdout.match(/\d+\.\d+\.\d+/)?.[0]
+      if (!version) return { id, name, available: false }
+      const blocked = id === 'codex' && await sandboxBlocked(commands[id])
+      return { id, name, available: true, version, ...(blocked && { problem: 'sandbox' }) }
+    })).then(async agents => {
       const installed = agents.filter(a => a.available)
       const preferred = installed.find(a => a.id === defaultAgent) ?? installed[0]
-      return { available: installed.length > 0, agents, defaultAgent: preferred?.id ?? 'claude' }
+      return {
+        available: installed.length > 0, agents, defaultAgent: preferred?.id ?? 'claude',
+        computer: { name: hostname(), os: await systemName() }, worker: 'dev',
+      }
     })
     return probed
+  }
+
+  // Codex on Linux writes through a bubblewrap sandbox, which AppArmor can stop from starting. Starting it once tells.
+  async function sandboxBlocked(command) {
+    if (process.platform !== 'linux') return false
+    await mkdir(root, { recursive: true })
+    const { failed, stdout, stderr } = await run(command, ['sandbox', '--', 'true'], root)
+    return failed && SANDBOX_OUTPUT.test(stdout + stderr)
   }
 
   function close() {
@@ -208,6 +220,23 @@ export function createWorker({ root = ROOT, commands = { claude: 'claude', codex
 }
 
 const alive = child => child.exitCode === null && child.signalCode === null
+
+// Runs a short command with no input and settles with its output, never throwing.
+function run(command, args, cwd) {
+  return new Promise(ok => {
+    const child = execFile(command, args, { cwd, timeout: 10000 }, (error, stdout, stderr) => ok({ failed: !!error, stdout: String(stdout), stderr: String(stderr) }))
+    child.stdin?.end()
+  })
+}
+
+async function systemName() {
+  if (process.platform === 'linux') {
+    const release = await readFile('/etc/os-release', 'utf8').catch(() => '')
+    return /^PRETTY_NAME="?([^"\n]+)"?$/m.exec(release)?.[1] ?? 'Linux'
+  }
+  if (process.platform === 'darwin') return ('macOS ' + (await run('sw_vers', ['-productVersion'])).stdout).trim()
+  return process.platform === 'win32' ? 'Windows' : process.platform
+}
 
 function host(origin) {
   try {

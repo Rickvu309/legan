@@ -25,7 +25,7 @@ export function engineLabel(info) {
 export function agentOptions(info) {
   return info.agents.map(a => ({
     value: a.id, label: a.name, icon: 'agent', disabled: !a.available,
-    description: !a.available ? 'Not installed' : a.version ?? '',
+    description: !a.available ? 'Not installed' : a.problem === 'sandbox' ? `${a.version}, can’t write files` : a.version ?? '',
   }))
 }
 

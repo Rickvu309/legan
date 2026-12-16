@@ -150,7 +150,8 @@ export function completePairing() {
   })
 }
 
-const keep = c => ({ agent: c.agent, models: c.models, folder: c.folder, permissions: c.permissions })
+// local: the computer came from the worker on this dev server (see live.js). It stays so demo states aren't replaced.
+const keep = c => ({ agent: c.agent, models: c.models, folder: c.folder, permissions: c.permissions, local: c.local })
 
 export function disconnectComputer() {
   setComputer({ ...emptyComputer(), ...keep(computerOf()) })

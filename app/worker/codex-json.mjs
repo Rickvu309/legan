@@ -5,7 +5,7 @@ import { short, taskPaths } from './stream-json.mjs'
 // task folder: when its sandbox can't start, every write fails and the reply explains why.
 export const SANDBOX_ERROR = 'Codex couldn’t write files because its sandbox isn’t available on this computer.'
 // What the Linux sandbox prints when it can't start. Not "sandbox": a legal reply may mention a regulatory sandbox.
-const SANDBOX_OUTPUT = /\bbwrap\b|bubblewrap|landlock|seccomp/i
+export const SANDBOX_OUTPUT = /\bbwrap\b|bubblewrap|landlock|seccomp/i
 const ACTIONS = { add: 'Created', update: 'Edited', delete: 'Deleted' }
 
 export function createCodexParser({ cwd }) {

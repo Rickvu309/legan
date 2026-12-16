@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { addRun, applyEvent, createTask } from '../src/pages/tasks/model.js'
@@ -168,11 +168,14 @@ test('the worker runs a task, streams its events, serves its files and stops a r
     return text.trim().split('\n\n').map(chunk => JSON.parse(chunk.split('\ndata: ')[1]))
   }
 
-  assert.deepEqual(await (await fetch(base + '/probe')).json(), {
+  const { computer, ...probe } = await (await fetch(base + '/probe')).json()
+  assert.deepEqual(probe, {
     available: true,
     agents: [{ id: 'claude', name: 'Claude Code', available: true, version: '2.1.347' }, { id: 'codex', name: 'Codex', available: true, version: '0.177.3' }],
     defaultAgent: 'codex',
+    worker: 'dev',
   })
+  assert.equal(computer.name, hostname())
   assert.equal((await post('/runs', { taskId: '../escape', prompt: 'x' })).status, 400)
   assert.equal((await post('/runs', { taskId: 'task-a', prompt: 'x', agent: 'toString' })).status, 400)
   assert.equal((await fetch(base + '/probe', { headers: { origin: 'https://evil.example' } })).status, 403)
@@ -195,4 +198,23 @@ test('the worker runs a task, streams its events, serves its files and stops a r
   await new Promise(ok => setTimeout(ok, 300))
   await post(`/runs/${slow}/stop`, {})
   assert.deepEqual((await ended).map(e => e.type), ['started', 'stopped'])
+})
+
+// Codex's Linux sandbox is bubblewrap. When AppArmor stops it, the probe says so before any task runs.
+test('the probe reports a Codex whose sandbox cannot start', { skip: process.platform !== 'linux' }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-worker-test-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const codex = join(dir, 'codex')
+  writeFileSync(codex, `#!${process.execPath}
+if (process.argv.includes('--version')) { console.log('codex-cli 0.177.3'); process.exit(0) }
+if (process.argv.includes('sandbox')) { console.error('bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted'); process.exit(1) }
+`)
+  chmodSync(codex, 0o755)
+  const worker = createWorker({ root: join(dir, 'tasks'), commands: { claude: null, codex } })
+  const server = createServer((req, res) => worker.handle(req, res))
+  await new Promise(ok => server.listen(0, '127.0.0.1', ok))
+  t.after(() => { worker.close(); server.close() })
+  const probe = await (await fetch(`http://127.0.0.1:${server.address().port}/probe`)).json()
+  assert.deepEqual(probe.agents[1], { id: 'codex', name: 'Codex', available: true, version: '0.177.3', problem: 'sandbox' })
+  assert.equal(probe.defaultAgent, 'codex')
 })

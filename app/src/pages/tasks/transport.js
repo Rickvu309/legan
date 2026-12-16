@@ -2,7 +2,7 @@ import { AGENT_NAME, TERMINAL } from './model.js'
 import { preview } from './preview.js'
 
 // Two engines, one interface:
-//   probe(): Promise<{ available, agents: [{ id, name, available, version }], defaultAgent }>
+//   probe(): Promise<{ available, agents: [{ id, name, available, version, problem? }], defaultAgent, computer, worker }>
 //                                                      the local worker, when this page can reach one
 //   start({ taskId, prompt, sessionId, agent }): Promise<runId>
 //   subscribe(runId, onEvent): unsubscribe              events arrive asynchronously and end after done, failed or stopped
@@ -52,10 +52,10 @@ const local = {
   },
 }
 
-async function probe() {
+async function probe(again = false) {
   if (!import.meta.env.DEV) return { available: false }
   try {
-    const res = await fetch(API + '/probe', { signal: AbortSignal.timeout(3000) })
+    const res = await fetch(API + '/probe' + (again ? '?again' : ''), { signal: AbortSignal.timeout(again ? 30000 : 3000) })
     const info = res.ok && await res.json()
     return info?.available === true ? info : { available: false }
   } catch {
@@ -68,17 +68,27 @@ const probed = probe()
 const simulated = Object.entries(AGENT_NAME).map(([id, name]) => ({ id, name, available: true }))
 let engineInfo = { kind: 'checking', agents: simulated, defaultAgent: 'claude' }
 const listeners = new Set()
-const ready = probed.then(info => {
+const learn = info => {
   engineInfo = info.available
-    ? { kind: 'local', agents: info.agents, defaultAgent: info.defaultAgent }
+    ? { kind: 'local', agents: info.agents, defaultAgent: info.defaultAgent, computer: info.computer, worker: info.worker }
     : { kind: 'preview', agents: simulated, defaultAgent: 'claude' }
   listeners.forEach(listener => listener())
+}
+const ready = probed.then(info => {
+  learn(info)
   return info.available ? local : preview
 })
 
 export const engine = {
   get: () => engineInfo,
   subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
+  // Ask the local worker to look for the agents again, for example after a person installs one. Stays on the engine picked at startup.
+  async refresh() {
+    if (engineInfo.kind !== 'local') return engineInfo
+    const info = await probe(true)
+    if (info.available) learn(info)
+    return engineInfo
+  },
 }
 
 export const transport = {

@@ -13,6 +13,7 @@ import {
 } from './model.js'
 import { PairingCard, DemoControls, usePairingArrival } from './Computer.jsx'
 import { Channel } from './Accounts.jsx'
+import { useLocalComputer } from './live.js'
 
 const LABELS = { welcome: 'Welcome', profile: 'About you', computer: 'Your computer', channels: 'Channels', project: 'First project', task: 'First task' }
 const SKIPPABLE = ['computer', 'channels', 'project', 'task']
@@ -277,6 +278,7 @@ function Done({ o }) {
 }
 
 export function Onboarding() {
+  useLocalComputer()
   const o = useStore(s => s.betaSetup.onboarding)
   const firm = useStore(s => s.betaSetup.profile.firmType)
   const first = useStore(s => s.people.find(p => p.id === s.session.me)?.first)

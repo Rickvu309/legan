@@ -13,6 +13,7 @@ import { Accounts } from './Accounts.jsx'
 import { Templates, TemplateDetail } from './Templates.jsx'
 import { Guidelines } from './Guidelines.jsx'
 import { Onboarding } from './Onboarding.jsx'
+import { useLocalComputer } from './live.js'
 
 /* "Back to app" returns to the last page outside setup and settings. */
 let lastApp = null
@@ -82,6 +83,7 @@ function Body({ section, id }) {
 
 function Setup({ params, path }) {
   const { section, id } = params
+  useLocalComputer()
   const panel = useRef(null)
   useEffect(() => { panel.current?.scrollTo(0, 0) }, [path])
   useHotkey('escape', () => {

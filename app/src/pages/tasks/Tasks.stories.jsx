@@ -1,4 +1,5 @@
 import { expect, screen, userEvent, within } from 'storybook/test'
+import { navigate } from '../../lib/router.js'
 import { actions } from '../../shell/actions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 
@@ -142,5 +143,21 @@ export const TaskFromChannels = {
     await expect(await m.findByRole('heading', { name: 'From email' })).toBeVisible()
     await expect(m.getByRole('link', { name: 'Soạn hợp đồng dịch vụ tư vấn cho Công ty An Phát' })).toHaveAttribute('href', '#/beta/channels/message/msg-102')
     await expect(m.getByRole('link', { name: 'Re: [T-14] Hợp đồng dịch vụ tư vấn An Phát' })).toBeVisible()
+  },
+}
+
+// The default agent picked in Setup is the one a new task runs with.
+export const NewTaskSetupAgent = {
+  ...page('/beta/setup/computer'),
+  name: 'New task uses the Setup agent',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /^Default agent: Claude Code/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /^Codex/ }))
+    navigate('/beta/tasks')
+    await (await main(canvasElement)).findByText('Preview, no local worker')
+    actions.newTask()
+    const dialog = within(await screen.findByRole('dialog', { name: 'New task' }))
+    await expect(dialog.getByRole('button', { name: 'Run with: Codex' })).toBeInTheDocument()
   },
 }
