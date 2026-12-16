@@ -155,7 +155,7 @@ _Avoid_: Tree line, indent line
 ## Feedback and identity
 
 **Empty state**:
-What a Panel or list shows when it has nothing yet: an icon tile, a title, one line and actions.
+What a Panel, list or section shows when it has nothing yet. Feature (drawing, title, body, actions) fills a page; compact (a centered caption, drawing optional) fills a pane; inline (one muted line) sits inside a section. Its drawings are the empty illustrations.
 _Avoid_: Empty, blank state, zero state, placeholder
 
 **Status**:

@@ -32,6 +32,16 @@
 .empty-compact .empty-art { max-width: 100%; }
 .empty-compact .empty-illus { max-width: 100%; }
 
+/* compact without a drawing: text only, so a side panel or popover gets a short centered caption, not a poster */
+.empty-text-only { padding: var(--space-6) var(--space-4); }
+.empty-text-only .empty-acts { margin-top: var(--space-3); }
+
+/* inline: one quiet line where a section's rows would go. The section supplies the side padding */
+.empty-inline { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); min-width: 0; padding-block: var(--space-2); }
+.empty-inline .empty-caption { margin: 0; font-size: var(--text-sm); font-weight: var(--weight-regular); line-height: 18px; color: var(--muted); }
+.empty-inline .empty-caption-second { flex-basis: 100%; order: 2; color: var(--caption); }
+.empty-inline-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
 /* "N then I" on a primary button */
 .empty-chord { display: inline-flex; align-items: center; gap: 3px; margin-left: var(--space-0-5); }
 .empty-chord-step { display: inline-flex; align-items: center; gap: 3px; }
