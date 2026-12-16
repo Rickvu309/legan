@@ -1,0 +1,9 @@
+metadata:
+  purpose: Issue lists and boards for My issues and team issues.
+layer: feature
+public: [index.jsx]
+dependencies:
+  - app/src/data
+  - app/src/design-system#runtime
+  - app/src/lib
+  - app/src/shell

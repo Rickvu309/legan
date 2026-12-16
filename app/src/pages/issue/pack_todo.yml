@@ -1,0 +1,38 @@
+app/src:
+  app/src/pages/pageLink.js:
+    violations:
+      - dependency
+      - layer
+      - privacy
+    files:
+      - app/src/pages/issue/IssuePage.jsx
+app/src/pages/assist:
+  app/src/pages/assist/access.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/issue/IssuePage.jsx
+      - app/src/pages/issue/NewIssue.jsx
+  app/src/pages/assist/data.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/issue/NewIssue.jsx
+      - app/src/pages/issue/lifecycle.js
+app/src/pages/org:
+  app/src/pages/org/teamState.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/issue/NewIssue.jsx
+      - app/src/pages/issue/creation.js
+app/src/pages/reviews:
+  app/src/pages/reviews/data.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/issue/lifecycle.js

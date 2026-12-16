@@ -1,0 +1,6 @@
+metadata:
+  purpose: The app store, hash router and the helpers every area shares.
+layer: platform
+public: [audit.js, presentation.js, router.js, store.js]
+dependencies:
+  - app/src/data

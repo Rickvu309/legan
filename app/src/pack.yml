@@ -1,0 +1,5 @@
+metadata:
+  purpose: The app entry. It signs in, draws the shell and loads every page area by glob.
+layer: entry
+public: []
+enforce_dependencies: false

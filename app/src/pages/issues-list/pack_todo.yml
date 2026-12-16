@@ -1,0 +1,34 @@
+app/src:
+  app/src/pages/pageLink.js:
+    violations:
+      - dependency
+      - layer
+      - privacy
+    files:
+      - app/src/pages/issues-list/Parts.jsx
+app/src/pages/issue:
+  app/src/pages/issue/fields.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/issues-list/model.js
+  app/src/pages/issue/lib.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/issues-list/model.js
+  app/src/pages/issue/menus.jsx:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/issues-list/IssuesPage.jsx
+app/src/pages/org:
+  app/src/pages/org/teamState.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/issues-list/IssuesPage.jsx

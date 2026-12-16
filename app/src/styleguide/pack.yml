@@ -1,0 +1,7 @@
+metadata:
+  purpose: The design system page at #/design-system.
+layer: feature
+public: [Styleguide.jsx]
+dependencies:
+  - app/src/design-system#docs
+  - app/src/design-system#runtime
