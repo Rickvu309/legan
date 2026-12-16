@@ -28,6 +28,12 @@ function ProgressCard({ c, label }) {
   const total = c.done + c.active + c.todo
   const d = total ? (c.done / total) * 100 : 0
   const a = total ? ((c.done + c.active) / total) * 100 : 0
+  if (!total) return (
+    <div className="ws-progress">
+      <div className="ws-sidehead">Progress</div>
+      <div className="ws-side-note">Progress appears once its projects have issues.</div>
+    </div>
+  )
   return (
     <div className="ws-progress">
       <div className="ws-sidehead">Progress for {total} {total === 1 ? 'issue' : 'issues'}</div>
@@ -52,7 +58,7 @@ function Activity({ items }) {
           <div><span>{a.text}</span><small>{time(a.time)}</small></div>
         </div>
       ))}
-      {!items?.length && <div className="ws-nomatch">No activity yet.</div>}
+      {!items?.length && <div className="ws-side-note">No activity yet.</div>}
     </div>
   )
 }
@@ -105,10 +111,10 @@ export function InitiativePage({ params, query }) {
   const people = useDisplayPeople()
   const updates = useStore(s => s.updates)
   if (!ini) return <Panel title={<Crumbs items={[{ label: 'Initiatives', to: '/initiatives' }, { label: 'Not found' }]} />}><EmptyState title="Initiative not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate('/initiatives')}>Back to initiatives</Button></EmptyState></Panel>
-  return <InitiativeBody ini={ini} projects={projects} people={people} updates={updates} tab={['projects', 'updates'].includes(query.tab) ? query.tab : 'overview'} />
+  return <InitiativeBody ini={ini} projects={projects} people={people} updates={updates} tab={['projects', 'updates'].includes(query.tab) ? query.tab : 'overview'} compose={query.compose === '1'} />
 }
 
-function InitiativeBody({ ini, projects, people, updates, tab }) {
+function InitiativeBody({ ini, projects, people, updates, tab, compose }) {
   const ps = useMemo(() => projects.filter(p => p.initiative === ini.id), [projects, ini.id])
   const counts = sumCounts(ps)
   const latest = updates.find(u => u.kind === 'initiative' && u.target === ini.id)
@@ -118,7 +124,7 @@ function InitiativeBody({ ini, projects, people, updates, tab }) {
   const me = people.find(p => p.id === meId)
   const who = me?.first || 'Someone'
   const st = INITIATIVE_STATUS.find(s => s.id === ini.status) || INITIATIVE_STATUS[1]
-  const go = t => navigate('/initiative/' + ini.id + (t === 'overview' ? '' : '?tab=' + t))
+  const go = (t, write) => navigate('/initiative/' + ini.id + (t === 'overview' ? '' : '?tab=' + t) + (write ? '&compose=1' : ''))
   const del = () => {
     update(s => ({ initiatives: s.initiatives.filter(i => i.id !== ini.id), projects: s.projects.map(p => (p.initiative === ini.id ? { ...p, initiative: null } : p)), updates: s.updates.filter(u => !(u.kind === 'initiative' && u.target === ini.id)) }))
     toast('Initiative deleted')
@@ -131,7 +137,8 @@ function InitiativeBody({ ini, projects, people, updates, tab }) {
       <MoreMenu label="Delete initiative" onDelete={del} link={pageLink()} />
     </>
   )
-  const projectsTable = (
+  const newProject = () => actions.newProject({ initiative: ini.id })
+  const projectsTable = !ps.length ? null : (
     <div className="ws-minitable">
       <div className="wx-head"><span>Name</span><span>Health</span><span>Lead</span><span>Target</span><span>Progress</span></div>
       {ps.map(p => (
@@ -140,18 +147,22 @@ function InitiativeBody({ ini, projects, people, updates, tab }) {
           <span className="wx-m">{p.target}</span><span className="wx-m wx-pr"><Ring pct={pctOf(p.counts)} />{pctOf(p.counts)}%</span>
         </a>
       ))}
-      {!ps.length && <div className="ws-nomatch">No projects in this initiative yet.</div>}
     </div>
   )
   const toolbar = <>
     <Tabs tabs={tabs} value={tab} onChange={go} />
-    {tab === 'projects' && <Button icon="plus" onClick={() => actions.newProject({ initiative: ini.id })}>New project</Button>}
+    {tab === 'projects' && ps.length > 0 && <Button icon="plus" onClick={newProject}>New project</Button>}
   </>
 
   return (
     <Panel className="ws-detail-panel" title={<Crumbs items={[{ label: 'Initiatives', to: '/initiatives' }, { label: ini.name }]} />} actions={actionsRight} toolbar={toolbar}>
-      {tab === 'updates' ? <UpdatesTab key={ini.id} kind="initiative" target={ini.id} record={ini} /> : tab === 'projects' ? (
-        <div className="ws-wide"><h3 className="ws-h3">Projects <span>{ps.length}</span></h3>{projectsTable}</div>
+      {tab === 'updates' ? <UpdatesTab key={ini.id} kind="initiative" target={ini.id} record={ini} compose={compose} /> : tab === 'projects' ? (
+        ps.length ? <div className="ws-wide"><h3 className="ws-h3">Projects <span>{ps.length}</span></h3>{projectsTable}</div> : (
+          <EmptyState illustration="projects" variant="feature" title="No projects in this initiative"
+            text="Add the projects that work toward this goal to follow their health and progress together.">
+            <Button kind="primary" onClick={newProject}>New project</Button>
+          </EmptyState>
+        )
       ) : (
         <div className="ws-detail">
           <div className="ws-main">
@@ -159,9 +170,9 @@ function InitiativeBody({ ini, projects, people, updates, tab }) {
             <Editable className="ws-dtitle type-title" value={ini.name} label="Name" required placeholder="Initiative name" onChange={v => set({ name: v })} />
             <Editable className="ws-dsummary type-reading" value={ini.summary || ''} label="Summary" placeholder="Add a short summary…" onChange={v => set({ summary: v })} />
             {latest && <><h3 className="ws-h3">Latest update</h3><LatestCard u={latest} onOpen={() => go('updates')} /></>}
-            {!latest && <button className="ws-postfirst" onClick={() => go('updates')}>Post the first update</button>}
-            <h3 className="ws-h3">Projects <span>{ps.length}</span></h3>
-            {projectsTable}
+            {!latest && <button className="ws-postfirst" onClick={() => go('updates', true)}>Post the first update</button>}
+            <h3 className="ws-h3">Projects {ps.length > 0 && <span>{ps.length}</span>}</h3>
+            {projectsTable || <p className="ws-section-note">No projects yet. <button type="button" className="ws-learn" onClick={newProject}>Create a project</button></p>}
             <h3 className="ws-h3">Description</h3>
             <Editable className="ws-ddesc type-reading" multiline value={ini.description || ''} label="Description" placeholder="Add a description…" onChange={v => set({ description: v })} />
           </div>
@@ -188,7 +199,7 @@ export function ProjectPage({ params, query }) {
   if (!p) return <Panel title={<Crumbs items={[{ label: 'Projects', to: '/projects' }, { label: 'Not found' }]} />}><EmptyState title="Project not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate('/projects')}>Back to projects</Button></EmptyState></Panel>
   // "updates" is the old name of the Activity tab; keep its links working.
   const tab = query.tab === 'issues' ? 'issues' : ['activity', 'updates'].includes(query.tab) ? 'activity' : 'overview'
-  return <ProjectBody key={p.id} p={p} tab={tab} />
+  return <ProjectBody key={p.id} p={p} tab={tab} compose={query.compose === '1'} />
 }
 
 const teamIcon = t => (t?.id === 'fin' ? 'finance' : t?.icon)
@@ -330,6 +341,11 @@ function ProgressInspector({ p, linked }) {
     })
     return [...map].sort((a, b) => b[1].total - a[1].total)
   }, [linked, by])
+  if (!(c.done + c.active + c.todo) && !linked.length) return (
+    <InspectorCard title="Progress" className="wx-progress">
+      <p className="ws-icard-note">Progress appears once the project has issues.</p>
+    </InspectorCard>
+  )
   return (
     <InspectorCard title="Progress" className="wx-progress">
       <div className="ws-legend">
@@ -357,7 +373,7 @@ function ProgressInspector({ p, linked }) {
   )
 }
 
-function ProjectBody({ p, tab }) {
+function ProjectBody({ p, tab, compose }) {
   const people = useDisplayPeople()
   const teams = useStore(s => s.teams)
   const documents = useStore(s => s.documents)
@@ -387,7 +403,7 @@ function ProjectBody({ p, tab }) {
   const st = PROJECT_STATUS.find(s => s.id === p.status) || PROJECT_STATUS[0]
   const plabels = (p.labels || []).map(id => labels.find(l => l.id === id)).filter(Boolean)
   const set = (changes, note) => { patch('projects', p.id, changes); if (note) addActivity('projects', p.id, note) }
-  const go = t => navigate('/project/' + p.id + (t === 'overview' ? '' : '?tab=' + t))
+  const go = (t, write) => navigate('/project/' + p.id + (t === 'overview' ? '' : '?tab=' + t) + (write ? '&compose=1' : ''))
   const resources = (p.resources || []).map(id => documents.find(d => d.id === id)).filter(Boolean)
   const link = pageLink()
   const del = () => {
@@ -457,18 +473,19 @@ function ProjectBody({ p, tab }) {
     <Panel className="ws-detail-panel" data-drawer={agentOpen || undefined} title={title} actions={actionsRight} toolbar={toolbar}>
       {tab === 'activity' ? (
         <div className="ws-pact">
-          <UpdatesTab key={p.id} kind="project" target={p.id} record={p} />
+          <UpdatesTab key={p.id} kind="project" target={p.id} record={p} compose={compose} />
           <div className="ws-pact-feed"><Activity items={p.activity} /></div>
         </div>
       ) : tab === 'issues' ? (
-        <div className="ws-issues">
+        <div className={'ws-issues' + (linked.length ? '' : ' wx-empty')}>
           {linked.map(i => (
             <IssueRow key={i.id} id={i.id} title={i.title} status={i.status} priority={i.priority} assignee={i.assignee}
               due={i.due} href={'#/issue/' + i.id} onOpen={() => navigate('/issue/' + i.id)} />
           ))}
           {!linked.length && (
-            <EmptyState illustration="issues" variant="feature" title="No issues yet" text="Issues linked to this project appear here.">
-              <Button kind="primary" onClick={() => actions.newIssue?.({ project: p.id, team: p.team })}>New issue</Button>
+            <EmptyState illustration="issues" variant="feature" title="No issues in this project yet"
+              text="Break the project into issues you can assign, schedule and track to done.">
+              <Button kind="primary" onClick={() => actions.newIssue?.({ project: p.id, team: p.team })}>Create issue</Button>
             </EmptyState>
           )}
         </div>
@@ -507,21 +524,21 @@ function ProjectBody({ p, tab }) {
                     <ResourceLink key={d.id} className="ws-res" icon="docRow" title={d.title} onClick={() => navigate('/document/' + d.id)}
                       onRemove={() => set({ resources: p.resources.filter(x => x !== d.id) }, `${who} removed ${d.title}`)} />
                   ))}
-                  {!resources.length && <button type="button" className="ws-res-empty" onClick={addRes.toggle}>Add a document or link…</button>}
+                  {!resources.length && <button type="button" className="ws-res-empty" onClick={addRes.toggle}>Add a document…</button>}
                 </div>
               )}
             </section>
 
             {latest
               ? <section className="ws-psec"><div className="ws-psec-head"><span className="ws-psec-title wx-static">Latest update</span></div><LatestCard u={latest} onOpen={() => go('activity')} /></section>
-              : <button type="button" className="ws-firstupd" onClick={() => go('activity')}><Icon name="edit" />Write first project update</button>}
+              : <button type="button" className="ws-firstupd" onClick={() => go('activity', true)}><Icon name="edit" />Write first project update</button>}
 
             <section className="ws-psec">
               <div className="ws-psec-head"><span className="ws-psec-title wx-static">Description</span></div>
               <Editable className="ws-pdesc2 type-reading" multiline value={p.description || ''} label="Description" placeholder="Add description…" onChange={v => set({ description: v })} />
             </section>
 
-            <button type="button" className="ws-addmilestone" onClick={() => { setInspector(true); setAddingMs(true) }}><Icon name="plus" />Milestone</button>
+            <button type="button" className="ws-addmilestone" onClick={() => { if (!inspector) toggleDetails(); setAddingMs(true) }}><Icon name="plus" />Milestone</button>
           </div>
 
           {inspector && (

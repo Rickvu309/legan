@@ -14,7 +14,7 @@ export const TeamProjectToIssue = {
     await userEvent.type(project.getByRole('textbox', { name: 'Project name' }), 'Client renewals')
     await userEvent.click(project.getByRole('button', { name: 'Create project' }))
     await userEvent.click(await c.findByRole('tab', { name: 'Issues' }))
-    await userEvent.click(await c.findByText('New issue'))
+    await userEvent.click(await c.findByRole('button', { name: 'Create issue' }))
     const issue = within(await screen.findByRole('dialog', { name: 'New issue' }))
     await waitFor(() => expect(issue.getByRole('button', { name: 'CL' })).toBeVisible())
     await waitFor(() => expect(issue.getByRole('button', { name: 'Client renewals' })).toBeVisible())

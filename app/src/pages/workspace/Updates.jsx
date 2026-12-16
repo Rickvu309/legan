@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { HealthBadge, Avatar, Button, Icon, Menu, toast, usePopover } from '../../design-system'
+import { getRoute, navigate } from '../../lib/router.js'
 import { patch, uid, update, useStore } from '../../lib/store.js'
 import { HEALTH, Health, PickButton, TODAY_SHORT, nowTime } from './common.jsx'
 
@@ -134,16 +135,20 @@ function Posted({ u, people }) {
 }
 
 // The Updates tab for a project or an initiative: composer, newest update, earlier ones.
-export function UpdatesTab({ kind, target, record }) {
+export function UpdatesTab({ kind, target, record, compose }) {
   const updates = useStore(s => s.updates)
   const people = useStore(s => s.people)
   const me = useStore(s => s.session.me)
   const draft = useStore(s => s.drafts?.[target])
   const list = updates.filter(u => u.kind === kind && u.target === target)
-  const [c, setC] = useState(() => (draft ? { health: draft.health, by: draft.by, author: draft.author, lines: draft.lines.map(t => ({ id: uid('l'), text: t })), links: draft.links } : null))
+  const blank = () => ({ health: record.health, by: null, lines: [{ id: uid('l'), text: '' }], links: [] })
+  const [c, setC] = useState(() => (draft ? { health: draft.health, by: draft.by, author: draft.author, lines: draft.lines.map(t => ({ id: uid('l'), text: t })), links: draft.links } : compose ? blank() : null))
+  // "Write first update" elsewhere opens the composer once; a reload or Back shows the tab as it is.
+  useEffect(() => { if (compose) navigate(getRoute().path + '?tab=' + (kind === 'project' ? 'activity' : 'updates'), { replace: true }) }, [compose, kind])
   const open = c
   const close = () => { setC(null); if (draft) update(s => { const d = { ...s.drafts }; delete d[target]; return { drafts: d } }) }
-  const notify = kind === 'project' ? `Notifies ${record.members?.length || 1} project members` : `Notifies ${people.length} ${people.length === 1 ? 'person' : 'people'}`
+  const members = record.members?.length || 1
+  const notify = kind === 'project' ? `Notifies ${members} project ${members === 1 ? 'member' : 'members'}` : `Notifies ${people.length} ${people.length === 1 ? 'person' : 'people'}`
   const post = () => {
     const lines = open.lines.map(l => l.text.trim()).filter(Boolean)
     if (!lines.length) { toast('Write something first'); return }
@@ -157,7 +162,7 @@ export function UpdatesTab({ kind, target, record }) {
   const [first, ...rest] = list
   return (
     <div className="ws-updates">
-      {!open && <Button className="ws-newupd" kind="secondary" icon="plus" onClick={() => setC({ health: record.health, by: null, lines: [{ id: uid('l'), text: '' }], links: [] })}>New update</Button>}
+      {!open && first && <Button className="ws-newupd" kind="secondary" icon="plus" onClick={() => setC(blank())}>New update</Button>}
       {open && (
         <article className="ws-upd wx-composer">
           <header>
@@ -178,7 +183,7 @@ export function UpdatesTab({ kind, target, record }) {
         </article>
       )}
       {!open && first && <Posted u={first} people={people} />}
-      {!open && !first && <div className="ws-nomatch wx-wide">No updates yet. Choose New update to post the first one.</div>}
+      {!open && !first && <button type="button" className="ws-firstupd" onClick={() => setC(blank())}><Icon name="edit" />Write first {kind} update</button>}
       {(open ? list : rest).length > 0 && <h3 className="ws-earlier">Earlier</h3>}
       {(open ? list : rest).map(u => <Posted key={u.id} u={u} people={people} />)}
     </div>
