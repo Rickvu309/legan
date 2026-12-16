@@ -10,11 +10,6 @@
   .collection .panel-title { flex: 1; }
   .collection .panel-head > .spacer { flex: none; }
 }
-/* Linear's header button drops its label at 1024px and narrower, leaving the 28px plus */
-@media (max-width: 1024px) {
-  .collection .collection-create { flex: none; width: var(--control-md); padding: 0; }
-  .collection-create > span:not(.ico) { display: none; }
-}
 .collection .panel-tools { container: collection-tools / inline-size; }
 .collection-tools { flex: none; max-width: 100%; margin-left: auto; }
 /* Linear's list tools draw their icons in body ink (lch 19.6), darker than the muted icons elsewhere */
