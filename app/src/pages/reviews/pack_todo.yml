@@ -1,0 +1,22 @@
+app/src:
+  app/src/pages/pageLink.js:
+    violations:
+      - dependency
+      - layer
+      - privacy
+    files:
+      - app/src/pages/reviews/Page.jsx
+app/src/pages/assist:
+  app/src/pages/assist/access.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/reviews/model.js
+      - app/src/pages/reviews/screens.jsx
+  app/src/pages/assist/runs.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/reviews/model.js

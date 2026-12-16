@@ -1,0 +1,7 @@
+metadata:
+  purpose: Sign-in and sign-up.
+layer: feature
+public: [Auth.jsx]
+dependencies:
+  - app/src/design-system#runtime
+  - app/src/lib
