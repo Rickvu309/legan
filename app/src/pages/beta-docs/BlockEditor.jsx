@@ -67,7 +67,13 @@ export function StaticBlock({ b, number, showAuthors, className = '' }) {
   )
 }
 
-function TextBlock({ b, number, reg, ph, showAuthors, readOnly, onInput, onKey, onPaste }) {
+// The app's single-key shortcuts (C, G then I, [) skip fields they recognize as typing, which misses
+// contenteditable="plaintext-only". Keep plain keystrokes in the block so typing never opens a dialog.
+const keepTyping = e => {
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) e.stopPropagation()
+}
+
+function TextBlock({ b, number, reg, ph, lone, showAuthors, readOnly, onInput, onKey, onPaste }) {
   const ref = useRef(null)
   useLayoutEffect(() => { const el = ref.current; if (el && el.textContent !== b.text) el.textContent = b.text }, [b.text, b.type])
   const label = { h: 'Heading', li: 'List item', ol: 'Numbered item', p: 'Paragraph' }[b.type]
@@ -77,11 +83,11 @@ function TextBlock({ b, number, reg, ph, showAuthors, readOnly, onInput, onKey, 
       {b.type === 'li' && <span className="bd-mark bd-dot" aria-hidden="true" />}
       {b.type === 'ol' && <span className="bd-mark type-reading" aria-hidden="true">{number}.</span>}
       <div ref={el => { ref.current = el; reg(b.id, el) }} data-block={b.id} data-ph={ph}
-        className={'bd-text ' + (b.type === 'h' ? 'type-editor-heading bd-h' : 'type-reading')}
+        className={'bd-text ' + (b.type === 'h' ? 'type-editor-heading bd-h' : 'type-reading') + (lone ? ' is-lone' : '')}
         contentEditable={readOnly ? 'false' : 'plaintext-only'} suppressContentEditableWarning
         role="textbox" aria-multiline="false" aria-label={label} aria-readonly={readOnly || undefined}
         onInput={readOnly ? undefined : e => onInput(b, e.currentTarget)}
-        onKeyDown={readOnly ? undefined : e => onKey(e, b, e.currentTarget)}
+        onKeyDown={readOnly ? undefined : e => { keepTyping(e); onKey(e, b, e.currentTarget) }}
         onPaste={readOnly ? undefined : e => onPaste(e, b)} />
     </div>
   )
@@ -255,7 +261,7 @@ export function BlockEditor({ initial, onChange, readOnly, showAuthors, onSelect
         : (
           <TextBlock key={b.id} b={b} number={numbers[i]} reg={reg} showAuthors={showAuthors} readOnly={readOnly}
             onInput={onInput} onKey={onKey} onPaste={onPaste}
-            ph={b.type === 'h' ? 'Heading' : onlyEmpty ? 'Type / for blocks, or ask Legan to draft' : b.type === 'p' ? '' : 'List item'} />
+            lone={onlyEmpty} ph={b.type === 'h' ? 'Heading' : onlyEmpty ? 'Type / for blocks, or ask Legan to draft' : b.type === 'p' ? 'Type / for blocks' : 'List item'} />
         ))}
       {!readOnly && (
         <div className="bd-editor-tail" onMouseDown={e => {
