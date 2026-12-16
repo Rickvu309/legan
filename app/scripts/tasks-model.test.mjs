@@ -1,7 +1,7 @@
 // Tasks: the run state machine, the conversation and what the runner sends to an engine.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addRun, applyEvent, createTask, nextPrompt, nextTaskId, sessionFor, thread } from '../src/pages/tasks/model.js'
+import { addRun, applyEvent, createTask, nextPrompt, nextTaskId, projectBrief, sessionFor, thread } from '../src/pages/tasks/model.js'
 import { createRunner } from '../src/pages/tasks/runner.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
@@ -133,4 +133,23 @@ test('the runner works in the task folder, which outlives a reused id', async ()
   const runner = createRunner({ transport, read: () => tasks, write: fn => { tasks = fn(tasks) } })
   await runner.start('T-24')
   assert.equal(transport.calls[0].taskId, 'T-24-m4x1')
+})
+
+test('a task in a project brings the project and the text of the documents Legan may use', async () => {
+  const brief = projectBrief({ id: 'abc', name: 'Thẩm định ABC', client: 'Quỹ Sao Việt', description: 'Mua 65% cổ phần.', files: [
+    { name: 'BCTC 2025.pdf', usedByLegan: true, excerpt: ['Doanh thu 1.284 tỷ.'] },
+    { name: 'Nháp.docx', usedByLegan: false, excerpt: ['Không dùng'] },
+  ] })
+  assert.match(brief, /^Project: Thẩm định ABC \(client: Quỹ Sao Việt\)\nMua 65% cổ phần\./)
+  assert.match(brief, /\n- BCTC 2025\.pdf\n  Doanh thu 1\.284 tỷ\.$/)
+  assert.doesNotMatch(brief, /Nháp|Không dùng/)
+  assert.equal(projectBrief(undefined), '')
+  const transport = fakeTransport()
+  let tasks = [memo()]
+  const runner = createRunner({ transport, read: () => tasks, write: fn => { tasks = fn(tasks) }, brief: () => brief })
+  const first = await runner.start('task-memo')
+  transport.emit(first, { type: 'started', sessionId: 's-1' })
+  transport.emit(first, { type: 'done', text: 'Xong.' })
+  await runner.start('task-memo', { ask: 'Rút gọn' })
+  assert.deepEqual(transport.calls.map(c => c.prompt), [`Viết bản ghi nhớ\n\nLưu vào memo.md\n\n${brief}`, 'Rút gọn'])
 })

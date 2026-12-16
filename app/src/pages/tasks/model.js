@@ -93,10 +93,22 @@ function withReply(task, runId, text, now) {
   return { ...task, turns: exists ? task.turns.map(t => t.id === id ? turn : t) : [...task.turns, turn] }
 }
 
-// What the task asks for, as Legan reads it.
-export function requestPrompt(task) {
-  const request = task.request.trim()
-  return request ? `${task.title}\n\n${request}` : task.title
+// What the task's project tells Legan: who it is for, its goal, and the documents Legan may use.
+// The documents stay with the project, so the run gets their text, not the files.
+export function projectBrief(project) {
+  if (!project) return ''
+  const files = (project.files ?? []).filter(f => f.usedByLegan)
+  return [
+    `Project: ${project.name}` + (project.client ? ` (client: ${project.client})` : ''),
+    project.description,
+    files.length > 0 && 'Project documents you may use. Their text is below; the files are not in this folder.',
+    ...files.map(f => [`- ${f.name}`, ...(f.excerpt ?? []).map(line => '  ' + line)].join('\n')),
+  ].filter(Boolean).join('\n')
+}
+
+// What the task asks for, as Legan reads it, followed by its project's brief.
+export function requestPrompt(task, brief = '') {
+  return [task.title, task.request.trim(), brief].filter(Boolean).join('\n\n')
 }
 
 // The session an agent resumes: its own latest one. Each agent keeps its own sessions.
@@ -105,10 +117,10 @@ export const sessionFor = (task, agent = task.agent) => task.runs.findLast(r => 
 // The prompt for the next run. A follow-up resumes the session, so it can stand alone.
 // Without a session (no run with this agent has started), Legan needs the request again.
 // Run again repeats the person's latest message, or the request when there is none.
-export function nextPrompt(task, ask, agent = task.agent) {
+export function nextPrompt(task, ask, agent = task.agent, brief = '') {
   const message = ask ?? task.turns.filter(t => t.role === 'user').at(-1)?.text
-  if (!message) return requestPrompt(task)
-  return sessionFor(task, agent) ? message : `${requestPrompt(task)}\n\n${message}`
+  if (!message) return requestPrompt(task, brief)
+  return sessionFor(task, agent) ? message : `${requestPrompt(task, brief)}\n\n${message}`
 }
 
 // The conversation, one entry per run: the message that started it, the run, and Legan's reply.
