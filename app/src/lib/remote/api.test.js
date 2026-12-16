@@ -1,0 +1,290 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { ApiError, FILE_REFUSALS, createApi, newRequestId } from './api.js'
+import { followRun } from './follow.js'
+
+const json = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => (body === undefined ? Promise.reject(new SyntaxError('empty')) : body) })
+
+function recorder(answer) {
+  const calls = []
+  const fetch = async (url, init = {}) => {
+    calls.push({ url, method: init.method, body: init.body === undefined ? undefined : JSON.parse(init.body), headers: init.headers, credentials: init.credentials })
+    return answer(url, init)
+  }
+  return { calls, fetch }
+}
+
+test('every route goes to its path with its method and body, and unwraps its answer', async () => {
+  const run = { id: 'run_1', state: 'queued' }
+  const { calls, fetch } = recorder((url, init) => {
+    if (url === '/api/machines') return json(200, { computers: [{ id: 'mach_1' }] })
+    if (url === '/api/machines/pairing') return json(200, { code: 'ABCD-1234', expiresAt: 'later' })
+    if (init.method === 'DELETE') return json(204)
+    if (url.startsWith('/api/runs/run_1/events')) return json(200, { events: [], lastSeq: 0, more: false })
+    if (url.startsWith('/api/runs')) return json(200, { run })
+    if (url === '/api/documents/doc%201/save') return json(200, { status: 'saved', rev: 2, version: { n: 1 } })
+    if (url === '/api/documents/doc%201/versions') return json(200, { versions: [{ n: 1 }] })
+    if (url === '/api/documents/doc%201/versions/1') return json(200, { version: { n: 1, body: [] } })
+    if (url === '/api/documents/doc%201/versions/1/restore') return json(200, { status: 'restored', rev: 3, version: { n: 2 } })
+    if (url === '/api/documents/doc%201/ask') return json(200, { run })
+    if (url === '/api/channels') return json(200, { email: { available: false }, telegram: { available: false } })
+    if (url === '/api/channels/email/senders') return json(201, { sender: { address: 'a@b.co', status: 'pending' } })
+    if (url === '/api/channels/telegram/link') return json(201, { url: 'https://t.me/x', expiresAt: 'soon' })
+    if (url === '/api/files/file_1/text') return json(200, { status: 'ok', lines: [{ text: 'hi' }], truncated: false })
+    return json(500, {})
+  })
+  const api = createApi({ fetch, onSignedOut: () => assert.fail('not signed out') })
+  const requestId = newRequestId()
+
+  assert.deepEqual(await api.machines.list(), [{ id: 'mach_1' }])
+  assert.equal((await api.machines.pairingCode()).code, 'ABCD-1234')
+  assert.equal(await api.machines.remove('mach_1'), undefined)
+  assert.equal(await api.runs.start({ requestId, sessionId: 's1', agent: 'claude', message: 'Draft it' }), run)
+  assert.equal(await api.runs.get('run_1'), run)
+  assert.deepEqual(await api.runs.events('run_1', 4), { events: [], lastSeq: 0, more: false })
+  assert.equal(await api.runs.stop('run_1'), run)
+  assert.equal(await api.runs.answer('run_1', { requestId, text: 'Yes' }), run)
+  assert.equal(await api.runs.rerun('run_1', { requestId, agent: 'codex' }), run)
+  assert.equal((await api.documents.save('doc 1', { requestId, baseRev: 1, body: [] })).status, 'saved')
+  assert.deepEqual(await api.documents.versions('doc 1'), [{ n: 1 }])
+  assert.equal((await api.documents.version('doc 1', 1)).n, 1)
+  assert.equal((await api.documents.restore('doc 1', 1, { requestId })).status, 'restored')
+  assert.equal(await api.documents.ask('doc 1', { requestId, sessionId: 's1', message: 'Tighten it', agent: 'claude' }), run)
+  assert.equal(api.documents.exportUrl('doc 1'), '/api/documents/doc%201/export')
+  assert.equal((await api.channels.state()).email.available, false)
+  assert.equal((await api.channels.addSender('a@b.co')).status, 'pending')
+  assert.equal(await api.channels.removeSender('a+x@b.co'), undefined)
+  assert.equal((await api.channels.linkTelegram()).url, 'https://t.me/x')
+  assert.equal(await api.channels.unlinkTelegram(), undefined)
+  assert.equal(api.files.downloadUrl('file_1'), '/api/files/file_1')
+  assert.equal((await api.files.text('file_1')).lines[0].text, 'hi')
+
+  const route = c => `${c.method} ${c.url}`
+  assert.deepEqual(calls.map(route), [
+    'GET /api/machines', 'POST /api/machines/pairing', 'DELETE /api/machines/mach_1',
+    'POST /api/runs', 'GET /api/runs/run_1', 'GET /api/runs/run_1/events?after=4', 'POST /api/runs/run_1/stop',
+    'POST /api/runs/run_1/answer', 'POST /api/runs/run_1/rerun',
+    'POST /api/documents/doc%201/save', 'GET /api/documents/doc%201/versions', 'GET /api/documents/doc%201/versions/1',
+    'POST /api/documents/doc%201/versions/1/restore', 'POST /api/documents/doc%201/ask',
+    'GET /api/channels', 'POST /api/channels/email/senders', 'DELETE /api/channels/email/senders/a%2Bx%40b.co',
+    'POST /api/channels/telegram/link', 'DELETE /api/channels/telegram/link', 'GET /api/files/file_1/text',
+  ])
+  assert.ok(calls.every(c => c.credentials === 'same-origin'))
+  assert.deepEqual(calls[3].body, { requestId, sessionId: 's1', agent: 'claude', message: 'Draft it' })
+  assert.deepEqual(calls[9].body, { requestId, baseRev: 1, body: [] })
+  assert.ok(calls.filter(c => c.method !== 'GET').every(c => c.headers['content-type'] === 'application/json' && c.body !== undefined), 'the server refuses a POST or DELETE without a JSON body')
+})
+
+test('a mutating call refuses to run without a requestId, so a retry can never make a second run', async () => {
+  const api = createApi({ fetch: async () => assert.fail('nothing is sent') })
+  await assert.rejects(api.runs.start({ sessionId: 's1', agent: 'claude' }), TypeError)
+  await assert.rejects(api.runs.answer('run_1', { text: 'x' }), TypeError)
+  await assert.rejects(api.runs.rerun('run_1', {}), TypeError)
+  await assert.rejects(api.documents.save('d', { baseRev: 0, body: [] }), TypeError)
+  await assert.rejects(api.documents.restore('d', 1, {}), TypeError)
+  await assert.rejects(api.documents.ask('d', { sessionId: 's', message: 'm', agent: 'claude' }), TypeError)
+  assert.notEqual(newRequestId(), newRequestId())
+  assert.match(newRequestId(), /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/)
+})
+
+test('a retry of the same action sends the same requestId', async () => {
+  let n = 0
+  const { calls, fetch } = recorder(() => (n++ === 0 ? Promise.reject(new TypeError('Failed to fetch')) : json(200, { run: { id: 'run_1' } })))
+  const api = createApi({ fetch })
+  const action = { requestId: newRequestId(), sessionId: 's1', agent: 'claude' }
+  await assert.rejects(api.runs.start(action), e => e.code === 'network')
+  await api.runs.start(action)
+  assert.equal(calls[0].body.requestId, calls[1].body.requestId)
+})
+
+test('the server refusal becomes one typed error with code, message and status', async () => {
+  const api = createApi({ fetch: async () => json(409, { error: { code: 'session_busy', message: 'Legan is still working on this.' } }) })
+  const error = await api.runs.rerun('run_1', { requestId: 'r1' }).catch(e => e)
+  assert.ok(error instanceof ApiError)
+  assert.equal(error.code, 'session_busy')
+  assert.equal(error.message, 'Legan is still working on this.')
+  assert.equal(error.status, 409)
+  assert.equal(error.network, false)
+
+  const opaque = await createApi({ fetch: async () => json(502) }).machines.list().catch(e => e)
+  assert.equal(opaque.code, 'http_502')
+  assert.equal(opaque.status, 502)
+})
+
+test('a network failure is its own named case and never a redirect', async () => {
+  let left = 0
+  const api = createApi({ fetch: async () => { throw new TypeError('Failed to fetch') }, onSignedOut: () => left++ })
+  const error = await api.channels.state().catch(e => e)
+  assert.equal(error.code, 'network')
+  assert.equal(error.status, 0)
+  assert.equal(error.network, true)
+  assert.equal(left, 0)
+})
+
+test('a 401 from any route sends the person to sign in once, and still rejects the call', async () => {
+  let left = 0
+  const api = createApi({ fetch: async () => json(401, { error: { code: 'unauthenticated', message: 'Sign in.' } }), onSignedOut: () => left++ })
+  for (const call of [() => api.machines.list(), () => api.documents.versions('d'), () => api.channels.state()]) {
+    const error = await call().catch(e => e)
+    assert.equal(error.signedOut, true)
+    assert.equal(error.code, 'unauthenticated')
+  }
+  assert.equal(left, 1)
+})
+
+class FakeXhr {
+  static last = null
+  constructor() {
+    this.headers = {}
+    this.upload = {}
+    FakeXhr.last = this
+  }
+  open(method, url) {
+    this.method = method
+    this.url = url
+  }
+  setRequestHeader(name, value) {
+    this.headers[name] = value
+  }
+  send(form) {
+    this.form = form
+    queueMicrotask(() => FakeXhr.script(this))
+  }
+  abort() {
+    this.onabort?.()
+  }
+}
+
+test('upload sends one multipart file with its idempotency key, reports progress and answers the file', async () => {
+  FakeXhr.script = xhr => {
+    xhr.upload.onprogress({ lengthComputable: true, loaded: 5, total: 10 })
+    xhr.upload.onprogress({ lengthComputable: true, loaded: 10, total: 10 })
+    xhr.status = 201
+    xhr.responseText = JSON.stringify({ id: 'file_1', name: 'brief.txt', kind: 'txt', size: 10, sha256: 'x', text: { status: 'ok', lineCount: 1, truncated: false } })
+    xhr.onload()
+  }
+  const api = createApi({ XMLHttpRequest: FakeXhr, fetch: async () => assert.fail('uploads use XHR') })
+  const progress = []
+  const ref = await api.files.upload(new Blob(['hello text']), { idempotencyKey: 'upload-key-1', name: 'brief.txt', onProgress: p => progress.push(p.loaded / p.total) })
+  assert.equal(ref.id, 'file_1')
+  assert.deepEqual(progress, [0.5, 1])
+  assert.equal(FakeXhr.last.method, 'POST')
+  assert.equal(FakeXhr.last.url, '/api/files')
+  assert.equal(FakeXhr.last.withCredentials, true)
+  assert.equal(FakeXhr.last.headers['idempotency-key'], 'upload-key-1')
+  assert.equal(FakeXhr.last.form.get('file').name, 'brief.txt')
+})
+
+test('every named file refusal arrives as its code, a dropped upload is a network error, and a 401 signs out', async () => {
+  const api = createApi({ XMLHttpRequest: FakeXhr, onSignedOut: () => { left++ } })
+  let left = 0
+  for (const [status, code] of [[413, 'file_too_large'], [400, 'file_empty'], [415, 'file_type_unsupported'], [400, 'too_many_files']]) {
+    assert.ok(FILE_REFUSALS.includes(code))
+    FakeXhr.script = xhr => {
+      xhr.status = status
+      xhr.responseText = JSON.stringify({ error: { code, message: 'no' } })
+      xhr.onload()
+    }
+    const error = await api.files.upload(new Blob(['x'])).catch(e => e)
+    assert.equal(error.code, code)
+    assert.equal(error.status, status)
+  }
+  FakeXhr.script = xhr => xhr.onerror()
+  assert.equal((await api.files.upload(new Blob(['x'])).catch(e => e)).code, 'network')
+  FakeXhr.script = xhr => {
+    xhr.status = 401
+    xhr.responseText = ''
+    xhr.onload()
+  }
+  assert.equal((await api.files.upload(new Blob(['x'])).catch(e => e)).status, 401)
+  assert.equal(left, 1)
+  const keys = new Set()
+  FakeXhr.script = xhr => {
+    keys.add(xhr.headers['idempotency-key'])
+    xhr.onerror()
+  }
+  await api.files.upload(new Blob(['x'])).catch(() => {})
+  await api.files.upload(new Blob(['x'])).catch(() => {})
+  assert.equal(keys.size, 2, 'each upload without a key gets a new one')
+})
+
+function eventServer(total, { pageSize = 3, failFirst = 0, shuffle = false } = {}) {
+  const asked = []
+  let failures = failFirst
+  const all = Array.from({ length: total.value }, (_, i) => ({ seq: i + 1, type: 'text', text: `t${i + 1}` }))
+  return {
+    asked,
+    add(n) {
+      for (let i = 0; i < n; i++) all.push({ seq: all.length + 1, type: 'text', text: `t${all.length + 1}` })
+    },
+    api: {
+      runs: {
+        events: async (runId, after) => {
+          asked.push(after)
+          if (failures > 0) {
+            failures--
+            throw Object.assign(new Error('down'), { code: 'network', status: 0 })
+          }
+          const page = all.filter(e => e.seq > after).slice(0, pageSize)
+          return { events: shuffle ? [...page].reverse() : page, lastSeq: all.length, more: all.some(e => e.seq > (page.at(-1)?.seq ?? after)) }
+        },
+      },
+    },
+  }
+}
+
+const seqs = list => list.map(e => e.seq)
+
+test('following a run fetches only when its event number moves, pages to the end, and keeps order without gaps or repeats', async () => {
+  const server = eventServer({ value: 7 }, { shuffle: true })
+  const seen = []
+  const follower = followRun({ api: server.api, runId: 'run_1', onEvents: list => seen.push(seqs(list)) })
+  follower.update({ id: 'run_1', events: 0 })
+  await follower.idle()
+  assert.deepEqual(server.asked, [])
+
+  follower.update({ id: 'run_1', events: 7 })
+  follower.update({ id: 'run_1', events: 7 })
+  await follower.idle()
+  assert.deepEqual(server.asked, [0, 3, 6])
+  assert.deepEqual(seqs(follower.events()), [1, 2, 3, 4, 5, 6, 7])
+
+  follower.update({ id: 'run_1', events: 7 })
+  await follower.idle()
+  assert.equal(server.asked.length, 3)
+
+  server.add(2)
+  follower.update({ id: 'run_1', events: 9 })
+  await follower.idle()
+  assert.deepEqual(server.asked.slice(3), [7])
+  assert.deepEqual(seqs(follower.events()), [1, 2, 3, 4, 5, 6, 7, 8, 9])
+  assert.deepEqual(seen.at(-1), [1, 2, 3, 4, 5, 6, 7, 8, 9])
+  assert.equal(follower.lastSeq, 9)
+})
+
+test('a follower retries a failed page from where it stopped', async () => {
+  const server = eventServer({ value: 4 }, { failFirst: 2, pageSize: 10 })
+  const waits = []
+  const errors = []
+  const follower = followRun({ api: server.api, runId: 'run_1', sleep: async ms => { waits.push(ms) }, onError: e => errors.push(e.code) })
+  follower.update({ events: 4 })
+  await follower.idle()
+  assert.deepEqual(server.asked, [0, 0, 0])
+  assert.deepEqual(waits, [500, 1000])
+  assert.deepEqual(errors, ['network', 'network'])
+  assert.deepEqual(seqs(follower.events()), [1, 2, 3, 4])
+})
+
+test('an event number that moves during a fetch is caught up in the same pass', async () => {
+  const server = eventServer({ value: 2 }, { pageSize: 10 })
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const slow = { runs: { events: async (id, after) => { if (after === 0) await gate; return server.api.runs.events(id, after) } } }
+  const follower = followRun({ api: slow, runId: 'run_1' })
+  follower.update({ events: 2 })
+  server.add(3)
+  follower.update({ events: 5 })
+  release()
+  await follower.idle()
+  assert.deepEqual(seqs(follower.events()), [1, 2, 3, 4, 5])
+})
