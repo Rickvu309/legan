@@ -16,7 +16,7 @@ export function Agents() {
   const limit = (PLANS[plan] || PLANS.Team).drafts
   const set = c => setIn('agent', c)
   return (
-    <Page title="Agents" sub="Agents prepare private drafts. A person approves every send.">
+    <Page title={"AI & agents"} sub="Agents prepare private drafts. A person approves every send.">
       <SettingsSection className="s-section" title="Installed agents">
         <SettingsCard flush>
           <SettingsRow href="#/settings/agents/legan" label="Legan" description="Emails, summaries and project updates from linked items.">
@@ -56,7 +56,7 @@ export function AgentSetup() {
   const live = teams.filter(t => !t.archived)
   const picked = live.filter(t => a.teams.includes(t.id)).map(t => t.name)
   return (
-    <Page crumbs={{ to: '/settings/agents', icon: 'bot', label: 'Agents', current: 'Legan' }}
+    <Page crumbs={{ to: '/settings/agents', icon: 'bot', label: 'AI & agents', current: 'Legan' }}
       icon={<LeganLogo size={24} />} title="Legan" sub="Prepares emails, summaries and project updates."
       actions={<Button disabled={!a.enabled} onClick={() => navigate('/workbench')}>Test with a brief</Button>}>
 

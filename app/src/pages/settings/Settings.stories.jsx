@@ -1,4 +1,4 @@
-import { expect, userEvent, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { demoState } from './computer.js'
 
@@ -9,6 +9,24 @@ export default {
   parameters: pageParameters,
 }
 
+// Personal settings open as a modal over the page you came from (here, Home). They render outside the
+// story canvas, so plays query the whole document.
+export const SettingsPersonal = {
+  ...page('/settings/preferences'),
+  name: 'Personal settings',
+  play: async ({ canvasElement }) => {
+    const dialog = within(await screen.findByRole('dialog', { name: 'Settings' }))
+    const nav = within(dialog.getByRole('navigation', { name: 'Personal settings' }))
+    await expect(nav.getByRole('link', { name: 'General' })).toHaveAttribute('aria-current', 'page')
+    await expect(nav.getByText('Code')).toBeVisible()
+    await userEvent.click(nav.getByRole('link', { name: 'Appearance' }))
+    await expect(await dialog.findByRole('heading', { level: 1, name: 'Appearance' })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull())
+    await expect(canvasElement.ownerDocument.location.hash).not.toContain('/settings')
+  },
+}
+export const SettingsAppearance = { ...page('/settings/appearance'), name: 'Appearance' }
 export const SettingsAccount = { ...page('/settings/account'), name: 'Account' }
 export const Settings = { ...page('/settings/workspace'), name: 'Workspace' }
 export const SettingsMembers = { ...page('/settings/members'), name: 'Members' }
@@ -26,8 +44,8 @@ export const SettingsThisComputer = { ...page('/settings/agents/computer'), name
 export const SettingsComputerCodexSandbox = {
   ...page('/settings/agents/computer', { setup: () => demoState('codex_sandbox') }),
   name: 'This computer, Codex can’t write files',
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
+  play: async () => {
+    const c = within(await screen.findByRole('dialog', { name: 'Settings' }))
     await c.findByRole('group', { name: 'Codex can’t write files on this computer' })
     await expect(c.getByText(/bubblewrap isn’t installed/)).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Use Claude Code instead' }))

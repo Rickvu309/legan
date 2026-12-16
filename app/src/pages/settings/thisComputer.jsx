@@ -1,5 +1,5 @@
-// Settings, AI & agents, This computer: the Legan worker on this computer, and Claude Code and Codex with their status,
-// whether Legan may use each and the model it runs.
+// Personal settings, Code, This computer (Linear's "Local agents"): the Legan worker on this computer, and Claude Code
+// and Codex with their status, whether Legan may use each and the model it runs.
 import { useState } from 'react'
 import { useStore } from '../../lib/store.js'
 import {
@@ -13,19 +13,16 @@ import {
 import { recheckLocal, useEngineKind, useLocalComputer } from './computerLive.js'
 import './computer.css'
 
-const CRUMBS = { to: '/settings/agents', icon: 'sAgents', label: 'AI & agents', current: 'This computer' }
 const wait = ms => new Promise(ok => setTimeout(ok, ms))
 
-function Header({ c, kind }) {
+// The device row, like Linear's "ubuntu-2404-110 · Connected to this workspace".
+function Device({ c, kind }) {
   const status = kind === 'preview' ? 'Sample computer for this preview' : 'Online'
   return (
-    <div className="s-brand pc-head">
-      <span className="s-icon-box"><Icon name="sComputer" size={18} /></span>
-      <div style={{ marginTop: 1.5 }}>
-        <h1>{c.name}</h1>
-        <p><span className={'s-live' + (kind === 'preview' ? ' off' : '')} />{status}<span className="s-meta-gap" />{c.os}<span className="s-meta-gap" />Legan worker {c.worker}</p>
-      </div>
-    </div>
+    <SettingsCard className="pc-device">
+      <SettingsRow icon={<Icon name="sComputer" size={16} />} label={c.name}
+        description={<><span className={'s-live' + (kind === 'preview' ? ' off' : '')} />{status}<MetaGap />{c.os}<MetaGap />Legan worker {c.worker}</>} />
+    </SettingsCard>
   )
 }
 
@@ -77,7 +74,7 @@ function AgentIssue({ c, id }) {
   const label = AGENTS[id].label
   return (
     <div className="pc-issue" role="group" aria-label={issue.title}>
-      <Callout tone={c.agent === id && isEnabled(c, id) ? 'error' : 'pending'} icon="alertCircle" title={issue.title}>{issue.text}</Callout>
+      <Callout size="sm" tone={c.agent === id && isEnabled(c, id) ? 'error' : 'pending'} icon="alertCircle" title={issue.title}>{issue.text}</Callout>
       <ol className="pc-fix">
         {issue.steps.map((s, i) => (
           <li key={s.title}>
@@ -112,8 +109,11 @@ const statusLine = (c, id) => {
   if (st.state === 'missing') return 'Not found on this computer'
   return `Version ${st.version}` + (st.state === 'outdated' ? `, needs ${a.min} or newer` : '')
 }
+const fieldPick = { variant: 'field', align: 'end' }
 
-function AgentSection({ c, id }) {
+// One card per agent. Its first row names the agent with its status and version, as Linear shows "● Connected"
+// under a device, and holds the switch.
+function AgentCard({ c, id }) {
   const a = AGENTS[id]
   const st = agentOf(c, id)
   const state = AGENT_STATE[st.state]
@@ -121,43 +121,39 @@ function AgentSection({ c, id }) {
   const model = modelOf(c, id)
   const options = a.models.includes(model) ? a.models : [model, ...a.models]
   return (
-    <SettingsSection className="s-section" title={a.label}
-      description={<><span className={'pc-agent-state ' + st.state}><Badge dot tone={state.tone} />{state.label}</span><MetaGap />{statusLine(c, id)}</>}>
-      <SettingsCard flush>
-        <SettingsRow label="Enabled" description={`Legan may run sessions with ${a.label}.`}>
-          <Toggle size="lg" checked={on} label={`${a.label} enabled`}
-            onChange={v => { setEnabled(id, v); toast(v ? `Legan can use ${a.label}` : `${a.label} is off`) }} />
-        </SettingsRow>
-        <SettingsRow disabled={!on} label="Model" description={model.description}>
-          <Select variant="field" value={model.value} ariaLabel={`${a.label} model`} width={260} align="end" style={{ width: 170 }}
-            options={options}
-            onChange={(v, o) => {
-              // Picking the worker's default clears the choice, so the run names no model and the worker's default applies.
-              setModel(id, a.models.some(m => m.value === v) ? v : undefined)
-              toast(`${a.label} sessions use ${o.label}`)
-            }} />
-        </SettingsRow>
-        {c.status === 'online' && st.state !== 'ready' && st.state !== 'unknown' && <AgentIssue c={c} id={id} />}
-      </SettingsCard>
-    </SettingsSection>
+    <SettingsCard flush aria-label={a.label} role="group">
+      <SettingsRow label={a.label}
+        description={<><span className={'pc-agent-state ' + st.state}><Badge dot tone={state.tone} />{state.label}</span><MetaGap />{statusLine(c, id)}</>}>
+        <Toggle size="lg" checked={on} label={`${a.label} enabled`}
+          onChange={v => { setEnabled(id, v); toast(v ? `Legan can use ${a.label}` : `${a.label} is off`) }} />
+      </SettingsRow>
+      <SettingsRow disabled={!on} label="Model" description={model.description}>
+        <Select {...fieldPick} value={model.value} ariaLabel={`${a.label} model`} width={260}
+          options={options}
+          onChange={(v, o) => {
+            // Picking the worker's default clears the choice, so the run names no model and the worker's default applies.
+            setModel(id, a.models.some(m => m.value === v) ? v : undefined)
+            toast(`${a.label} sessions use ${o.label}`)
+          }} />
+      </SettingsRow>
+      {c.status === 'online' && st.state !== 'ready' && st.state !== 'unknown' && <AgentIssue c={c} id={id} />}
+    </SettingsCard>
   )
 }
 
 function Agents({ c }) {
   const enabled = AGENT_IDS.filter(id => isEnabled(c, id))
   return (
-    <>
-      <SettingsSection className="s-section" title="Agents">
-        <SettingsCard flush>
-          <SettingsRow label="Default agent" description="Sessions you start with Legan use this agent.">
-            <Select variant="field" value={c.agent} ariaLabel="Default agent" width={200} style={{ width: 170 }}
-              options={AGENT_IDS.map(value => ({ value, label: AGENTS[value].label, disabled: !enabled.includes(value) }))}
-              onChange={v => { setDefaultAgent(v); toast(`Legan uses ${AGENTS[v].label}`) }} />
-          </SettingsRow>
-        </SettingsCard>
-      </SettingsSection>
-      {AGENT_IDS.map(id => <AgentSection key={id} c={c} id={id} />)}
-    </>
+    <SettingsSection className="s-section" title="Agents" description="Legan runs each session with one of these, on your own plan">
+      <SettingsCard flush>
+        <SettingsRow label="Default agent" description="Sessions you start with Legan use this agent">
+          <Select {...fieldPick} value={c.agent} ariaLabel="Default agent" width={200}
+            options={AGENT_IDS.map(value => ({ value, label: AGENTS[value].label, disabled: !enabled.includes(value) }))}
+            onChange={v => { setDefaultAgent(v); toast(`Legan uses ${AGENTS[v].label}`) }} />
+        </SettingsRow>
+      </SettingsCard>
+      {AGENT_IDS.map(id => <AgentCard key={id} c={c} id={id} />)}
+    </SettingsSection>
   )
 }
 
@@ -212,9 +208,8 @@ export function Computer() {
   const local = kind === 'local' && c.local
   const known = local || (kind === 'preview' && c.status === 'online')
   return (
-    <Page crumbs={CRUMBS} title={known ? undefined : 'This computer'}
-      sub={known ? undefined : 'Legan runs agent sessions with Claude Code or Codex on your own computer.'}>
-      {known && <Header c={c} kind={kind} />}
+    <Page title="This computer" sub="Run agent sessions from Legan with Claude Code or Codex on this computer">
+      {known && <Device c={c} kind={kind} />}
       {kind === 'preview' && (
         <Banner className="pc-preview" icon="details">
           Preview. No Legan worker answered on this computer, so agent sessions play a recorded sample.

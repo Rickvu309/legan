@@ -22,7 +22,7 @@ export function Overview() {
   const attention = gmail?.status === 'needs-signin'
 
   return (
-    <Page title="Settings" sub={`Manage ${ws.name}, your account and what agents can do.`}>
+    <Page title="Overview" sub={`Manage ${ws.name}, your account and what agents can do.`}>
       {attention && (
         <SettingsSection className="s-section" title="Needs attention">
           <SettingsCard flush>

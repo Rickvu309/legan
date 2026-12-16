@@ -65,7 +65,7 @@ export function Connections() {
   const channelsOff = cards.filter(c => !c.connected)
 
   return (
-    <Page title="Connections" sub="Services Legan can read from or send through. A person approves every send.">
+    <Page title="Integrations" sub="Services Legan can read from or send through. A person approves every send.">
       <label className="s-bigsearch">
         <Icon name="search16" />
         <Input bare value={q} onChange={e => setQ(e.target.value)} placeholder="Search connections" aria-label="Search connections" spellCheck={false} />
@@ -153,7 +153,7 @@ export function Gmail() {
     : <><span className="s-live off" />Not connected</>
 
   return (
-    <Page crumbs={{ to: '/settings/connections', icon: 'connection', label: 'Connections', current: 'Gmail' }}
+    <Page crumbs={{ to: '/settings/connections', icon: 'connection', label: 'Integrations', current: 'Gmail' }}
       icon={<Icon name="mail" />} title="Gmail" sub={status}>
 
       {connected && g.draftRestored && draft && (

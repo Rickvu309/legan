@@ -77,7 +77,7 @@ function WorkspaceMenu({ popover }) {
   const cur = useStore(s => s.session.workspace)
   const list = workspaces.map(w => w.id === cur ? workspace : w)
   const items = [
-    { id: 'pref', label: 'Preferences', shortcut: 'G then S', onSelect: () => navigate('/settings/preferences') },
+    { id: 'pref', label: 'Preferences…', shortcut: 'G then S', onSelect: () => navigate('/settings/preferences') },
     { separator: true },
     { id: 'ws', label: 'Workspace settings', shortcut: 'G then K', onSelect: () => navigate('/settings/workspace') },
     { id: 'members', label: 'Invite and manage members', onSelect: () => navigate('/settings/members') },

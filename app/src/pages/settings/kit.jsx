@@ -30,15 +30,12 @@ export const csvCell = v => `"${String(v ?? '').replace(/"/g, '""')}"`
 /* ---------- Layout ---------- */
 
 // A settings page on the design system SettingsPage. sub is the description under the title.
+// crumbs.to and crumbs.label make Linear's "‹ Integrations" back link at the panel's top left.
 export function Page({ title, sub, icon, crumbs, wide, actions, children }) {
   return (
     <SettingsPage className={'s-page' + (wide ? ' wide' : '')} wide={wide} title={title || undefined} description={sub ?? undefined}
       icon={icon} actions={actions} above={crumbs && (
-        <nav className="s-crumbs" aria-label="Breadcrumb">
-          <a href={'#' + crumbs.to}><span className="cico"><Icon name={crumbs.icon} /></span>{crumbs.label}</a>
-          <Icon name="chevronRight" />
-          <span className="cur">{crumbs.current}</span>
-        </nav>
+        <a className="s-backlink" href={'#' + crumbs.to}><Icon name="sBack" />{crumbs.label}</a>
       )}>
       {children}
     </SettingsPage>
@@ -65,7 +62,7 @@ export function MenuRow({ label, help, value, items, width = 200, compact, chevr
 }
 
 // A 256px settings text field on the design system PrefixInput. Saves on blur or Enter, Esc restores.
-export function TextField({ value, onCommit, validate, normalize, prefix, label, placeholder }) {
+export function TextField({ value, onCommit, validate, normalize, prefix, label, placeholder, width }) {
   const [v, setV] = useState(value)
   const [err, setErr] = useState('')
   useEffect(() => { setV(value); setErr('') }, [value])
@@ -85,7 +82,7 @@ export function TextField({ value, onCommit, validate, normalize, prefix, label,
     onCommit(next)
   }
   return (
-    <div className="s-fieldbox">
+    <div className="s-fieldbox" style={width ? { width } : undefined}>
       <PrefixInput value={v} prefix={prefix} aria-label={label} placeholder={placeholder} error={err || undefined} spellCheck={false}
         onChange={x => { setV(x); if (err) setErr('') }} onBlur={commit}
         onKeyDown={e => {

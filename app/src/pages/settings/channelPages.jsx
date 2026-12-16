@@ -12,7 +12,7 @@ import {
 import { triageTeam } from '../issues-list/triage.js'
 import './channels.css'
 
-const CRUMB = { to: '/settings/connections', icon: 'connection', label: 'Connections' }
+const CRUMB = { to: '/settings/connections', icon: 'connection', label: 'Integrations' }
 
 function Brand({ kind, status }) {
   return (
