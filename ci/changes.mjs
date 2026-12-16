@@ -35,7 +35,7 @@ const ROWS = [
   {
     name: 'app',
     match: p => /^app\/src\/(pages|shell|lib)\//.test(p) || p === 'app/src/App.jsx',
-    selects: { lanes: BROWSER_LANES, stories: 'pages' },
+    selects: { lanes: [...BROWSER_LANES, 'site'], stories: 'pages' },
   },
 ]
 

@@ -9,13 +9,13 @@ The landing page and the `legan-web` Cloudflare Worker that serves it.
 | `/` | The landing page from `dist/` |
 | `/api/*` | Passed to `BACKEND_ORIGIN` with its method, headers and streaming body, plus `x-legan-edge` from the `EDGE_SECRET` secret and the visitor's address as `x-legan-client-ip`. While `BACKEND_ORIGIN` is empty, a 503 with `{ "error": { "code": "backend_unavailable" } }` |
 | `/login` | The sign-in page: email, then the 6-digit code, or the link from the email (`/login#token=…`, posted to `/api/auth/verify` and removed from the address bar) |
-| `/app`, `/app/*` | Until the product bundle ships, a page that names the signed-in account and signs out, and sends a signed-out visitor to `/login` |
+| `/app`, `/app/*` | The product app from `dist/app/`. Every path without a file extension answers `index.html` with `no-store`, because the app routes by hash. Files under `/app/assets/` are hashed and cached for a year. A signed-out visitor goes to `/login` before anything draws. Every answer carries the headers in `worker/headers.js` |
 | `www.legan.app/*` | A 301 to the same path on `legan.app` |
 | Mail to `task@in.legan.app` and `task+…@in.legan.app` | The `email` handler, see Task email |
 
 ## Build
 
-`npm run build` writes `dist/` from `src/`. The design system stays the source of truth: the build copies the light tokens from `app/src/design-system/tokens/tokens.css`, `InterVariable.woff2` from `app/src/design-system/fonts/` and the logo paths from `app/src/design-system/foundations/brand.js`. The brand field colors, grain, ring and wave live in `src/styles.css`.
+`npm run build` writes `dist/` from `src/`, then builds the app from `../app` with `vite build --mode product` into `dist/app/`, so it needs `npm ci --prefix app` from the repository root first. Every build and every deploy ships an app built from the same checkout. The design system stays the source of truth: the build copies the light tokens from `app/src/design-system/tokens/tokens.css`, `InterVariable.woff2` from `app/src/design-system/fonts/` and the logo paths from `app/src/design-system/foundations/brand.js`. The brand field colors, grain, ring and wave live in `src/styles.css`.
 
 ## Check
 
@@ -24,7 +24,7 @@ npm ci
 npm run check
 ```
 
-`check` builds the page, runs the Worker routing tests and loads every route through the Worker in the pinned Chromium from `app/scripts/chrome.mjs`. It fails on console errors, horizontal scroll at 320 to 1920 wide, layout shift on load, a missing Inter font, serious axe issues, running animations under reduced motion and a primary action that does not lead to `/login`. It also drives sign-in at 390 and 1440 wide against a stand-in for the four `/api/auth` routes: each error message, the code step, the link in the address, `/app`, sign-out, and the page without a backend.
+`check` builds the page, runs the Worker routing tests and loads every route through the Worker in the pinned Chromium from `app/scripts/chrome.mjs`. It fails on console errors, horizontal scroll at 320 to 1920 wide, layout shift on load, a missing Inter font, serious axe issues, running animations under reduced motion and a primary action that does not lead to `/login`. It also drives sign-in at 390 and 1440 wide against a stand-in for the four `/api/auth` routes and the three `/api/sync` routes: each error message, the code step, the link in the address, the app at `/app`, a reload of `/app/#/projects`, the path deep link `/app/projects/launch-plan`, Log out from the workspace menu, a signed-out `/app` that goes to `/login` without drawing the app, and the "can't be reached" screen without a backend. Any Content-Security-Policy violation fails it.
 
 ## Try sign-in against a real backend
 
@@ -71,4 +71,4 @@ What happens to a message:
 
 ## Deploy
 
-From a clean checkout of a green `main`, run `npm ci && npm run deploy` here. It runs `check` first, then `wrangler deploy` for `legan.app` and `www.legan.app`. Set the edge secret once with `npx --yes wrangler@4.173.1 secret put EDGE_SECRET`. The Worker never logs it. [docs/LEGAN-DEPLOY.md](../docs/LEGAN-DEPLOY.md) says where its value and `BACKEND_ORIGIN` come from, and `node ci/smoke.mjs https://legan.app` checks the pass-through after a deploy.
+From a clean checkout of a green `main`, run `npm ci --prefix app && npm ci --prefix site && npm --prefix site run deploy` from the repository root. It runs `check` first, then `wrangler deploy` for `legan.app` and `www.legan.app`. Set the edge secret once with `npx --yes wrangler@4.173.1 secret put EDGE_SECRET`. The Worker never logs it. [docs/LEGAN-DEPLOY.md](../docs/LEGAN-DEPLOY.md) says where its value and `BACKEND_ORIGIN` come from, and `node ci/smoke.mjs https://legan.app` checks the pass-through after a deploy.
