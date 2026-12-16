@@ -16,9 +16,6 @@ import { transport } from './transport.js'
 const STEP_STATUS = { active: 'running', done: 'done', failed: 'error' }
 const TEXT_FILE = /\.(md|markdown|txt|csv|json|html?|xml|ya?ml|log)$/i
 const MARKDOWN = /\.(md|markdown)$/i
-// Replies are Markdown. Show them as plain sentences without the markup characters.
-const plain = text => text.replace(/^```[\w-]*[ \t]*\n?/gm, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`\n]+)`/g, '$1')
-  .replace(/^(?:#{1,6}|>)\s+/gm, '').trimEnd()
 
 export function TaskPage({ params }) {
   const task = useStore(s => s.tasks.find(t => t.id === params.id))
@@ -42,7 +39,7 @@ function TaskDetail({ task }) {
       <div className="tk-grid">
         <div className="tk-main">
           <Text as="h1" variant="title" tone="heading" className="tk-title">{task.title}</Text>
-          {task.request && <Text as="p" variant="reading" className="tk-request">{task.request}</Text>}
+          {task.request && <Request text={task.request} />}
           <FromChannels task={task} />
           {started ? <>
             <Outputs task={task} />
@@ -60,12 +57,33 @@ function TaskDetail({ task }) {
   )
 }
 
+// A long request folds to a few lines, so the outputs and the run stay in view.
+const LONG_REQUEST = 600
+
+function Request({ text }) {
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  const long = text.length > LONG_REQUEST || text.split('\n').length > 8
+  return <>
+    <Text as="p" id={id} variant="reading" className={'tk-request' + (long && !open ? ' is-folded' : '')}>{text}</Text>
+    {long && (
+      <Button size="sm" kind="ghost" className="tk-request-more" aria-controls={id} aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Show less' : 'Show more'}
+      </Button>
+    )}
+  </>
+}
+
 function Handoff({ task }) {
   const mine = task.owner === 'me'
+  const done = task.status === 'done'
+  const title = mine ? (done ? 'You finished this task' : 'You’re handling this task') : 'Legan hasn’t started yet'
   return (
     <section className="tk-handoff" aria-label="Hand to Legan">
-      <Text as="h2" weight="medium" tone="heading">{mine ? 'You’re handling this task' : 'Legan hasn’t started yet'}</Text>
-      <Text as="p" size="sm" tone="muted">Legan runs it with {AGENT_NAME[task.agent]}. You see each step it takes and the files it saves, and you can ask for changes.</Text>
+      <Text as="h2" weight="medium" tone="heading">{title}</Text>
+      <Text as="p" size="sm" tone="muted">
+        {mine ? 'Want help? ' : ''}Legan works on it with {AGENT_NAME[task.agent]}. You watch each step, read the files it saves here, then ask for changes.
+      </Text>
       <Button kind="primary" onClick={() => runner.start(task.id)}>{mine ? 'Hand to Legan' : 'Start now'}</Button>
     </section>
   )
@@ -161,7 +179,9 @@ function Outputs({ task }) {
         {caption && <Text variant="caption" tone="muted">{caption}</Text>}
       </header>
       {files === null ? <SkeletonRow /> : files.length === 0 ? (
-        <p className="tk-none">{isLive(run) ? 'Files Legan saves will show up here.' : 'No files in this task’s folder.'}</p>
+        <p className="tk-none">{isLive(run) ? 'Files Legan saves show up here while it works.'
+          : run.state === 'done' ? 'Legan didn’t save a file this time. To get one, ask below, for example “Save it as memo.md”.'
+            : 'No files in this task’s folder yet.'}</p>
       ) : <>
         <ul className="tk-files" aria-label="Files">
           {files.map(f => (
@@ -254,7 +274,7 @@ function RunEntry({ task, run, ask, reply, latest }) {
           </button>
         ) : <span className={'tk-run-label' + (live ? ' tk-shimmer' : '')}>{heading}</span>}
         <span className="spacer" />
-        <Text variant="caption" tone="muted">{AGENT_NAME[run.agent]}</Text>
+        <Text variant="caption" tone="muted" className="tk-run-agent">{AGENT_NAME[run.agent]}</Text>
         {live && <Button size="sm" onClick={stop} loading={stopping}>Stop</Button>}
       </div>
       {shown && steps > 0 && (
@@ -262,10 +282,10 @@ function RunEntry({ task, run, ask, reply, latest }) {
           {run.steps.map(s => <RunStep key={s.id} title={s.label} detail={s.detail} status={STEP_STATUS[s.state]} />)}
         </div>
       )}
-      {reply && <p className={'tk-reply' + (live ? ' is-live' : '')}>{plain(reply.text)}</p>}
+      {reply && <div className={'tk-reply' + (live ? ' is-live' : '')}><Markdown text={reply.text} breaks /></div>}
       {run.state === 'failed' && (run.reason === 'sandbox'
         ? <Callout tone="error" title={run.error}>
-          Codex’s Linux sandbox uses bubblewrap, and AppArmor on this computer stops it from starting. Install bubblewrap and allow it in AppArmor, as Codex’s Linux sandbox docs describe, then run again.
+          Codex’s Linux sandbox uses bubblewrap, and AppArmor on this computer stops it from starting. <a href="#/beta/setup/computer">Setup shows how to allow it</a>, then run again.
         </Callout>
         : <Callout tone="error" title="This run failed">{run.error}</Callout>)}
       {latest && !live && (
@@ -305,6 +325,21 @@ function FollowUp({ task }) {
   )
 }
 
+// The person sets the status, for example Done on a task they handled themselves. Legan sets it while it runs.
+function StatusRow({ task }) {
+  const row = useRef(null)
+  const [open, setOpen] = useState(false)
+  const pick = status => update(s => ({ tasks: s.tasks.map(t => t.id === task.id ? { ...t, status } : t) }))
+  const items = Object.entries(STATUS_LABEL).map(([id, label]) => ({
+    id, label, iconNode: <StatusIcon status={STATUS_ICON[id]} />, radio: true, checked: id === task.status, onSelect: () => pick(id),
+  }))
+  return <>
+    <PropertyRow ref={row} icon={<StatusIcon status={STATUS_ICON[task.status]} />} label="Status" aria-haspopup="menu" aria-expanded={open}
+      disabled={isLive(latestRun(task))} onClick={() => setOpen(!open)}>{STATUS_LABEL[task.status]}</PropertyRow>
+    {open && <Menu anchor={row.current} onClose={() => setOpen(false)} items={items} label="Status" width={200} />}
+  </>
+}
+
 // The agent for the next run. It can change between runs, not during one.
 function AgentRow({ task }) {
   const info = useEngine()
@@ -318,7 +353,7 @@ function AgentRow({ task }) {
   return <>
     <PropertyRow ref={row} icon="agent" label="Runs with" aria-haspopup="menu" aria-expanded={open}
       disabled={isLive(latestRun(task))} onClick={() => setOpen(!open)}>{AGENT_NAME[task.agent]}</PropertyRow>
-    {open && <Menu anchor={row.current} onClose={() => setOpen(false)} items={items} label="Runs with" width={220} />}
+    {open && <Menu anchor={row.current} onClose={() => setOpen(false)} items={items} label="Runs with" width={280} />}
   </>
 }
 
@@ -329,7 +364,7 @@ function Properties({ task }) {
   return (
     <PropertyList>
       <PropertySection title="Properties">
-        <PropertyRow icon={<StatusIcon status={STATUS_ICON[task.status]} />} label="Status">{STATUS_LABEL[task.status]}</PropertyRow>
+        <StatusRow task={task} />
         <PropertyRow icon={<OwnerMark owner={task.owner} />} label="Owner">{ownerLabel(task.owner)}</PropertyRow>
         {project
           ? <PropertyRow icon="project" label="Project" onClick={() => navigate('/beta/project/' + project.id)}>{project.name}</PropertyRow>
