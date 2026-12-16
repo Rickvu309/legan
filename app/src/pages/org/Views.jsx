@@ -191,7 +191,7 @@ export function ViewPage({ params, query }) {
   if (!view) {
     return (
       <Panel title={<Crumbs items={[{ label: 'Views', to: '/views' }, { label: 'Not found' }]} />}>
-        <EmptyState icon="orgLayers" title="View not found" text="It may have been deleted.">
+        <EmptyState title="View not found" text="It may have been deleted.">
           <Button kind="primary" onClick={() => navigate('/views')}>Back to Views</Button>
         </EmptyState>
       </Panel>

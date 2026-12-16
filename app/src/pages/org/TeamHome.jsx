@@ -123,7 +123,7 @@ function TeamAutomations({ team, canCreate }) {
           </a></li>
         ))}
       </ul> : (
-        <EmptyState icon="orgAuto" title={'No automations for ' + team.name}
+        <EmptyState title={'No automations for ' + team.name}
           text="An automation runs on a schedule or when an issue changes. Each run ends as a draft that a person approves.">
           {canCreate && <Button kind="primary" onClick={() => navigate('/automation/new?team=' + team.id)}>New automation</Button>}
         </EmptyState>
@@ -138,7 +138,7 @@ export function TeamHome({ params, path, query }) {
   const me = useMe()
   if (!team) return (
     <Panel title={<Crumbs items={[{ label: 'Teams', to: '/teams' }, { label: 'Not found' }]} />}>
-      <EmptyState icon="teams" title="Team not found" text="It may have been deleted.">
+      <EmptyState title="Team not found" text="It may have been deleted.">
         <Button kind="primary" href="#/teams">Back to Teams</Button>
       </EmptyState>
     </Panel>

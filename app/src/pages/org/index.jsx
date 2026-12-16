@@ -70,7 +70,7 @@ function AutomationRoute(props) {
   if (settings?.enabled === false || (!create && path === '/automation/new')) {
     return (
       <Panel title="Automations">
-        <EmptyState icon="orgAuto" title={settings?.enabled === false ? 'Automations are off for this workspace' : 'Only admins can create automations'}>
+        <EmptyState title={settings?.enabled === false ? 'Automations are off for this workspace' : 'Only admins can create automations'}>
           {admin && <Button onClick={() => navigate('/settings/automations')}>Manage automations</Button>}
         </EmptyState>
       </Panel>

@@ -178,7 +178,7 @@ export function Person({ params }) {
   if (!p) {
     return (
       <Panel title={<Crumbs items={[{ label: 'Members', to: '/members' }, { label: 'Not found' }]} />}>
-        <EmptyState icon="members" title="Person not found" text="They may have left the workspace.">
+        <EmptyState title="Person not found" text="They may have left the workspace.">
           <Button kind="primary" onClick={() => navigate('/members')}>Back to Members</Button>
         </EmptyState>
       </Panel>
@@ -415,7 +415,7 @@ export function Invitation({ params }) {
   if (!inv) {
     return (
       <Panel title={crumbs}>
-        <EmptyState icon="members" title="Invitation not found" text="It was revoked or accepted.">
+        <EmptyState title="Invitation not found" text="It was revoked or accepted.">
           <Button kind="primary" onClick={() => navigate('/members')}>View members</Button>
         </EmptyState>
       </Panel>

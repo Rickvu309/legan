@@ -40,7 +40,7 @@ export default {
     )
     return (
       <Frame style={{ height: 'min(100vh, 640px)', maxWidth: narrow ? 860 : undefined }} navigation={{ current: area, items: destinations, onNavigate: setArea }} sidebar={sidebar}>
-        <Panel title={title}><EmptyState icon={area === 'home' ? 'home' : 'checkCircle'} title={'No items in ' + title} /></Panel>
+        <Panel title={title}><EmptyState title={'No items in ' + title} /></Panel>
       </Frame>
     )
   },
