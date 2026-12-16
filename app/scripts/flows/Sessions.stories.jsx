@@ -17,7 +17,8 @@ export const HomeAfterLogin = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Inbox' }))
     navigate('/workspace')
     await userEvent.click(await c.findByRole('button', { name: /Workspace menu for Minh Corp/ }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Log out' }))
+    // Like Linear, Log out shows its shortcut, which is part of the item's name.
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^Log out/ }))
     await signIn(c)
     await expect(await c.findByRole('button', { name: 'Inbox options' })).toBeVisible()
   },
