@@ -1,1 +1,4 @@
 .app { display: flex; min-width: 0; height: 100%; background: var(--shell); }
+/* Linear below 900px: the panel fills the window beside the rail, with no inset, corners or edge */
+.app.is-narrow > .panel { margin: 0; border-radius: 0; box-shadow: none; }
+.app.is-narrow > .panel > .panel-head:has(.side-toggle.compact) { padding-left: var(--space-2); }

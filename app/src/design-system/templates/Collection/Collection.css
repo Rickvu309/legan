@@ -1,4 +1,9 @@
 .collection .panel-head { container: collection-head / inline-size; }
+/* Linear drops the "New issue" label in windows 1024px and narrower (it keeps it at 1030), and in any cramped header */
+@media (max-width: 1024px) {
+  .collection .collection-create { flex: none; width: var(--control-md); padding: 0; }
+  .collection-create > span:not(.ico) { display: none; }
+}
 @container collection-head (max-width: 320px) {
   .collection .collection-create { flex: none; width: var(--control-md); padding: 0; }
   .collection-create > span:not(.ico) { display: none; }
