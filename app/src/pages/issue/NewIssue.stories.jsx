@@ -26,3 +26,14 @@ export const NewIssueComposer = {
     await expect(title).toHaveValue('Book the launch venue')
   },
 }
+
+// Expand fills the window like Linear's, and the button turns into Collapse.
+export const NewIssueExpanded = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, expanded',
+  play: async ({ canvasElement }) => {
+    const dialog = await compose(canvasElement)
+    await userEvent.click(dialog.getByRole('button', { name: 'Expand' }))
+    await expect(dialog.getByRole('button', { name: 'Collapse' })).toBeVisible()
+  },
+}

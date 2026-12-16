@@ -141,9 +141,9 @@ function NewIssue({ opts, close }) {
 
   const chat = mode !== 'issue'
   return (
-    <Dialog width={wide ? 960 : 750} top={117} className={'ni' + (wide ? ' wide' : '')} label="New issue" onClose={close}
+    <Dialog width={wide ? 820 : 750} top={wide ? 54 : 117} className={'ni' + (wide ? ' wide' : '')} label="New issue" onClose={close}
       initialFocus={mode === 'issue' ? title : prompt}>
-      <div onKeyDown={onKey}>
+      <div className="ni-frame" onKeyDown={onKey}>
         <div className="ni-head">
           <Tabs className="ni-tabs" variant="compact" label="Create" panelId="new-issue-body"
             tabs={enabled ? TABS : TABS.slice(0, 1)} value={mode} onChange={next => { setMode(next); shut() }} />
@@ -156,7 +156,7 @@ function NewIssue({ opts, close }) {
           <button className="ni-ico" aria-label="More options" onClick={e => open('head', e)}><Icon name="isNwMore" /></button>
           <span className="spacer" />
           {!chat && <IconButton size="sm" icon="isNwTemplate" label="Templates" onClick={e => open('tpl', e)} />}
-          <IconButton size="sm" icon="isNwExpand" label={wide ? 'Collapse' : 'Expand'} onClick={() => setWide(v => !v)} />
+          <IconButton size="sm" icon={wide ? 'isNwCollapse' : 'isNwExpand'} label={wide ? 'Collapse' : 'Expand'} onClick={() => setWide(v => !v)} />
           <IconButton size="sm" icon="isNwClose" label="Close" keys="Esc" onClick={close} />
         </div>
 

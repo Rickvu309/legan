@@ -15,7 +15,12 @@
 .ni-tabs + .ni-ico { margin-left: 6px; }
 .ni-head .icon-btn { margin-left: 6px; }
 .ni-body { background: var(--raised); border-radius: 15px; box-shadow: inset 0 0 0 1px var(--separator); min-height: 174.5px; display: flex; flex-direction: column; padding: 0 0 13px; }
-.dialog.ni.wide .ni-body { min-height: 380px; }
+/* Expanded, Linear's composer is 820 wide and fills the window but for 54px above and below. */
+.dialog.ni.wide { height: calc(100dvh - 108px); max-height: none; }
+.dialog.ni.wide .ni-frame { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.dialog.ni.wide .ni-body { flex: 1; min-height: 0; }
+.dialog.ni.wide .ni-fields { overflow: auto; }
+.dialog.ni.wide .ni-desc { flex: 1 0 auto; }
 .ni-fields { flex: 1; padding: 16px 19px 0; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .ni-parent { font-size: 12px; color: var(--caption); }
 .ni-title { width: 100%; font-size: 18px; line-height: 24px; font-weight: 600; color: var(--heading); height: 24px; }
