@@ -10,11 +10,12 @@ const seqs = events => events.map(e => e.seq)
 const range = n => Array.from({ length: n }, (_, i) => i + 1)
 const started = (backend, runId) => backend.until(() => backend.events(runId).some(e => e.type === 'started'), 10000, 'started')
 
-test('a claimed run downloads its inputs, sends ordered events, and uploads its files before done', async t => {
+test('a claimed run writes each input at the path the server gives, sends ordered events, and uploads its files before done', async t => {
   const { backend, home, start, dir } = await setup(t)
   const { lines } = start()
   const brief = backend.addFile('brief.md', 'thuê văn phòng\n')
-  const run = backend.queueRun({ prompt: '[summarize] the brief', folder: 'issue-7', inputs: [{ fileId: brief, path: 'brief.md' }] })
+  const report = backend.addFile('report.md', '# Báo cáo\n')
+  const run = backend.queueRun({ prompt: '[summarize] the brief', folder: 'issue-7', inputs: [{ fileId: brief, path: 'inputs/brief.md' }, { fileId: report, path: 'report.md' }] })
   await backend.settled(run.id)
   const events = backend.events(run.id)
   assert.deepEqual(types(events), ['started', 'text', 'done'])
@@ -23,6 +24,7 @@ test('a claimed run downloads its inputs, sends ordered events, and uploads its 
   assert.deepEqual(machine.agents.map(a => [a.id, a.version]), [['claude', '2.1.347'], ['codex', '0.177.3']])
   const folder = join(home.tasks, 'issue-7')
   assert.equal(readFileSync(join(folder, 'inputs/brief.md'), 'utf8'), 'thuê văn phòng\n')
+  assert.equal(readFileSync(join(folder, 'report.md'), 'utf8'), '# Báo cáo\n')
   assert.deepEqual(run.uploads.map(u => u.path), ['summary.md'])
   assert.equal(backend.files.get(run.uploads[0].fileId).bytes.toString(), 'Summary: THUÊ VĂN PHÒNG\n')
   assert.deepEqual(events.at(-1).files, [run.uploads[0].fileId])
@@ -32,7 +34,7 @@ test('a claimed run downloads its inputs, sends ordered events, and uploads its 
   const [call] = calls(dir)
   assert.equal(call.cwd, folder)
   assert.equal(call.args[call.args.indexOf('--model') + 1], 'sonnet')
-  assert.match(readFileSync(join(folder, '.prompt'), 'utf8'), /LEGAN_QUESTION:[\s\S]*\[summarize\] the brief$/)
+  assert.equal(readFileSync(join(folder, '.prompt'), 'utf8'), '[summarize] the brief')
   const first = backend.queueRun({ prompt: 'write a note', folder: 'issue-7' })
   await backend.settled(first.id)
   const again = backend.queueRun({ prompt: 'write a note', folder: 'issue-7' })
@@ -67,7 +69,9 @@ test('an agent that fails sends failed with its error, and a bad run is refused 
   const escape = backend.queueRun({ prompt: 'x', folder: '../escape' })
   const model = backend.queueRun({ prompt: 'x', folder: 'f2', model: '--dangerously-skip-permissions' })
   const input = backend.queueRun({ prompt: 'x', folder: 'f3', inputs: [{ fileId: backend.addFile('a', 'a'), path: '../../a' }] })
-  for (const run of [escape, model, input]) {
+  const sneaky = backend.queueRun({ prompt: 'x', folder: 'f4', inputs: [{ fileId: backend.addFile('b', 'b'), path: 'inputs/../../b' }] })
+  const absolute = backend.queueRun({ prompt: 'x', folder: 'f5', inputs: [{ fileId: backend.addFile('c', 'c'), path: '/tmp/c' }] })
+  for (const run of [escape, model, input, sneaky, absolute]) {
     await backend.settled(run.id)
     assert.deepEqual(types(backend.events(run.id)), ['failed'], run.spec.folder)
   }
