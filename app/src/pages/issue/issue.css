@@ -143,6 +143,16 @@
 .cm-body { color: var(--body); white-space: pre-wrap; word-break: break-word; }
 .rp .cm-body, .rp .cm-files, .rp .rp-draft, .rp .ses-body { margin-left: 26px; }
 .cm-head-end { margin-left: auto; }
+/* Comment tools show on hover or focus, and stay while their menu is open. */
+.cm-tools { display: flex; align-items: center; gap: var(--space-0-5); margin-block: calc(-1 * var(--space-1)); opacity: 0; transition: opacity .12s; }
+.iss-cm .actfeed-card:hover .cm-tools, .cm-tools:focus-within, .cm-tools:has([aria-expanded=true]) { opacity: 1; }
+@media (hover: none) { .cm-tools { opacity: 1; } }
+.cm-edit { display: block; width: 100%; resize: none; overflow: hidden; }
+.iss-desc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: var(--space-4) 0 0 calc(-1 * var(--space-1-5)); }
+.iss-reaction { gap: var(--space-1); font-variant-numeric: tabular-nums; }
+.popover.iss-emoji { display: flex; gap: var(--space-0-5); padding: var(--space-1); }
+.iss-emoji button { width: var(--control-md); height: var(--control-md); border-radius: var(--r-item); font-size: var(--text-lg); }
+.iss-emoji button:hover, .iss-emoji button:focus-visible { background: var(--hover-raised); }
 .cm-head .ses-state { font-size: var(--text-sm); }
 .cm-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .composer .cm-files { margin-top: 0; }

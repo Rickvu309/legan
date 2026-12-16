@@ -16,6 +16,40 @@ export const MyIssues = { ...page('/issues'), name: 'My issues' }
 export const MarketingIssues = { ...page('/team/mkt/issues'), name: 'Team issues' }
 export const MarketingBoard = { ...page('/team/mkt/issues?view=board'), name: 'Board' }
 export const Issue = { ...page('/issue/MKT-1'), name: 'Issue detail' }
+
+// Linear's comment tools: react to the issue or a comment, and a comment's options.
+export const IssueReactions = {
+  ...page('/issue/MKT-1'),
+  name: 'Issue reactions and comment options',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const [issueReact] = await c.findAllByRole('button', { name: 'Add reaction' })
+    await userEvent.click(issueReact)
+    await userEvent.click(await screen.findByRole('button', { name: 'React with 🎉' }))
+    const chip = await c.findByRole('button', { name: /^🎉 1/ })
+    await expect(chip).toHaveAttribute('aria-pressed', 'true')
+    const comment = within(c.getByRole('article', { name: 'Comment by Lan Nguyen' }))
+    await userEvent.click(comment.getByRole('button', { name: 'Comment options' }))
+    await expect(await screen.findByRole('menuitem', { name: 'New issue from comment…' })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+// Opened from a list, the issue shows its place and J steps to the next one.
+export const IssueFromList = {
+  ...page('/team/mkt/issues'),
+  name: 'Issue opened from a list',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Review the launch FAQ' }))
+    const pager = within(await c.findByRole('group', { name: 'Issues in this list' }))
+    await expect(pager.getByText(/^1/)).toBeVisible()
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(pager.getByText(/^2/)).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/team/mkt/issues'))
+  },
+}
 export const EmptyWorkspace = {
   ...page('/issues', { fresh: true }),
   name: 'Empty list',

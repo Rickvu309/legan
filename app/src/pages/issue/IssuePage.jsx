@@ -5,6 +5,7 @@ import {
   copyWithToast, Chip, Textarea,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, LeganLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
+  Popover, usePopover,
 } from '../../design-system'
 import { detachIssue } from './lifecycle.js'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.js'
@@ -23,7 +24,7 @@ import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
 import { FilePreview } from './FilePreview.jsx'
 import { IssueSource, TriageActions } from './TriageActions.jsx'
-import { clock, personName, setStatus, nextIssueId, isSubscribed } from './lib.js'
+import { clock, personName, setStatus, nextIssueId, isSubscribed, logActivity } from './lib.js'
 
 export function IssuePage({ params, actions: headerActions }) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
@@ -111,6 +112,15 @@ function IssueView({ issue, headerActions }) {
   const link = pageLink('/issue/' + id)
   const branch = `${(people.find(p => p.id === meId)?.first || 'me').toLowerCase()}/${id.toLowerCase()}-${issue.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}`
   const copyBranch = () => copyWithToast(branch, 'Branch name copied')
+
+  const attachRef = useRef(null)
+  // Attached files join the issue's links, under the description, and the activity says so.
+  const attachFiles = list => {
+    const names = [...(list || [])].map(f => f.name).filter(n => !(issue.links || []).includes(n))
+    if (!names.length) return
+    patch('issues', id, { links: [...(issue.links || []), ...names] })
+    names.forEach(n => logActivity(id, `attached ${n}`))
+  }
 
   const issueMenu = useRef(null)
   const headBtn = menu?.kind === 'issue' && menu.el
@@ -270,6 +280,12 @@ function IssueView({ issue, headerActions }) {
               {issue.links.map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name="docLink" />{l}</Chip>)}
             </div>
           )}
+          {/* Linear: reactions to the issue and Attach, right under the description */}
+          <div className="iss-desc-tools">
+            <Reactions reactions={issue.reactions} onToggle={e => patch('issues', id, { reactions: toggleReaction(issue.reactions, e, meId) })} />
+            <IconButton icon="attach" label="Attach files" onClick={() => attachRef.current?.click()} />
+            <input ref={attachRef} type="file" multiple hidden onChange={e => { attachFiles(e.target.files); e.target.value = '' }} />
+          </div>
 
           {children.length > 0 ? (
             <>
@@ -452,6 +468,40 @@ function SessionEntry({ a }) {
   return session ? <SessionCard session={session} time={time(a.time)} /> : null
 }
 
+// Linear's reactions: the smiley button offers six emoji; each emoji in use is a chip with its count, mine pressed.
+const EMOJI = ['👍', '👎', '❤️', '🎉', '😄', '👀']
+const toggleReaction = (reactions = {}, emoji, who) => {
+  const list = reactions[emoji] || []
+  return { ...reactions, [emoji]: list.includes(who) ? list.filter(x => x !== who) : [...list, who] }
+}
+
+function ReactionButton({ onPick, size }) {
+  const pop = usePopover()
+  return (
+    <>
+      <IconButton ref={pop.ref} icon="addReaction" label="Add reaction" size={size} pressed={pop.open} onClick={pop.toggle} />
+      {pop.open && (
+        <Popover anchor={pop.anchor} onClose={pop.close} label="Add reaction" className="iss-emoji">
+          {EMOJI.map(e => <button key={e} type="button" aria-label={'React with ' + e} onClick={() => { onPick(e); pop.close() }}>{e}</button>)}
+        </Popover>
+      )}
+    </>
+  )
+}
+
+function ReactionChips({ reactions, onToggle }) {
+  const me = useStore(s => s.session.me)
+  return Object.entries(reactions || {}).filter(([, who]) => who.length).map(([e, who]) => (
+    <Chip key={e} as="button" className="iss-reaction" aria-pressed={who.includes(me)} aria-label={`${e} ${who.length}, ${who.includes(me) ? 'remove your reaction' : 'react'}`} onClick={() => onToggle(e)}>
+      <span aria-hidden="true">{e}</span>{who.length}
+    </Chip>
+  ))
+}
+
+function Reactions({ reactions, onToggle }) {
+  return <><ReactionChips reactions={reactions} onToggle={onToggle} /><ReactionButton onPick={onToggle} /></>
+}
+
 function Files({ names, onRemove }) {
   return (
     <div className="cm-files">
@@ -478,8 +528,29 @@ function Event({ a }) {
 function Comment({ c, issueId, onReply, session: thread }) {
   const time = useTime()
   const meId = useStore(s => s.session.me)
+  const team = useStore(s => s.issues.find(i => i.id === issueId)?.team)
   const session = useStore(s => thread && sessionById(s, thread.id))
   const replies = c.replies || []
+  const [editing, setEditing] = useState(null)
+  const options = usePopover()
+  const change = fn => saveFeed(issueId, f => f.map(a => a.id === c.id ? fn(a) : a))
+  const react = e => change(a => ({ ...a, reactions: toggleReaction(a.reactions, e, meId) }))
+  const saveEdit = () => { const t = editing.trim(); if (t && t !== c.text) change(a => ({ ...a, text: t, edited: true })); setEditing(null) }
+  const mine = c.who === meId
+  // Linear's hover tools on a comment: Add reaction, and options to edit, make an issue from it, or delete it.
+  const tools = (
+    <span className="cm-tools">
+      <ReactionButton size="sm" onPick={react} />
+      <IconButton ref={options.ref} icon="more" size="sm" label="Comment options" pressed={options.open} onClick={options.toggle} />
+      {options.open && <Menu anchor={options.anchor} onClose={options.close} align="end" width={244} items={[
+        mine && { id: 'edit', label: 'Edit…', icon: 'pencil', onSelect: () => setEditing(c.text) },
+        { id: 'issue', label: 'New issue from comment…', icon: 'plus', onSelect: () => actions.newIssue?.({ team, description: c.text }) },
+        { id: 'copy', label: 'Copy text', icon: 'copy', onSelect: () => copyWithToast(c.text, 'Comment copied') },
+        mine && { separator: true },
+        mine && { id: 'del', label: 'Delete comment', icon: 'trash', onSelect: () => saveFeed(issueId, f => f.filter(a => a.id !== c.id)) },
+      ].filter(Boolean)} />}
+    </span>
+  )
   const [text, setText] = useState('')
   const [attach, setAttach] = useState([])
   const fileRef = useRef(null)
@@ -498,8 +569,13 @@ function Comment({ c, issueId, onReply, session: thread }) {
     </>
   )
   return (
-    <ActivityItem actor={c.who} actorName={personName(c.who)} time={time(c.time)} className="iss-cm" footer={session ? <SessionReply session={session} placeholder="Leave a reply…" /> : reply}>
-      {c.who === 'legan' ? <div className="cm-body legan"><Markdown text={c.text} breaks /></div> : <div className="cm-body">{c.text}</div>}
+    <ActivityItem actor={c.who} actorName={personName(c.who)} time={time(c.time)} className="iss-cm" actions={tools}
+      reactions={Object.values(c.reactions || {}).some(w => w.length) && <ReactionChips reactions={c.reactions} onToggle={react} />}
+      footer={session ? <SessionReply session={session} placeholder="Leave a reply…" /> : reply}>
+      {editing != null
+        ? <Textarea bare autoSize autoFocus className="cm-body cm-edit" rows={1} aria-label="Edit comment" value={editing} onChange={e => setEditing(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveEdit() } if (e.key === 'Escape') { e.stopPropagation(); setEditing(null) } }} onBlur={saveEdit} />
+        : c.who === 'legan' ? <div className="cm-body legan"><Markdown text={c.text} breaks /></div> : <div className="cm-body">{c.text}</div>}
       {c.attach?.length > 0 && <Files names={c.attach} />}
       {(replies.length > 0 || session) && (
         <div className="cm-replies">
