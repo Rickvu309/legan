@@ -133,6 +133,7 @@
   --status: #95A2B3;
   --status-todo: #A6A6A6;
   --status-backlog: #A2A6AC;
+  --status-triage: #F2994A;
   --skipped: #FF7235;
   --chart-mid: #7FB8A4;
   --chart-low: #B7D3C8;
@@ -207,6 +208,7 @@
   --status: #8A96A8;
   --status-todo: #9DA4AE;
   --status-backlog: #98A1AA;
+  --status-triage: #F2A15A;
   --skipped: #FF925D;
   --chart-mid: #2B8165;
   --chart-low: #255641;
