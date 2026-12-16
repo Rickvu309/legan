@@ -25,6 +25,11 @@ export const Page = {
     m = await main(canvasElement)
     await expect(await m.findByRole('button', { name: /thu-tu-van\.md/, pressed: true })).toBeVisible()
     await expect(await m.findByText(/Kính gửi Ban Giám đốc/)).toBeVisible()
+    // Markdown files read as a document: headings and lists, no ## or ** left over.
+    const preview = within(m.getByRole('region', { name: 'Preview of thu-tu-van.md' }))
+    await expect(preview.getByRole('heading', { name: 'Rủi ro nếu nộp chậm' })).toBeVisible()
+    await expect(preview.getAllByRole('listitem').length).toBeGreaterThan(3)
+    await expect(preview.queryByText(/##|\*\*/)).toBeNull()
 
     // A failed run shows its error. Run again starts a new run, Stop ends it, and it can run again.
     await userEvent.click(m.getByRole('link', { name: 'Tasks' }))

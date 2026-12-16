@@ -67,6 +67,24 @@
 .tk-file-meta { flex: none; font: var(--type-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
 .tk-preview { margin-top: var(--space-2); max-height: 360px; overflow: auto; padding: var(--space-4) var(--space-5); border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hairline), var(--shadow-card); }
 .tk-preview-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-sans); font-size: var(--text-sm); line-height: 1.6; color: var(--body); }
+.tk-md { font-size: var(--text-sm); line-height: 1.6; color: var(--body); overflow-wrap: anywhere; }
+.tk-md > :first-child { margin-top: 0; }
+.tk-md > :last-child { margin-bottom: 0; }
+.tk-md :is(h3, h4, h5) { margin: var(--space-5) 0 var(--space-2); font-weight: var(--weight-semibold); line-height: 1.35; color: var(--heading); }
+.tk-md h3 { font-size: var(--text-lg); }
+.tk-md h4 { font-size: var(--text-md); }
+.tk-md h5 { font-size: var(--text-sm); }
+.tk-md :is(p, ul, ol, blockquote, .tk-md-table, .cblock) { margin: 0 0 var(--space-3); }
+.tk-md :is(ul, ol) { padding-left: var(--space-5); }
+.tk-md li + li { margin-top: var(--space-1); }
+.tk-md strong { font-weight: var(--weight-semibold); color: var(--heading); }
+.tk-md a { color: var(--accent-text); }
+.tk-md blockquote { padding-left: var(--space-3); border-left: 2px solid var(--hairline); color: var(--muted); }
+.tk-md hr { margin: var(--space-4) 0; border: 0; border-top: 1px solid var(--hairline); }
+.tk-md-table { overflow-x: auto; }
+.tk-md table { border-collapse: collapse; min-width: 100%; }
+.tk-md :is(th, td) { padding: var(--space-1-5) var(--space-3); border: 1px solid var(--hairline); text-align: left; vertical-align: top; }
+.tk-md th { font-weight: var(--weight-medium); color: var(--heading); background: var(--row-highlight); }
 
 /* ---------- conversation ---------- */
 .tk-thread { display: flex; flex-direction: column; gap: var(--space-6); margin-top: var(--space-8); padding-top: var(--space-6); border-top: 1px solid var(--rule); }

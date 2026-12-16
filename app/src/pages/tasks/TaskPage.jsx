@@ -10,10 +10,12 @@ import { runner } from './live.js'
 import {
   OwnerMark, STATUS_ICON, agentOptions, cost, engineLabel, fileSize, ownerLabel, seconds, tokens, useEngine, useProject, useWhen,
 } from './parts.jsx'
+import { Markdown } from './Markdown.jsx'
 import { transport } from './transport.js'
 
 const STEP_STATUS = { active: 'running', done: 'done', failed: 'error' }
 const TEXT_FILE = /\.(md|markdown|txt|csv|json|html?|xml|ya?ml|log)$/i
+const MARKDOWN = /\.(md|markdown)$/i
 // Replies are Markdown. Show them as plain sentences without the markup characters.
 const plain = text => text.replace(/^```[\w-]*[ \t]*\n?/gm, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`\n]+)`/g, '$1')
   .replace(/^(?:#{1,6}|>)\s+/gm, '').trimEnd()
@@ -129,7 +131,7 @@ function FilePreview({ folder, file }) {
       {!readable ? <p className="tk-none">Preview shows text and Markdown files. Open {file.name} from the task folder.</p>
         : !ready ? <SkeletonRow />
           : view.error ? <p className="tk-none">{view.error}</p>
-            : <pre className="tk-preview-text">{view.text}</pre>}
+            : MARKDOWN.test(file.name) ? <Markdown text={view.text} /> : <pre className="tk-preview-text">{view.text}</pre>}
     </div>
   )
 }
