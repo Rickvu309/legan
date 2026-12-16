@@ -172,11 +172,14 @@ export const CodeUsesSelectedDocument = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Claude Sonnet 5.5' }))
     await expect(dialog.getByText('Claude Sonnet 5.5')).toBeVisible()
     await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
+    // Code starts Legan's session in Work. The message keeps its file and connection, and the details list
+    // the document Legan was given with the request.
     await waitFor(() => expect(screen.getByText('plan.txt')).toBeVisible())
     await waitFor(() => expect(screen.getByText('Google Drive')).toBeVisible())
-    const selected = within(await screen.findByRole('group', { name: 'Chat sources' }))
-    await expect(selected.getByText('Brand voice guide')).toBeVisible()
-    await expect((await screen.findAllByText(/read the brand voice guide/i))[0]).toBeVisible()
+    await userEvent.click(await screen.findByRole('button', { name: 'Session details' }))
+    const sources = within(await screen.findByRole('region', { name: 'Sources' }))
+    await userEvent.click(sources.getByRole('button', { name: /^Brand voice guide/ }))
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/document/brand-voice'))
   },
 }
 

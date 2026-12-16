@@ -12,10 +12,10 @@ export function createRunner({ transport, read, write, request = () => '', model
   const change = (sessionId, fn) => write(sessions => sessions.map(s => s.id === sessionId ? fn(s) : s))
   const now = () => new Date().toISOString()
 
-  // ask: the person's follow-up message. Without it, the run repeats the latest message or the request.
+  // ask: the person's follow-up message. Without it, the run repeats the latest message or the request. attach: files and connection sent with it.
   // agent: run with this agent instead of the session's. options.model, when given, replaces model(agent); undefined runs the default.
   async function start(sessionId, options = {}) {
-    const { ask, agent } = options
+    const { ask, attach, agent } = options
     const session = read().find(s => s.id === sessionId)
     if (!session || starting.has(sessionId) || isLive(latestRun(session))) return null
     const using = agent ?? session.agent
@@ -32,7 +32,7 @@ export function createRunner({ transport, read, write, request = () => '', model
     } finally {
       starting.delete(sessionId)
     }
-    change(sessionId, s => addRun(s, runId, { ask, agent: using, model: chosen, now: now() }))
+    change(sessionId, s => addRun(s, runId, { ask, attach, agent: using, model: chosen, now: now() }))
     if (error) {
       change(sessionId, s => applyEvent(s, runId, { type: 'failed', error }, now()))
       settled(sessionId, runId)

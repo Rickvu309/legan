@@ -1,7 +1,7 @@
 // Agent sessions: the run state machine, Linear's activity model and derived states, and what the runner sends to an engine.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addActivity, addRun, applyEvent, createSession, firstLine, isUnread, nextPrompt, projectBrief, responseOf, sessionFor, sessionState, statusLine, thread } from '../src/pages/assist/agentSession.js'
+import { addActivity, addRun, applyEvent, createSession, firstLine, isUnread, nextPrompt, projectBrief, responseOf, sessionFor, sessionState, sourcesBrief, statusLine, thread } from '../src/pages/assist/agentSession.js'
 import { createRunner } from '../src/pages/assist/agentRunner.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
@@ -213,6 +213,31 @@ test('an issue in a project brings the project and the text of the documents Leg
   transport.emit(first, { type: 'done', text: 'Xong.' })
   await box.runner.start('ses-1', { ask: 'Rút gọn' })
   assert.deepEqual(transport.calls.map(c => c.prompt), [`${REQUEST}\n\n${brief}`, 'Rút gọn'])
+})
+
+test('sources picked in the composer go with the request, and the message keeps its files and connection', async () => {
+  const brief = sourcesBrief({
+    documents: [{ title: 'Brand voice guide', lines: ['# Voice', 'Plain, warm and direct.'] }],
+    issues: [{ id: 'FIN-32', title: 'Follow up on invoice 1042', description: 'Lotus Hotels\nDue Jan 20' }],
+  })
+  assert.equal(brief, [
+    'Documents to use. Their text is below; they are not in this folder.',
+    '- Brand voice guide\n  # Voice\n  Plain, warm and direct.',
+    'Issues to use:',
+    '- FIN-32: Follow up on invoice 1042\n  Lotus Hotels\n  Due Jan 20',
+  ].join('\n'))
+  assert.equal(sourcesBrief({}), '')
+  const work = createSession({ id: 'ses-2', title: 'Summarize this', sources: ['brand-voice'], now: NOW })
+  assert.deepEqual(work.sources, ['brand-voice'])
+  assert.equal('sources' in memo(), false)
+  const transport = fakeTransport()
+  const box = store([work], { transport, request: () => brief })
+  await box.runner.start('ses-2', { ask: 'Summarize this', attach: { files: ['plan.txt'], connection: 'gdrive' } })
+  assert.equal(transport.calls[0].prompt, brief + '\n\nSummarize this')
+  const [prompt] = box.sessions[0].activities
+  assert.deepEqual([prompt.type, prompt.body, prompt.files, prompt.connection], ['prompt', 'Summarize this', ['plan.txt'], 'gdrive'])
+  const bare = addRun(memo(), 'r1', { ask: 'Rút gọn', attach: { files: [] }, now: NOW }).activities[0]
+  assert.equal('files' in bare || 'connection' in bare, false)
 })
 
 test('the status line follows the live step, then says how the session ended', () => {

@@ -17,7 +17,7 @@ import { AGENT_NAME, isLive, isUnread, latestRun } from './agentSession.js'
 import { COMPUTER_LINK, followUp, markSeen, sessionById, setSessionModel, startWork, stopWork } from './sessions.js'
 import { AGENTS, AGENT_IDS, modelOf } from '../settings/computer.js'
 import { workList } from './workList.js'
-import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, sessionMenuItems } from './SessionView.jsx'
+import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, sessionMenuItems } from './SessionView.jsx'
 
 // Linear's Workbench, called Work in Legan. The route stays /workbench.
 
@@ -161,7 +161,7 @@ function NewChat() {
     const p = projects.find(x => x.id === project)
     // Code starts an agent session on this computer; Chat asks Legan about your work.
     const id = mode === 'action'
-      ? startWork({ prompt: t, issue: initial?.issue, project, agent: agent ?? undefined })
+      ? startWork({ prompt: t, issue: initial?.issue, project, agent: agent ?? undefined, sources, files: initial?.files, connection: initial?.connection })
       : newRun({ prompt: t, team: p?.team || initial?.team, project, sources, issue: initial?.issue, files: initial?.files, connection: initial?.connection })
     if (!id) return toast('Legan doesn’t have access here')
     if (mode !== 'action') patchRun(id, { model })
@@ -309,6 +309,7 @@ function AgentSession({ session }) {
               {run?.model && <><dt>Model</dt><dd>{run.model}</dd></>}
             </dl>
             <SessionPlan plan={session.plan} />
+            <SessionSources session={session} />
             <SessionFiles session={session} />
           </div>
         </Panel>
