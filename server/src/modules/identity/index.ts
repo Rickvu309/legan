@@ -164,7 +164,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     } catch (error) {
       await db.query(`delete from identity_sign_ins where id = $1`, [signInId])
       log.error('identity.mail_failed', { signInId, error })
-      throw new HttpError(502, 'mail_failed', 'We could not send the sign-in email. Try again in a minute.')
+      throw new HttpError(503, 'mail_failed', 'We could not send the sign-in email. Try again in a minute.')
     }
     await db.query(`update identity_sign_ins set closed_at = $3, closed_reason = 'replaced' where email = $1 and id <> $2 and closed_at is null`, [address, signInId, now])
     log.info('identity.sign_in_sent', { signInId })

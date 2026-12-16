@@ -209,14 +209,14 @@ test('one client address gets at most 10 emails a minute and 50 an hour', async 
   assert.ok(!JSON.stringify(platform.logs).includes('203.0.113.7'))
 })
 
-test('a failed send answers 502, leaves no live code, and does not count against the limit', async t => {
+test('a failed send answers 503, leaves no live code, and does not count against the limit', async t => {
   const { app, platform } = await setup(t)
   const send = platform.mail.send
   platform.mail.send = async () => {
     throw new Error('provider down')
   }
   const failed = await start(app, 'down@example.com')
-  assert.equal(failed.status, 502)
+  assert.equal(failed.status, 503)
   assert.equal(await errorCode(failed), 'mail_failed')
   const rows = await platform.db.query(`select count(*)::int as n from identity_sign_ins`)
   assert.equal(rows.rows[0]?.['n'], 0)

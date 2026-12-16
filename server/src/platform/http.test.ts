@@ -129,3 +129,9 @@ test('a module may use only a module started before it', async t => {
   assert.equal(heard, 'hi')
   assert.throws(() => createApp([second, first], platform), /second uses first, which is not started before it/)
 })
+
+test('HttpError refuses 502 and 504, which the edge replaces with its own page', () => {
+  assert.throws(() => new HttpError(502, 'upstream_failed', 'It failed.'), RangeError)
+  assert.throws(() => new HttpError(504, 'upstream_slow', 'It was slow.'), RangeError)
+  assert.equal(new HttpError(503, 'upstream_failed', 'It failed.').status, 503)
+})
