@@ -154,9 +154,6 @@ export function InfoButton({ icon, label, title, rows, note }) {
   )
 }
 
-/* ---------- empty state art ---------- */
-
-
 /* ---------- dialogs ---------- */
 
 export function WsDialog({ title, onClose, width = 540, top, children, label }) {

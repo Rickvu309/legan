@@ -154,9 +154,9 @@ export function Projects({ team }) {
 
   if (!projects.length) {
     return (
-      <Collection title={title} label="Projects" create={create} tabs={[{ id: 'all', label: 'All projects' }]} value="all" tools={tools}>
-        <EmptyState illustration="projects" variant="feature" title="Projects"
-          text={team ? 'Create a project for ' + team.name + '.' : 'Group the issues and documents for a shared goal.'}>
+      <Collection title={title} label="Projects" create={create} tabs={[{ id: 'all', label: 'All projects' }]} value="all">
+        <EmptyState illustration="projects" variant="feature" title={team ? 'No projects in ' + team.name + ' yet' : 'No projects yet'}
+          text="Group the issues and documents for one outcome, like a launch, and follow its progress to a target date.">
           <Button kind="primary" onClick={newProject}>Create new project<EmptyChord keys={['N', 'P']} /></Button>
         </EmptyState>
       </Collection>
@@ -177,8 +177,12 @@ export function Projects({ team }) {
 
   return (
     <Collection title={title} label="Projects" create={create} tabs={[{ id: 'all', label: 'All projects' }]} value="all" tools={tools}>
-      <DataTable label="Projects" stackOnNarrow minWidth={health ? 864 : 728} className="ws-dtable" columns={health ? columns : columns.filter(c => c.key !== 'health')} rows={list} sort={sort.key === 'manual' ? null : sort} onSort={setSort}
-        onRowClick={p => navigate('/project/' + p.id)} empty={<>No projects match. <Button kind="ghost" onClick={clearFilters}>Clear filters</Button></>} />
+      {list.length ? (
+        <DataTable label="Projects" stackOnNarrow minWidth={health ? 864 : 728} className="ws-dtable" columns={health ? columns : columns.filter(c => c.key !== 'health')} rows={list} sort={sort.key === 'manual' ? null : sort} onSort={setSort}
+          onRowClick={p => navigate('/project/' + p.id)} />
+      ) : (
+        <EmptyState title="No projects match" text="Try other filters, or clear them to see every project."><Button onClick={clearFilters}>Clear filters</Button></EmptyState>
+      )}
     </Collection>
   )
 }

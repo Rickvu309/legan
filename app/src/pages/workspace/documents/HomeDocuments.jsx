@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { Avatar, Button, DataTable, DisplayPopover, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system'
+import { Avatar, Button, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { useDisplayPeople } from '../../../lib/presentation.js'
 import { update, useStore } from '../../../lib/store.js'
@@ -24,11 +24,12 @@ function DocumentArt() {
   )
 }
 
-export function FirstDocument({ team, create }) {
+// The Documents tab with nothing in it: the same page empty state as every other list.
+export function NoDocuments({ team, create }) {
   return (
-    <EmptyState variant="compact" illustration={<DocumentArt />} title="Create your first document"
-      text={team ? `Documents shared with ${team.name} appear here.` : 'Documents for everyone in the workspace appear here.'}>
-      <Button kind="primary" onClick={create}>Create document</Button>
+    <EmptyState illustration="documents" variant="feature" title="No documents yet"
+      text={team ? `Notes, guides and briefs shared with ${team.name} appear here.` : 'Notes, guides and policies for everyone in the workspace appear here.'}>
+      <Button kind="primary" onClick={create}>Create new document<EmptyChord keys={['N', 'D']} /></Button>
     </EmptyState>
   )
 }

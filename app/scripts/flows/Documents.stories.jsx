@@ -88,7 +88,7 @@ export const RecoverPrivateDocument = {
     await userEvent.click(c.getByRole('button', { name: 'Documents menu' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'View recently deleted documents' }))
     await userEvent.click(await c.findByRole('button', { name: 'Restore Workshop notes' }))
-    await expect(await c.findByText('Deleted private documents appear here')).toBeVisible()
+    await expect(await c.findByText('Private documents you delete stay here for 30 days.')).toBeVisible()
     await expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
     await expect(c.getByRole('button', { name: 'Back to documents' })).toHaveFocus()
     await userEvent.click(c.getByRole('button', { name: 'Back to documents' }))

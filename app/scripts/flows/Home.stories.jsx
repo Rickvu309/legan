@@ -14,7 +14,7 @@ export const FirstDocument = {
   ...page('/workspace', { fresh: true }),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await click(button(c, 'Create document'))
+    await click(button(c, /^Create document/))
     const title = await c.findByRole('textbox', { name: 'Title' })
     await userEvent.type(title, 'How to onboard a client')
     await click(within(c.getByRole('main')).findByRole('link', { name: 'Documents' }))
@@ -25,7 +25,7 @@ export const FirstDocument = {
     const pins = within(await c.findByRole('group', { name: 'Pinned documents' }))
     await expect(pins.getByRole('link', { name: /^How to onboard a client/ })).toBeVisible()
     navigate('/team/cl')
-    await expect(await button(c, 'Create document')).toBeVisible()
+    await expect(await button(c, /^Create document/)).toBeVisible()
     await expect(c.queryByRole('link', { name: /^How to onboard/ })).toBeNull()
   },
 }

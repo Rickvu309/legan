@@ -136,7 +136,7 @@ export function Views({ query }) {
   }, [views, kind, mine, order, me])
 
   const tabs = [{ id: 'issues', label: 'Issues' }, { id: 'projects', label: 'Projects' }]
-  const tools = (
+  const tools = views.some(v => v.kind === kind) && (
     <>
       <IconButton ref={filter.ref} icon="filter" label="Filter" kind="secondary" pressed={filter.open || mine} onClick={filter.toggle} />
       <IconButton ref={display.ref} icon="display" label="Display" kind="secondary" pressed={display.open} onClick={display.toggle} />
@@ -160,8 +160,8 @@ export function Views({ query }) {
           <Button kind="primary" onClick={() => setMine(false)}>Show all views</Button>
         </OrgEmpty>
       ) : shown.length === 0 ? (
-        <EmptyState illustration="views" variant="feature" title="Views"
-          text={kind === 'projects' ? 'Save a filtered list of projects.' : 'Save the issues you check often.'}>
+        <EmptyState illustration="views" variant="feature" title={kind === 'projects' ? 'No project views yet' : 'No issue views yet'}
+          text={kind === 'projects' ? 'Save a set of filters to get back to the projects you follow in one click.' : 'Save a set of filters to get back to the issues you check often in one click.'}>
           <Button kind="primary" onClick={() => newView(kind)}>Create new view</Button>
         </EmptyState>
       ) : (
@@ -226,7 +226,8 @@ export function ViewPage({ params, query }) {
       actions={actions}
       toolbar={<>{view.filters.map(f => <Chip key={f}>{f}</Chip>)}<span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12, lineHeight: '28px' }}>Shared with {view.shared}</span></>}>
       {rows.length === 0 ? (
-        <OrgEmpty plain icon="orgLayers" title="Nothing matches" text={view.kind === 'projects' ? 'No projects match these filters.' : 'No issues match these filters right now.'} />
+        <OrgEmpty plain icon="orgLayers" title={view.kind === 'projects' ? 'No projects match this view' : 'No issues match this view'}
+          text={view.kind === 'projects' ? 'Projects that match its filters appear here.' : 'Issues that match its filters appear here as they change.'} />
       ) : groups.map(g => {
         if (!grouped) return g.items.map(row)
         const key = view.id + ':' + g.id
