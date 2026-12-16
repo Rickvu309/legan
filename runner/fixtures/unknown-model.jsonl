@@ -1,0 +1,7 @@
+{"type":"system","subtype":"hook_started","session_id":"6fdc770c-4573-4c32-98d9-bb4d2b0d69c7"}
+{"type":"system","subtype":"hook_response","session_id":"6fdc770c-4573-4c32-98d9-bb4d2b0d69c7"}
+{"type":"system","subtype":"session_state_changed","session_id":"6fdc770c-4573-4c32-98d9-bb4d2b0d69c7"}
+{"type":"system","subtype":"init","session_id":"6fdc770c-4573-4c32-98d9-bb4d2b0d69c7","model":"not-a-model","permissionMode":"acceptEdits"}
+{"type":"assistant","message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"API Error: 400 unknown provider for model not-a-model"}]},"session_id":"6fdc770c-4573-4c32-98d9-bb4d2b0d69c7"}
+{"type":"result","subtype":"success","is_error":true,"result":"API Error: 400 unknown provider for model not-a-model","total_cost_usd":0,"duration_ms":156,"num_turns":1,"session_id":"6fdc770c-4573-4c32-98d9-bb4d2b0d69c7"}
+{"type":"system","subtype":"session_state_changed","session_id":"6fdc770c-4573-4c32-98d9-bb4d2b0d69c7"}
