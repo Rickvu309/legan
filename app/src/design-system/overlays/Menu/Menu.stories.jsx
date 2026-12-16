@@ -133,6 +133,41 @@ export const NestedKeyboard = {
   },
 }
 
+// Linear's row menu: a property opens its own picker beside the row, with the picker's field and number keys.
+// submenuProps passes Menu props to the flyout, and its first option lines up with the row that opened it.
+export const PickerFlyout = {
+  render: function Example({ onSelect }) {
+    const p = usePopover()
+    const [status, setStatus] = useState('todo')
+    const picker = STATUSES.map((s, i) => ({
+      id: s.id, label: s.label, iconNode: <StatusIcon status={s.id} />, shortcut: String(i + 1), radio: true, checked: s.id === status,
+      onSelect: () => { setStatus(s.id); onSelect(s.id) },
+    }))
+    return <Stack align="center">
+      <Text role="status">MKT-17 {STATUSES.find(s => s.id === status).label}</Text>
+      <Button ref={p.ref} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>Issue actions</Button>
+      {p.open && <Menu anchor={p.anchor} onClose={p.close} width={188} items={[
+        { id: 'status', label: 'Status', icon: 'issue', shortcut: 'S', submenu: picker, submenuWidth: 230,
+          submenuProps: { search: true, placeholder: 'Change status…', searchShortcut: 'S' } },
+        { id: 'copy', label: 'Copy ID', icon: 'copy', onSelect: () => onSelect('copy') },
+      ]} />}
+    </Stack>
+  },
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Issue actions' }))
+    await screen.findByRole('menu', { name: 'Issue actions' })
+    await userEvent.keyboard('s')
+    const field = await screen.findByRole('textbox', { name: 'Change status…' })
+    await expect(field).toHaveFocus()
+    const row = screen.getByRole('menuitem', { name: /^Status/ }).getBoundingClientRect().top
+    const first = screen.getAllByRole('menuitemradio')[0].getBoundingClientRect().top
+    await expect(Math.abs(row - first)).toBeLessThan(1)
+    await userEvent.keyboard('don{Enter}')
+    await expect(args.onSelect).toHaveBeenCalledWith('done')
+    await expect(screen.queryByRole('menu')).toBeNull()
+  },
+}
+
 function LabelPicker({ onSelect }) {
   const p = usePopover()
   const [labels, setLabels] = useState(['Email'])

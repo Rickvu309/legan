@@ -5,6 +5,7 @@ import { copyWithToast, Row, Menu, FormDialog, Field, Input, toast, Avatar, Issu
 import { navigate } from '../../lib/router.js'
 import { insert, uid, useStore } from '../../lib/store.js'
 import { filterLabel, valueLabel, FILTER_FIELDS } from './model.js'
+import { useStatusMenu, usePriorityMenu, useAssigneeMenu, useDueMenu, useLabelsMenu, useProjectMenu } from '../issue/menus.jsx'
 
 export const noAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })
 
@@ -43,34 +44,39 @@ export function HiddenByDisplay({ count, onShow, boxed, className = '' }) {
 
 /* ---------- row menu (2.25) ---------- */
 
-export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, align }) {
+export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, onCopyIssue, onDelete, align }) {
   const one = ids.length === 1
   const link = id => pageLink('/issue/' + id)
+  // Linear: each property opens its picker as a flyout, 230 wide, with the picker's own field and number keys
+  const flyout = (id, label, icon, shortcut, { items, ...menu }, width = 230) => ({ id, label, icon, shortcut, submenu: items, submenuWidth: width, submenuProps: menu })
   const items = [
-    { id: 'status', label: 'Status', icon: 'issue', shortcut: 'S', onSelect: () => openProp('status') },
-    { id: 'priority', label: 'Priority', icon: 'ilPriority', shortcut: 'P', onSelect: () => openProp('priority') },
-    { id: 'assignee', label: 'Assignee', icon: 'person', shortcut: 'A', onSelect: () => openProp('assignee') },
-    { id: 'labels', label: 'Labels', icon: 'ilLabels', shortcut: 'L', onSelect: () => openProp('labels') },
-    { id: 'project', label: 'Project', icon: 'project', shortcut: '⇧\u00a0P', onSelect: () => openProp('project') },
-    { id: 'due', label: 'Due date', icon: 'calendar', shortcut: '⇧\u00a0D', onSelect: () => openProp('due') },
+    flyout('status', 'Status', 'issue', 'S', useStatusMenu({ ids })),
+    flyout('priority', 'Priority', 'ilPriority', 'P', usePriorityMenu({ ids })),
+    flyout('assignee', 'Assignee', 'person', 'A', useAssigneeMenu({ ids })),
+    flyout('due', 'Due date', 'calendar', '⇧\u00a0D', useDueMenu({ ids, onCustom: () => openProp('due') }), 240),
+    flyout('labels', 'Labels', 'ilLabels', 'L', useLabelsMenu({ ids })),
+    flyout('project', 'Project', 'project', '⇧\u00a0P', useProjectMenu({ ids })),
     { separator: true },
     { id: 'copy', label: 'Copy', icon: 'docRow', submenu: [
       { id: 'copy-id', label: one ? 'Copy ID' : 'Copy IDs', onSelect: () => copyWithToast(ids.join(', '), one ? 'ID copied' : 'IDs copied') },
       { id: 'copy-link', label: one ? 'Copy link' : 'Copy links', onSelect: () => copyWithToast(ids.map(link).join('\n'), one ? 'Link copied' : 'Links copied') },
     ] },
+    { id: 'duplicate', label: 'Make a copy…', icon: 'copy', disabled: !one, onSelect: () => onCopyIssue?.(ids[0]) },
     { id: 'open', label: 'Open', icon: 'detailsTop', submenu: [
       { id: 'open-issue', label: 'Open issue', disabled: !one, onSelect: () => navigate('/issue/' + ids[0]) },
       { id: 'open-tab', label: 'Open in new tab', disabled: !one, onSelect: () => window.open(link(ids[0]), '_blank') },
     ] },
     { separator: true },
     { id: 'fav', label: favorite ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: '⌥\u00a0F', onSelect: onFavorite },
+    { separator: true },
+    { id: 'delete', label: 'Delete', icon: 'trash', shortcut: '⌘\u00a0⌫', onSelect: () => onDelete?.(ids) },
   ]
-  return <Menu anchor={anchor} onClose={onClose} items={items} width={184} align={align} className="il-rowmenu" />
+  return <Menu anchor={anchor} onClose={onClose} items={items} width={188} align={align} className="il-rowmenu" />
 }
 
 /* ---------- row ---------- */
 
-export function IssueListRow({ issue, depth, props, selected, focused, selecting, last, faded, parentTitle, onClick, onCheck, onProp, onContext, onHover, rowRef }) {
+export function IssueListRow({ issue, depth, props, selected, focused, selecting, last, faded, parentTitle, menuOpen, onClick, onCheck, onProp, onContext, onHover, rowRef }) {
   const labels = useStore(s => s.labels)
   const projects = useStore(s => s.projects)
   const issues = useStore(s => s.issues)
@@ -79,7 +85,7 @@ export function IssueListRow({ issue, depth, props, selected, focused, selecting
   const myLabels = (issue.labels || []).map(id => labels.find(l => l.id === id)).filter(Boolean)
   const project = projects.find(p => p.id === issue.project)
   return (
-    <IssueRow role="listitem" ref={rowRef} className="il-row" id={issue.id} title={issue.title} parentTitle={parentTitle} showId={props.id}
+    <IssueRow role="listitem" ref={rowRef} className={'il-row' + (menuOpen ? ' il-menu-open' : '')} id={issue.id} title={issue.title} parentTitle={parentTitle} showId={props.id}
       depth={depth} last={last} faded={faded} selected={!faded && selected} selecting={selecting} focused={!faded && focused}
       status={props.status ? issue.status : undefined} priority={props.priority ? issue.priority || 'none' : undefined}
       progress={kids.length ? { done: kidsDone, total: kids.length } : undefined}

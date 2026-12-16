@@ -3,7 +3,7 @@ import { availableTeam } from '../org/teamState.js'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon, IssueRow } from '../../design-system'
 import { getRoute, navigate } from '../../lib/router.js'
-import { useStore, update } from '../../lib/store.js'
+import { useStore, update, getState } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import './icons.js'
@@ -13,6 +13,8 @@ import {
   FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS,
 } from './model.js'
 import { PROP_MENUS } from '../issue/menus.jsx'
+import { detachIssue } from '../issue/lifecycle.js'
+import { dueISO } from '../issue/lib.js'
 import { openFromList } from '../issue/issueNav.js'
 import { DisplayMenu } from './DisplayMenu.jsx'
 import { Insights, Details } from './SidePanels.jsx'
@@ -184,6 +186,30 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     toast(all ? 'Removed from favorites' : 'Added to favorites')
   }
 
+  // Delete from the row menu or ⌘⌫, with Undo, like the issue page
+  const deleteIssues = ids => {
+    const restores = []
+    for (const id of ids) {
+      const state = getState()
+      const issue = state.issues.find(i => i.id === id)
+      if (!issue) continue
+      const { changes, restore } = detachIssue(state, issue)
+      update(changes)
+      restores.push(restore)
+    }
+    if (!restores.length) return
+    setSel(new Set())
+    toast(restores.length === 1 ? `${ids[0]} deleted` : `${restores.length} issues deleted`, {
+      action: 'Undo', duration: 6000,
+      onAction: () => [...restores].reverse().forEach(restore => { const back = restore(getState()); if (back) update(back) }),
+    })
+  }
+  // Make a copy… opens New issue filled from the issue, like Linear
+  const copyIssue = id => {
+    const i = issues.find(x => x.id === id)
+    if (i) actions.newIssue?.({ team: i.team, title: i.title, description: i.description || '', status: i.status, priority: i.priority || 'none', assignee: i.assignee ?? null, labels: i.labels || [], project: i.project ?? null, due: dueISO(i), parent: i.parent ?? null })
+  }
+
   const [pop, setPop] = useState(null) // 'filter' | 'display'
   const showOptions = () => setPop('display')
   const [panel, setPanel] = useState(null)
@@ -288,6 +314,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   useHotkey('alt+v', saveView)
   useHotkey('f', () => setPop('filter'))
   useHotkey('alt+f', () => { const id = targetId(); if (id && live) toggleFav(selIds.length ? selIds : [id]) })
+  useHotkey('mod+backspace', () => { const id = targetId(); if (id || selIds.length) deleteIssues(selIds.length ? selIds : [id]) }, { enabled: live })
   useEffect(() => {
     if (focusId && !flatIds.includes(focusId)) setFocusId(null)
   }, [flatIds, focusId])
@@ -322,6 +349,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     <div role="list" aria-label={g.label || 'Issues'}>
       {rows.map(({ issue, depth, last, faded, parentTitle }) => (
         <IssueListRow key={issue.id} issue={issue} depth={depth} last={last} faded={faded} parentTitle={parentTitle} props={prefs.props}
+          menuOpen={!faded && menu?.kind === 'row' && menu.ids.includes(issue.id)}
           selected={sel.has(issue.id)} focused={focusId === issue.id} selecting={sel.size > 0}
           onClick={onRowClick} onCheck={select} onProp={openProp} onContext={onContext}
           onHover={id => { hoverRef.current = id }}
@@ -445,6 +473,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
 
       {menu && (menu.kind === 'row'
         ? <RowMenu anchor={menu.anchor} ids={menu.ids} align={menu.align} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)}
+            onCopyIssue={copyIssue} onDelete={deleteIssues}
             openProp={kind => setMenu({ kind, anchor: menu.anchor, ids: menu.ids })} onClose={() => setMenu(m => m?.kind === 'row' ? null : m)} />
         : (() => { const M = PROP_MENUS[menu.kind]; return <M key={menu.kind} anchor={menu.anchor} ids={menu.ids} onClose={closeMenu} /> })())}
     </Collection>

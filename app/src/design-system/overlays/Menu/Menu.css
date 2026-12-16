@@ -1,5 +1,7 @@
 /* Linear: 7px from the menu's outer edge to the first row, 1px of it the border (here a ring outside the box) */
 .menu-inline, .popover.menu-popup { padding: var(--space-1-5) 0; }
+/* Linear's flyouts float higher than the menu they open from */
+.popover.menu-flyout { box-shadow: var(--shadow-command); }
 .menu-inline {
   max-width: 100%; background: var(--raised); border-radius: var(--r-menu);
   box-shadow: var(--shadow-menu);

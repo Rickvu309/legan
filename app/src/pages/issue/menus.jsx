@@ -1,6 +1,6 @@
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { useMemo, useState } from 'react'
-import { Avatar, DatePopover, Icon, LeganLogo, Menu, PriorityIcon, StatusIcon, STATUSES, PRIORITIES } from '../../design-system'
+import { Avatar, DatePopover, Icon, LeganLogo, Menu, PriorityIcon, StatusIcon, STATUSES, PRIORITIES, parseDate, toDate, formatDate } from '../../design-system'
 import { useStore, getState } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { agentIssue } from '../assist/access.js'
@@ -25,22 +25,30 @@ const WIDTH = 260
 // Linear's order: the workflow from Backlog to Canceled on 1-6, then Triage on 0.
 const MENU_STATUSES = [...STATUSES.filter(s => s.id !== 'triage'), ...STATUSES.filter(s => s.id === 'triage')]
 
-export function StatusMenu({ anchor, onClose, ids = [], value, onPick }) {
+// Each property menu is a hook that returns Menu props, so the same rows open from a property button,
+// a hotkey, or as a flyout in the row's context menu.
+export function useStatusMenu({ ids = [], value, onPick }) {
   const sel = useSelected(ids)
   const rows = MENU_STATUSES.map((s, n) => ({ id: s.id, label: s.label, iconNode: <StatusIcon status={s.id} />, shortcut: s.id === 'triage' ? '0' : String(n + 1), radio: true, checked: isOn(!!onPick, value, sel, i => i.status, s.id), onSelect: () => (onPick ? onPick(s.id) : setStatus(ids, s.id)) }))
-  return <Menu anchor={anchor} onClose={onClose} search width={WIDTH} placeholder="Change status…" searchShortcut="S" items={rows} />
+  return { search: true, placeholder: 'Change status…', searchShortcut: 'S', items: rows }
+}
+export function StatusMenu({ anchor, onClose, ...props }) {
+  return <Menu anchor={anchor} onClose={onClose} width={WIDTH} {...useStatusMenu(props)} />
 }
 
-export function PriorityMenu({ anchor, onClose, ids = [], value, onPick }) {
+export function usePriorityMenu({ ids = [], value, onPick }) {
   const sel = useSelected(ids)
   const rows = PRIORITIES.map((p, n) => ({ id: p.id, label: p.label, iconNode: <PriorityIcon priority={p.id} />, shortcut: String(n), radio: true, checked: isOn(!!onPick, value, sel, i => i.priority || 'none', p.id), onSelect: () => (onPick ? onPick(p.id) : setPriority(ids, p.id)) }))
-  return <Menu anchor={anchor} onClose={onClose} search width={WIDTH} placeholder="Set priority to…" searchShortcut="P" items={rows} />
+  return { search: true, placeholder: 'Set priority to…', searchShortcut: 'P', items: rows }
+}
+export function PriorityMenu({ anchor, onClose, ...props }) {
+  return <Menu anchor={anchor} onClose={onClose} width={WIDTH} {...usePriorityMenu(props)} />
 }
 
 // People are assignees. Legan is a delegate: the person stays the assignee and Legan works on the issue.
 // Linear's order: No assignee, you, the agent, then everyone else, numbered from 0.
 // A draft passes delegate and onDelegate(on); stored issues start or stop Legan's session.
-export function AssigneeMenu({ anchor, onClose, ids = [], value, onPick, delegate, onDelegate }) {
+export function useAssigneeMenu({ ids = [], value, onPick, delegate, onDelegate }) {
   const sel = useSelected(ids)
   const people = useDisplayPeople()
   const me = useStore(s => s.session.me)
@@ -58,7 +66,10 @@ export function AssigneeMenu({ anchor, onClose, ids = [], value, onPick, delegat
     ...(agentCan ? [{ id: 'legan', label: 'Legan', iconNode: <LeganLogo size={16} />, checked: delegated, onSelect: toggleLegan }] : []),
     ...people.filter(p => p.id !== me).map(person),
   ].map((row, n) => (n < 10 ? { ...row, shortcut: String(n) } : row))
-  return <Menu anchor={anchor} onClose={onClose} search width={WIDTH} placeholder="Assign to…" searchShortcut="A" items={rows} />
+  return { search: true, placeholder: 'Assign to…', searchShortcut: 'A', items: rows }
+}
+export function AssigneeMenu({ anchor, onClose, ...props }) {
+  return <Menu anchor={anchor} onClose={onClose} width={WIDTH} {...useAssigneeMenu(props)} />
 }
 
 const ORDER = ['email', 'brief', 'audience', 'invoice', 'report', 'meeting', 'event', 'budget']
@@ -72,7 +83,7 @@ const frequentLabels = ({ issues, labels }) => {
 }
 
 // side: the issue sidebar opens it to the left, like Linear, so the chips it changes stay in view.
-export function LabelsMenu({ anchor, onClose, ids = [], value, onPick, side }) {
+export function useLabelsMenu({ ids = [], value, onPick }) {
   const sel = useSelected(ids)
   const labels = useStore(s => s.labels)
   const [frequent] = useState(() => frequentLabels(getState()))
@@ -89,10 +100,13 @@ export function LabelsMenu({ anchor, onClose, ids = [], value, onPick, side }) {
     ? [{ header: 'Frequently used' }, ...top.map(row), { separator: true }, { header: 'Workspace labels' }, ...rest.map(row)]
     : sorted.map(row)
   const create = { label: 'Create label', placeholder: 'Label name', keepOpen: true, onCreate: name => toggle(createLabel(name)) }
-  return <Menu anchor={anchor} onClose={onClose} side={side} search width={WIDTH} placeholder="Add labels…" searchShortcut="L" checkboxes items={rows} create={create} />
+  return { search: true, placeholder: 'Add labels…', searchShortcut: 'L', checkboxes: true, items: rows, create }
+}
+export function LabelsMenu({ anchor, onClose, side, ...props }) {
+  return <Menu anchor={anchor} onClose={onClose} side={side} width={WIDTH} {...useLabelsMenu(props)} />
 }
 
-export function ProjectMenu({ anchor, onClose, ids = [], team: teamOverride, value, onPick, allowedTeams }) {
+export function useProjectMenu({ ids = [], team: teamOverride, value, onPick, allowedTeams }) {
   const sel = useSelected(ids)
   const projects = useStore(s => s.projects)
   const c = !!onPick
@@ -105,7 +119,10 @@ export function ProjectMenu({ anchor, onClose, ids = [], team: teamOverride, val
   ]
   const createTeam = team || (allowedTeams || getState().teams.map(t => t.id))[0]
   const create = createTeam && { header: 'New project', label: 'Create new project…', placeholder: 'Project name', onCreate: name => pick(createProject(name, createTeam)) }
-  return <Menu anchor={anchor} onClose={onClose} search width={WIDTH} placeholder="Move to project…" searchShortcut="⇧ P" items={rows} create={create} />
+  return { search: true, placeholder: 'Move to project…', searchShortcut: '⇧ P', items: rows, create }
+}
+export function ProjectMenu({ anchor, onClose, ...props }) {
+  return <Menu anchor={anchor} onClose={onClose} width={WIDTH} {...useProjectMenu(props)} />
 }
 
 // The picker works with local calendar days. Store ISO days without a UTC conversion.
@@ -121,6 +138,28 @@ export function DueDateMenu({ anchor, onClose, ids = [], value, onPick }) {
     else setDue(ids, day)
   }
   return <DatePopover weekStart={weekStart} anchor={anchor} onClose={onClose} label="Due date" value={selected} today={TODAY} onChange={apply} />
+}
+
+// Linear's Due date flyout: a phrase field, Custom… for the calendar, then three quick dates with their day.
+const WEEKDAY_NAMES = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+export function useDueMenu({ ids = [], onCustom }) {
+  const weekStart = useStore(s => s.settings.preferences.weekStart)
+  const start = Math.max(0, WEEKDAY_NAMES.indexOf(String(weekStart).toLowerCase()))
+  const today = toDate(TODAY)
+  const when = d => `${DAY[d.getDay()]}, ${formatDate(d, today)}`
+  const pick = d => ({ icon: 'calendar', trail: when(d), onSelect: () => setDue(ids, dayKey(d)) })
+  // Linear's "End of this week" is the working week's Friday
+  const quick = [['tomorrow', 'Tomorrow'], ['friday', 'End of this week'], ['in 1 week', 'In one week']]
+  const items = [
+    { id: 'custom', label: 'Custom…', icon: 'calendar', onSelect: onCustom },
+    ...quick.map(([phrase, label]) => ({ id: phrase, label, ...pick(parseDate(phrase, today, start)) })),
+  ]
+  const emptyItem = text => {
+    const d = parseDate(text, today, start)
+    return d ? { id: 'typed', label: when(d), searchText: text, ...pick(d), trail: undefined } : { id: 'none', label: 'No matching date', disabled: true }
+  }
+  return { search: true, placeholder: 'Try: 24h, 7 days, Feb 9', items, emptyItem }
 }
 
 export const PROP_MENUS = {
