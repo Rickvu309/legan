@@ -1,15 +1,23 @@
+import { blockRuns, hasMarks, sliceRuns, toHtml } from './richText.js'
+
 // Print dimensions in points. A4 with one-inch margins, at 96 CSS pixels per inch.
 export const paper = { width: 595.28, height: 841.89, margin: 72, font: 'Arial' }
 export const column = paper.width - 2 * paper.margin
 export const px = pt => pt * 4 / 3
 const height = paper.height - 2 * paper.margin - 1
 const body = { size: 11, line: 16.5, before: 0, after: 8 }
+// `indent` and `right` inset the words from the column; `font` overrides the paper font.
 export const types = {
   title: { size: 21, line: 27, bold: true, before: 0, after: 16 },
+  h1: { size: 16, line: 22, bold: true, before: 16, after: 6 },
   h: { size: 14, line: 19.5, bold: true, before: 14, after: 5 },
+  h3: { size: 12, line: 17, bold: true, before: 12, after: 4 },
   p: body,
   li: { ...body, indent: 18, after: 4 },
   check: { ...body, indent: 18, after: 4 },
+  quote: { ...body, indent: 12 },
+  callout: { ...body, indent: 12, right: 12, before: 4, after: 12 },
+  code: { size: 9, line: 13.5, before: 4, after: 12, indent: 8, right: 8, font: 'Courier New' },
   cell: { size: 10, line: 15, before: 0, after: 0 },
   table: { before: 6, after: 10 },
 }
@@ -21,14 +29,18 @@ export function documentContent(doc, { workspace, issues, documents }) {
     if (b.type === 'doc') return { ...b, type: 'p', text: documents.find(d => d.id === b.ref)?.title || 'Linked document' }
     if (b.type === 'issue') return { ...b, type: 'p', text: [b.ref, issues.find(i => i.id === b.ref)?.title].filter(Boolean).join(' ') }
     if (b.type === 'li' || b.type === 'check') return { ...b, mark: b.type === 'li' ? '•' : b.done ? '☑' : '☐' }
-    return b
+    if (b.type === 'h') return { ...b, type: b.level === 1 ? 'h1' : b.level === 3 ? 'h3' : 'h' }
+    return types[b.type] ? b : { ...b, type: 'p' }
+  }).map(b => {
+    const runs = b.html && b.type !== 'code' ? blockRuns(b) : []
+    return hasMarks(runs) ? { ...b, runs } : b
   })
   const short = (s, n) => Array.from(s).length > n ? Array.from(s).slice(0, n - 1).join('') + '…' : s
   return { title: doc.title, runningTitle: short(doc.title, 42), workspace: short(workspace.name, 20), blocks }
 }
 
 export const typeStyle = t => ({
-  font: (t.bold ? 'bold ' : '') + t.size + 'pt/' + t.line + 'pt ' + paper.font + ', sans-serif',
+  font: (t.bold ? 'bold ' : '') + t.size + 'pt/' + t.line + 'pt ' + (t.font ? t.font + ', monospace' : paper.font + ', sans-serif'),
   whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', letterSpacing: 'normal',
 })
 
@@ -119,21 +131,22 @@ export function paginate(blocks, probe) {
   for (const b of blocks) {
     if (b.type === 'table') { table(b); continue }
     const style = types[b.type]
-    let text = b.text || '', mark = b.mark
+    let text = b.text || '', mark = b.mark, runs = b.runs
     do {
       let before = page.length ? Math.max(gap, style.before) : 0
       const minimum = style.line + (style.bold ? style.after + 2 * body.line : 0)
       if (left - before < minimum) { advance(); before = 0 }
-      const width = column - (style.indent || 0)
-      let part = takeLines(probe, text, style, width, Math.floor((left - before) / style.line))
+      const width = column - (style.indent || 0) - (style.right || 0)
+      let part = takeLines(probe, text, style, width, Math.floor((left - before) / style.line), runs)
       if (part.tail && page.length && (style.bold || part.height === style.line)) {
         advance()
         before = 0
-        part = takeLines(probe, text, style, width, Math.floor(left / style.line))
+        part = takeLines(probe, text, style, width, Math.floor(left / style.line), runs)
       }
-      put({ ...b, text: part.head, mark }, before, part.height)
+      put({ ...b, text: part.head, mark, runs: runs && sliceRuns(runs, 0, part.head.length) }, before, part.height)
       mark = undefined
       text = part.tail
+      runs = runs && sliceRuns(runs, part.head.length)
       if (text) advance()
     } while (text)
   }

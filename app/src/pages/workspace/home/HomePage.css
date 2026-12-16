@@ -24,38 +24,39 @@
 }
 .home-identity textarea.home-description:focus { color: var(--heading); }
 .home-description::placeholder { color: var(--caption); }
-.home-details { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-5); margin-top: var(--space-3); color: var(--muted); font-weight: var(--weight-medium); }
-.home-details > :is(a, button) { display: inline-flex; align-items: center; gap: var(--space-1-5); min-height: var(--control-md); max-width: 100%; color: inherit; }
-.home-details > :is(a:hover, button:hover, [aria-expanded=true]) { color: var(--heading); }
+/* Linear's meta row is one pill: the members' faces and a count. */
+.home-details { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: var(--space-3) 0 0 calc(-1 * var(--space-2)); color: var(--muted); font-weight: var(--weight-normal); line-height: 20px; }
+.home-details > :is(a, button) { display: inline-flex; align-items: center; gap: var(--space-1-5); height: var(--control-md); max-width: 100%; padding: 0 var(--space-2); border-radius: var(--r-pill); color: inherit; }
+.home-details > :is(a:hover, button:hover, [aria-expanded=true]) { background: var(--hover-control); color: var(--body); }
 .home-details [aria-hidden=true] { display: flex; }
 
+/* Without pins the well is Linear's dashed card (PinWell); with pins it is a soft panel of cards. */
+.home-pin-well { min-height: 275px; margin: var(--space-5) calc(var(--home-pad) / -2) 0; }
 .home-well {
   margin: var(--space-5) calc(var(--home-pad) / -2) 0;
-  border: 1px dashed var(--separator);
-  padding: 3px;
+  padding: var(--space-4) calc(var(--home-pad) / 2) var(--space-6);
   border-radius: 18px;
-  background: linear-gradient(color-mix(in srgb, var(--shell) 66%, var(--panel)), var(--panel)) no-repeat content-box;
+  background: linear-gradient(color-mix(in srgb, var(--shell) 66%, var(--panel)), var(--panel));
 }
-.home-well.has-pins { padding: var(--space-4) calc(var(--home-pad) / 2) var(--space-6); border: 0; background-origin: border-box; background-clip: border-box; }
 .home-pins-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
-.home-content :is(.home-pins-head, .home-section) h2 { font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: var(--leading-normal); }
+.home-content :is(.home-pins-head, .home-section) h2 { font-size: var(--text-lg); font-weight: var(--weight-medium); line-height: var(--leading-normal); color: var(--body); }
 .home-pins.doccard-grid { gap: var(--space-3); grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .home-pins .doccard { width: 100%; height: 140px; }
-.home-choose { min-height: 268px; padding: var(--space-6) var(--space-3); display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; }
-.home-choose > .ico { margin-bottom: var(--space-3); color: var(--muted); }
-.home-choose h2, .home-panel .empty-compact p.empty-caption:first-of-type { font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 18px; color: var(--heading); }
-.home-choose p, .home-panel .empty-compact p.empty-caption + p.empty-caption { margin-top: var(--space-1); font-size: var(--text-xs); line-height: 17px; color: var(--muted); }
-.home-choose .home-pin-actions { margin-top: var(--space-4); display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
-.home-well .empty { height: auto; min-height: 320px; padding-block: var(--space-8); }
+.home-panel .empty-compact p.empty-caption:first-of-type { font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 18px; color: var(--heading); }
+.home-panel .empty-compact p.empty-caption + p.empty-caption { margin-top: var(--space-1); font-size: var(--text-xs); line-height: 17px; color: var(--muted); }
 .home-panel .empty-art { margin-bottom: var(--space-6); }
 .home-panel .empty-acts { margin-top: var(--space-4); }
 
 .home-section { margin-top: var(--space-8); margin-inline: calc(-1 * var(--space-2)); }
 .home-section > header, .home-section .home-hint { margin-inline: var(--space-2); }
 .home-section > header { display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-2); }
-.home-section h2 { margin-right: auto; min-width: 0; }
-.home-section h2 button { min-height: var(--control-md); display: flex; align-items: center; gap: var(--space-2); text-align: left; max-width: 100%; color: inherit; font: inherit; }
-.home-section h2 button .ico { color: var(--caption); }
+.home-section h2 { margin: 0 auto 0 -11px; min-width: 0; }
+/* The heading is a pill that toggles the section. Its text lines up with the column, so the pill reaches into the gutter. */
+.home-section h2 button { min-height: var(--control-md); display: flex; align-items: center; gap: var(--space-1); max-width: 100%; padding: 0 var(--space-1-5) 0 11px; border-radius: var(--r-pill); text-align: left; color: inherit; font: inherit; }
+.home-section h2 button:hover { background: var(--hover-control); }
+.home-caret { display: grid; place-items: center; flex: none; width: var(--space-4); height: var(--space-4); color: var(--idle); transition: transform var(--duration-medium) var(--ease-out); }
+.home-caret.shut { transform: rotate(-90deg); }
+[data-input=key] .home-caret { transition: none; }
 .home-section header > .btn, .home-pins-head .btn { color: var(--muted); }
 .home-content ul { list-style: none; margin: 0; padding: 0; }
 .home-content li > :is(a, div), .home-resource { display: flex; align-items: center; gap: var(--space-2-5); min-height: var(--space-10); font-weight: var(--weight-medium); }
@@ -68,9 +69,27 @@
 .home-author, .home-doc-name { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 100%; min-width: 0; }
 .home-doc-name { gap: var(--space-2-5); font-weight: var(--weight-medium); }
 .home-doc-table a:hover { text-decoration: underline; text-underline-offset: 2px; }
-.home-recent li a > span:nth-child(2), .home-work li > * > span:nth-child(2) { min-width: 0; flex: 1; }
-.home-recent li a > .home-author { flex: 0 0 26%; }
-.home-recent li a > .home-date { flex: 0 0 64px; }
+.home-work li > * > span:nth-child(2) { min-width: 0; flex: 1; }
+
+/* Recently updated: Linear's table. Rows reach into the gutter so titles line up with the heading. */
+.home-recent { width: calc(100% - 2 * var(--space-2) + 11px); margin-left: calc(var(--space-2) - 11px); table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--text-xs); font-weight: var(--weight-normal); }
+.home-recent :is(th, td) { padding: 0 0 0 var(--space-1-5); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-recent :is(th, td):first-child { padding-left: 11px; }
+.home-recent :is(th, td):is(:nth-child(2), :nth-child(3)) { width: 126px; }
+.home-recent :is(th, td):nth-child(4) { width: 154px; }
+.home-recent th { height: var(--space-8); font-weight: var(--weight-normal); color: var(--muted); }
+.home-recent td { height: 36px; color: var(--body); }
+.home-recent tbody tr { position: relative; }
+.home-recent tbody td:first-child { border-radius: var(--r-item) 0 0 var(--r-item); }
+.home-recent tbody td:last-child { border-radius: 0 var(--r-item) var(--r-item) 0; }
+.home-recent tbody tr:is(:hover, :has([aria-expanded=true])) td { background: var(--hover-row); }
+[data-focus=key] .home-recent tbody tr:has(:focus-visible) td { background: var(--group-surface); }
+.home-recent .home-doc-name { display: flex; gap: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
+.home-recent .home-doc-name::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-item); }
+.home-recent .home-doc-name:focus-visible { outline: none; }
+.home-recent .home-doc-name > .ico { min-width: 14px; color: var(--heading); }
+.home-recent :is(.home-doc-name, .home-author) > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.home-content .home-recent .home-author { display: flex; color: var(--heading); }
 .home-content .home-updates li > a { display: grid; grid-template-columns: minmax(0, 1fr) 120px 26% 64px; row-gap: var(--space-1); padding-block: var(--space-3); }
 .home-updates strong { font-weight: var(--weight-medium); }
 .home-summary, .home-hint { display: block; color: var(--muted); font-weight: var(--weight-regular); line-height: var(--leading-normal); grid-column: 1 / -1; }
@@ -81,8 +100,9 @@
 .home-resource > a { flex: 1; min-width: 0; padding-block: var(--space-2); }
 .home-resource-name, .home-resource small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-resource small { flex-shrink: 0; max-width: 40%; }
+/* The item's options appear on hover or focus. The button sits inside its tooltip wrapper. */
 @media (hover: hover) {
-  .home-resource:not(:hover, :focus-within) > .icon-btn:not([aria-expanded=true]) { opacity: 0; }
+  .home-resource:not(:hover, :focus-within) .icon-btn:not([aria-expanded=true]) { opacity: 0; }
 }
 
 @container home (max-width: 620px) {
@@ -90,8 +110,8 @@
   .home-content .home-updates li > a { grid-template-columns: minmax(0, 1fr) auto; }
   .home-updates .home-summary { grid-row: 2; margin-bottom: var(--space-1); }
   .home-resource-list { grid-template-columns: minmax(0, 1fr); }
-  .home-recent .home-author > span:last-child { display: none; }
-  .home-recent li a > .home-author, .home-recent li a > .home-date { flex-basis: auto; }
+  .home-recent :is(th, td):is(:nth-child(2), :nth-child(3)) { display: none; }
+  .home-recent :is(th, td):nth-child(4) { width: 132px; }
 }
 @container home (max-width: 410px) {
   .home-resource > a { flex-wrap: wrap; column-gap: var(--space-2); row-gap: var(--space-0-5); }

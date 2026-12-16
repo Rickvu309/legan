@@ -114,7 +114,7 @@ function ResourceGroup({ section, sections, change, documents }) {
   )
 }
 
-function HomeAdd({ section, sections, change, documents, create, location }) {
+function HomeAdd({ section, sections, change, documents, create, location, restore = [] }) {
   const menu = usePopover()
   const destination = section ?? defaultSection(sections)
   const add = item => change(list => addResource(list, destination?.id, item))
@@ -130,6 +130,7 @@ function HomeAdd({ section, sections, change, documents, create, location }) {
       <LinkDialog location={destination?.name || location} close={close} onSave={add} />) },
     ...(!section ? [{ id: 'section', icon: 'plus', label: 'New section', onSelect: () =>
       openDialog(close => <SectionDialog sections={sections} change={change} close={close} />) }] : []),
+    ...(!section && restore.length ? [{ separator: true }, ...restore] : []),
   ]
   const props = { ref: menu.ref, 'aria-haspopup': 'menu', 'aria-expanded': menu.open, onClick: menu.toggle }
   return <>
@@ -140,7 +141,8 @@ function HomeAdd({ section, sections, change, documents, create, location }) {
   </>
 }
 
-export function homeResources({ workspace, team, documents, create }) {
+// restore lists the parts of the page this person has hidden, so Add can bring them back.
+export function homeResources({ workspace, team, documents, create, restore }) {
   const sections = (team || workspace).homeSections || []
   const change = fn => {
     const transform = owner => ({ homeSections: fn(owner.homeSections || []) })
@@ -149,7 +151,7 @@ export function homeResources({ workspace, team, documents, create }) {
   }
   const props = { documents, sections, change }
   return {
-    add: <HomeAdd {...props} create={create} location={team?.name || 'workspace'} />,
+    add: <HomeAdd {...props} create={create} restore={restore} location={team?.name || 'workspace'} />,
     groups: sections.map(section => <ResourceGroup {...props} key={section.id} section={section} />),
   }
 }

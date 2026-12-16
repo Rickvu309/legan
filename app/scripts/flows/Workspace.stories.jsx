@@ -10,11 +10,11 @@ export const TeamProjectToIssue = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'New project' }))
     const project = within(await screen.findByRole('dialog', { name: 'New project' }))
-    await waitFor(() => expect(project.getByRole('button', { name: 'Client work' })).toBeVisible())
+    await waitFor(() => expect(project.getByRole('button', { name: 'Team Client work' })).toBeVisible())
     await userEvent.type(project.getByRole('textbox', { name: 'Project name' }), 'Client renewals')
     await userEvent.click(project.getByRole('button', { name: 'Create project' }))
     await userEvent.click(await c.findByRole('tab', { name: 'Issues' }))
-    await userEvent.click(await c.findByRole('button', { name: 'Create issue' }))
+    await userEvent.click(await c.findByRole('button', { name: /^Create new issue/ }))
     const issue = within(await screen.findByRole('dialog', { name: 'New issue' }))
     await waitFor(() => expect(issue.getByRole('button', { name: 'CL' })).toBeVisible())
     await waitFor(() => expect(issue.getByRole('button', { name: 'Client renewals' })).toBeVisible())
@@ -51,8 +51,8 @@ export const TeamDocument = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'New document' }))
-    // The sidebar's team row is a button with the same name, so look in the page.
-    await waitFor(() => expect(c.getAllByRole('button', { name: 'Client work' }).filter(b => !b.closest('.side'))).toHaveLength(1))
+    // The crumb names the team; the sidebar's team row has the same name, so look in the page.
+    await waitFor(() => expect(within(c.getByRole('main')).getAllByRole('link', { name: 'Client work' })).toHaveLength(1))
     await userEvent.type(c.getByRole('textbox', { name: 'Title' }), 'Statement of work')
     navigate('/team/cl/documents')
     await expect(await c.findByRole('link', { name: 'Statement of work' })).toBeVisible()
@@ -112,6 +112,7 @@ export const ProjectWithMilestone = {
     await userEvent.click(await c.findByRole('button', { name: 'New project' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'New project' }))
     await userEvent.type(dialog.getByRole('textbox', { name: 'Project name' }), 'Client renewals')
+    await userEvent.click(within(dialog.getByRole('region', { name: 'Milestones' })).getByRole('button', { name: 'Add' }))
     await userEvent.type(dialog.getByRole('textbox', { name: 'Milestone name' }), 'Complete the account handover{Enter}')
     const remove = dialog.getByRole('button', { name: 'Remove Complete the account handover' })
     remove.focus()

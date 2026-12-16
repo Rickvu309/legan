@@ -1,14 +1,15 @@
 // Pure document helpers: copying blocks, comparing versions, checking export fields and
 // the simulated Legan edits. No app imports, so Node tests can use them.
 import { block } from './documentTemplates.js'
+import { blockRuns, concatRuns, plainRuns, sliceRuns, withRuns, withText } from './richText.js'
 
-export const TEXT_TYPES = ['p', 'h', 'li', 'ol']
+export const TEXT_TYPES = ['p', 'h', 'li', 'ol', 'quote', 'callout']
 
 export const cloneBlocks = (blocks, freshIds = false) => blocks.map(b => ({
   ...b, ...(freshIds && { id: block(b.type).id }), ...(b.rows && { rows: b.rows.map(r => [...r]) }),
 }))
 
-const comparable = blocks => blocks.map(b => b.type === 'table' ? { type: b.type, rows: b.rows } : { type: b.type, text: b.text })
+const comparable = blocks => blocks.map(b => b.type === 'table' ? { type: b.type, rows: b.rows } : { type: b.type, level: b.level, text: b.text, html: b.html })
 export const sameBlocks = (a, b) => JSON.stringify(comparable(a)) === JSON.stringify(comparable(b))
 
 // Numbered list items count up within a run and restart after any other block.
@@ -24,6 +25,8 @@ export function blockLines(blocks) {
     if (b.type === 'h') return ['# ' + b.text]
     if (b.type === 'li') return ['- ' + b.text]
     if (b.type === 'ol') return [numbers[i] + '. ' + b.text]
+    if (b.type === 'quote') return ['> ' + b.text]
+    if (b.type === 'code') return b.text.split('\n')
     return b.text ? [b.text] : []
   })
 }
@@ -167,16 +170,16 @@ function guidelineChanges(doc, guidelines) {
   }
   if (on('nd30')) {
     const last = [...blocks].reverse().find(b => b.type === 'p' && b.text)
-    if (last && !last.text.endsWith('./.')) changes.push({ kind: 'replace', target: last.id, block: { ...last, text: last.text.replace(/[.;]?$/, './.') } })
+    if (last && !last.text.endsWith('./.')) changes.push({ kind: 'replace', target: last.id, block: withText(last, last.text.replace(/[.;]?$/, './.')) })
     for (const b of blocks) {
-      if (b.type === 'p' && /^Căn cứ/.test(b.text) && !/;$/.test(b.text)) changes.push({ kind: 'replace', target: b.id, block: { ...b, text: b.text.replace(/[.,]?$/, ';') } })
+      if (b.type === 'p' && /^Căn cứ/.test(b.text) && !/;$/.test(b.text)) changes.push({ kind: 'replace', target: b.id, block: withText(b, b.text.replace(/[.,]?$/, ';')) })
     }
   }
   if (on('limit-english')) {
     for (const b of blocks) {
       if (!TEXT_TYPES.includes(b.type)) continue
       const text = Object.entries(ENGLISH).reduce((s, [en, vi]) => s.replace(new RegExp(`\\b${en}\\b`, 'gi'), vi), b.text)
-      if (text !== b.text) changes.push({ kind: 'replace', target: b.id, block: { ...b, text } })
+      if (text !== b.text) changes.push({ kind: 'replace', target: b.id, block: withText(b, text) })
     }
   }
   return changes
@@ -200,8 +203,10 @@ export function leganChanges(doc, { scope, selection, prompt }, guidelines = doc
     const target = doc.blocks.find(b => b.id === selection.blockId)
     if (target) {
       const revised = reviseText(selection.text, prompt)
-      const text = target.text.slice(0, selection.start) + revised + target.text.slice(selection.end)
-      if (text !== target.text) changes.push({ kind: 'replace', target: target.id, block: { ...target, text } })
+      // Marks outside the selection stay where they were.
+      const runs = blockRuns(target)
+      const next = withRuns(target, concatRuns(sliceRuns(runs, 0, selection.start), plainRuns(revised), sliceRuns(runs, selection.end)))
+      if (next.text !== target.text) changes.push({ kind: 'replace', target: target.id, block: next })
     }
   } else if (GUIDE.test(prompt)) {
     changes = guidelineChanges(doc, guidelines)
@@ -211,7 +216,7 @@ export function leganChanges(doc, { scope, selection, prompt }, guidelines = doc
     for (const b of doc.blocks) {
       if (!['p', 'li', 'ol'].includes(b.type) || !b.text) continue
       const text = CONCISE.test(prompt) || !FORMAL.test(prompt) ? concise(b.text) : formal(b.text)
-      if (text && text !== b.text) changes.push({ kind: 'replace', target: b.id, block: { ...b, text } })
+      if (text && text !== b.text) changes.push({ kind: 'replace', target: b.id, block: withText(b, text) })
       if (changes.length === 4) break
     }
   }
