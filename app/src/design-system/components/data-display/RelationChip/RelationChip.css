@@ -7,7 +7,6 @@ button.relchip-main:hover, button.relchip-main[aria-expanded=true] { background:
 button.relchip-main:hover .relchip-title { color: var(--ink); }
 .relchip-id { color: var(--muted); white-space: nowrap; flex: none; }
 .relchip-title { color: var(--heading); font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.relchip.is-blocked-by .relchip-icon { color: var(--error); }
 .relchip.is-blocks .relchip-icon { color: var(--pending); }
 .relchip.is-duplicate .relchip-title { color: var(--muted); text-decoration: line-through; }
 .relchip-progress { margin-left: var(--space-2); }
