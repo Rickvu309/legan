@@ -2,7 +2,9 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type RunId } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
-import { createStore, REVOKED_CHANNEL, type Computer, type ComputerAgent, type ComputerStatus, type PairingCode } from './store.ts'
+import { workspace } from '../workspace/index.ts'
+import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
+import { createStore, OFFLINE_AFTER_MS, REVOKED_CHANNEL, type Computer, type ComputerAgent, type ComputerStatus, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, ComputerStatus, PairingCode }
 
@@ -37,9 +39,11 @@ export type MachinesHandle = {
   get(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
   createPairingCode(accountId: AccountId): Promise<PairingCode>
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
+  sweep(): Promise<number>
 }
 
 export const POLL_HOLD_MS = 25_000
+export const SWEEP_EVERY_MS = 5_000
 
 const holds = new WeakMap<Platform, number>()
 
@@ -75,7 +79,15 @@ export const machines: Module<MachinesHandle> = {
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const accounts = use(identity)
-    const store = createStore(platform)
+    const records = use(workspace)
+    records.policy(COLLECTION, { serverOwnedFields: SHOWN_FIELDS })
+    const mirror = createMirror(platform, records, OFFLINE_AFTER_MS)
+    const store = createStore(platform, mirror)
+    const sweeping = setInterval(() => {
+      mirror.sweep().catch(error => platform.log.warn('machines.sweep_failed', { error }))
+    }, SWEEP_EVERY_MS)
+    sweeping.unref()
+    platform.shutdown.addEventListener('abort', () => clearInterval(sweeping), { once: true })
     const held = new Map<MachineId, Set<AbortController>>()
     let handler: PollHandler | null = null
     let listening: Promise<unknown> | null = null
@@ -147,6 +159,7 @@ export const machines: Module<MachinesHandle> = {
       list: accountId => store.list(accountId),
       get: (accountId, machineId) => store.get(accountId, machineId),
       createPairingCode: accountId => store.createPairingCode(accountId),
+      sweep: () => mirror.sweep(),
       revoke: (accountId, machineId) => store.revoke(accountId, machineId, () => endHeld(machineId)),
       routes(app) {
         app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))
