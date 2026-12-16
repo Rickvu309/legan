@@ -5,7 +5,7 @@ import { serve } from '@hono/node-server'
 import { systemClock } from './clock.ts'
 import { loadConfig } from './config.ts'
 import { createDb } from './db.ts'
-import { diskFileStore } from './files.ts'
+import { diskFileStore, s3FileStore } from './files.ts'
 import { createApp } from './http.ts'
 import { createLog } from './log.ts'
 import { resendMail, unconfiguredMail } from './mail.ts'
@@ -31,7 +31,7 @@ export async function runServer(modules: readonly Module[], env: Record<string, 
     log,
     clock: systemClock,
     outbox,
-    files: diskFileStore(config.filesDir),
+    files: config.s3 ? s3FileStore(config.s3) : diskFileStore(config.filesDir),
     mail,
     shutdown: shutdown.signal,
   }

@@ -64,8 +64,32 @@ const schema = z.object({
     .string()
     .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'must be a lowercase domain')
     .default('in.legan.app'),
+  S3_ENDPOINT: z
+    .string()
+    .optional()
+    .transform(value => value?.trim() || null)
+    .pipe(z.url({ protocol: /^https?$/ }).nullable()),
+  S3_BUCKET: z
+    .string()
+    .optional()
+    .transform(value => value?.trim() || null)
+    .pipe(z.string().regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/, 'must be a bucket name').nullable()),
+  S3_ACCESS_KEY_ID: z
+    .string()
+    .optional()
+    .transform(value => (value ? new Secret(value) : null)),
+  S3_SECRET_ACCESS_KEY: z
+    .string()
+    .optional()
+    .transform(value => (value ? new Secret(value) : null)),
+  S3_REGION: z.string().min(1).default('auto'),
 })
   .refine(e => Boolean(e.RESEND_API_KEY) === Boolean(e.MAIL_FROM), { path: ['MAIL_FROM'], message: 'set RESEND_API_KEY and MAIL_FROM together, or neither' })
+  .superRefine((e, ctx) => {
+    const s3 = { S3_ENDPOINT: e.S3_ENDPOINT, S3_BUCKET: e.S3_BUCKET, S3_ACCESS_KEY_ID: e.S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY: e.S3_SECRET_ACCESS_KEY }
+    const missing = Object.entries(s3).filter(([, value]) => !value).map(([name]) => name)
+    if (missing.length && missing.length < 4) ctx.addIssue({ code: 'custom', path: [missing[0] ?? 'S3_ENDPOINT'], message: `set all of S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or none; missing ${missing.join(', ')}` })
+  })
 
 export type ChannelsConfig = {
   emailSecret: Secret<string> | null
@@ -73,6 +97,14 @@ export type ChannelsConfig = {
   telegramWebhookSecret: Secret<string> | null
   telegramBotName: string | null
   taskEmailDomain: string
+}
+
+export type S3Config = {
+  endpoint: string
+  bucket: string
+  accessKeyId: Secret<string>
+  secretAccessKey: Secret<string>
+  region: string
 }
 
 export type Config = {
@@ -85,6 +117,7 @@ export type Config = {
   resendApiKey: Secret<string> | null
   mailFrom: string | null
   channels: ChannelsConfig
+  s3: S3Config | null
 }
 
 export function loadConfig(env: Record<string, string | undefined>): Config {
@@ -110,5 +143,9 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       telegramBotName: e.TELEGRAM_BOT_NAME,
       taskEmailDomain: e.TASK_EMAIL_DOMAIN,
     },
+    s3:
+      e.S3_ENDPOINT && e.S3_BUCKET && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY
+        ? { endpoint: e.S3_ENDPOINT, bucket: e.S3_BUCKET, accessKeyId: e.S3_ACCESS_KEY_ID, secretAccessKey: e.S3_SECRET_ACCESS_KEY, region: e.S3_REGION }
+        : null,
   }
 }
