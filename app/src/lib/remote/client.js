@@ -1,0 +1,345 @@
+import { STRICT, SYNCED } from './keys.js'
+import { assemble, changes, keyOf, project, rk } from './records.js'
+
+const BATCH = 100
+const MAX_BACKOFF = 30_000
+
+export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {} }) {
+  const server = new Map()
+  const pending = []
+  const own = new Set()
+  const byKey = new Map()
+  const shadow = {}
+  const conflictHandlers = new Map()
+  const unresolved = []
+  const statusListeners = new Set()
+  const idleWaiters = new Set()
+  let cursor = 0
+  let status = 'starting'
+  let stopped = false
+  let sending = false
+  let source = null
+  let streamFailures = 0
+  let unsubscribe = null
+  let dirty = new Set()
+  let rebuildQueued = false
+
+  const wait = sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
+  const backoff = attempt => Math.min(MAX_BACKOFF, 500 * 2 ** attempt) * (0.75 + random() * 0.5)
+  const mutationId = () => `m-${Date.now().toString(36)}-${Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join('')}`
+
+  function setStatus(next) {
+    if (status === next) return
+    status = next
+    for (const fn of statusListeners) fn(next)
+  }
+
+  function index(key, k) {
+    let set = byKey.get(key)
+    if (!set) byKey.set(key, (set = new Set()))
+    set.add(k)
+  }
+
+  function setServer(record) {
+    const k = rk(record.collection, record.id)
+    const current = server.get(k)
+    if (current && current.rev > record.rev) return false
+    server.set(k, record)
+    const key = keyOf(record.collection, record.id)
+    if (key) index(key, k)
+    return true
+  }
+
+  function view(k) {
+    const current = server.get(k)
+    let data = current && !current.deleted ? current.data : null
+    for (const e of pending) {
+      if (e.rk !== k) continue
+      if (e.m.op === 'put') data = e.m.data
+      else if (e.m.op === 'patch') data = data ? { ...data, ...e.m.data } : data
+      else data = null
+    }
+    return data
+  }
+
+  function valueOf(key) {
+    const entries = []
+    for (const k of byKey.get(key) ?? []) {
+      const data = view(k)
+      if (data === null) continue
+      const [collection, id] = k.split('\u0000')
+      entries.push({ collection, id, data })
+    }
+    return assemble(key, entries, store.getState()[key])
+  }
+
+  function rebuild(keys) {
+    const state = store.getState()
+    const next = {}
+    let any = false
+    for (const key of keys) {
+      const value = valueOf(key)
+      const current = state[key]
+      const unchanged = SYNCED[key] === 'records'
+        ? Array.isArray(current) && current.length === value.length && current.every((x, i) => x === value[i])
+        : SYNCED[key] === 'map'
+          ? current && typeof current === 'object' && Object.keys(current).length === Object.keys(value).length && Object.entries(value).every(([k, v]) => current[k] === v || JSON.stringify(current[k]) === JSON.stringify(v))
+          : current === value || JSON.stringify(current) === JSON.stringify(value)
+      if (unchanged) {
+        shadow[key] = current
+        continue
+      }
+      next[key] = value
+      shadow[key] = value
+      any = true
+    }
+    if (any) store.update(next)
+  }
+
+  function markDirty(key) {
+    dirty.add(key)
+    if (rebuildQueued) return
+    rebuildQueued = true
+    queueMicrotask(() => {
+      rebuildQueued = false
+      const keys = dirty
+      dirty = new Set()
+      if (!stopped) rebuild(keys)
+    })
+  }
+
+  function expectedRev(k) {
+    return (server.get(k)?.rev ?? 0) + pending.filter(e => e.rk === k).length
+  }
+
+  function enqueue(key, change, { quiet = false, baseRev } = {}) {
+    const k = rk(change.collection, change.id)
+    const m = { mutationId: mutationId(), ...change }
+    const strict = STRICT[change.collection]
+    if (baseRev !== undefined) m.baseRev = baseRev
+    else if (change.op === 'put' && change.collection === key && SYNCED[key] === 'records' && expectedRev(k) === 0) m.baseRev = 0
+    else if (strict && change.op !== 'delete' && expectedRev(k) > 0 && Object.keys(change.data).some(f => strict.includes(f))) m.baseRev = expectedRev(k)
+    own.add(m.mutationId)
+    pending.push({ m, rk: k, key, quiet, sent: false })
+    index(key, k)
+  }
+
+  function onStoreChange() {
+    if (stopped) return
+    const state = store.getState()
+    let queued = false
+    for (const key of Object.keys(SYNCED)) {
+      if (state[key] === shadow[key]) continue
+      if (!(key in state) && !(key in shadow)) continue
+      for (const change of changes(key, shadow[key], state[key])) {
+        enqueue(key, change)
+        queued = true
+      }
+      shadow[key] = state[key]
+    }
+    if (queued) void flush()
+  }
+
+  function settle(entry, result) {
+    const at = pending.indexOf(entry)
+    if (at >= 0) pending.splice(at, 1)
+    const outcome = result.status === 'duplicate' ? result.first : result
+    if (outcome.status === 'applied') {
+      setServer(outcome.record)
+      return
+    }
+    if (outcome.record) setServer(outcome.record)
+    markDirty(entry.key)
+    if (outcome.status === 'conflict') {
+      if (entry.quiet) return
+      const conflict = { key: entry.key, collection: entry.m.collection, id: entry.m.id, mine: entry.m, server: outcome.record }
+      const handler = conflictHandlers.get(entry.m.collection)
+      if (handler) handler(conflict)
+      else unresolved.push(conflict)
+      return
+    }
+    const benign = entry.m.op === 'delete' && (outcome.reason === 'deleted' || outcome.reason === 'not_found')
+    if (!benign) log('remote.refused', { collection: entry.m.collection, id: entry.m.id, reason: outcome.reason })
+  }
+
+  async function flush() {
+    if (sending || stopped || status === 'signed-out') return
+    const batch = pending.filter(e => !e.sent).slice(0, BATCH)
+    if (!batch.length) {
+      for (const fn of idleWaiters) fn()
+      idleWaiters.clear()
+      return
+    }
+    sending = true
+    for (const e of batch) e.sent = true
+    const body = JSON.stringify({ mutations: batch.map(e => e.m) })
+    let res = null
+    for (let attempt = 0; !stopped; attempt++) {
+      try {
+        res = await fetch(`${base}/sync/mutations`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body })
+        if (res.status < 500 && res.status !== 408 && res.status !== 429) break
+      } catch {
+        res = null
+      }
+      setStatus('offline')
+      await wait(backoff(attempt))
+    }
+    sending = false
+    if (stopped || !res) return
+    if (res.status === 401) {
+      for (const e of batch) e.sent = false
+      setStatus('signed-out')
+      return
+    }
+    if (!res.ok) {
+      log('remote.batch_refused', { status: res.status })
+      for (const e of batch) {
+        const at = pending.indexOf(e)
+        if (at >= 0) pending.splice(at, 1)
+        markDirty(e.key)
+      }
+    } else {
+      const { results } = await res.json()
+      batch.forEach((e, i) => settle(e, results[i]))
+    }
+    if (status === 'offline') setStatus(source ? 'live' : 'connecting')
+    void flush()
+  }
+
+  function apply(change) {
+    cursor = Math.max(cursor, change.seq)
+    const record = { collection: change.collection, id: change.id, data: change.data, rev: change.rev, deleted: change.deleted }
+    if (own.has(change.mutationId)) {
+      if (!pending.some(e => e.m.mutationId === change.mutationId)) setServer(record)
+      return
+    }
+    if (!setServer(record)) return
+    const key = keyOf(change.collection, change.id)
+    if (key) markDirty(key)
+  }
+
+  async function loadSnapshot() {
+    const res = await fetch(`${base}/sync/snapshot`, { credentials: 'same-origin' })
+    if (res.status === 401) return false
+    if (!res.ok) throw new Error(`snapshot answered ${res.status}`)
+    const snap = await res.json()
+    server.clear()
+    byKey.clear()
+    for (const e of pending) index(e.key, e.rk)
+    for (const record of snap.records) setServer(record)
+    cursor = snap.seq
+    return true
+  }
+
+  function seedDefaults() {
+    const fresh = defaults()
+    for (const key of Object.keys(SYNCED)) {
+      if (!(key in fresh)) continue
+      for (const [k, entry] of project(key, fresh[key])) {
+        if (server.has(k) || pending.some(e => e.rk === k)) continue
+        enqueue(key, { op: 'put', collection: entry.collection, id: entry.id, data: JSON.parse(JSON.stringify(entry.data)) }, { quiet: true, baseRev: 0 })
+      }
+    }
+  }
+
+  function connect() {
+    if (stopped) return
+    if (status !== 'offline') setStatus('connecting')
+    const es = new EventSource(`${base}/sync/stream?after=${cursor}`, { withCredentials: true })
+    source = es
+    es.addEventListener('change', event => apply(JSON.parse(event.data)))
+    es.addEventListener('ready', () => {
+      streamFailures = 0
+      if (status !== 'offline') setStatus('live')
+    })
+    es.addEventListener('resync', () => {
+      es.close()
+      source = null
+      void resync()
+    })
+    es.onerror = () => {
+      if (source !== es) return
+      es.close()
+      source = null
+      void reconnect()
+    }
+  }
+
+  async function reconnect() {
+    if (stopped) return
+    setStatus('connecting')
+    const delay = backoff(streamFailures++)
+    if (streamFailures % 4 === 0) {
+      try {
+        const res = await fetch(`${base}/auth/session`, { credentials: 'same-origin' })
+        if (res.status === 401) return setStatus('signed-out')
+      } catch {}
+    }
+    await wait(delay)
+    connect()
+  }
+
+  async function resync() {
+    try {
+      if (!(await loadSnapshot())) return setStatus('signed-out')
+      rebuild(Object.keys(SYNCED).filter(key => key in store.getState() || byKey.has(key)))
+      connect()
+    } catch (error) {
+      log('remote.resync_failed', { error: String(error) })
+      void reconnect()
+    }
+  }
+
+  async function start() {
+    if (!(await loadSnapshot())) {
+      setStatus('signed-out')
+      return false
+    }
+    seedDefaults()
+    const state = store.getState()
+    for (const key of Object.keys(SYNCED)) if (key in state) shadow[key] = state[key]
+    rebuild(Object.keys(SYNCED).filter(key => key in state || byKey.has(key)))
+    unsubscribe = store.subscribe(onStoreChange)
+    connect()
+    void flush()
+    return true
+  }
+
+  return {
+    start,
+    stop() {
+      stopped = true
+      source?.close()
+      source = null
+      unsubscribe?.()
+      setStatus('stopped')
+    },
+    get status() {
+      return status
+    },
+    get cursor() {
+      return cursor
+    },
+    pendingCount: () => pending.length,
+    onStatus(fn) {
+      statusListeners.add(fn)
+      return () => statusListeners.delete(fn)
+    },
+    onConflict(collection, fn) {
+      conflictHandlers.set(collection, fn)
+      const waiting = unresolved.filter(c => c.collection === collection)
+      for (const c of waiting) {
+        unresolved.splice(unresolved.indexOf(c), 1)
+        fn(c)
+      }
+      return () => {
+        if (conflictHandlers.get(collection) === fn) conflictHandlers.delete(collection)
+      }
+    },
+    unresolvedConflicts: () => [...unresolved],
+    idle() {
+      if (!pending.length && !sending) return Promise.resolve()
+      return new Promise(resolve => idleWaiters.add(resolve))
+    },
+  }
+}

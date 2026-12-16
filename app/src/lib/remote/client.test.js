@@ -1,0 +1,368 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createClient } from './client.js'
+import { changes, project } from './records.js'
+
+function fakeServer({ strict = { documents: ['body'] } } = {}) {
+  const records = new Map()
+  const done = new Map()
+  const log = []
+  const sources = new Set()
+  let seq = 0
+  const calls = { mutations: [], failNext: 0, status: 200, signedIn: true }
+
+  function mutateOne(m) {
+    const k = `${m.collection}/${m.id}`
+    const row = records.get(k)
+    const rev = row?.rev ?? 0
+    const live = row && !row.deleted
+    const record = () => (row ? { collection: m.collection, id: m.id, ...row } : null)
+    if (m.baseRev !== undefined && m.baseRev !== rev) return { status: 'conflict', record: record() }
+    if (m.op === 'delete') {
+      if (!row) return { status: 'refused', reason: 'not_found' }
+      if (!live) return { status: 'refused', reason: 'deleted' }
+    }
+    if (m.op === 'patch' && !live) return { status: 'refused', reason: row ? 'deleted' : 'not_found' }
+    const data = m.op === 'delete' ? null : m.op === 'patch' ? { ...row.data, ...m.data } : m.data
+    const fields = strict[m.collection] ?? []
+    if (live && m.op !== 'delete' && m.baseRev === undefined && fields.some(f => JSON.stringify(row.data[f]) !== JSON.stringify(data[f]))) return { status: 'conflict', record: record() }
+    const next = { data, rev: rev + 1, deleted: m.op === 'delete' }
+    records.set(k, next)
+    const change = { seq: ++seq, collection: m.collection, id: m.id, op: m.op, data, rev: next.rev, deleted: next.deleted, origin: 'browser', mutationId: m.mutationId }
+    log.push(change)
+    return { status: 'applied', seq: change.seq, record: { collection: m.collection, id: m.id, ...next } }
+  }
+
+  function mutate(mutations) {
+    const results = mutations.map(m => {
+      if (done.has(m.mutationId)) return { mutationId: m.mutationId, status: 'duplicate', first: done.get(m.mutationId) }
+      const outcome = mutateOne(m)
+      done.set(m.mutationId, outcome)
+      return { mutationId: m.mutationId, ...outcome }
+    })
+    for (const source of sources) source.follow()
+    return results
+  }
+
+  const response = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => body })
+
+  async function fetch(url, init = {}) {
+    if (url.endsWith('/auth/session')) return response(calls.signedIn ? 200 : 401, { account: { id: 'acct_1', email: 'a@b.co' } })
+    if (!calls.signedIn) return response(401, {})
+    if (url.endsWith('/sync/snapshot')) {
+      const live = [...records].filter(([, r]) => !r.deleted).map(([k, r]) => {
+        const [collection, ...id] = k.split('/')
+        return { collection, id: id.join('/'), data: r.data, rev: r.rev, deleted: false }
+      })
+      return response(200, { seq, records: live })
+    }
+    if (url.endsWith('/sync/mutations')) {
+      const { mutations } = JSON.parse(init.body)
+      calls.mutations.push(mutations)
+      if (calls.failNext > 0) {
+        calls.failNext--
+        const applied = calls.applyThenFail ? mutate(mutations) : null
+        if (applied) throw new TypeError('connection reset after commit')
+        throw new TypeError('network down')
+      }
+      if (calls.status !== 200) return response(calls.status, { error: { code: 'x' } })
+      return response(200, { results: mutate(mutations) })
+    }
+    throw new Error(`unexpected ${url}`)
+  }
+
+  class FakeEventSource {
+    constructor(url) {
+      this.url = url
+      this.after = Number(new URL(url, 'http://x').searchParams.get('after'))
+      this.handlers = {}
+      this.closed = false
+      this.sent = this.after
+      sources.add(this)
+      FakeEventSource.opened.push(this)
+      queueMicrotask(() => {
+        if (this.closed) return
+        if (this.after > seq) return this.emit('resync', {})
+        this.follow()
+        this.emit('ready', { seq })
+      })
+    }
+    addEventListener(type, fn) {
+      this.handlers[type] = fn
+    }
+    emit(type, data, id) {
+      if (!this.closed) this.handlers[type]?.({ data: JSON.stringify(data), lastEventId: id })
+    }
+    follow() {
+      for (const change of log) {
+        if (change.seq <= this.sent) continue
+        this.sent = change.seq
+        queueMicrotask(() => this.emit('change', change, String(change.seq)))
+      }
+    }
+    fail() {
+      sources.delete(this)
+      this.onerror?.(new Event('error'))
+    }
+    close() {
+      this.closed = true
+      sources.delete(this)
+    }
+  }
+  FakeEventSource.opened = []
+
+  return { fetch, EventSource: FakeEventSource, records, log, calls, sources, mutate, reset: () => { records.clear(); log.length = 0; seq = 0 } }
+}
+
+function fakeStore(initial) {
+  let state = initial
+  const listeners = new Set()
+  const updates = []
+  return {
+    updates,
+    getState: () => state,
+    update(fn) {
+      const next = typeof fn === 'function' ? fn(state) : fn
+      updates.push(next)
+      state = { ...state, ...next }
+      for (const l of listeners) l()
+    },
+    subscribe(l) {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+  }
+}
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+async function settled(client) {
+  for (let i = 0; i < 5; i++) {
+    await client.idle()
+    await tick()
+  }
+}
+
+const base = () => ({ session: { me: 'mv', signedIn: true }, route: '/x', projects: [], issues: [], activity: {}, settings: { theme: 'light' }, documents: [] })
+const defaults = () => ({ projects: [], issues: [], activity: {}, documents: [], settings: { theme: 'light' }, teams: [{ id: 'cl', name: 'Client work' }] })
+
+function open(server, store = fakeStore(base()), extra = {}) {
+  const sleeps = []
+  const client = createClient({ store, fetch: server.fetch, EventSource: server.EventSource, defaults, sleep: ms => (sleeps.push(ms), Promise.resolve()), random: () => 0.5, ...extra })
+  return { client, store, sleeps }
+}
+
+test('diff turns array, map and value keys into put, patch and delete, and only sends changed top-level fields', () => {
+  const a = { id: 'p1', name: 'A', lead: 'ln' }
+  const b = { id: 'p2', name: 'B' }
+  assert.deepEqual(changes('projects', [a], [{ ...a, name: 'A2' }, b]).map(c => [c.op, c.collection, c.id, c.data]), [
+    ['patch', 'projects', 'p1', { name: 'A2' }],
+    ['put', 'projects', 'p2', b],
+    ['put', 'storeOrder', 'projects', { ids: ['p1', 'p2'] }],
+  ])
+  assert.deepEqual(changes('projects', [a, b], [b]).map(c => [c.op, c.id]), [['put', 'projects'], ['delete', 'p1']])
+  assert.deepEqual(changes('projects', [a], [{ id: 'p1', name: 'A' }]).map(c => [c.op, c.data]), [['put', { id: 'p1', name: 'A' }]])
+  assert.deepEqual(changes('projects', [a], [{ ...a }]), [])
+  assert.deepEqual(changes('activity', { 'MKT-1': [1] }, { 'MKT-1': [1, 2], 'Q1 brief': [] }).map(c => [c.op, c.collection, c.id, c.data]), [
+    ['put', 'activity', 'MKT-1', { value: [1, 2] }],
+    ['put', 'activity', 'Q1 brief', { value: [] }],
+  ])
+  assert.deepEqual(changes('settings', { theme: 'light' }, { theme: 'dark' }).map(c => [c.op, c.collection, c.id, c.data]), [['put', 'storeValues', 'settings', { value: { theme: 'dark' } }]])
+  assert.deepEqual(changes('settings', { theme: 'dark' }, undefined).map(c => [c.op, c.id]), [['delete', 'settings']])
+  assert.equal(project('route', '/x').size, 0)
+})
+
+test('start loads the snapshot into synced keys only, and makes the defaults exactly once across two tabs', async () => {
+  const server = fakeServer()
+  server.mutate([{ mutationId: 'seed-1', op: 'put', collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Kept' } }])
+  const one = open(server)
+  assert.equal(await one.client.start(), true)
+  const two = open(server)
+  await two.client.start()
+  await settled(one.client)
+  await settled(two.client)
+
+  for (const tab of [one, two]) {
+    const s = tab.store.getState()
+    assert.deepEqual(s.projects, [{ id: 'p1', name: 'Kept' }])
+    assert.deepEqual(s.teams, [{ id: 'cl', name: 'Client work' }])
+    assert.equal(s.route, '/x')
+    assert.deepEqual(s.session, { me: 'mv', signedIn: true })
+  }
+  const teamPuts = server.log.filter(c => c.collection === 'teams')
+  assert.equal(teamPuts.length, 1, 'the default team was created once')
+  const sent = server.calls.mutations.flat().filter(m => m.collection === 'teams')
+  assert.ok(sent.every(m => m.baseRev === 0))
+  assert.deepEqual(one.client.unresolvedConflicts(), [])
+  assert.deepEqual(two.client.unresolvedConflicts(), [])
+})
+
+test('a deleted default stays deleted when a new tab opens', async () => {
+  const server = fakeServer()
+  const one = open(server)
+  await one.client.start()
+  await settled(one.client)
+  one.store.update(s => ({ teams: s.teams.filter(t => t.id !== 'cl') }))
+  await settled(one.client)
+  const two = open(server)
+  await two.client.start()
+  await settled(two.client)
+  assert.deepEqual(two.store.getState().teams, [])
+})
+
+test('the queue sends store changes in order and resends a failed batch with the same mutation ids', async () => {
+  const server = fakeServer()
+  const { client, store, sleeps } = open(server)
+  await client.start()
+  await settled(client)
+  server.calls.mutations.length = 0
+  server.calls.failNext = 2
+  server.calls.applyThenFail = true
+  store.update(s => ({ projects: [...s.projects, { id: 'p-new', name: 'New' }] }))
+  store.update(s => ({ projects: s.projects.map(p => (p.id === 'p-new' ? { ...p, name: 'Renamed' } : p)) }))
+  await settled(client)
+
+  const [first, ...again] = server.calls.mutations
+  assert.ok(again.length >= 2)
+  assert.deepEqual(again[0].map(m => m.mutationId), first.map(m => m.mutationId), 'the resend reuses every mutation id')
+  assert.deepEqual(first.map(m => m.op), ['put', 'put'])
+  assert.ok(sleeps.length >= 2 && sleeps[1] > sleeps[0], 'backs off')
+  assert.equal(server.log.filter(c => c.id === 'p-new' && c.op === 'put').length, 1, 'applied once although sent three times')
+  assert.equal(server.records.get('projects/p-new').data.name, 'Renamed')
+  assert.equal(client.pendingCount(), 0)
+})
+
+test('the echo of its own mutation does not touch the store, and a change from another tab does', async () => {
+  const server = fakeServer()
+  const one = open(server)
+  const two = open(server)
+  await one.client.start()
+  await two.client.start()
+  await settled(one.client)
+  await settled(two.client)
+  const before = one.store.updates.length
+  one.store.update(s => ({ issues: [...s.issues, { id: 'i-1', title: 'From one' }] }))
+  await settled(one.client)
+  assert.equal(one.store.updates.length, before + 1, 'only the local update, no echo rebuild')
+
+  await waitFor(() => two.store.getState().issues.length === 1)
+  assert.deepEqual(two.store.getState().issues, [{ id: 'i-1', title: 'From one' }])
+
+  two.store.update(s => ({ issues: s.issues.map(i => ({ ...i, title: 'Edited in two' })) }))
+  await settled(two.client)
+  await waitFor(() => one.store.getState().issues[0].title === 'Edited in two')
+})
+
+test('a local edit still waiting to be sent survives a remote change to the same record', async () => {
+  const server = fakeServer()
+  const one = open(server)
+  await one.client.start()
+  await settled(one.client)
+  one.store.update(() => ({ projects: [{ id: 'p', name: 'A', lead: 'x' }] }))
+  await settled(one.client)
+
+  server.calls.failNext = 1
+  one.store.update(s => ({ projects: s.projects.map(p => ({ ...p, name: 'Mine' })) }))
+  server.mutate([{ mutationId: 'other-tab', op: 'patch', collection: 'projects', id: 'p', data: { lead: 'y' } }])
+  await settled(one.client)
+  assert.deepEqual(one.store.getState().projects, [{ id: 'p', name: 'Mine', lead: 'y' }])
+  assert.deepEqual(server.records.get('projects/p').data, { id: 'p', name: 'Mine', lead: 'y' })
+})
+
+test('a dropped stream reconnects from its cursor with backoff, and a resync reloads the snapshot', async () => {
+  const server = fakeServer()
+  const { client, store, sleeps } = open(server)
+  await client.start()
+  await settled(client)
+  server.mutate([{ mutationId: 'o1', op: 'put', collection: 'projects', id: 'p1', data: { id: 'p1', name: 'one' } }])
+  await waitFor(() => store.getState().projects.length === 1)
+  const cursor = client.cursor
+  const first = server.EventSource.opened.at(-1)
+  first.fail()
+  server.mutate([{ mutationId: 'o2', op: 'put', collection: 'projects', id: 'p2', data: { id: 'p2', name: 'two' } }])
+  await waitFor(() => store.getState().projects.length === 2)
+  const second = server.EventSource.opened.at(-1)
+  assert.notEqual(second, first)
+  assert.equal(second.after, cursor)
+  assert.ok(sleeps.length >= 1)
+  assert.equal(client.status, 'live')
+
+  server.reset()
+  server.mutate([{ mutationId: 'n1', op: 'put', collection: 'projects', id: 'fresh', data: { id: 'fresh', name: 'after restore' } }])
+  second.fail()
+  await waitFor(() => store.getState().projects.map(p => p.id).join() === 'fresh')
+  assert.equal(client.status, 'live')
+})
+
+test('a conflict reaches the hook with the server record and the losing content, and is kept when nobody listens', async () => {
+  const server = fakeServer()
+  const one = open(server)
+  const two = open(server)
+  await one.client.start()
+  await settled(one.client)
+  one.store.update(() => ({ documents: [{ id: 'd', title: 'Plan', body: 'v1' }] }))
+  await settled(one.client)
+  await two.client.start()
+  await settled(two.client)
+
+  const got = []
+  one.client.onConflict('documents', c => got.push(c))
+  server.calls.failNext = 1
+  one.store.update(s => ({ documents: s.documents.map(d => ({ ...d, body: 'mine' })) }))
+  two.store.update(s => ({ documents: s.documents.map(d => ({ ...d, body: 'theirs' })) }))
+  await settled(two.client)
+  await settled(one.client)
+  await waitFor(() => got.length === 1)
+  assert.equal(got[0].mine.data.body, 'mine')
+  assert.equal(got[0].server.data.body, 'theirs')
+  assert.equal(server.records.get('documents/d').data.body, 'theirs')
+  await waitFor(() => one.store.getState().documents[0].body === 'theirs')
+
+  one.store.update(s => ({ documents: s.documents.map(d => ({ ...d, body: 'one again' })) }))
+  two.store.update(s => ({ documents: s.documents.map(d => ({ ...d, body: 'stale from two' })) }))
+  await settled(one.client)
+  await settled(two.client)
+  assert.equal(server.records.get('documents/d').data.body, 'one again', 'a fresh edit carries the current baseRev')
+  await waitFor(() => two.client.unresolvedConflicts().length === 1)
+  assert.equal(two.client.unresolvedConflicts()[0].mine.data.body, 'stale from two')
+  const late = []
+  two.client.onConflict('documents', c => late.push(c))
+  assert.equal(late.length, 1)
+  assert.deepEqual(two.client.unresolvedConflicts(), [])
+})
+
+test('two tabs creating the same id get a conflict, not an overwrite', async () => {
+  const server = fakeServer()
+  const one = open(server)
+  const two = open(server)
+  await one.client.start()
+  await two.client.start()
+  await settled(one.client)
+  await settled(two.client)
+  server.calls.failNext = 1
+  one.store.update(s => ({ issues: [...s.issues, { id: 'MKT-2', title: 'one' }] }))
+  two.store.update(s => ({ issues: [...s.issues, { id: 'MKT-2', title: 'two' }] }))
+  await settled(two.client)
+  await settled(one.client)
+  assert.equal(server.records.get('issues/MKT-2').data.title, 'two')
+  await waitFor(() => one.client.unresolvedConflicts().length === 1)
+  assert.equal(one.client.unresolvedConflicts()[0].mine.data.title, 'one')
+})
+
+test('without a session the client stops at start and sends nothing', async () => {
+  const server = fakeServer()
+  server.calls.signedIn = false
+  const { client, store } = open(server)
+  assert.equal(await client.start(), false)
+  assert.equal(client.status, 'signed-out')
+  store.update({ projects: [{ id: 'x' }] })
+  await tick()
+  assert.deepEqual(server.calls.mutations, [])
+})
+
+async function waitFor(check, ms = 2000) {
+  const end = Date.now() + ms
+  while (!check()) {
+    if (Date.now() > end) throw new Error('timed out')
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+}
