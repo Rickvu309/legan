@@ -18,7 +18,8 @@
     "check:boundaries": "ts-packwerk check",
     "check:a11y": "node scripts/check-stories.mjs storybook-static --a11y",
     "check:parity": "node scripts/check-linear-parity.mjs storybook-static",
-    "deploy": "npm run build-storybook && npx --yes wrangler@4.173.1 deploy"
+    "deploy": "npm run build-storybook && npx --yes wrangler@4.173.1 deploy",
+    "lint": "oxlint"
   },
   "dependencies": {
     "docx": "^9.6.1",
@@ -32,6 +33,7 @@
     "@storybook/react-vite": "10.6.10",
     "@vitejs/plugin-react": "5.0.4",
     "axe-core": "4.14.1",
+    "oxlint": "1.98.0",
     "storybook": "10.6.10",
     "ts-packwerk": "0.3.1",
     "vite": "7.1.9",
