@@ -53,6 +53,14 @@ async function readPreview({ id, type, timeout, settle }) {
   return {}
 }
 
+// A CDP event that should fail a story: an uncaught exception, console.error, or an
+// error log entry such as a failed request. Needs Runtime.enable and Log.enable.
+export function browserError({ method, params }) {
+  if (method === 'Runtime.exceptionThrown') return 'uncaught: ' + (params.exceptionDetails.exception?.description || params.exceptionDetails.text).split('\n')[0]
+  if (method === 'Runtime.consoleAPICalled' && params.type === 'error') return 'console.error: ' + params.args.map(a => a.value ?? a.description ?? '').join(' ').slice(0, 300)
+  if (method === 'Log.entryAdded' && params.entry.level === 'error') return 'log: ' + params.entry.text.slice(0, 300) + (params.entry.url ? ' ' + params.entry.url : '')
+}
+
 export async function waitForPreview(evaluate, { id, type }, { timeout = 10000, settle = 0 } = {}) {
   const deadline = Date.now() + timeout
   let reason = 'Preview never loaded'
