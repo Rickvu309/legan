@@ -1,5 +1,6 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState } from '../../lib/store.js'
+import { actions } from '../../shell/actions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 
 export default {
@@ -108,5 +109,30 @@ export const NewIssueTeamMenu = {
     await expect(screen.queryByRole('textbox', { name: /team/i })).toBeNull()
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Finance FIN' }))
     await expect(dialog.getByRole('button', { name: 'FIN' })).toBeVisible()
+  },
+}
+
+// Escape keeps what was typed: the next C in the team starts from the draft. A caller's title or description,
+// such as New issue from a comment, wins over the draft's, and creating the issue clears the draft.
+export const NewIssueKeepsDraft = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, draft kept',
+  play: async ({ canvasElement }) => {
+    const closed = () => waitFor(() => expect(screen.queryByRole('dialog', { name: 'New issue' })).toBeNull())
+    await compose(canvasElement)
+    await userEvent.keyboard('Check the venue{Escape}')
+    await closed()
+    let dialog = await compose(canvasElement)
+    await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveValue('Check the venue')
+    await userEvent.keyboard('{Escape}')
+    await closed()
+    actions.newIssue({ team: 'mkt', description: 'Ask the venue about parking' })
+    dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
+    await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveValue('Check the venue')
+    await expect(dialog.getByRole('textbox', { name: 'Description' })).toHaveValue('Ask the venue about parking')
+    await userEvent.click(dialog.getByRole('button', { name: 'Create issue' }))
+    await closed()
+    dialog = await compose(canvasElement)
+    await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveValue('')
   },
 }

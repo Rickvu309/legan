@@ -15,13 +15,28 @@ import { me, clock, dueFields, nextIssueId } from './lib.js'
 
 let isOpen = false
 
+// opts: team, status, priority, assignee, labels, project, due, parent, title, description, mode.
 export function openNewIssue(opts = {}) {
   if (isOpen) return
   const defaults = issueDefaults(getState(), getRoute(), opts)
   if (!defaults.team) return toast('Join a team before creating an issue')
   isOpen = true
-  openDialog(close => <NewIssue opts={defaults} close={close} />)
+  openDialog(close => <NewIssue opts={defaults} chosen={opts} close={close} />)
 }
+
+// The issue being written. Closing without creating keeps it as the team's draft (state.issueDrafts),
+// and the next New issue in that team starts from it. What the caller chose, such as a board
+// column's status, a parent or a comment's text, wins over the draft.
+function startForm(state, opts, chosen) {
+  const blank = {
+    team: opts.team, status: opts.status || 'backlog', priority: opts.priority || 'none', assignee: opts.assignee ?? null, labels: opts.labels || [],
+    project: opts.project ?? null, due: opts.due ?? null, parent: opts.parent ?? null, title: opts.title || '', description: opts.description || '',
+    delegate: false, links: [], subs: [],
+  }
+  const draft = state.issueDrafts?.[opts.team]
+  return draft ? { ...blank, ...draft, ...Object.fromEntries(Object.keys(chosen).filter(k => k in blank).map(k => [k, blank[k]])) } : blank
+}
+const hasContent = f => !!(f.title.trim() || f.description.trim() || f.links.length || f.subs.some(s => s.trim()))
 
 const TABS = [
   { id: 'issue', label: 'Issue', icon: 'isNwIssue' },
@@ -30,24 +45,32 @@ const TABS = [
 ]
 const PLACEHOLDER = { chat: 'Ask about your work…', action: 'What should Legan do?' }
 
-function NewIssue({ opts, close }) {
+function NewIssue({ opts, chosen, close }) {
   const state = useStore()
   const { teams, people, labels, projects, templates, issues } = state
   const documents = state.documents.filter(doc => agentDocument(state, doc))
   const connections = state.connections.filter(c => c.status === 'connected')
   const model = state.agentModel || MODELS[0]
-  useEffect(() => {
-    isOpen = true
-    return () => { isOpen = false }
-  }, [])
   const enabled = canAssign(state)
   const [mode, setMode] = useState(enabled ? opts.mode || 'issue' : 'issue')
-  // Callers prefill from where the issue starts: a group, a board column, a person or a parent
-  const [d, setD] = useState({
-    team: opts.team, status: opts.status || 'backlog', priority: opts.priority || 'none', assignee: opts.assignee ?? null, labels: opts.labels || [],
-    project: opts.project ?? null, due: opts.due ?? null, parent: opts.parent ?? null, title: '', description: '', delegate: false,
-    links: [], subs: [],
-  })
+  const [d, setD] = useState(() => startForm(state, opts, chosen))
+  // Escape, Close and a click outside all keep the draft; creating the issue clears it.
+  const form = useRef(d)
+  form.current = d
+  const created = useRef(false)
+  useEffect(() => {
+    isOpen = true
+    return () => {
+      isOpen = false
+      const f = form.current
+      update(s => {
+        const drafts = { ...s.issueDrafts }
+        delete drafts[opts.team]
+        if (!created.current && hasContent(f)) drafts[f.team] = f
+        return { issueDrafts: drafts }
+      })
+    }
+  }, [])
   const [text, setText] = useState('')
   const [pop, setPop] = useState(null)
   const [wide, setWide] = useState(false)
@@ -114,6 +137,7 @@ function NewIssue({ opts, close }) {
     // Delegating starts Legan's session on the new issue, which joins its activity.
     if ((build || d.delegate) && canDraft && !['done', 'canceled'].includes(d.status)) actions.startWork?.({ issue: id })
     toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
+    created.current = true
     close()
   }
 
@@ -316,7 +340,7 @@ function NewIssue({ opts, close }) {
       )}
       {pop?.kind === 'head' && (
         <Menu anchor={pop.el} onClose={shut} width={200} items={[
-          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false })); setText(''); setFiles([]); setSources([]); setConnection(null); setProject(null); setError(false) } },
+          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false, links: [], subs: [] })); setText(''); setFiles([]); setSources([]); setConnection(null); setProject(null); setError(false) } },
         ]} />
       )}
       {pop?.kind === 'tpl' && (
