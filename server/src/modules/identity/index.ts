@@ -158,7 +158,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     }
 
     try {
-      await mail.send(signInMail(address, code, `${config.siteOrigin}/login#token=${token}`))
+      await mail.send({ ...signInMail(address, code, `${config.siteOrigin}/login#token=${token}`), idempotencyKey: signInId })
     } catch (error) {
       await db.query(`delete from identity_sign_ins where id = $1`, [signInId])
       log.error('identity.mail_failed', { signInId, error })

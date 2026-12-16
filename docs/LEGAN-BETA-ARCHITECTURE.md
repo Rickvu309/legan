@@ -94,7 +94,7 @@ Rules:
 
 | Part | Interface | Notes |
 | --- | --- | --- |
-| `config` | `loadConfig(env): Config` | Parses and validates the environment once: `DATABASE_URL`, `SITE_ORIGIN`, `PORT`, `FILES_DIR`, `LOG_LEVEL`, and the optional `EDGE_SECRET`. Secrets are wrapped in `Secret<string>`, which prints as `[secret]`. |
+| `config` | `loadConfig(env): Config` | Parses and validates the environment once: `DATABASE_URL`, `SITE_ORIGIN`, `PORT`, `FILES_DIR`, `LOG_LEVEL`, and the optional `EDGE_SECRET`, `RESEND_API_KEY` and `MAIL_FROM` (the last two together or not at all). Secrets are wrapped in `Secret<string>`, which prints as `[secret]`. |
 | `db` | `db.query(sql, params)`, `db.tx(fn)`, `db.listen(channel, onNotify)`, `migrate(db, modules)` | `migrate` takes an advisory lock so two processes never apply the same file, records each file by `(module, file)` with its hash, and refuses an applied file that changed. `tx.afterCommit(fn)` runs after commit only. `listen` keeps one connection per channel, reconnects, and then calls `onNotify(null)` to say notifications may have been missed. |
 | `http` | `createApp(modules, platform)`, `HttpError(status, code, message)` | Every response to an error is `{ "error": { "code", "message" } }`. Every request gets a request id, returned as `x-request-id` and logged. `GET /api/health` returns `{ ok, version, db }`, with 503 when the database does not answer. |
 | `server` | `runServer(modules, env)` | Loads config, migrates, listens, and stops on SIGTERM as the Deploys decision says. `platform.shutdown` aborts when stopping starts. |
@@ -102,7 +102,7 @@ Rules:
 | `ids` | `newId(prefix)`, branded id types | Ids are `<prefix>_<26 char ULID>`, for example `run_01J...`. |
 | `clock` | `clock.now()` | Tests pass a fixed clock. |
 | `outbox` | `outbox.add(tx, topic, key, payload)`, `outbox.on(topic, handler)` | A row is written in the caller's transaction and delivered after commit, at least once. `(topic, key)` makes a repeat add a no-op. A claimed row holds a 60-second lease, so a row whose process died is delivered again. A handler that throws is retried with backoff. Handlers must give the same result when called twice. |
-| `files`, `mail` | `FileStore.put/open/remove`, `Mail.send` | The disk store and the in-memory mail serve tests. The S3 store and Resend arrive with the files and identity modules. |
+| `files`, `mail` | `FileStore.put/open/remove`, `Mail.send` | The disk store and the in-memory mail serve tests. `resendMail({ apiKey, from })` posts to `https://api.resend.com/emails` with a 10-second timeout and sends `MailMessage.idempotencyKey` as `Idempotency-Key` (Resend keeps it 24 hours; identity uses the sign-in id). `runServer` uses Resend when `RESEND_API_KEY` and `MAIL_FROM` are set, and otherwise keeps a mail that always fails and logs `mail.unconfigured` at start. The S3 store arrives with the files module. |
 | `testing` | `testPlatform()`, `testApp(modules)` | One embedded Postgres per test process, and a fresh database for each `testPlatform()`. A fixed clock, a disk file store in a temp folder, a mail adapter that keeps messages in memory, and the log lines in `platform.logs`. |
 
 ```ts

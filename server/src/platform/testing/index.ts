@@ -100,6 +100,8 @@ export async function testPlatform(options: TestPlatformOptions = {}): Promise<T
     filesDir: mkdtempSync(join(tmpdir(), 'legan-files-')),
     logLevel: 'debug',
     edgeSecret: options.edgeSecret ? new Secret(options.edgeSecret) : null,
+    resendApiKey: null,
+    mailFrom: null,
   }
   const clock = fixedClock(options.start)
   const logs: Array<Record<string, unknown>> = []
