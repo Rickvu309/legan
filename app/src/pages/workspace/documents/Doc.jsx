@@ -465,7 +465,7 @@ export function DocPage({ params, query, documentId }) {
       {doc && <DocRail title={doc.title} key={doc.id} blocks={doc.body || []} root={docRoot} />}
       <div className="ws-doc" ref={docRoot}>
         <div className="ws-doc-col">
-          <div className="ws-doc-icon"><Icon name="docRow" /></div>
+          <div className="ws-doc-icon"><Icon name="docRow" size={20} /></div>
           <div className="ws-doc-titlerow">
           <Textarea bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly} autoFocus={isNew && !doc}
             onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); first.current?.querySelector('[contenteditable]')?.focus() } }} />
@@ -477,7 +477,7 @@ export function DocPage({ params, query, documentId }) {
             ) : doc.draft ? (
               <><Icon name="shield" /><span>Private draft</span><span>Saved {doc?.saved || nowTime()}</span></>
             ) : (
-              <><Avatar id={owner} size={18} /><span>{ownerName}</span><span>Revision {doc.revision}</span><span>Edited {longDate(doc.updated)}</span></>
+              <><Avatar id={owner} size={16} /><span>{ownerName}</span><span>Revision {doc.revision}</span><span>Edited {longDate(doc.updated)}</span></>
             )}
           </div>
           {!!children.length && (
