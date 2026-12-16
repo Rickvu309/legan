@@ -3,7 +3,7 @@ import { Checkbox, Input, Icon, StatusIcon, Menu } from '../../../design-system'
 import { uid, useStore } from '../../../lib/store.js'
 
 export const newBlock = (type = 'p', text = '', extra) => ({ id: uid('b'), type, text, ...extra })
-const TEXTUAL = ['p', 'h', 'li', 'check']
+const TEXTUAL = ['p', 'h', 'li', 'ol', 'check']
 
 const SLASH = [
   { id: 'heading', label: 'Heading', icon: 'iHeading' },
@@ -37,7 +37,7 @@ function placeCaret(el, pos) {
   sel.addRange(range)
 }
 
-function TextBlock({ b, ph, reg, onInput, onKey, onPaste, onToggle, readOnly }) {
+function TextBlock({ b, n, ph, reg, onInput, onKey, onPaste, onToggle, readOnly }) {
   const ref = useRef(null)
   useLayoutEffect(() => { const el = ref.current; if (el && el.textContent !== b.text) el.textContent = b.text }, [b.text, b.type])
   const body = (
@@ -54,6 +54,7 @@ function TextBlock({ b, ph, reg, onInput, onKey, onPaste, onToggle, readOnly }) 
     )
   }
   if (b.type === 'li') return <div className="ws-li-row"><span className="wx-dot" />{body}</div>
+  if (b.type === 'ol') return <div className="ws-li-row"><span className="wx-num">{n}.</span>{body}</div>
   return body
 }
 
@@ -152,6 +153,7 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
     if (b.type === 'p') {
       if (text.startsWith('# ')) { next = { ...b, type: 'h', text: text.slice(2) }; focus(b.id, 'start') }
       else if (/^[-*] /.test(text)) { next = { ...b, type: 'li', text: text.slice(2) }; focus(b.id, 'start') }
+      else if (/^1[.)] /.test(text)) { next = { ...b, type: 'ol', text: text.slice(3) }; focus(b.id, 'start') }
       else if (text.startsWith('[] ')) { next = { ...b, type: 'check', text: text.slice(3), done: false }; focus(b.id, 'start') }
     }
     if (next.type === 'p' && text.startsWith('/') && !text.includes(' ')) setSlash({ id: b.id, q: text.slice(1) })
@@ -175,7 +177,7 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
     const c = caretOffset(el)
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      if (b.type === 'li' && !b.text) { replace(b.id, { ...b, type: 'p' }); focus(b.id, 'start'); return }
+      if ((b.type === 'li' || b.type === 'ol') && !b.text) { replace(b.id, { ...b, type: 'p' }); focus(b.id, 'start'); return }
       if (b.type === 'check' && !b.text) { replace(b.id, { ...b, type: 'p', done: false }); focus(b.id, 'start'); return }
       const before = b.text.slice(0, c.at), after = b.text.slice(c.at)
       const nextType = b.type === 'h' ? 'p' : b.type
@@ -221,6 +223,8 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
     return el ? el.offsetTop + el.offsetHeight + 8 : 0
   }
 
+  let count = 0
+  const numbers = blocks.map(b => (b.type === 'ol' ? ++count : (count = 0)))
   const firstEmpty = blocks.length === 1 && blocks[0].type === 'p' && !blocks[0].text
 
   return (
@@ -229,7 +233,7 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
         if (b.type === 'table') return <TableBlock key={b.id} b={b} readOnly={readOnly} onChange={nb => replace(b.id, nb)} onRemove={() => remove(b.id)} />
         if (b.type === 'issue' || b.type === 'doc') return <LinkBlock key={b.id} b={b} readOnly={readOnly} onRemove={() => remove(b.id)} />
         return (
-          <TextBlock key={b.id} b={b} reg={reg} readOnly={readOnly} onInput={onInput} onKey={onKey} onPaste={onPaste}
+          <TextBlock key={b.id} b={b} n={numbers[i]} reg={reg} readOnly={readOnly} onInput={onInput} onKey={onKey} onPaste={onPaste}
             onToggle={x => replace(x.id, { ...x, done: !x.done })}
             ph={b.type === 'h' ? 'Heading' : firstEmpty && i === 0 ? placeholder : b.type === 'check' ? 'To do' : ''} />
         )

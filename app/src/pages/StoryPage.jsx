@@ -13,7 +13,8 @@ function Page({ path, fresh, signedOut, setup }) {
     reset()
     if (fresh) startFresh({ name: 'Linh Tran', workspace: 'Tran Advisory', email: 'linh@tranadvisory.vn' })
     update(s => ({ session: { ...s.session, signedIn: !signedOut } }))
-    navigate(initialPage(setup?.() || path), { replace: true })
+    const to = setup?.()
+    navigate(initialPage(typeof to === 'string' ? to : path), { replace: true })
   })
   useLayoutEffect(() => {
     // Keep app links in the preview. Storybook defaults links to _parent, which

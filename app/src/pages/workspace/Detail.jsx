@@ -2,15 +2,15 @@ import { availableTeam } from '../org/teamState.js'
 import { useDisplayPeople, useTime } from '../../lib/presentation.js'
 import { useMemo, useState } from 'react'
 import { pageLink } from '../pageLink.js'
-import { copyWithToast, PRIORITIES, HealthBadge, Textarea, Input, Avatar, AvatarStack, Button, EmptyState, Icon, IconButton, PropertyList, PropertyRow, ProgressRing, ResourceLink, SegmentedControl, IssueRow, Tabs, Menu, toast, usePopover, Panel, Crumbs } from '../../design-system'
+import { copyWithToast, PRIORITIES, HealthBadge, Textarea, Input, Avatar, AvatarStack, Button, EmptyState, Icon, IconButton, PropertyList, PropertyRow, ProgressRing, SegmentedControl, IssueRow, Tabs, Menu, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { patch, update, uid, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import { useProjects, HEALTH, Health, INITIATIVE_STATUS, PRIORITY_ICON, PRIORITY_LABEL, PROJECT_STATUS, DateButton, InfoButton, PickButton, Ring, TODAY_SHORT, dayOf, dv, longDate, pctOf, personItems } from './common.jsx'
 import { UpdatesTab, addActivity } from './Updates.jsx'
-import { documentRole } from './documents/documentState.js'
 import { sumCounts } from './Initiatives.jsx'
+import { ProjectResources } from './ProjectResources.jsx'
 
 
 function Prop({ label, children, items, width = 220, date, onDate, search, placeholder, disabled }) {
@@ -376,7 +376,6 @@ function ProgressInspector({ p, linked }) {
 function ProjectBody({ p, tab, compose }) {
   const people = useDisplayPeople()
   const teams = useStore(s => s.teams)
-  const documents = useStore(s => s.documents)
   const issues = useStore(s => s.issues)
   const updates = useStore(s => s.updates)
   const initiatives = useStore(s => s.initiatives)
@@ -390,8 +389,6 @@ function ProjectBody({ p, tab, compose }) {
     setShowDetails(!inspector)
   }
   const [addingMs, setAddingMs] = useState(false)
-  const [resOpen, setResOpen] = useState(true)
-  const addRes = usePopover()
   const me = people.find(x => x.id === meId)
   const who = me?.first || 'Someone'
   const latest = updates.find(u => u.kind === 'project' && u.target === p.id)
@@ -404,7 +401,6 @@ function ProjectBody({ p, tab, compose }) {
   const plabels = (p.labels || []).map(id => labels.find(l => l.id === id)).filter(Boolean)
   const set = (changes, note) => { patch('projects', p.id, changes); if (note) addActivity('projects', p.id, note) }
   const go = (t, write) => navigate('/project/' + p.id + (t === 'overview' ? '' : '?tab=' + t) + (write ? '&compose=1' : ''))
-  const resources = (p.resources || []).map(id => documents.find(d => d.id === id)).filter(Boolean)
   const link = pageLink()
   const del = () => {
     update(s => ({
@@ -433,7 +429,6 @@ function ProjectBody({ p, tab, compose }) {
     ...initiatives.map(i => ({ id: i.id, label: i.name, icon: 'initiative14', checked: p.initiative === i.id, onSelect: () => { setIni(i.id); addActivity('projects', p.id, `${who} added the project to ${i.name}`) } }))]
   const labelItems = labels.map(l => ({ id: l.id, label: l.name, iconNode: <i className="ws-ldot" style={{ background: l.color }} />, checked: (p.labels || []).includes(l.id), keepOpen: true,
     onSelect: () => set({ labels: (p.labels || []).includes(l.id) ? p.labels.filter(x => x !== l.id) : [...(p.labels || []), l.id] }) }))
-  const resItems = documents.filter(d => documentRole(d, meId) && !(p.resources || []).includes(d.id)).map(d => ({ id: d.id, label: d.title, icon: 'docChip', onSelect: () => set({ resources: [...(p.resources || []), d.id] }, `${who} linked ${d.title}`) }))
   const leadName = lead?.name
   const membersLabel = members.length ? (members.length === 1 ? members[0].name : `${members.length} members`) : null
 
@@ -512,22 +507,7 @@ function ProjectBody({ p, tab, compose }) {
               ]}><Icon name="plus" /></PickButton>
             </div>
 
-            <section className="ws-psec">
-              <div className="ws-psec-head">
-                <button type="button" className="ws-psec-title" aria-expanded={resOpen} onClick={() => setResOpen(o => !o)}>Resources<Icon name="caretDown" className={resOpen ? '' : 'wx-shut'} /></button>
-                <button type="button" ref={addRes.ref} className="ws-psec-add" aria-label="Add resource" aria-expanded={addRes.open} onClick={addRes.toggle}><Icon name="plus" /></button>
-                {addRes.open && <Menu anchor={addRes.anchor} onClose={addRes.close} search placeholder="Add a document…" width={280} items={resItems.length ? resItems : [{ id: 'none', label: 'All documents are linked', disabled: true }]} />}
-              </div>
-              {resOpen && (
-                <div className="ws-reslist">
-                  {resources.map(d => (
-                    <ResourceLink key={d.id} className="ws-res" icon="docRow" title={d.title} onClick={() => navigate('/document/' + d.id)}
-                      onRemove={() => set({ resources: p.resources.filter(x => x !== d.id) }, `${who} removed ${d.title}`)} />
-                  ))}
-                  {!resources.length && <button type="button" className="ws-res-empty" onClick={addRes.toggle}>Add a document…</button>}
-                </div>
-              )}
-            </section>
+            <ProjectResources p={p} who={who} set={set} />
 
             {latest
               ? <section className="ws-psec"><div className="ws-psec-head"><span className="ws-psec-title wx-static">Latest update</span></div><LatestCard u={latest} onOpen={() => go('activity')} /></section>

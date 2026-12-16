@@ -3,6 +3,7 @@ import { useStore, update, insert, remove, uid } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { Input, Button, Icon, Avatar, EmptyState, Menu, usePopover, toast } from '../../design-system'
 import { Page, SettingsTable, confirmDialog, me, nameOf, MetaGap } from './kit.jsx'
+import { DocumentTemplateTable, EditDocumentTemplate } from './documentTemplates.jsx'
 
 const FIELDS = ['first name', 'last name', 'company', 'meeting day', 'deliverable', 'due date', 'project', 'amount', 'invoice number', 'sender']
 const TYPE_LABEL = { draft: 'Draft template', issue: 'Issue template' }
@@ -91,16 +92,17 @@ export function Templates() {
   const groups = [['draft', 'Draft templates'], ['issue', 'Issue templates']].map(([type, label]) => [label, type, templates.filter(t => t.type === type)])
 
   return (
-    <Page wide title="Templates" sub="Starting points for issues and drafts."
+    <Page wide title="Templates" sub="Starting points for issues, drafts and documents."
       actions={<>
         <Button ref={newMenu.ref} kind="primary" style={{ width: 115 }} onClick={newMenu.toggle} aria-haspopup="menu" aria-expanded={newMenu.open}>New template</Button>
         {newMenu.open && <Menu anchor={newMenu.anchor} onClose={newMenu.close} align="end" width={200} items={[
           { id: 'draft', label: 'Draft template', icon: 'file', onSelect: () => navigate('/settings/templates/new?type=draft') },
           { id: 'issue', label: 'Issue template', icon: 'issue', onSelect: () => navigate('/settings/templates/new?type=issue') },
+          { id: 'document', label: 'Document template', icon: 'libTemplate', onSelect: () => navigate('/settings/templates/new?type=document') },
         ]} />}
       </>}>
       {templates.length === 0 ? (
-        <EmptyState title="No templates yet" text="A template fills in a new issue or draft with the same title, fields and text, so repeat work starts from the same place.">
+        <EmptyState title="No issue or draft templates yet" text="A template fills in a new issue or draft with the same title, fields and text, so repeat work starts from the same place.">
           <Button kind="primary" onClick={() => navigate('/settings/templates/new?type=issue')}>New issue template</Button>
           <Button onClick={() => navigate('/settings/templates/new?type=draft')}>New draft template</Button>
         </EmptyState>
@@ -119,11 +121,18 @@ export function Templates() {
           ) },
           { key: 'updated', label: 'Updated' },
         ]} />}
+      <DocumentTemplateTable />
     </Page>
   )
 }
 
 export function EditTemplate({ id, type }) {
+  const documentTemplate = useStore(s => (id === 'new' ? type === 'document' : s.documentTemplates.some(t => t.id === id)))
+  if (documentTemplate) return <EditDocumentTemplate key={id} id={id} />
+  return <EditWorkTemplate id={id} type={type} />
+}
+
+function EditWorkTemplate({ id, type }) {
   const templates = useStore(s => s.templates)
   const teams = useStore(s => s.teams)
   const existing = templates.find(t => t.id === id)

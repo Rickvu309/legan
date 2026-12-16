@@ -12,6 +12,10 @@ import { documentContent } from './documentPages.js'
 import { toggleDocumentPin, toggleHomePin, toggleTeamPin } from './DocumentPins.jsx'
 import { canEditDocument, canLinkFromHome, deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, restoreSnapshot } from './documentState.js'
 import { saveWord } from './documentWord.js'
+import { DeckBody, DeckHistory, DeckSaveState, Presenter, openSaveVersion } from './DeckDoc.jsx'
+import { duplicateDeck, isDeck, isDirty } from './deckModel.js'
+import { templateOf } from './documentWork.js'
+import { AskLeganButton, TemplateFields, exportTemplated } from './TemplateDoc.jsx'
 import { PickButton, WsDialog, docUrl, longDate, nowTime, slug, TODAY_SHORT } from '../common.jsx'
 
 const documentIds = () => {
@@ -229,6 +233,10 @@ export function DocPage({ params, query, documentId }) {
   const exporter = usePopover()
   const controls = useRef(null)
   const [print, setPrint] = useState(false)
+  const [slide, setSlide] = useState(null)
+  const [presenting, setPresenting] = useState(false)
+  const [flagged, setFlagged] = useState(false)
+  const templates = useStore(s => s.documentTemplates)
   const view = query.view === 'layout' ? 'layout' : 'reading'
   useLayoutEffect(() => {
     if (view === 'reading' && docRoot.current) restorePosition(docRoot.current, position)
@@ -264,7 +272,7 @@ export function DocPage({ params, query, documentId }) {
   const onTitle = v => {
     setTitle(v)
     titleRef.current = v
-    if (idRef.current) patch('documents', idRef.current, { title: v.trim() || 'Untitled', ...touch() })
+    if (idRef.current) patch('documents', idRef.current, { title: v.trim() || 'Untitled', ...(isDeck(doc) && { autoTitle: false }), ...touch() })
     else if (v.trim()) { ensure(v, pending.current || [newBlock()]); }
   }
 
@@ -290,8 +298,11 @@ export function DocPage({ params, query, documentId }) {
   const documentsPath = team ? '/team/' + team.id + '/documents' : workspaceDoc ? '/workspace?tab=documents' : '/documents'
   const issue = doc?.issue && issues.find(i => i.id === doc.issue)
   const parent = doc?.parent && documents.find(d => d.id === doc.parent && documentRole(d, me))
+  const deck = isDeck(doc)
+  const template = templateOf(doc, { documentTemplates: templates })
+  const docIcon = deck ? 'dkDeck' : 'docRow'
   const name = (doc?.title || title).trim() || 'New document'
-  const docLabel = <span className="ws-crumb"><Icon name="docRow" /><span className="ws-crumb-title" title={name}>{name}</span></span>
+  const docLabel = <span className="ws-crumb"><Icon name={docIcon} /><span className="ws-crumb-title" title={name}>{name}</span></span>
   const crumbs = [
     team ? { label: team.name, to: '/team/' + team.id } :
       { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} />{workspace.name}</span>, to: '/workspace' },
@@ -327,6 +338,10 @@ export function DocPage({ params, query, documentId }) {
       flush()
       const latest = getState().documents.find(d => d.id === id)
       const nid = slug(doc.title + ' copy', documentIds())
+      if (deck) {
+        duplicateDeck(latest, { id: nid, title: doc.title + ' copy', place: { visibility: 'Restricted', draft: true, team: undefined, project: undefined, access: undefined, ...touch() } })
+        return toast('Deck duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
+      }
       insert('documents', { id: nid, title: doc.title + ' copy', pinned: false, owner: me, revision: 1, visibility: 'Restricted', draft: true, body: cloneBlocks(latest.body), revisions: [{ n: 1, who: me, date: longDate(TODAY_SHORT), body: cloneBlocks(latest.body) }], ...touch() }, true)
       toast('Document duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
     } },
@@ -343,6 +358,7 @@ export function DocPage({ params, query, documentId }) {
   }
   const download = async () => {
     flush()
+    if (template) return exportTemplated(id, { onFill: () => setFlagged(true) })
     const state = getState()
     try {
       await saveWord(documentContent(state.documents.find(d => d.id === id), state))
@@ -371,7 +387,15 @@ export function DocPage({ params, query, documentId }) {
   const toolbar = (
     <>
       <div className="spacer" />
-      {doc && !history && (
+      {deck && !history && (
+        <>
+          <DeckSaveState doc={doc} />
+          {!readOnly && <Button kind="ghost" size="sm" disabled={!isDirty(doc)} onClick={() => openSaveVersion(id)}>Save version</Button>}
+          <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => navigate(`/document/${id}?v=history`)} />
+          <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>
+        </>
+      )}
+      {doc && !deck && !history && (
         <>
           {view === 'layout' && <div className="dl-slot" ref={controls} />}
           <SegmentedControl label="View" options={[{ id: 'reading', label: 'Reading' }, { id: 'layout', label: 'Layout' }]} value={view} onChange={setView} className="ws-doc-view" />
@@ -383,12 +407,12 @@ export function DocPage({ params, query, documentId }) {
           {preferences?.history !== false && <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => { flush(); commitRevision(id); navigate(`/document/${id}?v=history`) }} />}
         </>
       )}
-      <AgentButton className="ws-agent" onOpen={askLegan} />
+      {(deck || template) && !readOnly ? <AskLeganButton doc={doc} /> : <AgentButton className="ws-agent" onOpen={askLegan} />}
     </>
   )
 
   if (history) {
-    return <Panel title={titleNode} actions={actionsRight} toolbar={toolbar}><History key={doc.revision} doc={doc} readOnly={readOnly} /></Panel>
+    return <Panel title={titleNode} actions={actionsRight} toolbar={toolbar}>{deck ? <DeckHistory key={doc.versions[0]?.n} doc={doc} readOnly={readOnly} /> : <History key={doc.revision} doc={doc} readOnly={readOnly} />}</Panel>
   }
 
   const projectItems = [
@@ -403,6 +427,30 @@ export function DocPage({ params, query, documentId }) {
     { id: 'none', label: 'No team', checked: !team, onSelect: () => ensureAndPatch({ team: undefined, project: undefined, visibility: 'Restricted', draft: !doc?.access }) },
     ...teams.map(t => ({ id: t.id, label: t.name, icon: t.icon, checked: team?.id === t.id, onSelect: () => ensureAndPatch({ team: t.id, project: project?.team === t.id ? project.id : undefined, draft: false, visibility: t.name }) })),
   ]
+
+  const chips = (
+    <div className="ws-doc-chips">
+      <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />
+      {(team || !readOnly) && <ScopeChip readOnly={readOnly} icon={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} label={team?.name || 'Add team'} items={teamItems} className={team ? '' : 'noval'} />}
+      {template && <span className="ws-chip ws-tchip" title={template.standard}><Icon name="libTemplate" />{template.name}</span>}
+      {deck && issue && <a className="ws-chip" href={'#/issue/' + issue.id}><StatusIcon status={issue.status} />{issue.id}</a>}
+    </div>
+  )
+
+  if (deck) {
+    return (
+      <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName="dk-doc-body">
+        <DeckBody doc={doc} readOnly={readOnly} selected={slide} onSelect={setSlide} head={
+          <div className="dk-head">
+            <Textarea bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
+              onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
+            {chips}
+          </div>
+        } />
+        {presenting && <Presenter slides={doc.slides} start={Math.max(0, doc.slides.findIndex(s => s.id === slide))} onClose={() => setPresenting(false)} />}
+      </Panel>
+    )
+  }
 
   if (view === 'layout' && doc) {
     return (
@@ -437,10 +485,8 @@ export function DocPage({ params, query, documentId }) {
               {children.map(d => <a key={d.id} className="ws-doc-page" href={'#/document/' + d.id}><Icon name="docRow" />{d.title}</a>)}
             </div>
           )}
-          <div className="ws-doc-chips">
-            <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />
-            {(team || !readOnly) && <ScopeChip readOnly={readOnly} icon={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} label={team?.name || 'Add team'} items={teamItems} className={team ? '' : 'noval'} />}
-          </div>
+          {chips}
+          {template && <TemplateFields doc={doc} template={template} readOnly={readOnly} flagged={flagged} />}
           <div className="ws-doc-body" ref={first}>
             <Editor key={documentId + ':' + (doc?.restoredAt || 0)} initial={doc?.body || []} onChange={onBody} onAskLegan={askLegan} readOnly={readOnly} />
           </div>
