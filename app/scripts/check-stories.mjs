@@ -23,8 +23,8 @@ const { values: { only, theme, a11y, capture, narrow, browse, shard: shardArg, l
   allowPositionals: true,
 })
 if (!['light', 'dark'].includes(theme)) throw new Error('Expected --theme light or --theme dark')
-const shard = shardArg && shardArg.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number)
-if (shardArg && !(shard && shard[0] >= 1 && shard[0] <= shard[1])) throw new Error('Expected --shard k/n with 1 <= k <= n, got ' + shardArg)
+const shard = shardArg?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number)
+if (shardArg !== undefined && !(shard && shard[0] >= 1 && shard[0] <= shard[1])) throw new Error('Expected --shard k/n with 1 <= k <= n, got ' + shardArg)
 const filter = only && new RegExp(only, 'i')
 const root = resolve(positionals[0] || 'storybook-static')
 const { viewport, measured: { typography } } = JSON.parse(await readFile(new URL('./linear-spec.json', import.meta.url), 'utf8'))
@@ -36,13 +36,18 @@ const selected = Object.values(index.entries).filter(entry => {
   if (entry.type === 'docs') return entry.id === 'introduction-overview--docs'
   return entry.id.endsWith('--playground') || (entry.title.startsWith('Pages/') && entry.title !== 'Pages/Workflows') || entry.title.startsWith('Foundations/')
 })
+if (!selected.length) throw new Error('No matching entries in ' + root)
 // Sort by code unit so every machine splits the same way. Round-robin spreads the slow pages across shards.
 const entries = shard
   ? selected.sort((a, b) => a.id < b.id ? -1 : 1).filter((_, i) => i % shard[1] === shard[0] - 1)
   : selected
+// A fixed CI matrix can have more shards than a narrow selection has entries.
+if (!entries.length) {
+  await new Promise(ok => process.stderr.write(`Shard ${shardArg} is empty: ${selected.length} selected for ${shard[1]} shards\n`, ok))
+  process.exit(0)
+}
 const stories = entries.filter(e => e.type === 'story')
 const docs = entries.filter(e => e.type === 'docs')
-if (!stories.length && !docs.length) throw new Error('No matching entries in ' + root + (shard ? ' for --shard ' + shardArg : ''))
 if (list) {
   await new Promise(ok => process.stdout.write([...stories, ...docs].map(e => e.id + '\n').join(''), ok))
   process.exit(0)

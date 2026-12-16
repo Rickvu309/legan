@@ -332,7 +332,7 @@ node scripts/check-stories.mjs --only '^pages--issue$' --capture /tmp/legan-issu
 node scripts/check-stories.mjs --only '^(templates-|pages-workflows-)'
 ```
 
-`--shard k/n` splits a run so that n parallel runs against one build check each story and documentation page exactly once. It splits whatever `--only` or `--a11y` selects and works with `--narrow` and `--theme`. `--list` prints the IDs a run would check and starts no browser.
+`--shard k/n` splits a run so that n parallel runs against one build check each story and documentation page exactly once. It splits whatever `--only` or `--a11y` selects and works with `--narrow` and `--theme`. When the selection has fewer entries than n, each extra shard prints a note and passes. `--list` prints the IDs a run would check and starts no browser.
 
 ```sh
 node scripts/check-stories.mjs storybook-static --narrow --shard 2/4

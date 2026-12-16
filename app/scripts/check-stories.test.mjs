@@ -30,8 +30,9 @@ const reordered = fixture(entries.toReversed())
 after(() => { for (const dir of [build, reordered]) rmSync(dir, { recursive: true }) })
 
 const script = new URL('./check-stories.mjs', import.meta.url).pathname
-const run = (dir, ...args) => new Promise(done => execFile(process.execPath, [script, dir, ...args, '--list'],
+const check = (args, env) => new Promise(done => execFile(process.execPath, [script, ...args], { env: { ...process.env, ...env } },
   (error, stdout) => done({ status: error ? error.code : 0, ids: stdout.split('\n').filter(Boolean) })))
+const run = (dir, ...args) => check([dir, ...args, '--list'])
 const sizes = [1, 2, 3, 4, 5, 6]
 
 for (const [label, mode] of [['every entry', []], ['--a11y', ['--a11y']], ["--only '^pages-'", ['--only', '^pages-']]]) {
@@ -56,10 +57,17 @@ test('a shard holds the same entries whatever order the index lists them in', as
   assert.deepEqual(await shards(reordered), await shards(build))
 })
 
-test('an invalid or empty shard fails', async () => {
-  const invalid = ['0/4', '5/4', '2', 'a/b']
-  const results = await Promise.all(invalid.map(shard => run(build, '--shard', shard)))
-  for (const [i, r] of results.entries()) assert.notEqual(r.status, 0, invalid[i])
-  assert.equal((await run(build, '--only', '^pages-workflows-', '--shard', '2/2')).status, 0)
-  assert.notEqual((await run(build, '--only', '^pages-workflows-', '--shard', '6/6')).status, 0)
+test('an invalid shard or a selection with no entries fails', async () => {
+  const invalid = [['--shard', '0/4'], ['--shard', '5/4'], ['--shard', '2'], ['--shard', 'a/b'], ['--shard=']]
+  const results = await Promise.all(invalid.map(args => run(build, ...args)))
+  for (const [i, r] of results.entries()) assert.notEqual(r.status, 0, invalid[i].join(' '))
+  assert.notEqual((await run(build, '--only', '^nothing$', '--shard', '1/4')).status, 0)
+})
+
+test('a shard left empty by a narrow selection passes before starting Chromium', async () => {
+  const workflows = ['--only', '^pages-workflows-']
+  assert.equal((await run(build, ...workflows, '--shard', '2/2')).status, 0)
+  assert.deepEqual(await run(build, ...workflows, '--shard', '6/6'), { status: 0, ids: [] })
+  assert.equal((await check([build, ...workflows, '--shard', '6/6'], { CHROME: '/nonexistent' })).status, 0)
+  assert.notEqual((await check([build, ...workflows, '--shard', '1/6'], { CHROME: '/nonexistent' })).status, 0)
 })
