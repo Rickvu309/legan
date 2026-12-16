@@ -129,7 +129,7 @@ export function Labels() {
         <span>{label.name}</span>
       </button>
     ) },
-    { key: 'description', label: 'Description', width: 400, render: l => meta[l.id]?.description },
+    { key: 'description', label: 'Description', width: 400, render: l => <span className="s-cell-desc">{meta[l.id]?.description}</span> },
     { key: 'issues', label: 'Issues', width: 100, render: l => usageOf(l, meta, issues) },
     { key: 'applied', label: 'Last applied', width: 130, render: l => meta[l.id]?.applied ?? 'Never' },
     { key: 'created', label: 'Created', render: l => meta[l.id]?.created ?? 'Jan 15' },

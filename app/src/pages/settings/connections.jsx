@@ -87,8 +87,9 @@ export function Connections() {
       )}
 
       {enabled.length + channelsOn.length > 0 && (
-        <SettingsSection className="s-section" title="Enabled">
-          <div className="s-pair" style={{ gridTemplateColumns: 'repeat(2, 1fr)', gap: 12 }}>
+        <section className="s-enabled" aria-label="Enabled">
+          <div className="s-caption">Enabled</div>
+          <div className="s-conn-grid">
             {enabled.map(c => <EnabledCard key={c.id} c={c} />)}
             {channelsOn.map(c => (
               <a key={c.kind} className="s-conn" href={'#' + c.route}>
@@ -97,7 +98,7 @@ export function Connections() {
               </a>
             ))}
           </div>
-        </SettingsSection>
+        </section>
       )}
 
       {available.length + channelsOff.length > 0 && (

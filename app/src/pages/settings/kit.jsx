@@ -48,11 +48,11 @@ export const Go = () => <Icon name="sChev" />
 export const Val = ({ children, strong }) => <span className={'s-val' + (strong ? ' strong' : '')}>{children}</span>
 
 // A row whose value ("Linked only") opens a menu when the row is clicked.
-export function MenuRow({ label, help, value, items, width = 200, compact, chevron = true, search, placeholder }) {
+export function MenuRow({ label, help, value, items, icon, width = 200, compact, chevron = true, search, placeholder }) {
   const p = usePopover()
   return (
     <>
-      <SettingsRow ref={p.ref} label={label} description={help} compact={compact}
+      <SettingsRow ref={p.ref} icon={icon} label={label} description={help} compact={compact}
         aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>
         <Val>{value}</Val>{chevron && <Go />}
       </SettingsRow>

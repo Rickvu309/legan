@@ -19,13 +19,13 @@ export function Agents() {
     <Page title={"AI & agents"} sub="Agents prepare private drafts. A person approves every send.">
       <SettingsSection className="s-section" title="Installed agents">
         <SettingsCard flush>
-          <SettingsRow href="#/settings/agents/legan" label="Legan" description="Emails, summaries and project updates from linked items.">
+          <SettingsRow href="#/settings/agents/legan" icon={<LeganLogo size={16} />} label="Legan" description="Emails, summaries and project updates from linked items.">
             <Val>{a.enabled ? 'Enabled' : 'Paused'}</Val><Go />
           </SettingsRow>
-          <SettingsRow href="#/settings/agents/computer" label="This computer" description="Where Legan runs sessions with Claude Code or Codex.">
+          <SettingsRow href="#/settings/agents/computer" icon="sComputer" label="This computer" description="Where Legan runs sessions with Claude Code or Codex.">
             <Val>{computer.name || 'Not connected'}</Val><Go />
           </SettingsRow>
-          <MenuRow label="Who can assign work" help={ASSIGNERS[a.assigners]} value={a.assigners} width={200}
+          <MenuRow icon="people" label="Who can assign work" help={ASSIGNERS[a.assigners]} value={a.assigners} width={200}
             items={Object.keys(ASSIGNERS).map(v => ({ id: v, label: v, checked: a.assigners === v, onSelect: () => set({ assigners: v }) }))} />
         </SettingsCard>
       </SettingsSection>

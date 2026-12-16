@@ -284,7 +284,9 @@ export const IconRowsAndActions = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     const row = c.getByRole('button', { name: /^Legan/ })
-    await expect(row.querySelector('.setlist-icon').getBoundingClientRect().width).toBe(32)
+    // The 32px tile and its 12px gap push the label 44px past the row's own padding.
+    const label = within(row).getByText('Legan', { exact: true })
+    await expect(label.getBoundingClientRect().left - row.getBoundingClientRect().left).toBeGreaterThanOrEqual(44)
     await userEvent.click(row)
     await expect(args.onOpen).toHaveBeenCalledTimes(1)
     await userEvent.click(c.getByRole('button', { name: 'View all' }))

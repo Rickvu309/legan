@@ -4,6 +4,7 @@ import { teamVisibility, privateTeam, canInvite } from '../org/teamState.js'
 import { navigate } from '../../lib/router.js'
 import { copyWithToast, Input, Button, Icon, Avatar, Badge, EmptyState, LeganLogo, PrefixInput, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
 import { Page, SettingsTable, confirmDialog, logAudit, download, csvCell, me } from './kit.jsx'
+import { openInvite } from '../org/Members.jsx'
 
 const JOINED = { mv: 'Oct 2026', ln: 'Oct 2026', hp: 'Nov 2026', tn: 'Dec 2026', legan: 'Oct 2026' }
 const TEAM_ICON = { mkt: 'teamMarketing', cl: 'teamClient', fin: 'finance', ops: 'teamOps' }
@@ -86,10 +87,10 @@ export function Members() {
     <Page wide title="Members">
       <div className="s-tools">
         <Search value={q} onChange={setQ} placeholder="Search by name or email" />
-        <Select value={role} options={opts(['All', 'Admins', 'Members', 'Agents'])} onChange={setRole} ariaLabel="Filter by role" width={160} />
+        <Select variant="field" value={role} options={opts(['All', 'Admins', 'Members', 'Agents'])} onChange={setRole} ariaLabel="Filter by role" width={160} />
         <div className="grow" />
         <Button onClick={exportCsv}>Export CSV</Button>
-        {allowInvites && <Button kind="primary" onClick={() => navigate('/members?invite=1')}>Invite</Button>}
+        {allowInvites && <Button kind="primary" onClick={() => openInvite()}>Invite</Button>}
       </div>
 
       {!list.length && !showAgent ? (
@@ -110,7 +111,7 @@ export function Members() {
             </a>
           ) },
           { key: 'email', label: 'Email', width: 225 },
-          { key: 'role', label: 'Role', width: 112, render: p => p.role === 'Admin' ? <Badge tone="accent">Admin</Badge> : p.role },
+          { key: 'role', label: 'Role', width: 112, render: p => p.role === 'Admin' ? <Badge tone="accent" className="s-role">Admin</Badge> : p.role },
           { key: 'teams', label: 'Teams', width: 85, render: p => plural(p.teamCount ?? teamCount(p.id), 'team') },
           { key: 'joined', label: 'Joined', width: 90, render: p => p.joined ?? JOINED[p.id] ?? 'Jan 2027' },
           { key: 'lastSeen', label: 'Last seen', render: p => p.online ? <span><span className="s-online" />Online</span> : p.lastSeen },
@@ -157,7 +158,7 @@ export function MemberAccess({ id }) {
       <SettingsSection>
         <SettingsCard>
           <SettingsRow label="Workspace role" description={role === 'Admin' ? 'Can manage members, billing and security.' : 'Can work in joined teams and review assigned drafts.'} control={
-            <Select value={role} options={opts(['Admin', 'Member'])} onChange={setRole} ariaLabel="Workspace role" width={160} />
+            <Select variant="field" align="end" value={role} options={opts(['Admin', 'Member'])} onChange={setRole} ariaLabel="Workspace role" width={160} />
           } />
         </SettingsCard>
       </SettingsSection>
@@ -278,7 +279,7 @@ export function Teams() {
     <Page wide title="Teams">
       <div className="s-tools">
         <Search value={q} onChange={setQ} placeholder="Filter by name…" />
-        <Select value={view} options={opts(['Active', 'Archived', 'All'])} onChange={setView} ariaLabel="Show teams" width={160} />
+        <Select variant="field" value={view} options={opts(['Active', 'Archived', 'All'])} onChange={setView} ariaLabel="Show teams" width={160} />
         <div className="grow" />
         <Button onClick={exportCsv}>Export CSV</Button>
         <Button kind="primary" onClick={() => openDialog(close => <TeamDialog close={close} />)}>Create team</Button>
@@ -307,7 +308,7 @@ export function Teams() {
               <span className="s-team-key">{t.key}</span>
             </a>
           ) },
-          { key: 'description', label: 'Description', width: 286 },
+          { key: 'description', label: 'Description', width: 286, render: t => <span className="s-cell-desc">{t.description}</span> },
           { key: 'visibility', label: 'Visibility', width: 120, render: t => metaOf(t, issues).visibility },
           { key: 'members', label: 'Members', width: 92, render: t => t.members.length },
           { key: 'issues', label: 'Issues', width: 82, render: t => metaOf(t, issues).issues },
