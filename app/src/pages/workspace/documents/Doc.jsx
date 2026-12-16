@@ -433,7 +433,7 @@ export function DocPage({ params, query, documentId }) {
             )}
           </div>
           {!!children.length && (
-            <div className="ws-doc-pages" aria-label="Pages">
+            <div className="ws-doc-pages" role="group" aria-label="Pages">
               {children.map(d => <a key={d.id} className="ws-doc-page" href={'#/document/' + d.id}><Icon name="docRow" />{d.title}</a>)}
             </div>
           )}
