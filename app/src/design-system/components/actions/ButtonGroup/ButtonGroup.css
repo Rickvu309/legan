@@ -1,7 +1,7 @@
 /* ButtonGroup: children are .btn or .icon-btn, sometimes wrapped in a Tooltip's display: contents span.
    Attached, the group draws the pill and the children go flat, with a hairline between neighbours. */
 .btngrp { display: inline-flex; align-items: center; flex: none; gap: var(--space-1); }
-.btngrp.is-attached { gap: 0; border-radius: var(--r-pill); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); }
+.btngrp.is-attached { gap: 0; border-radius: var(--r-pill); background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
 .btngrp.is-attached :is(.btn, .icon-btn) { position: relative; border-radius: 0; background: transparent; box-shadow: none; color: var(--body); }
 .btngrp.is-attached :is(.btn, .icon-btn):hover { background: var(--hover-control); color: var(--heading); }
 .btngrp.is-attached :is(.btn, .icon-btn):active { background: var(--press); transform: none; }
@@ -17,6 +17,8 @@
 /* the divider: a hairline inset a quarter from top and bottom, as in Linear's toolbar groups */
 .btngrp.is-attached > :not(:first-child):is(.btn, .icon-btn)::before,
 .btngrp.is-attached > :not(:first-child) > :is(.btn, .icon-btn)::before { content: ""; position: absolute; left: 0; top: 25%; bottom: 25%; width: 1px; background: var(--rule); pointer-events: none; }
+/* a .btn has a clear 1px border; put its divider on the seam like an .icon-btn's */
+.btngrp.is-attached > :not(:first-child).btn::before, .btngrp.is-attached > :not(:first-child) > .btn::before { left: -1px; }
 .btngrp.is-attached .icon-btn { width: auto; padding: 0 var(--space-2); }
 .btngrp.is-attached > :first-child:is(.icon-btn), .btngrp.is-attached > :first-child > .icon-btn { padding-left: var(--space-2-5); }
 .btngrp.is-attached > :last-child:is(.icon-btn), .btngrp.is-attached > :last-child > .icon-btn { padding-right: var(--space-2-5); }
