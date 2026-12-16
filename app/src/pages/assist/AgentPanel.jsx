@@ -70,12 +70,12 @@ export function AgentPanel({ path }) {
 // It starts as a blank new chat over an "Ask Legan…" pill and closes on Esc or a second press of Agent.
 const agentTrigger = () => [...document.querySelectorAll('.as-agent-trigger')].find(el => el.getClientRects().length)
 
-export function RenameChat({ title, onSave, close }) {
+export function RenameChat({ title, onSave, close, heading = 'Rename chat' }) {
   const [v, setV] = useState(title)
   const save = () => { if (!v.trim()) return; onSave(v.trim()); close() }
   return (
-    <Dialog title="Rename chat" onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!v.trim()} onClick={save}>Save</Button></>}>
-      <div className="dialog-body"><Input autoFocus value={v} onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); save() } }} aria-label="Chat name" /></div>
+    <Dialog title={heading} onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!v.trim()} onClick={save}>Save</Button></>}>
+      <div className="dialog-body"><Input autoFocus value={v} onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); save() } }} aria-label={heading === 'Rename chat' ? 'Chat name' : 'Session name'} /></div>
     </Dialog>
   )
 }

@@ -18,7 +18,6 @@ import { ago, createdOn, dateGroup, dates } from './documentDates.js'
 import { filterDocuments, withParents } from './documentFilters.js'
 
 registerIcons({
-  pin: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.6 1.8l3.6 3.6-2.1.7-1.9 1.9-.4 2.5-4.4-4.4 2.5-.4 1.9-1.9z"/><path d="M5.2 8.8L2 12"/></g></svg>',
   building: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="1.6" width="8.8" height="10.8" rx="1.6"/><path d="M5.2 4.4h.01M8.8 4.4h.01M5.2 7h.01M8.8 7h.01M5.8 12.4V10h2.4v2.4"/></g></svg>',
 })
 
