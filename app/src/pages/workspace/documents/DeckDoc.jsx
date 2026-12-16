@@ -177,10 +177,10 @@ export function DeckBody({ doc, readOnly, selected, onSelect, head }) {
         <div className="dk-slidebar" role="toolbar" aria-label="Slide">
           <span className="dk-slidebar-n">Slide {index + 1} of {slides.length}</span>
           {readOnly
-            ? <span className="dk-slidebar-layout wx-static"><Icon name={LAYOUTS.find(l => l.id === slide.layout)?.icon} />{layoutLabel(slide.layout)}</span>
+            ? <span className="dk-slidebar-layout wx-static"><Icon name={LAYOUTS.find(l => l.id === slide.layout)?.icon} /><span className="dk-slidebar-label">{layoutLabel(slide.layout)}</span></span>
             : <Button ref={layout.ref} kind="ghost" size="sm" className="dk-slidebar-layout" icon={LAYOUTS.find(l => l.id === slide.layout)?.icon}
               aria-haspopup="menu" aria-expanded={layout.open} aria-label={`Layout: ${layoutLabel(slide.layout)}`} onClick={layout.toggle}>
-              {layoutLabel(slide.layout)}<Icon name="caretDown" />
+              <span className="dk-slidebar-label">{layoutLabel(slide.layout)}</span><Icon name="caretDown" />
             </Button>}
           {layout.open && <Menu anchor={layout.anchor} onClose={layout.close} width={220} label="Layout" items={layoutItems(slide, setLayout)} />}
           <span className="spacer" />
