@@ -6,10 +6,10 @@ import {
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import {
-  BOT, BOT_LINK, COMMANDS, RULES, addSender, cancelTelegramLink, clearError, connectEmail, day, disconnect,
-  myself, receiveTestReply, removeSender, setChannel, startTelegramLink, verifyTelegramCode,
+  BOT, BOT_LINK, COMMANDS, DEMO_CODE, RULES, addSender, cancelTelegramLink, clearError, connectEmail, day, disconnect,
+  myself, pendingTest, removeSender, sendTestMessage, setChannel, startTelegramLink, verifyTelegramCode,
 } from './model.js'
-import { ChannelHeader, ChannelPanel, ChatPreview, EmailPreview, QrCode, Section, StatusLine } from './parts.jsx'
+import { ChannelHeader, ChannelPanel, ChatPreview, DemoNote, EmailPreview, QrCode, Section, StatusLine } from './parts.jsx'
 
 const useBack = () => useHotkey('escape', () => navigate('/beta/channels'))
 
@@ -60,6 +60,34 @@ function DisconnectSection({ kind, what }) {
     <Section title="Connection">
       <SettingsCard flush>
         <SettingsRow label={`Disconnect ${name}`} description="You can connect again at any time." control={<Button onClick={ask}>Disconnect</Button>} />
+      </SettingsCard>
+    </Section>
+  )
+}
+
+// The demo cannot receive real mail or Telegram, so a test puts a sample request in the log for the person to try.
+function TestSection({ kind }) {
+  const messages = useStore(s => s.channelMessages)
+  const from = useStore(s => kind === 'email' ? (s.channels.email.allowedSenders[0] || myself(s).email) : '@' + s.channels.telegram.username)
+  const waiting = pendingTest(messages, kind)
+  const open = id => navigate('/beta/channels/message/' + id)
+  const send = () => {
+    const id = sendTestMessage(kind)
+    toast('Test message added', { action: 'Open message', onAction: () => open(id) })
+  }
+  return (
+    <Section title="Try it" description={`This demo does not receive real ${kind === 'email' ? 'email' : 'Telegram messages'}. A test adds a sample request to your messages, as if you sent it.`}>
+      <SettingsCard flush>
+        <SettingsRow label="Send a test message"
+          description={waiting
+            ? 'Your test message is waiting. Open it and create a task to hand it to Legan.'
+            : <>Adds a request from <span className="ch-break">{from}</span>. Turn it into a task and Legan starts on it.</>}
+          control={
+            <div className="ch-row-acts">
+              {waiting && <Button kind="primary" onClick={() => open(waiting.id)}>Open message</Button>}
+              <Button kind={waiting ? 'secondary' : 'primary'} onClick={send}>{waiting ? 'Send another' : 'Send test message'}</Button>
+            </div>
+          } />
       </SettingsCard>
     </Section>
   )
@@ -144,18 +172,8 @@ export function EmailSetup({ query }) {
   useBack()
   const ch = useStore(s => s.channels.email)
   const me = useStore(s => myself(s))
-  const [testing, setTesting] = useState(false)
   const off = ch.status === 'not_connected'
-  const address = ch.address || (me.email || 'you@example.com').split('@')[0] + '@in.legan.app'
-
-  const test = () => {
-    setTesting(true)
-    setTimeout(() => {
-      setTesting(false)
-      receiveTestReply()
-      toast('Test passed. Legan received your reply.')
-    }, 900)
-  }
+  const address = ch.address || ((me.email || '').split('@')[0].toLowerCase().replace(/[^a-z0-9.]/g, '') || 'you') + '@in.legan.app'
 
   return (
     <ChannelPanel crumb="Email">
@@ -174,6 +192,7 @@ export function EmailSetup({ query }) {
                   <li><Text size="sm" weight="medium" tone="heading">Get replies in the same thread</Text><Text size="sm" tone="muted">A confirmation with the task ID, then the result.</Text></li>
                 </ol>
                 <div><Button kind="primary" onClick={() => { connectEmail(); toast('Email connected') }}>Get my address</Button></div>
+                <DemoNote>In this demo the address does not receive real mail. Once you have it, send a test message to try a request from start to finish.</DemoNote>
               </Section>
             ) : (
               <>
@@ -185,6 +204,8 @@ export function EmailSetup({ query }) {
                   </SettingsCard>
                 </Section>
 
+                <TestSection kind="email" />
+
                 <Section title="Allowed senders" description="Mail from these addresses starts or continues tasks right away."
                   action={<Button icon="plus" onClick={() => openDialog(close => <AddSenderDialog close={close} />)}>Add sender</Button>}>
                   <SettingsCard flush>
@@ -192,7 +213,10 @@ export function EmailSetup({ query }) {
                       <SettingsRow key={a} compact label={a} description={a === me.email ? 'Your account email' : undefined}
                         control={<SenderMenu address={a} />} />
                     ))}
-                    {ch.allowedSenders.length === 0 && <SettingsRow compact label="No allowed senders" description="Every message will be held for you to confirm." />}
+                    {ch.allowedSenders.length === 0 && (
+                      <SettingsRow compact label="No allowed senders"
+                        description={ch.holdUnknown ? 'Every email is held until you confirm it, even your own.' : 'Every email is ignored, even your own. Add your address so your requests start tasks.'} />
+                    )}
                     <SettingsRow label="Hold mail from other senders" description={ch.holdUnknown ? 'Held in Channels until you confirm it. Nothing is sent back.' : 'Ignored without a reply.'}
                       control={<Toggle label="Hold mail from other senders" checked={ch.holdUnknown} onChange={on => setChannel('email', { holdUnknown: on })} />} />
                   </SettingsCard>
@@ -208,13 +232,6 @@ export function EmailSetup({ query }) {
 
                 <RulesSection kind="email" />
                 <RepliesSection kind="email" />
-
-                <Section title="Test">
-                  <SettingsCard flush>
-                    <SettingsRow label="Send a test message" description={`Legan emails ${ch.allowedSenders[0] || me.email} and checks your reply arrives.`}
-                      control={<Button loading={testing} onClick={test}>Send test</Button>} />
-                  </SettingsCard>
-                </Section>
 
                 <DisconnectSection kind="email" what={`Legan stops accepting mail at ${ch.address} and stops replying by email.`} />
               </>
@@ -240,7 +257,7 @@ function CodeEntry() {
   }
   return (
     <form className="ch-code" onSubmit={submit} noValidate>
-      <Field label="Code from the bot" error={error || undefined}>
+      <Field label="Code from the bot" error={error || undefined} description={error ? undefined : `In this demo, the bot's code is ${DEMO_CODE}.`}>
         <Input autoFocus inputMode="numeric" autoComplete="one-time-code" placeholder="6 digits" maxLength={7} value={value}
           onChange={e => { setValue(e.target.value); setError('') }} />
       </Field>
@@ -313,6 +330,7 @@ export function TelegramSetup() {
                   <li><Text size="sm" weight="medium" tone="heading">Enter the code here</Text><Text size="sm" tone="muted">Your account is linked and Legan says hello.</Text></li>
                 </ol>
                 <div><Button kind="primary" onClick={startTelegramLink}>Connect Telegram</Button></div>
+                <DemoNote>This demo has no Telegram bot. The next step shows the code the bot would send, so you can link without a phone.</DemoNote>
               </Section>
             )}
 
@@ -334,6 +352,8 @@ export function TelegramSetup() {
                       control={<Button size="sm" kind="ghost" icon="chPlane" href={BOT_LINK} target="_blank" rel="noreferrer">Open bot</Button>} />
                   </SettingsCard>
                 </Section>
+
+                <TestSection kind="telegram" />
 
                 <Section title="Commands" description="Type these in the chat with the bot.">
                   <SettingsCard flush>

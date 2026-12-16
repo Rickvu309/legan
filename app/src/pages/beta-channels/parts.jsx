@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Badge, Button, Checkbox, Chip, Crumbs, Field, FormDialog, Icon, Inline, Input, LeganLogo, Menu, Panel, Text, usePopover, openDialog, toast } from '../../design-system'
+import { Badge, Button, Callout, Checkbox, Chip, Crumbs, Field, FormDialog, Icon, Inline, Input, LeganLogo, Menu, Panel, Text, usePopover, openDialog, toast } from '../../design-system'
 import { useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { CHANNELS, ROUTING, STATUS, attachTo, createTaskFrom, taskHref, useTask, useTasks } from './model.js'
@@ -68,6 +68,15 @@ export function Section({ title, description, action, children, className = '' }
       </div>
       {children}
     </section>
+  )
+}
+
+// Says what this demo fakes, so nobody waits for an email that cannot arrive.
+export function DemoNote({ children }) {
+  return (
+    <Callout tone="neutral" icon="details" className="ch-demo" title="Demo">
+      <p>{children || 'No real email or Telegram message reaches Legan here. Connect a channel, then send a test message: it arrives in the log as if you sent it, and the task you create from it is real.'}</p>
+    </Callout>
   )
 }
 
@@ -176,7 +185,10 @@ export function CreateTaskDialog({ close, message }) {
         <Input autoFocus value={title} onChange={e => { setTitle(e.target.value); setError('') }} />
       </Field>
       <Text as="p" size="xs" tone="muted">
-        The message{message.attachments.length ? ' and its attachments' : ''} become the task request. Legan replies on {message.channel === 'email' ? 'email' : 'Telegram'} with the task ID.
+        {message.attachments.length ? 'The message and its attachments become the task request.' : 'The message becomes the task request.'}{' '}
+        {message.demo
+          ? 'Legan starts on it on your computer. This demo shows the reply on the message instead of sending it.'
+          : `Legan replies ${message.channel === 'email' ? 'by email' : 'in Telegram'} with the task ID.`}
       </Text>
       {unknown && (
         <Inline gap={2} as="label" className="ch-check">
@@ -200,13 +212,21 @@ export function attachItems(tasks, message) {
   }))
 }
 
+// The "Add to task" menu entry, or nothing when there is no other task to add the message to.
+export const attachEntry = (tasks, message) => {
+  const submenu = attachItems(tasks, message)
+  return submenu.length ? [{ id: 'attach', label: 'Add to task', icon: 'link', submenu, submenuWidth: 320 }] : []
+}
+
+// Hidden while there is no other task, so it never shows as a dead control. Create task covers that case.
 export function AttachButton({ message, kind = 'secondary' }) {
   const tasks = useTasks()
   const p = usePopover()
   const items = attachItems(tasks, message)
+  if (!items.length) return null
   return (
     <>
-      <Button ref={p.ref} kind={kind} icon="link" aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle} disabled={!items.length}>
+      <Button ref={p.ref} kind={kind} icon="link" aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>
         Add to task
       </Button>
       {p.open && <Menu anchor={p.anchor} onClose={p.close} width={320} search placeholder="Find a task…" label="Tasks" items={items} />}

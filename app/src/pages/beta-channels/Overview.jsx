@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Banner, Button, DataTable, EmptyState, Icon, Tabs, Text, toast } from '../../design-system'
 import { navigate } from '../../lib/router.js'
-import { useStore } from '../../lib/store.js'
-import { CHANNELS, MATCH, day, clock, ignoreMessage, useTask, useTasks, when } from './model.js'
-import { AttachButton, ChannelPanel, ChannelTile, RoutingChip, Section, StatusLine, TaskLink, attachItems, openCreateTask } from './parts.jsx'
+import { getState, useStore } from '../../lib/store.js'
+import { CHANNELS, MATCH, ignoreMessage, sendTestMessage, useDates, useTask, useTasks } from './model.js'
+import { AttachButton, ChannelPanel, ChannelTile, DemoNote, RoutingChip, Section, StatusLine, attachEntry, openCreateTask } from './parts.jsx'
 
 const RULES = [
   { icon: 'link', title: 'Reply to a Legan message', text: 'Continues the same task, by email or in Telegram.' },
@@ -13,9 +13,13 @@ const RULES = [
   { icon: 'close', title: 'Out of office and other automatic mail', text: 'Ignored without a reply.' },
 ]
 
+const live = ch => ch.status === 'connected' || ch.status === 'error'
+
 function ChannelCard({ kind }) {
   const ch = useStore(s => s.channels[kind])
-  const count = useStore(s => s.channelMessages.filter(m => m.channel === kind).length)
+  const messages = useStore(s => s.channelMessages)
+  const { when } = useDates()
+  const mine = useMemo(() => messages.filter(m => m.channel === kind), [messages, kind])
   const detail = kind === 'email'
     ? (ch.address ? <Text mono size="sm" tone="heading">{ch.address}</Text> : <Text size="sm" tone="muted">Get your own Legan address</Text>)
     : (ch.username ? <Text size="sm" tone="heading">@{ch.username}</Text> : <Text size="sm" tone="muted">Link your Telegram account</Text>)
@@ -33,22 +37,24 @@ function ChannelCard({ kind }) {
       <div className="ch-card-detail">{detail}</div>
       <Text as="div" size="xs" tone="muted" className="ch-card-foot">
         {off ? (kind === 'email' ? 'Send or forward requests to Legan' : 'Message Legan from your phone')
-          : `${count} ${count === 1 ? 'message' : 'messages'}, last ${ch.lastMessageAt ? when(ch.lastMessageAt) : 'never'}`}
+          : mine.length === 0 ? 'No messages yet'
+            : `${mine.length === 1 ? '1 message' : `${mine.length} messages`}, last ${when(mine[0].receivedAt)}`}
       </Text>
     </a>
   )
 }
 
 function HeldList({ held }) {
+  const { when } = useDates()
   return (
-    <Section title="Needs your confirmation" description="Legan holds email from senders you have not allowed. Nothing is sent back until you decide.">
+    <Section title="Needs your confirmation" description="Legan waits for you on these. Nothing is sent back until you decide.">
       <div className="ch-list">
         {held.map(m => (
           <div key={m.id} className="ch-held">
             <ChannelTile kind={m.channel} size="sm" />
             <a className="ch-held-main" href={'#/beta/channels/message/' + m.id}>
               <Text as="div" size="sm" weight="medium" tone="heading" truncate>{m.subject || m.text}</Text>
-              <Text as="div" size="xs" tone="muted" truncate>{m.fromName ? `${m.fromName}, ${m.from}` : m.from}<span className="ch-gap" />{when(m.receivedAt)}</Text>
+              <Text as="div" size="xs" tone="muted" truncate>{m.demo ? MATCH.test : m.fromName ? `${m.fromName}, ${m.from}` : m.from}<span className="ch-gap" />{when(m.receivedAt)}</Text>
             </a>
             <Button kind="ghost" onClick={() => { ignoreMessage(m.id); toast('Message ignored') }}>Ignore</Button>
             <AttachButton message={m} />
@@ -60,6 +66,31 @@ function HeldList({ held }) {
   )
 }
 
+// What the log says while it is empty: connect a channel first, then try it with a test message.
+function EmptyLog({ channels }) {
+  const ready = ['email', 'telegram'].find(k => live(channels[k]))
+  if (!ready) {
+    return (
+      <EmptyState icon="mail" title="No messages yet"
+        text="Requests you send Legan by email or Telegram show up here, each with the task it started. Connect a channel to begin.">
+        <Button kind="primary" onClick={() => navigate('/beta/channels/email')}>Set up email</Button>
+      </EmptyState>
+    )
+  }
+  const test = () => {
+    const id = sendTestMessage(ready)
+    toast('Test message added', { action: 'Create task', onAction: () => openCreateTask(getState().channelMessages.find(m => m.id === id)) })
+  }
+  return (
+    <EmptyState icon="mail" title="No messages yet"
+      text="Send a test message to see a request arrive here. Then turn it into a task and Legan starts on it.">
+      <Button kind="primary" onClick={test}>Send a test message</Button>
+    </EmptyState>
+  )
+}
+
+const FILTER_EMPTY = { email: 'No email messages yet.', telegram: 'No Telegram messages yet.', held: 'Nothing is waiting for you.' }
+
 function TaskCell({ id }) {
   const task = useTask(id)
   return <a className="ch-cell-id" href={'#/beta/task/' + id} title={task?.title} onClick={e => e.stopPropagation()}>{id}</a>
@@ -69,8 +100,13 @@ export function Overview() {
   const channels = useStore(s => s.channels)
   const messages = useStore(s => s.channelMessages)
   const tasks = useTasks()
+  const { when, full } = useDates()
   const [tab, setTab] = useState('all')
   const held = useMemo(() => messages.filter(m => m.routing === 'held'), [messages])
+  const counts = useMemo(() => ({
+    email: messages.filter(m => m.channel === 'email').length,
+    telegram: messages.filter(m => m.channel === 'telegram').length,
+  }), [messages])
   const shown = useMemo(() => messages.filter(m => tab === 'all' || (tab === 'held' ? m.routing === 'held' : m.channel === tab)), [messages, tab])
   const errors = ['email', 'telegram'].filter(k => channels[k].status === 'error')
 
@@ -80,15 +116,18 @@ export function Overview() {
     { key: 'message', label: 'Message', render: m => <span className="ch-cell-trunc ch-cell-strong">{m.subject || m.text}</span> },
     { key: 'routing', label: 'Routing', width: 260, render: m => <span className="ch-cell-route"><RoutingChip routing={m.routing} /><span className="ch-cell-why">{MATCH[m.match]}</span></span> },
     { key: 'task', label: 'Task', width: 72, render: m => m.task ? <TaskCell id={m.task} /> : <Text size="xs" tone="caption">None</Text> },
-    { key: 'received', label: 'Received', width: 150, align: 'right', render: m => <span className="ch-cell-time" title={when(m.receivedAt)}>{day(m.receivedAt)}, {clock(m.receivedAt)}</span> },
+    { key: 'received', label: 'Received', width: 150, align: 'right', render: m => <span className="ch-cell-time" title={full(m.receivedAt)}>{when(m.receivedAt)}</span> },
   ]
 
   return (
     <ChannelPanel>
       <div className="ch-page wide">
-        <Text as="p" size="sm" tone="muted" className="ch-intro">
-          Send requests to Legan by email or Telegram. Updates and results come back on the same channel, and every message stays here and on its task.
-        </Text>
+        <div className="ch-lead">
+          <Text as="p" size="sm" tone="muted" className="ch-intro">
+            Send requests to Legan by email or Telegram. Updates and results come back on the same channel, and every message stays here and on its task.
+          </Text>
+          <DemoNote />
+        </div>
 
         {errors.map(k => (
           <Banner key={k} tone="error" className="ch-banner" actionLabel="Fix" onAction={() => navigate('/beta/channels/' + k)}>
@@ -107,29 +146,26 @@ export function Overview() {
           action={messages.length > 0 && (
             <Tabs label="Filter messages" value={tab} onChange={setTab} tabs={[
               { id: 'all', label: 'All', count: messages.length },
-              { id: 'email', label: 'Email' },
-              { id: 'telegram', label: 'Telegram' },
-              { id: 'held', label: 'Held', count: held.length || undefined },
+              { id: 'email', label: 'Email', count: counts.email },
+              { id: 'telegram', label: 'Telegram', count: counts.telegram },
+              { id: 'held', label: 'Held', count: held.length },
             ]} />
           )}>
           {messages.length === 0 ? (
-            <div className="ch-empty">
-              <EmptyState icon="mail" title="No messages yet"
-                text={channels.email.status === 'connected' || channels.telegram.status === 'connected'
-                  ? 'Send Legan a request by email or Telegram. It shows up here with the task it started.'
-                  : 'Connect email or Telegram, then send Legan a request. It shows up here with the task it started.'}>
-                {channels.email.status !== 'connected' && <Button kind="primary" onClick={() => navigate('/beta/channels/email')}>Set up email</Button>}
-                {channels.telegram.status !== 'connected' && <Button onClick={() => navigate('/beta/channels/telegram')}>Connect Telegram</Button>}
-              </EmptyState>
-            </div>
+            <div className="ch-empty"><EmptyLog channels={channels} /></div>
           ) : (
             <DataTable label="Messages" className="ch-table" columns={columns} rows={shown} stackOnNarrow minWidth={1000}
-              empty="No messages here"
+              empty={
+                <span className="ch-filter-empty">
+                  <span>{FILTER_EMPTY[tab]}</span>
+                  <Button size="sm" kind="ghost" onClick={() => setTab('all')}>Show all messages</Button>
+                </span>
+              }
               onRowClick={m => navigate('/beta/channels/message/' + m.id)}
               rowActions={m => [
                 { id: 'open', label: 'Open message', icon: 'arrowRight', onSelect: () => navigate('/beta/channels/message/' + m.id) },
                 { id: 'create', label: 'Create task', icon: 'plus', onSelect: () => openCreateTask(m) },
-                { id: 'attach', label: 'Add to task', icon: 'link', submenu: attachItems(tasks, m), submenuWidth: 320 },
+                ...attachEntry(tasks, m),
                 ...(m.routing === 'ignored' ? [] : [{ separator: true }, { id: 'ignore', label: 'Ignore', icon: 'close', onSelect: () => { ignoreMessage(m.id); toast('Message ignored') } }]),
               ]} />
           )}

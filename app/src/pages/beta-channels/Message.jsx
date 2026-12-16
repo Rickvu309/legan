@@ -5,8 +5,8 @@ import {
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
-import { CHANNELS, MATCH, clock, fullDate, ignoreMessage, legan, routeSteps, useTask, useTasks, when } from './model.js'
-import { AttachButton, attachItems, ChannelPanel, ChannelTile, ChatPreview, EmailPreview, FileChip, RoutingChip, Section, TaskLink, openCreateTask } from './parts.jsx'
+import { CHANNELS, MATCH, fullDate, ignoreMessage, legan, routeSteps, useDates, useTask, useTasks } from './model.js'
+import { AttachButton, attachEntry, ChannelPanel, ChannelTile, ChatPreview, EmailPreview, FileChip, RoutingChip, Section, TaskLink, openCreateTask } from './parts.jsx'
 
 const headline = m => m.subject || m.text.replace(/^\/new\s+/, '').split('\n')[0]
 
@@ -46,7 +46,7 @@ function MoreMenu({ message }) {
       <IconButton ref={p.ref} icon="more" label="More actions" aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle} />
       {p.open && <Menu anchor={p.anchor} onClose={p.close} align="end" width={220} items={[
         { id: 'create', label: 'Create task', icon: 'plus', onSelect: () => openCreateTask(message) },
-        { id: 'attach', label: 'Add to task', icon: 'link', submenu: attachItems(tasks, message), submenuWidth: 320 },
+        ...attachEntry(tasks, message),
         { separator: true },
         { id: 'ignore', label: 'Ignore message', icon: 'close', disabled: message.routing === 'ignored', onSelect: () => { ignoreMessage(message.id); toast('Message ignored') } },
       ]} />}
@@ -56,13 +56,14 @@ function MoreMenu({ message }) {
 
 function Body({ m, view }) {
   const address = useStore(s => legan(s))
+  const { clock, full } = useDates()
   const setView = v => navigate('/beta/channels/message/' + m.id + (v === 'raw' ? '?view=raw' : ''), { replace: true })
   return (
     <Section title="Message" action={<SegmentedControl label="Message view" value={view} onChange={setView} options={[{ id: 'formatted', label: 'Formatted' }, { id: 'raw', label: 'Raw' }]} />}>
       {view === 'raw'
         ? <CodeBlock className="ch-raw" language={m.channel === 'email' ? 'Email source' : 'Telegram update'} code={rawOf(m, address)} />
         : m.channel === 'email'
-          ? <EmailPreview label="Email" from={m.fromName ? `${m.fromName} <${m.from}>` : m.from} to={address} subject={m.subject} time={fullDate(m.receivedAt)} text={m.text} />
+          ? <EmailPreview label="Email" from={m.fromName ? `${m.fromName} <${m.from}>` : m.from} to={address} subject={m.subject} time={full(m.receivedAt)} text={m.text} />
           : <ChatPreview label="Telegram message" messages={[{ mine: true, quote: m.replyTo, text: m.text, time: clock(m.receivedAt) }, ...m.replies.map(r => ({ text: r.text, file: r.file, time: clock(r.at) }))]} />}
     </Section>
   )
@@ -74,6 +75,7 @@ export function Message({ id, view = 'formatted' }) {
   const channels = useStore(s => s.channels)
   const task = useTask(m?.task)
   const steps = useMemo(() => m ? routeSteps(m, { channels }) : [], [m, channels])
+  const { clock, when } = useDates()
   if (!m) {
     return (
       <ChannelPanel crumb="Not found">
@@ -105,7 +107,16 @@ export function Message({ id, view = 'formatted' }) {
               </Text>
             </header>
 
-            {m.routing === 'held' && (
+            {m.routing === 'held' && m.match === 'test' && (
+              <Callout tone="pending" icon="clock" title="Test message, waiting for you" className="ch-callout">
+                <p>This demo added the request as if you sent it. In real use, a request from you starts a task by itself. Create the task to hand it to Legan.</p>
+                <div className="ch-error-acts">
+                  <Button size="sm" kind="primary" onClick={() => openCreateTask(m)}>Create task</Button>
+                  <Button size="sm" kind="ghost" onClick={() => { ignoreMessage(m.id); toast('Message ignored') }}>Ignore</Button>
+                </div>
+              </Callout>
+            )}
+            {m.routing === 'held' && m.match !== 'test' && (
               <Callout tone="pending" icon="clock" title="Held for your confirmation" className="ch-callout">
                 <p>{m.from} is not on your allowed senders, so Legan did not start a task or reply. Create a task, add it to one, or ignore it.</p>
                 <div className="ch-error-acts">
@@ -134,6 +145,7 @@ export function Message({ id, view = 'formatted' }) {
 
             <ActivityTimeline title="Replies sent" className="ch-timeline">
               {m.replies.length === 0 && <li><Text as="p" size="sm" tone="muted" className="ch-none">No replies. Legan replies once the message belongs to a task.</Text></li>}
+              {m.demo && m.replies.length > 0 && <li><Text as="p" size="xs" tone="caption" className="ch-none">This demo shows replies here instead of sending them.</Text></li>}
               {m.replies.map((r, i) => (
                 <ActivityItem key={i} actor="legan" actorName="Legan" action={`${r.kind === 'result' ? 'sent the result' : 'confirmed'} ${via}`} time={clock(r.at)}>
                   <p>{r.text}</p>
