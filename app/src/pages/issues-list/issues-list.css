@@ -46,10 +46,7 @@
 .il-pick-label { font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
 .il-pick-btn { height: 28px; padding: 0 12px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--field); }
 .il-chart { position: relative; height: 280px; margin-top: 20px; background: var(--panel); border-radius: 8px; }
-.il-chart-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; padding-top: 104px; gap: 6px; }
-.il-chart-empty b { font-size: 15px; font-weight: 600; color: var(--heading); }
-.il-chart-empty span { font-size: 13px; font-weight: 500; color: var(--muted); }
-.il-chart-empty i { position: absolute; left: 16px; right: 16px; bottom: 26px; height: 1px; background: var(--rule); }
+.il-chart-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: 0 24px; text-align: center; font-size: 13px; color: var(--muted); text-wrap: balance; }
 .il-bars { position: absolute; left: 16px; right: 16px; top: 28px; bottom: 26px; display: flex; align-items: flex-end; justify-content: space-around; gap: 10px; border-bottom: 1px solid var(--field); }
 .il-bar-col { position: relative; flex: 1; max-width: 64px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
 .il-bar-n { font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 4px; }

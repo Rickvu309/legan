@@ -57,7 +57,7 @@ export function Insights({ issues, state, onClose }) {
   return (
     <aside className="il-side" aria-label="Insights">
       <div className="il-ins-head">
-        <div className="il-ins-title">{total} {total === 1 ? 'issue' : 'issues'}</div>
+        <div className="il-ins-title">{total ? `${total} ${total === 1 ? 'issue' : 'issues'}` : 'Insights'}</div>
         <IconButton ref={optMenu} icon="display" label="Chart options" size="sm" onClick={() => setMenu('opts')} pressed={menu === 'opts'} />
         <IconButton ref={moreMenu} icon="more" label="More" size="sm" onClick={() => setMenu('more')} pressed={menu === 'more'} />
       </div>
@@ -77,7 +77,7 @@ export function Insights({ issues, state, onClose }) {
       </div>
       <div className="il-chart">
         {total === 0 ? (
-          <div className="il-chart-empty"><b>No data yet</b><span>Charts fill in as issues move.</span><i /></div>
+          <p className="il-chart-empty">{issues.length ? 'No completed issues to chart yet' : 'Charts fill in once this view has issues'}</p>
         ) : (
           <div className="il-bars">
             {groups.map(g => (
@@ -98,11 +98,11 @@ export function Insights({ issues, state, onClose }) {
       {segment !== 'none' && total > 0 && (
         <div className="il-legend">{segs.map((s, k) => <span key={s.key}><i style={{ background: RAMP[k % RAMP.length] }} />{s.label}</span>)}</div>
       )}
-      <div className="il-table">
+      {total > 0 && <div className="il-table">
         <div className="il-table-head"><span>{sliceMeta.label}</span><span>{measureLabel}</span></div>
         {groups.map(g => <div key={g.key} className="il-table-row"><span>{g.label}</span><span>{g.n}</span></div>)}
         <div className="il-table-row"><span>Across all {sliceMeta.plural}</span><span>{total}</span></div>
-      </div>
+      </div>}
     </aside>
   )
 }
@@ -129,7 +129,8 @@ export function Details({ issues, state, filters, onToggle }) {
     for (const i of issues) c[i.team] = (c[i.team] || 0) + 1
     return state.teams.filter(t => c[t.id]).map(t => ({ id: t.id, label: t.name, n: c[t.id], lead: <Icon name={t.icon} /> }))
   }, [tab, issues, state])
-  const empty = { labels: 'No labels used', priority: 'No priorities set', projects: 'No projects used', teams: 'No teams used' }[tab]
+  // priority and teams always have a row once there are issues
+  const empty = !issues.length ? 'No issues in this view' : { labels: 'None of these issues have labels', projects: 'None of these issues are in a project' }[tab]
   return (
     <aside className="il-side" aria-label="Details">
       <Tabs className="il-detail-tabs" value={tab} onChange={setTab} tabs={[{ id: 'labels', label: 'Labels' }, { id: 'priority', label: 'Priority' }, { id: 'projects', label: 'Projects' }, { id: 'teams', label: 'Teams' }]} />

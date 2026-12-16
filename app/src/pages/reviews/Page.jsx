@@ -20,12 +20,13 @@ function useTab(current, queryTab) {
 export function ReviewsHome({ query }) {
   const tab = useTab(null, query.tab)
   const reviews = M.useReviews(), as = M.useAs(), ui = M.useUi()
-  const n = M.buildQueue(reviews, as, tab, { ...ui, showDone: false }).reduce((a, g) => a + g.items.length, 0)
+  // a type filter that hides everything is handled in the queue; here only an empty tab counts
+  const n = M.buildQueue(reviews, as, tab, { ...ui, kind: 'all', showDone: false }).reduce((a, g) => a + g.items.length, 0)
   return (
     <>
       <Queue current={null} tab={tab} />
       <Panel>
-        <EmptyState illustration="reviews" variant="compact" title={n ? 'No review selected' : 'Nothing to review'} />
+        <EmptyState illustration="reviews" variant="compact" title={n ? 'No review selected' : tab === 'created' ? 'No reviews created yet' : 'Nothing to review'} />
       </Panel>
     </>
   )

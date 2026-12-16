@@ -30,7 +30,7 @@ const vi = {
   Filter: 'Lọc', Display: 'Hiển thị', All: 'Tất cả', Unread: 'Chưa đọc', Mentions: 'Lượt nhắc',
   'Assigned to me': 'Giao cho tôi', 'From Legan': 'Từ Legan', Snoozed: 'Đã tạm ẩn',
   Archive: 'Lưu trữ', 'Mark as read': 'Đánh dấu đã đọc', 'Mark as unread': 'Đánh dấu chưa đọc', 'Open issue': 'Mở nhiệm vụ',
-  'No notifications match': 'Không có thông báo phù hợp', 'All caught up': 'Đã đọc hết',
+  'No notifications match': 'Không có thông báo phù hợp', 'Show all notifications': 'Hiện tất cả thông báo', 'All caught up': 'Đã đọc hết',
   'No notification selected': 'Chưa chọn thông báo', 'Snooze…': 'Tạm ẩn…', 'Remove snooze': 'Bỏ tạm ẩn',
   Order: 'Sắp xếp', 'Newest first': 'Mới nhất trước', 'Oldest first': 'Cũ nhất trước', Show: 'Hiển thị',
   'Read notifications': 'Thông báo đã đọc', 'Snoozed with the rest': 'Bao gồm mục tạm ẩn', Notifications: 'Thông báo',
