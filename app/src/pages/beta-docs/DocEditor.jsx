@@ -8,8 +8,8 @@ import { useStore } from '../../lib/store.js'
 import { AskLegan } from './AskLegan.jsx'
 import { BlockEditor } from './BlockEditor.jsx'
 import { Compare } from './Compare.jsx'
-import { askLegan, deleteDoc, draft, duplicateDoc, exportDoc, saveBlocks, saveTitle, setDocProps, stopDraft, templateOf } from './docActions.js'
-import { ago, missingFields } from './docModel.js'
+import { askLegan, deleteDoc, draft, duplicateDoc, exportDoc, findDoc, saveBlocks, saveTitle, setDocProps, stopDraft, templateOf } from './docActions.js'
+import { ago, isEmptyDoc, missingFields } from './docModel.js'
 import { downloadDocx } from './docx.js'
 import { CongVanBottom, CongVanTop, MemoFields } from './FieldsHeader.jsx'
 import { formatSummary, Inspector } from './Inspector.jsx'
@@ -29,22 +29,25 @@ function SaveStatus({ doc }) {
   )
 }
 
-function ExportError({ doc, template, onRetry }) {
-  const error = doc.exportError
-  if (!error) return null
+// Missing fields show where they print instead (see ExportReadiness). This banner is for a file that failed to build.
+function ExportError({ doc, onRetry }) {
+  if (!doc.exportError?.failed) return null
   const dismiss = () => setDocProps(doc.id, { exportError: null })
-  if (error.missing) {
-    const names = template.fields.filter(f => error.missing.includes(f.id)).map(f => f.label)
-    return (
-      <Banner tone="error" className="bd-banner" actionLabel="Try again" onAction={onRetry} onDismiss={dismiss}>
-        Can’t export yet. Fill in {names.join(', ')} for this {template.name}.
-      </Banner>
-    )
-  }
   return (
     <Banner tone="error" className="bd-banner" actionLabel="Try again" onAction={onRetry} onDismiss={dismiss}>
       The Word file could not be created. Your document is saved. Try again.
     </Banner>
+  )
+}
+
+// Word export needs the template's required fields. Say so before the first export, not only after it fails.
+function ExportReadiness({ template, unfilled, failed, onFill }) {
+  if (!unfilled.length) return null
+  const n = unfilled.length
+  const label = n === 1 ? `Fill in ${unfilled[0].label} to export` : `Fill in ${n} fields to export`
+  return (
+    <Chip as="button" icon={failed ? 'alertCircle' : 'file'} className={'bd-chip bd-ready' + (failed ? ' is-error' : '')} onClick={onFill}
+      title={`${template.name} needs ${unfilled.map(f => f.label).join(', ')} before Word export`}>{label}</Chip>
   )
 }
 
@@ -56,7 +59,7 @@ function DraftingBar({ doc }) {
           <Text weight="medium" tone="heading">Legan is drafting this document</Text>
           <Text variant="caption" tone="muted" className="bd-clamp">“{doc.drafting.prompt}”</Text>
         </span>
-        <Button kind="ghost" size="sm" onClick={() => stopDraft(doc.id)}>Stop and start from template</Button>
+        <Button kind="ghost" size="sm" onClick={() => stopDraft(doc.id)}>{doc.versions.length ? 'Stop' : 'Stop and start from template'}</Button>
     </div>
   )
 }
@@ -82,6 +85,7 @@ export function DocEditor({ params, query }) {
   const [ask, setAsk] = useState(null)
   const askButton = useRef(null)
   const bubble = useRef(null)
+  const column = useRef(null)
   const more = usePopover()
   const exporter = usePopover()
   const view = query.view === 'page' ? 'page' : 'edit'
@@ -94,6 +98,10 @@ export function DocEditor({ params, query }) {
   // A draft that was interrupted by a reload picks up again.
   useEffect(() => { if (doc?.drafting && Date.now() - doc.drafting.at > 10e3) draft(doc.id) }, [doc?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const onSelection = useCallback(sel => setSelection(sel), [])
+  // A new untitled document asks for its name first.
+  useEffect(() => {
+    if (doc && !doc.title && !doc.drafting && view === 'edit') column.current?.querySelector('.bd-title')?.focus()
+  }, [doc?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!doc) {
     return (
@@ -107,8 +115,11 @@ export function DocEditor({ params, query }) {
 
   const template = templateOf(doc, templates)
   const busy = !!doc.drafting || !!doc.review
-  const empty = !doc.drafting && !doc.blocks.some(b => b.text || b.rows)
-  const missing = doc.exportError?.missing || []
+  const empty = !doc.drafting && isEmptyDoc(doc, template)
+  const blank = !doc.blocks.some(b => b.text || b.rows)
+  const unfilled = missingFields(doc, template)
+  // After an export attempt, every field still empty stays marked until it is filled.
+  const missing = doc.exportError?.missing ? unfilled.map(f => f.id) : []
   const setQuery = changes => {
     const next = new URLSearchParams({ ...query, ...changes })
     for (const [k, v] of [...next]) if (v === '' || v === 'null' || v === 'undefined') next.delete(k)
@@ -116,7 +127,16 @@ export function DocEditor({ params, query }) {
     const qs = next.toString()
     navigate(`/beta/doc/${doc.id}${qs ? '?' + qs : ''}`, { replace: true })
   }
-  const runExport = () => exportDoc(doc.id, downloadDocx)
+  const focusField = () => requestAnimationFrame(() => {
+    const first = missingFields(findDoc(doc.id), template)[0]
+    const el = first && column.current?.querySelector(`[aria-label="${first.label}"]`)
+    if (el) { el.scrollIntoView({ block: 'center' }); el.focus() }
+  })
+  const fillFields = () => { if (view === 'page') setQuery({ view: '' }); focusField() }
+  const runExport = async () => {
+    const ok = await exportDoc(doc.id, downloadDocx)
+    if (!ok && findDoc(doc.id)?.exportError?.missing) fillFields()
+  }
   const submit = request => {
     setSelection(null)
     getSelection().removeAllRanges()
@@ -125,7 +145,7 @@ export function DocEditor({ params, query }) {
       draft(doc.id)
     } else askLegan(doc.id, request)
   }
-  const openAsk = (anchor, scope) => setAsk({ anchor, scope, selection })
+  const openAsk = (anchor, scope, align = 'end') => setAsk({ anchor, scope, selection, align })
   const project = doc.project && projectName(projects, doc.project)
 
   const title = (
@@ -149,8 +169,8 @@ export function DocEditor({ params, query }) {
   const actions = (
     <>
       <SaveStatus doc={doc} />
-      <Button ref={askButton} kind="secondary" icon="vessel" className="bd-ask-btn" aria-expanded={!!ask} disabled={busy}
-        onClick={e => ask ? setAsk(null) : openAsk(e.currentTarget, selection ? 'selection' : 'document')}>Ask Legan</Button>
+      <Button ref={askButton} kind="secondary" icon="vessel" className="bd-ask-btn" aria-label="Ask Legan" aria-expanded={!!ask} disabled={busy}
+        onClick={e => ask ? setAsk(null) : openAsk(e.currentTarget, selection ? 'selection' : 'document')}><span className="bd-ask-label">Ask Legan</span></Button>
       <IconButton ref={exporter.ref} icon="wsDownload" kind="secondary" label="Export" aria-expanded={exporter.open} disabled={!!doc.drafting} onClick={exporter.toggle} />
       {exporter.open && <Menu anchor={exporter.anchor} onClose={exporter.close} align="end" width={280} items={[
         { header: `${template.name}: ${formatSummary(template.format)}` },
@@ -178,8 +198,8 @@ export function DocEditor({ params, query }) {
 
   const editView = (
     <div className="bd-doc">
-      <div className="bd-col">
-        <ExportError doc={doc} template={template} onRetry={runExport} />
+      <div className="bd-col" ref={column}>
+        <ExportError doc={doc} onRetry={runExport} />
         {doc.review && <ReviewBar doc={doc} />}
         {doc.drafting && <DraftingBar doc={doc} />}
         <Textarea bare autoSize rows={1} className="bd-title type-title" value={doc.title} placeholder="Untitled" aria-label="Title" readOnly={busy}
@@ -189,6 +209,7 @@ export function DocEditor({ params, query }) {
           {doc.project && <Chip as="a" href={'#' + projectPath(doc.project)} icon="projects" className="bd-chip">{project}</Chip>}
           {doc.task && <Chip as="a" href={taskHref(doc.task)} icon="issue" className="bd-chip"><span className="bd-chip-id">{doc.task}</span>{taskTitle(tasks, doc.task)}</Chip>}
           {!!doc.guidelines?.length && <Text variant="caption" tone="muted">{doc.guidelines.length} {doc.guidelines.length === 1 ? 'guideline' : 'guidelines'}</Text>}
+          {!doc.drafting && <ExportReadiness template={template} unfilled={unfilled} failed={missing.length > 0} onFill={focusField} />}
         </div>
         {doc.drafting ? <DraftingBody /> : fields}
         {!doc.drafting && (
@@ -204,13 +225,21 @@ export function DocEditor({ params, query }) {
               </div>
             )}
             {empty && !doc.review && (
-              <div className="bd-empty">
-                <Text tone="muted">Start writing, or let Legan draft it with {template.name} structure and your guidelines.</Text>
+              <section className="bd-empty" aria-label="Get started">
+                <Text weight="medium" tone="heading">{template.id === 'blank' || blank ? 'Start writing, or let Legan draft it' : 'Fill in the outline, or let Legan draft it'}</Text>
+                <Text as="p" tone="muted">
+                  {doc.guidelines?.length
+                    ? 'Describe what you need. Legan writes a first draft in this template and follows the checked guidelines. You can edit every line.'
+                    : 'Describe what you need. Legan writes a first draft in this template. You can edit every line.'}
+                </Text>
                 <div className="bd-empty-actions">
-                  <Button kind="primary" size="sm" icon="vessel" onClick={e => openAsk(e.currentTarget, 'draft')}>Ask Legan to draft</Button>
-                  {template.id !== 'blank' && <Button size="sm" onClick={() => setDocProps(doc.id, { blocks: template.skeleton(), epoch: (doc.epoch || 0) + 1 })}>Insert {template.name} outline</Button>}
+                  <Button kind="primary" size="sm" icon="vessel" onClick={e => openAsk(e.currentTarget, 'draft', 'start')}>Ask Legan to draft</Button>
+                  {template.id !== 'blank' && blank && <Button size="sm" onClick={() => setDocProps(doc.id, { blocks: template.skeleton(), epoch: (doc.epoch || 0) + 1 })}>Insert {template.name} outline</Button>}
                 </div>
-              </div>
+                <Text as="p" variant="caption" tone="muted" className="bd-empty-foot">
+                  <Icon name="wsDownload" />Export downloads a Word file in the {template.name} format: {formatSummary(template.format)}.
+                </Text>
+              </section>
             )}
           </div>
         )}
@@ -228,7 +257,7 @@ export function DocEditor({ params, query }) {
         {panel && <Inspector doc={doc} template={template} tab={panel} selected={compare} showAuthors={showAuthors} onShowAuthors={setShowAuthors} />}
       </div>
       {ask && (
-        <AskLegan anchor={ask.anchor} initialScope={ask.scope} selection={ask.selection} empty={empty || ask.scope === 'draft'}
+        <AskLegan anchor={ask.anchor} align={ask.align} initialScope={ask.scope} selection={ask.selection} empty={empty || ask.scope === 'draft'}
           onClose={() => { setAsk(null); setSelection(null) }} onSubmit={submit} />
       )}
     </Panel>

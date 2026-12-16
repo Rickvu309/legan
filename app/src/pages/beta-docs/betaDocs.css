@@ -33,7 +33,8 @@
 .bd-block:is(.bd-li, .bd-ol) + .bd-block:is(.bd-li, .bd-ol) { margin-top: var(--space-1); }
 .bd-text { flex: 1; min-width: 0; min-height: 1lh; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--body); caret-color: var(--accent); }
 .bd-text.bd-h { color: var(--heading); }
-.bd-text:empty::before { content: attr(data-ph); color: var(--caption); pointer-events: none; }
+/* Headings and list items always show their placeholder. An empty paragraph shows it only while you type in it, unless it is the whole document. */
+.bd-text:empty:is(.bd-h, :focus, .is-lone)::before, .bd-li > .bd-text:empty::before, .bd-ol > .bd-text:empty::before { content: attr(data-ph); color: var(--caption); pointer-events: none; }
 .bd-mark { flex: none; width: 24px; color: var(--muted); }
 .bd-mark.bd-dot { width: 5px; height: 5px; margin: 10px 11px 0 8px; border-radius: 50%; background: var(--heading); }
 .bd-author { position: absolute; left: -30px; top: 4px; display: flex; padding: 2px; border-radius: 50%; }
@@ -53,8 +54,11 @@
 .bd-slash-item .ico { color: var(--muted); }
 .bd-slash-item.active { background: var(--hover-raised); color: var(--heading); }
 .bd-bubble { position: absolute; z-index: var(--z-dropdown); transform: translate(-50%, calc(-100% - 6px)); box-shadow: var(--shadow-menu); border-radius: var(--r-md); }
-.bd-empty { display: grid; gap: var(--space-3); margin-top: var(--space-4); padding: var(--space-4); border-radius: var(--r-card); box-shadow: inset 0 0 0 .5px var(--rule); }
-.bd-empty-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.bd-empty { display: grid; gap: var(--space-1-5); margin-top: var(--space-4); padding: var(--space-4); border-radius: var(--r-card); box-shadow: inset 0 0 0 .5px var(--rule); }
+.bd-empty-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.bd-empty-foot { display: flex; align-items: flex-start; gap: var(--space-1-5); margin-top: var(--space-2); }
+.bd-empty-foot > .ico { flex: none; margin-top: 1px; color: var(--muted); }
+.chip.bd-ready.is-error { color: var(--error-text); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--error-text) 40%, transparent); }
 .bd-skeleton { display: grid; gap: var(--space-3); margin-top: var(--space-8); }
 .bd-skeleton > :nth-child(5) { margin-top: var(--space-4); }
 
@@ -205,6 +209,8 @@ a.bd-row-task:hover { color: var(--heading); text-decoration: underline; }
 }
 @container beta-doc (max-width: 420px) {
   .bd-ask-btn { padding-inline: var(--space-1-5); }
+  /* Room for the document title: drop the save status, the button label and the Documents crumb. */
+  .bd-save, .bd-ask-label, .bd-panel .crumb > .crumb-item:first-child, .bd-panel .crumb > .crumb-item:nth-child(2) > .sep { display: none; }
   .bd-row-time { display: none; }
   .bd-crumb-title { max-width: 140px; }
 }
@@ -212,3 +218,12 @@ a.bd-row-task:hover { color: var(--heading); text-decoration: underline; }
 /* Document lines are prose. Wrap them instead of scrolling sideways. */
 .bd-compare .diffv-line { grid-template-columns: 36px 36px 16px minmax(0, 1fr); }
 .bd-compare .diffv-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* First-run library: start from a template */
+.bd-start { display: grid; gap: 2px; }
+.bd-start-head { padding: 0 var(--space-2) var(--space-1); }
+.bd-start-row { display: flex; align-items: center; gap: var(--space-2-5); min-width: 0; padding: var(--space-2) var(--space-2); border-radius: var(--r-card); color: var(--heading); }
+.bd-start-row:hover { background: var(--hover-row); }
+.bd-start-row > .ico { flex: none; color: var(--muted); }
+.bd-start-text { flex: 1; display: grid; min-width: 0; }
+.bd-start-row > .bd-start-go { color: var(--caption); }

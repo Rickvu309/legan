@@ -2,7 +2,7 @@
 import { toast } from '../../design-system'
 import { getState, insert, patch, update, uid } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { applyChanges, cloneBlocks, leganChanges, leganDraft, missingFields, sameBlocks } from './docModel.js'
+import { applyChanges, cloneBlocks, leganChanges, leganDraft, missingFields, sameBlocks, titleFromPrompt } from './docModel.js'
 
 const KEY = 'betaDocs'
 export const SAVE_DELAY = 700
@@ -29,7 +29,7 @@ export function saveTitle(id, title) {
 }
 
 export function saveField(id, field, value) {
-  patch(KEY, id, doc => ({ fields: { ...doc.fields, [field]: value }, exportError: doc.exportError?.missing ? null : doc.exportError, ...markSaving(id) }))
+  patch(KEY, id, doc => ({ fields: { ...doc.fields, [field]: value }, ...markSaving(id) }))
 }
 
 export function setDocProps(id, changes) {
@@ -129,13 +129,15 @@ const slug = title => title.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '
 export function createDoc({ template: templateId, title, project, task, guidelines, prompt }) {
   const { docTemplates, betaDocs } = getState()
   const template = docTemplates.find(t => t.id === templateId)
-  let id = slug(title || template.name)
-  while (betaDocs.some(d => d.id === id)) id = slug(title || template.name) + '-' + uid('d').split('-')[1]
+  const drafting = prompt?.trim()
+  // Unnamed documents stay Untitled, unless Legan drafts one: then the request names it.
+  const name = title.trim() || (drafting ? titleFromPrompt(drafting) : '')
+  let id = slug(name || template.name)
+  while (betaDocs.some(d => d.id === id)) id = slug(name || template.name) + '-' + uid('d').split('-')[1]
   const blocks = template.skeleton()
   const now = Date.now()
-  const drafting = prompt?.trim()
   insert(KEY, {
-    id, project: project || null, task: task || null, title: title.trim(), template: template.id,
+    id, project: project || null, task: task || null, title: name, template: template.id,
     guidelines, fields: Object.fromEntries(template.fields.map(f => [f.id, ''])),
     updatedAt: now, updatedBy: 'me', saveState: 'saved', savedAt: now,
     blocks: drafting ? [] : blocks,
@@ -155,19 +157,24 @@ export function draft(id) {
     const { blocks, fields } = leganDraft(templateOf(doc), { title: doc.title, prompt: doc.drafting.prompt })
     const now = Date.now()
     patch(KEY, id, current => ({
-      blocks, fields: { ...current.fields, ...fields }, drafting: null, updatedAt: now, updatedBy: 'legan', saveState: 'saved', savedAt: now,
-      versions: [{ n: 1, at: now, by: 'legan', note: 'Drafted from your prompt', blocks: cloneBlocks(blocks) }],
+      // Header fields the person already filled in keep their values.
+      blocks, fields: Object.fromEntries(Object.entries({ ...current.fields, ...fields }).map(([k, v]) => [k, current.fields?.[k] || v])), drafting: null, updatedAt: now, updatedBy: 'legan', saveState: 'saved', savedAt: now,
+      versions: [{ n: (current.versions[0]?.n || 0) + 1, at: now, by: 'legan', note: 'Drafted from your prompt', blocks: cloneBlocks(blocks) }, ...current.versions],
       ...bump(current),
     }))
     toast('Legan finished the draft')
   }, LEGAN_DELAY + 400)
 }
 
+// A draft asked for from the editor leaves the document as it was. A new document starts from its template.
 export function stopDraft(id) {
   clearTimeout(leganTimers[id])
   const doc = findDoc(id)
-  const blocks = templateOf(doc).skeleton()
-  patch(KEY, id, { drafting: null, blocks, versions: [{ n: 1, at: Date.now(), by: 'me', note: 'Started from the template', blocks: cloneBlocks(blocks) }], ...bump(doc) })
+  if (doc.versions.length) patch(KEY, id, { drafting: null, ...bump(doc) })
+  else {
+    const blocks = templateOf(doc).skeleton()
+    patch(KEY, id, { drafting: null, blocks, versions: [{ n: 1, at: Date.now(), by: 'me', note: 'Started from the template', blocks: cloneBlocks(blocks) }], ...bump(doc) })
+  }
   toast('Stopped the draft')
 }
 
@@ -193,7 +200,7 @@ export async function exportDoc(id, download) {
   const missing = missingFields(doc, template)
   if (missing.length) {
     patch(KEY, id, { exportError: { missing: missing.map(f => f.id), at: Date.now() } })
-    toast('Fill in the required fields to export', { tone: 'error' })
+    toast(missing.length === 1 ? `Word export needs ${missing[0].label}` : `Word export needs the ${missing.length} highlighted fields`, { tone: 'error' })
     return false
   }
   try {

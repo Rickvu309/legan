@@ -63,6 +63,19 @@ export function diffHunks(oldBlocks, newBlocks) {
   })
 }
 
+// A document stays empty until it holds writing of its own. A template's untouched outline does not count.
+export function isEmptyDoc(doc, template) {
+  const outline = template?.skeleton?.() || []
+  return !doc.blocks.some(b => b.rows || (b.text?.trim() && !outline.some(o => o.type === b.type && o.text === b.text)))
+}
+
+// A title for a document Legan drafts before anyone names it: the request's first sentence, cut at a word.
+export function titleFromPrompt(prompt) {
+  const first = String(prompt || '').trim().split(/(?<=[.!?])\s|\n/)[0].replace(/[.!?]+$/, '').trim()
+  const cut = first.length > 80 ? first.slice(0, 80).replace(/\s+\S*$/, '') + '…' : first
+  return cut && cut[0].toLocaleUpperCase('vi') + cut.slice(1)
+}
+
 export function missingFields(doc, template) {
   return (template?.fields || []).filter(f => f.required && !String(doc.fields?.[f.id] || '').trim())
 }

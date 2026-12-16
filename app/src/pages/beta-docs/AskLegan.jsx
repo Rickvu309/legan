@@ -8,12 +8,12 @@ const SUGGESTIONS = {
 }
 
 // Ask Legan to change the selection or the whole document. The result comes back as reviewable changes.
-export function AskLegan({ anchor, onClose, selection, empty, initialScope, onSubmit }) {
+export function AskLegan({ anchor, align = 'end', onClose, selection, empty, initialScope, onSubmit }) {
   const [scope, setScope] = useState(empty ? 'draft' : initialScope === 'selection' && selection ? 'selection' : 'document')
   const [prompt, setPrompt] = useState('')
   const send = text => { if (text.trim()) { onSubmit({ scope, prompt: text.trim(), selection: scope === 'selection' ? selection : null }); onClose() } }
   return (
-    <Popover anchor={anchor} onClose={onClose} width={420} align="end" label="Ask Legan" className="bd-ask">
+    <Popover anchor={anchor} onClose={onClose} width={420} align={align} label="Ask Legan" className="bd-ask">
       <div className="bd-ask-head">
         <LeganLogo size={16} />
         <Text weight="medium" tone="heading">{empty ? 'Ask Legan to draft' : 'Ask Legan to edit'}</Text>
