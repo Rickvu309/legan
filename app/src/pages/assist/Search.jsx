@@ -2,9 +2,9 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Collection, Kbd, Input, Button, EmptyState, Icon, IconButton, StatusIcon, Menu, usePopover } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
-import { GROUPS, TYPES, group, highlightParts, searchAll } from './match.js'
+import { TYPES, group, highlightParts, searchAll, searchable } from './match.js'
 
-const ICON = { reviews: 'file', documents: 'docRow', projects: 'project', initiatives: 'initiatives' }
+const ICON = { search: 'clock', reviews: 'file', documents: 'docRow', projects: 'project', initiatives: 'initiatives' }
 const urlFor = (q, type) => {
   const p = new URLSearchParams()
   if (q) p.set('q', q)
@@ -12,22 +12,6 @@ const urlFor = (q, type) => {
   const s = p.toString()
   return '/search' + (s ? '?' + s : '')
 }
-
-// Linear's search drawing: a lens over isometric tiles. Strokes follow the text color.
-const SearchArt = () => (
-  <svg className="as-s-art" width="120" height="90" viewBox="0 0 120 90" fill="none" role="img" aria-label="Magnifier over tiles">
-    <g stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round">
-      <path d="M48 62l12-7 12 7-12 7z" style={{ fill: 'var(--panel)' }} />
-      <path d="M64 56l12-7 12 7-12 7z" style={{ fill: 'var(--panel)' }} />
-      <path d="M56 70l12-7 12 7-12 7z" style={{ fill: 'var(--panel)' }} />
-      <path d="M48 62v3l12 7 12-7v-3M56 70v3l12 7 12-7v-3M64 56v3l12 7 12-7v-3" />
-      <ellipse cx="70" cy="34" rx="25" ry="16" style={{ fill: 'var(--raised)' }} />
-      <ellipse cx="70" cy="34" rx="20" ry="12" style={{ fill: 'var(--hover-raised)' }} />
-      <path d="M58 30l12 7M64 26l14 8M76 28l-12 8" strokeOpacity=".45" />
-      <path d="M48 43L30 54c-1.6 1-1.2 3 .8 3.2l2.4-.2 19-11" style={{ fill: 'var(--raised)' }} />
-    </g>
-  </svg>
-)
 
 function Hl({ text, q }) {
   return <>{highlightParts(text, q).map((p, i) => p.hit ? <mark key={i}>{p.t}</mark> : <span key={i}>{p.t}</span>)}</>
@@ -46,11 +30,30 @@ export function Search({ query }) {
   const filterMenu = usePopover()
   const displayMenu = usePopover()
 
-  const hits = useMemo(() => searchAll(state, q, { type, team: view.team, done: view.done }), [state.issues, state.reviews, state.session.me, state.projects, state.initiatives, state.documents, state.people, state.teams, q, type, view])
-  const groups = useMemo(() => view.grouped ? group(hits) : [{ type: 'flat', label: null, items: hits }], [hits, view.grouped])
+  const filters = { type, team: view.team, done: view.done }
+  const hits = useMemo(() => searchAll(state, q, filters), [state.issues, state.reviews, state.session.me, state.projects, state.initiatives, state.documents, state.people, state.teams, q, type, view])
+  // Before anything is typed, the list holds recent searches and recently opened records, the way Linear's search does.
+  const pool = useMemo(() => q ? [] : searchable(state, filters), [state.issues, state.reviews, state.session.me, state.projects, state.initiatives, state.documents, state.people, state.teams, q, type, view])
+  const recentResults = state.recentResults ?? []
+  const groups = useMemo(() => {
+    if (q) return view.grouped ? group(hits) : [{ type: 'flat', label: null, items: hits }]
+    const opened = recentResults.map(r => pool.find(e => e.type === r.type && e.id === r.id)).filter(Boolean)
+    return [
+      { type: 'searches', label: 'Recent searches', items: recents.map(term => ({ type: 'search', id: term, title: term, meta: [] })) },
+      { type: 'opened', label: 'Recently opened', items: opened },
+    ].filter(g => g.items.length)
+  }, [q, hits, view.grouped, pool, recents, recentResults])
   const flat = useMemo(() => groups.flatMap(g => g.items), [groups])
-  const expanded = !!q && flat.length > 0
+  const expanded = flat.length > 0
   const noun = TYPES.find(t => t.id === type).noun
+  // A fresh workspace has nothing to search; a seeded one with no history gets a quiet hint instead.
+  const nothing = !q && !flat.length && !searchable(state, { type }).length
+  const missed = q && !flat.length && {
+    all: type !== 'all',
+    team: view.team !== 'all',
+    done: !view.done && searchAll(state, q, { ...filters, done: true }).length > 0,
+  }
+  const teamKey = state.teams[0]?.key
 
   useEffect(() => { setActive(0) }, [q, type, view])
   useEffect(() => { input.current?.focus() }, [])
@@ -58,8 +61,16 @@ export function Search({ query }) {
 
   const set = (nq, nt = type) => navigate(urlFor(nq, nt), { replace: true })
   const remember = term => { const t = term.trim(); if (t) update(s => ({ recents: [t, ...s.recents.filter(x => x !== t)].slice(0, 6) })) }
-  const open = item => { if (!item) return; remember(q); navigate(item.to) }
+  const rememberOpened = item => update(s => ({ recentResults: [{ type: item.type, id: item.id }, ...(s.recentResults ?? []).filter(r => r.type !== item.type || r.id !== item.id)].slice(0, 5) }))
+  const open = item => {
+    if (!item) return
+    if (item.type === 'search') { set(item.title); input.current?.focus(); return }
+    remember(q)
+    rememberOpened(item)
+    navigate(item.to)
+  }
   const close = () => { if (q) { set(''); input.current?.focus() } else navigate('/issues') }
+  const widen = changes => { update({ searchView: { ...view, ...changes } }); input.current?.focus() }
 
   const onKey = e => {
     if (e.nativeEvent.isComposing) return
@@ -85,10 +96,11 @@ export function Search({ query }) {
         <IconButton ref={filterMenu.ref} icon="filter" kind="secondary" label="Filter" pressed={filterMenu.open || view.team !== 'all'} onClick={filterMenu.toggle} />
         <IconButton ref={displayMenu.ref} icon="display" kind="secondary" label="Display" pressed={displayMenu.open} onClick={displayMenu.toggle} />
       </>}
-      footer={q && (
+      footer={(q || expanded) && (
         <footer className="as-s-foot">
-          {flat.length > 0 && <><Kbd>↑</Kbd><Kbd>↓</Kbd><span>Move</span><Kbd>↵</Kbd><span>Open</span></>}
-          <Kbd>⎋</Kbd><span>Clear</span>
+          {expanded && <><Kbd>↑</Kbd><Kbd>↓</Kbd><span>Move</span><Kbd>↵</Kbd><span>{q ? 'Open' : 'Select'}</span></>}
+          {q && <><Kbd>⎋</Kbd><span>Clear</span></>}
+          {!q && recents.length > 0 && <Button kind="ghost" size="sm" className="as-s-foot-end" onClick={() => { update({ recents: [] }); input.current?.focus() }}>Clear recent searches</Button>}
         </footer>
       )}>
       {filterMenu.open && (
@@ -103,20 +115,20 @@ export function Search({ query }) {
             { id: 'done', label: 'Show completed issues', checked: view.done, keepOpen: true, onSelect: () => update({ searchView: { ...view, done: !view.done } }) }]} />
       )}
 
-      <div className="as-s-body" id={resultsId} role={expanded ? 'listbox' : undefined} aria-label={expanded ? 'Search results' : undefined}>
-        {!q && (
-          <EmptyState illustration={<SearchArt />} title="Search" text="Find issues, projects, initiatives, documents, and reviews"
-            after={recents.length > 0 && (
-              <div className="as-recents">
-                <div className="as-recents-head"><span>Recent searches</span><button onClick={() => update({ recents: [] })}>Clear</button></div>
-                {recents.map(r => <button key={r} className="as-recent" onClick={() => { set(r); input.current?.focus() }}><Icon name="clock" />{r}</button>)}
-              </div>
-            )} />
+      <div className="as-s-body" id={resultsId} role={expanded ? 'listbox' : undefined} aria-label={expanded ? (q ? 'Search results' : 'Recent') : undefined}>
+        {!q && !expanded && (
+          nothing
+            ? <EmptyState variant="compact" title={type === 'all' ? 'Nothing to search yet' : `No ${noun} to search yet`}
+                text={`Once your workspace has ${type === 'all' ? 'issues, projects or documents' : noun}, you can find them here.`} />
+            : <EmptyState variant="compact" title={type === 'all' ? 'Type to find issues, projects, documents and reviews' : `Type to find ${noun}`}
+                text={`Matches titles, IDs${teamKey ? ` like ${teamKey}-1` : ''}, descriptions and team names.`} />
         )}
-        {q && flat.length === 0 && (
-          <EmptyState illustration={<SearchArt />} title={'No matching ' + noun} text={type === 'all' ? 'Check the spelling or try different words' : 'Check the spelling or search all types'}>
-            {type !== 'all' && <Button kind="primary" onClick={() => { set(q, 'all'); input.current?.focus() }}>Search all types</Button>}
-            <Button kind={type === 'all' ? 'primary' : 'secondary'} onClick={close}>Clear search</Button>
+        {missed && (
+          <EmptyState variant="inline" title={type === 'all' ? `No results for “${q}”` : `No ${noun} match “${q}”`}
+            text={!missed.all && !missed.team && !missed.done ? 'Check the spelling or try fewer words.' : undefined}>
+            {missed.all && <Button size="sm" onClick={() => { set(q, 'all'); input.current?.focus() }}>Search all types</Button>}
+            {missed.team && <Button size="sm" onClick={() => widen({ team: 'all' })}>Clear team filter</Button>}
+            {missed.done && <Button size="sm" onClick={() => widen({ done: true })}>Show completed issues</Button>}
           </EmptyState>
         )}
         {expanded && groups.map(g => (
@@ -133,7 +145,7 @@ export function Search({ query }) {
                     <span className="as-s-title"><Hl text={item.title} q={q} /></span>
                   </span>
                   <span className="as-s-meta">{item.meta.map((m, k) => <span key={k}>{m}</span>)}</span>
-                  {sel && <span className="as-s-open">Open<Kbd>↵</Kbd></span>}
+                  {sel && <span className="as-s-open">{item.type === 'search' ? 'Search' : 'Open'}<Kbd>↵</Kbd></span>}
                 </div>
               )
             })}
