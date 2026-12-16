@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Button, IconButton, Text, useLayer } from '../../design-system'
+import { Button, IconButton, useLayer } from '../../design-system'
 import { SlideView, sectionNumber } from './SlideView.jsx'
 
 // Present mode: the deck full screen on black. → ↓ Space and Page Down advance, ← ↑ and Page Up go back,
@@ -43,7 +43,7 @@ export function Presenter({ slides, start = 0, showNotes = false, onClose }) {
       </div>
       {notes && (
         <aside className="bd-present-notes" aria-label="Speaker notes">
-          <Text as="p" size="xs" className="bd-present-notes-h">Speaker notes</Text>
+          <p className="bd-present-notes-h">Speaker notes</p>
           <p>{slide.notes || 'No notes for this slide.'}</p>
         </aside>
       )}

@@ -180,12 +180,13 @@
 .bd-present { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--viewer-bar); display: flex; flex-direction: column; outline: none; }
 .bd-present-stage { flex: 1; min-height: 0; container-type: size; display: grid; place-items: center; cursor: pointer; }
 .bd-present-slide { width: min(100cqw, calc(100cqh * 16 / 9)); }
-.bd-present-notes { flex: none; max-height: 30vh; overflow-y: auto; padding: var(--space-3) var(--space-8) var(--space-4); color: var(--on-fill); font-size: var(--text-lg); line-height: 1.5; border-top: 1px solid color-mix(in srgb, var(--on-fill) 14%, transparent); }
+.bd-present-notes { flex: none; height: 152px; overflow-y: auto; padding: var(--space-3) var(--space-8) var(--space-4); color: var(--on-fill); font-size: var(--text-lg); line-height: 1.5; border-top: 1px solid color-mix(in srgb, var(--on-fill) 14%, transparent); }
 .bd-present-notes p { margin: 0; }
-.bd-present-notes .bd-present-notes-h { opacity: .6; margin-bottom: var(--space-1); }
+.bd-present-notes .bd-present-notes-h { font-size: var(--text-xs); opacity: .6; margin-bottom: var(--space-1); }
 .bd-present-bar { position: absolute; left: 50%; bottom: var(--space-4); transform: translateX(-50%); display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1); border-radius: var(--r-pill); background: color-mix(in srgb, var(--viewer-bar) 88%, var(--on-fill)); color: var(--on-fill); opacity: .6; transition: opacity var(--duration-medium) var(--ease-out); }
 .bd-present:hover .bd-present-bar, .bd-present:focus-within .bd-present-bar { opacity: 1; }
-.bd-present.with-notes .bd-present-bar { bottom: calc(30vh + var(--space-4)); }
+.bd-present.with-notes .bd-present-bar { left: auto; right: var(--space-4); bottom: var(--space-4); transform: none; }
+.bd-present.with-notes .bd-present-notes { padding-right: 460px; }
 .bd-present-count { min-width: 56px; text-align: center; font-size: var(--text-xs); font-feature-settings: var(--features-id); }
 .bd-present-sep { width: 1px; height: 16px; background: color-mix(in srgb, var(--on-fill) 20%, transparent); margin: 0 var(--space-1); }
 .bd-present .icon-btn, .bd-present .bd-present-btn { color: var(--on-fill); }
