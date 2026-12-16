@@ -113,6 +113,30 @@ export const Narrow = {
   },
 }
 export const SubIssue = { args: { depth: 1, last: true, id: 'MKT-92', title: 'Confirm the recipients', status: 'todo', progress: null, draft: false } }
+// A sub-issue in a different group from its parent: the parent shows above it faded and inert, as context.
+export const FadedParent = {
+  render: () => (
+    <div role="list" aria-label="In Progress" style={IssueRow.keyColumn(['MKT-1', 'MKT-92'])}>
+      <IssueRow role="listitem" faded id="MKT-1" title="Draft the Q1 launch email" priority="high" status="in-review" onSelect={fn()} onOpen={fn()} />
+      <IssueRow role="listitem" depth={1} last id="MKT-92" title="Confirm the 248 recipients" priority="medium" status="in-progress" onSelect={fn()} onOpen={fn()} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.queryByRole('checkbox', { name: 'Select MKT-1' })).toBeNull()
+    await expect(c.getByRole('checkbox', { name: 'Select MKT-92' })).toBeInTheDocument()
+  },
+}
+// A sub-issue listed without its parent, or with Nested sub-issues off: "Title › Parent", the parent truncating first.
+export const WithParent = {
+  decorators: [Story => <div style={{ width: 520 }}><Story /></div>],
+  args: { id: 'MKT-93', title: 'Get final approval', parentTitle: 'Draft the Q1 launch email for every audience', status: 'todo', progress: null, draft: false },
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    const title = within(canvasElement).getByText('Get final approval')
+    await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth)
+  },
+}
 export const ReadOnly = {
   render: args => <IssueRow {...args} onSelect={undefined} onProperty={undefined} onOpen={undefined}
     assignee="mv" due="Jan 15" labels={[{ name: 'Email', color: 'var(--email)' }]} />,

@@ -57,7 +57,7 @@ export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, 
 
 /* ---------- row ---------- */
 
-export function IssueListRow({ issue, depth, props, selected, focused, selecting, last, onClick, onCheck, onProp, onContext, onHover, rowRef }) {
+export function IssueListRow({ issue, depth, props, selected, focused, selecting, last, faded, parentTitle, onClick, onCheck, onProp, onContext, onHover, rowRef }) {
   const labels = useStore(s => s.labels)
   const projects = useStore(s => s.projects)
   const issues = useStore(s => s.issues)
@@ -66,8 +66,8 @@ export function IssueListRow({ issue, depth, props, selected, focused, selecting
   const myLabels = (issue.labels || []).map(id => labels.find(l => l.id === id)).filter(Boolean)
   const project = projects.find(p => p.id === issue.project)
   return (
-    <IssueRow role="listitem" ref={rowRef} className="il-row" id={issue.id} title={issue.title} showId={props.id}
-      depth={depth} last={last} selected={selected} selecting={selecting} focused={focused}
+    <IssueRow role="listitem" ref={rowRef} className="il-row" id={issue.id} title={issue.title} parentTitle={parentTitle} showId={props.id}
+      depth={depth} last={last} faded={faded} selected={!faded && selected} selecting={selecting} focused={!faded && focused}
       status={props.status ? issue.status : undefined} priority={props.priority ? issue.priority || 'none' : undefined}
       progress={kids.length ? { done: kidsDone, total: kids.length } : undefined}
       labels={props.labels ? myLabels : []} draft={props.labels && issue.draft}

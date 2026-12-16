@@ -190,7 +190,8 @@ export function sortIssues(list, ordering) {
 
 // Returns [{ key, label, icon, count, items, opts }] for a grouping.
 // `columns` forces empty groups to exist (board columns).
-const LIST_STATUS_ORDER = ['triage', 'in-progress', 'in-review', 'todo', 'backlog', 'done', 'canceled']
+// Linear's list order: work closest to done first, so In Review sits above In Progress
+const LIST_STATUS_ORDER = ['triage', 'in-review', 'in-progress', 'todo', 'backlog', 'done', 'canceled']
 export function groupIssues(list, grouping, state, { columns, board } = {}) {
   const make = (key, label, extra = {}) => ({ key, label, items: [], ...extra })
   let defs = []
@@ -213,7 +214,7 @@ export function groupIssues(list, grouping, state, { columns, board } = {}) {
       pick = i => i.project ?? 'none'
       break
     case 'label':
-      defs = [...state.labels.map(l => make(l.id, l.name, { label: l.id, dot: l.color })), make('none', 'No label')]
+      defs = [...state.labels.map(l => make(l.id, l.name, { labelId: l.id, dot: l.color })), make('none', 'No label')]
       pick = i => (i.labels && i.labels[0]) || 'none'
       break
     case 'due':
@@ -279,6 +280,57 @@ export function nest(list, showSub) {
     else top.push(i)
   }
   return { top, children }
+}
+
+// The issues a list shows as rows of their own. With Show sub-issues off, a sub-issue whose parent is listed drops out.
+export function listedIssues(list, showSub) {
+  if (showSub) return list
+  const ids = new Set(list.map(i => i.id))
+  return list.filter(i => !(i.parent && ids.has(i.parent)))
+}
+
+// Linear's sub-issue tree inside one group. Every issue sits in its own group; a sub-issue nests under its parent
+// when both are in the group. When an ancestor sits in another group, it shows above the sub-issue as a faded,
+// inert context row, so the tree still reads. A sub-issue listed without its parent shows "› Parent" instead.
+// nested: 'matching' (only listed sub-issues), 'all' (also the parent's other sub-issues from `extra`), 'hide' (flat rows).
+// Returns [{ issue, depth, last, faded, parentTitle }].
+export function treeRows(items, { listed, all, nested = 'matching', extra = [] }) {
+  const byId = new Map(all.map(i => [i.id, i]))
+  const parentTitle = i => (i.parent && byId.get(i.parent)?.title) || undefined
+  if (nested === 'hide') return items.map(issue => ({ issue, depth: 0, last: false, parentTitle: parentTitle(issue) }))
+  const own = new Set(items.map(i => i.id))
+  const listedById = new Map(listed.map(i => [i.id, i]))
+  // The group's issues, their listed ancestors, and with 'all' the parents' unlisted sub-issues
+  const nodes = new Map()
+  const order = new Map()
+  items.forEach((issue, n) => {
+    for (let at = issue, seen = 0; at && seen < 20; at = listedById.get(at.parent), seen++) {
+      nodes.set(at.id, at)
+      if (!order.has(at.id) || order.get(at.id) > n) order.set(at.id, n)
+    }
+  })
+  if (nested === 'all') {
+    for (const kid of extra) if (kid.parent && own.has(kid.parent) && !nodes.has(kid.id)) {
+      nodes.set(kid.id, kid)
+      order.set(kid.id, order.get(kid.parent) + 0.5)
+    }
+  }
+  const kids = new Map()
+  const roots = []
+  for (const node of nodes.values()) {
+    if (node.parent && nodes.has(node.parent)) { if (!kids.has(node.parent)) kids.set(node.parent, []); kids.get(node.parent).push(node) }
+    else roots.push(node)
+  }
+  const byOrder = (a, b) => order.get(a.id) - order.get(b.id)
+  const rows = []
+  const add = (issue, depth, last) => {
+    const faded = !own.has(issue.id) && listedById.has(issue.id)
+    rows.push({ issue, depth, last, faded: faded || undefined, parentTitle: depth === 0 ? parentTitle(issue) : undefined })
+    const list = (kids.get(issue.id) || []).sort(byOrder)
+    list.forEach((kid, n) => add(kid, depth + 1, n === list.length - 1))
+  }
+  roots.sort(byOrder).forEach(issue => add(issue, 0, false))
+  return rows
 }
 
 /* ---------- mutations ---------- */

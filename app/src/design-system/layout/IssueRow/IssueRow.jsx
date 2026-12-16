@@ -11,8 +11,9 @@ import { Text } from '../../components/primitives/Text/Text.jsx'
 import './IssueRow.css'
 
 // Omit a property to hide it. Null represents an empty value, such as an unassigned issue.
+// parentTitle: a sub-issue listed without its parent reads "Title › Parent", and the parent gives way first.
 export const IssueRow = forwardRef(function IssueRow({
-  id, title, showId = true, priority, status, progress, draft, labels = [], project,
+  id, title, parentTitle, showId = true, priority, status, progress, draft, labels = [], project,
   reviewers, assignee, due, onProperty, className = '', ...row
 }, ref) {
   const person = usePerson(assignee)
@@ -50,7 +51,11 @@ export const IssueRow = forwardRef(function IssueRow({
         <span className="date">{due}</span>)}
     </Inline>
   )
-  return <Row ref={ref} data-id={id} className={'issue-row ' + className} title={title} selectLabel={'Select ' + id}
+  const heading = parentTitle ? <>
+    <span className="issue-title">{title}</span>
+    <span className="issue-parent"><Icon name="chevronRight" size={12} /><span>{parentTitle}</span></span>
+  </> : title
+  return <Row ref={ref} data-id={id} className={'issue-row ' + className} title={heading} selectLabel={'Select ' + id}
     leading={leading} trailing={trailing} {...row} />
 })
 

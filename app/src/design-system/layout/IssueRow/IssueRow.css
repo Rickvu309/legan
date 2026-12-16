@@ -19,6 +19,12 @@
 .issue-row.row-child { padding-left: var(--space-9); }
 .issue-row.row-child > .issue-lead { margin-inline-start: calc(var(--row-depth) * var(--row-indent)); }
 .issue-meta { margin-left: var(--space-3); flex: none; }
+/* Linear's "Title › Parent": the parent is muted and truncates before the title does */
+.issue-row > .title:has(> .issue-parent) { display: flex; align-items: center; gap: var(--space-0-5); }
+.issue-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.issue-parent { flex: 0 1000 auto; min-width: 0; display: inline-flex; align-items: center; gap: var(--space-0-5); color: var(--muted); }
+.issue-parent > .ico { flex: none; color: var(--muted); }
+.issue-parent > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .issue-tags { display: flex; align-items: center; gap: var(--space-1); border-radius: var(--r-pill); }
 button.issue-tags:hover .chip { background: var(--hover-control); color: var(--heading); }
 .issue-owner { margin-left: var(--space-1); border-radius: 50%; }

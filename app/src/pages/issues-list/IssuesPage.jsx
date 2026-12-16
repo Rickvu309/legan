@@ -9,7 +9,7 @@ import { AgentButton } from '../../shell/AgentButton.jsx'
 import './icons.js'
 import './issues-list.css'
 import {
-  useReviewIndex, groupDefaults, moveToGroup, defaultPrefs, setPrefs, setFilters, applyFilters, myIssuesFor, teamIssuesFor, visibleIssues, nest, groupIssues, valueLabel,
+  useReviewIndex, groupDefaults, moveToGroup, defaultPrefs, setPrefs, setFilters, applyFilters, myIssuesFor, teamIssuesFor, visibleIssues, listedIssues, treeRows, groupIssues, valueLabel,
   FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS,
 } from './model.js'
 import { PROP_MENUS } from '../issue/menus.jsx'
@@ -82,16 +82,24 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
 
   const base = useMemo(() => mode === 'my' ? myIssuesFor(tab, issues) : teamIssuesFor(tab, issues, teamId), [mode, tab, issues, teamId])
   const shown = useMemo(() => visibleIssues(base, { filters, prefs, tab, team: mode === 'team', index }), [base, filters, prefs, tab, mode, index])
-  const { top, children } = useMemo(() => nest(shown, prefs.subIssues && !board), [shown, prefs.subIssues, board])
-  const boardTop = prefs.subIssues ? shown : top
-  const hiddenCount = board ? applyFilters(base, filters, index).length - boardTop.length : 0
+  // Every listed issue is a row in its own group; sub-issues nest inside it (see treeRows)
+  const listed = useMemo(() => listedIssues(shown, prefs.subIssues), [shown, prefs.subIssues])
+  const matching = useMemo(() => applyFilters(base, filters, index), [base, filters, index])
+  // Linear's "N issues hidden by display options": they match the filters, but Completed issues or Show sub-issues hides them
+  const hiddenCount = tab === 'activity' ? 0 : matching.length - listed.length
+  const nested = prefs.nested ?? 'matching'
+  const unlisted = useMemo(() => {
+    if (nested !== 'all' || !prefs.subIssues) return EMPTY
+    const ids = new Set(listed.map(i => i.id))
+    return base.filter(i => i.parent && !ids.has(i.id))
+  }, [nested, prefs.subIssues, listed, base])
 
   // A board always has columns, so "No grouping" shows status columns there
   const grouping = board && prefs.grouping === 'none' ? 'status' : prefs.grouping
   const groups = useMemo(() => {
     if (tab === 'activity') return []
-    return board ? groupIssues(boardTop, grouping, ctx, { board: true }) : groupIssues(top, grouping, ctx)
-  }, [tab, board, boardTop, top, grouping, ctx])
+    return groupIssues(listed, grouping, ctx, { board })
+  }, [tab, board, listed, grouping, ctx])
   // Keyboard and range order on a board follow the columns on screen, top to bottom, left to right
   const boardOrder = useMemo(() => {
     if (!board) return EMPTY
@@ -112,14 +120,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const model = useMemo(() => {
     const visible = []
     function rowsFor(items, hidden) {
-      const rows = []
-      function add(issue, depth, last) {
-        rows.push({ issue, depth, last })
-        if (!hidden) visible.push(issue)
-        const kids = children[issue.id] || []
-        kids.forEach((kid, index) => add(kid, depth + 1, index === kids.length - 1))
-      }
-      items.forEach(issue => add(issue, 0, false))
+      const rows = treeRows(items, { listed, all: issues, nested, extra: unlisted })
+      if (!hidden) for (const row of rows) if (!row.faded) visible.push(row.issue)
       return rows
     }
     const sections = groups.map(g => {
@@ -134,7 +136,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       return { g, key, closed, subgroups, rows: split ? [] : rowsFor(g.items, closed) }
     })
     return { sections, visible }
-  }, [groups, prefs.grouping, prefs.subGrouping, prefs.collapsed, children, ctx])
+  }, [groups, prefs.grouping, prefs.subGrouping, prefs.collapsed, listed, issues, nested, unlisted, ctx])
   const flat = board ? boardOrder : model.visible
   const flatIds = useMemo(() => flat.map(i => i.id), [flat])
   const selIds = useMemo(() => flatIds.filter(id => sel.has(id)), [flatIds, sel])
@@ -183,6 +185,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   }
 
   const [pop, setPop] = useState(null) // 'filter' | 'display'
+  const showOptions = () => setPop('display')
   const [panel, setPanel] = useState(null)
   const filterBtn = useRef(null), displayBtn = useRef(null)
   useEffect(() => { setPanel(null) }, [scope])
@@ -235,7 +238,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   }, [ctx, filters])
 
   const saveView = () => openDialog(close => (
-    <SaveViewDialog close={close} teamId={teamId} teamName={team?.name} filters={filters} count={shown.length ? top.length : 0} state={ctx} prefs={{ ...prefs, view }} tab={tab} />
+    <SaveViewDialog close={close} teamId={teamId} teamName={team?.name} filters={filters} count={listed.length} state={ctx} prefs={{ ...prefs, view }} tab={tab} />
   ))
 
   // ----- list actions -----
@@ -305,7 +308,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
 
   // ----- render pieces -----
   const tabs = mode === 'my' ? MY_TABS : board ? BOARD_TABS : TEAM_TABS
-  const count = tab === 'activity' ? entries.length : top.length
+  const count = tab === 'activity' ? entries.length : listed.length
   const teamIsNew = mode === 'team' && tab !== 'activity' && !issues.some(i => i.team === teamId)
   const emptyKey = teamIsNew ? 'newTeam' : EMPTY_COPY[tab] ? tab : 'all'
   const noMatch = filters.length > 0 && shown.length === 0
@@ -317,12 +320,12 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
 
   const renderList = ({ rows, g }) => rows.length > 0 && (
     <div role="list" aria-label={g.label || 'Issues'}>
-      {rows.map(({ issue, depth, last }) => (
-        <IssueListRow key={issue.id} issue={issue} depth={depth} last={last} props={prefs.props}
+      {rows.map(({ issue, depth, last, faded, parentTitle }) => (
+        <IssueListRow key={issue.id} issue={issue} depth={depth} last={last} faded={faded} parentTitle={parentTitle} props={prefs.props}
           selected={sel.has(issue.id)} focused={focusId === issue.id} selecting={sel.size > 0}
           onClick={onRowClick} onCheck={select} onProp={openProp} onContext={onContext}
           onHover={id => { hoverRef.current = id }}
-          rowRef={el => { if (el) rowEls.current[issue.id] = el; else delete rowEls.current[issue.id] }} />
+          rowRef={faded ? undefined : el => { if (el) rowEls.current[issue.id] = el; else delete rowEls.current[issue.id] }} />
       ))}
     </div>
   )
@@ -356,7 +359,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       return (
         <Board groups={groups} grouping={grouping} props={prefs.props}
           cols={{ show: prefs.boardShow || EMPTY, hide: prefs.boardHide || EMPTY }} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
-          hiddenCount={hiddenCount} onShowOptions={() => setPop('display')} onOpen={onCardClick} onContext={onContext} onProp={openProp} onAdd={addInGroup} onMove={moveTo}
+          hiddenCount={hiddenCount} onShowOptions={showOptions} onOpen={onCardClick} onContext={onContext} onProp={openProp} onAdd={addInGroup} onMove={moveTo}
           focusId={focusId} sel={sel} onHover={id => { hoverRef.current = id }}
           cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
       )

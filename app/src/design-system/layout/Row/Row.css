@@ -18,6 +18,7 @@
 .row.selected:has(+ .row.selected) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .row.selected + .row.selected { border-top-left-radius: 0; border-top-right-radius: 0; }
 .row.selected.row-child::before, .row.selected.row-child::after { border-color: var(--selected-line); }
+.row.faded { opacity: .5; }
 .row-child {
   padding-left: calc(var(--space-9) + var(--row-depth) * var(--row-indent));
   --tree: calc(var(--space-5) + var(--row-depth) * var(--row-indent));
