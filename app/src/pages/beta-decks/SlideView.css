@@ -2,6 +2,8 @@
 .dk-slide { container-type: inline-size; width: 100%; aspect-ratio: 16 / 9; background: var(--paper); color: var(--paper-ink); position: relative; overflow: hidden; font-family: var(--font-sans); font-feature-settings: var(--features-prose); }
 .dk-slide-page { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 4.6cqw 5.2cqw 2.6cqw; }
 .dk-slide p, .dk-slide h2, .dk-slide h3, .dk-slide ul, .dk-slide figure { margin: 0; }
+/* A slide can sit inside app chrome that styles bare p and h2 (the empty state does), so it resets them and names its own text with two classes. */
+.dk-slide p { font: inherit; color: inherit; max-width: none; text-wrap: inherit; }
 .dk-slide textarea, .dk-slide input { display: block; width: 100%; padding: 0; resize: none; overflow: hidden; color: inherit; border-radius: .3cqw; }
 .dk-slide textarea::placeholder, .dk-slide input::placeholder { color: var(--paper-caption); opacity: .7; }
 .dk-slide :is(textarea, input):hover { box-shadow: 0 0 0 .25cqw color-mix(in srgb, var(--paper-rule) 70%, transparent); }
@@ -9,7 +11,7 @@
 .dk-slide-empty { color: var(--paper-caption); }
 
 .dk-slide-tracker { width: 3.4cqw; height: .45cqw; background: var(--accent); margin-bottom: 1.5cqw; flex: none; }
-.dk-slide-title { font-size: 2.55cqw; line-height: 1.25; font-weight: var(--weight-semibold); letter-spacing: -.01em; color: var(--paper-ink); flex: none; }
+.dk-slide .dk-slide-title { font-size: 2.55cqw; line-height: 1.25; font-weight: var(--weight-semibold); letter-spacing: -.01em; color: var(--paper-ink); flex: none; }
 .dk-slide-rule { height: max(1px, .1cqw); background: var(--paper-rule); margin: 1.8cqw 0 2.4cqw; flex: none; }
 
 .dk-slide-bullets { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 1.5cqw; font-size: 1.75cqw; line-height: 1.4; min-height: 0; }
@@ -23,7 +25,7 @@
 /* Title */
 .dk-slide-cover { flex: 1; display: flex; flex-direction: column; justify-content: center; padding-left: 4cqw; position: relative; }
 .dk-slide-band { position: absolute; left: -5.2cqw; top: -4.6cqw; bottom: -2.6cqw; width: 1.6cqw; background: var(--accent); }
-.dk-slide-cover-title { font-size: 4.2cqw; line-height: 1.15; max-width: 78%; letter-spacing: -.02em; }
+.dk-slide .dk-slide-cover-title { font-size: 4.2cqw; line-height: 1.15; max-width: 78%; letter-spacing: -.02em; }
 .dk-slide-subtitle { margin-top: 2.6cqw; font-size: 1.75cqw; line-height: 1.5; color: var(--paper-caption); white-space: pre-line; }
 .dk-slide-subtitle p:first-child, .dk-slide-cover .dk-slide-subtitle:not(textarea)::first-line { color: var(--paper-ink); font-weight: var(--weight-semibold); }
 
@@ -31,7 +33,7 @@
 .dk-slide[data-layout=section] { background: var(--paper-header); }
 .dk-slide-section { flex: 1; display: flex; flex-direction: column; justify-content: center; }
 .dk-slide-section-no { font-size: 7cqw; line-height: 1; font-weight: var(--weight-semibold); color: var(--accent); letter-spacing: -.03em; margin-bottom: 2cqw; font-feature-settings: var(--features-id); }
-.dk-slide-section-title { font-size: 3.6cqw; line-height: 1.2; }
+.dk-slide .dk-slide-section-title { font-size: 3.6cqw; line-height: 1.2; }
 .dk-slide-section .dk-slide-subtitle { margin-top: 1.6cqw; }
 
 /* Chart */

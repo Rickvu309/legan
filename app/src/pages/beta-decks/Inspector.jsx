@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Avatar, Button, Composer, Icon, IconButton, Input, PropertyList, PropertyRow, PropertySection, SegmentedControl, Spinner, Text, usePerson } from '../../design-system'
-import { DECK_SUGGESTIONS, LAYOUTS, SLIDE_SUGGESTIONS, formatWhen, layoutLabel } from './deckModel.js'
+import { LAYOUTS, formatWhen, layoutLabel, suggestionsFor } from './deckModel.js'
 
 /* ---------- Slide: layout, chart data, deck properties ---------- */
 
@@ -26,7 +26,7 @@ export function SlidePanel({ deck, slide, index, project, task, template, onLayo
       <PropertySection title="Deck">
         {project && <PropertyRow icon="projects" label="Project"><a className="dk-prop-link" href={'#/beta/project/' + project.id}>{project.name}</a></PropertyRow>}
         {task && <PropertyRow icon="issue" label="Task"><a className="dk-prop-link" href={'#/beta/task/' + task.id}><span className="dk-task-id">{task.id}</span>{task.title}</a></PropertyRow>}
-        <PropertyRow icon="bdDeck" label="Template">{template?.name || 'Custom'}</PropertyRow>
+        <PropertyRow icon="dkDeck" label="Template">{template?.name || 'Custom'}</PropertyRow>
         <PropertyRow icon="clock" label="Edited">{formatWhen(deck.updatedAt)}</PropertyRow>
       </PropertySection>
     </PropertyList>
@@ -58,12 +58,20 @@ function ChartData({ chart, onChange }) {
 
 /* ---------- Ask Legan ---------- */
 
-export function LeganPanel({ index, scope, onScope, pending, proposal, onAsk, onAccept, onReject }) {
+export function LeganPanel({ index, slide, count, scope, onScope, pending, proposal, onAsk, onAccept, onReject }) {
   const [prompt, setPrompt] = useState('')
   const ask = text => { if (text.trim()) { onAsk(text.trim()); setPrompt('') } }
-  const suggestions = scope === 'deck' ? DECK_SUGGESTIONS : SLIDE_SUGGESTIONS
+  const suggestions = suggestionsFor(scope, slide, count)
   if (proposal) {
     const n = proposal.changes.length
+    const added = proposal.changes.filter(c => !c.before).length
+    const summary = !n ? 'Nothing to change'
+      : added === n ? `Legan drafted ${n} new ${n === 1 ? 'slide' : 'slides'}`
+        : `Legan proposes changes to ${n} ${n === 1 ? 'slide' : 'slides'}`
+    const detail = !n
+      ? `Legan found nothing to change ${proposal.scope === 'deck' ? 'in the deck' : `on slide ${index + 1}`} for this request. Try a suggestion, or say what to change.`
+      : added === n ? 'Review them on the canvas. Accepting adds them and saves a new version.'
+        : 'Compare them on the canvas. Accepting saves a new version.'
     return (
       <div className="dk-legan">
         <div className="dk-legan-request">
@@ -72,8 +80,8 @@ export function LeganPanel({ index, scope, onScope, pending, proposal, onAsk, on
         </div>
         <Text as="p" tone="heading" className="dk-legan-prompt">{proposal.prompt}</Text>
         <div className="dk-legan-result" role="status">
-          <Text as="p" tone="heading" weight="medium">{n ? `Legan proposes changes to ${n} ${n === 1 ? 'slide' : 'slides'}` : 'Nothing to change'}</Text>
-          <Text as="p" tone="muted" size="xs">{n ? 'Compare them on the canvas. Accepting saves a new version.' : 'The slides already follow this request.'}</Text>
+          <Text as="p" tone="heading" weight="medium">{summary}</Text>
+          <Text as="p" tone="muted" size="xs">{detail}</Text>
           {n > 0 && (
             <ul className="dk-legan-changes">
               {proposal.changes.map(c => <li key={c.after.id}><span>Slide {c.index + 1}</span>{changedFields(c)}</li>)}
@@ -111,6 +119,7 @@ export function LeganPanel({ index, scope, onScope, pending, proposal, onAsk, on
 }
 
 function changedFields({ before, after }) {
+  if (!before) return `New ${layoutLabel(after.layout).toLowerCase()} slide`
   const fields = []
   if (before.layout !== after.layout) fields.push(`layout to ${layoutLabel(after.layout).toLowerCase()}`)
   if (before.title !== after.title) fields.push('title')

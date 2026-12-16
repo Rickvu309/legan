@@ -221,7 +221,7 @@ function templates() {
     {
       id: 'storyline', name: 'Consulting storyline', description: 'Answer first, then the evidence and a clear ask.',
       slides: [
-        { layout: 'title', title: 'Deck title', body: 'Client name\nPurpose of the meeting\nMonth and year' },
+        { layout: 'title', title: '', body: 'Client name\nPurpose of the meeting\nMonth and year' },
         { layout: 'action', title: 'State the answer in one sentence', body: 'First supporting reason\nSecond supporting reason\nThird supporting reason', source: 'Source: name the data and the year' },
         { layout: 'section', title: 'Section name', body: 'What this section proves' },
         {
@@ -253,6 +253,6 @@ function templates() {
         { layout: 'action', title: 'Decisions needed from the board', body: 'Decision one\nDecision two' },
       ],
     },
-    { id: 'blank', name: 'Blank', description: 'One title slide. Add the rest yourself.', slides: [{ layout: 'title', title: 'Untitled deck', body: '' }] },
+    { id: 'blank', name: 'Blank', description: 'One title slide. Add the rest yourself.', slides: [{ layout: 'title', title: '', body: '' }] },
   ]
 }
