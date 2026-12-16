@@ -12,7 +12,7 @@ const site = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(site, 'dist')
 const axeSource = readFileSync(join(site, 'node_modules/axe-core/axe.min.js'), 'utf8')
 const WIDTHS = [320, 390, 768, 1440, 1920]
-const types = { '.html': 'text/html; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain' }
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain' }
 
 const ASSETS = {
   async fetch(input) {
@@ -28,15 +28,21 @@ const ASSETS = {
   },
 }
 
+let backendOrigin = ''
 const server = createServer(async (req, res) => {
-  const request = new Request(new URL(req.url, 'http://localhost'), { method: req.method, headers: req.headers })
-  const response = await worker.fetch(request, { ASSETS, BACKEND_ORIGIN: '' })
+  const chunks = []
+  for await (const chunk of req) chunks.push(chunk)
+  const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks)
+  const request = new Request(new URL(req.url, 'http://localhost'), { method: req.method, headers: req.headers, body })
+  const response = await worker.fetch(request, { ASSETS, BACKEND_ORIGIN: backendOrigin })
   res.writeHead(response.status, Object.fromEntries(response.headers))
   if (response.body) Readable.fromWeb(response.body).pipe(res)
   else res.end()
 })
 await new Promise(ok => server.listen(0, '127.0.0.1', ok))
 const origin = `http://127.0.0.1:${server.address().port}`
+
+const backend = await startBackend()
 
 const failures = []
 const fail = (where, message) => failures.push(`${where}: ${message}`)
@@ -45,11 +51,12 @@ const cdp = await launch()
 try {
   for (const width of WIDTHS) await checkLanding(width)
   await checkReducedMotion()
-  await checkProductRoute()
+  await checkSignIn()
   await checkApi()
 } finally {
   await cdp.close()
   server.close()
+  backend.close()
 }
 
 if (failures.length) {
@@ -100,18 +107,155 @@ async function checkReducedMotion() {
   for (const error of cdp.takeErrors()) fail(where, error)
 }
 
-async function checkProductRoute() {
-  for (const path of ['/login', '/app/projects']) {
-    const where = path
-    await cdp.open(origin + path, { width: 390, height: 900 })
-    const page = await cdp.evaluate(`({ h1: document.querySelector('h1')?.textContent, home: [...document.links].some(a => new URL(a.href).pathname === '/'),
-      scroll: document.documentElement.scrollWidth, view: document.documentElement.clientWidth })`)
-    if (!/opening soon/i.test(page.h1 || '')) fail(where, `shows "${page.h1}" instead of the sign-in placeholder`)
-    if (!page.home) fail(where, 'has no link back home')
-    if (page.scroll > page.view) fail(where, 'scrolls horizontally')
-    if (path === '/login') await axe(where)
-    for (const error of cdp.takeErrors()) fail(where, error)
+async function startBackend() {
+  const sessions = new Set()
+  const sent = []
+  const json = (res, status, body, headers = {}) => {
+    res.writeHead(status, { 'content-type': 'application/json', ...headers })
+    res.end(body === null ? undefined : JSON.stringify(body))
   }
+  const refuse = (res, status, code, headers) => json(res, status, { error: { code, message: code } }, headers)
+  const stub = createServer(async (req, res) => {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    const body = raw ? JSON.parse(raw) : {}
+    const session = /(?:^|; )stub_session=(\w+)/.exec(req.headers.cookie || '')?.[1]
+    const signedIn = account => {
+      const id = 's' + Math.random().toString(36).slice(2)
+      sessions.add(id)
+      res.setHeader('set-cookie', `stub_session=${id}; Path=/; HttpOnly; SameSite=Lax`)
+      json(res, 200, { account: { id: 'acct_1', email: account } })
+    }
+    if (req.method === 'POST' && req.headers.origin !== origin) return refuse(res, 403, 'origin_refused')
+    if (req.url === '/api/auth/start') {
+      sent.push(body.email)
+      if (body.email === 'limited@example.com') return refuse(res, 429, 'auth_rate_limited', { 'retry-after': '42' })
+      if (body.email === 'down@example.com') return refuse(res, 502, 'mail_failed')
+      return json(res, 204, null)
+    }
+    if (req.url === '/api/auth/verify') {
+      if (body.token === 'good-token') return signedIn('link@example.com')
+      if (body.code === '123456') return signedIn(body.email)
+      if (body.code === '999999') return refuse(res, 400, 'auth_too_many_tries')
+      return refuse(res, 400, 'auth_code_invalid')
+    }
+    if (req.url === '/api/auth/session') return session && sessions.has(session) ? json(res, 200, { account: { id: 'acct_1', email: 'ada@example.com' } }) : refuse(res, 401, 'unauthenticated')
+    if (req.url === '/api/auth/sign-out') {
+      sessions.delete(session)
+      return json(res, 204, null, { 'set-cookie': 'stub_session=; Path=/; Max-Age=0' })
+    }
+    refuse(res, 404, 'not_found')
+  })
+  await new Promise(ok => stub.listen(0, '127.0.0.1', ok))
+  return { origin: `http://127.0.0.1:${stub.address().port}`, sent, close: () => stub.close() }
+}
+
+async function until(where, expression, timeout = 5000) {
+  const end = Date.now() + timeout
+  while (Date.now() < end) {
+    try {
+      if (await Promise.race([cdp.evaluate(expression), new Promise(ok => setTimeout(ok, 1000, false))])) return true
+    } catch {}
+    await new Promise(ok => setTimeout(ok, 50))
+  }
+  fail(where, `timed out waiting for ${expression}`)
+  return false
+}
+
+function visible(step) {
+  return `!!document.querySelector('[data-step="${step}"]:not([hidden])')`
+}
+function text(id) {
+  return `document.getElementById('${id}').textContent`
+}
+function typeInto(id, value) {
+  return `(() => { const el = document.getElementById('${id}'); el.focus(); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new InputEvent('input', { bubbles: true })); return true })()`
+}
+function submit(id) {
+  return `(document.getElementById('${id}').requestSubmit(), true)`
+}
+function pageErrors() {
+  return cdp.takeErrors().filter(error => !/Failed to load resource: the server responded with a status of (4\d\d|5\d\d)/.test(error))
+}
+
+async function layout(where) {
+  const page = await cdp.evaluate(`({ scroll: document.documentElement.scrollWidth, view: document.documentElement.clientWidth, h1: [...document.querySelectorAll('h1')].filter(h => h.checkVisibility()).length })`)
+  if (page.scroll > page.view) fail(where, `scrolls horizontally (${page.scroll} > ${page.view})`)
+  if (page.h1 !== 1) fail(where, `shows ${page.h1} headings instead of one`)
+}
+
+async function checkSignIn() {
+  backendOrigin = backend.origin
+  for (const width of [390, 1440]) {
+    const where = `/login at ${width}px`
+    await cdp.open(origin + '/login', { width, height: 900 })
+    await until(where, `document.activeElement?.id === 'email'`)
+    await layout(where)
+    await axe(where)
+
+    await cdp.evaluate(submit('email-form'))
+    if (!/Enter your email/.test(await cdp.evaluate(text('email-error')))) fail(where, 'an empty email is not named')
+    await cdp.evaluate(typeInto('email', 'limited@example.com'))
+    await cdp.evaluate(submit('email-form'))
+    await until(where, `/Try again in 42 seconds/.test(${text('email-error')})`)
+    await cdp.evaluate(typeInto('email', 'down@example.com'))
+    await cdp.evaluate(submit('email-form'))
+    await until(where, `/couldn’t send the email/.test(${text('email-error')})`)
+
+    await cdp.evaluate(typeInto('email', 'Ada@Example.com'))
+    await cdp.evaluate(submit('email-form'))
+    await until(where, visible('code'))
+    await until(where, `document.activeElement?.id === 'code'`)
+    if (await cdp.evaluate(text('sent-to')) !== 'ada@example.com') fail(where, 'the code step does not name the address')
+    if (!(await cdp.evaluate(`document.getElementById('resend').disabled && /Resend code in \\d+s/.test(${text('resend')})`))) fail(where, 'Resend is not locked after sending')
+    const input = await cdp.evaluate(`(() => { const el = document.getElementById('code'); return [el.inputMode, el.autocomplete] })()`)
+    if (input[0] !== 'numeric' || input[1] !== 'one-time-code') fail(where, `the code input is ${input.join(', ')}`)
+    await layout(where + ' code step')
+    await axe(where + ' code step')
+
+    await cdp.evaluate(typeInto('code', '111111'))
+    await until(where, `/wrong or has expired/.test(${text('code-error')})`)
+    if (await cdp.evaluate(`document.getElementById('code').getAttribute('aria-invalid')`) !== 'true') fail(where, 'a wrong code does not mark the field invalid')
+    await cdp.evaluate(typeInto('code', '999999'))
+    await until(where, `/Too many wrong codes/.test(${text('code-error')})`)
+    await cdp.evaluate(typeInto('code', ' 123-456 '))
+    await until(where, `location.pathname === '/app'`)
+    await until(where, visible('signed-in'))
+    await layout(`/app at ${width}px`)
+    await axe(`/app at ${width}px`)
+
+    await cdp.open(origin + '/login', { width, height: 900 })
+    await until(where, `location.pathname === '/app'`)
+    await until(where, visible('signed-in'))
+    await cdp.evaluate(`(document.getElementById('sign-out').click(), true)`)
+    await until(where, `location.pathname === '/login'`)
+    await cdp.open(origin + '/app', { width, height: 900 })
+    await until(`/app at ${width}px`, `location.pathname === '/login'`)
+    for (const error of pageErrors()) fail(where, error)
+  }
+
+  await cdp.open(origin + '/', { width: 390, height: 900 })
+  await cdp.open(origin + '/login#token=good-token', { width: 390, height: 900 })
+  await until('/login#token', `location.pathname === '/app'`)
+  const steps = await cdp.evaluate(`[history.length, location.hash]`)
+  if (steps[1]) fail('/login#token', 'the token stays in the address')
+  await cdp.evaluate(`fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(() => true)`)
+
+  await cdp.open(origin + '/', { width: 390, height: 900 })
+  await cdp.open(origin + '/login#token=used-token', { width: 390, height: 900 })
+  await until('/login#token=used', `/used or has expired/.test(${text('email-error')})`)
+  if (await cdp.evaluate('location.hash')) fail('/login#token=used', 'the token stays in the address')
+  for (const error of pageErrors()) fail('/login#token', error)
+
+  backendOrigin = ''
+  await cdp.open(origin + '/login', { width: 390, height: 900 })
+  await cdp.evaluate(typeInto('email', 'ada@example.com'))
+  await cdp.evaluate(submit('email-form'))
+  await until('/login without a backend', `/can’t be reached/.test(${text('email-error')})`)
+  await cdp.open(origin + '/app', { width: 390, height: 900 })
+  await until('/app without a backend', visible('offline'))
+  await layout('/app without a backend')
+  for (const error of pageErrors()) fail('without a backend', error)
 }
 
 async function checkApi() {

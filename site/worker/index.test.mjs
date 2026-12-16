@@ -95,14 +95,16 @@ test('www.legan.app redirects to legan.app and keeps the path', async () => {
   assert.equal(res.headers.get('location'), 'https://legan.app/login?next=%2Fapp')
 })
 
-test('/login and /app routes serve the sign-in placeholder', async () => {
-  for (const path of ['/login', '/app', '/app/projects/1']) {
+test('/login serves the sign-in page and /app routes serve the app page, never cached', async () => {
+  for (const [path, page] of [['/login', '/login'], ['/login/', '/login'], ['/app', '/app'], ['/app/projects/1', '/app']]) {
     assets.seen = []
     const res = await worker.fetch(new Request('https://legan.app' + path), env(''))
     assert.equal(res.status, 200)
     assert.equal(res.headers.get('cache-control'), 'no-store')
-    assert.deepEqual(assets.seen, ['/soon'])
+    assert.deepEqual(assets.seen, [page])
   }
-  const other = await worker.fetch(new Request('https://legan.app/application'), env(''))
-  assert.equal(await other.text(), 'asset /application')
+  for (const path of ['/application', '/login.js', '/loginx']) {
+    const other = await worker.fetch(new Request('https://legan.app' + path), env(''))
+    assert.equal(await other.text(), 'asset ' + path)
+  }
 })
