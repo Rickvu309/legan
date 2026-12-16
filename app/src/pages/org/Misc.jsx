@@ -11,6 +11,10 @@ const GROUPS = [
     ['New issue', ['C']], ['Change status', ['S']], ['Assign owner', ['A']],
     ['Set due date', ['⇧', 'D']], ['Move to project', ['⇧', 'P']], ['Filter', ['F']], ['Select row', ['X']],
   ] },
+  // C opens New task only on the Tasks list. Elsewhere it opens New issue.
+  { title: 'Tasks', items: [
+    ['New task, from the Tasks list', ['C']], ['Send a message to Legan', ['↵']], ['New line in a message', ['⇧', '↵']],
+  ] },
   { title: 'Reviews', items: [
     ['Open review', ['↵']], ['Edit draft', ['E']], ['Ask for changes', ['R']],
     ['Ask Legan', ['J']], ['Next review', ['↓']], ['Previous review', ['↑']],
