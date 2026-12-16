@@ -1,5 +1,6 @@
-// This computer: the Legan worker that runs agent sessions with Claude Code or Codex, the agents it found and the model
-// each one runs. state.computer keeps it for the session; computerLive.js takes it from the worker on the dev server.
+// This computer: the Legan worker that runs agent sessions with Claude Code or Codex, the agents it found, whether each is
+// enabled and the model it runs. state.computer keeps it for the session; computerLive.js takes it from the worker on the dev server.
+// The models are the worker's allowlist (MODELS in app/worker/legan-worker.mjs). The worker refuses any other.
 import { getState, update } from '../../lib/store.js'
 import { demoComputer, emptyComputer } from './data.js'
 
@@ -73,10 +74,10 @@ export function agentIssue(c, id) {
   }
   if (st.state === 'sandbox') return {
     title: `${a.label} can’t write files on this computer`,
-    text: `${a.label} keeps its changes inside the task folder with a sandbox. Ubuntu blocks that sandbox here, so ${a.label} can’t save files. Legan never runs ${a.label} without it.`,
+    text: `${a.label} saves files from inside a bubblewrap sandbox, and the sandbox can’t start here: bubblewrap isn’t installed, and Ubuntu restricts the user namespaces it needs. Legan never runs ${a.label} without its sandbox.`,
     steps: [
       { title: 'Install bubblewrap', text: `${a.label} uses this small tool to build its sandbox.`, command: 'sudo apt install bubblewrap' },
-      { title: 'Allow bubblewrap in AppArmor', text: 'Ubuntu’s AppArmor stops apps from creating sandboxes. This lets bubblewrap do it and nothing else.', command: BWRAP_PROFILE },
+      { title: 'Allow bubblewrap in AppArmor', text: 'Ubuntu’s AppArmor stops apps from creating user namespaces. This lets bubblewrap do it and nothing else.', command: BWRAP_PROFILE },
       check,
     ],
   }
@@ -86,43 +87,30 @@ export function agentIssue(c, id) {
 export const setComputer = changes => update(s => ({ computer: { ...s.computer, ...changes } }))
 export const computerOf = () => getState().computer
 
-/* ---------- Computer ---------- */
-
-const CODES = ['HN4K-7291', 'QX2P-5038', 'LM8D-1647', 'TR3V-9902']
-let codeIndex = 0
-
-// The demo worker "arrives" a few seconds after pairing starts. Stories that capture the waiting state turn it off.
-export const demo = { autoArrive: true, arrivalMs: 4000 }
-
-export function startPairing() {
-  const code = CODES[codeIndex++ % CODES.length]
-  setComputer({ status: 'pairing', pairingCode: code })
-  return code
-}
-
-export function cancelPairing() {
-  const c = computerOf()
-  setComputer({ status: c.name ? 'offline' : 'not_connected', pairingCode: null })
-}
-
 const readyAgents = () => Object.fromEntries(AGENT_IDS.map(id => [id, { version: AGENTS[id].version, state: 'ready' }]))
+const keep = c => ({ agent: c.agent, models: c.models, enabled: c.enabled, local: c.local })
 
-export function completePairing() {
+export const isEnabled = (c, id) => c.enabled?.[id] !== false
+export const setEnabled = (id, on) => {
   const c = computerOf()
-  if (c.status !== 'pairing') return
-  const base = demoComputer()
-  setComputer({
-    status: 'online', pairingCode: null,
-    name: c.name || base.name, os: c.os || base.os, worker: base.worker, agents: readyAgents(),
-    lastSeenAt: '2026-12-16T09:42:00', connectedAt: 'Dec 16, 2026',
-  })
+  const enabled = { ...c.enabled, [id]: on }
+  // The default stays on an enabled agent when there is one.
+  const agent = !on && c.agent === id ? AGENT_IDS.find(o => o !== id && enabled[o] !== false) ?? c.agent : c.agent
+  setComputer({ enabled, agent })
+}
+// "Use Claude Code instead": the other agent becomes the default and this one is turned off until it works.
+export function switchTo(id, other) {
+  setComputer({ agent: other, enabled: { ...computerOf().enabled, [id]: false, [other]: true } })
 }
 
-// local: the computer came from the worker on this dev server (see live.js). It stays so demo states aren't replaced.
-const keep = c => ({ agent: c.agent, models: c.models, folder: c.folder, permissions: c.permissions, local: c.local })
-
-export function disconnectComputer() {
-  setComputer({ ...emptyComputer(), ...keep(computerOf()) })
+// What a new agent session runs: the agent asked for, else the default, else any enabled agent that is ready.
+// null when none can run. model is undefined when the worker's default applies.
+export function agentChoice(c, requested) {
+  const usable = id => id && AGENTS[id] && isEnabled(c, id) && agentOf(c, id).state === 'ready'
+  const agent = [requested, c.agent, ...AGENT_IDS].find(usable)
+  if (!agent) return null
+  const model = c.models?.[agent]
+  return { agent, model: AGENTS[agent].models.some(m => m.value === model) ? model : undefined }
 }
 
 export const setDefaultAgent = agent => setComputer({ agent })
@@ -134,40 +122,21 @@ export function checkAgent(id) {
   setComputer({ agents: { ...c.agents, [id]: { version: AGENTS[id].version, state: 'ready' } } })
 }
 
-// Demo controls jump straight to a state so every screen can be reviewed.
+// Stories jump straight to a state so every screen can be reviewed.
 export function demoState(state) {
   const c = computerOf()
   const base = demoComputer()
-  const named = c.name ? {} : { name: base.name, os: base.os, worker: base.worker, connectedAt: base.connectedAt }
-  const online = { ...named, status: 'online', pairingCode: null, lastSeenAt: '2026-12-16T09:42:00' }
+  const named = c.name ? {} : { name: base.name, os: base.os, worker: base.worker }
+  const online = { ...named, status: 'online' }
   const ready = readyAgents()
   switch (state) {
     case 'not_connected': return setComputer({ ...emptyComputer(), ...keep(c) })
-    case 'pairing': return startPairing()
     case 'online': return setComputer({ ...online, agents: ready })
-    case 'offline': return setComputer({ ...named, status: 'offline', pairingCode: null, agents: ready, lastSeenAt: '2026-12-16T07:42:00' })
     case 'cli_missing': return setComputer({ ...online, agents: { claude: { version: null, state: 'missing' }, codex: { version: null, state: 'missing' } } })
     case 'version_old': return setComputer({ ...online, agents: { ...ready, claude: { version: '1.0.88', state: 'outdated' } } })
     case 'codex_sandbox': return setComputer({
-      ...online, name: 'Quân’s ThinkPad', os: 'Ubuntu 24.04', worker: base.worker, connectedAt: c.connectedAt || base.connectedAt,
+      ...online, name: 'Quân’s ThinkPad', os: 'Ubuntu 24.04', worker: base.worker,
       agents: { ...ready, codex: { version: AGENTS.codex.version, state: 'sandbox' } },
     })
   }
-}
-export function demoStateOf(c) {
-  if (c.status !== 'online') return c.status
-  const st = id => agentOf(c, id).state
-  if (st('codex') === 'sandbox') return 'codex_sandbox'
-  if (st('claude') === 'outdated') return 'version_old'
-  if (agentIssues(c).length) return 'cli_missing'
-  return 'online'
-}
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-export function seenLabel(iso) {
-  if (!iso) return 'never'
-  const [d, t] = iso.split('T')
-  const [, m, day] = d.split('-').map(Number)
-  const today = d === '2026-12-16'
-  return (today ? 'today' : `${MONTHS[m - 1]} ${day}`) + ' at ' + t.slice(0, 5)
 }

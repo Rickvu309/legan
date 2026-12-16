@@ -19,23 +19,20 @@ function agentState(a) {
   return { version: a.version, state: a.problem ?? (older(a.version, AGENTS[a.id].min) ? 'outdated' : 'ready'), model }
 }
 
-const pad = n => String(n).padStart(2, '0')
-const localIso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`
-const dayLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-
+// The first time, the sample computer's model choices give way to the worker's defaults.
 function adopt(info) {
-  const c = computerOf()
+  const first = !computerOf().local
   setComputer({
-    local: true, status: 'online', pairingCode: null, name: info.computer.name, os: info.computer.os, worker: info.worker,
+    ...(first && { models: {} }),
+    local: true, status: 'online', name: info.computer.name, os: info.computer.os, worker: info.worker,
     agents: Object.fromEntries(Object.keys(AGENTS).map(id => [id, agentState(info.agents.find(a => a.id === id))])),
-    lastSeenAt: localIso(new Date()), connectedAt: c.local && c.connectedAt ? c.connectedAt : dayLabel.format(new Date()),
   })
 }
 
 // 'checking' until the app knows whether a Legan worker runs on this computer, then 'local' or 'preview'.
 export const useEngineKind = () => useSyncExternalStore(engine.subscribe, engine.get).kind
 
-// Takes the worker's computer once per workspace, so the demo controls still change it afterwards.
+// Takes the worker's computer once per workspace.
 export function useLocalComputer() {
   const info = useSyncExternalStore(engine.subscribe, engine.get)
   const local = useStore(s => s.computer.local)

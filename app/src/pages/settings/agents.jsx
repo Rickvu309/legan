@@ -11,6 +11,7 @@ export const SOURCES = ['Linked only', 'Linked and team files']
 
 export function Agents() {
   const a = useStore(s => s.settings.agent)
+  const computer = useStore(s => s.computer)
   const plan = useStore(s => s.settings.billing.plan)
   const limit = (PLANS[plan] || PLANS.Team).drafts
   const set = c => setIn('agent', c)
@@ -20,6 +21,9 @@ export function Agents() {
         <SettingsCard flush>
           <SettingsRow href="#/settings/agents/legan" label="Legan" description="Emails, summaries and project updates from linked items.">
             <Val>{a.enabled ? 'Enabled' : 'Paused'}</Val><Go />
+          </SettingsRow>
+          <SettingsRow href="#/settings/agents/computer" label="This computer" description="Where Legan runs sessions with Claude Code or Codex.">
+            <Val>{computer.name || 'Not connected'}</Val><Go />
           </SettingsRow>
           <MenuRow label="Who can assign work" help={ASSIGNERS[a.assigners]} value={a.assigners} width={200}
             items={Object.keys(ASSIGNERS).map(v => ({ id: v, label: v, checked: a.assigners === v, onSelect: () => set({ assigners: v }) }))} />
