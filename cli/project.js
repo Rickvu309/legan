@@ -134,5 +134,5 @@ export async function showPart(app, name) {
   }
   const code = read(join(app, '.storybook/examples', part.example))
     .replace(/(from\s+['"])\.\.\/\.\.\/src\/design-system(?=['"])/g, '$1../../design-system').trim()
-  return { ...part, docs: 'https://legan.app/?path=/docs/' + part.id, code }
+  return { ...part, docs: 'https://design.legan.app/?path=/docs/' + part.id, code }
 }

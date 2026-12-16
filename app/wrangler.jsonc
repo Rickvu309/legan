@@ -4,6 +4,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [
+    { "pattern": "design.legan.app", "custom_domain": true },
     { "pattern": "legan.app", "custom_domain": true }
   ],
   "assets": {
