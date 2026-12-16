@@ -153,10 +153,12 @@ export const NewIssueStartsTask = {
     const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
     await userEvent.click(card.getByRole('button', { name: 'Session options' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Open in Work' }))
-    await expect(await c.findByText('Prepare client agenda', { selector: '.as-sess-name' })).toBeVisible()
+    // the session's name and its menu fade in, so wait for them to show
+    await waitFor(() => expect(c.getByText('Prepare client agenda', { selector: '.as-sess-name' })).toBeVisible())
     await waitFor(() => expect(c.getByRole('button', { name: /^Worked for/ })).toBeVisible(), { timeout: 8500 })
     await userEvent.click(c.getByRole('button', { name: 'Session options' }))
-    await expect(await screen.findByRole('menuitem', { name: 'Open issue' })).toBeVisible()
+    const openIssue = await screen.findByRole('menuitem', { name: 'Open issue' })
+    await waitFor(() => expect(openIssue).toBeVisible())
     await userEvent.keyboard('{Escape}')
   },
 }
