@@ -1,0 +1,48 @@
+import type { Hono } from 'hono'
+import type { Clock } from './clock.ts'
+import type { Config } from './config.ts'
+import type { Db } from './db.ts'
+import type { FileStore } from './files.ts'
+import type { RequestId } from './ids.ts'
+import type { Log } from './log.ts'
+import type { Mail } from './mail.ts'
+import type { Outbox } from './outbox.ts'
+
+export type Platform = {
+  config: Config
+  db: Db
+  log: Log
+  clock: Clock
+  outbox: Outbox
+  files: FileStore
+  mail: Mail
+  shutdown: AbortSignal
+}
+
+export type Env = { Variables: { requestId: RequestId; log: Log } }
+
+export type ModuleHandle = {
+  routes?(app: Hono<Env>): void
+}
+
+export type Use = <H extends object>(module: Module<H>) => H
+
+export type Module<H extends object = object> = {
+  name: string
+  migrations: URL
+  start(platform: Platform, use: Use): H & ModuleHandle
+}
+
+export function startModules(modules: readonly Module[], platform: Platform): ModuleHandle[] {
+  const started = new Map<Module, ModuleHandle>()
+  return modules.map(module => {
+    const use: Use = <H extends object>(other: Module<H>): H => {
+      const handle = started.get(other as Module)
+      if (!handle) throw new Error(`Module ${module.name} uses ${other.name}, which is not started before it. List ${other.name} earlier.`)
+      return handle as H
+    }
+    const handle = module.start(platform, use)
+    started.set(module, handle)
+    return handle
+  })
+}

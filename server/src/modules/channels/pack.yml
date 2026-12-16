@@ -1,0 +1,7 @@
+layer: server-channels
+dependencies:
+  - server/src/platform#runtime
+  - server/src/platform#testing
+public: [index.ts]
+enforce_public_types: true
+owns_tables: []

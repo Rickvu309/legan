@@ -1,4 +1,3 @@
-// The runner as a person runs it: `node runner pair`, `start` and `status` in their own processes.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
@@ -10,7 +9,6 @@ import { eventually, setup } from './harness.mjs'
 
 const CLI = new URL('../cli.mjs', import.meta.url).pathname
 
-// Starts the CLI with this test's home and fake agents. output() is everything it printed so far.
 function cli(env, args) {
   const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
@@ -35,11 +33,9 @@ test('pair trades a code for a device token, keeps it readable only by this user
   assert.match(run.output(), /Linked this computer .* as “Quan laptop”/)
   const machine = ctx.backend.machines.get(config.machineId)
   assert.equal(machine.name, 'Quan laptop')
-  // A code works once.
   const again = cli({ ...fresh, LEGAN_HOME: join(ctx.dir, 'other') }, ['pair', code, '--server', ctx.backend.url])
   assert.equal(await again.exited, 1)
   assert.match(again.output(), /That pairing code is not valid/)
-  // Plain http is only for this computer.
   const remote = cli(fresh, ['pair', code, '--server', 'http://legan.example'])
   assert.equal(await remote.exited, 1)
   assert.match(remote.output(), /only talks to a server over https/)
@@ -71,7 +67,6 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   await backend.until(() => backend.events(run.id).some(e => e.type === 'started'), 10000, 'started')
   const { pid } = calls(dir)[0]
   await eventually(() => home.readState().runs[run.id]?.pid === pid, 'the agent pid in the state file')
-  // A second runner on the same folder is refused while the first one lives.
   const second = cli(envOf(ctx), ['start'])
   assert.equal(await second.exited, 1)
   assert.match(second.output(), /Another runner \(process \d+\) is already working/)

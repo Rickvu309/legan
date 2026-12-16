@@ -2,11 +2,6 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, r
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-// Everything the runner keeps on this computer lives in one folder, ~/.legan unless LEGAN_HOME names another:
-//   runner.json        { server, machineId, name, token }   the device token, mode 600
-//   runner-state.json  { runs, folders }                     the runs in flight and the files already sent, mode 600
-//   runner.lock        the pid of the runner that is polling, so two never claim work for the same folders
-//   tasks/<folder>/    one folder per agent session, where the agent works
 export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')) {
   const path = name => join(home, name)
   const ensure = () => mkdirSync(home, { recursive: true, mode: 0o700 })
@@ -24,7 +19,6 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
       ensure()
       writePrivate(path('runner-state.json'), state)
     },
-    // Takes the lock, or names the pid of the runner that holds it. A lock left by a killed runner is taken over.
     lock() {
       ensure()
       const file = path('runner.lock')
@@ -58,8 +52,6 @@ function readJson(file) {
   }
 }
 
-// Written to a new file opened with mode 600 and renamed over the old one, so a crash never leaves half a file
-// and the token is never readable by other users, even for a moment.
 function writePrivate(file, value) {
   const temp = `${file}.${process.pid}.tmp`
   const fd = openSync(temp, 'w', 0o600)

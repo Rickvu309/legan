@@ -1,12 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
-// An in-process stand-in for the Legan backend's runner protocol (LEGAN-BETA-ARCHITECTURE.md, "The runner protocol"),
-// with the rules the runner depends on: pairing codes are single use, a revoked token gets 401, a claim gives a lease
-// that each event batch renews, (run, seq) is unique so a resent batch changes nothing, a lost lease answers
-// 409 lease_lost, and the same run, path and content uploaded twice gives the same file id.
-// Faults for tests: dropEvents('before' | 'after') cuts the connection of the next event post before or after
-// saving it, loseLease(runId), revoke(), askStop(runId, { via }).
 export async function fakeBackend({ holdMs = 25000, leaseMs = 60000 } = {}) {
   const codes = new Map()
   const tokens = new Map()
@@ -128,7 +122,6 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000 } = {}) {
   await new Promise(ok => server.listen(0, '127.0.0.1', ok))
   const url = `http://127.0.0.1:${server.address().port}`
 
-  // Resolves once check() is true, checked after every change the backend sees.
   function until(check, ms = 15000, label = 'a backend change') {
     return new Promise((ok, no) => {
       const test = () => {
@@ -154,7 +147,6 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000 } = {}) {
       files.set(fileId, { name, bytes: Buffer.from(content) })
       return fileId
     },
-    // Saves a run and hands it to the next poll. The spec is the protocol's run, minus id and leaseToken.
     queueRun(spec) {
       const run = {
         id: spec.id ?? id('run'), leaseToken: randomBytes(16).toString('hex'), status: 'queued',

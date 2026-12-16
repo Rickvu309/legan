@@ -171,10 +171,41 @@ jobs:
       - run: npx --yes "playwright@$PLAYWRIGHT" install --only-shell chromium
       - run: node ci/run.mjs cli
 
+  server:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'server')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --prefix server
+      - if: hashFiles('runner/package-lock.json') != ''
+        run: npm ci --prefix runner
+      - run: node ci/run.mjs server
+
+  site:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'site')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - if: hashFiles('site/package-lock.json') != ''
+        run: npm ci --prefix site
+      - run: node ci/run.mjs site
+
   # The only required check. Green when every lane the change map selected passed, red otherwise.
   ci:
     if: always()
-    needs: [changes, static, ui, storybook, stories, a11y, parity, cli]
+    needs: [changes, static, ui, storybook, stories, a11y, parity, cli, server, site]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

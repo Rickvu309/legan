@@ -2,6 +2,8 @@
 
 Storybook is the current deliverable. Start with the [glossary map](GLOSSARY-MAP.md) and follow the [app guide](app/AGENTS.md) when changing pages or components.
 
+The backend lives in `server/`. Read the [backend guide](server/AGENTS.md) before you change it, and the [Beta architecture](docs/LEGAN-BETA-ARCHITECTURE.md) before you change a decision.
+
 ## Landing a change
 
 Many agents work on Legan at once. Every change lands through a pull request, and the `ci` check decides when it merges.

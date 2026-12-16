@@ -1,9 +1,3 @@
-// The runner's side of the runner protocol (LEGAN-BETA-ARCHITECTURE.md, "The runner protocol").
-// Every call settles with a typed outcome instead of an HTTP status, so the loop decides on names:
-//   Revoked     401: the device token no longer works. The runner stops.
-//   LeaseLost   409 lease_lost: the server gave this run up. The runner ends the agent and sends nothing more for it.
-//   Unreachable no answer, a dropped connection or a 5xx. Safe to try again with the same body.
-//   Refused     any other 4xx, with the server's error code and message.
 export class Revoked extends Error {}
 export class LeaseLost extends Error {}
 export class Unreachable extends Error {}
@@ -15,7 +9,6 @@ export class Refused extends Error {
   }
 }
 
-// The poll is held up to 25 seconds by the server, so it gets longer than that before it counts as dropped.
 const POLL_TIMEOUT = 40000
 const TIMEOUT = 30000
 const UPLOAD_TIMEOUT = 300000
