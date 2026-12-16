@@ -1,0 +1,13 @@
+{
+  "name": "legan-runner",
+  "version": "0.1.1",
+  "private": true,
+  "description": "Runs Legan work with Claude Code or Codex on this computer, driven by the Legan backend.",
+  "type": "module",
+  "main": "cli.mjs",
+  "bin": { "legan-runner": "cli.mjs" },
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test --test-concurrency=4 \"test/*.test.mjs\""
+  }
+}

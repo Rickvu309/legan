@@ -1,5 +1,3 @@
-// DiffView: Linear's unified diff card. A file head with status and +N/-N counts that folds the body,
-// hunk headers, a two-column line-number gutter, and soft green and red line tints.
 import { useState } from 'react'
 import { Icon } from '../../icons/Icon.jsx'
 import { Collapse } from '../../components/disclosure/Collapse/Collapse.jsx'
@@ -8,7 +6,6 @@ import './DiffView.css'
 const SIGN = { add: '+', remove: '-', context: ' ' }
 const STATUS_LABEL = { modified: 'Modified', added: 'Added', deleted: 'Deleted' }
 
-// additions and deletions default to counting the hunks' lines.
 export function DiffView({ filename, status = 'modified', additions, deletions, hunks = [], collapsible = true, defaultOpen = true, className = '' }) {
   const [open, setOpen] = useState(defaultOpen)
   const lines = hunks.flatMap(h => h.lines || [])

@@ -22,7 +22,6 @@ export async function copyWithToast(text, message = 'Copied') {
 }
 export const useOverlay = () => useContext(Ctx)
 
-// Pages carry a host of their own and can also render inside a Storybook decorator.
 export function OverlayHost({ children }) {
   const host = useOverlay()
   return host ? children : <Host>{children}</Host>

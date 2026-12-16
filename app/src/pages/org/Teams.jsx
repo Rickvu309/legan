@@ -35,8 +35,6 @@ function MembershipPill({ team, me }) {
   )
 }
 
-/* ---------------- Teams list ---------------- */
-
 const MEMBERSHIP = [
   { value: 'any', label: 'Active' },
   { value: 'joined', label: 'Joined' },
@@ -106,8 +104,6 @@ export function Teams() {
     </Panel>
   )
 }
-
-/* ---------------- New team ---------------- */
 
 function NewTeam({ close }) {
   const teams = useStore(s => s.teams)

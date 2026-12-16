@@ -4,7 +4,6 @@ import { navigate } from '../../lib/router.js'
 import { useStore, update } from '../../lib/store.js'
 import { nowLabel } from './common.jsx'
 
-// Restricted document state (2.74, 2.75). owner: a person id or a person object. team: optional team name for the crumb.
 export function NoAccess({ docId, docTitle = 'this document', owner, team }) {
   const people = useStore(s => s.people)
   const requests = useStore(s => s.accessRequests) || {}

@@ -12,9 +12,6 @@ import { seed } from '../src/data/seed.js'
 const demo = seed()
 const themes = { light: create(settings.light), dark: create(settings.dark) }
 
-// Use Storybook's embed mode for browsing. A play test should never type into
-// a field or submit a form while someone is trying the component. Workflows
-// intentionally demonstrate a sequence. Direct test runs use the full player.
 if (window.frameElement?.id === 'storybook-preview-iframe') {
   const channel = addons.getChannel()
   function setPlayback({ storyId, viewMode }) {
@@ -29,7 +26,6 @@ if (window.frameElement?.id === 'storybook-preview-iframe') {
   import.meta.hot?.dispose(() => channel.off(CURRENT_STORY_WAS_SET, setPlayback))
 }
 
-// MDX pages have no story decorator. Use the same toolbar value and provider in both renderers.
 function LeganDocs({ context, children }) {
   const { channel } = context
   const theme = useSyncExternalStore(
@@ -63,7 +59,6 @@ export default {
       },
     },
   },
-  // DesignSystemProvider supplies demo people/labels & theme; OverlayHost mounts portals (menus, dialogs, toasts, tooltips)
   decorators: [
     (Story, ctx) => {
       const theme = ctx.globals.theme || 'light'

@@ -23,7 +23,6 @@ export const PATTERNS = [
   { name: 'Collapse', use: 'Disclosure, then unclip', cls: 'mlab-k-collapse', timing: '220ms ease-out' },
 ]
 
-// the curve drawn on a 0..1 square, y up, with the control-point handles
 function CurvePlot({ value }) {
   const points = value?.match(/^cubic-bezier\((.+)\)$/)?.[1].split(',').map(Number)
   if (!points) return <span className="mlab-plot" />
@@ -77,7 +76,6 @@ export function DurationScale() {
   const [run, setRun] = useState({})
   const values = useTokenValues(durationNames)
   const allOn = scale.every(([token]) => run[token])
-  // empty every bar, then fill them all on the next frame so the race always starts from zero
   const playAll = () => {
     setRun({})
     requestAnimationFrame(() => requestAnimationFrame(() => setRun(Object.fromEntries(scale.map(([token]) => [token, true])))))

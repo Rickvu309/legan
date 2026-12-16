@@ -21,7 +21,6 @@ function BulkEdit({ count, onCount, onAction, onClear, ...args }) {
   const [rows, setRows] = useState(issues)
   const [selected, setSelected] = useState([])
   const [menu, setMenu] = useState(null)
-  // A count change from Controls selects the first N rows. A click keeps the exact IDs.
   const picked = selected.length === count ? selected : rows.slice(0, count).map(row => row.id)
   function select(ids) {
     setSelected(ids)

@@ -18,7 +18,6 @@ export function SegmentedControl({ options, value, onChange, label, variant = 't
         ? old : { x, width, height, animate: !!old })
     }
     measure()
-    // Container queries can change padding or gaps without changing a label's content box.
     const observer = new ResizeObserver(measure)
     observer.observe(root)
     for (const button of root.querySelectorAll('button')) observer.observe(button, { box: 'border-box' })

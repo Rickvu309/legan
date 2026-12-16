@@ -1,7 +1,5 @@
 import { availableTeam } from '../org/teamState.js'
 
-// Apply the same defaults to the header, the sidebar, C and the command menu.
-// Explicit choices such as an unassigned column take precedence over the view.
 export function issueDefaults(state, { path, query }, options = {}) {
   const [, section, id, child] = path.split('/')
   const view = section === 'view' && state.savedViews.find(v => v.id === id && v.spec)

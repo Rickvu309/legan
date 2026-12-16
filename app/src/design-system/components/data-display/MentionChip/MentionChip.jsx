@@ -1,5 +1,3 @@
-// MentionChip: Linear's inline mention. A .35em-radius pill that sits in a line of prose without changing its height:
-// a person (avatar and name), an issue (id and title), a project or a document.
 import { Icon } from '../../../icons/Icon.jsx'
 import { Avatar, usePerson } from '../Avatar/Avatar.jsx'
 import './MentionChip.css'

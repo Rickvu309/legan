@@ -5,8 +5,6 @@ import { Select } from '../../components/forms/Select/Select.jsx'
 import { Toggle } from '../../components/forms/Toggle/Toggle.jsx'
 import './DisplayPopover.css'
 
-// Linear's Display options for Issues, Projects and Views: layout, grouping, ordering, view toggles and display properties.
-// inline renders the panel as a Raised card on its own; pass inline={false} when it sits inside a Popover that already draws the surface.
 const VIEWS = [
   { id: 'list', label: <span className="dpop-view"><Icon name="details" />List</span> },
   { id: 'board', label: <span className="dpop-view"><Icon name="views" />Board</span> },

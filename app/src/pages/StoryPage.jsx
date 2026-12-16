@@ -6,7 +6,6 @@ import { reset, startFresh, update } from '../lib/store.js'
 import { navigate } from '../lib/router.js'
 import { initialPage } from './pageLink.js'
 
-// The real app, rendered from the design system. Each story opens one route with demo data.
 function Page({ path, fresh, signedOut }) {
   useState(() => {
     resetAuth()
@@ -16,8 +15,6 @@ function Page({ path, fresh, signedOut }) {
     navigate(initialPage(path), { replace: true })
   })
   useLayoutEffect(() => {
-    // Keep app links in the preview. Storybook defaults links to _parent, which
-    // replaces the manager and discards the current workspace on a hash change.
     const base = document.querySelector('base[target="_parent"]')
     if (!base || window.parent === window) return
     base.target = '_self'
@@ -26,7 +23,5 @@ function Page({ path, fresh, signedOut }) {
   return <App />
 }
 
-// Page groups share the "pages" id prefix so moving a screen between areas
-// doesn't break existing links. Keep named exports unique across those files.
 export const pageParameters = { layout: 'fullscreen', controls: { disable: true }, actions: { disable: true } }
 export const page = (path, opts = {}) => ({ render: () => <Page path={path} {...opts} /> })

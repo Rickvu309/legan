@@ -32,13 +32,11 @@ export function Inbox({ params }) {
   const snoozeMenu = usePopover()
 
   const visible = useMemo(() => {
-    // The open notification stays in the list after opening marks it read, like Linear.
     let list = inbox.filter(n => !n.archived && (view.filter === 'snoozed' ? n.snoozed : (!n.snoozed || view.showSnoozed)) && (matches(n, view.filter) || (view.filter === 'unread' && n.id === params.id)))
     if (!view.showRead) list = list.filter(n => !n.read || n.id === params.id)
     return view.order === 'old' ? [...list].reverse() : list
   }, [inbox, view, params.id])
 
-  // Like Linear, nothing is selected until you pick a notification
   const selected = visible.find(n => n.id === params.id) || null
   const index = selected ? visible.indexOf(selected) : -1
   const issue = selected && issues.find(i => i.id === selected.issue)

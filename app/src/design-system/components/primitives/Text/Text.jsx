@@ -2,7 +2,6 @@ import { forwardRef } from 'react'
 import '../../../foundations/typography.css'
 import './Text.css'
 
-// Existing uses of the scale and named variants resolve to the same CSS.
 const styles = {
   '2xl-semibold': 'title',
   'lg-normal': 'reading',

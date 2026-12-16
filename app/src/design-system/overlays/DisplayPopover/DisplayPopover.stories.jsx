@@ -14,7 +14,6 @@ const PROPERTIES = [
 const TOGGLES = [{ id: 'subIssues', label: 'Show sub-issues', checked: true }, { id: 'emptyGroups', label: 'Show empty groups', checked: false }]
 const DEFAULTS = { view: 'list', grouping: 'status', ordering: 'priority', properties: PROPERTIES, toggles: TOGGLES }
 
-// Holds every option in state, so the story behaves like real use and still reports each change through fn().
 function useDisplay(args) {
   const [s, set] = useState({ view: args.view, grouping: args.grouping, ordering: args.ordering, properties: args.properties, toggles: args.toggles })
   return {

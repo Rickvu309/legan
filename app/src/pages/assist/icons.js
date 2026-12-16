@@ -17,7 +17,6 @@ registerIcons({
   asArchive: '<svg viewBox="0 0 14 14"><path d="M2 3.2h10v2.6H2zM3 5.8v5c0 .5.4.9.9.9h6.2c.5 0 .9-.4.9-.9v-5M5.6 8.2h2.8" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
 })
 
-// Work page: Code mode, Stop, message actions, pickers and the artifact sidebar toggle
 registerIcons({
   asTerminal: '<svg viewBox="0 0 14 14"><path d="M2.2 3.4l4 3.6-4 3.6M7.6 11h4.2" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   asStop: '<svg viewBox="0 0 14 14"><rect x="4" y="4" width="6" height="6" rx="1.2" fill="currentColor"/></svg>',

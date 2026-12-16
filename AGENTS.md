@@ -16,6 +16,6 @@ Many agents work on Legan at once. Every change lands through a pull request, an
 6. Rebase only when GitHub reports a conflict, not because `main` moved. Then run `git rebase origin/main`, resolve the conflict, rerun `node ci/run.mjs changed` and push with `git push --force-with-lease`.
 7. Never push to `main`. Every push to `main` runs all lanes, and a red run opens a "main is red" issue. Fixing or reverting that comes before any other work.
 
-Deployment stays manual. Run `npm run deploy` in `app/` from a clean checkout of a green `main` to publish Storybook to https://legan.app. The demo app and offline HTML exports stay local.
+Deployment stays manual. Run `npm run deploy` in `app/` from a clean checkout of a green `main` to publish Storybook to https://design.legan.app. The demo app and offline HTML exports stay local.
 
 [LeganDsCli](cli/README.md) is a standalone development tool. Keep it out of the app build and deployment. ts-packwerk enforces pack boundaries; read Packs in the [app guide](app/AGENTS.md).

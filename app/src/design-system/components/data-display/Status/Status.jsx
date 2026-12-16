@@ -1,4 +1,3 @@
-// Status: where an issue is in its life, shown as a round icon.
 import { Icon } from '../../../icons/Icon.jsx'
 
 export const STATUSES = [

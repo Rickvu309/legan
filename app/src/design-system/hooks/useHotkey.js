@@ -1,13 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { hasOpenLayer } from '../overlays/layers.js'
 
-// Global shortcuts. Keys: 'c', '/', 'mod+k', 'g i' (sequence), 'shift+?', 'escape'.
-// Ignored while typing in a field unless `allowInInput` is set.
 const handlers = new Set()
 let pending = null, pendingAt = 0
 
-// Letters are read from the physical key when Alt or Shift is held, so ⌥F (which types "ƒ" on a Mac) is 'alt+f'
-// and ⇧R is 'shift+r' rather than plain 'r'.
 function norm(e) {
   const parts = []
   const letter = /^Key([A-Z])$/.exec(e.code || '')?.[1]?.toLowerCase()
@@ -25,7 +21,6 @@ if (typeof window !== 'undefined') window.addEventListener('keydown', e => {
   const modal = hasOpenLayer()
   const k = norm(e)
   const seq = pending && Date.now() - pendingAt < 1200 ? pending + ' ' + k : null
-  // A complete sequence (G then S) wins over a page's single-key binding (S).
   const list = [...handlers].reverse().filter(h => (!typing || h.allowInInput) && (!modal || h.inOverlay || h.global))
   const hit = (seq && list.find(h => h.keys.includes(seq))) || list.find(h => h.keys.includes(k))
   if (hit) {
@@ -37,7 +32,6 @@ if (typeof window !== 'undefined') window.addEventListener('keydown', e => {
   if (!modal && !typing && /^[a-z]$/.test(k)) { pending = k; pendingAt = Date.now() } else pending = null
 })
 
-// useHotkey('c', () => ..., { allowInInput, inOverlay })
 export function useHotkey(keys, run, opts = {}) {
   const ref = useRef(run)
   ref.current = run

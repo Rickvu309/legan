@@ -1,5 +1,3 @@
-// CodeBlock: Linear's editor code block. 12px padding, 1.4em lines, monospace, optional line numbers and a Copy button
-// that confirms with "Copied". InlineCode is the inline `code` span for prose.
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../actions/Button/Button.jsx'
 import { copyText } from '../../../foundations/clipboard.js'

@@ -1,6 +1,3 @@
-// Fails when two icon names draw the same SVG, or one name is defined twice.
-// Shared icons live in src/design-system/icons/icons.js with plain names; a page registers only icons no one else has.
-//   npm run check:icons
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'

@@ -21,7 +21,6 @@ function RenameDialog({ doc, close }) {
   )
 }
 
-// Right-click menu for a document, the same on pinned cards and table rows (Linear's order)
 function docMenuItems(doc, pins, team) {
   const url = docUrl(doc.id)
   const editable = canEditDocument(doc, getState().session.me)
@@ -64,8 +63,6 @@ function reminderItems(doc) {
   ]
 }
 
-// Personal lists, workspace tables and team tables offer the same actions.
-// Only the collection knows which document is focused, hovered or selected.
 export function useDocumentActions(target, team) {
   const pins = useStore(s => s.pins)
   const [picker, setPicker] = useState(null)

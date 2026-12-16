@@ -1,5 +1,3 @@
-// Lists, team pages and inspectors use the same live issue totals.
-// Canceled issues remain in the list but no longer contribute to progress.
 export function projectsWithProgress(projects, issues) {
   const byId = new Map(projects.map(project => [project.id, {
     ...project, issues: 0, counts: { done: 0, active: 0, todo: 0 },

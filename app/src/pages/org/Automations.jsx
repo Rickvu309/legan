@@ -45,8 +45,6 @@ function removeAutomation(a) {
   } })
 }
 
-/* ---------------- List ---------------- */
-
 const automationActions = a => [
   { id: 'open', label: 'Open', icon: 'arrowRight', onSelect: () => navigate('/automation/' + a.id) },
   { id: 'edit', label: 'Edit automation', icon: 'edit', onSelect: () => navigate('/automation/new?from=' + a.id) },
@@ -184,8 +182,6 @@ export function Automations({ canCreate }) {
   )
 }
 
-/* ---------------- Pause dialog ---------------- */
-
 function Pause({ a, close }) {
   const focus = useAutoFocus()
   const runs = useStore(s => s.automationRuns?.[a.id]) || []
@@ -216,8 +212,6 @@ function Pause({ a, close }) {
   )
 }
 export const openPause = a => openDialog(c => <Pause a={a} close={c} />)
-
-/* ---------------- Detail ---------------- */
 
 function HeaderActions({ a }) {
   const canRun = useStore(s => canAssign(s, a.team))
@@ -301,8 +295,6 @@ export function AutomationPage({ params }) {
     </Panel>
   )
 }
-
-/* ---------------- Form + test ---------------- */
 
 function SourcesDialog({ options, value, close, onSave }) {
   const [sel, setSel] = useState(() => value.filter(id => options.some(([key]) => key === id)))

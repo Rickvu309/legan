@@ -133,7 +133,6 @@ function Posted({ u, people }) {
   )
 }
 
-// The Updates tab for a project or an initiative: composer, newest update, earlier ones.
 export function UpdatesTab({ kind, target, record }) {
   const updates = useStore(s => s.updates)
   const people = useStore(s => s.people)

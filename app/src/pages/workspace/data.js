@@ -1,6 +1,3 @@
-// Workspace area data: document bodies and revisions, library, pins, project and initiative detail, updates.
-// Documents, projects and initiatives extend the shared records in seed.js.
-
 const b = (id, type, text, extra) => ({ id, type, text, ...extra })
 const h = (id, text) => b(id, 'h', text)
 const p = (id, text) => b(id, 'p', text)

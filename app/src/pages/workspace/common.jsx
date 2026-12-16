@@ -6,10 +6,8 @@ import { useStore } from '../../lib/store.js'
 import './icons.js'
 import './ws.css'
 
-/* ---------- dates ---------- */
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-// Sortable value for "Jan 15". December belongs to the year before the story (Dec 2026).
 export const dv = s => {
   if (!s) return 0
   const m = MON.indexOf(String(s).slice(0, 3))
@@ -21,7 +19,6 @@ const toIso = s => {
   if (m < 0 || !d) return ''
   return `${m === 11 ? 2026 : 2027}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
 }
-// The story clock starts at 8:55 AM on Jan 15 and moves with real minutes.
 const t0 = Date.now()
 export const nowTime = () => {
   const m = 8 * 60 + 55 + Math.floor((Date.now() - t0) / 60000)
@@ -30,9 +27,7 @@ export const nowTime = () => {
 }
 export const TODAY_SHORT = 'Jan 15'
 
-/* ---------- health, priority, status ---------- */
 
-// Project records store the display label. Components take the stable state id.
 export const HEALTH = HEALTH_STATES.filter(state => state.id !== 'no-updates').map(({ id, label }) => ({ id: label, health: id }))
 export const healthRank = value => HEALTH.findIndex(item => item.id === value)
 export const healthId = value => HEALTH[healthRank(value)]?.health || 'no-updates'
@@ -78,7 +73,6 @@ export function useProjects() {
   return useMemo(() => projectsWithProgress(projects, issues), [projects, issues])
 }
 
-// Day of the story year for "Jan 15" (Dec 1, 2026 is day 1), for spacing dates on a chart.
 const MONTH_DAYS = [31, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30]
 export const dayOf = s => {
   const v = dv(s)
@@ -87,7 +81,6 @@ export const dayOf = s => {
   return MONTH_DAYS.slice(0, k).reduce((a, b) => a + b, 0) + (v % 100)
 }
 
-// Completion over the project's life so far, for the Status sparkline: done share rising to today's value.
 export const progressSeries = c => {
   const total = c ? c.done + c.active + c.todo : 0
   if (!total) return []
@@ -96,7 +89,6 @@ export const progressSeries = c => {
   return [0, 0, Math.min(now, started * .25), Math.min(now, started * .6), now]
 }
 
-/* ---------- general helpers ---------- */
 
 export const slug = (s, taken = []) => {
   const base = s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item'
@@ -124,7 +116,6 @@ export function sortBy(list, sort, getters) {
   })
 }
 
-/* ---------- toolbar buttons ---------- */
 
 export function MenuButton({ icon, label, items, width = 224, active, search, placeholder }) {
   const p = usePopover()
@@ -154,10 +145,8 @@ export function InfoButton({ icon, label, title, rows, note }) {
   )
 }
 
-/* ---------- empty state art ---------- */
 
 
-/* ---------- dialogs ---------- */
 
 export function WsDialog({ title, onClose, width = 540, top, children, label }) {
   return (
@@ -171,7 +160,6 @@ export function WsDialog({ title, onClose, width = 540, top, children, label }) 
   )
 }
 
-/* ---------- property pickers ---------- */
 
 export function personItems(people, current, onPick, extra = []) {
   return [
@@ -180,7 +168,6 @@ export function personItems(people, current, onPick, extra = []) {
   ]
 }
 
-// A value that opens a menu on click. `children` is the displayed value.
 export function PickButton({ items, children, className = '', width = 200, search, placeholder, align, label, disabled }) {
   const p = usePopover()
   return (
@@ -209,6 +196,5 @@ export function DateButton({ value, onChange, children, className = '', label })
   )
 }
 
-/* ---------- misc ---------- */
 
 export const docUrl = id => pageLink('/document/' + id)

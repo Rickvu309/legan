@@ -1,9 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { isViaKey, reduced } from '../overlays/modality.js'
 
-// Linear's FLIP list/chip shift primitive (from shared-Ga35ZeC2 & shared-OmaMF_xg):
-// measures [data-flip-key] children before and after a dependency change and smoothly glides shifted siblings
-// with WAAPI (`cubic-bezier(.165, .84, .44, 1)` over 200ms). Auto-skips reduced-motion and off-viewport items.
 const VIEWPORT_MARGIN = 400
 const ANIM_ID = 'legan-flip'
 
