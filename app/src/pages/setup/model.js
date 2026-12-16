@@ -36,8 +36,13 @@ export const AGENTS = {
 }
 export const AGENT_IDS = ['claude', 'codex']
 export const agentOf = (c, id) => c.agents?.[id] ?? { version: null, state: 'unknown' }
-export const modelOf = (c, id = c.agent) => AGENTS[id].models.find(m => m.value === c.models?.[id]) ?? AGENTS[id].models[0]
-export const modelLabel = c => modelOf(c).label
+// The model the agent's next run uses: the person's choice, else what the worker runs when none is chosen.
+// A default Setup doesn't offer shows as itself, and an unknown one as the agent's own default.
+export function modelOf(c, id) {
+  const value = c.models?.[id] ?? agentOf(c, id).model
+  return AGENTS[id].models.find(m => m.value === value)
+    ?? { value: value ?? 'default', label: value ?? `${AGENTS[id].label} default`, description: 'Used until you pick one' }
+}
 
 export const AGENT_STATE = {
   ready: { label: 'Ready', tone: 'review' },

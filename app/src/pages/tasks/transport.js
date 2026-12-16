@@ -2,9 +2,9 @@ import { AGENT_NAME, TERMINAL } from './model.js'
 import { preview } from './preview.js'
 
 // Two engines, one interface:
-//   probe(): Promise<{ available, agents: [{ id, name, available, version, problem? }], defaultAgent, computer, worker }>
+//   probe(): Promise<{ available, agents: [{ id, name, model, available, version, problem? }], defaultAgent, computer, worker }>
 //                                                      the local worker, when this page can reach one
-//   start({ taskId, prompt, sessionId, agent }): Promise<runId>
+//   start({ taskId, prompt, sessionId, agent, model? }): Promise<runId>   no model runs the agent's default
 //   subscribe(runId, onEvent): unsubscribe              events arrive asynchronously and end after done, failed or stopped
 //   stop(runId)
 //   files(taskId): Promise<[{ name, size, modified }]>

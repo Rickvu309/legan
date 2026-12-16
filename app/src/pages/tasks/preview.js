@@ -30,12 +30,12 @@ const AGENT = {
   },
 }
 
-function firstRun(prompt, sessionId, agent) {
+function firstRun(prompt, started, agent) {
   const [title] = prompt.split('\n')
   const name = prompt.match(/(?:lưu vào|save (?:it )?(?:to|as))\s+([\w.-]+\.(?:md|txt|csv))\b/i)?.[1] ?? 'draft.md'
   const text = `# ${title}\n\n## Tóm tắt\n- Mục tiêu: ${title}\n- Phạm vi: các điểm chính cần người phụ trách quyết định.\n\n## Rủi ro chính\n1. Thời hạn và nghĩa vụ chưa được ghi rõ.\n2. Chi phí phát sinh ngoài dự toán.\n\n## Bước tiếp theo\n- Rà soát với người phụ trách trước khi gửi khách hàng.\n`
   return [
-    { event: { type: 'started', sessionId } },
+    { event: started },
     { event: { type: 'text', text: `Tôi sẽ xem thư mục công việc, tìm nguồn tham khảo rồi soạn ${name}.` } },
     { event: { type: 'step', id: 'p1', ...AGENT[agent].look } },
     { event: { type: 'stepDone', id: 'p1', ok: true } },
@@ -47,10 +47,10 @@ function firstRun(prompt, sessionId, agent) {
   ]
 }
 
-function revision(prompt, sessionId, file, agent) {
+function revision(prompt, started, file, agent) {
   const text = `${file.text.trimEnd()}\n\n## Bổ sung\n- ${prompt.split('\n').at(-1)}\n`
   return [
-    { event: { type: 'started', sessionId } },
+    { event: started },
     { event: { type: 'text', text: `Tôi sẽ đọc lại ${file.name} và cập nhật theo yêu cầu.` } },
     { event: { type: 'step', id: 'p1', ...AGENT[agent].read(file.name) } },
     { event: { type: 'stepDone', id: 'p1', ok: true } },
@@ -70,15 +70,16 @@ function emit(run, event) {
 }
 
 export const preview = {
-  async start({ taskId, prompt, sessionId, agent = 'claude' }) {
+  // The preview names the model it was asked for, the way a real agent names the one it runs.
+  async start({ taskId, prompt, sessionId, agent = 'claude', model }) {
     const id = `preview-run-${++count}-${Date.now().toString(36)}`
     const run = { events: [], listeners: new Set(), timers: [], ended: false, began: Date.now() }
     runs.set(id, run)
     if (!folders.has(taskId)) folders.set(taskId, new Map())
     const folder = folders.get(taskId)
     const latest = newest(folder)
-    const session = sessionId || `preview-${agent}-${taskId}`
-    const items = latest ? revision(prompt, session, latest, agent) : firstRun(prompt, session, agent)
+    const started = { type: 'started', sessionId: sessionId || `preview-${agent}-${taskId}`, ...(model && { model }) }
+    const items = latest ? revision(prompt, started, latest, agent) : firstRun(prompt, started, agent)
     run.timers = items.map(({ event, write }, i) => setTimeout(() => {
       if (write) folder.set(write.name, { ...write, modified: new Date().toISOString() })
       emit(run, event.type === 'done' ? { ...event, durationMs: Date.now() - run.began } : event)

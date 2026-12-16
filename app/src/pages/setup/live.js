@@ -4,15 +4,20 @@ import { engine } from '../tasks/transport.js'
 import { AGENTS, computerOf, setComputer } from './model.js'
 
 // On the dev server the Legan worker already runs on this computer, so Setup shows the computer the worker
-// reports: its name and system, and the Claude Code and Codex it found. Elsewhere the demo computer stays.
+// reports: its name and system, and the Claude Code and Codex it found with the model each runs by default.
+// Elsewhere the demo computer stays.
 
 const older = (version, min) => {
   const [a, b] = version.split('.').map(Number)
   const [x, y] = min.split('.').map(Number)
   return a < x || (a === x && b < y)
 }
-const agentState = a => !a?.available ? { version: null, state: 'missing' }
-  : { version: a.version, state: a.problem ?? (older(a.version, AGENTS[a.id].min) ? 'outdated' : 'ready') }
+// model: what the worker runs for this agent when Setup names none.
+function agentState(a) {
+  const model = a?.model ?? null
+  if (!a?.available) return { version: null, state: 'missing', model }
+  return { version: a.version, state: a.problem ?? (older(a.version, AGENTS[a.id].min) ? 'outdated' : 'ready'), model }
+}
 
 const pad = n => String(n).padStart(2, '0')
 const localIso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`

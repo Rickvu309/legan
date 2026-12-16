@@ -14,17 +14,23 @@ import { createStreamParser } from '../worker/stream-json.mjs'
 
 const fixture = name => readFileSync(new URL(`../worker/fixtures/${name}.jsonl`, import.meta.url), 'utf8')
 const NOW = '2026-12-16T09:00:00.000Z'
+// The worker's default models, whatever this shell sets.
+delete process.env.LEGAN_CLAUDE_MODEL
+delete process.env.LEGAN_CODEX_MODEL
 
-function replay(task, runId, name, agent = 'claude') {
+function replay(task, runId, name, agent = 'claude', model) {
   const parse = (agent === 'codex' ? createCodexParser : createStreamParser)({ cwd: FIXTURE_CWD })
   const events = fixture(name).trim().split('\n').flatMap(parse)
-  return { events, task: events.reduce((t, e) => applyEvent(t, runId, e, NOW), addRun(task, runId, { agent, now: NOW })) }
+  return { events, task: events.reduce((t, e) => applyEvent(t, runId, e, NOW), addRun(task, runId, { agent, model, now: NOW })) }
 }
 
 test('a recorded run becomes a finished task with readable steps', () => {
-  const { task } = replay(createTask({ id: 'task-fixture', title: 'Ghi chú', now: NOW }), 'r1', 'write-and-read')
+  const { events, task } = replay(createTask({ id: 'task-fixture', title: 'Ghi chú', now: NOW }), 'r1', 'write-and-read', 'claude', 'haiku')
   const [run] = task.runs
   assert.equal(run.state, 'done')
+  // The run asked for haiku; Claude Code names the model it ran.
+  assert.deepEqual(events[0], { type: 'started', sessionId: 'f9382518-ce39-4b93-b00d-a84824b00004', model: 'claude-haiku-5-5' })
+  assert.equal(run.model, 'claude-haiku-5-5')
   assert.equal(task.sessionId, 'f9382518-ce39-4b93-b00d-a84824b00004')
   assert.deepEqual(run.steps.map(s => [s.tool, s.label, s.detail, s.state]), [
     ['Write', 'Wrote note.md', '3 lines', 'done'],
@@ -73,9 +79,10 @@ test('the worker resumes with the session id and never offers a shell', () => {
 })
 
 test('a recorded Codex answer becomes a finished run with its reply and token count', () => {
-  const { task } = replay(createTask({ id: 'task-fixture', title: 'Gia hạn', agent: 'codex', now: NOW }), 'r1', 'codex-answer', 'codex')
+  const { task } = replay(createTask({ id: 'task-fixture', title: 'Gia hạn', agent: 'codex', now: NOW }), 'r1', 'codex-answer', 'codex', 'gpt-5-codex')
   const [run] = task.runs
-  assert.deepEqual([run.state, run.agent, task.status], ['done', 'codex', 'done'])
+  // Codex doesn't name its model, so the run keeps the one it asked for.
+  assert.deepEqual([run.state, run.agent, run.model, task.status], ['done', 'codex', 'gpt-5-codex', 'done'])
   assert.equal(task.sessionId, '01a27d0b-9e00-7483-9b3b-68167cd22470')
   assert.deepEqual(run.steps.map(s => [s.label, s.detail, s.state]), [
     ['Searched the web for “bộ luật dân sự 2015 Điều 473 thời hạn thuê Điều 481”', 'vbpl.vn', 'done'],
@@ -116,6 +123,9 @@ test('Codex errors fail the run with their message', () => {
 test('Codex runs in its workspace sandbox and resumes the thread', () => {
   const first = codexArgs({})
   assert.deepEqual(first.slice(0, 1), ['exec'])
+  assert.ok(!first.includes('-m'))
+  const named = codexArgs({ model: 'gpt-5-codex-mini' })
+  assert.equal(named[named.indexOf('-m') + 1], 'gpt-5-codex-mini')
   assert.equal(first[first.indexOf('--sandbox') + 1], 'workspace-write')
   assert.ok(first.includes('approval_policy="never"') && first.at(-1) === '-')
   const resume = codexArgs({ sessionId: '01a27d0b-9e00-7483-9b3b-68167cd22470', model: 'gpt-5' })
@@ -126,12 +136,13 @@ test('Codex runs in its workspace sandbox and resumes the thread', () => {
 })
 
 // A stand-in for the claude binary: prints a recorded stream (with this folder as cwd), writes the file,
-// and waits when asked to, so Stop has something to stop.
+// and waits when asked to, so Stop has something to stop. Both stand-ins keep their arguments in .args.
 function fakeClaude(dir) {
   const bin = join(dir, 'claude')
   writeFileSync(bin, `#!${process.execPath}
 const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
+fs.writeFileSync('.args', JSON.stringify(process.argv.slice(2)))
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   if (prompt.includes('wait')) { console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'slow' })); setInterval(() => {}, 1000); return }
@@ -149,29 +160,45 @@ function fakeCodex(dir) {
   const bin = join(dir, 'codex')
   writeFileSync(bin, `#!${process.execPath}
 if (process.argv.includes('--version')) { console.log('codex-cli 0.177.3'); process.exit(0) }
+require('node:fs').writeFileSync('.args', JSON.stringify(process.argv.slice(2)))
 process.stdin.resume().on('end', () => process.stdout.write(${JSON.stringify(fixture('codex-answer'))}))
 `)
   chmodSync(bin, 0o755)
   return bin
 }
 
-test('the worker runs a task, streams its events, serves its files and stops a run', async t => {
+// A worker with both stand-ins on a free port, gone when the test ends.
+// cli(taskId, flag) is the value of that flag in the arguments the task's agent was started with.
+async function serve(t) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-worker-test-'))
   const worker = createWorker({ root: join(dir, 'tasks'), commands: { claude: fakeClaude(dir), codex: fakeCodex(dir) }, defaultAgent: 'codex' })
   const server = createServer((req, res) => worker.handle(req, res))
   await new Promise(ok => server.listen(0, '127.0.0.1', ok))
   t.after(() => { worker.close(); server.close(); rmSync(dir, { recursive: true, force: true }) })
   const base = `http://127.0.0.1:${server.address().port}`
-  const post = (path, body) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  const stream = async runId => {
-    const text = await (await fetch(`${base}/runs/${runId}/events`)).text()
-    return text.trim().split('\n\n').map(chunk => JSON.parse(chunk.split('\ndata: ')[1]))
+  return {
+    base,
+    post: (path, body) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+    stream: async runId => {
+      const text = await (await fetch(`${base}/runs/${runId}/events`)).text()
+      return text.trim().split('\n\n').map(chunk => JSON.parse(chunk.split('\ndata: ')[1]))
+    },
+    cli: (taskId, flag) => {
+      const args = JSON.parse(readFileSync(join(dir, 'tasks', taskId, '.args'), 'utf8'))
+      return args.includes(flag) ? args[args.indexOf(flag) + 1] : null
+    },
   }
+}
 
+test('the worker runs a task, streams its events, serves its files and stops a run', async t => {
+  const { base, post, stream } = await serve(t)
   const { computer, ...probe } = await (await fetch(base + '/probe')).json()
   assert.deepEqual(probe, {
     available: true,
-    agents: [{ id: 'claude', name: 'Claude Code', available: true, version: '2.1.347' }, { id: 'codex', name: 'Codex', available: true, version: '0.177.3' }],
+    agents: [
+      { id: 'claude', name: 'Claude Code', model: 'sonnet', available: true, version: '2.1.347' },
+      { id: 'codex', name: 'Codex', model: null, available: true, version: '0.177.3' },
+    ],
     defaultAgent: 'codex',
     worker: 'dev',
   })
@@ -200,6 +227,31 @@ test('the worker runs a task, streams its events, serves its files and stops a r
   assert.deepEqual((await ended).map(e => e.type), ['started', 'stopped'])
 })
 
+test('a run uses the model it names, refuses one its agent does not offer, and otherwise runs the default', async t => {
+  const { post, stream, cli } = await serve(t)
+  for (const [agent, model] of [['claude', 'gpt-5-codex'], ['codex', 'haiku'], ['claude', 'claude-opus-5-5'], ['claude', 7]]) {
+    const refused = await post('/runs', { taskId: 'task-m', prompt: 'x', agent, model })
+    assert.equal(refused.status, 400, `${agent} with ${model}`)
+    assert.equal(typeof (await refused.json()).error, 'string')
+  }
+  // Claude Code gets the model and its started event names the one it runs.
+  const haiku = await post('/runs', { taskId: 'task-h', prompt: 'Viết ghi chú', model: 'haiku' })
+  assert.equal(haiku.status, 200)
+  assert.equal((await stream((await haiku.json()).runId))[0].model, 'claude-haiku-5-5')
+  assert.equal(cli('task-h', '--model'), 'haiku')
+  // Codex gets the model, and started names it because Codex doesn't.
+  const mini = (await (await post('/runs', { taskId: 'task-m', prompt: 'Gia hạn', agent: 'codex', model: 'gpt-5-codex-mini' })).json()).runId
+  assert.equal((await stream(mini))[0].model, 'gpt-5-codex-mini')
+  assert.equal(cli('task-m', '-m'), 'gpt-5-codex-mini')
+  // Without a model, each runs the default the probe reports: sonnet for Claude Code, Codex's own for Codex.
+  const sonnet = (await (await post('/runs', { taskId: 'task-s', prompt: 'Viết ghi chú' })).json()).runId
+  await stream(sonnet)
+  assert.equal(cli('task-s', '--model'), 'sonnet')
+  const own = (await (await post('/runs', { taskId: 'task-o', prompt: 'Gia hạn', agent: 'codex' })).json()).runId
+  assert.equal((await stream(own))[0].model, undefined)
+  assert.equal(cli('task-o', '-m'), null)
+})
+
 // Codex's Linux sandbox is bubblewrap. When AppArmor stops it, the probe says so before any task runs.
 test('the probe reports a Codex whose sandbox cannot start', { skip: process.platform !== 'linux' }, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-worker-test-'))
@@ -215,6 +267,6 @@ if (process.argv.includes('sandbox')) { console.error('bwrap: loopback: Failed R
   await new Promise(ok => server.listen(0, '127.0.0.1', ok))
   t.after(() => { worker.close(); server.close() })
   const probe = await (await fetch(`http://127.0.0.1:${server.address().port}/probe`)).json()
-  assert.deepEqual(probe.agents[1], { id: 'codex', name: 'Codex', available: true, version: '0.177.3', problem: 'sandbox' })
+  assert.deepEqual(probe.agents[1], { id: 'codex', name: 'Codex', model: null, available: true, version: '0.177.3', problem: 'sandbox' })
   assert.equal(probe.defaultAgent, 'codex')
 })

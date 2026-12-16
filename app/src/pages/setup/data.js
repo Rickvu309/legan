@@ -10,6 +10,7 @@ export const demoComputer = () => ({
   os: 'macOS 15.2',
   worker: '0.4.2',
   // agent is the default for new tasks. A task can pick the other one.
+  // models: the model the person chose for each agent. agents[id].model: what the worker runs when none is chosen.
   agent: 'claude',
   agents: { claude: { version: '2.1.4', state: 'ready' }, codex: { version: '0.71.0', state: 'ready' } },
   models: { claude: 'opus', codex: 'gpt-5-codex' },
@@ -24,7 +25,7 @@ export const unchecked = () => ({ claude: { version: null, state: 'unknown' }, c
 
 export const emptyComputer = () => ({
   status: 'not_connected', name: null, os: null, worker: null,
-  agent: 'claude', agents: unchecked(), models: { claude: 'opus', codex: 'gpt-5-codex' },
+  agent: 'claude', agents: unchecked(), models: {},
   folder: '~/Legan', lastSeenAt: null, connectedAt: null, pairingCode: null,
   permissions: { files: true, web: true },
 })

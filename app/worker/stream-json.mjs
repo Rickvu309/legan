@@ -1,7 +1,7 @@
 import { basename, isAbsolute, relative, sep } from 'node:path'
 
 // Turns Claude Code's `--output-format stream-json` lines into the task events the app understands:
-//   { type: 'started', sessionId }  { type: 'step', id, tool, label, detail }  { type: 'stepDone', id, ok }
+//   { type: 'started', sessionId, model }  { type: 'step', id, tool, label, detail }  { type: 'stepDone', id, ok }
 //   { type: 'text', text }  { type: 'done', text, costUsd, durationMs }  { type: 'failed', error }
 // cwd is the task folder. Labels and replies name files relative to it and never show absolute paths.
 export function createStreamParser({ cwd }) {
@@ -29,7 +29,7 @@ export function createStreamParser({ cwd }) {
       return []
     }
     if (message.type === 'system') {
-      return message.subtype === 'init' ? [{ type: 'started', sessionId: message.session_id }] : []
+      return message.subtype === 'init' ? [{ type: 'started', sessionId: message.session_id, model: message.model }] : []
     }
     // Claude Code reports API errors as a synthetic assistant message, then again in the result.
     if (message.type === 'assistant' && message.message?.model !== '<synthetic>') {

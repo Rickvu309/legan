@@ -1,7 +1,7 @@
 // Tasks: a request a person handles or hands to Legan, with its conversation, runs and output files.
 // Pure functions only. The worker boundary (app/worker) and the preview engine emit the normalized events
 // that applyEvent folds into a task:
-//   { type: 'started', sessionId }  { type: 'step', id, tool, label, detail }  { type: 'stepDone', id, ok, label?, detail? }
+//   { type: 'started', sessionId, model? }  { type: 'step', id, tool, label, detail }  { type: 'stepDone', id, ok, label?, detail? }
 //   { type: 'text', text }  { type: 'done', text, costUsd?, durationMs?, tokens? }  { type: 'failed', error, reason? }
 //   { type: 'stopped' }
 //
@@ -10,8 +10,9 @@
 //   id is the T-<n> people see, project a betaProjects id, source { channel, messageId } when a channel message
 //   started the task. folder names the task's folder on the worker; without it the folder is the id.
 // Turn  { id, role: 'user'|'legan', text, at, runId? }
-// Run   { id, state: 'queued'|'running'|'done'|'failed'|'stopped', startedAt, endedAt?, steps: Step[], agent,
+// Run   { id, state: 'queued'|'running'|'done'|'failed'|'stopped', startedAt, endedAt?, steps: Step[], agent, model?,
 //         sessionId?, error?, reason?: 'sandbox', costUsd?, durationMs?, tokens?: { input, output } }
+//   model is the one the run asked for, replaced by the one its started event names, like claude-haiku-5-5.
 // Step  { id, tool, label, detail, state: 'active'|'done'|'failed' }
 // task.agent runs the next run. task.sessionId is the latest run's session, whichever agent ran it.
 
@@ -39,9 +40,9 @@ export const folderOf = task => task.folder ?? task.id
 export const nextTaskId = tasks => 'T-' + (Math.max(0, ...tasks.map(t => Number(/^T-(\d+)$/.exec(t.id)?.[1] ?? 0))) + 1)
 
 // A new run waits for the engine. A follow-up message (ask) becomes the user's turn for that run.
-// Running with another agent makes it the task's agent from then on.
-export function addRun(task, runId, { ask, now, agent = task.agent }) {
-  const run = { id: runId, state: 'queued', startedAt: now, steps: [], agent }
+// Running with another agent makes it the task's agent from then on. model: the one the run asked for, if any.
+export function addRun(task, runId, { ask, now, agent = task.agent, model }) {
+  const run = { id: runId, state: 'queued', startedAt: now, steps: [], agent, ...(model && { model }) }
   const turns = ask ? [...task.turns, { id: runId + '-ask', role: 'user', text: ask, at: now, runId }] : task.turns
   return { ...task, agent, owner: 'legan', status: 'in_progress', runs: [...task.runs, run], turns }
 }
@@ -68,7 +69,7 @@ export function applyEvent(task, runId, event, now = new Date().toISOString()) {
 
 function transition(task, run, state, event, now) {
   if (state === 'running') {
-    return withRun({ ...task, sessionId: event.sessionId || task.sessionId }, run.id, { state, sessionId: event.sessionId })
+    return withRun({ ...task, sessionId: event.sessionId || task.sessionId }, run.id, { state, sessionId: event.sessionId, ...(event.model && { model: event.model }) })
   }
   // A step still open when the run ends either finished with it or was cut off.
   const settle = state === 'done' ? 'done' : 'failed'

@@ -274,7 +274,7 @@ function RunEntry({ task, run, ask, reply, latest }) {
           </button>
         ) : <span className={'tk-run-label' + (live ? ' tk-shimmer' : '')}>{heading}</span>}
         <span className="spacer" />
-        <Text variant="caption" tone="muted" className="tk-run-agent">{AGENT_NAME[run.agent]}</Text>
+        <Text variant="caption" tone="muted" className="tk-run-agent">{AGENT_NAME[run.agent]}{run.model && `, ${run.model}`}</Text>
         {live && <Button size="sm" onClick={stop} loading={stopping}>Stop</Button>}
       </div>
       {shown && steps > 0 && (

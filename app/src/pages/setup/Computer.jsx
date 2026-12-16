@@ -171,6 +171,7 @@ function AgentRow({ c, id, connected }) {
   const st = agentOf(c, id)
   const state = AGENT_STATE[st.state]
   const model = modelOf(c, id)
+  const options = a.models.includes(model) ? a.models : [model, ...a.models]
   const description = !connected ? 'Detected when the computer connects'
     : st.state === 'missing' ? 'Not found on this computer'
     : `Version ${st.version}` + (st.state === 'outdated' ? `, needs ${a.min} or newer` : '')
@@ -184,8 +185,12 @@ function AgentRow({ c, id, connected }) {
     <>
       <SettingsRow label={label} description={description}>
         <Select variant="field" value={model.value} ariaLabel={`${a.label} model`} width={260} align="end" style={{ width: 170 }}
-          options={a.models}
-          onChange={(v, o) => { setModel(id, v); toast(`${a.label} tasks use ${o.label}`) }} />
+          options={options}
+          onChange={(v, o) => {
+            // Picking the worker's default clears the choice, so the run names no model and the worker's default applies.
+            setModel(id, a.models.some(m => m.value === v) ? v : undefined)
+            toast(`${a.label} tasks use ${o.label}`)
+          }} />
       </SettingsRow>
       {connected && c.status === 'online' && st.state !== 'ready' && <AgentIssue c={c} id={id} />}
     </>

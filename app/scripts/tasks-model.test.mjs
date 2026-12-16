@@ -114,6 +114,23 @@ test('the runner resumes the session for a follow-up and refuses a second live r
   assert.equal(tasks[0].agent, 'codex')
 })
 
+test('the runner sends the model chosen for the run\'s agent, and none without a choice', async () => {
+  const transport = fakeTransport()
+  let tasks = [memo()]
+  const runner = createRunner({ transport, read: () => tasks, write: fn => { tasks = fn(tasks) }, model: agent => ({ claude: 'haiku' })[agent] })
+  const first = await runner.start('task-memo')
+  assert.equal(transport.calls[0].model, 'haiku')
+  assert.equal(tasks[0].runs[0].model, 'haiku')
+  // The agent names the model it runs once it starts.
+  transport.emit(first, { type: 'started', sessionId: 's-1', model: 'claude-haiku-5-5' })
+  transport.emit(first, { type: 'done', text: 'Xong.' })
+  assert.equal(tasks[0].runs[0].model, 'claude-haiku-5-5')
+  const second = await runner.start('task-memo', { agent: 'codex' })
+  assert.ok(!('model' in transport.calls[1]))
+  transport.emit(second, { type: 'started', sessionId: 'c-1' })
+  assert.equal(tasks[0].runs[1].model, undefined)
+})
+
 test('a run the engine refuses shows its error inline', async () => {
   let tasks = [memo()]
   const transport = { ...fakeTransport(), start: async () => { throw new Error('Legan is already working on this task.') } }

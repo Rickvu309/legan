@@ -8,16 +8,18 @@ import { createStreamParser } from './stream-json.mjs'
 
 // The local worker: runs a task with the real Claude Code or Codex on this computer.
 // A Vite plugin with apply: 'serve', so it exists only on the dev server. Builds and Storybook never include it.
-//   GET  /api/worker/probe[?again]                { available, agents: [{ id, name, available, version, problem? }], defaultAgent,
+//   GET  /api/worker/probe[?again]                { available, agents: [{ id, name, model, available, version, problem? }], defaultAgent,
 //                                                   computer: { name, os }, worker }   ?again checks the agents again
-//   POST /api/worker/runs { taskId, prompt, sessionId?, agent? }  { runId }
+//                                                   model: what the agent runs when a run names none (null: the agent's own default)
+//   POST /api/worker/runs { taskId, prompt, sessionId?, agent?, model? }  { runId }   model: one of MODELS for that agent
 //   GET  /api/worker/runs/:runId/events           server-sent task events, replayed from the start
 //   POST /api/worker/runs/:runId/stop
 //   GET  /api/worker/tasks/:taskId/files          [{ name, size, modified }]
 //   GET  /api/worker/tasks/:taskId/file?name=     the file as text
 // Each task works in ~/.legan/tasks/<taskId>/. Claude Code gets file and web tools, never a shell.
 // Codex runs in its own workspace-write sandbox, which confines writes and commands to that folder.
-// LEGAN_AGENT=codex makes Codex the default for new tasks.
+// LEGAN_AGENT=codex makes Codex the default for new tasks. LEGAN_CLAUDE_MODEL and LEGAN_CODEX_MODEL set the model
+// a run uses when it names none.
 const ROOT = join(homedir(), '.legan', 'tasks')
 const TASK_ID = /^[a-z0-9-]+$/i
 const SESSION_ID = /^[a-z0-9-]{8,64}$/i
@@ -25,7 +27,15 @@ const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch']
 const TERMINAL = new Set(['done', 'failed', 'stopped'])
 const MAX_READ = 1024 * 1024
 
-export function claudeArgs({ model = process.env.LEGAN_CLAUDE_MODEL || 'sonnet', sessionId } = {}) {
+// The models a run may ask for: the ones Setup offers (AGENTS in src/pages/setup/model.js). Others are refused.
+const MODELS = { claude: ['opus', 'sonnet', 'haiku'], codex: ['gpt-5-codex', 'gpt-5-codex-mini'] }
+// The model a run uses when it names none. null leaves it to the agent's own settings.
+const DEFAULT_MODEL = {
+  claude: () => process.env.LEGAN_CLAUDE_MODEL || 'sonnet',
+  codex: () => process.env.LEGAN_CODEX_MODEL || null,
+}
+
+export function claudeArgs({ model = DEFAULT_MODEL.claude(), sessionId } = {}) {
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits',
     '--tools', TOOLS.join(','), '--strict-mcp-config', '--allowedTools', TOOLS.join(' '),
@@ -35,7 +45,7 @@ export function claudeArgs({ model = process.env.LEGAN_CLAUDE_MODEL || 'sonnet',
 
 // The prompt arrives on stdin ("-"). `exec resume` has no --sandbox flag, so the same policy goes through config.
 // Never danger-full-access or --dangerously-bypass-approvals-and-sandbox: the sandbox is what keeps Codex in the folder.
-export function codexArgs({ model = process.env.LEGAN_CODEX_MODEL, sessionId } = {}) {
+export function codexArgs({ model = DEFAULT_MODEL.codex(), sessionId } = {}) {
   const shared = ['--json', '--skip-git-repo-check', '-c', 'approval_policy="never"', ...(model ? ['-m', model] : [])]
   return sessionId
     ? ['exec', 'resume', ...shared, '-c', 'sandbox_mode="workspace-write"', sessionId, '-']
@@ -79,9 +89,10 @@ export function createWorker({ root = ROOT, commands = { claude: 'claude', codex
     if (run.ended) run.clients.clear()
   }
 
-  async function start({ taskId, prompt, sessionId, agent = 'claude' }) {
+  async function start({ taskId, prompt, sessionId, agent = 'claude', model }) {
     if (typeof taskId !== 'string' || !TASK_ID.test(taskId)) return [400, { error: 'Use a task id made of letters, numbers and dashes.' }]
     if (!Object.hasOwn(AGENTS, agent) || !commands[agent]) return [400, { error: 'Legan can run tasks with Claude Code or Codex.' }]
+    if (model != null && !MODELS[agent].includes(model)) return [400, { error: `${AGENTS[agent].name} runs with ${list(MODELS[agent])}.` }]
     if (typeof prompt !== 'string' || !prompt.trim()) return [400, { error: 'Write what Legan should do.' }]
     if (sessionId != null && !(typeof sessionId === 'string' && SESSION_ID.test(sessionId))) return [400, { error: 'That session id is not valid.' }]
     if ([...runs.values()].some(r => r.taskId === taskId && !r.ended)) return [409, { error: 'Legan is already working on this task.' }]
@@ -91,10 +102,13 @@ export function createWorker({ root = ROOT, commands = { claude: 'claude', codex
     const run = { id, taskId, events: [], clients: new Set(), ended: false, stopping: false, stderr: '' }
     runs.set(id, run)
     const { name, args, parser } = AGENTS[agent]
-    const child = spawn(commands[agent], args({ sessionId }), { cwd, stdio: ['pipe', 'pipe', 'pipe'] })
+    const using = model ?? DEFAULT_MODEL[agent]()
+    const child = spawn(commands[agent], args({ sessionId, model: using }), { cwd, stdio: ['pipe', 'pipe', 'pipe'] })
     run.child = child
     const parse = parser({ cwd })
-    createInterface({ input: child.stdout }).on('line', line => parse(line).forEach(event => emit(run, event)))
+    // Codex doesn't say which model it runs, so started names the one it was given.
+    const named = event => event.type === 'started' && !event.model && using ? { ...event, model: using } : event
+    createInterface({ input: child.stdout }).on('line', line => parse(line).forEach(event => emit(run, named(event))))
     child.stderr.on('data', chunk => { run.stderr = (run.stderr + chunk).slice(-2000) })
     child.on('error', error => emit(run, { type: 'failed', error: `Couldn't start ${name}: ${error.message}` }))
     child.on('close', code => {
@@ -189,10 +203,11 @@ export function createWorker({ root = ROOT, commands = { claude: 'claude', codex
   function probe(again) {
     if (again) probed = null
     probed ??= Promise.all(Object.entries(AGENTS).map(async ([id, { name }]) => {
+      const model = DEFAULT_MODEL[id]()
       const version = commands[id] && (await run(commands[id], ['--version'])).stdout.match(/\d+\.\d+\.\d+/)?.[0]
-      if (!version) return { id, name, available: false }
+      if (!version) return { id, name, model, available: false }
       const blocked = id === 'codex' && await sandboxBlocked(commands[id])
-      return { id, name, available: true, version, ...(blocked && { problem: 'sandbox' }) }
+      return { id, name, model, available: true, version, ...(blocked && { problem: 'sandbox' }) }
     })).then(async agents => {
       const installed = agents.filter(a => a.available)
       const preferred = installed.find(a => a.id === defaultAgent) ?? installed[0]
@@ -220,6 +235,7 @@ export function createWorker({ root = ROOT, commands = { claude: 'claude', codex
 }
 
 const alive = child => child.exitCode === null && child.signalCode === null
+const list = words => `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`
 
 // Runs a short command with no input and settles with its output, never throwing.
 function run(command, args, cwd) {
