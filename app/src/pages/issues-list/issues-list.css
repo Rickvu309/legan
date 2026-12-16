@@ -123,8 +123,5 @@
 .il-hidden { width: 176px; padding-top: 6px; padding-right: 8px; }
 .il-board-foot { flex: none; height: 40px; }
 
-/* Display options: DisplayPopover inside a Popover; Sub-grouping slots in right after Grouping and Ordering */
-.il-disp { display: flex; flex-direction: column; padding: 0; }
-.il-disp > .dpop { display: contents; }
-.il-disp > .dpop > :nth-child(n+3) { order: 2; }
-.il-disp-sub { order: 1; padding-top: 0; margin-top: -8px; }
+/* Display options: the DisplayPopover sections carry the padding, so the Popover draws none */
+.popover.il-disp { padding: 0; }

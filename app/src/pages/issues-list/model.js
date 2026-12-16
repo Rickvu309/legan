@@ -64,8 +64,14 @@ export function defaultPrefs(scope) {
     grouping: my ? 'due' : 'status',
     subGrouping: 'none',
     ordering: 'due',
+    orderDirection: 'asc',
+    completedByRecency: false,
     subIssues: true,
-    completed: false,
+    // Linear's Completed issues: 'all' | 'day' | 'week' | 'month' | 'none'. A team's Active and Backlog tabs
+    // hold no closed issues, so 'all' only shows on its All issues tab; My issues hides them.
+    completed: my ? 'none' : 'all',
+    // Linear's Nested sub-issues: 'all' | 'matching' | 'hide'
+    nested: 'matching',
     props: { id: true, status: true, owner: true, reviewer: false, priority: true, due: true, labels: true, project: false },
     collapsed: {},
   }
@@ -93,6 +99,28 @@ export function setFilters(scope, fn) {
 /* ---------- classification ---------- */
 
 export const isClosed = i => CLOSED.includes(i.status)
+
+export const COMPLETED_WINDOWS = [
+  { id: 'all', label: 'All' },
+  { id: 'day', label: 'Past day', days: 1 },
+  { id: 'week', label: 'Past week', days: 7 },
+  { id: 'month', label: 'Past month', days: 30 },
+  { id: 'none', label: 'None' },
+]
+// The window for closed issues. Older prefs stored a boolean: true showed every closed issue,
+// false left it to the view (team lists show them, My issues hides them).
+export function completedWindow(value, team) {
+  if (COMPLETED_WINDOWS.some(w => w.id === value)) return value
+  return value === true || team ? 'all' : 'none'
+}
+// The day an issue was closed, on the dueSort scale. Issues do not record it yet: a closed issue
+// was finished by its due date at the latest, and one without a due date was closed today.
+export const completedDay = i => i.completedSort ?? Math.min(i.dueSort ?? TODAY_DAY, TODAY_DAY)
+function keepClosed(i, window) {
+  if (window === 'all') return true
+  const days = COMPLETED_WINDOWS.find(w => w.id === window)?.days
+  return days != null && TODAY_DAY - completedDay(i) <= days
+}
 
 export function useReviewIndex() {
   const reviews = useStore(s => s.reviews)
@@ -227,11 +255,18 @@ export function teamIssuesFor(tab, issues, teamId) {
 }
 
 // Everything the list shows: filters, completed and sub-issue rules, ordering.
-export function visibleIssues(base, { filters, prefs, tab, team, index }) {
+export function visibleIssues(base, { filters, prefs, team, index }) {
   let list = applyFilters(base, filters, index)
-  const keepClosed = prefs.completed || (team && tab === 'all')
-  if (!keepClosed) list = list.filter(i => !isClosed(i))
-  return sortIssues(list, prefs.ordering)
+  const window = completedWindow(prefs.completed, team)
+  list = list.filter(i => !isClosed(i) || keepClosed(i, window))
+  // Descending keeps ties in their ascending order: sort the reversed list, then reverse it back.
+  let sorted = prefs.orderDirection === 'desc' ? sortIssues([...list].reverse(), prefs.ordering).reverse() : sortIssues(list, prefs.ordering)
+  // Order completed by recency: closed issues keep their places but fill them most recent first.
+  if (prefs.completedByRecency) {
+    const recent = sorted.filter(isClosed).sort((a, b) => completedDay(b) - completedDay(a))
+    sorted = sorted.map(i => isClosed(i) ? recent.shift() : i)
+  }
+  return sorted
 }
 
 // Splits into top-level rows and a map of children by parent id (only parents that are visible).
