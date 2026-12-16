@@ -168,7 +168,9 @@ export function fresh(state, info = {}) {
       ...base.settings,
       username: local ? { mv: local.toLowerCase() } : base.settings.username,
       security: { ...base.settings.security, domains: !domain || PUBLIC_MAIL.includes(domain.toLowerCase()) ? [] : [domain.toLowerCase()] },
-      agent: { ...base.settings.agent, teams: ['cl'], draftsUsed: 0 },
+      agent: { ...base.settings.agent, teams: state.teams.map(t => t.id), draftsUsed: 0 },
+      // A new workspace opens on its one team's issues.
+      preferences: { ...base.settings.preferences, home: 'Team issues' },
       billing: { ...base.settings.billing, plan: 'Free', renews: '', paymentMethod: 'No card on file', billingEmail: info.email || base.settings.billing.billingEmail },
     },
     people: state.people.map(p => ({ ...p, joined: 'Today' })),

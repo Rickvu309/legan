@@ -98,14 +98,20 @@ export function seed() {
   }
 }
 
-// Sign-up: an empty workspace named by the user. Screens show their empty states.
+// The key of a new team, from its name: its first three letters, like Linear (Minh Corp is MIN).
+export const teamKey = name => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'D').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'TEA'
+
+// Sign-up: an empty workspace named by the user, with one team named after it. Screens show their empty states.
 export function fresh(state, { name, workspace, email }) {
   const initials = n => { const w = n.split(/\s+/).filter(Boolean); return ((w[0]?.[0] || '') + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() || 'ME' }
-  const me = { ...state.people[0], teams: ['cl'], role: 'Admin', name: name || state.people[0].name, first: name && name !== state.people[0].name ? name.trim().split(/\s+/)[0] : state.people[0].first, initials: initials(name || state.people[0].name), email: email || state.people[0].email }
+  const teamName = workspace?.trim() || state.workspace.name
+  const key = teamKey(teamName)
+  const team = key.toLowerCase()
+  const me = { ...state.people[0], teams: [team], role: 'Admin', name: name || state.people[0].name, first: name && name !== state.people[0].name ? name.trim().split(/\s+/)[0] : state.people[0].first, initials: initials(name || state.people[0].name), email: email || state.people[0].email }
   return {
     workspace: { ...state.workspace, name: workspace || state.workspace.name, initials: initials(workspace || state.workspace.name), slug: (workspace || '').toLowerCase().replace(/[^a-z0-9]+/g, '') || state.workspace.slug, description: '' },
-    people: [me], agent: { ...state.agent, teams: ['cl'] },
-    teams: [{ id: 'cl', name: 'Client work', key: 'CL', icon: 'teamClient', description: '', lead: 'mv', members: ['mv'], joined: true, pinned: true }],
+    people: [me], agent: { ...state.agent, teams: [team] },
+    teams: [{ id: team, name: teamName, key, icon: 'teamClient', description: '', lead: 'mv', members: ['mv'], joined: true, pinned: true, created: 'Today' }],
     projects: [], initiatives: [], issues: [], activity: {}, documents: [], favorites: [], savedViews: [],
   }
 }

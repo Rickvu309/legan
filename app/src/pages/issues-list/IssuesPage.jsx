@@ -31,6 +31,8 @@ const EMPTY_COPY = {
   active: ['Active issues', 'Issues in Todo, In Progress or In Review appear here.'],
   backlog: ['Backlog', 'Issues you have yet to plan appear here.'],
   all: ['Issues', 'Issues track the work your team does for clients. There are no issues in this team yet.'],
+  // A team with no issues at all, like the one a new workspace starts with, on any tab.
+  newTeam: ['Create your first issue', 'An issue is a task your team tracks. Do it yourself or delegate it to Legan.'],
 }
 const BULK = [['status', 'Status', 'issue', 'S'], ['assignee', 'Assign', 'person', 'A'], ['priority', 'Priority', 'ilPriority', 'P'], ['labels', 'Labels', 'ilLabels', 'L'], ['due', 'Due date', 'calendar', '⇧ D'], ['project', 'Project', 'project', '⇧ P']]
 const PLURAL = { owner: 'owners', prepared: 'people', creator: 'creators', review: 'states', labels: 'labels', project: 'projects', due: 'dates' }
@@ -297,7 +299,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   // ----- render pieces -----
   const tabs = mode === 'my' ? MY_TABS : board ? BOARD_TABS : TEAM_TABS
   const count = tab === 'activity' ? entries.length : top.length
-  const emptyKey = EMPTY_COPY[tab] ? tab : 'all'
+  const teamIsNew = mode === 'team' && tab !== 'activity' && !issues.some(i => i.team === teamId)
+  const emptyKey = teamIsNew ? 'newTeam' : EMPTY_COPY[tab] ? tab : 'all'
   const noMatch = filters.length > 0 && shown.length === 0
   const fav = teamId && favorites.some(f => f.kind === 'team-issues' && f.id === teamId)
   const toggleTeamFav = () => {
