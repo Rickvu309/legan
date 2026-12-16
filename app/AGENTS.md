@@ -105,7 +105,7 @@ Check the browser console (`agent-browser --session <yourArea> errors`). At the 
 must succeed (other builders work at the same time, so never build into `dist/`). Other areas are being built in parallel:
 a link to a page that does not exist yet is fine, as long as it uses the route table above.
 
-Before you push, run `node ci/run.mjs changed` from the repository root. It runs the lanes CI will run for your diff: tokens, icons, harness, boundaries, lint and contracts, `check:ui` (it builds a copy and opens every main route in a real browser), the Storybook stories, a11y, parity and the CLI tests. Run one lane with `node ci/run.mjs <lane>`.
+Before you push, run `node ci/run.mjs changed` from the repository root. It runs the lanes CI will run for your diff: `static` (tokens, icons, harness, boundaries, lint and contracts), `ui` (`check:ui`, which builds a copy and opens every main route in a real browser), `stories`, `a11y`, `parity` and `cli`. Run one lane with `node ci/run.mjs <lane>`, for example `node ci/run.mjs static`.
 `npm run demo` runs tokens, icons and `check:ui` first and refuses to export when one fails.
 `npm run lint` (oxlint, under a second) must exit 0 too: errors such as an undefined name or a hook called conditionally fail it, warnings only print. Rules live in `.oxlintrc.json`.
 

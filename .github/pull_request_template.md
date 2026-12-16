@@ -8,4 +8,4 @@
 
 <!-- The commands you ran and what they showed. `node ci/run.mjs changed` at least. -->
 
-Fixes LEG-
+<!-- When the work has a Linear issue, replace this comment with: Fixes LEG-<n> -->
