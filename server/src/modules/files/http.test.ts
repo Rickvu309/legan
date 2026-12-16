@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { after, test } from 'node:test'
+import { TEST_SITE_ORIGIN, testApp } from '../../platform/testing/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { files } from './index.ts'
+
+const { app, platform } = await testApp([identity, files])
+after(() => platform.close())
+
+const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url))
+
+async function signIn() {
+  const { accountId, cookie } = await testSignIn(app, platform)
+  return { accountId, headers: { origin: TEST_SITE_ORIGIN, cookie } }
+}
+
+function form(parts: Array<{ name: string; bytes: Uint8Array }>) {
+  const data = new FormData()
+  for (const part of parts) data.append('file', new Blob([part.bytes]), part.name)
+  return data
+}
+
+const upload = (headers: Record<string, string>, body: FormData | ReadableStream<Uint8Array>, extra: Record<string, string> = {}) =>
+  app.request('/api/files', { method: 'POST', headers: { ...headers, ...extra }, body, ...(body instanceof FormData ? {} : { duplex: 'half' }) } as RequestInit)
+
+async function errorCode(res: Response) {
+  return ((await res.json()) as { error: { code: string } }).error.code
+}
+
+async function refused(res: Response, status: number, code: string) {
+  assert.equal(res.status, status, code)
+  assert.equal(await errorCode(res), code)
+}
+
+const NAME = 'Báo cáo quý 3.docx'
+
+test('upload a DOCX, download the same bytes, and read its text', async () => {
+  const { headers } = await signIn()
+  const bytes = fixture('report.docx')
+  const res = await upload(headers, form([{ name: NAME.normalize('NFD'), bytes }]))
+  assert.equal(res.status, 201)
+  const ref = (await res.json()) as { id: string; name: string; kind: string; size: number; text: { status: string; lineCount: number } }
+  assert.equal(ref.name, NAME)
+  assert.deepEqual([ref.kind, ref.size, ref.text.status, ref.text.lineCount], ['docx', bytes.length, 'ok', 8])
+
+  const download = await app.request(`/api/files/${ref.id}`, { headers })
+  assert.equal(download.status, 200)
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()), bytes)
+  assert.equal(download.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+  assert.equal(download.headers.get('content-disposition'), `attachment; filename="Bao cao quy 3.docx"; filename*=UTF-8''${encodeURIComponent(NAME)}`)
+  assert.equal(download.headers.get('x-content-type-options'), 'nosniff')
+
+  const text = await app.request(`/api/files/${ref.id}/text`, { headers })
+  assert.equal(text.status, 200)
+  const body = (await text.json()) as { status: string; lines: Array<{ text: string }>; truncated: boolean }
+  assert.equal(body.status, 'ok')
+  assert.equal(body.lines[1]?.text, 'Hợp đồng thuê văn phòng tại Đà Nẵng')
+})
+
+test('an HTML upload is served as a plain text attachment, never inline HTML', async () => {
+  const { headers } = await signIn()
+  const res = await upload(headers, form([{ name: 'page.html', bytes: Buffer.from('<script>alert(1)</script>') }]))
+  const { id, kind } = (await res.json()) as { id: string; kind: string }
+  assert.equal(kind, 'txt')
+  const download = await app.request(`/api/files/${id}`, { headers })
+  assert.equal(download.headers.get('content-type'), 'text/plain; charset=utf-8')
+  assert.match(download.headers.get('content-disposition') ?? '', /^attachment;/)
+  assert.equal(download.headers.get('content-security-policy'), "default-src 'none'; sandbox")
+})
+
+test('another account, a bad id and no session get 404 or 401', async () => {
+  const owner = await signIn()
+  const { id } = (await (await upload(owner.headers, form([{ name: 'a.txt', bytes: Buffer.from('một') }]))).json()) as { id: string }
+  const stranger = await signIn()
+  for (const path of [`/api/files/${id}`, `/api/files/${id}/text`, '/api/files/file_nope', '/api/files/file_nope/text']) {
+    const res = await app.request(path, { headers: stranger.headers })
+    assert.equal(res.status, 404, path)
+    assert.equal(await errorCode(res), 'file_not_found')
+  }
+  assert.equal((await app.request(`/api/files/${id}`)).status, 401)
+  assert.equal((await upload({ origin: TEST_SITE_ORIGIN }, form([{ name: 'a.txt', bytes: Buffer.from('x') }]))).status, 401)
+})
+
+test('each refused upload names its reason', async () => {
+  const { headers } = await signIn()
+  await refused(await upload(headers, form([{ name: 'empty.txt', bytes: new Uint8Array() }])), 400, 'file_empty')
+  await refused(await upload(headers, form([{ name: 'tool.exe', bytes: Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 1]) }])), 415, 'file_type_unsupported')
+  const none = new FormData()
+  none.append('note', 'no file here')
+  await refused(await upload(headers, none), 400, 'file_missing')
+  await refused(await upload(headers, form([{ name: 'a.txt', bytes: Buffer.from('a') }, { name: 'b.txt', bytes: Buffer.from('b') }])), 400, 'too_many_files')
+  await refused(await app.request('/api/files', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: '{}' }), 415, 'multipart_required')
+  await refused(await upload(headers, new Blob(['garbage']).stream(), { 'content-type': 'multipart/form-data; boundary=x' }), 400, 'multipart_invalid')
+})
+
+function multipartStream(name: string, size: number, onPull: (sent: number) => void): ReadableStream<Uint8Array> {
+  const boundary = 'legan-boundary'
+  const head = Buffer.from(`--${boundary}\r\ncontent-disposition: form-data; name="file"; filename="${name}"\r\ncontent-type: text/plain\r\n\r\n`)
+  const chunk = Buffer.alloc(1024 * 1024, 0x61)
+  let sent = 0
+  return new ReadableStream({
+    pull(controller) {
+      if (sent === 0) controller.enqueue(head)
+      if (sent >= size) {
+        controller.enqueue(Buffer.from(`\r\n--${boundary}--\r\n`))
+        controller.close()
+        return
+      }
+      sent += chunk.length
+      onPull(sent)
+      controller.enqueue(chunk)
+    },
+  })
+}
+
+test('a Content-Length over 50 MB is refused before the body is read', async () => {
+  const { headers } = await signIn()
+  let pulled = 0
+  const res = await upload(headers, multipartStream('big.txt', 60 * 1024 * 1024, sent => (pulled = sent)), {
+    'content-type': 'multipart/form-data; boundary=legan-boundary',
+    'content-length': String(60 * 1024 * 1024 + 300),
+  })
+  assert.equal(res.status, 413)
+  assert.equal(await errorCode(res), 'file_too_large')
+  assert.ok(pulled <= 2 * 1024 * 1024, `pulled ${pulled} bytes`)
+})
+
+test('a body that lies about its length is stopped once it passes 50 MB', async () => {
+  const { headers } = await signIn()
+  let pulled = 0
+  const res = await upload(headers, multipartStream('liar.txt', 80 * 1024 * 1024, sent => (pulled = sent)), {
+    'content-type': 'multipart/form-data; boundary=legan-boundary',
+    'content-length': '1000',
+  })
+  assert.equal(res.status, 413)
+  assert.equal(await errorCode(res), 'file_too_large')
+  assert.ok(pulled < 60 * 1024 * 1024, `pulled ${pulled} bytes`)
+})
+
+test('an Idempotency-Key header makes a resent upload return the first file', async () => {
+  const { headers } = await signIn()
+  const send = () => upload(headers, form([{ name: 'plan.md', bytes: fixture('plan.md') }]), { 'idempotency-key': 'upload-7' })
+  const first = (await (await send()).json()) as { id: string }
+  const again = (await (await send()).json()) as { id: string }
+  assert.equal(again.id, first.id)
+})
