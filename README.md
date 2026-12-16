@@ -4,7 +4,7 @@
 
 ## Storybook
 
-Use Node.js 22.12 or newer. From a fresh checkout, run
+Use Node.js 24 (the exact version CI uses is in `.node-version`). From a fresh checkout, run
 
 ```sh
 cd app
@@ -22,12 +22,11 @@ Storybook and the local app share the self-hosted upright and italic [Inter Vari
 
 ## Publishing to Legan.app
 
-Push commits directly to `main` and deploy manually. A push alone does not publish the site. There is no CI or pull request step.
+Changes land through pull requests. GitHub Actions runs one required check, `ci`, which runs only the lanes a change needs (see [AGENTS.md](AGENTS.md) and `ci/changes.rule.md`). Run the same lanes locally with `node ci/run.mjs changed` from the repository root. A merge alone does not publish the site; deployment stays manual.
 
-From `app/`, use a clean checkout of the commit you want to publish. Authenticate Wrangler with the Cloudflare account that owns `legan.app` if needed.
+From `app/`, use a clean checkout of a green `main`. Authenticate Wrangler with the Cloudflare account that owns `legan.app` if needed.
 
 ```sh
-git push origin main
 npm run deploy
 ```
 
@@ -43,7 +42,7 @@ node cli show Collection --code
 node cli create triage --template issues --dry-run
 ```
 
-Remove `--dry-run` to create the page, then run `node cli check triage`. The [CLI guide](cli/README.md) covers all three templates, discovery and browser checks. LeganDsCli runs separately from Storybook. The ts-packwerk modular monolith remains future work.
+Remove `--dry-run` to create the page, then run `node cli check triage`. The [CLI guide](cli/README.md) covers all three templates, discovery and browser checks. LeganDsCli runs separately from Storybook. ts-packwerk enforces the app's pack boundaries with `npm run check:boundaries`; see Packs in the [app guide](app/AGENTS.md).
 
 ## Local offline exports
 
