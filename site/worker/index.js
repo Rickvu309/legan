@@ -1,3 +1,5 @@
+import { handleEmail } from './email.js'
+
 const CANONICAL_HOST = 'legan.app'
 const PRODUCT_PAGE = '/soon'
 
@@ -20,6 +22,10 @@ export default {
     }
 
     return env.ASSETS.fetch(request)
+  },
+
+  async email(message, env) {
+    await handleEmail(message, env)
   },
 }
 
