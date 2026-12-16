@@ -1,62 +1,11 @@
 // Decks: documents of kind 'deck', drawn slide by slide with SlideView. Slide layouts, edits and versions.
 import { getState, uid, update } from '../../../lib/store.js'
+import { coverTitle, newDeckDoc, restoredTo, slideFrom, withVersion } from './deckSlides.js'
 
-export const LAYOUTS = [
-  { id: 'title', label: 'Title', icon: 'dkLayoutTitle', hint: 'Deck title and subtitle' },
-  { id: 'action', label: 'Action title', icon: 'dkLayoutAction', hint: 'One message and its support' },
-  { id: 'chart', label: 'Chart', icon: 'dkLayoutChart', hint: 'Bar chart with a takeaway' },
-  { id: 'twoColumn', label: 'Two columns', icon: 'dkLayoutColumns', hint: 'Compare two options' },
-  { id: 'table', label: 'Table', icon: 'dkLayoutTable', hint: 'Rows and columns of facts' },
-  { id: 'section', label: 'Section', icon: 'dkLayoutSection', hint: 'Divider between chapters' },
-]
-export const layoutLabel = id => LAYOUTS.find(l => l.id === id)?.label || 'Slide'
+export { LAYOUTS, changeLayout, coverTitle, isDirty, layoutLabel, slidesKey } from './deckSlides.js'
 
-export const BUILD_STEPS = ['Reading the brief', 'Reading project files', 'Writing the storyline', 'Drafting slides', 'Checking sources']
-
-const DEFAULTS = {
-  title: { title: 'Title', body: 'Subtitle' },
-  action: { title: 'State the message of this slide in one sentence', body: 'Supporting point' },
-  chart: {
-    title: 'Say what the chart shows', body: 'Takeaway',
-    chart: { label: 'Metric', unit: '', series: [{ label: '2024', value: 40 }, { label: '2025', value: 55 }, { label: '2026', value: 70 }] },
-  },
-  twoColumn: { title: 'Compare two options in one sentence', columns: [{ heading: 'Option A', text: 'Point' }, { heading: 'Option B', text: 'Point' }] },
-  table: { title: 'What the table proves', table: { columns: ['Item', 'Value', 'Note'], rows: [['', '', ''], ['', '', '']] } },
-  section: { title: 'Section name', body: 'What this section proves' },
-}
-
-// Every slide carries the same base fields so the renderer and the editor never check for missing keys.
-export function makeSlide(fields = {}) {
-  const layout = fields.layout || 'action'
-  const base = DEFAULTS[layout]
-  return {
-    id: uid('slide'), layout, title: '', body: '', notes: '', source: '',
-    ...structuredClone(base), ...structuredClone(fields), layout, id: uid('slide'),
-  }
-}
-
-// Switching layout keeps the title, the notes, the source and any text that still fits.
-export function changeLayout(slide, layout) {
-  const base = structuredClone(DEFAULTS[layout])
-  const next = { ...slide, layout }
-  if (layout === 'chart' && !slide.chart) next.chart = base.chart
-  if (layout === 'twoColumn' && !slide.columns) {
-    const lines = slide.body.split('\n').filter(Boolean)
-    const half = Math.ceil(lines.length / 2)
-    next.columns = lines.length > 1
-      ? [{ heading: 'Option A', text: lines.slice(0, half).join('\n') }, { heading: 'Option B', text: lines.slice(half).join('\n') }]
-      : base.columns
-  }
-  if (layout === 'table' && !slide.table) next.table = base.table
-  if (['action', 'title', 'section', 'chart'].includes(layout) && !slide.body && slide.columns) {
-    next.body = slide.columns.map(c => c.text).join('\n')
-  }
-  return next
-}
-
+export const makeSlide = (fields = {}) => slideFrom(fields, uid('slide'))
 export const cloneSlides = slides => slides.map(s => ({ ...structuredClone(s), id: uid('slide') }))
-export const slidesKey = slides => JSON.stringify(slides)
-export const isDirty = deck => !!deck.versions.length && slidesKey(deck.slides) !== slidesKey(deck.versions[0].slides)
 
 export function nowIso() {
   const d = new Date()
@@ -90,9 +39,6 @@ export function writeDeck(id, changes) {
   update(s => ({ documents: s.documents.map(d => d.id === id && isDeck(d) ? { ...d, ...(typeof changes === 'function' ? changes(d) : changes) } : d) }))
 }
 
-// A deck created without a name follows its cover slide until someone renames it.
-export const coverTitle = slides => (slides[0]?.layout === 'title' && slides[0].title.trim()) || ''
-
 export function setSlides(id, slides) {
   const deck = getDeck(id)
   const title = deck?.autoTitle ? { title: coverTitle(slides) || 'Untitled deck' } : {}
@@ -100,89 +46,38 @@ export function setSlides(id, slides) {
 }
 
 export function saveVersion(id, note, by = getState().session.me) {
-  writeDeck(id, d => {
-    const n = (d.versions[0]?.n || 0) + 1
-    return { versions: [{ n, at: nowIso(), by, note, slides: d.slides }, ...d.versions], updatedAt: nowIso(), updatedBy: by }
-  })
+  writeDeck(id, d => withVersion(d, { note, by, at: nowIso() }))
   return getDeck(id).versions[0].n
 }
 
 export function restoreVersion(id, n) {
   const deck = getDeck(id)
-  const version = deck.versions.find(v => v.n === n)
-  if (!version) return null
-  const previous = deck.slides
-  writeDeck(id, { slides: version.slides })
-  const next = saveVersion(id, `Restored version ${n}`)
-  return { next, previous }
+  const next = deck && restoredTo(deck, n, { by: getState().session.me, at: nowIso() })
+  if (!next) return null
+  writeDeck(id, next)
+  return { next: next.versions[0].n, previous: deck.slides }
 }
 
-export function createDeck({ title, template, project, issue, prompt }) {
+// A new deck starts from a template's slides. `place` gives the document's project, team and visibility.
+// Asking Legan to build or revise it is an agent session on an issue (see documentWork.js), not a step here.
+export function createDeck({ title, template, place = {}, at = nowIso() }) {
   const state = getState()
   const tpl = state.deckTemplates.find(t => t.id === template) || state.deckTemplates[0]
-  const id = uid('deck')
-  const me = state.session.me
-  const building = !!prompt
-  const slides = building ? [] : tpl.slides.map(s => makeSlide(s))
-  if (!building && title && slides[0]?.layout === 'title') slides[0].title = title
-  const autoTitle = !building && !title
-  const deck = {
-    id, kind: 'deck', title: title || (building ? titleFromPrompt(prompt) : coverTitle(slides) || 'Untitled deck'), autoTitle, template: tpl.id,
-    project, issue, status: building ? 'building' : 'ready',
-    build: building ? { step: 0, prompt } : undefined,
-    updatedAt: nowIso(), updatedBy: building ? 'legan' : me, slides,
-    versions: building ? [] : [{ n: 1, at: nowIso(), by: me, note: `Created from ${tpl.name}`, slides }],
-  }
+  const deck = newDeckDoc({ id: uid('deck'), template: tpl, title, me: state.session.me, at, place, newId: () => uid('slide') })
   update(s => ({ documents: [deck, ...s.documents] }))
-  if (building) runBuild(id)
-  return id
+  return deck.id
 }
 
-function titleFromPrompt(prompt) {
-  const text = prompt.trim().replace(/\s+/g, ' ')
-  return text.length > 60 ? text.slice(0, 57).trimEnd() + '...' : text
-}
-
-// Simulated Legan run: one step at a time, then a storyline drafted from the template.
-const timers = new Map()
-export function runBuild(id, { stepMs = 450 } = {}) {
-  clearTimeout(timers.get(id))
-  const tick = () => {
-    const deck = getDeck(id)
-    if (!deck || deck.status !== 'building') return
-    const step = deck.build.step + 1
-    if (step < BUILD_STEPS.length) {
-      writeDeck(id, { build: { ...deck.build, step } })
-      timers.set(id, setTimeout(tick, stepMs))
-      return
-    }
-    const tpl = getState().deckTemplates.find(t => t.id === deck.template) || getState().deckTemplates[0]
-    const slides = draftFromTemplate(tpl, deck)
-    writeDeck(id, {
-      status: 'ready', slides, build: undefined, updatedAt: nowIso(), updatedBy: 'legan',
-      versions: [{ n: 1, at: nowIso(), by: 'legan', note: 'First draft from your prompt', slides }],
-    })
+// A copy keeps the slides and starts its own history.
+export function duplicateDeck(deck, { id, title, place = {} }) {
+  const me = getState().session.me
+  const slides = cloneSlides(deck.slides)
+  const copy = {
+    ...deck, ...place, id, title, autoTitle: false, owner: me, pinned: false, issue: undefined, slides, updatedAt: nowIso(), updatedBy: me,
+    versions: [{ n: 1, at: nowIso(), by: me, note: 'Duplicated from ' + deck.title, slides }],
   }
-  timers.set(id, setTimeout(tick, stepMs))
-}
-
-export function stopBuild(id) {
-  clearTimeout(timers.get(id))
-  writeDeck(id, d => ({ status: 'failed', build: { ...d.build, error: 'You stopped this build. Nothing was written.' } }))
-}
-
-export function retryBuild(id) {
-  writeDeck(id, d => ({ status: 'building', build: { prompt: d.build?.prompt || '', step: 0 } }))
-  runBuild(id)
-}
-
-function draftFromTemplate(tpl, deck) {
-  return tpl.slides.map((s, i) => makeSlide({
-    ...s,
-    title: i === 0 ? deck.title : s.title,
-    body: i === 0 ? [deckProject(deck, getState())?.name, 'Draft by Legan', 'December 2026'].filter(Boolean).join('\n') : s.body,
-    notes: i === 0 ? 'Drafted from: ' + (deck.build?.prompt || '') : '',
-  }))
+  update(s => ({ documents: [copy, ...s.documents] }))
+  return id
 }
 
 /* ---------- Ask Legan (simulated) ---------- */

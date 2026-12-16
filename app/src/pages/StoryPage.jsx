@@ -5,13 +5,15 @@ import { reset, startFresh, update } from '../lib/store.js'
 import { navigate } from '../lib/router.js'
 import { initialPage } from './pageLink.js'
 
-// The real app, rendered from the design system. Each story opens one route with demo data.
-function Page({ path, fresh, signedOut }) {
+// The real app, rendered from the design system. Each story opens one route with demo data;
+// `setup` adds records a story needs before the route opens.
+function Page({ path, fresh, signedOut, setup }) {
   useState(() => {
     resetAuth()
     reset()
     if (fresh) startFresh({ name: 'Linh Tran', workspace: 'Tran Advisory', email: 'linh@tranadvisory.vn' })
     update(s => ({ session: { ...s.session, signedIn: !signedOut } }))
+    setup?.()
     navigate(initialPage(path), { replace: true })
   })
   useLayoutEffect(() => {

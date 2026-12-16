@@ -9,6 +9,7 @@ import { DocumentPinPicker } from './DocumentPins.jsx'
 import { activityTime, documentsForTab, recentDeletions } from './documentState.js'
 import { useDocumentActions } from './DocumentActions.jsx'
 import { restoreDocument } from './Doc.jsx'
+import { useNewDocumentItems } from './NewDocumentMenu.jsx'
 
 registerIcons({
   pinnedDocument: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><rect x="2.5" y="1.5" width="9" height="11" rx="1.5"/><path d="M5.2 4h.5M5.2 7h3.6M5.2 9.5h3.6"/></svg>',
@@ -175,7 +176,10 @@ export function Documents({ query, path }) {
   )
 
   const title = <>Documents<TitleMenu allowPins={documents.length > 0} /></>
-  const create = { label: 'New document', onClick: newDoc }
+  const [newAt, setNewAt] = useState(null)
+  const newItems = useNewDocumentItems({}, newDoc)
+  const create = { label: 'New document', onClick: e => setNewAt(e.currentTarget) }
+  const newMenu = newAt && <Menu anchor={newAt} onClose={() => setNewAt(null)} items={newItems} width={264} align="end" label="New" />
 
   const lib = tab === 'library'
   const onCtx = (e, doc) => {
@@ -196,6 +200,7 @@ export function Documents({ query, path }) {
     const mine = tab === 'mine', shared = tab === 'shared'
     return (
       <Collection title={title} create={create} label="Documents" tabs={tabs} value={tab} onChange={goTab} tools={tools}>
+        {newMenu}
         <EmptyState illustration="documents" variant="feature" title={mine ? 'No documents of yours yet' : shared ? 'Nothing shared with you yet' : 'Documents'}
           text={shared ? 'Documents shared directly with you appear here.' : 'Write briefs, notes and client letters next to your work.'}>
           <Button kind="primary" onClick={newDoc}>Create new document<EmptyChord keys={['N', 'D']} /></Button>
@@ -207,6 +212,7 @@ export function Documents({ query, path }) {
 
   return (
     <Collection title={title} create={create} label="Documents" tabs={tabs} value={tab} onChange={goTab} tools={tools}>
+      {newMenu}
       <div className={'ws-docs' + (lib ? ' lib' : '')}>
         {tab === 'recent' && (pinnedDocs.length && !chooser.open ? (
           <DocumentCardGrid className="ws-dgrid">{pinnedDocs.map(d => <DocCard key={d.id} doc={d} onKeyDown={e => showContextMenu(e, d)} onContextMenu={e => onCtx(e, d)} onHover={setHoverDoc} />)}</DocumentCardGrid>
@@ -239,7 +245,7 @@ export function Documents({ query, path }) {
               )}
               <Collapse open={!closed[s.id]}>{s.items.map(d => {
                 const owner = people.find(p => p.id === d.owner)
-                const icon = lib ? (d.libKind === 'mail' ? 'mail' : d.libKind === 'template' ? 'libTemplate' : 'docRow') : 'docRow'
+                const icon = lib ? (d.libKind === 'mail' ? 'mail' : d.libKind === 'template' ? 'libTemplate' : 'docRow') : d.kind === 'deck' ? 'dkDeck' : 'docRow'
                 const team = teams.find(t => t.id === d.team)
                 const where = lib ? d.visibility : whereOf(d, projects, teams)
                 const whereIcon = d.project ? 'project' : d.team ? team?.icon || 'teamClient' : d.visibility === 'Workspace' ? 'building' : 'shield'

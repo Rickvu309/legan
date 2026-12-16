@@ -14,7 +14,10 @@ export const types = {
   table: { before: 6, after: 10 },
 }
 export function documentContent(doc, { workspace, issues, documents }) {
+  let n = 0
   const blocks = [{ id: 'title', type: 'title', text: doc.title }, ...(doc.body || [])].map(b => {
+    n = b.type === 'ol' ? n + 1 : 0
+    if (b.type === 'ol') return { ...b, type: 'li', mark: n + '.' }
     if (b.type === 'doc') return { ...b, type: 'p', text: documents.find(d => d.id === b.ref)?.title || 'Linked document' }
     if (b.type === 'issue') return { ...b, type: 'p', text: [b.ref, issues.find(i => i.id === b.ref)?.title].filter(Boolean).join(' ') }
     if (b.type === 'li' || b.type === 'check') return { ...b, mark: b.type === 'li' ? '•' : b.done ? '☑' : '☐' }
