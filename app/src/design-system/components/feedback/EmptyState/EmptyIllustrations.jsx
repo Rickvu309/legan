@@ -1,10 +1,9 @@
-import { useId } from 'react'
 import './EmptyState.css'
 
 // Linear-style wireframe empty-state drawings on one shared system:
 // - one 2:1 isometric grid. A point on the plane (u, v) at height z lands at x = u - v, y = (u + v) / 2 - z,
 //   so every edge runs at the pixel-clean 2:1 slope and every circle is a 2:1 ellipse;
-// - one unit is one pixel at the natural size, and every stroke is 1.5px on screen, at any `size`;
+// - one unit is one pixel at the natural size, and every stroke is 1.5px on screen, at any `size` (the tray is 1.875, as Linear draws it);
 // - four gray tones mapped to tokens in EmptyState.css: 1 darkest (--body), 2 currentColor (--muted), 3 mid gray,
 //   4 lightest (--field). Top faces take 2, sides 3, guides 4, and the one focal object 1. `f` fills with --panel.
 const s = n => `empty-illus-s${n}`
@@ -112,31 +111,95 @@ const Views = () => (
   </>
 )
 
-// Reviews: a page with an approval stamp standing on it
-const Reviews = () => {
-  const [x, y] = xy(28, 40, 11)
-  return (
-    <>
-      <Slab w={44} d={56} r={3} h={2} />
-      {[24, 28, 16].map((l, i) => <Stroke key={i} from={[8, 9 + i * 7, 2]} to={[8 + l, 9 + i * 7, 2]} tone={i ? 4 : 3} />)}
-      <Slab u={16} v={28} w={24} d={24} r={12} z={2} h={9} top={1} />
-      <path className={s(1)} {...line} fill="none" d={`M${x - 6} ${y}l4 2.25 8.5-4.5`} />
-    </>
-  )
-}
+// Reviews: a flask over three dashed rings, Linear's "Nothing to review". Drawn front on, like Linear's, not on the grid
+const ring = (cy, rx, ry, tone, offset) => (
+  <ellipse className={s(tone)} {...line} fill="none" cx={64.5} cy={cy} rx={rx} ry={ry} strokeDasharray="3 4" strokeDashoffset={offset} />
+)
+const Flask = () => (
+  <>
+    {ring(90.5, 63.5, 39.5, 4, 15)}
+    {ring(89, 59.5, 36, 3, -20)}
+    {ring(87.5, 53.5, 31.5, 2, 10)}
+    <path className={s(4)} {...line} fill="none" d="M31 79.5A34 18 0 0 1 99 79.5" />
+    <path className={`${F} ${s(1)}`} {...line} d="M46 22V37L32 75.5Q31 77.5 31 79.5A34 18 0 0 0 99 79.5Q99 77.5 98 75.5L84 37V22A19 7 0 0 0 46 22Z" />
+    <path className={s(4)} {...line} fill="none" d="M46 37A19 10.5 0 0 0 84 37" />
+    <path className={s(3)} {...line} fill="none" d="M46 22A19 8.5 0 0 0 84 22" />
+    <ellipse className={s(2)} {...line} fill="none" cx={65} cy={21.5} rx={15.5} ry={5.5} />
+  </>
+)
 
-// Inbox: an empty tray, its floor seen through the rim
-const Inbox = () => {
-  const clip = useId()
+// Reviews with items: the flask tipped over a stack of three drafts, Linear's "10 reviews". Drawn front on, like the flask.
+const SHEET = [[12.8, 65.3], [76.2, 55.3], [129.5, 115.3], [64.5, 130]]
+const sheet = (dx, dy, r = 3) => {
+  const p = SHEET.map(([x, y]) => [x + dx, y + dy])
+  const toward = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [n2(a[0] + (b[0] - a[0]) * r / l), n2(a[1] + (b[1] - a[1]) * r / l)] }
+  return p.map((c, i) => {
+    const prev = p[(i + 3) % 4], next = p[(i + 1) % 4], a = toward(c, prev), b = toward(c, next)
+    return `${i ? 'L' : 'M'}${a.join(' ')}Q${n2(c[0])} ${n2(c[1])} ${b.join(' ')}`
+  }).join('') + 'Z'
+}
+// a tilted ellipse as a point list, and the two outer lines that join two of them into a cone
+const oval = (cx, cy, rx, ry, deg) => {
+  const t = deg * Math.PI / 180
+  return a => [cx + rx * Math.cos(a) * Math.cos(t) - ry * Math.sin(a) * Math.sin(t), cy + rx * Math.cos(a) * Math.sin(t) + ry * Math.sin(a) * Math.cos(t)]
+}
+function cone(e1, e2) {
+  const [x1, y1] = e1(0), [x2, y2] = e2(0), c1 = e1(Math.PI), c2 = e2(Math.PI)
+  const mx1 = (x1 + c1[0]) / 2, my1 = (y1 + c1[1]) / 2, mx2 = (x2 + c2[0]) / 2, my2 = (y2 + c2[1]) / 2
+  const nx = my1 - my2, ny = mx2 - mx1
+  const side = (e, sign) => { let best = null; for (let i = 0; i < 360; i++) { const q = e(i * Math.PI / 180), d = sign * (q[0] * nx + q[1] * ny); if (!best || d > best.d) best = { q, d } } return best.q }
+  const ln = sign => { const a = side(e1, sign), b = side(e2, sign); return `M${n2(a[0])} ${n2(a[1])}L${n2(b[0])} ${n2(b[1])}` }
+  return ln(1) + ln(-1)
+}
+const BASE = [76.8, 73.7, 34, 14, 30], NECK = [101.2, 34.3, 17, 10, 35], RIM = [108.2, 21.7, 17, 10, 35]
+const Ellipse = ({ e: [cx, cy, rx, ry, deg], tone, ...rest }) => (
+  <ellipse className={s(tone)} {...line} fill="none" cx={cx} cy={cy} rx={rx} ry={ry} transform={`rotate(${deg} ${cx} ${cy})`} {...rest} />
+)
+const FlaskOverSheets = () => (
+  <>
+    <path className={`${F} ${s(4)}`} {...line} d={sheet(-6.6, 19)} />
+    <path className={`${F} ${s(3)}`} {...line} d={sheet(-3.3, 9.5)} />
+    <path className={`${F} ${s(2)}`} {...line} d={sheet(0, 0)} />
+    <path className={s(3)} {...line} fill="none" strokeDasharray="2 2.5" d="M38.8 80.3L86.8 70.7M50.5 94.7L98.5 85M62.2 110.3L111.2 101" />
+    <path className={s(1)} {...line} fill="none" strokeDasharray="2 2.5" d="M60 75.3L88 70" />
+    <Ellipse e={NECK} tone={4} />
+    <path className={s(1)} {...line} fill="none" d={cone(oval(...BASE), oval(...NECK)) + cone(oval(...RIM), oval(...NECK))} />
+    <Ellipse e={BASE} tone={1} />
+    <Ellipse e={RIM} tone={1} />
+    <Ellipse e={[RIM[0], RIM[1], 13, 7, RIM[4]]} tone={1} />
+  </>
+)
+
+// Inbox: an empty letter tray seen from the front, Linear's "No notification selected". Front on, not on the grid:
+// the rim in the mid tone and the floor inside it in the darkest, both dipping at the front where a hand reaches in
+const TRAY_RIM = 'M25 1.5H73Q83.5 1.5 85.2 11.6L94.8 63.5Q96.4 78.5 82 78.5H69Q63 78.5 60.7 82.6Q58.4 86.5 53.4 86.5H44.6Q39.6 86.5 37.3 82.6Q35 78.5 29 78.5H16Q1.6 78.5 3.2 63.5L12.8 11.6Q14.5 1.5 25 1.5Z'
+const TRAY_FLOOR = 'M24.5 6.5H73.5Q78.2 6.5 79.2 11L89.2 64.5Q90.6 74.5 81.5 74.5H66.5Q61.5 74.5 59.4 78.4Q57.4 82 53 82H45Q40.6 82 38.6 78.4Q36.5 74.5 31.5 74.5H16.5Q7.4 74.5 8.8 64.5L18.8 11Q19.8 6.5 24.5 6.5Z'
+const trayLine = { ...line, strokeWidth: 1.875 }
+const Inbox = () => (
+  <>
+    <path className={`${F} ${s(2)}`} {...trayLine} d={TRAY_RIM} />
+    <path className={s(1)} {...trayLine} fill="none" d={TRAY_FLOOR} />
+    <path className={s(2)} {...trayLine} fill="none" d="M3 69.5L6.6 87Q9.2 98.5 21.5 98.5H76.5Q88.8 98.5 91.4 87L95 69.5" />
+  </>
+)
+
+// Search: a magnifier held over a grid of cards; the card under the lens shows magnified
+const ellipse = (r, u, v, z) => {
+  const [x, y] = xy(u, v, z), rx = n2(r * Math.SQRT2), ry = n2(r * Math.SQRT1_2)
+  return `M${n2(x - rx)} ${y}a${rx} ${ry} 0 1 0 ${n2(2 * rx)} 0a${rx} ${ry} 0 1 0 ${n2(-2 * rx)} 0Z`
+}
+const CARDS = [[-1, -1], [-1, 0], [0, -1], [1, 0], [0, 1], [1, 1]]
+const Search = () => {
+  const S = 28, R = 32, z = 18, h = 4, c = -2
+  const rim = R * Math.SQRT1_2
   return (
     <>
-      <Slab w={44} d={44} r={8} h={12} />
-      <clipPath id={clip}><path d={plate(6, 6, 32, 32, 4, 12)} /></clipPath>
-      <g clipPath={`url(#${clip})`}>
-        <path className={s(3)} {...line} fill="none" d={plate(6, 6, 32, 32, 4, 4)} />
-        <Stroke from={[6, 6, 4]} to={[6, 6, 12]} tone={3} />
-      </g>
-      <path className={s(2)} {...line} fill="none" d={plate(6, 6, 32, 32, 4, 12)} />
+      {CARDS.map(([a, b]) => <Slab key={a + ',' + b} u={a * S - 10} v={b * S - 10} w={20} d={20} r={4} h={3} top={3} side={3} />)}
+      <Slab u={-16} v={-16} w={32} d={32} r={6} h={3} top={3} side={3} />
+      <Slab u={c - 4} v={-c + R - 6} w={8} d={36} r={4} z={z - 2} h={h} top={1} side={1} />
+      <path className={`${F} ${s(1)}`} {...line} fillRule="evenodd" d={ellipse(R, c, -c, z) + ellipse(R - 5, c, -c, z)} />
+      <path className={`${F} ${s(1)}`} {...line} fillRule="evenodd" d={ellipse(R, c, -c, z + h) + ellipse(R - 5, c, -c, z + h)} />
+      <path className={s(1)} {...line} fill="none" d={M(c + rim, -c - rim, z) + L(c + rim, -c - rim, z + h) + M(c - rim, -c + rim, z) + L(c - rim, -c + rim, z + h)} />
     </>
   )
 }
@@ -205,8 +268,10 @@ export const EMPTY_ILLUSTRATIONS = {
   issues: { viewBox: '-50 -16 100 58', label: 'Issue status discs', Draw: Issues },
   initiatives: { viewBox: '-53 -4 100 54', label: 'Initiative progress bars', Draw: Initiatives },
   views: { viewBox: '-39 -30 78 70', label: 'Stacked view sheets', Draw: Views },
-  reviews: { viewBox: '-56 -3 100 54', label: 'A page with an approval stamp', Draw: Reviews },
-  inbox: { viewBox: '-41 -11 82 54', label: 'Empty inbox tray', Draw: Inbox },
+  reviews: { viewBox: '0 0 130 131', label: 'A flask over dashed rings', Draw: Flask },
+  reviewStack: { viewBox: '0 0 143 152', label: 'A flask over a stack of drafts', Draw: FlaskOverSheets },
+  inbox: { viewBox: '0 0 98 100', label: 'Empty inbox tray', Draw: Inbox },
+  search: { viewBox: '-90 -85 180 120', label: 'A magnifier over cards', Draw: Search },
   work: { viewBox: '-42 -35 84 79', label: 'Agent spark over a pad', Draw: Work },
   projects: { viewBox: '-37 -37 74 74', label: 'Project box', Draw: Projects },
   documents: { viewBox: '-11 -49 58 72', label: 'Document pages', Draw: Documents },

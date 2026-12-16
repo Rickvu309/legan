@@ -44,8 +44,39 @@ kbd { font-family: inherit; }
 }
 /* an empty sidebar list: a quiet line where the first row would be, and a way back when a filter hid everything */
 .as-list-empty, .as-side-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: 32px 0; color: var(--caption); font-size: 13px; font-weight: 400; text-align: center; }
-.side.in-side { width: 340px; }
 .side.in-side .side-head { gap: 4px; }
+/* Linear sets Show unreads only 6px off the filter, display and create group */
+.side.in-side .side-head .in-unread { margin-right: 2px; }
+/* Linear's empty inbox: "No notifications", 13/500 caption, in the middle of the list pane */
+.as-list.empty { flex: 1; padding-bottom: 0; }
+.in-list-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: 32px var(--space-2) 0; font-size: 13px; font-weight: 500; line-height: 16px; color: var(--caption); text-align: center; }
+/* group headers of the priority inbox and of unreads grouped by type: Linear's 28px sidebar group row */
+.in-group + .in-group { margin-top: var(--space-2); }
+.in-group-head { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px 0 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.in-group-head .count { font-weight: 450; color: var(--caption); }
+.in-group { display: flex; flex-direction: column; gap: 4px; }
+/* active filters as pills under the header; the header's Filter button adds more, so the bar keeps only the pills (and Clear all once there are two) */
+.in-filters { margin: 0 0 var(--space-2); }
+.in-filters .fbar-add, .in-filters:not(:has(.fbar-pill + .fbar-pill)) .fbar-clear { display: none; }
+.in-filters .fbar-pill { max-width: 100%; }
+/* Create new…: two shortcut lines, key first, as Linear shows them */
+.in-create-tip { display: flex; flex-direction: column; gap: 8px; padding: 2px 0; font-size: 12px; line-height: 18px; }
+.in-create-tip > span { display: flex; align-items: center; gap: 6px; }
+.in-create-tip .kbd { margin: 0; }
+.popover.in-display, .popover.as-s-display { padding: 0; }
+.in-detail-empty .empty-compact .empty-art { margin-bottom: var(--space-6); }
+.in-back { display: none; }
+/* Linear below 1100px: the list or the notification, one at a time, with a way back */
+@media (max-width: 1099px) {
+  /* the list takes the card the notification used, with Linear's bordered header */
+  .side.in-side:not(.side-peek):not(.side-hidden):not(.in-picked) { flex: 1; width: auto !important; margin: var(--panel-gutter) var(--panel-gutter) var(--panel-gutter) 0; background: var(--panel); border-radius: var(--r-panel); box-shadow: inset 0 0 0 .7px var(--rule); }
+  .side.in-side:not(.side-peek):not(.in-picked) .side-head { height: var(--panel-header-height); margin: 0 calc(-1 * var(--space-3)) var(--space-1-5); padding: 0 var(--panel-gutter) 0 var(--panel-title-inset); border-bottom: .5px solid var(--rule); }
+  .side.in-side:not(.side-peek) .side-inner { width: auto !important; }
+  .side.in-side.in-picked:not(.side-peek) { display: none; }
+  .side.in-side:not(.side-peek) + .side-resize { display: none; }
+  .side.in-side:not(.side-peek):not(.side-hidden):not(.in-picked) ~ .in-detail-empty { display: none; }
+  .in-back { display: inline-flex; }
+}
 
 /* ---------- Work sidebar ---------- */
 .side.as-work-side .side-head { gap: 4px; }
@@ -282,49 +313,61 @@ kbd { font-family: inherit; }
 .as-gmail i { font-style: normal; margin: 0 8px; }
 .as-profile-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
 
-/* ---------- Search (6.1 to 6.3) ---------- */
+/* ---------- Search (6.1 to 6.3): measured from linear.app/search at 1440 ---------- */
 .as-search { container: search / inline-size; margin-left: 0; }
 .as-search .panel-head > .spacer { flex: none; }
-.as-search .panel-title { flex: 1; gap: var(--space-3); }
+.as-search .panel-title { flex: 1; gap: 9px; }
 .as-search .panel-title .ico { color: var(--muted); }
-.as-search .panel-title input { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; color: var(--heading); caret-color: var(--accent); }
+.as-search .panel-title input { flex: 1; min-width: 0; font-size: 13px; font-weight: 450; color: var(--body); caret-color: var(--accent); }
 .as-search .panel-title input::placeholder { color: var(--muted); }
 .as-search .panel-title input:focus-visible { outline: none; }
-.as-count { font-size: 12px; font-weight: 500; color: var(--muted); margin-right: 8px; }
+/* type chips: a 1px border box with 10px sides, so "All" is 37 wide, and 8px apart */
+.as-search .panel-tools > .tabs .tab { padding: 0 10px; border: 1px solid transparent; box-shadow: inset 0 0 0 1px var(--hairline); }
+.as-search .panel-tools > .tabs .tab + .tab { margin-left: 2px; }
 .as-s-body { min-height: 100%; padding-bottom: var(--space-5); display: flex; flex-direction: column; }
 .as-s-body > .empty { flex: 1; }
-/* no results: one line where the first group header would sit, aligned with it */
-.as-s-body > .empty-inline { padding: var(--space-5) 20px 0; }
-.as-s-group { height: 15px; margin: 17px 0 1px 20px; font-size: 12px; line-height: 15px; font-weight: 500; color: var(--muted); }
-.as-s-body section:first-child .as-s-group { margin-top: 25px; }
-.as-s-row { display: grid; grid-template-columns: 464px minmax(0, 1fr) auto; align-items: center; height: 36px; margin: 0 8px; padding-right: 20px; border-radius: 8px; cursor: default; }
-.as-s-row.active { background: var(--shell); }
-.as-s-lead { display: flex; align-items: center; min-width: 0; padding-left: 17px; }
-.as-s-icon { display: inline-flex; width: 14px; margin-right: 13px; flex: none; color: var(--muted); }
-.as-s-id { width: 64px; flex: none; font-size: 13px; font-weight: 500; color: var(--muted); }
-.as-s-title { font-size: 13px; font-weight: 500; color: var(--heading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; padding-right: 16px; }
-.as-s-title mark { background: var(--selected); color: inherit; border-radius: 3px; }
-.as-s-meta { font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.as-s-meta > span + span { margin-inline-start: 12px; }
-.as-s-open { display: flex; align-items: center; gap: 12px; font-size: 12px; font-weight: 500; color: var(--muted); }
-.as-s-foot { flex: none; height: 36px; display: flex; align-items: center; padding-left: 18px; font-size: 12px; font-weight: 500; color: var(--muted); }
-.as-s-foot kbd { margin-right: 4px; }
-.as-s-foot span { margin: 0 25px 0 4px; }
-.as-s-foot kbd:nth-child(2) + span { margin-left: 4px; }
-.as-s-foot .as-s-foot-end { margin-inline: auto var(--space-2); }
+/* centered in the card below the chips, as Linear's sits */
+.as-s-body > .empty-compact { padding-bottom: var(--space-6); }
+.as-s-body .empty-compact-col { max-width: min(400px, 100%); }
+.as-s-body .empty-compact .empty-art { margin-bottom: var(--space-6); }
+.as-s-body .empty-compact .empty-caption { color: var(--heading); }
+.as-s-body .empty-compact .empty-caption + .empty-caption { margin-top: var(--space-2); font-weight: 450; color: var(--muted); }
+/* no results: one line where the first row would sit */
+.as-s-body > .empty-inline { padding: var(--space-3) 19px 0; }
+.as-s-filters { padding: var(--space-2) 19px 0; }
+.as-s-filters .fbar-add { display: none; }
+
+/* results: one flat 40px row per record, the type in a first column on All */
+.as-s-row { display: flex; align-items: center; height: 40px; margin: 0 9px; padding: 0 23px 0 10px; border-radius: 8px; font-size: 12px; font-weight: 450; color: var(--muted); cursor: default; }
+.as-s-row.active, .as-s-recent.active { background: var(--shell); }
+.as-s-kind { flex: none; width: 77px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.as-s-icon { display: inline-flex; justify-content: center; flex: none; width: 16px; margin-right: 8px; color: var(--muted); }
+.as-s-title { display: flex; align-items: center; flex: 1; min-width: 0; gap: 4px; padding-right: 16px; font-size: 13px; white-space: nowrap; }
+.as-s-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--body); }
+.as-s-name mark { background: none; color: inherit; font-weight: 700; }
+.as-s-ctx { display: inline-flex; align-items: center; gap: 4px; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.as-s-ctx .ico { width: 12px; height: 12px; }
+.as-s-team { display: flex; align-items: center; gap: 8px; flex: none; width: 105px; white-space: nowrap; overflow: hidden; }
+.as-s-team-name { overflow: hidden; text-overflow: ellipsis; }
+.as-s-time { flex: none; width: 44px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* loading: Linear's 16px squares and bars on the 40px pitch */
+.as-s-skel { display: flex; align-items: center; gap: 8px; height: 40px; margin: 0 9px; padding: 0 23px 0 10px; }
+.as-s-skel .skel { background: var(--field); }
+.as-s-skel .as-s-skel-end { margin-left: auto; background: var(--rule); }
+
+/* before a search: Linear's recent searches, then a Clear History row */
+.as-s-head { display: flex; align-items: center; height: 36px; padding: 0 19px; font-size: 13px; font-weight: 450; color: var(--muted); }
+.as-s-recent { display: flex; align-items: center; height: 32px; margin: 0 9px; padding: 4px 10px; border-radius: 8px; font-size: 13px; font-weight: 450; color: var(--heading); cursor: default; }
+.as-s-recent .ico { flex: none; color: var(--muted); }
+.as-s-term { min-width: 0; padding-left: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-s-recent.clear { color: var(--muted); }
+
 @container search (max-width: 684px) {
-  .as-s-row { grid-template-columns: minmax(0, 1fr) auto; height: auto; min-height: var(--row-height); gap: var(--space-1); padding: var(--space-2); }
-  .as-s-lead { grid-column: 1 / -1; padding: 0; }
-  .as-s-title { padding-right: 0; }
-  .as-s-id { width: auto; margin-right: var(--space-2); }
-  .as-s-icon { margin-right: var(--space-2); }
-  .as-s-meta { padding-left: 22px; }
-  .as-s-meta:empty { display: none; }
-  .as-s-open { gap: var(--space-1); }
-  .as-s-foot { padding-left: var(--space-2); font-size: var(--text-2xs); }
-  .as-s-foot span { margin-inline: 0 var(--space-2); }
-  /* a phone-width footer has room for the clear button or the key hints, not both */
-  .as-s-foot:has(.as-s-foot-end) > :not(.as-s-foot-end) { display: none; }
+  .as-s-row, .as-s-skel { padding-right: var(--space-3); }
+  .as-s-kind { display: none; }
+  .as-s-team { width: auto; max-width: 96px; margin-right: var(--space-2); }
+  .as-s-team .ico { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

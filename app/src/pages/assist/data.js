@@ -78,7 +78,7 @@ export const data = () => ({
     },
   ],
   inboxUnread: 1,
-  inboxView: { filter: 'all', order: 'new', showRead: true },
+  inboxView: { unreadOnly: false, filters: [], order: 'new', grouping: 'none', priorityInbox: false, showSnoozed: false, unreadFirst: false },
   runs: [
     {
       id: 'run-q1-check',
@@ -101,13 +101,12 @@ export const data = () => ({
   agentSessions: demoSessions(),
   workView: { collapseRunning: false, tip: true },
   recents: ['launch email', 'invoice'],
-  recentResults: [{ type: 'issues', id: 'MKT-1' }, { type: 'projects', id: 'q1-launch' }, { type: 'documents', id: 'q1-brief' }],
-  searchView: { grouped: true, team: 'all', done: true },
+  searchView: { order: 'relevance', done: true, filters: [] },
   agentPanel: null,
   workDraft: null,
   agentStarred: false,
 })
 
 export function fresh() {
-  return { inbox: [], inboxUnread: 0, runs: [], agentSessions: [], workView: { collapseRunning: false, tip: true }, recents: [], recentResults: [], agentPanel: null, workDraft: null }
+  return { inbox: [], inboxUnread: 0, runs: [], agentSessions: [], workView: { collapseRunning: false, tip: true }, recents: [], agentPanel: null, workDraft: null }
 }

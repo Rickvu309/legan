@@ -14,6 +14,8 @@ registerIcons({
 })
 
 registerIcons({
+  // Inbox: show unreads only, a tray with the unread dot
+  asUnreadOnly: '<svg viewBox="0 0 14 14"><path d="M6.4 2.1H4.4c-.6 0-1.1.4-1.3.9L1.9 7.1v3.1c0 1 .8 1.8 1.8 1.8h6.6c1 0 1.8-.8 1.8-1.8V7.6M2 7.3h2.5l.9 1.3h3.2l.9-1.3h2.5" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="10.7" cy="3.3" r="1.85" fill="currentColor"/></svg>',
   asArchive: '<svg viewBox="0 0 14 14"><path d="M2 3.2h10v2.6H2zM3 5.8v5c0 .5.4.9.9.9h6.2c.5 0 .9-.4.9-.9v-5M5.6 8.2h2.8" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
 })
 

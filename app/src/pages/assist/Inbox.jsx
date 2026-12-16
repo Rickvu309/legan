@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Avatar, Button, EmptyState, Icon, IconButton, Menu, StatusIcon, toast, usePopover, useHotkey, Panel, Sidebar } from '../../design-system'
+import { Avatar, Button, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Kbd, Menu, Popover, PriorityIcon, PRIORITIES, Select, StatusIcon, STATUSES, Toggle, toast, usePopover, useHotkey, Panel, Sidebar } from '../../design-system'
 import { useNavigationLabel } from '../../lib/presentation.js'
 import { actions } from '../../shell/actions.js'
 import { navigate } from '../../lib/router.js'
@@ -7,41 +7,69 @@ import { patch, update, useStore } from '../../lib/store.js'
 import { isSubscribed } from '../issue/lib.js'
 import { IssuePage } from '../issue/IssuePage.jsx'
 import { updateInbox } from './runs.js'
+import { passesFilters } from './match.js'
 
-const FILTERS = [
-  { id: 'all', label: 'All' },
-  { id: 'unread', label: 'Unread' },
-  { id: 'mentions', label: 'Mentions' },
-  { id: 'assigned', label: 'Assigned to me' },
-  { id: 'agent', label: 'From Legan' },
-  { id: 'snoozed', label: 'Snoozed' },
-]
 const SNOOZES = ['Later today', 'Tomorrow', 'Next week']
+const KINDS = [
+  { id: 'mention', label: 'Mentions' },
+  { id: 'assigned', label: 'Assignments' },
+  { id: 'agent', label: 'Agent updates' },
+]
+// Linear's priority inbox puts what is addressed to you first: mentions, assignments and urgent or high issues.
+const important = (n, issue) => n.kind === 'mention' || n.kind === 'assigned' || issue?.priority === 'urgent' || issue?.priority === 'high'
+const RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 }
 
-const matches = (n, f) => f === 'all' || f === 'snoozed' || (f === 'unread' && !n.read) || (f === 'mentions' && n.kind === 'mention') || (f === 'assigned' && n.kind === 'assigned') || (f === 'agent' && n.who === 'legan')
+function passes(n, issue, project, filters) {
+  return passesFilters({ kind: n.kind, from: n.who, team: issue?.team, project: issue?.project, initiative: project?.initiative, priority: issue?.priority || 'none', status: issue?.status }, filters)
+}
 
 export function Inbox({ params }) {
   const t = useNavigationLabel()
   const inbox = useStore(s => s.inbox)
   const issues = useStore(s => s.issues)
+  const people = useStore(s => s.people)
+  const teams = useStore(s => s.teams)
+  const projects = useStore(s => s.projects)
+  const initiatives = useStore(s => s.initiatives)
+  const agentName = useStore(s => s.agent?.name) || 'Legan'
   const view = useStore(s => s.inboxView)
+  const filters = useMemo(() => view.filters ?? [], [view.filters])
   const filterMenu = usePopover()
   const displayMenu = usePopover()
   const moreMenu = usePopover()
   const [ctx, setCtx] = useState(null)
   const snoozeMenu = usePopover()
+  const issueOf = n => issues.find(i => i.id === n.issue)
 
-  const visible = useMemo(() => {
+  const kept = useMemo(() => inbox.filter(n => !n.archived), [inbox])
+  const groups = useMemo(() => {
+    const issueFor = n => issues.find(i => i.id === n.issue)
     // The open notification stays in the list after opening marks it read, like Linear.
-    let list = inbox.filter(n => !n.archived && (view.filter === 'snoozed' ? n.snoozed : (!n.snoozed || view.showSnoozed)) && (matches(n, view.filter) || (view.filter === 'unread' && n.id === params.id)))
-    if (!view.showRead) list = list.filter(n => !n.read || n.id === params.id)
-    return view.order === 'old' ? [...list].reverse() : list
-  }, [inbox, view, params.id])
+    let list = kept.filter(n => (!n.snoozed || view.showSnoozed) && (!view.unreadOnly || !n.read || n.id === params.id))
+    list = list.filter(n => { const issue = issueFor(n); return passes(n, issue, projects.find(p => p.id === issue?.project), filters) })
+    if (view.order === 'old') list = [...list].reverse()
+    if (view.order === 'priority') list = [...list].sort((a, b) => (RANK[issueFor(a)?.priority] ?? 4) - (RANK[issueFor(b)?.priority] ?? 4))
+    if (view.unreadFirst) list = [...list].sort((a, b) => Number(a.read) - Number(b.read))
+    if (view.priorityInbox) {
+      return [
+        { id: 'priority', label: t('Priority'), items: list.filter(n => important(n, issueFor(n))) },
+        { id: 'other', label: t('Other'), items: list.filter(n => !important(n, issueFor(n))) },
+      ].filter(g => g.items.length)
+    }
+    if (view.grouping === 'type') {
+      return [
+        ...KINDS.map(k => ({ id: k.id, label: t(k.label), items: list.filter(n => !n.read && n.kind === k.id) })),
+        { id: 'read', label: t('Read'), items: list.filter(n => n.read) },
+      ].filter(g => g.items.length)
+    }
+    return list.length ? [{ id: 'all', label: null, items: list }] : []
+  }, [kept, issues, projects, view, filters, params.id, t])
+  const visible = useMemo(() => groups.flatMap(g => g.items), [groups])
 
   // Like Linear, nothing is selected until you pick a notification
   const selected = visible.find(n => n.id === params.id) || null
   const index = selected ? visible.indexOf(selected) : -1
-  const issue = selected && issues.find(i => i.id === selected.issue)
+  const issue = selected && issueOf(selected)
 
   useEffect(() => {
     if (!selected) return
@@ -69,11 +97,12 @@ export function Inbox({ params }) {
     if (!n) return
     const next = n === selected ? after() : selected
     updateInbox(l => l.map(x => x.id === n.id ? { ...x, snoozed: label } : x))
-    if (n === selected && view.filter !== 'snoozed' && !view.showSnoozed) go(next)
+    if (n === selected && !view.showSnoozed) go(next)
     toast('Snoozed until ' + label.toLowerCase(), { action: 'Undo', onAction: () => updateInbox(l => l.map(x => x.id === n.id ? { ...x, snoozed: null } : x)) })
   }
   const toggleRead = (n = selected) => { if (n) updateInbox(l => l.map(x => x.id === n.id ? { ...x, read: !x.read } : x)) }
-  const setView = changes => update(s => ({ inboxView: { ...s.inboxView, ...changes } }))
+  const setView = changes => update(s => ({ inboxView: { ...s.inboxView, ...(typeof changes === 'function' ? changes(s.inboxView) : changes) } }))
+  const setFilters = fn => setView(v => ({ filters: fn(v.filters ?? []) }))
 
   useHotkey('arrowdown|j', () => move(1))
   useHotkey('arrowup|k', () => move(-1))
@@ -81,13 +110,11 @@ export function Inbox({ params }) {
   useHotkey('h', () => selected && snoozeMenu.show())
   useHotkey('u', () => toggleRead())
   useHotkey('f', () => filterMenu.show())
+  useHotkey('b', () => actions.newIssue?.({ mode: 'chat' }))
   useHotkey('escape', () => selected && go(null))
 
   const snoozes = n => SNOOZES.map(label => ({ id: label, label: t(label), icon: 'clock', onSelect: () => snooze(label, n) }))
-  const unSnooze = n => {
-    updateInbox(l => l.map(x => x.id === n.id ? { ...x, snoozed: null } : x))
-    if (selected?.id === n.id && view.filter === 'snoozed') go(after())
-  }
+  const unSnooze = n => updateInbox(l => l.map(x => x.id === n.id ? { ...x, snoozed: null } : x))
   const rowMenu = n => [
     { id: 'read', label: t(n.read ? 'Mark as unread' : 'Mark as read'), icon: 'check', shortcut: 'U', onSelect: () => toggleRead(n) },
     { id: 'archive', label: t('Archive'), icon: 'asArchive', shortcut: 'E', onSelect: () => archive(n) },
@@ -102,52 +129,105 @@ export function Inbox({ params }) {
   const subscribed = issue && isSubscribed(issue)
   const toggleSub = () => { patch('issues', issue.id, { subscribed: !subscribed }); toast(subscribed ? 'Unsubscribed' : 'Subscribed') }
 
+  // The filter builder offers only values that occur in the inbox, so one choice never empties the list by itself.
+  const inboxIssues = kept.map(issueOf).filter(Boolean)
+  const used = (ids, list) => list.filter(x => ids.includes(x.id))
+  const projectIds = inboxIssues.map(i => i.project)
+  const on = (key, val) => filters.some(f => f.key === key && f.val === val)
+  const definitions = [
+    { id: 'kind', label: t('Notification type'), icon: 'bell', options: used(kept.map(n => n.kind), KINDS).map(k => ({ value: k.id, label: t(k.label) })) },
+    { id: 'from', label: t('From'), icon: 'person', options: [...new Set(kept.map(n => n.who))].map(id => ({ value: id, label: id === 'legan' ? agentName : people.find(p => p.id === id)?.name || id, iconNode: <Avatar id={id} size={16} /> })) },
+    { id: 'team', label: t('Team'), icon: 'teams', options: used(inboxIssues.map(i => i.team), teams).map(x => ({ value: x.id, label: x.name })) },
+    { id: 'project', label: t('Project'), icon: 'project', options: used(projectIds, projects).map(x => ({ value: x.id, label: x.name, icon: 'project' })) },
+    { id: 'initiative', label: t('Initiative'), icon: 'initiatives', options: used(projects.filter(p => projectIds.includes(p.id)).map(p => p.initiative), initiatives).map(x => ({ value: x.id, label: x.name, icon: 'initiatives' })) },
+    { id: 'priority', label: t('Issue priority'), icon: 'priorityHigh', options: PRIORITIES.filter(p => inboxIssues.some(i => (i.priority || 'none') === p.id)).map(p => ({ value: p.id, label: p.label, iconNode: <PriorityIcon priority={p.id} /> })) },
+    { id: 'status', label: t('Issue status type'), icon: 'statusTodo', options: STATUSES.filter(s => inboxIssues.some(i => i.status === s.id)).map(s => ({ value: s.id, label: s.label, iconNode: <StatusIcon status={s.id} /> })) },
+  ].map(d => ({ ...d, options: d.options.map(o => ({ ...o, checked: on(d.id, o.value) })) }))
+  const addFilter = (filter, def, option) => setFilters(list => list.some(f => f.key === def.id && f.val === option.value)
+    ? list.filter(f => !(f.key === def.id && f.val === option.value))
+    : [...list, { id: def.id + ':' + option.value, key: def.id, val: option.value, field: def.label, fieldIcon: def.icon, operator: 'is', value: option.label }])
+  const shown = filters.map(f => ({ ...f, valueNode: definitions.find(d => d.id === f.key)?.options.find(o => o.value === f.val)?.iconNode }))
+
+  const emptyList = !kept.length ? t('No notifications')
+    : filters.length ? t('No matching notifications')
+    : view.unreadOnly ? t('No unread notifications')
+    : t('No notifications')
+
   return (
     <>
-      <Sidebar id="inbox" label={t('Inbox')} className="in-side" initial={340} min={260} max={520}>
+      <Sidebar id="inbox" label={t('Inbox')} className={'in-side' + (selected ? ' in-picked' : '')} initial={244} min={220} max={420}>
         <div className="side-head">
           <span className="side-title" style={{ flex: 'none', marginRight: 4 }}>{t('Inbox')}</span>
           <IconButton ref={moreMenu.ref} icon="more" label={t('Inbox options')} pressed={moreMenu.open} onClick={moreMenu.toggle} />
           <span className="spacer" />
-          <IconButton icon="checkCircle" label={t('Mark all as read')} onClick={markAllRead} />
-          <IconButton ref={filterMenu.ref} icon="filter" label={t('Filter')} keys="F" pressed={filterMenu.open || view.filter !== 'all'} onClick={filterMenu.toggle} />
-          <IconButton ref={displayMenu.ref} icon="display" label={t('Display')} pressed={displayMenu.open} onClick={displayMenu.toggle} />
-          <IconButton icon="compose" label={t('New issue')} keys="C" kind="tinted" onClick={() => actions.newIssue?.()} />
+          <IconButton className="in-unread" icon="asUnreadOnly" label={t('Show unreads only')} pressed={!!view.unreadOnly} onClick={() => setView({ unreadOnly: !view.unreadOnly })} />
+          <IconButton ref={filterMenu.ref} icon="filter" label={t('Filter')} keys="F" pressed={filterMenu.open || filters.length > 0} onClick={filterMenu.toggle} />
+          <IconButton ref={displayMenu.ref} icon="display" label={t('Display options')} pressed={displayMenu.open} onClick={displayMenu.toggle} />
+          <IconButton icon="compose" label={t('Create new…')} kind="tinted" onClick={() => actions.newIssue?.()}
+            tooltip={<span className="in-create-tip"><span><Kbd>C</Kbd>{t('to create an issue')}</span><span><Kbd>B</Kbd>{t('to start an agent chat')}</span></span>} />
         </div>
         {moreMenu.open && (
           <Menu anchor={moreMenu.anchor} onClose={moreMenu.close} width={200}
             items={[
               { id: 'all', label: t('Mark all as read'), icon: 'checkCircle', onSelect: markAllRead },
               { id: 'archive', label: t('Archive read'), icon: 'asArchive', onSelect: archiveRead },
+              { separator: true },
+              { id: 'settings', label: t('Go to settings'), icon: 'railSettings', onSelect: () => navigate('/settings/notifications') },
             ]} />
         )}
         {filterMenu.open && (
-          <Menu anchor={filterMenu.anchor} onClose={filterMenu.close} align="end" width={200}
-            items={FILTERS.map(f => ({ id: f.id, label: t(f.label), checked: view.filter === f.id, onSelect: () => setView({ filter: f.id }) }))} />
+          <FilterMenu anchor={filterMenu.anchor} onClose={filterMenu.close} align="start" width={262}
+            placeholder={t('Add Filter…')} searchShortcut="F" availableFilters={definitions} onAdd={addFilter} />
         )}
         {displayMenu.open && (
-          <Menu anchor={displayMenu.anchor} onClose={displayMenu.close} align="end" width={216}
-            items={[
-              { header: t('Order') },
-              { id: 'new', label: t('Newest first'), checked: view.order === 'new', onSelect: () => setView({ order: 'new' }) },
-              { id: 'old', label: t('Oldest first'), checked: view.order === 'old', onSelect: () => setView({ order: 'old' }) },
-              { separator: true },
-              { header: t('Show') },
-              { id: 'read', label: t('Read notifications'), checked: view.showRead, keepOpen: true, onSelect: () => setView({ showRead: !view.showRead }) },
-              { id: 'snoozed', label: t('Snoozed with the rest'), checked: !!view.showSnoozed, keepOpen: true, onSelect: () => setView({ showSnoozed: !view.showSnoozed }) },
-            ]} />
+          <Popover anchor={displayMenu.anchor} onClose={displayMenu.close} align="start" width={302} className="in-display" label={t('Display options')}>
+            <div className="dpop">
+              <div className="dpop-section">
+                <ToggleRow label={t('Enable priority inbox')} checked={!!view.priorityInbox} onChange={v => setView({ priorityInbox: v })} />
+              </div>
+              <div className="dpop-section">
+                <div className="dpop-row">
+                  <span className="dpop-row-label">{t('Group unreads by')}</span>
+                  <Select size="sm" value={view.priorityInbox ? 'priority' : view.grouping ?? 'none'} disabled={!!view.priorityInbox} ariaLabel={t('Group unreads by')}
+                    options={view.priorityInbox ? [{ value: 'priority', label: t('Priority inbox') }] : [{ value: 'none', label: t('No grouping') }, { value: 'type', label: t('Notification type') }]}
+                    onChange={v => setView({ grouping: v })} />
+                </div>
+                <div className="dpop-row">
+                  <span className="dpop-row-label">{t('Ordering')}</span>
+                  <Select size="sm" value={view.order ?? 'new'} ariaLabel={t('Ordering')}
+                    options={[{ value: 'new', label: t('Newest') }, { value: 'old', label: t('Oldest') }, { value: 'priority', label: t('Priority') }]}
+                    onChange={v => setView({ order: v })} />
+                </div>
+              </div>
+              <div className="dpop-section">
+                <ToggleRow label={t('Show snoozed')} checked={!!view.showSnoozed} onChange={v => setView({ showSnoozed: v })} />
+                <ToggleRow label={t('Show unread first')} checked={!!view.unreadFirst} onChange={v => setView({ unreadFirst: v })} />
+              </div>
+            </div>
+          </Popover>
         )}
-        <div className="as-list" role="listbox" aria-label={t('Notifications')}>
-          {visible.map((n, i) => <Row tabbable={selected ? n === selected : !i} key={n.id} n={n} issue={issues.find(i => i.id === n.issue)} selected={n === selected} onClick={() => go(n)}
-            onContext={e => {
-              e.preventDefault()
-              const anchor = e.type === 'keydown' ? e.currentTarget : { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }
-              setCtx({ n, anchor })
-            }} />)}
-          {!visible.length && inbox.some(n => !n.archived) && (
-            <div className="as-list-empty" role="status">
-              <span>{t('No notifications match')}</span>
-              {view.filter !== 'all' && <Button kind="ghost" size="sm" onClick={() => setView({ filter: 'all' })}>{t('Show all notifications')}</Button>}
+        {filters.length > 0 && (
+          <FilterBar className="in-filters" filters={shown} availableFilters={definitions} onAdd={addFilter}
+            onRemove={id => setFilters(list => list.filter(f => f.id !== id))}
+            onToggleOperator={(id, operator) => setFilters(list => list.map(f => f.id === id ? { ...f, operator } : f))}
+            onClear={() => setFilters(() => [])} />
+        )}
+        <div className={'as-list' + (visible.length ? '' : ' empty')} role="listbox" aria-label={t('Notifications')}>
+          {groups.map(g => (
+            <div key={g.id} className="in-group" role={g.label ? 'group' : 'presentation'} aria-label={g.label || undefined}>
+              {g.label && <div className="in-group-head" aria-hidden="true">{g.label}<span className="count">{g.items.length}</span></div>}
+              {g.items.map(n => <Row tabbable={selected ? n === selected : n === visible[0]} key={n.id} n={n} issue={issueOf(n)} selected={n === selected} onClick={() => go(n)}
+                onContext={e => {
+                  e.preventDefault()
+                  const anchor = e.type === 'keydown' ? e.currentTarget : { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }
+                  setCtx({ n, anchor })
+                }} />)}
+            </div>
+          ))}
+          {!visible.length && (
+            <div className="in-list-empty" role="status">
+              <span>{emptyList}</span>
+              {kept.length > 0 && filters.length > 0 && <Button kind="ghost" size="sm" onClick={() => setFilters(() => [])}>{t('Clear filters')}</Button>}
             </div>
           )}
         </div>
@@ -157,6 +237,7 @@ export function Inbox({ params }) {
       {selected ? (
         <div className="in-issue">
           <IssuePage params={{ id: selected.issue }} actions={<div className="in-tools">
+            <IconButton className="in-back" icon="arrowLeft" label={t('Back to inbox')} onClick={() => go(null)} />
             <IconButton icon="bell" label={t(subscribed ? 'Unsubscribe' : 'Subscribe')} pressed={subscribed} onClick={toggleSub} />
             <IconButton ref={snoozeMenu.ref} icon="clock" label={t('Snooze')} keys="H" pressed={snoozeMenu.open} onClick={snoozeMenu.toggle} />
             <IconButton icon={selected.read ? 'asArchive' : 'check'} label={t(selected.read ? 'Mark as done' : 'Mark as read')} keys={selected.read ? 'E' : 'U'} onClick={() => (selected.read ? archive() : toggleRead())} />
@@ -167,13 +248,20 @@ export function Inbox({ params }) {
           )}
         </div>
       ) : (
-        <Panel>
-          <EmptyState illustration="inbox" variant="compact"
-            title={inbox.some(n => !n.archived) ? t('No notification selected') : t('All caught up')}
-            text={inbox.some(n => !n.archived) ? undefined : t('New notifications show up here')} />
+        <Panel className="in-detail-empty">
+          <EmptyState illustration="inbox" variant="compact" title={t('No notification selected')} />
         </Panel>
       )}
     </>
+  )
+}
+
+function ToggleRow({ label, checked, onChange }) {
+  return (
+    <div className="dpop-row">
+      <span className="dpop-row-label" aria-hidden="true">{label}</span>
+      <Toggle label={label} checked={checked} onChange={onChange} />
+    </div>
   )
 }
 

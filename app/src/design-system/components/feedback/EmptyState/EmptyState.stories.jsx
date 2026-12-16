@@ -138,8 +138,11 @@ export const Views = {
 }
 
 export const ReviewsCompact = { args: { illustration: 'reviews', variant: 'compact', title: 'Nothing to review', text: undefined } }
+export const ReviewsCount = { args: { illustration: 'reviewStack', variant: 'compact', title: '3 reviews', text: undefined } }
 
-export const InboxCompact = { args: { illustration: 'inbox', variant: 'compact', title: 'All caught up', text: 'New notifications show up here' } }
+export const InboxCompact = { args: { illustration: 'inbox', variant: 'compact', title: 'No notification selected', text: undefined } }
+
+export const SearchCompact = { args: { illustration: 'search', variant: 'compact', title: 'Search', text: 'Find issues, projects, initiatives, documents, and reviews' } }
 
 // Compact without a drawing: a split pane, side panel or popover body with nothing selected
 export const CompactTextOnly = {
@@ -270,9 +273,9 @@ export const CompactNarrow = {
 export const AllIllustrations = {
   parameters: { layout: 'padded' },
   render: () => (
-    <ul aria-label="Empty state drawings" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))', gap: 'var(--space-3)', maxWidth: 744, margin: 0, padding: 0, listStyle: 'none' }}>
+    <ul aria-label="Empty state drawings" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(204px, 1fr))', gap: 'var(--space-3)', maxWidth: 744, margin: 0, padding: 0, listStyle: 'none' }}>
       {Object.entries(EMPTY_ILLUSTRATIONS).map(([name, art]) => (
-        <li key={name} style={{ display: 'grid', gridTemplateRows: '160px auto', borderRadius: 'var(--r-card)', background: 'var(--panel)', boxShadow: 'inset 0 0 0 .7px var(--rule)' }}>
+        <li key={name} style={{ display: 'grid', gridTemplateRows: '176px auto', borderRadius: 'var(--r-card)', background: 'var(--panel)', boxShadow: 'inset 0 0 0 .7px var(--rule)' }}>
           <div style={{ display: 'grid', placeItems: 'center' }}><EmptyIllustration name={name} /></div>
           <div style={{ display: 'flex', justifyContent: 'space-between', padding: 'var(--space-2) var(--space-3) var(--space-3)', fontSize: 'var(--text-xs)', lineHeight: '16px' }}>
             <span style={{ color: 'var(--body)' }}>{name}</span>
