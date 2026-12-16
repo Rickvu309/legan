@@ -22,7 +22,7 @@ export default {
   id: 'layout-settingslist',
   component: SettingsRow,
   subcomponents: { SettingsPage, SettingsSection, SettingsCard },
-  parameters: { docs: { description: { component: 'Linear\'s settings pages. SettingsPage is the 640px column with a 24px title; a description draws a rule under the header, and icon turns it into an integration or device header. Each titled SettingsSection holds bordered SettingsCards of 60px SettingsRows: label and description on the left, the control on the right. Switches in a row take the large size. Use a flush card when a whole row opens something.' } } },
+  parameters: { docs: { description: { component: 'Linear\'s settings pages, measured from live linear.app. SettingsPage is the 640px column with a 24px title, its text 16px in from the card edge; icon turns the header into an integration or device header. Each SettingsSection holds SettingsCards (radius 10, a 1px ring and a soft lift) of 64 to 66px SettingsRows: label and description on the left, the control on the right. A row can lead with a 32px icon tile, and a section heading can carry actions on its right. Use size sm for the 13px headings of Workspace General. Switches in a row take the large size; selects use the field variant aligned to the end. Use a flush card when a whole row opens something.' } } },
   args: { label: 'Name', description: '', locked: false, disabled: false, danger: false },
   argTypes: {
     label: { control: 'text', description: 'Row title' },
@@ -189,7 +189,7 @@ export const DangerZone = {
 
 const opts = list => list.map(v => ({ value: v, label: v }))
 
-// A personal page like Preferences: a description draws the rule, then sections of selects, switches and a button.
+// A personal page like Preferences: sections of selects, switches and a button, with no rule under the header.
 export const PageWithDescription = {
   render: function Preferences() {
     const [home, setHome] = useState('My issues')
@@ -254,5 +254,40 @@ export const PageWithIcon = {
     await expect(args.onOpen).toHaveBeenCalledTimes(1)
     await userEvent.click(c.getByRole('button', { name: 'Disconnect' }))
     await expect(args.onDisconnect).toHaveBeenCalledTimes(1)
+  },
+}
+
+// Linear's drill-in lists (Notifications, AI & agents, team settings): a 32px icon tile leads each row, and a
+// section heading carries an action on its right. Rows never fill on hover.
+export const IconRowsAndActions = {
+  args: { onOpen: fn(), onViewAll: fn() },
+  argTypes: { onOpen: { table: { disable: true } }, onViewAll: { table: { disable: true } } },
+  render: ({ onOpen, onViewAll }) => (
+    <Page>
+      <SettingsSection title="Agents and connections" actions={<Button size="sm" kind="ghost" onClick={onViewAll}>View all</Button>}>
+        <SettingsCard flush>
+          <SettingsRow icon="bot" label="Legan" description="Reads linked items. Prepares private drafts." onClick={onOpen}>
+            <span className="setlist-value">Enabled</span><Icon name="chevronRight" />
+          </SettingsRow>
+          <SettingsRow icon="mail" label="Email" description="Requests from approved senders become issues." onClick={onOpen}>
+            <span className="setlist-value">2 senders</span><Icon name="chevronRight" />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection size="sm" title="Danger zone">
+        <SettingsCard>
+          <SettingsRow label="Delete workspace" description="Permanently removes issues and documents." control={<Button kind="danger">Delete workspace</Button>} />
+        </SettingsCard>
+      </SettingsSection>
+    </Page>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const row = c.getByRole('button', { name: /^Legan/ })
+    await expect(row.querySelector('.setlist-icon').getBoundingClientRect().width).toBe(32)
+    await userEvent.click(row)
+    await expect(args.onOpen).toHaveBeenCalledTimes(1)
+    await userEvent.click(c.getByRole('button', { name: 'View all' }))
+    await expect(args.onViewAll).toHaveBeenCalledTimes(1)
   },
 }
