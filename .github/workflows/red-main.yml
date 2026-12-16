@@ -29,7 +29,8 @@ jobs:
       group: red-main-${{ inputs.branch || 'main' }}
       cancel-in-progress: false
     steps:
-      - env:
+      - shell: bash # adds pipefail, so a failed API call fails the step instead of looking like "no issue"
+        env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ inputs.branch || 'main' }}
@@ -49,7 +50,7 @@ jobs:
 
           title="$BRANCH is red"
           open=$(gh api "repos/$GH_REPO/issues?state=open&per_page=100" --paginate \
-            | jq -r --arg title "$title" '.[] | select(.pull_request == null and .title == $title) | .number' | head -1)
+            | jq -rs --arg title "$title" 'add | map(select(.pull_request == null and .title == $title)) | first | .number // empty')
 
           if [ "$conclusion" = success ]; then
             if [ -n "$open" ]; then gh issue close "$open" --comment "Green again at $sha: $url"; fi
