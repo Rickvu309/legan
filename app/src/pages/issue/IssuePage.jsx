@@ -377,7 +377,7 @@ function IssueView({ issue, headerActions }) {
       {menu?.kind === 'status' && <StatusMenu anchor={menu.el} onClose={shut} ids={[id]} />}
       {menu?.kind === 'priority' && <PriorityMenu anchor={menu.el} onClose={shut} ids={[id]} />}
       {menu?.kind === 'assignee' && <AssigneeMenu anchor={menu.el} onClose={shut} ids={[id]} />}
-      {menu?.kind === 'labels' && <LabelsMenu anchor={menu.el} onClose={shut} ids={[id]} />}
+      {menu?.kind === 'labels' && <LabelsMenu anchor={menu.el} onClose={shut} ids={[id]} side={inline ? undefined : 'left'} />}
       {menu?.kind === 'project' && <ProjectMenu anchor={menu.el} onClose={shut} ids={[id]} />}
       {menu?.kind === 'due' && <DueDateMenu anchor={menu.el} onClose={shut} ids={[id]} />}
       {menu?.kind === 'issue' && (
