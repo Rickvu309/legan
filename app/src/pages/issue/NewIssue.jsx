@@ -56,14 +56,14 @@ function NewIssue({ opts, close }) {
   const [connection, setConnection] = useState(null)
   const [error, setError] = useState(false)
   const [project, setProject] = useState(() => canAssign(state, opts.team) ? opts.project ?? null : null)
-  const title = useRef(null), desc = useRef(null), prompt = useRef(null), file = useRef(null), moreChip = useRef(null), subRefs = useRef([])
+  const title = useRef(null), desc = useRef(null), prompt = useRef(null), file = useRef(null), moreChip = useRef(null), tplButton = useRef(null), subRefs = useRef([])
   const set = (k, v) => setD(o => ({ ...o, [k]: v }))
   const team = teams.find(t => t.id === d.team)
   const canDraft = canAssign(state, d.team)
   const open = (kind, e) => { const el = e.currentTarget; setPop(p => p?.kind === kind ? null : { kind, el }) }
   const shut = () => setPop(null)
   // A shortcut, or a row in the "…" menu, opens its popover at the "…" chip. From the menu, it opens once the menu has closed.
-  const openAt = kind => setPop({ kind, el: moreChip.current })
+  const openAt = (kind, el = moreChip.current) => setPop({ kind, el })
   const later = kind => () => setTimeout(() => openAt(kind), 0)
 
   // Sub-issues are typed in rows under the description and created with the issue.
@@ -139,6 +139,7 @@ function NewIssue({ opts, close }) {
     const run = canDraft && chord(e, 'ctrl shift', 'KeyB') ? () => create(true)
       : chord(e, 'ctrl shift', 'KeyO') ? () => addSub()
       : chord(e, 'ctrl alt', 'KeyL') ? () => openAt('link')
+      : chord(e, 'ctrl alt', 'KeyT') ? () => openAt('tpl', tplButton.current)
       : chord(e, 'shift', 'KeyD') && !e.target.closest('input, textarea') ? () => openAt('due')
       : null
     if (run) { e.preventDefault(); run() }
@@ -170,7 +171,17 @@ function NewIssue({ opts, close }) {
   const delegated = d.delegate && canDraft
   const parent = issues.find(i => i.id === d.parent)
   const dueLabel = d.due ? dueFields(d.due).due : null
-  const issueTemplates = (templates || []).filter(t => t.type === 'issue')
+  // Templates grouped by team, this team's first, as in Linear. Applying one from another team moves the issue there.
+  const teamList = teams.filter(availableTeam)
+  const issueTemplates = (templates || []).filter(t => t.type === 'issue' && (!t.team || teamList.some(x => x.id === t.team)))
+  const applyTemplate = t => setD(o => ({
+    ...o, ...(t.team && t.team !== o.team && { team: t.team, project: null }),
+    title: t.subject.replace(/\{\{[^}]*\}\}/g, '').replace(/:\s*$/, '').trim(), description: t.body || '',
+  }))
+  const templateGroups = [...teamList.filter(t => t === team), ...teamList.filter(t => t !== team), null].flatMap(g => {
+    const list = issueTemplates.filter(t => g ? t.team === g.id : !t.team)
+    return list.length ? [{ header: g ? g.name : 'Workspace' }, ...list.map(t => ({ id: t.id, label: t.name, icon: 'isNwTemplate', onSelect: () => applyTemplate(t) }))] : []
+  })
 
   const chat = mode !== 'issue'
   return (
@@ -188,7 +199,7 @@ function NewIssue({ opts, close }) {
           )}
           <button className="ni-ico" aria-label="More options" onClick={e => open('head', e)}><Icon name="isNwMore" /></button>
           <span className="spacer" />
-          {!chat && <IconButton size="sm" icon="isNwTemplate" label="Templates" onClick={e => open('tpl', e)} />}
+          {!chat && <IconButton ref={tplButton} size="sm" icon="isNwTemplate" label="Templates" keys="⌃ ⌥ T" aria-expanded={pop?.kind === 'tpl'} onClick={e => open('tpl', e)} />}
           <IconButton size="sm" icon={wide ? 'isNwCollapse' : 'isNwExpand'} label={wide ? 'Collapse' : 'Expand'} onClick={() => setWide(v => !v)} />
           <IconButton size="sm" icon="isNwClose" label="Close" keys="Esc" onClick={close} />
         </div>
@@ -222,7 +233,7 @@ function NewIssue({ opts, close }) {
               </div>
               {issueChips.length > 0 && <div className="ni-files">{issueChips.map(c => <FileChip key={c.key} c={c} />)}</div>}
               <div className="ni-foot">
-                <button className="ni-chip on" onClick={e => open('team', e)}><Icon name="isCTeam" />{team?.key}</button>
+                <button className="ni-chip on" aria-expanded={pop?.kind === 'team'} onClick={e => open('team', e)}><Icon name={team?.icon || 'isCTeam'} />{team?.key}</button>
                 <button className="ni-chip on" onClick={e => open('status', e)}><StatusIcon status={d.status} />{statusName(d.status)}</button>
                 <button className={'ni-chip' + (d.priority !== 'none' ? ' on' : '')} onClick={e => open('priority', e)}>
                   {d.priority === 'none' ? <Icon name="isCPriority" /> : <PriorityIcon priority={d.priority} />}{d.priority === 'none' ? 'Priority' : priorityName(d.priority)}
@@ -278,8 +289,8 @@ function NewIssue({ opts, close }) {
       </div>
 
       {pop?.kind === 'team' && (
-        <Menu anchor={pop.el} onClose={shut} search width={272} placeholder="Select team"
-          items={teams.filter(availableTeam).map(t => ({ id: t.id, label: t.name, icon: 'isCTeam', radio: true, checked: t.id === d.team,
+        <Menu anchor={pop.el} onClose={shut} width="fit-content" className="ni-team-menu"
+          items={teamList.map(t => ({ id: t.id, label: <>{t.name} <span className="ni-team-key">{t.key}</span></>, searchText: t.name, icon: t.icon || 'isCTeam', radio: true, checked: t.id === d.team,
             onSelect: () => setD(o => ({ ...o, team: t.id, project: projects.find(p => p.id === o.project)?.team === t.id ? o.project : null })) }))} />
       )}
       {pop?.kind === 'status' && <StatusMenu anchor={pop.el} onClose={shut} value={d.status} onPick={v => set('status', v)} />}
@@ -309,9 +320,8 @@ function NewIssue({ opts, close }) {
         ]} />
       )}
       {pop?.kind === 'tpl' && (
-        <Menu anchor={pop.el} onClose={shut} align="end" width={220} items={issueTemplates.length
-          ? issueTemplates.map(t => ({ id: t.id, label: t.name, icon: 'draftDoc', onSelect: () => setD(o => ({ ...o, title: t.subject.replace(/\{\{[^}]*\}\}/g, '').replace(/:\s*$/, '').trim(), description: t.body || '' })) }))
-          : [{ id: 'none', label: 'No templates yet', disabled: true }]} />
+        <Menu anchor={pop.el} onClose={shut} search width={314} label="Templates" placeholder="Apply template…" searchShortcut="⌃ ⌥ T"
+          items={templateGroups.length ? templateGroups : [{ id: 'none', label: 'No templates yet', disabled: true }]} />
       )}
       {pop?.kind === 'add' && (
         <Menu anchor={pop.el} onClose={shut} align="end" side="top" width={184} className="add-menu" items={[

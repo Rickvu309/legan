@@ -80,3 +80,33 @@ export const NewIssueMoreActions = {
     await expect(issues.filter(i => i.parent === id).map(i => i.title)).toEqual(['Book speakers'])
   },
 }
+
+// ⌃ ⌥ T opens Templates with a search, grouped by team with this team first. A template from another team moves the issue there.
+export const NewIssueTemplates = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, templates',
+  play: async ({ canvasElement }) => {
+    const dialog = await compose(canvasElement)
+    await userEvent.keyboard('{Control>}{Alt>}t{/Alt}{/Control}')
+    const search = await screen.findByRole('textbox', { name: 'Apply template…' })
+    await waitFor(() => expect(search).toHaveFocus())
+    await expect(screen.getByText('Marketing', { selector: '.menu-label' })).toBeVisible()
+    await userEvent.keyboard('client{Enter}')
+    await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveValue('Client request')
+    await expect(dialog.getByRole('button', { name: 'CL' })).toBeVisible()
+  },
+}
+
+// The team chip opens a short list of teams with their keys and no search, like Linear's.
+export const NewIssueTeamMenu = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, team menu',
+  play: async ({ canvasElement }) => {
+    const dialog = await compose(canvasElement)
+    await userEvent.click(dialog.getByRole('button', { name: 'MKT' }))
+    await expect(await screen.findByRole('menuitemradio', { name: 'Marketing MKT' })).toHaveAttribute('aria-checked', 'true')
+    await expect(screen.queryByRole('textbox', { name: /team/i })).toBeNull()
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Finance FIN' }))
+    await expect(dialog.getByRole('button', { name: 'FIN' })).toBeVisible()
+  },
+}

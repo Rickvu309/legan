@@ -69,6 +69,8 @@
 .ni-file button { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
 .ni-file button:hover { background: var(--hover-control); }
 .ni-file button .ico { transform: scale(.7); }
+.ni-team-menu { min-width: 175px; }
+.ni-team-key { margin-left: var(--space-1); color: var(--caption); }
 .popover.add-menu { padding: 4px; }
 .add-menu .menu-item { margin: 0; width: 100%; padding: 0 9px; gap: 9px; font-weight: 500; }
 .add-menu .menu-item.active { background: var(--shell); }
