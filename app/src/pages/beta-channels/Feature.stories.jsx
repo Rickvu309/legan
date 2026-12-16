@@ -2,7 +2,7 @@ import { useLayoutEffect } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState } from '../../lib/store.js'
 import { openDialog } from '../../design-system'
-import { attachTo, createTaskFrom, setChannel } from './model.js'
+import { attachTo, connectEmail, createTaskFrom, sendTestMessage, setChannel } from './model.js'
 import { CreateTaskDialog } from './parts.jsx'
 import { AddSenderDialog } from './Setup.jsx'
 import { page } from '../StoryPage.jsx'
@@ -54,7 +54,7 @@ export const Page = {
     const c = await main(canvasElement)
     await c.findByRole('region', { name: 'Needs your confirmation' })
     await expect(c.getByRole('link', { name: /^Email Connected/ })).toBeVisible()
-    await userEvent.click(c.getByRole('tab', { name: 'Telegram' }))
+    await userEvent.click(c.getByRole('tab', { name: /^Telegram/ }))
     const table = within(c.getByRole('table', { name: 'Messages' }))
     await expect(table.getAllByText('Telegram')).toHaveLength(2)
     await userEvent.click(c.getByRole('tab', { name: /^All/ }))
@@ -68,7 +68,81 @@ export const Fresh = {
     const c = await main(canvasElement)
     await c.findByRole('heading', { name: 'No messages yet' })
     await expect(c.getAllByText('Not connected')).toHaveLength(2)
-    await expect(c.getByRole('button', { name: 'Set up email' })).toBeVisible()
+    // The demo says what it fakes, and the empty log offers one next step.
+    await expect(c.getByText(/No real email or Telegram message reaches Legan here/)).toBeVisible()
+    const log = within(c.getByRole('region', { name: 'Messages' }))
+    await expect(log.getAllByRole('button')).toHaveLength(1)
+    await userEvent.click(log.getByRole('button', { name: 'Set up email' }))
+    const e = await main(canvasElement)
+    await expect(await e.findByRole('button', { name: 'Get my address' })).toBeVisible()
+  },
+}
+
+export const FreshConnected = {
+  ...seeded(feature.to, connectEmail, { fresh: true }),
+  name: 'Fresh, email connected, no messages',
+  play: async ({ canvasElement }) => {
+    const c = await main(canvasElement)
+    await expect(await c.findByText('No messages yet', { selector: '.ch-card-foot' })).toBeVisible()
+    await expect(c.queryByText(/last never/)).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Send a test message' }))
+    // The test waits for the person, who turns it into a real task.
+    const held = within(await c.findByRole('region', { name: 'Needs your confirmation' }))
+    await expect(held.getByText('Soạn thư chào mừng khách hàng mới')).toBeVisible()
+    await expect(held.queryByRole('button', { name: 'Add to task' })).toBeNull()
+    await userEvent.click(held.getByRole('button', { name: 'Create task' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Confirm as a new task' }))
+    await expect(d.getByText(/This demo shows the reply on the message instead of sending it/)).toBeInTheDocument()
+    await userEvent.click(d.getByRole('button', { name: 'Create task' }))
+    await waitFor(() => expect(c.queryByRole('region', { name: 'Needs your confirmation' })).toBeNull())
+    const table = within(c.getByRole('table', { name: 'Messages' }))
+    await expect(table.getByRole('link', { name: 'T-1' })).toBeVisible()
+  },
+}
+
+export const FreshTestWaiting = {
+  ...seeded(feature.to, () => { connectEmail(); sendTestMessage('email') }, { fresh: true }),
+  name: 'Fresh, test message waiting',
+}
+
+export const FreshFirstTask = {
+  ...page('/beta/channels/email', { fresh: true }),
+  name: 'Test, first email becomes a task',
+  play: async ({ canvasElement }) => {
+    const c = await main(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Get my address' }))
+    const tryIt = within(await c.findByRole('region', { name: 'Try it' }))
+    await userEvent.click(tryIt.getByRole('button', { name: 'Send test message' }))
+    await userEvent.click(await tryIt.findByRole('button', { name: 'Open message' }))
+    const m = await main(canvasElement)
+    await expect(await m.findByText('Test message, waiting for you', { selector: '.callout-title' })).toBeVisible()
+    // No task exists yet, so there is nothing to add the message to.
+    await expect(m.queryByRole('button', { name: 'Add to task' })).toBeNull()
+    await userEvent.click(m.getByRole('button', { name: 'More actions' }))
+    const menu = within(await screen.findByRole('menu'))
+    await expect(menu.queryByRole('menuitem', { name: 'Add to task' })).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(m.getByRole('button', { name: 'Create task' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Confirm as a new task' }))
+    await userEvent.click(d.getByRole('button', { name: 'Create task' }))
+    await expect(await m.findByText('Confirmed by you. Created T-1.')).toBeVisible()
+    await expect(m.getByText('This demo shows replies here instead of sending them.')).toBeVisible()
+    await userEvent.click(m.getAllByRole('link', { name: /T-1/ })[0])
+    const t = await main(canvasElement)
+    await expect(await t.findByRole('heading', { name: 'Soạn thư chào mừng khách hàng mới' })).toBeVisible()
+    await expect(t.getByText(/Lưu thành thu-chao-mung.md/)).toBeVisible()
+  },
+}
+
+export const FreshFilterEmpty = {
+  ...seeded(feature.to, () => { connectEmail(); sendTestMessage('email') }, { fresh: true }),
+  name: 'Test, empty filter',
+  play: async ({ canvasElement }) => {
+    const c = await main(canvasElement)
+    await userEvent.click(await c.findByRole('tab', { name: /^Telegram/ }))
+    await expect(c.getByText('No Telegram messages yet.')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Show all messages' }))
+    await expect(c.getByRole('tab', { name: /^All/ })).toHaveAttribute('aria-selected', 'true')
   },
 }
 
@@ -204,11 +278,16 @@ export const EmailConnect = {
   name: 'Test, get an email address',
   play: async ({ canvasElement }) => {
     const c = await main(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Get my address' }))
+    await expect(await c.findByText(/the address does not receive real mail/)).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Get my address' }))
     await expect(await c.findByText('linh@in.legan.app')).toBeVisible()
     await expect(c.getByText('Your account email')).toBeVisible()
-    await userEvent.click(c.getByRole('button', { name: 'Send test' }))
-    await waitFor(() => expect(c.getByRole('button', { name: 'Send test' })).toBeEnabled(), { timeout: 3000 })
+    // Without an allowed sender, the row says what happens to mail under the current hold setting.
+    await userEvent.click(c.getByRole('button', { name: 'Actions for linh@tranadvisory.vn' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove sender' }))
+    await expect(await c.findByText('Every email is held until you confirm it, even your own.')).toBeVisible()
+    await userEvent.click(c.getByRole('switch', { name: 'Hold mail from other senders' }))
+    await expect(await c.findByText(/Every email is ignored, even your own/)).toBeVisible()
   },
 }
 
@@ -232,6 +311,7 @@ export const TelegramConnect = {
     const c = await main(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Connect Telegram' }))
     const code = await c.findByRole('textbox', { name: 'Code from the bot' })
+    await expect(code).toHaveAccessibleDescription("In this demo, the bot's code is 482915.")
     await userEvent.type(code, '111111{Enter}')
     await expect(code).toHaveAccessibleDescription('That code does not match. Use the latest code the bot sent.')
     await userEvent.clear(code)
@@ -240,6 +320,13 @@ export const TelegramConnect = {
     const linked = within(await c.findByRole('region', { name: 'Linked account' }))
     await expect(linked.getByText('@linh')).toBeVisible()
     await expect(c.getByRole('region', { name: 'Commands' })).toBeVisible()
+    // The first Telegram message, from the demo, as if sent from the linked account.
+    const tryIt = within(c.getByRole('region', { name: 'Try it' }))
+    await userEvent.click(tryIt.getByRole('button', { name: 'Send test message' }))
+    await userEvent.click(await tryIt.findByRole('button', { name: 'Open message' }))
+    const m = await main(canvasElement)
+    await expect(await m.findByRole('article', { name: 'Telegram message' })).toBeVisible()
+    await expect(m.getByText('Added by this demo as if @linh sent it')).toBeVisible()
   },
 }
 

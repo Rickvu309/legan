@@ -1,18 +1,29 @@
 // Channel rules and changes. Pages read these so the UI explains routing with the same words it applies.
 import { useMemo } from 'react'
 import { getState, update, useStore } from '../../lib/store.js'
+import { useTime } from '../../lib/presentation.js'
 import { actions } from '../../shell/actions.js'
 
-const TIME_ZONE = 'Asia/Ho_Chi_Minh'
-const dateFmt = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, month: 'short', day: 'numeric' })
-const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit' })
-const fullFmt = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+// Times show in the browser's time zone, like tasks do, so a message and the task it started agree.
+// The full date names the zone. Clock times follow the 12 or 24-hour preference through useDates.
+const dateFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+const timeFmt = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+const fullFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 
 export const day = iso => iso ? dateFmt.format(new Date(iso)) : ''
 export const clock = iso => iso ? timeFmt.format(new Date(iso)) : ''
-export const when = iso => iso ? `${day(iso)}, ${clock(iso)}` : 'Never'
 export const fullDate = iso => iso ? fullFmt.format(new Date(iso)) : ''
 const nowIso = () => new Date().toISOString()
+
+export function useDates() {
+  const time = useTime()
+  return useMemo(() => ({
+    day,
+    clock: iso => time(clock(iso)),
+    when: iso => iso ? `${day(iso)}, ${time(clock(iso))}` : '',
+    full: iso => time(fullDate(iso)),
+  }), [time])
+}
 
 export const BOT = 'LeganAppBot'
 export const BOT_LINK = 'https://t.me/' + BOT
@@ -47,7 +58,7 @@ export const MATCH = {
   reply: 'Reply to a Legan message',
   unknown_sender: 'Sender is not allowed',
   auto_reply: 'Automatic reply',
-  test: 'Test message',
+  test: 'Test message, waiting for you',
   confirmed: 'Confirmed by you',
   moved: 'Moved by you',
   created: 'New task by you',
@@ -116,10 +127,10 @@ function addMessage(message) {
 
 export function connectEmail() {
   const me = myself()
-  const local = (me.email || 'you@example.com').split('@')[0].toLowerCase().replace(/[^a-z0-9.]/g, '')
+  const local = (me.email || '').split('@')[0].toLowerCase().replace(/[^a-z0-9.]/g, '').replace(/^\.+|\.+$/g, '') || 'you'
   setChannel('email', {
     status: 'connected', address: local + '@in.legan.app', error: null, connectedAt: nowIso(),
-    allowedSenders: getState().channels.email.allowedSenders.length ? getState().channels.email.allowedSenders : [me.email],
+    allowedSenders: getState().channels.email.allowedSenders.length || !me.email ? getState().channels.email.allowedSenders : [me.email.toLowerCase()],
   })
 }
 
@@ -143,17 +154,35 @@ export function removeSender(address) {
   setChannel('email', { allowedSenders: getState().channels.email.allowedSenders.filter(a => a !== address) })
 }
 
-// Legan mails a test to the first allowed sender and logs the reply when it comes back.
-export function receiveTestReply() {
+// This demo has no mail server and no Telegram bot, so a test adds a sample request as if the person had sent it.
+// It waits in the log (routing 'held', match 'test') until the person turns it into a task, which runs for real.
+const TEST_REQUEST = {
+  email: {
+    subject: 'Soạn thư chào mừng khách hàng mới',
+    text: name => `Legan ơi,\n\nSoạn giúp mình một thư ngắn chào mừng khách hàng mới của công ty, khoảng 5 câu, giọng trang trọng. Lưu thành thu-chao-mung.md.\n\nCảm ơn,\n${name}`,
+  },
+  telegram: {
+    text: () => '/new Viết 3 gạch đầu dòng về lợi ích của việc giao việc cho Legan, lưu thành loi-ich.md',
+  },
+}
+
+export function sendTestMessage(kind) {
   const s = getState()
   const me = myself(s)
-  const from = s.channels.email.allowedSenders[0] || me.email
+  const signature = me.first || me.name || ''
+  const id = 'msg-' + Date.now().toString(36)
+  const from = kind === 'email' ? (s.channels.email.allowedSenders[0] || me.email || 'you@example.com') : '@' + (s.channels.telegram.username || 'you')
   addMessage({
-    id: 'msg-' + Date.now().toString(36), channel: 'email', from, fromName: me.name,
-    subject: 'Re: Legan test message', text: 'Test reply.', attachments: [],
-    receivedAt: nowIso(), routing: 'ignored', match: 'test', task: null, replies: [],
+    id, channel: kind, from, fromName: kind === 'email' ? me.name : (s.channels.telegram.displayName || me.name),
+    ...(kind === 'email' && { subject: TEST_REQUEST.email.subject }),
+    text: TEST_REQUEST[kind].text(signature), attachments: [],
+    receivedAt: nowIso(), routing: 'held', match: 'test', demo: true, task: null, replies: [],
   })
+  return id
 }
+
+// The test message still waiting for the person, newest first, if there is one.
+export const pendingTest = (messages, kind) => messages.find(m => m.demo && m.routing === 'held' && (!kind || m.channel === kind))
 
 export function startTelegramLink() {
   setChannel('telegram', { status: 'connecting', code: DEMO_CODE, error: null })
@@ -215,8 +244,9 @@ export function ignoreMessage(id) {
 // The routing story of one message, step by step, for the message page.
 export function routeSteps(m, s) {
   const allowed = m.channel === 'email' ? s.channels.email.allowedSenders.includes(m.from) : true
-  const steps = [{ icon: CHANNELS[m.channel].icon, text: m.channel === 'email' ? `Received at ${legan(s)}` : `Received from ${m.from} in Telegram` }]
-  if (m.match === 'test') return [...steps, { icon: 'checkCircle', text: 'Test message. No task created and no reply sent.' }]
+  const received = m.channel === 'email' ? `Received at ${legan(s)}` : `Received from ${m.from} in Telegram`
+  const steps = [{ icon: CHANNELS[m.channel].icon, text: m.demo ? `Added by this demo as if ${m.from} sent it` : received }]
+  if (m.match === 'test') return [...steps, { icon: 'clock', text: 'Waiting for you. Create a task from it to hand it to Legan.' }]
   if (m.match === 'auto_reply') return [...steps, { icon: 'close', text: 'Automatic reply detected. Ignored without a reply.' }]
   steps.push(m.channel === 'email'
     ? (m.match === 'unknown_sender' || !allowed ? { icon: 'alertCircle', text: `${m.from} is not an allowed sender` } : { icon: 'shield', text: `${m.from} is an allowed sender` })
