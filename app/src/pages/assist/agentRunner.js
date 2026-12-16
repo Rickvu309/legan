@@ -12,12 +12,13 @@ export function createRunner({ transport, read, write, request = () => '', model
   const now = () => new Date().toISOString()
 
   // ask: the person's follow-up message. Without it, the run repeats the latest message or the request.
-  // agent: run with this agent instead of the session's.
-  async function start(sessionId, { ask, agent } = {}) {
+  // agent: run with this agent instead of the session's. options.model, when given, replaces model(agent); undefined runs the default.
+  async function start(sessionId, options = {}) {
+    const { ask, agent } = options
     const session = read().find(s => s.id === sessionId)
     if (!session || starting.has(sessionId) || isLive(latestRun(session))) return null
     const using = agent ?? session.agent
-    const chosen = model(using)
+    const chosen = 'model' in options ? options.model : model(using)
     starting.add(sessionId)
     let runId, error
     try {

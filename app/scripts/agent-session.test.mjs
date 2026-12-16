@@ -171,7 +171,13 @@ test('the runner sends the model chosen for the run\'s agent, and none without a
   assert.equal(box.sessions[0].runs[0].model, 'claude-haiku-5-5')
   const second = await box.runner.start('ses-1', { agent: 'codex' })
   assert.ok(!('model' in transport.calls[1]))
-  transport.emit(second, { type: 'started', sessionId: 'c-1' })
+  // This computer's choice replaces the callback, and an undefined model leaves the engine's default.
+  transport.emit(second, { type: 'stopped' })
+  await box.runner.start('ses-1', { agent: 'claude', model: undefined })
+  assert.ok(!('model' in transport.calls[2]))
+  transport.emit('run-3', { type: 'stopped' })
+  await box.runner.start('ses-1', { agent: 'claude', model: 'sonnet' })
+  assert.equal(transport.calls[3].model, 'sonnet')
   assert.equal(box.sessions[0].runs[1].model, undefined)
 })
 

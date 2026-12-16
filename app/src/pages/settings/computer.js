@@ -125,6 +125,19 @@ export function disconnectComputer() {
   setComputer({ ...emptyComputer(), ...keep(computerOf()) })
 }
 
+// Copied from merge/settings so sessions follow This computer; that branch owns it.
+export const isEnabled = (c, id) => c.enabled?.[id] !== false
+
+// What a new agent session runs: the agent asked for, else the default, else any enabled agent that is ready.
+// null when none can run. model is undefined when the worker's default applies.
+export function agentChoice(c, requested) {
+  const usable = id => id && AGENTS[id] && isEnabled(c, id) && agentOf(c, id).state === 'ready'
+  const agent = [requested, c.agent, ...AGENT_IDS].find(usable)
+  if (!agent) return null
+  const model = c.models?.[agent]
+  return { agent, model: AGENTS[agent].models.some(m => m.value === model) ? model : undefined }
+}
+
 export const setDefaultAgent = agent => setComputer({ agent })
 export const setModel = (id, value) => setComputer({ models: { ...computerOf().models, [id]: value } })
 

@@ -159,7 +159,8 @@ try {
   console.log('  started sessions:', sessions.join(', '))
   if (b.runs[0]?.taskId !== issueId) throw new Error('The run folder is not the issue id')
   if (!b.runs[1]?.sessionId || b.runs[1].sessionId !== sessions[0]) throw new Error('The reply did not resume the first session')
-  if (second === first || !/phạm vi/i.test(second)) throw new Error('The reply did not change ' + FILE)
+  // The model words the new line itself, so the check is that the file changed and still speaks of where the decree applies.
+  if (second === first || !/phạm vi|áp dụng/i.test(second)) throw new Error('The reply did not change ' + FILE)
   console.log(`  ${FILE} went from ${first.length} to ${second.length} characters`)
   await b.shot('8-follow-up-done')
 

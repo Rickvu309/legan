@@ -4,6 +4,7 @@ import { agentIssue, canAssign } from './access.js'
 import { addActivity, createSession, folderOf, isLive, latestRun, projectBrief, responseOf } from './agentSession.js'
 import { createRunner } from './agentRunner.js'
 import { transport } from './agentTransport.js'
+import { agentChoice } from '../settings/computer.js'
 import { clock, updateInbox } from './runs.js'
 
 // Agent sessions in the app: state.agentSessions, one per issue delegated to Legan, plus sessions started from Work.
@@ -32,11 +33,7 @@ function request(session) {
   ].filter(Boolean).join('\n\n')
 }
 
-export const runner = createRunner({
-  transport, read, write, request,
-  model: agent => getState().computer?.models?.[agent],
-  settled,
-})
+export const runner = createRunner({ transport, read, write, request, settled })
 
 // A run that ended: its answer becomes Legan's comment on the issue, and the Inbox says how it went.
 function settled(id, runId) {
@@ -89,24 +86,38 @@ function delegate(issue, sessionId) {
 export const COMPUTER_LINK = '/settings/agents/computer'
 
 // The engine can run the session: the local worker answers, or this workspace has a (demo) computer connected.
-async function reachable() {
+// On the dev server the worker's probe says which agents are ready; elsewhere This computer does.
+async function computerNow() {
   const info = await transport.probe()
-  return info.available || getState().computer?.status === 'online'
+  const c = getState().computer ?? {}
+  if (!info.available) return c.status === 'online' ? c : null
+  const agents = Object.fromEntries(info.agents.map(a => [a.id, { ...c.agents?.[a.id], version: a.version, state: a.available ? a.problem ?? 'ready' : 'missing' }]))
+  return { ...c, agents }
 }
 
-// Without a computer, the session asks for one. The message stays, and Run again or a reply starts it once connected.
+const CONNECT = {
+  link: { label: 'Connect this computer', to: COMPUTER_LINK },
+  body: 'Connect this computer to let Legan work. Legan runs Claude Code or Codex on your computer, and your files stay there.',
+}
+const ENABLE = {
+  link: { label: 'Open This computer', to: COMPUTER_LINK },
+  body: 'No agent on this computer can run this yet. Turn on Claude Code or Codex in This computer, or fix the one that has a problem.',
+}
+
+// Runs with the agent and model This computer allows. When it can't, the session asks the person: connect a computer,
+// or turn on an agent. The question stays, and Run again or a reply starts the session once that's done.
 async function begin(id, { ask, agent } = {}) {
-  if (await reachable()) return runner.start(id, { ask, agent })
+  const computer = await computerNow()
   let session = sessionById(getState(), id)
   if (!session) return null
+  const choice = computer && agentChoice(computer, agent ?? session.agent)
+  if (choice) return runner.start(id, { ask, agent: choice.agent, model: choice.model })
   const at = now()
   if (ask) session = addActivity(session, { id: uid('act'), at, type: 'prompt', body: ask })
+  const question = computer ? ENABLE : CONNECT
   const last = session.activities.at(-1)
-  if (last?.type === 'elicitation' && last.link?.to === COMPUTER_LINK) return change(id, () => session)
-  session = addActivity(session, {
-    id: uid('act'), at, type: 'elicitation', link: { label: 'Connect this computer', to: COMPUTER_LINK },
-    body: 'Connect this computer to let Legan work. Legan runs Claude Code or Codex on your computer, and your files stay there.',
-  })
+  if (last?.type === 'elicitation' && last.body === question.body) return change(id, () => session)
+  session = addActivity(session, { id: uid('act'), at, type: 'elicitation', ...question })
   change(id, () => session)
   notify(session, 'awaitingInput')
   return null
