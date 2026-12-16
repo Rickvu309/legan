@@ -1,0 +1,16 @@
+{
+  "name": "legan-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test worker/*.test.mjs",
+    "check:browser": "node scripts/check-browser.mjs",
+    "check": "npm run build && npm test && npm run check:browser",
+    "preview": "npm run build && npx --yes wrangler@4.173.1 dev",
+    "deploy": "npm run check && npx --yes wrangler@4.173.1 deploy"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1"
+  }
+}
