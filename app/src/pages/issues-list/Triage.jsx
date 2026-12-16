@@ -13,7 +13,8 @@ import { acceptIssues } from './triageActions.js'
 import { noAnchor } from './Parts.jsx'
 import './issues-list.css'
 
-const timeFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+const dayFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+const fullFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
 function TriageRow({ issue, focused, selected, selecting, onOpen, onSelect, onContext, onHover, rowRef }) {
   const time = useTime()
@@ -30,7 +31,7 @@ function TriageRow({ issue, focused, selected, selecting, onOpen, onSelect, onCo
         <Inline as="span" gap={1} className="issue-meta">
           {src && <Chip icon={src.icon}>{src.label}</Chip>}
           {issue.source?.from && <Text tone="muted" truncate className="tri-row-from">{issue.source.from}</Text>}
-          {issue.source?.at && <span className="list-cell issue-due"><span className="date">{time(timeFmt.format(new Date(issue.source.at)))}</span></span>}
+          {issue.source?.at && <span className="list-cell issue-due" title={time(fullFmt.format(new Date(issue.source.at)))}><span className="date">{dayFmt.format(new Date(issue.source.at))}</span></span>}
         </Inline>
       } />
   )

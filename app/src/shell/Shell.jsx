@@ -168,6 +168,7 @@ export function HomeSidebar() {
       <Collapse open={open.teams}>{pinned.map(t => {
         const base = '/team/' + t.id
         const issue = t.key && path.startsWith('/issue/' + t.key + '-')
+        const triaging = issue && issues.find(i => i.id === path.slice(7))?.status === 'triage'
         const active = is(base) || !!issue
         const expanded = teamOpen[t.id] ?? active
         const docs = path === base + '/documents' || (path === base && query.tab === 'documents')
@@ -186,11 +187,11 @@ export function HomeSidebar() {
             <div className="home-team-pages">
               <NavItem to={base} name={named('Home')} icon="home" current={path === base && !docs}>{label('Home')}</NavItem>
               {showsTriage(t, { issues, channels, teams }) && (
-                <NavItem to={base + '/triage'} name={named('Triage')} icon="railInbox" is={is}>
+                <NavItem to={base + '/triage'} name={named('Triage')} icon="railInbox" current={is(base + '/triage') || triaging}>
                   {label('Triage')}{inTriage(issues, t.id).length > 0 && <span className="count">{inTriage(issues, t.id).length}</span>}
                 </NavItem>
               )}
-              <NavItem to={base + '/issues'} name={named('Issues')} icon="issues" current={is(base + '/issues') || !!issue}>{label('Issues')}</NavItem>
+              <NavItem to={base + '/issues'} name={named('Issues')} icon="issues" current={is(base + '/issues') || (!!issue && !triaging)}>{label('Issues')}</NavItem>
               <NavItem to={base + '/projects'} name={named('Projects')} icon="projects" is={is}>{label('Projects')}</NavItem>
               <NavItem to={base + '/documents'} name={named('Documents')} icon="documents" current={docs}>{label('Documents')}</NavItem>
             </div>

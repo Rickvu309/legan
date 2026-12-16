@@ -30,7 +30,7 @@ function DeclineDialog({ ids, close, onDone }) {
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="danger" onClick={decline}>Decline</Button></>}>
       <div className="dialog-body tri-decline">
         <p>The issue moves to Canceled. You can add a reason for the record.</p>
-        <Textarea autoFocus rows={3} value={reason} aria-label="Reason" placeholder="Reason (optional)"
+        <Textarea bordered autoFocus rows={3} value={reason} aria-label="Reason" placeholder="Reason (optional)"
           onChange={e => setReason(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); decline() } }} />
       </div>
