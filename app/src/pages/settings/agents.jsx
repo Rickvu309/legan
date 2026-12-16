@@ -52,17 +52,11 @@ export function AgentSetup() {
   const live = teams.filter(t => !t.archived)
   const picked = live.filter(t => a.teams.includes(t.id)).map(t => t.name)
   return (
-    <Page crumbs={{ to: '/settings/agents', icon: 'bot', label: 'Agents', current: 'Legan' }}>
-      <div className="s-brand" style={{ alignItems: 'center', paddingLeft: 16 }}>
-        <span style={{ width: 40, height: 40, display: 'inline-flex', marginLeft: -1 }}><LeganLogo size={40} /></span>
-        <div style={{ marginTop: 3 }}>
-          <h1>Legan</h1>
-          <p>Prepares emails, summaries and project updates.</p>
-        </div>
-        <Button disabled={!a.enabled} className="tail" style={{ width: 142, marginTop: -6 }} onClick={() => navigate('/workbench')}>Test with a brief</Button>
-      </div>
+    <Page crumbs={{ to: '/settings/agents', icon: 'bot', label: 'Agents', current: 'Legan' }}
+      icon={<LeganLogo size={24} />} title="Legan" sub="Prepares emails, summaries and project updates."
+      actions={<Button disabled={!a.enabled} onClick={() => navigate('/workbench')}>Test with a brief</Button>}>
 
-      <SettingsSection className="s-section" title="Access" style={{ marginTop: 38.6 }}>
+      <SettingsSection className="s-section" title="Access">
         <SettingsCard flush>
           <SettingsRow label="Enable Legan" description="Pause tasks and draft suggestions across the workspace.">
             <Toggle size="lg" checked={a.enabled} onChange={v => set({ enabled: v })} label="Enable Legan" />
@@ -82,7 +76,7 @@ export function AgentSetup() {
       <SettingsSection className="s-section" title="Review and sending">
         <SettingsCard flush>
           <SettingsRow label="Approver" description="Approves the message and sends it.">
-            <Select variant="field" value={a.approver} options={APPROVERS} onChange={v => set({ approver: v })} ariaLabel="Approver" style={{ width: 126 }} width={160} />
+            <Select value={a.approver} options={APPROVERS} onChange={v => set({ approver: v })} ariaLabel="Approver" width={160} />
           </SettingsRow>
           <SettingsRow label="Second reviewer for 50+ recipients" description="Checks the recipient list before the owner sends."><Val strong>Always on</Val></SettingsRow>
           <SettingsRow label="Send on a schedule" description="An approved message must be sent immediately."><Val strong>Blocked</Val></SettingsRow>

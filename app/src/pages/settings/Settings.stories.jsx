@@ -15,3 +15,6 @@ export const SettingsLabels = { ...page('/settings/labels'), name: 'Labels' }
 export const SettingsTemplates = { ...page('/settings/templates'), name: 'Templates' }
 export const SettingsImport = { ...page('/settings/import'), name: 'Import' }
 export const SettingsBilling = { ...page('/settings/billing'), name: 'Billing' }
+export const SettingsPreferences = { ...page('/settings/preferences'), name: 'Preferences' }
+export const SettingsNotifications = { ...page('/settings/notifications'), name: 'Notifications' }
+export const SettingsGmail = { ...page('/settings/connections/gmail'), name: 'Gmail' }

@@ -3,6 +3,7 @@ import { useStore, update, patch, changeWorkspace } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAvatar, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Popover, usePopover, openDialog, toast } from '../../design-system'
 import { HOME_VIEWS } from '../../shell/sidebarItems.js'
+import { openCustomize } from '../org/Sidebar.jsx'
 import { Page, TextField, setIn, initialsOf } from './kit.jsx'
 
 function useMe() {
@@ -123,9 +124,13 @@ export function Preferences() {
       </SettingsSection>
       <SettingsSection title="Interface and theme">
         <SettingsCard>
-          {S('theme', 'Interface theme', ['System', 'Light', 'Dark'], 'Match your system or pick a theme.')}
+          <SettingsRow label="App sidebar" description="Choose which items show in the sidebar and in what order."
+            control={<Button kind="ghost" onClick={openCustomize}>Customize</Button>} />
           {S('language', 'Language', ['English', 'Tiếng Việt'], 'Main navigation and Inbox controls.')}
           {S('timeFormat', 'Time format', ['12-hour', '24-hour'], 'Issue activity, due dates and audit entries.')}
+        </SettingsCard>
+        <SettingsCard>
+          {S('theme', 'Interface theme', ['System', 'Light', 'Dark'], 'Match your system or pick a theme.')}
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Review">

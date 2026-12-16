@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { DataTable, SettingsRow, IconButton, Icon, Button, Menu, Dialog, PrefixInput, usePopover, openDialog, toast } from '../../design-system'
+import { DataTable, SettingsPage, SettingsRow, IconButton, Icon, Button, Menu, Dialog, PrefixInput, usePopover, openDialog, toast } from '../../design-system'
 import { update, getState } from '../../lib/store.js'
 
 export const NOW_LABEL = 'Jan 15, 2027'
@@ -29,21 +29,19 @@ export const csvCell = v => `"${String(v ?? '').replace(/"/g, '""')}"`
 
 /* ---------- Layout ---------- */
 
-export function Page({ title, sub, crumbs, wide, actions, children }) {
+// A settings page on the design system SettingsPage. sub is the description under the title.
+export function Page({ title, sub, icon, crumbs, wide, actions, children }) {
   return (
-    <div className={'s-page' + (wide ? ' wide' : '')}>
-      {crumbs && (
+    <SettingsPage className={'s-page' + (wide ? ' wide' : '')} wide={wide} title={title || undefined} description={sub ?? undefined}
+      icon={icon} actions={actions} above={crumbs && (
         <nav className="s-crumbs" aria-label="Breadcrumb">
           <a href={'#' + crumbs.to}><span className="cico"><Icon name={crumbs.icon} /></span>{crumbs.label}</a>
           <Icon name="chevronRight" />
           <span className="cur">{crumbs.current}</span>
         </nav>
-      )}
-      {title && <h1 className="s-title">{title}</h1>}
-      {sub != null && <div className="s-sub">{sub}</div>}
-      {actions && <div className="s-head-actions">{actions}</div>}
+      )}>
       {children}
-    </div>
+    </SettingsPage>
   )
 }
 

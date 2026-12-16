@@ -9,13 +9,9 @@
 .ocol { container: org-detail / inline-size; width: min(720px, 100% - var(--space-8)); margin: 0 auto; padding-block: 54px var(--space-10); overflow-wrap: anywhere; }
 .ocol > div { flex-wrap: wrap; row-gap: var(--space-2); }
 .oview-detail .panel-tools .chip { min-height: var(--control-md); max-width: 100%; height: auto; white-space: normal; padding-block: var(--space-1); overflow-wrap: anywhere; }
-.ocol h1 { font-size: 24px; font-weight: 600; line-height: 29px; color: var(--heading); letter-spacing: -.01em; }
+.ocol h1 { font-size: 24px; font-weight: 500; line-height: 29px; color: var(--heading); letter-spacing: -.01em; }
 .ocol .sub { font-size: 13px; font-weight: 400; color: var(--muted); margin-top: 15px; line-height: 16px; }
-.ocard { background: var(--raised); border-radius: 12px; box-shadow: inset 0 0 0 .7px var(--separator); }
-.orows > div { display: flex; align-items: center; justify-content: space-between; min-height: 68px; padding: 0 18px; border-top: .5px solid var(--rule); }
-.orows > div:first-child { border-top: 0; }
-.orows .t { font-size: 13px; font-weight: 500; color: var(--heading); }
-.orows .d { font-size: 12px; font-weight: 500; color: var(--muted); margin-top: 7px; }
+.ocard { background: var(--raised); border-radius: 7px; box-shadow: inset 0 0 0 1px var(--hairline); }
 .olabel { font-size: 13px; font-weight: 500; color: var(--heading); display: block; margin-bottom: 8px; }
 .ohint { font-size: 12px; font-weight: 500; color: var(--muted); }
 .operr { font-size: 12px; font-weight: 500; color: var(--error); margin-top: 6px; }
@@ -32,10 +28,8 @@
   .orun > :nth-child(even) { text-align: right; }
   .orun .when, .orun .res { flex-wrap: wrap; gap: var(--space-1-5); }
   .orun .when b { width: auto; }
-  .orows > div { flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3); }
 }
 @container org-detail (max-width: 368px) {
-  .orows > div { flex-direction: column; align-items: flex-start; }
   .orun .when { grid-column: 1 / -1; }
   .orun .res { grid-column: 1; grid-row: 2; }
   .orun > :last-child { grid-column: 2; grid-row: 2; }

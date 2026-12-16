@@ -4,7 +4,8 @@ import { FormDialog } from '../../templates/FormDialog/FormDialog.jsx'
 import { Field } from '../../components/forms/Field/Field.jsx'
 import { Input } from '../../components/forms/Input/Input.jsx'
 import { expect, fn, screen, userEvent, within } from 'storybook/test'
-import { SettingsSection, SettingsCard, SettingsRow } from './SettingsList.jsx'
+import { SettingsPage, SettingsSection, SettingsCard, SettingsRow } from './SettingsList.jsx'
+import { Icon } from '../../icons/Icon.jsx'
 import { PrefixInput } from '../../components/forms/PrefixInput/PrefixInput.jsx'
 import { Select } from '../../components/forms/Select/Select.jsx'
 import { Toggle } from '../../components/forms/Toggle/Toggle.jsx'
@@ -20,8 +21,8 @@ export default {
   title: 'Organisms/Layout/Settings list',
   id: 'layout-settingslist',
   component: SettingsRow,
-  subcomponents: { SettingsSection, SettingsCard },
-  parameters: { docs: { description: { component: 'Linear\'s settings pages: a titled SettingsSection holds Raised SettingsCards; each SettingsRow puts a label and description on the left and its control on the right, split by Separators.' } } },
+  subcomponents: { SettingsPage, SettingsSection, SettingsCard },
+  parameters: { docs: { description: { component: 'Linear\'s settings pages. SettingsPage is the 640px column with a 24px title; a description draws a rule under the header, and icon turns it into an integration or device header. Each titled SettingsSection holds bordered SettingsCards of 60px SettingsRows: label and description on the left, the control on the right. Switches in a row take the large size. Use a flush card when a whole row opens something.' } } },
   args: { label: 'Name', description: '', locked: false, disabled: false, danger: false },
   argTypes: {
     label: { control: 'text', description: 'Row title' },
@@ -42,8 +43,7 @@ function Workspace({ onRename, label, description, locked, disabled, danger, htm
   const [slug, setSlug] = useState('quanvm')
   const [month, setMonth] = useState('January')
   return (
-    <Page>
-      <h1 style={{ fontSize: 24, fontWeight: 500, color: 'var(--heading)', margin: '0 15px 32px' }}>Workspace</h1>
+    <SettingsPage title="Workspace">
       <SettingsSection>
         <SettingsCard>
           <SettingsRow label="Logo" description="256 × 256 px" control={<WorkspaceAvatar size={32} label="QU" />} />
@@ -67,7 +67,7 @@ function Workspace({ onRename, label, description, locked, disabled, danger, htm
           <SettingsRow label="Default home view" locked />
         </SettingsCard>
       </SettingsSection>
-    </Page>
+    </SettingsPage>
   )
 }
 
@@ -184,5 +184,75 @@ export const DangerZone = {
     await expect(args.onDelete).toHaveBeenCalledTimes(1)
     await userEvent.click(c.getByRole('button', { name: 'Cancel deletion' }))
     await expect(c.getByRole('button', { name: 'Delete workspace…' })).toBeVisible()
+  },
+}
+
+const opts = list => list.map(v => ({ value: v, label: v }))
+
+// A personal page like Preferences: a description draws the rule, then sections of selects, switches and a button.
+export const PageWithDescription = {
+  render: function Preferences() {
+    const [home, setHome] = useState('My issues')
+    const [emoji, setEmoji] = useState(true)
+    const [theme, setTheme] = useState('System')
+    return (
+      <SettingsPage title="Preferences" description="Personal settings. They don’t affect other members.">
+        <SettingsSection title="General">
+          <SettingsCard>
+            <SettingsRow label="Default home view" description="Where you land when you open Legan."
+              control={<Select value={home} onChange={setHome} options={opts(['My issues', 'Inbox', 'Work'])} ariaLabel="Default home view" />} />
+            <SettingsRow label="Convert text emoticons into emojis" description="Strings like :) turn into emoji as you type."
+              control={<Toggle checked={emoji} onChange={setEmoji} label="Convert text emoticons into emojis" />} />
+          </SettingsCard>
+        </SettingsSection>
+        <SettingsSection title="Interface and theme">
+          <SettingsCard>
+            <SettingsRow label="App sidebar" description="Choose which items show in the sidebar." control={<Button kind="ghost">Customize</Button>} />
+          </SettingsCard>
+          <SettingsCard>
+            <SettingsRow label="Interface theme" description="Match your system or pick a theme."
+              control={<Select value={theme} onChange={setTheme} options={opts(['System', 'Light', 'Dark'])} ariaLabel="Interface theme" />} />
+          </SettingsCard>
+        </SettingsSection>
+      </SettingsPage>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getByRole('heading', { level: 1, name: 'Preferences' })).toBeVisible()
+    const toggle = c.getByRole('switch', { name: 'Convert text emoticons into emojis' })
+    await expect(toggle.getBoundingClientRect().height).toBe(20)
+    await userEvent.click(toggle)
+    await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  },
+}
+
+// An integration or device page: icon header with a status line and an action, then rows that open details.
+export const PageWithIcon = {
+  args: { onOpen: fn(), onDisconnect: fn() },
+  argTypes: { onOpen: { table: { disable: true } }, onDisconnect: { table: { disable: true } } },
+  render: ({ onOpen, onDisconnect }) => (
+    <SettingsPage icon={<Icon name="mail" />} title="Email" description="Connected as team@minhcorp.vn"
+      actions={<Button>Send test email</Button>}>
+      <SettingsSection title="Intake" description="Messages sent to this address become issues for review.">
+        <SettingsCard flush>
+          <SettingsRow label="Team" description="New issues land here." onClick={onOpen}>Marketing<Icon name="chevronRight" /></SettingsRow>
+          <SettingsRow label="Senders" description="Who can create issues by email." onClick={onOpen}>Anyone in the workspace<Icon name="chevronRight" /></SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection title="Connection">
+        <SettingsCard>
+          <SettingsRow label="Disconnect Email" description="Existing issues stay. New mail is ignored."
+            control={<Button kind="danger" onClick={onDisconnect}>Disconnect</Button>} />
+        </SettingsCard>
+      </SettingsSection>
+    </SettingsPage>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: /Team/ }))
+    await expect(args.onOpen).toHaveBeenCalledTimes(1)
+    await userEvent.click(c.getByRole('button', { name: 'Disconnect' }))
+    await expect(args.onDisconnect).toHaveBeenCalledTimes(1)
   },
 }

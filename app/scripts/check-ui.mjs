@@ -275,7 +275,7 @@ try {
     await inspectRoute(route, 390)
     const problems = await browser.eval(`(() => {
       const issues = []
-      const visible = document.querySelectorAll('.s-head-actions button, .s-fieldbox input, .dtable .dtable-more, .dtable-sort')
+      const visible = document.querySelectorAll('.setlist-page-actions button, .s-fieldbox input, .dtable .dtable-more, .dtable-sort')
       const table = document.querySelector('.dtable-table')
       if (location.hash.endsWith('/account') ? !document.querySelector('.s-fieldbox input') : !table) issues.push('missing form or table')
       if (table && table.scrollWidth > table.parentElement.clientWidth + 1) issues.push('table overflows its container')

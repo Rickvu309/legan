@@ -1,5 +1,28 @@
 import './SettingsList.css'
 
+// One settings page: a 640px column with a title, an optional description and SettingsSections below.
+// A description draws a rule under the header. Pass icon for an integration or device page, above for
+// a breadcrumb, and wide for a page built around a table.
+export function SettingsPage({ title, description, icon, actions, above, wide = false, children, className = '', ...props }) {
+  const head = title != null || description != null || icon != null || actions != null
+  return (
+    <div className={['setlist-page', wide && 'is-wide', className].filter(Boolean).join(' ')} {...props}>
+      {above}
+      {head && (
+        <header className={'setlist-page-head' + (description != null && !wide ? ' has-desc' : '') + (icon != null ? ' has-icon' : '')}>
+          {icon != null && <span className="setlist-page-icon">{icon}</span>}
+          <div className="setlist-page-text">
+            {title != null && <h1 className="setlist-page-title">{title}</h1>}
+            {description != null && <div className="setlist-page-desc">{description}</div>}
+          </div>
+          {actions != null && <div className="setlist-page-actions">{actions}</div>}
+        </header>
+      )}
+      {children}
+    </div>
+  )
+}
+
 export function SettingsSection({ title, description, children, className = '', ...props }) {
   return (
     <section className={'setlist-section ' + className} aria-label={typeof title === 'string' ? title : undefined} {...props}>
