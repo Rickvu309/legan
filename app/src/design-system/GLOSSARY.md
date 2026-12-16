@@ -61,7 +61,7 @@ The state of the nav item or rail item for the page being viewed.
 _Avoid_: Active, selected nav, highlighted
 
 **Selected**:
-A row or card picked for an action. Its neutral fill stays visible when the pointer moves away. A selected row also shows a checked box.
+A row or card picked for an action. Its fill is a light tint of Legan Green that stays visible when the pointer moves away, and touching selected rows merge into one block. A selected row also shows a checked box. A toggled control is Pressed, not Selected, and keeps a neutral fill.
 _Avoid_: Checked, highlighted, active
 
 **Focus ring**:

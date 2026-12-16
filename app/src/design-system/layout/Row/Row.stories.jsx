@@ -45,6 +45,18 @@ function EditableRow({ args, updateArgs }) {
 
 export const Playground = {}
 export const Selected = { args: { selected: true } }
+// j/k moves the keyboard cursor: an edge instead of a fill, so it reads apart from hover and selection
+export const Focused = { args: { focused: true } }
+// Touching selected rows merge into one block; the cursor on a selected row adds a tinted edge
+export const SelectedBlock = {
+  render: () => (
+    <div role="list" aria-label="Documents">
+      <Row role="listitem" title="Q1 launch brief" selected onSelect={() => {}} leading={<Icon name="docRow" />} />
+      <Row role="listitem" title="Pricing FAQ" selected focused onSelect={() => {}} leading={<Icon name="docRow" />} />
+      <Row role="listitem" title="Webinar outline" onSelect={() => {}} leading={<Icon name="docRow" />} />
+    </div>
+  ),
+}
 export const Nested = { args: { depth: 1, last: true } }
 export const Link = { render: () => <Row href="./iframe.html?id=pages--my-issues&viewMode=story" title="Open issues" trailing={<Icon name="arrowRight" />} /> }
 export const KeyboardSelection = {

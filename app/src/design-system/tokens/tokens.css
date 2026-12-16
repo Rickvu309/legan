@@ -113,8 +113,11 @@
   --accent-text: var(--accent-hover);
   --on-signal: #0D1016;
   --on-bright: #000000;
-  --selected: var(--pressed);
+  /* Selected rows and cards: Legan Green over the panel (12%), like Linear's accent-tinted selection */
+  --selected: #E0EBE8;
   --selected-edge: var(--control-off);
+  /* Soft lines inside a selection: tree lines and the keyboard cursor's edge on a selected row */
+  --selected-line: #ABBEB6;
   --accent-tint: #ECF2EF;
   --on-accent: #FFFFFF;
   --on-fill: #FFFFFF;
@@ -175,6 +178,9 @@
   --current: #E1E1E2;
   --hover-raised: #F0F0F1;
   --row-highlight: #F2F2F3;
+  /* The row under the keyboard cursor (j/k): Linear's group-head grey with a 1px edge */
+  --row-focus: var(--group-surface);
+  --row-focus-edge: #CDCED4;
 
   --shadow-control: 0 3px 6px -2px rgba(0, 0, 0, .02), 0 1px 1px rgba(0, 0, 0, .04);
   --shadow-menu: 0 0 0 1px var(--rule), 0 6px 18px rgba(0, 0, 0, .02), 0 3px 9px rgba(0, 0, 0, .04), 0 1px 1px rgba(0, 0, 0, .04);
@@ -189,8 +195,9 @@
   --accent-text: #54BC92;
   --on-signal: #0D1016;
   --on-bright: #000000;
-  --selected: var(--pressed);
+  --selected: #162420;
   --selected-edge: var(--control-off);
+  --selected-line: #375246;
   --accent-tint: #132822;
   --on-accent: #061811;
   --on-fill: #FFFFFF;
@@ -250,6 +257,8 @@
   --current: #232325;
   --hover-raised: #252527;
   --row-highlight: #19191B;
+  --row-focus: var(--group-surface);
+  --row-focus-edge: #363639;
 
   --shadow-control: 0 1px 2px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .03);
   --shadow-menu: 0 0 0 .5px rgba(255, 255, 255, .1), 0 8px 28px -4px rgba(0, 0, 0, .55), 0 2px 6px rgba(0, 0, 0, .35);
