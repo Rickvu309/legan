@@ -1,0 +1,24 @@
+import type JSZip from 'jszip'
+import { nfc, withoutControls } from './inline.ts'
+
+export type ExportedFile = { fileName: string; contentType: string; bytes: Uint8Array }
+export type ExportOptions = { at?: Date }
+
+export function fileNameFor(title: string, fallback: string, extension: 'docx' | 'pptx'): string {
+  const name = withoutControls(nfc(title ?? '').replace(/[\t\n]/g, ' '))
+    .replace(/[\\/:*?"<>|]/g, '-')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s.]+|[\s.]+$/g, '')
+  const cut = Array.from(name).slice(0, 120).join('').trimEnd()
+  return `${cut || fallback}.${extension}`
+}
+
+export async function setCoreDates(zip: JSZip, at: Date): Promise<void> {
+  const file = zip.file('docProps/core.xml')
+  if (!file) return
+  const iso = at.toISOString().replace(/\.\d{3}Z$/, 'Z')
+  const xml = await file.async('string')
+  zip.file('docProps/core.xml', xml
+    .replace(/(<dcterms:created[^>]*>)[^<]*(<\/dcterms:created>)/, `$1${iso}$2`)
+    .replace(/(<dcterms:modified[^>]*>)[^<]*(<\/dcterms:modified>)/, `$1${iso}$2`))
+}

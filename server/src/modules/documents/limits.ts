@@ -1,0 +1,16 @@
+export const LIMITS = {
+  text: 100_000,
+  blocks: 20_000,
+  tableRows: 5_000,
+  tableColumns: 50,
+  slides: 500,
+  chartPoints: 200,
+  id: 200,
+  markdownBytes: 1_000_000,
+  deckJsonBytes: 4_000_000,
+  markdownIndent: 48,
+  markdownQuoteDepth: 16,
+  markdownBracketDepth: 32,
+  markdownBracketsPerParagraph: 2_000,
+  markdownDelimitersPerParagraph: 2_000,
+} as const
