@@ -2,10 +2,32 @@ import { useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, LeganLogo } from '../../design-system'
 import { Page, Go, Val, MenuRow, TextField, Bar } from '../settings/kit.jsx'
-import { AGENTS, FIRM_TYPES, STEPS, firmLabel, setProfile, seenLabel } from './model.js'
+import { AGENTS, AGENT_IDS, FIRM_TYPES, STEPS, agentOf, agentIssues, computerStatus, firmLabel, setProfile, seenLabel } from './model.js'
 
 const STEP_LABELS = { welcome: 'Welcome', profile: 'About you', computer: 'Connect your computer', channels: 'Channels', project: 'First project', task: 'First task' }
 export const STATUS_LABEL = { not_connected: 'Not connected', pairing: 'Waiting to pair', online: 'Online', offline: 'Offline', error: 'Needs attention' }
+
+const ISSUE_TITLE = {
+  missing: (label, name) => `${label} isn’t installed on ${name}`,
+  outdated: (label, name) => `${label} needs an update on ${name}`,
+  sandbox: (label, name) => `${label} can’t write files on ${name}`,
+}
+
+function attentionItems(c) {
+  if (c.status === 'offline') {
+    return [{ icon: 'bsComputer', title: `${c.name} is offline`, text: `Last seen ${seenLabel(c.lastSeenAt)}. New tasks wait until it’s back.` }]
+  }
+  const issues = agentIssues(c)
+  return issues.map(id => {
+    const label = AGENTS[id].label
+    const other = AGENT_IDS.find(o => o !== id && !issues.includes(o))
+    return {
+      icon: 'alertCircle',
+      title: ISSUE_TITLE[agentOf(c, id).state](label, c.name),
+      text: (other ? `${AGENTS[other].label} still works. ` : '') + `Tasks set to ${label} wait until it’s fixed.`,
+    }
+  })
+}
 
 export function Overview() {
   const setup = useStore(s => s.betaSetup)
@@ -16,7 +38,7 @@ export function Overview() {
   const next = STEPS.find(s => !o.done.includes(s) && !o.skipped.includes(s))
   const custom = templates.items.filter(t => !t.builtIn).length
   const active = guidelines.filter(g => g.enabled).length
-  const attention = c.status === 'offline' || c.status === 'error'
+  const alerts = attentionItems(c)
 
   return (
     <Page title="Setup" sub="How Legan runs your tasks and writes your documents.">
@@ -36,17 +58,19 @@ export function Overview() {
         </SettingsSection>
       )}
 
-      {attention && (
+      {alerts.length > 0 && (
         <SettingsSection className="s-section" title="Needs attention">
           <SettingsCard flush>
-            <div className="s-alert">
-              <Icon name={c.status === 'offline' ? 'bsComputer' : 'alertCircle'} />
-              <div className="main">
-                <div className="t">{c.status === 'offline' ? `${c.name} is offline` : `${c.name} can’t run tasks`}</div>
-                <div className="s">{c.status === 'offline' ? `Last seen ${seenLabel(c.lastSeenAt)}. New tasks wait until it’s back.` : `${AGENTS[c.agent].label} needs to be installed or updated.`}</div>
+            {alerts.map(x => (
+              <div key={x.title} className="s-alert">
+                <Icon name={x.icon} />
+                <div className="main">
+                  <div className="t">{x.title}</div>
+                  <div className="s">{x.text}</div>
+                </div>
+                <Button onClick={() => navigate('/beta/setup/computer')} aria-label={`Open ${x.title}`}>Open</Button>
               </div>
-              <Button onClick={() => navigate('/beta/setup/computer')}>Open</Button>
-            </div>
+            ))}
           </SettingsCard>
         </SettingsSection>
       )}
@@ -55,8 +79,8 @@ export function Overview() {
         <div className="s-stats">
           <a className="s-stat" href="#/beta/setup/computer">
             <div className="k"><Icon name="bsComputer" />Computer</div>
-            <div className="n">{STATUS_LABEL[c.status]}</div>
-            <div className="d">{c.name ? `${AGENTS[c.agent].label} ${c.agentVersion || ''}`.trim() : 'Claude Code or Codex'}</div>
+            <div className="n">{STATUS_LABEL[computerStatus(c)]}</div>
+            <div className="d">{c.name ? `${AGENTS[c.agent].label} ${agentOf(c, c.agent).version || ''}`.trim() : 'Claude Code or Codex'}</div>
           </a>
           <a className="s-stat" href="#/beta/setup/templates">
             <div className="k"><Icon name="documents" />Templates</div>

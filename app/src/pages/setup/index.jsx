@@ -6,7 +6,7 @@ import './setup.css'
 import { Sidebar, Frame, Panel, Icon, EmptyState, Button, useHotkey } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
-import { STEPS } from './model.js'
+import { STEPS, computerStatus } from './model.js'
 import { Overview } from './Overview.jsx'
 import { Computer } from './Computer.jsx'
 import { Accounts } from './Accounts.jsx'
@@ -35,7 +35,7 @@ const NAV = [
 
 function SetupSidebar({ section }) {
   const onboarding = useStore(s => s.betaSetup.onboarding)
-  const status = useStore(s => s.betaSetup.computer.status)
+  const status = useStore(s => computerStatus(s.betaSetup.computer))
   const cur = section || 'overview'
   const count = onboarding.done.length + onboarding.skipped.length
   return (

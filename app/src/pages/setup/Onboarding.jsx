@@ -8,7 +8,7 @@ import {
   Button, Icon, Input, Textarea, Field, Chip, LeganLogo, SegmentedControl, SettingsCard, toast,
 } from '../../design-system'
 import {
-  STEPS, FIRM_TYPES, AGENTS, STARTERS, firmLabel, setProfile, startPairing, cancelPairing, switchAgent,
+  STEPS, FIRM_TYPES, AGENTS, AGENT_IDS, STARTERS, agentOf, firmLabel, setProfile, startPairing, cancelPairing, setDefaultAgent,
   goStep, reopenStep, completeStep, restartOnboarding, handOverFirstTask,
 } from './model.js'
 import { PairingCard, DemoControls, usePairingArrival } from './Computer.jsx'
@@ -122,6 +122,11 @@ function Profile({ o }) {
   )
 }
 
+const found = c => {
+  const ready = AGENT_IDS.filter(id => agentOf(c, id).state === 'ready').map(id => `${AGENTS[id].label} ${agentOf(c, id).version}`)
+  return ready.length ? `${ready.join(' and ')} found` : 'No agent found yet'
+}
+
 function ComputerStep({ o }) {
   const c = useStore(s => s.betaSetup.computer)
   usePairingArrival(c)
@@ -138,15 +143,15 @@ function ComputerStep({ o }) {
             <Icon name="statusDone" size={16} />
             <div className="main">
               <div className="a">{c.name} is connected</div>
-              <div className="b">{AGENTS[c.agent].label} {c.agentVersion}, working folder {c.folder}</div>
+              <div className="b">{found(c)}, working folder {c.folder}</div>
             </div>
           </div>
         </SettingsCard>
       ) : (
         <>
           <div className="bs-agent-pick">
-            <span className="bs-label">I use</span>
-            <SegmentedControl label="Agent CLI" value={c.agent} onChange={switchAgent}
+            <span className="bs-label">I mostly use</span>
+            <SegmentedControl label="Default agent" value={c.agent} onChange={setDefaultAgent}
               options={Object.entries(AGENTS).map(([id, a]) => ({ id, label: a.label }))} />
           </div>
           {c.status === 'pairing'

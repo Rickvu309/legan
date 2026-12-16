@@ -15,22 +15,25 @@ export const demoComputer = () => ({
   status: 'online',
   name: 'Quân’s MacBook Pro',
   os: 'macOS 15.2',
-  agent: 'claude',
-  agentVersion: '2.1.4',
   worker: '0.4.2',
+  // agent is the default for new tasks. A task can pick the other one.
+  agent: 'claude',
+  agents: { claude: { version: '2.1.4', state: 'ready' }, codex: { version: '0.71.0', state: 'ready' } },
+  models: { claude: 'opus', codex: 'gpt-5-codex' },
   folder: '~/Legan',
-  model: 'opus',
   lastSeenAt: '2026-12-16T09:42:00',
   connectedAt: 'Dec 2, 2026',
   pairingCode: null,
-  error: null,
   permissions: { files: true, web: true },
   runs: demoRuns(),
 })
 
+export const unchecked = () => ({ claude: { version: null, state: 'unknown' }, codex: { version: null, state: 'unknown' } })
+
 export const emptyComputer = () => ({
-  status: 'not_connected', name: null, os: null, agent: 'claude', agentVersion: null, worker: null,
-  folder: '~/Legan', model: 'opus', lastSeenAt: null, connectedAt: null, pairingCode: null, error: null,
+  status: 'not_connected', name: null, os: null, worker: null,
+  agent: 'claude', agents: unchecked(), models: { claude: 'opus', codex: 'gpt-5-codex' },
+  folder: '~/Legan', lastSeenAt: null, connectedAt: null, pairingCode: null,
   permissions: { files: true, web: true }, runs: [],
 })
 

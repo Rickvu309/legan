@@ -24,26 +24,69 @@ export const AGENTS = {
     ],
   },
   codex: {
-    label: 'Codex CLI', version: '0.71.0', min: '0.60', install: 'npm install -g @openai/codex', command: 'codex',
+    label: 'Codex', version: '0.71.0', min: '0.60', install: 'npm install -g @openai/codex', command: 'codex',
     models: [
       { value: 'gpt-5-codex', label: 'GPT-5 Codex', description: 'Best for drafting and review' },
       { value: 'gpt-5-codex-mini', label: 'GPT-5 Codex mini', description: 'Faster, uses less of your plan' },
     ],
   },
 }
-export const modelLabel = c => AGENTS[c.agent]?.models.find(m => m.value === c.model)?.label ?? c.model
+export const AGENT_IDS = ['claude', 'codex']
+export const agentOf = (c, id) => c.agents?.[id] ?? { version: null, state: 'unknown' }
+export const modelOf = (c, id = c.agent) => AGENTS[id].models.find(m => m.value === c.models?.[id]) ?? AGENTS[id].models[0]
+export const modelLabel = c => modelOf(c).label
 
-export const ERRORS = {
-  cli_missing: agent => ({
-    title: `${AGENTS[agent].label} not found`,
-    text: `Legan worker is running, but it could not find ${AGENTS[agent].label} on this computer. Install it, then check again.`,
-    command: AGENTS[agent].install,
-  }),
-  version_old: agent => ({
-    title: `${AGENTS[agent].label} 1.0.88 is too old`,
-    text: `Legan needs ${AGENTS[agent].label} ${AGENTS[agent].min} or newer. Update it, then check again.`,
-    command: AGENTS[agent].install + '@latest',
-  }),
+export const AGENT_STATE = {
+  ready: { label: 'Ready', tone: 'review' },
+  missing: { label: 'Not found', tone: 'error' },
+  outdated: { label: 'Update needed', tone: 'pending' },
+  sandbox: { label: 'Can’t write files', tone: 'error' },
+  unknown: { label: 'Not checked', tone: 'neutral' },
+}
+
+// Agents that are installed on an online computer but can't run tasks.
+export const agentIssues = c => c.status === 'online' ? AGENT_IDS.filter(id => agentOf(c, id).state !== 'ready') : []
+// 'error' is a display state: the worker is online but the default agent can't run tasks.
+export const computerStatus = c => c.status === 'online' && agentOf(c, c.agent).state !== 'ready' ? 'error' : c.status
+
+const BWRAP_PROFILE = `sudo tee /etc/apparmor.d/bwrap > /dev/null <<'EOF'
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+}
+EOF
+sudo systemctl reload apparmor`
+
+// What went wrong with an agent and the steps to fix it. Never offer to run an agent without its sandbox.
+export function agentIssue(c, id) {
+  const a = AGENTS[id]
+  const st = agentOf(c, id)
+  const check = { title: 'Check again', text: `Legan tests ${a.label} and starts the tasks that were waiting.` }
+  if (st.state === 'missing') return {
+    title: `${a.label} not found`,
+    text: `The Legan worker is running, but it can’t find ${a.label} on this computer.`,
+    steps: [
+      { title: `Install ${a.label}`, text: 'Run this in Terminal.', command: a.install },
+      { title: 'Sign in once', text: `Run ${a.command} and follow the steps. Legan uses your own plan.` },
+      check,
+    ],
+  }
+  if (st.state === 'outdated') return {
+    title: `${a.label} ${st.version} is too old`,
+    text: `Legan needs ${a.label} ${a.min} or newer.`,
+    steps: [{ title: `Update ${a.label}`, text: 'Run this in Terminal.', command: a.install + '@latest' }, check],
+  }
+  if (st.state === 'sandbox') return {
+    title: `${a.label} can’t write files on this computer`,
+    text: `${a.label} keeps its changes inside the task folder with a sandbox. Ubuntu blocks that sandbox here, so ${a.label} can’t save files. Legan never runs ${a.label} without it.`,
+    steps: [
+      { title: 'Install bubblewrap', text: `${a.label} uses this small tool to build its sandbox.`, command: 'sudo apt install bubblewrap' },
+      { title: 'Allow bubblewrap in AppArmor', text: 'Ubuntu’s AppArmor stops apps from creating sandboxes. This lets bubblewrap do it and nothing else.', command: BWRAP_PROFILE },
+      check,
+    ],
+  }
+  return null
 }
 
 export const DOC_TYPES = [
@@ -84,7 +127,7 @@ export const demo = { autoArrive: true, arrivalMs: 4000 }
 
 export function startPairing() {
   const code = CODES[codeIndex++ % CODES.length]
-  setComputer({ status: 'pairing', pairingCode: code, error: null })
+  setComputer({ status: 'pairing', pairingCode: code })
   return code
 }
 
@@ -93,42 +136,62 @@ export function cancelPairing() {
   setComputer({ status: c.name ? 'offline' : 'not_connected', pairingCode: null })
 }
 
+const readyAgents = () => Object.fromEntries(AGENT_IDS.map(id => [id, { version: AGENTS[id].version, state: 'ready' }]))
+
 export function completePairing() {
   const c = computerOf()
   if (c.status !== 'pairing') return
   const base = demoComputer()
   setComputer({
-    status: 'online', pairingCode: null, error: null,
-    name: c.name || base.name, os: base.os, worker: base.worker,
-    agentVersion: AGENTS[c.agent].version, lastSeenAt: '2026-12-16T09:42:00', connectedAt: 'Dec 16, 2026',
+    status: 'online', pairingCode: null,
+    name: c.name || base.name, os: c.os || base.os, worker: base.worker, agents: readyAgents(),
+    lastSeenAt: '2026-12-16T09:42:00', connectedAt: 'Dec 16, 2026',
   })
 }
 
+const keep = c => ({ agent: c.agent, models: c.models, folder: c.folder, permissions: c.permissions, runs: c.runs })
+
 export function disconnectComputer() {
-  const c = computerOf()
-  setComputer({ ...emptyComputer(), agent: c.agent, model: c.model, folder: c.folder, permissions: c.permissions, runs: c.runs })
+  setComputer({ ...emptyComputer(), ...keep(computerOf()) })
 }
 
-export function switchAgent(agent) {
-  const a = AGENTS[agent]
+export const setDefaultAgent = agent => setComputer({ agent })
+export const setModel = (id, value) => setComputer({ models: { ...computerOf().models, [id]: value } })
+
+// The demo fix always works: the worker finds the agent installed, updated and able to write.
+export function checkAgent(id) {
   const c = computerOf()
-  setComputer({ agent, agentVersion: c.name && c.status !== 'not_connected' ? a.version : null, model: a.models[0].value })
+  setComputer({ agents: { ...c.agents, [id]: { version: AGENTS[id].version, state: 'ready' } } })
 }
 
 // Demo controls jump straight to a state so every screen can be reviewed.
 export function demoState(state) {
   const c = computerOf()
-  const named = c.name ? {} : { name: demoComputer().name, os: demoComputer().os, worker: demoComputer().worker, connectedAt: 'Dec 2, 2026' }
+  const base = demoComputer()
+  const named = c.name ? {} : { name: base.name, os: base.os, worker: base.worker, connectedAt: base.connectedAt }
+  const online = { ...named, status: 'online', pairingCode: null, lastSeenAt: '2026-12-16T09:42:00' }
+  const ready = readyAgents()
   switch (state) {
-    case 'not_connected': return setComputer({ ...emptyComputer(), agent: c.agent, model: c.model, folder: c.folder, permissions: c.permissions, runs: c.runs })
+    case 'not_connected': return setComputer({ ...emptyComputer(), ...keep(c) })
     case 'pairing': return startPairing()
-    case 'online': return setComputer({ ...named, status: 'online', error: null, pairingCode: null, agentVersion: AGENTS[c.agent].version, lastSeenAt: '2026-12-16T09:42:00' })
-    case 'offline': return setComputer({ ...named, status: 'offline', error: null, pairingCode: null, agentVersion: c.agentVersion || AGENTS[c.agent].version, lastSeenAt: '2026-12-16T07:42:00' })
-    case 'cli_missing': return setComputer({ ...named, status: 'error', error: 'cli_missing', pairingCode: null, agentVersion: null })
-    case 'version_old': return setComputer({ ...named, status: 'error', error: 'version_old', pairingCode: null, agentVersion: '1.0.88' })
+    case 'online': return setComputer({ ...online, agents: ready })
+    case 'offline': return setComputer({ ...named, status: 'offline', pairingCode: null, agents: ready, lastSeenAt: '2026-12-16T07:42:00' })
+    case 'cli_missing': return setComputer({ ...online, agents: { claude: { version: null, state: 'missing' }, codex: { version: null, state: 'missing' } } })
+    case 'version_old': return setComputer({ ...online, agents: { ...ready, claude: { version: '1.0.88', state: 'outdated' } } })
+    case 'codex_sandbox': return setComputer({
+      ...online, name: 'Quân’s ThinkPad', os: 'Ubuntu 24.04', worker: base.worker, connectedAt: c.connectedAt || base.connectedAt,
+      agents: { ...ready, codex: { version: AGENTS.codex.version, state: 'sandbox' } },
+    })
   }
 }
-export const demoStateOf = c => c.status === 'error' ? c.error : c.status
+export function demoStateOf(c) {
+  if (c.status !== 'online') return c.status
+  const st = id => agentOf(c, id).state
+  if (st('codex') === 'sandbox') return 'codex_sandbox'
+  if (st('claude') === 'outdated') return 'version_old'
+  if (agentIssues(c).length) return 'cli_missing'
+  return 'online'
+}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 export function seenLabel(iso) {

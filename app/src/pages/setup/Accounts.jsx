@@ -1,7 +1,7 @@
 import { useStore } from '../../lib/store.js'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, Badge, InlineCode } from '../../design-system'
 import { Page, Go, Val } from '../settings/kit.jsx'
-import { AGENTS } from './model.js'
+import { AGENTS, computerStatus } from './model.js'
 import { STATUS_LABEL } from './Overview.jsx'
 
 export function Channel({ icon, name, connected, detail, setup }) {
@@ -36,8 +36,8 @@ export function Accounts() {
       <SettingsSection className="s-section" title="Computer">
         <SettingsCard flush>
           <SettingsRow href="#/beta/setup/computer" label={c.name || 'No computer connected'}
-            description={c.name ? `${AGENTS[c.agent].label} runs your tasks here` : 'Connect a computer to run tasks'}>
-            <Val>{STATUS_LABEL[c.status]}</Val><Go />
+            description={c.name ? `Runs tasks with ${AGENTS[c.agent].label} by default` : 'Connect a computer to run tasks'}>
+            <Val>{STATUS_LABEL[computerStatus(c)]}</Val><Go />
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>

@@ -73,6 +73,17 @@ export const ResumeGuide = {
   },
 }
 
+export const OverviewNeedsAttention = {
+  ...story(feature.to, { apply: () => demoState('codex_sandbox') }),
+  name: 'Overview, Codex needs attention',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByText('Codex can’t write files on Quân’s ThinkPad')
+    await expect(c.getByText(/Claude Code still works/)).toBeVisible()
+    await expect(c.getByText('Claude Code 2.1.4')).toBeVisible()
+  },
+}
+
 /* ---------- Computer ---------- */
 
 export const Computer = {
@@ -81,11 +92,16 @@ export const Computer = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await c.findByRole('heading', { name: 'Quân’s MacBook Pro' })
-    await userEvent.click(c.getByRole('button', { name: /^Model: Claude Opus/ }))
+    await expect(c.getByText('Version 2.1.4')).toBeVisible()
+    await expect(c.getByText('Version 0.71.0')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: /^Claude Code model: Claude Opus/ }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /^Claude Sonnet/ }))
-    await expect(c.getByRole('button', { name: /^Model:/ })).toHaveTextContent('Claude Sonnet')
-    await expect(c.getByText('Faster, uses less of your plan')).toBeVisible()
-    await screen.findByText('New tasks use Claude Sonnet')
+    await expect(c.getByRole('button', { name: /^Claude Code model:/ })).toHaveTextContent('Claude Sonnet')
+    await screen.findByText('Claude Code tasks use Claude Sonnet')
+    await userEvent.click(c.getByRole('button', { name: /^Default agent: Claude Code/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /^Codex/ }))
+    await expect(c.getByRole('button', { name: /^Default agent:/ })).toHaveTextContent('Codex')
+    await screen.findByText('New tasks use Codex')
   },
 }
 
@@ -122,7 +138,8 @@ export const PairComputer = {
     await userEvent.click(c.getByRole('button', { name: 'Simulate connection' }))
     await c.findByRole('heading', { name: 'Quân’s MacBook Pro' })
     await expect(c.getByText(/Legan worker 0\.4\.2/)).toBeVisible()
-    await expect(c.getByText('Claude Code 2.1.4')).toBeVisible()
+    await expect(c.getByText('Version 2.1.4')).toBeVisible()
+    await expect(c.getByText('Version 0.71.0')).toBeVisible()
   },
 }
 
@@ -148,12 +165,15 @@ export const ComputerOffline = {
 
 export const ComputerCliMissing = {
   ...story('/beta/setup/computer', { apply: () => demoState('cli_missing') }),
-  name: 'Computer error, CLI not found',
+  name: 'Computer error, no agent found',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await c.findByText('Claude Code not found')
-    await userEvent.click(c.getByRole('button', { name: 'Check again' }))
+    await expect(c.getByText('Codex not found')).toBeVisible()
+    await expect(c.getByText(/Can’t run Claude Code tasks/)).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Check Claude Code again' }))
     await c.findByText(/Legan worker 0\.4\.2/, {}, { timeout: 4000 })
+    await expect(c.getByText('Codex not found')).toBeVisible()
   },
 }
 
@@ -164,6 +184,27 @@ export const ComputerVersionOld = {
     const c = within(canvasElement)
     await c.findByText('Claude Code 1.0.88 is too old')
     await expect(c.getByText('npm install -g @anthropic-ai/claude-code@latest')).toBeVisible()
+    await expect(c.getByText(/Codex still works/)).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Use Codex for new tasks' }))
+    await expect(c.getByRole('button', { name: /^Default agent:/ })).toHaveTextContent('Codex')
+  },
+}
+
+export const ComputerCodexSandbox = {
+  ...story('/beta/setup/computer', { apply: () => demoState('codex_sandbox') }),
+  name: 'Computer error, Codex sandbox blocked',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const issue = await c.findByRole('group', { name: 'Codex can’t write files on this computer' })
+    const box = within(issue)
+    await expect(box.getByText('sudo apt install bubblewrap')).toBeVisible()
+    await expect(box.getByText('Allow bubblewrap in AppArmor')).toBeVisible()
+    await expect(box.getByText(/Claude Code still works/)).toBeVisible()
+    await expect(c.queryByText(/turn off|disable/i)).toBeNull()
+    await expect(c.getByText(/Legan worker 0\.4\.2/)).toBeVisible()
+    await userEvent.click(box.getByRole('button', { name: 'Check Codex again' }))
+    await screen.findByText('Codex can write files now', {}, { timeout: 4000 })
+    await expect(c.queryByRole('group', { name: 'Codex can’t write files on this computer' })).toBeNull()
   },
 }
 
