@@ -14,4 +14,5 @@ export const actions = {
   NotFound: null,        // component shown for unknown routes (2.73)
   startWork: null,       // (opts) => session id for a task in Work
   askLegan: null,        // (prompt?: string, context?) => true when the agent panel opened
+  newTask: null,         // (opts?: { project }) => void, the beta's New task dialog with a beta project filled in
 }
