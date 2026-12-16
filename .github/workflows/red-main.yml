@@ -1,0 +1,68 @@
+# Keeps one open "main is red" issue while `ci` fails on main, and closes it when main is green again.
+# Recheck any finished ci run by hand with: gh workflow run red-main.yml -f run_id=<id>
+name: red-main
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The ci run to report on
+        required: true
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+
+concurrency:
+  group: red-main
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
+        run: |
+          run=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")
+          conclusion=$(echo "$run" | jq -r .conclusion)
+          sha=$(echo "$run" | jq -r .head_sha)
+          url=$(echo "$run" | jq -r .html_url)
+          minutes=$(echo "$run" | jq -r '((.updated_at | fromdate) - (.run_started_at | fromdate)) / 60 | floor')
+          echo "ci run $RUN_ID on ${sha:0:7}: $conclusion in ${minutes} min" | tee -a "$GITHUB_STEP_SUMMARY"
+
+          title="main is red"
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+
+          case "$conclusion" in
+            success)
+              if [ -n "$open" ]; then
+                gh issue close "$open" --comment "Green again at $sha: $url"
+              fi ;;
+            failure|timed_out)
+              failed=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" --paginate --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- \(.name)"')
+              body="ci failed on \`main\` at $sha.
+
+          Failed jobs:
+          $failed
+
+          Run: $url
+          Read the log: \`gh run view $RUN_ID --log-failed\`
+          Fix or revert the commit that broke it. The next green run on main closes this issue."
+              if [ -n "$open" ]; then
+                gh issue comment "$open" --body "$body"
+              else
+                gh issue create --title "$title" --body "$body"
+              fi ;;
+            *)
+              echo "Nothing to report for a $conclusion run." ;;
+          esac
