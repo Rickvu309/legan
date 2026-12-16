@@ -34,5 +34,6 @@
 /* Help and changelog: Linear opens it 5px in from the rail, above its button */
 .popover.help-menu { margin-left: 5px; }
 .help-menu .help-dot { flex: none; width: 16px; height: 32px; margin-block: calc((var(--menu-item-height, 32px) - 32px) / 2); color: var(--caption); overflow: visible; }
-.help-menu .help-dot line { stroke: currentColor; }
+/* Linear draws the thread between changelog dots much fainter than the dots */
+.help-menu .help-dot line { stroke: var(--field); }
 .help-menu .help-dot circle { fill: currentColor; }
