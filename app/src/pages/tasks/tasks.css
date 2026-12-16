@@ -42,8 +42,6 @@
 /* ---------- task page: the issue page's two columns ---------- */
 .tk-page { container: task-detail / inline-size; }
 .tk-body { overflow: auto; }
-/* The parent crumb keeps its full name; a long task title is the part that shortens. */
-.tk-page .crumb-item:first-child { flex: none; }
 .tk-crumb-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52ch; }
 .tk-grid {
   --column-gap: clamp(var(--space-5), 8cqi - var(--space-12), 56px);
