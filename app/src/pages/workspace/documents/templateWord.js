@@ -175,13 +175,13 @@ const LAYOUTS = { 'cong-van': congVan, 'legal-memo': legalMemo, 'consulting-memo
 
 export function buildDocx(doc, template) {
   const format = template.format
-  const { children, firstPageNumber = true } = (LAYOUTS[template.id] || plain)(doc, format)
+  const { children, firstPageNumber = true } = (LAYOUTS[template.layout || template.id] || plain)(doc, format)
   const number = new Paragraph({
     alignment: AlignmentType.CENTER,
     children: [new TextRun({ children: [PageNumber.CURRENT], font: format.font, size: half(format.size - 1) })],
   })
   // Nghị định 30 numbers pages in the header from page 2. Memos number every page in the footer.
-  const numbering = template.id === 'cong-van'
+  const numbering = (template.layout || template.id) === 'cong-van'
     ? { headers: { default: new Header({ children: [number] }), first: new Header({ children: [] }) } }
     : { footers: { default: new Footer({ children: [number] }) } }
   return new Document({
