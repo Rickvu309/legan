@@ -90,7 +90,7 @@ function WorkspaceMenu({ popover }) {
         { id: 'find', label: label('Find a workspace…'), onSelect: openSwitchWorkspace },
       ],
     },
-    { id: 'out', label: 'Log out', shortcut: '⌥ ⇧ Q', onSelect: logOut },
+    { id: 'out', label: 'Log out', onSelect: logOut },
   ]
   return <Menu anchor={popover.anchor} onClose={popover.close} width="max-content" className="ws-menu" items={items.map(item => item.label ? { ...item, label: label(item.label) } : item)} />
 }
