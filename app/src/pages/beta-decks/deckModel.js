@@ -1,12 +1,12 @@
 import { getState, uid, update } from '../../lib/store.js'
 
 export const LAYOUTS = [
-  { id: 'title', label: 'Title', icon: 'bdLayoutTitle', hint: 'Deck title and subtitle' },
-  { id: 'action', label: 'Action title', icon: 'bdLayoutAction', hint: 'One message and its support' },
-  { id: 'chart', label: 'Chart', icon: 'bdLayoutChart', hint: 'Bar chart with a takeaway' },
-  { id: 'twoColumn', label: 'Two columns', icon: 'bdLayoutColumns', hint: 'Compare two options' },
-  { id: 'table', label: 'Table', icon: 'bdLayoutTable', hint: 'Rows and columns of facts' },
-  { id: 'section', label: 'Section', icon: 'bdLayoutSection', hint: 'Divider between chapters' },
+  { id: 'title', label: 'Title', icon: 'dkLayoutTitle', hint: 'Deck title and subtitle' },
+  { id: 'action', label: 'Action title', icon: 'dkLayoutAction', hint: 'One message and its support' },
+  { id: 'chart', label: 'Chart', icon: 'dkLayoutChart', hint: 'Bar chart with a takeaway' },
+  { id: 'twoColumn', label: 'Two columns', icon: 'dkLayoutColumns', hint: 'Compare two options' },
+  { id: 'table', label: 'Table', icon: 'dkLayoutTable', hint: 'Rows and columns of facts' },
+  { id: 'section', label: 'Section', icon: 'dkLayoutSection', hint: 'Divider between chapters' },
 ]
 export const layoutLabel = id => LAYOUTS.find(l => l.id === id)?.label || 'Slide'
 
@@ -89,8 +89,13 @@ export function writeDeck(id, changes) {
   update(s => ({ decks: s.decks.map(d => d.id === id ? { ...d, ...(typeof changes === 'function' ? changes(d) : changes) } : d) }))
 }
 
+// A deck created without a name follows its cover slide until someone renames it.
+export const coverTitle = slides => (slides[0]?.layout === 'title' && slides[0].title.trim()) || ''
+
 export function setSlides(id, slides) {
-  writeDeck(id, { slides, updatedAt: nowIso(), updatedBy: getState().session.me })
+  const deck = getDeck(id)
+  const title = deck?.autoTitle ? { title: coverTitle(slides) || 'Untitled deck' } : {}
+  writeDeck(id, { slides, ...title, updatedAt: nowIso(), updatedBy: getState().session.me })
 }
 
 export function saveVersion(id, note, by = getState().session.me) {
@@ -119,8 +124,9 @@ export function createDeck({ title, template, project, task, prompt }) {
   const building = !!prompt
   const slides = building ? [] : tpl.slides.map(s => makeSlide(s))
   if (!building && title && slides[0]?.layout === 'title') slides[0].title = title
+  const autoTitle = !building && !title
   const deck = {
-    id, title: title || (building ? titleFromPrompt(prompt) : 'Untitled deck'), template: tpl.id,
+    id, title: title || (building ? titleFromPrompt(prompt) : coverTitle(slides) || 'Untitled deck'), autoTitle, template: tpl.id,
     project, task, status: building ? 'building' : 'ready',
     build: building ? { step: 0, prompt } : undefined,
     updatedAt: nowIso(), updatedBy: building ? 'legan' : me, slides,
@@ -182,6 +188,15 @@ function draftFromTemplate(tpl, deck) {
 
 export const SLIDE_SUGGESTIONS = ['Sharpen the action title', 'Add a source footnote', 'Make it shorter', 'Turn the points into a chart']
 export const DECK_SUGGESTIONS = ['Make every title an action title', 'Add missing source footnotes', 'Tighten the deck to one message per slide']
+export const DRAFT_SUGGESTION = 'Draft the rest of the deck'
+
+// A deck that is only a cover gets the outline first; a title slide has no points, chart or footnote to edit.
+export function suggestionsFor(scope, slide, count) {
+  const draft = count <= 2 ? [DRAFT_SUGGESTION] : []
+  if (scope === 'deck') return [...draft, ...DECK_SUGGESTIONS]
+  if (slide?.layout === 'title') return [...draft, 'Make the title shorter']
+  return [...draft, ...SLIDE_SUGGESTIONS]
+}
 
 const SHARPER = {
   'rt-3': 'Thị trường đủ lớn và đang dịch chuyển sang kênh hiện đại',
@@ -202,6 +217,12 @@ function editSlide(slide, prompt, scope) {
     return next
   }
   if (/short|concise|tight|ngắn/.test(p)) {
+    if (slide.layout === 'title' || slide.layout === 'section') {
+      const words = slide.title.split(/\s+/).filter(Boolean)
+      const cut = short(slide.title.split(/\s[–-]\s/)[0])
+      next.title = cut.length < slide.title.trim().length ? cut : words.length > 6 ? words.slice(0, 6).join(' ') : slide.title
+      return next
+    }
     if (slide.body.includes('\n')) next.body = slide.body.split('\n').slice(0, 3).map(short).join('\n')
     if (slide.columns) next.columns = slide.columns.map(c => ({ ...c, text: c.text.split('\n').slice(0, 3).join('\n') }))
     if (scope === 'deck' && SHARPER[slide.id]) next.title = SHARPER[slide.id]
@@ -218,8 +239,19 @@ function editSlide(slide, prompt, scope) {
 }
 
 // Returns the slides Legan proposes and the pairs that changed, so the editor can show a before and after.
+// A new slide has no before.
 export function proposeEdit(slides, { scope, slideId, prompt }) {
+  if (/draft|outline|the rest|storyline|dàn ý|phác thảo/.test(prompt.toLowerCase())) return proposeOutline(slides, { slideId, prompt })
   const next = slides.map(s => (scope === 'deck' || s.id === slideId) ? editSlide(s, prompt, scope) : s)
   const changes = next.flatMap((after, i) => slidesKey([after]) !== slidesKey([slides[i]]) ? [{ before: slides[i], after, index: i }] : [])
   return { scope, slideId, prompt, slides: next, changes }
+}
+
+// The consulting storyline after the cover: answer, section, evidence and the ask, for you to fill in.
+function proposeOutline(slides, { slideId, prompt }) {
+  const tpl = getState().deckTemplates.find(t => t.id === 'storyline') || getState().deckTemplates[0]
+  const rest = tpl.slides.filter(s => s.layout !== 'title')
+  const added = rest.map(s => makeSlide({ ...s, notes: 'Legan drafted this slide from the storyline. Replace the placeholder text with your content.' }))
+  const next = [...slides, ...added]
+  return { scope: 'deck', slideId, prompt, slides: next, changes: added.map((after, i) => ({ before: null, after, index: slides.length + i })) }
 }

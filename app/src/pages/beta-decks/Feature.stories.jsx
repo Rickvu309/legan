@@ -35,9 +35,43 @@ export const Page = {
 export const Gallery = { ...page(feature.to + '?view=gallery'), name: 'Decks, gallery' }
 export const ProjectDecks = { ...page(feature.to + '?project=phuc-an-retail'), name: 'Decks in a project' }
 
+// First run, end to end: an empty workspace, a blank deck from the empty state, Legan's outline, then the show.
 export const Fresh = {
   ...page(feature.to, { fresh: true }),
   name: 'Fresh workspace',
+  play: async ({ canvasElement }) => {
+    const m = await main(canvasElement)
+    await expect(await m.findByText('No decks yet')).toBeVisible()
+    await expect(m.getByRole('button', { name: 'Ask Legan to build' })).toBeVisible()
+    await userEvent.click(m.getByRole('button', { name: 'Blank, 1 slide' }))
+    const e = await main(canvasElement)
+    const cover = await e.findByRole('textbox', { name: 'Slide title' })
+    await expect(cover).toHaveValue('')
+    await expect(cover).toHaveAttribute('placeholder', 'Deck title')
+    await userEvent.type(cover, 'Kế hoạch kinh doanh 2027')
+    // An unnamed deck takes its name from the cover slide.
+    await expect(e.getByRole('button', { name: 'Rename Kế hoạch kinh doanh 2027' })).toBeVisible()
+    await userEvent.click(e.getByRole('button', { name: 'Draft the rest with Legan' }))
+    await expect(await e.findByText('Legan drafted 4 new slides', {}, { timeout: 4000 })).toBeVisible()
+    await expect(e.getByRole('img', { name: 'Slide 2 before: no slide yet' })).toBeVisible()
+    await userEvent.click(e.getByRole('button', { name: 'Accept' }))
+    await waitFor(() => expect(thumbs(e)).toHaveLength(5))
+    await expect(e.getByText('Version 2 saved')).toBeVisible()
+    await expect(e.queryByRole('group', { name: 'Next steps' })).toBeNull()
+    await userEvent.click(thumbs(e)[4])
+    await userEvent.click(e.getByRole('button', { name: 'Present' }))
+    const show = within(await screen.findByRole('dialog', { name: 'Presenting' }))
+    await expect(show.getByText('5 / 5')).toBeVisible()
+    await userEvent.keyboard('{ArrowRight}')
+    await expect(await show.findByText('End of show')).toBeVisible()
+    await userEvent.keyboard('{ArrowRight}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Presenting' })).toBeNull())
+  },
+}
+
+export const FreshNewDeck = {
+  ...page(feature.to, { fresh: true }),
+  name: 'Fresh workspace, new deck form',
   play: async ({ canvasElement }) => {
     const m = await main(canvasElement)
     await expect(await m.findByText('No decks yet')).toBeVisible()
@@ -51,6 +85,26 @@ export const Fresh = {
     await expect(thumbs(e)).toHaveLength(3)
   },
 }
+
+export const FreshBlankDeck = {
+  ...page(feature.to, { fresh: true }),
+  name: 'Fresh workspace, one-slide deck',
+  play: async ({ canvasElement }) => {
+    const m = await main(canvasElement)
+    await userEvent.click(await m.findByRole('button', { name: 'Blank, 1 slide' }))
+    const e = await main(canvasElement)
+    await expect(await e.findByRole('group', { name: 'Next steps' })).toBeVisible()
+    await userEvent.click(e.getByRole('tab', { name: 'Ask Legan' }))
+    await expect(e.getByRole('button', { name: 'Draft the rest of the deck' })).toBeVisible()
+    await expect(e.queryByRole('button', { name: 'Turn the points into a chart' })).toBeNull()
+    await userEvent.click(e.getByRole('button', { name: 'Make the title shorter' }))
+    await expect(await e.findByText('Nothing to change', {}, { timeout: 4000 })).toBeVisible()
+    await userEvent.click(e.getByRole('button', { name: 'Close' }))
+    await expect(e.getByRole('textbox', { name: 'Speaker notes' })).toBeVisible()
+  },
+}
+
+export const FreshNewDeckForm = { ...page('/beta/deck/new', { fresh: true }), name: 'Fresh workspace, new deck' }
 
 /* ---------- new deck ---------- */
 

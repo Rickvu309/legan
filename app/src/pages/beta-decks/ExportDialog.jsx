@@ -4,8 +4,8 @@ import { Button, Dialog, Icon, SegmentedControl, Text, Toggle, toast } from '../
 import { SlideView, sectionNumber } from './SlideView.jsx'
 
 const FORMATS = [
-  { id: 'pdf', label: 'PDF', icon: 'bdNotes', text: 'Opens the print dialog. Choose Save as PDF.' },
-  { id: 'pptx', label: 'PowerPoint (.pptx)', icon: 'bdDeck', text: 'Uses the existing PPTX engine, which is not connected in this beta preview yet.', disabled: true },
+  { id: 'pdf', label: 'PDF', icon: 'dkNotes', text: 'Opens the print dialog. Choose Save as PDF.' },
+  { id: 'pptx', label: 'PowerPoint (.pptx)', icon: 'dkDeck', text: 'Uses the existing PPTX engine, which is not connected in this beta preview yet.', disabled: true },
 ]
 
 export function ExportDialog({ deck, current, onClose }) {
@@ -21,26 +21,26 @@ export function ExportDialog({ deck, current, onClose }) {
         <Button kind="ghost" onClick={onClose}>Cancel</Button>
         <Button kind="primary" disabled={format !== 'pdf'} onClick={() => setPrinting({ slides, notes })}>Export PDF</Button>
       </>}>
-        <div className="dialog-body bd-export">
-          <div className="bd-export-formats" role="radiogroup" aria-label="Format">
+        <div className="dialog-body dk-export">
+          <div className="dk-export-formats" role="radiogroup" aria-label="Format">
             {FORMATS.map(f => (
               <button key={f.id} type="button" role="radio" aria-checked={format === f.id} aria-disabled={f.disabled || undefined}
-                className="bd-export-format" onClick={() => { if (!f.disabled) setFormat(f.id) }}>
+                className="dk-export-format" onClick={() => { if (!f.disabled) setFormat(f.id) }}>
                 <Icon name={f.icon} size={16} />
-                <span className="bd-export-format-text">
+                <span className="dk-export-format-text">
                   <Text tone="heading" weight="medium">{f.label}</Text>
                   <Text tone="muted" size="xs" as="span">{f.text}</Text>
                 </span>
-                {f.disabled && <span className="bd-export-badge">Not connected</span>}
+                {f.disabled && <span className="dk-export-badge">Not connected</span>}
               </button>
             ))}
           </div>
-          <div className="bd-export-row">
+          {deck.slides.length > 1 && <div className="dk-export-row">
             <Text tone="heading">Slides</Text>
             <SegmentedControl label="Slides" value={range} onChange={setRange}
               options={[{ id: 'all', label: `All ${deck.slides.length}` }, { id: 'current', label: `Slide ${current + 1}` }]} />
-          </div>
-          <div className="bd-export-row">
+          </div>}
+          <div className="dk-export-row">
             <Text tone="heading">Include speaker notes</Text>
             <Toggle checked={notes} onChange={setNotes} label="Include speaker notes" />
           </div>
@@ -64,11 +64,11 @@ function PrintCopy({ slides, notes, title, onDone }) {
     return () => { cancelAnimationFrame(id); document.title = before }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return createPortal(
-    <div className="bd-print" aria-hidden="true">
+    <div className="dk-print" aria-hidden="true">
       {slides.map((s, i) => (
-        <section key={s.id} className="bd-print-page">
+        <section key={s.id} className="dk-print-page">
           <SlideView slide={s} number={i + 1} section={sectionNumber(slides, i)} label="" />
-          {notes && s.notes && <p className="bd-print-notes">{s.notes}</p>}
+          {notes && s.notes && <p className="dk-print-notes">{s.notes}</p>}
         </section>
       ))}
     </div>,
