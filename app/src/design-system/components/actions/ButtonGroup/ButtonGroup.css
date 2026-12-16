@@ -16,7 +16,7 @@
 .btngrp.is-attached > :only-child > :is(.btn, .icon-btn) { border-radius: var(--r-pill); }
 /* the divider: a hairline inset a quarter from top and bottom, as in Linear's toolbar groups */
 .btngrp.is-attached > :not(:first-child):is(.btn, .icon-btn)::before,
-.btngrp.is-attached > :not(:first-child) > :is(.btn, .icon-btn)::before { content: ""; position: absolute; left: 0; top: 25%; bottom: 25%; width: 1px; background: var(--rule); pointer-events: none; }
+.btngrp.is-attached > :not(:first-child) > :is(.btn, .icon-btn)::before { content: ""; position: absolute; left: 0; top: 25%; bottom: 25%; width: 1px; background: color-mix(in srgb, currentColor 18%, transparent); pointer-events: none; }
 /* a .btn has a clear 1px border; put its divider on the seam like an .icon-btn's */
 .btngrp.is-attached > :not(:first-child).btn::before, .btngrp.is-attached > :not(:first-child) > .btn::before { left: -1px; }
 .btngrp.is-attached .icon-btn { width: auto; padding: 0 var(--space-2); }

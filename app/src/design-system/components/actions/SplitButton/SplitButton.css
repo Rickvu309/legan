@@ -10,8 +10,8 @@
 .split-btn > .btn.split-btn-menu { position: relative; width: var(--control-md); padding: 0; border-radius: 0 9999px 9999px 0; }
 .split-btn.sm > .btn.split-btn-menu { width: var(--control-sm); }
 .split-btn.lg > .btn.split-btn-menu { width: var(--control-touch); }
-/* the divider sits on the seam, over the main half's clear border */
-.split-btn .split-btn-menu::before { content: ""; position: absolute; left: -1px; top: 25%; bottom: 25%; width: 1px; background: var(--rule); }
+/* the divider sits on the seam, over the main half's clear border, tinted from the label so it reads in both themes */
+.split-btn .split-btn-menu::before { content: ""; position: absolute; left: -1px; top: 25%; bottom: 25%; width: 1px; background: color-mix(in srgb, currentColor 18%, transparent); }
 .split-btn.primary .split-btn-menu::before, .split-btn.danger .split-btn-menu::before { background: color-mix(in srgb, currentColor 28%, transparent); }
 .split-btn .split-btn-menu[aria-expanded=true].secondary { background: var(--pressed); }
 .split-btn .split-btn-menu[aria-expanded=true].primary { background: var(--accent-hover); }
