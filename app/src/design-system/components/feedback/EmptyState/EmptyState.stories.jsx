@@ -82,7 +82,7 @@ export default {
     children: { control: false, description: 'Actions: one primary, at most one secondary. Each one must do something. In inline, small secondary buttons after the line.' },
     after: { control: false, description: 'Content below the actions, like recent searches.' },
   },
-  parameters: { layout: 'fullscreen', docs: { description: { component: 'One empty state for every page. Size it to the space: feature (drawing, title, body, actions) for a full page; compact (a centered caption, drawing optional) for a pane or side panel; inline (one muted line, no drawing) for a section inside a page, a menu or a popover. Without an illustration or variant it is text only, as Linear's not-found pages are; Linear never draws an icon tile. In these stories each action creates a record, and its shortcut does the same.' } } },
+  parameters: { layout: 'fullscreen', docs: { description: { component: 'One empty state for every page. Size it to the space: feature (drawing, title, body, actions) for a full page; compact (a centered caption, drawing optional) for a pane or side panel; inline (one muted line, no drawing) for a section inside a page, a menu or a popover. Without an illustration or variant it is text only, as Linear\'s not-found pages are; Linear never draws an icon tile. In these stories each action creates a record, and its shortcut does the same.' } } },
   decorators: [frame()],
 }
 
