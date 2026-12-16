@@ -35,10 +35,10 @@ function useAutosave(id) {
 
 function SaveState({ state, updated }) {
   return (
-    <span className={'bs-saved ' + state} role="status" aria-live="polite">
+    <span className={'bs-saved ' + (state === 'idle' && updated === 'Just now' ? 'saved' : state)} role="status" aria-live="polite">
       {state === 'saving' && 'Saving…'}
       {state === 'saved' && <><Icon name="check" />Saved</>}
-      {state === 'idle' && `Edited ${updated}`}
+      {state === 'idle' && (updated === 'Just now' ? <><Icon name="check" />Saved</> : `Edited ${updated}`)}
     </span>
   )
 }
@@ -47,6 +47,9 @@ function Guideline({ g }) {
   const [body, setBody] = useState(g.body)
   const [examples, setExamples] = useState(g.examples)
   const save = useAutosave(g.id)
+  // Take outside changes (another tab, a restore) unless this card has unsaved edits.
+  useEffect(() => { if (save.state !== 'saving') setBody(g.body) }, [g.body])
+  useEffect(() => { if (save.state !== 'saving') setExamples(g.examples) }, [g.examples])
   const setExample = (i, changes) => {
     const next = examples.map((x, j) => j === i ? { ...x, ...changes } : x)
     setExamples(next)

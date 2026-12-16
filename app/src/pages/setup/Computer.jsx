@@ -80,7 +80,7 @@ function Header({ c }) {
   const text = {
     online: <>Online<span className="s-meta-gap" />{c.os}<span className="s-meta-gap" />Legan worker {c.worker}</>,
     offline: <>Offline<span className="s-meta-gap" />Last seen {seenLabel(c.lastSeenAt)}</>,
-    error: <>Online<span className="s-meta-gap" />Can’t run tasks</>,
+    error: <>Worker online<span className="s-meta-gap" />Can’t run tasks</>,
     pairing: <>Pairing again</>,
   }[c.status]
   return (
@@ -201,6 +201,14 @@ function Runs({ c }) {
   )
 }
 
+export function confirmDisconnect(c) {
+  confirmDialog({
+    title: `Disconnect ${c.name}?`, danger: true, confirm: 'Disconnect',
+    body: `Legan stops running tasks on this computer. Pending tasks wait until you connect a computer again. Files in ${c.folder} stay where they are.`,
+    onConfirm: () => { disconnectComputer(); toast('Computer disconnected') },
+  })
+}
+
 function Connection({ c }) {
   return (
     <SettingsSection className="s-section" title="Connection">
@@ -209,11 +217,7 @@ function Connection({ c }) {
           <Button onClick={startPairing}>Pair again</Button>
         </SettingsRow>
         <SettingsRow label="Disconnect this computer" description="Running tasks stop. Files stay on your computer.">
-          <Button onClick={() => confirmDialog({
-            title: `Disconnect ${c.name}?`, danger: true, confirm: 'Disconnect',
-            body: `Legan stops running tasks on this computer. Pending tasks wait until you connect a computer again. Files in ${c.folder} stay where they are.`,
-            onConfirm: () => { disconnectComputer(); toast('Computer disconnected') },
-          })}>Disconnect</Button>
+          <Button onClick={() => confirmDisconnect(c)}>Disconnect</Button>
         </SettingsRow>
       </SettingsCard>
     </SettingsSection>

@@ -111,7 +111,8 @@ export function disconnectComputer() {
 
 export function switchAgent(agent) {
   const a = AGENTS[agent]
-  setComputer({ agent, agentVersion: a.version, model: a.models[0].value })
+  const c = computerOf()
+  setComputer({ agent, agentVersion: c.name && c.status !== 'not_connected' ? a.version : null, model: a.models[0].value })
 }
 
 // Demo controls jump straight to a state so every screen can be reviewed.

@@ -2,7 +2,10 @@ import { useLayoutEffect } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page } from '../StoryPage.jsx'
 import { update } from '../../lib/store.js'
-import { demo, demoState, startPairing, completePairing } from './model.js'
+import { demo, demoState, startPairing, completePairing, saveGuideline } from './model.js'
+import { confirmDisconnect } from './Computer.jsx'
+import { openUpload, SAMPLES } from './Templates.jsx'
+import { getState } from '../../lib/store.js'
 import feature from './feature.json'
 
 export default {
@@ -12,6 +15,7 @@ export default {
   parameters: { layout: 'fullscreen', controls: { disable: true }, actions: { disable: true } },
 }
 
+// Browsing Storybook skips play tests, so every state a reviewer should see comes from a preset.
 // StoryPage resets the workspace while it renders. A layout effect runs after that, so the preset wins.
 function Preset({ apply, children }) {
   useLayoutEffect(() => { apply?.() }, [])
@@ -96,11 +100,11 @@ export const ComputerNotConnected = {
 }
 
 export const ComputerPairing = {
-  ...story('/beta/setup/computer', { fresh: true, arrive: false }),
+  ...story('/beta/setup/computer', { fresh: true, arrive: false, apply: startPairing }),
   name: 'Computer pairing',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Connect computer' }))
+    await c.findByText('Waiting for your computer…')
     await expect(c.getByText(/npx legan-worker connect [A-Z0-9]{4}-\d{4}/)).toBeVisible()
     await expect(c.getByText('Waiting for your computer…')).toBeVisible()
   },
@@ -160,6 +164,14 @@ export const ComputerVersionOld = {
     const c = within(canvasElement)
     await c.findByText('Claude Code 1.0.88 is too old')
     await expect(c.getByText('npm install -g @anthropic-ai/claude-code@latest')).toBeVisible()
+  },
+}
+
+export const DisconnectDialog = {
+  ...story('/beta/setup/computer', { apply: () => confirmDisconnect(getState().betaSetup.computer) }),
+  name: 'Computer, disconnect dialog',
+  play: async () => {
+    await screen.findByRole('dialog', { name: 'Disconnect Quân’s MacBook Pro?' })
   },
 }
 
@@ -250,13 +262,21 @@ export const UploadTemplate = {
   },
 }
 
-export const UploadTemplateError = {
-  ...story('/beta/setup/templates'),
-  name: 'Upload a template, invalid file',
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Upload template' }))
+export const UploadTemplateReady = {
+  ...story('/beta/setup/templates', { apply: () => openUpload(undefined, SAMPLES[0]) }),
+  name: 'Upload a template, file chosen',
+  play: async () => {
     const d = within(await screen.findByRole('dialog', { name: 'Upload template' }))
+    await expect(d.getByRole('textbox', { name: 'Name' })).toHaveValue('Hop dong dich vu tu van')
+  },
+}
+
+export const UploadTemplateError = {
+  ...story('/beta/setup/templates', { apply: () => openUpload(undefined, SAMPLES[2]) }),
+  name: 'Upload a template, invalid file',
+  play: async () => {
+    const d = within(await screen.findByRole('dialog', { name: 'Upload template' }))
+    await expect(d.getByRole('alert')).toHaveTextContent('not a Word or PowerPoint file')
     await userEvent.click(d.getByRole('button', { name: 'Too large' }))
     await expect(d.getByRole('alert')).toHaveTextContent('larger than 20 MB')
   },
@@ -293,6 +313,17 @@ export const EditGuideline = {
     const again = within(await c.findByRole('group', { name: 'Tone' }))
     await expect(again.getByRole('textbox', { name: 'Tone guideline' }).value).toContain('Câu không quá 25 từ.')
     await expect(again.getByRole('textbox', { name: 'Example 2 to write instead' })).toHaveValue('quan trọng')
+  },
+}
+
+export const GuidelineSaved = {
+  ...story('/beta/setup/guidelines', { apply: () => saveGuideline('g-tone', {
+    body: 'Viết trang trọng, rõ ràng và trực tiếp. Nêu kết luận trước, sau đó trình bày căn cứ. Không dùng từ ngữ cảm thán hoặc quảng cáo. Câu không quá 25 từ.',
+  }) }),
+  name: 'Writing guidelines, saved edit',
+  play: async ({ canvasElement }) => {
+    const tone = within(await within(canvasElement).findByRole('group', { name: 'Tone' }))
+    await expect(tone.getByRole('status')).toHaveTextContent('Saved')
   },
 }
 
@@ -391,7 +422,7 @@ export const CompleteOnboarding = {
 
     await c.findByRole('heading', { name: 'About you' })
     await userEvent.click(c.getByRole('button', { name: 'Continue' }))
-    await expect(c.getByText('Choose the type of firm.')).toBeVisible()
+    await waitFor(() => expect(c.getByText('Choose the type of firm.')).toBeVisible())
     await userEvent.type(c.getByRole('textbox', { name: 'Your role' }), 'Senior associate')
     await userEvent.click(c.getByRole('radio', { name: /Law firm/ }))
     await userEvent.click(c.getByRole('button', { name: 'Continue' }))
@@ -424,7 +455,7 @@ export const CompleteOnboarding = {
     await userEvent.click(c.getByRole('button', { name: 'Continue' }))
     await c.findByRole('heading', { name: 'You’re all set' })
     await userEvent.click(c.getByRole('button', { name: 'Review setup' }))
-    await c.findByRole('link', { name: /Online.*Claude Code on/ })
+    await c.findByRole('link', { name: /Online.*Claude Code 2\.1\.4/ })
     await expect(c.queryByText('Finish setting up Legan')).toBeNull()
   },
 }

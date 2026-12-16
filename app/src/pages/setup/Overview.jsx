@@ -56,7 +56,7 @@ export function Overview() {
           <a className="s-stat" href="#/beta/setup/computer">
             <div className="k"><Icon name="bsComputer" />Computer</div>
             <div className="n">{STATUS_LABEL[c.status]}</div>
-            <div className="d">{c.name ? `${AGENTS[c.agent].label} on ${c.name}` : 'Runs tasks with Claude Code or Codex'}</div>
+            <div className="d">{c.name ? `${AGENTS[c.agent].label} ${c.agentVersion || ''}`.trim() : 'Claude Code or Codex'}</div>
           </a>
           <a className="s-stat" href="#/beta/setup/templates">
             <div className="k"><Icon name="documents" />Templates</div>

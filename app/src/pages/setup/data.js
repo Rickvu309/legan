@@ -56,7 +56,7 @@ const uploaded = () => [
   {
     id: 'tpl-letter', name: 'Công văn Minh Corp', file: 'cong-van-minh-corp.docx', format: 'docx', type: 'official-letter',
     size: '64 KB', uploaded: 'Dec 2', font: 'Times New Roman', fontSize: '14 pt', layout: 'A4, margins 20, 20, 30, 20 mm',
-    header: 'National motto', sections: ['Quốc hiệu, tiêu ngữ', 'Kính gửi', 'Nội dung', 'Nơi nhận'],
+    header: 'National motto', sections: ['Trích yếu', 'Kính gửi', 'Nội dung', 'Nơi nhận'],
   },
   {
     id: 'tpl-minutes', name: 'Biên bản họp HĐQT', file: 'bien-ban-hop-hdqt.docx', format: 'docx', type: 'minutes',

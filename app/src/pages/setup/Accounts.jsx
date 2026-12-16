@@ -27,7 +27,7 @@ export function Accounts() {
           <Channel icon="mail" name="Email" connected={a.email.status === 'connected'}
             detail={<>Send or forward from {a.email.address} to <InlineCode>{a.email.inbox}</InlineCode></>}
             setup="Send tasks to Legan from your work address." />
-          <Channel icon="send" name="Telegram" connected={a.telegram.status === 'connected'}
+          <Channel icon="bsPlane" name="Telegram" connected={a.telegram.status === 'connected'}
             detail={<>Chatting as {a.telegram.handle}</>}
             setup="Chat with the Legan bot to hand over tasks and get updates." />
         </SettingsCard>

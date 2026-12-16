@@ -12,19 +12,23 @@ const typesFor = format => DOC_TYPES.filter(t => t.format === format)
 const defaultTypes = (defaults, id) => Object.entries(defaults).filter(([, tid]) => tid === id).map(([type]) => type)
 
 // Sample files for reviewing the upload flow without real templates at hand.
-const SAMPLES = [
+export const SAMPLES = [
   { label: 'Sample .docx', name: 'hop-dong-dich-vu-tu-van.docx', size: 96 * 1024 },
   { label: 'Sample .pptx', name: 'bao-cao-quy-iv.pptx', size: 2.6 * 1024 * 1024 },
   { label: 'Invalid .pdf', name: 'ban-scan-hop-dong.pdf', size: 1.4 * 1024 * 1024 },
   { label: 'Too large', name: 'ho-so-thau-day-du.docx', size: 46 * 1024 * 1024 },
 ]
 
-function UploadDialog({ close, initialType }) {
-  const [file, setFile] = useState(null)
-  const [error, setError] = useState('')
-  const [name, setName] = useState('')
+const fileTitle = f => f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').replace(/^./, ch => ch.toUpperCase())
+
+function UploadDialog({ close, initialType, initialFile }) {
+  const firstError = initialFile ? validateTemplate(initialFile) : ''
+  const firstFormat = initialFile && !firstError ? initialFile.name.split('.').pop().toLowerCase() : null
+  const [file, setFile] = useState(firstFormat ? initialFile : null)
+  const [error, setError] = useState(firstError)
+  const [name, setName] = useState(firstFormat ? fileTitle(initialFile) : '')
   const [nameErr, setNameErr] = useState('')
-  const [type, setType] = useState(initialType || null)
+  const [type, setType] = useState(initialType || (firstFormat && typesFor(firstFormat)[0].id) || null)
   const [makeDefault, setMakeDefault] = useState(true)
   const [over, setOver] = useState(false)
   const input = useRef(null)
@@ -38,7 +42,7 @@ function UploadDialog({ close, initialType }) {
     if (msg) { setFile(null); return }
     const fmt = f.name.split('.').pop().toLowerCase()
     setFile(f)
-    if (!name) setName(f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').replace(/^./, ch => ch.toUpperCase()))
+    if (!name) setName(fileTitle(f))
     if (!type || DOC_TYPES.find(t => t.id === type)?.format !== fmt) setType(typesFor(fmt)[0].id)
   }
 
@@ -87,7 +91,7 @@ function UploadDialog({ close, initialType }) {
   )
 }
 
-export const openUpload = initialType => openDialog(close => <UploadDialog close={close} initialType={initialType} />)
+export const openUpload = (initialType, initialFile) => openDialog(close => <UploadDialog close={close} initialType={initialType} initialFile={initialFile} />)
 
 function TemplateRow({ t, defaults }) {
   const types = defaultTypes(defaults, t.id)
@@ -175,9 +179,10 @@ function DocPreview({ t }) {
       {t.sections.map((s, i) => (
         <div key={s} className="bs-paper-sec">
           <div className="h">{i + 1}. {s}</div>
-          <Lines n={i === 0 ? 2 : 3} short />
+          <Lines n={i === 0 ? 3 : 5} short />
         </div>
       ))}
+      <div className="bs-sign"><b>TM. MINH CORP</b><span>Vũ Minh Quân</span></div>
     </div>
   )
 }

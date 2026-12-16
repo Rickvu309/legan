@@ -50,6 +50,16 @@ function Foot({ step, onSkip, primary = 'Continue', disabled }) {
   )
 }
 
+const clip = (text, n = 52) => text.length > n ? text.slice(0, n - 1).trimEnd() + '…' : text
+
+function Suggest({ text, onPick }) {
+  return (
+    <div className="bs-suggest"><span>Try</span>
+      <Chip as="button" icon="sparkle" title={text} aria-label={text} onClick={() => onPick(text)}>{clip(text)}</Chip>
+    </div>
+  )
+}
+
 const Form = ({ onSubmit, children }) => (
   <form className="bs-start-form" noValidate onSubmit={e => { e.preventDefault(); onSubmit() }}>{children}</form>
 )
@@ -160,7 +170,7 @@ function Channels({ o }) {
       <SettingsCard flush>
         <Channel icon="mail" name="Email" connected={a.email.status === 'connected'}
           detail={`Send tasks from ${a.email.address}`} setup="Send or forward tasks from your work address." />
-        <Channel icon="send" name="Telegram" connected={a.telegram.status === 'connected'}
+        <Channel icon="bsPlane" name="Telegram" connected={a.telegram.status === 'connected'}
           detail={`Chatting as ${a.telegram.handle}`} setup="Chat with the Legan bot to hand over tasks." />
       </SettingsCard>
       <p className="bs-hint">Setting up a channel opens Channels. Your progress here is saved.</p>
@@ -185,7 +195,7 @@ function Project({ o, firm }) {
       <Field label="Project name" error={err && 'Name your project.'}>
         <Input size="lg" value={name} autoFocus placeholder="Thẩm định pháp lý Dự án Sunrise" onChange={e => { setName(e.target.value); setErr(false) }} />
       </Field>
-      {!name && <div className="bs-suggest"><span>Try</span><Chip as="button" icon="sparkle" onClick={() => setName(example)}>{example}</Chip></div>}
+      {!name && <Suggest text={example} onPick={setName} />}
       <Field label="What is it about?" description="Optional. Legan reads this as context for every task in the project.">
         <Textarea bordered rows={3} value={about} placeholder="Khách hàng, mục tiêu và thời hạn" onChange={e => setAbout(e.target.value)} />
       </Field>
@@ -208,9 +218,9 @@ function Task({ o, firm }) {
       <Progress step="task" o={o} />
       <Head title="Hand over your first task" sub="Describe it the way you would brief a colleague. Attach files later in the task." />
       <Field label="What should Legan do?" error={err && 'Describe the task.'}>
-        <Textarea bordered rows={4} value={text} autoFocus placeholder={example} onChange={e => { setText(e.target.value); setErr(false) }} />
+        <Textarea bordered rows={4} value={text} autoFocus placeholder="Rà soát, nghiên cứu, soạn thảo hoặc làm slide" onChange={e => { setText(e.target.value); setErr(false) }} />
       </Field>
-      {!text && <div className="bs-suggest"><span>Try</span><Chip as="button" icon="sparkle" onClick={() => setText(example)}>{example}</Chip></div>}
+      {!text && <Suggest text={example} onPick={setText} />}
       <SettingsCard flush className="bs-context">
         <div className="bs-context-row"><Icon name="project" /><span className="k">Project</span><span className="v">{o.project || 'No project'}</span></div>
         <div className="bs-context-row">
