@@ -26,6 +26,8 @@ test('on SIGTERM a request in flight completes, streams end, and the process exi
   const seen = (event: string) => (events.includes(event) ? Promise.resolve() : new Promise<void>(resolve => waiters.set(event, resolve)))
 
   await seen('server.listening')
+  assert.ok(events.indexOf('mail.unconfigured') < events.indexOf('server.listening'), 'a server without Resend warns at start')
+  assert.ok(events.includes('mail.unconfigured'))
   const stream = await fetch(`http://127.0.0.1:${port}/api/stream`)
   const reader = stream.body!.getReader()
   assert.match(new TextDecoder().decode((await reader.read()).value), /data: hello/)
