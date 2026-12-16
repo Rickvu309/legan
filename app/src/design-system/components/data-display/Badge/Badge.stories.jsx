@@ -4,7 +4,6 @@ import { Icon } from '../../../icons/Icon.jsx'
 const Row = ({ children }) => <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>{children}</div>
 const TONES = ['neutral', 'accent', 'review', 'pending', 'error']
 
-// A rail button stand-in, so the dot sits where Linear puts it: the top-right corner of the icon.
 const RailIcon = ({ icon, label, unread, tone }) => (
   <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: 8, background: 'var(--shell)', color: 'var(--muted)' }} aria-label={label} role="img">
     <Icon name={icon} />

@@ -19,7 +19,6 @@ function titleOf(item) {
   return String(item.searchText ?? item.label ?? '').toLowerCase()
 }
 
-// The search field or menu keeps DOM focus. Active descendants can move past disabled rows and headings.
 export function Menu({
   anchor, onClose, items = [], create, search = !!create, placeholder = 'Search…', align, side, width = 240, footer, className,
   label, parent, onComplete = onClose, searchShortcut, emptyItem, inline = false, autoHighlight = !inline,

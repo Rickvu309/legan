@@ -27,8 +27,6 @@ export function download(name, text, type = 'text/csv') {
 }
 export const csvCell = v => `"${String(v ?? '').replace(/"/g, '""')}"`
 
-/* ---------- Layout ---------- */
-
 export function Page({ title, sub, crumbs, wide, actions, children }) {
   return (
     <div className={'s-page' + (wide ? ' wide' : '')}>
@@ -52,7 +50,6 @@ export const MetaGap = () => <span className="s-meta-gap" aria-hidden="true"> </
 export const Go = () => <Icon name="sChev" />
 export const Val = ({ children, strong }) => <span className={'s-val' + (strong ? ' strong' : '')}>{children}</span>
 
-// A row whose value ("Linked only") opens a menu when the row is clicked.
 export function MenuRow({ label, help, value, items, width = 200, compact, chevron = true, search, placeholder }) {
   const p = usePopover()
   return (
@@ -66,7 +63,6 @@ export function MenuRow({ label, help, value, items, width = 200, compact, chevr
   )
 }
 
-// A 256px settings text field on the design system PrefixInput. Saves on blur or Enter, Esc restores.
 export function TextField({ value, onCommit, validate, normalize, prefix, label, placeholder }) {
   const [v, setV] = useState(value)
   const [err, setErr] = useState('')
@@ -115,8 +111,6 @@ export function RowMenu({ items, label = 'More actions' }) {
 export function Bar({ value, full }) {
   return <div className={'s-bar' + (full ? ' full' : '')}><i style={{ width: Math.max(0, Math.min(100, value)) + '%' }} /></div>
 }
-
-/* ---------- Dialog helpers ---------- */
 
 export function confirmDialog({ title, body, confirm = 'Confirm', danger, onConfirm, width = 520 }) {
   openDialog(close => (

@@ -15,15 +15,12 @@ export function personName(id) {
 }
 const issueOf = id => getState().issues.find(i => i.id === id)
 
-// Linear subscribes the assignee and the creator until they opt out. An explicit choice wins.
 export const isSubscribed = (issue, who = me()) => issue.subscribed ?? (issue.assignee === who || issue.creator === who)
 
 export function logActivity(issueId, text, extra = {}) {
   const entry = { id: uid('act'), kind: 'event', who: me(), text, time: clock(), ...extra }
   update(s => ({ activity: { ...s.activity, [issueId]: [...(s.activity[issueId] || []), entry] } }))
 }
-
-/* ---------- applying a choice to many issues ---------- */
 
 const each = (ids, fn) => ids.forEach(id => { const i = issueOf(id); if (i) fn(i) })
 

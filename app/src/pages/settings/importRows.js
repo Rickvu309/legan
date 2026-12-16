@@ -35,7 +35,6 @@ const normalize = text => (text || '').trim().toLowerCase()
 const matches = (items, fields, value) => {
   const key = normalize(value)
   if (!key) return null
-  // Prefer a unique id or email. Never assign a row based on an ambiguous display name.
   for (const field of fields) {
     const hits = items.filter(item => normalize(item[field]) === key)
     if (hits.length) return hits.length === 1 ? hits[0] : null

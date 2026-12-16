@@ -83,7 +83,6 @@ export const NestedSubmenu = {
     const input = canvas.getByRole('combobox')
     await userEvent.click(input)
     await userEvent.type(input, 'status')
-    // only the status command and anything keyworded with it remain
     await expect(canvas.getByRole('option', { name: /Change status/ })).toBeInTheDocument()
     await expect(canvas.queryByRole('option', { name: /Copy title/ })).not.toBeInTheDocument()
     await userEvent.clear(input)
@@ -91,7 +90,6 @@ export const NestedSubmenu = {
     await userEvent.keyboard('{ArrowDown}{ArrowUp}')
     await expect(canvas.getByRole('option', { name: /Set priority/ })).toHaveAttribute('aria-selected', 'true')
     await userEvent.keyboard('{Enter}')
-    // drilled in: breadcrumb shows the page, the list shows its children
     await expect(canvas.getByText('Set priority…', { selector: '.cmdm-chip' })).toBeInTheDocument()
     await expect(canvas.getByRole('option', { name: 'Urgent' })).toBeInTheDocument()
     await expect(input).toHaveValue('')
@@ -100,7 +98,6 @@ export const NestedSubmenu = {
     await userEvent.keyboard('{Backspace}')
     await expect(canvas.queryByRole('option', { name: 'Urgent' })).not.toBeInTheDocument()
     await expect(canvas.getByRole('option', { name: /Copy title/ })).toBeInTheDocument()
-    // run a nested command end to end
     await userEvent.type(input, 'change status')
     await userEvent.keyboard('{Enter}')
     await userEvent.type(input, 'done')

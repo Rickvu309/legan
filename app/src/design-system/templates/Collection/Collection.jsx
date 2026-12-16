@@ -6,7 +6,6 @@ import { Inline } from '../../components/primitives/Stack/Stack.jsx'
 import { SkeletonRow } from '../../components/feedback/Skeleton/Skeleton.jsx'
 import './Collection.css'
 
-// Keep filters, bulk actions and the inspector outside the scrolling results.
 export function Collection({
   as, title, actions, create, tabs, value, onChange, label, search, tools, filters, inspector, footer, resultsRef, className = '',
   loading = false, contained = false, onMouseLeave, children,

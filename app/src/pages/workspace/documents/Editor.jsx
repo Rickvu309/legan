@@ -102,7 +102,6 @@ function LinkBlock({ b, onRemove, readOnly }) {
   )
 }
 
-// Block editor. `initial` is the starting list; `onChange` receives every new list. Remount (key) to load another body.
 export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 'Type / for commands' }) {
   const [blocks, setBlocks] = useState(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState(null)

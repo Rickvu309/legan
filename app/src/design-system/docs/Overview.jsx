@@ -147,15 +147,13 @@ function LayoutSwitch({ value, onChange }) {
   )
 }
 
-// Storybook can replace the entire preview when opening a page. Restore a single
-// visit in this tab, including the filter and scroll position, on the way back.
 const returnKey = 'legan.overview.return'
 function previousView() {
   try {
     const visit = JSON.parse(sessionStorage.getItem(returnKey))
     if (visit && views.some(tab => tab.id === visit.view) && (visit.layer === 'all' || layers.includes(visit.layer))
       && ['list', 'gallery'].includes(visit.layout) && typeof visit.query === 'string' && Number.isFinite(visit.top)) return visit
-  } catch { /* Storage is optional in embedded previews. */ }
+  } catch {}
   return { view: 'components', layer: 'all', layout: 'gallery', query: '', top: 0 }
 }
 
@@ -178,12 +176,12 @@ export function Overview() {
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !event.target.closest('a')) return
     try {
       sessionStorage.setItem(returnKey, JSON.stringify({ ...options, top: document.body.scrollTop }))
-    } catch { /* Navigation also works with storage disabled. */ }
+    } catch {}
   }
 
   useLayoutEffect(() => {
     document.body.scrollTop = options.top
-    try { sessionStorage.removeItem(returnKey) } catch { /* Storage unavailable. */ }
+    try { sessionStorage.removeItem(returnKey) } catch {}
   }, [options.top])
   useHotkey('/', () => filter.current?.focus())
 

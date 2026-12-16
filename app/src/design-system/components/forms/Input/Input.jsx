@@ -1,7 +1,6 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef } from 'react'
 import './Input.css'
 
-// Bare controls keep the native editing contract inside a composite that draws its own edge.
 export const Input = forwardRef(function Input({
   size = 'md', htmlSize, pill = false, invalid = false, bare = false, className, 'aria-invalid': ariaInvalid, ...props
 }, ref) {

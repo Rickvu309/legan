@@ -1,5 +1,3 @@
-// Work session parts, from Linear's agent sessions (called Work in Legan):
-// WorkSessionItem, a session in the Work sidebar; RunStep, a foldable tool or agent step; ApprovalCard, the approve or reject gate.
 import { useState } from 'react'
 import { Icon } from '../../icons/Icon.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
@@ -8,7 +6,6 @@ import './WorkSession.css'
 
 const SESSION_LABEL = { idle: 'Idle', running: 'Running', 'needs-review': 'Needs review', done: 'Done', failed: 'Failed' }
 
-// A session row: title, a muted subtitle (the latest step or outcome), a status mark and a time.
 export function WorkSessionItem({ title, subtitle, status = 'idle', time, active = false, onClick, className = '' }) {
   return (
     <button type="button" className={`wsess-item is-${status}${active ? ' active' : ''} ${className}`} aria-current={active ? 'true' : undefined} onClick={onClick}>
@@ -35,7 +32,6 @@ function SessionMark({ status }) {
 
 const STEP_LABEL = { pending: 'Pending', running: 'Running', done: 'Done', error: 'Error' }
 
-// A step in a run. With children it folds open to show the tool's input and output.
 export function RunStep({ title, detail, status = 'done', duration, children, defaultOpen = false, className = '' }) {
   const [open, setOpen] = useState(defaultOpen)
   const foldable = children != null
@@ -69,7 +65,6 @@ function StepMark({ status }) {
   )
 }
 
-// The gate before Legan acts. Pending shows Approve (Legan Green) and Reject (ghost); afterwards, the outcome.
 export function ApprovalCard({ title, summary, status = 'pending', onApprove, onReject, approveLabel = 'Approve', rejectLabel = 'Reject', children, className = '' }) {
   return (
     <section className={`wsess-approval is-${status} ${className}`} aria-label={title}>

@@ -2,8 +2,6 @@ import { useState } from 'react'
 import { Menu } from '../Menu/Menu.jsx'
 import './ContextMenu.css'
 
-// Wrap content or render a semantic element, such as a table row. For touch
-// screens, a child function can attach the same actions to a visible button.
 export function ContextMenu({
   as: Tag = 'div', items, children, width = 220, search = false, disabled = false, className = '', onKeyDown, ...props
 }) {

@@ -1,6 +1,3 @@
-// Shared data every area reads. Copy comes from the Legan canvas screens.
-// Dates are in Jan 2027 (the canvas story): "today" is Wed Jan 13, 2027.
-
 export const TODAY = '2027-01-13'
 
 export function seed() {
@@ -18,7 +15,6 @@ export function seed() {
       { id: 'hp', name: 'Hai Pham', first: 'Hai', initials: 'HP', color: '#68628B', email: 'hai@minhcorp.vn', title: 'Finance manager', role: 'Member', teams: ['fin', 'mkt'], online: false, lastSeen: 'Yesterday', localTime: '8:55 AM' },
       { id: 'tn', name: 'Thao Nguyen', first: 'Thao', initials: 'TN', color: '#407087', email: 'thao@minhcorp.vn', title: 'Client partner', role: 'Member', teams: ['cl', 'ops'], online: false, lastSeen: '2 hours ago', localTime: '8:55 AM' },
     ],
-    // The agent is a member too: "Legan (drafts only)".
     agent: { id: 'legan', name: 'Legan', handle: 'legan', title: 'Agent (drafts only)', joined: 'Oct 2026', teams: ['mkt', 'cl', 'fin'] },
 
     teams: [
@@ -53,7 +49,6 @@ export function seed() {
       { id: 'client-experience', name: 'Client experience', health: 'At risk', owner: 'tn', target: 'Apr 30', progress: 0, status: 'planned', projects: ['onboarding'] },
     ],
 
-    // Issue ids are team key + number. `due` is display text; `dueSort` orders them.
     issues: [
       { id: 'MKT-1', created: 'Jan 3', team: 'mkt', title: 'Draft the Q1 launch email', description: 'Announce the Q1 launch to 248 active customers on Jan 15.', status: 'in-review', priority: 'none', assignee: 'mv', creator: 'mv', labels: ['email'], project: 'q1-launch', due: 'Jan 15', dueFull: 'Jan 15, 9:00 AM ICT', dueSort: 15, draft: true, drafts: [{ name: 'Q1 launch email', revision: 2 }], reviewers: [{ person: 'ln', role: 'Audience check' }, { person: 'mv', role: 'Final approval' }], links: ['Q1 launch brief'], subscribed: true, parent: null },
       { id: 'MKT-82', created: 'Jan 6', team: 'mkt', title: 'Review the launch FAQ', status: 'in-progress', priority: 'none', assignee: 'ln', creator: 'mv', labels: ['brief'], project: 'q1-launch', due: 'Jan 18', dueSort: 18, subscribed: true },
@@ -70,7 +65,6 @@ export function seed() {
       { id: 'OPS-8', created: 'Jan 11', team: 'ops', title: 'Confirm the venue for next week', status: 'todo', priority: 'none', assignee: 'mv', creator: 'tn', labels: ['event'], project: null, due: 'Jan 22', dueSort: 22, subscribed: false },
     ],
 
-    // Activity and comments per issue, oldest first.
     activity: {
       'MKT-1': [
         { id: 'a1', kind: 'event', who: 'mv', text: 'linked the launch brief', time: 'Jan 12' },
@@ -92,13 +86,11 @@ export function seed() {
       { id: 'q4-report', title: 'Q4 campaign report', team: 'mkt', owner: 'ln', updated: 'Dec 12', group: 'earlier' },
     ],
 
-    // Personal sidebar order and favorites.
     favorites: [],
     savedViews: [],
   }
 }
 
-// Sign-up: an empty workspace named by the user. Screens show their empty states.
 export function fresh(state, { name, workspace, email }) {
   const initials = n => { const w = n.split(/\s+/).filter(Boolean); return ((w[0]?.[0] || '') + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() || 'ME' }
   const me = { ...state.people[0], teams: ['cl'], role: 'Admin', name: name || state.people[0].name, first: name && name !== state.people[0].name ? name.trim().split(/\s+/)[0] : state.people[0].first, initials: initials(name || state.people[0].name), email: email || state.people[0].email }

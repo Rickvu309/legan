@@ -30,7 +30,6 @@ export function ColorSwatches({
   )
 }
 
-// Keep a single draft, including partially typed values. Validation belongs to the form.
 export const ColorField = forwardRef(function ColorField({
   colors = LABEL_COLORS, value = '', onChange, disabled, preview, className = '', ...input
 }, ref) {

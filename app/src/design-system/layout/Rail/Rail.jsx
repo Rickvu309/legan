@@ -4,7 +4,6 @@ import { Icon } from '../../icons/Icon.jsx'
 import { Tooltip } from '../../overlays/Tooltip/Tooltip.jsx'
 import './Rail.css'
 
-// Navigation knows how to present a destination. Its caller owns the route and unread counts.
 export function Rail({ label = 'Main', workspace, items, footer = [], current, onNavigate }) {
   function destination(item) {
     const Tag = item.href ? 'a' : 'button'

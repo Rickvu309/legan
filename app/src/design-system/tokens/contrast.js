@@ -1,6 +1,5 @@
 import { isHexColor } from './palette.js'
 
-// Opaque sRGB roles used for regular text. Shared by the token check and Storybook.
 export const MIN_TEXT_CONTRAST = 4.5
 const surfaces = ['--panel', '--raised', '--shell', '--selected', '--accent-tint', '--row-highlight', '--hover-raised']
 const navigation = [...surfaces, '--current', '--group-surface']
@@ -32,8 +31,6 @@ export function contrastRatio(foreground, background) {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
 }
 
-// Preserve user-supplied colors. Initials and checkmarks take the higher
-// contrast of black and white. CSS handles token references and fallback fills.
 export function colorForeground(background) {
   if (!isHexColor(background)) return undefined
   const light = luminance(background) + 0.05

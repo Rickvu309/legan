@@ -3,7 +3,6 @@ import { forwardRef } from 'react'
 import { Checkbox } from '../../components/forms/Checkbox/Checkbox.jsx'
 import './Row.css'
 
-// Selection, opening the item and using its other controls are independent actions.
 export const Row = forwardRef(function Row({
   title, href, leading, trailing, onOpen, onSelect, selectLabel, selected, selecting, focused,
   depth = 0, last, style, className, ...props

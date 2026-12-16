@@ -1,6 +1,3 @@
-// Renders Storybook stories and docs in a real headless browser over CDP and fails on render errors, failing play() tests,
-// uncaught exceptions, console errors and error log entries such as failed requests.
-//   npm run test:stories   (builds Storybook first)
 import { createServer } from 'node:http'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -11,10 +8,6 @@ import { parseArgs } from 'node:util'
 import { findChrome } from './chrome.mjs'
 import { browserError, waitForPreview } from './story-probe.mjs'
 
-// Reuse a build for focused checks: node scripts/check-stories.mjs --only '^templates-' --theme dark
-// --browse checks the resting state shown in the catalog. A normal run also plays each interaction.
-// Split one build across parallel runs: node scripts/check-stories.mjs storybook-static --narrow --shard 2/4
-// --list prints the ids a run would check and starts no browser.
 const { values: { only, theme, a11y, capture, narrow, browse, shard: shardArg, list }, positionals } = parseArgs({
   options: {
     a11y: { type: 'boolean' }, only: { type: 'string' }, theme: { type: 'string', default: 'light' },
@@ -38,11 +31,9 @@ const selected = Object.values(index.entries).filter(entry => {
   return entry.id.endsWith('--playground') || (entry.title.startsWith('Pages/') && entry.title !== 'Pages/Workflows') || entry.title.startsWith('Foundations/')
 })
 if (!selected.length) throw new Error('No matching entries in ' + root)
-// Sort by code unit so every machine splits the same way. Round-robin spreads the slow pages across shards.
 const entries = shard
   ? selected.sort((a, b) => a.id < b.id ? -1 : 1).filter((_, i) => i % shard[1] === shard[0] - 1)
   : selected
-// A fixed CI matrix can have more shards than a narrow selection has entries.
 if (!entries.length) {
   await new Promise(ok => process.stderr.write(`Shard ${shardArg} is empty: ${selected.length} selected for ${shard[1]} shards\n`, ok))
   process.exit(0)
@@ -62,8 +53,6 @@ const TYPES = {
   '.woff2': 'font/woff2', '.png': 'image/png',
 }
 
-// fonts.ready also resolves when the file fails to load. Check that the face
-// actually supports the book and semibold weights before saving a capture.
 async function hasVariableFace({ family, weights }) {
   await document.fonts.ready
   return [...document.fonts].some(face => {
@@ -75,8 +64,6 @@ async function hasVariableFace({ family, weights }) {
 
 const fontProbe = `(${hasVariableFace})(${JSON.stringify({ family: typography.family, weights: typography.weights })})`
 
-// A computed font-family still says Inter when Chrome substitutes a system font.
-// The manager and the preview are separate documents with their own font faces.
 async function checkFonts(cdp, origin) {
   const { family, weights } = typography
   async function renderedFace(selector) {
@@ -106,8 +93,6 @@ async function checkFonts(cdp, origin) {
   return errors.join(' ')
 }
 
-// Opening a story in the catalog must leave its form untouched. The test
-// runner loads the standalone preview, where the play function still runs.
 async function checkInputPreview(cdp, origin, id) {
   const value = await cdp.evalJS("document.querySelector('#storybook-root input')?.value")
   if (value !== (browse ? '' : 'Draft email')) return 'Unexpected input state in the standalone preview'
@@ -127,8 +112,6 @@ async function checkInputPreview(cdp, origin, id) {
   return 'Timed out waiting for the input playground in the catalog'
 }
 
-// Storybook's default <base target="_parent"> can turn a hash link into a
-// top-level navigation. This can only be reproduced inside the real manager.
 async function checkPageNavigation(cdp, origin, id) {
   await cdp.send('Page.navigate', { url: origin + '/?path=/story/' + id })
   const end = Date.now() + 15000
@@ -156,14 +139,12 @@ async function checkPageNavigation(cdp, origin, id) {
 
 async function settleVisuals() {
   await document.fonts.ready
-  // The preview applies the toolbar theme as it mounts. Measure the final colors.
   const transitions = document.getAnimations().filter(animation =>
     animation.playState === 'running' && animation.effect.getComputedTiming().endTime <= 500)
   await Promise.allSettled(transitions.map(animation => animation.finished))
   await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
 }
 
-// Run after play at desktop width. An internal board or diff can scroll, the document should fit.
 async function checkNarrowPreview(id, inventory) {
   const widthError = name => {
     const width = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth)
@@ -182,7 +163,6 @@ async function checkNarrowPreview(id, inventory) {
         return 'Dialog actions can extend beyond the scrim'
       }
     }
-    // A clipped panel can still leave document.scrollWidth exactly equal to innerWidth.
     for (const region of document.querySelectorAll('.panel, .panel-body, .rv-col, .rv-compare-actions, .collection-results, .dtable.stackable, .setlist-card, .ap, .ap-body, .ap-head, .dialog, .dialog-body')) {
       if (region.clientWidth && region.scrollWidth > region.clientWidth + 1) {
         return 'Horizontal overflow in ' + region.className + ' at ' + innerWidth + 'px'
@@ -293,7 +273,6 @@ async function checkNarrowPreview(id, inventory) {
     return 'Empty ' + name
   }
 
-  // Capture the actual Copy actions in this disposable browser, leaving the system clipboard alone.
   let copied
   const prior = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { copied = text } } })
@@ -341,12 +320,9 @@ async function launchCdp() {
   const userDataDir = mkdtempSync(join(tmpdir(), 'legan-stories-'))
   const proc = spawn(findChrome(), [
     '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0',
-    // CDP alone doubles the PNG but Chromium still rounds glyph advances on
-    // the host pixel grid. Match the browser scale before loading any fonts.
     ...(capture ? [
       `--force-device-scale-factor=${scale}`, '--disable-lcd-text', '--force-color-profile=srgb',
-      '--hide-scrollbars', // Match Playwright's capture profile, independent of OS scrollbar chrome.
-      // With no physical mouse, headless Linux can render the touch-only row controls.
+      '--hide-scrollbars',
       '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
     ] : []),
     `--user-data-dir=${userDataDir}`, `--window-size=${viewport.width},${viewport.height}`, 'about:blank',
@@ -414,8 +390,6 @@ async function launchCdp() {
   return { send, evalJS, close, takeErrors }
 }
 
-// Reproduce the first request for a changed stylesheet during deployment.
-// Use a separate navigation so the ordinary story checks still see real errors.
 let missNextSheet = false
 async function checkPreviewRetry(cdp, url) {
   const probe = new URL(url)
@@ -462,8 +436,6 @@ const port = server.address().port
 const cdp = await launchCdp()
 const failed = []
 try {
-  // The addon can run its own axe instance. A separate JS world shares the DOM
-  // without competing for the same instance or exposing the tool to components.
   const worldName = 'legan-accessibility'
   if (a11y) {
     const { default: axe } = await import('axe-core')
@@ -481,7 +453,6 @@ try {
     const url = new URL('/iframe.html', `http://127.0.0.1:${port}`)
     url.search = new URLSearchParams({ id, viewMode: type, globals: 'theme:' + theme })
     if ((browse || capture) && type === 'story' && title !== 'Pages/Workflows') url.searchParams.set('embed', 'true')
-    // Errors count from here until the checks below that open other pages, such as checkPreviewRetry's planned 404.
     cdp.takeErrors()
     await cdp.send('Page.navigate', { url: url.href })
     const r = await waitForPreview(cdp.evalJS, entry)
@@ -504,8 +475,6 @@ try {
       }
       const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' })
       const png = Buffer.from(data, 'base64')
-      // PNG IHDR dimensions are in device pixels. A CSS-sized screenshot
-      // silently discards three quarters of the image at 2×.
       const width = png.readUInt32BE(16), height = png.readUInt32BE(20)
       if (width !== viewport.width * scale || height !== viewport.height * scale) {
         throw new Error(`Unexpected capture size ${width}×${height} for ${viewport.width}×${viewport.height} at ${scale}×`)

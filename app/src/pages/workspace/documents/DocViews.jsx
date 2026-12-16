@@ -5,8 +5,6 @@ import { useStore } from '../../../lib/store.js'
 import { documentContent, paginate, paper, px, types, typeStyle } from './documentPages.js'
 import './DocViews.css'
 
-// A single paragraph can occupy several sheets. Map its position by the proportion
-// of rendered text above the reading line, excluding the space between sheets.
 function fragments(root, id) {
   return [...root.querySelectorAll('[data-block]')].filter(el => el.dataset.block === id).map(el => el.getBoundingClientRect())
 }

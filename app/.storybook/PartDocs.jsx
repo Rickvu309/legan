@@ -7,13 +7,10 @@ import { Properties, StoryControls } from './Properties.jsx'
 import catalog from 'virtual:legan-parts'
 import './PartDocs.css'
 
-// One file supplies both the rendered example and its copyable source.
-// Imports target a page one directory below src/pages in the application.
 const examples = import.meta.glob('./examples/*.jsx', { eager: true, import: 'default' })
 const sources = import.meta.glob('./examples/*.jsx', { eager: true, query: '?raw', import: 'default' })
 const modes = [{ id: 'example', label: 'Example' }, { id: 'code', label: 'Code' }, { id: 'playground', label: 'Playground' }]
 
-// CSF expands export names into title case. Keep hand-written labels and acronyms intact.
 function storyLabel({ name, moduleExport }) {
   if (moduleExport?.name) return name
   return name.replace(/\bUrl\b/g, 'URL').replace(/ (?:[A-Z][a-z]+)\b/g, word => word.toLowerCase())
@@ -88,7 +85,6 @@ function Foundation({ stories }) {
   )
 }
 
-// The story args also supply these passive state previews. Only mount simple controls.
 const variants = {
   'Atoms/Actions/Button': ['Primary', 'Secondary', 'Ghost', 'Danger', 'Loading', 'Disabled'],
   'Atoms/Forms/Checkbox': ['Unchecked', 'Checked', 'Disabled'],

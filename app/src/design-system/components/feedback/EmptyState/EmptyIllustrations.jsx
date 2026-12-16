@@ -1,16 +1,10 @@
 import './EmptyState.css'
 
-// Linear's isometric wireframe empty-state drawings, redrawn on Legan tokens.
-// Linear draws with four gray tones on a panel fill; the tone classes in EmptyState.css map them to tokens:
-// 1 darkest (--body), 2 currentColor (--muted), 3 mid gray, 4 lightest (--field). `f` fills with --panel.
-// issues, initiatives, views, inbox and reviews come from Linear's SVGs; work, projects and documents are drawn in the same style.
 const s = n => `empty-illus-s${n}`
 const k = n => `empty-illus-k${n}`
 const F = 'empty-illus-f'
-// every drawing ships at a different scale (views 0.7x, inbox 1.25x); a non-scaling stroke keeps all lines at 1.5px on screen
 const line = { strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', vectorEffect: 'non-scaling-stroke' }
 
-// one status disc: a short cylinder with an inner ring, from Linear's "No issues" drawing; the glyph is in absolute coordinates
 const Disc = ({ x, y, tone, glyph }) => (
   <>
   <g transform={`translate(${x} ${y})`}>
@@ -22,7 +16,6 @@ const Disc = ({ x, y, tone, glyph }) => (
   </>
 )
 
-// a capsule bar with a stacked base, Linear's initiative row
 const Capsule = ({ y, x = 0, base, glyph }) => (
   <g transform={`translate(${x} ${y})`}>
     <path className={`${F} ${s(base)}`} {...line} d="M1 9.73 87 10v5a8 8 0 0 1-8 8H9a8 8 0 0 1-8-8V9.73Z" />
@@ -34,7 +27,6 @@ const Capsule = ({ y, x = 0, base, glyph }) => (
   </g>
 )
 
-// one sheet of the views stack: a thin isometric slab
 const Sheet = ({ dy, tone }) => (
   <g transform={`translate(0 ${dy})`}>
     <path className={`${F} ${s(tone)}`} {...line} d="M20 88.5a2 2 0 0 1-1.26-1.85v-2.5a3 3 0 0 1 2.7-3l83.55-8.3v4.4a2 2 0 0 1-1 1.73l-41.78 24a6 6 0 0 1-5.22.36l-37-14.84Z" />
@@ -64,7 +56,6 @@ const Views = () => (
     <Sheet dy={21.9} tone={4} />
     <Sheet dy={10.95} tone={3} />
     <Sheet dy={0} tone={2} />
-    {/* the lifted top sheet */}
     <path className={`${F} ${s(1)}`} {...line} d="M20.14 72.9a2 2 0 0 1-2.02-.99l-1.25-2.16a3 3 0 0 1 .85-3.94l68.2-48.97 2.2 3.8a2 2 0 0 1 0 2.01L63.94 64.32a6 6 0 0 1-4.34 2.93l-39.46 5.64Z" />
     <path className={`${F} ${s(1)}`} {...line} d="M18.04 69.49a2 2 0 0 1-2.03-2.98L40.4 24.34a6 6 0 0 1 4.29-2.93l39.4-6.01a2 2 0 0 1 2.03 2.98L61.73 60.55a6 6 0 0 1-4.29 2.93l-39.4 6.01Z" />
   </>
@@ -72,13 +63,10 @@ const Views = () => (
 
 const Reviews = () => (
   <>
-    {/* three dashed orbit rings, outermost lightest */}
     <path className={s(4)} {...line} fill="none" strokeDasharray="3 4" strokeDashoffset="15" d="M109.4 62.57c24.8 15.43 24.8 40.44 0 55.86-24.8 15.43-65 15.43-89.8 0-24.8-15.42-24.8-40.43 0-55.86 24.8-15.43 65-15.43 89.8 0Z" />
     <path className={s(3)} {...line} fill="none" strokeDasharray="3 4" strokeDashoffset="-20" d="M106.57 63.58c23.24 14.1 23.24 36.96 0 51.06-23.23 14.1-60.9 14.1-84.14 0-23.24-14.1-23.24-36.96 0-51.06 23.24-14.1 60.9-14.1 84.14 0Z" />
     <path className={s(2)} {...line} fill="none" strokeDasharray="3 4" strokeDashoffset="10" d="M102.33 65.25c20.9 12.34 20.9 32.34 0 44.68-20.9 12.34-54.77 12.34-75.66 0-20.9-12.34-20.9-32.34 0-44.68 20.9-12.34 54.77-12.34 75.66 0Z" />
-    {/* back rim of the base */}
     <path className={s(4)} {...line} fill="none" d="M31 79.6c0-9.6 15.2-17.7 34-17.7s34 8.1 34 17.7" />
-    {/* the vessel: a neck that flares into a wide base */}
     <path className={`${F} ${s(2)}`} {...line} d="M46.2 21.9V36.9C46.2 52 31 64 31 79.6c0 9.6 15.2 17.4 34 17.4s34-7.8 34-17.4C99 64 83.8 52 83.8 36.9V21.9" />
     <path className={s(4)} {...line} fill="none" d="M45.6 36.7c0 6.3 8.7 11.1 19.4 11.1s19.4-4.8 19.4-11.1" />
     <path className={s(3)} {...line} fill="none" d="M45.6 21.4c0 5.3 8.7 9.8 19.4 9.8s19.4-4.5 19.4-9.8" />
@@ -95,7 +83,6 @@ const Inbox = () => (
   </>
 )
 
-// Legan Work: a pad with the agent spark lifting off it
 const Work = () => (
   <>
     <path className={`${F} ${s(3)}`} {...line} d="M10 62v5l38 14 38-14v-5" />
@@ -108,7 +95,6 @@ const Work = () => (
   </>
 )
 
-// Projects: Linear's project cube with timeline bars on its face
 const Projects = () => (
   <>
     <path className={`${F} ${s(3)}`} {...line} d="M8 20v36l32 14V34Z" />
@@ -122,7 +108,6 @@ const Projects = () => (
   </>
 )
 
-// Documents: two pages standing on an isometric plane, the front one with a folded corner
 const Documents = () => (
   <>
     <path className={`${F} ${s(3)}`} {...line} d="M30 18 62 2v56L30 74Z" />
@@ -133,7 +118,6 @@ const Documents = () => (
   </>
 )
 
-// name: viewBox, natural width and height (Linear's rendered size), drawing, accessible label
 export const EMPTY_ILLUSTRATIONS = {
   issues: { viewBox: '0 0 80 74', w: 86, h: 80, label: 'Issue status discs', Draw: Issues },
   initiatives: { viewBox: '0 0 108 80', w: 108, h: 80, label: 'Initiative bars', Draw: Initiatives },
@@ -145,7 +129,6 @@ export const EMPTY_ILLUSTRATIONS = {
   documents: { viewBox: '0 0 68 86', w: 63, h: 80, label: 'Document pages', Draw: Documents },
 }
 
-// size sets the height in px; the width follows the drawing's proportions
 export function EmptyIllustration({ name, size }) {
   const art = EMPTY_ILLUSTRATIONS[name]
   if (!art) return null

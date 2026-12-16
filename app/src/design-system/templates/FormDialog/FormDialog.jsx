@@ -4,7 +4,6 @@ import { Stack } from '../../components/primitives/Stack/Stack.jsx'
 import { Dialog } from '../../overlays/Dialog/Dialog.jsx'
 import './FormDialog.css'
 
-// The submit button targets the form by id so Enter and a click follow the same path.
 export function FormDialog({ title, onClose, onSubmit, submitLabel, disabled, loading, children, width, top, ...props }) {
   const id = useId()
   return (

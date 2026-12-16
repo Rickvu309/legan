@@ -23,8 +23,6 @@ const ISSUES = [
   { id: 'MKT-90', status: 'done', assignee: 'mv', title: 'Pick the launch date', footer: 'Created Dec 28' },
 ]
 
-// A working board. Add opens a dialog that creates a card in that column. The more
-// button hides the column or moves its cards; hidden columns return from the rail.
 function FullBoard({ args, initialHidden = ['triage', 'backlog', 'done', 'canceled'], onReveal }) {
   const [issues, setIssues] = useState(ISSUES)
   const [hidden, setHidden] = useState(initialHidden)
@@ -215,7 +213,6 @@ export const CardActions = {
   },
 }
 
-// At 320px a column fills the board and the board scrolls sideways to the next one.
 export const Narrow = {
   decorators: [Story => <div style={{ width: 'min(320px, 100%)', height: 520 }}><Story /></div>],
   render: args => <FullBoard args={args} />,

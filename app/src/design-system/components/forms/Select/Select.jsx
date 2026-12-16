@@ -3,7 +3,6 @@ import { Menu } from '../../../overlays/Menu/Menu.jsx'
 import { usePopover } from '../../../overlays/Popover/Popover.jsx'
 import './Select.css'
 
-// width controls the menu. The trigger can size to its content or fill a Field.
 export function Select({
   value, onChange, options = [], placeholder = 'Select…', size = 'md', variant = 'secondary',
   search = false, searchPlaceholder, disabled = false, width, align = 'start', ariaLabel, className = '', ...props

@@ -3,7 +3,6 @@ import { Stack, Inline } from '../../primitives/Stack/Stack.jsx'
 import { Text } from '../../primitives/Text/Text.jsx'
 import './Field.css'
 
-// One labelable control. A supplied control id also names the hint and error.
 export function Field({ label, description, error, required, htmlFor, className = '', children, ...props }) {
   const autoId = useId()
   const child = Children.only(children)

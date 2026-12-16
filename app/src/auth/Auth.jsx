@@ -6,11 +6,9 @@ import './auth.css'
 
 const G = <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M14,6.83L14.53,6.83C14.63,7.2 14.67,7.57 14.67,8C14.67,11.7 11.7,14.67 8,14.67C4.3,14.67 1.33,11.7 1.33,8C1.33,4.3 4.3,1.33 8,1.33C9.77,1.33 11.33,2.03 12.53,3.13L10.63,5.03C9.93,4.4 9.03,4 8,4C5.8,4 4,5.8 4,8C4,10.2 5.8,12 8,12C9.73,12 11.24,10.9 11.77,9.33L8,9.33L8,6.67L14,6.67Z" /></svg>
 
-// Auth state lives here, not in the app store, so it resets with the page.
 const initialAuth = () => ({ mode: 'login', email: '', code: null, old: [], expired: false, verified: false, name: '', ws: '' })
 const A = initialAuth()
 
-// Returning to another step cancels the response from the previous form.
 function useRequest() {
   const timer = useRef(null)
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -33,7 +31,6 @@ function signIn({ fresh }) {
   update(s => ({ session: { ...s.session, signedIn: true, newAccount: !!fresh } }))
 }
 
-// Code screens need a sent code, and workspace setup needs an email. Opened cold, start over.
 const NEEDS_CODE = ['check', 'code', 'expired', 'invalid']
 function lost(screen) {
   if (NEEDS_CODE.includes(screen) && !A.code) return A.mode === 'signup' ? '/auth/signup-email' : '/auth/email'
@@ -210,7 +207,6 @@ function Screen({ screen, done, rerender, security }) {
   }
 }
 
-// Demo-only helper: shows the code that the real product would email.
 function DemoInbox({ screen, done, rerender }) {
   return (
     <div className="demo-mail" role="status" aria-live="polite">

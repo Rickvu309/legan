@@ -1,9 +1,3 @@
-// Data owned by the reviews area: every review is a small state machine over real records.
-// status (email): draft | waiting | audience-approved | changes-requested | delivering | partial | sent
-//                 needs-input | failed | recovered | canceled
-// status (doc):   ready | approved | changes
-// status (digest): ready | sent | discarded
-
 const FIRST = ['Linh', 'Duc', 'Huy', 'Lena', 'Sofia', 'Tuan', 'Kai', 'Priya', 'Noah', 'Yuki', 'Chau', 'Ben', 'Ivy', 'Omar', 'Zoe', 'Vy', 'Leo', 'Ana', 'Jules', 'Rin', 'Sam', 'Mina', 'Theo', 'Ria', 'Eli']
 const LAST = ['Nguyen', 'Pham', 'Cruz', 'Ito', 'Rao', 'Kim', 'Ng', 'Hart', 'Lowe', 'Diaz', 'Voss', 'Reed', 'Tang', 'Ford', 'Mehta', 'Shaw', 'Cole', 'Lund', 'Bui', 'Hale']
 const WORD = ['lotus', 'studio', 'blue', 'plain', 'banyan', 'clay', 'coast', 'sun', 'harbor', 'pine', 'north', 'maple', 'river', 'amber', 'cedar', 'delta']

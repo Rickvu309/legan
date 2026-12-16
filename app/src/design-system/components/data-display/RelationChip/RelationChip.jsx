@@ -2,7 +2,6 @@ import { Icon } from '../../../icons/Icon.jsx'
 import { ProgressRing } from '../ProgressRing/ProgressRing.jsx'
 import './RelationChip.css'
 
-// Linear's issue relations: the "Sub-issue of AIR-82 …" line under an issue title, and the Blocks, Blocked by, Related and Duplicate rows.
 export const RELATION_TYPES = {
   parent: { label: 'Sub-issue of', icon: 'issue' },
   blocks: { label: 'Blocks', icon: 'arrowRight' },
@@ -11,7 +10,6 @@ export const RELATION_TYPES = {
   duplicate: { label: 'Duplicate of', icon: 'copy' },
 }
 
-// progress: { done, total } shows the parent's sub-issue ring (0/3), as Linear does next to "Sub-issue of".
 export function RelationChip({ type = 'related', issueId, title, progress, onClick, onRemove, className = '', ...props }) {
   const t = RELATION_TYPES[type] || RELATION_TYPES.related
   const body = (

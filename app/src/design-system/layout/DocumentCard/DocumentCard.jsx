@@ -1,9 +1,6 @@
 import { Icon } from '../../icons/Icon.jsx'
 import './DocumentCard.css'
 
-// A pinned document: icon, title, "Updated 2 days ago", an optional preview and a visibility or team badge.
-// Renders a link with href, a button with onClick, otherwise a plain card.
-// badge: 'Workspace' or { label, icon | iconNode }.
 export function DocumentCard({ title, subtitle, icon = 'file', iconNode, badge, preview, href, onClick, selected, className = '', ...rest }) {
   const Tag = href ? 'a' : onClick ? 'button' : 'div'
   const b = typeof badge === 'string' ? { label: badge } : badge
@@ -24,7 +21,6 @@ export function DocumentCard({ title, subtitle, icon = 'file', iconNode, badge, 
   )
 }
 
-// The soft well that pins sit in. plain drops the well for use inside another surface.
 export function DocumentCardGrid({ children, plain = false, label = 'Pinned documents', className = '' }) {
   return <div role="group" aria-label={label} className={`doccard-grid${plain ? ' is-plain' : ''} ${className}`}>{children}</div>
 }

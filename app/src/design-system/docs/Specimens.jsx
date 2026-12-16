@@ -13,7 +13,6 @@ import { copyWithToast } from '../overlays/OverlayHost/OverlayHost.jsx'
 import { curves, durations, durationNames, useTokenValues } from './tokenValues.js'
 import './Specimens.css'
 
-// The samples pair each role with the surface or foreground used by the product.
 export const COLORS = [
   ['Surfaces', [
     ['--shell', 'Workspace'], ['--panel', 'Panel'], ['--raised', 'Menu'], ['--group-surface', 'Group header'],

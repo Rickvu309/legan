@@ -46,7 +46,6 @@ function table(b) {
   })
 }
 
-// Keep paragraphs and tables editable so Word can repaginate after an edit.
 export async function saveWord(content) {
   const muted = { size: 9, color: '62666D' }
   const header = new Header({ children: [new Paragraph({

@@ -3,9 +3,6 @@ import { Icon } from '../../../icons/Icon.jsx'
 import { Input } from '../Input/Input.jsx'
 import './PrefixInput.css'
 
-// Linear's URL slug field ("legan.app/ | quanvm") and inline filter ("Filter by name…").
-// Controlled with value, or uncontrolled with defaultValue. onChange(value, event).
-// error: true marks the field; a string also shows under it. bare: no field edge, for filters in a toolbar.
 export const PrefixInput = forwardRef(function PrefixInput({
   prefix, suffix, icon, value, defaultValue = '', onChange, onClear, placeholder, clearable = false,
   disabled = false, error, size = 'md', bare = false, className = '', 'aria-label': ariaLabel, id, onKeyDown, 'aria-describedby': describedBy, 'aria-invalid': invalid, ...rest

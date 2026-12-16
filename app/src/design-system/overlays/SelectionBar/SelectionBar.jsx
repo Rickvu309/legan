@@ -4,9 +4,6 @@ import { Tooltip } from '../Tooltip/Tooltip.jsx'
 import { useHotkey } from '../../hooks/useHotkey.js'
 import './SelectionBar.css'
 
-// Floats at the bottom center while count > 0: "3 selected ×", a divider, then the bulk actions.
-// actions: [{ id, label, icon, shortcut, danger, disabled, onClick }]. Escape calls onClear.
-// inline renders it in place (Storybook, the design system page) instead of fixed to the viewport.
 export function SelectionBar({ count = 0, actions = [], onClear, inline = false, noun = 'selected', className = '' }) {
   useHotkey('escape', () => onClear?.(), { enabled: count > 0 && !!onClear })
   if (count <= 0) return null

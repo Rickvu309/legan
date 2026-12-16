@@ -1,5 +1,3 @@
-// Keep the shared ends intact and compare only the changed portion. For a
-// large paste, show the replacement without allocating an unbounded matrix.
 function edits(before, after) {
   const lines = []
   let start = 0, left = before.length, right = after.length

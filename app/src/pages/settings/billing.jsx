@@ -32,7 +32,6 @@ function ChangePlan({ close }) {
   const people = useStore(s => s.people).length
   const [pick, setPick] = useState(b.plan)
   const tooSmall = PLANS[pick].seats < people
-  // A paid plan needs a card. Ask for one first, then switch once it is saved.
   const needsCard = PLANS[pick].price > 0 && b.paymentMethod === NO_CARD
   const apply = () => {
     if (pick === b.plan || tooSmall) return
@@ -42,7 +41,6 @@ function ChangePlan({ close }) {
   }
   const names = Object.keys(PLANS)
   const open = names.filter(n => PLANS[n].seats >= people)
-  // Arrow keys move the choice like a native radio group.
   const onKey = e => {
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]
     if (!step || !open.length) return

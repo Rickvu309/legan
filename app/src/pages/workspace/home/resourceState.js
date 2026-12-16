@@ -1,5 +1,3 @@
-// Store references, not copies of documents. Changes to access, title or
-// location take effect on the next render, including after a delete and undo.
 export function visibleResources(section, documents) {
   return section.items.flatMap(item => {
     if (item.url) return [item]
@@ -13,11 +11,10 @@ export function webLink(value) {
   try {
     const url = new URL(value.trim())
     if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) return url
-  } catch { /* The form reports the error next to the field. */ }
+  } catch {}
   return null
 }
 
-// The main Add menu has a stable destination even when someone reorders the sections.
 export const defaultSection = sections => sections.find(s => s.id === 'resources') ||
   sections.find(s => s.name.toLowerCase() === 'resources')
 

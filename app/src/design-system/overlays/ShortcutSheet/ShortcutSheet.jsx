@@ -5,9 +5,6 @@ import { Dialog } from '../Dialog/Dialog.jsx'
 import { Kbd } from '../../components/data-display/Kbd/Kbd.jsx'
 import './ShortcutSheet.css'
 
-/* ---------- ShortcutSheet: Linear's keyboard shortcuts reference ---------- */
-
-// keys: 'G then I', '⌘ K' or ['⌘', 'K']
 function Keys({ keys }) {
   const tokens = Array.isArray(keys) ? keys : String(keys).trim().split(/\s+/)
   return (
@@ -21,7 +18,6 @@ function Keys({ keys }) {
 
 const keyText = keys => (Array.isArray(keys) ? keys.join(' ') : String(keys))
 
-// groups: [{ title, items: [{ label, keys }] }]
 export function ShortcutSheet({ open, onClose, title = 'Keyboard shortcuts', groups = [], searchable = true, inline = false, footer, className = '' }) {
   const [q, setQ] = useState('')
   useEffect(() => { if (open) setQ('') }, [open])

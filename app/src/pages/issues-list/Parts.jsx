@@ -8,8 +8,6 @@ import { filterLabel, valueLabel, FILTER_FIELDS } from './model.js'
 
 export const noAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })
 
-/* ---------- activity feed ---------- */
-
 export function ActivityFeed({ entries }) {
   const time = useTime()
   return (
@@ -27,8 +25,6 @@ export function ActivityFeed({ entries }) {
     </div>
   )
 }
-
-/* ---------- row menu (2.25) ---------- */
 
 export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, align }) {
   const one = ids.length === 1
@@ -55,8 +51,6 @@ export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, 
   return <Menu anchor={anchor} onClose={onClose} items={items} width={184} align={align} className="il-rowmenu" />
 }
 
-/* ---------- row ---------- */
-
 export function IssueListRow({ issue, depth, props, selected, focused, selecting, last, onClick, onCheck, onProp, onContext, onHover, rowRef }) {
   const labels = useStore(s => s.labels)
   const projects = useStore(s => s.projects)
@@ -78,8 +72,6 @@ export function IssueListRow({ issue, depth, props, selected, focused, selecting
       onProperty={(key, anchor) => onProp(key, anchor, issue)} />
   )
 }
-
-/* ---------- save view (2.32) ---------- */
 
 export function SaveViewDialog({ close, scopeLabel, teamId, teamName, filters, count, state, prefs, tab, onSaved }) {
   const first = filters[0]
