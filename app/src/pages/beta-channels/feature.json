@@ -1,0 +1,6 @@
+{
+  "key": "beta-channels",
+  "label": "Channels",
+  "icon": "mail",
+  "to": "/beta/channels"
+}
