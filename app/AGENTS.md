@@ -50,6 +50,16 @@ changed for the session, and each screen looks like its design.
 
 If you truly need a change in a shared file, keep it minimal and additive, and say so in your report.
 
+## Packs
+
+A pack is a folder with a `pack.yml`. It owns every file under it, down to the next pack. A file may use another pack only when its own `pack.yml` lists that pack under `dependencies`, only through the files that pack lists under `public`, and only at its own layer or lower (`layers` in `../packwerk.yml`, top first).
+
+- `npm run check:boundaries` checks every import in under a second. Each failure is one line, `file:line:col  rule  message`, and the message ends with the fix. `npx ts-packwerk context <pack>` shows what one pack may use and what it exposes.
+- Fix a failure in the import first: use the other pack's public file, or move the shared code into a pack both sides may use.
+- Each `pack_todo.yml` records violations that existed when packs were adopted. They pass and a new one fails. After you remove one, run `npx ts-packwerk update-todo`, which only deletes entries, or the check fails on the stale entry.
+- A new entry under `dependencies` or `public`, or a new todo entry, is a design decision. Give the reason in the PR. `npx ts-packwerk update-todo --all` records every current violation, so run it only when the check lists exactly the ones you mean to record.
+- A new page area is a new pack, so copy a sibling's `pack.yml`. Its `data.js` adds three `src/lib/store.js` violations, because the store loads every area's data by glob. Record those three and say so in the PR.
+
 ## Your area
 
 Use the [glossary map](../GLOSSARY-MAP.md) for product and design terms. Keep document editing, viewing and export code in `src/pages/workspace/documents/`. The workspace entry owns the document routes.
