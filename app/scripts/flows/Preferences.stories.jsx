@@ -73,9 +73,11 @@ export const DisplayPreferences = {
     await expect(c.getByRole('button', { name: 'Due date: Jan 15, 09:00 ICT' })).toBeVisible()
     await expect(c.getByRole('link', { name: 'Hộp thư' })).toBeVisible()
     await userEvent.click(c.getByRole('link', { name: 'Hộp thư' }))
-    await userEvent.click(await c.findByRole('button', { name: 'Lọc' }))
-    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Chưa đọc' }))
+    // Like Linear, the inbox filters unread items with its own toggle beside Filter.
+    await expect(await c.findByRole('button', { name: 'Lọc' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Chỉ hiện mục chưa đọc' }))
     await expect(c.getByRole('option', { name: /FIN-32/ })).toBeVisible()
+    await waitFor(() => expect(c.queryByRole('option', { name: /MKT-1/ })).toBeNull())
   },
 }
 
