@@ -2,7 +2,7 @@ import { useDisplayPeople, useTime } from '../../lib/presentation.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { pageLink } from '../pageLink.js'
 import {
-  copyWithToast, Chip, Text, Textarea,
+  copyWithToast, Chip, Textarea,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, LeganLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
 } from '../../design-system'
@@ -23,7 +23,7 @@ import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
 import { FilePreview } from './FilePreview.jsx'
 import { IssueSource, TriageActions } from './TriageActions.jsx'
-import { clock, personName, setStatus, toggleLabel, nextIssueId, isSubscribed } from './lib.js'
+import { clock, personName, setStatus, nextIssueId, isSubscribed } from './lib.js'
 
 export function IssuePage({ params, actions: headerActions }) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
@@ -67,6 +67,7 @@ function IssueView({ issue, headerActions }) {
   const [menu, setMenu] = useState(null)
   const refs = { status: useRef(null), priority: useRef(null), assignee: useRef(null), labels: useRef(null), project: useRef(null), due: useRef(null) }
   const openMenu = kind => setMenu(m => m?.kind === kind ? null : { kind, el: refs[kind].current })
+  const labelEls = useRef([])
   const shut = () => setMenu(null)
 
   useHotkey('s', () => openMenu('status'))
@@ -206,11 +207,12 @@ function IssueView({ issue, headerActions }) {
         {/* Linear: the chips with a + after them; the "Add label" row only while there are none. */}
         {myLabels.length > 0 ? (
           <div className="iss-labels">
-            {myLabels.map(l => (
-              <span key={l.id} className="iss-label">
-                <span className="dot" style={{ background: l.color }} />{l.name}
-                <button className="x" aria-label={`Remove ${l.name}`} onClick={() => toggleLabel([id], l.id)}><Icon name="close" /></button>
-              </span>
+            {myLabels.map((l, i) => (
+              <button key={l.id} type="button" className="iss-label" aria-label={`${l.name}, change labels`} aria-haspopup="menu"
+                aria-expanded={menu?.kind === 'labels' && menu.el === labelEls.current[i]} ref={el => { labelEls.current[i] = el }}
+                onClick={e => setMenu(m => m?.kind === 'labels' && m.el === e.currentTarget ? null : { kind: 'labels', el: e.currentTarget })}>
+                <span className="dot" style={{ background: l.color }} />{l.name}<Icon name="caretDown" />
+              </button>
             ))}
             <IconButton ref={refs.labels} icon="plusSmall" size="sm" label="Add label" aria-expanded={menu?.kind === 'labels'} onClick={() => openMenu('labels')} />
           </div>
@@ -275,7 +277,7 @@ function IssueView({ issue, headerActions }) {
                 <button className="iss-sub-toggle" aria-expanded={subOpen} onClick={() => setSubOpen(o => !o)}>
                   <Icon name="caretDown" className="iss-sub-caret" style={{ transform: subOpen ? undefined : 'rotate(-90deg)' }} />
                   <span>Sub-issues</span>
-                  <ProgressRing done={doneCount} total={children.length} size="sm" pill />
+                  <ProgressRing done={doneCount} total={children.length} />
                 </button>
                 <IconButton icon="plus" label="Add sub-issue" kind="secondary" onClick={addSub} />
               </div>
@@ -286,7 +288,6 @@ function IssueView({ issue, headerActions }) {
                       <button className="iss-sub-st halo" aria-label={`${c.id} is ${statusLabel(c.status)}. Toggle done`} onClick={() => setStatus([c.id], c.status === 'done' ? 'todo' : 'done')}>
                         <StatusIcon status={c.status} />
                       </button>
-                      <Text as="a" variant="id" tone="muted" href={'#/issue/' + c.id} className="iss-sub-id">{c.id}</Text>
                       <a href={'#/issue/' + c.id} className="iss-sub-title">{c.title}</a>
                       {c.assignee && <Avatar id={c.assignee} size={18} />}
                     </div>
@@ -295,7 +296,7 @@ function IssueView({ issue, headerActions }) {
               )}
             </>
           ) : (
-            <button className="iss-add" onClick={addSub}><Icon name="plusSmall" />Add sub-issues</button>
+            <button className="iss-add" onClick={addSub}><Icon name="plus" />Add sub-issues</button>
           )}
           <div className="iss-rule" />
 
@@ -500,7 +501,7 @@ function Comment({ c, issueId, onReply, session: thread }) {
     <ActivityItem actor={c.who} actorName={personName(c.who)} time={time(c.time)} className="iss-cm" footer={session ? <SessionReply session={session} placeholder="Leave a reply…" /> : reply}>
       {c.who === 'legan' ? <div className="cm-body legan"><Markdown text={c.text} breaks /></div> : <div className="cm-body">{c.text}</div>}
       {c.attach?.length > 0 && <Files names={c.attach} />}
-      {replies.length > 0 && (
+      {(replies.length > 0 || session) && (
         <div className="cm-replies">
           {replies.map(r => (
             <div key={r.id} className="rp">
@@ -515,15 +516,13 @@ function Comment({ c, issueId, onReply, session: thread }) {
               )}
             </div>
           ))}
-        </div>
-      )}
-      {session && (
-        <div className="cm-replies">
-          <div className="rp ses-threaded">
-            <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{time(thread.time)}</span>
-              <span className="cm-head-end"><SessionMenu session={session} /></span></div>
-            <SessionBody session={session} skipFirstPrompt />
-          </div>
+          {session && (
+            <div className="rp ses-threaded">
+              <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{time(thread.time)}</span>
+                <span className="cm-head-end"><SessionMenu session={session} /></span></div>
+              <SessionBody session={session} skipFirstPrompt />
+            </div>
+          )}
         </div>
       )}
     </ActivityItem>

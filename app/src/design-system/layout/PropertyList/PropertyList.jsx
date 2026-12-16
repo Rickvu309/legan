@@ -6,14 +6,13 @@ export function PropertyList({ children, className = '', style }) {
   return <div className={'proplist ' + className} style={style}>{children}</div>
 }
 
-// A muted heading ("Properties", "Labels", "Project") with an optional action on the right, then its rows.
+// A muted heading ("Properties", "Labels", "Project") with an optional action right after it, then its rows.
 export function PropertySection({ title, action, children, className = '' }) {
   return (
     <section className={'proplist-section ' + className} aria-label={title}>
       {(title || action) && (
         <header className="proplist-head">
           <span className="proplist-title">{title}</span>
-          <span className="spacer" />
           {action}
         </header>
       )}
