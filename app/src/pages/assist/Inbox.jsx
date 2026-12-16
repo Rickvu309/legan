@@ -7,6 +7,7 @@ import { patch, update, useStore } from '../../lib/store.js'
 import { isSubscribed } from '../issue/lib.js'
 import { IssuePage } from '../issue/IssuePage.jsx'
 import { updateInbox } from './runs.js'
+import { passesFilters } from './match.js'
 
 const SNOOZES = ['Later today', 'Tomorrow', 'Next week']
 const KINDS = [
@@ -18,16 +19,8 @@ const KINDS = [
 const important = (n, issue) => n.kind === 'mention' || n.kind === 'assigned' || issue?.priority === 'urgent' || issue?.priority === 'high'
 const RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 }
 
-// Values of one field are alternatives and fields narrow each other, like Linear's filter bar.
 function passes(n, issue, project, filters) {
-  const value = { kind: n.kind, from: n.who, team: issue?.team, project: issue?.project, initiative: project?.initiative, priority: issue?.priority || 'none', status: issue?.status }
-  const byField = {}
-  for (const f of filters) (byField[f.key] ??= []).push(f)
-  return Object.values(byField).every(list => {
-    if (list.some(f => f.operator === 'is not' && value[f.key] === f.val)) return false
-    const wanted = list.filter(f => f.operator !== 'is not')
-    return !wanted.length || wanted.some(f => value[f.key] === f.val)
-  })
+  return passesFilters({ kind: n.kind, from: n.who, team: issue?.team, project: issue?.project, initiative: project?.initiative, priority: issue?.priority || 'none', status: issue?.status }, filters)
 }
 
 export function Inbox({ params }) {

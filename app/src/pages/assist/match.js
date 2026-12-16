@@ -5,18 +5,17 @@ import { statusLabel } from '../../design-system'
 export const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
 export const tokens = q => norm(q).split(/[^a-z0-9-]+/).filter(Boolean)
 
-const personName = (state, id) => (id === 'legan' ? state.agent.name : state.people.find(p => p.id === id)?.name) || ''
 const teamName = (state, id) => state.teams.find(t => t.id === id)?.name || ''
+const personName = (state, id) => (id === 'legan' ? state.agent.name : state.people.find(p => p.id === id)?.name) || ''
 
 export const TYPES = [
   { id: 'all', label: 'All', noun: 'results' },
-  { id: 'issues', label: 'Issues', noun: 'issues' },
-  { id: 'projects', label: 'Projects', noun: 'projects' },
-  { id: 'initiatives', label: 'Initiatives', noun: 'initiatives' },
-  { id: 'documents', label: 'Documents', noun: 'documents' },
-  { id: 'reviews', label: 'Reviews', noun: 'reviews' },
+  { id: 'issues', label: 'Issues', noun: 'issues', kind: 'Issue' },
+  { id: 'projects', label: 'Projects', noun: 'projects', kind: 'Project' },
+  { id: 'initiatives', label: 'Initiatives', noun: 'initiatives', kind: 'Initiative' },
+  { id: 'documents', label: 'Documents', noun: 'documents', kind: 'Document' },
+  { id: 'reviews', label: 'Reviews', noun: 'reviews', kind: 'Review' },
 ]
-export const GROUPS = { issues: 'Issues', reviews: 'Reviews', documents: 'Documents', projects: 'Projects', initiatives: 'Initiatives' }
 
 const REVIEW_DONE = ['sent', 'canceled', 'approved', 'discarded']
 export const REVIEW_STATE = {
@@ -25,13 +24,52 @@ export const REVIEW_STATE = {
   failed: 'Not sent', delivering: 'Checking delivery', partial: 'Partly delivered', sent: 'Sent', approved: 'Approved', canceled: 'Canceled', discarded: 'Discarded',
 }
 
+// Linear's status types, which the Status type filter offers across issues, projects and reviews.
+export const STATUS_TYPES = [
+  { id: 'backlog', label: 'Backlog', status: 'backlog' },
+  { id: 'unstarted', label: 'Unstarted', status: 'todo' },
+  { id: 'started', label: 'Started', status: 'in-progress' },
+  { id: 'completed', label: 'Completed', status: 'done' },
+  { id: 'canceled', label: 'Canceled', status: 'canceled' },
+]
+const ISSUE_TYPE = { triage: 'unstarted', backlog: 'backlog', todo: 'unstarted', 'in-progress': 'started', 'in-review': 'started', done: 'completed', canceled: 'canceled' }
+const PROJECT_TYPE = { backlog: 'backlog', planned: 'unstarted', active: 'started', paused: 'started', completed: 'completed', canceled: 'canceled' }
+const reviewType = status => (status === 'canceled' || status === 'discarded' ? 'canceled' : REVIEW_DONE.includes(status) ? 'completed' : 'started')
+
+// Ages count back from the demo's morning, 9:00 on Jan 15 2027, the day the review clock runs.
+// Seed dates are "Jan 3" or "Dec 18"; a month after January belongs to the year before.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const NOW = Date.UTC(2027, 0, 15, 9)
+export function minutesSince(day) {
+  const m = /^([A-Z][a-z]{2}) (\d{1,2})$/.exec(String(day ?? ''))
+  const month = m ? MONTHS.indexOf(m[1]) : -1
+  if (month < 0) return null
+  return Math.max(0, Math.round((NOW - Date.UTC(month ? 2026 : 2027, month, +m[2])) / 60000))
+}
+
+// Linear's short ages: 16min, 10h, 13d, 2w, 3mo.
+export function ageText(min) {
+  if (min == null) return ''
+  if (min < 60) return `${Math.max(1, min)}min`
+  const hours = Math.floor(min / 60)
+  if (hours < 24) return `${hours}h`
+  const days = Math.floor(hours / 24)
+  if (days < 14) return `${days}d`
+  if (days < 70) return `${Math.floor(days / 7)}w`
+  return `${Math.floor(days / 30)}mo`
+}
+const newest = list => list.filter(v => v != null).reduce((a, b) => Math.min(a, b), Infinity)
+const known = v => (v === Infinity ? null : v)
+
+// One record per searchable thing. `updated` and `created` are minutes ago; `lead` and `creator` are person ids.
 function entries(state) {
   const out = []
+  const issueAge = new Map(state.issues.map(i => [i.id, minutesSince(i.updated ?? i.created)]))
   for (const i of state.issues) {
     out.push({
       type: 'issues', id: i.id, to: '/issue/' + i.id, title: i.title, code: i.id, status: i.status, team: i.team, done: i.status === 'done' || i.status === 'canceled',
+      statusType: ISSUE_TYPE[i.status], lead: i.assignee, creator: i.creator, updated: issueAge.get(i.id), created: minutesSince(i.created),
       hay: [i.id, i.title, i.description, teamName(state, i.team)],
-      meta: [teamName(state, i.team), personName(state, i.assignee), i.due ? 'Due ' + i.due : ''],
     })
   }
   // Reviews come from the review records, so every draft, request and sent email is findable.
@@ -40,64 +78,72 @@ function entries(state) {
     if (r.creator !== as && r.owner !== as && !r.reviewers?.some(p => p.person === as && p.requested)) continue
     const issue = state.issues.find(i => i.id === r.issue)
     out.push({
-      type: 'reviews', id: r.id, to: '/review/' + r.id, title: r.name ?? r.title, team: issue?.team, done: REVIEW_DONE.includes(r.status),
+      type: 'reviews', id: r.id, to: '/review/' + r.id, title: r.name ?? r.title, team: issue?.team, ref: issue?.id, done: REVIEW_DONE.includes(r.status),
+      state: REVIEW_STATE[r.status] || statusLabel(issue?.status || 'todo'),
+      statusType: reviewType(r.status), lead: r.owner, creator: r.creator, updated: r.age ?? null, created: r.age ?? null,
       hay: [r.id, r.name, r.title, r.email?.subject, r.doc?.name, issue?.title],
-      meta: ['Revision ' + (r.kind === 'doc' ? r.doc.rev : r.rev), REVIEW_STATE[r.status] || statusLabel(issue?.status || 'todo')],
     })
   }
   for (const d of state.documents) {
     if (!documentRole(d, state.session.me)) continue
+    const project = state.projects.find(p => p.id === d.project)
     const team = documentTeam(d, state.projects)
     out.push({
-      type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team,
-      hay: [d.title, teamName(state, team), state.projects.find(p => p.id === d.project)?.name],
-      meta: [teamName(state, team), d.revision ? 'Revision ' + d.revision : '', d.updated ? 'Updated ' + d.updated : ''],
+      type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team, context: project?.name,
+      lead: d.owner, creator: d.owner, updated: minutesSince(d.updated), created: null,
+      hay: [d.title, teamName(state, team), project?.name],
     })
   }
+  // A project was last touched when its newest issue was; an initiative when its newest project was.
+  const projectAge = new Map(state.projects.map(p => [p.id, known(newest(state.issues.filter(i => i.project === p.id).map(i => issueAge.get(i.id))))]))
   for (const p of state.projects) {
     out.push({
       type: 'projects', id: p.id, to: '/project/' + p.id, title: p.name, team: p.team,
+      statusType: PROJECT_TYPE[p.status], lead: p.lead, creator: null, updated: projectAge.get(p.id), created: null,
       hay: [p.name, p.summary, teamName(state, p.team)],
-      meta: [teamName(state, p.team), p.lead ? 'Lead ' + personName(state, p.lead) : '', p.target ? 'Target ' + p.target : ''],
     })
   }
   for (const n of state.initiatives) {
     out.push({
       type: 'initiatives', id: n.id, to: '/initiative/' + n.id, title: n.name,
+      statusType: PROJECT_TYPE[n.status], lead: n.owner, creator: null, updated: known(newest((n.projects || []).map(id => projectAge.get(id)))), created: null,
       hay: [n.name, personName(state, n.owner)],
-      meta: [n.health, n.owner ? 'Owner ' + personName(state, n.owner) : '', n.target ? 'Target ' + n.target : ''],
     })
   }
   return out
 }
 
-// Every record search can reach under the current tab and filters, before anything is typed.
-export function searchable(state, { type = 'all', team = 'all', done = true } = {}) {
-  return entries(state)
-    .filter(e => (type === 'all' || e.type === type) && (team === 'all' || e.team === team) && (done || !e.done))
-    .map(e => ({ ...e, meta: e.meta.filter(Boolean) }))
+// Values of one field are alternatives and fields narrow each other, like Linear's filter bar.
+// filters: [{ key, val, operator }]; value maps each key to the record's value.
+export function passesFilters(value, filters = []) {
+  const byField = {}
+  for (const f of filters) (byField[f.key] ??= []).push(f)
+  return Object.values(byField).every(list => {
+    if (list.some(f => f.operator === 'is not' && value[f.key] === f.val)) return false
+    const wanted = list.filter(f => f.operator !== 'is not')
+    return !wanted.length || wanted.some(f => value[f.key] === f.val)
+  })
 }
 
-// Live search across the store. Every word must appear; title hits rank first.
-export function searchAll(state, q, { type = 'all', team = 'all', done = true } = {}) {
+const later = key => (a, b) => (a[key] ?? Infinity) - (b[key] ?? Infinity)
+
+// Search across the store. Every word must appear; title hits rank first, then the most recently updated.
+export function searchAll(state, q, { type = 'all', done = true, filters = [], order = 'relevance' } = {}) {
   const toks = tokens(q)
   if (!toks.length) return []
   const hits = []
   for (const e of entries(state)) {
     if (type !== 'all' && e.type !== type) continue
-    if (team !== 'all' && e.team !== team) continue
     if (!done && e.done) continue
+    if (!passesFilters(e, filters)) continue
     const hay = norm(e.hay.filter(Boolean).join(' '))
     if (!toks.every(t => hay.includes(t))) continue
     const title = norm(e.title + ' ' + (e.code || ''))
-    const score = toks.reduce((s, t) => s + (title.includes(t) ? 3 : 1), 0)
-    hits.push({ ...e, meta: e.meta.filter(Boolean), score })
+    hits.push({ ...e, score: toks.reduce((s, t) => s + (title.includes(t) ? 3 : 1), 0) })
   }
-  return hits.sort((a, b) => b.score - a.score)
-}
-
-export function group(hits) {
-  return Object.keys(GROUPS).map(type => ({ type, label: GROUPS[type], items: hits.filter(h => h.type === type) })).filter(g => g.items.length)
+  if (order === 'updated') return hits.sort(later('updated'))
+  if (order === 'created') return hits.sort(later('created'))
+  return hits.sort((a, b) => b.score - a.score || later('updated')(a, b))
 }
 
 export function highlightParts(text, q) {

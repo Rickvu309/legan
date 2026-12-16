@@ -54,13 +54,12 @@ export const data = () => ({
   ],
   agentSessions: [],
   recents: ['launch email', 'invoice'],
-  recentResults: [{ type: 'issues', id: 'MKT-1' }, { type: 'projects', id: 'q1-launch' }, { type: 'documents', id: 'q1-brief' }],
-  searchView: { grouped: true, team: 'all', done: true },
+  searchView: { order: 'relevance', done: true, filters: [] },
   agentPanel: null,
   workDraft: null,
   agentStarred: false,
 })
 
 export function fresh() {
-  return { inbox: [], inboxUnread: 0, runs: [], agentSessions: [], recents: [], recentResults: [], agentPanel: null, workDraft: null }
+  return { inbox: [], inboxUnread: 0, runs: [], agentSessions: [], recents: [], agentPanel: null, workDraft: null }
 }

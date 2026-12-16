@@ -25,7 +25,27 @@ export const SearchFindsEveryReview = {
     const c = within(canvasElement)
     const results = within(await c.findByRole('listbox', { name: 'Search results' }))
     await expect(results.getByRole('option', { name: /^Follow up on/ })).toBeVisible()
-    await expect(results.getByText('Needs your input')).toBeVisible()
+    await expect(results.getByText('FIN-32')).toBeVisible()
+  },
+}
+
+// Like Linear, typing only edits the query: Enter runs it and saves it to recent searches, and Escape leaves the field with the query kept.
+export const SearchRunsOnEnter = {
+  ...page('/search'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const field = await c.findByRole('combobox', { name: 'Search' })
+    await userEvent.type(field, 'invoice')
+    await expect(c.queryByRole('listbox', { name: 'Search results' })).toBeNull()
+    await userEvent.keyboard('{Enter}')
+    const results = within(await c.findByRole('listbox', { name: 'Search results' }))
+    await expect(results.getByRole('option', { name: /Follow up on invoice 1042/ })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await expect(field).not.toHaveFocus()
+    await expect(field).toHaveValue('invoice')
+    await userEvent.click(c.getByRole('button', { name: 'Clear search' }))
+    const recent = within(await c.findByRole('listbox', { name: 'Recent searches' }))
+    await expect(recent.getAllByRole('option')[0]).toHaveTextContent('invoice')
   },
 }
 
