@@ -1,4 +1,4 @@
-import { expect } from 'storybook/test'
+import { expect, within } from 'storybook/test'
 import { Sparkline } from './Sparkline.jsx'
 
 const Row = ({ children }) => <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16 }}>{children}</div>
@@ -31,7 +31,7 @@ export const Tones = { render: args => <Row>{TONES.map(t => <Sparkline key={t} {
 export const Empty = {
   args: { data: [] },
   play: async ({ canvasElement }) => {
-    const svg = canvasElement.querySelector('svg.spark')
+    const svg = within(canvasElement).getByRole('img')
     await expect(svg.classList.contains('empty')).toBe(false)
     await expect(svg.getBoundingClientRect().height).toBe(16)
   },

@@ -11,10 +11,53 @@ export default {
 
 export const Initiatives = page('/initiatives')
 export const InitiativeDetail = { ...page('/initiative/q1-growth'), name: 'Initiative detail' }
-export const Projects = { ...page('/projects'), name: 'All projects' }
-export const ProjectDetail = { ...page('/project/q1-launch'), name: 'Project overview' }
-export const ProjectActivity = { ...page('/project/q1-launch?tab=activity'), name: 'Project activity' }
+// Right-clicking a row opens Linear's project menu, with each property as a submenu.
+export const Projects = {
+  ...page('/projects'), name: 'All projects',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.pointer({ keys: '[MouseRight]', target: await c.findByText('Q1 launch') })
+    const menu = within(await screen.findByRole('menu'))
+    await expect(menu.getByRole('menuitem', { name: /Project lead/ })).toBeVisible()
+    await expect(menu.getByRole('menuitem', { name: /Remind me/ })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+  },
+}
+// The status chip opens a searchable menu, and its number keys pick a status.
+export const ProjectDetail = {
+  ...page('/project/q1-launch'), name: 'Project overview',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /^Status In Progress/ }))
+    await expect(await screen.findByPlaceholderText('Change status…')).toBeVisible()
+    await userEvent.keyboard('2')
+    await c.findByRole('button', { name: /^Status Planned/ })
+    await expect(c.queryByRole('complementary', { name: 'Project details' })).toBeNull()
+  },
+}
+// One composer writes a comment or an update; a comment joins the timeline.
+export const ProjectActivity = {
+  ...page('/project/q1-launch?tab=activity'), name: 'Project activity',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('radio', { name: 'Comment' }))
+    await userEvent.type(c.getByRole('textbox', { name: 'Comment' }), 'Survey link is in the brief')
+    await userEvent.click(c.getByRole('button', { name: 'Comment' }))
+    await c.findByText('Survey link is in the brief')
+  },
+}
 export const ProjectIssues = { ...page('/project/q1-launch?tab=issues'), name: 'Project issues' }
+// Linear's composer: a team crumb, one row of chips and a single Create button.
+export const NewProject = {
+  ...page('/projects'), name: 'New project',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'New project' }))
+    const d = within(await screen.findByRole('dialog', { name: 'New project' }))
+    await expect(d.getByRole('button', { name: /^Status Backlog/ })).toBeVisible()
+    await expect(d.queryByRole('button', { name: 'Cancel' })).toBeNull()
+    await expect(d.getByRole('button', { name: 'Create project' })).toBeVisible()
+  },
+}
 export const ProjectFiles = {
   ...page('/project/q1-launch', { setup: () => { addProjectFiles(); addDeck() } }), name: 'Project files',
   play: async ({ canvasElement }) => {

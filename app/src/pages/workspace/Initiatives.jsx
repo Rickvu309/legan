@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { Field, Input, Select, FormDialog, Avatar, Button, Checkbox, EmptyChord, EmptyState, HealthBadge, Icon, ProgressRing, Collection, ColumnHeader, openDialog, toast, useHotkey } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { getState, insert, update, useStore } from '../../lib/store.js'
-import { useProjects, HEALTH, MenuButton, dv, healthId, healthRank, pctOf, slug, sortBy } from './common.jsx'
+import { useProjects, HEALTH, MenuButton, dv, healthId, healthRank, pctOf, projectColor, slug, sortBy } from './common.jsx'
 
 export const sumCounts = list => list.reduce((a, p) => ({ done: a.done + (p.counts?.done || 0), active: a.active + (p.counts?.active || 0), todo: a.todo + (p.counts?.todo || 0) }), { done: 0, active: 0, todo: 0 })
 
@@ -158,7 +158,7 @@ export function Initiatives({ query }) {
                 <div className="ws-kids">
                   {i.ps.map(p => (
                     <div key={p.id} className="ws-trow wx-kid" tabIndex={0} role="row" onClick={() => navigate('/project/' + p.id)} onKeyDown={e => { if (e.key === 'Enter') navigate('/project/' + p.id) }}>
-                      <span role="cell" className="wx-nm"><Icon name="project" /><b>{p.name}</b></span>
+                      <span role="cell" className="wx-nm"><Icon name="project" className="ws-pjicon" color={projectColor(p)} /><b>{p.name}</b></span>
                       <span role="cell"><HealthBadge health={healthId(p.health)} /></span>
                       <span role="cell" className="wx-ow"><Avatar id={p.lead} size={18} /></span>
                       <span role="cell" />

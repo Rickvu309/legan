@@ -87,6 +87,19 @@ export const projectStatusItems = (current, onPick) => PROJECT_STATUS.map((s, i)
   id: s.id, label: s.label, iconNode: <ProjectStatusIcon status={s.id} />, checked: current === s.id, shortcut: String(i + 1), onSelect: () => onPick(s),
 }))
 
+// Project colors for the icon tile, list icons and crumbs. Yellow is the default.
+export const PROJECT_COLORS = [
+  { id: 'yellow', label: 'Yellow', color: 'var(--pending)' },
+  { id: 'orange', label: 'Orange', color: 'var(--status-triage)' },
+  { id: 'red', label: 'Red', color: 'var(--error)' },
+  { id: 'green', label: 'Green', color: 'var(--accent)' },
+  { id: 'teal', label: 'Teal', color: 'var(--email)' },
+  { id: 'lime', label: 'Lime', color: 'var(--review)' },
+  { id: 'slate', label: 'Slate', color: 'var(--status)' },
+  { id: 'gray', label: 'Gray', color: 'var(--status-backlog)' },
+]
+export const projectColor = p => (PROJECT_COLORS.find(c => c.id === p?.color) || PROJECT_COLORS[0]).color
+
 export const INITIATIVE_STATUS = [
   { id: 'planned', label: 'Planned', icon: 'statusBacklog' },
   { id: 'active', label: 'Active', icon: 'statusInProgress' },
@@ -225,16 +238,17 @@ export const ChordKeys = ({ keys }) => (
   <span className="keys ws-chord">{keys.split(' ').map((k, i) => [i > 0 && <span key={'t' + i} className="keys-then">then</span>, <Kbd key={k + i} kind="plain">{k}</Kbd>])}</span>
 )
 
-// A value that opens a menu on click. `children` is the displayed value.
-// `hotkey` opens it from the keyboard (Linear's P then S); `numberKeys` picks the nth item with 1 to 9 while it is open.
-export function PickButton({ items, children, className = '', width = 200, search, placeholder, align, label, disabled, hotkey, searchShortcut, numberKeys, menuClassName }) {
+// A menu that opens from a value. `hotkey` opens it from the keyboard (Linear's P then S); `numberKeys` picks an item with
+// its number shortcut (or the nth item when none has one) while the menu is open.
+export function usePick(items, { hotkey, numberKeys, disabled } = {}) {
   const p = usePopover()
   useHotkey(hotkey || '', () => p.show(), { enabled: !!hotkey && !disabled })
   useEffect(() => {
     if (!p.open || !numberKeys) return
     const pickByNumber = e => {
-      if (e.metaKey || e.ctrlKey || e.altKey || !/^[1-9]$/.test(e.key)) return
-      const item = items.filter(it => !it.separator && !it.header)[+e.key - 1]
+      if (e.metaKey || e.ctrlKey || e.altKey || !/^[0-9]$/.test(e.key)) return
+      const list = items.filter(it => !it.separator && !it.header)
+      const item = list.some(it => it.shortcut) ? list.find(it => it.shortcut === e.key) : list[+e.key - 1]
       if (!item || item.disabled) return
       e.preventDefault()
       e.stopPropagation()
@@ -244,16 +258,30 @@ export function PickButton({ items, children, className = '', width = 200, searc
     window.addEventListener('keydown', pickByNumber, true)
     return () => window.removeEventListener('keydown', pickByNumber, true)
   }, [p.open, numberKeys, items, p.close])
+  return p
+}
+
+export const PickMenu = ({ pick, items, width = 200, search, placeholder, align, searchShortcut, menuClassName }) => pick.open && (
+  <Menu anchor={pick.anchor} onClose={pick.close} items={items} width={width} search={search} placeholder={placeholder} align={align}
+    className={menuClassName} searchShortcut={searchShortcut && <ChordKeys keys={searchShortcut} />} />
+)
+
+// A value that opens a menu on click. `children` is the displayed value.
+export function PickButton({ items, children, className = '', label, disabled, hotkey, numberKeys, ...menu }) {
+  const p = usePick(items, { hotkey, numberKeys, disabled })
   return (
     <>
       <button type="button" ref={p.ref} className={'ws-pick ' + className} aria-haspopup="menu" aria-expanded={p.open} disabled={disabled} onClick={p.toggle}>
         {label && <span className="sr-only">{label} </span>}{children}
       </button>
-      {p.open && <Menu anchor={p.anchor} onClose={p.close} items={items} width={width} search={search} placeholder={placeholder} align={align}
-        className={menuClassName} searchShortcut={searchShortcut && <ChordKeys keys={searchShortcut} />} />}
+      <PickMenu pick={p} items={items} {...menu} />
     </>
   )
 }
+
+// Linear's searchable value menus on a project: a "Change status…" field with its chord, and number keys.
+export const STATUS_MENU = { width: 307, search: true, placeholder: 'Change status…', searchShortcut: 'P S', hotkey: 'p s', numberKeys: true, menuClassName: 'ws-statusmenu' }
+export const PRIORITY_MENU = { width: 240, search: true, placeholder: 'Change priority…', searchShortcut: 'P P', hotkey: 'p p', numberKeys: true, menuClassName: 'ws-statusmenu' }
 
 // Linear's date picker for story dates written as "Jan 15".
 export function StoryDatePopover({ anchor, value, onChange, onClose, label }) {

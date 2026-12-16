@@ -11,7 +11,8 @@ import { WorkspaceHome } from './Home.jsx'
 import { logOut, openSwitchWorkspace, workspaceMenu } from './WorkspaceMenu.jsx'
 import { Initiatives } from './Initiatives.jsx'
 import { Projects, openNewProject } from './Projects.jsx'
-import { InitiativePage, ProjectPage } from './Detail.jsx'
+import { InitiativePage } from './Detail.jsx'
+import { ProjectPage } from './ProjectPage.jsx'
 
 function DocPage(props) {
   // Keep the editor and its selection mounted when a new draft gets its own URL.
