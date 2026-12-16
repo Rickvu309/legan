@@ -1,0 +1,64 @@
+import { createHash } from 'node:crypto'
+import { readFile, readdir } from 'node:fs/promises'
+import type { Db } from './db.ts'
+
+export type MigrationSource = { name: string; migrations: URL }
+
+const PLATFORM: MigrationSource = { name: 'platform', migrations: new URL('./migrations/', import.meta.url) }
+const FILE = /^\d{3}_[a-z0-9_]+\.sql$/
+// Any fixed number works, as long as nothing else in the database takes the same advisory lock.
+const LOCK = 7_280_193_741
+
+type Migration = { module: string; file: string; sql: string; sha256: string }
+
+async function read(source: MigrationSource): Promise<Migration[]> {
+  const folder = source.migrations.href.endsWith('/') ? source.migrations : new URL(`${source.migrations.href}/`)
+  let names: string[]
+  try {
+    names = await readdir(folder)
+  } catch {
+    throw new Error(`Module ${source.name} has no migrations folder at ${source.migrations.pathname}. Create it, even empty.`)
+  }
+  const files = names.filter(name => !name.startsWith('.')).toSorted()
+  const bad = files.filter(name => !FILE.test(name))
+  if (bad.length) throw new Error(`Module ${source.name} has migrations not named NNN_name.sql: ${bad.join(', ')}`)
+  return Promise.all(files.map(async file => {
+    const sql = await readFile(new URL(file, folder), 'utf8')
+    return { module: source.name, file, sql, sha256: createHash('sha256').update(sql).digest('hex') }
+  }))
+}
+
+// Applies every migration not yet applied: the platform's first, then each module's in list order, each module's files
+// in name order. One transaction holds an advisory lock, so two processes that start together apply each file once.
+// Returns the files it applied, as module/file.
+export async function migrate(db: Db, sources: readonly MigrationSource[]): Promise<string[]> {
+  const all = [PLATFORM, ...sources]
+  const names = all.map(source => source.name)
+  const repeated = names.find((name, i) => names.indexOf(name) !== i)
+  if (repeated) throw new Error(`Two modules are named ${repeated}. The name "platform" is taken by the platform.`)
+  const pending = (await Promise.all(all.map(read))).flat()
+
+  return db.tx(async tx => {
+    await tx.query('select pg_advisory_xact_lock($1)', [LOCK])
+    await tx.query(`create table if not exists platform_migrations (
+      module text not null,
+      file text not null,
+      sha256 text not null,
+      applied_at timestamptz not null default now(),
+      primary key (module, file)
+    )`)
+    const { rows } = await tx.query<{ module: string; file: string; sha256: string }>('select module, file, sha256 from platform_migrations')
+    const done = new Map(rows.map(row => [`${row.module}/${row.file}`, row.sha256]))
+    const applied: string[] = []
+    for (const migration of pending) {
+      const key = `${migration.module}/${migration.file}`
+      const sha256 = done.get(key)
+      if (sha256 === migration.sha256) continue
+      if (sha256) throw new Error(`Migration ${key} changed after it was applied. Never edit an applied migration; add a new file.`)
+      await tx.query(migration.sql)
+      await tx.query('insert into platform_migrations (module, file, sha256) values ($1, $2, $3)', [migration.module, migration.file, migration.sha256])
+      applied.push(key)
+    }
+    return applied
+  })
+}

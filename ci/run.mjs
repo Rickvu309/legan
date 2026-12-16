@@ -3,6 +3,7 @@
 //   node ci/run.mjs changed --json    prints {"lanes":[...],"stories":"all"|"pages"|null} and runs nothing
 //   node ci/run.mjs storybook         builds Storybook into app/storybook-static and runs no lane
 //   node ci/run.mjs stories:pages --shard 2/4 --no-build    one shard of a lane, on an existing build
+//   node ci/run.mjs server            server/ checks and tests, and runner/'s npm test once runner/package.json exists
 // stories means stories:all. --no-build reuses app/storybook-static for stories, a11y and parity.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -12,7 +13,9 @@ import { LANES, PAGES_STORIES, changes } from './changes.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
-const MODES = ['changed', 'all', 'static', 'ui', 'stories', 'stories:all', 'stories:pages', 'a11y', 'parity', 'cli', 'storybook']
+const MODES = ['changed', 'all', 'static', 'ui', 'stories', 'stories:all', 'stories:pages', 'a11y', 'parity', 'cli', 'server', 'site', 'storybook']
+// Lanes that run in their own package, without app/node_modules.
+const OWN_PACKAGE = { server: 'server', site: 'site' }
 function usage() {
   console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--no-build]`)
   process.exit(2)
@@ -61,14 +64,22 @@ if (json) {
 }
 const STORYBOOK = ['stories', 'a11y', 'parity']
 const build = mode === 'storybook' || (!noBuild && lanes.some(l => STORYBOOK.includes(l)))
-const order = ['static', 'ui', 'cli', 'storybook', 'stories', 'a11y', 'parity'].filter(name => name === 'storybook' ? build : lanes.includes(name))
+const order = ['static', 'ui', 'cli', 'server', 'site', 'storybook', 'stories', 'a11y', 'parity'].filter(name => name === 'storybook' ? build : lanes.includes(name))
 const label = lane => lane === 'stories' ? `stories:${stories}${shard ? ` ${shard}` : ''}` : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
 if (mode === 'storybook') console.log('Builds Storybook into app/storybook-static.')
 else console.log(lanes.length ? `Lanes: ${lanes.map(label).join(', ')}` : 'No lanes for this change.')
-if (order.length && !existsSync(join(app, 'node_modules'))) {
-  console.log('Install first: npm ci --prefix app')
+const hasSite = existsSync(join(root, 'site/package.json'))
+const hasRunner = existsSync(join(root, 'runner/package.json'))
+const installs = [
+  order.some(name => !OWN_PACKAGE[name]) && 'app',
+  order.includes('server') && 'server',
+  order.includes('server') && hasRunner && 'runner',
+  order.includes('site') && hasSite && 'site',
+].filter(dir => dir && !existsSync(join(root, dir, 'node_modules')))
+if (installs.length) {
+  console.log(`Install first: ${installs.map(dir => `npm ci --prefix ${dir}`).join(' && ')}`)
   process.exit(1)
 }
 if (noBuild && lanes.some(l => STORYBOOK.includes(l)) && !existsSync(join(app, 'storybook-static/index.json'))) {
@@ -86,6 +97,8 @@ const STEPS = {
   ],
   ui: [inApp('npm run -s check:ui')],
   cli: [atRoot('npm --prefix cli test'), atRoot('npm --prefix cli run test:stories')],
+  server: [atRoot('npm --prefix server run -s check'), ...(hasRunner ? [atRoot('npm --prefix runner test')] : [])],
+  site: [atRoot('npm --prefix site run check')],
   storybook: [inApp('LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
   stories: [inApp(`node scripts/check-stories.mjs storybook-static --narrow${stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
   a11y: [inApp('npm run -s check:a11y')],
@@ -107,6 +120,10 @@ for (const name of order) {
   if (STORYBOOK.includes(name) && !built) {
     console.log(`fail  ${tag}  not run, the Storybook build failed`)
     failed = true
+    continue
+  }
+  if (name === 'site' && !hasSite) {
+    console.log(`pass  ${tag}  nothing to check: site/package.json does not exist yet`)
     continue
   }
   const start = performance.now()

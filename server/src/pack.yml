@@ -1,0 +1,13 @@
+# main.ts, app.ts and modules.ts: the only files that name every module.
+layer: entry
+dependencies:
+  - src/platform#runtime
+  - src/platform#testing
+  - src/modules/identity
+  - src/modules/workspace
+  - src/modules/files
+  - src/modules/machines
+  - src/modules/runs
+  - src/modules/documents
+  - src/modules/channels
+public: [modules.ts]

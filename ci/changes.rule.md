@@ -1,8 +1,10 @@
 # A change runs the CI lanes its paths need, and a path the map cannot place runs everything
 
-`ci/changes.mjs` checks each changed path against an ordered list of rows. The first row that matches decides that path. A change runs the union of its paths' lanes. Everything means all six lanes with every story.
+`ci/changes.mjs` checks each changed path against an ordered list of rows. The first row that matches decides that path. A change runs the union of its paths' lanes. Everything means all eight lanes with every story.
 
-- A `package.json` or `package-lock.json` at any depth runs everything.
+- A change under `server/` or `runner/`, its own `package.json`, lockfile and Markdown included, runs the server lane.
+- A change under `site/`, its own `package.json`, lockfile and Markdown included, runs the site lane.
+- A `package.json` or `package-lock.json` anywhere else runs everything.
 - A change under `ci/`, its Markdown included, runs everything.
 - A change under `app/.storybook/`, its Markdown included, runs everything.
 - Markdown outside `app/src/` runs nothing.
@@ -12,8 +14,9 @@
 - A change under `app/src/design-system/` runs everything.
 - A change to `app/src/data/seed.js` runs everything.
 - A change to `app/vite.config.js` runs everything.
-- A change under `app/src/pages/`, `app/src/shell/` or `app/src/lib/`, or to `app/src/App.jsx`, runs every lane, with stories limited to the Pages and Checks stories and every docs page. Docs pages link to page stories, and check-stories fails a broken link.
+- A change under `app/src/pages/`, `app/src/shell/` or `app/src/lib/`, or to `app/src/App.jsx`, runs the six browser lanes, with stories limited to the Pages and Checks stories and every docs page. Docs pages link to page stories, and check-stories fails a broken link.
 
+`server/`, `runner/` and `site/` are packages of their own, with their own lockfiles. Nothing in `app/` or `cli/` imports them, and app's ts-packwerk and oxlint read only `app/`, so they need none of the six browser lanes. The server lane runs `server/`'s type check, lint over `server/` and `runner/`, boundaries and tests, then `npm test` in `runner/` when it has a `package.json`. The site lane runs `npm --prefix site run check`, and passes with a line saying so while `site/package.json` does not exist.
 A path no row matches runs everything. So does a diff that cannot be read. A skipped check can break main, and an extra run only costs minutes.
 Page changes do not narrow to one page area. Six of the seven page areas import each other in a cycle, and every Pages story mounts the whole App through `StoryPage`.
 App changes also run the cli lane. `cli/test` parses every page area's `routes` with Babel and runs `check-harness --strict` over a copy of all of `app/src`. A route edit can pass every static check and still fail `cli test`.

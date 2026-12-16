@@ -1,0 +1,15 @@
+# Packs of the backend. Pack names are folders relative to server/. Run from server/: npx ts-packwerk check
+include:
+  - "src/**/*.ts"
+tests: true
+# Top to bottom. A pack may use its own layer or a lower one, so a later module may use an earlier one, never the reverse.
+layers:
+  - entry
+  - channels
+  - documents
+  - runs
+  - machines
+  - files
+  - workspace
+  - identity
+  - platform

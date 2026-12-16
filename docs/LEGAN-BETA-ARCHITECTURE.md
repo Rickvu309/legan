@@ -38,7 +38,10 @@ The browser store is a replica. The backend holds the truth, and its modules are
 | Sign-in | Email only. One email carries a 6-digit code and a link. Both are single use and expire in 10 minutes. | decided |
 | Session | Random 256-bit token in the `__Host-legan_session` cookie (HttpOnly, Secure, SameSite=Lax). Stored hashed. 30 days, sliding. | decided |
 | Runner link | The runner long-polls the backend over HTTPS. No inbound port on the user's computer, no WebSocket. | decided |
-| Browser updates | Server-sent events on one stream, replayed from the database by cursor. | decided |
+| Browser updates | Server-sent events on one stream, replayed from the database by cursor. Railway closes any response after 15 minutes, or after 5 minutes without data, so every stream client reconnects from its cursor. | decided |
+| Change wake-ups | Postgres `LISTEN/NOTIFY` wakes stream listeners. During a deploy the old and new processes run at once, so an in-process notifier alone would miss changes the other process commits. | decided |
+| Deploys | `node src/migrate.ts` runs before each deploy and exits non-zero on failure. `main.ts` also migrates on start, which the advisory lock makes safe. On SIGTERM the process stops accepting connections, ends open streams, gives requests in flight up to 25 seconds, closes the pool and exits 0. Railway's drain time must be longer than 25 seconds. | to verify |
+| Edge | The legan.app Worker adds `x-legan-edge: <EDGE_SECRET>` to every `/api/*` request. With `EDGE_SECRET` set, the backend answers any request without it with the 404 envelope, compared in constant time. `GET /api/health` is exempt, since Railway's health check calls the backend directly. | to verify |
 | Queue | Pending runs live in Postgres and are claimed with `FOR UPDATE SKIP LOCKED`. No separate queue service. | decided |
 | Task email in | Cloudflare Email Routing hands mail for `in.legan.app` to a Worker, which posts it signed to the backend. | to verify |
 | Task email out | Resend, from an `in.legan.app` address, with a reply address that names the work item. | to verify |
@@ -47,34 +50,37 @@ The browser store is a replica. The backend holds the truth, and its modules are
 ## Repository layout
 
 ```text
-server/                  the backend
-  src/main.ts            starts the process
-  src/app.ts             builds the Hono app from the module list
+server/                  the backend; server/AGENTS.md says how to run, test and add to it
+  src/main.ts            starts the process: runServer(modules, process.env)
+  src/migrate.ts         applies migrations and exits, the pre-deploy step
   src/modules.ts         the ordered module list, the only file that names every module
-  src/platform/          config, db, http, log, ids, clock, outbox, testing
+  src/platform/          config, db, migrate, http, log, ids, clock, outbox, files, mail, server, testing/
   src/modules/<name>/    one folder per module, each its own pack
 runner/                  the program on the user's computer, its own package
 site/                    the landing page and the Worker that serves legan.app
 app/                     the product's React app and the design system (existing)
 ```
 
-`server/src/platform` and each `server/src/modules/<name>` is a ts-packwerk pack. A module may import `platform` and the public file of a module listed in its `pack.yml`. Dependencies point one way, in this order: `identity`, `workspace`, `files`, `machines`, `runs`, `documents`, `channels`. A later module may use an earlier one, never the reverse.
+`server/src/platform` and each `server/src/modules/<name>` is a ts-packwerk pack (`server/packwerk.yml`, run from `server/`). A module may import `platform` and the public file of a module listed in its `pack.yml`. Dependencies point one way, in this order: `identity`, `workspace`, `files`, `machines`, `runs`, `documents`, `channels`. A later module may use an earlier one, never the reverse. Each module is its own ts-packwerk layer in that order, so `ts-packwerk check` fails an import that points backwards even when the `pack.yml` lists it. A module's tables carry its name as a prefix and are listed under `owns_tables` in its `pack.yml`, so the check also fails any other pack that names them.
 
 ## What a module is
 
 A module is a folder with a small interface and everything else private. Its public file is `index.ts`, which exports one value:
 
 ```ts
-export type Module = {
+// H is what the module offers later modules, for example { requireAccount(c): AccountId }.
+export type Module<H extends object = object> = {
   name: string
-  migrations: URL                       // folder of NNN_name.sql files, applied in name order
-  start(deps: Platform): ModuleHandle   // builds the module from the platform, once per process
+  migrations: URL                                   // new URL('./migrations/', import.meta.url): NNN_name.sql files, applied in name order
+  start(platform: Platform, use: Use): H & ModuleHandle  // builds the module once per process; registers outbox handlers, does no I/O
 }
 export type ModuleHandle = {
-  routes?(app: Hono<Env>): void         // mounts HTTP routes under /api
-  // plus the functions other modules may call, typed per module
+  routes?(app: Hono<Env>): void                     // the app is already mounted at /api
 }
+export type Use = <H extends object>(module: Module<H>) => H  // the handle of a module started earlier, typed by its export
 ```
+
+Modules start in list order. `use(m)` throws when `m` is not started yet, so at run time, too, a module can only reach modules before it. Adding a route, a table or a function touches only the module's own folder. `modules.ts` already lists all seven.
 
 Rules:
 
@@ -88,16 +94,31 @@ Rules:
 
 | Part | Interface | Notes |
 | --- | --- | --- |
-| `config` | `loadConfig(env): Config` | Parses and validates the environment once. Secrets are wrapped in `Secret<string>`, which prints as `[secret]`. |
-| `db` | `db.query(sql, params)`, `db.tx(fn)`, `migrate(db, modules)` | `migrate` takes an advisory lock so two processes never apply the same file. |
-| `http` | `createApp(modules, platform)`, `HttpError(status, code, message)` | Every response to an error is `{ "error": { "code", "message" } }`. Every request gets a request id, returned as `x-request-id` and logged. |
-| `log` | `log.info(event, fields)` | One JSON line per event. Fields named `runId`, `issueId`, `messageId`, `accountId` and `requestId` link a failure back to its source. Never log codes, tokens, cookies, file contents or document bodies. |
+| `config` | `loadConfig(env): Config` | Parses and validates the environment once: `DATABASE_URL`, `SITE_ORIGIN`, `PORT`, `FILES_DIR`, `LOG_LEVEL`, and the optional `EDGE_SECRET`. Secrets are wrapped in `Secret<string>`, which prints as `[secret]`. |
+| `db` | `db.query(sql, params)`, `db.tx(fn)`, `db.listen(channel, onNotify)`, `migrate(db, modules)` | `migrate` takes an advisory lock so two processes never apply the same file, records each file by `(module, file)` with its hash, and refuses an applied file that changed. `tx.afterCommit(fn)` runs after commit only. `listen` keeps one connection per channel, reconnects, and then calls `onNotify(null)` to say notifications may have been missed. |
+| `http` | `createApp(modules, platform)`, `HttpError(status, code, message)` | Every response to an error is `{ "error": { "code", "message" } }`. Every request gets a request id, returned as `x-request-id` and logged. `GET /api/health` returns `{ ok, version, db }`, with 503 when the database does not answer. |
+| `server` | `runServer(modules, env)` | Loads config, migrates, listens, and stops on SIGTERM as the Deploys decision says. `platform.shutdown` aborts when stopping starts. |
+| `log` | `log.info(event, fields)` | One JSON line per event. Fields named `runId`, `issueId`, `messageId`, `accountId` and `requestId` link a failure back to its source. Never log codes, tokens, cookies, file contents or document bodies. A field named `code`, `token`, `cookie`, `password`, `secret`, `authorization`, `body`, `content`, `text`, `slides` or `data`, or ending in `Code`, `Token`, `Cookie`, `Secret` or `Password`, prints as `[redacted]` at any depth. |
 | `ids` | `newId(prefix)`, branded id types | Ids are `<prefix>_<26 char ULID>`, for example `run_01J...`. |
 | `clock` | `clock.now()` | Tests pass a fixed clock. |
-| `outbox` | `outbox.add(tx, topic, key, payload)`, `outbox.on(topic, handler)` | A row is written in the caller's transaction and delivered after commit, at least once. `key` makes a repeat add a no-op. Handlers must give the same result when called twice. |
-| `testing` | `testPlatform()` | A fresh database per test file, a fixed clock, a disk file store in a temp folder, a mail adapter that keeps messages in memory. |
+| `outbox` | `outbox.add(tx, topic, key, payload)`, `outbox.on(topic, handler)` | A row is written in the caller's transaction and delivered after commit, at least once. `(topic, key)` makes a repeat add a no-op. A claimed row holds a 60-second lease, so a row whose process died is delivered again. A handler that throws is retried with backoff. Handlers must give the same result when called twice. |
+| `files`, `mail` | `FileStore.put/open/remove`, `Mail.send` | The disk store and the in-memory mail serve tests. The S3 store and Resend arrive with the files and identity modules. |
+| `testing` | `testPlatform()`, `testApp(modules)` | One embedded Postgres per test process, and a fresh database for each `testPlatform()`. A fixed clock, a disk file store in a temp folder, a mail adapter that keeps messages in memory, and the log lines in `platform.logs`. |
 
-Mutating requests from a browser must carry `Content-Type: application/json` (or multipart for uploads) and an `Origin` that matches the configured site. Runner requests carry `Authorization: Bearer <device token>` and are exempt from the Origin check.
+```ts
+export type Platform = {
+  config: Config
+  db: Db
+  log: Log
+  clock: Clock
+  outbox: Outbox
+  files: FileStore
+  mail: Mail
+  shutdown: AbortSignal  // aborts when the process starts to stop; long-lived responses end on it
+}
+```
+
+Mutating requests from a browser must carry `Content-Type: application/json` (or multipart for uploads) and an `Origin` that matches the configured site. A browser request is any request with an `Origin` or a `Cookie` header, and a cookie without an Origin is refused. The site is `SITE_ORIGIN` from config, never the request's `Host`: behind the Worker, `Host` is the backend's Railway address. Runner requests carry `Authorization: Bearer <device token>` and are exempt from the Origin check. Webhooks carry neither header and check their own secret.
 
 ## Modules
 
@@ -122,9 +143,9 @@ workspace_changes (seq bigserial primary key, account_id, collection, id, op, da
 ```
 
 - `mutate(accountId, origin, mutations): MutationResult[]` applies record changes in one transaction under a per-account advisory lock, so one account's changes commit in `seq` order. A mutation is `{ mutationId, collection, id, op: 'put' | 'patch' | 'delete', data?, baseRev? }`. A repeated `mutationId` returns the first result and changes nothing.
-- `snapshot(accountId)` returns every live record and the latest `seq`. `changesSince(accountId, seq)` returns the changes after a cursor. `subscribe(accountId, listener)` signals new changes inside this process.
+- `snapshot(accountId)` returns every live record and the latest `seq`. `changesSince(accountId, seq)` returns the changes after a cursor. `subscribe(accountId, listener)` signals new changes. A commit sends `pg_notify` on one channel, and `db.listen` wakes the listeners in every process, so a stream on the old process still hears changes made by the new one during a deploy.
 - `policy(collection, { strictFields, serverOwnedFields })` lets an owning module protect a collection. A browser patch to a strict field must carry the current `baseRev`, or the result is `conflict` with the server's record and nothing is written. A browser write to a server-owned field is refused.
-- HTTP: `GET /api/sync/snapshot`, `POST /api/sync/mutations`, `GET /api/sync/stream?after=<seq>` (server-sent events, heartbeats every 15 seconds, replays from the cursor).
+- HTTP: `GET /api/sync/snapshot`, `POST /api/sync/mutations`, `GET /api/sync/stream?after=<seq>` (server-sent events, heartbeats every 15 seconds, replays from the cursor, `Cache-Control: no-cache, no-transform`). The stream ends when `platform.shutdown` aborts, and the client reconnects from its cursor.
 - Other modules call `mutate` with origin `server:<module>`. A channel message and a browser click change work through the same function.
 
 Record ids come from the client for client-made records and must be unique per account. The browser's `uid()` therefore returns random ids, not a counter that restarts on reload.
@@ -218,3 +239,4 @@ The agent asks the user a question by ending its turn with a line that starts `L
 ## Still needed from a person
 
 - A Railway project and token, a Resend key and sending domain, and a Telegram bot token.
+- `EDGE_SECRET`, set both on the backend and on the `legan-web` Worker.
