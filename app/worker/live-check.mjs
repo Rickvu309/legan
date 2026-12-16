@@ -80,6 +80,9 @@ const claudeIn = folder => readdirSync('/proc').filter(p => /^\d+$/.test(p)).fil
 })
 
 const b = await browser()
+// A task's worker folder is its id plus a creation stamp, so the newest one with this id is this task's.
+const TASKS = join(homedir(), '.legan/tasks')
+const folderOf = id => join(TASKS, readdirSync(TASKS).filter(name => name.startsWith(id + '-')).sort().at(-1) ?? id)
 const step = text => console.log('-', text)
 async function codexFlow() {
   step('a question for Codex')
@@ -99,7 +102,7 @@ async function codexFlow() {
   const writing = await create('Viết ghi chú ngắn ba dòng về rủi ro khi gia hạn hợp đồng thuê, lưu vào note.md', 'Codex')
   await b.until('Codex run ended', `${count('Worked for')} || ${count('Failed after')}`, 300)
   const sandbox = await b.evaluate(`document.body.textContent.includes('sandbox isn’t available on this computer')`)
-  console.log('  sandbox failure shown:', sandbox, '| files:', JSON.stringify(readdirSync(join(homedir(), '.legan/tasks', writing))))
+  console.log('  sandbox failure shown:', sandbox, '| files:', JSON.stringify(readdirSync(folderOf(writing))))
   if (sandbox) {
     await b.shot('codex-sandbox')
     step('run it with Claude Code instead')
@@ -147,8 +150,8 @@ async function claudeFlow() {
     await b.evaluate(click('Create and hand to Legan'))
     await b.until('task page', `location.hash.startsWith('#/beta/task/')`)
     const taskId = (await b.evaluate('location.hash')).split('/').pop()
-    const folder = join(homedir(), '.legan/tasks', taskId)
     await b.until('first run working', count('Working for'), 60)
+    const folder = folderOf(taskId)
     await b.until('a live step', `document.querySelectorAll('.tk-steps .wsess-step').length > 0 || !${count('Working for')}`, 120)
     await b.shot('running')
 
@@ -199,14 +202,14 @@ async function claudeFlow() {
     await b.shot('list-after-runs')
 
     step('the failed demo task')
-    await b.open(base + '/beta/task/task-contract-summary')
+    await b.open(base + '/beta/task/T-5')
     await b.until('failed callout', `document.body.textContent.includes('This run failed')`)
     await b.shot('failed')
     step('other states')
     await b.open(base + '/beta/tasks?tab=done')
     await b.until('done tab', `document.querySelector('[role=tab][aria-selected=true]')?.textContent.startsWith('Done')`)
     await b.shot('list-done')
-    await b.open(base + '/beta/task/task-client-questions')
+    await b.open(base + '/beta/task/T-7')
     await b.until('hand to Legan', `!!${button('Hand to Legan')}`)
     await b.shot('handled-by-me')
     await b.open(base.replace('?in#', '?in&fresh#') + '/beta/tasks')
