@@ -76,7 +76,8 @@ export const data = () => ({
       sources: [],
     },
   ],
-  recents: [],
+  recents: ['launch email', 'invoice'],
+  recentResults: [{ type: 'issues', id: 'MKT-1' }, { type: 'projects', id: 'q1-launch' }, { type: 'documents', id: 'q1-brief' }],
   searchView: { grouped: true, team: 'all', done: true },
   agentPanel: null,
   workDraft: null,
@@ -84,5 +85,5 @@ export const data = () => ({
 })
 
 export function fresh() {
-  return { inbox: [], inboxUnread: 0, runs: [], recents: [], agentPanel: null, workDraft: null }
+  return { inbox: [], inboxUnread: 0, runs: [], recents: [], recentResults: [], agentPanel: null, workDraft: null }
 }

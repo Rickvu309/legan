@@ -71,6 +71,13 @@ function entries(state) {
   return out
 }
 
+// Every record search can reach under the current tab and filters, before anything is typed.
+export function searchable(state, { type = 'all', team = 'all', done = true } = {}) {
+  return entries(state)
+    .filter(e => (type === 'all' || e.type === type) && (team === 'all' || e.team === team) && (done || !e.done))
+    .map(e => ({ ...e, meta: e.meta.filter(Boolean) }))
+}
+
 // Live search across the store. Every word must appear; title hits rank first.
 export function searchAll(state, q, { type = 'all', team = 'all', done = true } = {}) {
   const toks = tokens(q)

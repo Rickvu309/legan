@@ -10,20 +10,6 @@ import { useDocumentActions } from './DocumentActions.jsx'
 
 const created = doc => (doc.created || doc.revisions?.at(-1)?.date || doc.updated).split(',')[0]
 
-function DocumentArt() {
-  return (
-    <div className="home-paper" aria-hidden="true">
-      {['Security policy', 'Client handbook', 'Meeting notes'].map((title, i) => (
-        <span key={title}>
-          <Icon name={['shield', 'building', 'docRow'][i]} size={12} />
-          {title}
-          <i /><i />
-        </span>
-      ))}
-    </div>
-  )
-}
-
 // The Documents tab with nothing in it: the same page empty state as every other list.
 export function NoDocuments({ team, create }) {
   return (
