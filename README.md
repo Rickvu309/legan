@@ -22,12 +22,11 @@ Storybook and the local app share the self-hosted upright and italic [Inter Vari
 
 ## Publishing to Legan.app
 
-Push commits directly to `main` and deploy manually. A push alone does not publish the site. There is no CI or pull request step.
+Changes land through pull requests. GitHub Actions runs one required check, `ci`, which runs only the lanes a change needs (see [AGENTS.md](AGENTS.md) and `ci/changes.rule.md`). Run the same lanes locally with `node ci/run.mjs changed`. A merge alone does not publish the site; deployment stays manual.
 
-From `app/`, use a clean checkout of the commit you want to publish. Authenticate Wrangler with the Cloudflare account that owns `legan.app` if needed.
+From `app/`, use a clean checkout of a green `main`. Authenticate Wrangler with the Cloudflare account that owns `legan.app` if needed.
 
 ```sh
-git push origin main
 npm run deploy
 ```
 
