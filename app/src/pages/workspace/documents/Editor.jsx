@@ -32,7 +32,7 @@ function placeCaret(el, pos) {
   const node = el.firstChild
   if (!node || pos === 'end' || pos === undefined) { range.selectNodeContents(el); range.collapse(pos !== 'start' && pos !== 0) }
   else if (pos === 'start') { range.selectNodeContents(el); range.collapse(true) }
-  else range.setStart(node, Math.min(pos, node.textContent.length)), range.collapse(true)
+  else { range.setStart(node, Math.min(pos, node.textContent.length)); range.collapse(true) }
   sel.removeAllRanges()
   sel.addRange(range)
 }

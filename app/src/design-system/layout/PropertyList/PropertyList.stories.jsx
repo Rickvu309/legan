@@ -87,12 +87,12 @@ function Inspector({ row, setDate }) {
   )
 }
 
-function renderInspector(args) {
+function RenderInspector(args) {
   const [, update] = useArgs()
   return <Inspector row={args} setDate={day => update({ children: day ? formatDate(day) : '' })} />
 }
 
-export const Playground = { render: renderInspector }
+export const Playground = { render: RenderInspector }
 
 export const Static = {
   render: () => (
@@ -106,7 +106,7 @@ export const Static = {
 }
 
 export const Interactive = {
-  render: renderInspector,
+  render: RenderInspector,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     async function choose(name, option) {

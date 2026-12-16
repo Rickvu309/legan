@@ -119,7 +119,7 @@ export const Row = {
 }
 
 export const LockedRows = {
-  render: () => {
+  render: function RenderLockedRows() {
     const [on, setOn] = useState(true)
     return (
       <Page>
