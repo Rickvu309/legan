@@ -18,6 +18,8 @@
 .collection .collection-body { display: flex; overflow: hidden; }
 .collection-main { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
 .collection-results { flex: 1; min-height: 0; overflow: auto; }
+/* Linear keeps room for the scrollbar whether or not the list scrolls, so trailing dates and buttons never shift */
+.collection-results:not(.is-contained) { scrollbar-gutter: stable; }
 .collection-results.is-contained { overflow: hidden; display: flex; flex-direction: column; }
 /* Linear centers an empty view in the pane under the toolbar, with no extra room below */
 .collection-results > .empty { height: 100%; }
