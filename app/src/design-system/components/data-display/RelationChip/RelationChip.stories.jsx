@@ -4,7 +4,7 @@ import { Button, Inline, Popover, Stack, StatusIcon, Text, statusLabel, usePopov
 import { RelationChip, RELATION_TYPES } from './RelationChip.jsx'
 
 const issues = [
-  { type: 'parent', issueId: 'MKT-1', title: 'Prepare the Q1 launch', progress: { done: 1, total: 3 } },
+  { type: 'parent', issueId: 'MKT-1', title: 'Prepare the Q1 launch', status: 'in-progress', progress: { done: 1, total: 3 } },
   { type: 'blocks', issueId: 'MKT-18', title: 'Schedule the announcement' },
   { type: 'blocked-by', issueId: 'MKT-17', title: 'Approve the pricing copy' },
   { type: 'related', issueId: 'MKT-12', title: 'Audit email templates' },
@@ -40,6 +40,7 @@ export default {
     type: { description: 'How the linked issue relates to this one', control: 'select', options: Object.keys(RELATION_TYPES) },
     issueId: { description: 'Identifier of the linked issue', control: 'text' },
     title: { description: 'Title of the linked issue', control: 'text' },
+    status: { description: 'Status of the linked issue, drawn before its ID', control: 'select', options: ['backlog', 'todo', 'in-progress', 'in-review', 'done', 'canceled'] },
     progress: { description: 'Completed and total sub-issues', control: 'object' },
     onClick: { description: 'Opens the linked issue' },
     onRemove: { description: 'Shows a remove button that unlinks the relation' },

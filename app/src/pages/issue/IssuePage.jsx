@@ -291,7 +291,7 @@ function IssueView({ issue, headerActions }) {
           )}
           {parent && (
             <div className="iss-relation">
-              <RelationChip type="parent" issueId={parent.id} title={parent.title} onClick={() => navigate('/issue/' + parent.id)}
+              <RelationChip type="parent" issueId={parent.id} title={parent.title} status={parent.status} onClick={() => navigate('/issue/' + parent.id)}
                 progress={{ done: siblings.filter(c => c.status === 'done').length, total: siblings.length }} />
             </div>
           )}
