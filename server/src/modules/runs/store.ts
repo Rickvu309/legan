@@ -1,0 +1,799 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { HttpError, newId, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import type { Readable } from 'node:stream'
+import type { FileMeta, FilesHandle } from '../files/index.ts'
+import type { Computer, MachinesHandle, PollRequest, RunnerCommand, RunSpec } from '../machines/index.ts'
+import type { Mutation, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import { readContext, type RunFile } from './context.ts'
+import { foldRun, withRunActivities, type Activity, type PlanItem, type StoredEvent } from './fold.ts'
+import { buildPrompt } from './prompt.ts'
+import type { Wake } from './wake.ts'
+
+export type Agent = 'claude' | 'codex'
+export type RunState = 'queued' | 'running' | 'stopping' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'lost'
+
+export type RunView = {
+  id: RunId
+  sessionId: string
+  issueId: string | null
+  documentId: string | null
+  state: RunState
+  agent: Agent
+  model: string | null
+  machineId: MachineId | null
+  requestedMachineId: MachineId | null
+  message: string
+  inputs: RunFile[]
+  queuedReason: string | null
+  stopRequested: boolean
+  lostWhile: 'running' | 'stopping' | null
+  agentSessionId: string | null
+  question: string | null
+  text: string | null
+  error: string | null
+  reason: string | null
+  files: RunFile[]
+  costUsd: number | null
+  durationMs: number | null
+  lastSeq: number
+  createdAt: string
+  claimedAt: string | null
+  endedAt: string | null
+}
+
+export type RunEvent = { seq: number; type: string; at: string } & Record<string, unknown>
+
+export type StartInput = {
+  sessionId: string
+  requestId?: string | null
+  issueId?: string | null
+  documentId?: string | null
+  projectId?: string | null
+  title?: string | null
+  message?: string | null
+  agent: Agent
+  model?: string | null
+  machineId?: MachineId | null
+  sources?: string[]
+  inputs?: RunFile[]
+}
+
+export type IncomingEvent = { seq: number; type: string } & Record<string, unknown>
+
+type RunRow = {
+  id: RunId
+  account_id: AccountId
+  session_id: string
+  request_id: string | null
+  issue_id: string | null
+  document_id: string | null
+  project_id: string | null
+  sources: string[]
+  agent: Agent
+  model: string | null
+  message: string
+  prompt: string
+  inputs: RunFile[]
+  resume_session_id: string | null
+  folder: string
+  machine_id: MachineId | null
+  claimed_by: MachineId | null
+  state: RunState
+  lost_while: 'running' | 'stopping' | null
+  stop_requested_at: Date | null
+  stop_sent_at: Date | null
+  lease_hash: string | null
+  lease_expires_at: Date | null
+  last_seq: number
+  agent_session_id: string | null
+  agent_model: string | null
+  question: string | null
+  result_text: string | null
+  error: string | null
+  reason: string | null
+  result_files: RunFile[]
+  cost_usd: number | null
+  duration_ms: string | number | null
+  queued_reason: string | null
+  rev: number
+  shown_seq: number
+  shown_at: Date | null
+  created_at: Date
+  claimed_at: Date | null
+  ended_at: Date | null
+}
+
+export const RUNS_COLLECTION = 'agentRuns'
+export const SESSIONS_COLLECTION = 'agentSessions'
+export const ACTIVITY_COLLECTION = 'activity'
+export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder'] as const
+export const SETTLED_TOPICS = ['runs.settled.documents', 'runs.settled.channels'] as const
+export type RunSettled = { runId: RunId; accountId: AccountId; sessionId: string; state: RunState; issueId: string | null; documentId: string | null }
+
+export const LEASE_MS = 60_000
+export const SHOW_EVERY_MS = 1000
+const REDELIVER_AFTER_MS = 20_000
+const STOP_RESEND_MS = 10_000
+const CLAIM_BATCH = 5
+const EVENTS_PAGE = 500
+const ORIGIN = 'server:runs'
+const LIVE: readonly RunState[] = ['queued', 'running', 'stopping']
+const FINAL = new Set<RunState>(['done', 'failed', 'stopped', 'waiting_input'])
+const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex' }
+const AGENT_SESSION = /^[A-Za-z0-9][A-Za-z0-9-]{7,63}$/
+const REASON = /^[a-z][a-z0-9_]{0,31}$/
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
+const newLease = () => 'lease_' + randomBytes(32).toString('base64url')
+const iso = (date: Date | null) => (date ? date.toISOString() : null)
+const str = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : null)
+const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null)
+
+function sameHash(stored: string | null, token: string): boolean {
+  if (!stored) return false
+  const a = Buffer.from(stored, 'hex')
+  const b = Buffer.from(sha256(token), 'hex')
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+export function folderFor(sessionId: string): string {
+  const slug = sessionId.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+  return `${slug || 'session'}-${sha256(sessionId).slice(0, 8)}`
+}
+
+const notFound = () => new HttpError(404, 'not_found', 'Nothing is here.')
+const leaseLost = () => new HttpError(409, 'lease_lost', 'This run is no longer yours to report on. Stop the agent.')
+
+export function queuedReason(computers: readonly Computer[], agent: Agent, machineId: MachineId | null): string | null {
+  const name = AGENT_NAMES[agent]
+  const ready = (c: Computer) => c.agents.some(a => a.id === agent && !a.problem)
+  if (machineId) {
+    const chosen = computers.find(c => c.id === machineId)
+    if (!chosen) return 'The computer chosen for this work was removed. Stop this run and start it again on another computer.'
+    if (chosen.status !== 'online') return `“${chosen.name}” is offline. Start the Legan runner on it (node runner start) and the work begins.`
+    if (!ready(chosen)) return `${name} is not ready on “${chosen.name}”. Install it or fix it there, and the work begins.`
+    return null
+  }
+  if (!computers.length) return 'No computer is connected yet. Connect one in Settings, This computer, and the work begins.'
+  const online = computers.filter(c => c.status === 'online')
+  if (!online.length) return 'None of your computers is online. Start the Legan runner on one (node runner start) and the work begins.'
+  if (!online.some(ready)) return `No online computer has ${name} ready. Install it on one, or run this with another agent.`
+  return null
+}
+
+function view(row: RunRow): RunView {
+  return {
+    id: row.id,
+    sessionId: row.session_id,
+    issueId: row.issue_id,
+    documentId: row.document_id,
+    state: row.state,
+    agent: row.agent,
+    model: row.agent_model ?? row.model,
+    machineId: row.claimed_by,
+    requestedMachineId: row.machine_id,
+    message: row.message,
+    inputs: row.inputs,
+    queuedReason: row.state === 'queued' ? row.queued_reason : null,
+    stopRequested: row.stop_requested_at !== null,
+    lostWhile: row.state === 'lost' ? row.lost_while : null,
+    agentSessionId: row.agent_session_id,
+    question: row.question,
+    text: row.result_text,
+    error: row.error,
+    reason: row.reason,
+    files: row.result_files,
+    costUsd: row.cost_usd,
+    durationMs: row.duration_ms === null ? null : Number(row.duration_ms),
+    lastSeq: row.last_seq,
+    createdAt: row.created_at.toISOString(),
+    claimedAt: iso(row.claimed_at),
+    endedAt: iso(row.ended_at),
+  }
+}
+
+function recordData(row: RunRow): Record<string, unknown> {
+  const v = view(row)
+  return {
+    session: v.sessionId,
+    issue: v.issueId,
+    document: v.documentId,
+    state: v.state,
+    agent: v.agent,
+    model: v.model,
+    machine: v.machineId,
+    requestedMachine: v.requestedMachineId,
+    queuedReason: v.queuedReason,
+    stopRequested: v.stopRequested,
+    lostWhile: v.lostWhile,
+    agentSessionId: v.agentSessionId,
+    question: v.question,
+    text: v.text,
+    error: v.error,
+    reason: v.reason,
+    files: v.files,
+    costUsd: v.costUsd,
+    durationMs: v.durationMs,
+    events: v.lastSeq,
+    createdAt: v.createdAt,
+    claimedAt: v.claimedAt,
+    endedAt: v.endedAt,
+  }
+}
+
+type SessionRun = { id: RunId; state: RunState; startedAt: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number }
+
+function sessionRun(row: RunRow): SessionRun {
+  const v = view(row)
+  return {
+    id: v.id,
+    state: v.state,
+    startedAt: v.createdAt,
+    agent: v.agent,
+    ...(v.endedAt && { endedAt: v.endedAt }),
+    ...(v.model && { model: v.model }),
+    ...(v.agentSessionId && { sessionId: v.agentSessionId }),
+    ...(v.error && { error: v.error }),
+    ...(v.reason && { reason: v.reason }),
+    ...(v.costUsd !== null && { costUsd: v.costUsd }),
+    ...(v.durationMs !== null && { durationMs: v.durationMs }),
+  }
+}
+
+const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
+  machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
+  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, rev, shown_seq, shown_at, created_at, claimed_at, ended_at`
+
+const MUTABLE = [
+  'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
+  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at',
+] as const
+
+function toEvent(row: { seq: number; type: string; data: Record<string, unknown>; created_at: Date }): StoredEvent {
+  return { seq: row.seq, type: row.type, at: row.created_at.toISOString(), data: row.data }
+}
+
+const one = async (q: Queryable, sql: string, params: unknown[]) => (await q.query<RunRow>(sql, params)).rows[0] ?? null
+
+async function save(tx: Tx, row: RunRow) {
+  const values = MUTABLE.map(column => {
+    const value = row[column]
+    return column === 'result_files' ? JSON.stringify(value) : value
+  })
+  await tx.query(`update runs_runs set ${MUTABLE.map((column, i) => `${column} = $${i + 2}`).join(', ')} where id = $1`, [row.id, ...values])
+}
+
+async function readEvents(tx: Queryable, runId: RunId, after: number, limit = 100_000): Promise<StoredEvent[]> {
+  const { rows } = await tx.query<{ seq: number; type: string; data: Record<string, unknown>; created_at: Date }>(
+    'select seq, type, data, created_at from runs_events where run_id = $1 and seq > $2 order by seq limit $3',
+    [runId, after, limit],
+  )
+  return rows.map(toEvent)
+}
+
+function spec(row: RunRow, leaseToken: string): RunSpec {
+  return {
+    id: row.id,
+    leaseToken,
+    sessionId: row.session_id,
+    agent: row.agent,
+    model: row.model,
+    prompt: row.prompt,
+    ...(row.resume_session_id && { resumeSessionId: row.resume_session_id }),
+    folder: row.folder,
+    inputs: row.inputs,
+  }
+}
+
+function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, now: Date): { ended: boolean; significant: boolean } {
+  const end = (state: RunState) => {
+    Object.assign(row, { state, ended_at: now, lease_expires_at: null })
+    return { ended: true, significant: true }
+  }
+  switch (event.type) {
+    case 'started': {
+      const sessionId = str(event['sessionId'], 64)
+      if (sessionId && AGENT_SESSION.test(sessionId)) row.agent_session_id = sessionId
+      row.agent_model = str(event['model'], 64) ?? row.agent_model
+      return { ended: false, significant: true }
+    }
+    case 'done': {
+      const ids = Array.isArray(event['files']) ? event['files'] : []
+      const results: RunFile[] = []
+      for (const id of ids) {
+        const file = typeof id === 'string' ? files.get(id) : undefined
+        if (!file) throw new HttpError(422, 'unknown_file', 'The run lists a result file it did not upload.')
+        if (!results.some(r => r.fileId === file.fileId)) results.push(file)
+      }
+      Object.assign(row, { result_text: str(event['text'], 200_000) ?? '', result_files: results, cost_usd: num(event['costUsd']), duration_ms: num(event['durationMs']) })
+      return end('done')
+    }
+    case 'question':
+      row.question = str(event['text'], 10_000) ?? ''
+      return end('waiting_input')
+    case 'failed': {
+      const reason = str(event['reason'], 32)
+      Object.assign(row, { error: str(event['error'], 10_000) || 'The run failed.', reason: reason && REASON.test(reason) ? reason : null })
+      return end('failed')
+    }
+    case 'stopped':
+      return end('stopped')
+    default:
+      return { ended: false, significant: false }
+  }
+}
+
+async function byRequest(tx: Tx, accountId: AccountId, requestId: string | null) {
+  if (!requestId) return null
+  return one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and request_id = $2`, [accountId, requestId])
+}
+
+export type QueueInput = {
+  sessionId: string
+  requestId: string | null
+  issueId: string | null
+  documentId: string | null
+  projectId: string | null
+  title: string | null
+  message: string
+  ask: boolean
+  agent: Agent
+  model: string | null
+  machineId: MachineId | null
+  sources: string[]
+  inputs: RunFile[]
+  previous: RunId | null
+}
+
+type Machine = { machineId: MachineId; accountId: AccountId }
+
+export type Store = {
+  queue(accountId: AccountId, input: QueueInput): Promise<RunView>
+  find(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  onPoll(poll: PollRequest): Promise<RunnerCommand[]>
+  report(machine: Machine, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }>
+  inputFile(machine: Machine, runId: RunId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable }>
+  artifact(machine: Machine, runId: RunId, leaseToken: string, path: string, bytes: Uint8Array): Promise<{ fileId: FileId }>
+  eventPage(accountId: AccountId, runId: RunId, after: number): Promise<{ events: RunEvent[]; lastSeq: number; more: boolean } | null>
+  sweepLeases(): Promise<number>
+  sweepCounters(): Promise<number>
+  sweepReasons(): Promise<number>
+}
+
+export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake): Store {
+  const { db, clock } = platform
+  const logFor = (row: Pick<RunRow, 'id' | 'account_id' | 'claimed_by'>): Log =>
+    platform.log.child({ runId: row.id, accountId: row.account_id, ...(row.claimed_by && { machineId: row.claimed_by }) })
+
+
+
+
+  async function showSession(tx: Tx, row: RunRow, rev: number) {
+    const folded = foldRun(row.id, row.state, iso(row.ended_at), await readEvents(tx, row.id, 0))
+    const { rows } = await tx.query<{ activities: Activity[]; runs: SessionRun[]; plan: PlanItem[] | null; agent_session_id: string | null }>(
+      'select activities, runs, plan, agent_session_id from runs_sessions where account_id = $1 and session_id = $2 for update',
+      [row.account_id, row.session_id],
+    )
+    const current = rows[0] ?? { activities: [], runs: [], plan: null, agent_session_id: null }
+    const activities = withRunActivities(current.activities, row.id, folded.activities)
+    const summary = sessionRun(row)
+    const runs = current.runs.some(r => r.id === row.id) ? current.runs.map(r => (r.id === row.id ? summary : r)) : [...current.runs, summary]
+    const plan = folded.plan === undefined ? current.plan : folded.plan
+    const agentSessionId = row.agent_session_id ?? current.agent_session_id
+    await tx.query(
+      `insert into runs_sessions (account_id, session_id, activities, runs, plan, agent_session_id) values ($1, $2, $3, $4, $5, $6)
+       on conflict (account_id, session_id) do update set activities = excluded.activities, runs = excluded.runs, plan = excluded.plan, agent_session_id = excluded.agent_session_id`,
+      [row.account_id, row.session_id, JSON.stringify(activities), JSON.stringify(runs), JSON.stringify(plan), agentSessionId],
+    )
+    const [result] = await records.mutate(row.account_id, ORIGIN, [
+      { mutationId: `runs:${row.id}:s${rev}`, collection: SESSIONS_COLLECTION, id: row.session_id, op: 'patch', data: { activities, runs, plan, sessionId: agentSessionId, folder: row.folder } },
+    ], { tx })
+    if (result && result.status === 'refused') logFor(row).warn('runs.session_record_refused', { sessionId: row.session_id, reason: result.reason })
+  }
+
+  async function show(tx: Tx, row: RunRow, session: boolean) {
+    row.rev += 1
+    row.shown_seq = row.last_seq
+    row.shown_at = clock.now()
+    await save(tx, row)
+    await records.mutate(row.account_id, ORIGIN, [{ mutationId: `runs:${row.id}:${row.rev}`, collection: RUNS_COLLECTION, id: row.id, op: 'put', data: recordData(row) }], { tx })
+    if (session) await showSession(tx, row, row.rev)
+  }
+
+  async function settle(tx: Tx, row: RunRow) {
+    await show(tx, row, true)
+    if (row.state === 'done' && row.issue_id) {
+      const entry: Mutation = {
+        mutationId: `runs:${row.id}:activity`,
+        collection: ACTIVITY_COLLECTION,
+        id: `act-${row.id}`,
+        op: 'put',
+        baseRev: 0,
+        data: {
+          issue: row.issue_id,
+          kind: 'comment',
+          who: 'legan',
+          text: row.result_text?.trim() ? row.result_text : 'Done.',
+          at: iso(row.ended_at),
+          replies: [],
+          attach: row.result_files.map(f => ({ fileId: f.fileId, path: f.path, name: f.path.split('/').at(-1) ?? f.path })),
+          session: row.session_id,
+          run: row.id,
+        },
+      }
+      await records.mutate(row.account_id, ORIGIN, [entry], { tx })
+    }
+    const payload: RunSettled = { runId: row.id, accountId: row.account_id, sessionId: row.session_id, state: row.state, issueId: row.issue_id, documentId: row.document_id }
+    for (const topic of SETTLED_TOPICS) await platform.outbox.add(tx, topic, row.id, payload)
+    logFor(row).info('runs.settled', { state: row.state, events: row.last_seq, files: row.result_files.length, ...(row.reason && { reason: row.reason }) })
+  }
+
+  async function ensureSession(tx: Tx, row: RunRow, input: QueueInput) {
+    await tx.query(
+      `insert into runs_sessions (account_id, session_id, activities, runs, plan, agent_session_id) values ($1, $2, '[]', '[]', null, null) on conflict do nothing`,
+      [row.account_id, row.session_id],
+    )
+    if (input.ask && input.message.trim()) {
+      const files = input.inputs.map(f => f.path.split('/').at(-1) ?? f.path)
+      const prompt: Activity = { id: `${row.id}-ask`, runId: row.id, at: row.created_at.toISOString(), type: 'prompt', body: input.message, ...(files.length > 0 && { files }) }
+      await tx.query(
+        `update runs_sessions set activities = activities || $3::jsonb where account_id = $1 and session_id = $2`,
+        [row.account_id, row.session_id, JSON.stringify([prompt])],
+      )
+    }
+    await records.mutate(row.account_id, ORIGIN, [{
+      mutationId: `runs:${row.id}:session`,
+      collection: SESSIONS_COLLECTION,
+      id: row.session_id,
+      op: 'put',
+      baseRev: 0,
+      data: {
+        issue: row.issue_id,
+        document: row.document_id,
+        project: row.project_id,
+        title: input.title ?? '',
+        agent: row.agent,
+        createdAt: row.created_at.toISOString(),
+        sources: row.sources,
+        activities: [],
+        runs: [],
+        plan: null,
+        sessionId: null,
+        folder: row.folder,
+      },
+    }], { tx })
+  }
+
+
+  async function readRecords(accountId: AccountId, input: QueueInput): Promise<WorkspaceRecord[]> {
+    const get = (collection: string, id: string | null) => (id ? records.get(accountId, collection, id) : Promise.resolve(null))
+    const issue = await get('issues', input.issueId)
+    const projectId = (typeof issue?.data?.['project'] === 'string' ? issue.data['project'] : null) || input.projectId
+    const found = await Promise.all([
+      get('documents', input.documentId),
+      get('projects', projectId),
+      ...input.sources.flatMap(id => [get('documents', id), get('issues', id)]),
+    ])
+    return [issue, ...found].filter((r): r is WorkspaceRecord => r !== null)
+  }
+
+  async function queue(accountId: AccountId, input: QueueInput): Promise<RunView> {
+    const [read, computers] = await Promise.all([readRecords(accountId, input), machines.list(accountId)])
+    if (input.machineId && !computers.some(c => c.id === input.machineId)) {
+      throw new HttpError(404, 'machine_not_found', 'That computer is not connected to your account. Pick another one.')
+    }
+    const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId: input.projectId, sourceIds: input.sources })
+    return db.tx(async tx => {
+      await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:' || $1 || ':' || $2, 0))`, [accountId, input.sessionId])
+      const repeat = await byRequest(tx, accountId, input.requestId)
+      if (repeat) return view(repeat)
+      const latest = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1`, [accountId, input.sessionId])
+      if (input.previous && latest?.id !== input.previous) throw new HttpError(409, 'run_superseded', 'A newer run has started here since. Answer or run that one instead.')
+      if (latest && LIVE.includes(latest.state)) throw new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
+      const resume = (
+        await tx.query<{ agent_session_id: string }>(
+          `select agent_session_id from runs_runs where account_id = $1 and session_id = $2 and agent = $3 and agent_session_id is not null order by n desc limit 1`,
+          [accountId, input.sessionId, input.agent],
+        )
+      ).rows[0]?.agent_session_id ?? null
+      await tx.query(`update runs_runs set lease_hash = null where account_id = $1 and session_id = $2 and state = 'lost'`, [accountId, input.sessionId])
+      const paths = new Set(input.inputs.map(f => f.path))
+      const inputs = [...input.inputs, ...context.projectFiles.filter(f => !paths.has(f.path))]
+      const prompt = buildPrompt({
+        issue: context.issue,
+        document: context.document,
+        project: context.project,
+        sources: context.sources,
+        files: (resume ? input.inputs : inputs).map(f => f.path),
+        message: input.message,
+        resuming: resume !== null,
+      })
+      const now = clock.now()
+      const id = newId('run', now.getTime())
+      const inserted = await one(
+        tx,
+        `insert into runs_runs (id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs,
+           resume_session_id, folder, machine_id, state, queued_reason, created_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'queued', $17, $18)
+         on conflict (account_id, request_id) do nothing returning ${COLUMNS}`,
+        [id, accountId, input.sessionId, input.requestId, input.issueId, input.documentId, context.projectId, JSON.stringify(input.sources),
+          input.agent, input.model, input.message, prompt, JSON.stringify(inputs), resume, folderFor(input.sessionId), input.machineId,
+          queuedReason(computers, input.agent, input.machineId), now],
+      )
+      if (!inserted) {
+        const first = await byRequest(tx, accountId, input.requestId)
+        if (!first) throw new Error('A run with this request id vanished.')
+        return view(first)
+      }
+      await ensureSession(tx, inserted, input)
+      await show(tx, inserted, true)
+      await wake.notify(tx, accountId)
+      logFor(inserted).info('runs.queued', { sessionId: input.sessionId, agent: input.agent, inputs: inputs.length, resuming: resume !== null, ...(input.previous && { previousRunId: input.previous }) })
+      return view(inserted)
+    })
+  }
+
+  async function find(accountId: AccountId, runId: RunId): Promise<RunRow | null> {
+    return one(db, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [accountId, runId])
+  }
+
+  async function stop(accountId: AccountId, runId: RunId): Promise<RunView | null> {
+    return db.tx(async tx => {
+      const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 for update`, [accountId, runId])
+      if (!row) return null
+      const now = clock.now()
+      if (row.state === 'queued') {
+        Object.assign(row, { state: 'stopped', stop_requested_at: now, ended_at: now, queued_reason: null })
+        await settle(tx, row)
+      } else if (row.state === 'running') {
+        Object.assign(row, { state: 'stopping', stop_requested_at: now })
+        await show(tx, row, true)
+        await wake.notify(tx, accountId)
+        logFor(row).info('runs.stop_asked', {})
+      } else if (row.state === 'lost' && !row.stop_requested_at) {
+        Object.assign(row, { stop_requested_at: now, lost_while: 'stopping' })
+        await show(tx, row, true)
+        logFor(row).info('runs.stop_asked', { lost: true })
+      }
+      return view(row)
+    })
+  }
+
+
+  async function work(poll: PollRequest): Promise<RunnerCommand[]> {
+    return db.tx(async tx => {
+      const now = clock.now()
+      const commands: RunnerCommand[] = []
+      const lease = () => {
+        const token = newLease()
+        return { token, hash: sha256(token), expires: new Date(now.getTime() + LEASE_MS) }
+      }
+      const unsent = await tx.query<RunRow>(
+        `select ${COLUMNS} from runs_runs where account_id = $1 and claimed_by = $2 and state = 'running' and last_seq = 0
+           and claimed_at <= $3 and not (id = any($4)) for update skip locked`,
+        [poll.accountId, poll.machineId, new Date(now.getTime() - REDELIVER_AFTER_MS), poll.running],
+      )
+      for (const row of unsent.rows) {
+        const next = lease()
+        Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires })
+        await save(tx, row)
+        commands.push({ type: 'run', run: spec(row, next.token) })
+        logFor(row).info('runs.redelivered', {})
+      }
+      const stopping = await tx.query<{ id: RunId }>(
+        `update runs_runs set stop_sent_at = $4 where id in (
+           select id from runs_runs where account_id = $1 and claimed_by = $2 and state = 'stopping' and id = any($3)
+             and (stop_sent_at is null or stop_sent_at <= $5) for update skip locked) returning id`,
+        [poll.accountId, poll.machineId, poll.running, now, new Date(now.getTime() - STOP_RESEND_MS)],
+      )
+      for (const { id } of stopping.rows) commands.push({ type: 'stop', runId: id })
+      const usable = poll.agents.filter(a => !a.problem && (a.id === 'claude' || a.id === 'codex')).map(a => a.id)
+      if (usable.length) {
+        const queued = await tx.query<RunRow>(
+          `select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' and agent = any($2) and (machine_id is null or machine_id = $3)
+           order by n limit $4 for update skip locked`,
+          [poll.accountId, usable, poll.machineId, CLAIM_BATCH],
+        )
+        for (const row of queued.rows) {
+          const next = lease()
+          Object.assign(row, { state: 'running', claimed_by: poll.machineId, claimed_at: now, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null })
+          await show(tx, row, true)
+          commands.push({ type: 'run', run: spec(row, next.token) })
+          logFor(row).info('runs.claimed', { agent: row.agent })
+        }
+      }
+      return commands
+    })
+  }
+
+  async function onPoll(poll: PollRequest): Promise<RunnerCommand[]> {
+    await wake.ready().catch(() => {})
+    for (;;) {
+      const waiter = wake.wait(poll.accountId, poll.signal)
+      let commands: RunnerCommand[]
+      try {
+        commands = await work(poll)
+      } catch (error) {
+        waiter.cancel()
+        throw error
+      }
+      if (commands.length || poll.signal.aborted) {
+        waiter.cancel()
+        return commands
+      }
+      let timer: NodeJS.Timeout | undefined
+      await Promise.race([waiter.promise, new Promise<void>(resolve => (timer = setTimeout(resolve, 5000)))])
+      clearTimeout(timer)
+      waiter.cancel()
+    }
+  }
+
+
+  async function report(machine: { machineId: MachineId; accountId: AccountId }, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }> {
+    for (let i = 1; i < events.length; i++) {
+      if (events[i]?.seq !== (events[0]?.seq ?? 0) + i) throw new HttpError(422, 'events_out_of_order', 'Send the events of a batch in order, with no seq missing.')
+    }
+    return db.tx(async tx => {
+      const row = await one(tx, `select ${COLUMNS} from runs_runs where id = $1 and account_id = $2 and claimed_by = $3 for update`, [runId, machine.accountId, machine.machineId])
+      if (!row) throw notFound()
+      const log = logFor(row)
+      if (!sameHash(row.lease_hash, leaseToken)) {
+        log.info('runs.report_refused', { state: row.state })
+        throw leaseLost()
+      }
+      const fresh = events.filter(e => e.seq > row.last_seq)
+      if (fresh.length && fresh[0]?.seq !== row.last_seq + 1) throw new HttpError(422, 'events_gap', `The next event must have seq ${row.last_seq + 1}.`)
+      if (FINAL.has(row.state)) {
+        if (fresh.length) throw leaseLost()
+        return {}
+      }
+      const now = clock.now()
+      const before = row.state
+      if (row.state === 'lost') {
+        Object.assign(row, { state: row.lost_while ?? 'running', lost_while: null })
+        log.info('runs.back', { state: row.state })
+      }
+      const files = new Map<string, RunFile>()
+      if (fresh.some(e => e.type === 'done')) {
+        const { rows } = await tx.query<{ file_id: FileId; path: string }>('select file_id, path from runs_artifacts where run_id = $1', [row.id])
+        for (const r of rows) files.set(r.file_id, { fileId: r.file_id, path: r.path })
+      }
+      let ended = false
+      let significant = before !== row.state
+      for (const event of fresh) {
+        if (ended) throw new HttpError(422, 'events_after_end', 'A batch may not carry events after the run ended.')
+        const outcome = apply(row, event, files, now)
+        ended = outcome.ended
+        significant ||= outcome.significant
+      }
+      if (fresh.length) {
+        await tx.query(
+          `insert into runs_events (run_id, seq, type, data, created_at)
+           select $1, e.seq, e.type, e.data, $5 from unnest($2::int[], $3::text[], $4::jsonb[]) as e(seq, type, data) on conflict do nothing`,
+          [row.id, fresh.map(e => e.seq), fresh.map(e => e.type), fresh.map(({ seq: _seq, type: _type, at: _at, ...data }) => JSON.stringify(data)), now],
+        )
+        row.last_seq = fresh.at(-1)?.seq ?? row.last_seq
+      }
+      if (!ended) row.lease_expires_at = new Date(now.getTime() + LEASE_MS)
+      if (ended) await settle(tx, row)
+      else if (significant) await show(tx, row, true)
+      else if (row.last_seq > row.shown_seq && (!row.shown_at || now.getTime() - row.shown_at.getTime() >= SHOW_EVERY_MS)) await show(tx, row, false)
+      else await save(tx, row)
+      return row.state === 'stopping' ? { stop: true as const } : {}
+    })
+  }
+
+  async function claimedRun(machine: { machineId: MachineId; accountId: AccountId }, runId: RunId) {
+    return one(db, `select ${COLUMNS} from runs_runs where id = $1 and account_id = $2 and claimed_by = $3`, [runId, machine.accountId, machine.machineId])
+  }
+
+  async function inputFile(machine: { machineId: MachineId; accountId: AccountId }, runId: RunId, fileId: FileId) {
+    const row = await claimedRun(machine, runId)
+    if (!row || FINAL.has(row.state) || !row.inputs.some(i => i.fileId === fileId)) throw notFound()
+    const opened = await stored.open(row.account_id, fileId)
+    if (!opened) throw notFound()
+    logFor(row).info('runs.input_sent', { fileId, size: opened.meta.size })
+    return opened
+  }
+
+  async function artifact(machine: { machineId: MachineId; accountId: AccountId }, runId: RunId, leaseToken: string, path: string, bytes: Uint8Array): Promise<{ fileId: FileId }> {
+    const row = await claimedRun(machine, runId)
+    if (!row) throw notFound()
+    if (!sameHash(row.lease_hash, leaseToken) || FINAL.has(row.state)) throw leaseLost()
+    const content = createHash('sha256').update(bytes).digest('hex')
+    const known = await db.query<{ file_id: FileId }>('select file_id from runs_artifacts where run_id = $1 and path = $2 and sha256 = $3', [runId, path, content])
+    const first = known.rows[0]?.file_id
+    if (first) return { fileId: first }
+    const ref = await stored.put(row.account_id, {
+      name: path.split('/').at(-1) ?? path,
+      body: bytes,
+      source: 'run',
+      idempotencyKey: `run:${runId}:${sha256(`${path}\n${content}`)}`,
+    })
+    await db.query('insert into runs_artifacts (run_id, path, sha256, file_id, created_at) values ($1, $2, $3, $4, $5) on conflict do nothing', [runId, path, content, ref.id, clock.now()])
+    logFor(row).info('runs.artifact_saved', { fileId: ref.id, size: ref.size })
+    return { fileId: ref.id }
+  }
+
+  async function eventPage(accountId: AccountId, runId: RunId, after: number): Promise<{ events: RunEvent[]; lastSeq: number; more: boolean } | null> {
+    const row = await find(accountId, runId)
+    if (!row) return null
+    const list = await readEvents(db, runId, after, EVENTS_PAGE + 1)
+    const page = list.slice(0, EVENTS_PAGE)
+    return { events: page.map(e => ({ ...e.data, seq: e.seq, type: e.type, at: e.at })), lastSeq: row.last_seq, more: list.length > EVENTS_PAGE }
+  }
+
+  async function sweepOne(sql: string, params: unknown[], act: (tx: Tx, row: RunRow) => Promise<void>): Promise<number> {
+    let count = 0
+    for (let i = 0; i < 100; i++) {
+      const done = await db.tx(async tx => {
+        const row = await one(tx, sql, params)
+        if (!row) return true
+        await act(tx, row)
+        return false
+      })
+      if (done) break
+      count++
+    }
+    return count
+  }
+
+  async function sweepLeases(): Promise<number> {
+    return sweepOne(
+      `select ${COLUMNS} from runs_runs where state in ('running', 'stopping') and lease_expires_at <= $1 order by lease_expires_at limit 1 for update skip locked`,
+      [clock.now()],
+      async (tx, row) => {
+        Object.assign(row, { lost_while: row.state, state: 'lost' })
+        await show(tx, row, true)
+        logFor(row).warn('runs.lost', { while: row.lost_while, events: row.last_seq })
+      },
+    )
+  }
+
+  async function sweepCounters(): Promise<number> {
+    return sweepOne(
+      `select ${COLUMNS} from runs_runs where shown_seq < last_seq and (shown_at is null or shown_at <= $1) order by shown_at limit 1 for update skip locked`,
+      [new Date(clock.now().getTime() - SHOW_EVERY_MS)],
+      (tx, row) => show(tx, row, false),
+    )
+  }
+
+  async function sweepReasons(): Promise<number> {
+    const { rows } = await db.query<{ account_id: AccountId }>(`select distinct account_id from runs_runs where state = 'queued'`)
+    let count = 0
+    for (const { account_id: accountId } of rows) {
+      const computers = await machines.list(accountId)
+      count += await db.tx(async tx => {
+        const queued = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' for update skip locked`, [accountId])
+        let changed = 0
+        for (const row of queued.rows) {
+          const reason = queuedReason(computers, row.agent, row.machine_id)
+          if (reason === row.queued_reason) continue
+          row.queued_reason = reason
+          await show(tx, row, false)
+          changed++
+        }
+        return changed
+      })
+    }
+    return count
+  }
+
+  return {
+    queue,
+    find: async (accountId: AccountId, runId: RunId) => {
+      const row = await find(accountId, runId)
+      return row ? view(row) : null
+    },
+    stop,
+    onPoll,
+    report,
+    inputFile,
+    artifact,
+    eventPage,
+    sweepLeases,
+    sweepCounters,
+    sweepReasons,
+  }
+}

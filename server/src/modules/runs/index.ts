@@ -1,7 +1,315 @@
-import type { Module } from '../../platform/index.ts'
+import { Readable } from 'node:stream'
+import type { Context } from 'hono'
+import { z } from 'zod'
+import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type RunId } from '../../platform/index.ts'
+import { files } from '../files/index.ts'
+import { identity } from '../identity/index.ts'
+import { machines } from '../machines/index.ts'
+import { workspace } from '../workspace/index.ts'
+import { inputPath, type RunFile } from './context.ts'
+import {
+  createStore,
+  RUNS_COLLECTION,
+  SESSION_SERVER_FIELDS,
+  SESSIONS_COLLECTION,
+  type Agent,
+  type IncomingEvent,
+  type RunEvent,
+  type RunSettled,
+  type RunState,
+  type RunView,
+  type StartInput,
+} from './store.ts'
+import { createWake } from './wake.ts'
 
-export const runs: Module = {
+export { buildPrompt, QUESTION_PREFIX, type PromptInput } from './prompt.ts'
+export { ACTIVITY_COLLECTION, LEASE_MS, RUNS_COLLECTION, SESSIONS_COLLECTION, SETTLED_TOPICS, SHOW_EVERY_MS } from './store.ts'
+export type { Agent, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
+
+export type AnswerInput = { text: string; requestId?: string | null }
+export type RerunInput = { requestId?: string | null; agent?: Agent; model?: string | null }
+
+export type RunsHandle = {
+  start(accountId: AccountId, input: StartInput): Promise<RunView>
+  answer(accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView>
+  rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
+  stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  get(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  events(accountId: AccountId, runId: RunId, after?: number): Promise<{ events: RunEvent[]; lastSeq: number; more: boolean } | null>
+  sweep(): Promise<{ lost: number; shown: number; reasons: number }>
+}
+
+export const SWEEP_EVERY_MS = 1000
+const REASONS_EVERY = 5
+const EVENT_TYPES = ['started', 'step', 'stepDone', 'text', 'plan', 'done', 'failed', 'stopped', 'question'] as const
+const MAX_EVENT_BYTES = 256 * 1024
+const MAX_EVENTS_BODY = 4 * 1024 * 1024
+const MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
+
+const recordId = z.string().regex(/^(?!\s)\P{Cc}{1,128}$/u)
+const requestId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/)
+const model = z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i)
+const agent = z.enum(['claude', 'codex'])
+const machineId = z.string().refine(value => parseId('mach', value) !== null, 'Not a computer id.').transform(value => value as MachineId)
+const fileId = z.string().refine(value => parseId('file', value) !== null, 'Not a file id.').transform(value => value as FileId)
+const path = z
+  .string()
+  .max(240)
+  .refine(value => {
+    const parts = value.split('/')
+    return parts.every(p => p.length > 0 && p !== '.' && p !== '..' && !/[\\\p{Cc}]/u.test(p)) && !value.startsWith('/')
+  }, 'A path must stay inside the task folder.')
+
+const startBody = z.object({
+  requestId,
+  sessionId: recordId,
+  issueId: recordId.nullish(),
+  documentId: recordId.nullish(),
+  projectId: recordId.nullish(),
+  title: z.string().max(200).nullish(),
+  message: z.string().max(100_000).nullish(),
+  agent,
+  model: model.nullish(),
+  machineId: machineId.nullish(),
+  sources: z.array(recordId).max(50).optional(),
+  files: z.array(z.object({ fileId })).max(50).optional(),
+})
+const answerBody = z.object({ requestId, text: z.string().trim().min(1).max(100_000) })
+const rerunBody = z.object({ requestId, agent: agent.optional(), model: model.nullish() })
+const eventsBody = z.object({
+  leaseToken: z.string().min(1).max(200),
+  events: z.array(z.looseObject({ seq: z.number().int().min(1).max(10_000_000), type: z.enum(EVENT_TYPES) })).max(200),
+})
+
+const notFound = () => new HttpError(404, 'not_found', 'Nothing is here.')
+
+function runParam(c: Context<Env>): RunId {
+  const id = parseId('run', c.req.param('id'))
+  if (!id) throw notFound()
+  return id
+}
+
+function validInputs(inputs: readonly RunFile[]): RunFile[] {
+  const seen = new Set<string>()
+  return inputs.map(input => {
+    const id = parseId('file', input.fileId)
+    const ok = path.safeParse(input.path)
+    if (!id || !ok.success || seen.has(input.path)) throw new HttpError(400, 'invalid_input', 'Each input needs a file id and a distinct path inside the task folder.')
+    seen.add(input.path)
+    return { fileId: id, path: input.path }
+  })
+}
+
+export const runs: Module<RunsHandle> = {
   name: 'runs',
   migrations: new URL('./migrations/', import.meta.url),
-  start: () => ({}),
+  start(platform, use) {
+    const accounts = use(identity)
+    const computers = use(machines)
+    const records = use(workspace)
+    const stored = use(files)
+    records.policy(RUNS_COLLECTION, { serverOwned: true })
+    records.policy(SESSIONS_COLLECTION, { serverOwnedFields: SESSION_SERVER_FIELDS })
+    const wake = createWake(platform.db, platform.log)
+    const store = createStore(platform, records, computers, stored, wake)
+    computers.onPoll(poll => store.onPoll(poll))
+
+    let sweeps = 0
+    const sweep = async () => {
+      const lost = await store.sweepLeases()
+      const shown = await store.sweepCounters()
+      const reasons = sweeps++ % REASONS_EVERY === 0 ? await store.sweepReasons() : 0
+      return { lost, shown, reasons }
+    }
+    let sweeping = false
+    const timer = setInterval(() => {
+      if (sweeping || platform.shutdown.aborted) return
+      sweeping = true
+      sweep()
+        .catch(error => platform.log.warn('runs.sweep_failed', { error }))
+        .finally(() => {
+          sweeping = false
+        })
+    }, SWEEP_EVERY_MS)
+    timer.unref()
+    platform.shutdown.addEventListener('abort', () => clearInterval(timer), { once: true })
+
+    const start = async (accountId: AccountId, input: StartInput): Promise<RunView> => {
+      const message = (input.message ?? '').trim()
+      if (!message && !input.issueId && !input.documentId) throw new HttpError(400, 'message_required', 'Say what Legan should do.')
+      const inputs = validInputs(input.inputs ?? [])
+      for (const { fileId: id } of inputs) {
+        if (!(await stored.meta(accountId, id))) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
+      }
+      return store.queue(accountId, {
+        sessionId: input.sessionId,
+        requestId: input.requestId ?? null,
+        issueId: input.issueId ?? null,
+        documentId: input.documentId ?? null,
+        projectId: input.projectId ?? null,
+        title: input.title ?? null,
+        message,
+        ask: message.length > 0,
+        agent: input.agent,
+        model: input.model ?? null,
+        machineId: input.machineId ?? null,
+        sources: input.sources ?? [],
+        inputs,
+        previous: null,
+      })
+    }
+
+    const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView> => {
+      const run = await store.find(accountId, runId)
+      if (!run) throw notFound()
+      if (run.state !== 'waiting_input') throw new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
+      return store.queue(accountId, {
+        sessionId: run.sessionId,
+        requestId: input.requestId ?? null,
+        issueId: run.issueId,
+        documentId: run.documentId,
+        projectId: null,
+        title: null,
+        message: input.text.trim(),
+        ask: true,
+        agent: run.agent,
+        model: run.model,
+        machineId: run.requestedMachineId,
+        sources: [],
+        inputs: [],
+        previous: run.id,
+      })
+    }
+
+    const rerun = async (accountId: AccountId, runId: RunId, input: RerunInput = {}): Promise<RunView> => {
+      const run = await store.find(accountId, runId)
+      if (!run) throw notFound()
+      if (run.state === 'queued' || run.state === 'running' || run.state === 'stopping') {
+        throw new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
+      }
+      const sameAgent = !input.agent || input.agent === run.agent
+      return store.queue(accountId, {
+        sessionId: run.sessionId,
+        requestId: input.requestId ?? null,
+        issueId: run.issueId,
+        documentId: run.documentId,
+        projectId: null,
+        title: null,
+        message: run.message,
+        ask: false,
+        agent: input.agent ?? run.agent,
+        model: input.model !== undefined ? input.model : sameAgent ? run.model : null,
+        machineId: run.requestedMachineId,
+        sources: [],
+        inputs: run.inputs,
+        previous: run.id,
+      })
+    }
+
+    const handle: RunsHandle = {
+      start,
+      answer,
+      rerun,
+      stop: (accountId, runId) => store.stop(accountId, runId),
+      get: (accountId, runId) => store.find(accountId, runId),
+      events: (accountId, runId, after = 0) => store.eventPage(accountId, runId, after),
+      sweep,
+    }
+
+    return {
+      ...handle,
+      routes(app) {
+        app.post('/runs', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const body = startBody.parse(await c.req.json())
+          const taken = new Set<string>()
+          const inputs: RunFile[] = []
+          for (const { fileId: id } of body.files ?? []) {
+            const meta = await stored.meta(accountId, id)
+            if (!meta) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
+            inputs.push({ fileId: id, path: inputPath(meta.name, taken) })
+          }
+          const run = await start(accountId, {
+            requestId: body.requestId,
+            sessionId: body.sessionId,
+            issueId: body.issueId ?? null,
+            documentId: body.documentId ?? null,
+            projectId: body.projectId ?? null,
+            title: body.title ?? null,
+            message: body.message ?? '',
+            agent: body.agent,
+            model: body.model ?? null,
+            machineId: body.machineId ?? null,
+            sources: body.sources ?? [],
+            inputs,
+          })
+          return c.json({ run })
+        })
+        app.get('/runs/:id', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const run = await store.find(accountId, runParam(c))
+          if (!run) throw notFound()
+          return c.json({ run })
+        })
+        app.get('/runs/:id/events', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const after = z.coerce.number().int().min(0).catch(0).parse(c.req.query('after') ?? 0)
+          const page = await store.eventPage(accountId, runParam(c), after)
+          if (!page) throw notFound()
+          return c.json(page)
+        })
+        app.post('/runs/:id/stop', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const run = await store.stop(accountId, runParam(c))
+          if (!run) throw notFound()
+          return c.json({ run })
+        })
+        app.post('/runs/:id/answer', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const body = answerBody.parse(await c.req.json())
+          return c.json({ run: await answer(accountId, runParam(c), body) })
+        })
+        app.post('/runs/:id/rerun', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const body = rerunBody.parse(await c.req.json())
+          return c.json({ run: await rerun(accountId, runParam(c), body) })
+        })
+        app.get('/runner/runs/:id/inputs/:fileId', async c => {
+          const machine = await computers.requireMachine(c)
+          const id = parseId('file', c.req.param('fileId'))
+          if (!id) throw notFound()
+          const { meta, stream } = await store.inputFile(machine, runParam(c), id)
+          return new Response(Readable.toWeb(stream) as ReadableStream, {
+            headers: { 'content-type': 'application/octet-stream', 'content-length': String(meta.size), 'cache-control': 'no-store' },
+          })
+        })
+        app.post('/runner/runs/:id/artifacts', async c => {
+          const machine = await computers.requireMachine(c)
+          const runId = runParam(c)
+          const length = Number(c.req.header('content-length') ?? 0)
+          if (length > MAX_ARTIFACT_BYTES + 64 * 1024) throw new HttpError(413, 'file_too_large', 'A result file may be at most 50 MB.')
+          const form = await c.req.formData()
+          const leaseToken = form.get('leaseToken')
+          const target = path.safeParse(form.get('path'))
+          const file = form.get('file')
+          if (typeof leaseToken !== 'string' || !target.success || !(file instanceof Blob)) {
+            throw new HttpError(400, 'invalid_artifact', 'Send leaseToken, a path inside the task folder, and the file.')
+          }
+          if (file.size > MAX_ARTIFACT_BYTES) throw new HttpError(413, 'file_too_large', 'A result file may be at most 50 MB.')
+          return c.json(await store.artifact(machine, runId, leaseToken, target.data, new Uint8Array(await file.arrayBuffer())))
+        })
+        app.post('/runner/runs/:id/events', async c => {
+          const machine = await computers.requireMachine(c)
+          const runId = runParam(c)
+          const length = Number(c.req.header('content-length') ?? 0)
+          if (length > MAX_EVENTS_BODY) throw new HttpError(413, 'events_too_large', 'Send fewer events at once.')
+          const body = eventsBody.parse(await c.req.json())
+          for (const event of body.events) {
+            if (Buffer.byteLength(JSON.stringify(event)) > MAX_EVENT_BYTES) throw new HttpError(413, 'event_too_large', 'One event is too large.')
+          }
+          return c.json(await store.report(machine, runId, body.leaseToken, body.events as IncomingEvent[]))
+        })
+      },
+    }
+  },
 }

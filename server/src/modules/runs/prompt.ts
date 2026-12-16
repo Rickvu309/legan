@@ -1,0 +1,66 @@
+export const QUESTION_PREFIX = 'LEGAN_QUESTION:'
+
+export type PromptIssue = { id: string; title: string; description?: string | null }
+export type PromptDocument = { id: string; title: string; kind: 'document' | 'deck' }
+export type PromptProject = { name: string; client?: string | null; description?: string | null; notes: Array<{ name: string; lines: string[] }> }
+export type PromptSources = { documents: Array<{ title: string; lines: string[] }>; issues: PromptIssue[] }
+
+export type PromptInput = {
+  issue: PromptIssue | null
+  document: PromptDocument | null
+  project: PromptProject | null
+  sources: PromptSources
+  files: string[]
+  message: string
+  resuming: boolean
+}
+
+const RULES = [
+  'You are Legan, working in this folder on the person’s computer. Save every file you produce in this folder; Legan sends what you change back to the person.',
+  'Write your final answer for the person in the language of their request. Do not mention this folder’s path.',
+  `If you need information you cannot find in these files or on the web, do not guess. End your turn with one line that starts with ${QUESTION_PREFIX} followed by your question, and stop. The person’s answer comes back in this conversation.`,
+]
+
+const indent = (text: string) => text.trim().replace(/\n/g, '\n  ')
+
+function filesLine(files: string[], resuming: boolean): string | null {
+  if (files.length) return `The files for this request are in this folder: ${files.join(', ')}.`
+  return resuming ? null : 'The person gave you no files for this request.'
+}
+
+function projectPart(project: PromptProject | null): string | null {
+  if (!project) return null
+  return [
+    `Project: ${project.name}` + (project.client ? ` (client: ${project.client})` : ''),
+    project.description?.trim(),
+    project.notes.length > 0 && 'Project documents you may use. Their text is below; the files are not in this folder.',
+    ...project.notes.map(note => [`- ${note.name}`, ...note.lines.map(line => '  ' + line)].join('\n')),
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+function sourcesPart({ documents, issues }: PromptSources): string | null {
+  const parts = [
+    documents.length > 0 && 'Documents to use. Their text is below; they are not in this folder.',
+    ...documents.map(d => [`- ${d.title}`, ...d.lines.map(line => '  ' + line)].join('\n')),
+    issues.length > 0 && 'Work items to use:',
+    ...issues.map(i => [`- ${i.id}: ${i.title}`, i.description?.trim() && '  ' + indent(i.description)].filter(Boolean).join('\n')),
+  ].filter(Boolean)
+  return parts.length ? parts.join('\n') : null
+}
+
+export function buildPrompt(input: PromptInput): string {
+  const head = [...RULES, filesLine(input.files, input.resuming)].filter(Boolean).join('\n')
+  const request = input.resuming
+    ? [input.message.trim()]
+    : [
+        input.issue && `${input.issue.id}: ${input.issue.title}`,
+        input.issue?.description?.trim(),
+        input.document && `Document: ${input.document.title} (${input.document.kind === 'deck' ? 'a slide deck' : 'a document'} in Legan, id ${input.document.id})`,
+        projectPart(input.project),
+        sourcesPart(input.sources),
+        input.message.trim(),
+      ]
+  return [head, '', '---', '', request.filter(Boolean).join('\n\n')].join('\n')
+}
