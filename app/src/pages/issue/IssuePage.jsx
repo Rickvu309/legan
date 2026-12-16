@@ -2,18 +2,21 @@ import { useDisplayPeople, useTime } from '../../lib/presentation.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { pageLink } from '../pageLink.js'
 import {
-  copyWithToast, Chip, Text, Textarea,
+  copyWithToast, Chip, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, LeganLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
+  Popover, usePopover, Tooltip,
 } from '../../design-system'
 import { detachIssue } from './lifecycle.js'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.js'
-import { navigate } from '../../lib/router.js'
+import { navigate, useRoute } from '../../lib/router.js'
+import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
 import { canAssign } from '../assist/access.js'
-import { sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
+import { COMPUTER_LINK, sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
+import { AGENTS, AGENT_IDS, modelOf, setDefaultAgent } from '../settings/computer.js'
 import { isLive, latestRun } from '../assist/agentSession.js'
-import { SessionCard } from '../assist/SessionView.jsx'
+import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState } from '../assist/SessionView.jsx'
 import { Markdown } from '../assist/Markdown.jsx'
 import { canAgentRead } from './fields.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
@@ -21,17 +24,16 @@ import './icons.js'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
 import { FilePreview } from './FilePreview.jsx'
-import { IssueSource, TriageBar } from './TriageBar.jsx'
-import { clock, personName, setStatus, toggleLabel, nextIssueId, isSubscribed } from './lib.js'
+import { IssueSource, TriageActions } from './TriageActions.jsx'
+import { clock, personName, setStatus, nextIssueId, isSubscribed, logActivity } from './lib.js'
 
 export function IssuePage({ params, actions: headerActions }) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
+  // Linear: no header, just the drawing and two quiet lines in the middle of the page.
   if (!issue) {
     return (
-      <Panel title="Issue not found" actions={headerActions}>
-        <EmptyState title="Issue not found" text={`${params.id} was moved or never existed.`}>
-          <Button kind="primary" onClick={() => navigate('/issues')}>Back to Home</Button>
-        </EmptyState>
+      <Panel>
+        <EmptyState variant="compact" illustration="issues" title="Issue not found" text={`${params.id} was moved, deleted or never existed.`} />
       </Panel>
     )
   }
@@ -66,6 +68,7 @@ function IssueView({ issue, headerActions }) {
   const [menu, setMenu] = useState(null)
   const refs = { status: useRef(null), priority: useRef(null), assignee: useRef(null), labels: useRef(null), project: useRef(null), due: useRef(null) }
   const openMenu = kind => setMenu(m => m?.kind === kind ? null : { kind, el: refs[kind].current })
+  const labelEls = useRef([])
   const shut = () => setMenu(null)
 
   useHotkey('s', () => openMenu('status'))
@@ -76,6 +79,15 @@ function IssueView({ issue, headerActions }) {
   useHotkey('shift+p', () => openMenu('project'))
   useHotkey('alt+f', () => toggleStar())
   useHotkey('shift+s', () => toggleSub())
+
+  // Opened from a list: step through it, and Escape goes back to it. Not when another page shows this issue (Inbox).
+  const route = useRoute()
+  const list = route.path === '/issue/' + id ? listOf(id) : null
+  const at = list ? list.ids.indexOf(id) : -1
+  const step = d => { const next = list?.ids[at + d]; if (next) navigate('/issue/' + next) }
+  useHotkey('j', () => step(1), { enabled: !!list })
+  useHotkey('k', () => step(-1), { enabled: !!list })
+  useHotkey('escape', () => navigate(list.to), { enabled: !!list })
 
   const [title, setTitle] = useState(issue.title)
   const [desc, setDesc] = useState(issue.description || '')
@@ -96,17 +108,40 @@ function IssueView({ issue, headerActions }) {
 
   const askAgent = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
   const agentOpen = useStore(s => !!s.agentPanel)
+  const computer = useStore(s => s.computer)
+  const buildAgent = computer?.agent ?? 'claude'
+  // Like Linear, a narrow page (or one sharing the window with the agent) shows the properties as chips under the title.
+  const bodyRef = useRef(null)
+  const [narrow, setNarrow] = useState(false)
+  useEffect(() => {
+    const el = bodyRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < 900))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const inline = agentOpen || narrow
   const drafts = issue.drafts || []
   const link = pageLink('/issue/' + id)
   const branch = `${(people.find(p => p.id === meId)?.first || 'me').toLowerCase()}/${id.toLowerCase()}-${issue.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}`
   const copyBranch = () => copyWithToast(branch, 'Branch name copied')
+
+  const attachRef = useRef(null)
+  // Attached files join the issue's links, under the description, and the activity says so.
+  const attachFiles = list => {
+    const names = [...(list || [])].map(f => f.name).filter(n => !(issue.links || []).includes(n))
+    if (!names.length) return
+    patch('issues', id, { links: [...(issue.links || []), ...names] })
+    names.forEach(n => logActivity(id, `attached ${n}`))
+  }
 
   const issueMenu = useRef(null)
   const headBtn = menu?.kind === 'issue' && menu.el
   const crumb = (
     <Crumbs
       items={[
-        { label: <span className="iss-crumb-team"><Icon name={team?.icon || 'teamClient'} /><span>{team?.name ?? 'Issues'}</span></span>, to: team ? `/team/${team.id}/issues` : '/issues' },
+        ...(list ? list.crumbs.map(c => ({ to: c.to ?? list.to, label: c.icon ? <span className="iss-crumb-team"><Icon name={c.icon} /><span>{c.label}</span></span> : c.label }))
+          : [{ label: <span className="iss-crumb-team"><Icon name={team?.icon || 'teamClient'} /><span>{team?.name ?? 'Issues'}</span></span>, to: team ? `/team/${team.id}/issues` : '/issues' }]),
         { label: <span className="iss-crumb-record"><span className="iss-crumb-id">{id}</span><span className="iss-crumb-title" title={issue.title}>{issue.title}</span></span> },
       ]}
       after={<>
@@ -157,19 +192,30 @@ function IssueView({ issue, headerActions }) {
   const hasPriority = issue.priority && issue.priority !== 'none'
   const myLabels = (issue.labels || []).map(lid => labels.find(x => x.id === lid)).filter(Boolean)
 
-  const build = !canUseAgent ? null : !canAgentRead(issue) ? <Button onClick={() => {
+  // Linear's Build: the button starts the agent, the chevron picks which one, and the model shows under it.
+  // Without access the button stays, turned off, and its tooltip says why.
+  const build = !canUseAgent ? (
+    <Tooltip label="Legan can’t work on this team’s issues"><span className="iss-run-off"><SplitButton variant="secondary" icon="isCode" className="iss-run" disabled menuLabel="Choose build agent">Build</SplitButton></span></Tooltip>
+  ) : !canAgentRead(issue) ? <Button onClick={() => {
     patch('issues', id, { importedPrivate: false })
     toast('Legan can now read ' + id)
   }}>Share with Legan</Button> : (
-    <SplitButton variant="secondary" size="sm" icon="isCode" className="iss-run" onClick={() => run('build')} menuLabel="More agent runs" menuWidth={220}
-      menuItems={[
-        { id: 'build', label: 'Delegate to Legan', icon: 'isCode', onSelect: () => run('build') },
-        { id: 'plan', label: 'Plan the steps', icon: 'sparkle', onSelect: () => run('plan') },
-        { id: 'draft', label: 'Draft an email', icon: 'mail', onSelect: () => run('draft') },
-        { separator: true },
-        { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
-        { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
-      ]}>Build</SplitButton>
+    <div className="iss-build">
+      <SplitButton variant="secondary" icon="isCode" className="iss-run" onClick={() => run('build')} menuLabel="Choose build agent" menuWidth={246}
+        menuItems={[
+          { header: 'This computer' },
+          ...AGENT_IDS.map(a => ({ id: a, label: AGENTS[a].label, icon: 'isCode', checked: buildAgent === a, onSelect: () => setDefaultAgent(a) })),
+          { separator: true },
+          { id: 'plan', label: 'Plan the steps', icon: 'sparkle', onSelect: () => run('plan') },
+          { id: 'draft', label: 'Draft an email', icon: 'mail', onSelect: () => run('draft') },
+          { separator: true },
+          { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
+          { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
+        ]}>Build</SplitButton>
+      {!inline && computer && (
+        <PropertyRow icon="sparkle" label="Build model" onClick={() => navigate(COMPUTER_LINK)}>{modelOf(computer, buildAgent).label}</PropertyRow>
+      )}
+    </div>
   )
   const properties = (
     <PropertySection title="Properties">
@@ -192,17 +238,19 @@ function IssueView({ issue, headerActions }) {
   const labelsAndProject = (
     <>
       <PropertySection title="Labels">
-        {myLabels.length > 0 && (
+        {/* Linear: the chips with a + after them; the "Add label" row only while there are none. */}
+        {myLabels.length > 0 ? (
           <div className="iss-labels">
-            {myLabels.map(l => (
-              <span key={l.id} className="iss-label">
-                <span className="dot" style={{ background: l.color }} />{l.name}
-                <button className="x" aria-label={`Remove ${l.name}`} onClick={() => toggleLabel([id], l.id)}><Icon name="close" /></button>
-              </span>
+            {myLabels.map((l, i) => (
+              <button key={l.id} type="button" className="iss-label" aria-label={`${l.name}, change labels`} aria-haspopup="menu"
+                aria-expanded={menu?.kind === 'labels' && menu.el === labelEls.current[i]} ref={el => { labelEls.current[i] = el }}
+                onClick={e => setMenu(m => m?.kind === 'labels' && m.el === e.currentTarget ? null : { kind: 'labels', el: e.currentTarget })}>
+                <span className="dot" style={{ background: l.color }} />{l.name}<Icon name="caretDown" />
+              </button>
             ))}
+            <IconButton ref={refs.labels} icon="plusSmall" size="sm" label="Add label" aria-expanded={menu?.kind === 'labels'} onClick={() => openMenu('labels')} />
           </div>
-        )}
-        <PropertyRow ref={refs.labels} icon="tag" label="Labels" placeholder="Add label" aria-expanded={menu?.kind === 'labels'} onClick={() => openMenu('labels')} />
+        ) : <PropertyRow ref={refs.labels} icon="tag" label="Labels" placeholder="Add label" aria-expanded={menu?.kind === 'labels'} onClick={() => openMenu('labels')} />}
       </PropertySection>
       <PropertySection title="Project">
         <PropertyRow ref={refs.project} icon={<Icon name="project" className={project ? 'iss-proj' : ''} />} label="Project" placeholder="Add to project" aria-expanded={menu?.kind === 'project'} onClick={() => openMenu('project')}>
@@ -213,9 +261,15 @@ function IssueView({ issue, headerActions }) {
   )
 
   return (
-    <Panel title={crumb} actions={headerActions} bodyClassName="iss-body" className="iss-page" data-drawer={agentOpen || undefined}>
+    <Panel title={crumb} actions={<><TriageActions issue={issue} />{list && list.ids.length > 1 && (
+      <div className="iss-pager" role="group" aria-label="Issues in this list">
+        <span className="iss-pager-at"><b>{at + 1}</b> / {list.ids.length}</span>
+        <IconButton icon="chevronUp" label="Previous issue" keys="K" disabled={at <= 0} onClick={() => step(-1)} />
+        <IconButton icon="chevronDown" label="Next issue" keys="J" disabled={at >= list.ids.length - 1} onClick={() => step(1)} />
+      </div>
+    )}{headerActions}</>} bodyClassName="iss-body" bodyRef={bodyRef} className="iss-page" data-drawer={agentOpen || undefined} data-inline={inline || undefined}>
       <div className="iss-tools">
-        {agentOpen && build}
+        {inline && build}
         <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copyWithToast(link, 'Link copied')} />
         <IconButton icon="copy" label="Copy issue ID" kind="secondary" onClick={() => copyWithToast(id, 'ID copied')} />
         <IconButton icon="isBranch" label="Copy git branch name" kind="secondary" onClick={copyBranch} />
@@ -224,13 +278,12 @@ function IssueView({ issue, headerActions }) {
 
       <div className="iss-grid">
         <div className="iss-main">
-          <TriageBar issue={issue} />
           <Textarea bare autoSize className="iss-title type-title" rows={1} value={title} aria-label="Title" placeholder="Issue title"
             onChange={e => setTitle(e.target.value.replace(/\n/g, ' '))}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { setTitle(issue.title); e.currentTarget.blur() } }}
             onBlur={() => { const t = title.trim(); if (!t) setTitle(issue.title); else if (t !== issue.title) patch('issues', id, { title: t }) }} />
           <IssueSource issue={issue} />
-          {agentOpen && (
+          {inline && (
             <PropertyList className="iss-inline">
               {properties}
               {labelsAndProject}
@@ -251,6 +304,12 @@ function IssueView({ issue, headerActions }) {
               {issue.links.map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name="docLink" />{l}</Chip>)}
             </div>
           )}
+          {/* Linear: reactions to the issue and Attach, right under the description */}
+          <div className="iss-desc-tools">
+            <Reactions reactions={issue.reactions} onToggle={e => patch('issues', id, { reactions: toggleReaction(issue.reactions, e, meId) })} />
+            <IconButton icon="attach" label="Attach files" onClick={() => attachRef.current?.click()} />
+            <input ref={attachRef} type="file" multiple hidden onChange={e => { attachFiles(e.target.files); e.target.value = '' }} />
+          </div>
 
           {children.length > 0 ? (
             <>
@@ -258,9 +317,9 @@ function IssueView({ issue, headerActions }) {
                 <button className="iss-sub-toggle" aria-expanded={subOpen} onClick={() => setSubOpen(o => !o)}>
                   <Icon name="caretDown" className="iss-sub-caret" style={{ transform: subOpen ? undefined : 'rotate(-90deg)' }} />
                   <span>Sub-issues</span>
-                  <ProgressRing done={doneCount} total={children.length} size="sm" pill />
+                  <ProgressRing done={doneCount} total={children.length} />
                 </button>
-                <IconButton icon="plus" label="Add sub-issue" size="sm" onClick={addSub} />
+                <IconButton icon="plus" label="Add sub-issue" kind="secondary" onClick={addSub} />
               </div>
               {subOpen && (
                 <div className="iss-subs">
@@ -269,7 +328,6 @@ function IssueView({ issue, headerActions }) {
                       <button className="iss-sub-st halo" aria-label={`${c.id} is ${statusLabel(c.status)}. Toggle done`} onClick={() => setStatus([c.id], c.status === 'done' ? 'todo' : 'done')}>
                         <StatusIcon status={c.status} />
                       </button>
-                      <Text as="a" variant="id" tone="muted" href={'#/issue/' + c.id} className="iss-sub-id">{c.id}</Text>
                       <a href={'#/issue/' + c.id} className="iss-sub-title">{c.title}</a>
                       {c.assignee && <Avatar id={c.assignee} size={18} />}
                     </div>
@@ -278,15 +336,15 @@ function IssueView({ issue, headerActions }) {
               )}
             </>
           ) : (
-            <button className="iss-add" onClick={addSub}><Icon name="plusSmall" />Add sub-issues</button>
+            <button className="iss-add" onClick={addSub}><Icon name="plus" />Add sub-issues</button>
           )}
           <div className="iss-rule" />
 
           <Activity issue={issue} feed={feed || []} subscribed={subscribed} onSub={toggleSub} />
         </div>
 
-        {(!agentOpen || drafts.length > 0 || issue.reviewers?.length > 0) && <aside className="iss-side">
-          {!agentOpen && build}
+        {(!inline || drafts.length > 0 || issue.reviewers?.length > 0) && <aside className="iss-side">
+          {!inline && build}
           <PropertyList className="iss-props">
             {drafts.length > 0 && (
               <PropertySection title={done ? 'Sent email' : 'Drafts'}
@@ -299,7 +357,7 @@ function IssueView({ issue, headerActions }) {
               </PropertySection>
             )}
 
-            {!agentOpen && properties}
+            {!inline && properties}
 
             {(issue.reviewers || []).length > 0 && (
               <PropertySection title="Reviewers">
@@ -311,7 +369,7 @@ function IssueView({ issue, headerActions }) {
               </PropertySection>
             )}
 
-            {!agentOpen && labelsAndProject}
+            {!inline && labelsAndProject}
           </PropertyList>
         </aside>}
       </div>
@@ -319,22 +377,27 @@ function IssueView({ issue, headerActions }) {
       {menu?.kind === 'status' && <StatusMenu anchor={menu.el} onClose={shut} ids={[id]} />}
       {menu?.kind === 'priority' && <PriorityMenu anchor={menu.el} onClose={shut} ids={[id]} />}
       {menu?.kind === 'assignee' && <AssigneeMenu anchor={menu.el} onClose={shut} ids={[id]} />}
-      {menu?.kind === 'labels' && <LabelsMenu anchor={menu.el} onClose={shut} ids={[id]} />}
+      {menu?.kind === 'labels' && <LabelsMenu anchor={menu.el} onClose={shut} ids={[id]} side={inline ? undefined : 'left'} />}
       {menu?.kind === 'project' && <ProjectMenu anchor={menu.el} onClose={shut} ids={[id]} />}
       {menu?.kind === 'due' && <DueDateMenu anchor={menu.el} onClose={shut} ids={[id]} />}
       {menu?.kind === 'issue' && (
-        <Menu anchor={menu.el} onClose={shut} width={216} items={[
-          { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(link, 'Link copied') },
-          { id: 'id', label: 'Copy issue ID', icon: 'copy', onSelect: () => copyWithToast(id, 'ID copied') },
-          { id: 'branch', label: 'Copy git branch name', icon: 'isBranch', onSelect: copyBranch },
+        // Linear's issue menu: properties first, then making things from the issue, copying, following, and Delete last.
+        <Menu anchor={menu.el} onClose={shut} width={237} items={[
+          { id: 'due', label: 'Due date', icon: 'calendar', shortcut: '⇧ D', onSelect: () => openMenu('due') },
           { id: 'brief', label: 'Open brief', icon: 'agentPanel', disabled: !issue.links?.length, onSelect: () => preview(issue.links[0]) },
           { separator: true },
-          { id: 'dup', label: 'Make a copy', icon: 'compose', onSelect: dupIssue },
           { id: 'sub', label: 'Add sub-issue', icon: 'plus', onSelect: addSub },
-          { id: 'subscribe', label: subscribed ? 'Unsubscribe' : 'Subscribe', icon: 'attach', onSelect: toggleSub },
-          { id: 'fav', label: starred ? 'Remove from favorites' : 'Add to favorites', icon: 'star', onSelect: toggleStar },
+          { id: 'dup', label: 'Make a copy…', icon: 'compose', onSelect: dupIssue },
+          { id: 'copy', label: 'Copy', icon: 'copy', submenuWidth: 236, submenu: [
+            { id: 'link', label: 'Copy issue URL', icon: 'link', onSelect: () => copyWithToast(link, 'Link copied') },
+            { id: 'id', label: 'Copy issue ID', icon: 'copy', onSelect: () => copyWithToast(id, 'ID copied') },
+            { id: 'branch', label: 'Copy git branch name', icon: 'isBranch', onSelect: copyBranch },
+          ] },
           { separator: true },
-          { id: 'del', label: 'Delete issue', icon: 'trash', danger: true, onSelect: deleteIssue },
+          { id: 'fav', label: starred ? 'Remove from favorites' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: toggleStar },
+          { id: 'subscribe', label: subscribed ? 'Unsubscribe' : 'Subscribe', icon: 'bell', shortcut: '⇧ S', onSelect: toggleSub },
+          { separator: true },
+          { id: 'del', label: 'Delete', icon: 'trash', onSelect: deleteIssue },
         ]} />
       )}
     </Panel>
@@ -360,12 +423,16 @@ const pickNames = (e, set) => {
   e.target.value = ''
 }
 
-function Activity({ issue, feed, subscribed, onSub }) {
+// Like Linear, every issue's activity starts with who created it; older issues have no such entry, so it is added here.
+const withCreated = (issue, feed) => !issue.creator || feed.some(a => a.kind === 'event' && /^(created|duplicated)\b/.test(a.text)) ? feed
+  : [{ id: 'created', kind: 'event', who: issue.creator, text: 'created the issue', time: issue.created }, ...feed]
+
+function Activity({ issue, feed: saved, subscribed, onSub }) {
   const id = issue.id
+  const feed = withCreated(issue, saved)
   const meId = useStore(s => s.session.me)
   const [text, setText] = useState('')
   const [attach, setAttach] = useState([])
-  const [open, setOpen] = useState({})
   const fileRef = useRef(null)
 
   // @Legan in a comment asks Legan: the issue's session continues with the comment, or starts with it.
@@ -380,6 +447,9 @@ function Activity({ issue, feed, subscribed, onSub }) {
     if (session && isLive(latestRun(session))) return toast('Legan is still working. Ask again when it finishes, or stop it.')
     if (!startWork({ issue: id, prompt: ask })) toast('Legan doesn’t have access here')
   }
+  // A session's answer also arrives as Legan's comment; while its card is in the feed, the card already shows it.
+  const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
+  const threads = threadSessions(feed)
   const reply = (cid, body, names) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, time: clock(), attach: names }] } : a))
   // the people who get updates: the assignee, the creator and me while subscribed
   const watchers = [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter(Boolean))].filter(w => w !== meId || subscribed)
@@ -392,22 +462,73 @@ function Activity({ issue, feed, subscribed, onSub }) {
       </>}
       footer={<>
         <Composer variant="comment" className="iss-composer" value={text} onChange={setText} onSubmit={post} placeholder="Leave a comment…" submitLabel="Comment"
+          leading={<Avatar id={meId} size={18} />}
           footerLeft={attach.length > 0 && <Files names={attach} onRemove={n => setAttach(a => a.filter(x => x !== n))} />}
           footerRight={<IconButton icon="attach" label="Attach file" size="sm" onClick={() => fileRef.current?.click()} />} />
         <input ref={fileRef} type="file" multiple hidden onChange={e => pickNames(e, setAttach)} />
       </>}>
-      {feed.map(a => a.kind === 'comment'
-        ? <Comment key={a.id} c={a} issueId={id} open={!!open[a.id]} onToggle={() => setOpen(o => ({ ...o, [a.id]: !o[a.id] }))} onReply={reply} />
+      {feed.filter(a => !(a.kind === 'comment' && a.session && sessions.has(a.session)) && !(a.kind === 'session' && threads.started.has(a.session))).map(a => a.kind === 'comment'
+        ? <Comment key={a.id} c={a} issueId={id} onReply={reply} session={threads.of[a.id]} />
         : a.kind === 'session' ? <SessionEntry key={a.id} a={a} />
           : <Event key={a.id} a={a} />)}
     </ActivityTimeline>
   )
 }
 
+// Like Linear, a session started by an @Legan comment is Legan's reply in that comment's thread.
+// It joins the feed right after the comment; only events (Legan moving the status) can sit between them.
+function threadSessions(feed) {
+  const of = {}, started = new Set()
+  let asking = null
+  for (const a of feed) {
+    if (a.kind === 'comment') asking = a.who !== 'legan' && /@legan\b/i.test(a.text) ? a : null
+    else if (a.kind === 'session' && asking && !started.has(a.session)) {
+      of[asking.id] = { id: a.session, time: a.time }
+      started.add(a.session)
+      asking = null
+    }
+  }
+  return { of, started }
+}
+
 function SessionEntry({ a }) {
   const time = useTime()
   const session = useStore(s => sessionById(s, a.session))
   return session ? <SessionCard session={session} time={time(a.time)} /> : null
+}
+
+// Linear's reactions: the smiley button offers six emoji; each emoji in use is a chip with its count, mine pressed.
+const EMOJI = ['👍', '👎', '❤️', '🎉', '😄', '👀']
+const toggleReaction = (reactions = {}, emoji, who) => {
+  const list = reactions[emoji] || []
+  return { ...reactions, [emoji]: list.includes(who) ? list.filter(x => x !== who) : [...list, who] }
+}
+
+function ReactionButton({ onPick, size }) {
+  const pop = usePopover()
+  return (
+    <>
+      <IconButton ref={pop.ref} icon="addReaction" label="Add reaction" size={size} pressed={pop.open} onClick={pop.toggle} />
+      {pop.open && (
+        <Popover anchor={pop.anchor} onClose={pop.close} label="Add reaction" className="iss-emoji">
+          {EMOJI.map(e => <button key={e} type="button" aria-label={'React with ' + e} onClick={() => { onPick(e); pop.close() }}>{e}</button>)}
+        </Popover>
+      )}
+    </>
+  )
+}
+
+function ReactionChips({ reactions, onToggle }) {
+  const me = useStore(s => s.session.me)
+  return Object.entries(reactions || {}).filter(([, who]) => who.length).map(([e, who]) => (
+    <Chip key={e} as="button" className="iss-reaction" aria-pressed={who.includes(me)} aria-label={`${e} ${who.length}, ${who.includes(me) ? 'remove your reaction' : 'react'}`} onClick={() => onToggle(e)}>
+      <span aria-hidden="true">{e}</span>{who.length}
+    </Chip>
+  ))
+}
+
+function Reactions({ reactions, onToggle }) {
+  return <><ReactionChips reactions={reactions} onToggle={onToggle} /><ReactionButton onPick={onToggle} /></>
 }
 
 function Files({ names, onRemove }) {
@@ -422,20 +543,51 @@ function Files({ names, onRemove }) {
   )
 }
 
+// Like Linear, a status change shows the new status's icon where the avatar would be.
+const statusOfEvent = text => {
+  if (/^marked \S+ as Done$/.test(text)) return 'done'
+  const label = /^changed status to (.+)$/.exec(text)?.[1]
+  return label && STATUSES.find(s => s.label === label)?.id
+}
+
 function Event({ a }) {
   const time = useTime()
   const gmail = a.who === 'gmail'
+  const status = statusOfEvent(a.text)
   return (
-    <ActivityItem actor={gmail ? undefined : a.who} actorName={gmail ? 'Gmail' : personName(a.who)} icon={gmail ? 'isGoogleG' : undefined} time={time(a.time)}
+    <ActivityItem actor={gmail ? undefined : a.who} actorName={gmail ? 'Gmail' : personName(a.who)} icon={gmail ? 'isGoogleG' : status ? <StatusIcon status={status} size={14} /> : undefined} time={time(a.time)}
       action={<>{a.text}{a.link && <a className="ev-link" href={'#' + a.link.to}>{a.link.label}</a>}</>} />
   )
 }
 
-function Comment({ c, issueId, open, onToggle, onReply }) {
+// Linear's comment card: the comment, its replies, then a "Leave a reply…" line under a hairline.
+// session: the session this @Legan comment started. Legan's work is the last reply, and replying continues it.
+function Comment({ c, issueId, onReply, session: thread }) {
   const time = useTime()
-  const people = useDisplayPeople()
-  const author = people.find(p => p.id === c.who)
+  const meId = useStore(s => s.session.me)
+  const team = useStore(s => s.issues.find(i => i.id === issueId)?.team)
+  const session = useStore(s => thread && sessionById(s, thread.id))
   const replies = c.replies || []
+  const [editing, setEditing] = useState(null)
+  const options = usePopover()
+  const change = fn => saveFeed(issueId, f => f.map(a => a.id === c.id ? fn(a) : a))
+  const react = e => change(a => ({ ...a, reactions: toggleReaction(a.reactions, e, meId) }))
+  const saveEdit = () => { const t = editing.trim(); if (t && t !== c.text) change(a => ({ ...a, text: t, edited: true })); setEditing(null) }
+  const mine = c.who === meId
+  // Linear's hover tools on a comment: Add reaction, and options to edit, make an issue from it, or delete it.
+  const tools = (
+    <span className="cm-tools">
+      <ReactionButton size="sm" onPick={react} />
+      <IconButton ref={options.ref} icon="more" size="sm" label="Comment options" pressed={options.open} onClick={options.toggle} />
+      {options.open && <Menu anchor={options.anchor} onClose={options.close} align="end" width={244} items={[
+        mine && { id: 'edit', label: 'Edit…', icon: 'pencil', onSelect: () => setEditing(c.text) },
+        { id: 'issue', label: 'New issue from comment…', icon: 'plus', onSelect: () => actions.newIssue?.({ team, description: c.text }) },
+        { id: 'copy', label: 'Copy text', icon: 'copy', onSelect: () => copyWithToast(c.text, 'Comment copied') },
+        mine && { separator: true },
+        mine && { id: 'del', label: 'Delete comment', icon: 'trash', onSelect: () => saveFeed(issueId, f => f.filter(a => a.id !== c.id)) },
+      ].filter(Boolean)} />}
+    </span>
+  )
   const [text, setText] = useState('')
   const [attach, setAttach] = useState([])
   const fileRef = useRef(null)
@@ -444,18 +596,29 @@ function Comment({ c, issueId, open, onToggle, onReply }) {
     if (!t && !attach.length) return
     onReply(c.id, t, attach); setText(''); setAttach([])
   }
+  const reply = (
+    <>
+      <Composer variant="reply" className="iss-composer reply" value={text} onChange={setText} onSubmit={send} placeholder="Leave a reply…" submitLabel="Reply"
+        leading={<Avatar id={meId} size={18} />}
+        footerLeft={attach.length > 0 && <Files names={attach} onRemove={n => setAttach(a => a.filter(x => x !== n))} />}
+        footerRight={<IconButton icon="attach" label="Attach file" size="sm" onClick={() => fileRef.current?.click()} />} />
+      <input ref={fileRef} type="file" multiple hidden onChange={e => pickNames(e, setAttach)} />
+    </>
+  )
   return (
-    <ActivityItem actor={c.who} actorName={personName(c.who)} time={time(c.time)} className={'iss-cm' + (open ? ' open' : '')}>
-      {c.who === 'legan' ? <div className="cm-body legan"><Markdown text={c.text} breaks /></div> : <div className="cm-body">{c.text}</div>}
+    <ActivityItem actor={c.who} actorName={personName(c.who)} time={time(c.time)} className="iss-cm" actions={tools}
+      reactions={Object.values(c.reactions || {}).some(w => w.length) && <ReactionChips reactions={c.reactions} onToggle={react} />}
+      footer={session ? <SessionReply session={session} placeholder="Leave a reply…" /> : reply}>
+      {editing != null
+        ? <Textarea bare autoSize autoFocus className="cm-body cm-edit" rows={1} aria-label="Edit comment" value={editing} onChange={e => setEditing(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveEdit() } if (e.key === 'Escape') { e.stopPropagation(); setEditing(null) } }} onBlur={saveEdit} />
+        : c.who === 'legan' ? <div className="cm-body legan"><Markdown text={c.text} breaks /></div> : <div className="cm-body">{c.text}</div>}
       {c.attach?.length > 0 && <Files names={c.attach} />}
-      <button className="cm-toggle" aria-expanded={open} onClick={onToggle}>
-        <Icon name="isCaretMini" />{open ? (replies.length ? 'Hide reply' : 'Hide') : replies.length === 0 ? 'Reply' : replies.length === 1 ? '1 reply' : `${replies.length} replies`}
-      </button>
-      {open && (
+      {(replies.length > 0 || session) && (
         <div className="cm-replies">
           {replies.map(r => (
             <div key={r.id} className="rp">
-              <div className="cm-head"><Avatar id={r.who} size={20} /><b>{personName(r.who)}</b><span>{time(r.time)}</span></div>
+              <div className="cm-head"><Avatar id={r.who} size={18} /><b>{personName(r.who)}</b><span>{time(r.time)}</span></div>
               <div className="cm-body">{r.text}</div>
               {r.attach?.length > 0 && <Files names={r.attach} />}
               {r.draft && (
@@ -466,10 +629,13 @@ function Comment({ c, issueId, open, onToggle, onReply }) {
               )}
             </div>
           ))}
-          <Composer variant="comment" className="iss-composer reply" value={text} onChange={setText} onSubmit={send} placeholder={`Reply to ${author?.first ?? 'comment'}…`} submitLabel="Reply"
-            footerLeft={attach.length > 0 && <Files names={attach} onRemove={n => setAttach(a => a.filter(x => x !== n))} />}
-            footerRight={<IconButton icon="attach" label="Attach file" size="sm" onClick={() => fileRef.current?.click()} />} />
-          <input ref={fileRef} type="file" multiple hidden onChange={e => pickNames(e, setAttach)} />
+          {session && (
+            <div className="rp ses-threaded">
+              <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{time(thread.time)}</span>
+                <span className="cm-head-end"><SessionMenu session={session} /></span></div>
+              <SessionBody session={session} skipFirstPrompt />
+            </div>
+          )}
         </div>
       )}
     </ActivityItem>

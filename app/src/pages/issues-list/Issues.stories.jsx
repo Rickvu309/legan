@@ -1,5 +1,5 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { insert } from '../../lib/store.js'
+import { insert, update } from '../../lib/store.js'
 import { startWork } from '../assist/sessions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { sendTestMessage } from '../settings/channels.js'
@@ -16,6 +16,41 @@ export const MyIssues = { ...page('/issues'), name: 'My issues' }
 export const MarketingIssues = { ...page('/team/mkt/issues'), name: 'Team issues' }
 export const MarketingBoard = { ...page('/team/mkt/issues?view=board'), name: 'Board' }
 export const Issue = { ...page('/issue/MKT-1'), name: 'Issue detail' }
+
+// Linear's comment tools: react to the issue or a comment, and a comment's options.
+export const IssueReactions = {
+  ...page('/issue/MKT-1'),
+  name: 'Issue reactions and comment options',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const [issueReact] = await c.findAllByRole('button', { name: 'Add reaction' })
+    await userEvent.click(issueReact)
+    await userEvent.click(await screen.findByRole('button', { name: 'React with 🎉' }))
+    const chip = await c.findByRole('button', { name: /^🎉 1/ })
+    await expect(chip).toHaveAttribute('aria-pressed', 'true')
+    const comment = within(c.getByRole('article', { name: 'Comment by Lan Nguyen' }))
+    await userEvent.click(comment.getByRole('button', { name: 'Comment options' }))
+    const fromComment = await screen.findByRole('menuitem', { name: 'New issue from comment…' })
+    await waitFor(() => expect(fromComment).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+// Opened from a list, the issue shows its place and J steps to the next one.
+export const IssueFromList = {
+  ...page('/team/mkt/issues'),
+  name: 'Issue opened from a list',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Review the launch FAQ' }))
+    const pager = () => c.getByRole('group', { name: 'Issues in this list' })
+    await waitFor(() => expect(pager()).toHaveTextContent(/^1 \/ \d+/))
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(pager()).toHaveTextContent(/^2 \/ \d+/))
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/team/mkt/issues'))
+  },
+}
 export const EmptyWorkspace = {
   ...page('/issues', { fresh: true }),
   name: 'Empty list',
@@ -80,7 +115,7 @@ export const IssueSession = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
-    await waitFor(() => expect(card.getByText('Done')).toBeVisible(), { timeout: 15000 })
+    await waitFor(() => expect(card.getByText('finished')).toBeVisible(), { timeout: 15000 })
     await expect(card.getByRole('region', { name: 'Plan' })).toBeVisible()
     await expect(c.getAllByText('In Progress').length).toBeGreaterThan(0)
     await userEvent.click(card.getByRole('button', { name: /^draft\.md/ }))
@@ -91,6 +126,26 @@ export const IssueSession = {
     const again = await screen.findByRole('menuitem', { name: 'Run again' })
     await waitFor(() => expect(again).toBeVisible())
     await userEvent.keyboard('{Escape}')
+  },
+}
+
+// Asking @Legan in a comment: Legan's work is the last reply in that comment's thread, and the reply line continues it.
+export const IssueMention = {
+  ...page('/issue/MKT-84', {
+    setup: () => {
+      const ask = { id: 'act-ask', kind: 'comment', who: 'mv', text: '@Legan draft five survey questions', time: '9:00 AM', replies: [] }
+      update(s => ({ activity: { ...s.activity, 'MKT-84': [...(s.activity['MKT-84'] || []), ask] } }))
+      startWork({ issue: 'MKT-84', prompt: 'draft five survey questions' })
+    },
+  }),
+  name: 'Issue asked @Legan in a comment',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const thread = within(await c.findByRole('article', { name: /^Comment by Minh/ }))
+    await waitFor(() => expect(thread.getByText('finished')).toBeVisible(), { timeout: 15000 })
+    await expect(c.queryByRole('article', { name: 'Comment by Legan' })).toBeNull()
+    await expect(thread.getAllByText(/draft five survey questions/)).toHaveLength(1)
+    await expect(thread.getByRole('textbox', { name: 'Leave a reply…' })).toBeEnabled()
   },
 }
 
@@ -110,7 +165,7 @@ export const IssueNoComputer = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
-    await expect(await card.findByText('Needs input')).toBeVisible()
+    await expect(await card.findByText('needs your input')).toBeVisible()
     await userEvent.click(card.getByRole('button', { name: 'Connect this computer' }))
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/settings/agents/computer'))
   },

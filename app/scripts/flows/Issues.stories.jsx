@@ -120,11 +120,11 @@ export const UndoWhileCreating = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Issue options' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete issue' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
     await c.findByRole('tab', { name: 'All issues' })
     await userEvent.keyboard('c')
     const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
-    await userEvent.click(dialog.getByRole('button', { name: 'Legan drafts the first step' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Delegate to Legan' }))
     await userEvent.type(dialog.getByRole('textbox', { name: 'Issue title' }), 'Check contract details')
     await userEvent.click(dialog.getByRole('button', { name: 'Create issue' }))
     await screen.findByText('MKT-94 created')

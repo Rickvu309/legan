@@ -13,7 +13,6 @@
 .ws-doc-panel .ws-b.wx-h:first-child { margin-top: 18px; }
 .ws-doc-panel .ws-doc-meta { flex-wrap: wrap; height: auto; }
 .ws-doc-panel .ws-doc-linked { margin-top: 24px; }
-.ws-doc-panel .ws-li { grid-template-columns: 24px 65px 25px minmax(0,1fr) 110px 36px auto; padding: 0 8px; }
 .ws-doc-panel .ws-table-wrap { overflow-x: auto; }
 .ws-doc-panel .ws-table input { min-width: 90px; }
 .ws-doc-panel .ws-linkblock a span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -35,8 +34,6 @@
 @container (max-width: 720px) {
   .ws-doc-panel .ws-doc { padding-inline: 46px 24px; }
   .dr-rail { left: 2px; }
-  .ws-doc-panel .ws-li { grid-template-columns: 56px 24px minmax(0,1fr) 26px auto; }
-  .ws-doc-panel .ws-li > .ico:first-child, .ws-doc-panel .ws-li .wx-l { display: none; }
   .ws-doc-panel .crumb > span:first-child, .ws-doc-panel .crumb .sep { display: none !important; }
 }
 @container (max-width: 560px) {

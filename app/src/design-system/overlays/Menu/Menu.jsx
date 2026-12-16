@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Input } from '../../components/forms/Input/Input.jsx'
-import { Kbd, Keys, shortcutSteps } from '../../components/data-display/Kbd/Kbd.jsx'
+import { Keys, shortcutSteps } from '../../components/data-display/Kbd/Kbd.jsx'
 import { Icon } from '../../icons/Icon.jsx'
 import { Popover } from '../Popover/Popover.jsx'
 import './Menu.css'
@@ -25,7 +25,7 @@ function titleOf(item) {
 // The search field or menu keeps DOM focus. Active descendants can move past disabled rows and headings.
 export function Menu({
   anchor, onClose, items = [], create, search = !!create, placeholder = 'Search…', align, side, width = 240, footer, className,
-  label, parent, onComplete = onClose, searchShortcut, emptyItem, inline = false, autoHighlight = !inline,
+  label, parent, onComplete = onClose, searchShortcut, emptyItem, inline = false, autoHighlight = !inline, checkboxes = false,
 }) {
   const id = useId()
   const box = useRef(null)
@@ -41,9 +41,10 @@ export function Menu({
   const list = creating && !exact ? [] : [...matches]
   const prompt = creating ? create?.placeholder || placeholder : placeholder
   if (search && create && !exact) {
+    if (create.header) list.push({ header: create.header })
     list.push({
       id: id + '-create', icon: 'plusSmall',
-      label: query ? `${create.label} “${q.trim()}”` : create.label,
+      label: query ? `${create.label.replace(/…$/, '')} “${q.trim()}”` : create.label,
       disabled: creating && !query,
       keepOpen: !query || create.keepOpen,
       onSelect: () => {
@@ -58,7 +59,9 @@ export function Menu({
   if (!list.length && query && emptyItem) list.push(emptyItem(q.trim()))
   const enabled = list.flatMap((it, i) => !it.separator && !it.header && !it.disabled ? [i] : [])
   const highlightFirst = parent || (search && (autoHighlight || !!query))
-  const active = enabled.includes(index) ? index : highlightFirst ? enabled[0] : undefined
+  // Until you type, the menu opens on the current value, like Linear.
+  const current = query ? undefined : enabled.find(i => list[i].checked)
+  const active = enabled.includes(index) ? index : highlightFirst ? current ?? enabled[0] : undefined
   const activeId = active != null ? id + '-' + active : undefined
   const name = label || anchor?.getAttribute?.('aria-label') || anchor?.textContent?.trim() || 'Actions'
   const focus = () => (field.current || box.current)?.focus({ preventScroll: true })
@@ -104,12 +107,13 @@ export function Menu({
     } else if (e.key === 'ArrowLeft' && parent && !q) {
       e.preventDefault()
       onClose()
-    } else if (!search) {
-      const hit = enabled.find(i => list[i].shortcut && matchesShortcut(list[i].shortcut, e))
+    } else {
+      // A search menu takes row shortcuts (Linear's 1-7 and 0) until you type in the field.
+      const hit = q ? undefined : enabled.find(i => list[i].shortcut && matchesShortcut(list[i].shortcut, e))
       if (hit != null) {
         e.preventDefault()
         choose(hit)
-      } else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      } else if (!search && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault()
         const time = Date.now()
         const text = (time - typed.current.time < 600 ? typed.current.text : '') + e.key.toLowerCase()
@@ -132,7 +136,7 @@ export function Menu({
           <Input bare ref={field} aria-label={prompt} aria-controls={id} aria-activedescendant={activeId}
             placeholder={prompt} value={q} autoComplete="off"
             onChange={e => { setQ(e.target.value); setIndex(null); setSub(null) }} />
-          {searchShortcut && <Kbd kind="plain">{searchShortcut}</Kbd>}
+          {searchShortcut && <Keys keys={searchShortcut} kind="plain" />}
         </div>
       )}
       <div id={id} ref={box} role="menu" aria-label={name} tabIndex={search ? undefined : inline ? 0 : -1}
@@ -151,12 +155,13 @@ export function Menu({
               if (it.submenu && !inline) openSub(i)
             }}
             onMouseDown={e => { e.preventDefault(); if (inline) focus() }} onClick={() => choose(i)}>
+            {checkboxes && it.checked != null && <span className="menu-checkbox" data-on={it.checked || undefined}>{it.checked && <Icon name="check" size={10} />}</span>}
             {it.iconNode ?? (it.icon && <Icon name={it.icon} />)}
             <span className="menu-item-label">{it.label}</span>
             <span className="trail">
               {it.trail}
+              {it.checked && !checkboxes && <Icon name="check" size={16} className="menu-check" />}
               {it.shortcut && <Keys keys={it.shortcut} kind="plain" />}
-              {it.checked && <Icon name="check" />}
               {it.submenu && <Icon name="caretRight" />}
             </span>
           </div>)}

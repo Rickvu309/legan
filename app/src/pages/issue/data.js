@@ -13,6 +13,8 @@ export const data = state => ({
       ? { ...a, replies: [{ id: 'a4r', who: 'mv', text: 'I asked Legan to cut it to one sentence. Revision 2 is ready.', time: '8:54 AM', draft: { name: 'Q1 launch email', revision: 2 } }] }
       : a),
   },
+  // Unsent New issue forms by team, kept when the composer closes without creating (NewIssue.jsx).
+  issueDrafts: {},
   issueFiles: {
     'Q1 launch brief': {
       name: 'Q1 launch brief.pdf',
@@ -28,5 +30,5 @@ export const data = state => ({
 })
 
 export function fresh() {
-  return { issueFiles: {} }
+  return { issueFiles: {}, issueDrafts: {} }
 }

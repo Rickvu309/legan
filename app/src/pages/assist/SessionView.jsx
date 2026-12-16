@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import {
-  ActivityItem, Badge, Button, Callout, Composer, Dialog, Icon, IconButton, Menu, ResourceLink, RunStep, StatusIcon, copyWithToast, openDialog, toast, usePopover,
+  ActivityItem, Avatar, Badge, Button, Callout, Composer, Dialog, Icon, IconButton, Menu, ResourceLink, RunStep, StatusIcon, copyWithToast, openDialog, toast, usePopover,
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
+import { useStore } from '../../lib/store.js'
 import { AGENT_NAME, isLive, latestRun, runSeconds, sessionState, stateLabel, thread } from './agentSession.js'
 import { followUp, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { Shimmer, WorkedFor } from './chat.jsx'
@@ -21,9 +22,12 @@ export function SessionBadge({ session }) {
 
 // Stop while Legan works; Run again once it has finished, failed or stopped.
 export function sessionMenuItems(session, { workbench = false } = {}) {
-  const live = isLive(latestRun(session))
+  const run = latestRun(session)
+  const live = isLive(run)
   const answer = session.activities.findLast(a => a.type === 'response' && !a.signal)
+  const agent = !workbench && run && [AGENT_NAME[run.agent], run.model].filter(Boolean).join(', ')
   return [
+    agent && { header: agent },
     live
       ? { id: 'stop', label: 'Stop', icon: 'asStop', onSelect: () => stopWork(session.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(session.id) },
@@ -65,14 +69,16 @@ export function SessionPlan({ plan }) {
 const PLAN_STATUS = { pending: 'todo', inProgress: 'in-progress', completed: 'done', canceled: 'canceled' }
 
 // What Legan did, run by run. A finished run folds its actions under "Worked for…"; the live one shows them as they happen.
-export function SessionActivities({ session }) {
+// skipFirstPrompt: the session hangs under the comment that asked, so that comment already shows the first prompt.
+export function SessionActivities({ session, skipFirstPrompt = false }) {
   const segments = thread(session)
   const live = isLive(latestRun(session))
+  const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
   return (
     <div className="ses-thread">
       {segments.map(({ run, activities }, i) => {
         const current = run && live && run === latestRun(session)
-        const prompts = activities.filter(a => a.type === 'prompt')
+        const prompts = activities.filter(a => a.type === 'prompt' && a !== first)
         const actions = activities.filter(a => a.type === 'action')
         const ended = activities.filter(a => ['response', 'error', 'elicitation'].includes(a.type))
         if (!run) return <div key={'loose' + i} className="ses-seg">{activities.map(a => <Activity key={a.id} a={a} />)}</div>
@@ -120,6 +126,9 @@ function Activity({ a }) {
     default: return null
   }
 }
+
+// The header's state, as words after "Legan".
+const DOING = { pending: 'is starting', active: 'is working', awaitingInput: 'needs your input', error: 'couldn’t finish', complete: 'finished', stale: 'stopped responding', stopped: 'was stopped' }
 
 const sizes = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
 const fileSize = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${sizes.format(bytes / 1024)} KB` : `${sizes.format(bytes / 1048576)} MB`
@@ -177,33 +186,48 @@ export async function openSessionFile(session, name) {
 }
 
 // Replying continues the session. While Legan works, the box waits.
+// In the card it is Linear's "Leave a reply…" line: your avatar, the text, Stop while Legan works, send.
 export function SessionReply({ session, placeholder = 'Reply to Legan…' }) {
   const [text, setText] = useState('')
+  const me = useStore(s => s.session.me)
   const live = isLive(latestRun(session))
   const send = body => {
     if (followUp(session.id, body ?? text)) setText('')
   }
   return (
-    <Composer variant="comment" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply"
+    <Composer variant="reply" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply"
+      leading={<Avatar id={me} size={18} />}
       placeholder={live ? 'Legan is working…' : placeholder} disabled={live}
       footerRight={live && <Button size="sm" icon="asStop" onClick={() => stopWork(session.id)}>Stop</Button>} />
   )
 }
 
-// The session in an issue's activity. time: when it joined the activity.
+// The session in an issue's activity, as Linear shows an agent session: "Legan is working" in the header,
+// the menu (with the agent and model) at the right, then the plan, what Legan did and said, its files, and a reply line.
+// time: when it joined the activity.
 export function SessionCard({ session, time }) {
-  const run = latestRun(session)
-  const agent = run && [AGENT_NAME[run.agent], run.model].filter(Boolean).join(', ')
   return (
     <ActivityItem actor="legan" actorName="Legan" className="ses-card" time={time}
-      action={<><SessionBadge session={session} />{agent && <span className="ses-agent">{agent}</span>}</>}
-      actions={<SessionMenu session={session} />}>
-      <div className="ses-body" data-session={session.id}>
-        <SessionPlan plan={session.plan} />
-        <SessionActivities session={session} />
-        <SessionFiles session={session} />
-        <SessionReply session={session} />
-      </div>
+      action={<SessionState session={session} />}
+      actions={<SessionMenu session={session} />}
+      footer={<SessionReply session={session} />}>
+      <SessionBody session={session} />
     </ActivityItem>
+  )
+}
+
+export function SessionState({ session }) {
+  const state = sessionState(session)
+  return <span className="ses-state" data-state={state}>{DOING[state]}</span>
+}
+
+// The plan, what Legan did and said, and its files: the card's body, or Legan's reply under an @Legan comment.
+export function SessionBody({ session, skipFirstPrompt = false }) {
+  return (
+    <div className="ses-body" data-session={session.id}>
+      <SessionPlan plan={session.plan} />
+      <SessionActivities session={session} skipFirstPrompt={skipFirstPrompt} />
+      <SessionFiles session={session} />
+    </div>
   )
 }
