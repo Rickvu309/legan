@@ -15,8 +15,8 @@
     "unicorn/no-useless-fallback-in-spread": "warn",
     "unicorn/prefer-string-starts-ends-with": "warn",
 
-    // Flags intentional run-once and latest-callback effects here; none of its 13 hits was a stale-closure bug.
-    "react/exhaustive-deps": "off",
+    // Warn only: its 13 existing hits are intentional run-once and latest-callback effects.
+    "react/exhaustive-deps": "warn",
     // React Compiler rules: Legan doesn't use the compiler, they flag its latest-ref and handler patterns, and any one adds ~0.8s.
     "react/error-boundaries": "off",
     "react/globals": "off",
@@ -32,8 +32,6 @@
     "react/void-use-memo": "off"
   },
   "overrides": [
-    { "files": ["scripts/**", "*.config.js", ".storybook/**"], "env": { "node": true } },
-    // Storybook mounts a story's `render` as a component, so hooks inside it are valid.
-    { "files": ["**/*.stories.jsx"], "rules": { "react/rules-of-hooks": "off" } }
+    { "files": ["scripts/**", "*.config.js", ".storybook/**"], "env": { "node": true } }
   ]
 }
