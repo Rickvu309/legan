@@ -146,7 +146,7 @@ export const NewIssueStartsTask = {
     await userEvent.keyboard('c')
     const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
     await userEvent.type(dialog.getByRole('textbox', { name: 'Issue title' }), 'Prepare client agenda')
-    await userEvent.click(dialog.getByRole('button', { name: 'Assignee' }))
+    await userEvent.click(dialog.getByRole('button', { name: /^Assignee/ }))
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^Legan/ }))
     await userEvent.click(dialog.getByRole('button', { name: 'Create issue' }))
     await userEvent.click(await screen.findByRole('button', { name: 'View' }))
