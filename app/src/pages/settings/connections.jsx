@@ -65,7 +65,7 @@ export function Connections() {
   const channelsOff = cards.filter(c => !c.connected)
 
   return (
-    <Page title="Connections" sub="Services Legan can read from or send through. A person approves every send.">
+    <Page title="Integrations" sub="Services Legan can read from or send through. A person approves every send.">
       <label className="s-bigsearch">
         <Icon name="search16" />
         <Input bare value={q} onChange={e => setQ(e.target.value)} placeholder="Search connections" aria-label="Search connections" spellCheck={false} />
@@ -87,8 +87,9 @@ export function Connections() {
       )}
 
       {enabled.length + channelsOn.length > 0 && (
-        <SettingsSection className="s-section" title="Enabled">
-          <div className="s-pair" style={{ gridTemplateColumns: 'repeat(2, 1fr)', gap: 12 }}>
+        <section className="s-enabled" aria-label="Enabled">
+          <div className="s-caption">Enabled</div>
+          <div className="s-conn-grid">
             {enabled.map(c => <EnabledCard key={c.id} c={c} />)}
             {channelsOn.map(c => (
               <a key={c.kind} className="s-conn" href={'#' + c.route}>
@@ -97,7 +98,7 @@ export function Connections() {
               </a>
             ))}
           </div>
-        </SettingsSection>
+        </section>
       )}
 
       {available.length + channelsOff.length > 0 && (
@@ -153,8 +154,8 @@ export function Gmail() {
     : <><span className="s-live off" />Not connected</>
 
   return (
-    <Page crumbs={{ to: '/settings/connections', icon: 'connection', label: 'Connections', current: 'Gmail' }}
-      icon={<Icon name="mail" />} title="Gmail" sub={status}>
+    <Page crumbs={{ to: '/settings/connections', icon: 'connection', label: 'Integrations', current: 'Gmail' }}
+      icon={<Icon name="mail" size={24} />} title="Gmail" sub={status}>
 
       {connected && g.draftRestored && draft && (
         <SettingsSection className="s-section">

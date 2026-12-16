@@ -1,0 +1,132 @@
+import { useState } from 'react'
+import { Avatar, Button, Dialog, Icon, Input, Popover, WorkspaceAvatar, copyWithToast, openDialog, toast } from '../../../design-system'
+import { patch, useStore } from '../../../lib/store.js'
+import { PickButton, docUrl } from '../common.jsx'
+import { documentPlace, moveItems } from './DocumentActions.jsx'
+import { documentRole, documentTeam } from './documentState.js'
+
+export const accessOf = (d, me) => d.access || [{ person: d.owner, role: 'Owner' }, ...(d.owner !== me ? [{ person: me, role: 'Can edit' }] : [])]
+const short = role => role === 'Can view' ? 'View' : role === 'Can edit' ? 'Edit' : role
+
+// Linear's share panel: add people, who has access, general access, then where the document lives.
+function ShareBody({ id }) {
+  const doc = useStore(s => s.documents.find(d => d.id === id))
+  const people = useStore(s => s.people)
+  const me = useStore(s => s.session.me)
+  const workspace = useStore(s => s.workspace)
+  const projects = useStore(s => s.projects)
+  const teams = useStore(s => s.teams)
+  const [q, setQ] = useState('')
+  const [active, setActive] = useState(0)
+  if (!doc) return null
+  const access = accessOf(doc, me)
+  const setAccess = next => patch('documents', id, { access: next, draft: false })
+  const has = p => access.some(a => a.person === p.id)
+  const query = q.trim().toLowerCase()
+  const matches = query ? people.filter(p => !has(p) && (p.name.toLowerCase().includes(query) || p.email?.toLowerCase().includes(query))) : []
+  const asEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(query) && !people.some(p => p.email?.toLowerCase() === query) && !access.some(a => a.email?.toLowerCase() === query)
+  const options = [...matches.map(p => ({ person: p })), ...(asEmail ? [{ email: q.trim() }] : [])]
+  const add = o => {
+    if (!o) return
+    setAccess([...access, o.person ? { person: o.person.id, role: 'Can edit' } : { email: o.email, role: 'Can view' }])
+    toast(`Shared with ${o.person ? o.person.name : o.email}`)
+    setQ('')
+    setActive(0)
+  }
+  const roleItems = a => [
+    { id: 'edit', label: 'Can edit', checked: a.role === 'Can edit', onSelect: () => setAccess(access.map(x => (x === a ? { ...x, role: 'Can edit' } : x))) },
+    { id: 'view', label: 'Can view', checked: a.role === 'Can view', onSelect: () => setAccess(access.map(x => (x === a ? { ...x, role: 'Can view' } : x))) },
+    { separator: true },
+    { id: 'rm', label: 'Remove access', onSelect: () => setAccess(access.filter(x => x !== a)) },
+  ]
+  // What everyone else in the workspace gets, from the same rule the app uses to open the document.
+  const general = documentRole(doc, '\u0000') || 'No access'
+  const team = teams.find(t => t.id === documentTeam(doc, projects))
+  const everyone = doc.visibility !== 'Workspace' && team && !doc.access ? team.name : workspace.name
+  const setGeneral = restricted => patch('documents', id, { visibility: restricted ? 'Restricted' : 'Workspace', access, draft: false })
+  const place = documentPlace(doc, { projects, teams, workspace })
+  return (
+    <>
+      <div className="ws-sp-add">
+        <Input bare className="ws-sp-input" autoFocus placeholder="Add people…" value={q} aria-label="Add people"
+          role="combobox" aria-expanded={!!query} aria-controls={query ? 'ws-sp-options' : undefined}
+          onChange={e => { setQ(e.target.value); setActive(0) }}
+          onKeyDown={e => {
+            if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(options.length - 1, a + 1)) }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(0, a - 1)) }
+            else if (e.key === 'Enter') { e.preventDefault(); add(options[active]) }
+            else if (e.key === 'Escape' && q) { e.preventDefault(); e.stopPropagation(); setQ('') }
+          }} />
+      </div>
+      {query ? (
+        <div className="ws-sp-options" id="ws-sp-options" role="listbox" aria-label="Share with">
+          {options.map((o, i) => (
+            <div key={o.person?.id || o.email} role="option" aria-selected={i === active} className={'ws-sp-row ws-sp-opt' + (i === active ? ' active' : '')}
+              onMouseEnter={() => setActive(i)} onMouseDown={e => { e.preventDefault(); add(o) }}>
+              <Avatar person={o.person || { name: o.email, initials: '@' }} size={16} />
+              <span className="wx-n">{o.person ? o.person.name : `Invite ${o.email}`}</span>
+              {o.person && <small>{o.person.email}</small>}
+            </div>
+          ))}
+          {!options.length && <div className="ws-sp-none">No one found. Type an email to invite.</div>}
+        </div>
+      ) : (
+        <>
+          <div className="ws-sp-h">People with access</div>
+          {access.map(a => {
+            const person = people.find(p => p.id === a.person)
+            const name = person?.name || a.email || 'Former member'
+            return (
+              <div className="ws-sp-row" key={a.person || a.email}>
+                <Avatar person={person || { name, initials: a.email?.[0].toUpperCase() || '?' }} size={16} />
+                <span className="wx-n">{name}</span>
+                {a.role === 'Owner' ? <span className="ws-sp-role wx-static">Owner</span>
+                  : <PickButton className="ws-sp-role" items={roleItems(a)} width={176} align="end" label={`Access for ${name}`}>{short(a.role)}<Icon name="chevronDown" /></PickButton>}
+              </div>
+            )
+          })}
+          <div className="ws-sp-h">General access</div>
+          <div className="ws-sp-row">
+            <WorkspaceAvatar size={16} label={workspace.initials} />
+            <span className="wx-n">Anyone in {everyone}</span>
+            <PickButton className="ws-sp-role" width={176} align="end" label={`Access for anyone in ${everyone}`} items={[
+              { id: 'view', label: 'Can view', checked: general === 'Can view', onSelect: () => setGeneral(false) },
+              { id: 'none', label: 'No access', checked: general === 'No access', onSelect: () => setGeneral(true) },
+            ]}>{short(general)}<Icon name="chevronDown" /></PickButton>
+          </div>
+        </>
+      )}
+      <div className="ws-sp-foot">
+        <PickButton className="ws-sp-move" items={moveItems(doc)} search placeholder="Move to…" width={264} label={`Move document, currently in ${place.label}`}>
+          {place.kind === 'workspace' ? <WorkspaceAvatar size={16} label={workspace.initials} /> : <Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} />}
+          <span>{place.label}</span><Icon name="chevronDown" />
+        </PickButton>
+        <Button kind="ghost" icon="link" className="ws-sp-copy" onClick={() => copyWithToast(docUrl(id), 'Link copied')}>Copy link</Button>
+      </div>
+    </>
+  )
+}
+
+// The document page opens the panel under its Share button.
+export function SharePopover({ id, anchor, onClose }) {
+  return (
+    <Popover anchor={anchor} onClose={onClose} align="end" width={402} className="ws-sharepop" label="Share">
+      <ShareBody id={id} />
+    </Popover>
+  )
+}
+
+// A list row has no Share button, so Linear opens the same panel as a dialog named for the document.
+function ShareDialog({ id, onClose }) {
+  const title = useStore(s => s.documents.find(d => d.id === id)?.title)
+  if (title == null) return null
+  const label = `Share ${title || 'Untitled'}`
+  return (
+    <Dialog className="ws-sharedlg" width={562} top={117} onClose={onClose} label={label}>
+      <div className="ws-sd-head">{label}</div>
+      <ShareBody id={id} />
+    </Dialog>
+  )
+}
+
+export const openShareDialog = id => openDialog(close => <ShareDialog id={id} onClose={close} />)

@@ -1,4 +1,4 @@
-import { expect, userEvent, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { demoState } from './computer.js'
 
@@ -9,10 +9,87 @@ export default {
   parameters: pageParameters,
 }
 
+// Personal settings open as a modal over the page you came from (here, Home). They render outside the
+// story canvas, so plays query the whole document, and wait out the dialog's fade-in before checking visibility.
+const settingsDialog = async () => {
+  const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+  await waitFor(() => expect(dialog).toBeVisible())
+  return within(dialog)
+}
+export const SettingsPersonal = {
+  ...page('/settings/preferences'),
+  name: 'Personal settings',
+  play: async ({ canvasElement }) => {
+    const dialog = await settingsDialog()
+    const nav = within(dialog.getByRole('navigation', { name: 'Personal settings' }))
+    await expect(nav.getByRole('link', { name: 'General' })).toHaveAttribute('aria-current', 'page')
+    await expect(nav.getByText('Code')).toBeVisible()
+    await userEvent.click(nav.getByRole('link', { name: 'Appearance' }))
+    await expect(await dialog.findByRole('heading', { level: 1, name: 'Appearance' })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull())
+    await expect(canvasElement.ownerDocument.location.hash).not.toContain('/settings')
+  },
+}
+// "Use pointer cursors" marks the whole document, so base.css can give interactive elements the pointer.
+export const SettingsAppearance = {
+  ...page('/settings/appearance'),
+  name: 'Appearance',
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.ownerDocument.documentElement
+    const pointer = (await settingsDialog()).getByRole('switch', { name: 'Use pointer cursors' })
+    await expect(root).not.toHaveAttribute('data-pointer-cursors')
+    await userEvent.click(pointer)
+    await waitFor(() => expect(root).toHaveAttribute('data-pointer-cursors'))
+    await userEvent.click(pointer)
+    await waitFor(() => expect(root).not.toHaveAttribute('data-pointer-cursors'))
+  },
+}
 export const SettingsAccount = { ...page('/settings/account'), name: 'Account' }
 export const Settings = { ...page('/settings/workspace'), name: 'Workspace' }
 export const SettingsMembers = { ...page('/settings/members'), name: 'Members' }
+// Project statuses: grouped by category, each with its icon and how many projects use it.
+export const SettingsProjectStatuses = {
+  ...page('/settings/project-statuses'),
+  name: 'Project statuses',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const started = within(await c.findByRole('group', { name: 'In progress' }))
+    await expect(started.getByText('Paused')).toBeVisible()
+    await expect(started.getByText(/^\d+ projects?$/)).toBeVisible()
+  },
+}
+// Search finds settings inside pages too, and lists them under their page.
+export const SettingsSearch = {
+  ...page('/settings/members'),
+  name: 'Search settings',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Search settings' }), 'email')
+    const nav = within(c.getByRole('navigation', { name: 'Settings sections' }))
+    await expect(nav.getByRole('link', { name: 'Security' })).toBeVisible()
+    await expect(nav.getByRole('link', { name: 'Allowed email domains' })).toBeVisible()
+    await userEvent.click(nav.getByRole('link', { name: 'Billing email' }))
+    await expect(await c.findByRole('heading', { level: 1, name: 'Billing' })).toBeVisible()
+    await expect(c.getByRole('textbox', { name: 'Search settings' })).toHaveValue('')
+  },
+}
 export const SettingsTeams = { ...page('/settings/teams'), name: 'Teams' }
+// One team's settings hub, opened from "Your teams" in the settings sidebar or from the Teams list.
+export const SettingsTeam = {
+  ...page('/settings/teams/mkt'),
+  name: 'Team',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('heading', { level: 1, name: 'Marketing' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Visibility: Workspace' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Private' }))
+    await expect(await c.findByText('Only its members can see this team')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: /^General/ }))
+    const rename = await screen.findByRole('dialog', { name: 'Rename team' })
+    await waitFor(() => expect(rename).toBeVisible())
+  },
+}
 export const SettingsLabels = { ...page('/settings/labels'), name: 'Labels' }
 export const SettingsTemplates = { ...page('/settings/templates'), name: 'Templates' }
 export const SettingsDocumentTemplate = { ...page('/settings/templates/cong-van'), name: 'Document template' }
@@ -26,8 +103,8 @@ export const SettingsThisComputer = { ...page('/settings/agents/computer'), name
 export const SettingsComputerCodexSandbox = {
   ...page('/settings/agents/computer', { setup: () => demoState('codex_sandbox') }),
   name: 'This computer, Codex can’t write files',
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
+  play: async () => {
+    const c = await settingsDialog()
     await c.findByRole('group', { name: 'Codex can’t write files on this computer' })
     await expect(c.getByText(/bubblewrap isn’t installed/)).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Use Claude Code instead' }))
@@ -45,12 +122,26 @@ export const SettingsEmailConnect = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Connect' }))
-    await c.findByRole('region', { name: 'Allowed senders' })
-    const field = c.getByRole('textbox', { name: 'Sender email' })
-    await userEvent.type(field, 'lan@minhcorp.vn{Enter}')
-    await expect(c.getByText('lan@minhcorp.vn')).toBeVisible()
-    await userEvent.type(field, 'lan@minhcorp.vn{Enter}')
-    await expect(field).toHaveAccessibleDescription('This address is already allowed.')
+    const senders = within(await c.findByRole('region', { name: 'Allowed senders' }))
+    // Senders are added from the heading's "+ Add", in a dialog outside the canvas.
+    const addSender = async () => {
+      await userEvent.click(senders.getByRole('button', { name: 'Add' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Add a sender' })
+      await waitFor(() => expect(dialog).toBeVisible())
+      return within(dialog).getByRole('textbox', { name: 'Sender email' })
+    }
+    await userEvent.type(await addSender(), 'lan@minhcorp.vn{Enter}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
+    await expect(senders.getByText('lan@minhcorp.vn')).toBeVisible()
+    const again = await addSender()
+    await userEvent.type(again, 'lan@minhcorp.vn{Enter}')
+    await expect(again).toHaveAccessibleDescription('This address is already allowed.')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
+    // Each sender's actions sit behind its "…" menu.
+    await userEvent.click(senders.getByRole('button', { name: 'Actions for lan@minhcorp.vn' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove sender' }))
+    await waitFor(() => expect(senders.queryByText('lan@minhcorp.vn')).toBeNull())
   },
 }
 export const SettingsTelegram = { ...page('/settings/connections/telegram'), name: 'Telegram' }

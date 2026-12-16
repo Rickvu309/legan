@@ -1,5 +1,6 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { navigate } from '../../src/lib/router.js'
+import { getState } from '../../src/lib/store.js'
 import { page } from '../../src/pages/StoryPage.jsx'
 
 export default { title: 'Checks/Home', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
@@ -17,14 +18,17 @@ export const FirstDocument = {
     await click(button(c, /^Create document/))
     const title = await c.findByRole('textbox', { name: 'Title' })
     await userEvent.type(title, 'How to onboard a client')
-    await click(within(c.getByRole('main')).findByRole('link', { name: 'Documents' }))
+    // The first Escape leaves the title and the second returns to the workspace home.
+    await userEvent.keyboard('{Escape}{Escape}')
+    await click(c.findByRole('tab', { name: 'Documents' }))
     const list = within(await c.findByRole('table', { name: 'Workspace documents' }))
     await expect(list.getByRole('link', { name: 'How to onboard a client' })).toBeVisible()
     await click(c.findByRole('tab', { name: 'Overview' }))
     await click(button(c, 'Pin most recent'))
     const pins = within(await c.findByRole('group', { name: 'Pinned documents' }))
     await expect(pins.getByRole('link', { name: /^How to onboard a client/ })).toBeVisible()
-    navigate('/team/cl')
+    // A new workspace has one team, named after it.
+    navigate('/team/' + getState().teams[0].id)
     await expect(await button(c, /^Create document/)).toBeVisible()
     await expect(c.queryByRole('link', { name: /^How to onboard/ })).toBeNull()
   },
@@ -119,7 +123,7 @@ export const DocumentDisplay = {
     await expect(c.queryByRole('columnheader', { name: 'Created' })).toBeNull()
     await click(c.findByRole('link', { name: 'Writing project updates' }))
     await c.findByRole('textbox', { name: 'Title' })
-    await click(within(c.getByRole('main')).findByRole('link', { name: 'Documents' }))
+    await userEvent.keyboard('{Escape}')
     await c.findByRole('rowgroup', { name: 'Lan Nguyen' })
     await expect(c.queryByRole('columnheader', { name: 'Created' })).toBeNull()
     await click(button(c, 'Display'))

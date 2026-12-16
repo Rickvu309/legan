@@ -52,7 +52,7 @@ function AssignedIssues({ args, updateArgs }) {
           {rows.map(row => <IssueRow key={row.id} {...row} selected={selected.includes(row.id)}
             onSelect={on => setSelected(ids => on ? [...ids, row.id] : ids.filter(id => id !== row.id))} />)}
         </Collapse>
-      </> : <EmptyState icon="issues" title="No created issues" text="Issues you create will appear here." />}
+      </> : <EmptyState title="No created issues" text="Issues you create will appear here." />}
     </Collection>
   )
 }

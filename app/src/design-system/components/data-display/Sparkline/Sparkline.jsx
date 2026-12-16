@@ -17,7 +17,7 @@ export function Sparkline({ data = [], target, width = 44, height = 16, tone = '
   const n = Math.max(line.length, goal.length)
   const name = label ?? (line.length ? `Trend from ${line[0]} to ${line[line.length - 1]}` : 'No data yet')
   if (!all.length) return (
-    <svg className={`spark tone-${tone} empty ${className}`} width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={name} {...rest}>
+    <svg className={`spark tone-${tone} spark-empty ${className}`} width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={name} {...rest}>
       <line className="spark-base" x1={PAD} x2={width - PAD} y1={height - PAD} y2={height - PAD} />
     </svg>
   )

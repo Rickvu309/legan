@@ -1,14 +1,15 @@
 import { useRef } from 'react'
-import { Avatar, Button, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system'
+import { Avatar, Button, ContextMenu, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { useDisplayPeople } from '../../../lib/presentation.js'
 import { update, useStore } from '../../../lib/store.js'
 import { sortBy, dv } from '../common.jsx'
 import { filterDocuments, toggleDocumentFilter } from './documentFilters.js'
-import { dateGroup, dates, lastEdit, recentlyEdited } from './documentDates.js'
+import { ago, createdGroup, createdOn, dateGroup, dates, lastEdit, recentlyEdited } from './documentDates.js'
+import { documentTeam } from './documentState.js'
 import { useDocumentActions } from './DocumentActions.jsx'
 
-const created = doc => (doc.created || doc.revisions?.at(-1)?.date || doc.updated).split(',')[0]
+const created = createdOn
 
 // The Documents tab with nothing in it: the same page empty state as every other list.
 export function NoDocuments({ team, create }) {
@@ -22,43 +23,54 @@ export function NoDocuments({ team, create }) {
 
 // The overview and the full list share a title, destination and edit date.
 // Opening a document changes personal recents, never the team's edit order.
-export function RecentDocuments({ documents }) {
+export function RecentDocuments({ documents, team }) {
   const people = useDisplayPeople()
-  return (
-    <ul className="home-recent">
-      {recentlyEdited(documents).slice(0, 5).map(doc => {
-        const owner = people.find(p => p.id === doc.owner)
-        return (
-          <li key={doc.id}>
-            <a href={'#/document/' + doc.id}>
-              <Icon name="docRow" />
-              <span>{doc.title}</span>
-              {owner && <span className="home-author"><Avatar person={owner} size={16} /><span>{owner.name}</span></span>}
-              <span className="home-date">{doc.updated}</span>
-            </a>
-          </li>
-        )
-      })}
-    </ul>
-  )
+  const table = useRef(null)
+  const rows = recentlyEdited(documents).slice(0, 5)
+  const { itemsFor, reminder } = useDocumentActions(() => {
+    const row = table.current?.querySelector('tbody tr:focus-within') || table.current?.querySelector('tbody tr:hover')
+    const id = row?.querySelector('[data-doc]')?.dataset.doc
+    return { doc: rows.find(doc => doc.id === id), anchor: row }
+  }, team)
+  return <>
+    <table ref={table} className="home-recent" aria-label="Recently updated documents">
+      <thead>
+        <tr><th scope="col">Name</th><th scope="col">Created</th><th scope="col">Last edited</th><th scope="col">Owner</th></tr>
+      </thead>
+      <tbody>
+        {rows.map(doc => {
+          const owner = people.find(p => p.id === doc.owner)
+          return (
+            <ContextMenu key={doc.id} as="tr" items={() => itemsFor(doc)}>
+              <td><a className="home-doc-name" data-doc={doc.id} href={'#/document/' + doc.id}><Icon name="docRow" /><span>{doc.title}</span></a></td>
+              <td>{ago(created(doc))}</td>
+              <td>{ago(doc.updated, doc.touched)}</td>
+              <td>{owner && <span className="home-author"><span aria-hidden="true"><Avatar person={owner} size={16} /></span><span>{owner.name}</span></span>}</td>
+            </ContextMenu>
+          )
+        })}
+      </tbody>
+    </table>
+    {reminder}
+  </>
 }
 
 const defaults = { sort: { key: 'updated', dir: 'desc' }, group: 'date', hidden: [], closed: [], filters: [] }
-const flip = (list, value) => list.includes(value) ? list.filter(item => item !== value) : [...list, value]
+export const flip = (list, value) => list.includes(value) ? list.filter(item => item !== value) : [...list, value]
 
-function useView(team) {
-  const scope = team ? 'team:' + team.id : 'workspace'
-  const view = useStore(s => s.homeDocumentViews[scope] || defaults)
+// A list's display and filters belong to the person, so they survive opening a document and coming back.
+export function useDocumentView(scope, initial = defaults) {
+  const view = useStore(s => s.homeDocumentViews[scope])
   const set = changes => update(s => ({
     homeDocumentViews: {
       ...s.homeDocumentViews,
-      [scope]: { ...(s.homeDocumentViews[scope] || defaults), ...changes },
+      [scope]: { ...initial, ...s.homeDocumentViews[scope], ...changes },
     },
   }))
-  return [view, set]
+  return [view ? { ...initial, ...view } : initial, set]
 }
 
-function filterProps(fields, filters, set) {
+export function filterProps(fields, filters, set) {
   const availableFilters = fields.map(field => {
     const values = filters.find(f => f.id === field.id)?.values || []
     return { ...field, options: field.options.map(o => ({ ...o, checked: values.includes(o.value) })) }
@@ -70,21 +82,57 @@ function filterProps(fields, filters, set) {
   }
 }
 
-function DocumentFilters({ fields, filters, set, ...shared }) {
+export function DocumentFilters({ fields, filters, set, className = 'home-doc-filters', ...shared }) {
   const pills = filters.map(({ id, values, exclude }) => {
-    if (id === 'title') return { id, field: 'Title', operator: 'contains', editable: true, value: values[0] }
+    if (id === 'title') return { id, field: 'Title', operator: 'contains', editable: true, value: values[0], autoFocus: !values[0] }
     const field = fields.find(f => f.id === id)
     const names = values.map(v => field.options.find(o => o.value === v)?.label || 'Unavailable')
-    return { id, field: field.label, fieldIcon: field.icon, operator: exclude ? 'is not' : 'is', value: names.join(', ') }
+    return { id, field: field.label, fieldIcon: field.icon, operator: exclude ? 'is not' : 'is', value: names.length > 2 ? names.length + ' values' : names.join(', ') }
   })
   const edit = (id, changes) => set({ filters: filters.map(f => f.id === id ? { ...f, ...changes } : f) })
   return (
-    <FilterBar className="home-doc-filters" {...shared} filters={pills}
+    <FilterBar className={className} {...shared} filters={pills}
       onEdit={(id, text) => edit(id, { values: [text] })}
       onToggleOperator={(id, op) => edit(id, { exclude: op === 'is not' })}
       onRemove={id => set({ filters: filters.filter(f => f.id !== id) })}
       onClear={() => set({ filters: [] })} />
   )
+}
+
+const dateLabel = { Today: 'today', 'This month': 'this month', Earlier: 'before this month' }
+
+// Linear's document filter: team, creator, owner, visibility, project, initiative and dates.
+// Each menu lists only the values the documents in view have.
+export function useDocumentFields(documents) {
+  const people = useDisplayPeople()
+  const agent = useStore(s => s.agent)
+  const projects = useStore(s => s.projects)
+  const teams = useStore(s => s.teams)
+  const initiatives = useStore(s => s.initiatives)
+  const person = p => ({ value: p.id, label: p.name, iconNode: <span aria-hidden="true"><Avatar person={p} size={16} /></span> })
+  const initiativeOf = doc => initiatives.find(i => i.projects?.includes(doc.project))?.id || 'none'
+  const fields = [
+    { id: 'team', label: 'Team', icon: 'teams', search: true, read: doc => documentTeam(doc, projects) || 'none',
+      options: [...teams.map(t => ({ value: t.id, label: t.name, icon: t.icon })), { value: 'none', label: 'No team', icon: 'teams' }] },
+    { id: 'creator', label: 'Creator', icon: 'pencil', search: true, read: doc => doc.creator || doc.revisions?.at(-1)?.who || doc.owner,
+      options: [...people.map(person), ...(agent ? [{ value: agent.id, label: agent.name, icon: 'agent' }] : [])] },
+    { id: 'owner', label: 'Owner', icon: 'user', search: true, read: doc => doc.owner || 'none',
+      options: [...people.map(person), { value: 'none', label: 'No owner', icon: 'user' }] },
+    { id: 'visibility', label: 'Visibility', icon: 'shield',
+      read: doc => doc.visibility === 'Only you' || (doc.draft && !documentTeam(doc, projects) && !doc.access?.length) ? 'private' : 'shared',
+      options: [{ value: 'shared', label: 'Shared', icon: 'teams' }, { value: 'private', label: 'Private', icon: 'shield' }] },
+    { id: 'project', label: 'Project', icon: 'project', search: true, read: doc => doc.project || 'none',
+      options: [...projects.map(p => ({ value: p.id, label: p.name, icon: 'project' })), { value: 'none', label: 'No project', icon: 'project' }] },
+    { id: 'initiative', label: 'Initiative', icon: 'initiatives', search: true, read: initiativeOf,
+      options: [...initiatives.map(i => ({ value: i.id, label: i.name, icon: 'initiatives' })), { value: 'none', label: 'No initiative', icon: 'initiatives' }] },
+    { id: 'date', label: 'Dates', icon: 'calendar', read: doc => ['created:' + createdGroup(doc), 'updated:' + dateGroup(doc)],
+      options: ['created', 'updated'].flatMap(kind => dates.map(day => ({
+        value: kind + ':' + day, label: (kind === 'created' ? 'Created ' : 'Updated ') + dateLabel[day], icon: 'calendar',
+      }))) },
+  ]
+  return fields.map(field => ({
+    ...field, options: field.options.filter(o => documents.some(doc => [field.read(doc)].flat().includes(o.value))),
+  }))
 }
 
 function DocumentTable({ team, rows, ...props }) {
@@ -115,7 +163,7 @@ function DocumentTable({ team, rows, ...props }) {
 export function useHomeDocuments(documents, team, active) {
   const people = useDisplayPeople()
   const projects = useStore(s => s.projects)
-  const [{ sort, group, hidden, closed, filters }, set] = useView(team)
+  const [{ sort, group, hidden, closed, filters }, set] = useDocumentView(team ? 'team:' + team.id : 'workspace')
   const filter = usePopover()
   const display = usePopover()
   useHotkey('f', filter.show, { enabled: active && !!documents.length })

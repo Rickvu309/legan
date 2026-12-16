@@ -13,7 +13,7 @@ export const HomeAfterLogin = {
   ...page('/settings/preferences'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Default home view: My issues' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Default home view: My issues' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Inbox' }))
     navigate('/workspace')
     await userEvent.click(await c.findByRole('button', { name: /Workspace menu for Minh Corp/ }))

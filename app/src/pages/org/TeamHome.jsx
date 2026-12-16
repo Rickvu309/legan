@@ -1,7 +1,7 @@
-import { Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, IconButton, Menu, Panel, StatusIcon, toast, usePopover } from '../../design-system'
+import { Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, IconButton, Menu, Panel, StatusIcon, useHotkey, usePopover } from '../../design-system'
 import { useDisplayPeople, useTime } from '../../lib/presentation.js'
 import { navigate } from '../../lib/router.js'
-import { patch, useStore } from '../../lib/store.js'
+import { useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { Health, useProjects } from '../workspace/common.jsx'
 import { HomePage } from '../workspace/home/HomePage.jsx'
@@ -11,22 +11,22 @@ import { openInvite } from './Members.jsx'
 import { setMembership } from './Teams.jsx'
 import { availableTeam, canInvite } from './teamState.js'
 
+// Linear's team page header: an outlined 28px "Add to favorites" star, then the same menu as the team's sidebar row.
 function TeamOptions({ team }) {
   const me = useMe()
   const menu = usePopover()
-  const toggle = () => {
-    patch('teams', team.id, { pinned: !team.pinned })
-    toast(team.pinned ? 'Removed from sidebar' : 'Pinned to sidebar')
-  }
+  const favorite = useStore(s => s.favorites.some(f => f.kind === 'team' && f.id === team.id))
+  useHotkey('alt+f', () => actions.toggleTeamFavorite?.(team), { enabled: !!team.joined })
   return <>
-    {team.joined ? <IconButton icon="star" className="oicon-btn-star" size="sm" pressed={!!team.pinned}
-      label={team.pinned ? 'Unpin from sidebar' : 'Pin to sidebar'} onClick={toggle} />
+    {team.joined ? <IconButton icon="star" className="oicon-btn-star" pressed={favorite} keys="⌥ F"
+      label={favorite ? 'Remove from favorites' : 'Add to favorites'} onClick={() => actions.toggleTeamFavorite?.(team)} />
       : <Button size="sm" onClick={() => setMembership(team, me, true)}>Join team</Button>}
-    <IconButton ref={menu.ref} icon="more" label="Team options" size="sm" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
-    {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} items={[
-      { id: 'issues', label: 'Open issues', icon: 'issues', onSelect: () => navigate('/team/' + team.id + '/issues') },
-      { id: 'join', label: team.joined ? 'Leave team' : 'Join team', icon: team.joined ? 'arrowLeft' : 'plus', onSelect: () => setMembership(team, me, !team.joined) },
-    ]} />}
+    <IconButton ref={menu.ref} icon="more" label="Team options" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
+    {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} width="max-content" className="team-menu"
+      items={team.joined && actions.teamItems ? actions.teamItems(team) : [
+        { id: 'issues', label: 'Open issues', icon: 'issues', onSelect: () => navigate('/team/' + team.id + '/issues') },
+        { id: 'join', label: 'Join team', icon: 'plus', onSelect: () => setMembership(team, me, true) },
+      ]} />}
   </>
 }
 
@@ -34,7 +34,6 @@ function TeamDetails({ team }) {
   const menu = usePopover()
   const people = useDisplayPeople()
   const invite = useStore(canInvite)
-  const lead = people.find(p => p.id === team.lead)
   const members = team.members.map(id => people.find(p => p.id === id)).filter(Boolean)
   return <>
     <button type="button" ref={menu.ref} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>
@@ -46,8 +45,6 @@ function TeamDetails({ team }) {
         trail: p.id === team.lead ? 'Lead' : undefined, onSelect: () => navigate('/person/' + p.id) })),
       ...(invite ? [{ separator: true }, { id: 'invite', label: 'Invite people', icon: 'plus', onSelect: () => openInvite(team.id) }] : []),
     ]} />}
-    {lead && <a href={'#/person/' + lead.id}>Lead {lead.name}</a>}
-    <span>{team.key}</span>
   </>
 }
 
@@ -123,7 +120,7 @@ function TeamAutomations({ team, canCreate }) {
           </a></li>
         ))}
       </ul> : (
-        <EmptyState icon="orgAuto" title={'No automations for ' + team.name}
+        <EmptyState title={'No automations for ' + team.name}
           text="An automation runs on a schedule or when an issue changes. Each run ends as a draft that a person approves.">
           {canCreate && <Button kind="primary" onClick={() => navigate('/automation/new?team=' + team.id)}>New automation</Button>}
         </EmptyState>
@@ -138,7 +135,7 @@ export function TeamHome({ params, path, query }) {
   const me = useMe()
   if (!team) return (
     <Panel title={<Crumbs items={[{ label: 'Teams', to: '/teams' }, { label: 'Not found' }]} />}>
-      <EmptyState icon="teams" title="Team not found" text="It may have been deleted.">
+      <EmptyState title="Team not found" text="It may have been deleted.">
         <Button kind="primary" href="#/teams">Back to Teams</Button>
       </EmptyState>
     </Panel>

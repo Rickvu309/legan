@@ -140,8 +140,16 @@
 .org-table .who .ojoined { margin-left: var(--space-1); }
 .org-people .dtable-td { height: 50px; }
 .org-views { margin-top: 0; padding-inline: var(--panel-gutter); }
-.org-views :is(.dtable-th, .dtable-td):first-child { padding-left: var(--space-9); }
-.org-views .dtable-th { height: var(--control-md); }
+.org-views :is(.dtable-th, .dtable-td):first-child { padding-left: 10px; }
+.org-views .dtable-th { height: var(--control-md); font-weight: 450; }
+.org-views .dtable-td { height: 64px; }
+.oview-name { display: flex; align-items: flex-start; gap: 11px; min-width: 0; }
+.oview-name > .ico { flex: none; margin-top: 4px; color: var(--muted); }
+.oview-text { display: flex; flex-direction: column; min-width: 0; }
+.oview-text b { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 24px; color: var(--heading); }
+.oview-text > span { font-size: var(--text-sm); font-weight: 450; line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oview-star { color: var(--favorite); }
+.org-views .dtable-td:last-child { color: var(--heading); }
 .org-automations .dtable-td { height: 58px; font-weight: var(--weight-regular); }
 .org-automations :is(.dtable-th, .dtable-td):first-child { padding-left: 38px; }
 .org-automations :is(.dtable-th, .dtable-td):last-child { padding-right: 26px; }

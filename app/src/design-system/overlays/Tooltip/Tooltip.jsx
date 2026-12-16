@@ -26,7 +26,7 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
       if (target.isConnected && target.getAttribute('aria-expanded') !== 'true') {
         setTip({ rect: target.getBoundingClientRect(), instant })
       }
-    }, instant ? 0 : 1000)
+    }, instant ? 0 : 500)
   }
   useEffect(() => () => clearTimeout(timer.current), [])
   useLayoutEffect(() => {
@@ -55,6 +55,8 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
     }
   }, [tip, side, align])
 
+  // tooltip={false} on an IconButton: the control keeps its accessible name but shows no tooltip, like Linear's "Sidebar options"
+  if (label === false) return children
   const child = tip && isValidElement(children)
     ? cloneElement(children, { 'aria-describedby': [children.props['aria-describedby'], id].filter(Boolean).join(' ') })
     : children

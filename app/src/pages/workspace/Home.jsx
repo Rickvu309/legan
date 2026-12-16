@@ -1,8 +1,7 @@
-import { Avatar, AvatarStack, Button, Icon, IconButton, Menu, Textarea, usePopover } from '../../design-system'
+import { Avatar, Button, IconButton, Menu, Textarea, usePopover } from '../../design-system'
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { navigate } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
-import { availableTeam } from '../org/teamState.js'
 import { Health, dv } from './common.jsx'
 import { HomePage } from './home/HomePage.jsx'
 import { HomeSection } from './home/Section.jsx'
@@ -42,8 +41,6 @@ function ProjectUpdates() {
 
 export function WorkspaceHome({ query }) {
   const ws = useStore(s => s.workspace)
-  const people = useDisplayPeople()
-  const teams = useStore(s => s.teams).filter(availableTeam)
   const admin = useStore(s => s.people.find(p => p.id === s.session.me)?.role === 'Admin')
   const menu = usePopover()
   const options = (
@@ -61,15 +58,8 @@ export function WorkspaceHome({ query }) {
     ? <Textarea bare autoSize rows={1} className="home-description" value={ws.description || ''} placeholder="Add a description…"
         aria-label="Description" onChange={e => update(s => ({ workspace: { ...s.workspace, description: e.target.value } }))} />
     : ws.description && <p className="home-description">{ws.description}</p>
-  const details = <>
-    <a href="#/teams"><Icon name="teams" />{teams.length} {teams.length === 1 ? 'team' : 'teams'}</a>
-    <a href="#/members">
-      <span aria-hidden="true"><AvatarStack people={people.slice(0, 3)} size={16} /></span>
-      {people.length} {people.length === 1 ? 'member' : 'members'}
-    </a>
-  </>
   return (
-    <HomePage tab={query.tab === 'documents' ? 'documents' : 'overview'} options={options} description={description} details={details}>
+    <HomePage tab={query.tab === 'documents' ? 'documents' : 'overview'} options={options} description={description}>
       <ProjectUpdates />
     </HomePage>
   )

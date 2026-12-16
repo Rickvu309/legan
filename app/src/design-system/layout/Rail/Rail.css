@@ -3,12 +3,18 @@
 /* Linear's workspace button: 38x32 at (8, 14), the 24px logo 4px in and a 10px chevron after it */
 .rail-ws { flex: none; align-self: flex-start; display: flex; align-items: center; width: 38px; height: var(--control-lg); margin: -4px 0 12.5px var(--space-2); padding-left: var(--space-1); border-radius: var(--r-item); color: var(--muted); }
 .rail-ws:hover, .rail-ws[aria-expanded=true] { background: var(--hover-control); color: var(--heading); }
+/* Linear shows the chevron only on hover or while the menu is open; the logo wears the workspace color with light initials */
+.rail-ws > .ico { opacity: 0; transition: opacity var(--speed-highlight-out) var(--ease-quad-out); }
+.rail-ws:is(:hover, [aria-expanded=true], :focus-visible) > .ico { opacity: 1; transition-duration: var(--speed-highlight-in); }
+.rail-ws .avatar.ws { border-radius: var(--r-item); background: var(--ws-color, var(--ink)); color: var(--on-fill); font-weight: var(--weight-regular); letter-spacing: .02em; }
 .rail-item { flex: none; width: var(--control-lg); height: var(--control-lg); border-radius: var(--r-item); display: flex; align-items: center; justify-content: center; color: var(--muted); margin-bottom: var(--space-1-5); position: relative; transition: transform var(--duration-base) var(--ease-out); }
 .rail-item:hover { background: var(--hover-control); color: var(--heading); }
 .rail-item[aria-current=page] { background: var(--current); color: var(--body); }
-.rail-item .badge-dot { position: absolute; top: 6px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px var(--shell); }
+/* Linear: a 5px dot, no ring */
+.rail-item .badge-dot { position: absolute; top: 6px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); box-shadow: none; }
 .rail-bottom { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: var(--space-1-5); padding-bottom: 3px; }
-.rail-bottom .rail-item { margin-bottom: 0; }
+.rail-bottom .rail-item { margin-bottom: 0; border-radius: 50%; }
+.rail-item[aria-expanded=true] { background: var(--hover-control); color: var(--heading); }
 .rail-item:active { color: var(--ink); }
 @media (prefers-reduced-motion: no-preference) {
   .rail-item:active { transform: scale(.96); }

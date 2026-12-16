@@ -25,7 +25,7 @@ export const data = state => ({
 
   invites: [],
   accessRequests: {},
-  sidebar: { hidden: ['automations'], folders: [] },
+  sidebar: { hidden: [], folders: [] },
 
   orgViews: [
     { id: 'due-this-week', kind: 'issues', name: 'Due this week', rules: ['due:week', 'assignee:me', 'status:open'], owner: 'mv', shared: 'Only me', updated: 'Jan 14' },
@@ -104,7 +104,7 @@ export function fresh(state) {
     automations: [],
     automationRuns: {},
     teamActivity: {},
-    sidebar: { hidden: ['automations'], folders: [] },
+    sidebar: { hidden: [], folders: [] },
     teams: state.teams.map(t => ({ ...t, access: t.access || 'open' })),
   }
 }

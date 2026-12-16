@@ -92,7 +92,7 @@ export const InsidePopover = {
     return (
       <>
         <IconButton ref={p.ref} icon="display" label="Display options" kind="secondary" pressed={p.open} aria-expanded={p.open} onClick={p.toggle} />
-        {p.open && <Popover anchor={p.anchor} onClose={p.close} align="end" width={320}><DisplayPopover {...props} inline={false} /></Popover>}
+        {p.open && <Popover anchor={p.anchor} onClose={p.close} align="end" width={300}><DisplayPopover {...props} inline={false} /></Popover>}
       </>
     )
   },

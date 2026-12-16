@@ -16,17 +16,19 @@ export const SidebarContext = createContext(null)
 // Drag the right edge to resize (180 to 360px); drag it past the minimum and let go to hide it.
 // Focus the edge for arrow keys; double-click resets the width; [ toggles. Width and hidden state persist per id.
 // While hidden, the panel header shows a toggle: hover it to peek at the sidebar, click it to dock it again.
+// A navigation sidebar becomes a drawer below 900px, like Linear's; a list column (navigation={false}) stays until 760px.
 export function Sidebar(props) {
   return <ResizableSidebar key={props.id} {...props} />
 }
 
-function ResizableSidebar({ id, label, children, initial = 244, min = 180, max = 360, className = '' }) {
+function ResizableSidebar({ id, label, children, initial = 244, min = 180, max = 360, navigation = false, className = '' }) {
   const wKey = 'legan.sidebar.' + id, hKey = wKey + '.hidden'
   const [width, setWidth] = useState(() => clamp(load(wKey, initial), min, max))
   const [dragging, setDragging] = useState(false)
   const [closing, setClosing] = useState(false)
   const start = useRef(null)
-  const { compact, hasRail, setControl } = useContext(SidebarContext) || {}
+  const { size, hasRail, setControl } = useContext(SidebarContext) || {}
+  const compact = size === 'compact' || (navigation && size === 'narrow')
   const [collapsed, setCollapsed] = useState(() => load(hKey, false))
   const [peek, setPeek] = useState(false)
   const hidden = !!setControl && (compact || collapsed)
@@ -37,7 +39,7 @@ function ResizableSidebar({ id, label, children, initial = 244, min = 180, max =
   }
   useLayoutEffect(() => {
     if (!hidden) return
-    setControl({ show: () => compact ? setPeek(true) : dock(true), peek: setPeek })
+    setControl({ compact, show: () => compact ? setPeek(true) : dock(true), peek: setPeek })
     return () => setControl(null)
   }, [hidden, compact, setControl, hKey])
   useHotkey('[', () => compact ? setPeek(value => !value) : dock(hidden), { enabled: !!setControl, inOverlay: peek })
@@ -72,7 +74,7 @@ function ResizableSidebar({ id, label, children, initial = 244, min = 180, max =
   }
 
   const drawer = hidden && peek && (
-    <Peek width={width} label={label} className={className} compact={compact} hasRail={hasRail}
+    <Peek width={compact && navigation ? Math.max(width, 330) : width} label={label} className={className} compact={compact} hasRail={hasRail}
       onClose={() => setPeek(false)}>{children}</Peek>
   )
   if (compact) return drawer
@@ -80,7 +82,7 @@ function ResizableSidebar({ id, label, children, initial = 244, min = 180, max =
     <>
       {/* the content keeps its width while the column closes, so text never re-wraps mid-animation; it fades as the column shrinks */}
       <aside className={'side ' + className + (hidden ? ' side-hidden' : '') + (closing ? ' side-closing' : '')} style={{ width: hidden ? 0 : width, transition: dragging ? 'none' : undefined }} aria-label={label} aria-hidden={hidden || undefined} inert={hidden || undefined}>
-        <div className="side-inner" style={{ width: width - 24 }}>{children}</div>
+        <div className="side-inner" style={{ '--side-inner': width - 24 + 'px' }}>{children}</div>
       </aside>
       {!hidden && (
         <div className={'side-resize' + (dragging ? ' dragging' : '')} role="separator" aria-orientation="vertical" aria-label={'Resize ' + (label || 'sidebar')}
@@ -104,21 +106,19 @@ function Peek({ width, label, className, compact, hasRail, onClose, children }) 
         role={compact ? 'dialog' : undefined} aria-modal={compact || undefined} tabIndex={-1}
         onClick={e => { if (e.target.closest('a[href], .nav-item')) onClose() }}
         onMouseLeave={e => { if (!compact && !e.relatedTarget?.closest?.('.side-toggle, .popover')) onClose() }}>
-        <div className="side-peek-body">
-          {compact && <IconButton className="side-close" size="sm" icon="close" label="Close navigation" onClick={onClose} />}
-          {children}
-        </div>
+        <div className="side-peek-body">{children}</div>
       </aside>
     </div>, document.body)
 }
 
 export function SidebarToggle() {
-  const { control: side, compact } = useContext(SidebarContext) || {}
+  const { control: side } = useContext(SidebarContext) || {}
+  const compact = side?.compact
   const timer = useRef(0)
   useEffect(() => () => clearTimeout(timer.current), [side])
   if (!side) return null
   return (
-    <IconButton icon="sidebar" size="sm" className={compact ? 'side-toggle compact' : 'side-toggle'} label="Expand navigation sidebar" keys="[" align="start"
+    <IconButton icon="sidebar" size={compact ? undefined : 'sm'} className={compact ? 'side-toggle compact' : 'side-toggle'} label="Expand navigation sidebar" keys="[" align="start"
         onMouseEnter={() => { if (compact) return; clearTimeout(timer.current); timer.current = setTimeout(() => side.peek(true), 250) }}
         onMouseLeave={e => { if (compact) return; clearTimeout(timer.current); if (!e.relatedTarget?.closest?.('.side-peek')) side.peek(false) }}
         onClick={() => { clearTimeout(timer.current); side.show() }} />

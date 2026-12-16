@@ -1,7 +1,8 @@
 import { useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { Button, Select, Toggle, SettingsSection, SettingsCard, SettingsRow } from '../../design-system'
-import { Page, setIn } from './kit.jsx'
+import { Button, Icon, Select, Toggle, SettingsSection, SettingsCard, SettingsRow } from '../../design-system'
+import { PROJECT_STATUS } from '../workspace/common.jsx'
+import { Page, Val, setIn } from './kit.jsx'
 
 const opts = list => list.map(v => ({ value: v, label: v }))
 // Shared with Agents > Legan > Approver, so both screens show and change one value.
@@ -24,13 +25,7 @@ export const FEATURES = {
     title: 'Project statuses', sub: 'The stages a project moves through.',
     open: { label: 'Open projects', to: '/projects' },
     sections: [
-      { title: 'Statuses', rows: [
-        { label: 'Planned', help: 'Agreed on, not started.', value: 'Default' },
-        { label: 'Active', help: 'Work is in progress.' },
-        { label: 'Paused', help: 'On hold for now.' },
-        { label: 'Completed', help: 'Shipped and closed.' },
-        { label: 'Canceled', help: 'Stopped before it was done.' },
-      ] },
+      { title: 'Statuses', statuses: true },
       { title: 'Health', rows: [
         { key: 'health', label: 'Project health', help: 'Show health in project lists and filters.', type: 'toggle', value: true },
       ] },
@@ -103,12 +98,12 @@ export function FeaturePage({ id }) {
   const set = (r, v) => r.group ? setIn(r.group, { [r.key]: v }) : setIn('features', { [id]: { ...saved, [r.key]: v } })
   const control = r => {
     if (r.type === 'toggle') return <Toggle checked={get(r)} onChange={v => set(r, v)} label={r.label} />
-    if (r.type === 'select') return <Select value={get(r)} options={opts(r.options)} onChange={v => set(r, v)} ariaLabel={r.label} width={200} />
+    if (r.type === 'select') return <Select variant="field" align="end" value={get(r)} options={opts(r.options)} onChange={v => set(r, v)} ariaLabel={r.label} width={200} />
     return r.value
   }
   return (
     <Page title={f.title} sub={f.sub} actions={<Button onClick={() => navigate(f.open.to)}>{f.open.label}</Button>}>
-      {f.sections.map((sec, i) => (
+      {f.sections.map((sec, i) => sec.statuses ? <ProjectStatuses key={i} title={sec.title} /> : (
         <SettingsSection key={i} title={sec.title}>
           <SettingsCard>
             {sec.rows.map(r => <SettingsRow key={r.label} label={r.label} description={r.help} locked={r.locked} control={r.locked ? undefined : control(r)} />)}
@@ -116,5 +111,45 @@ export function FeaturePage({ id }) {
         </SettingsSection>
       ))}
     </Page>
+  )
+}
+
+// Linear's project statuses: a grey bar per category, then each status with its tinted icon and how many projects
+// use it. Statuses share the Projects page's names and icons. Each icon's own colour tints its tile.
+const TINT = { statusBacklog: 'var(--status-backlog)', statusTodo: 'var(--status-todo)', statusInProgress: 'var(--pending)', statusDone: 'var(--accent)', statusCanceled: 'var(--status)' }
+const status = id => PROJECT_STATUS.find(x => x.id === id)
+const STATUS_GROUPS = [
+  { label: 'Planned', statuses: [{ ...status('planned'), note: 'Default' }] },
+  { label: 'In progress', statuses: [status('active'), { id: 'paused', label: 'Paused', icon: 'statusTodo' }] },
+  { label: 'Completed', statuses: [status('completed')] },
+  { label: 'Canceled', statuses: [status('canceled')] },
+]
+
+function ProjectStatuses({ title }) {
+  const projects = useStore(s => s.projects)
+  const count = id => projects.filter(p => p.status === id).length
+  return (
+    <SettingsSection title={title}>
+      <SettingsCard className="s-statuses">
+        {STATUS_GROUPS.map(g => (
+          <div key={g.label} role="group" aria-label={g.label}>
+            <div className="s-stbar">{g.label}</div>
+            {g.statuses.map(st => {
+              const n = count(st.id)
+              return (
+                <div key={st.id} className="s-strow">
+                  <span className="s-sttile" style={{ '--tint': TINT[st.icon] }}><Icon name={st.icon} /></span>
+                  <div className="s-sttext">
+                    <div className="a">{st.label}</div>
+                    {n > 0 && <div className="b">{n} {n === 1 ? 'project' : 'projects'}</div>}
+                  </div>
+                  {st.note && <Val>{st.note}</Val>}
+                </div>
+              )
+            })}
+          </div>
+        ))}
+      </SettingsCard>
+    </SettingsSection>
   )
 }

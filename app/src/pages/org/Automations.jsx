@@ -170,7 +170,7 @@ export function Automations({ canCreate }) {
               <Button onClick={() => actions.askLegan?.('Set up an automation for me')}>Ask Legan</Button>
             </EmptyState>
           ) : (
-            <EmptyState icon="orgAuto" title="No automations yet" text="Admins set up automations for this workspace. Ones you own or review appear here." />
+            <EmptyState title="No automations yet" text="Admins set up automations for this workspace. Ones you own or review appear here." />
           )
         ) : shown.length === 0 ? (
           q.trim() || status !== 'any' ? (
@@ -269,7 +269,7 @@ export function AutomationPage({ params }) {
   if (!a) {
     return (
       <Panel title={<Crumbs items={[{ label: 'Automations', to: '/automations' }, { label: 'Not found' }]} />}>
-        <EmptyState icon="orgAuto" title="Automation not found" text="It may have been deleted.">
+        <EmptyState title="Automation not found" text="It may have been deleted.">
           <Button kind="primary" onClick={() => navigate('/automations')}>Back to Automations</Button>
         </EmptyState>
       </Panel>

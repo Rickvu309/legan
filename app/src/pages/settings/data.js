@@ -108,7 +108,7 @@ export const data = state => {
     settings: {
       username: { mv: 'quan' },
       notifications: { draftReady: true, agentInput: true, connectionLost: true, emailSent: false, assigned: true, mentions: true, digest: 'Daily' },
-      preferences: { home: 'My issues', names: 'Full name', weekStart: 'Monday', theme: 'System', language: 'English', timeFormat: '12-hour', sourcesBeside: true },
+      preferences: { home: 'My issues', names: 'Full name', weekStart: 'Monday', theme: 'System', language: 'English', timeFormat: '12-hour', sourcesBeside: true, pointerCursors: false },
       workspace: { fiscalMonth: 'January', timeZone: 'Ho Chi Minh City (GMT+7)', region: 'Singapore' },
       security: { emailCode: true, google: true, domains: ['minhcorp.vn'], invite: 'Admins', session: '30 days' },
       agent: { enabled: true, assigners: 'Team members', feedback: false, approver: 'Issue owner', teams: ['mkt', 'cl', 'fin'], sources: 'Linked only', sendThrough: 'Gmail', draftsUsed: 86 },
