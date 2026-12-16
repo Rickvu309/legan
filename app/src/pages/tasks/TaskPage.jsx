@@ -5,7 +5,7 @@ import {
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
-import { AGENT_NAME, STATUS_LABEL, isLive, latestRun, runSeconds, thread } from './model.js'
+import { AGENT_NAME, STATUS_LABEL, folderOf, isLive, latestRun, runSeconds, thread } from './model.js'
 import { runner } from './live.js'
 import {
   OwnerMark, STATUS_ICON, agentOptions, cost, engineLabel, fileSize, ownerLabel, seconds, tokens, useEngine, useProject, useWhen,
@@ -66,6 +66,7 @@ function Handoff({ task }) {
 
 function Outputs({ task }) {
   const run = latestRun(task)
+  const folder = folderOf(task)
   const finished = run.steps.filter(s => s.state !== 'active').length
   const [files, setFiles] = useState(null)
   const [picked, setPicked] = useState(null)
@@ -73,9 +74,9 @@ function Outputs({ task }) {
   // Read the folder again whenever a step finishes or the run ends, so new files show up while Legan works.
   useEffect(() => {
     let current = true
-    transport.files(task.id).then(list => current && setFiles(list), () => current && setFiles([]))
+    transport.files(folder).then(list => current && setFiles(list), () => current && setFiles([]))
     return () => { current = false }
-  }, [task.id, run.id, run.state, finished])
+  }, [folder, run.id, run.state, finished])
   const file = files?.find(f => f.name === picked) ?? files?.[0]
   const took = seconds(runSeconds(run))
   const caption = isLive(run) ? null
@@ -104,24 +105,24 @@ function Outputs({ task }) {
             </li>
           ))}
         </ul>
-        <FilePreview taskId={task.id} file={file} />
+        <FilePreview folder={folder} file={file} />
       </>}
     </section>
   )
 }
 
-function FilePreview({ taskId, file }) {
+function FilePreview({ folder, file }) {
   const [view, setView] = useState({ name: null })
   const readable = TEXT_FILE.test(file.name)
   useEffect(() => {
     if (!readable) return
     let current = true
-    transport.readFile(taskId, file.name).then(
+    transport.readFile(folder, file.name).then(
       text => current && setView({ name: file.name, text }),
       error => current && setView({ name: file.name, error: error.message }),
     )
     return () => { current = false }
-  }, [taskId, file.name, file.modified, readable])
+  }, [folder, file.name, file.modified, readable])
   const ready = view.name === file.name
   return (
     <div className="tk-preview" role="region" aria-label={'Preview of ' + file.name} tabIndex={0}>

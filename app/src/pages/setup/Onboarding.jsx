@@ -9,7 +9,7 @@ import {
 } from '../../design-system'
 import {
   STEPS, FIRM_TYPES, AGENTS, AGENT_IDS, STARTERS, agentOf, firmLabel, setProfile, startPairing, cancelPairing, setDefaultAgent,
-  goStep, reopenStep, completeStep, restartOnboarding, handOverFirstTask,
+  goStep, reopenStep, completeStep, restartOnboarding, handOverFirstTask, saveFirstProject,
 } from './model.js'
 import { PairingCard, DemoControls, usePairingArrival } from './Computer.jsx'
 import { Channel } from './Accounts.jsx'
@@ -184,16 +184,21 @@ function Channels({ o }) {
   )
 }
 
+// The guide keeps the ids of the project and task it made. These read their current names.
+const useProjectName = id => useStore(s => s.betaProjects.find(p => p.id === id)?.name)
+const useTaskTitle = id => useStore(s => s.tasks.find(t => t.id === id)?.title)
+
 function Project({ o, firm }) {
-  const [name, setName] = useState(o.project)
-  const [about, setAbout] = useState('')
+  const saved = useStore(s => s.betaProjects.find(p => p.id === o.project))
+  const [name, setName] = useState(saved?.name ?? '')
+  const [about, setAbout] = useState(saved?.description ?? '')
   const [err, setErr] = useState(false)
   const example = STARTERS[firm || 'consulting'].project
   return (
     <Form onSubmit={() => {
       if (!name.trim()) return setErr(true)
-      completeStep('project', { project: name.trim() })
-      toast('Project created')
+      saveFirstProject(name.trim(), about.trim())
+      toast(saved ? 'Project saved' : 'Project created')
     }}>
       <Progress step="project" o={o} />
       <Head title="Create your first project" sub="A project keeps related tasks, documents and context together." />
@@ -211,7 +216,8 @@ function Project({ o, firm }) {
 
 function Task({ o, firm }) {
   const c = useStore(s => s.betaSetup.computer)
-  const [text, setText] = useState(o.task)
+  const project = useProjectName(o.project)
+  const [text, setText] = useState('')
   const [err, setErr] = useState(false)
   const example = STARTERS[firm || 'consulting'].task
   const online = c.status === 'online'
@@ -227,7 +233,7 @@ function Task({ o, firm }) {
       </Field>
       {!text && <Suggest text={example} onPick={setText} />}
       <SettingsCard flush className="bs-context">
-        <div className="bs-context-row"><Icon name="project" /><span className="k">Project</span><span className="v">{o.project || 'No project'}</span></div>
+        <div className="bs-context-row"><Icon name="project" /><span className="k">Project</span><span className="v">{project || 'No project'}</span></div>
         <div className="bs-context-row">
           <Icon name="bsComputer" /><span className="k">Runs on</span>
           <span className="v">{online ? `${c.name}, ${AGENTS[c.agent].label}` : 'Waits until you connect a computer'}</span>
@@ -240,12 +246,14 @@ function Task({ o, firm }) {
 
 function Done({ o }) {
   const c = useStore(s => s.betaSetup.computer)
-  const running = o.task && c.status === 'online'
+  const project = useProjectName(o.project)
+  const task = useTaskTitle(o.task)
+  const running = task && c.status === 'online'
   return (
     <div className="bs-welcome">
       <span className="bs-done-mark"><Icon name="statusDone" size={28} /></span>
       <Head title="You’re all set"
-        sub={o.task ? (running ? 'Legan is working on your first task. You’ll see progress in Tasks.' : 'Your first task is waiting for your computer to connect.') : 'Setup is done. Hand over a task whenever you’re ready.'} />
+        sub={task ? (running ? 'Legan is working on your first task. You’ll see progress in Tasks.' : 'Your first task is waiting for your computer to connect.') : 'Setup is done. Hand over a task whenever you’re ready.'} />
       <SettingsCard flush className="bs-summary">
         {STEPS.filter(s => s !== 'welcome').map(s => {
           const skipped = o.skipped.includes(s)
@@ -253,14 +261,14 @@ function Done({ o }) {
             <div key={s} className="bs-summary-row">
               <Icon name={skipped ? 'statusBacklog' : 'statusDone'} />
               <span className="a">{LABELS[s]}</span>
-              <span className="b">{skipped ? 'Skipped' : s === 'project' ? o.project : s === 'task' ? o.task : 'Done'}</span>
+              <span className="b">{skipped ? 'Skipped' : s === 'project' ? project : s === 'task' ? task : 'Done'}</span>
               {skipped && <button type="button" className="bs-link" onClick={() => reopenStep(s)} aria-label={`Set up ${LABELS[s]}`}>Set up</button>}
             </div>
           )
         })}
       </SettingsCard>
       <div className="bs-done-acts">
-        <Button kind="primary" size="lg" className="bs-wide" onClick={() => navigate('/beta/tasks')}>{o.task ? 'Open task' : 'Go to tasks'}</Button>
+        <Button kind="primary" size="lg" className="bs-wide" onClick={() => navigate(task ? '/beta/task/' + o.task : '/beta/tasks')}>{task ? 'Open task' : 'Go to tasks'}</Button>
         <Button size="lg" className="bs-wide" onClick={() => navigate('/beta/setup')}>Review setup</Button>
       </div>
       <button type="button" className="bs-link" onClick={restartOnboarding}>Start the guide again</button>

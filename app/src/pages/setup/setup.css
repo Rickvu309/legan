@@ -51,7 +51,7 @@ a.bs-run:hover { background: var(--hover-raised); }
 .bs-run .b, .bs-tpl .b, .bs-channel .b { display: block; font-size: var(--text-xs); line-height: 15px; font-weight: var(--weight-medium); color: var(--muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bs-run-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; font-size: var(--text-xs); line-height: 15px; font-weight: var(--weight-medium); color: var(--caption); }
 .bs-run-status { color: var(--body); }
-.bs-run-status.error { color: var(--error-text); }
+.bs-run-status.failed { color: var(--error-text); }
 .bs-none { padding: var(--space-6) var(--space-4); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); text-align: center; }
 
 /* Demo controls: a floating raised card, like the sign-in demo inbox. */

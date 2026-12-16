@@ -86,24 +86,14 @@ export const legan = s => s.channels.email.address || 'you@in.legan.app'
 
 /* ---------- Tasks ---------- */
 
-// Every task a message can point at: the Tasks area's records first, then snapshots kept on messages.
+// The tasks a message can belong to, newest first. The Tasks area owns them.
 export function useTasks() {
   const tasks = useStore(s => s.tasks)
-  const messages = useStore(s => s.channelMessages)
-  return useMemo(() => {
-    const map = new Map()
-    for (const t of Array.isArray(tasks) ? tasks : []) if (t?.id) map.set(t.id, { id: t.id, title: t.title, status: t.status, run: t.runs?.at?.(-1)?.state, live: true })
-    for (const m of messages) if (m.task && !map.has(m.task.id)) map.set(m.task.id, { ...m.task, live: false })
-    return [...map.values()].sort((a, b) => taskNumber(b.id) - taskNumber(a.id))
-  }, [tasks, messages])
+  return useMemo(() => [...tasks].sort((a, b) => taskNumber(b.id) - taskNumber(a.id)), [tasks])
 }
+export const useTask = id => useStore(s => s.tasks.find(t => t.id === id))
 
-const taskNumber = id => Number(String(id).match(/(\d+)$/)?.[1] || 0)
-
-function nextTaskId(s) {
-  const ids = [...(Array.isArray(s.tasks) ? s.tasks.map(t => t.id) : []), ...s.channelMessages.map(m => m.task?.id).filter(Boolean)]
-  return 'T-' + (Math.max(11, ...ids.map(taskNumber)) + 1)
-}
+const taskNumber = id => Number(/(\d+)$/.exec(id)?.[1] ?? 0)
 
 export const taskHref = id => '#/beta/task/' + id
 
@@ -202,20 +192,20 @@ function replyIfOn(m, s, task, verb) {
   return [...m.replies, { at: nowIso(), kind: 'ack', text: ackText(m, task, verb) }]
 }
 
+// The message becomes the request of a new task, and Legan starts on it.
 export function createTaskFrom(id, { title, allowSender }) {
   const s = getState()
   const message = s.channelMessages.find(m => m.id === id)
-  const made = actions.createTask?.({ title, source: { channel: message.channel, messageId: id } })
-  const task = { id: typeof made === 'string' ? made : nextTaskId(s), title }
+  const task = { id: actions.createTask({ title, request: message.text, source: { channel: message.channel, messageId: id } }), title }
   if (allowSender && message.channel === 'email' && !s.channels.email.allowedSenders.includes(message.from)) {
     setChannel('email', { allowedSenders: [...s.channels.email.allowedSenders, message.from] })
   }
-  setMessage(id, (m, st) => ({ routing: 'new_task', match: m.routing === 'held' ? 'confirmed' : 'created', task, replies: replyIfOn(m, st, task, 'created') }))
-  return task
+  setMessage(id, (m, st) => ({ routing: 'new_task', match: m.routing === 'held' ? 'confirmed' : 'created', task: task.id, replies: replyIfOn(m, st, task, 'created') }))
+  return task.id
 }
 
 export function attachTo(id, task) {
-  setMessage(id, (m, s) => ({ routing: 'continued', match: m.routing === 'held' ? 'confirmed' : 'moved', task: { id: task.id, title: task.title }, replies: replyIfOn(m, s, task, 'continued') }))
+  setMessage(id, (m, s) => ({ routing: 'continued', match: m.routing === 'held' ? 'confirmed' : 'moved', task: task.id, replies: replyIfOn(m, s, task, 'continued') }))
 }
 
 export function ignoreMessage(id) {
@@ -231,7 +221,7 @@ export function routeSteps(m, s) {
   steps.push(m.channel === 'email'
     ? (m.match === 'unknown_sender' || !allowed ? { icon: 'alertCircle', text: `${m.from} is not an allowed sender` } : { icon: 'shield', text: `${m.from} is an allowed sender` })
     : { icon: 'shield', text: `@${s.channels.telegram.username || m.from.replace('@', '')} is your linked account` })
-  const id = m.task?.id
+  const id = m.task
   const detail = {
     new_thread: { icon: 'plus', text: `Not a reply and no task ID. Created ${id}.` },
     command: { icon: 'plus', text: `Sent with /new. Created ${id}.` },

@@ -3,14 +3,6 @@
 
 export const STEPS = ['welcome', 'profile', 'computer', 'channels', 'project', 'task']
 
-const demoRuns = () => [
-  { id: 'run-41', task: 'Rà soát hợp đồng thuê văn phòng Lotte Center', project: 'Thẩm định pháp lý Dự án Sunrise', status: 'running', started: 'Started 09:38', duration: '4m so far' },
-  { id: 'run-40', task: 'Tóm tắt Nghị định 13/2023 về bảo vệ dữ liệu cá nhân', project: 'Tư vấn tuân thủ An Phát', status: 'done', started: 'Today 08:52', duration: '6m 12s' },
-  { id: 'run-39', task: 'Soạn bản ghi nhớ về điều kiện chuyển nhượng vốn', project: 'Thẩm định pháp lý Dự án Sunrise', status: 'done', started: 'Yesterday 16:20', duration: '11m 40s' },
-  { id: 'run-38', task: 'Lập deck cập nhật HĐQT quý IV', project: 'Họp HĐQT quý IV', status: 'error', started: 'Yesterday 14:05', duration: '2m 05s', error: 'The template file was moved' },
-  { id: 'run-37', task: 'Đối chiếu danh mục tài sản bảo đảm', project: 'Thẩm định pháp lý Dự án Sunrise', status: 'pending', started: 'Queued', duration: '' },
-]
-
 export const demoComputer = () => ({
   status: 'online',
   name: 'Quân’s MacBook Pro',
@@ -25,7 +17,6 @@ export const demoComputer = () => ({
   connectedAt: 'Dec 2, 2026',
   pairingCode: null,
   permissions: { files: true, web: true },
-  runs: demoRuns(),
 })
 
 export const unchecked = () => ({ claude: { version: null, state: 'unknown' }, codex: { version: null, state: 'unknown' } })
@@ -34,7 +25,7 @@ export const emptyComputer = () => ({
   status: 'not_connected', name: null, os: null, worker: null,
   agent: 'claude', agents: unchecked(), models: { claude: 'opus', codex: 'gpt-5-codex' },
   folder: '~/Legan', lastSeenAt: null, connectedAt: null, pairingCode: null,
-  permissions: { files: true, web: true }, runs: [],
+  permissions: { files: true, web: true },
 })
 
 const builtIn = () => [
@@ -150,10 +141,8 @@ export function data() {
         email: { status: 'connected', address: 'quan@minhcorp.vn', inbox: 'quan@tasks.legan.app' },
         telegram: { status: 'not_connected', handle: null },
       },
-      onboarding: {
-        step: 'task', done: [...STEPS], skipped: [], finished: true,
-        project: 'Thẩm định pháp lý Dự án Sunrise', task: 'Rà soát hợp đồng thuê văn phòng Lotte Center',
-      },
+      // project is a betaProjects id and task a state.tasks id, once the guide made them.
+      onboarding: { step: 'task', done: [...STEPS], skipped: [], finished: true, project: 'abc-acquisition', task: 'T-12' },
     },
     setupTemplates: { items: [...uploaded(), ...builtIn()], defaults: demoDefaults },
     setupGuidelines: [...suggestedGuidelines(), ...typeGuidelines()],

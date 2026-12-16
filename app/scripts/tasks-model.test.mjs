@@ -1,7 +1,7 @@
 // Tasks: the run state machine, the conversation and what the runner sends to an engine.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addRun, applyEvent, createTask, nextPrompt, sessionFor, thread } from '../src/pages/tasks/model.js'
+import { addRun, applyEvent, createTask, nextPrompt, nextTaskId, sessionFor, thread } from '../src/pages/tasks/model.js'
 import { createRunner } from '../src/pages/tasks/runner.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
@@ -120,4 +120,17 @@ test('a run the engine refuses shows its error inline', async () => {
   const runner = createRunner({ transport, read: () => tasks, write: fn => { tasks = fn(tasks) } })
   await runner.start('task-memo')
   assert.deepEqual([tasks[0].runs[0].state, tasks[0].runs[0].error], ['failed', 'Legan is already working on this task.'])
+})
+
+test('new tasks count on from the highest T- number', () => {
+  assert.equal(nextTaskId([]), 'T-1')
+  assert.equal(nextTaskId([{ id: 'T-3' }, { id: 'T-23' }, { id: 'T-9' }]), 'T-24')
+})
+
+test('the runner works in the task folder, which outlives a reused id', async () => {
+  const transport = fakeTransport()
+  let tasks = [createTask({ id: 'T-24', folder: 'T-24-m4x1', title: 'Tóm tắt rủi ro', now: NOW })]
+  const runner = createRunner({ transport, read: () => tasks, write: fn => { tasks = fn(tasks) } })
+  await runner.start('T-24')
+  assert.equal(transport.calls[0].taskId, 'T-24-m4x1')
 })

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Banner, Button, DataTable, EmptyState, Icon, Tabs, Text, toast } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
-import { CHANNELS, MATCH, day, clock, ignoreMessage, useTasks, when } from './model.js'
+import { CHANNELS, MATCH, day, clock, ignoreMessage, useTask, useTasks, when } from './model.js'
 import { AttachButton, ChannelPanel, ChannelTile, RoutingChip, Section, StatusLine, TaskLink, attachItems, openCreateTask } from './parts.jsx'
 
 const RULES = [
@@ -51,13 +51,18 @@ function HeldList({ held }) {
               <Text as="div" size="xs" tone="muted" truncate>{m.fromName ? `${m.fromName}, ${m.from}` : m.from}<span className="ch-gap" />{when(m.receivedAt)}</Text>
             </a>
             <Button kind="ghost" onClick={() => { ignoreMessage(m.id); toast('Message ignored') }}>Ignore</Button>
-            <AttachButton message={m} label="Add to task" />
+            <AttachButton message={m} />
             <Button kind="primary" onClick={() => openCreateTask(m)}>Create task</Button>
           </div>
         ))}
       </div>
     </Section>
   )
+}
+
+function TaskCell({ id }) {
+  const task = useTask(id)
+  return <a className="ch-cell-id" href={'#/beta/task/' + id} title={task?.title} onClick={e => e.stopPropagation()}>{id}</a>
 }
 
 export function Overview() {
@@ -74,7 +79,7 @@ export function Overview() {
     { key: 'from', label: 'From', width: 140, render: m => <span className="ch-cell-trunc" title={m.from}>{m.fromName || m.from}</span> },
     { key: 'message', label: 'Message', render: m => <span className="ch-cell-trunc ch-cell-strong">{m.subject || m.text}</span> },
     { key: 'routing', label: 'Routing', width: 260, render: m => <span className="ch-cell-route"><RoutingChip routing={m.routing} /><span className="ch-cell-why">{MATCH[m.match]}</span></span> },
-    { key: 'task', label: 'Task', width: 72, render: m => m.task ? <a className="ch-cell-id" href={'#/beta/task/' + m.task.id} title={m.task.title} onClick={e => e.stopPropagation()}>{m.task.id}</a> : <Text size="xs" tone="caption">None</Text> },
+    { key: 'task', label: 'Task', width: 72, render: m => m.task ? <TaskCell id={m.task} /> : <Text size="xs" tone="caption">None</Text> },
     { key: 'received', label: 'Received', width: 150, align: 'right', render: m => <span className="ch-cell-time" title={when(m.receivedAt)}>{day(m.receivedAt)}, {clock(m.receivedAt)}</span> },
   ]
 
@@ -124,7 +129,7 @@ export function Overview() {
               rowActions={m => [
                 { id: 'open', label: 'Open message', icon: 'arrowRight', onSelect: () => navigate('/beta/channels/message/' + m.id) },
                 { id: 'create', label: 'Create task', icon: 'plus', onSelect: () => openCreateTask(m) },
-                { id: 'attach', label: m.task ? 'Move to task' : 'Attach to task', icon: 'link', submenu: attachItems(tasks, m), submenuWidth: 320 },
+                { id: 'attach', label: 'Add to task', icon: 'link', submenu: attachItems(tasks, m), submenuWidth: 320 },
                 ...(m.routing === 'ignored' ? [] : [{ separator: true }, { id: 'ignore', label: 'Ignore', icon: 'close', onSelect: () => { ignoreMessage(m.id); toast('Message ignored') } }]),
               ]} />
           )}

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Badge, Button, Checkbox, Chip, Crumbs, Field, FormDialog, Icon, Inline, Input, LeganLogo, Menu, Panel, Text, usePopover, openDialog, toast } from '../../design-system'
 import { useStore } from '../../lib/store.js'
-import { CHANNELS, ROUTING, STATUS, attachTo, createTaskFrom, taskHref, useTasks } from './model.js'
+import { navigate } from '../../lib/router.js'
+import { CHANNELS, ROUTING, STATUS, attachTo, createTaskFrom, taskHref, useTask, useTasks } from './model.js'
 
 export function ChannelPanel({ crumb, actions, className = '', children }) {
   const items = crumb ? [{ label: 'Channels', to: '/beta/channels' }, { label: crumb }] : [{ label: 'Channels' }]
@@ -44,12 +45,13 @@ export function RoutingChip({ routing }) {
   return <Chip icon={r.icon} className={'ch-route is-' + routing}>{r.label}</Chip>
 }
 
-export function TaskLink({ task }) {
-  if (!task) return <Text size="xs" tone="caption">No task</Text>
+export function TaskLink({ id }) {
+  const task = useTask(id)
+  if (!id) return <Text size="xs" tone="caption">No task</Text>
   return (
-    <a className="ch-task" href={taskHref(task.id)} onClick={e => e.stopPropagation()}>
-      <Text variant="id" tone="muted">{task.id}</Text>
-      <span className="ch-task-title">{task.title}</span>
+    <a className="ch-task" href={taskHref(id)} onClick={e => e.stopPropagation()}>
+      <Text variant="id" tone="muted">{id}</Text>
+      <span className="ch-task-title">{task?.title}</span>
     </a>
   )
 }
@@ -166,9 +168,9 @@ export function CreateTaskDialog({ close, message }) {
     <FormDialog title={message.routing === 'held' ? 'Confirm as a new task' : 'Create task from message'} onClose={close} submitLabel="Create task" width={520}
       onSubmit={() => {
         if (!title.trim()) { setError('Enter a title for the task.'); return }
-        const task = createTaskFrom(message.id, { title: title.trim(), allowSender: unknown && allow })
+        const id = createTaskFrom(message.id, { title: title.trim(), allowSender: unknown && allow })
         close()
-        toast(`Created ${task.id}`)
+        toast(`Created ${id}`, { action: 'Open task', onAction: () => navigate('/beta/task/' + id) })
       }}>
       <Field label="Task title" error={error || undefined}>
         <Input autoFocus value={title} onChange={e => { setTitle(e.target.value); setError('') }} />
@@ -189,7 +191,7 @@ export function CreateTaskDialog({ close, message }) {
 export const openCreateTask = message => openDialog(close => <CreateTaskDialog close={close} message={message} />)
 
 export function attachItems(tasks, message) {
-  return tasks.filter(t => t.id !== message.task?.id).map(t => ({
+  return tasks.filter(t => t.id !== message.task).map(t => ({
     id: t.id, label: t.id + ' ' + t.title, icon: 'issue',
     onSelect: () => {
       attachTo(message.id, t)
@@ -198,14 +200,14 @@ export function attachItems(tasks, message) {
   }))
 }
 
-export function AttachButton({ message, kind = 'secondary', label }) {
+export function AttachButton({ message, kind = 'secondary' }) {
   const tasks = useTasks()
   const p = usePopover()
   const items = attachItems(tasks, message)
   return (
     <>
       <Button ref={p.ref} kind={kind} icon="link" aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle} disabled={!items.length}>
-        {label || (message.task ? 'Move to task' : 'Attach to task')}
+        Add to task
       </Button>
       {p.open && <Menu anchor={p.anchor} onClose={p.close} width={320} search placeholder="Find a task…" label="Tasks" items={items} />}
     </>

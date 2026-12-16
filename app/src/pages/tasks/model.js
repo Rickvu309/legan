@@ -6,7 +6,9 @@
 //   { type: 'stopped' }
 //
 // Task  { id, title, request, project, status: 'todo'|'in_progress'|'done', owner: 'me'|'legan',
-//         createdAt, turns: Turn[], runs: Run[], sessionId, agent: 'claude'|'codex' }
+//         createdAt, turns: Turn[], runs: Run[], sessionId, agent: 'claude'|'codex', source?, folder? }
+//   id is the T-<n> people see, project a betaProjects id, source { channel, messageId } when a channel message
+//   started the task. folder names the task's folder on the worker; without it the folder is the id.
 // Turn  { id, role: 'user'|'legan', text, at, runId? }
 // Run   { id, state: 'queued'|'running'|'done'|'failed'|'stopped', startedAt, endedAt?, steps: Step[], agent,
 //         sessionId?, error?, reason?: 'sandbox', costUsd?, durationMs?, tokens?: { input, output } }
@@ -27,9 +29,14 @@ export const AGENT_NAME = { claude: 'Claude Code', codex: 'Codex' }
 export const isLive = run => run?.state === 'queued' || run?.state === 'running'
 export const latestRun = task => task.runs[task.runs.length - 1]
 
-export function createTask({ id, title, request = '', project = null, owner = 'legan', agent = 'claude', now }) {
-  return { id, title, request, project, status: 'todo', owner, createdAt: now, turns: [], runs: [], sessionId: null, agent }
+export function createTask({ id, title, request = '', project = null, owner = 'legan', agent = 'claude', source = null, folder, now }) {
+  return { id, title, request, project, status: 'todo', owner, createdAt: now, turns: [], runs: [], sessionId: null, agent, source, folder }
 }
+
+export const folderOf = task => task.folder ?? task.id
+
+// The next T-<n> after the highest one in the list.
+export const nextTaskId = tasks => 'T-' + (Math.max(0, ...tasks.map(t => Number(/^T-(\d+)$/.exec(t.id)?.[1] ?? 0))) + 1)
 
 // A new run waits for the engine. A follow-up message (ask) becomes the user's turn for that run.
 // Running with another agent makes it the task's agent from then on.

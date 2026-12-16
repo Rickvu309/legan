@@ -1,5 +1,6 @@
 // State changes for personal setup. Pages call these; the store keeps the result for the session.
 import { getState, update } from '../../lib/store.js'
+import { actions } from '../../shell/actions.js'
 import { STEPS, demoComputer, emptyComputer, suggestedGuidelines } from './data.js'
 
 export { STEPS }
@@ -149,7 +150,7 @@ export function completePairing() {
   })
 }
 
-const keep = c => ({ agent: c.agent, models: c.models, folder: c.folder, permissions: c.permissions, runs: c.runs })
+const keep = c => ({ agent: c.agent, models: c.models, folder: c.folder, permissions: c.permissions })
 
 export function disconnectComputer() {
   setComputer({ ...emptyComputer(), ...keep(computerOf()) })
@@ -287,12 +288,23 @@ export function restartOnboarding() {
   setOnboarding(() => ({ step: 'welcome', done: [], skipped: [], finished: false }))
 }
 
-// The first task joins the computer's runs: running when the computer is online, pending otherwise.
-export function handOverFirstTask(task, project) {
-  setSetup(b => {
-    const online = b.computer.status === 'online'
-    const run = { id: 'run-first', task, project: project || 'No project', status: online ? 'running' : 'pending', started: online ? 'Started just now' : 'Queued', duration: '' }
-    return { computer: { ...b.computer, runs: [run, ...b.computer.runs.filter(r => r.id !== 'run-first')] } }
-  })
+// The first project joins the beta projects. Saving the step again after Back renames it instead of adding another.
+export function saveFirstProject(name, description) {
+  const s = getState()
+  const id = s.betaSetup.onboarding.project
+  if (s.betaProjects.some(p => p.id === id)) {
+    update(st => ({ betaProjects: st.betaProjects.map(p => p.id === id ? { ...p, name, description } : p) }))
+    completeStep('project', { project: id })
+  } else {
+    completeStep('project', { project: actions.createProject({ name, description }) })
+  }
+}
+
+// The first line of the brief becomes the task title and the rest its request.
+// Legan starts right away on a connected computer. Otherwise the task waits for one.
+export function handOverFirstTask(text, project) {
+  const [title, ...rest] = text.split('\n')
+  const online = getState().betaSetup.computer.status === 'online'
+  const task = actions.createTask({ title: title.trim(), request: rest.join('\n').trim(), project: project || null, start: online })
   completeStep('task', { task, skipped: false })
 }

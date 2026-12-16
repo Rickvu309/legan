@@ -4,11 +4,12 @@ import {
   openDialog, useHotkey,
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
-import { update, useStore } from '../../lib/store.js'
+import { getState, update, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
-import { createTask, latestRun, STATUS_LABEL } from './model.js'
+import { createTask, latestRun, nextTaskId, STATUS_LABEL } from './model.js'
 import { runner } from './live.js'
 import { EngineNote, OwnerMark, RunState, STATUS_ICON, agentOptions, ownerLabel, useEngine, useProject, useProjects, useWhen } from './parts.jsx'
+import { engine } from './transport.js'
 import { TaskPage } from './TaskPage.jsx'
 import './tasks.css'
 
@@ -17,26 +18,39 @@ export const routes = [
   { path: '/beta/task/:id', area: 'home', layout: 'home', Component: TaskPage },
 ]
 
-const newId = () => 'task-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+// New tasks run with the default agent from Setup when this computer has it, otherwise with the engine's default.
+const defaultAgent = (info, picked) => info.agents.some(a => a.id === picked && a.available) ? picked : info.defaultAgent
+
+// The one way to add a task. Legan starts on it right away unless the person keeps it (owner 'me') or start is false.
+// The folder carries the time, so a task id reused after a reload never opens an older task's files.
+export function addTask({ title, request = '', project = null, source = null, owner = 'legan', agent, start = owner === 'legan' }) {
+  const id = nextTaskId(getState().tasks)
+  const task = createTask({
+    id, folder: `${id}-${Date.now().toString(36)}`, title, request, project, source, owner,
+    agent: agent ?? defaultAgent(engine.get(), getState().betaSetup.computer.agent), now: new Date().toISOString(),
+  })
+  update(s => ({ tasks: [task, ...s.tasks] }))
+  if (start) runner.start(id)
+  return id
+}
+actions.createTask = addTask
 
 function NewTask({ close, project: initialProject = null }) {
   const projects = useProjects()
   const info = useEngine()
+  const setupAgent = useStore(s => s.betaSetup.computer.agent)
   const [title, setTitle] = useState('')
   const [request, setRequest] = useState('')
   const [project, setProject] = useState(initialProject)
   const [picked, setAgent] = useState(null)
-  const agent = picked ?? info.defaultAgent
+  const agent = picked ?? defaultAgent(info, setupAgent)
   const [hand, setHand] = useState(true)
   const [error, setError] = useState(false)
   const create = () => {
     if (!title.trim()) return setError(true)
-    const id = newId()
-    const task = createTask({ id, title: title.trim(), request: request.trim(), project, agent, owner: hand ? 'legan' : 'me', now: new Date().toISOString() })
-    update(s => ({ tasks: [task, ...s.tasks] }))
+    const id = addTask({ title: title.trim(), request: request.trim(), project, agent, owner: hand ? 'legan' : 'me' })
     close()
     navigate('/beta/task/' + id)
-    if (hand) runner.start(id)
   }
   return (
     <FormDialog title="New task" onClose={close} onSubmit={create} submitLabel={hand ? 'Create and hand to Legan' : 'Create task'} width={560}>

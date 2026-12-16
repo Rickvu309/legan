@@ -261,7 +261,9 @@ export const ConfirmHeld = {
   play: async ({ canvasElement }) => {
     const c = await main(canvasElement)
     await c.findByText('Held for your confirmation')
-    await userEvent.click(c.getAllByRole('button', { name: 'Create task' })[0])
+    // The banner holds the only Create task button on a held message.
+    await expect(c.getAllByRole('button', { name: 'Create task' })).toHaveLength(1)
+    await userEvent.click(c.getByRole('button', { name: 'Create task' }))
     const d = within(await screen.findByRole('dialog', { name: 'Confirm as a new task' }))
     await expect(d.getByRole('textbox', { name: 'Task title' })).toHaveValue('Nhờ rà soát NDA với đối tác Singapore')
     await userEvent.click(d.getByRole('checkbox', { name: 'Always accept mail from lan.tran.law@gmail.com' }))
@@ -269,8 +271,12 @@ export const ConfirmHeld = {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await expect(c.queryByText('Held for your confirmation')).toBeNull()
     await expect(c.getByText('Allowed sender')).toBeVisible()
-    await expect(c.getByText('Confirmed by you. Created T-16.')).toBeVisible()
-    await expect(c.getAllByRole('link', { name: /T-16/ }).length).toBeGreaterThan(0)
+    await expect(c.getByText('Confirmed by you. Created T-24.')).toBeVisible()
+    // The message now belongs to a real task, with the message as its request.
+    await userEvent.click(c.getAllByRole('link', { name: /T-24/ })[0])
+    const t = await main(canvasElement)
+    await expect(await t.findByRole('heading', { name: 'Nhờ rà soát NDA với đối tác Singapore' })).toBeVisible()
+    await expect(t.getByText(/Em gửi bản NDA v2 với đối tác Singapore/)).toBeVisible()
   },
 }
 
@@ -279,7 +285,7 @@ export const MoveMessage = {
   name: 'Test, move a message to another task',
   play: async ({ canvasElement }) => {
     const c = await main(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Move to task' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Add to task' }))
     const menu = within(await screen.findByRole('menu', { name: 'Tasks' }))
     await userEvent.click(menu.getByRole('menuitem', { name: /T-14/ }))
     await expect(await c.findByText('Moved by you to T-14.')).toBeVisible()

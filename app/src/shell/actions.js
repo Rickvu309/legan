@@ -14,5 +14,7 @@ export const actions = {
   NotFound: null,        // component shown for unknown routes (2.73)
   startWork: null,       // (opts) => session id for a task in Work
   askLegan: null,        // (prompt?: string, context?) => true when the agent panel opened
-  newTask: null,         // (opts?: { project }) => void, the beta's New task dialog with a beta project filled in
+  newTask: null,         // (opts?: { project }) => void, opens the beta's New task dialog with a beta project filled in
+  createTask: null,      // ({ title, request?, project?, source?, owner?, start? }) => task id, adds a beta task without a dialog; Legan starts unless owner is 'me'
+  createProject: null,   // ({ name, client?, description? }) => beta project id
 }

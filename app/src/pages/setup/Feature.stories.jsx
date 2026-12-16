@@ -7,6 +7,8 @@ import { confirmDisconnect } from './Computer.jsx'
 import { openUpload, SAMPLES } from './Templates.jsx'
 import { getState } from '../../lib/store.js'
 import feature from './feature.json'
+import { actions } from '../../shell/actions.js'
+import { navigate } from '../../lib/router.js'
 
 export default {
   title: 'Pages/Features/Setup',
@@ -437,11 +439,16 @@ export const StartProject = {
 }
 
 export const StartTask = {
-  ...story('/beta/start', { fresh: true, apply: () => { onboardAt('task', ['welcome', 'profile', 'computer', 'channels', 'project'], { project: 'Thẩm định pháp lý Dự án Sunrise' })(); pairOnline() } }),
+  ...story('/beta/start', { fresh: true, apply: () => {
+    const project = actions.createProject({ name: 'Thẩm định pháp lý Dự án Sunrise' })
+    onboardAt('task', ['welcome', 'profile', 'computer', 'channels', 'project'], { project })()
+    pairOnline()
+  } }),
   name: 'Start guide, first task',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await c.findByText('Quân’s MacBook Pro, Claude Code')
+    await waitFor(() => expect(c.getByText('Thẩm định pháp lý Dự án Sunrise')).toBeVisible())
   },
 }
 
@@ -498,5 +505,11 @@ export const CompleteOnboarding = {
     await userEvent.click(c.getByRole('button', { name: 'Review setup' }))
     await c.findByRole('link', { name: /Online.*Claude Code 2\.1\.4/ })
     await expect(c.queryByText('Finish setting up Legan')).toBeNull()
+
+    // The guide made a real project and task. Its last step opens the task, filed in that project.
+    navigate('/beta/start')
+    await userEvent.click(await c.findByRole('button', { name: 'Open task' }))
+    await c.findByRole('heading', { name: 'Rà soát hợp đồng thuê văn phòng' })
+    await expect(c.getByRole('button', { name: 'Project: Thẩm định pháp lý Dự án Sunrise' })).toBeVisible()
   },
 }

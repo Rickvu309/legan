@@ -5,7 +5,7 @@ import {
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
-import { CHANNELS, MATCH, clock, fullDate, ignoreMessage, legan, routeSteps, useTasks, when } from './model.js'
+import { CHANNELS, MATCH, clock, fullDate, ignoreMessage, legan, routeSteps, useTask, useTasks, when } from './model.js'
 import { AttachButton, attachItems, ChannelPanel, ChannelTile, ChatPreview, EmailPreview, FileChip, RoutingChip, Section, TaskLink, openCreateTask } from './parts.jsx'
 
 const headline = m => m.subject || m.text.replace(/^\/new\s+/, '').split('\n')[0]
@@ -18,7 +18,7 @@ function rawOf(m, address) {
       `Subject: ${m.subject || ''}`,
       `Date: ${fullDate(m.receivedAt)}`,
       `Message-ID: <${m.id}@${m.from.split('@')[1]}>`,
-      ...(m.match === 'thread' ? [`In-Reply-To: <${m.task?.id?.toLowerCase()}@in.legan.app>`] : []),
+      ...(m.match === 'thread' ? [`In-Reply-To: <${m.task?.toLowerCase()}@in.legan.app>`] : []),
       ...(m.match === 'auto_reply' ? ['Auto-Submitted: auto-replied'] : []),
       `Content-Type: ${m.attachments.length ? `multipart/mixed, ${m.attachments.length + 1} parts` : 'text/plain; charset=utf-8'}`,
       '',
@@ -46,7 +46,7 @@ function MoreMenu({ message }) {
       <IconButton ref={p.ref} icon="more" label="More actions" aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle} />
       {p.open && <Menu anchor={p.anchor} onClose={p.close} align="end" width={220} items={[
         { id: 'create', label: 'Create task', icon: 'plus', onSelect: () => openCreateTask(message) },
-        { id: 'attach', label: message.task ? 'Move to task' : 'Attach to task', icon: 'link', submenu: attachItems(tasks, message), submenuWidth: 320 },
+        { id: 'attach', label: 'Add to task', icon: 'link', submenu: attachItems(tasks, message), submenuWidth: 320 },
         { separator: true },
         { id: 'ignore', label: 'Ignore message', icon: 'close', disabled: message.routing === 'ignored', onSelect: () => { ignoreMessage(message.id); toast('Message ignored') } },
       ]} />}
@@ -72,7 +72,7 @@ export function Message({ id, view = 'formatted' }) {
   useHotkey('escape', () => navigate('/beta/channels'))
   const m = useStore(s => s.channelMessages.find(x => x.id === id))
   const channels = useStore(s => s.channels)
-  const tasks = useTasks()
+  const task = useTask(m?.task)
   const steps = useMemo(() => m ? routeSteps(m, { channels }) : [], [m, channels])
   if (!m) {
     return (
@@ -83,7 +83,6 @@ export function Message({ id, view = 'formatted' }) {
       </ChannelPanel>
     )
   }
-  const live = m.task && tasks.find(t => t.id === m.task.id && t.live)
   const allowed = m.channel === 'email' ? channels.email.allowedSenders.includes(m.from) : true
   const via = m.channel === 'email' ? 'by email' : 'in Telegram'
 
@@ -91,7 +90,7 @@ export function Message({ id, view = 'formatted' }) {
     <ChannelPanel crumb={headline(m)} actions={<>
       <span className="ch-head-acts">
         <AttachButton message={m} />
-        <Button onClick={() => openCreateTask(m)}>Create task</Button>
+        {m.routing !== 'held' && <Button onClick={() => openCreateTask(m)}>Create task</Button>}
       </span>
       <MoreMenu message={m} />
     </>}>
@@ -128,7 +127,7 @@ export function Message({ id, view = 'formatted' }) {
             <Body m={m} view={view === 'raw' ? 'raw' : 'formatted'} />
 
             {m.attachments.length > 0 && (
-              <Section title="Attachments" description={m.task ? `Saved to ${m.task.id} as task inputs.` : 'Saved with the message. They move to the task you pick.'}>
+              <Section title="Attachments" description={m.task ? `Saved to ${m.task} as task inputs.` : 'Saved with the message. They move to the task you pick.'}>
                 <div className="ch-files">{m.attachments.map(a => <FileChip key={a.name} name={a.name} size={a.size} />)}</div>
               </Section>
             )}
@@ -159,8 +158,8 @@ export function Message({ id, view = 'formatted' }) {
               <PropertySection title="Task">
                 {m.task ? (
                   <>
-                    <PropertyRow icon="issue" label="Task"><TaskLink task={m.task} /></PropertyRow>
-                    {live?.status && <PropertyRow icon={<StatusIcon status={live.status} />} label="Status">{statusLabel(live.status)}</PropertyRow>}
+                    <PropertyRow icon="issue" label="Task"><TaskLink id={m.task} /></PropertyRow>
+                    {task && <PropertyRow icon={<StatusIcon status={task.status.replace('_', '-')} />} label="Status">{statusLabel(task.status.replace('_', '-'))}</PropertyRow>}
                   </>
                 ) : <PropertyRow icon="issue" label="Task" placeholder="No task yet" />}
               </PropertySection>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useStore } from '../../lib/store.js'
 import {
   SettingsSection, SettingsCard, SettingsRow, Button, Icon, Select, Toggle, CodeBlock, Callout, Banner, Spinner, Badge, toast,
@@ -10,11 +10,13 @@ import {
   computerOf,
 } from './model.js'
 
+// A task run's state, as the computer reports it.
 export const RUN_STATUS = {
-  pending: { label: 'Pending', icon: 'statusTodo' },
+  queued: { label: 'Pending', icon: 'statusTodo' },
   running: { label: 'Running', icon: 'statusInProgress' },
   done: { label: 'Done', icon: 'statusDone' },
-  error: { label: 'Error', icon: 'alertCircle' },
+  failed: { label: 'Error', icon: 'alertCircle' },
+  stopped: { label: 'Stopped', icon: 'close' },
 }
 
 export function arrive() {
@@ -224,24 +226,48 @@ function Permissions({ c }) {
   )
 }
 
-function Runs({ c }) {
+const clockTime = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
+const dayName = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+function startedLabel(run) {
+  const at = new Date(run.startedAt)
+  if (run.state === 'queued') return 'Queued'
+  if (run.state === 'running') return 'Started ' + clockTime.format(at)
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5)
+  return (days === 0 ? 'Today' : days === 1 ? 'Yesterday' : dayName.format(at)) + ' ' + clockTime.format(at)
+}
+function durationLabel(run) {
+  if (!run.endedAt && run.durationMs == null) return ''
+  const total = Math.max(1, Math.round((run.durationMs ?? Date.parse(run.endedAt) - Date.parse(run.startedAt)) / 1000))
+  return total < 60 ? `${total}s` : `${Math.floor(total / 60)}m ${String(total % 60).padStart(2, '0')}s`
+}
+
+// The latest runs of every task, newest first. Each opens its task.
+function Runs() {
+  const tasks = useStore(s => s.tasks)
+  const projects = useStore(s => s.betaProjects)
+  const runs = useMemo(() => tasks.flatMap(task => task.runs.map(run => ({ task, run })))
+    .sort((a, b) => b.run.startedAt.localeCompare(a.run.startedAt)).slice(0, 5), [tasks])
   return (
     <SettingsSection className="s-section" title="Recent runs">
       <SettingsCard flush>
-        {c.runs.length === 0 && <div className="bs-none">No runs yet. Tasks you hand over appear here.</div>}
-        {c.runs.map(r => (
-          <a key={r.id} className="bs-run" href="#/beta/tasks">
-            <span className="bs-run-ico" title={RUN_STATUS[r.status].label}><Icon name={RUN_STATUS[r.status].icon} /></span>
-            <div className="main">
-              <div className="a">{r.task}</div>
-              <div className="b">{r.status === 'error' ? r.error : r.project}</div>
-            </div>
-            <span className="bs-run-meta">
-              <span className={'bs-run-status ' + r.status}>{RUN_STATUS[r.status].label}</span>
-              <span>{r.duration ? `${r.started}, ${r.duration}` : r.started}</span>
-            </span>
-          </a>
-        ))}
+        {runs.length === 0 && <div className="bs-none">No runs yet. Tasks you hand over appear here.</div>}
+        {runs.map(({ task, run }) => {
+          const status = RUN_STATUS[run.state]
+          const duration = durationLabel(run)
+          return (
+            <a key={run.id} className="bs-run" href={'#/beta/task/' + task.id}>
+              <span className="bs-run-ico" title={status.label}><Icon name={status.icon} /></span>
+              <div className="main">
+                <div className="a">{task.title}</div>
+                <div className="b">{run.state === 'failed' ? run.error : projects.find(p => p.id === task.project)?.name ?? 'No project'}</div>
+              </div>
+              <span className="bs-run-meta">
+                <span className={'bs-run-status ' + run.state}>{status.label}</span>
+                <span>{duration ? `${startedLabel(run)}, ${duration}` : startedLabel(run)}</span>
+              </span>
+            </a>
+          )
+        })}
       </SettingsCard>
     </SettingsSection>
   )
@@ -309,7 +335,7 @@ export function Computer() {
       {c.status === 'offline' && <Offline c={c} />}
       <AgentSection c={c} />
       <Permissions c={c} />
-      {connected && <Runs c={c} />}
+      {connected && <Runs />}
       {connected && c.status !== 'pairing' && <Connection c={c} />}
       <DemoControls c={c} />
     </Page>
