@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +9,7 @@ import { changes } from './changes.mjs'
 const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli'], stories: 'all' }
 const app = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli'], stories: 'pages' }
 const cli = { lanes: ['cli'], stories: null }
+const staticOnly = { lanes: ['static'], stories: null }
 const nothing = { lanes: [], stories: null }
 
 function assertSelects(paths, want) {
@@ -24,6 +25,8 @@ test('each row selects its lanes', () => {
     ['ci/changes.mjs', everything], ['ci/changes.rule.md', everything],
     ['docs/README.md', nothing], ['README.md', nothing], ['cli/README.md', nothing], ['app/AGENTS.md', nothing],
     ['.github/pull_request_template.md', nothing],
+    ['packwerk.yml', staticOnly], ['app/.oxlintrc.json', staticOnly], ['app/src/pack.yml', staticOnly],
+    ['app/src/design-system/pack.yml', staticOnly], ['app/src/pages/org/pack_todo.yml', staticOnly], ['app/src/lib/pack_todo.yml', staticOnly],
     ['cli/check.js', cli],
     ['app/src/design-system/index.js', everything],
     ['app/src/data/seed.js', everything],
@@ -36,6 +39,7 @@ test('each row selects its lanes', () => {
 test('an earlier row wins over a later one', () => {
   assertSelects(['app/src/pages/GLOSSARY.md'], app)
   assertSelects(['cli/package.json'], everything)
+  assertSelects(['app/src/design-system/pack.yml'], staticOnly)
 })
 
 test('anything the map cannot place runs everything and says why', () => {
@@ -83,5 +87,25 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
     assert.equal(run(), '{"lanes":["cli"],"stories":null}')
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('run.mjs parses its arguments before it runs anything', () => {
+  const run = (...args) => spawnSync(process.execPath, [join(import.meta.dirname, 'run.mjs'), ...args], { encoding: 'utf8' })
+  for (const [args, want] of [
+    [['stories:pages', '--json'], '{"lanes":["stories"],"stories":"pages"}'],
+    [['stories', '--shard', '2/4', '--json'], '{"lanes":["stories"],"stories":"all"}'],
+    [['storybook', '--json'], '{"lanes":[],"stories":null}'],
+  ]) {
+    const r = run(...args)
+    assert.deepEqual([r.status, r.stdout.trim()], [0, want], args.join(' '))
+  }
+  for (const args of [
+    ['ui', '--shard', '1/2'], ['stories', '--shard', '0/4'], ['stories', '--shard', '5/4'], ['stories', '--shard', 'x'],
+    ['storybook', '--no-build'], ['changed', '--bogus'],
+  ]) {
+    const r = run(...args, '--json')
+    assert.deepEqual([r.status, r.stdout], [2, ''], args.join(' '))
+    assert.match(r.stderr, /^Usage: node ci\/run\.mjs /, args.join(' '))
   }
 })

@@ -1,20 +1,33 @@
 // Runs the CI lanes locally, the same commands CI runs.
-//   node ci/run.mjs changed|all|<lane> [--json]
-// changed: the lanes your diff against origin/main needs (ci/changes.rule.md). --json prints the lane list and runs nothing.
+//   node ci/run.mjs changed           the lanes your diff against origin/main needs (ci/changes.rule.md)
+//   node ci/run.mjs changed --json    prints {"lanes":[...],"stories":"all"|"pages"|null} and runs nothing
+//   node ci/run.mjs storybook         builds Storybook into app/storybook-static and runs no lane
+//   node ci/run.mjs stories:pages --shard 2/4 --no-build    one shard of a lane, on an existing build
+// stories means stories:all. --no-build reuses app/storybook-static for stories, a11y and parity.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
 import { LANES, changes } from './changes.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
-const args = process.argv.slice(2)
-const json = args.includes('--json')
-const [mode, ...extra] = args.filter(a => a !== '--json')
-if (extra.length || !['changed', 'all', ...LANES].includes(mode)) {
-  console.error(`Usage: node ci/run.mjs changed|all|${LANES.join('|')} [--json]`)
+const MODES = ['changed', 'all', 'static', 'ui', 'stories', 'stories:all', 'stories:pages', 'a11y', 'parity', 'cli', 'storybook']
+function usage() {
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--no-build]`)
   process.exit(2)
 }
+let args
+try {
+  args = parseArgs({ options: { json: { type: 'boolean' }, shard: { type: 'string' }, 'no-build': { type: 'boolean' } }, allowPositionals: true })
+} catch {
+  usage()
+}
+const { values: { json, shard, 'no-build': noBuild }, positionals: [mode, ...extra] } = args
+const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
+if (extra.length || !MODES.includes(mode)) usage()
+if (shard !== undefined && !(mode.startsWith('stories') && k >= 1 && k <= n)) usage()
+if (noBuild && mode === 'storybook') usage()
 
 const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 const list = out => out.split('\0').filter(Boolean)
@@ -33,8 +46,12 @@ if (mode === 'changed') {
     selection = changes(null)
     selection.reason += ` (${line})`
   }
+} else if (mode === 'all') {
+  selection = { lanes: LANES, stories: 'all' }
+} else if (mode.startsWith('stories')) {
+  selection = { lanes: ['stories'], stories: mode === 'stories:pages' ? 'pages' : 'all' }
 } else {
-  selection = { lanes: mode === 'all' ? LANES : [mode], stories: mode === 'all' || mode === 'stories' ? 'all' : null }
+  selection = { lanes: mode === 'storybook' ? [] : [mode], stories: null }
 }
 const { lanes, stories, reason } = selection
 
@@ -42,27 +59,35 @@ if (json) {
   console.log(JSON.stringify({ lanes, stories }))
   process.exit(0)
 }
-const label = lane => lane === 'stories' ? `stories:${stories}` : lane
+const STORYBOOK = ['stories', 'a11y', 'parity']
+const build = mode === 'storybook' || (!noBuild && lanes.some(l => STORYBOOK.includes(l)))
+const order = ['static', 'ui', 'cli', 'storybook', 'stories', 'a11y', 'parity'].filter(name => name === 'storybook' ? build : lanes.includes(name))
+const label = lane => lane === 'stories' ? `stories:${stories}${shard ? ` ${shard}` : ''}` : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
-console.log(lanes.length ? `Lanes: ${lanes.map(label).join(', ')}` : 'No lanes for this change.')
-if (lanes.length && !existsSync(join(app, 'node_modules'))) {
+if (mode === 'storybook') console.log('Builds Storybook into app/storybook-static.')
+else console.log(lanes.length ? `Lanes: ${lanes.map(label).join(', ')}` : 'No lanes for this change.')
+if (order.length && !existsSync(join(app, 'node_modules'))) {
   console.log('Install first: npm ci --prefix app')
+  process.exit(1)
+}
+if (noBuild && lanes.some(l => STORYBOOK.includes(l)) && !existsSync(join(app, 'storybook-static/index.json'))) {
+  console.log('No Storybook build at app/storybook-static. Run node ci/run.mjs storybook first.')
   process.exit(1)
 }
 
 const inApp = cmd => ({ cmd, cwd: app })
 const atRoot = cmd => ({ cmd, cwd: root })
-const STORYBOOK = ['stories', 'a11y', 'parity']
 const STEPS = {
   static: [
     inApp('npm run -s check:tokens'), inApp('npm run -s check:icons'), inApp('npm run -s check:harness'),
+    inApp('npm run -s check:boundaries'), inApp('npm run -s lint'),
     inApp('npm run -s test:contracts'), atRoot('node --test ci/*.test.mjs'),
   ],
   ui: [inApp('npm run -s check:ui')],
   cli: [atRoot('npm --prefix cli test'), atRoot('npm --prefix cli run test:stories')],
   storybook: [inApp('LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
-  stories: [inApp(`node scripts/check-stories.mjs storybook-static --narrow${stories === 'pages' ? ` --only '^(pages|checks)-'` : ''}`)],
+  stories: [inApp(`node scripts/check-stories.mjs storybook-static --narrow${stories === 'pages' ? ` --only '^(pages|checks)-'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
   a11y: [inApp('npm run -s check:a11y')],
   parity: [inApp('npm run -s check:parity')],
 }
@@ -75,8 +100,6 @@ function runSteps(steps) {
   }
 }
 
-const build = lanes.some(l => STORYBOOK.includes(l))
-const order = ['static', 'ui', 'cli', 'storybook', 'stories', 'a11y', 'parity'].filter(n => n === 'storybook' ? build : lanes.includes(n))
 let failed = false
 let built = true
 for (const name of order) {
@@ -99,6 +122,10 @@ for (const name of order) {
   if (name === 'storybook') built = false
 }
 
-const skipped = LANES.filter(l => !lanes.includes(l) || (l === 'stories' && stories === 'pages'))
-console.log(`CI also runs: ${skipped.length ? skipped.map(l => l === 'stories' ? 'stories:all' : l).join(', ') : 'nothing else.'}`)
+const skipped = LANES.flatMap(l => {
+  if (!lanes.includes(l)) return [l === 'stories' ? 'stories:all' : l]
+  if (l !== 'stories') return []
+  return stories === 'pages' ? ['stories:all'] : shard ? ['stories:all other shards'] : []
+})
+console.log(`CI also runs: ${skipped.length ? skipped.join(', ') : 'nothing else.'}`)
 process.exit(failed ? 1 : 0)

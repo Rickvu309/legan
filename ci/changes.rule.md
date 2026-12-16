@@ -5,6 +5,7 @@
 - A `package.json` or `package-lock.json` at any depth runs everything.
 - A change under `ci/`, its Markdown included, runs everything.
 - Markdown outside `app/src/` runs nothing.
+- `packwerk.yml`, `app/.oxlintrc.json`, and a `pack.yml` or `pack_todo.yml` at any depth run the static lane. Only ts-packwerk reads the pack files and only oxlint reads `.oxlintrc.json`, both in static. check-harness reads only .js, .jsx and .css, and Vite, Storybook and the cli import no .yml.
 - A change under `cli/` runs the cli lane.
 - A change under `app/src/design-system/` runs everything.
 - A change to `app/src/data/seed.js` runs everything.

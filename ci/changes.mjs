@@ -9,6 +9,11 @@ const ROWS = [
   { name: 'package file', match: p => /(^|\/)package(-lock)?\.json$/.test(p), selects: everything },
   { name: 'ci', match: p => p.startsWith('ci/'), selects: everything },
   { name: 'docs', match: p => p.endsWith('.md') && !p.startsWith('app/src/'), selects: nothing },
+  {
+    name: 'static config',
+    match: p => p === 'packwerk.yml' || p === 'app/.oxlintrc.json' || /(^|\/)pack(_todo)?\.yml$/.test(p),
+    selects: { lanes: ['static'], stories: null },
+  },
   { name: 'cli', match: p => p.startsWith('cli/'), selects: { lanes: ['cli'], stories: null } },
   { name: 'design system', match: p => p.startsWith('app/src/design-system/'), selects: everything },
   { name: 'seed data', match: p => p === 'app/src/data/seed.js', selects: everything },
