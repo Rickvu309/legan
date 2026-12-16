@@ -33,8 +33,11 @@ const EMPTY_COPY = {
   created: ['You haven’t created any issues', 'Issues you create show up here, whoever works on them.'],
   subscribed: ['No subscribed issues', 'Subscribe to an issue to follow its changes here. You’re subscribed to issues you create.'],
   activity: ['No activity yet', 'Changes and comments on issues you’re part of show up here.'],
-  active: ['No active issues', 'Issues move here once they’re in Todo, In Progress or In Review.'],
-  backlog: ['Backlog is empty', 'Issues the team hasn’t planned yet wait here.'],
+  // Linear's team tabs name what they hold, then say how issues get there, with a way to learn more
+  active: ['Active issues', 'Active issues are the work in flight or up next: Todo, In Progress and In Review.',
+    'Move an issue out of Backlog when the team is ready to start it.', 'What counts as an active issue, and how do issues become active?'],
+  backlog: ['Backlog issues', 'The backlog holds issues the team hasn’t planned yet.',
+    'Keep ideas and requests here, then move them to Todo when the team plans to work on them.', 'How should our team use the backlog?'],
   all: ['No issues in this team yet', 'Issues track the work this team does for clients.'],
   // A team with no issues at all, like the one a new workspace starts with, on any tab.
   newTeam: FIRST_ISSUE,
@@ -433,11 +436,12 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     )
   })()
   function emptyState() {
-    const [title, text] = issues.length ? EMPTY_COPY[emptyKey] : FIRST_ISSUE
+    const [title, text, second, question] = issues.length ? EMPTY_COPY[emptyKey] : FIRST_ISSUE
     return (
-      <EmptyState illustration="issues" variant="feature" title={title} text={text}
+      <EmptyState illustration="issues" variant="feature" title={title} text={text} secondaryText={second}
         after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />}>
         <Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>
+        {question && <Button onClick={() => actions.askLegan?.(question)}>Learn more</Button>}
       </EmptyState>
     )
   }
