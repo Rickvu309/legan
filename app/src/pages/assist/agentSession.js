@@ -6,10 +6,12 @@
 //   { type: 'failed', error, reason? }  { type: 'stopped' }
 //
 // Session  { id, issue, document, project, title, folder?, creator, createdAt, agent: 'claude'|'codex',
-//            sessionId, activities: Activity[], plan: PlanItem[]|null, runs: Run[] }
+//            sessionId, activities: Activity[], plan: PlanItem[]|null, runs: Run[], seenAt?, parent? }
 //   issue: the issue the session works on. Null for a session started from Work.
 //   folder: the run folder, the issue id (or "work") plus a creation stamp, so reused ids never share files. document: a document or deck the session works on.
 //   sessionId: the latest run's engine session, whichever agent ran it.
+//   seenAt: the time of the latest activity the person has seen in the open session. Anything Legan adds after it is unread.
+//   parent: the session this one continues from, when it was started from another. Work nests it under its parent.
 // Activity { id, runId?, at, type: 'prompt'|'thought'|'action'|'elicitation'|'response'|'error', body?,
 //            action?: { tool, label, detail, state: 'active'|'done'|'failed' }, signal?: 'stop', link?: { label, to }, reason? }
 //   prompt: the person's message. thought: what Legan says while it works. action: a tool it used.
@@ -52,6 +54,38 @@ export function sessionState(session) {
 }
 
 export const stateLabel = session => STATE_LABEL[sessionState(session)]
+
+// Legan said something the person hasn't opened yet. A live run isn't unread until it ends,
+// and the person's own message never is.
+export function isUnread(session) {
+  const last = session.activities.at(-1)
+  if (!last || last.type === 'prompt' || isLive(latestRun(session))) return false
+  return !session.seenAt || last.at > session.seenAt
+}
+
+// The first line of a message as plain text: no heading, list or quote marks, no emphasis, links as their label.
+export function firstLine(text = '') {
+  const line = text.split('\n').map(l => l.trim()).find(Boolean) ?? ''
+  return line
+    .replace(/^(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|__|\*|_|`)(.+?)\1/g, '$2')
+    .trim()
+}
+
+// The line under a session's title in Work: the step Legan is on while it works, then how the session ended.
+export function statusLine(session) {
+  const run = latestRun(session)
+  if (isLive(run)) {
+    if (run.state === 'queued') return 'Starting…'
+    const step = session.activities.findLast(a => a.runId === run.id && (a.type === 'action' || a.type === 'thought'))
+    return (step?.type === 'action' ? step.action.label : firstLine(step?.body)) || 'Working…'
+  }
+  const last = session.activities.at(-1)
+  if (last?.type === 'response') return last.signal === 'stop' ? STATE_LABEL.stopped : firstLine(last.body) || STATE_LABEL.complete
+  if (last?.type === 'elicitation' || last?.type === 'error') return firstLine(last.body) || stateLabel(session)
+  return stateLabel(session)
+}
 
 // An activity the app adds itself, like the question when no computer can run the session.
 export const addActivity = (session, activity) => ({ ...session, activities: [...session.activities, activity] })

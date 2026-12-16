@@ -7,7 +7,7 @@ import {
   Inline, InlineCode, Input, Kbd, LabelChip, LeganLogo, MentionChip, Menu, MilestoneMarker, PrefixInput, PriorityIcon, ProgressRing, PropertyList,
   PropertyRow, PropertySection, RelationChip, ResourceLink, RunStep, SegmentedControl, Select, SelectionBar, SettingsCard, SettingsRow,
   SettingsSection, ShortcutSheet, Skeleton, SkeletonRow, Sparkline, Spinner, SplitButton, Stack, StatusIcon, Tabs, Text, Textarea, Timeline, TimelineBar, TimelineRow,
-  Toggle, Tooltip, WorkSessionItem, WorkspaceAvatar, icons, openDialog, priorityLabel, statusLabel, toast, usePopover, STATUSES, PRIORITIES,
+  Toggle, Tooltip, WorkSessionItem, WorkSessionTree, WorkspaceAvatar, icons, openDialog, priorityLabel, statusLabel, toast, usePopover, STATUSES, PRIORITIES,
 } from '../design-system'
 import { COLORS, ColorGroup, ContrastPicker, TypeScale, SpacingScale, SpacingTable, Radii, Shadows, Easings, DurationTokens, IconGrid } from '../design-system/docs/Specimens.jsx'
 import { Composition } from '../design-system/docs/Composition.jsx'
@@ -363,7 +363,8 @@ export function Styleguide() {
           <Section id="work" title="Work, diff and timeline">
             <div className="sg-grid">
               <Card title="Work session and approval"><div className="sg-stack">
-                <WorkSessionItem title="Draft Q1 launch email" subtitle="Checking recipient list" status="running" time="now" active />
+                <WorkSessionItem title="Draft Q1 launch email" subtitle="Checking recipient list" status="running" icon="server" active />
+                <WorkSessionTree items={[{ id: 'list', title: 'Check the 248 recipients', subtitle: 'Compared both lists', icon: 'server', children: [{ id: 'dedupe', title: 'Remove duplicates', subtitle: 'Reading recipients.csv', status: 'running', icon: 'server' }, { id: 'split', title: 'Split by plan', subtitle: '3 segments ready', unread: true, icon: 'server' }] }]} />
                 <RunStep title="Read audience segment" detail="248 contacts" status="done" duration="0.8s" />
                 <ApprovalCard title="Approve 248 recipients" summary="Excludes 12 unsubscribed contacts" onApprove={() => toast('Approved')} onReject={() => toast('Rejected')} />
               </div></Card>

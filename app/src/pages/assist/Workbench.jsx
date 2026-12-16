@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Input,
   Avatar, Button, Composer, EmptyState, Icon, IconButton, LeganLogo, Menu, Panel, PriorityIcon,
-  Select, Sidebar, StatusIcon, WorkSessionItem, openDialog, priorityLabel, statusLabel, toast, useHotkey, usePopover,
+  Select, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup, WorkSessionTip, WorkSessionTree, WorkSpinner, openDialog, priorityLabel, statusLabel, toast, useHotkey, usePopover,
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { remove, update, useStore } from '../../lib/store.js'
@@ -13,38 +13,47 @@ import { RenameChat } from './AgentPanel.jsx'
 import { MODELS } from './data.js'
 import { canAssign } from './access.js'
 import { useSources } from './Sources.jsx'
-import { AGENT_NAME, isLive, latestRun, sessionState, stateLabel } from './agentSession.js'
-import { followUp, sessionById, startWork, stopWork } from './sessions.js'
+import { AGENT_NAME, isLive, latestRun } from './agentSession.js'
+import { followUp, markSeen, sessionById, startWork, stopWork } from './sessions.js'
+import { workList } from './workList.js'
 import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, sessionMenuItems } from './SessionView.jsx'
 
 // Linear's Workbench, called Work in Legan. The route stays /workbench.
 
-
-// What the sidebar row shows: a status mark and the live step or the outcome under the title.
-// A chat is a run; an agent session has activities.
-const MARK = { pending: 'running', active: 'running', awaitingInput: 'needs-review', complete: 'done', error: 'failed', stopped: 'failed', stale: 'idle' }
-function sessionOf(r) {
-  if (r.kind === 'chat') return { status: r.busy ? 'running' : 'idle', sub: r.live || 'Working…' }
-  const state = sessionState(r)
-  const action = isLive(latestRun(r)) && r.activities.findLast(a => a.type === 'action')
-  return { status: MARK[state], sub: action ? action.action.label : stateLabel(r) }
-}
-
 /* ---------- Sidebar: Work ---------- */
 
 const SHOW = [['all', 'All'], ['chat', 'Chats'], ['action', 'Code']]
+const ICON_LABEL = { documents: 'Document', server: 'Runs on this computer', asChat: 'Chat' }
 
+const setView = changes => update(s => ({ workView: { ...s.workView, ...changes } }))
+
+// Sessions as Linear's Workbench lists them: under their project, then the rest, with Running and Done folded at the bottom.
 function History({ runs: chats, selectedId }) {
   const sessions = useStore(s => s.agentSessions)
-  const runs = useMemo(() => [...sessions.map(x => ({ ...x, kind: 'action' })), ...chats], [sessions, chats])
-  const [mode, setMode] = useState('all')
+  const projects = useStore(s => s.projects)
+  const view = useStore(s => s.workView)
+  const collapseRunning = !!view?.collapseRunning
+  const [show, setShow] = useState('all')
   const [q, setQ] = useState('')
   const [finding, setFinding] = useState(false)
+  const [doneOpen, setDoneOpen] = useState(false)
+  const [runningOpen, setRunningOpen] = useState(false)
   const display = usePopover()
   const more = usePopover()
   useHotkey('mod+f', () => setFinding(true))
-  const list = useMemo(() => runs.filter(r => (mode === 'all' || r.kind === mode) && r.title.toLowerCase().includes(q.trim().toLowerCase())), [runs, mode, q])
+  const list = useMemo(() => workList({ sessions, chats, projects, show, query: q, collapseRunning }), [sessions, chats, projects, show, q, collapseRunning])
+  // The open session stays in view: a fold opens when the session in it is the one on screen, as when it finishes.
+  const inDone = list.done.some(function has(i) { return i.id === selectedId || i.children.some(has) })
+  const inRunning = list.running.some(function has(i) { return i.id === selectedId || i.children.some(has) })
+  useEffect(() => { if (inDone) setDoneOpen(true) }, [inDone])
+  useEffect(() => { if (inRunning) setRunningOpen(true) }, [inRunning])
   const closeFind = () => { setFinding(false); setQ('') }
+  const item = i => ({
+    ...i, iconLabel: ICON_LABEL[i.icon], href: '#/workbench/' + i.id,
+    children: i.children.map(item),
+  })
+  const tree = items => <WorkSessionTree items={items.map(item)} activeId={selectedId} />
+  const empty = list.total === 0
   return (
     <Sidebar id="work" label="Work" className="as-work-side" initial={244} min={220} max={420}>
       <div className="side-head as-work-head">
@@ -59,15 +68,20 @@ function History({ runs: chats, selectedId }) {
             <span className="side-title as-work-title">Work</span>
             <IconButton ref={more.ref} icon="more" label="Work options" pressed={more.open} onClick={more.toggle} />
             <span className="spacer" />
-            <IconButton ref={display.ref} icon="display" label="Display options" pressed={display.open || mode !== 'all'} onClick={display.toggle} />
+            <IconButton ref={display.ref} icon="display" label="Display options" pressed={display.open || show !== 'all'} onClick={display.toggle} />
             <IconButton icon="asSearch14" label="Find chat" keys="Ctrl F" onClick={() => setFinding(true)} />
           </>
         )}
         <IconButton icon="compose" label="New chat" keys="C" kind="tinted" onClick={() => navigate('/workbench')} />
       </div>
       {display.open && (
-        <Menu anchor={display.anchor} onClose={display.close} align="end" width={200}
-          items={[{ header: 'Show' }, ...SHOW.map(([id, label]) => ({ id, label, checked: mode === id, onSelect: () => setMode(id) }))]} />
+        <Menu anchor={display.anchor} onClose={display.close} align="end" width={220}
+          items={[
+            { header: 'Show' },
+            ...SHOW.map(([id, label]) => ({ id, label, checked: show === id, onSelect: () => setShow(id) })),
+            { separator: true },
+            { id: 'collapse', label: 'Collapse running work', checked: collapseRunning, onSelect: () => setView({ collapseRunning: !collapseRunning, tip: false }) },
+          ]} />
       )}
       {more.open && (
         <Menu anchor={more.anchor} onClose={more.close} width={249}
@@ -78,13 +92,21 @@ function History({ runs: chats, selectedId }) {
             { id: 'clear', label: 'Clear chats', icon: 'trash', danger: true, disabled: !chats.length, onSelect: () => { update({ runs: [] }); navigate('/workbench'); toast('Chats cleared') } },
           ]} />
       )}
-      <div className="as-sessions" role="list" aria-label="Chats">
-        {list.map(r => {
-          const s = sessionOf(r)
-          return <div key={r.id} role="listitem"><WorkSessionItem title={r.title} subtitle={s.sub} status={s.status} active={r.id === selectedId} onClick={() => navigate('/workbench/' + r.id)} /></div>
-        })}
-        {list.length === 0 && <div role="listitem" className="as-side-empty">{runs.length ? 'No matching chats' : 'No chats yet'}</div>}
-      </div>
+      <nav className="as-sessions" aria-label="Chats">
+        {list.groups.map(g => <WorkSessionGroup key={g.id} label={g.name}>{tree(g.items)}</WorkSessionGroup>)}
+        {tree(list.loose)}
+        {empty && <p className="as-side-empty">{q || show !== 'all' ? 'No matching chats' : 'No chats yet'}</p>}
+      </nav>
+      {!collapseRunning && view?.tip !== false && list.live > 0 && (
+        <WorkSessionTip title="Collapse running work" text="Out of the way until it needs you"
+          onAccept={() => setView({ collapseRunning: true, tip: false })} onDismiss={() => setView({ tip: false })} />
+      )}
+      {list.running.length > 0 && (
+        <WorkSessionFold label="Running" open={runningOpen} onToggle={() => setRunningOpen(o => !o)}>{tree(list.running)}</WorkSessionFold>
+      )}
+      {list.done.length > 0 && (
+        <WorkSessionFold label="Done" open={doneOpen} onToggle={() => setDoneOpen(o => !o)}>{tree(list.done)}</WorkSessionFold>
+      )}
     </Sidebar>
   )
 }
@@ -203,17 +225,19 @@ function AgentSession({ session }) {
   }, [])
   useEffect(() => { document.title = session.title; return () => { document.title = 'Legan' } }, [session.title])
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [session.activities.length])
+  // The person is looking at the session, so what Legan has said is read.
+  useEffect(() => { markSeen(session.id) }, [session.id, session.activities.length, live])
   const closeSide = () => {
     setRequested(false)
     requestAnimationFrame(() => toggle.current?.focus())
   }
   useHotkey('escape', closeSide, { enabled: compact && side })
   const send = () => { if (followUp(session.id, text)) setText('') }
+  // Like the sidebar row: the spinner while Legan works, otherwise what the session works on.
   const title = (
     <span className="as-sess-title">
-      <LeganLogo size={16} />
-      <span className="as-sess-name">{session.issue ? `${session.issue} ${session.title}` : session.title}</span>
-      <SessionBadge session={session} />
+      <span className="as-sess-mark">{live ? <WorkSpinner /> : <Icon name={session.document ? 'documents' : 'server'} />}</span>
+      <span className="as-sess-name">{session.title}</span>
       <IconButton ref={more.ref} icon="more" label="Session options" pressed={more.open} onClick={more.toggle} />
     </span>
   )
@@ -288,7 +312,7 @@ function Session({ run }) {
 
   const title = (
     <span className="as-sess-title">
-      <LeganLogo size={16} />
+      <span className="as-sess-mark">{conv.busy ? <WorkSpinner /> : <Icon name="asChat" />}</span>
       <span className="as-sess-name">{run.title}</span>
       <IconButton ref={more.ref} icon="more" label="Chat options" pressed={more.open} onClick={more.toggle} />
     </span>

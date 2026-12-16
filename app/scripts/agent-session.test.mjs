@@ -1,7 +1,7 @@
 // Agent sessions: the run state machine, Linear's activity model and derived states, and what the runner sends to an engine.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addActivity, addRun, applyEvent, createSession, nextPrompt, projectBrief, responseOf, sessionFor, sessionState, thread } from '../src/pages/assist/agentSession.js'
+import { addActivity, addRun, applyEvent, createSession, firstLine, isUnread, nextPrompt, projectBrief, responseOf, sessionFor, sessionState, statusLine, thread } from '../src/pages/assist/agentSession.js'
 import { createRunner } from '../src/pages/assist/agentRunner.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
@@ -213,4 +213,41 @@ test('an issue in a project brings the project and the text of the documents Leg
   transport.emit(first, { type: 'done', text: 'Xong.' })
   await box.runner.start('ses-1', { ask: 'Rút gọn' })
   assert.deepEqual(transport.calls.map(c => c.prompt), [`${REQUEST}\n\n${brief}`, 'Rút gọn'])
+})
+
+test('the status line follows the live step, then says how the session ended', () => {
+  let session = addRun(memo(), 'r1', { now: NOW })
+  assert.equal(statusLine(session), 'Starting…')
+  session = fold(session, 'r1', [{ type: 'started', sessionId: 's-1' }])
+  assert.equal(statusLine(session), 'Working…')
+  session = fold(session, 'r1', [{ type: 'step', id: 't1', tool: 'Read', label: 'Read brief.md' }])
+  assert.equal(statusLine(session), 'Read brief.md')
+  session = fold(session, 'r1', [{ type: 'done', text: '## **Memo** is ready\n\nDetails follow.' }])
+  assert.equal(statusLine(session), 'Memo is ready')
+  const stopped = fold(addRun(session, 'r2', { now: NOW }), 'r2', [{ type: 'stopped' }])
+  assert.equal(statusLine(stopped), 'Stopped')
+  const asked = addActivity(session, { id: 'q', at: NOW, type: 'elicitation', body: 'Keep Jan 15?\nOr move it.' })
+  assert.equal(statusLine(asked), 'Keep Jan 15?')
+  assert.equal(firstLine('\n- [Brief](doc:1) has `3` notes'), 'Brief has 3 notes')
+})
+
+test('a session is unread when Legan said something after the person last looked', () => {
+  const later = '2026-12-16T09:05:00.000Z'
+  let session = fold(addRun(memo(), 'r1', { ask: 'Viết memo', now: NOW }), 'r1', [{ type: 'started', sessionId: 's-1' }])
+  assert.equal(isUnread(session), false, 'the person’s own message and a live run are not news')
+  session = applyEvent(session, 'r1', { type: 'done', text: 'Xong.' }, later)
+  assert.equal(isUnread(session), true)
+  assert.equal(isUnread({ ...session, seenAt: later }), false)
+  assert.equal(isUnread({ ...session, seenAt: NOW }), true)
+})
+
+test('stopping a run this page never followed stops it here, as after a reload', async () => {
+  const transport = fakeTransport()
+  const running = fold(addRun(memo(), 'old-run', { now: NOW }), 'old-run', [{ type: 'started', sessionId: 's-1' }])
+  const box = store([running], { transport })
+  await box.runner.stop('ses-1')
+  assert.deepEqual(transport.stopped, ['old-run'])
+  assert.equal(box.sessions[0].runs[0].state, 'stopped')
+  assert.equal(sessionState(box.sessions[0]), 'stopped')
+  assert.deepEqual(box.settled, ['old-run'])
 })

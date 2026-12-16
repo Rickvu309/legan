@@ -168,6 +168,14 @@ export function followUp(id, text) {
 }
 
 export const runAgain = id => begin(id)
+
+// The person has the session open: everything in it so far is seen.
+export function markSeen(id) {
+  const session = sessionById(getState(), id)
+  const at = session?.activities.at(-1)?.at
+  if (at && !(session.seenAt >= at)) change(id, s => ({ ...s, seenAt: at }))
+}
+
 export const stopWork = id => runner.stop(id)
 
 // The issue is no longer Legan's. A live run stops; the session stays in the issue's activity.
