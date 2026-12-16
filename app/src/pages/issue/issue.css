@@ -1,4 +1,5 @@
 .is-label-dot { width: var(--space-2); height: var(--space-2); flex: none; border-radius: 50%; }
+.menu-item > .is-label-dot { margin: 0 var(--space-1); }
 
 /* ---------- new issue dialog ---------- */
 .scrim:has(.dialog.ni) { background: var(--scrim); }
