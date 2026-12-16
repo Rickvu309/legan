@@ -1,10 +1,11 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto'
+import type { Mirror } from './mirror.ts'
 import { HttpError, newId, type AccountId, type MachineId, type Platform } from '../../platform/index.ts'
 
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
 const CODE_LENGTH = 8
 const CODE_TTL_MS = 10 * 60_000
-const OFFLINE_AFTER_MS = 45_000
+export const OFFLINE_AFTER_MS: number = 45_000
 const PAIR_FAILURE_LIMIT = 10
 const PAIR_FAILURE_WINDOW_MS = 10 * 60_000
 const TOKEN_PREFIX = 'lgn_'
@@ -53,7 +54,7 @@ export type Store = {
 
 export const REVOKED_CHANNEL: string = 'machines_revoked'
 
-export function createStore(platform: Platform): Store {
+export function createStore(platform: Platform, mirror: Mirror): Store {
   const { db, clock } = platform
 
   const toComputer = (row: ComputerRow): Computer => {
@@ -99,6 +100,7 @@ export function createStore(platform: Platform): Store {
           'insert into machines_computers (id, account_id, name, os, token_hash, created_at) values ($1, $2, $3, $4, $5, $6)',
           [machineId, accountId, input.name, input.os, sha256(token), now],
         )
+        await mirror.reconcile(tx, machineId)
         return true
       })
       if (!paired) {
@@ -119,11 +121,15 @@ export function createStore(platform: Platform): Store {
     },
 
     async heartbeat(machineId: MachineId, agents: ComputerAgent[]): Promise<boolean> {
-      const { rowCount } = await db.query(
-        'update machines_computers set last_seen_at = $2, agents = $3 where id = $1 and revoked_at is null',
-        [machineId, clock.now(), JSON.stringify(agents)],
-      )
-      return rowCount === 1
+      return db.tx(async tx => {
+        const { rowCount } = await tx.query(
+          'update machines_computers set last_seen_at = $2, agents = $3 where id = $1 and revoked_at is null',
+          [machineId, clock.now(), JSON.stringify(agents)],
+        )
+        if (rowCount !== 1) return false
+        await mirror.reconcile(tx, machineId)
+        return true
+      })
     },
 
     async list(accountId: AccountId): Promise<Computer[]> {
@@ -152,6 +158,7 @@ export function createStore(platform: Platform): Store {
         if (!row) return false
         if (row.revoked_at) return true
         await tx.query('update machines_computers set revoked_at = $2 where id = $1', [machineId, clock.now()])
+        await mirror.reconcile(tx, machineId)
         await tx.query('select pg_notify($1, $2)', [REVOKED_CHANNEL, machineId])
         tx.afterCommit(onRevoked)
         return true
