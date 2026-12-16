@@ -86,7 +86,8 @@ export const CollapsedReviewSources = {
   ...page('/settings/preferences'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('switch', { name: 'Show sources beside drafts' }))
+    // Personal settings open as a modal over the app, outside the page.
+    await userEvent.click(await screen.findByRole('switch', { name: 'Show sources beside drafts' }))
     navigate('/review/MKT-1')
     const show = await c.findByRole('button', { name: 'Show sources' })
     await expect(c.queryByRole('link', { name: /Q1 launch brief/ })).toBeNull()
