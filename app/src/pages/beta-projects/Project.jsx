@@ -8,7 +8,7 @@ import { useStore } from '../../lib/store.js'
 import { pageLink } from '../pageLink.js'
 import { DocumentsTab } from './Documents.jsx'
 import { dayOf, deleteProject, formatDate, newTask, patchProject, setContext, useWork } from './model.js'
-import { FileIcon, Owner, RunBadge, TASK_STATUS, TaskStatus } from './parts.jsx'
+import { FileIcon, Owner, RunBadge, TASK_STATUS, TaskStatus, useUpload } from './parts.jsx'
 
 const TABS = ['overview', 'tasks', 'documents']
 
@@ -33,8 +33,8 @@ export function ProjectPage({ params, query }) {
     create: { label: 'New task', onClick: () => newTask(project.id) },
     tabs: [
       { id: 'overview', label: 'Overview' },
-      { id: 'tasks', label: 'Tasks', count: tasks.length },
-      { id: 'documents', label: 'Documents', count: project.files.length },
+      { id: 'tasks', label: 'Tasks', count: tasks.length || null },
+      { id: 'documents', label: 'Documents', count: project.files.length || null },
     ],
     value: tab,
     onChange: t => navigate(`/beta/project/${project.id}` + (t === 'overview' ? '' : '?tab=' + t)),
@@ -74,7 +74,7 @@ function Section({ title, count, action, children }) {
   return (
     <section className="bp-sec" aria-label={title}>
       <header className="bp-sec-head">
-        <span className="bp-sec-title">{title}{count != null && <span className="bp-sec-count">{count}</span>}</span>
+        <span className="bp-sec-title">{title}{count > 0 && <span className="bp-sec-count">{count}</span>}</span>
         <span className="spacer" />
         {action}
       </header>
@@ -102,6 +102,8 @@ const byNewest = (a, b) => b.at - a.at
 function Overview({ p, head, tasks, work }) {
   const set = changes => patchProject(p.id, changes)
   const goTab = t => head.onChange(t)
+  // Chosen files upload on the Documents tab, where their progress shows.
+  const upload = useUpload(p.id, () => goTab('documents'))
   const used = p.files.filter(f => f.usedByLegan)
   const recent = useMemo(() => [...p.files].sort((a, b) => b.addedAt.localeCompare(a.addedAt)).slice(0, 4), [p.files])
   const open = tasks.filter(t => t.status !== 'done')
@@ -123,7 +125,8 @@ function Overview({ p, head, tasks, work }) {
             onChange={description => set({ description })} />
           <div className="bp-quick">
             <Button icon="plus" onClick={() => newTask(p.id)}>New task in this project</Button>
-            <Button icon="bpUpload" onClick={() => goTab('documents')}>Add documents</Button>
+            <Button icon="bpUpload" onClick={upload.choose}>Add documents</Button>
+            {upload.input}
           </div>
 
           <Section title="Context" count={p.files.length}
@@ -131,10 +134,10 @@ function Overview({ p, head, tasks, work }) {
             <div className="bp-context-card">
               <span className="bp-context-icon"><Icon name="sparkle" /></span>
               <div>
-                <p className="bp-context-lead">{p.files.length
-                  ? `Legan reads ${allUsed ? 'all ' + p.files.length : used.length + ' of ' + p.files.length} documents in this project`
-                  : 'Add documents so Legan has context for this project'}</p>
-                <p className="bp-context-note">It looks here first, and can also use documents from your other projects when a task needs them.</p>
+                <p className="bp-context-lead">{contextLead(p.files.length, used.length)}</p>
+                <p className="bp-context-note">{p.files.length
+                  ? 'Whenever Legan works on a task in this project, it reads the documents that are switched on.'
+                  : 'Add the briefs, contracts and data for this work. Whenever Legan works on a task in this project, it reads them first.'}</p>
               </div>
             </div>
             {recent.map(f => (
@@ -148,9 +151,9 @@ function Overview({ p, head, tasks, work }) {
             action={tasks.length > 0 && <Button kind="ghost" size="sm" onClick={() => goTab('tasks')}>View all</Button>}>
             {open.slice(0, 5).map(t => <TaskRow key={t.id} t={t} className="bp-orow" />)}
             {!open.length && (
-              <p className="bp-none">{tasks.length ? 'All tasks in this project are done.' : 'No tasks yet.'}{' '}
-                <button type="button" className="bp-link" onClick={() => newTask(p.id)}>New task in this project</button>
-              </p>
+              <p className="bp-none">{tasks.length
+                ? 'All tasks in this project are done.'
+                : 'No tasks yet. Do one yourself or hand it to Legan, and it shows up here.'}</p>
             )}
           </Section>
 
@@ -173,20 +176,32 @@ function Overview({ p, head, tasks, work }) {
             </PropertyList>
           </Card>
           <Card title="Context">
-            <label className="bp-ctx-row">
-              <span>
-                <span className="bp-ctx-title">Use all documents</span>
-                <span className="bp-ctx-sub">{p.files.length ? `${used.length} of ${p.files.length} used by Legan` : 'No documents yet'}</span>
-              </span>
-              <Toggle label="Use all documents as context" checked={allUsed} disabled={!p.files.length}
-                onChange={on => setContext(p.id, p.files.map(f => f.id), on)} />
-            </label>
-            <p className="bp-card-note">Turn a document off to keep Legan from reading it. You can change this for each file on the Documents tab.</p>
+            {p.files.length ? (
+              <>
+                <label className="bp-ctx-row">
+                  <span>
+                    <span className="bp-ctx-title">Use all documents</span>
+                    <span className="bp-ctx-sub">{used.length ? `${used.length} of ${p.files.length} used by Legan` : 'None used by Legan'}</span>
+                  </span>
+                  <Toggle label="Use all documents as context" checked={allUsed} onChange={on => setContext(p.id, p.files.map(f => f.id), on)} />
+                </label>
+                <p className="bp-card-note">Turn a document off to keep Legan from reading it. You can change this for each file on the Documents tab.</p>
+              </>
+            ) : (
+              <p className="bp-card-note">No documents yet. The documents you add become Legan’s context for this project.</p>
+            )}
           </Card>
         </aside>
       </div>
     </Collection>
   )
+}
+
+function contextLead(total, used) {
+  if (!total) return 'Legan has no context for this project yet'
+  if (!used) return 'Legan reads none of this project’s documents'
+  if (used === total) return total === 1 ? 'Legan reads the one document in this project' : `Legan reads all ${total} documents in this project`
+  return `Legan reads ${used} of ${total} documents in this project`
 }
 
 function Prop({ label, children }) {
@@ -205,10 +220,11 @@ const GROUPS = ['in_progress', 'todo', 'done']
 
 function TasksTab({ p, head, tasks }) {
   const [closed, setClosed] = useState({})
+  const upload = useUpload(p.id, () => head.onChange('documents'))
   const groups = GROUPS.map(id => ({ id, label: TASK_STATUS[id].label, items: tasks.filter(t => (TASK_STATUS[t.status] ? t.status : 'todo') === id) }))
     .filter(g => g.items.length)
   return (
-    <Collection {...head} tools={tasks.length > 0 && <Button icon="plus" onClick={() => newTask(p.id)}>New task in this project</Button>}>
+    <Collection {...head}>
       {tasks.length ? (
         <div className="bp-tasks">
           {groups.map(g => (
@@ -221,8 +237,11 @@ function TasksTab({ p, head, tasks }) {
         </div>
       ) : (
         <EmptyState illustration="issues" variant="feature" title="No tasks yet"
-          text="Add a task you’ll do yourself, or hand one to Legan. It works with this project’s documents as context.">
-          <Button kind="primary" onClick={() => newTask(p.id)}>New task in this project</Button>
+          text="Add a task you’ll do yourself, or hand one to Legan. Legan starts from this project’s documents."
+          secondaryText={p.files.length ? undefined : 'This project has no documents yet. Add them first so Legan has context.'}>
+          <Button kind="primary" icon="plus" onClick={() => newTask(p.id)}>New task in this project</Button>
+          {!p.files.length && <Button icon="bpUpload" onClick={upload.choose}>Add documents</Button>}
+          {upload.input}
         </EmptyState>
       )}
     </Collection>
