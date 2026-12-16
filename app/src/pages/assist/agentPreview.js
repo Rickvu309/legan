@@ -1,7 +1,7 @@
 import { TERMINAL } from './agentSession.js'
 
 // The preview engine: replays a run modeled on recorded Claude Code and Codex runs with short timers, so
-// Storybook, the static build and tests work without a local worker. Files live in memory, one folder per task.
+// Storybook, the static build and tests work without a local worker. Files live in memory, one folder per session.
 const STEP_MS = 500
 const folders = new Map()
 const runs = new Map()
@@ -29,20 +29,26 @@ const AGENT = {
   },
 }
 
+const PLAN = ['Tìm nguồn tham khảo', 'Soạn bản nháp', 'Kiểm tra lại trước khi gửi']
+
 function firstRun(prompt, started, agent) {
   const [title] = prompt.split('\n')
   const name = prompt.match(/(?:lưu vào|save (?:it )?(?:to|as))\s+([\w.-]+\.(?:md|txt|csv))\b/i)?.[1] ?? 'draft.md'
   const text = `# ${title}\n\n## Tóm tắt\n- Mục tiêu: ${title}\n- Phạm vi: các điểm chính cần người phụ trách quyết định.\n\n## Rủi ro chính\n1. Thời hạn và nghĩa vụ chưa được ghi rõ.\n2. Chi phí phát sinh ngoài dự toán.\n\n## Bước tiếp theo\n- Rà soát với người phụ trách trước khi gửi khách hàng.\n`
+  const plan = done => ({ type: 'plan', items: PLAN.map((text, i) => ({ text, state: i < done ? 'completed' : i === done ? 'inProgress' : 'pending' })) })
   return [
     { event: started },
     { event: { type: 'text', text: `Tôi sẽ xem thư mục công việc, tìm nguồn tham khảo rồi soạn ${name}.` } },
+    { event: plan(0) },
     { event: { type: 'step', id: 'p1', ...AGENT[agent].look } },
     { event: { type: 'stepDone', id: 'p1', ok: true } },
     { event: { type: 'step', id: 'p2', tool: 'WebSearch', label: `Searched the web for “${short(title)}”`, detail: '' } },
     { event: { type: 'stepDone', id: 'p2', ok: true } },
+    { event: plan(1) },
     { event: { type: 'step', id: 'p3', ...AGENT[agent].write(name, text) } },
     { event: { type: 'stepDone', id: 'p3', ok: true }, write: { name, text } },
-    { event: { type: 'done', text: `Tôi đã soạn ${name} với phần tóm tắt, rủi ro chính và bước tiếp theo. Bạn có thể xem tệp trong mục Outputs.`, ...AGENT[agent].usage } },
+    { event: plan(3) },
+    { event: { type: 'done', text: `Tôi đã soạn ${name} với phần tóm tắt, rủi ro chính và bước tiếp theo. Tệp nằm trong phần Files của phiên này.`, ...AGENT[agent].usage } },
   ]
 }
 
@@ -111,7 +117,7 @@ export const preview = {
   },
   async readFile(taskId, name) {
     const file = folders.get(taskId)?.get(name)
-    if (!file) throw new Error('This file is no longer in the task folder.')
+    if (!file) throw new Error('This file is no longer in the session folder.')
     return file.text
   },
 }

@@ -2,7 +2,8 @@ import { basename, isAbsolute, relative, sep } from 'node:path'
 
 // Turns Claude Code's `--output-format stream-json` lines into the task events the app understands:
 //   { type: 'started', sessionId, model }  { type: 'step', id, tool, label, detail }  { type: 'stepDone', id, ok }
-//   { type: 'text', text }  { type: 'done', text, costUsd, durationMs }  { type: 'failed', error }
+//   { type: 'text', text }  { type: 'plan', items }  { type: 'done', text, costUsd, durationMs }  { type: 'failed', error }
+// TodoWrite is the plan, so it becomes a plan event, not a step.
 // cwd is the task folder. Labels and replies name files relative to it and never show absolute paths.
 export function createStreamParser({ cwd }) {
   const { clean, file } = taskPaths(cwd)
@@ -16,7 +17,6 @@ export function createStreamParser({ cwd }) {
       case 'Grep': return [`Searched files for “${short(input.pattern)}”`, input.glob || '']
       case 'WebSearch': return [`Searched the web for “${short(input.query)}”`, '']
       case 'WebFetch': return [`Opened ${host(input.url)}`, input.url || '']
-      case 'TodoWrite': return ['Updated the plan', '']
       default: return [`Used ${name.startsWith('mcp__') ? name.split('__').at(-1) : name}`, '']
     }
   }
@@ -34,6 +34,7 @@ export function createStreamParser({ cwd }) {
     // Claude Code reports API errors as a synthetic assistant message, then again in the result.
     if (message.type === 'assistant' && message.message?.model !== '<synthetic>') {
       return blocks(message).flatMap(block => {
+        if (block.type === 'tool_use' && block.name === 'TodoWrite') return [{ type: 'plan', items: planItems(block.input?.todos) }]
         if (block.type === 'tool_use') {
           const [label, detail] = describe(block.name, block.input)
           return [{ type: 'step', id: block.id, tool: block.name, label, detail }]
@@ -72,6 +73,9 @@ export function taskPaths(cwd) {
 }
 
 export const short = text => !text ? '' : text.length > 60 ? text.slice(0, 59).trimEnd() + '…' : text
+
+const PLAN_STATE = { pending: 'pending', in_progress: 'inProgress', completed: 'completed' }
+const planItems = (todos = []) => todos.map(t => ({ text: t.content, state: PLAN_STATE[t.status] ?? 'pending' }))
 
 const blocks = message => Array.isArray(message.message?.content) ? message.message.content : []
 function lineCount(text) {

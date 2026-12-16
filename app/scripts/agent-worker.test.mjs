@@ -1,12 +1,12 @@
-// The local worker boundary: recorded Claude Code and Codex streams become task state, and the HTTP worker
-// runs, streams, stops and serves files for one task folder.
+// The local worker boundary: recorded Claude Code and Codex streams become agent session activities, and the HTTP worker
+// runs, streams, stops and serves files for one issue's folder.
 import assert from 'node:assert/strict'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { addRun, applyEvent, createTask } from '../src/pages/assist/agentSession.js'
+import { addRun, applyEvent, createSession, responseOf, sessionState } from '../src/pages/assist/agentSession.js'
 import { SANDBOX_ERROR, createCodexParser } from '../worker/codex-json.mjs'
 import { claudeArgs, codexArgs, createWorker } from '../worker/legan-worker.mjs'
 import { FIXTURE_CWD } from '../worker/record-fixture.mjs'
@@ -18,13 +18,16 @@ const NOW = '2026-12-16T09:00:00.000Z'
 delete process.env.LEGAN_CLAUDE_MODEL
 delete process.env.LEGAN_CODEX_MODEL
 
-function replay(task, runId, name, agent = 'claude', model) {
+function replay(session, runId, name, agent = 'claude', model) {
   const parse = (agent === 'codex' ? createCodexParser : createStreamParser)({ cwd: FIXTURE_CWD })
   const events = fixture(name).trim().split('\n').flatMap(parse)
-  return { events, task: events.reduce((t, e) => applyEvent(t, runId, e, NOW), addRun(task, runId, { agent, model, now: NOW })) }
+  return { events, task: events.reduce((s, e) => applyEvent(s, runId, e, NOW), addRun(session, runId, { agent, model, now: NOW })) }
 }
+const createTask = ({ title, agent = 'claude' }) => createSession({ id: 'ses-1', issue: 'MKT-1', title, agent, now: NOW })
+const actions = (session, runId) => session.activities.filter(a => a.type === 'action' && (!runId || a.runId === runId)).map(a => a.action)
+const reply = session => session.activities.findLast(a => a.type === 'response' || a.type === 'thought')?.body
 
-test('a recorded run becomes a finished task with readable steps', () => {
+test('a recorded run becomes a finished session with readable actions', () => {
   const { events, task } = replay(createTask({ id: 'task-fixture', title: 'Ghi chú', now: NOW }), 'r1', 'write-and-read', 'claude', 'haiku')
   const [run] = task.runs
   assert.equal(run.state, 'done')
@@ -32,14 +35,15 @@ test('a recorded run becomes a finished task with readable steps', () => {
   assert.deepEqual(events[0], { type: 'started', sessionId: 'f9382518-ce39-4b93-b00d-a84824b00004', model: 'claude-haiku-5-5' })
   assert.equal(run.model, 'claude-haiku-5-5')
   assert.equal(task.sessionId, 'f9382518-ce39-4b93-b00d-a84824b00004')
-  assert.deepEqual(run.steps.map(s => [s.tool, s.label, s.detail, s.state]), [
+  assert.deepEqual(actions(task).map(s => [s.tool, s.label, s.detail, s.state]), [
     ['Write', 'Wrote note.md', '3 lines', 'done'],
     ['Read', 'Read note.md', '', 'done'],
   ])
   assert.ok(run.costUsd > 0 && run.durationMs > 0)
-  const reply = task.turns.find(t => t.role === 'legan').text
-  assert.match(reply, /note\.md/)
-  assert.doesNotMatch(reply, /\/home\/user/)
+  assert.equal(sessionState(task), 'complete')
+  const answer = responseOf(task, 'r1').body
+  assert.match(answer, /note\.md/)
+  assert.doesNotMatch(answer, /\/home\/user/)
 })
 
 test('a resumed run continues the same session and edits the file', () => {
@@ -47,14 +51,14 @@ test('a resumed run continues the same session and edits the file', () => {
   const { task } = replay(first, 'r2', 'resume-and-edit')
   assert.deepEqual(task.runs.map(r => r.state), ['done', 'done'])
   assert.equal(task.sessionId, first.sessionId)
-  assert.deepEqual(task.runs[1].steps.map(s => s.label), ['Edited note.md'])
+  assert.deepEqual(actions(task, 'r2').map(s => s.label), ['Edited note.md'])
 })
 
 test('Claude Code errors fail the run with their message, once', () => {
   const model = replay(createTask({ id: 'task-fixture', title: 'x', now: NOW }), 'r1', 'unknown-model')
   assert.deepEqual(model.events.map(e => e.type), ['started', 'failed'])
   assert.equal(model.task.runs[0].error, 'API Error: 400 unknown provider for model not-a-model')
-  assert.equal(model.task.turns.length, 0)
+  assert.deepEqual(model.task.activities.map(a => a.type), ['error'])
   const session = replay(createTask({ id: 'task-fixture', title: 'x', now: NOW }), 'r1', 'missing-session')
   assert.equal(session.task.runs[0].state, 'failed')
   assert.match(session.task.runs[0].error, /No conversation found/)
@@ -70,6 +74,22 @@ test('labels name files inside the task folder and never show other paths', () =
   assert.deepEqual([step('Glob', { pattern: '*.md', path: '/home/user/.legan/tasks/t1' })].map(s => [s.label, s.detail]), [['Looked for files', '*.md']])
 })
 
+test('a plan from Claude Code\'s TodoWrite or Codex\'s todo list becomes the session plan, not an action', () => {
+  const claude = createStreamParser({ cwd: '/home/user/.legan/tasks/t1' })
+  const todos = [{ content: 'Đọc nghị định', status: 'completed' }, { content: 'Viết tóm tắt', status: 'in_progress' }, { content: 'Lưu tệp', status: 'pending' }]
+  const events = claude(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'p', name: 'TodoWrite', input: { todos } }] } }))
+  assert.deepEqual(events, [{ type: 'plan', items: [
+    { text: 'Đọc nghị định', state: 'completed' }, { text: 'Viết tóm tắt', state: 'inProgress' }, { text: 'Lưu tệp', state: 'pending' },
+  ] }])
+  const codex = createCodexParser({ cwd: '/home/user/.legan/tasks/t1' })
+  const list = { id: 'l', type: 'todo_list', items: [{ text: 'Đọc', completed: true }, { text: 'Viết', completed: false }] }
+  assert.deepEqual(codex(JSON.stringify({ type: 'item.updated', item: list })), [{ type: 'plan', items: [{ text: 'Đọc', state: 'completed' }, { text: 'Viết', state: 'pending' }] }])
+  const session = [{ type: 'started', sessionId: 's' }, ...events].reduce((s, e) => applyEvent(s, 'r1', e, NOW), addRun(createTask({ title: 'x' }), 'r1', { now: NOW }))
+  assert.equal(session.plan.length, 3)
+  assert.equal(session.activities.length, 0)
+  assert.ok(claudeArgs({}).at(claudeArgs({}).indexOf('--tools') + 1).split(',').includes('TodoWrite'))
+})
+
 test('the worker resumes with the session id and never offers a shell', () => {
   const args = claudeArgs({ model: 'haiku', sessionId: 'session-42' })
   assert.deepEqual(args.slice(args.indexOf('--resume'), args.indexOf('--resume') + 2), ['--resume', 'session-42'])
@@ -82,15 +102,15 @@ test('a recorded Codex answer becomes a finished run with its reply and token co
   const { task } = replay(createTask({ id: 'task-fixture', title: 'Gia hạn', agent: 'codex', now: NOW }), 'r1', 'codex-answer', 'codex', 'gpt-5-codex')
   const [run] = task.runs
   // Codex doesn't name its model, so the run keeps the one it asked for.
-  assert.deepEqual([run.state, run.agent, run.model, task.status], ['done', 'codex', 'gpt-5-codex', 'done'])
+  assert.deepEqual([run.state, run.agent, run.model, sessionState(task)], ['done', 'codex', 'gpt-5-codex', 'complete'])
   assert.equal(task.sessionId, '01a27d0b-9e00-7483-9b3b-68167cd22470')
-  assert.deepEqual(run.steps.map(s => [s.label, s.detail, s.state]), [
+  assert.deepEqual(actions(task).map(s => [s.label, s.detail, s.state]), [
     ['Searched the web for “bộ luật dân sự 2015 Điều 473 thời hạn thuê Điều 481”', 'vbpl.vn', 'done'],
     ['Searched the web for “bộ luật dân sự 2015 Điều 473 thời hạn thuê Điều 481”', 'vbpl.vn', 'done'],
   ])
   assert.deepEqual(run.tokens, { input: 57398, output: 334 })
   assert.equal(run.costUsd, undefined)
-  assert.match(task.turns.find(t => t.role === 'legan').text, /^- \*\*Chi phí thuê\*\*/)
+  assert.match(responseOf(task, 'r1').body, /^- \*\*Chi phí thuê\*\*/)
   const resumed = replay(task, 'r2', 'codex-resume', 'codex').task
   assert.deepEqual([resumed.runs[1].state, resumed.runs[1].sessionId], ['done', task.sessionId])
 })
@@ -99,8 +119,10 @@ test('Codex without a working sandbox fails the run with the reason, and keeps i
   const blocked = replay(createTask({ id: 'task-fixture', title: 'Ghi chú', agent: 'codex', now: NOW }), 'r1', 'codex-write-blocked', 'codex').task
   const [run] = blocked.runs
   assert.deepEqual([run.state, run.reason, run.error], ['failed', 'sandbox', SANDBOX_ERROR])
-  assert.deepEqual(run.steps.map(s => [s.label, s.state]), Array(3).fill(['Created note.md', 'failed']))
-  assert.match(blocked.turns.find(t => t.role === 'legan').text, /Chưa thể lưu `note.md`/)
+  assert.deepEqual(actions(blocked).map(s => [s.label, s.state]), Array(3).fill(['Created note.md', 'failed']))
+  // The reply stays as Legan's last thought, before the error.
+  assert.match(reply({ ...blocked, activities: blocked.activities.filter(a => a.type !== 'error') }), /Chưa thể lưu `note.md`/)
+  assert.equal(sessionState(blocked), 'error')
   // A command the sandbox can't start leaves no item, only the reply naming bwrap.
   const command = replay(createTask({ id: 'task-fixture', title: 'wc', agent: 'codex', now: NOW }), 'r1', 'codex-command-blocked', 'codex').task
   assert.deepEqual([command.runs[0].state, command.runs[0].reason], ['failed', 'sandbox'])

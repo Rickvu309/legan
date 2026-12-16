@@ -1,43 +1,56 @@
-import { addRun, applyEvent, folderOf, isLive, latestRun, nextPrompt, sessionFor } from './agentSession.js'
+import { TERMINAL, addRun, applyEvent, folderOf, isLive, latestRun, nextPrompt, sessionFor } from './agentSession.js'
 
-// Starts and stops runs and folds their events into the task list. Subscriptions live here, not in a page,
-// so a run keeps updating its task while the person looks at something else.
-// read() returns the current tasks; write(fn) replaces them with fn(tasks).
-// brief(task) is what the task's project tells Legan; it goes with the request.
+// Starts and stops runs and folds their events into the session list. Subscriptions live here, not in a page,
+// so a run keeps updating its session while the person looks at something else.
+// read() returns the current sessions; write(fn) replaces them with fn(sessions).
+// request(session) is what the session was asked for, with its project's brief; it goes with the first run.
 // model(agent) is the model the person chose for that agent. Without one the engine runs its own default.
-export function createRunner({ transport, read, write, brief = () => '', model = () => null }) {
+// settled(sessionId, runId) runs once a run ends, after its last event is folded in.
+export function createRunner({ transport, read, write, request = () => '', model = () => null, settled = () => {} }) {
   const starting = new Set()
-  const change = (taskId, fn) => write(tasks => tasks.map(t => t.id === taskId ? fn(t) : t))
+  const change = (sessionId, fn) => write(sessions => sessions.map(s => s.id === sessionId ? fn(s) : s))
   const now = () => new Date().toISOString()
 
-  // ask: the person's follow-up message. Without it, the run repeats the latest request.
-  // agent: run with this agent instead of the task's.
-  async function start(taskId, { ask, agent } = {}) {
-    const task = read().find(t => t.id === taskId)
-    if (!task || starting.has(taskId) || isLive(latestRun(task))) return null
-    const using = agent ?? task.agent
+  // ask: the person's follow-up message. Without it, the run repeats the latest message or the request.
+  // agent: run with this agent instead of the session's.
+  async function start(sessionId, { ask, agent } = {}) {
+    const session = read().find(s => s.id === sessionId)
+    if (!session || starting.has(sessionId) || isLive(latestRun(session))) return null
+    const using = agent ?? session.agent
     const chosen = model(using)
-    starting.add(taskId)
+    starting.add(sessionId)
     let runId, error
     try {
       runId = await transport.start({
-        taskId: folderOf(task), agent: using, prompt: nextPrompt(task, ask, using, brief(task)), sessionId: sessionFor(task, using), ...(chosen && { model: chosen }),
+        taskId: folderOf(session), agent: using, prompt: nextPrompt(session, ask, using, request(session)), sessionId: sessionFor(session, using), ...(chosen && { model: chosen }),
       })
     } catch (e) {
       runId = 'run-' + Math.random().toString(36).slice(2, 10)
       error = e.message
     } finally {
-      starting.delete(taskId)
+      starting.delete(sessionId)
     }
-    change(taskId, t => addRun(t, runId, { ask, agent: using, model: chosen, now: now() }))
+    change(sessionId, s => addRun(s, runId, { ask, agent: using, model: chosen, now: now() }))
     if (error) {
-      change(taskId, t => applyEvent(t, runId, { type: 'failed', error }, now()))
+      change(sessionId, s => applyEvent(s, runId, { type: 'failed', error }, now()))
+      settled(sessionId, runId)
       return runId
     }
     // A subscription ends by itself after the run's last event.
-    transport.subscribe(runId, event => change(taskId, t => applyEvent(t, runId, event, now())))
+    transport.subscribe(runId, event => {
+      const state = () => read().find(s => s.id === sessionId)?.runs.find(r => r.id === runId)?.state
+      const before = state()
+      change(sessionId, s => applyEvent(s, runId, event, now()))
+      if (!TERMINAL.has(before) && TERMINAL.has(state())) settled(sessionId, runId)
+    })
     return runId
   }
 
-  return { start, stop: runId => transport.stop(runId) }
+  // Stops the session's live run, if it has one.
+  async function stop(sessionId) {
+    const run = latestRun(read().find(s => s.id === sessionId) ?? { runs: [] })
+    if (isLive(run)) await transport.stop(run.id)
+  }
+
+  return { start, stop }
 }

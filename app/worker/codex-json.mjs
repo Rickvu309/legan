@@ -30,7 +30,6 @@ export function createCodexParser({ cwd }) {
         return [words ? `Searched the web for “${short(words)}”` : 'Searched the web', sites]
       }
       case 'mcp_tool_call': return [`Used ${item.tool}`, item.server ?? '']
-      case 'todo_list': return ['Updated the plan', '']
       default: return [`Used ${item.type.replaceAll('_', ' ')}`, '']
     }
   }
@@ -45,6 +44,10 @@ export function createCodexParser({ cwd }) {
       return []
     }
     const { item } = message
+    // Codex keeps its plan as a todo list item that it updates as it goes.
+    if (item?.type === 'todo_list' && message.type.startsWith('item.')) {
+      return [{ type: 'plan', items: (item.items ?? []).map(t => ({ text: t.text, state: t.completed ? 'completed' : 'pending' })) }]
+    }
     switch (message.type) {
       case 'thread.started': return [{ type: 'started', sessionId: message.thread_id }]
       case 'item.started': {
