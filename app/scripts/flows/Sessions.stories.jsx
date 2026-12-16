@@ -71,7 +71,10 @@ export const DeleteWorkspace = {
     await userEvent.type(name, 'Minh')
     await expect(dialog.getByRole('button', { name: 'Delete workspace' })).toBeDisabled()
     await userEvent.type(name, ' Corp{Enter}')
-    await signIn(c)
+    // The workspace left is a new one, so signing in opens its start guide.
+    await userEvent.click(await c.findByRole('button', { name: 'Continue with Google' }))
+    await c.findByRole('heading', { name: 'What kind of work do you do?' })
+    await userEvent.click(c.getByRole('link', { name: 'Finish later' }))
     await c.findByRole('button', { name: /Workspace menu for Personal/ })
     await userEvent.keyboard('ow')
     const list = within(await screen.findByRole('listbox', { name: 'Workspaces' }))
