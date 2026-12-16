@@ -7,6 +7,7 @@ export type MachineId = Id<'mach'>
 export type RunId = Id<'run'>
 export type FileId = Id<'file'>
 export type RequestId = Id<'req'>
+export type InboundId = Id<'inb'>
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 

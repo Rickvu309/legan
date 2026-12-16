@@ -318,3 +318,17 @@ test('expired sign-ins and sessions are cleaned up', async t => {
   assert.equal(sessions.rows[0]?.['n'], 0)
   assert.equal(signIns.rows[0]?.['n'], 1)
 })
+
+test('account and accountByEmail read an account by id or by its sign-in address', async t => {
+  const { app, platform } = await testApp([identity])
+  t.after(() => platform.close())
+  const handle = identity.start(platform, () => {
+    throw new Error('identity uses no module')
+  })
+  const { accountId } = await testSignIn(app, platform, 'An@Example.com')
+  assert.deepEqual(await handle.account(accountId), { id: accountId, email: 'an@example.com' })
+  assert.deepEqual(await handle.accountByEmail(' AN@example.com '), { id: accountId, email: 'an@example.com' })
+  assert.equal(await handle.accountByEmail('nobody@example.com'), null)
+  assert.equal(await handle.accountByEmail('not an address'), null)
+  assert.equal(await handle.account('acct_01JF8Q0000000000000000000Z' as typeof accountId), null)
+})

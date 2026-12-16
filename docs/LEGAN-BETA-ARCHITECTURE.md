@@ -94,7 +94,7 @@ Rules:
 
 | Part | Interface | Notes |
 | --- | --- | --- |
-| `config` | `loadConfig(env): Config` | Parses and validates the environment once: `DATABASE_URL`, `SITE_ORIGIN`, `PORT`, `FILES_DIR`, `LOG_LEVEL`, and the optional `EDGE_SECRET`, `RESEND_API_KEY` and `MAIL_FROM` (the last two together or not at all). Secrets are wrapped in `Secret<string>`, which prints as `[secret]`. |
+| `config` | `loadConfig(env): Config` | Parses and validates the environment once: `DATABASE_URL`, `SITE_ORIGIN`, `PORT`, `FILES_DIR`, `LOG_LEVEL`, and the optional `EDGE_SECRET`, `RESEND_API_KEY` and `MAIL_FROM` (the last two together or not at all). The optional channel settings are `CHANNELS_EMAIL_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_NAME` and `TASK_EMAIL_DOMAIN` (default `in.legan.app`). Secrets are wrapped in `Secret<string>`, which prints as `[secret]`. |
 | `db` | `db.query(sql, params)`, `db.tx(fn)`, `db.listen(channel, onNotify)`, `migrate(db, modules)` | `migrate` takes an advisory lock so two processes never apply the same file, records each file by `(module, file)` with its hash, and refuses an applied file that changed. `tx.afterCommit(fn)` runs after commit only. `listen` keeps one connection per channel, reconnects, and then calls `onNotify(null)` to say notifications may have been missed. |
 | `http` | `createApp(modules, platform)`, `HttpError(status, code, message)` | Every response to an error is `{ "error": { "code", "message" } }`. Every request gets a request id, returned as `x-request-id` and logged. `GET /api/health` returns `{ ok, version, db }`, with 503 when the database does not answer. |
 | `server` | `runServer(modules, env)` | Loads config, migrates, listens, and stops on SIGTERM as the Deploys decision says. `platform.shutdown` aborts when stopping starts. |
@@ -141,12 +141,14 @@ export type TestSignIn = { accountId: AccountId; cookie: string; headers: Record
 export type IdentityHandle = {
   requireAccount(c: Context<Env>): Promise<AccountId>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
+  account(accountId: AccountId): Promise<Account | null>
+  accountByEmail(email: string): Promise<Account | null>
 }
 export const identity: Module<IdentityHandle>
 export function testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
 ```
 
-`requireAccount` throws `HttpError(401, 'unauthenticated')` without a live session. `TestPlatform` here is the part of the platform's test platform that `testSignIn` reads; pass the `platform` from `testApp`. Product code may not import `platform/testing`, so identity names only what it needs. `testSignIn` runs the real start and verify over HTTP and returns headers for a signed-in browser (`cookie`, `origin` set to the site, `content-type: application/json`). Without `email` it uses a fresh random address, so repeated calls never hit the rate limit.
+`requireAccount` throws `HttpError(401, 'unauthenticated')` without a live session. `TestPlatform` here is the part of the platform's test platform that `testSignIn` reads; pass the `platform` from `testApp`. Product code may not import `platform/testing`, so identity names only what it needs. `testSignIn` runs the real start and verify over HTTP and returns headers for a signed-in browser (`cookie`, `origin` set to the site, `content-type: application/json`). Without `email` it uses a fresh random address, so repeated calls never hit the rate limit. `account` and `accountByEmail` return `{ id, email }` or null. `channels` uses them to allow an account's sign-in address from the start.
 
 ### workspace (block B03)
 
@@ -263,9 +265,15 @@ Owns the content rules for documents and decks, which are records in the `docume
 
 Owns Telegram and task email.
 
-- Every incoming message is stored first, keyed by its source id (Telegram `update_id`, email `Message-ID`). A repeat is a no-op.
-- The sender decides the account: a linked Telegram user id, or an email address on the account's allowed list. Anyone else is held and gets no reply.
-- A message continues an existing work item when it replies to one of Legan's messages for that item, or names its id. `/new` or a new email subject starts a new one. Otherwise a Telegram message continues the chat's most recent open item.
+- Every incoming message is stored first, keyed by its source id: `channels_inbound` is unique on `(channel, source_id)`, with the email `Message-ID` (or `sha256:<hash of the raw bytes>` when the header is missing) and `<bot id>:<update_id>` for Telegram. A repeat is a no-op that answers success. The raw email is kept in the file store under `channels/email/<sha256>.eml`.
+- Each stored message is `accepted` (it names its account), `held` (`dmarc`, `unknown_sender`, `no_account`, `too_large`, `malformed`, and for Telegram `not_private`, `link_code_invalid`) or `ignored` (`automatic`, `sender_verified`, `linked`, `unsupported`, `empty`). A held or ignored message never becomes work and is never answered. A held email is replaced by a later trusted copy with the same `Message-ID`, so a forged copy cannot block the real one.
+- Email: `POST /api/channels/email/inbound` takes the raw message from the legan.app Worker, signed with HMAC-SHA256 over `v1\n<unix ts>\n<envelope from>\n<envelope to>\n<raw size>\n<sha256 of the body>` with `CHANNELS_EMAIL_SECRET`. A timestamp more than 300 seconds off or a wrong signature gets 401. It answers 202 when stored, 200 for a repeat. A message over 20 MiB arrives as its header block alone and is held as `too_large`.
+- An email is trusted only when Cloudflare's first `Authentication-Results` field (authserv-id `mx.cloudflare.net`) says `dmarc=pass` with `header.from` equal to the From domain, there is exactly one From, the recipient is `task@` or `task+w-<token>@` on `TASK_EMAIL_DOMAIN`, and the From address is allowed for an account. Automatic replies are `ignored`.
+- An account's sign-in address is allowed from the start: it is added the first time the account opens its channel settings or sends mail from that address, and once removed it stays removed. Any other address stays pending until its owner sends one email from it, passing the same DMARC check, to the `task+v-<code>@` address shown when it was added (one day, single use). This stops one account from listing another person's address and receiving their mail. An address is allowed on at most one account.
+- Telegram: `POST /api/channels/telegram/webhook` checks `X-Telegram-Bot-Api-Secret-Token` in constant time (401 otherwise) and answers 200 to everything it stores. `/start <code>` links the sender's `from.id` with a single-use code that expires in 10 minutes. A message from an unlinked user or outside a private chat is held.
+- A message continues an existing work item when it is sent to the item's `task+w-<token>@` address, cites a sent `Message-ID` in `In-Reply-To` or `References`, or replies to a Telegram message the bot sent for that item. `/new` or a new email subject starts a new one. Otherwise a Telegram message continues the chat's most recent open item, which the later half decides with `workspace`.
+- Browser: `GET /api/channels`, `POST /api/channels/email/senders { address }`, `DELETE /api/channels/email/senders/:address`, `POST /api/channels/telegram/link` → `{ url, expiresAt }`, `DELETE /api/channels/telegram/link`. A channel without its settings answers `{ available: false }` here and 404 on its webhook.
+- For the later half: `claimNextInbound()` leases the oldest accepted message for 60 seconds with `FOR UPDATE SKIP LOCKED` (at most 5 attempts), `finishInbound(claim, workItemId)` marks it processed, and `mutationId` (`channels:<inbound id>`) makes creating the work item safe to repeat. `replyAddress(accountId, workItemId)` and `recordSent(accountId, sent)` record what Legan sends so replies resolve. An accepted message sends `pg_notify('channels_inbound', id)`.
 - Replies and results go back on the channel the request came from, driven by outbox rows from `runs`.
 
 ## The browser

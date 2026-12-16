@@ -13,6 +13,8 @@ export type TestSignIn = { accountId: AccountId; cookie: string; headers: Record
 export type IdentityHandle = {
   requireAccount(c: Context<Env>): Promise<AccountId>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
+  account(accountId: AccountId): Promise<Account | null>
+  accountByEmail(email: string): Promise<Account | null>
 }
 
 const MINUTE = 60_000
@@ -241,9 +243,21 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     return c.body(null, 204)
   }
 
+  async function accountById(accountId: AccountId): Promise<Account | null> {
+    return (await db.query<Account>(`select id, email from identity_accounts where id = $1`, [accountId])).rows[0] ?? null
+  }
+
+  async function accountWithEmail(address: string): Promise<Account | null> {
+    const parsed = email.safeParse(address)
+    if (!parsed.success) return null
+    return (await db.query<Account>(`select id, email from identity_accounts where email = $1`, [parsed.data])).rows[0] ?? null
+  }
+
   return {
     requireAccount,
     testSignIn,
+    account: accountById,
+    accountByEmail: accountWithEmail,
     routes(app) {
       app.post('/auth/start', c => start(c))
       app.post('/auth/verify', c => verify(c))

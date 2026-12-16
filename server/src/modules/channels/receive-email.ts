@@ -1,0 +1,100 @@
+import type { AccountId, Platform, Tx } from '../../platform/index.ts'
+import { seedSigninAddress, type AccountLookup } from './accounts.ts'
+import { sha256 } from './crypto.ts'
+import { cloudflareDmarc, headerFields, MAX_EMAIL_BYTES, parseEmail, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
+import { storeInbound, type Decision, type Stored } from './store.ts'
+
+export type EmailPayload = {
+  envelope: { to: string; rawSize: number }
+  parsed: ParsedEmail | null
+}
+
+const held = (reason: Decision['reason'], accountId: AccountId | null = null): Decision => ({ status: 'held', reason, accountId, kind: 'email', continuesItemId: null })
+
+function headerMessageId(fields: readonly HeaderField[]): string | null {
+  const value = fields.find(field => field.name === 'message-id')?.value ?? ''
+  return /<[^<>\s]{1,500}>/.exec(value)?.[0] ?? null
+}
+
+type Effect = (tx: Tx) => Promise<void>
+
+async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelope: Envelope, fields: readonly HeaderField[], parsed: ParsedEmail | null, tooLarge: boolean): Promise<{ decision: Decision; effect?: Effect }> {
+  if (tooLarge) return { decision: held('too_large') }
+  if (!parsed?.from || parsed.fromCount !== 1) return { decision: held('malformed') }
+  const to = recipient(envelope.to, platform.config.channels.taskEmailDomain)
+  if (to.kind === 'other') return { decision: held('no_account') }
+  const fromAddress = parsed.from.address
+  const dmarc = cloudflareDmarc(fields, fromAddress.slice(fromAddress.lastIndexOf('@') + 1))
+  if (!dmarc.pass) return { decision: held('dmarc') }
+  const now = platform.clock.now()
+
+  if (to.kind === 'verify') {
+    const { rows } = await tx.query<{ account_id: AccountId }>(
+      `select s.account_id from channels_email_senders s
+       where s.verify_hash = $1 and s.address = $2 and s.verify_expires_at > $3 and s.verified_at is null
+         and not exists (select 1 from channels_email_senders o where o.address = s.address and o.verified_at is not null)
+       for update`,
+      [sha256(to.code), fromAddress, now],
+    )
+    const accountId = rows[0]?.account_id
+    if (!accountId) return { decision: held('unknown_sender') }
+    return {
+      decision: { status: 'ignored', reason: 'sender_verified', accountId, kind: 'verify', continuesItemId: null },
+      effect: async t => {
+        await t.query(
+          'update channels_email_senders set verified_at = $3, verify_hash = null, verify_expires_at = null where account_id = $1 and address = $2',
+          [accountId, fromAddress, now],
+        )
+      },
+    }
+  }
+
+  const sender = await tx.query<{ account_id: AccountId }>('select account_id from channels_email_senders where address = $1 and verified_at is not null', [fromAddress])
+  let accountId = sender.rows[0]?.account_id
+  if (!accountId) {
+    const owner = await lookup.accountByEmail(fromAddress)
+    if (owner && (await seedSigninAddress(tx, owner.id, owner.email, now))) accountId = owner.id
+  }
+  if (!accountId) return { decision: held('unknown_sender') }
+  if (parsed.automatic.length) return { decision: { status: 'ignored', reason: 'automatic', accountId, kind: 'automatic', continuesItemId: null } }
+
+  let continuesItemId: string | null = null
+  if (to.kind === 'reply') {
+    const token = await tx.query<{ work_item_id: string }>('select work_item_id from channels_reply_tokens where token = $1 and account_id = $2', [to.token, accountId])
+    continuesItemId = token.rows[0]?.work_item_id ?? null
+  }
+  const threadIds = [...parsed.inReplyTo, ...parsed.references]
+  if (!continuesItemId && threadIds.length) {
+    const sent = await tx.query<{ work_item_id: string }>(
+      `select work_item_id from channels_outbound where account_id = $1 and channel = 'email' and email_message_id = any($2)
+       order by created_at desc limit 1`,
+      [accountId, threadIds],
+    )
+    continuesItemId = sent.rows[0]?.work_item_id ?? null
+  }
+  return { decision: { status: 'accepted', reason: null, accountId, kind: continuesItemId ? 'reply' : 'new', continuesItemId } }
+}
+
+export async function receiveEmail(platform: Platform, lookup: AccountLookup, envelope: Envelope, body: Uint8Array): Promise<Stored> {
+  const tooLarge = envelope.rawSize > MAX_EMAIL_BYTES || body.byteLength !== envelope.rawSize
+  const bodyHash = sha256(body)
+  const rawFileKey = `channels/email/${bodyHash}.eml`
+  await platform.files.put(rawFileKey, body)
+  const fields = headerFields(body)
+  let parsed: ParsedEmail | null = null
+  if (!tooLarge) {
+    try {
+      parsed = await parseEmail(body, fields)
+    } catch {
+      parsed = null
+    }
+  }
+  const sourceId = parsed?.messageId ?? headerMessageId(fields) ?? `sha256:${bodyHash}`
+  const payload: EmailPayload = { envelope: { to: envelope.to.toLowerCase().slice(0, 320), rawSize: envelope.rawSize }, parsed }
+  return platform.db.tx(async tx => {
+    const { decision, effect } = await decide(tx, platform, lookup, envelope, fields, parsed, tooLarge)
+    const result = await storeInbound(tx, { channel: 'email', sourceId, rawFileKey, payload, receivedAt: platform.clock.now() }, decision)
+    if (result.stored && effect) await effect(tx)
+    return result
+  })
+}
