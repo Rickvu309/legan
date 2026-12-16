@@ -8,7 +8,7 @@
 .ni-sep { width: 1px; height: 14px; background: var(--rule); margin: 0 2px 0 8px; }
 .ni-legan { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 7px; border-radius: 9999px; font-size: 12px; font-weight: 500; color: var(--heading); }
 .ni-legan:hover { background: var(--hover-control); }
-.ni-legan[aria-pressed=false] { color: var(--caption); opacity: .75; }
+.ni-legan[aria-pressed=false] { color: var(--caption); }
 .ni-ico { width: 24px; height: 24px; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex: none; }
 .ni-ico:hover { background: var(--hover-control); color: var(--heading); }
 .ni-head .ni-ico { margin-left: 4px; }
