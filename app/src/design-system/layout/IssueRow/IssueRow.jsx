@@ -12,9 +12,10 @@ import './IssueRow.css'
 
 // Omit a property to hide it. Null represents an empty value, such as an unassigned issue.
 // parentTitle: a sub-issue listed without its parent reads "Title › Parent", and the parent gives way first.
+// note: a trailing caption such as Linear's Activity "Changed status on Jan 13".
 export const IssueRow = forwardRef(function IssueRow({
   id, title, parentTitle, showId = true, priority, status, progress, draft, labels = [], project,
-  reviewers, assignee, due, onProperty, className = '', ...row
+  reviewers, assignee, due, note, onProperty, className = '', ...row
 }, ref) {
   const person = usePerson(assignee)
   const owner = typeof assignee === 'object' ? assignee : person
@@ -49,6 +50,7 @@ export const IssueRow = forwardRef(function IssueRow({
           : <span className="issue-unassigned"><Icon name="user" size={11} /></span>)}
       {due !== undefined && property('due', 'Due date', due || 'No due date', 'list-cell issue-due',
         <span className="date">{due}</span>)}
+      {note && <span className="issue-note">{note}</span>}
     </Inline>
   )
   const heading = parentTitle ? <>

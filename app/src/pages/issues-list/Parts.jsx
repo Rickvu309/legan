@@ -1,33 +1,12 @@
-import { useTime } from '../../lib/presentation.js'
 import { useState } from 'react'
 import { pageLink } from '../pageLink.js'
-import { copyWithToast, Row, Menu, FormDialog, Field, Input, toast, Avatar, IssueRow, Chip, Inline, Text, Toggle, Button } from '../../design-system'
+import { copyWithToast, Menu, FormDialog, Field, Input, toast, IssueRow, Chip, Inline, Text, Toggle, Button } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { insert, uid, useStore } from '../../lib/store.js'
 import { filterLabel, valueLabel, FILTER_FIELDS } from './model.js'
 import { useStatusMenu, usePriorityMenu, useAssigneeMenu, useDueMenu, useLabelsMenu, useProjectMenu } from '../issue/menus.jsx'
 
 export const noAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })
-
-/* ---------- activity feed ---------- */
-
-export function ActivityFeed({ entries }) {
-  const time = useTime()
-  return (
-    <div className="il-activity">
-      {entries.map(e => (
-        <Row key={e.key} href={'#/issue/' + e.issue.id} className="il-act-row"
-          leading={<Avatar id={e.who} size={18} />}
-          title={<>
-            <span className="il-act-text"><b>{e.name}</b> {e.kind === 'comment' ? 'commented' : e.text}</span>
-            {e.kind === 'comment' && <span className="il-act-quote">{e.text}</span>}
-            <span className="il-act-issue"><span className="id">{e.issue.id}</span>{e.issue.title}</span>
-          </>}
-          trailing={<span className="date">{time(e.time)}</span>} />
-      ))}
-    </div>
-  )
-}
 
 /* ---------- hidden by display options ---------- */
 
@@ -76,7 +55,7 @@ export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, 
 
 /* ---------- row ---------- */
 
-export function IssueListRow({ issue, depth, props, selected, focused, selecting, last, faded, parentTitle, menuOpen, onClick, onCheck, onProp, onContext, onHover, rowRef }) {
+export function IssueListRow({ issue, depth, props, selected, focused, selecting, last, faded, parentTitle, note, menuOpen, onClick, onCheck, onProp, onContext, onHover, rowRef }) {
   const labels = useStore(s => s.labels)
   const projects = useStore(s => s.projects)
   const issues = useStore(s => s.issues)
@@ -91,7 +70,7 @@ export function IssueListRow({ issue, depth, props, selected, focused, selecting
       progress={kids.length ? { done: kidsDone, total: kids.length } : undefined}
       labels={props.labels ? myLabels : []} draft={props.labels && issue.draft}
       project={props.project ? project?.name : undefined} reviewers={props.reviewer ? issue.reviewers?.map(r => r.person) : undefined}
-      assignee={props.owner ? issue.assignee ?? null : undefined} due={props.due ? issue.due ?? null : undefined}
+      assignee={props.owner ? issue.assignee ?? null : undefined} due={props.due && !note ? issue.due ?? null : undefined} note={note}
       onOpen={e => onClick(e, issue)} onSelect={(_, e) => onCheck(e, issue)}
       onContextMenu={e => onContext(e, issue)} onMouseEnter={() => onHover(issue.id)}
       onProperty={(key, anchor) => onProp(key, anchor, issue)} />

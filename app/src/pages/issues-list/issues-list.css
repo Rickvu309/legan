@@ -36,15 +36,6 @@
 .il-list > .list-head:not(:first-child) { margin-top: var(--space-0-5); }
 
 /* Activity */
-.il-activity { padding: 6px 0 20px; }
-.il-act-row { gap: 10px; padding-left: 20px; }
-.il-act-row .title { display: flex; align-items: center; gap: var(--space-2-5); }
-.il-act-text { flex: none; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-.il-act-text b { color: var(--heading); font-weight: 500; }
-.il-act-quote { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--caption); font-weight: 400; }
-.il-act-issue { margin-left: auto; display: flex; gap: 8px; color: var(--heading); white-space: nowrap; max-width: 36%; overflow: hidden; text-overflow: ellipsis; }
-.il-act-issue .id { color: var(--muted); }
-.il-act-row .date { width: auto; min-width: 56px; }
 
 
 /* Empty art */

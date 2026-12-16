@@ -32,6 +32,7 @@ button.issue-owner:hover { box-shadow: 0 0 0 3px var(--hover-control); }
 .issue-unassigned { width: 18px; height: 18px; border-radius: 50%; border: 1px dashed var(--status); display: inline-flex; align-items: center; justify-content: center; color: var(--status); }
 .issue-due { width: var(--space-10); margin-left: var(--space-6); justify-content: flex-end; height: var(--space-5); }
 button.issue-due:hover .date { color: var(--heading); }
+.issue-note { margin-left: var(--space-6); font: var(--type-caption); color: var(--muted); white-space: nowrap; }
 
 /* Keep the title and selection available as the list loses width to a sidebar or inspector.
    Like Linear, a narrow row first truncates the title, then the label and project chips too (the title gives up

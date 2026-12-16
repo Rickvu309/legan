@@ -19,6 +19,8 @@
 .collection-tools { flex: none; max-width: 100%; margin-left: auto; }
 /* Linear's list tools draw their icons in body ink (lch 19.6), darker than the muted icons elsewhere */
 .collection-tools .icon-btn.secondary:not(:hover, [aria-pressed=true], [aria-expanded=true]) { color: var(--body); }
+/* An open side panel keeps its button white and ringed, as Linear does; only the icon darkens */
+.collection-tools .icon-btn.secondary[aria-pressed=true]:not(:hover) { background: var(--raised); }
 @container collection-tools (max-width: 315px) {
   .collection .panel-tools > .tabs .tab { padding-inline: var(--space-1-5); font-size: var(--text-2xs); }
 }

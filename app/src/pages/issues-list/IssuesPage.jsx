@@ -1,7 +1,7 @@
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { availableTeam } from '../org/teamState.js'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon, IssueRow } from '../../design-system'
+import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon, IssueRow, toDate } from '../../design-system'
 import { getRoute, navigate } from '../../lib/router.js'
 import { useStore, update, getState } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
@@ -10,21 +10,21 @@ import './icons.js'
 import './issues-list.css'
 import {
   useReviewIndex, groupDefaults, moveToGroup, defaultPrefs, setPrefs, setFilters, applyFilters, myIssuesFor, teamIssuesFor, visibleIssues, listedIssues, treeRows, groupIssues, valueLabel,
-  FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS,
+  lastActivity, activityGroups, FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS,
 } from './model.js'
 import { PROP_MENUS } from '../issue/menus.jsx'
 import { detachIssue } from '../issue/lifecycle.js'
 import { dueISO } from '../issue/lib.js'
+import { TODAY } from '../../data/seed.js'
 import { openFromList } from '../issue/issueNav.js'
 import { DisplayMenu } from './DisplayMenu.jsx'
 import { Insights, Details } from './SidePanels.jsx'
 import { Board } from './Board.jsx'
-import { IssueListRow, RowMenu, ActivityFeed, SaveViewDialog, HiddenByDisplay, noAnchor } from './Parts.jsx'
+import { IssueListRow, RowMenu, SaveViewDialog, HiddenByDisplay, noAnchor } from './Parts.jsx'
 
 const EMPTY = []
 const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: 'Subscribed' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
-const BOARD_TABS = [{ id: 'all', label: 'All issues' }, { id: 'active', label: 'Active board' }]
 // Linear's empty states: the issue status discs, what the view is waiting for, and the Create button.
 // A workspace with no issues at all gets the first-run invitation instead of the per-tab copy.
 const FIRST_ISSUE = ['Create your first issue', 'An issue is a piece of work you track, like a memo to draft or a contract to review. Do it yourself or delegate it to Legan.']
@@ -66,10 +66,12 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const prefs = useMemo(() => ({ ...defaultPrefs(scope), ...savedView?.prefs, ...list?.prefs?.[scope] }), [list, scope, savedView])
   const filters = list?.filters?.[scope] || savedView?.spec || EMPTY
   const view = query.view === 'board' || query.view === 'list' ? query.view : prefs.view
-  const board = view === 'board'
-  const tabIds = (mode === 'my' ? MY_TABS : board ? BOARD_TABS : TEAM_TABS).map(t => t.id)
+  // Like Linear, the tabs stay the same on a board; Activity is always a list
+  const tabIds = (mode === 'my' ? MY_TABS : TEAM_TABS).map(t => t.id)
   const requestedTab = query.tab || savedView?.tab
-  const tab = tabIds.includes(requestedTab) ? requestedTab : mode === 'my' ? 'assigned' : board ? 'active' : 'all'
+  const tab = tabIds.includes(requestedTab) ? requestedTab : mode === 'my' ? 'assigned' : 'all'
+  const activityTab = tab === 'activity'
+  const board = view === 'board' && !activityTab
 
   const go = useCallback((next, opts) => {
     const q = { ...(query.tab ? { tab: query.tab } : {}), ...(query.view ? { view: query.view } : {}), ...next }
@@ -83,11 +85,15 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
 
   const base = useMemo(() => mode === 'my' ? myIssuesFor(tab, issues) : teamIssuesFor(tab, issues, teamId), [mode, tab, issues, teamId])
   const shown = useMemo(() => visibleIssues(base, { filters, prefs, tab, team: mode === 'team', index }), [base, filters, prefs, tab, mode, index])
+  // Activity: each issue under the day it last changed, newest first, ending "Changed status on Jan 13"
+  const latest = useMemo(() => activityTab ? lastActivity(shown, activity, toDate(TODAY)) : null, [activityTab, shown, activity])
+  const ordered = useMemo(() => latest ? latest.map(a => a.issue) : shown, [latest, shown])
+  const notes = useMemo(() => latest && new Map(latest.map(a => [a.issue.id, a])), [latest])
   // Every listed issue is a row in its own group; sub-issues nest inside it (see treeRows)
-  const listed = useMemo(() => listedIssues(shown, prefs.subIssues), [shown, prefs.subIssues])
+  const listed = useMemo(() => listedIssues(ordered, prefs.subIssues), [ordered, prefs.subIssues])
   const matching = useMemo(() => applyFilters(base, filters, index), [base, filters, index])
   // Linear's "N issues hidden by display options": they match the filters, but Completed issues or Show sub-issues hides them
-  const hiddenCount = tab === 'activity' ? 0 : matching.length - listed.length
+  const hiddenCount = activityTab ? 0 : matching.length - listed.length
   const nested = prefs.nested ?? 'matching'
   const unlisted = useMemo(() => {
     if (nested !== 'all' || !prefs.subIssues) return EMPTY
@@ -96,11 +102,9 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   }, [nested, prefs.subIssues, listed, base])
 
   // A board always has columns, so "No grouping" shows status columns there
-  const grouping = board && prefs.grouping === 'none' ? 'status' : prefs.grouping
-  const groups = useMemo(() => {
-    if (tab === 'activity') return []
-    return groupIssues(listed, grouping, ctx, { board })
-  }, [tab, board, listed, grouping, ctx])
+  const grouping = activityTab ? 'activity' : board && prefs.grouping === 'none' ? 'status' : prefs.grouping
+  const groups = useMemo(() => notes ? activityGroups(listed, notes, toDate(TODAY)) : groupIssues(listed, grouping, ctx, { board }),
+    [notes, board, listed, grouping, ctx])
   // Keyboard and range order on a board follow the columns on screen, top to bottom, left to right
   const boardOrder = useMemo(() => {
     if (!board) return EMPTY
@@ -126,9 +130,9 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       return rows
     }
     const sections = groups.map(g => {
-      const key = prefs.grouping + ':' + g.key
+      const key = grouping + ':' + g.key
       const closed = g.label != null && !!prefs.collapsed[key]
-      const split = prefs.subGrouping !== 'none' && prefs.subGrouping !== prefs.grouping
+      const split = !activityTab && prefs.subGrouping !== 'none' && prefs.subGrouping !== grouping
       const subgroups = split && groupIssues(g.items, prefs.subGrouping, ctx).map(sub => {
         const subKey = key + '/' + sub.key
         const subClosed = !!prefs.collapsed[subKey]
@@ -137,7 +141,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       return { g, key, closed, subgroups, rows: split ? [] : rowsFor(g.items, closed) }
     })
     return { sections, visible }
-  }, [groups, prefs.grouping, prefs.subGrouping, prefs.collapsed, listed, issues, nested, unlisted, ctx])
+  }, [groups, grouping, activityTab, prefs.subGrouping, prefs.collapsed, listed, issues, nested, unlisted, ctx])
   const flat = board ? boardOrder : model.visible
   const flatIds = useMemo(() => flat.map(i => i.id), [flat])
   const selIds = useMemo(() => flatIds.filter(id => sel.has(id)), [flatIds, sel])
@@ -291,55 +295,66 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     rowEls.current[next]?.scrollIntoView({ block: 'nearest' })
   }
   const targetId = () => focusId ?? hoverRef.current
+  // Linear: Shift+↓/↑ (or Shift+J/K) first selects the row under the cursor, then moves the cursor and selects
+  // everything between it and where the selection started, shrinking again when it turns back
+  const extend = dir => {
+    const at = flatIds.indexOf(targetId() ?? '')
+    if (at < 0) return move(dir)
+    const cur = flatIds[at]
+    if (!sel.has(cur) || !flatIds.includes(anchorRef.current)) {
+      anchorRef.current = cur
+      setFocusId(cur)
+      setSel(s => new Set([...s, cur]))
+      return
+    }
+    const to = Math.min(flatIds.length - 1, Math.max(0, at + dir))
+    const from = flatIds.indexOf(anchorRef.current)
+    const span = (x, y) => flatIds.slice(Math.min(x, y), Math.max(x, y) + 1)
+    setSel(s => {
+      const next = new Set(s)
+      for (const id of span(from, at)) next.delete(id)
+      for (const id of span(from, to)) next.add(id)
+      return next
+    })
+    setFocusId(flatIds[to])
+    rowEls.current[flatIds[to]]?.scrollIntoView({ block: 'nearest' })
+  }
   const keyMenu = kind => () => {
     const ids = selIds.length ? selIds : targetId() ? [targetId()] : []
     if (!ids.length) return
     const el = rowEls.current[ids[0]]
     if (el) setMenu({ kind, anchor: el.querySelector('.title') || el, ids })
   }
-  const live = tab !== 'activity'
   // Linear's "⌘ Actions", and ⌘K while rows are selected, open the row menu for the whole selection
   const actionsBtn = useRef(null)
   const openActions = () => setMenu(m => m?.bar ? null : { kind: 'row', bar: true, anchor: actionsBtn.current, ids: selIds, side: 'top', align: 'center' })
-  useHotkey('j|arrowdown', () => move(1), { enabled: live })
-  useHotkey('k|arrowup', () => move(-1), { enabled: live })
-  useHotkey('enter', () => { const id = focusId; if (id) open(id) }, { enabled: live && !!focusId })
-  useHotkey('x', () => { const id = targetId(); if (id) { toggleSel(id); anchorRef.current = id; setFocusId(id) } }, { enabled: live })
-  useHotkey('escape', () => { if (sel.size) setSel(new Set()); else setFocusId(null) }, { enabled: live })
-  useHotkey('mod+a', () => setSel(new Set(flatIds)), { enabled: live })
-  useHotkey('s', keyMenu('status'), { enabled: live })
-  useHotkey('a', keyMenu('assignee'), { enabled: live })
-  useHotkey('l', keyMenu('labels'), { enabled: live })
-  useHotkey('shift+d', keyMenu('due'), { enabled: live })
-  useHotkey('p', keyMenu('priority'), { enabled: live })
-  useHotkey('shift+p', keyMenu('project'), { enabled: live })
+  useHotkey('j|arrowdown', () => move(1))
+  useHotkey('k|arrowup', () => move(-1))
+  useHotkey('enter', () => { const id = focusId; if (id) open(id) }, { enabled: !!focusId })
+  useHotkey('x', () => { const id = targetId(); if (id) { toggleSel(id); anchorRef.current = id; setFocusId(id) } })
+  useHotkey('escape', () => { if (sel.size) setSel(new Set()); else setFocusId(null) })
+  useHotkey('mod+a', () => setSel(new Set(flatIds)))
+  useHotkey('s', keyMenu('status'))
+  useHotkey('a', keyMenu('assignee'))
+  useHotkey('l', keyMenu('labels'))
+  useHotkey('shift+d', keyMenu('due'))
+  useHotkey('p', keyMenu('priority'))
+  useHotkey('shift+p', keyMenu('project'))
   useHotkey('alt+v', saveView)
   useHotkey('f', () => setPop('filter'))
-  useHotkey('alt+f', () => { const id = targetId(); if (id && live) toggleFav(selIds.length ? selIds : [id]) })
-useHotkey('mod+k', openActions, { enabled: live && selIds.length > 0 })
-    useHotkey('mod+backspace', () => { const id = targetId(); if (id || selIds.length) deleteIssues(selIds.length ? selIds : [id]) }, { enabled: live })
+  useHotkey('alt+f', () => { const id = targetId(); if (id) toggleFav(selIds.length ? selIds : [id]) })
+  useHotkey('mod+k', openActions, { enabled: selIds.length > 0 })
+  useHotkey('shift+j|shift+arrowdown', () => extend(1))
+  useHotkey('shift+k|shift+arrowup', () => extend(-1))
+  useHotkey('mod+backspace', () => { const id = targetId(); if (id || selIds.length) deleteIssues(selIds.length ? selIds : [id]) })
   useEffect(() => {
     if (focusId && !flatIds.includes(focusId)) setFocusId(null)
   }, [flatIds, focusId])
 
-  // ----- activity -----
-  const entries = useMemo(() => {
-    if (tab !== 'activity') return EMPTY
-    const out = []
-    for (const issue of shown) {
-      for (const a of activity?.[issue.id] || []) {
-        const who = a.who, name = who === 'legan' ? 'Legan' : people.find(p => p.id === who)?.name || who
-        out.push({ key: issue.id + a.id, who, name, kind: a.kind, text: a.text, time: a.time, issue })
-        for (const r of a.replies || []) out.push({ key: issue.id + r.id, who: r.who, name: r.who === 'legan' ? 'Legan' : people.find(p => p.id === r.who)?.name || r.who, kind: 'comment', text: r.text, time: r.time, issue })
-      }
-    }
-    return out.reverse()
-  }, [tab, shown, activity, people])
-
   // ----- render pieces -----
-  const tabs = mode === 'my' ? MY_TABS : board ? BOARD_TABS : TEAM_TABS
-  const count = tab === 'activity' ? entries.length : listed.length
-  const teamIsNew = mode === 'team' && tab !== 'activity' && !issues.some(i => i.team === teamId)
+  const tabs = mode === 'my' ? MY_TABS : TEAM_TABS
+  const count = listed.length
+  const teamIsNew = mode === 'team' && !issues.some(i => i.team === teamId)
   const emptyKey = teamIsNew ? 'newTeam' : EMPTY_COPY[tab] ? tab : 'all'
   const noMatch = filters.length > 0 && shown.length === 0
   const fav = teamId && favorites.some(f => f.kind === 'team-issues' && f.id === teamId)
@@ -352,6 +367,7 @@ useHotkey('mod+k', openActions, { enabled: live && selIds.length > 0 })
     <div role="list" aria-label={g.label || 'Issues'}>
       {rows.map(({ issue, depth, last, faded, parentTitle }) => (
         <IssueListRow key={issue.id} issue={issue} depth={depth} last={last} faded={faded} parentTitle={parentTitle} props={prefs.props}
+          note={notes?.get(issue.id)?.note}
           menuOpen={!faded && menu?.kind === 'row' && menu.ids.includes(issue.id)}
           selected={sel.has(issue.id)} focused={focusId === issue.id} selecting={sel.size > 0}
           onClick={onRowClick} onCheck={select} onProp={openProp} onContext={onContext}
@@ -375,16 +391,13 @@ useHotkey('mod+k', openActions, { enabled: live && selIds.length > 0 })
     return (
       <Fragment key={key}>
         <GroupHead label={g.label} count={g.count} glyph={<GroupGlyph g={g} />} tint={g.tint} open={!closed}
-          onToggle={() => collapse(key)} onAdd={() => addInGroup(g)} addLabel="Add issue…" />
+          onToggle={() => collapse(key)} onAdd={activityTab ? undefined : () => addInGroup(g)} addLabel="Add issue…" />
         <Collapse open={!closed}>{content}</Collapse>
       </Fragment>
     )
   }
 
   const body = (() => {
-    if (tab === 'activity') {
-      return entries.length ? <ActivityFeed entries={entries} /> : noMatch ? noMatchEmpty() : emptyState()
-    }
     if (shown.length === 0) return noMatch ? noMatchEmpty() : emptyState()
     if (board) {
       return (
@@ -427,9 +440,9 @@ useHotkey('mod+k', openActions, { enabled: live && selIds.length > 0 })
 
   const tools = (
     <>
-      <IconButton ref={filterBtn} icon="filter" label="Filter" keys="F" kind="secondary" pressed={pop === 'filter'} onClick={() => setPop(p => p === 'filter' ? null : 'filter')} />
-      <IconButton ref={displayBtn} icon="display" label="Display options" kind="secondary" pressed={pop === 'display'} onClick={() => setPop(p => p === 'display' ? null : 'display')} />
-      <IconButton icon="insights" label="Insights" kind="secondary" pressed={panel === 'insights'} onClick={() => setPanel(p => p === 'insights' ? null : 'insights')} />
+      <IconButton ref={filterBtn} icon="filter" label="Filter" keys="F" kind="secondary" aria-haspopup="menu" aria-expanded={pop === 'filter'} onClick={() => setPop(p => p === 'filter' ? null : 'filter')} />
+      <IconButton ref={displayBtn} icon="display" label="Display options" kind="secondary" aria-haspopup="dialog" aria-expanded={pop === 'display'} onClick={() => setPop(p => p === 'display' ? null : 'display')} />
+      {!activityTab && <IconButton icon="insights" label="Insights" kind="secondary" pressed={panel === 'insights'} onClick={() => setPanel(p => p === 'insights' ? null : 'insights')} />}
       <IconButton icon="details" label="Details" kind="secondary" pressed={panel === 'details'} onClick={() => setPanel(p => p === 'details' ? null : 'details')} />
       {mode === 'team' && <AgentButton className="il-agent" onOpen={() => actions.askLegan?.('', { team: teamId })} />}
     </>
@@ -455,7 +468,7 @@ useHotkey('mod+k', openActions, { enabled: live && selIds.length > 0 })
     <SelectionBar count={selIds.length} onClear={() => setSel(new Set())} onActions={openActions} actionsRef={actionsBtn}
       actionsOpen={menu?.kind === 'row' && menu.bar} />
   )
-  const inspector = panel === 'insights'
+  const inspector = panel === 'insights' && !activityTab
     ? <Insights issues={shown} state={ctx} onClose={() => setPanel(null)} />
     : panel === 'details' && <Details issues={shown} state={ctx} filters={filters} onToggle={toggleFilter} />
 

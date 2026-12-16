@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { reviewIndex, TODAY_DAY, WEEK_END } from '../issue/fields.js'
-import { STATUSES, PRIORITIES } from '../../design-system'
+import { STATUSES, PRIORITIES, formatDate } from '../../design-system'
 import { update, useStore } from '../../lib/store.js'
 import { isSubscribed, setStatus, setPriority, setAssignee, setProject } from '../issue/lib.js'
 
@@ -235,6 +235,74 @@ export function groupIssues(list, grouping, state, { columns, board } = {}) {
     map.get(key).items.push(issue)
   }
   return defs.filter(d => board || d.items.length || columns?.includes(d.key)).map(d => ({ ...d, count: d.items.length }))
+}
+
+/* ---------- activity ---------- */
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+// Activity times are a clock time ("8:52 AM") today or a day ("Jan 12") before. A day after today was last year.
+function activityMoment(time, today) {
+  const day = /^([A-Z][a-z]{2}) (\d{1,2})$/.exec(time || '')
+  if (day) {
+    const month = MONTH_NAMES.indexOf(day[1])
+    const date = new Date(today.getFullYear(), month, +day[2])
+    return date > today ? new Date(today.getFullYear() - 1, month, +day[2]) : date
+  }
+  const clock = /^(\d{1,2}):(\d\d)\s?([AP])M$/.exec(time || '')
+  const at = new Date(today)
+  if (clock) at.setHours(+clock[1] % 12 + (clock[3] === 'P' ? 12 : 0), +clock[2])
+  return at
+}
+
+// Linear names the last change in a few words: "Changed status", "Commented", "Created"
+const VERBS = [
+  [/^changed status|^marked .* as done|^accepted/, 'Changed status'],
+  [/priority/, 'Changed priority'],
+  [/^assigned|assignee/, 'Changed assignee'],
+  [/ the label /, 'Changed labels'],
+  [/due date/, 'Changed due date'],
+  [/^moved |from its project/, 'Changed project'],
+  [/^declined/, 'Declined'],
+  [/^attached/, 'Attached a file'],
+  [/^linked/, 'Added a link'],
+  [/^prepared revision/, 'Prepared a revision'],
+  [/^prepared/, 'Prepared a draft'],
+]
+const verbOf = entry => entry.kind === 'comment' ? 'Commented' : VERBS.find(([pattern]) => pattern.test(entry.text))?.[1] || 'Updated'
+
+// The last thing that happened to each issue, newest first: { issue, at, note: 'Changed status on Jan 13' }
+export function lastActivity(issues, activity, today) {
+  return issues.map(issue => {
+    let last = { verb: 'Created', at: activityMoment(issue.created, today) }
+    for (const entry of activity?.[issue.id] || []) {
+      for (const e of [entry, ...(entry.replies || []).map(r => ({ ...r, kind: 'comment' }))]) {
+        const at = activityMoment(e.time, today)
+        if (at >= last.at) last = { verb: verbOf(e), at }
+      }
+    }
+    return { issue, at: last.at, note: `${last.verb} on ${formatDate(last.at, today)}` }
+  }).sort((a, b) => b.at - a.at)
+}
+
+const DAY_MS = 86400000
+export function daysAgoLabel(at, today) {
+  const n = Math.round((new Date(today).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / DAY_MS)
+  if (n <= 0) return 'Today'
+  if (n === 1) return 'Yesterday'
+  if (n < 7) return n + ' days ago'
+  if (n < 30) return n < 14 ? '1 week ago' : Math.floor(n / 7) + ' weeks ago'
+  return n < 60 ? '1 month ago' : Math.floor(n / 30) + ' months ago'
+}
+
+// Linear's Activity tab groups issues by how long ago they last changed: "Today", "2 days ago", "2 weeks ago"
+export function activityGroups(list, latest, today) {
+  const groups = new Map()
+  for (const issue of list) {
+    const label = daysAgoLabel(latest.get(issue.id).at, today)
+    if (!groups.has(label)) groups.set(label, { key: label, label, items: [] })
+    groups.get(label).items.push(issue)
+  }
+  return [...groups.values()].map(g => ({ ...g, count: g.items.length }))
 }
 
 /* ---------- tabs ---------- */
