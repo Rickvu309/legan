@@ -1,14 +1,19 @@
 /* Reviews area */
 .rv-queue { padding: 0 12px; }
 .rv-queue .side-head { padding-left: 8px; gap: 4px; }
-.rv-head-btn { }
-.rv-tabs { display: flex; align-items: center; gap: 6px; margin: 0 0 7px -2.5px; height: 28px; position: relative; }
+.rv-create-tip { display: flex; flex-direction: column; gap: 8px; padding: 2px 0; font-size: 12px; line-height: 18px; }
+.rv-create-tip > span { display: flex; align-items: center; gap: 6px; }
+.rv-create-tip .kbd { margin: 0; }
+.rv-tabs { display: flex; align-items: center; gap: 6px; margin: 0 0 9px -2.5px; height: 28px; position: relative; }
 .rv-tabs .icon-btn { margin-left: auto; }
 .rv-list { flex: 1; overflow: auto; margin: 0 -12px; padding: 0 12px 24px; }
 .rv-list-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: 32px 0; font-size: 13px; color: var(--caption); text-align: center; }
-.rv-group { display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px; width: 100%; font-size: 13px; color: var(--muted); }
-.rv-group .count { color: var(--caption); }
-.rv-group .ico { margin-left: 5px; color: var(--status); }
+/* Linear's group heads: 28px, a 13/500 label, a 13/450 count and a 16px caret; 20px after an open group, 4px between closed ones */
+.rv-section + .rv-section { margin-top: 4px; }
+.rv-section.open { padding-bottom: 16px; }
+.rv-group { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px 0 8px; width: 100%; font-size: 13px; font-weight: 500; color: var(--muted); }
+.rv-group .count { font-weight: 450; color: var(--caption); }
+.rv-caret { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-left: -6px; color: var(--caption); }
 .rv-group:hover { color: var(--heading); }
 .rv-row { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px; border-radius: 8px; font-size: 13px; color: var(--heading); position: relative; }
 .rv-row:hover { background: var(--hover-row); }
@@ -17,7 +22,7 @@
 .rv-row .lead { color: var(--heading); display: inline-flex; }
 .rv-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-row .trail { color: var(--muted); display: inline-flex; margin-right: 7px; }
-.rv-row .age { color: var(--caption); min-width: 28px; text-align: right; }
+.rv-row .age { color: var(--muted); font-weight: 450; min-width: 28px; text-align: right; }
 
 .rv-crumb { display: flex; align-items: center; font-size: 13px; font-weight: 500; color: var(--body); white-space: nowrap; min-width: 0; }
 .rv-crumb a:hover { color: var(--muted); }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Button, Icon, IconButton, Tabs, Menu, usePopover, useHotkey, Sidebar } from '../../design-system'
+import { Button, Icon, IconButton, Kbd, Tabs, Menu, usePopover, useHotkey, Sidebar } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { actions } from '../../shell/actions.js'
 import { useReviews, useAs, useUi, buildQueue, tabCount, iconOf, trailOf, ageLabel, setUi } from './model.js'
@@ -31,13 +31,15 @@ export function Queue({ current, tab }) {
   useHotkey(['j', 'arrowdown'], e => { if (idle(e)) move(1) })
   useHotkey(['k', 'arrowup'], e => { if (idle(e)) move(-1) })
   useHotkey('enter', e => { if (idle(e) && cursor && !e.target.closest?.('a,button')) navigate('/review/' + cursor) })
+  useHotkey('b', () => actions.newIssue?.({ mode: 'chat' }))
 
   return (
-    <Sidebar id="reviews" label="Reviews" className="rv-queue" initial={260} min={244} max={420}>
+    <Sidebar id="reviews" label="Reviews" className="rv-queue" initial={244} min={220} max={420}>
       <div className="side-head">
         <span className="side-title">Reviews</span>
         <IconButton ref={display.ref} icon="rvDisplay" label="Display options" pressed={display.open} onClick={display.toggle} />
-        <IconButton icon="rvCompose" label="Ask Legan to draft" kind="tinted" onClick={() => actions.askLegan ? actions.askLegan('Draft a message for review') : navigate('/workbench')} />
+        <IconButton icon="rvCompose" label="Create new…" kind="tinted" onClick={() => actions.newIssue?.()}
+          tooltip={<span className="rv-create-tip"><span><Kbd>C</Kbd>to create an issue</span><span><Kbd>B</Kbd>to start an agent chat</span></span>} />
       </div>
       {display.open && (
         <Menu anchor={display.ref.current} onClose={display.close} width={200} items={[
@@ -49,7 +51,7 @@ export function Queue({ current, tab }) {
         ]} />
       )}
       <div className="rv-tabs">
-        <Tabs variant="sidebar" label="Reviews" value={tab} panelId="review-queue" onChange={tab => setUi({ tab })}
+        <Tabs variant="sidebar" label="Reviews" value={tab} panelId="review-queue" onChange={tab => navigate(tab === 'created' ? '/reviews/created' : '/reviews')}
           tabs={[{ id: 'review', label: 'To review' }, { id: 'created', label: 'Created', count: created || undefined }]} />
         <IconButton ref={filter.ref} icon="rvFilter" label="Filter" pressed={filter.open || filtered} onClick={filter.toggle} />
       </div>
@@ -65,9 +67,9 @@ export function Queue({ current, tab }) {
         {groups.map(g => {
           const open = isOpen(g)
           return (
-            <div key={g.key}>
+            <div key={g.key} className={'rv-section' + (open ? ' open' : '')}>
               <button className="rv-group" aria-expanded={open} onClick={() => setUi({ collapsed: { ...ui.collapsed, [g.key]: open } })}>
-                {g.label}<span className="count">{g.items.length}</span><Icon name={open ? 'rvCaretD' : 'rvCaretR'} />
+                {g.label}<span className="count">{g.items.length}</span><span className="rv-caret"><Icon name={open ? 'rvCaretD' : 'rvCaretR'} /></span>
               </button>
               {open && g.items.map(r => {
                 const trail = trailOf(r, g.key)
