@@ -397,7 +397,7 @@ const EXCEPTIONS = [
 
 ---
 
-## Pre-deploy checklist for https://legan.app
+## Pre-deploy checklist for https://design.legan.app
 
 Storybook is the deliverable. Deployment is manual from `main`, with no CI and no pull requests (see [AGENTS.md](../AGENTS.md)). Run each step from `app/` in this order, and stop at the first failure.
 
@@ -423,7 +423,7 @@ Storybook is the deliverable. Deployment is manual from `main`, with no CI and n
 5. **Brand pass.** Check for the Legan logo only, "Work" (never "Workbench") in visible copy, and Legan Green as the only accent, with no indigo anywhere.
 6. **Exceptions.** In `check-harness.mjs` and `check-ui.mjs`, no exception is expired or near expiry without a plan, and each one has a reason and an approver.
 7. **Commit and push.** Commit to `main` with a message that says what changed and how it was checked, then run `git push origin main`.
-8. **Deploy.** Run `npm run deploy`. It builds `storybook-static/` and runs `wrangler deploy` with `wrangler.jsonc` (custom domain `legan.app`).
-9. **Verify live.** Open https://legan.app. Load Introduction and one story from each section (Foundations, Atoms, Molecules, Organisms, Templates, Pages). Confirm the new change is there, and that the browser console shows no errors.
+8. **Deploy.** Run `npm run deploy`. It builds `storybook-static/` and runs `wrangler deploy` with `wrangler.jsonc` (custom domain `design.legan.app`).
+9. **Verify live.** Open https://design.legan.app. Load Introduction and one story from each section (Foundations, Atoms, Molecules, Organisms, Templates, Pages). Confirm the new change is there, and that the browser console shows no errors.
 
 The demo app (`npm run demo`) and the offline HTML exports stay local and are never deployed.

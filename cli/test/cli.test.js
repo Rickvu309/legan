@@ -27,7 +27,7 @@ test('discovers the real Storybook examples and public exports from a nested fol
   assert.ok(templates.every(part => part.layer === 'Templates'))
   const part = json(cwd, 'show', 'AvatarStack')
   assert.ok(part.exports.includes('Avatar'))
-  assert.match(part.docs, /legan\.app\/\?path=\/docs\/.+--docs$/)
+  assert.match(part.docs, /^https:\/\/design\.legan\.app\/\?path=\/docs\/.+--docs$/)
   assert.match(part.code, /from '\.\.\/\.\.\/design-system'/)
   assert.equal(run(cwd, 'show', 'AvatarStack', '--code').stdout.trim(), part.code)
   fails(cwd, /Unknown part/, 'show', 'MissingPart')
