@@ -1,10 +1,11 @@
 import { cloneElement, isValidElement, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useAnchorPosition } from '../Popover/Popover.jsx'
-import { useInstant } from '../modality.js'
+import { isViaKey, useInstant } from '../modality.js'
 import './HoverCard.css'
 
 // A read-only preview describes its trigger. Use a Popover for interactive content.
+// It opens after a pause under the pointer, or at once when the keyboard moves focus into the trigger; a click doesn't open it.
 export function HoverCard({
   children, content, side = 'bottom', align = 'start', gap = 6, width = 280,
   openDelay = 300, closeDelay = 120, disabled = false, className = '',
@@ -50,7 +51,7 @@ export function HoverCard({
     <>
       <span style={{ display: 'contents' }}
         onPointerEnter={event => show(event.currentTarget.firstElementChild, openDelay)}
-        onFocus={event => show(event.target, 0)} onPointerLeave={hide} onBlur={hide}>
+        onFocus={event => isViaKey() && show(event.currentTarget.firstElementChild, 0)} onPointerLeave={hide} onBlur={hide}>
         {open ? cloneElement(trigger, { 'aria-describedby': [trigger.props['aria-describedby'], id].filter(Boolean).join(' ') }) : trigger}
       </span>
       {open && createPortal(

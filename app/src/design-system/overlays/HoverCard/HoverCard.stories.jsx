@@ -10,7 +10,7 @@ export default {
   title: 'Molecules/Overlays/Hover card',
   id: 'overlays-hovercard',
   component: HoverCard,
-  parameters: { docs: { description: { component: 'Preview a record on hover or keyboard focus. Escape dismisses the description. Use Popover when a preview needs interactive controls.' } } },
+  parameters: { docs: { description: { component: 'Preview a record on hover or keyboard focus (a click does not open it). Escape dismisses the description. Use Popover when a preview needs interactive controls.' } } },
   args: { side: 'bottom', align: 'start', gap: 6, width: 280, openDelay: 60, closeDelay: 120, disabled: false },
   argTypes: {
     side: { control: 'select', options: ['bottom', 'top', 'right'] },
@@ -51,7 +51,8 @@ export const Dismiss = {
     await expect(await body.findByRole('tooltip')).toHaveTextContent('Draft the Q1 launch email')
     await userEvent.unhover(btn)
     await waitFor(() => expect(body.queryByRole('tooltip')).not.toBeInTheDocument())
-    btn.focus()
+    await userEvent.tab()
+    await expect(btn).toHaveFocus()
     await waitFor(() => expect(btn).toHaveAccessibleDescription(/Draft the Q1 launch email/))
     await userEvent.keyboard('{Escape}')
     await expect(btn).toHaveFocus()

@@ -1,23 +1,30 @@
 import { useState } from 'react'
 import { useArgs } from 'storybook/preview-api'
-import { Button, Stack, Text } from '../../index.js'
+import { Button, Stack, StatusIcon, Text } from '../../index.js'
 import { expect, fn, userEvent, within } from 'storybook/test'
-import { WorkSessionItem, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSessionTip, WorkSpinner, RunStep, ApprovalCard } from './WorkSession.jsx'
+import { WorkSessionItem, WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSessionTip, WorkSpinner, RunStep, ApprovalCard } from './WorkSession.jsx'
 import { CodeBlock } from '../../components/data-display/CodeBlock/CodeBlock.jsx'
 
 export default {
   title: 'Organisms/Layout/Work session',
   id: 'layout-worksession',
   component: WorkSessionItem,
-  subcomponents: { WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSessionTip, WorkSpinner, RunStep, ApprovalCard },
+  subcomponents: { WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSessionTip, WorkSpinner, RunStep, ApprovalCard },
   args: { title: 'Q1 launch email', subtitle: 'Ready to schedule', status: 'needs-review', unread: false, icon: 'server', active: false, onClick: fn() },
   argTypes: {
     title: { control: 'text', description: 'What the session is about.' },
     subtitle: { control: 'text', description: 'The latest step or the outcome.' },
     status: { control: 'inline-radio', options: ['idle', 'running', 'needs-review', 'done', 'failed'], description: 'Current state of the run. Running shows the dotted spinner; needs-review a dot.' },
-    unread: { control: 'boolean', description: 'Legan said something the person hasn’t opened yet. Shows a dot and brightens the row.' },
-    icon: { control: 'inline-radio', options: ['server', 'documents'], description: 'What the session works on, right-aligned.' },
+    unread: { control: 'boolean', description: 'Legan said something the person hasn’t opened yet. Brightens the title and status line, with no dot.' },
+    icon: { control: 'inline-radio', options: ['server', 'documents'], description: 'Where the session runs, right-aligned.' },
     iconLabel: { control: 'text', description: 'Screen reader text for the icon.' },
+    badge: { control: false, description: 'A 14px glyph before the icon, such as the status of the issue the session works on.' },
+    badgeLabel: { control: 'text', description: 'Screen reader text for the badge.' },
+    action: { control: false, description: '{ icon, label, onClick }: the row’s one decision, such as Mark as done. It takes the icon’s place on hover and focus.' },
+    menu: { control: false, description: 'Context menu items, or a function that returns them.' },
+    preview: { control: false, description: 'The hover card beside the row, usually a WorkSessionPreview.' },
+    time: { control: 'text', description: 'A short timestamp at the end of the status line.' },
+    faded: { control: 'boolean', description: 'One quiet line: a parent shown only for context, in the section its child sits in.' },
     active: { control: 'boolean', description: 'The session open in the Panel.' },
     href: { control: 'text', description: 'Opens the session as a link. Without it the title is a button.' },
     onClick: { description: 'Opens the session.' },
@@ -122,7 +129,11 @@ export const Playground = {
 }
 
 export const SessionItem = {
-  args: { status: 'running', subtitle: 'Drafting the audience list' },
+  args: {
+    status: 'running', subtitle: 'Drafting the audience list', time: '2m',
+    action: { icon: 'clock', label: 'Snooze until it needs you', onClick: fn() },
+    preview: <WorkSessionPreview working state="Working" summary="Reading the 248 active customers and dropping the ones who unsubscribed this week." />,
+  },
   render: function Item(args) {
     const [, update] = useArgs()
     return <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
@@ -159,35 +170,75 @@ export const Interactive = {
 }
 
 // The Work sidebar as Linear's Workbench lays it out: a project's sessions, one nested under the session it continues,
-// the rest after, a tip, and Done folded at the bottom.
-const project = [
-  { id: 'brief', title: 'Tighten the Q1 launch brief', subtitle: 'Keep Jan 15, or move to Jan 19?', status: 'needs-review', icon: 'documents' },
-  {
-    id: 'list', title: 'Check the 248 active recipients', subtitle: 'Compared both unsubscribe lists', icon: 'server',
-    children: [
-      { id: 'dedupe', title: 'Remove the duplicate addresses', subtitle: 'Reading recipients.csv', status: 'running', icon: 'server',
-        children: [{ id: 'domains', title: 'Check the bounced domains', subtitle: 'Waiting on the list', status: 'running', icon: 'server' }] },
-      { id: 'segments', title: 'Split recipients by plan', subtitle: '3 segments ready', unread: true, icon: 'server' },
-    ],
-  },
+// the rest after, a tip, and Done at the bottom with its own scroll. Work stays in the list until it's marked done;
+// a child marked done shows its parent faded above it in Done.
+const SEED = [
+  { id: 'brief', group: true, title: 'Tighten the Q1 launch brief', subtitle: 'Keep Jan 15, or move to Jan 19?', status: 'needs-review', icon: 'documents', time: '4m' },
+  { id: 'list', group: true, title: 'Check the 248 active recipients', subtitle: 'Compared both unsubscribe lists', icon: 'server', time: '1h', issue: 'in-progress' },
+  { id: 'dedupe', parent: 'list', title: 'Remove the duplicate addresses', subtitle: 'Reading recipients.csv', status: 'running', icon: 'server', time: 'now' },
+  { id: 'domains', parent: 'dedupe', title: 'Check the bounced domains', subtitle: 'Waiting on the list', status: 'running', icon: 'server', time: 'now' },
+  { id: 'segments', parent: 'list', title: 'Split recipients by plan', subtitle: '3 segments ready', unread: true, icon: 'server', time: '20m' },
+  { id: 'bounces', parent: 'list', title: 'Count last month’s bounces', subtitle: '12 bounced, all on two domains', icon: 'server', time: '2h', done: true },
+  { id: 'nda', title: 'Compare the two NDA templates', subtitle: 'The 2025 template adds a three-year term', icon: 'documents', time: '3h' },
+  { id: 'email', title: 'Draft the Q1 launch email', subtitle: 'Revision 2 is ready for Lan’s review', icon: 'server', time: '1d', issue: 'done', done: true },
 ]
-const loose = [{ id: 'nda', title: 'Compare the two NDA templates', subtitle: 'The 2025 template adds a three-year term', icon: 'documents' }]
-const done = [{ id: 'email', title: 'Draft the Q1 launch email', subtitle: 'Revision 2 is ready for Lan’s review', icon: 'server' }]
+
+// Each row in its section: under its parent when the parent is there too, else under a faded copy of it.
+function tree(rows, inDone, decorate) {
+  const here = rows.filter(r => !!r.done === inDone)
+  const ids = new Set(here.map(r => r.id))
+  const ghosts = new Map()
+  const top = []
+  const node = r => ({ ...decorate(r), children: here.filter(c => c.parent === r.id).map(node) })
+  for (const r of here) {
+    if (r.parent && ids.has(r.parent)) continue
+    const parent = r.parent && rows.find(p => p.id === r.parent)
+    if (!parent) { top.push(node(r)); continue }
+    if (!ghosts.has(parent.id)) {
+      ghosts.set(parent.id, { ...decorate(parent), id: parent.id + '-faded', faded: true, children: [] })
+      top.push(ghosts.get(parent.id))
+    }
+    ghosts.get(parent.id).children.push(node(r))
+  }
+  return top
+}
 
 function WorkSidebar() {
+  const [rows, setRows] = useState(SEED)
   const [active, setActive] = useState('segments')
   const [tip, setTip] = useState(true)
   const [open, setOpen] = useState(false)
-  const items = list => list.map(i => ({ ...i, onClick: () => setActive(i.id), children: i.children && items(i.children) }))
+  const [size, setSize] = useState(160)
+  const setDone = (id, done) => setRows(all => all.map(r => r.id === id ? { ...r, done } : r))
+  const decorate = ({ group, parent, done, issue, ...r }) => ({
+    ...r,
+    onClick: () => setActive(r.id),
+    badge: issue && <StatusIcon status={issue} size={14} />,
+    badgeLabel: issue && (issue === 'done' ? 'Issue done' : 'Issue in progress'),
+    action: done ? { icon: 'reply', label: 'Mark as not done', onClick: () => setDone(r.id, false) }
+      : r.status === 'running' ? { icon: 'clock', label: 'Snooze until it needs you', onClick: () => {} }
+      : { icon: 'check', label: 'Mark as done', onClick: () => setDone(r.id, true) },
+    menu: [
+      done ? { label: 'Mark as not done', icon: 'reply', onSelect: () => setDone(r.id, false) } : { label: 'Mark as done', icon: 'check', onSelect: () => setDone(r.id, true) },
+      { label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: () => {} },
+    ],
+    preview: <WorkSessionPreview state={r.status === 'running' ? 'Working' : 'Finished ' + r.time + ' ago'} working={r.status === 'running'} summary={r.subtitle}
+      artifacts={issue ? [{ label: 'MKT-4 Check the launch list', badge: <StatusIcon status={issue} size={14} /> }] : []} />,
+  })
+  const open_ = tree(rows, false, decorate)
   return (
-    <nav aria-label="Work sessions" style={{ display: 'flex', flexDirection: 'column', width: 244, minHeight: 640, padding: '0 12px', background: 'var(--shell)' }}>
+    <nav aria-label="Work sessions" style={{ display: 'flex', flexDirection: 'column', width: 244, height: 680, padding: '0 12px', background: 'var(--shell)' }}>
       <Text as="h2" weight="medium" tone="heading" style={{ padding: '22px 8px' }}>Work</Text>
-      <div style={{ flex: 1 }}>
-        <WorkSessionGroup label="Q1 launch"><WorkSessionTree items={items(project)} activeId={active} /></WorkSessionGroup>
-        <WorkSessionTree items={items(loose)} activeId={active} />
+      <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+        <WorkSessionGroup label="Q1 launch" action={{ icon: 'compose', label: 'New chat in Q1 launch', onClick: () => {} }}>
+          <WorkSessionTree items={open_.filter(i => SEED.find(r => r.id === i.id)?.group)} activeId={active} />
+        </WorkSessionGroup>
+        <WorkSessionTree items={open_.filter(i => !SEED.find(r => r.id === i.id)?.group)} activeId={active} />
       </div>
       {tip && <WorkSessionTip title="Collapse running work" text="Out of the way until it needs you" onAccept={() => setTip(false)} onDismiss={() => setTip(false)} />}
-      <WorkSessionFold label="Done" open={open} onToggle={() => setOpen(o => !o)}><WorkSessionTree items={items(done)} activeId={active} /></WorkSessionFold>
+      <WorkSessionFold label="Done" open={open} onToggle={() => setOpen(o => !o)} size={size} onResize={setSize}>
+        <WorkSessionTree items={tree(rows, true, decorate)} activeId={active} />
+      </WorkSessionFold>
     </nav>
   )
 }
@@ -202,8 +253,20 @@ export const Sidebar = {
     await expect(c.queryByRole('button', { name: /Remove the duplicate addresses/ })).not.toBeInTheDocument()
     await userEvent.click(c.getByRole('button', { name: 'Expand threads' }))
     await expect(c.getByRole('button', { name: /Remove the duplicate addresses/ })).toBeVisible()
+    // Done opens with the done child under its faded parent, and a separator to resize it
     await userEvent.click(c.getByRole('button', { name: 'Done' }))
-    await expect(c.getByRole('button', { name: /Draft the Q1 launch email/ })).toBeVisible()
+    const done = within(c.getByRole('region', { name: 'Done' }))
+    await expect(done.getByRole('button', { name: /Draft the Q1 launch email/ })).toBeVisible()
+    await expect(done.getByRole('button', { name: /^Check the 248 active recipients/ })).toBeVisible()
+    const edge = c.getByRole('separator', { name: 'Resize Done panel' })
+    edge.focus()
+    await userEvent.keyboard('{ArrowUp}')
+    await expect(edge).toHaveAttribute('aria-valuenow', '176')
+    // marking work done moves it to Done; marking it not done brings it back
+    await userEvent.click(c.getAllByRole('button', { name: 'Mark as done' })[0])
+    await expect(done.getByRole('button', { name: /Tighten the Q1 launch brief/ })).toBeVisible()
+    await userEvent.click(done.getAllByRole('button', { name: 'Mark as not done' })[0])
+    await expect(done.queryByRole('button', { name: /Tighten the Q1 launch brief/ })).not.toBeInTheDocument()
     await userEvent.click(c.getByRole('button', { name: 'Q1 launch' }))
     await expect(c.queryByRole('button', { name: /Tighten the Q1 launch brief/ })).not.toBeInTheDocument()
   },

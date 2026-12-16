@@ -52,7 +52,7 @@ export function workItemMenu(item, { header = false, archived = false } = {}) {
     !header && !item.done && { id: 'pin', label: item.pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => pin(item.id, !item.pinned) },
     !header && snoozeItem({ ...item, live }),
     !header && (item.done
-      ? { id: 'notdone', label: 'Mark as not done', icon: 'asReply', onSelect: () => markDone(item.id, false) }
+      ? { id: 'notdone', label: 'Mark as not done', icon: 'reply', onSelect: () => markDone(item.id, false) }
       : { id: 'done', label: 'Mark as done', icon: 'check', onSelect: () => markDone(item.id) }),
     item.unread
       ? { id: 'read', label: 'Mark as read', icon: 'checkCircle', onSelect: () => markUnread(item.id, false) }

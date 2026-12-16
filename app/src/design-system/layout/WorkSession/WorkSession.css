@@ -16,9 +16,27 @@
 [data-focus=key] .wsess-item-link:focus-visible::after { box-shadow: inset 0 0 0 1px var(--selected-edge); }
 .wsess-item-title, .wsess-item-sub { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wsess-item-title { font-size: var(--text-sm); line-height: 16px; font-weight: var(--weight-medium); color: var(--muted); }
-.wsess-item-sub { margin-top: var(--space-0-5); font-size: var(--text-xs); line-height: 16px; font-weight: var(--weight-normal); color: var(--caption); }
-.wsess-item-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; margin-left: auto; padding-left: var(--space-2); box-sizing: content-box; color: var(--wsess-faint); }
+.wsess-item-sub { flex: 0 1 auto; font-size: var(--text-xs); line-height: 16px; font-weight: var(--weight-normal); color: var(--caption); }
+/* the end of the title line: the issue's status, then where it runs; on hover the row's one action takes the icon's place */
+.wsess-item-end { position: relative; display: inline-flex; flex: none; align-items: center; gap: var(--space-2); min-width: 14px; margin-left: auto; padding-left: var(--space-1); }
+.wsess-item-badge, .wsess-item-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; }
+.wsess-item-icon { color: var(--wsess-faint); transition: opacity var(--speed-highlight-out); }
 .wsess-item-icon .ico { max-width: 14px; max-height: 14px; }
+/* the action sits over the icon, 24px centred on its 14px slot, and stays in the tab order */
+.wsess-item-action { position: absolute; z-index: 1; top: 50%; right: -5px; margin-top: -12px; opacity: 0; transition: opacity var(--speed-highlight-out); }
+.wsess-item.has-action:is(:hover, :focus-within) .wsess-item-action { opacity: 1; transition-duration: var(--speed-highlight-in); }
+.wsess-item.has-action:is(:hover, :focus-within) .wsess-item-icon { opacity: 0; transition-duration: var(--speed-highlight-in); }
+/* the status line, and a timestamp at its end when the list shows one */
+.wsess-item-subline { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; margin-top: var(--space-0-5); }
+.wsess-item-time { flex: none; margin-left: auto; font-size: var(--text-xs); line-height: 16px; color: var(--caption); font-variant-numeric: tabular-nums; }
+/* a status line that changes fades in, a beat after the change */
+.wsess-item-sub.fresh { animation: wsess-sub-in var(--duration-slow) var(--ease-out) var(--duration-fast) backwards; }
+@keyframes wsess-sub-in { from { opacity: 0; } }
+/* a parent shown for context in the other section: one quiet line */
+.wsess-item.faded { height: 30px; }
+.wsess-item.faded .wsess-item-box { height: 28px; padding-top: 6px; opacity: .6; }
+/* the row under keyboard focus takes the hover background, as in Linear */
+[data-focus=key] .wsess-item:focus-within .wsess-item-box { background: var(--hover-row); }
 .wsess-item:is(.unread, .active) .wsess-item-title, .wsess-item-box:hover .wsess-item-title { color: var(--body); }
 .wsess-item:is(.unread, .active) .wsess-item-sub, .wsess-item-box:hover .wsess-item-sub { color: var(--muted); }
 .wsess-item:is(.unread, .active) .wsess-item-icon { color: var(--muted); }
@@ -27,6 +45,22 @@
 @supports (animation-timeline: scroll()) {
   .wsess-item-title, .wsess-item-sub { text-overflow: clip; animation: wsess-fade linear infinite both; animation-timeline: scroll(self inline); }
   @keyframes wsess-fade { from, to { mask-image: linear-gradient(to right, currentColor calc(100% - 16px), transparent); } }
+}
+
+/* the hover card: 360px, the state over the latest answer, then a hairline and the artifacts as 28px rows */
+.hcard.wsess-card { padding: 0; }
+.wsess-preview-main { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+.wsess-preview-state { font-size: var(--text-sm); line-height: 16px; font-weight: var(--weight-normal); color: var(--muted); }
+.wsess-preview-state.working { width: fit-content; color: transparent; background: linear-gradient(90deg, var(--caption) 40%, var(--heading) 50%, var(--caption) 60%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; animation: shimmer 2.4s linear infinite; }
+.wsess-preview-summary { display: -webkit-box; margin: 0; overflow: hidden; -webkit-line-clamp: 3; -webkit-box-orient: vertical; font-size: var(--text-sm); line-height: 16px; color: var(--body); overflow-wrap: anywhere; }
+.wsess-preview-artifacts { padding: 14px var(--space-2) var(--space-2); border-top: 1px solid var(--hairline); }
+.wsess-preview-label { display: block; padding: 0 6px var(--space-1); font-size: var(--text-xs); line-height: 15px; color: var(--muted); }
+.wsess-preview-artifacts ul { margin: 0; padding: 0; list-style: none; }
+.wsess-preview-artifact { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px; border-radius: var(--r-item); font-size: var(--text-sm); color: var(--body); }
+.wsess-preview-artifact-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--muted); }
+.wsess-preview-artifact-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) {
+  .wsess-preview-state.working { animation: none; color: var(--muted); background: none; }
 }
 
 /* the caret of a parent: Linear's triangle 11px after the title, pointing down while open */
@@ -44,6 +78,7 @@
 @keyframes wsess-wave { 0%, 100% { opacity: .3; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .wsess-spinner circle { animation: none; opacity: calc(1 - var(--wave) * .12); }
+  .wsess-item-sub.fresh { animation: none; }
 }
 
 /* tree lines: 1px at 15px into each level, an elbow easing into the child's title, a stub under an open parent */
@@ -53,7 +88,10 @@
 .wsess-guide.stub { top: calc(100% - 7px); height: 8px; }
 .wsess-elbow { position: absolute; top: 11px; overflow: visible; fill: none; stroke: var(--tree-line); stroke-width: 1; }
 
-/* project header: 28px, the project's icon, its name and a caret */
+/* project header: 28px, the project's icon, its name and a caret; its action (New chat) shows on hover at the right */
+.wsess-group-row { position: relative; display: flex; align-items: center; }
+.wsess-group-action { position: absolute; right: 2px; opacity: 0; transition: opacity var(--speed-highlight-out); }
+.wsess-group-row:is(:hover, :focus-within) .wsess-group-action { opacity: 1; transition-duration: var(--speed-highlight-in); }
 .wsess-group-head { display: flex; align-items: center; gap: var(--space-1-5); width: 100%; height: 28px; padding: 0 9px; border-radius: var(--r-item); color: var(--muted); font-size: var(--text-sm); font-weight: var(--weight-medium); text-align: left; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .wsess-group-head:hover { background: var(--hover-row); color: var(--body); transition-duration: var(--speed-highlight-in); }
 .wsess-group-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; }
@@ -71,10 +109,17 @@
 /* the tip sits on the sidebar's tinted shell, where the raised hover would blend in: darken the shell instead */
 .wsess-tip-actions .btn.secondary:hover { background: color-mix(in srgb, var(--shell), var(--ink) 7%); }
 .wsess-fold { padding: 11px 0 10px; }
+/* the top edge of an open fold resizes it, like Linear's Done panel */
+.wsess-fold-resize { position: absolute; z-index: 1; top: -4px; left: calc(var(--space-3) * -1); right: calc(var(--space-3) * -1); height: 9px; cursor: row-resize; touch-action: none; }
+.wsess-fold-resize::after { content: ""; position: absolute; top: 4px; left: 0; right: 0; height: 1px; background: var(--field); opacity: 0; transition: opacity var(--duration-base); }
+.wsess-fold-resize:is(:hover, :active)::after { opacity: 1; }
+[data-focus=key] .wsess-fold-resize:focus-visible { outline: none; }
+[data-focus=key] .wsess-fold-resize:focus-visible::after { opacity: 1; background: var(--selected-edge); }
 .wsess-fold-head { display: flex; align-items: center; gap: var(--space-1-5); width: 100%; height: 28px; margin: 1px 0; padding: 0 var(--space-2); border-radius: var(--r-item); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--body); transition: background var(--speed-highlight-out) var(--ease-quad-out); }
 .wsess-fold-head:hover { background: var(--hover-row); transition-duration: var(--speed-highlight-in); }
 .wsess-fold-head .wsess-caret { color: var(--wsess-faint); margin-left: -1px; }
-.wsess-fold-body { max-height: 40vh; overflow: auto; margin-top: var(--space-1); }
+.wsess-fold-body { max-height: 40vh; overflow: auto; margin-top: var(--space-1); scrollbar-width: none; }
+.wsess-fold-body[style] { max-height: none; }
 
 /* Run step: a 32px row with a status mark; folds open to an inset body. */
 .wsess-step { border-radius: var(--r-item); }

@@ -183,7 +183,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
             <MsgActions items={[
               { icon: 'copy', label: 'Copy message', onClick: () => copyWithToast(m.text) },
               onBranch && { icon: 'asBranch', label: 'Branch chat from here', onClick: () => onBranch(i) },
-              onReply && { icon: 'asReply', label: 'Reply', onClick: () => onReply(m) },
+              onReply && { icon: 'reply', label: 'Reply', onClick: () => onReply(m) },
             ]} />
           </div>
         ))}

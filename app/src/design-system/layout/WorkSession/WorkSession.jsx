@@ -1,11 +1,14 @@
 // Work session parts, from Linear's Workbench (called Work in Legan):
-// WorkSessionItem, a session in the Work sidebar; WorkSessionTree, sessions nested under the one they continue;
+// WorkSessionItem, a session in the Work sidebar; WorkSessionPreview, the card beside a hovered one; WorkSessionTree, sessions nested under the one they continue;
 // WorkSessionGroup, a project's sessions; WorkSessionFold, a folded section such as Done; WorkSessionTip, a tip above it;
 // WorkSpinner, the dotted mark of a running session; RunStep, a foldable tool or agent step; ApprovalCard, the approve or reject gate.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Icon } from '../../icons/Icon.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
+import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 import { Collapse } from '../../components/disclosure/Collapse/Collapse.jsx'
+import { ContextMenu } from '../../overlays/ContextMenu/ContextMenu.jsx'
+import { HoverCard } from '../../overlays/HoverCard/HoverCard.jsx'
 import './WorkSession.css'
 
 const SESSION_LABEL = { running: 'Working', 'needs-review': 'Needs input', failed: 'Failed' }
@@ -21,11 +24,12 @@ export function WorkSpinner({ label = 'Working', className = '' }) {
   )
 }
 
-// The mark before the title: the spinner while running, a dot when there's something to read or answer, a red dot after a failure.
-function leadMark(status, unread) {
+// The mark before the title: the spinner while running, a dot when Legan asks something, a red dot after a failure.
+// Like Linear, unread work has no mark: its title and status line brighten instead.
+function leadMark(status) {
   if (status === 'running') return <WorkSpinner />
   if (status === 'failed') return <span className="wsess-dot is-failed" />
-  if (unread || status === 'needs-review') return <span className="wsess-dot" />
+  if (status === 'needs-review') return <span className="wsess-dot" />
   return null
 }
 
@@ -48,21 +52,28 @@ function Guides({ depth, guides = [], last, branch }) {
 // A session row, Linear's two-line Workbench item: a mark, the title and a type icon, the latest status under it.
 // The title opens the session (href or onClick); a parent's caret folds the sessions under it.
 //   status: idle | running | needs-review | done | failed. unread: Legan said something the person hasn't seen.
-//   icon: what the session works on, such as documents or server. depth, guides, last, branch: set by WorkSessionTree.
+//   icon: where the session runs, such as server or documents. badge: a 14px glyph before it, such as the issue's status.
+//   action: { icon, label, onClick }, the one decision for the row (snooze, mark done). It takes the icon's place on hover.
+//   menu: context menu items (or a function returning them). preview: a hover card's content, shown beside the row.
+//   time: a short timestamp at the end of the status line. faded: one quiet line, a parent shown only for context.
+//   depth, guides, last, branch: set by WorkSessionTree.
 export function WorkSessionItem({
-  title, subtitle, status = 'idle', unread = false, icon, iconLabel, active = false, href, onClick,
-  depth = 0, guides, last = false, expanded, onToggle, className = '',
+  title, subtitle, status = 'idle', unread = false, icon, iconLabel, badge, badgeLabel, action, menu, preview, time, faded = false,
+  active = false, href, onClick, depth = 0, guides, last = false, expanded, onToggle, className = '',
 }) {
   const Link = href != null ? 'a' : 'button'
-  const lead = leadMark(status, unread)
-  const said = [SESSION_LABEL[status], unread && 'Unread', iconLabel].filter(Boolean).join(', ')
-  return (
-    <div className={`wsess-item is-${status}${active ? ' active' : ''}${unread ? ' unread' : ''} ${className}`} style={depth ? { '--wsess-indent': depth * INDENT + 'px' } : undefined}>
+  const lead = !faded && leadMark(status)
+  const said = [SESSION_LABEL[status], unread && 'Unread', badgeLabel, iconLabel].filter(Boolean).join(', ')
+  // A status line that changes after the row first showed fades in, as Linear's does.
+  const [firstLine] = useState(subtitle)
+  const classes = `wsess-item is-${status}${active && !faded ? ' active' : ''}${unread ? ' unread' : ''}${faded ? ' faded' : ''}${action ? ' has-action' : ''} ${className}`
+  const row = (
+    <div className={classes} style={depth ? { '--wsess-indent': depth * INDENT + 'px' } : undefined}>
       <Guides depth={depth} guides={guides} last={last} branch={expanded === true} />
       <div className="wsess-item-box">
         <div className="wsess-item-line">
           {lead && <span className="wsess-item-lead">{lead}</span>}
-          <Link className="wsess-item-link" {...(href != null ? { href } : { type: 'button' })} aria-current={active ? 'page' : undefined} onClick={onClick}>
+          <Link className="wsess-item-link" {...(href != null ? { href } : { type: 'button' })} aria-current={active && !faded ? 'page' : undefined} onClick={onClick}>
             <span className="wsess-item-title">{title}</span>
             {said && <span className="sr-only">, {said}</span>}
           </Link>
@@ -71,10 +82,50 @@ export function WorkSessionItem({
               <Icon name="caretRight" className={'wsess-caret' + (expanded ? ' open' : '')} />
             </button>
           )}
-          {icon && <span className="wsess-item-icon"><Icon name={icon} /></span>}
+          {!faded && (badge || icon || action) && (
+            <span className="wsess-item-end">
+              {badge && <span className="wsess-item-badge" aria-hidden="true">{badge}</span>}
+              {icon && <span className="wsess-item-icon"><Icon name={icon} /></span>}
+              {action && <IconButton className="wsess-item-action" size="sm" icon={action.icon} label={action.label} onClick={action.onClick} />}
+            </span>
+          )}
         </div>
-        {subtitle && <span className="wsess-item-sub">{subtitle}</span>}
+        {!faded && (subtitle || time) && (
+          <span className="wsess-item-subline">
+            <span key={subtitle} className={'wsess-item-sub' + (subtitle !== firstLine ? ' fresh' : '')}>{subtitle}</span>
+            {time && <span className="wsess-item-time">{time}</span>}
+          </span>
+        )}
       </div>
+    </div>
+  )
+  const card = preview ? <HoverCard content={preview} side="right" align="start" gap={8} width={360} openDelay={600} className="wsess-card">{row}</HoverCard> : row
+  return menu ? <ContextMenu items={menu} className="wsess-ctx">{card}</ContextMenu> : card
+}
+
+// The card beside a hovered session row, as in Linear: how it stands and since when, what Legan said last, what it made.
+//   state: a short line such as "Finished 6h ago". working: the state shimmers while Legan works.
+//   summary: plain text, three lines at most. artifacts: [{ icon, label, badge? }], such as the issue and its status.
+export function WorkSessionPreview({ state, working = false, summary, artifacts = [] }) {
+  return (
+    <div className="wsess-preview">
+      <div className="wsess-preview-main">
+        <span className={'wsess-preview-state' + (working ? ' working' : '')}>{state}</span>
+        {summary && <p className="wsess-preview-summary">{summary}</p>}
+      </div>
+      {artifacts.length > 0 && (
+        <div className="wsess-preview-artifacts">
+          <span className="wsess-preview-label">Artifacts</span>
+          <ul aria-label="Artifacts">
+            {artifacts.map((a, i) => (
+              <li key={i} className="wsess-preview-artifact">
+                <span className="wsess-preview-artifact-icon" aria-hidden="true">{a.badge ?? <Icon name={a.icon} />}</span>
+                <span className="wsess-preview-artifact-label">{a.label}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }
@@ -96,29 +147,62 @@ export function WorkSessionTree({ items, activeId }) {
   return <div className="wsess-tree">{rows}</div>
 }
 
-// A project's sessions under its name. The header folds them.
-export function WorkSessionGroup({ label, icon = 'project', defaultOpen = true, children }) {
-  const [open, setOpen] = useState(defaultOpen)
-  return (
-    <div className="wsess-group" role="group" aria-label={label}>
-      <button type="button" className="wsess-group-head" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+// A project's sessions under its name. The header folds them. action: a control the header shows on hover,
+// such as New chat in this project. menu: the header's context menu items.
+export function WorkSessionGroup({ label, icon = 'project', defaultOpen = true, open: controlled, onToggle, action, menu, children }) {
+  const [own, setOwn] = useState(defaultOpen)
+  const open = controlled ?? own
+  const toggle = () => (onToggle ? onToggle(!open) : setOwn(o => !o))
+  const head = (
+    <div className="wsess-group-row">
+      <button type="button" className="wsess-group-head" aria-expanded={open} onClick={toggle}>
         <span className="wsess-group-icon"><Icon name={icon} /></span>
         <span className="wsess-group-label">{label}</span>
         <Icon name="caretRight" className={'wsess-caret' + (open ? ' open' : '')} />
       </button>
+      {action && <IconButton className="wsess-group-action" size="sm" icon={action.icon} label={action.label} onClick={action.onClick} />}
+    </div>
+  )
+  return (
+    <div className="wsess-group" role="group" aria-label={label}>
+      {menu ? <ContextMenu items={menu}>{head}</ContextMenu> : head}
       {open && children}
     </div>
   )
 }
 
-// A folded section pinned under the list, such as Done. Opening it shows its sessions under the label.
-export function WorkSessionFold({ label, open, onToggle, children }) {
+// A section pinned under the list, such as Done: a hairline, its label and caret, and its own scrolling body.
+// size: the open body's height in px; dragging the top edge (or arrow keys on it) calls onResize with a new one.
+export function WorkSessionFold({ label, open, onToggle, size, onResize, minSize = 84, maxSize = 640, children }) {
+  const drag = useRef(null)
+  const clamp = px => Math.round(Math.min(maxSize, Math.max(minSize, px)))
+  const resizable = open && size != null && onResize
+  const down = e => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    drag.current = { y: e.clientY, size }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const move = e => { if (drag.current) onResize(clamp(drag.current.size + drag.current.y - e.clientY)) }
+  const up = () => { drag.current = null }
+  const key = e => {
+    const step = e.shiftKey ? 64 : 16
+    if (e.key === 'ArrowUp') { e.preventDefault(); onResize(clamp(size + step)) }
+    if (e.key === 'ArrowDown') { e.preventDefault(); onResize(clamp(size - step)) }
+  }
   return (
-    <section className="wsess-fold" aria-label={label}>
+    <section className={'wsess-fold' + (open ? ' open' : '')} aria-label={label}>
+      {resizable && (
+        <div className="wsess-fold-resize" role="separator" aria-orientation="horizontal" aria-label={`Resize ${label} panel`} tabIndex={0}
+          aria-valuenow={size} aria-valuemin={minSize} aria-valuemax={maxSize}
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key} />
+      )}
       <button type="button" className="wsess-fold-head" aria-expanded={open} onClick={onToggle}>
         {label}<Icon name="caretRight" className={'wsess-caret' + (open ? ' open' : '')} />
       </button>
-      {open && <div className="wsess-fold-body">{children}</div>}
+      <Collapse open={open}>
+        <div className="wsess-fold-body" style={size != null ? { height: size } : undefined}>{children}</div>
+      </Collapse>
     </section>
   )
 }
