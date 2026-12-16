@@ -45,7 +45,7 @@ const vi = {
   'Agent updates': 'Cập nhật từ trợ lý', Priority: 'Ưu tiên', Other: 'Khác', Read: 'Đã đọc', 'Enable priority inbox': 'Bật hộp thư ưu tiên',
   'Group unreads by': 'Nhóm mục chưa đọc theo', 'Priority inbox': 'Hộp thư ưu tiên', 'No grouping': 'Không nhóm', Ordering: 'Sắp xếp',
   Newest: 'Mới nhất', Oldest: 'Cũ nhất', 'Show snoozed': 'Hiện mục tạm ẩn', 'Show unread first': 'Hiện mục chưa đọc trước',
-  'No notifications': 'Không có thông báo', 'No matching notifications': 'Không có thông báo phù hợp',
+  'No matching notifications': 'Không có thông báo phù hợp',
   'No unread notifications': 'Không có thông báo chưa đọc', 'Clear filters': 'Xóa bộ lọc', 'Back to inbox': 'Quay lại hộp thư',
 }
 const translated = text => vi[text] ?? text

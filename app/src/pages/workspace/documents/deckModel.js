@@ -1,6 +1,6 @@
 // Decks: documents of kind 'deck', drawn slide by slide with SlideView. Slide layouts, edits and versions.
 import { getState, uid, update } from '../../../lib/store.js'
-import { coverTitle, newDeckDoc, restoredTo, slideFrom, withVersion } from './deckSlides.js'
+import { coverTitle, newDeckDoc, restoredTo, slideFrom, slidesKey, withVersion } from './deckSlides.js'
 
 export { LAYOUTS, changeLayout, coverTitle, isDirty, layoutLabel, slidesKey } from './deckSlides.js'
 

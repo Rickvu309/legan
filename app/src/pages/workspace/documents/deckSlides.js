@@ -25,9 +25,10 @@ const DEFAULTS = {
 
 // Every slide carries the same base fields so the renderer and the editor never check for missing keys.
 export function slideFrom(fields, id) {
-  const layout = fields.layout || 'action'
+  const { layout: given, ...rest } = fields
+  const layout = given || 'action'
   const base = DEFAULTS[layout]
-  return { layout, title: '', body: '', notes: '', source: '', ...structuredClone(base), ...structuredClone(fields), layout, id }
+  return { layout, title: '', body: '', notes: '', source: '', ...structuredClone(base), ...structuredClone(rest), id }
 }
 
 // Switching layout keeps the title, the notes, the source and any text that still fits.
