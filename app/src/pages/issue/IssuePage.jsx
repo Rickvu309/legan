@@ -2,7 +2,7 @@ import { useDisplayPeople, useTime } from '../../lib/presentation.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { pageLink } from '../pageLink.js'
 import {
-  copyWithToast, Chip, Textarea,
+  copyWithToast, Chip, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, LeganLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
   Popover, usePopover,
@@ -399,8 +399,13 @@ const pickNames = (e, set) => {
   e.target.value = ''
 }
 
-function Activity({ issue, feed, subscribed, onSub }) {
+// Like Linear, every issue's activity starts with who created it; older issues have no such entry, so it is added here.
+const withCreated = (issue, feed) => !issue.creator || feed.some(a => a.kind === 'event' && /^(created|duplicated)\b/.test(a.text)) ? feed
+  : [{ id: 'created', kind: 'event', who: issue.creator, text: 'created the issue', time: issue.created }, ...feed]
+
+function Activity({ issue, feed: saved, subscribed, onSub }) {
   const id = issue.id
+  const feed = withCreated(issue, saved)
   const meId = useStore(s => s.session.me)
   const [text, setText] = useState('')
   const [attach, setAttach] = useState([])
@@ -514,11 +519,19 @@ function Files({ names, onRemove }) {
   )
 }
 
+// Like Linear, a status change shows the new status's icon where the avatar would be.
+const statusOfEvent = text => {
+  if (/^marked \S+ as Done$/.test(text)) return 'done'
+  const label = /^changed status to (.+)$/.exec(text)?.[1]
+  return label && STATUSES.find(s => s.label === label)?.id
+}
+
 function Event({ a }) {
   const time = useTime()
   const gmail = a.who === 'gmail'
+  const status = statusOfEvent(a.text)
   return (
-    <ActivityItem actor={gmail ? undefined : a.who} actorName={gmail ? 'Gmail' : personName(a.who)} icon={gmail ? 'isGoogleG' : undefined} time={time(a.time)}
+    <ActivityItem actor={gmail ? undefined : a.who} actorName={gmail ? 'Gmail' : personName(a.who)} icon={gmail ? 'isGoogleG' : status ? <StatusIcon status={status} size={14} /> : undefined} time={time(a.time)}
       action={<>{a.text}{a.link && <a className="ev-link" href={'#' + a.link.to}>{a.link.label}</a>}</>} />
   )
 }
