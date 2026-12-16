@@ -549,7 +549,7 @@
 .ws-lmeta .ico { color: var(--muted); flex: none; }
 .ws-llabels { display: inline-flex; gap: 4px; min-width: 0; }
 .ws-lspark .spark-target { stroke: var(--status-backlog); stroke-dasharray: none; stroke-width: 1.25; }
-.ws-ptable .hbadge.interactive { margin-left: -8px; }
+.ws-ptable .hbadge.interactive:not(.icon-only) { margin-left: -8px; }
 .ws-menu-value { color: var(--caption); }
 .ws-fstrip { display: flex; align-items: center; min-height: 40px; padding: 0 16px 4px; flex: none; }
 .ws-pdisp .ws-pdisp-closed { order: 2; border-top: 1px solid var(--separator); }
@@ -623,10 +623,15 @@ button.ws-psec-title:hover { color: var(--heading); }
 .ws-insp { width: min(34cqi, 384px); flex: none; display: flex; flex-direction: column; gap: 10px; padding: 8px 0 24px; }
 @container workspace-detail (max-width: 860px) {
   .ws-detail, .ws-pdetail { flex-direction: column; }
-  .ws-main, .ws-pmain { width: 100%; padding: var(--space-8) var(--space-5); }
+  .ws-main, .ws-pmain { width: 100%; }
+  .ws-main { padding: var(--space-8) var(--space-5); }
   .ws-pdetail:not(.wx-full) { padding-right: 0; }
   .ws-side, .ws-insp { width: 100%; padding: var(--space-4); border-left: none; }
   .ws-detail-panel .ws-iprojects .ws-ptable-wrap { margin-inline: 0; }
+}
+/* Linear keeps the 800px column's side inset until the panel is phone-narrow. */
+@container workspace-detail (max-width: 600px) {
+  .ws-pmain { padding: var(--space-8) var(--space-5); }
 }
 @container initiative-projects (max-width: 580px) {
   .ws-minitable :is(.wx-head, .wx-r) { grid-template-columns: minmax(0, 1fr) 108px 68px; }

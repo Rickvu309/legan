@@ -1,5 +1,5 @@
 import { useDisplayPeople } from '../../lib/presentation.js'
-import { useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PRIORITIES, Dialog, Input, Textarea, Avatar, AvatarStack, Board, BoardCard, BoardColumn, Button, Crumbs, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, HealthBadge, Icon, IconButton, Menu, Popover, Select, Sparkline, Collection, openDialog, toast, useHotkey } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { getState, insert, patch, uid, update, useStore } from '../../lib/store.js'
@@ -161,15 +161,15 @@ const CLOSED = ['completed', 'canceled']
 const noAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })
 
 // Two lines like Linear's Status cell: scope in gray, completed in the done tone. Nothing until the project has issues.
-function StatusCell({ p }) {
+function StatusCell({ p, compact }) {
   const c = p.counts || { done: 0, active: 0, todo: 0 }
   const total = c.done + c.active + c.todo
   const pct = pctOf(c)
   return (
     <span className="ws-lstatus">
       <ProjectStatusIcon status={p.status} progress={pct} />
-      <span className="ws-lpct">{pct}%</span>
-      {total > 0 && p.status !== 'backlog' && <Sparkline className="ws-lspark" data={progressSeries(c)} target={scopeSeries(c)} width={32} height={14} tone="accent" showDot={false} label={`${pct}% complete`} />}
+      {!compact && <span className="ws-lpct">{pct}%</span>}
+      {!compact && total > 0 && p.status !== 'backlog' && <Sparkline className="ws-lspark" data={progressSeries(c)} target={scopeSeries(c)} width={32} height={14} tone="accent" showDot={false} label={`${pct}% complete`} />}
     </span>
   )
 }
@@ -211,6 +211,9 @@ export function Projects({ team }) {
   const [focusId, setFocusId] = useState(null)
   const filterBtn = useRef(null), displayBtn = useRef(null), lastClick = useRef({ x: 0, y: 0 }), hoverId = useRef(null)
   const ctx = { people, teams, labels, initiatives }
+  // Like Linear at narrow widths, Health and Status shrink to their icons so the other headers stay whole.
+  const wrapRef = useRef(null)
+  const compact = useNarrow(wrapRef, 900)
 
   const fields = useMemo(() => [
     { id: 'status', label: 'Status', icon: 'wsHexagon', options: PROJECT_STATUS.map(st => ({ value: st.id, label: st.label, iconNode: <ProjectStatusIcon status={st.id} /> })) },
@@ -361,7 +364,7 @@ export function Projects({ team }) {
 
   const column = {
     summary: null,
-    health: { key: 'health', label: 'Health', width: 136, render: p => <HealthBadge health={healthId(p.health)} interactive title={p.health ? `${p.health}. Write an update.` : 'No updates. Write an update.'} onClick={e => { e.stopPropagation(); navigate('/project/' + p.id + '?tab=activity&compose=1') }} /> },
+    health: { key: 'health', label: 'Health', width: compact ? 56 : 136, render: p => <HealthBadge health={healthId(p.health)} showLabel={!compact} interactive title={p.health ? `${p.health}. Write an update.` : 'No updates. Write an update.'} onClick={e => { e.stopPropagation(); navigate('/project/' + p.id + '?tab=activity&compose=1') }} /> },
     priority: { key: 'priority', label: 'Priority', width: 68, render: p => <span className="ws-lpri" role="img" aria-label={PRIORITY_LABEL[p.priority] || 'No priority'} title={PRIORITY_LABEL[p.priority] || 'No priority'}><Icon name={PRIORITY_ICON[p.priority] || 'priorityNone'} /></span> },
     teams: { key: 'teams', label: 'Teams', width: 120, render: p => { const t = teams.find(x => x.id === p.team); return t ? <span className="ws-lmeta"><Icon name={teamIcon(t) || 'teamClient'} />{t.name}</span> : null } },
     initiatives: { key: 'initiatives', label: 'Initiatives', width: 132, render: p => { const i = initiatives.find(x => x.id === p.initiative); return i ? <span className="ws-lmeta"><Icon name="initiative14" />{i.name}</span> : null } },
@@ -371,7 +374,7 @@ export function Projects({ team }) {
     target: { key: 'target', label: 'Target date', width: 93, render: p => <span className="ws-ldate">{p.target || ''}</span> },
     issues: { key: 'issues', label: 'Issues', width: 63, render: p => <span className="ws-lcount">{p.issues ?? 0}</span> },
     labels: { key: 'labels', label: 'Labels', width: 140, render: p => <span className="ws-llabels">{(p.labels || []).map(id => labels.find(l => l.id === id)).filter(Boolean).slice(0, 2).map(l => <span key={l.id} className="ws-plabel"><i className="ws-ldot" style={{ background: l.color }} />{l.name}</span>)}</span> },
-    status: { key: 'status', label: 'Status', width: 133, render: p => <StatusCell p={p} /> },
+    status: { key: 'status', label: 'Status', width: compact ? 56 : 133, render: p => <StatusCell p={p} compact={compact} /> },
   }
   const columns = [
     { key: 'name', label: 'Name', render: p => (
@@ -388,7 +391,7 @@ export function Projects({ team }) {
   ) : view.layout === 'board' ? (
     <ProjectBoard groups={groups} onOpen={open} onContext={onBoardContext} />
   ) : (
-    <div className="ws-ptable-wrap" onContextMenuCapture={e => { lastClick.current = { x: e.clientX, y: e.clientY } }}
+    <div ref={wrapRef} className="ws-ptable-wrap" onContextMenuCapture={e => { lastClick.current = { x: e.clientX, y: e.clientY } }}
       onMouseOver={e => { hoverId.current = e.target.closest?.('tr')?.querySelector('[data-project]')?.dataset.project ?? hoverId.current }}
       onMouseLeave={() => { hoverId.current = null }}>
       <DataTable label="Projects" className="ws-dtable ws-ptable" columns={columns} rows={groups ? undefined : list} groups={groups || undefined}
@@ -434,4 +437,19 @@ export function ProjectTable({ projects }) {
         onChange={v => setProject(p.id, { [dateFor.kind]: v })} />}
     </div>
   )
+}
+
+// True while the element is narrower than `width`.
+function useNarrow(ref, width) {
+  const [narrow, setNarrow] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const measure = () => setNarrow(el.clientWidth < width)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  })
+  return narrow
 }
