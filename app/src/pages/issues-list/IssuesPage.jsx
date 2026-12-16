@@ -17,7 +17,7 @@ import { openFromList } from '../issue/issueNav.js'
 import { DisplayMenu } from './DisplayMenu.jsx'
 import { Insights, Details } from './SidePanels.jsx'
 import { Board } from './Board.jsx'
-import { IssueListRow, RowMenu, ActivityFeed, SaveViewDialog, noAnchor } from './Parts.jsx'
+import { IssueListRow, RowMenu, ActivityFeed, SaveViewDialog, HiddenByDisplay, noAnchor } from './Parts.jsx'
 
 const EMPTY = []
 const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: 'Subscribed' }, { id: 'activity', label: 'Activity' }]
@@ -365,19 +365,26 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       )
     }
     // like Linear, the ID column is as wide as the widest ID in the list
-    return <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={IssueRow.keyColumn(flat.map(i => i.id))}>{model.sections.map(renderSection)}</div>
+    return (
+      <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={IssueRow.keyColumn(flat.map(i => i.id))}>
+        {model.sections.map(renderSection)}
+        <HiddenByDisplay count={hiddenCount} onShow={showOptions} />
+      </div>
+    )
   })()
   function emptyState() {
     const [title, text] = issues.length ? EMPTY_COPY[emptyKey] : FIRST_ISSUE
     return (
-      <EmptyState illustration="issues" variant="feature" title={title} text={text}>
+      <EmptyState illustration="issues" variant="feature" title={title} text={text}
+        after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />}>
         <Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>
       </EmptyState>
     )
   }
   function noMatchEmpty() {
     return (
-      <EmptyState icon="filter" title="No issues match these filters" text="Try a different filter, or clear them to see every issue.">
+      <EmptyState variant="compact" illustration="filter" title="No matching issues"
+        after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />}>
         <Button onClick={clearFilters}>Clear filters</Button>
       </EmptyState>
     )

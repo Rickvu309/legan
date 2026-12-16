@@ -82,6 +82,16 @@ const Issues = () => (
   </>
 )
 
+// No matching issues: a dashed plate with the three filter bars lying on it, longest at the back, Linear's filtered-out list
+const Filter = () => (
+  <>
+    <path className={s(4)} {...line} fill="none" strokeDasharray="4 4" d={plate(0, 0, 80, 80, 10, 0)} />
+    <Slab u={22} v={9} w={10} d={62} r={5} z={20} h={4} top={1} />
+    <Slab u={36} v={17} w={10} d={46} r={5} z={14} h={4} top={1} />
+    <Slab u={50} v={25} w={10} d={30} r={5} z={8} h={4} top={1} />
+  </>
+)
+
 // Initiatives: three roadmap bars side by side, each with its progress along the top
 const Bar = ({ u, v, w, done, focal }) => (
   <>
@@ -268,6 +278,7 @@ export const EMPTY_ILLUSTRATIONS = {
   issues: { viewBox: '-50 -16 100 58', label: 'Issue status discs', Draw: Issues },
   initiatives: { viewBox: '-53 -4 100 54', label: 'Initiative progress bars', Draw: Initiatives },
   views: { viewBox: '-39 -30 78 70', label: 'Stacked view sheets', Draw: Views },
+  filter: { viewBox: '-76 -8 152 86', label: 'Filter bars over an empty plate', Draw: Filter },
   reviews: { viewBox: '0 0 130 131', label: 'A flask over dashed rings', Draw: Flask },
   reviewStack: { viewBox: '0 0 143 152', label: 'A flask over a stack of drafts', Draw: FlaskOverSheets },
   inbox: { viewBox: '0 0 98 100', label: 'Empty inbox tray', Draw: Inbox },

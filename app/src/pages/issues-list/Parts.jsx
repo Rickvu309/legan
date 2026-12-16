@@ -1,7 +1,7 @@
 import { useTime } from '../../lib/presentation.js'
 import { useState } from 'react'
 import { pageLink } from '../pageLink.js'
-import { copyWithToast, Row, Menu, FormDialog, Field, Input, toast, Avatar, IssueRow, Chip, Inline, Text, Toggle } from '../../design-system'
+import { copyWithToast, Row, Menu, FormDialog, Field, Input, toast, Avatar, IssueRow, Chip, Inline, Text, Toggle, Button } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { insert, uid, useStore } from '../../lib/store.js'
 import { filterLabel, valueLabel, FILTER_FIELDS } from './model.js'
@@ -24,6 +24,19 @@ export function ActivityFeed({ entries }) {
           </>}
           trailing={<span className="date">{time(e.time)}</span>} />
       ))}
+    </div>
+  )
+}
+
+/* ---------- hidden by display options ---------- */
+
+// Linear's line under the last row: "N issues hidden by display options  Show options". Under an empty state it sits in a box.
+export function HiddenByDisplay({ count, onShow, boxed, className = '' }) {
+  if (!count) return null
+  return (
+    <div className={'il-hidden-note' + (boxed ? ' boxed' : '') + (className ? ' ' + className : '')}>
+      <span className="il-hidden-text"><b>{count} {count === 1 ? 'issue' : 'issues'}</b> hidden by display options</span>
+      <Button kind="ghost" size="sm" onClick={onShow}>Show options</Button>
     </div>
   )
 }
