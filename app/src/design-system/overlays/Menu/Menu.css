@@ -27,8 +27,8 @@
 .menu-item .menu-checkbox[data-on] .ico { color: var(--on-accent); }
 .menu-item .trail:empty { display: none; }
 .menu-item .ico { min-width: 14px; }
-/* Linear's leading icon slot is 16px, so labels line up whether the icon is 14px or 16px */
-.menu-item > .ico { min-width: 16px; }
+/* Linear's leading icon slot is 16px at +15 and labels start at +39, whether the icon is 14px or 16px */
+.menu-item > .ico { min-width: 16px; margin-left: 1px; }
 .menu-list { outline: none; }
 /* Linear's search key hint: 18px boxes, 11/400, 3px apart */
 .menu-search .keys { gap: 3px; }

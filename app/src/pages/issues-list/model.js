@@ -47,14 +47,18 @@ export const DUE_OPTIONS = [
   { id: 'later', label: 'Later' },
   { id: 'none', label: 'No due date' },
 ]
+// Linear's order: the issue's own fields first, then what it belongs to
 export const FILTER_FIELDS = [
+  { id: 'status', label: 'Status', icon: 'issue' },
   { id: 'owner', label: 'Owner', icon: 'person' },
   { id: 'prepared', label: 'Prepared by', icon: 'bot' },
   { id: 'creator', label: 'Created by', icon: 'ilCreated' },
-  { id: 'review', label: 'Review state', icon: 'pencil' },
+  { id: 'priority', label: 'Priority', icon: 'ilPriority' },
   { id: 'labels', label: 'Labels', icon: 'ilLabels' },
-  { id: 'project', label: 'Project', icon: 'project' },
   { id: 'due', label: 'Due date', icon: 'calendar' },
+  { separator: true },
+  { id: 'project', label: 'Project', icon: 'project' },
+  { id: 'review', label: 'Review state', icon: 'pencil' },
 ]
 
 export function defaultPrefs(scope) {
@@ -139,6 +143,8 @@ export function dueBucket(i) {
 function valuesMatch(f, i, review) {
   const v = f.values
   switch (f.field) {
+    case 'status': return v.includes(i.status)
+    case 'priority': return v.includes(i.priority || 'none')
     case 'owner': return v.includes(i.assignee ?? 'none')
     case 'prepared': return v.includes(review?.by ?? (i.draft ? 'legan' : i.assignee))
     case 'creator': return v.includes(i.creator)
@@ -163,6 +169,8 @@ export function valueLabel(field, v, state) {
     case 'owner': case 'prepared': case 'creator':
       if (v === 'none') return 'Unassigned'
       return v === 'legan' ? 'Legan' : state.people.find(p => p.id === v)?.name ?? v
+    case 'status': return STATUSES.find(x => x.id === v)?.label ?? v
+    case 'priority': return PRIORITIES.find(x => x.id === v)?.label ?? v
     case 'review': return REVIEW_STATES.find(r => r.id === v)?.label ?? v
     case 'labels': return state.labels.find(l => l.id === v)?.name ?? v
     case 'project': return v === 'none' ? 'No project' : state.projects.find(p => p.id === v)?.name ?? v

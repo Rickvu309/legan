@@ -135,7 +135,8 @@ export const FilterIssues = {
     const email = () => c.queryByRole('checkbox', { name: 'Select MKT-1' })
     await userEvent.click(trigger)
     await userEvent.type(await screen.findByRole('textbox', { name: 'Add filter…' }), 'labels{Enter}')
-    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Email' }))
+    // each value ends in its count, as in Linear: "Email 2 issues"
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^Email/ }))
     await expect(trigger).toHaveFocus()
     const label = within(c.getByRole('group', { name: 'Labels filter' }))
     await expect(email()).toBeInTheDocument()
@@ -144,7 +145,7 @@ export const FilterIssues = {
     await waitFor(() => expect(email()).toBeNull())
     await userEvent.click(c.getByRole('button', { name: 'Add filter' }))
     await userEvent.type(await screen.findByRole('textbox', { name: 'Filter…' }), 'labels{Enter}')
-    await expect(await screen.findByRole('menuitemcheckbox', { name: 'Email' })).toBeChecked()
+    await expect(await screen.findByRole('menuitemcheckbox', { name: /^Email/ })).toBeChecked()
     await userEvent.keyboard('{Escape}{Escape}')
     await userEvent.click(c.getByRole('button', { name: 'Clear all' }))
     await waitFor(() => expect(email()).toBeInTheDocument())

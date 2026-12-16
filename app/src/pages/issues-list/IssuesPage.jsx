@@ -1,7 +1,7 @@
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { availableTeam } from '../org/teamState.js'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon, IssueRow, toDate } from '../../design-system'
+import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon, IssueRow, toDate, STATUSES, PRIORITIES } from '../../design-system'
 import { getRoute, navigate } from '../../lib/router.js'
 import { useStore, update, getState } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
@@ -39,7 +39,7 @@ const EMPTY_COPY = {
   // A team with no issues at all, like the one a new workspace starts with, on any tab.
   newTeam: FIRST_ISSUE,
 }
-const PLURAL = { owner: 'owners', prepared: 'people', creator: 'creators', review: 'states', labels: 'labels', project: 'projects', due: 'dates' }
+const PLURAL = { status: 'statuses', priority: 'priorities', owner: 'owners', prepared: 'people', creator: 'creators', review: 'states', labels: 'labels', project: 'projects', due: 'dates' }
 
 function GroupGlyph({ g }) {
   if (g.person) return <Avatar id={g.person} size={16} />
@@ -249,6 +249,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       drafting: <StatusIcon status="in-progress" />, input: dot('var(--warning-text)'), approved: <StatusIcon status="done" />,
     }
     const options = {
+      status: STATUSES.map(x => ({ value: x.id, label: x.label, iconNode: <StatusIcon status={x.id} /> })),
+      priority: PRIORITIES.map(x => ({ value: x.id, label: x.label, icon: x.icon })),
       owner: [...people, { value: 'none', label: 'Unassigned', icon: 'user' }],
       prepared: [person('legan', 'Legan'), ...people],
       creator: [...people, person('legan', 'Legan')],
@@ -257,15 +259,29 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       project: [...ctx.projects.map(p => ({ value: p.id, label: p.name, icon: 'project' })), { value: 'none', label: 'No project', icon: 'project' }],
       due: DUE_OPTIONS.map(d => ({ value: d.id, label: d.label, icon: 'calendar' })),
     }
+    // Linear counts each value's issues in the tab: "2 issues"
+    const counted = (field, value) => {
+      const n = applyFilters(base, [{ field, values: [value] }], index).length
+      return n ? `${n} ${n === 1 ? 'issue' : 'issues'}` : undefined
+    }
     return FILTER_FIELDS.map(field => {
+      if (field.separator) return field
       const checked = filters.find(f => f.field === field.id)?.values || []
       return {
-        ...field, search: ['owner', 'prepared', 'creator', 'project', 'labels'].includes(field.id),
-        options: options[field.id].map(option => ({ ...option, checked: checked.includes(option.value) })),
+        ...field,
+        options: options[field.id].map(option => ({ ...option, checked: checked.includes(option.value), trail: counted(field.id, option.value) })),
       }
     })
-  }, [ctx, filters])
+  }, [ctx, filters, base, index])
 
+  // Linear opens the filter menu over the toolbar rather than below it: its top 4px above the buttons and its
+  // right edge 7px past the last one. Clicks on the toolbar still count as the trigger's.
+  const overTools = button => {
+    const tools = button?.closest('.collection-tools')
+    if (!tools) return button
+    const row = tools.getBoundingClientRect(), top = button.getBoundingClientRect().top - 8
+    return { left: row.left, right: row.right + 7, top, bottom: top, width: row.width + 7, height: 0, contains: node => tools.contains(node) }
+  }
   const saveView = () => openDialog(close => (
     <SaveViewDialog close={close} teamId={teamId} teamName={team?.name} filters={filters} count={listed.length} state={ctx} prefs={{ ...prefs, view }} tab={tab} />
   ))
@@ -478,7 +494,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       filters={filterStrip} footer={selection} inspector={inspector} contained={board}
       onMouseLeave={() => { hoverRef.current = null }}>
       {body}
-      {pop === 'filter' && <FilterMenu anchor={filterBtn.current} onClose={() => setPop(null)} align="end" width={207}
+      {pop === 'filter' && <FilterMenu anchor={overTools(filterBtn.current)} onClose={() => setPop(null)} align="end" width={194}
         placeholder="Add filter…" searchShortcut="F" availableFilters={availableFilters} onAdd={chooseFilter}
         onText={filterText} actions={[
           { id: 'ask', label: 'Ask Legan to filter', icon: 'sparkle', onSelect: () => actions.askLegan?.('Filter these issues', { kind: 'filter' }) },
