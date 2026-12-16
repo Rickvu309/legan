@@ -6,7 +6,7 @@
 - A change under `ci/`, its Markdown included, runs everything.
 - A change under `app/.storybook/`, its Markdown included, runs everything.
 - Markdown outside `app/src/` runs nothing.
-- `app/.oxlintrc.json` runs the static lane. Only oxlint reads it.
+- `app/oxlint.config.ts` and `app/lint/outtrue-baseline.json` run the static lane. Only oxlint reads them.
 - `packwerk.yml`, or a `pack.yml` or `pack_todo.yml` at any depth, runs the static and cli lanes. ts-packwerk reads them in static, and `cli test` copies them and runs ts-packwerk over app/src with newly generated areas. Tightening the entry pack's dependencies passes static and fails `cli test`. check-harness reads only .js, .jsx and .css, and Vite and Storybook import no .yml.
 - A change under `cli/` runs the cli lane.
 - A change under `app/src/design-system/` runs everything.
