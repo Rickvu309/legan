@@ -4,7 +4,7 @@ import { basename, dirname, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
-import { AGENTS, invalidRun, probeAgents, questionOf, quiet, wrapPrompt } from './agents.mjs'
+import { AGENTS, invalidRun, probeAgents, questionOf, quiet } from './agents.mjs'
 import { changedFiles, inside, sha256, validFolder } from './files.mjs'
 import { alive } from './home.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
@@ -158,10 +158,9 @@ export function createRunner({
 
   async function start(run) {
     try {
-      const inputs = join(run.cwd, 'inputs')
       await mkdir(run.cwd, { recursive: true })
       for (const input of run.inputs) {
-        const target = inside(inputs, input?.path)
+        const target = inside(run.cwd, input?.path)
         if (!target || typeof input.fileId !== 'string') throw new Refused(400, 'bad_input', 'The run names an input file outside its folder.')
         const bytes = await retrying(run, () => api.input(run.id, input.fileId))
         if (run.state !== 'preparing') return
@@ -204,7 +203,7 @@ export function createRunner({
     child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-2000) })
     child.on('error', error => { stderr ||= error.message })
     child.stdin.on('error', () => {})
-    child.stdin.end(wrapPrompt(run))
+    child.stdin.end(run.prompt)
     child.on('close', code => {
       if (lifetime.signal.aborted) return
       if (run.state === 'stopping') return dispatch(run, { type: 'closed' })

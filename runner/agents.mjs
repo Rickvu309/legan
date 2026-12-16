@@ -38,21 +38,6 @@ export function invalidRun(run) {
 
 export const QUESTION = 'LEGAN_QUESTION:'
 
-export function wrapPrompt(run) {
-  const inputs = run.inputs?.length
-    ? `The files the person gave you are in the inputs/ folder: ${run.inputs.map(i => `inputs/${i.path}`).join(', ')}.`
-    : 'The person gave you no files for this request.'
-  return [
-    'You are Legan, working in this folder on the person’s computer. Save every file you produce in this folder; Legan sends what you change back to the person.',
-    inputs,
-    `If you need information you cannot find in these files or on the web, do not guess. End your turn with one line that starts with ${QUESTION} followed by your question, and stop. The person’s answer comes back in this conversation.`,
-    '',
-    '---',
-    '',
-    run.prompt,
-  ].join('\n')
-}
-
 export function questionOf(text = '') {
   const line = text.split('\n').map(l => l.trim()).findLast(l => l.startsWith(QUESTION))
   const question = line?.slice(QUESTION.length).trim()

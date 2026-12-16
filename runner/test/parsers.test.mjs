@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
-import { claudeArgs, codexArgs, questionOf, wrapPrompt } from '../agents.mjs'
+import { claudeArgs, codexArgs, questionOf } from '../agents.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
 import { FIXTURE_CWD, fixture } from './fake-agents.mjs'
@@ -32,11 +32,7 @@ test('Claude Code never gets a shell, and Codex stays in its workspace-write san
   for (const args of [claude, codex, resume]) assert.ok(!args.some(a => /danger|bypass/.test(a)))
 })
 
-test('the prompt tells the agent how to ask, and the last LEGAN_QUESTION line is the question', () => {
-  const prompt = wrapPrompt({ prompt: 'Tóm tắt hợp đồng', inputs: [{ fileId: 'f', path: 'hop-dong.docx' }] })
-  assert.match(prompt, /LEGAN_QUESTION:/)
-  assert.match(prompt, /inputs\/hop-dong\.docx/)
-  assert.ok(prompt.endsWith('Tóm tắt hợp đồng'))
+test('the last LEGAN_QUESTION line is the question', () => {
   assert.equal(questionOf('Done.'), null)
   assert.equal(questionOf('I read it.\nLEGAN_QUESTION: Năm nào?\n'), 'Năm nào?')
   assert.equal(questionOf('  LEGAN_QUESTION:   '), null)
