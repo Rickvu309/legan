@@ -1,0 +1,34 @@
+/* Work home: the new session composer. */
+/* centered a little above the middle, where Linear's sits: the extra 56px under it lifts it 28px */
+.as-hero { display: flex; align-items: safe center; justify-content: center; padding: min(120px, 18vh) clamp(var(--space-3), 4vw, var(--space-6)) calc(var(--space-10) + 56px); }
+.as-hero-col { position: relative; width: 700px; max-width: 100%; min-width: 0; container: work-prompt / inline-size; }
+@container work-prompt (max-width: 520px) {
+  .as-hero-col .as-watermark { width: min(72%, 240px); top: auto; bottom: calc(100% - 40px); }
+  .as-watermark svg { display: block; width: 100%; height: auto; }
+  .as-hero-composer .composer-left { flex-basis: 100%; }
+}
+@container work-prompt (max-width: 264px) {
+  .as-hero-composer .composer-left { flex-direction: column; align-items: stretch; }
+  .as-hero-composer .sel .sel-caret { margin-left: auto; }
+}
+/* the faint Legan mark above the composer, fading into the surface */
+.as-watermark { position: absolute; left: 50%; top: -230px; transform: translateX(-50%); opacity: .05; filter: grayscale(1); pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, currentColor 35%, transparent 80%); mask-image: linear-gradient(to bottom, currentColor 35%, transparent 80%); }
+.as-hero-composer { position: relative; gap: 10px; }
+/* the mode row: Chat and Code, a divider, where Code runs and which agent runs it */
+.as-hero-composer .composer-modes-row { padding-left: 2px; }
+.as-hero-composer .composer-modes-divider { margin: 0 3px; }
+.as-hero-composer .composer-modes { gap: 3px; }
+.as-hero-composer .composer-modes .segment { height: 24px; padding: 0 8px; }
+.as-hero-composer .as-where { min-width: 0; max-width: 220px; padding: 0 8px; }
+.as-where-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.as-hero-composer .composer-card { min-height: 110px; padding: 12px; gap: 8px; border: 1px solid var(--rule); border-radius: 15px; background: var(--panel); box-shadow: var(--shadow-control); }
+.as-hero-composer .composer-card:focus-within { box-shadow: var(--shadow-control); }
+.as-hero-composer .composer-input { min-height: 48px; padding: 2px 18px 2px 6px; font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; color: var(--body); caret-color: var(--accent); }
+.as-hero-composer .composer-left { margin-left: 0; gap: 6px; }
+.as-hero-composer .composer-right { gap: 6px; }
+.as-hero-composer .composer-send { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); }
+.as-hero-composer .composer-send:disabled { opacity: 1; color: var(--body); }
+/* Linear fills Send with its accent as soon as there is text; here that is Legan Green */
+.as-hero-composer .composer-send:not(:disabled) { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.as-hero-composer .composer-send:not(:disabled):hover { background: var(--accent-hover); }
+.as-hero-col .as-sources { margin-top: var(--space-1-5); }

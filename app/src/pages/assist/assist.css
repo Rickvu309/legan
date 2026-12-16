@@ -80,102 +80,11 @@ kbd { font-family: inherit; }
   .in-issue .side-toggle { display: none; }
 }
 
-/* ---------- Work sidebar ---------- */
-.side.as-work-side .side-head { gap: 4px; }
-.as-work-title { flex: none; margin-right: 0; }
-/* The list scrolls between the header and the folds pinned at the bottom, and fades out at its bottom edge when it
-   overflows (see .wsess-item-title). The 32px end padding is what shows faded once the list is scrolled to its end. */
-.side.as-work-side:not(.side-peek) { overflow: hidden; }
-.as-work-side .side-inner { height: 100%; }
-.as-sessions { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; margin: 0 calc(var(--space-3) * -1); padding: 0 var(--space-3) var(--space-2); scrollbar-width: none; }
-@supports (animation-timeline: scroll()) {
-  .as-sessions { padding-bottom: 32px; animation: as-list-fade linear infinite both; animation-timeline: scroll(self); }
-  @keyframes as-list-fade { from, to { mask-image: linear-gradient(to bottom, currentColor calc(100% - 32px), transparent); } }
-}
-/* Work's Display panel, as Linear's Workbench draws it: one run of 32px rows with small labels, no rules between them */
-.as-work-display { padding: 9px 0; }
-.as-work-display .dpop-section { gap: 0; padding: 0 16px 0 17px; }
-.as-work-display .dpop-section + .dpop-section { border-top: 0; }
-.as-work-display .dpop-row { min-height: 32px; }
-.as-work-display .dpop-row-label { font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); }
-.as-find { flex: 1; min-width: 0; margin-left: calc(var(--space-2) * -1); display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 var(--space-2) 0 9px; border: 1px solid var(--field); border-radius: var(--r-pill); background: var(--shell); color: var(--muted); }
-/* focused, the pill's edge turns to the accent, as Linear's does */
-.as-find:focus-within { border-color: var(--accent); }
-.as-find input { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; color: var(--heading); caret-color: var(--accent); }
-.as-find input:focus-visible { outline: none; }
-
-/* ---------- Work: new chat (hero) ---------- */
-/* centered a little above the middle, where Linear's sits: the extra 56px under it lifts it 28px */
-.as-hero { display: flex; align-items: safe center; justify-content: center; padding: min(120px, 18vh) clamp(var(--space-3), 4vw, var(--space-6)) calc(var(--space-10) + 56px); }
-.as-hero-col { position: relative; width: 700px; max-width: 100%; min-width: 0; container: work-prompt / inline-size; }
-@container work-prompt (max-width: 520px) {
-  .as-hero-col .as-watermark { width: min(72%, 240px); top: auto; bottom: calc(100% - 40px); }
-  .as-watermark svg { display: block; width: 100%; height: auto; }
-  .as-hero-composer .composer-left { flex-basis: 100%; }
-}
-@container work-prompt (max-width: 264px) {
-  .as-hero-composer .composer-left { flex-direction: column; align-items: stretch; }
-  .as-hero-composer .sel .sel-caret { margin-left: auto; }
-}
-/* the faint Legan mark above the composer, fading into the surface */
-.as-watermark { position: absolute; left: 50%; top: -230px; transform: translateX(-50%); opacity: .05; filter: grayscale(1); pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, currentColor 35%, transparent 80%); mask-image: linear-gradient(to bottom, currentColor 35%, transparent 80%); }
-.as-hero-composer { position: relative; gap: 10px; }
-/* the mode row: Chat and Code, a divider, where Code runs and which agent runs it */
-.as-hero-composer .composer-modes-row { padding-left: 2px; }
-.as-hero-composer .composer-modes-divider { margin: 0 3px; }
-.as-hero-composer .composer-modes { gap: 3px; }
-.as-hero-composer .composer-modes .segment { height: 24px; padding: 0 8px; }
-.as-hero-composer .as-where { min-width: 0; max-width: 220px; padding: 0 8px; }
-.as-where-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.as-hero-composer .composer-card { min-height: 110px; padding: 12px; gap: 8px; border: 1px solid var(--rule); border-radius: 15px; background: var(--panel); box-shadow: var(--shadow-control); }
-.as-hero-composer .composer-card:focus-within { box-shadow: var(--shadow-control); }
-.as-hero-composer .composer-input { min-height: 48px; padding: 2px 18px 2px 6px; font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; color: var(--body); caret-color: var(--accent); }
-.as-hero-composer .composer-left { margin-left: 0; gap: 6px; }
-.as-hero-composer .composer-right { gap: 6px; }
-.as-hero-composer .composer-send { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); }
-.as-hero-composer .composer-send:disabled { opacity: 1; color: var(--body); }
-/* Linear fills Send with its accent as soon as there is text; here that is Legan Green */
-.as-hero-composer .composer-send:not(:disabled) { background: var(--accent); color: var(--on-accent); box-shadow: none; }
-.as-hero-composer .composer-send:not(:disabled):hover { background: var(--accent-hover); }
 .as-sources { display: flex; flex-wrap: wrap; gap: var(--space-1-5); max-height: min(120px, 20vh); overflow: auto; padding: var(--space-1); }
 .as-sources .reslink { flex: none; }
 .as-sources:not(:has(.reslink)) { display: none; }
-.as-hero-col .as-sources { margin-top: var(--space-1-5); }
 .as-sources + .as-reply-pill { margin-top: var(--space-1); }
 .popover.as-attach { max-height: 340px; }
-
-/* ---------- Work: session ---------- */
-.as-session { display: flex; flex: 1; min-width: 0; }
-.as-sess[hidden] { display: none; }
-.panel.as-sess.split { flex: none; width: min(50%, 570px); }
-.as-art { container: work-artifact / inline-size; }
-.as-sess { container: work-thread / inline-size; }
-@container work-thread (max-width: 440px) {
-  .as-sess .as-sess-scroll { padding-inline: var(--space-3); }
-  .as-widget .as-widget-foot { flex-wrap: wrap; gap: var(--space-2); }
-  .as-sess .as-sess-title { gap: var(--space-1-5); }
-}
-@container work-artifact (max-width: 425px) {
-  .as-art .as-widget .as-widget-foot { flex-wrap: wrap; gap: var(--space-2); }
-  .as-art .as-art-tabs { flex-wrap: wrap; }
-  .as-art .as-art-tabs .tabs { flex-wrap: wrap; }
-  .as-art .as-art-tabs .tab { padding-inline: var(--space-1-5); }
-  .as-art .as-art-tabs > .btn { margin-left: auto; }
-  .as-art .as-art-body { padding-inline: var(--space-3); overflow-wrap: anywhere; }
-  .as-art .as-art-props { gap: var(--space-3); }
-  .as-art .as-art-overview h1 { font-size: var(--text-xl); line-height: 1.25; }
-}
-.as-sess-title { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; }
-.as-sess-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--muted); }
-/* Linear's session header has no rule under it */
-.panel.as-sess > .panel-head { border-bottom: 0; }
-.as-sess-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 500; color: var(--body); animation: as-enter var(--duration-slow) var(--ease-quart-out); }
-.as-sess-body { display: flex; flex-direction: column; overflow: hidden; }
-.as-sess-scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px 0; }
-.as-sess-col { width: 800px; max-width: 100%; margin: 0 auto; }
-.as-sess.split .as-sess-col { width: 530px; }
-.as-sess-col.foot { flex: none; width: 840px; padding: 8px 10px 17px; }
-.as-sess.split .as-sess-col.foot { width: 570px; padding: 8px 16px 12px; }
 
 /* ---------- Thread (Work and the Agent drawer) ---------- */
 .as-thread { display: flex; flex-direction: column; gap: 16px; padding-bottom: 24px; }
@@ -212,18 +121,6 @@ kbd { font-family: inherit; }
 .as-suggest:hover { background: var(--hover-raised); color: var(--heading); }
 .as-suggest:active { transform: scale(.97); }
 
-/* issue widget card: a rich result inside an answer */
-.as-widget-link { display: block; }
-.as-widget-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-.as-widget { position: relative; display: block; width: 448px; max-width: 100%; padding: 12px; border-radius: 12px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule), var(--shadow-control); transition: background var(--duration-base); animation: as-enter var(--duration-slow) var(--ease-quart-out); }
-.as-widget:hover { background: var(--hover-raised); }
-.as-widget-id { font-size: 12px; font-weight: 500; color: var(--muted); }
-.as-widget-title { margin-top: 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--body); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.as-widget-foot { display: flex; align-items: center; gap: 16px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--separator); font-size: 12px; font-weight: 500; color: var(--body); }
-.as-widget-foot > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.as-widget-act { position: relative; display: inline-flex; align-items: center; gap: 4px; height: 24px; margin-left: auto; padding: 0 8px 0 6px; border-radius: 9999px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); font-size: 12px; font-weight: 500; color: var(--heading); transition: background var(--duration-base); }
-.as-widget-act:hover { background: var(--hover-control); }
-
 /* reply pill: 44px tall, 22px radius; Send turns Legan Green once there is text and becomes Stop while Legan works */
 .as-reply-pill { display: flex; align-items: center; gap: 6px; height: 44px; padding: 8px 8px 8px 16px; border-radius: 22px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); transition: box-shadow var(--duration-base); }
 .as-reply-pill:focus-within { box-shadow: inset 0 0 0 .5px var(--field), var(--shadow-control); }
@@ -238,33 +135,6 @@ kbd { font-family: inherit; }
 .as-circle.send.ready { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .as-circle.send.ready:hover { background: var(--accent-hover); }
 .as-circle.pop { animation: as-pop var(--duration-medium) var(--ease-out); }
-
-/* ---------- Work: artifact card ---------- */
-.as-art-content { display: flex; flex-direction: column; }
-.as-art-strip { display: flex; align-items: center; gap: 6px; height: 44px; flex: none; padding: 0 8px 0 10px; }
-.as-art-tab { display: inline-flex; min-width: 0; align-items: center; gap: 6px; max-width: 240px; height: 26px; padding: 0 1px 0 10px; border-radius: var(--r-item); background: var(--pressed); font-size: 13px; font-weight: 500; color: var(--heading); }
-.as-art-tab > .ico { color: var(--muted); flex: none; }
-.as-art-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.as-art-tabs { display: flex; align-items: center; gap: 6px; flex: none; padding: 4px 10px 8px; }
-.as-plus { color: var(--accent-text); font-variant-numeric: tabular-nums; }
-.as-minus { color: var(--error-text); font-variant-numeric: tabular-nums; }
-.as-art-body { flex: 1; min-height: 0; overflow: auto; padding: 16px 24px 40px; }
-.as-art-overview h1 { font-size: 28px; line-height: 36px; font-weight: 500; letter-spacing: -.3px; color: var(--heading); text-wrap: balance; }
-.as-art-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
-.as-art-meta code { font-family: var(--font-mono); font-size: 12px; }
-.as-art-props { display: flex; flex-wrap: wrap; gap: 16px 24px; margin-top: 24px; }
-.as-art-props h3 { margin-bottom: 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
-.as-art-pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 6px; border-radius: 9999px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); font-size: 12px; font-weight: 500; color: var(--body); }
-.as-art-pill > .ico { color: var(--muted); }
-.as-art-pill.dashed { box-shadow: none; border: 1px dashed var(--field); color: var(--muted); transition: color var(--duration-base); }
-.as-art-pill.dashed:hover { color: var(--heading); }
-.as-art-linked { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 20px 0 24px; padding: 6px 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--separator); }
-.as-art-none { font-size: 13px; color: var(--muted); }
-.as-art-guide h2 { margin: 8px 0; font-size: 15px; line-height: 24px; font-weight: 600; color: var(--heading); }
-.as-art-guide h2 + * { margin-top: 0; }
-.as-art-guide .wsess-step + h2 { margin-top: 24px; }
-.as-art-guide ul { padding-left: 18px; font-size: 15px; line-height: 30px; color: var(--body); }
-.as-art-diffbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 12px; font-weight: 500; }
 
 /* ---------- Agent drawer ---------- */
 /* Linear's drawer: 388px, white, 10px radius; it appears in place with no slide */

@@ -1,0 +1,24 @@
+/* Work sidebar: Linear's Workbench list, called Work in Legan. */
+.side.as-work-side .side-head { gap: 4px; }
+.as-work-title { flex: none; margin-right: 0; }
+/* The list scrolls between the header and the folds pinned at the bottom, and fades out at its bottom edge when it
+   overflows (see .wsess-item-title). The 32px end padding is what shows faded once the list is scrolled to its end. */
+.side.as-work-side:not(.side-peek) { overflow: hidden; }
+.as-work-side .side-inner { height: 100%; }
+.as-sessions { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; margin: 0 calc(var(--space-3) * -1); padding: 0 var(--space-3) var(--space-2); scrollbar-width: none; }
+@supports (animation-timeline: scroll()) {
+  .as-sessions { padding-bottom: 32px; animation: as-list-fade linear infinite both; animation-timeline: scroll(self); }
+  @keyframes as-list-fade { from, to { mask-image: linear-gradient(to bottom, currentColor calc(100% - 32px), transparent); } }
+}
+/* Work's Display panel, as Linear's Workbench draws it: one run of 32px rows with small labels, no rules between them */
+.as-work-display { padding: 9px 0; }
+.as-work-display .dpop-section { gap: 0; padding: 0 16px 0 17px; }
+.as-work-display .dpop-section + .dpop-section { border-top: 0; }
+.as-work-display .dpop-row { min-height: 32px; }
+.as-work-display .dpop-row-label { font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); }
+.as-find { flex: 1; min-width: 0; margin-left: calc(var(--space-2) * -1); display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 var(--space-2) 0 9px; border: 1px solid var(--field); border-radius: var(--r-pill); background: var(--shell); color: var(--muted); }
+/* focused, the pill's edge turns to the accent, as Linear's does */
+.as-find:focus-within { border-color: var(--accent); }
+.as-find input { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; color: var(--heading); caret-color: var(--accent); }
+.as-find input:focus-visible { outline: none; }
+
