@@ -84,6 +84,8 @@
   --ease-in-out: cubic-bezier(.77, 0, .175, 1);
   --ease-drawer: cubic-bezier(.32, .72, 0, 1);
   --ease-spring-gentle: cubic-bezier(.43, .07, .59, .94);
+  /* Linear's sidebar spring (damping .9), fitted to its measured slide: 99% there by 290ms. Sampled for linear() over 350ms */
+  --ease-spring: linear(0, 0.0453, 0.1489, 0.276, 0.4056, 0.5258, 0.6309, 0.7191, 0.7908, 0.8474, 0.8911, 0.9241, 0.9485, 0.9662, 0.9786, 0.9873, 0.9931, 0.9968, 0.9991, 1.0005, 1);
 
   --speed-highlight-in: 0s;
   --speed-highlight-out: 150ms;
@@ -93,6 +95,7 @@
   --duration-medium: 200ms;
   --duration-slow: 250ms;
   --duration-drawer: 320ms;
+  --duration-spring: 350ms;
 
   /* Paper and viewer colors remain fixed when the workspace theme changes. */
   --paper: #FFFFFF;

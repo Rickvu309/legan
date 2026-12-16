@@ -7,19 +7,17 @@ import { useHotkey } from '../../hooks/useHotkey.js'
 import './Sidebar.css'
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, Math.round(v)))
-// Past a limit the edge moves less and less, so a pull still answers but clearly meets resistance (at most STRETCH px)
-const STRETCH = 32
-const stretch = over => STRETCH * (1 - 1 / (over * .55 / STRETCH + 1))
-// How far past the minimum the pointer must go to close the column while dragging, and how far back to open it again
-const CLOSE_AT = 60, REOPEN_AT = 44
+// Like Linear: drag the edge until the width you ask for falls under this, and the column slides away; drag back past it and it returns
+const CLOSE_BELOW = 48
 const load = (key, fallback) => { try { const v = localStorage.getItem(key); return v == null ? fallback : JSON.parse(v) } catch { return fallback } }
 const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)) } catch {} }
 
 export const SidebarContext = createContext(null)
 
-// A resizable, hideable sidebar column.
-// Drag the right edge to resize (180 to 360px). The edge follows the pointer, and stretches with resistance past either limit.
-// Pull 60px past the minimum and the column closes while you drag; pull back and it opens again. Letting go keeps what you see.
+// A resizable, hideable sidebar column, moving the way Linear's does.
+// Drag the right edge to resize (200 to 480px): the edge follows the pointer 1:1 and stops at either limit.
+// Keep dragging toward the rail: once the width you ask for falls under 48px, the column slides away under the rail at the width
+// it had before the drag, and the panel's edge follows it. Drag back out and it slides in at its minimum. Letting go keeps what you see.
 // Focus the edge for arrow keys; double-click resets the width; [ toggles. Width and hidden state persist per id.
 // While hidden, the panel header shows a toggle: hover it to peek at the sidebar, click it to dock it again.
 // A navigation sidebar becomes a drawer below 900px, like Linear's; a list column (navigation={false}) stays until 760px.
@@ -27,36 +25,20 @@ export function Sidebar(props) {
   return <ResizableSidebar key={props.id} {...props} />
 }
 
-function ResizableSidebar({ id, label, children, initial = 244, min = 180, max = 360, navigation = false, className = '' }) {
+function ResizableSidebar({ id, label, children, initial = 244, min = 200, max = 480, navigation = false, className = '' }) {
   const wKey = 'legan.sidebar.' + id, hKey = wKey + '.hidden'
   const [width, setWidth] = useState(() => clamp(load(wKey, initial), min, max))
-  const [dragging, setDragging] = useState(false)
-  // live: the width the column shows during a drag, and whether the drag has closed it
-  const [live, setLive] = useState(null)
-  // snapping: the column is animating closed or open mid-drag, so its width transitions instead of tracking the pointer
-  const [snapping, setSnapping] = useState(false)
-  // innerWidth: while the column closes or opens, the content keeps one width so its text never re-wraps
-  const [innerWidth, setInnerWidth] = useState(null)
+  // drag: what the column shows while its edge is held: a width, or closed (away under the rail at the width it had before).
+  // settling: it was closed earlier in this drag and is sliding back in, so its width springs down to the minimum too.
+  // off: the pointer has left the edge (past a limit, or the column is away), so the edge's line fades out as it does in Linear
+  const [drag, setDrag] = useState(null)
   const start = useRef(null)
-  const aside = useRef(null)
-  const inner = useRef(null)
-  const chrome = useRef(null)
   const { size, hasRail, setControl } = useContext(SidebarContext) || {}
   const compact = size === 'compact' || (navigation && size === 'narrow')
   const [collapsed, setCollapsed] = useState(() => load(hKey, false))
   const [peek, setPeek] = useState(false)
   const hidden = !!setControl && (compact || collapsed)
-  // Hold the content at its current width as the column starts to close, and remember the column's padding and gutter.
-  const freeze = () => {
-    const box = aside.current?.getBoundingClientRect().width, content = inner.current?.getBoundingClientRect().width
-    if (!box || !content) return
-    chrome.current = box - content
-    setInnerWidth(content)
-  }
   const dock = value => {
-    if (!value) freeze()
-    // opening: lay the content out at its final width at once, so the growing column reveals it instead of re-wrapping it
-    else setInnerWidth(width - (chrome.current ?? 24))
     setCollapsed(!value)
     save(hKey, !value)
     setPeek(false)
@@ -73,45 +55,28 @@ function ResizableSidebar({ id, label, children, initial = 244, min = 180, max =
     if (e.button !== 0) return
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
-    start.current = { x: e.clientX, w: width, closed: false }
-    setDragging(true)
+    start.current = { x: e.clientX, w: width }
+    setDrag({ w: width, closed: false })
   }
   const move = e => {
-    const drag = start.current
-    if (!drag) return
-    const raw = drag.w + e.clientX - drag.x
-    const closed = drag.closed ? raw < min - REOPEN_AT : raw < min - CLOSE_AT
-    if (closed !== drag.closed) {
-      drag.closed = closed
-      if (closed) freeze()
-      setSnapping(true)
-    }
-    const w = raw < min ? min - stretch(min - raw) : raw > max ? max + stretch(raw - max) : raw
-    // reopened mid-drag: once the column has caught up with the pointer, track it 1:1 again
-    if (snapping && !closed && Math.abs((aside.current?.getBoundingClientRect().width ?? 0) - w) < 2) setSnapping(false)
-    setLive({ w, closed })
+    // The edge's dark band sits where the pointer is, while hovering as well as dragging
+    e.currentTarget.style.setProperty('--y', e.clientY - e.currentTarget.getBoundingClientRect().top + 'px')
+    const s = start.current
+    if (!s) return
+    const raw = s.w + e.clientX - s.x
+    setDrag(prev => {
+      if (raw < CLOSE_BELOW || (prev?.closed && raw === CLOSE_BELOW)) return { w: s.w, closed: true, off: true }
+      const w = clamp(raw, min, max)
+      return { w, closed: false, settling: !!(prev?.closed || prev?.settling) && raw <= min, off: Math.abs(raw - w) > 4 }
+    })
   }
   const up = () => {
-    const drag = start.current
-    if (!drag) return
+    if (!start.current) return
     start.current = null
-    setDragging(false)
-    setLive(null)
-    // Closed by the drag: it stays closed and comes back at the width it had before. Otherwise a stretched edge settles at its limit.
-    if (drag.closed) dock(false)
-    else if (live) setW(live.w)
-  }
-  // Without a transition (keyboard input turns them off) no transitionend comes, so settle after the longest one would take
-  useEffect(() => {
-    if (!snapping && (innerWidth == null || hidden || live?.closed)) return
-    const t = setTimeout(() => { setSnapping(false); if (!hidden && !live?.closed) setInnerWidth(null) }, 400)
-    return () => clearTimeout(t)
-  }, [snapping, innerWidth, hidden, live?.closed])
-  // A close or open that began mid-drag ends here; once open, the content fills the column again
-  const settled = e => {
-    if (e.target !== e.currentTarget || e.propertyName !== 'width') return
-    setSnapping(false)
-    if (!hidden && !live?.closed) setInnerWidth(null)
+    setDrag(null)
+    // Closed by the drag, it stays closed and comes back at the width it had before; otherwise it keeps the width it was dragged to
+    if (drag?.closed) dock(false)
+    else if (drag) setW(drag.w)
   }
   const key = e => {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setW(width + (e.key === 'ArrowRight' ? 8 : -8) * (e.shiftKey ? 4 : 1)) }
@@ -124,21 +89,18 @@ function ResizableSidebar({ id, label, children, initial = 244, min = 180, max =
       onClose={() => setPeek(false)}>{children}</Peek>
   )
   if (compact) return drawer
+  const shown = drag || { w: width, closed: hidden }
   return (
     <>
-      {/* the content keeps its width while the column closes or opens, so text never re-wraps mid-animation; it fades as the column closes */}
-      <aside ref={aside} className={'side ' + className + (hidden || live?.closed ? ' side-hidden' : '')}
-        style={{ width: hidden || live?.closed ? 0 : live ? live.w : width, transition: dragging && !snapping ? 'none' : undefined }}
-        onTransitionEnd={settled} aria-label={label} aria-hidden={hidden || undefined} inert={hidden || undefined}>
-        <div ref={inner} className="side-inner" style={{
-          // reopening mid-drag: lay the content out at the pointer's width, and let the column catch up to reveal it
-          width: (live && !live.closed && snapping ? live.w - (chrome.current ?? 24) : innerWidth) ?? undefined,
-          // stretched past the minimum, the content dims with the pull, hinting that further will close it
-          opacity: live && !live.closed && live.w < min ? 1 - .4 * (min - live.w) / STRETCH : undefined,
-        }}>{children}</div>
+      {/* Hiding slides the whole column left under the rail, so its content never shrinks or re-wraps; the panel follows its edge.
+          While the edge is held and the column is open, its width tracks the pointer with no transition. */}
+      <aside className={'side ' + className + (shown.closed ? ' side-hidden' : '')}
+        style={{ width: shown.w, marginLeft: shown.closed ? -shown.w : 0, transition: drag && !drag.closed && !drag.settling ? 'margin-left var(--duration-spring) var(--ease-spring)' : undefined }}
+        aria-label={label} aria-hidden={hidden || undefined} inert={hidden || undefined}>
+        <div className="side-inner">{children}</div>
       </aside>
       {!hidden && (
-        <div className={'side-resize' + (dragging ? ' dragging' : '')} role="separator" aria-orientation="vertical" aria-label={'Resize ' + (label || 'sidebar')}
+        <div className={'side-resize' + (drag ? ' dragging' : '') + (drag?.off ? ' off' : '')} role="separator" aria-orientation="vertical" aria-label={'Resize ' + (label || 'sidebar')}
           aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} tabIndex={0}
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onDoubleClick={() => setW(initial)} onKeyDown={key} />
       )}
