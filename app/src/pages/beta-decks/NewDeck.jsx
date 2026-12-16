@@ -2,10 +2,12 @@ import { useState } from 'react'
 import { Button, Crumbs, Field, Input, Panel, SegmentedControl, Select, Text, Textarea } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
+import { actions } from '../../shell/actions.js'
 import { createDeck } from './deckModel.js'
 import { SlideView } from './SlideView.jsx'
 
 const MODES = [{ id: 'template', label: 'Start from a template' }, { id: 'build', label: 'Ask Legan to build' }]
+const NEW_PROJECT = '__new'
 const PROMPTS = [
   'A 7-slide board deck recommending our market entry, with sources from the project files',
   'Summarize the due diligence findings for the investment committee in 6 slides',
@@ -30,6 +32,13 @@ export function NewDeck({ query }) {
   const choices = building ? templates.filter(t => t.id !== 'blank') : templates
   const chosen = choices.some(t => t.id === template) ? template : choices[0]?.id
   const canCreate = building ? prompt.trim().length > 0 : true
+  const pickProject = v => {
+    if (v === NEW_PROJECT) return newProject()
+    setProject(v)
+    if (v && tasks.find(t => t.id === task)?.project !== v) setTask('')
+  }
+  // The new project holds this deck. A task from elsewhere no longer fits it.
+  const newProject = () => actions.newBetaProject().then(id => { if (id) { setProject(id); setTask('') } })
 
   const submit = e => {
     e?.preventDefault()
@@ -58,13 +67,14 @@ export function NewDeck({ query }) {
           )}
           {!projects.length && !allTasks.length ? (
             <Text as="p" size="sm" tone="muted" className="dk-new-alone">
-              This deck will stand on its own. To keep a deck with its files and tasks, <a href="#/beta/projects">create a project</a> first.
+              This deck will stand on its own. To keep a deck with its files and tasks, <a href="#/beta/projects" onClick={e => { e.preventDefault(); newProject() }}>create a project</a> first.
             </Text>
           ) : <>
           <Field label="Project">
             <Select ariaLabel="Project" value={project} placeholder="No project" search width={280}
-              options={[{ value: '', label: 'No project' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'projects' }))]}
-              onChange={v => { setProject(v); if (v && tasks.find(t => t.id === task)?.project !== v) setTask('') }} />
+              options={[{ value: '', label: 'No project' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'projects' })),
+                ...actions.newBetaProject ? [{ value: NEW_PROJECT, label: 'New project…', icon: 'plus' }] : []]}
+              onChange={pickProject} />
           </Field>
           <Field label="Task">
             <Select ariaLabel="Task" value={task} placeholder="No task" search width={320}

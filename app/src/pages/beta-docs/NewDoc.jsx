@@ -7,7 +7,7 @@ import { useStore } from '../../lib/store.js'
 import { createDoc } from './docActions.js'
 import { typeSummary } from './Inspector.jsx'
 import { tasksFor, useProjects, useTasks } from './lookups.js'
-import { canCreateProject, newProject } from './NewProjectDialog.jsx'
+import { actions } from '../../shell/actions.js'
 
 const DRAFT_EXAMPLES = {
   'cong-van': 'đề nghị Sở Tài chính gia hạn nộp hồ sơ đến 31/01/2027',
@@ -40,7 +40,7 @@ export function NewDoc({ query }) {
   useEffect(() => { if (query.draft != null) draftBox.current?.querySelector('textarea')?.focus() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const submit = () => createDoc({ template, title, project, task, guidelines: chosen, prompt })
   const pickProject = v => {
-    if (v === NEW_PROJECT) newProject(id => { setProject(id); setTask('') })
+    if (v === NEW_PROJECT) actions.newBetaProject().then(id => { if (id) { setProject(id); setTask('') } })
     else { setProject(v); setTask('') }
   }
   const projectHint = projects.length ? undefined : 'Optional. Projects keep a client’s documents and tasks together.'
@@ -65,7 +65,7 @@ export function NewDoc({ query }) {
           <Field label="Project" description={projectHint}>
             <Select ariaLabel="Project" value={project} search={projects.length > 6} width={320}
               options={[{ value: '', label: 'No project' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'projects' })),
-                ...canCreateProject() ? [{ value: NEW_PROJECT, label: 'New project…', icon: 'plus' }] : []]}
+                ...actions.newBetaProject ? [{ value: NEW_PROJECT, label: 'New project…', icon: 'plus' }] : []]}
               onChange={pickProject} />
           </Field>
           <Field label="Task" description={taskHint}>

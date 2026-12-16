@@ -5,7 +5,7 @@ import { useStore } from '../../lib/store.js'
 import { hasUnsavedVersion, saveVersion, setDocProps } from './docActions.js'
 import { ago } from './docModel.js'
 import { projectName, taskHref, tasksFor, taskTitle, useProjects, useTasks } from './lookups.js'
-import { canCreateProject, newProject } from './NewProjectDialog.jsx'
+import { actions } from '../../shell/actions.js'
 
 export const formatSummary = f => `${f.paper}, ${f.font} ${f.size} pt`
 // Every template prints on A4, so cards name only the type, which fits their single line.
@@ -54,7 +54,8 @@ function Details({ doc, template, showAuthors, onShowAuthors }) {
         <MenuRow icon="projects" label="Project" value={doc.project && projectName(projects, doc.project)} placeholder="Add to project" search
           items={[{ id: 'none', label: 'No project', checked: !doc.project, onSelect: () => setDocProps(doc.id, { project: null, task: null }) },
             ...projects.map(p => ({ id: p.id, label: p.name, icon: 'projects', checked: p.id === doc.project, onSelect: () => setDocProps(doc.id, { project: p.id, task: null }) })),
-            ...canCreateProject() ? [{ separator: true }, { id: 'new', label: 'New project…', icon: 'plus', onSelect: () => newProject(id => setDocProps(doc.id, { project: id, task: null })) }] : []]} />
+            ...actions.newBetaProject ? [{ separator: true }, { id: 'new', label: 'New project…', icon: 'plus',
+              onSelect: () => actions.newBetaProject().then(id => id && setDocProps(doc.id, { project: id, task: null })) }] : []]} />
         <MenuRow icon="issue" label="Task" value={doc.task && `${doc.task} ${taskTitle(tasks, doc.task)}`} placeholder="Link a task" search
           items={[{ id: 'none', label: 'No task', checked: !doc.task, onSelect: () => setDocProps(doc.id, { task: null }) },
             ...options.map(t => ({ id: t.id, label: `${t.id} ${t.title}`, icon: 'issue', checked: t.id === doc.task, onSelect: () => setDocProps(doc.id, { task: t.id }) })),

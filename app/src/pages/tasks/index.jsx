@@ -41,6 +41,8 @@ export const EXAMPLE_TASK = {
   request: 'Tóm tắt trong 5 gạch đầu dòng hạn nộp tờ khai và tiền thuế GTGT quý 4/2026, mức phạt nếu nộp chậm và hai việc kế toán cần làm trước hạn. Lưu vào ghi-nho-thue.md.',
 }
 
+const NEW_PROJECT = '__new'
+
 function NewTask({ close, project: initialProject = null, title: initialTitle = '', request: initialRequest = '' }) {
   const projects = useProjects()
   const info = useEngine()
@@ -53,6 +55,10 @@ function NewTask({ close, project: initialProject = null, title: initialTitle = 
   const blocked = info.agents.find(a => a.id === agent)?.problem === 'sandbox'
   const [hand, setHand] = useState(true)
   const [error, setError] = useState(false)
+  const pickProject = v => {
+    if (v === NEW_PROJECT) actions.newBetaProject().then(id => id && setProject(id))
+    else setProject(v === 'none' ? null : v)
+  }
   const create = () => {
     if (!title.trim()) return setError(true)
     const id = addTask({ title: title.trim(), request: request.trim(), project, agent, owner: hand ? 'legan' : 'me' })
@@ -69,8 +75,9 @@ function NewTask({ close, project: initialProject = null, title: initialTitle = 
       </Field>
       <div className="tk-field-pair">
         <Field label="Project" description={projects.length === 0 ? 'No projects yet. A task works on its own too.' : undefined}>
-          <Select variant="field" width={280} ariaLabel="Project" value={project ?? 'none'} onChange={v => setProject(v === 'none' ? null : v)}
-            options={[{ value: 'none', label: 'No project', icon: 'project' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'project' }))]} />
+          <Select variant="field" width={280} ariaLabel="Project" value={project ?? 'none'} onChange={pickProject}
+            options={[{ value: 'none', label: 'No project', icon: 'project' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'project' })),
+              ...actions.newBetaProject ? [{ value: NEW_PROJECT, label: 'New project…', icon: 'plus' }] : []]} />
         </Field>
         <Field label="Run with" description={blocked ? `${AGENT_NAME[agent]} can’t write files on this computer.` : undefined}>
           <Select variant="field" width={280} align="end" ariaLabel="Run with" value={agent} onChange={setAgent} options={agentOptions(info)} />

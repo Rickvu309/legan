@@ -4,6 +4,7 @@ import feature from './feature.json'
 import { ProjectsList } from './ProjectsList.jsx'
 import { ProjectPage } from './Project.jsx'
 import { createProject } from './model.js'
+import { openNewProject } from './NewProject.jsx'
 import { actions } from '../../shell/actions.js'
 
 export const routes = [
@@ -12,3 +13,4 @@ export const routes = [
 ]
 
 actions.createProject = createProject
+actions.newBetaProject = openNewProject

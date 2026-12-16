@@ -36,8 +36,9 @@ export function ProjectsList() {
       })
   }, [projects, tasks, sort])
 
-  const create = { label: 'New project', onClick: openNewProject }
   const open = p => navigate('/beta/project/' + p.id)
+  const newProject = () => openNewProject().then(id => id && open({ id }))
+  const create = { label: 'New project', onClick: newProject }
   const orderItems = [{ header: 'Ordering' }, ...ORDERS.map(o => ({
     id: o.id, label: o.label, checked: sort.key === o.id, keepOpen: true,
     onSelect: () => setSort(s => ({ key: o.id, dir: s.key === o.id ? (s.dir === 'asc' ? 'desc' : 'asc') : o.firstDir })),
@@ -50,7 +51,7 @@ export function ProjectsList() {
         <EmptyState illustration="projects" variant="feature" title="No projects yet"
           text="A project keeps the tasks and documents for one engagement together. Legan reads a project’s documents as context whenever it works on one of its tasks."
           secondaryText="Create a project, add its documents, then hand Legan a task.">
-          <Button kind="primary" icon="plus" onClick={openNewProject}>New project</Button>
+          <Button kind="primary" icon="plus" onClick={newProject}>New project</Button>
         </EmptyState>
       </Collection>
     )
