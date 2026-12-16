@@ -3,7 +3,6 @@
 //   node ci/run.mjs changed --json    prints {"lanes":[...],"stories":"all"|"pages"|null} and runs nothing
 //   node ci/run.mjs storybook         builds Storybook into app/storybook-static and runs no lane
 //   node ci/run.mjs stories:pages --shard 2/4 --no-build    one shard of a lane, on an existing build
-//   node ci/run.mjs server            server/ checks and tests, and runner/'s npm test once runner/package.json exists
 // stories means stories:all. --no-build reuses app/storybook-static for stories, a11y and parity.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -14,7 +13,6 @@ import { LANES, PAGES_STORIES, changes } from './changes.mjs'
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
 const MODES = ['changed', 'all', 'static', 'ui', 'stories', 'stories:all', 'stories:pages', 'a11y', 'parity', 'cli', 'server', 'site', 'storybook']
-// Lanes that run in their own package, without app/node_modules.
 const OWN_PACKAGE = { server: 'server', site: 'site' }
 function usage() {
   console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--no-build]`)
@@ -75,8 +73,8 @@ const hasRunner = existsSync(join(root, 'runner/package.json'))
 const installs = [
   order.some(name => !OWN_PACKAGE[name]) && 'app',
   order.includes('server') && 'server',
-  order.includes('server') && hasRunner && 'runner',
-  order.includes('site') && hasSite && 'site',
+  order.includes('server') && existsSync(join(root, 'runner/package-lock.json')) && 'runner',
+  order.includes('site') && existsSync(join(root, 'site/package-lock.json')) && 'site',
 ].filter(dir => dir && !existsSync(join(root, dir, 'node_modules')))
 if (installs.length) {
   console.log(`Install first: ${installs.map(dir => `npm ci --prefix ${dir}`).join(' && ')}`)

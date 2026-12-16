@@ -9,12 +9,6 @@ import { changedFiles, inside, sha256, validFolder } from './files.mjs'
 import { alive } from './home.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 
-// The poll loop: asks the server for work, runs each claimed run with its agent in tasks/<folder>, and sends the
-// run's events in order. What a run does next is decided only by run-machine.mjs; this file carries out its effects.
-//
-// Events carry seq 1, 2, 3… per run and stay in the run's outbox, saved to runner-state.json, until the server has
-// answered for them. A batch that got no answer is sent again with the same seqs, so nothing is lost or doubled.
-// While an agent works quietly, an empty batch every heartbeat keeps the run's lease.
 const TERMINAL = new Set(['done', 'failed'])
 const BATCH = 100
 
@@ -68,7 +62,6 @@ export function createRunner({
     run.pending.push({ seq: run.seq, ...event })
   }
 
-  // An event the agent reported while it works. Only a running run sends them; a stop silences the agent at once.
   function emit(run, event) {
     if (run.state !== 'running') return
     queue(run, event)
@@ -109,7 +102,6 @@ export function createRunner({
     }
   }
 
-  // Revoked ends everything; a lost lease or a refused request ends only this run.
   function handleError(run, error) {
     if (error instanceof Revoked) return revoke()
     if (error instanceof LeaseLost) {
@@ -123,7 +115,6 @@ export function createRunner({
     if (!lifetime.signal.aborted && !run.work.signal.aborted) log(`run ${run.id}: ${error.message}`)
   }
 
-  // Tries a request again while the server can't be reached, a few times, then lets the run fail.
   async function retrying(run, request) {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -157,7 +148,6 @@ export function createRunner({
     dispatch(run, { type: 'prepare' })
   }
 
-  // The lease lasts 60 seconds and each event batch renews it. An agent can think quietly for longer than that.
   function watch(run) {
     run.sentAt = Date.now()
     run.beat = setInterval(() => {
@@ -201,7 +191,6 @@ export function createRunner({
     }
     dispatch(run, { type: 'spawned' })
     const parse = parser({ cwd: run.cwd })
-    // Codex doesn't say which model it runs, so started names the one it was given.
     const named = event => event.type === 'started' && !event.model && model ? { ...event, model } : event
     let outcome = null
     let stderr = ''
@@ -216,8 +205,6 @@ export function createRunner({
     child.on('error', error => { stderr ||= error.message })
     child.stdin.on('error', () => {})
     child.stdin.end(wrapPrompt(run))
-    // close comes after stdout is fully read, so every event the agent printed is in before the run ends.
-    // A runner that is shutting down leaves the run for the next start to report.
     child.on('close', code => {
       if (lifetime.signal.aborted) return
       if (run.state === 'stopping') return dispatch(run, { type: 'closed' })
@@ -233,7 +220,6 @@ export function createRunner({
     })
   }
 
-  // Result files go up before done, and done lists their ids. A file the server already has is not sent again.
   async function upload(run) {
     try {
       const { changed, skipped } = await changedFiles(run.cwd, known(run.folder))
@@ -253,7 +239,6 @@ export function createRunner({
     }
   }
 
-  // SIGTERM, then SIGKILL if the agent is still there after the grace period. The machine hears 'closed' from the child.
   function kill(run) {
     const { child } = run
     if (!child || child.exitCode !== null || child.signalCode !== null) return
@@ -261,7 +246,6 @@ export function createRunner({
     setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL') }, killGraceMs).unref()
   }
 
-  // An agent a killed runner left behind. Only a process still running that agent's command is ended.
   async function killOrphan(pid, command) {
     if (!pid || !command || !alive(pid) || process.platform === 'win32') return
     const { stdout } = await quiet('ps', ['-o', 'args=', '-p', String(pid)])
@@ -273,7 +257,6 @@ export function createRunner({
     for (const end = Date.now() + 2000; Date.now() < end && alive(pid);) await sleep(50)
   }
 
-  // Runs the last runner left unsettled. A run that was working is reported, never run again.
   async function recover() {
     for (const saved of Object.values(state.runs ?? {})) {
       const run = { ...saved, pending: saved.pending ?? [], sent: {}, work: new AbortController() }
@@ -340,7 +323,6 @@ export function createRunner({
   }
 
   return {
-    // Polls until close() or a revoked token. Settles with 'closed' or 'revoked'.
     async run() {
       const holder = home.lock()
       if (holder) throw new Error(`Another runner (process ${holder}) is already working from ${home.home}.`)
@@ -352,7 +334,6 @@ export function createRunner({
       loop().catch(error => { log(`The runner stopped: ${error.message}`); stop('crashed') })
       return done
     },
-    // Ends every agent and stops polling. A run cut off here is reported by the next start as runner_restarted.
     async close() {
       const children = [...runs.values()].map(r => r.child).filter(c => c && c.exitCode === null && c.signalCode === null)
       stop('closed')

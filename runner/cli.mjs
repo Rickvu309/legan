@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// The Legan runner: runs work from Legan with Claude Code or Codex on this computer.
-//   node runner pair <code> --server <url> [--name <name>]   link this computer with a pairing code from Legan
-//   node runner start                                         poll for work and run it, until Ctrl-C
-//   node runner status                                        which agents are usable and whether the link works
-// LEGAN_HOME moves ~/.legan, which holds the device token, the run state and the task folders.
 import { hostname } from 'node:os'
 import { parseArgs } from 'node:util'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'

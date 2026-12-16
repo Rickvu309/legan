@@ -6,7 +6,6 @@ export type MigrationSource = { name: string; migrations: URL }
 
 const PLATFORM: MigrationSource = { name: 'platform', migrations: new URL('./migrations/', import.meta.url) }
 const FILE = /^\d{3}_[a-z0-9_]+\.sql$/
-// Any fixed number works, as long as nothing else in the database takes the same advisory lock.
 const LOCK = 7_280_193_741
 
 type Migration = { module: string; file: string; sql: string; sha256: string }
@@ -28,9 +27,6 @@ async function read(source: MigrationSource): Promise<Migration[]> {
   }))
 }
 
-// Applies every migration not yet applied: the platform's first, then each module's in list order, each module's files
-// in name order. One transaction holds an advisory lock, so two processes that start together apply each file once.
-// Returns the files it applied, as module/file.
 export async function migrate(db: Db, sources: readonly MigrationSource[]): Promise<string[]> {
   const all = [PLATFORM, ...sources]
   const names = all.map(source => source.name)

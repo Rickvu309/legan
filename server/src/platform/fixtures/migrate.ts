@@ -1,4 +1,3 @@
-// Run as its own process by migrate.test.ts: node migrate.ts <database url> <migrations folder url>
 import { Secret } from '../config.ts'
 import { createDb } from '../db.ts'
 import { createLog } from '../log.ts'

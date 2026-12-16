@@ -1,4 +1,3 @@
--- Messages one module leaves for another, written in the sender's transaction and delivered after it commits.
 create table platform_outbox (
   id bigserial primary key,
   topic text not null,

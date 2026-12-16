@@ -1,4 +1,3 @@
-// Run as its own process by server.test.ts: the real runServer with a slow route and a stream route.
 import { setTimeout as sleep } from 'node:timers/promises'
 import { streamSSE } from 'hono/streaming'
 import type { Module } from '../module.ts'

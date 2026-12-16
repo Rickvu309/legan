@@ -7,7 +7,6 @@ import { createRunner } from '../runner.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { fakeClaude, fakeCodex } from './fake-agents.mjs'
 
-// A fake backend, both fake agents, a paired LEGAN_HOME in a temp folder, and helpers to start runners on it.
 export async function setup(t, { backend: options = {}, ...runnerOptions } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-runner-test-'))
   const backend = await fakeBackend({ holdMs: 200, ...options })
@@ -22,7 +21,6 @@ export async function setup(t, { backend: options = {}, ...runnerOptions } = {})
   const config = await pair(backend, home)
   return {
     dir, backend, commands, home, config,
-    // Starts a runner in this process. lines holds what it logged.
     start(options = {}) {
       const lines = []
       const runner = createRunner({

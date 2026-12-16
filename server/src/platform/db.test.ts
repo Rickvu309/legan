@@ -20,7 +20,6 @@ function inbox() {
 test('listen hears a notification from another connection once the sender commits', async t => {
   const listener = await testPlatform()
   t.after(() => listener.close())
-  // A second platform on the same database stands in for the other process during a deploy.
   const sender = await testPlatform({ database: listener.database })
   t.after(() => sender.close())
   const box = inbox()

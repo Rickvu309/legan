@@ -10,7 +10,6 @@ const { version } = JSON.parse(readFileSync(new URL('../../package.json', import
 
 export type ErrorBody = { error: { code: string; message: string } }
 
-// Throw it from a route to answer with { error: { code, message } }. The message is shown to people, so keep secrets out.
 export class HttpError extends Error {
   readonly status: number
   readonly code: string
@@ -25,9 +24,6 @@ export class HttpError extends Error {
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const BODY_TYPES = new Set(['application/json', 'multipart/form-data'])
 
-// A browser mutation is one that carries an Origin or a Cookie and no bearer token. It must come from the site
-// and carry JSON, or multipart for an upload. Runner requests (bearer token) and webhooks (neither header) pass;
-// their routes check their own credentials.
 function browserMutationGuard(siteOrigin: string): MiddlewareHandler<Env> {
   return async (c, next) => {
     if (!MUTATING.has(c.req.method) || /^Bearer\s+\S/i.test(c.req.header('authorization') ?? '')) return next()
@@ -42,9 +38,6 @@ function browserMutationGuard(siteOrigin: string): MiddlewareHandler<Env> {
 
 const digest = (value: string) => createHash('sha256').update(value).digest()
 
-// With EDGE_SECRET set, only requests through the legan.app Worker are served: anything else gets the same 404 as an
-// unknown path. Health is exempt, since Railway's health check calls the service directly. The site origin always
-// comes from config, never from Host: behind the Worker, Host is the backend's own Railway address.
 function edgeGuard(secret: Secret<string> | null): MiddlewareHandler<Env> {
   if (!secret) return (_c, next) => next()
   const want = digest(secret.reveal())
@@ -60,8 +53,6 @@ function fail(c: Context<Env>, status: number, code: string, message: string) {
   return c.json(body, status as 400)
 }
 
-// Builds the HTTP app: starts each module in order, mounts its routes under /api, and adds the health route,
-// request ids, the browser mutation guard and the error envelope.
 export function createApp(modules: readonly Module[], platform: Platform): Hono<Env> {
   const handles = startModules(modules, platform)
   const app = new Hono<Env>()

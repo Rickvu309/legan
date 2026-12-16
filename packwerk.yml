@@ -7,8 +7,6 @@ exclude:
   - "app/src/design-system/docs/Guide.jsx"
   - "app/src/design-system/docs/withTestClipboard.js"
 tests: true
-# Top first. A pack may use its own layer or a lower one. app/ and server/ never import each other.
-# The server-* layers hold the backend's module order: a later module may use an earlier one, never the reverse.
 layers:
   - entry
   - feature

@@ -8,7 +8,6 @@ import type { Log } from './log.ts'
 import type { Mail } from './mail.ts'
 import type { Outbox } from './outbox.ts'
 
-// What every module gets at start.
 export type Platform = {
   config: Config
   db: Db
@@ -17,31 +16,23 @@ export type Platform = {
   outbox: Outbox
   files: FileStore
   mail: Mail
-  // Aborts when the process starts to stop. A long-lived response, such as a server-sent event stream, ends on it.
   shutdown: AbortSignal
 }
 
-// The Hono environment of every route: c.get('requestId') and c.get('log'), a log that carries the request id.
 export type Env = { Variables: { requestId: RequestId; log: Log } }
 
 export type ModuleHandle = {
-  // Mounts the module's routes. The app passed in is already under /api, so app.get('/auth/session') serves /api/auth/session.
   routes?(app: Hono<Env>): void
 }
 
-// Hands a module the handle of a module listed before it, typed by that module's export.
 export type Use = <H extends object>(module: Module<H>) => H
 
-// H is what the module offers modules after it, such as { requireAccount(c): AccountId }.
 export type Module<H extends object = object> = {
   name: string
-  // A folder of NNN_name.sql files, applied once each in name order: new URL('./migrations/', import.meta.url).
   migrations: URL
-  // Builds the module once per process. Register outbox handlers here; do no I/O.
   start(platform: Platform, use: Use): H & ModuleHandle
 }
 
-// Starts the modules in list order. use(m) fails when m is not started yet, which keeps dependencies pointing backwards.
 export function startModules(modules: readonly Module[], platform: Platform): ModuleHandle[] {
   const started = new Map<Module, ModuleHandle>()
   return modules.map(module => {

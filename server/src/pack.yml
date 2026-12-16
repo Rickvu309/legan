@@ -1,4 +1,3 @@
-# main.ts, migrate.ts and modules.ts: the only files that name every module.
 layer: server-entry
 dependencies:
   - server/src/platform#runtime

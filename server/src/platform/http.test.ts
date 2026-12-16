@@ -89,7 +89,6 @@ test('the right origin, a runner bearer token or a webhook with neither header p
 
 test('the origin check reads the configured site, never the Host header', async t => {
   const { app } = await setup(t)
-  // Behind the legan.app Worker, Host is the backend's own Railway address.
   const railway = 'https://legan-api.up.railway.app'
   const asRailway = json({ title: 'x' }, { host: 'legan-api.up.railway.app', origin: railway })
   await assertError(await app.request(`${railway}/api/notes`, asRailway), 403, 'origin_refused')
@@ -114,7 +113,6 @@ test('health reports the database, and 503 when it cannot be reached', async t =
   assert.equal(ok.status, 200)
   assert.deepEqual(await ok.json(), { ok: true, version: '0.1.1', db: 'ok' })
 
-  // Nothing listens on port 1, so this database is unreachable.
   const dead = createDb(new Secret('postgres://legan:legan@127.0.0.1:1/legan'), platform.log)
   t.after(() => dead.close())
   const down = await createApp([], { ...platform, db: dead }).request('/api/health')

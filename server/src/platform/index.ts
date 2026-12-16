@@ -1,4 +1,3 @@
-// The platform's public interface. Tests also import ./testing/index.ts.
 export { loadConfig, Secret, type Config } from './config.ts'
 export { createDb, type Db, type Queryable, type QueryResult, type Row, type Tx } from './db.ts'
 export { migrate, type MigrationSource } from './migrate.ts'

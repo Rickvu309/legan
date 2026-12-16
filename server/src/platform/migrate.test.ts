@@ -20,7 +20,6 @@ function migrationsFolder(files: Record<string, string>): URL {
 test('two processes that migrate at once apply each file once', async t => {
   const platform = await testPlatform()
   t.after(() => platform.close())
-  // Not idempotent on purpose: a second run of this file fails on the existing table.
   const folder = migrationsFolder({ '001_once.sql': 'select pg_sleep(0.3); create table race_once (n int); insert into race_once values (1);' })
   t.after(() => rmSync(folder, { recursive: true, force: true }))
 

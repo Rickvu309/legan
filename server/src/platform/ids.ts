@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto'
 
-// An id is `<prefix>_<26 char ULID>`. The brand keeps a run id from being passed where an account id belongs.
 export type Id<P extends string> = `${P}_${string}` & { readonly __id: P }
 
 export type AccountId = Id<'acct'>
@@ -23,7 +22,6 @@ export function newId<P extends string>(prefix: P, time: number = Date.now()): I
   return `${prefix}_${ulid(time)}` as Id<P>
 }
 
-// Reads an id from untrusted input. Returns null when it does not have this prefix and a ULID.
 export function parseId<P extends string>(prefix: P, value: unknown): Id<P> | null {
   if (typeof value !== 'string') return null
   return new RegExp(`^${prefix}_[${ALPHABET}]{26}$`).test(value) ? (value as Id<P>) : null

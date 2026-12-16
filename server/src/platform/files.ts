@@ -7,10 +7,8 @@ import { pipeline } from 'node:stream/promises'
 
 export type StoredFile = { size: number; sha256: string }
 
-// Bytes by key. The disk adapter serves tests and local runs; an S3 adapter will serve the deployed backend.
 export type FileStore = {
   put(key: string, body: Uint8Array | Readable): Promise<StoredFile>
-  // The stream fails with code ENOENT when no file has this key.
   open(key: string): Readable
   remove(key: string): Promise<void>
 }

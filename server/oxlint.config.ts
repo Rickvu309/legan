@@ -1,16 +1,31 @@
 import { defineConfig } from 'oxlint'
 
-// Lints server/ and runner/ (npm run lint from server/). The app keeps its own config in app/oxlint.config.ts.
 export default defineConfig({
   plugins: ['eslint', 'typescript', 'unicorn', 'oxc', 'node', 'promise'],
+  jsPlugins: [{ name: 'outtrue', specifier: 'outtrue' }],
   env: { node: true, es2024: true },
   categories: { correctness: 'error', suspicious: 'warn' },
   rules: {
-    'no-undef': 'off', // tsc checks names, and oxlint does not know Node's globals in .ts files
+    'no-undef': 'off',
     'no-unused-vars': 'error',
-    'typescript/no-floating-promises': 'off', // needs type information; `void` marks intended fire-and-forget
+    'typescript/no-floating-promises': 'off',
     'eqeqeq': 'error',
-    'no-console': 'error', // log through platform log, one JSON line per event
+    'no-console': 'error',
+    'outtrue/no-comments': 'error',
   },
-  ignorePatterns: ['**/node_modules/**'],
+  overrides: [
+    {
+      files: ['**/runner/**'],
+      rules: {
+        'no-console': 'off',
+        'eqeqeq': 'off',
+        'unicorn/no-useless-spread': 'off',
+        'unicorn/no-array-sort': 'off',
+        'unicorn/consistent-function-scoping': 'off',
+        'eslint/no-shadow': 'off',
+        'eslint/preserve-caught-error': 'off',
+      },
+    },
+  ],
+  ignorePatterns: ['**/node_modules/**', 'runner/fixtures/**'],
 })

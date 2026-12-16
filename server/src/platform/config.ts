@@ -1,6 +1,5 @@
 import { z } from 'zod'
 
-// A value that must never reach a log line, an error message or a response. It prints as [secret].
 export class Secret<T> {
   readonly #value: T
   constructor(value: T) {
@@ -25,11 +24,9 @@ const secret = z.string().min(1).transform(value => new Secret(value))
 const schema = z.object({
   DATABASE_URL: secret,
   PORT: z.coerce.number().int().min(0).max(65535).default(8787),
-  // The browser origin allowed to send mutations, for example https://legan.app.
   SITE_ORIGIN: z.url().transform(url => new URL(url).origin),
   FILES_DIR: z.string().min(1).default('data/files'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
-  // Set in deployment: the legan.app Worker sends it as x-legan-edge, so nothing reaches the backend around Cloudflare.
   EDGE_SECRET: z
     .string()
     .optional()
@@ -43,11 +40,9 @@ export type Config = {
   siteOrigin: string
   filesDir: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
-  // null when unset (tests, local): then no request is checked.
   edgeSecret: Secret<string> | null
 }
 
-// Parses the environment once, at start. A bad value stops the process with every problem listed, values left out.
 export function loadConfig(env: Record<string, string | undefined>): Config {
   const parsed = schema.safeParse(env)
   if (!parsed.success) {

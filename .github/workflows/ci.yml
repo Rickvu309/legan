@@ -184,7 +184,7 @@ jobs:
           cache: npm
           cache-dependency-path: server/package-lock.json
       - run: npm ci --prefix server
-      - if: hashFiles('runner/package.json') != ''
+      - if: hashFiles('runner/package-lock.json') != ''
         run: npm ci --prefix runner
       - run: node ci/run.mjs server
 
@@ -198,7 +198,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      - if: hashFiles('site/package.json') != ''
+      - if: hashFiles('site/package-lock.json') != ''
         run: npm ci --prefix site
       - run: node ci/run.mjs site
 

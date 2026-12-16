@@ -9,7 +9,6 @@ const nothing = { lanes: [], stories: null }
 
 // The first row that matches a path decides it, so order matters.
 const ROWS = [
-  // Own packages with their own lockfiles. No app lane reads them, and the server lane runs the repository-wide ts-packwerk check itself.
   { name: 'server', match: p => p.startsWith('server/') || p.startsWith('runner/'), selects: { lanes: ['server'], stories: null } },
   { name: 'site', match: p => p.startsWith('site/'), selects: { lanes: ['site'], stories: null } },
   { name: 'package file', match: p => /(^|\/)package(-lock)?\.json$/.test(p), selects: everything },
@@ -23,7 +22,6 @@ const ROWS = [
     selects: { lanes: ['static', 'cli'], stories: null },
   },
   {
-    // The root packwerk.yml also holds the server's layers, and the server lane runs the same repository-wide check.
     name: 'root pack config',
     match: p => p === 'packwerk.yml',
     selects: { lanes: ['static', 'cli', 'server'], stories: null },

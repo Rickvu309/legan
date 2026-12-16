@@ -3,17 +3,12 @@ import type { Db, Tx } from './db.ts'
 import type { Log } from './log.ts'
 
 export type OutboxMessage<T = unknown> = { topic: string; key: string; payload: T; attempt: number }
-// Delivery is at least once, so a handler must give the same result when it runs twice for one message.
 export type OutboxHandler<T = unknown> = (message: OutboxMessage<T>) => Promise<void>
 
 export type Outbox = {
-  // Writes the message in the caller's transaction. A second add with the same topic and key does nothing.
   add(tx: Tx, topic: string, key: string, payload: unknown): Promise<void>
-  // One handler per topic. Register it in a module's start.
   on<T>(topic: string, handler: OutboxHandler<T>): void
-  // Delivers every message that is due now and resolves with how many were delivered.
   drain(): Promise<number>
-  // Delivers after each commit that added a message, and polls for retries and messages a stopped process left.
   start(): void
   stop(): Promise<void>
 }
@@ -31,8 +26,6 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 1000 }
 
   const at = (ms: number) => new Date(clock.now().getTime() + ms)
 
-  // A claimed message gets a lease. When the process dies before the handler finishes, the lease runs out
-  // and the next drain, in this process or another, delivers it again.
   async function deliverDue(): Promise<number> {
     const topics = [...handlers.keys()]
     if (!topics.length) return 0

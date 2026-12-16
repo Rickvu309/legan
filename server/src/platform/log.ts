@@ -7,14 +7,11 @@ export type Log = {
   info(event: string, fields?: LogFields): void
   warn(event: string, fields?: LogFields): void
   error(event: string, fields?: LogFields): void
-  // A log that adds these fields to every line, such as { requestId }.
   child(fields: LogFields): Log
 }
 
 const ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 }
 
-// Codes, tokens, cookies, file contents and document bodies are never logged. A field with one of these names
-// prints as [redacted] at any depth, and a Secret prints as [secret] wherever it sits.
 const REDACTED_NAME = /^(code|token|cookie|cookies|password|secret|authorization|body|content|contents|text|slides|data)$|(Code|Token|Cookie|Secret|Password)$/
 
 function clean(value: unknown, depth: number): unknown {
@@ -32,7 +29,6 @@ function clean(value: unknown, depth: number): unknown {
 
 export type LogOptions = { level?: LogLevel; write?: (line: string) => void; now?: () => Date }
 
-// One JSON line per event: {"time","level","event",...fields}.
 export function createLog(options: LogOptions = {}, base: LogFields = {}): Log {
   const { level = 'info', write = line => process.stdout.write(line + '\n'), now = () => new Date() } = options
   const emit = (at: LogLevel) => (event: string, fields: LogFields = {}) => {

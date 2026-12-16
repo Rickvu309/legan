@@ -4,13 +4,6 @@ import { join } from 'node:path'
 export const FIXTURE_CWD = '/home/user/.legan/tasks/task-fixture'
 export const fixture = name => readFileSync(new URL(`../fixtures/${name}.jsonl`, import.meta.url), 'utf8')
 
-// A stand-in for the claude command. Every start appends { args, cwd, pid } to claude.calls next to it.
-// What it does depends on a marker in the request:
-//   [wait]         starts, then works forever ([ignore-term]: and ignores SIGTERM, so only SIGKILL ends it)
-//   [ask]          writes draft.md, then ends its turn with a LEGAN_QUESTION line
-//   [fail]         starts, then exits 1 with an error on stderr
-//   [summarize]    reads inputs/brief.md and writes summary.md from it
-//   otherwise      writes note.md and replays the recorded write-and-read run in its own folder
 export function fakeClaude(dir) {
   const bin = join(dir, 'claude')
   writeFileSync(bin, `#!${process.execPath}
@@ -47,7 +40,6 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   return bin
 }
 
-// A stand-in for codex: reports its version, passes the sandbox check, and replays the recorded answer.
 export function fakeCodex(dir) {
   const bin = join(dir, 'codex')
   writeFileSync(bin, `#!${process.execPath}

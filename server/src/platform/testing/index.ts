@@ -24,16 +24,13 @@ export const TEST_SITE_ORIGIN = 'https://legan.test'
 export type TestPlatform = Platform & {
   clock: FixedClock
   mail: MemoryMail
-  // Every log line this platform wrote, parsed.
   logs: Array<Record<string, unknown>>
-  // The database this platform owns. Pass it to testPlatform({ database }) to open it again, as a restarted process would.
   database: string
   close(): Promise<void>
 }
 
 type Server = { url: (database: string) => string; admin: pg.Pool; stop: () => Promise<void> }
 
-// One Postgres per test process, shared by every testPlatform in it. It stops shortly after the last platform closes.
 let server: Promise<Server> | null = null
 let open = 0
 let stopTimer: NodeJS.Timeout | undefined
@@ -81,8 +78,6 @@ function release() {
 
 export type TestPlatformOptions = { database?: string; start?: Date; edgeSecret?: string }
 
-// A platform on a fresh database: a fixed clock, files in a temp folder, mail kept in memory, logs kept in `logs`.
-// Call close() when the test file is done, or the test process never exits: after(() => platform.close()).
 export async function testPlatform(options: TestPlatformOptions = {}): Promise<TestPlatform> {
   open++
   clearTimeout(stopTimer)
@@ -136,7 +131,6 @@ export async function testPlatform(options: TestPlatformOptions = {}): Promise<T
   }
 }
 
-// A test platform with these modules migrated and their routes mounted. Send requests with app.request(path, init).
 export async function testApp(modules: readonly Module[], options: TestPlatformOptions = {}): Promise<{ app: Hono<Env>; platform: TestPlatform }> {
   const platform = await testPlatform(options)
   await migrate(platform.db, modules)

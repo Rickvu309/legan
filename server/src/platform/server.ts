@@ -15,12 +15,8 @@ import { createOutbox } from './outbox.ts'
 
 export type RunningServer = { port: number; stop(signal: string): Promise<void> }
 
-// Railway sends SIGTERM, then SIGKILL when its drain time ends; set RAILWAY_DEPLOYMENT_DRAINING_SECONDS above this.
 const DRAIN_MS = 25_000
 
-// The backend process: load config, migrate, serve, and stop cleanly on SIGTERM or SIGINT.
-// Stopping refuses new connections, ends server-sent event streams (platform.shutdown aborts), lets requests in
-// flight finish for up to 25 seconds, finishes the outbox batch in hand, closes the pool, and exits 0.
 export async function runServer(modules: readonly Module[], env: Record<string, string | undefined>): Promise<RunningServer> {
   const config = loadConfig(env)
   const log = createLog({ level: config.logLevel })

@@ -1,5 +1,3 @@
-// Run as its own process by outbox.test.ts: node outbox-crash.ts <database url> <clock time>
-// Adds one message, then dies inside its handler, as a process killed mid-delivery would.
 import { fixedClock } from '../clock.ts'
 import { Secret } from '../config.ts'
 import { createDb } from '../db.ts'
