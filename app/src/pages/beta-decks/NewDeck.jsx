@@ -15,22 +15,27 @@ export function NewDeck({ query }) {
   const templates = useStore(s => s.deckTemplates)
   const projects = useStore(s => s.betaProjects)
   const allTasks = useStore(s => s.tasks)
+  // A link may name a project, task or template that no longer exists; start empty rather than on a dead id.
   const fromTask = allTasks.find(t => t.id === query.task)
+  const fromProject = projects.find(p => p.id === query.project)
   const [mode, setMode] = useState(query.build ? 'build' : 'template')
   const [title, setTitle] = useState('')
-  const [project, setProject] = useState(query.project || fromTask?.project || '')
-  const [task, setTask] = useState(query.task || '')
-  const [template, setTemplate] = useState(templates[0]?.id)
+  const [project, setProject] = useState(fromProject?.id || fromTask?.project || '')
+  const [task, setTask] = useState(fromTask?.id || '')
+  const [template, setTemplate] = useState(templates.find(t => t.id === query.template)?.id || templates[0]?.id)
   const [prompt, setPrompt] = useState('')
   const tasks = allTasks.filter(t => !project || t.project === project)
   const building = mode === 'build'
+  // Legan builds a full storyline, so the one-slide Blank template is only for starting by hand.
+  const choices = building ? templates.filter(t => t.id !== 'blank') : templates
+  const chosen = choices.some(t => t.id === template) ? template : choices[0]?.id
   const canCreate = building ? prompt.trim().length > 0 : true
 
   const submit = e => {
     e?.preventDefault()
     if (!canCreate) return
     const id = createDeck({
-      title: title.trim(), template, project: project || undefined, task: task || undefined,
+      title: title.trim(), template: chosen, project: project || undefined, task: task || undefined,
       prompt: building ? prompt.trim() : undefined,
     })
     navigate('/beta/deck/' + id, { replace: true })
@@ -41,7 +46,7 @@ export function NewDeck({ query }) {
       <form className="dk-new" onSubmit={submit} noValidate>
         <div className="dk-new-head">
           <Text as="h1" variant="title" tone="heading">New deck</Text>
-          <Text as="p" tone="muted">A deck lives in its project and opens from the task it answers.</Text>
+          <Text as="p" tone="muted">A deck can live in a project and open from the task it answers.</Text>
         </div>
         <SegmentedControl label="How to start" options={MODES} value={mode} onChange={setMode} />
 
@@ -51,6 +56,11 @@ export function NewDeck({ query }) {
               <Input value={title} placeholder="Untitled deck" onChange={e => setTitle(e.target.value)} />
             </Field>
           )}
+          {!projects.length && !allTasks.length ? (
+            <Text as="p" size="sm" tone="muted" className="dk-new-alone">
+              This deck will stand on its own. To keep a deck with its files and tasks, <a href="#/beta/projects">create a project</a> first.
+            </Text>
+          ) : <>
           <Field label="Project">
             <Select ariaLabel="Project" value={project} placeholder="No project" search width={280}
               options={[{ value: '', label: 'No project' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'projects' }))]}
@@ -61,6 +71,7 @@ export function NewDeck({ query }) {
               options={[{ value: '', label: 'No task' }, ...tasks.map(t => ({ value: t.id, label: `${t.id} ${t.title}`, icon: 'issue' }))]}
               onChange={setTask} />
           </Field>
+          </>}
         </div>
 
         {building && (
@@ -79,8 +90,8 @@ export function NewDeck({ query }) {
         <section className="dk-new-section" aria-label="Template">
           <Text as="h2" variant="section" tone="heading">{building ? 'Structure' : 'Template'}</Text>
           <div className="dk-templates" role="radiogroup" aria-label="Template">
-            {templates.map(t => (
-              <button key={t.id} type="button" role="radio" aria-checked={template === t.id} className="dk-template" onClick={() => setTemplate(t.id)}>
+            {choices.map(t => (
+              <button key={t.id} type="button" role="radio" aria-checked={chosen === t.id} className="dk-template" onClick={() => setTemplate(t.id)}>
                 <span className="dk-template-cover"><SlideView slide={{ notes: '', source: '', body: '', ...(t.slides[1] || t.slides[0]) }} number={2} label="" /></span>
                 <span className="dk-template-name">{t.name}</span>
                 <span className="dk-template-text">{t.description}</span>

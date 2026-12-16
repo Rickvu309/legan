@@ -6,13 +6,13 @@ import {
 import { navigate } from '../../lib/router.js'
 import { getState, update, useStore } from '../../lib/store.js'
 import {
-  BUILD_STEPS, changeLayout, cloneSlides, deckProject, deckTask, formatWhen, getDeck, isDirty, makeSlide, proposeEdit,
+  BUILD_STEPS, DRAFT_SUGGESTION, changeLayout, cloneSlides, deckProject, deckTask, formatWhen, getDeck, isDirty, makeSlide, proposeEdit,
   restoreVersion, retryBuild, saveVersion, setSlides, stopBuild, writeDeck,
 } from './deckModel.js'
 import { ExportDialog } from './ExportDialog.jsx'
 import { HistoryPanel, LeganPanel, SlidePanel } from './Inspector.jsx'
 import { Presenter } from './Presenter.jsx'
-import { SlideRail } from './SlideRail.jsx'
+import { AddSlideButton, SlideRail } from './SlideRail.jsx'
 import { SlideView, sectionNumber } from './SlideView.jsx'
 
 const PANELS = [{ id: 'slide', label: 'Slide' }, { id: 'legan', label: 'Ask Legan' }, { id: 'history', label: 'History' }]
@@ -22,6 +22,7 @@ export function DeckEditor({ params, query }) {
   if (!deck) return <DeckMissing />
   if (deck.status === 'building') return <DeckBuilding deck={deck} />
   if (deck.status === 'failed') return <DeckFailed deck={deck} />
+  if (!deck.slides.length) return <DeckEmpty deck={deck} />
   return <Editor key={deck.id} deck={deck} query={query} />
 }
 
@@ -35,12 +36,16 @@ function useDeckContext(deck) {
   }, [deck, betaProjects, tasks, templates])
 }
 
-function crumbsFor(deck, project) {
+// With `onRename` the deck name is a button that opens the rename dialog, as in Linear's document header.
+function crumbsFor(deck, project, onRename) {
+  const name = onRename
+    ? <button type="button" className="dk-crumb-title dk-crumb-rename" title={deck.title} aria-label={`Rename ${deck.title}`} onClick={onRename}>{deck.title}</button>
+    : <span className="dk-crumb-title" title={deck.title}>{deck.title}</span>
   return (
     <Crumbs items={[
       { label: 'Decks', to: '/beta/decks' },
       ...(project ? [{ label: project.name, to: '/beta/decks?project=' + encodeURIComponent(project.id) }] : []),
-      { label: <span className="dk-crumb"><Icon name="bdDeck" /><span className="dk-crumb-title" title={deck.title}>{deck.title}</span></span> },
+      { label: <span className="dk-crumb"><Icon name="dkDeck" />{name}</span> },
     ]} />
   )
 }
@@ -107,9 +112,9 @@ function Editor({ deck, query }) {
   }
   const setLayout = (id, layout) => write(deck.slides.map(s => s.id === id ? changeLayout(s, layout) : s))
 
-  const ask = prompt => {
+  const ask = (prompt, as = scope) => {
     setPending(true)
-    const request = { scope, slideId: slide.id, prompt }
+    const request = { scope: as, slideId: slide.id, prompt }
     timer.current = setTimeout(() => {
       setPending(false)
       setProposal(proposeEdit(getDeck(deck.id).slides, request))
@@ -122,7 +127,12 @@ function Editor({ deck, query }) {
     setProposal(null)
     toast(`Applied Legan's edit as version ${n}`, { action: 'Undo', onAction: () => write(before) })
   }
-  const reject = () => { setProposal(null); toast('Kept your slides') }
+  const reject = () => {
+    const proposed = proposal.changes.length > 0
+    setProposal(null)
+    if (proposed) toast('Kept your slides')
+  }
+  const draftRest = () => { setScope('deck'); openPanel('legan'); ask(DRAFT_SUGGESTION, 'deck') }
 
   const restore = () => {
     const result = restoreVersion(deck.id, version.n)
@@ -137,6 +147,8 @@ function Editor({ deck, query }) {
 
   const moreItems = [
     { id: 'rename', label: 'Rename deck', icon: 'pencil', onSelect: () => setRenaming(true) },
+    { id: 'history', label: 'Version history', icon: 'clock', onSelect: () => openPanel('history') },
+    { id: 'export', label: 'Export', icon: 'dkExport', disabled: readOnly, onSelect: () => setExporting(true) },
     { id: 'dup', label: 'Duplicate deck', icon: 'copy', onSelect: () => duplicateDeck(deck) },
     { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(location.href.split('#')[0] + '#/beta/deck/' + deck.id, 'Link copied') },
     ...(task ? [{ id: 'task', label: 'Open task', icon: 'issue', onSelect: () => navigate('/beta/task/' + task.id) }] : []),
@@ -152,16 +164,16 @@ function Editor({ deck, query }) {
           : <><Icon name="check" /><Text tone="muted" size="xs">Version {deck.versions[0]?.n || 1} saved</Text></>}
       </span>
       <Button kind="ghost" size="sm" disabled={!dirty || readOnly} onClick={() => setSaving(true)} kbd="⌘S">Save version</Button>
-      <IconButton icon="clock" label="Version history" pressed={panel === 'history'} onClick={() => openPanel(panel === 'history' ? 'slide' : 'history')} />
-      <IconButton icon="bdExport" label="Export" onClick={() => setExporting(true)} disabled={readOnly} />
+      <IconButton icon="clock" label="Version history" className="dk-head-extra" pressed={panel === 'history'} onClick={() => openPanel(panel === 'history' ? 'slide' : 'history')} />
+      <IconButton icon="dkExport" label="Export" className="dk-head-extra" onClick={() => setExporting(true)} disabled={readOnly} />
       <IconButton ref={more.ref} icon="more" label="More" aria-expanded={more.open} onClick={more.toggle} />
       {more.open && <Menu anchor={more.anchor} onClose={more.close} items={moreItems} width={216} align="end" />}
-      <Button kind="primary" size="sm" icon="bdPresent" onClick={() => setPresenting(true)} disabled={readOnly}>Present</Button>
+      <Button kind="primary" size="sm" icon="dkPresent" aria-label="Present" onClick={() => setPresenting(true)} disabled={readOnly}><span className="dk-present-label">Present</span></Button>
     </>
   )
 
   return (
-    <Panel className="dk-editor" title={crumbsFor(deck, project)} actions={actions} bodyClassName="dk-editor-body">
+    <Panel className="dk-editor" title={crumbsFor(deck, project, () => setRenaming(true))} actions={actions} bodyClassName="dk-editor-body">
       <SlideRail slides={shown} selected={slide.id} onSelect={setSelected} readOnly={readOnly}
         onMove={move} onAdd={add} onDuplicate={duplicate} onDelete={remove} onLayout={setLayout} />
       <div className="dk-stage">
@@ -180,14 +192,23 @@ function Editor({ deck, query }) {
             </div>
           </div>
         )}
+        {deck.slides.length === 1 && !readOnly && (
+          <div className="dk-start" role="group" aria-label="Next steps">
+            <Text as="p" size="sm" tone="muted" className="dk-start-text">One slide so far. Add the next, or let Legan draft an outline after your cover.</Text>
+            <div className="dk-start-actions">
+              <AddSlideButton onAdd={add} kind="secondary" size="sm" label="Add a slide" />
+              <Button kind="secondary" size="sm" icon="sparkle" onClick={draftRest}>Draft the rest with Legan</Button>
+            </div>
+          </div>
+        )}
         {version ? (
           <div className="dk-stage-foot">
             <Button kind="secondary" onClick={() => setPreview(null)}>Back to current</Button>
             <Button kind="primary" onClick={restore}>Restore version {version.n}</Button>
           </div>
-        ) : !proposal && (
+        ) : !proposal?.changes.length && (
           <div className="dk-notes">
-            <label className="dk-notes-label" htmlFor="dk-notes"><Icon name="bdNotes" />Speaker notes</label>
+            <label className="dk-notes-label" htmlFor="dk-notes"><Icon name="dkNotes" />Speaker notes</label>
             <Textarea id="dk-notes" bare autoSize rows={2} className="dk-notes-input" value={slide.notes || ''} readOnly={readOnly}
               placeholder="Add notes for the presenter" onChange={e => editSlide(slide.id, { notes: e.target.value })} />
           </div>
@@ -203,7 +224,7 @@ function Editor({ deck, query }) {
               onLayout={readOnly ? () => {} : setLayout} onChange={changes => !readOnly && editSlide(slide.id, changes)} />
           )}
           {panel === 'legan' && (
-            <LeganPanel index={index} scope={scope} onScope={setScope} pending={pending} proposal={proposal}
+            <LeganPanel index={index} slide={slide} count={deck.slides.length} scope={scope} onScope={setScope} pending={pending} proposal={proposal}
               onAsk={ask} onAccept={accept} onReject={reject} />
           )}
           {panel === 'history' && (
@@ -228,7 +249,9 @@ function Compare({ proposal, slides, focus, onFocus }) {
         <section key={c.after.id} className="dk-compare-pair" aria-label={`Slide ${c.index + 1}`} onClick={() => onFocus(c.after.id)}>
           <div className="dk-compare-side">
             <Text size="xs" tone="muted" weight="medium" className="dk-compare-h">Before</Text>
-            <SlideView slide={c.before} number={c.index + 1} section={sectionNumber(slides, c.index)} label={`Slide ${c.index + 1} before`} />
+            {c.before
+              ? <SlideView slide={c.before} number={c.index + 1} section={sectionNumber(slides, c.index)} label={`Slide ${c.index + 1} before`} />
+              : <div className="dk-compare-new" role="img" aria-label={`Slide ${c.index + 1} before: no slide yet`}><Text size="xs" tone="muted">New slide</Text></div>}
           </div>
           <div className="dk-compare-side after">
             <Text size="xs" weight="medium" className="dk-compare-h"><LeganLogo size={12} color="var(--accent)" />After</Text>
@@ -256,7 +279,7 @@ function RenameDialog({ deck, onClose }) {
   const [title, setTitle] = useState(deck.title)
   return (
     <FormDialog title="Rename deck" submitLabel="Save" onClose={onClose} width={440} disabled={!title.trim() || title.trim() === deck.title}
-      onSubmit={() => { writeDeck(deck.id, { title: title.trim() }); onClose() }}>
+      onSubmit={() => { writeDeck(deck.id, { title: title.trim(), autoTitle: false }); onClose() }}>
       <Field label="Deck name">
         <Input autoFocus value={title} onChange={e => setTitle(e.target.value)} />
       </Field>
@@ -269,7 +292,7 @@ export function duplicateDeck(deck) {
   const slides = cloneSlides(deck.slides)
   const me = getState().session.me
   const copy = {
-    ...deck, id, title: deck.title + ' (copy)', slides, updatedAt: deck.updatedAt, updatedBy: me,
+    ...deck, id, title: deck.title + ' (copy)', autoTitle: false, slides, updatedAt: deck.updatedAt, updatedBy: me,
     versions: [{ n: 1, at: deck.updatedAt, by: me, note: 'Duplicated from ' + deck.title, slides }],
   }
   update(s => ({ decks: [copy, ...s.decks] }))
@@ -350,10 +373,22 @@ function DeckFailed({ deck }) {
   )
 }
 
+// A ready deck with no slides, such as one whose last slide was removed outside the editor.
+function DeckEmpty({ deck }) {
+  const start = () => setSlides(deck.id, [makeSlide({ layout: 'title', title: deck.autoTitle ? '' : deck.title })])
+  return (
+    <StatePanel deck={deck}>
+      <EmptyState icon="dkDeck" title="This deck has no slides" text="Start with a cover slide, then add the rest or ask Legan to draft them.">
+        <Button kind="primary" onClick={start}>Add a cover slide</Button>
+      </EmptyState>
+    </StatePanel>
+  )
+}
+
 function DeckMissing() {
   return (
     <Panel title={<Crumbs items={[{ label: 'Decks', to: '/beta/decks' }, { label: 'Not found' }]} />}>
-      <EmptyState icon="bdDeck" title="Deck not found" text="It may have been deleted, or the link is wrong.">
+      <EmptyState icon="dkDeck" title="Deck not found" text="It may have been deleted, or the link is wrong.">
         <Button kind="primary" onClick={() => navigate('/beta/decks')}>Back to decks</Button>
       </EmptyState>
     </Panel>

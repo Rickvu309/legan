@@ -8,7 +8,6 @@ import { SlideView, sectionNumber } from './SlideView.jsx'
 export function SlideRail({ slides, selected, onSelect, onMove, onAdd, onDuplicate, onDelete, onLayout, readOnly }) {
   const list = useRef(null)
   const [drag, setDrag] = useState(null)
-  const add = usePopover()
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
   const focusAt = i => requestAnimationFrame(() => list.current?.querySelectorAll('[role=option]')[i]?.focus())
 
@@ -21,9 +20,11 @@ export function SlideRail({ slides, selected, onSelect, onMove, onAdd, onDuplica
       if (to < 0 || to >= slides.length) return
       onMove(i, to)
       focusAt(to)
-    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Home' || e.key === 'End') {
+    } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+      // Left and right also move, for the horizontal strip at narrow widths.
       e.preventDefault()
-      const to = e.key === 'Home' ? 0 : e.key === 'End' ? slides.length - 1 : Math.min(slides.length - 1, Math.max(0, i + (e.key === 'ArrowUp' ? -1 : 1)))
+      const back = e.key === 'ArrowUp' || e.key === 'ArrowLeft'
+      const to = e.key === 'Home' ? 0 : e.key === 'End' ? slides.length - 1 : Math.min(slides.length - 1, Math.max(0, i + (back ? -1 : 1)))
       onSelect(slides[to].id)
       focusAt(to)
     } else if (!readOnly && (e.key === 'Delete' || e.key === 'Backspace')) {
@@ -40,7 +41,7 @@ export function SlideRail({ slides, selected, onSelect, onMove, onAdd, onDuplica
     { id: 'dup', label: 'Duplicate slide', icon: 'copy', shortcut: '⌘ D', onSelect: () => onDuplicate(slide.id) },
     { id: 'up', label: 'Move up', shortcut: '⌥ ↑', disabled: i === 0, onSelect: () => onMove(i, i - 1) },
     { id: 'down', label: 'Move down', shortcut: '⌥ ↓', disabled: i === slides.length - 1, onSelect: () => onMove(i, i + 1) },
-    { id: 'layout', label: 'Layout', icon: 'bdLayoutAction', submenu: LAYOUTS.map(l => ({
+    { id: 'layout', label: 'Layout', icon: 'dkLayoutAction', submenu: LAYOUTS.map(l => ({
       id: l.id, label: l.label, icon: l.icon, radio: true, checked: slide.layout === l.id, onSelect: () => onLayout(slide.id, l.id),
     })) },
     { separator: true },
@@ -93,13 +94,25 @@ export function SlideRail({ slides, selected, onSelect, onMove, onAdd, onDuplica
       </div>
       {!readOnly && (
         <div className="dk-rail-foot">
-          <Button ref={add.ref} kind="ghost" icon="plus" className="dk-rail-add" aria-expanded={add.open} onClick={add.toggle}>New slide</Button>
-          {add.open && (
-            <Menu anchor={add.anchor} onClose={add.close} side="top" width={232} label="New slide"
-              items={LAYOUTS.map(l => ({ id: l.id, label: l.label, icon: l.icon, trail: <span className="dk-menu-hint">{l.hint}</span>, onSelect: () => onAdd(l.id) }))} />
-          )}
+          <AddSlideButton onAdd={onAdd} className="dk-rail-add" />
         </div>
       )}
     </nav>
+  )
+}
+
+// The layout menu behind "New slide": the rail's foot and the editor's first-run hint both open it.
+export function AddSlideButton({ onAdd, kind = 'ghost', size, label = 'New slide', className }) {
+  const add = usePopover()
+  return (
+    <>
+      <Button ref={add.ref} kind={kind} size={size} icon="plus" className={className} aria-label={label} aria-expanded={add.open} onClick={add.toggle}>
+        <span className="dk-add-label">{label}</span>
+      </Button>
+      {add.open && (
+        <Menu anchor={add.anchor} onClose={add.close} side="top" width={320} label="New slide"
+          items={LAYOUTS.map(l => ({ id: l.id, label: l.label, icon: l.icon, trail: <span className="dk-menu-hint">{l.hint}</span>, onSelect: () => onAdd(l.id) }))} />
+      )}
+    </>
   )
 }

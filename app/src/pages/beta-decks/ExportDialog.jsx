@@ -4,8 +4,8 @@ import { Button, Dialog, Icon, SegmentedControl, Text, Toggle, toast } from '../
 import { SlideView, sectionNumber } from './SlideView.jsx'
 
 const FORMATS = [
-  { id: 'pdf', label: 'PDF', icon: 'bdNotes', text: 'Opens the print dialog. Choose Save as PDF.' },
-  { id: 'pptx', label: 'PowerPoint (.pptx)', icon: 'bdDeck', text: 'Uses the existing PPTX engine, which is not connected in this beta preview yet.', disabled: true },
+  { id: 'pdf', label: 'PDF', icon: 'dkNotes', text: 'Opens the print dialog. Choose Save as PDF.' },
+  { id: 'pptx', label: 'PowerPoint (.pptx)', icon: 'dkDeck', text: 'Uses the existing PPTX engine, which is not connected in this beta preview yet.', disabled: true },
 ]
 
 export function ExportDialog({ deck, current, onClose }) {
@@ -35,11 +35,11 @@ export function ExportDialog({ deck, current, onClose }) {
               </button>
             ))}
           </div>
-          <div className="dk-export-row">
+          {deck.slides.length > 1 && <div className="dk-export-row">
             <Text tone="heading">Slides</Text>
             <SegmentedControl label="Slides" value={range} onChange={setRange}
               options={[{ id: 'all', label: `All ${deck.slides.length}` }, { id: 'current', label: `Slide ${current + 1}` }]} />
-          </div>
+          </div>}
           <div className="dk-export-row">
             <Text tone="heading">Include speaker notes</Text>
             <Toggle checked={notes} onChange={setNotes} label="Include speaker notes" />
