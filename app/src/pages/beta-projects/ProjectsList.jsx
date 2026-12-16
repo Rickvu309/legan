@@ -47,9 +47,10 @@ export function ProjectsList() {
   if (!projects.length) {
     return (
       <Collection title="Projects" create={create} tabs={[{ id: 'all', label: 'All projects' }]} value="all">
-        <EmptyState illustration="projects" variant="feature" title="Projects"
-          text="Keep the tasks and documents for one engagement together. Legan reads a project’s documents as context when it works on your tasks.">
-          <Button kind="primary" onClick={openNewProject}>New project</Button>
+        <EmptyState illustration="projects" variant="feature" title="No projects yet"
+          text="A project keeps the tasks and documents for one engagement together. Legan reads a project’s documents as context whenever it works on one of its tasks."
+          secondaryText="Create a project, add its documents, then hand Legan a task.">
+          <Button kind="primary" icon="plus" onClick={openNewProject}>New project</Button>
         </EmptyState>
       </Collection>
     )
