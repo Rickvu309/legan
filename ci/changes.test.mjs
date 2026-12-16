@@ -6,9 +6,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PAGES_STORIES, changes } from './changes.mjs'
 
-const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli', 'server', 'site'], stories: 'all' }
+const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli', 'server', 'site', 'image'], stories: 'all' }
 const app = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli'], stories: 'pages' }
-const server = { lanes: ['server'], stories: null }
+const server = { lanes: ['server', 'image'], stories: null }
+const runner = { lanes: ['server'], stories: null }
+const image = { lanes: ['image'], stories: null }
 const site = { lanes: ['site'], stories: null }
 const cli = { lanes: ['cli'], stories: null }
 const staticOnly = { lanes: ['static'], stories: null }
@@ -37,18 +39,22 @@ test('each row selects its lanes', () => {
     ['app/vite.config.js', everything],
     ['app/.storybook/preview.jsx', everything],
     ['app/src/pages/org/Views.jsx', app], ['app/src/shell/Shell.jsx', app], ['app/src/lib/store.js', app], ['app/src/App.jsx', app],
-    ['server/src/main.ts', server], ['server/src/modules/runs/migrations/001_runs.sql', server], ['runner/src/poll.ts', server],
+    ['server/src/main.ts', server], ['server/src/modules/runs/migrations/001_runs.sql', server], ['server/Dockerfile', server], ['runner/src/poll.ts', runner],
+    ['.railway/railway.ts', image], ['.railway/package.json', image], ['.railway/pg-backup.sh', image],
     ['site/src/worker.ts', site],
   ]) assertSelects([path], want)
 })
 
-test('a change only under server/, runner/ or site/ runs only its own lane, its package files included', () => {
-  for (const path of ['server/package.json', 'server/package-lock.json', 'server/src/modules/runs/pack.yml', 'server/src/modules/runs/pack_todo.yml', 'server/AGENTS.md', 'runner/package.json', 'runner/package-lock.json']) {
+test('a change only under server/, runner/, .railway/ or site/ runs only its own lanes, its package files included', () => {
+  for (const path of ['server/package.json', 'server/package-lock.json', 'server/src/modules/runs/pack.yml', 'server/src/modules/runs/pack_todo.yml', 'server/AGENTS.md']) {
     assertSelects([path], server)
   }
+  for (const path of ['runner/package.json', 'runner/package-lock.json']) assertSelects([path], runner)
+  for (const path of ['.railway/package.json', '.railway/package-lock.json']) assertSelects([path], image)
   for (const path of ['site/package.json', 'site/package-lock.json', 'site/README.md']) assertSelects([path], site)
-  assertSelects(['server/src/main.ts', 'site/src/worker.ts'], { lanes: ['server', 'site'], stories: null })
-  assertSelects(['server/src/main.ts', 'cli/check.js'], { lanes: ['cli', 'server'], stories: null })
+  assertSelects(['server/src/main.ts', 'site/src/worker.ts'], { lanes: ['server', 'site', 'image'], stories: null })
+  assertSelects(['server/src/main.ts', 'cli/check.js'], { lanes: ['cli', 'server', 'image'], stories: null })
+  assertSelects(['runner/src/poll.ts', '.railway/railway.ts'], { lanes: ['server', 'image'], stories: null })
   assert.ok(assertSelects(['server/src/main.ts', 'app/package.json'], everything).includes('app/package.json'))
 })
 
@@ -102,20 +108,20 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
     git('init', '-q')
     git('add', '.')
     git('commit', '-qm', 'ci')
-    assert.equal(run('--json'), '{"lanes":["static","ui","stories","a11y","parity","cli","server","site"],"stories":"all"}')
+    assert.equal(run('--json'), '{"lanes":["static","ui","stories","a11y","parity","cli","server","site","image"],"stories":"all"}')
 
     git('update-ref', 'refs/remotes/origin/main', 'HEAD')
     mkdirSync(join(dir, 'docs'))
     writeFileSync(join(dir, 'docs/a.md'), 'a\n')
     git('add', 'docs')
     git('commit', '-qm', 'docs')
-    assert.equal(run().split('\n').at(-1), 'Skipped for this change: static, ui, stories:all, a11y, parity, cli, server, site. Main runs every lane after merge.')
+    assert.equal(run().split('\n').at(-1), 'Skipped for this change: static, ui, stories:all, a11y, parity, cli, server, site, image. Main runs every lane after merge.')
     mkdirSync(join(dir, 'cli'))
     writeFileSync(join(dir, 'cli/x.js'), '')
     assert.equal(run('--json'), '{"lanes":["cli"],"stories":null}')
     mkdirSync(join(dir, 'server'))
     writeFileSync(join(dir, 'server/package-lock.json'), '{}')
-    assert.equal(run('--json'), '{"lanes":["cli","server"],"stories":null}')
+    assert.equal(run('--json'), '{"lanes":["cli","server","image"],"stories":null}')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -129,7 +135,8 @@ test('run.mjs parses its arguments before it runs anything', () => {
     [['storybook', '--json'], '{"lanes":[],"stories":null}'],
     [['server', '--json'], '{"lanes":["server"],"stories":null}'],
     [['site', '--json'], '{"lanes":["site"],"stories":null}'],
-    [['all', '--json'], '{"lanes":["static","ui","stories","a11y","parity","cli","server","site"],"stories":"all"}'],
+    [['image', '--json'], '{"lanes":["image"],"stories":null}'],
+    [['all', '--json'], '{"lanes":["static","ui","stories","a11y","parity","cli","server","site","image"],"stories":"all"}'],
   ]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout.trim()], [0, want], args.join(' '))

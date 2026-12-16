@@ -71,4 +71,4 @@ What happens to a message:
 
 ## Deploy
 
-From a clean checkout of a green `main`, run `npm ci && npm run deploy` here. It runs `check` first, then `wrangler deploy` for `legan.app` and `www.legan.app`. Set the edge secret once with `npx --yes wrangler@4.173.1 secret put EDGE_SECRET`. The Worker never logs it.
+From a clean checkout of a green `main`, run `npm ci && npm run deploy` here. It runs `check` first, then `wrangler deploy` for `legan.app` and `www.legan.app`. Set the edge secret once with `npx --yes wrangler@4.173.1 secret put EDGE_SECRET`. The Worker never logs it. [docs/LEGAN-DEPLOY.md](../docs/LEGAN-DEPLOY.md) says where its value and `BACKEND_ORIGIN` come from, and `node ci/smoke.mjs https://legan.app` checks the pass-through after a deploy.
