@@ -1,4 +1,5 @@
-// Renders Storybook stories and docs in a real headless browser over CDP and fails on render errors or failing play() tests.
+// Renders Storybook stories and docs in a real headless browser over CDP and fails on render errors, failing play() tests,
+// uncaught exceptions, console errors and error log entries such as failed requests.
 //   npm run test:stories   (builds Storybook first)
 import { createServer } from 'node:http'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -8,7 +9,7 @@ import { extname, join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { parseArgs } from 'node:util'
 import { findChrome } from './chrome.mjs'
-import { waitForPreview } from './story-probe.mjs'
+import { browserError, waitForPreview } from './story-probe.mjs'
 
 // Reuse a build for focused checks: node scripts/check-stories.mjs --only '^templates-' --theme dark
 // --browse checks the resting state shown in the catalog. A normal run also plays each interaction.
@@ -368,6 +369,7 @@ async function launchCdp() {
   })
   let seq = 0
   const pending = new Map()
+  const errors = []
   ws.addEventListener('close', () => {
     for (const { bad } of pending.values()) bad(new Error('Chromium connection closed'))
     pending.clear()
@@ -378,6 +380,9 @@ async function launchCdp() {
       const { ok, bad } = pending.get(m.id)
       pending.delete(m.id)
       m.error ? bad(new Error(m.error.message)) : ok(m.result)
+    } else {
+      const error = browserError(m)
+      if (error) errors.push(error)
     }
   })
   const send = (method, params = {}) => new Promise((ok, bad) => {
@@ -387,6 +392,7 @@ async function launchCdp() {
   })
   await send('Page.enable')
   await send('Runtime.enable')
+  await send('Log.enable')
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
   await send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: scale, mobile: false })
   const evalJS = async (expr, contextId) => {
@@ -404,7 +410,8 @@ async function launchCdp() {
     }
     rmSync(userDataDir, { recursive: true, force: true, maxRetries: 3 })
   }
-  return { send, evalJS, close }
+  const takeErrors = () => [...new Set(errors.splice(0))]
+  return { send, evalJS, close, takeErrors }
 }
 
 // Reproduce the first request for a changed stylesheet during deployment.
@@ -474,6 +481,8 @@ try {
     const url = new URL('/iframe.html', `http://127.0.0.1:${port}`)
     url.search = new URLSearchParams({ id, viewMode: type, globals: 'theme:' + theme })
     if ((browse || capture) && type === 'story' && title !== 'Pages/Workflows') url.searchParams.set('embed', 'true')
+    // Errors count from here until the checks below that open other pages, such as checkPreviewRetry's planned 404.
+    cdp.takeErrors()
     await cdp.send('Page.navigate', { url: url.href })
     const r = await waitForPreview(cdp.evalJS, entry)
     const missing = r.links?.filter(target => !index.entries[target])
@@ -515,6 +524,8 @@ try {
         await cdp.send('Emulation.setDeviceMetricsOverride', metrics)
       }
     }
+    const errors = cdp.takeErrors()
+    if (errors.length && !r.error && !r.play && !r.timeout) r.error = errors.join('\n    ')
     if (id === 'introduction-overview--docs' && !r.error && !r.timeout) {
       r.error = await checkFonts(cdp, url.origin)
     }
