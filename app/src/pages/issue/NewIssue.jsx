@@ -150,9 +150,9 @@ function NewIssue({ opts, close }) {
           )}
           <button className="ni-ico" aria-label="More options" onClick={e => open('head', e)}><Icon name="isNwMore" /></button>
           <span className="spacer" />
-          {!chat && <IconButton className="s24" icon="isNwTemplate" label="Templates" onClick={e => open('tpl', e)} />}
-          <IconButton className="s24" icon="isNwExpand" label={wide ? 'Collapse' : 'Expand'} onClick={() => setWide(v => !v)} />
-          <IconButton className="s24" icon="isNwClose" label="Close" keys="Esc" onClick={close} />
+          {!chat && <IconButton size="sm" icon="isNwTemplate" label="Templates" onClick={e => open('tpl', e)} />}
+          <IconButton size="sm" icon="isNwExpand" label={wide ? 'Collapse' : 'Expand'} onClick={() => setWide(v => !v)} />
+          <IconButton size="sm" icon="isNwClose" label="Close" keys="Esc" onClick={close} />
         </div>
 
         <div className="ni-body" role="tabpanel" id="new-issue-body" aria-labelledby={`new-issue-body-${mode}`}>
@@ -170,21 +170,27 @@ function NewIssue({ opts, close }) {
               <div className="ni-foot">
                 <button className="ni-chip on" onClick={e => open('team', e)}><Icon name="isCTeam" />{team?.key}</button>
                 <button className="ni-chip on" onClick={e => open('status', e)}><StatusIcon status={d.status} />{statusName(d.status)}</button>
-                <button className={'ni-chip' + (d.priority !== 'none' ? ' on' : '')} onClick={e => open('priority', e)}>
-                  {d.priority === 'none' ? <Icon name="isCPriority" /> : <PriorityIcon priority={d.priority} />}{d.priority === 'none' ? 'Priority' : priorityName(d.priority)}
-                </button>
-                <button className={'ni-chip' + (assignee || delegated ? ' on' : '')} onClick={e => open('assignee', e)}>
-                  {assignee ? <Avatar person={assignee} size={14} /> : delegated ? <LeganLogo size={14} /> : <Icon name="isCAssignee" />}
-                  {assignee ? assignee.name : delegated ? 'Legan' : 'Assignee'}
-                  {assignee && delegated && <LeganLogo size={14} />}
-                </button>
+                {/* Like Linear, an unset priority or label and a single assignee are round icon chips; a value earns a label */}
+                {d.priority === 'none'
+                  ? <Tooltip label="Set priority"><button className="ni-chip solo" aria-label="Set priority" onClick={e => open('priority', e)}><Icon name="isCPriority" /></button></Tooltip>
+                  : <button className="ni-chip on" onClick={e => open('priority', e)}><PriorityIcon priority={d.priority} />{priorityName(d.priority)}</button>}
+                {assignee && delegated
+                  ? <button className="ni-chip on" onClick={e => open('assignee', e)}><Avatar person={assignee} size={14} />{assignee.name}<LeganLogo size={14} /></button>
+                  : <Tooltip label={assignee ? `Assignee: ${assignee.name}` : delegated ? 'Delegated to Legan' : 'Assign'}>
+                      <button className={'ni-chip solo' + (assignee || delegated ? ' on' : '')} onClick={e => open('assignee', e)}
+                        aria-label={assignee ? `Assignee: ${assignee.name}` : delegated ? 'Delegated to Legan' : 'Assign'}>
+                        {assignee ? <Avatar person={assignee} size={18} /> : delegated ? <LeganLogo size={16} /> : <Icon name="isCAssignee" />}
+                      </button>
+                    </Tooltip>}
                 <button className={'ni-chip' + (proj ? ' on' : '')} onClick={e => open('project', e)}><Icon name="isCProject" />{proj ? proj.name : 'Project'}</button>
-                <button className={'ni-chip' + (labelObjs.length ? ' on' : '')} onClick={e => open('labels', e)}>
-                  {labelObjs.length ? <span className="is-label-dot" style={{ background: labelObjs[0].color }} /> : <Icon name="isCLabels" />}
-                  {labelObjs.length === 0 ? 'Labels' : labelObjs.length === 1 ? labelObjs[0].name : `${labelObjs.length} labels`}
-                </button>
+                {labelObjs.length === 0
+                  ? <Tooltip label="Add labels"><button className="ni-chip solo" aria-label="Add labels" onClick={e => open('labels', e)}><Icon name="isCLabels" /></button></Tooltip>
+                  : <button className="ni-chip on" onClick={e => open('labels', e)}>
+                      <span className="is-label-dot" style={{ background: labelObjs[0].color }} />
+                      {labelObjs.length === 1 ? labelObjs[0].name : `${labelObjs.length} labels`}
+                    </button>}
                 {dueLabel && <button className="ni-chip on" onClick={e => open('due', e)}><Icon name="calendar" />{dueLabel}</button>}
-                <button className="ni-chip dots" aria-label="More properties" onClick={e => open('more', e)}><Icon name="isNwMore" /></button>
+                <button className="ni-chip solo" aria-label="More properties" onClick={e => open('more', e)}><Icon name="isNwMore" /></button>
                 <div className="ni-submit">
                   <button className="ni-ico" aria-label="Attach file" onClick={() => file.current?.click()}><Icon name="isCAttach" /></button>
                   <SplitButton variant="primary" size="sm" className="ni-split" onClick={() => create(false)} menuLabel="More create options"
