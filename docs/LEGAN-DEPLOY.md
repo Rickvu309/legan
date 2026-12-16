@@ -77,6 +77,7 @@ Set each other variable the same way, with `printf %s "$VALUE" | railway variabl
 | `TELEGRAM_WEBHOOK_SECRET` | `openssl rand -hex 32` (32 to 256 characters of `A-Z a-z 0-9 _ -`) | yes |
 | `TELEGRAM_BOT_NAME` | The bot username without `@` | no |
 | `TASK_EMAIL_DOMAIN` | Leave unset. It defaults to `in.legan.app` | no |
+| `TASK_EMAIL_FROM` | The sender of replies to task email, an address on `TASK_EMAIL_DOMAIN` that Resend has verified, for example `Legan <task@in.legan.app>`. It needs `RESEND_API_KEY` and `MAIL_FROM`; an address on another domain stops the server at start. Without it, task email still becomes work but gets no email reply | no |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` | Leave all unset while files live on the volume: with none set the server uses the disk store at `FILES_DIR`. Setting some but not all stops the server at start. See section 7 | yes |
 
 `.railway/railway.ts` lists every one of these names under `variables.ignore`, so `railway config apply` never changes or deletes them. When a module adds a variable to `config.ts`, add its name to that list in the same PR.
