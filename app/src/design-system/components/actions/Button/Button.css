@@ -14,5 +14,3 @@
 .btn[aria-busy=true] { cursor: progress; }
 .btn:is(:disabled, [aria-disabled=true]):not([aria-busy=true]) { opacity: .45; cursor: default; pointer-events: none; }
 .btn .kbd { margin-right: -4px; }
-
-.zz-planted-ci-failure { color: var(--planted-missing-token); }
