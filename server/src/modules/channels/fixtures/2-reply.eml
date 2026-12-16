@@ -1,0 +1,31 @@
+Authentication-Results: mx.cloudflare.net;
+ dkim=pass header.d=khachhang.vn header.s=s1;
+ spf=pass smtp.mailfrom=an@khachhang.vn;
+ dmarc=pass header.from=khachhang.vn
+From: An <an@khachhang.vn>
+To: "Legan" <task+w-7kq2xz9mpa@in.legan.app>
+Subject: Re: =?UTF-8?B?W0xFRy00Ml0gUsOgIHNvw6F0IGjhu6NwIMSR4buTbmcgdGh1w6ogbmjDoCB0csaw4bubYyB0aOG7qSBTw6F1?=
+Date: Tue, 15 Dec 2026 14:03:00 +0700
+Message-ID: <CAF9z8y7x6@mail.khachhang.vn>
+In-Reply-To: <out.01JF8Q.w-7kq2xz9mpa@send.legan.app>
+References: <CAF1a2b3c4d5@mail.khachhang.vn>
+ <out.01JF8Q.w-7kq2xz9mpa@send.legan.app>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt-002"
+
+--alt-002
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Cảm ơn. Thêm giúp mình điều khoản về tiền cọc nhé.
+
+On Tue, Dec 15, 2026 at 1:40 PM Legan <task+w-7kq2xz9mpa@in.legan.app> wrote:
+> Mình đã rà soát xong. Bản tóm tắt đính kèm.
+>
+> -- Legan
+--alt-002
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+<div dir="ltr">Cảm ơn. Thêm giúp mình điều khoản về tiền cọc nhé.</div><br><div class="gmail_quote"><div class="gmail_attr">On Tue, Dec 15, 2026 at 1:40 PM Legan wrote:</div><blockquote class="gmail_quote">Mình đã rà soát xong.</blockquote></div>
+--alt-002--
