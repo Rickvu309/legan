@@ -1,6 +1,8 @@
 {
   "key": "setup",
   "label": "Setup",
+  "section": "Legan beta",
+  "order": 6,
   "icon": "railSettings",
   "to": "/beta/setup"
 }

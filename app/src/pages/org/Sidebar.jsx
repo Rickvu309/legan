@@ -7,6 +7,9 @@ import { sidebarItems } from '../../shell/sidebarItems.js'
 
 export { SIDEBAR_ITEMS } from '../../shell/sidebarItems.js'
 
+// Outside the sidebar, an item in a section carries the section name, so beta Projects and Projects differ.
+const named = item => item.section ? `${item.label} (${item.section})` : item.label
+
 function AddFolder({ close }) {
   const [name, setName] = useState('')
   const [items, setItems] = useState([])
@@ -31,8 +34,8 @@ function AddFolder({ close }) {
         {free.length === 0 && <div className="ohint">Every sidebar item is already in a folder.</div>}
         {free.map(i => (
           <label key={i.key} className="oteamopt" style={{ height: 32 }}>
-            <Checkbox checked={items.includes(i.key)} onChange={() => flip(i.key)} label={i.label} />
-            <Icon name={i.icon} /><Text tone="inherit" truncate title={i.label}>{i.label}</Text>
+            <Checkbox checked={items.includes(i.key)} onChange={() => flip(i.key)} label={named(i)} />
+            <Icon name={i.icon} /><Text tone="inherit" truncate title={named(i)}>{named(i)}</Text>
           </label>
         ))}
       </div>
@@ -53,8 +56,8 @@ function Customize({ close }) {
       <div className="dialog-body" style={{ paddingTop: 8 }}>
         {available.map(i => (
           <div key={i.key} style={{ display: 'flex', alignItems: 'center', gap: 10, height: 36, fontSize: 13, color: 'var(--heading)' }}>
-            <Icon name={i.icon} /><Text tone="inherit" truncate title={i.label} style={{ flex: 1 }}>{i.label}</Text>
-            <Toggle checked={!sidebar.hidden.includes(i.key)} onChange={() => toggle(i.key)} label={`Show ${i.label}`} />
+            <Icon name={i.icon} /><Text tone="inherit" truncate title={named(i)} style={{ flex: 1 }}>{named(i)}</Text>
+            <Toggle checked={!sidebar.hidden.includes(i.key)} onChange={() => toggle(i.key)} label={`Show ${named(i)}`} />
           </div>
         ))}
         {sidebar.folders.length > 0 && <div className="olabel" style={{ marginTop: 16 }}>Folders</div>}
@@ -90,7 +93,7 @@ function MoreMenu({ p }) {
   const shown = sidebarItems(useStore(s => s.settings.features)).filter(i => hidden.includes(i.key))
   return (
     <Menu anchor={p.anchor} onClose={p.close} items={[
-      ...shown.map(i => ({ id: i.key, label: i.label, icon: i.icon, onSelect: () => navigate(i.to) })),
+      ...shown.map(i => ({ id: i.key, label: named(i), icon: i.icon, onSelect: () => navigate(i.to) })),
       { id: 'members', label: 'Members', icon: 'members', onSelect: () => navigate('/members') },
       { id: 'teams', label: 'Teams', icon: 'teams', onSelect: () => navigate('/teams') },
       { separator: true },

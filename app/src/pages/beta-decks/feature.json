@@ -1,6 +1,8 @@
 {
   "key": "beta-decks",
   "label": "Decks",
+  "section": "Legan beta",
+  "order": 4,
   "icon": "file",
   "to": "/beta/decks",
   "item": "deck"

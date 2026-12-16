@@ -1,6 +1,8 @@
 {
   "key": "tasks",
   "label": "Tasks",
+  "section": "Legan beta",
+  "order": 1,
   "icon": "checkCircle",
   "to": "/beta/tasks"
 }

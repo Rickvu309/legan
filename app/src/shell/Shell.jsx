@@ -105,7 +105,8 @@ export function HomeSidebar() {
   // Sidebar layout (hidden items and folders) is edited from the "More" menu and "Customize sidebar".
   const features = useStore(s => s.settings.features)
   const items = sidebarItems(features)
-  const workspaceItems = items.filter(item => item.key !== 'documents')
+  const workspaceItems = items.filter(item => item.key !== 'documents' && !item.section)
+  const sections = [...new Set(items.map(item => item.section).filter(Boolean))]
   const side = useStore(s => s.sidebar) || { hidden: [], folders: [] }
   const [folderOpen, setFolderOpen] = useState({})
   const visible = new Map(items.filter(item => !side.hidden.includes(item.key)).map(item => [item.key, item]))
@@ -145,6 +146,17 @@ export function HomeSidebar() {
         </button>
         {more.open && actions.moreMenu?.(more)}
       </Collapse>
+
+      {sections.map(name => {
+        const links = items.filter(item => item.section === name).map(item => nav(item.key)).filter(Boolean)
+        const shut = open[name] === false
+        return links.length > 0 && <div key={name}>
+          <button className="side-section" onClick={() => setOpen(o => ({ ...o, [name]: shut }))} aria-expanded={!shut}>
+            {label(name)} <Icon name="caretDown" className={'chev' + (shut ? ' shut' : '')} />
+          </button>
+          <Collapse open={!shut}>{links}</Collapse>
+        </div>
+      })}
 
       <Favorites />
       {folders.map(f => (

@@ -1,6 +1,8 @@
 {
   "key": "beta-channels",
   "label": "Channels",
+  "section": "Legan beta",
+  "order": 5,
   "icon": "mail",
   "to": "/beta/channels"
 }

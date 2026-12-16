@@ -1,6 +1,8 @@
 {
   "key": "beta-projects",
-  "label": "Beta projects",
+  "label": "Projects",
+  "section": "Legan beta",
+  "order": 2,
   "icon": "project",
   "to": "/beta/projects",
   "item": "project"
