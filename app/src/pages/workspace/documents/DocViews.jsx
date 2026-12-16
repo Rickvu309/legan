@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Input, Icon, IconButton, Menu, usePopover } from '../../../design-system'
 import { useStore } from '../../../lib/store.js'
 import { documentContent, paginate, paper, px, types, typeStyle } from './documentPages.js'
+import { toHtml } from './richText.js'
 import './DocViews.css'
 
 // A single paragraph can occupy several sheets. Map its position by the proportion
@@ -135,11 +136,15 @@ function PrintBlock({ b }) {
       })}</tbody>
     </table>
   )
-  const Tag = b.type === 'title' ? 'h1' : b.type === 'h' ? 'h2' : 'p'
+  const Tag = { title: 'h1', h1: 'h2', h: 'h2', h3: 'h3', quote: 'blockquote', code: 'pre' }[b.type] || 'p'
   const format = types[b.type]
   return (
-    <Tag data-block={b.id} style={{ ...style, ...typeStyle(format), paddingLeft: (format.indent || 0) + 'pt' }}>
-      {b.mark && <span className="dl-marker">{b.mark}</span>}{b.text || ' '}
+    <Tag data-block={b.id} className={'dl-' + b.type} style={{
+      ...style, ...typeStyle(format), paddingLeft: (format.indent || 0) + 'pt', paddingRight: (format.right || 0) + 'pt',
+    }}>
+      {b.mark && <span className="dl-marker">{b.mark}</span>}
+      {/* toHtml escapes the words and writes only <b>, <i>, <u>, <s>, <code> and safe links. */}
+      {b.runs ? <span dangerouslySetInnerHTML={{ __html: toHtml(b.runs) }} /> : b.text || ' '}
     </Tag>
   )
 }

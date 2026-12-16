@@ -68,6 +68,11 @@
 .dl-header > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dl-footer { bottom: 32pt; text-align: right; }
 .dl-marker { display: inline-block; width: 18pt; margin-left: -18pt; }
+/* Print blocks: a rule beside quotes, a tinted box behind callouts and code, and the editor's marks in the words. */
+.dl-quote { box-shadow: inset 2pt 0 var(--paper-rule); }
+.dl-callout, .dl-code { background: var(--paper-header); border-radius: 4pt; }
+.dl-page code, .dl-probe code { font-family: 'Courier New', monospace; font-size: .9em; }
+.dl-page a { text-decoration: underline; }
 .dl-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .dl-table th, .dl-table td { text-align: left; vertical-align: top; border: .75pt solid var(--paper-rule); padding: 4pt 6pt; }
 .dl-table th { background: var(--paper-header); }
