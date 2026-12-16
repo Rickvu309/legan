@@ -359,6 +359,19 @@ test('the account’s workspace shows each computer, written only when what the 
   })
   assert.equal(refused.status, 200)
   assert.deepEqual(((await refused.json()) as { results: Array<{ status: string; reason?: string }> }).results.map(r => [r.status, r.reason]), [['refused', 'server_owned']])
+  const wholeRecord = await app.request('/api/sync/mutations', {
+    method: 'POST',
+    headers: browser.headers,
+    body: JSON.stringify({
+      mutations: [
+        { mutationId: 'm2', collection: 'computers', id: machineId, op: 'delete' },
+        { mutationId: 'm3', collection: 'computers', id: machineId, op: 'put', data: { name: 'Quan laptop' } },
+        { mutationId: 'm4', collection: 'computers', id: 'mach_made_up', op: 'put', data: { name: 'Fake' } },
+      ],
+    }),
+  })
+  assert.deepEqual(((await wholeRecord.json()) as { results: Array<{ status: string; reason?: string }> }).results.map(r => [r.status, r.reason]), [['refused', 'server_owned'], ['refused', 'server_owned'], ['refused', 'server_owned']])
+  assert.equal((await shown())?.['name'], 'Quan laptop')
 
   await poll(token, { agents: [claude, codex], running: [] })
   assert.equal((await shown())?.['status'], 'online')

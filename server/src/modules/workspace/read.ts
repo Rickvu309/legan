@@ -1,5 +1,5 @@
 import type { AccountId, Db } from '../../platform/index.ts'
-import type { Change, ChangesSince, Origin, Snapshot } from './index.ts'
+import type { Change, ChangesSince, Origin, Snapshot, WorkspaceRecord } from './index.ts'
 
 type RecordRow = { collection: string; id: string; data: Record<string, unknown> | null; rev: string }
 type ChangeRow = { seq: string; collection: string; id: string; op: Change['op']; data: Record<string, unknown> | null; rev: string; origin: Origin; mutation_id: string }
@@ -46,4 +46,22 @@ export async function readChanges(db: Db, accountId: AccountId, after: number, l
     )
     return { resync: false, seq: changes.at(-1)?.seq ?? after, changes, more }
   })
+}
+
+const toRecord = (row: RecordRow): WorkspaceRecord => ({ collection: row.collection, id: row.id, data: row.data, rev: Number(row.rev), deleted: false })
+
+export async function readOne(db: Db, accountId: AccountId, collection: string, id: string): Promise<WorkspaceRecord | null> {
+  const { rows } = await db.query<RecordRow>(
+    'select collection, id, data, rev from workspace_records where account_id = $1 and collection = $2 and id = $3 and not deleted',
+    [accountId, collection, id],
+  )
+  return rows[0] ? toRecord(rows[0]) : null
+}
+
+export async function readList(db: Db, accountId: AccountId, collection: string): Promise<WorkspaceRecord[]> {
+  const { rows } = await db.query<RecordRow>(
+    'select collection, id, data, rev from workspace_records where account_id = $1 and collection = $2 and not deleted order by id',
+    [accountId, collection],
+  )
+  return rows.map(toRecord)
 }
