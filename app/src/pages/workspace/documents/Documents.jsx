@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { pageLink } from '../../pageLink.js'
+import { pageLink } from '../../../lib/pageLink.js'
 import {
   copyWithToast, Avatar, Button, Checkbox, Collapse, DisplayPopover, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, FilterMenu,
   Icon, IconButton, Menu, Collection, ColumnHeader, Panel, Popover, SelectionBar, registerIcons, toast, useHotkey, usePopover,

@@ -1,4 +1,4 @@
-import { dueFields, issueIdSource } from '../issue/fields.js'
+import { dueFields, issueIdSource } from './issueFields.js'
 
 export const TRIAGE = 'triage'
 

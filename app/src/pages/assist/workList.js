@@ -1,4 +1,4 @@
-import { firstLine, isLive, isUnread, latestRun, sessionState, statusLine } from './agentSession.js'
+import { firstLine, isLive, isUnread, latestRun, sessionState, statusLine } from '../../lib/agent/agentSession.js'
 
 const MARK = { pending: 'idle', active: 'running', awaitingInput: 'needs-review', complete: 'done', error: 'failed', stopped: 'done', stale: 'idle' }
 const SPAN = { '12h': 12 * 3600e3, '1d': 24 * 3600e3, '1w': 7 * 24 * 3600e3 }

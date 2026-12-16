@@ -1,6 +1,6 @@
 metadata:
-  purpose: The app store, hash router and the helpers every area shares.
+  purpose: The app store, hash router, the rules every area shares (teams, issue fields, triage, page links) and the engine that runs agents on this computer.
 layer: platform
-public: [audit.js, presentation.js, router.js, store.js]
+public: [agent/agentSession.js, agent/agentTransport.js, agent/computer.js, agent/computerLive.js, audit.js, issueFields.js, pageLink.js, presentation.js, router.js, store.js, teamState.js, triage.js]
 dependencies:
   - app/src/data

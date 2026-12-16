@@ -1,7 +1,7 @@
 import { StatusIcon, WorkSessionPreview } from '../../../design-system'
 import { useStore } from '../../../lib/store.js'
-import { ago } from '../../issues-list/triage.js'
-import { firstLine, isLive, latestRun, sessionState, statusLine } from '../agentSession.js'
+import { ago } from '../../../lib/triage.js'
+import { firstLine, isLive, latestRun, sessionState, statusLine } from '../../../lib/agent/agentSession.js'
 import { itemOf, kindOf } from './triage.js'
 
 const ENDED = { awaitingInput: 'Needs input', error: 'Failed', stopped: 'Stopped' }

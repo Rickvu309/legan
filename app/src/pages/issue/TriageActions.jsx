@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button, Dialog, Icon, Textarea, Tooltip, openDialog, useHotkey } from '../../design-system'
 import { useTime } from '../../lib/presentation.js'
-import { SOURCES, TRIAGE } from '../issues-list/triage.js'
+import { SOURCES, TRIAGE } from '../../lib/triage.js'
 import { acceptIssues, declineIssues } from '../issues-list/triageActions.js'
 import './triage.css'
 

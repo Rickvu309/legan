@@ -1,20 +1,4 @@
-export const demoComputer = () => ({
-  status: 'online',
-  name: 'Quân’s MacBook Pro',
-  os: 'macOS 15.2',
-  worker: '0.4.2',
-  agent: 'claude',
-  agents: { claude: { version: '2.1.4', state: 'ready' }, codex: { version: '0.71.0', state: 'ready' } },
-  enabled: { claude: true, codex: true },
-  models: { claude: 'opus', codex: 'gpt-5-codex' },
-})
-
-export const unchecked = () => ({ claude: { version: null, state: 'unknown' }, codex: { version: null, state: 'unknown' } })
-
-export const emptyComputer = () => ({
-  status: 'not_connected', name: null, os: null, worker: null,
-  agent: 'claude', agents: unchecked(), enabled: { claude: true, codex: true }, models: {},
-})
+import { demoComputer, emptyComputer } from '../../lib/agent/computer.js'
 
 const demoChannels = () => ({
   email: {

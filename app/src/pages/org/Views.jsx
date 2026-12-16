@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { pageLink } from '../pageLink.js'
+import { pageLink } from '../../lib/pageLink.js'
 import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Kbd, Menu, Field, Input, FormDialog, Select, Tabs, Inline, Chip, Text, openDialog, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid } from '../../lib/store.js'

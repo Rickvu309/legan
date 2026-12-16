@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { useStore } from '../../lib/store.js'
-import { engine } from '../assist/agentTransport.js'
+import { useStore } from '../store.js'
+import { engine } from './agentTransport.js'
 import { AGENTS, computerOf, setComputer } from './computer.js'
 
 const older = (version, min) => {

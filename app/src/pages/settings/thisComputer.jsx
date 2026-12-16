@@ -7,8 +7,8 @@ import { Page, Val, MetaGap } from './kit.jsx'
 import {
   AGENTS, AGENT_IDS, AGENT_STATE, agentOf, agentIssue, modelOf, isEnabled, setEnabled, switchTo, setDefaultAgent, setModel,
   checkAgent, computerOf,
-} from './computer.js'
-import { recheckLocal, useEngineKind, useLocalComputer } from './computerLive.js'
+} from '../../lib/agent/computer.js'
+import { recheckLocal, useEngineKind, useLocalComputer } from '../../lib/agent/computerLive.js'
 import './computer.css'
 
 const wait = ms => new Promise(ok => setTimeout(ok, ms))

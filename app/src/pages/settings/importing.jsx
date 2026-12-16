@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore, update, getState } from '../../lib/store.js'
-import { availableTeam } from '../org/teamState.js'
+import { availableTeam } from '../../lib/teamState.js'
 import { parseCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.js'
 import { navigate } from '../../lib/router.js'
 import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, EmptyState, Dialog, openDialog, toast } from '../../design-system'

@@ -1,5 +1,5 @@
 import { useDisplayPeople } from '../../lib/presentation.js'
-import { availableTeam } from '../org/teamState.js'
+import { availableTeam } from '../../lib/teamState.js'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon, IssueRow, toDate, STATUSES, PRIORITIES } from '../../design-system'
 import { getRoute, navigate } from '../../lib/router.js'

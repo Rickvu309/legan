@@ -9,7 +9,7 @@ import { HomeSection } from '../workspace/home/Section.jsx'
 import { useMe } from './common.jsx'
 import { openInvite } from './Members.jsx'
 import { setMembership } from './Teams.jsx'
-import { availableTeam, canInvite } from './teamState.js'
+import { availableTeam, canInvite } from '../../lib/teamState.js'
 
 function TeamOptions({ team }) {
   const me = useMe()

@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { pageLink } from '../pageLink.js'
+import { pageLink } from '../../lib/pageLink.js'
 import { copyWithToast, Avatar, Button, EmptyState, IconButton, Menu, usePopover, toast, Panel } from '../../design-system'
 import { navigate, useRoute } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'

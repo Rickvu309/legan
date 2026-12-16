@@ -1,12 +1,3 @@
-app/src:
-  app/src/pages/pageLink.js:
-    violations:
-      - dependency
-      - layer
-      - privacy
-    files:
-      - app/src/pages/org/Members.jsx
-      - app/src/pages/org/Views.jsx
 app/src/pages/assist:
   app/src/pages/assist/access.js:
     violations:
@@ -14,14 +5,6 @@ app/src/pages/assist:
       - privacy
     files:
       - app/src/pages/org/Automations.jsx
-app/src/pages/issue:
-  app/src/pages/issue/fields.js:
-    violations:
-      - dependency
-      - privacy
-    files:
-      - app/src/pages/org/automationModel.js
-      - app/src/pages/org/viewRules.js
 app/src/pages/issues-list:
   app/src/pages/issues-list/IssuesPage.jsx:
     violations:
@@ -42,6 +25,12 @@ app/src/pages/reviews:
     files:
       - app/src/pages/org/automationModel.js
 app/src/pages/workspace:
+  app/src/pages/workspace/WorkspaceMenu.jsx:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/org/index.jsx
   app/src/pages/workspace/common.jsx:
     violations:
       - dependency
@@ -53,6 +42,7 @@ app/src/pages/workspace:
       - dependency
       - privacy
     files:
+      - app/src/pages/org/Misc.jsx
       - app/src/pages/org/automationModel.js
   app/src/pages/workspace/home/HomePage.jsx:
     violations:

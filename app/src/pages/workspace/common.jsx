@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo } from 'react'
 import { projectsWithProgress } from './projectProgress.js'
 import { HEALTH_STATES, HealthBadge, PRIORITIES, DatePopover, Icon, IconButton, Avatar, Kbd, Menu, Popover, Dialog, useHotkey, usePopover } from '../../design-system'
-import { pageLink } from '../pageLink.js'
+import { pageLink } from '../../lib/pageLink.js'
 import { useStore } from '../../lib/store.js'
 import './icons.js'
 import './ws.css'

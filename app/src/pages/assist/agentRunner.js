@@ -1,4 +1,4 @@
-import { TERMINAL, addRun, applyEvent, folderOf, isLive, latestRun, nextPrompt, sessionFor } from './agentSession.js'
+import { TERMINAL, addRun, applyEvent, folderOf, isLive, latestRun, nextPrompt, sessionFor } from '../../lib/agent/agentSession.js'
 
 export function createRunner({ transport, read, write, request = () => '', model = () => null, settled = () => {} }) {
   const starting = new Set()

@@ -2,7 +2,7 @@ import { copyWithToast, openDialog } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { getState } from '../../../lib/store.js'
 import { canAssign } from '../access.js'
-import { isLive, latestRun } from '../agentSession.js'
+import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { RenameChat } from '../AgentPanel.jsx'
 import { runAgain, stopWork } from '../sessions.js'
 import {

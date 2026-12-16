@@ -1,5 +1,5 @@
 import { copyWithToast, Button, Icon, IconButton, LeganLogo, Menu, toast, usePopover, Crumbs, Panel } from '../../design-system'
-import { pageLink } from '../pageLink.js'
+import { pageLink } from '../../lib/pageLink.js'
 import { navigate } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
 

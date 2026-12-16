@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useStore, update, patch, insert, uid } from '../../lib/store.js'
-import { teamVisibility, privateTeam, canInvite } from '../org/teamState.js'
+import { teamVisibility, privateTeam, canInvite } from '../../lib/teamState.js'
 import { navigate } from '../../lib/router.js'
 import { copyWithToast, Input, Button, Icon, Avatar, Badge, EmptyState, LeganLogo, PrefixInput, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
 import { Page, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.jsx'
 import { openInvite } from '../org/Members.jsx'
-import { inTriage, triageTeam } from '../issues-list/triage.js'
+import { inTriage, triageTeam } from '../../lib/triage.js'
 
 const JOINED = { mv: 'Oct 2026', ln: 'Oct 2026', hp: 'Nov 2026', tn: 'Dec 2026', legan: 'Oct 2026' }
 const TEAM_ICON = { mkt: 'teamMarketing', cl: 'teamClient', fin: 'finance', ops: 'teamOps' }

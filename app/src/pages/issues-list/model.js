@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { reviewIndex, TODAY_DAY, WEEK_END } from '../issue/fields.js'
+import { reviewIndex, TODAY_DAY, WEEK_END } from '../../lib/issueFields.js'
 import { STATUSES, PRIORITIES, formatDate } from '../../design-system'
 import { update, useStore } from '../../lib/store.js'
 import { isSubscribed, setStatus, setPriority, setAssignee, setProject } from '../issue/lib.js'

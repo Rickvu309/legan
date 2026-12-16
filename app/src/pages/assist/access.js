@@ -1,5 +1,5 @@
-import { availableTeam } from '../org/teamState.js'
-import { canAgentRead } from '../issue/fields.js'
+import { availableTeam } from '../../lib/teamState.js'
+import { canAgentRead } from '../../lib/issueFields.js'
 import { documentRole, documentTeam } from '../workspace/documents/documentState.js'
 
 export function canAssign(s, teamId) {

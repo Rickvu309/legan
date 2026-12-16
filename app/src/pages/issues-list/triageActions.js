@@ -4,7 +4,7 @@ import { unreadCount } from '../assist/data.js'
 import { statusLabel, toast } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { clock, logActivity, me } from '../issue/lib.js'
-import { acceptChanges, declineChanges, intake } from './triage.js'
+import { acceptChanges, declineChanges, intake } from '../../lib/triage.js'
 
 export function receiveMessage(message, { force = false } = {}) {
   const s = getState()

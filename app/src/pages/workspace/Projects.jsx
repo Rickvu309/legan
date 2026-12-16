@@ -4,7 +4,7 @@ import { PRIORITIES, Dialog, Input, Textarea, Avatar, AvatarStack, Board, BoardC
 import { navigate } from '../../lib/router.js'
 import { getState, insert, patch, uid, update, useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
-import { availableTeam } from '../org/teamState.js'
+import { availableTeam } from '../../lib/teamState.js'
 import { documentRole } from './documents/documentState.js'
 import { useProjects, HEALTH, InfoButton, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_RANK, PROJECT_STATUS, PickButton, DateButton, PRIORITY_MENU, PROJECT_COLORS, STATUS_MENU, ProjectStatusIcon, StoryDatePopover, dv, projectColor, projectStatusItems, healthId, healthRank, pctOf, personItems, progressSeries, scopeSeries, slug, sortBy } from './common.jsx'
 import { deleteProject, projectRowMenu, setProject, teamIcon, toggleFavorite } from './projectActions.jsx'

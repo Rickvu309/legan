@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { pageLink } from '../pageLink.js'
+import { pageLink } from '../../lib/pageLink.js'
 import { copyWithToast, Menu, FormDialog, Field, Input, toast, IssueRow, Chip, Inline, Text, Toggle, Button } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { insert, uid, useStore } from '../../lib/store.js'

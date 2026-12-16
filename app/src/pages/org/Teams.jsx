@@ -3,7 +3,7 @@ import { DataTable, Button, EmptyState, IconButton, Icon, Avatar, PrefixInput, S
 import { getRoute, navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid } from '../../lib/store.js'
 import { useMe, firstName, downloadCsv } from './common.jsx'
-import { availableTeam, teamVisibility as visibility } from './teamState.js'
+import { availableTeam, teamVisibility as visibility } from '../../lib/teamState.js'
 
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'team'
 const autoKey = name => (name.trim().split(/\s+/)[0] || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()

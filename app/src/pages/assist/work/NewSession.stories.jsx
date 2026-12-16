@@ -1,6 +1,6 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState } from '../../../lib/store.js'
-import { demoState } from '../../settings/computer.js'
+import { demoState } from '../../../lib/agent/computer.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 
 export default {

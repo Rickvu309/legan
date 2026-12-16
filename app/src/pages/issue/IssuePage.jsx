@@ -1,6 +1,6 @@
 import { useDisplayPeople, useTime } from '../../lib/presentation.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { pageLink } from '../pageLink.js'
+import { pageLink } from '../../lib/pageLink.js'
 import {
   copyWithToast, Chip, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
@@ -14,11 +14,11 @@ import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
 import { canAssign } from '../assist/access.js'
 import { COMPUTER_LINK, sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
-import { AGENTS, AGENT_IDS, modelOf, setDefaultAgent } from '../settings/computer.js'
-import { isLive, latestRun } from '../assist/agentSession.js'
+import { AGENTS, AGENT_IDS, modelOf, setDefaultAgent } from '../../lib/agent/computer.js'
+import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState } from '../assist/SessionView.jsx'
 import { Markdown } from '../assist/Markdown.jsx'
-import { canAgentRead } from './fields.js'
+import { canAgentRead } from '../../lib/issueFields.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import './icons.js'
 import './issue.css'

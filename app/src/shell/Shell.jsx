@@ -7,7 +7,7 @@ import './home.css'
 import { actions } from './actions.js'
 import { HelpMenu } from './HelpMenu.jsx'
 import { featurePages, sidebarItems } from './sidebarItems.js'
-import { inTriage, showsTriage } from '../pages/issues-list/triage.js'
+import { inTriage, showsTriage } from '../lib/triage.js'
 
 const RAIL = [
   { id: 'home', icon: 'railHome', label: 'Home', to: '/workspace', keys: 'G H' },

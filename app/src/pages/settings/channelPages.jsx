@@ -7,7 +7,7 @@ import {
   CHANNELS, DEMO_CODE, EMAIL, MATCH, RULES, addSender, cancelTelegramLink, connectEmail, disconnect, ignoreMessage, removeSender,
   sendTestMessage, sendToTriage, setChannel, startTelegramLink, useDates, verifyTelegramCode,
 } from './channels.js'
-import { triageTeam } from '../issues-list/triage.js'
+import { triageTeam } from '../../lib/triage.js'
 import './channels.css'
 
 const CRUMB = { to: '/settings/connections', icon: 'connection', label: 'Integrations' }

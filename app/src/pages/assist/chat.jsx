@@ -6,7 +6,7 @@ import { answer } from './match.js'
 import { clock } from './runs.js'
 import { startWork } from './sessions.js'
 import { useSources } from './Sources.jsx'
-import { pageLink } from '../pageLink.js'
+import { pageLink } from '../../lib/pageLink.js'
 
 const CITE_ICON = { issue: 'issues', project: 'project', doc: 'docLink' }
 

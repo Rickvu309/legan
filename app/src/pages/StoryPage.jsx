@@ -4,7 +4,7 @@ import { resetAuth } from '../auth/Auth.jsx'
 import { App } from '../App.jsx'
 import { reset, startFresh, update } from '../lib/store.js'
 import { navigate } from '../lib/router.js'
-import { initialPage } from './pageLink.js'
+import { initialPage } from '../lib/pageLink.js'
 
 function Page({ path, fresh, signedOut, setup }) {
   useState(() => {

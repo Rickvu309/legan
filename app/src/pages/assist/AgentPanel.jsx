@@ -3,7 +3,7 @@ import { Input, Button, Dialog, Icon, IconButton, LeganLogo, Menu, openDialog, t
 import { getState, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from './access.js'
-import { canAgentRead } from '../issue/fields.js'
+import { canAgentRead } from '../../lib/issueFields.js'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.jsx'
 import { newRun, patchRun } from './runs.js'
 import { MODELS } from './data.js'

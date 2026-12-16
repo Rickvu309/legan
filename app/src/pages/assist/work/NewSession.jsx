@@ -7,8 +7,8 @@ import { MODELS } from '../data.js'
 import { canAssign } from '../access.js'
 import { useSources } from '../Sources.jsx'
 import { COMPUTER_LINK, setSessionModel, startWork } from '../sessions.js'
-import { AGENTS, AGENT_IDS, AGENT_STATE, agentOf, isEnabled, modelOf } from '../../settings/computer.js'
-import { useLocalComputer } from '../../settings/computerLive.js'
+import { AGENTS, AGENT_IDS, AGENT_STATE, agentOf, isEnabled, modelOf } from '../../../lib/agent/computer.js'
+import { useLocalComputer } from '../../../lib/agent/computerLive.js'
 import './home.css'
 
 const MODES = [{ id: 'chat', label: 'Chat', icon: 'asChat' }, { id: 'action', label: 'Code', icon: 'asTerminal' }]

@@ -1,4 +1,4 @@
-import { privateTeam } from '../org/teamState.js'
+import { privateTeam } from '../../lib/teamState.js'
 import { useStore } from '../../lib/store.js'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, LeganLogo } from '../../design-system'
 import { navigate } from '../../lib/router.js'

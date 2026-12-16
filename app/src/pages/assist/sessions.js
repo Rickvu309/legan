@@ -1,10 +1,10 @@
 import { getState, patch, update, uid } from '../../lib/store.js'
 import { statusLabel } from '../../design-system'
 import { agentDocument, agentIssue, canAssign } from './access.js'
-import { addActivity, createSession, folderOf, isLive, latestRun, projectBrief, promptActivity, responseOf, sourcesBrief } from './agentSession.js'
+import { addActivity, createSession, folderOf, isLive, latestRun, projectBrief, promptActivity, responseOf, sourcesBrief } from '../../lib/agent/agentSession.js'
 import { createRunner } from './agentRunner.js'
-import { transport } from './agentTransport.js'
-import { AGENTS, agentChoice } from '../settings/computer.js'
+import { transport } from '../../lib/agent/agentTransport.js'
+import { AGENTS, agentChoice } from '../../lib/agent/computer.js'
 import { clock, updateInbox } from './runs.js'
 import { blockLines } from '../workspace/documents/documentBlocks.js'
 

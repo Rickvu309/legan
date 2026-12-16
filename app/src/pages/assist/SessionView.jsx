@@ -5,7 +5,7 @@ import {
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { agentDocument, agentIssue } from './access.js'
-import { AGENT_NAME, isLive, latestRun, runSeconds, sessionState, stateLabel, thread } from './agentSession.js'
+import { AGENT_NAME, isLive, latestRun, runSeconds, sessionState, stateLabel, thread } from '../../lib/agent/agentSession.js'
 import { followUp, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
 import { Markdown } from './Markdown.jsx'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addActivity, addRun, applyEvent, createSession } from './agentSession.js'
+import { addActivity, addRun, applyEvent, createSession } from '../../lib/agent/agentSession.js'
 import { workList } from './workList.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'

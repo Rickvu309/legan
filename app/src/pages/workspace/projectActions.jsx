@@ -1,8 +1,8 @@
 import { Avatar, PRIORITIES, copyWithToast, toast } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { getState, patch, update } from '../../lib/store.js'
-import { pageLink } from '../pageLink.js'
-import { availableTeam } from '../org/teamState.js'
+import { pageLink } from '../../lib/pageLink.js'
+import { availableTeam } from '../../lib/teamState.js'
 import { addActivity } from './Updates.jsx'
 import { ALT, PRIORITY_LABEL, projectStatusItems } from './common.jsx'
 
