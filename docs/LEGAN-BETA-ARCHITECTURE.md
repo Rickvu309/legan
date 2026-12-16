@@ -61,7 +61,7 @@ site/                    the landing page and the Worker that serves legan.app
 app/                     the product's React app and the design system (existing)
 ```
 
-`server/src/platform` and each `server/src/modules/<name>` is a ts-packwerk pack (`server/packwerk.yml`, run from `server/`). A module may import `platform` and the public file of a module listed in its `pack.yml`. Dependencies point one way, in this order: `identity`, `workspace`, `files`, `machines`, `runs`, `documents`, `channels`. A later module may use an earlier one, never the reverse. Each module is its own ts-packwerk layer in that order, so `ts-packwerk check` fails an import that points backwards even when the `pack.yml` lists it. A module's tables carry its name as a prefix and are listed under `owns_tables` in its `pack.yml`, so the check also fails any other pack that names them.
+`server/src/platform` and each `server/src/modules/<name>` is a ts-packwerk pack. The root `packwerk.yml` covers `app/` and `server/` together, because ts-packwerk reads every `pack.yml` in the repository. A module may import `platform` and the public file of a module listed in its `pack.yml`. Dependencies point one way, in this order: `identity`, `workspace`, `files`, `machines`, `runs`, `documents`, `channels`. A later module may use an earlier one, never the reverse. Each module is its own ts-packwerk layer in that order (`server-identity` through `server-channels`), so `ts-packwerk check` fails an import that points backwards even when the `pack.yml` lists it. A module's tables carry its name as a prefix and are listed under `owns_tables` in its `pack.yml`, so the check also fails any other pack that names them.
 
 ## What a module is
 

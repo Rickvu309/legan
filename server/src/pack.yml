@@ -1,13 +1,13 @@
-# main.ts, app.ts and modules.ts: the only files that name every module.
-layer: entry
+# main.ts, migrate.ts and modules.ts: the only files that name every module.
+layer: server-entry
 dependencies:
-  - src/platform#runtime
-  - src/platform#testing
-  - src/modules/identity
-  - src/modules/workspace
-  - src/modules/files
-  - src/modules/machines
-  - src/modules/runs
-  - src/modules/documents
-  - src/modules/channels
+  - server/src/platform#runtime
+  - server/src/platform#testing
+  - server/src/modules/identity
+  - server/src/modules/workspace
+  - server/src/modules/files
+  - server/src/modules/machines
+  - server/src/modules/runs
+  - server/src/modules/documents
+  - server/src/modules/channels
 public: [modules.ts]

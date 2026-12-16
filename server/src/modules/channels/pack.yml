@@ -1,8 +1,8 @@
-layer: channels
-# Add an earlier module here (src/modules/<name>) before importing its index.ts. Order: ../../../packwerk.yml layers.
+layer: server-channels
+# Add an earlier module here (server/src/modules/<name>) before importing its index.ts. Order: the server-* layers in the root packwerk.yml.
 dependencies:
-  - src/platform#runtime
-  - src/platform#testing
+  - server/src/platform#runtime
+  - server/src/platform#testing
 public: [index.ts]
 enforce_public_types: true
 # List each table this module creates. Only this pack's files may name them.

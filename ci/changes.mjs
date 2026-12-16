@@ -9,7 +9,7 @@ const nothing = { lanes: [], stories: null }
 
 // The first row that matches a path decides it, so order matters.
 const ROWS = [
-  // Own packages with their own lockfiles and checks. Nothing in app/ or cli/ reads them.
+  // Own packages with their own lockfiles. No app lane reads them, and the server lane runs the repository-wide ts-packwerk check itself.
   { name: 'server', match: p => p.startsWith('server/') || p.startsWith('runner/'), selects: { lanes: ['server'], stories: null } },
   { name: 'site', match: p => p.startsWith('site/'), selects: { lanes: ['site'], stories: null } },
   { name: 'package file', match: p => /(^|\/)package(-lock)?\.json$/.test(p), selects: everything },
@@ -19,8 +19,14 @@ const ROWS = [
   { name: 'lint config', match: p => p === 'app/oxlint.config.ts' || p === 'app/lint/outtrue-baseline.json', selects: { lanes: ['static'], stories: null } },
   {
     name: 'pack config',
-    match: p => p === 'packwerk.yml' || /(^|\/)pack(_todo)?\.yml$/.test(p),
+    match: p => /(^|\/)pack(_todo)?\.yml$/.test(p),
     selects: { lanes: ['static', 'cli'], stories: null },
+  },
+  {
+    // The root packwerk.yml also holds the server's layers, and the server lane runs the same repository-wide check.
+    name: 'root pack config',
+    match: p => p === 'packwerk.yml',
+    selects: { lanes: ['static', 'cli', 'server'], stories: null },
   },
   { name: 'cli', match: p => p.startsWith('cli/'), selects: { lanes: ['cli'], stories: null } },
   { name: 'design system', match: p => p.startsWith('app/src/design-system/'), selects: everything },

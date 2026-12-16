@@ -12,7 +12,7 @@
     "test": "node --test 'src/**/*.test.ts'",
     "typecheck": "tsc -p .",
     "lint": "cd .. && server/node_modules/.bin/oxlint --deny-warnings -c server/oxlint.config.ts server runner",
-    "check:boundaries": "ts-packwerk check",
+    "check:boundaries": "cd .. && server/node_modules/.bin/ts-packwerk check",
     "check": "npm run -s typecheck && npm run -s lint && npm run -s check:boundaries && npm test"
   },
   "dependencies": {

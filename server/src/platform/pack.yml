@@ -1,4 +1,4 @@
-layer: platform
+layer: server-platform
 dependencies: []
 public:
   runtime: [index.ts]

@@ -29,7 +29,7 @@ test('each row selects its lanes', () => {
     ['docs/README.md', nothing], ['README.md', nothing], ['cli/README.md', nothing], ['app/AGENTS.md', nothing],
     ['.github/pull_request_template.md', nothing],
     ['app/oxlint.config.ts', staticOnly], ['app/lint/outtrue-baseline.json', staticOnly],
-    ['packwerk.yml', packs], ['app/src/pack.yml', packs], ['app/src/design-system/pack.yml', packs],
+    ['packwerk.yml', { lanes: ['static', 'cli', 'server'], stories: null }], ['app/src/pack.yml', packs], ['app/src/design-system/pack.yml', packs],
     ['app/src/pages/org/pack_todo.yml', packs], ['app/src/lib/pack_todo.yml', packs],
     ['cli/check.js', cli],
     ['app/src/design-system/index.js', everything],
@@ -43,7 +43,7 @@ test('each row selects its lanes', () => {
 })
 
 test('a change only under server/, runner/ or site/ runs only its own lane, its package files included', () => {
-  for (const path of ['server/package.json', 'server/package-lock.json', 'server/src/modules/runs/pack.yml', 'server/packwerk.yml', 'server/AGENTS.md', 'runner/package.json', 'runner/package-lock.json']) {
+  for (const path of ['server/package.json', 'server/package-lock.json', 'server/src/modules/runs/pack.yml', 'server/src/modules/runs/pack_todo.yml', 'server/AGENTS.md', 'runner/package.json', 'runner/package-lock.json']) {
     assertSelects([path], server)
   }
   for (const path of ['site/package.json', 'site/package-lock.json', 'site/README.md']) assertSelects([path], site)

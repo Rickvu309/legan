@@ -23,7 +23,7 @@ Work inside `src/modules/<name>/` only. You never edit `modules.ts`, `main.ts` o
 
 - Routes: return `routes(app)` from `start`. The `app` is already mounted under `/api`, so `app.post('/auth/start', ...)` serves `POST /api/auth/start`. Parse every body and query with zod. Throw `new HttpError(status, 'snake_code', 'A sentence for people.')` for a refusal.
 - Tables: add `migrations/NNN_name.sql`, numbered from `001`. Prefix each table with the module name (`runs_events`), and list it under `owns_tables` in the module's `pack.yml`. Never edit a migration that has merged. Add a new file.
-- Functions for later modules: type the export as `Module<RunsHandle>` and return them from `start`. A later module gets them with `start(platform, use) { const runs = use(runsModule) }`. First add the earlier module to its own `pack.yml` `dependencies`.
+- Functions for later modules: type the export as `Module<RunsHandle>` and return them from `start`. A later module gets them with `start(platform, use) { const runs = use(runsModule) }`. First add the earlier module (`server/src/modules/runs`) to your module's `pack.yml` `dependencies`.
 - Side effects after a write: call `platform.outbox.add(tx, topic, key, payload)` inside the `db.tx`. Register `platform.outbox.on(topic, handler)` in `start`. Delivery is at least once, so a handler must be safe to run twice.
 - Cross-process wake-ups: `db.listen(channel, onNotify)`, and `select pg_notify(channel, payload)` in the writer's transaction. `onNotify(null)` means notifications may have been missed: re-read from your cursor.
 - Long-lived responses such as SSE end when `platform.shutdown` aborts. On SIGTERM the server gives requests already in flight 25 seconds to finish.
@@ -46,6 +46,6 @@ List each earlier module the one under test uses, in order: `testApp([identity, 
 
 ## Rules the checks enforce
 
-- ts-packwerk (`npx ts-packwerk check`, from `server/`) enforces the module order through layers in `packwerk.yml`: a module may import only modules above it in `modules.ts`. It also enforces privacy (only `index.ts`) and table ownership.
+- `npm run check:boundaries` runs ts-packwerk over the whole repository with the root `packwerk.yml`. Its `server-*` layers hold the module order: a module may import only modules above it in `modules.ts`. It also enforces privacy (only `index.ts` is public) and table ownership. Pack names are paths from the repository root, such as `server/src/modules/identity`.
 - Only erasable TypeScript: no `enum`, no namespaces, no parameter properties. Imports end in `.ts`.
 - Log with `platform.log` or `c.get('log')`, never `console`. Fields named like `code`, `token`, `cookie` or `body` print as `[redacted]`, and a `Secret` prints as `[secret]`.
