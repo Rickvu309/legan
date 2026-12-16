@@ -5,7 +5,7 @@ import {
   copyWithToast, Chip, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, LeganLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
-  Popover, usePopover,
+  Popover, usePopover, Tooltip,
 } from '../../design-system'
 import { detachIssue } from './lifecycle.js'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.js'
@@ -13,7 +13,8 @@ import { navigate, useRoute } from '../../lib/router.js'
 import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
 import { canAssign } from '../assist/access.js'
-import { sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
+import { COMPUTER_LINK, sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
+import { AGENTS, AGENT_IDS, modelOf, setDefaultAgent } from '../settings/computer.js'
 import { isLive, latestRun } from '../assist/agentSession.js'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState } from '../assist/SessionView.jsx'
 import { Markdown } from '../assist/Markdown.jsx'
@@ -28,12 +29,11 @@ import { clock, personName, setStatus, nextIssueId, isSubscribed, logActivity } 
 
 export function IssuePage({ params, actions: headerActions }) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
+  // Linear: no header, just the drawing and two quiet lines in the middle of the page.
   if (!issue) {
     return (
-      <Panel title="Issue not found" actions={headerActions}>
-        <EmptyState title="Issue not found" text={`${params.id} was moved or never existed.`}>
-          <Button kind="primary" onClick={() => navigate('/issues')}>Back to Home</Button>
-        </EmptyState>
+      <Panel>
+        <EmptyState variant="compact" illustration="issues" title="Issue not found" text={`${params.id} was moved, deleted or never existed.`} />
       </Panel>
     )
   }
@@ -108,6 +108,19 @@ function IssueView({ issue, headerActions }) {
 
   const askAgent = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
   const agentOpen = useStore(s => !!s.agentPanel)
+  const computer = useStore(s => s.computer)
+  const buildAgent = computer?.agent ?? 'claude'
+  // Like Linear, a narrow page (or one sharing the window with the agent) shows the properties as chips under the title.
+  const bodyRef = useRef(null)
+  const [narrow, setNarrow] = useState(false)
+  useEffect(() => {
+    const el = bodyRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < 900))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const inline = agentOpen || narrow
   const drafts = issue.drafts || []
   const link = pageLink('/issue/' + id)
   const branch = `${(people.find(p => p.id === meId)?.first || 'me').toLowerCase()}/${id.toLowerCase()}-${issue.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}`
@@ -179,19 +192,30 @@ function IssueView({ issue, headerActions }) {
   const hasPriority = issue.priority && issue.priority !== 'none'
   const myLabels = (issue.labels || []).map(lid => labels.find(x => x.id === lid)).filter(Boolean)
 
-  const build = !canUseAgent ? null : !canAgentRead(issue) ? <Button onClick={() => {
+  // Linear's Build: the button starts the agent, the chevron picks which one, and the model shows under it.
+  // Without access the button stays, turned off, and its tooltip says why.
+  const build = !canUseAgent ? (
+    <Tooltip label="Legan can’t work on this team’s issues"><span className="iss-run-off"><SplitButton variant="secondary" icon="isCode" className="iss-run" disabled menuLabel="Choose build agent">Build</SplitButton></span></Tooltip>
+  ) : !canAgentRead(issue) ? <Button onClick={() => {
     patch('issues', id, { importedPrivate: false })
     toast('Legan can now read ' + id)
   }}>Share with Legan</Button> : (
-    <SplitButton variant="secondary" size="sm" icon="isCode" className="iss-run" onClick={() => run('build')} menuLabel="More agent runs" menuWidth={220}
-      menuItems={[
-        { id: 'build', label: 'Delegate to Legan', icon: 'isCode', onSelect: () => run('build') },
-        { id: 'plan', label: 'Plan the steps', icon: 'sparkle', onSelect: () => run('plan') },
-        { id: 'draft', label: 'Draft an email', icon: 'mail', onSelect: () => run('draft') },
-        { separator: true },
-        { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
-        { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
-      ]}>Build</SplitButton>
+    <div className="iss-build">
+      <SplitButton variant="secondary" icon="isCode" className="iss-run" onClick={() => run('build')} menuLabel="Choose build agent" menuWidth={246}
+        menuItems={[
+          { header: 'This computer' },
+          ...AGENT_IDS.map(a => ({ id: a, label: AGENTS[a].label, icon: 'isCode', checked: buildAgent === a, onSelect: () => setDefaultAgent(a) })),
+          { separator: true },
+          { id: 'plan', label: 'Plan the steps', icon: 'sparkle', onSelect: () => run('plan') },
+          { id: 'draft', label: 'Draft an email', icon: 'mail', onSelect: () => run('draft') },
+          { separator: true },
+          { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
+          { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
+        ]}>Build</SplitButton>
+      {!inline && computer && (
+        <PropertyRow icon="sparkle" label="Build model" onClick={() => navigate(COMPUTER_LINK)}>{modelOf(computer, buildAgent).label}</PropertyRow>
+      )}
+    </div>
   )
   const properties = (
     <PropertySection title="Properties">
@@ -243,9 +267,9 @@ function IssueView({ issue, headerActions }) {
         <IconButton icon="chevronUp" label="Previous issue" keys="K" disabled={at <= 0} onClick={() => step(-1)} />
         <IconButton icon="chevronDown" label="Next issue" keys="J" disabled={at >= list.ids.length - 1} onClick={() => step(1)} />
       </div>
-    )}{headerActions}</>} bodyClassName="iss-body" className="iss-page" data-drawer={agentOpen || undefined}>
+    )}{headerActions}</>} bodyClassName="iss-body" bodyRef={bodyRef} className="iss-page" data-drawer={agentOpen || undefined} data-inline={inline || undefined}>
       <div className="iss-tools">
-        {agentOpen && build}
+        {inline && build}
         <IconButton icon="link" label="Copy issue URL" kind="secondary" onClick={() => copyWithToast(link, 'Link copied')} />
         <IconButton icon="copy" label="Copy issue ID" kind="secondary" onClick={() => copyWithToast(id, 'ID copied')} />
         <IconButton icon="isBranch" label="Copy git branch name" kind="secondary" onClick={copyBranch} />
@@ -259,7 +283,7 @@ function IssueView({ issue, headerActions }) {
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { setTitle(issue.title); e.currentTarget.blur() } }}
             onBlur={() => { const t = title.trim(); if (!t) setTitle(issue.title); else if (t !== issue.title) patch('issues', id, { title: t }) }} />
           <IssueSource issue={issue} />
-          {agentOpen && (
+          {inline && (
             <PropertyList className="iss-inline">
               {properties}
               {labelsAndProject}
@@ -319,8 +343,8 @@ function IssueView({ issue, headerActions }) {
           <Activity issue={issue} feed={feed || []} subscribed={subscribed} onSub={toggleSub} />
         </div>
 
-        {(!agentOpen || drafts.length > 0 || issue.reviewers?.length > 0) && <aside className="iss-side">
-          {!agentOpen && build}
+        {(!inline || drafts.length > 0 || issue.reviewers?.length > 0) && <aside className="iss-side">
+          {!inline && build}
           <PropertyList className="iss-props">
             {drafts.length > 0 && (
               <PropertySection title={done ? 'Sent email' : 'Drafts'}
@@ -333,7 +357,7 @@ function IssueView({ issue, headerActions }) {
               </PropertySection>
             )}
 
-            {!agentOpen && properties}
+            {!inline && properties}
 
             {(issue.reviewers || []).length > 0 && (
               <PropertySection title="Reviewers">
@@ -345,7 +369,7 @@ function IssueView({ issue, headerActions }) {
               </PropertySection>
             )}
 
-            {!agentOpen && labelsAndProject}
+            {!inline && labelsAndProject}
           </PropertyList>
         </aside>}
       </div>

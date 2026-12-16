@@ -235,7 +235,7 @@ export const ManageLabelGroup = {
 
 async function planIssue(canvasElement) {
   const c = within(canvasElement)
-  await userEvent.click(await c.findByRole('button', { name: 'More agent runs' }))
+  await userEvent.click(await c.findByRole('button', { name: 'Choose build agent' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Plan the steps' }))
   const drawer = within(await c.findByRole('complementary', { name: 'Legan agent' }))
   await expect(await drawer.findByRole('button', { name: 'MKT-1 Plan the steps' })).toBeVisible()

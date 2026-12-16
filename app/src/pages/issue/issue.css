@@ -163,14 +163,19 @@
 .rp-draft { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12px; font-weight: 500; color: var(--body); height: 16px; }
 .rp-draft .ico { color: var(--muted); margin-right: 2px; }
 .rp-draft a:hover { text-decoration: underline; }
-.iss-side .iss-run { margin-bottom: var(--space-5); }
-.iss-page[data-drawer] .iss-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
-.iss-page[data-drawer] .iss-side { padding-top: 0; }
-.iss-page[data-drawer] .iss-props { flex-direction: row; flex-wrap: wrap; }
-.iss-page[data-drawer] .iss-props .proplist-section { flex: 1 1 220px; }
+/* Build, then the model it runs, like Linear's Build with its model and destination rows. */
+.iss-side .iss-build, .iss-side .iss-run-off { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); margin-bottom: var(--space-5); }
+.iss-build .proplist-row { margin-left: var(--space-0-5); }
+.iss-run-off { display: inline-flex; }
+.iss-side > .btn { margin-bottom: var(--space-5); }
+.iss-page[data-inline] .iss-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+.iss-page[data-inline] .iss-side { position: static; padding-top: 0; }
+.iss-page[data-inline] .iss-props { flex-direction: row; flex-wrap: wrap; }
+.iss-page[data-inline] .iss-props .proplist-section { flex: 1 1 220px; }
 .iss-inline.proplist { flex-flow: row wrap; align-items: center; gap: var(--space-1-5); margin-top: var(--space-4); }
 .iss-inline :is(.proplist-section, .proplist-rows) { display: contents; }
 .iss-inline .proplist-head { display: none; }
+.iss-inline :is(.iss-labels, .iss-label) { height: var(--control-sm); margin: 0; }
 .iss-inline .proplist-row {
   height: var(--control-sm);
   padding-inline: var(--space-2);
@@ -186,9 +191,9 @@
   }
 }
 @container issue-detail (max-width: 336px) {
-  .iss-page[data-drawer] .iss-tools { gap: var(--space-1); right: var(--space-2); }
-  .iss-page[data-drawer] .iss-agent { width: var(--control-md); padding: 0; }
-  .iss-page[data-drawer] .agent-label { display: none; }
+  .iss-page[data-inline] .iss-tools { gap: var(--space-1); right: var(--space-2); }
+  .iss-page[data-inline] .iss-agent { width: var(--control-md); padding: 0; }
+  .iss-page[data-inline] .agent-label { display: none; }
 }
 .iss-muted { color: var(--caption); font-weight: 400; }
 .iss-proj { color: var(--pending); }
