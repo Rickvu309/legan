@@ -2,7 +2,7 @@
 import { Icon } from '../../../icons/Icon.jsx'
 import './Callout.css'
 
-const TONE_ICONS = { neutral: 'details', accent: 'sparkle', review: 'checkCircle', pending: 'clock', error: 'close' }
+const TONE_ICONS = { neutral: 'info', accent: 'sparkle', review: 'checkCircle', pending: 'clock', error: 'alert' }
 
 // icon: an icon name; leave it out for the tone's default, or pass null for none.
 export function Callout({ tone = 'neutral', icon, title, children, className = '', ...rest }) {

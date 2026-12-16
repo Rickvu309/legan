@@ -77,7 +77,7 @@ function AgentIssue({ c, id }) {
   const label = AGENTS[id].label
   return (
     <div className="pc-issue" role="group" aria-label={issue.title}>
-      <Callout tone={c.agent === id && isEnabled(c, id) ? 'error' : 'pending'} icon="alertCircle" title={issue.title}>{issue.text}</Callout>
+      <Callout tone={c.agent === id && isEnabled(c, id) ? 'error' : 'pending'} icon="alert" title={issue.title}>{issue.text}</Callout>
       <ol className="pc-fix">
         {issue.steps.map((s, i) => (
           <li key={s.title}>

@@ -4,7 +4,7 @@ import { Icon } from '../../../icons/Icon.jsx'
 import { IconButton } from '../../actions/IconButton/IconButton.jsx'
 import './Banner.css'
 
-const TONE_ICONS = { neutral: 'details', accent: 'sparkle', pending: 'clock', error: 'close', review: 'checkCircle' }
+const TONE_ICONS = { neutral: 'info', accent: 'sparkle', pending: 'clock', error: 'alert', review: 'checkCircle' }
 
 // icon: an icon name; leave it out for the tone's default, or pass null for none. Compact bars show no icon unless one is given.
 export function Banner({ tone = 'neutral', icon, children, actionLabel, onAction, onDismiss, dismissLabel = 'Dismiss', compact = false, className = '', ...rest }) {
