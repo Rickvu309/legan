@@ -5,7 +5,7 @@
 .as-art { container: work-artifact / inline-size; }
 .as-sess { container: work-thread / inline-size; }
 @container work-thread (max-width: 440px) {
-  .as-sess .as-sess-scroll { padding-inline: var(--space-3); }
+  .as-sess .as-sess-scroll, .as-sess .as-sess-col.foot { padding-inline: var(--space-3); }
   .as-widget .as-widget-foot { flex-wrap: wrap; gap: var(--space-2); }
   .as-sess .as-sess-title { gap: var(--space-1-5); }
 }
@@ -25,11 +25,13 @@
 .panel.as-sess > .panel-head { border-bottom: 0; }
 .as-sess-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 500; color: var(--body); animation: as-enter var(--duration-slow) var(--ease-quart-out); }
 .as-sess-body { display: flex; flex-direction: column; overflow: hidden; }
-.as-sess-scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px 0; }
-.as-sess-col { width: 800px; max-width: 100%; margin: 0 auto; }
+/* Linear's stream: an 821px column under the header, the reply card as wide below it */
+.as-sess-scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px 20px 0; overflow-anchor: none; }
+.as-sess-col { width: 821px; max-width: 100%; margin: 0 auto; }
 .as-sess.split .as-sess-col { width: 530px; }
-.as-sess-col.foot { flex: none; width: 840px; padding: 8px 10px 17px; }
-.as-sess.split .as-sess-col.foot { width: 570px; padding: 8px 16px 12px; }
+/* the foot pads like the stream, so the card lines up with the column at every width */
+.as-sess-col.foot { position: relative; flex: none; width: 861px; padding: 6px 20px 16px; }
+.as-sess.split .as-sess-col.foot { width: 570px; padding: 6px 20px 12px; }
 
 /* issue widget card: a rich result inside an answer */
 .as-widget-link { display: block; }

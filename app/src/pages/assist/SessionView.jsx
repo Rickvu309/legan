@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import {
-  ActivityItem, Avatar, Badge, Button, Callout, Composer, Dialog, Icon, IconButton, Menu, ResourceLink, RunStep, StatusIcon, copyWithToast, openDialog, toast, usePopover,
+  ActivityItem, Avatar, Badge, Button, Callout, Composer, Dialog, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, openDialog, toast, usePopover,
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { agentDocument, agentIssue } from './access.js'
 import { AGENT_NAME, isLive, latestRun, runSeconds, sessionState, stateLabel, thread } from './agentSession.js'
 import { followUp, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
-import { PromptBubble, Shimmer, WorkedFor } from './chat.jsx'
+import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
 import { Markdown } from './Markdown.jsx'
 import './icons.js'
 import './session.css'
@@ -21,30 +21,29 @@ export function SessionBadge({ session }) {
   return <Badge tone={TONE[sessionState(session)]} className="ses-badge">{stateLabel(session)}</Badge>
 }
 
-// Stop while Legan works; Run again once it has finished, failed or stopped.
-export function sessionMenuItems(session, { workbench = false } = {}) {
+// The issue card's menu: the agent and model, Stop while Legan works or Run again once it has ended, and a way to Work.
+// Work's own header uses the Work row's menu (work/rowMenu.jsx).
+export function sessionMenuItems(session) {
   const run = latestRun(session)
-  const live = isLive(run)
   const answer = session.activities.findLast(a => a.type === 'response' && !a.signal)
-  const agent = !workbench && run && [AGENT_NAME[run.agent], run.model].filter(Boolean).join(', ')
+  const agent = run && [AGENT_NAME[run.agent], run.model].filter(Boolean).join(', ')
   return [
     agent && { header: agent },
-    live
+    isLive(run)
       ? { id: 'stop', label: 'Stop', icon: 'asStop', onSelect: () => stopWork(session.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(session.id) },
-    !workbench && { id: 'work', label: 'Open in Work', icon: 'asOpenOut', onSelect: () => navigate('/workbench/' + session.id) },
-    workbench && session.issue && { id: 'issue', label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + session.issue) },
+    { id: 'work', label: 'Open in Work', icon: 'asOpenOut', onSelect: () => navigate('/workbench/' + session.id) },
     { separator: true },
     { id: 'copy', label: 'Copy response', icon: 'copy', disabled: !answer, onSelect: () => copyWithToast(answer.body, 'Response copied') },
   ].filter(Boolean)
 }
 
-export function SessionMenu({ session, workbench }) {
+export function SessionMenu({ session }) {
   const menu = usePopover()
   return (
     <>
       <IconButton ref={menu.ref} icon="more" size="sm" label="Session options" pressed={menu.open} onClick={menu.toggle} />
-      {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" width={200} items={sessionMenuItems(session, { workbench })} />}
+      {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" width={200} items={sessionMenuItems(session)} />}
     </>
   )
 }
@@ -69,33 +68,30 @@ export function SessionPlan({ plan }) {
 }
 const PLAN_STATUS = { pending: 'todo', inProgress: 'in-progress', completed: 'done', canceled: 'canceled' }
 
-// What Legan did, run by run. A finished run folds its actions under "Worked for…"; the live one shows them as they happen.
+// What Legan did, run by run. A finished run folds what it thought and did under "Worked for…" and keeps its answer
+// below; the live one shows its thoughts as they come, the tools it finished folded, and the step it is on.
 // skipFirstPrompt: the session hangs under the comment that asked, so that comment already shows the first prompt.
+const ENDED = new Set(['response', 'error', 'elicitation'])
 export function SessionActivities({ session, skipFirstPrompt = false }) {
   const segments = thread(session)
-  const live = isLive(latestRun(session))
+  const last = latestRun(session)
+  const live = isLive(last)
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
   return (
     <div className="ses-thread">
       {segments.map(({ run, activities }, i) => {
-        const current = run && live && run === latestRun(session)
-        const prompts = activities.filter(a => a.type === 'prompt' && a !== first)
-        const actions = activities.filter(a => a.type === 'action')
-        const ended = activities.filter(a => ['response', 'error', 'elicitation'].includes(a.type))
         if (!run) return <div key={'loose' + i} className="ses-seg">{activities.map(a => <Activity key={a.id} a={a} />)}</div>
-        const active = actions.findLast(a => a.action.state === 'active')
+        const prompts = activities.filter(a => a.type === 'prompt' && a !== first)
+        const work = activities.filter(a => a.type === 'thought' || a.type === 'action')
+        const ended = activities.filter(a => ENDED.has(a.type))
         return (
           <div key={run.id} className="ses-seg">
             {prompts.map(a => <Activity key={a.id} a={a} />)}
-            {current ? (
-              <>
-                {activities.filter(a => a.type === 'thought' || a.type === 'action').map(a => <Activity key={a.id} a={a} />)}
-                <Shimmer key={active?.id || 'think'}>{run.state === 'queued' ? 'Starting…' : active ? active.action.label + '…' : 'Thinking…'}</Shimmer>
-              </>
-            ) : actions.length > 0 && (
-              <WorkedFor seconds={runSeconds(run)} stopped={run.state === 'stopped'}
-                steps={actions.map(a => ({ title: a.action.label, detail: a.action.detail, status: a.action.state === 'failed' ? 'error' : 'done' }))} />
-            )}
+            {live && run === last
+              ? <RunWork items={work} run={run} live />
+              : work.length > 0 && (
+                <WorkedFor seconds={runSeconds(run)} stopped={run.state === 'stopped'}><RunWork items={work} run={run} /></WorkedFor>
+              )}
             {ended.map(a => <Activity key={a.id} a={a} />)}
           </div>
         )
@@ -104,11 +100,37 @@ export function SessionActivities({ session, skipFirstPrompt = false }) {
   )
 }
 
+const stepOf = a => ({ id: a.id, title: a.action.label, detail: a.action.detail, status: a.action.state === 'failed' ? 'error' : 'done' })
+
+// Thoughts as paragraphs, with the tools used between them folded as "Used N tools". While the run is live,
+// a tool still running is the shimmering line at the end, or "Thinking…" when Legan is between steps.
+function RunWork({ items, run, live = false }) {
+  const active = live ? items.filter(a => a.type === 'action' && a.action.state === 'active') : []
+  const parts = []
+  for (const a of items) {
+    if (active.includes(a)) continue
+    const prev = parts.at(-1)
+    if (a.type === 'thought') parts.push(a)
+    else if (Array.isArray(prev)) prev.push(a)
+    else parts.push([a])
+  }
+  const now = active.at(-1)?.action
+  return (
+    <div className="ses-work">
+      {parts.map(p => Array.isArray(p) ? <ToolsFold key={p[0].id} steps={p.map(stepOf)} /> : <Activity key={p.id} a={p} />)}
+      {live && (
+        <Shimmer key={now ? active.at(-1).id : run.state} className={now ? 'ses-live-tool' : ''}>
+          {run.state === 'queued' ? 'Starting…' : now ? [now.label, now.detail].filter(Boolean).join('  ') : 'Thinking…'}
+        </Shimmer>
+      )}
+    </div>
+  )
+}
+
 function Activity({ a }) {
   switch (a.type) {
     case 'prompt': return <div className="ses-prompt"><PromptBubble text={a.body} files={a.files} connection={a.connection} /></div>
     case 'thought': return <div className="ses-thought"><Markdown text={a.body} breaks /></div>
-    case 'action': return <RunStep title={a.action.label} detail={a.action.detail} status={a.action.state === 'active' ? 'running' : a.action.state === 'failed' ? 'error' : 'done'} />
     case 'response': return a.signal === 'stop'
       ? <p className="ses-note">{a.body}</p>
       : <div className="ses-response"><Markdown text={a.body} breaks /></div>

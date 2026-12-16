@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { copyWithToast, Input, Icon, IconButton, RunStep, Select, toast, Tooltip } from '../../design-system'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Button, Collapse, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip } from '../../design-system'
 import { getState, uid, useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { answer } from './match.js'
@@ -119,22 +119,61 @@ export function useConversation(messages, commit, onStatus) {
 /* ---------- Pieces shared by the Work thread and the Agent drawer ---------- */
 
 // "Thinking…" or the live step, revealed after 150ms with a highlight band sweeping across it.
-export const Shimmer = ({ children }) => <p className="as-shimmer" role="status">{children}</p>
+export const Shimmer = ({ children, className = '' }) => <p className={'as-shimmer ' + className} role="status">{children}</p>
 
-// Linear's "Worked for N seconds ▸": folds the tool steps away once the run is done.
-export function WorkedFor({ seconds, steps, stopped }) {
-  const [open, setOpen] = useState(false)
+// How long a run took, in Linear's words: seconds under a minute, then minutes, then hours.
+export function duration(seconds) {
+  const unit = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+  if (seconds < 60) return unit(seconds, 'second')
+  const minutes = Math.round(seconds / 60)
+  return minutes < 60 ? unit(minutes, 'minute') : unit(Math.round(seconds / 3600), 'hour')
+}
+
+// When a thread started, as Linear stamps it: "Today 2:11 PM", "Yesterday …", a weekday this week, else the date.
+export function stampOf(at, now = new Date()) {
+  const d = new Date(at)
+  if (Number.isNaN(d.getTime())) return null
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000)
+  if (days === 0) return `Today ${time}`
+  if (days === 1) return `Yesterday ${time}`
+  if (days > 1 && days < 7) return `${d.toLocaleDateString('en-US', { weekday: 'long' })} ${time}`
+  const year = d.getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' } : {}
+  return `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...year })}, ${time}`
+}
+
+// A muted line that opens what it folds: "Worked for 11 minutes ▸", "Used 3 tools ▸".
+function Fold({ head, className = '', children, defaultOpen = false }) {
+  const [open, setOpen] = useState(defaultOpen)
   return (
-    <div className="as-worked">
-      <button type="button" className="as-worked-head" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-        {stopped ? 'Stopped after' : 'Worked for'} {seconds} {seconds === 1 ? 'second' : 'seconds'}<Icon name="caretRight" className={open ? 'open' : ''} />
+    <div className={'as-fold ' + className}>
+      <button type="button" className="as-fold-head" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        {head}<Icon name="caretRight" className={open ? 'open' : ''} />
       </button>
-      {open && (
-        <div className="as-worked-steps">
-          {steps.map((s, i) => <RunStep key={i} title={s.title} detail={s.detail} status={s.status || 'done'} />)}
-        </div>
-      )}
+      <Collapse open={open}><div className="as-fold-body">{children}</div></Collapse>
     </div>
+  )
+}
+
+// Linear's "Worked for N minutes ▸": once a run is done, what Legan thought and did on the way folds under it.
+export function WorkedFor({ seconds, stopped, children }) {
+  return <Fold className="as-worked" head={`${stopped ? 'Stopped after' : 'Worked for'} ${duration(seconds)}`}>{children}</Fold>
+}
+
+// Tools Legan used in a row, folded as "Used 3 tools": one line each, the step then what it touched.
+export function ToolsFold({ steps }) {
+  return (
+    <Fold className="as-tools-fold" head={steps.length === 1 ? 'Used 1 tool' : `Used ${steps.length} tools`}>
+      <ul className="as-tools">
+        {steps.map((s, i) => (
+          <li key={s.id ?? i} className={'as-tool' + (s.status === 'error' ? ' is-failed' : '')}>
+            <span className="as-tool-name">{s.title}</span>
+            {s.detail && <code className="as-tool-detail">{s.detail}</code>}
+            {s.status === 'error' && <span className="as-tool-state">Failed</span>}
+          </li>
+        ))}
+      </ul>
+    </Fold>
   )
 }
 
@@ -157,13 +196,60 @@ export function PromptBubble({ text, files = [], connection }) {
   )
 }
 
-export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, started }) {
+const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+// Keeps a thread's scroll at the newest message while the person reads at the end, and lets them scroll back
+// without being pulled down. away: they are far enough up for the Latest pill; toEnd: back to the newest.
+export function useFollow(deps) {
+  const ref = useRef(null)
+  const stick = useRef(true)
+  const [away, setAway] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+    const onScroll = () => {
+      const gap = el.scrollHeight - el.scrollTop - el.clientHeight
+      stick.current = gap < 48
+      setAway(gap > 80)
+    }
+    // the reply growing or the window resizing keeps the end in view
+    const observer = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight })
+    observer.observe(el)
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => { observer.disconnect(); el.removeEventListener('scroll', onScroll) }
+  }, [])
+  useLayoutEffect(() => {
+    if (stick.current && ref.current) ref.current.scrollTop = ref.current.scrollHeight
+  }, deps) // eslint-disable-line react-hooks/exhaustive-deps
+  const toEnd = useCallback(() => {
+    const el = ref.current
+    if (!el) return
+    stick.current = true
+    el.scrollTo({ top: el.scrollHeight, behavior: reduced() ? 'auto' : 'smooth' })
+  }, [])
+  return { ref, away, toEnd }
+}
+
+// Linear's "↓ Latest", centered above the reply while the person reads further up.
+export function LatestPill({ follow }) {
+  return (
+    <div className="as-latest" data-show={follow.away || undefined} inert={!follow.away || undefined}>
+      <Button icon="asDown" onClick={follow.toEnd}>Latest</Button>
+    </div>
+  )
+}
+
+// follow: the thread keeps its own scroll at the end (the drawer). Work's pages scroll with useFollow instead.
+// stamp: when the chat started, from stampOf; without it, the time of the first message today.
+export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, started, stamp, follow = true }) {
   const end = useRef(null)
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [messages.length, stream?.text, stream?.label])
+  useEffect(() => { if (follow) end.current?.scrollIntoView({ block: 'end' }) }, [follow, messages.length, stream?.text, stream?.label])
   const first = messages.find(m => m.time)?.time || started
+  const head = stamp || (first && `Today ${first}`)
   return (
     <div className="as-thread">
-      {first && <div className="as-stamp">Today {first}</div>}
+      {head && <div className="as-stamp">{head}</div>}
       {messages.map((m, i) => m.role === 'user'
         ? (
           <div key={m.id} className="as-msg user">
@@ -176,7 +262,9 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
           </div>
         ) : (
           <div key={m.id} className="as-msg agent">
-            {(m.worked || m.elapsed) && m.steps?.length > 0 && <WorkedFor seconds={m.worked || m.elapsed} steps={m.steps} stopped={m.stopped} />}
+            {(m.worked || m.elapsed) && m.steps?.length > 0 && (
+              <WorkedFor seconds={m.worked || m.elapsed} stopped={m.stopped}><ToolsFold steps={m.steps} /></WorkedFor>
+            )}
             <div className="as-prose"><p>{m.text}</p></div>
             {m.cites?.length > 0 && <div className="as-cites">{m.cites.map(c => <Cite key={c.kind + c.id} c={c} />)}</div>}
             {m.task && <button type="button" className="as-suggest" onClick={() => onTask?.(m.task, m.cites?.find(c => c.kind === 'issue')?.id)}>Start this task</button>}
@@ -199,28 +287,47 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
   )
 }
 
-// The bottom reply pill (44px, 22px radius). While Legan works, Send becomes Stop.
+// Linear's reply card: what you write on top, then the model, tools and send at the right of the row below.
+// Enter sends and Shift+Enter starts a new line. While Legan works, Send becomes Stop.
 // Without onSourcesChange it has no source picker, as in an agent session that works from its issue.
-// model: { value, options: [{ value, label }], onChange, placeholder? } adds Linear's model picker before the tools.
+// model: { value, options: [{ value, label }], onChange, placeholder? } adds the model picker before the tools.
 export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder = 'Reply…', inputRef, sources = [], onSourcesChange, model }) {
   const picker = useSources(sources, onSourcesChange ?? (() => {}))
   const { tools, selected } = onSourcesChange ? picker : {}
   const ready = value.trim().length > 0
+  const field = useRef(null)
+  const setField = useCallback(node => {
+    field.current = node
+    if (typeof inputRef === 'function') inputRef(node)
+    else if (inputRef) inputRef.current = node
+  }, [inputRef])
+  // a press on the card's empty space puts the caret in the text, as Linear's does
+  const focus = e => {
+    if (e.target !== e.currentTarget && !e.target.classList.contains('as-reply-foot')) return
+    e.preventDefault()
+    field.current?.focus()
+  }
   return (
     <>
       {selected}
-      <div className="as-reply-pill">
-        <Input bare ref={inputRef} value={value} placeholder={placeholder} aria-label={placeholder.replace('…', '')}
+      <div className={'as-reply' + (busy ? ' busy' : '')} onMouseDown={focus}>
+        <Textarea bare autoSize rows={1} ref={setField} value={value} placeholder={placeholder} aria-label={placeholder.replace('…', '')}
           onChange={e => onChange(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy) onSend() } }} />
-        {model && (
-          <Select variant="ghost" ariaLabel="Model" placeholder={model.placeholder ?? 'Model'} className="as-reply-model" value={model.value} options={model.options}
-            onChange={model.onChange} align="end" width={220} />
-        )}
-        {tools}
-        {busy
-          ? <Tooltip label="Stop responding"><button key="stop" type="button" className="as-circle send pop" aria-label="Stop responding" onClick={onStop}><Icon name="asStop" /></button></Tooltip>
-          : <Tooltip label="Send" keys="↵"><button key="send" type="button" className={'as-circle send pop' + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready} onClick={onSend}><Icon name="asUp" /></button></Tooltip>}
+          onKeyDown={e => {
+            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+            e.preventDefault()
+            if (!busy) onSend()
+          }} />
+        <div className="as-reply-foot">
+          {model && (
+            <Select variant="ghost" ariaLabel="Model" placeholder={model.placeholder ?? 'Model'} className="as-reply-model" value={model.value} options={model.options}
+              onChange={model.onChange} align="end" width={220} />
+          )}
+          {tools}
+          {busy
+            ? <Tooltip label="Stop responding"><button key="stop" type="button" className="as-circle send pop" aria-label="Stop responding" onClick={onStop}><Icon name="asStop" /></button></Tooltip>
+            : <Tooltip label="Send" keys="↵"><button key="send" type="button" className={'as-circle send pop' + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready} onClick={onSend}><Icon name="asUp" /></button></Tooltip>}
+        </div>
       </div>
     </>
   )
