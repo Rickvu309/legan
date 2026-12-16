@@ -97,3 +97,24 @@ export const RecoverPrivateDocument = {
     await expect(await c.findByRole('textbox', { name: 'Title' })).toHaveValue('Workshop notes')
   },
 }
+
+export const ListKeyboardAndFilters = {
+  ...page('/documents'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const docs = within(await c.findByRole('table', { name: 'Documents' }))
+    await userEvent.keyboard('jjx')
+    const picked = docs.getAllByRole('row').filter(row => row.getAttribute('aria-selected') === 'true')
+    await expect(picked).toHaveLength(1)
+    await expect(picked[0]).toHaveClass('focused')
+    await expect(await screen.findByRole('toolbar', { name: 'Bulk actions' })).toHaveTextContent('1 selected')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Bulk actions' })).toBeNull())
+    await userEvent.keyboard('f')
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Team' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Client work' }))
+    await userEvent.keyboard('{Escape}{Escape}')
+    await expect(await docs.findByRole('link', { name: 'Client onboarding checklist' })).toBeVisible()
+    await expect(docs.queryByRole('link', { name: 'Brand voice guide' })).toBeNull()
+  },
+}

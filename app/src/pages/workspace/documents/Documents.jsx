@@ -142,6 +142,8 @@ export function Documents({ query, path }) {
   const ids = visible.map(d => d.id)
   const columns = list.columns.filter(c => !hidden.includes(c))
   const tracks = cols => ['40px', 'minmax(0, 1fr)', ...cols.map(c => COLUMNS[c].track), list.end + 'px'].join(' ')
+  // A narrow list keeps one detail column, only as wide as its text, so the title keeps the room.
+  const narrowTracks = cols => ['40px', 'minmax(0, 1fr)', ...cols.map(() => 'auto'), '8px'].join(' ')
 
   useEffect(() => {
     setSelected(new Set())
@@ -353,7 +355,7 @@ export function Documents({ query, path }) {
       filters={filterStrip} footer={selection}>
       {newMenu}
       <div className={'ws-docs' + (lib ? ' lib' : '') + (selected.size ? ' selecting' : '')}
-        style={{ '--doc-cols': tracks(columns), '--doc-cols-narrow': tracks(columns.filter(c => !['where', 'created'].includes(c))) }}>
+        style={{ '--doc-cols': tracks(columns), '--doc-cols-narrow': narrowTracks(columns.filter(c => !['where', 'created'].includes(c))) }}>
         {pins}
         <div className="ws-list" role="table" aria-label={lib ? 'Library' : 'Documents'} ref={listRef} onKeyDown={onKey}
           onMouseLeave={() => { hoverRef.current = null }}>
