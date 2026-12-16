@@ -1,0 +1,7 @@
+metadata:
+  purpose: The Legan design system. The app imports parts only from its entry; the styleguide also shows its specimens.
+layer: design
+public:
+  runtime: [index.js]
+  docs: [docs/Composition.jsx, docs/Specimens.jsx]
+dependencies: []

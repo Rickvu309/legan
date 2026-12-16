@@ -1,0 +1,12 @@
+include:
+  - "app/src/**/*.{js,jsx,mjs}"
+exclude:
+  - "**/*.stories.{js,jsx}"
+  - "app/src/design-system/docs/Guide.jsx"
+  - "app/src/design-system/docs/withTestClipboard.js"
+tests: true
+layers:
+  - entry
+  - feature
+  - platform
+  - design
