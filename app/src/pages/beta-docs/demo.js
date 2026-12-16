@@ -47,10 +47,10 @@ export const docTemplates = [
     standard: 'House style',
     format: { paper: 'A4', width: 210, height: 297, margins: { top: 25, bottom: 25, left: 30, right: 20 }, font: 'Times New Roman', size: 13, line: 1.3, indent: 0, after: 6, align: 'justify' },
     fields: [
-      { id: 'to', label: 'To', required: true },
-      { id: 'from', label: 'From', required: true },
+      { id: 'to', label: 'To', required: true, placeholder: 'Client and contact person' },
+      { id: 'from', label: 'From', required: true, placeholder: 'Lawyer and firm' },
       { id: 'date', label: 'Date', required: true, placeholder: 'DD/MM/YYYY' },
-      { id: 're', label: 'Subject', required: true },
+      { id: 're', label: 'Subject', required: true, placeholder: 'What the memo answers' },
     ],
     guidelines: ['legal-citation', 'answer-first', 'confidential'],
     skeleton: () => [
@@ -67,8 +67,8 @@ export const docTemplates = [
     standard: 'House style',
     format: { paper: 'A4', width: 210, height: 297, margins: { top: 20, bottom: 20, left: 20, right: 20 }, font: 'Arial', size: 11, line: 1.15, indent: 0, after: 6, align: 'left' },
     fields: [
-      { id: 'to', label: 'To', required: true },
-      { id: 'from', label: 'From', required: true },
+      { id: 'to', label: 'To', required: true, placeholder: 'Board, sponsor or client' },
+      { id: 'from', label: 'From', required: true, placeholder: 'Team or author' },
       { id: 'date', label: 'Date', required: true, placeholder: 'DD/MM/YYYY' },
     ],
     guidelines: ['answer-first', 'limit-english'],
