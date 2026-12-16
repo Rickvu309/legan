@@ -1,5 +1,5 @@
-/* HealthBadge: a 14px state icon, colored by health, and a muted label. */
-.hbadge { display: inline-flex; align-items: center; gap: var(--space-1-5); flex: none; height: 24px; font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); white-space: nowrap; }
+/* HealthBadge: Linear's health cell. A 16px state icon colored by health, 8px, then a 12px medium muted label. */
+.hbadge { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; height: 24px; font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); white-space: nowrap; }
 .hbadge-mark { display: inline-flex; flex: none; }
 .hbadge-dot { border-radius: 50%; background: currentColor; }
 .hbadge-icon { display: block; }
@@ -7,8 +7,8 @@
 .hbadge.is-at-risk .hbadge-mark { color: var(--pending); }
 .hbadge.is-off-track .hbadge-mark { color: var(--error); }
 .hbadge.is-no-updates .hbadge-mark { color: var(--status); }
-.hbadge.interactive { padding: 0 var(--space-2) 0 var(--space-1-5); margin: 0 -8px 0 -6px; border-radius: var(--r-item); transition: background .12s, color .12s, transform .16s var(--ease-out); }
+.hbadge.interactive { padding: 0 var(--space-2); margin: 0 calc(-1 * var(--space-2)); border-radius: var(--r-pill); transition: background .12s, color .12s, transform .16s var(--ease-out); }
 .hbadge.interactive:hover { background: var(--hover-control); color: var(--heading); }
 .hbadge.interactive:active { transform: scale(.97); }
-.hbadge.interactive.icon-only { padding: 0; margin: 0; width: 14px; height: 14px; justify-content: center; }
+.hbadge.interactive.icon-only { padding: 0; margin: 0; width: 16px; height: 16px; justify-content: center; }
 .hbadge.interactive.icon-only:hover { background: none; }

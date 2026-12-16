@@ -14,7 +14,7 @@ export function MentionChip({ kind = 'person', label, id, avatarId, onClick, cla
     <Tag {...props} className={`mchip kind-${kind} ${className}`} onClick={onClick} {...(onClick ? { type: 'button' } : {})}>
       {kind === 'person'
         ? (avatarId ? <span className="mchip-lead" aria-hidden="true"><Avatar id={avatarId} size={14} /></span> : <span className="mchip-at" aria-hidden="true">@</span>)
-        : <span className="mchip-lead" aria-hidden="true"><Icon name={KIND_ICONS[kind]} size={12} /></span>}
+        : <span className="mchip-lead" aria-hidden="true"><Icon name={KIND_ICONS[kind]} size={14} /></span>}
       {kind === 'issue' && id && <span className="mchip-id">{id}</span>}
       {name && !(kind === 'issue' && name === id) && <span className="mchip-label">{name}</span>}
     </Tag>

@@ -13,11 +13,8 @@
   text-overflow: ellipsis;
 }
 .issue-meta { margin-left: var(--space-3); flex: none; }
-.issue-meta .pring { margin-right: var(--space-0-5); }
 .issue-tags { display: flex; align-items: center; gap: var(--space-1); border-radius: var(--r-pill); }
 button.issue-tags:hover .chip { background: var(--hover-control); color: var(--heading); }
-.issue-tags .chip:has(.dot) { padding-left: var(--space-2-5); gap: var(--space-2); }
-.issue-tags .dot { width: 9px; height: 9px; }
 .issue-owner { margin-left: var(--space-1); border-radius: 50%; }
 button.issue-owner:hover { box-shadow: 0 0 0 3px var(--hover-control); }
 .issue-unassigned { width: 18px; height: 18px; border-radius: 50%; border: 1px dashed var(--status); display: inline-flex; align-items: center; justify-content: center; color: var(--status); }

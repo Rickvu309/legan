@@ -5,7 +5,9 @@
 button.mchip { cursor: pointer; }
 button.mchip:hover, button.mchip[aria-expanded=true] { background: var(--current); }
 button.mchip:active { transform: scale(.97); }
-.mchip-lead { display: inline-flex; align-items: center; margin-right: .3em; vertical-align: -.04em; color: var(--muted); }
+.mchip-lead { display: inline-flex; align-items: center; margin-right: .3em; vertical-align: middle; color: var(--muted); }
+/* center the 14px avatar or 12px icon on the x-height, not on its own initials' baseline */
+.mchip-lead > * { display: flex; }
 .mchip-lead .avatar { font-size: 7px; }
 .mchip-at { margin-right: .1em; color: var(--caption); font-weight: var(--weight-medium); }
 .mchip-id { margin-right: .3em; color: var(--caption); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
