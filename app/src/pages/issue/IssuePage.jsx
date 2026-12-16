@@ -51,7 +51,6 @@ function IssueView({ issue, headerActions }) {
   const project = projects.find(p => p.id === issue.project)
   const assignee = people.find(p => p.id === issue.assignee)
   const parent = issues.find(i => i.id === issue.parent)
-  // the same favorites the issue list and sidebar read
   const starred = favorites.some(f => f.kind === 'issue' && f.id === id)
   const done = issue.status === 'done'
   const children = useMemo(() => issues.filter(i => i.parent === id).sort((a, b) => parseInt(a.id.split('-')[1]) - parseInt(b.id.split('-')[1])), [issues, id])
@@ -135,7 +134,6 @@ function IssueView({ issue, headerActions }) {
     })
   }
 
-  // the agent run the Build button starts, and the other runs in its menu
   const run = kind => {
     const about = `${id}: ${issue.title}`
     if (kind === 'build') return askAgent(`Work on ${about}`, `${id} ${issue.title}`)
@@ -338,8 +336,6 @@ function fileFromDoc(name, documents, teams, projects) {
   }
 }
 
-/* ---------- activity ---------- */
-
 const saveFeed = (id, fn) => update(s => ({ activity: { ...s.activity, [id]: fn(s.activity[id] || []) } }))
 const pickNames = (e, set) => {
   const names = [...(e.target.files || [])].map(f => f.name)
@@ -362,7 +358,6 @@ function Activity({ issue, feed, subscribed, onSub }) {
     setText(''); setAttach([])
   }
   const reply = (cid, body, names) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, time: clock(), attach: names }] } : a))
-  // the people who get updates: the assignee, the creator and me while subscribed
   const watchers = [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter(Boolean))].filter(w => w !== meId || subscribed)
 
   return (

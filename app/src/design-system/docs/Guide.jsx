@@ -4,8 +4,6 @@ import { SELECT_STORY } from 'storybook/internal/core-events'
 import { useDesignSystem } from '../provider/DesignSystemProvider.jsx'
 import './Guide.css'
 
-// Use the manager's navigation history when embedded. A normal link also
-// works in a detached preview, in a new tab, and with the context menu.
 export function StoryLink({ id, children, ...props }) {
   const context = useContext(DocsContext)
   const { theme } = useDesignSystem()
@@ -32,8 +30,6 @@ export function Guide({ title, intro, children }) {
   )
 }
 
-// Keep a real row and column header for each value, including in a narrow
-// Storybook pane where the visible column labels move next to their values.
 export function GuideTable({ label, columns, rows }) {
   return (
     <table className="guide-table" aria-label={label}>

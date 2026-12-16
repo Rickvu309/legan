@@ -1,4 +1,3 @@
-// One tab stop per group. Arrow keys wrap and skip disabled options.
 export function choices(items, value, onChange, verticalKeys = false) {
   const options = items.map(item => typeof item === 'object' ? item : { id: item, label: item })
   const enabled = options.filter(o => !o.disabled)

@@ -3,7 +3,6 @@ import './Spinner.css'
 
 const SIZES = { sm: 12, md: 16, lg: 20 }
 
-// Crisp SVG arc spinner; pass `delayed` to use Linear's 100ms delay / 500ms min-hold anti-flicker guard.
 export function Spinner({ size = 'md', tone = 'muted', active = true, delayed = false, label = 'Loading', className = '' }) {
   const showDelayed = useDelayedPending(active, { delay: 100, minDuration: 500 })
   const visible = delayed ? showDelayed : active

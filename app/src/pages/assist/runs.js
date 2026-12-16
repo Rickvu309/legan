@@ -53,7 +53,6 @@ export function newRun({ prompt, kind = 'action', team, project, sources = [], i
   if (kind === 'chat') {
     run = { id, kind, title: title || sentence(text).slice(0, 60), prompt: text, issue, model, team: target || null, project: project || null, status: 'ready', startedAt: clock(), messages: [], sources }
   } else {
-    // An issue handed over from a chat or the issue page grounds the run even when the prompt does not name it.
     const { issue, doc, noun, steps } = plan(state, text, sources, given, project)
     run = {
       id, kind, title: issue ? issue.title : sentence(text).slice(0, 60), prompt: text, issue: issue?.id || null, doc: doc?.id || null, noun,
@@ -62,7 +61,6 @@ export function newRun({ prompt, kind = 'action', team, project, sources = [], i
       steps: steps.map((s, i) => ({ ...s, state: i === 0 ? 'active' : 'todo' })), notes: [], sources,
     }
   }
-  // This preview keeps attachment names in memory. No file contents are uploaded.
   run.files = files
   run.connection = state.connections.find(c => c.id === connection && c.status === 'connected')?.id
   run.model = model || state.agentModel
@@ -75,8 +73,6 @@ export const patchRun = (id, changes) => update(s => ({ runs: s.runs.map(r => r.
 
 const STEP_MS = [1500, 1500, 2600]
 
-// One timer per active step. Leaving a workspace pauses its work. Reopening
-// the workspace resumes at the saved step, even after signing in again.
 export function scheduleStep(id, step) {
   if (step < 0 || step >= STEP_MS.length) return
   const timer = setTimeout(() => {
@@ -106,7 +102,6 @@ function finish(id) {
   const run = getState().runs.find(r => r.id === id)
   update(s => ({ settings: { ...s.settings, agent: { ...s.settings.agent, draftsUsed: s.settings.agent.draftsUsed + 1 } } }))
   if (issue) {
-    // The prepared draft lands in the issue's review as a proposed revision, so Reviews shows what the run made.
     let review = reviewFor(issue)
     if (review && review.kind === 'email' && review.creator === getState().session.me && EDITABLE.includes(review.status) && !review.proposal && !review.local && !review.conflict) {
       askLegan(review.id, run.prompt)

@@ -7,14 +7,10 @@ import { StatusIcon } from '../../components/data-display/Status/Status.jsx'
 import { Text } from '../../components/primitives/Text/Text.jsx'
 import './Board.css'
 
-// A horizontal, scrolling row of BoardColumns, with an optional BoardHiddenRail at the end.
 export function Board({ children, className = '', style }) {
   return <div className={'board ' + className} style={style}>{children}</div>
 }
 
-// One status column: glyph, title, count, round more and add buttons, then a vertical stack of cards.
-// <BoardColumn title="Todo" count={2} glyph={<StatusIcon status="todo" />} onAdd={…}>{cards}</BoardColumn>
-// menuOpen marks the more button expanded while the page shows its Menu.
 export function BoardColumn({ title, count, glyph, onMore, menuOpen, onAdd, addLabel = 'Add issue', empty, width, children, className = '' }) {
   const hasCards = Array.isArray(children) ? children.some(Boolean) : !!children
   return (
@@ -34,8 +30,6 @@ export function BoardColumn({ title, count, glyph, onMore, menuOpen, onAdd, addL
   )
 }
 
-// A Raised issue card. Top row: id, optional parent crumb, assignee. Then status and title, a chip row and a footer line.
-// Pass onClick to make it pressable (Enter and Space work too).
 export function BoardCard({ id, parent, assignee, status, glyph, title, chips, footer, selected = false, dragging = false, onClick, className = '' }) {
   const interactive = !!onClick
   const cls = ['board-card', selected && 'selected', dragging && 'dragging', interactive && 'interactive', className].filter(Boolean).join(' ')
@@ -63,8 +57,6 @@ export function BoardCard({ id, parent, assignee, status, glyph, title, chips, f
   )
 }
 
-// Linear's "Hidden columns" stack: a collapsible list of compact status chips. Clicking a chip reveals that column.
-// items: [{ id, label, glyph, count }]
 export function BoardHiddenRail({ items, title = 'Hidden columns', open: openProp, defaultOpen = true, onToggle, onReveal, className = '' }) {
   const [own, setOwn] = useState(defaultOpen)
   const open = openProp ?? own

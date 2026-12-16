@@ -1,5 +1,3 @@
-// Issue area data: sub-issues and the comment thread for MKT-1 as designed and linked files.
-
 export const data = state => ({
   issues: state.issues.map(i => {
     if (i.id === 'MKT-89') return { ...i, id: 'MKT-91', title: 'Check links against the brief', status: 'done', assignee: 'ln', creator: 'mv', labels: ['email'], due: 'Jan 14', dueSort: 14 }

@@ -1,6 +1,3 @@
-// Fails when CSS or JSX reads a custom property that nothing defines, so a renamed or removed token
-// (say an old --hover-a) can't come back unnoticed: an undefined var() silently renders nothing.
-//   npm run check:tokens
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,7 +24,6 @@ for (const f of files) {
 const themeCSS = readFileSync(join(root, 'design-system/tokens/tokens.css'), 'utf8')
 const { problems, roleCount } = checkThemes(themeCSS)
 const contrast = checkContrast(themeCSS)
-// Checkbox and switch edges, switch knobs, and the keyboard focus outline.
 const controls = ['--shell', '--panel', '--raised', '--selected', '--current', '--group-surface', '--row-highlight', '--on-fill']
 const controlContrast = checkContrast(themeCSS, {
   '--control-off': controls, '--accent': controls, '--selected-edge': ['--panel', '--raised', '--selected'],

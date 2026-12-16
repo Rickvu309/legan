@@ -20,8 +20,6 @@ export function inspectTokens(file, source) {
   return { defined, used }
 }
 
-// tokens.css only contains flat declarations. Scales and dimensions are shared,
-// while each color-scheme block must supply the same set of semantic roles.
 export function readThemes(css) {
   const roles = { light: new Map(), dark: new Map() }
   const shared = new Map()

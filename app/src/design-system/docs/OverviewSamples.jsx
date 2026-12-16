@@ -17,12 +17,10 @@ function IconSet() {
   return <div className="overview-marks">{marks.map(name => <Icon name={name} size={18} key={name} />)}</div>
 }
 
-// Keep modal content in the tile. Mounting a real overlay would take focus from the catalog.
 function Sheet({ children, gap = 2, padding = 2.5 }) {
   return <Stack gap={gap} padding={padding} className="sample-sheet">{children}</Stack>
 }
 
-// A common scale for layouts that need a full page. Each region is drawn at its relative size.
 function Window({ part }) {
   const rail = part === 'Rail' || part === 'Frame'
   const sidebar = part === 'Sidebar' || part === 'Frame'

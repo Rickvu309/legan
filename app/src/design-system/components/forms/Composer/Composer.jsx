@@ -4,9 +4,6 @@ import { IconButton } from '../../actions/IconButton/IconButton.jsx'
 import { Textarea } from '../Input/Input.jsx'
 import './Composer.css'
 
-// A raised writing card with a growing text area and a round send button, like Linear's Workbench prompt and issue comment box.
-// variant: 'prompt' (mode pills above, roomy) or 'comment' (compact). ⌘↵ or Ctrl+↵ submits.
-// modes: [{ id, label, icon }] shown as pills above a prompt.
 export function Composer({
   variant = 'prompt', value, defaultValue = '', onChange, onSubmit, placeholder,
   modes, mode, onModeChange, footerLeft, footerRight, submitLabel = 'Send',

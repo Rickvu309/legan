@@ -32,7 +32,6 @@ export function DocumentPinPicker({ anchor, onClose, home = false, team, candida
   const toggle = team
     ? id => toggleTeamPin(id, team.id)
     : home ? toggleHomePin : toggleDocumentPin
-  // Existing Home pins must be removable even after access changes.
   const available = candidates ?? documents.filter(doc => home
     ? canLinkFromHome(doc) && (pins.includes(doc.id) || canEditDocument(doc, me))
     : documentRole(doc, me))

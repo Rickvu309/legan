@@ -87,7 +87,6 @@ function Favorites() {
   </>
 }
 
-// The Home sidebar (rail destination "Home").
 export function HomeSidebar() {
   const label = useNavigationLabel()
   const { path, query } = useRoute()
@@ -102,7 +101,6 @@ export function HomeSidebar() {
     view: '/views', automation: '/automations', person: '/members', invitation: '/members' }[path.split('/')[1]]
   const is = p => path === p || (!onFeature && (path.startsWith(p + '/') || p === section))
   const pinned = teams.filter(t => t.pinned && t.joined && !t.archived).sort((a, b) => a.name.localeCompare(b.name))
-  // Sidebar layout (hidden items and folders) is edited from the "More" menu and "Customize sidebar".
   const features = useStore(s => s.settings.features)
   const items = sidebarItems(features)
   const workspaceItems = items.filter(item => item.key !== 'documents')

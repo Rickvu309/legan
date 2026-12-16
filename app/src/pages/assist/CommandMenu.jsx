@@ -7,8 +7,6 @@ import { setStatus, setAssignee, setDue } from '../issue/lib.js'
 import { documentRole } from '../workspace/documents/documentState.js'
 import { contextIssue } from './AgentPanel.jsx'
 
-// Linear's ⌘K: grouped commands with chord shortcuts, and nested pages (Change status…, Open issue…) with a breadcrumb.
-
 const DUE = [
   { label: 'Today', due: 'Jan 13', sort: 13 },
   { label: 'Tomorrow', due: 'Jan 14', sort: 14 },
@@ -33,7 +31,6 @@ const GO = [
   ['Go to Legan agent profile', 'agent', '/agent'],
 ]
 const mark = on => (on ? '  ✓' : '')
-// run after the palette closes and hands focus back, so a dialog or drawer it opens keeps focus
 const defer = list => list.map(it => ({ ...it, onSelect: it.onSelect && (() => setTimeout(it.onSelect, 0)), children: it.children && defer(it.children) }))
 
 export function CommandMenu({ onClose }) {

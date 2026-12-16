@@ -1,11 +1,8 @@
 import { Icon } from '../../icons/Icon.jsx'
 import './Timeline.css'
 
-/* ---------- Timeline: Linear's project roadmap. A label column, a time track, bars, milestones and a today line. ---------- */
-
 const clamp = n => Math.min(100, Math.max(0, Number(n) || 0))
 
-// columns: ['Q1', 'Q2', …] or ['Jan', 'Feb', …], equal width. todayPercent: 0-100 across the track, omit to hide the line.
 export function Timeline({ columns = [], todayPercent, children, className = '' }) {
   const today = todayPercent == null ? null : clamp(todayPercent)
   const cols = { gridTemplateColumns: `repeat(${columns.length || 1}, minmax(0, 1fr))` }
@@ -29,7 +26,6 @@ export function Timeline({ columns = [], todayPercent, children, className = '' 
   )
 }
 
-// icon: an icon name or a node (a ProgressRing, a project icon). children: TimelineBar and MilestoneMarker.
 export function TimelineRow({ label, icon, sublabel, children }) {
   return (
     <div className="tline-row">
@@ -45,7 +41,6 @@ export function TimelineRow({ label, icon, sublabel, children }) {
   )
 }
 
-// A project's span on the track. progress fills the bar from the left; tone sets its color.
 export function TimelineBar({ startPercent = 0, widthPercent = 10, label, progress, tone = 'muted', onClick, ...props }) {
   const left = clamp(startPercent)
   const width = Math.min(clamp(widthPercent), 100 - left)
@@ -61,7 +56,6 @@ export function TimelineBar({ startPercent = 0, widthPercent = 10, label, progre
   )
 }
 
-// Linear's milestone diamond: hollow while open, filled when completed.
 export function MilestoneMarker({ percent = 0, label, completed = false, onClick, ...props }) {
   const Tag = onClick ? 'button' : 'span'
   return (

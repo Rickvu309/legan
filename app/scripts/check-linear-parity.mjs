@@ -1,11 +1,3 @@
-// Renders the Pages stories in chrome-headless-shell over CDP and checks their Linear parity.
-//   node scripts/check-linear-parity.mjs [storybook-static]
-//   ONLY='<story id regex>' node scripts/check-linear-parity.mjs   checks other stories. Only Pages get check 2.
-// Needs only Node 24 (built-in WebSocket) and chrome-headless-shell. scripts/chrome.mjs names the pinned binary. Set CHROME to use another one.
-// 1. Each story: no uncaught error, no console error, no failed play(). check-stories.mjs runs the same checks on every story.
-// 2. Pages/* at 1440x900: typography, frame geometry, header rhythm, Legan brand (no "Workbench", no Linear blue, green primary),
-//    visual integrity (no missing icon, no control within 2px of its rounded surface edge, no broken image).
-// Thresholds come from scripts/linear-spec.json (measured from Linear, see docs/LINEAR-GRID-AND-RATIOS.md).
 import { createServer } from 'node:http'
 import { readFile, rm } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
@@ -18,7 +10,6 @@ const spec = JSON.parse(await readFile(new URL('./linear-spec.json', import.meta
 const T = spec.thresholds
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null
 
-// static server for storybook-static
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.txt': 'text/plain' }
 const server = createServer(async (req, res) => {
   const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
@@ -30,7 +21,6 @@ const server = createServer(async (req, res) => {
 await new Promise(ok => server.listen(0, '127.0.0.1', ok))
 const origin = `http://127.0.0.1:${server.address().port}`
 
-// chrome over CDP
 const profile = join(process.env.TMPDIR || '/tmp', `legan-parity-${process.pid}`)
 const chrome = spawn(findChrome(), [
   '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--hide-scrollbars',
@@ -72,7 +62,6 @@ await page('Runtime.enable')
 await page('Log.enable')
 await page('Emulation.setDeviceMetricsOverride', { width: T.viewport.width, height: T.viewport.height, deviceScaleFactor: 1, mobile: false })
 
-// console errors and uncaught exceptions for the story being checked
 let errors = []
 handlers.add(m => {
   const error = m.sessionId === sessionId && browserError(m)
@@ -85,8 +74,6 @@ const evaluate = async expr => {
   return r.result.value
 }
 
-// Measure the composed page. A demo can look right while a page wrapper
-// changes a column width, or a real key binding still opens a different menu.
 async function boardAndMenus({ board, overlays }) {
   const issues = []
   const element = selector => {
@@ -146,7 +133,6 @@ async function boardAndMenus({ board, overlays }) {
   return issues
 }
 
-// Linear parity and brand checks, run inside a Pages story.
 const parity = `(() => {
   const T = ${JSON.stringify(T)}, B = ${JSON.stringify(spec.brand)}
   const parse = c => {
@@ -353,7 +339,6 @@ try {
   await shutdown()
 }
 
-// summary
 const kinds = ['render', 'play', 'console', 'frame', 'rhythm', 'brand', 'integrity']
 const rows = [...SECTIONS, ...new Set(results.map(r => r.section).filter(s => !SECTIONS.includes(s)))].map(sec => {
   const rs = results.filter(r => r.section === sec)

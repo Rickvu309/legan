@@ -1,6 +1,5 @@
 import { Icon } from '../../../icons/Icon.jsx'
 
-// Priority: how urgent an issue is, shown as a bar icon.
 export const PRIORITIES = [
   { id: 'none', label: 'No priority', icon: 'priorityNone' },
   { id: 'urgent', label: 'Urgent', icon: 'priorityUrgent' },

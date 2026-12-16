@@ -1,9 +1,7 @@
-// The one Chromium every browser check uses, so local runs and CI render with the same build.
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-// Playwright 1.65.0 installs chrome-headless-shell revision 1254. Change both together.
 const PLAYWRIGHT = '1.65.0'
 const REVISION = 1254
 

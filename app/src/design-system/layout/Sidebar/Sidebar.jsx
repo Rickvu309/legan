@@ -12,10 +12,6 @@ const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)) } 
 
 export const SidebarContext = createContext(null)
 
-// A resizable, hideable sidebar column.
-// Drag the right edge to resize (180 to 360px); drag it past the minimum and let go to hide it.
-// Focus the edge for arrow keys; double-click resets the width; [ toggles. Width and hidden state persist per id.
-// While hidden, the panel header shows a toggle: hover it to peek at the sidebar, click it to dock it again.
 export function Sidebar(props) {
   return <ResizableSidebar key={props.id} {...props} />
 }
@@ -61,7 +57,6 @@ function ResizableSidebar({ id, label, children, initial = 244, min = 180, max =
     const before = start.current.w
     start.current = null
     setDragging(false)
-    // hidden by dragging: keep the width it had before the drag for when it comes back
     if (closing) { setClosing(false); setWidth(before); dock(false) }
     else save(wKey, width)
   }
@@ -78,7 +73,6 @@ function ResizableSidebar({ id, label, children, initial = 244, min = 180, max =
   if (compact) return drawer
   return (
     <>
-      {/* the content keeps its width while the column closes, so text never re-wraps mid-animation; it fades as the column shrinks */}
       <aside className={'side ' + className + (hidden ? ' side-hidden' : '') + (closing ? ' side-closing' : '')} style={{ width: hidden ? 0 : width, transition: dragging ? 'none' : undefined }} aria-label={label} aria-hidden={hidden || undefined} inert={hidden || undefined}>
         <div className="side-inner" style={{ width: width - 24 }}>{children}</div>
       </aside>
@@ -92,7 +86,6 @@ function ResizableSidebar({ id, label, children, initial = 244, min = 180, max =
   )
 }
 
-// The floating sidebar shown while hidden: slides in from the left over a dimmed page, and leaves the same way.
 function Peek({ width, label, className, compact, hasRail, onClose, children }) {
   const exit = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]], ['.side-peek', [{ transform: 'translateX(0)' }, { transform: 'translateX(-12px)' }]]], 160)
   const ref = useRef(null)

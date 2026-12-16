@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useDesignSystem } from '../provider/DesignSystemProvider.jsx'
 
-// Read from the rendered theme after the provider has applied it to the document.
-// Custom properties containing calc() still need a length context to resolve to px.
 export function useTokenValues(names) {
   const { theme } = useDesignSystem()
   const [values, setValues] = useState({})

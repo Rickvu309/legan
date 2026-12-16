@@ -1,10 +1,8 @@
 import { icons } from './icons.js'
 
 const extra = {}
-// Areas register their own traced icons: registerIcons({ name: '<svg viewBox=...>...</svg>' })
 export function registerIcons(map) { Object.assign(extra, map) }
 
-// <Icon name="filter" /> renders at its traced size; pass size to scale the box.
 export function Icon({ name, size, color, className = '', style }) {
   const svg = extra[name] || icons[name]
   if (!svg) { console.warn('Missing icon', name); return <span className={'ico ' + className} style={{ width: size || 14, height: size || 14 }} /> }

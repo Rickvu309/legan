@@ -90,8 +90,6 @@ export function setFilters(scope, fn) {
   })
 }
 
-/* ---------- classification ---------- */
-
 export const isClosed = i => CLOSED.includes(i.status)
 
 export function useReviewIndex() {
@@ -122,7 +120,6 @@ function valuesMatch(f, i, review) {
     default: return true
   }
 }
-// f.not flips a filter to Linear's "is not"
 export const applyFilters = (issues, filters, index) => filters.length ? issues.filter(i => filters.every(f => valuesMatch(f, i, index?.get(i.id)) !== !!f.not)) : issues
 
 export function filterLabel(f, state) {
@@ -143,8 +140,6 @@ export function valueLabel(field, v, state) {
   }
 }
 
-/* ---------- ordering and grouping ---------- */
-
 const PRIO_RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 }
 const STATUS_RANK = Object.fromEntries(STATUSES.map((s, i) => [s.id, i]))
 const idNum = i => Number(String(i.id).split('-').pop())
@@ -160,8 +155,6 @@ export function sortIssues(list, ordering) {
   return [...list].sort(by)
 }
 
-// Returns [{ key, label, icon, count, items, opts }] for a grouping.
-// `columns` forces empty groups to exist (board columns).
 const LIST_STATUS_ORDER = ['in-progress', 'in-review', 'todo', 'backlog', 'done', 'canceled']
 export function groupIssues(list, grouping, state, { columns, board } = {}) {
   const make = (key, label, extra = {}) => ({ key, label, items: [], ...extra })
@@ -208,8 +201,6 @@ export function groupIssues(list, grouping, state, { columns, board } = {}) {
   return defs.filter(d => board || d.items.length || columns?.includes(d.key)).map(d => ({ ...d, count: d.items.length }))
 }
 
-/* ---------- tabs ---------- */
-
 export function myIssuesFor(tab, issues) {
   switch (tab) {
     case 'created': return issues.filter(i => i.creator === ME)
@@ -225,7 +216,6 @@ export function teamIssuesFor(tab, issues, teamId) {
   return t
 }
 
-// Everything the list shows: filters, completed and sub-issue rules, ordering.
 export function visibleIssues(base, { filters, prefs, tab, team, index }) {
   let list = applyFilters(base, filters, index)
   const keepClosed = prefs.completed || (team && tab === 'all')
@@ -233,7 +223,6 @@ export function visibleIssues(base, { filters, prefs, tab, team, index }) {
   return sortIssues(list, prefs.ordering)
 }
 
-// Splits into top-level rows and a map of children by parent id (only parents that are visible).
 export function nest(list, showSub) {
   const ids = new Set(list.map(i => i.id))
   const children = {}
@@ -245,9 +234,6 @@ export function nest(list, showSub) {
   return { top, children }
 }
 
-/* ---------- mutations ---------- */
-
-// What a new issue starts with when it is added from a group or board column.
 export function groupDefaults(grouping, g) {
   switch (grouping) {
     case 'status': return { status: g.key }
@@ -259,8 +245,6 @@ export function groupDefaults(grouping, g) {
   }
 }
 
-// Dropping a card on a column sets that property through the same setters as the menus,
-// so the change is logged and Done completes open sub-issues.
 export function moveToGroup(id, grouping, key) {
   const set = { status: setStatus, priority: setPriority, assignee: setAssignee, project: setProject }[grouping]
   if (!set) return

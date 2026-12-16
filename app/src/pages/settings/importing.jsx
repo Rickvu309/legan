@@ -23,8 +23,6 @@ function sampleDraft(source = 'CSV file') {
   return { file: 'clients.csv', source, headers: ['task', 'assignee', 'group', 'deadline', 'internal_id'], rows }
 }
 
-// Keep the row batch together until commit. Cancel, sign-out and workspace switches
-// stop the timer, and returning to this workspace resumes only its own import.
 export function ImportWorker() {
   const job = useStore(s => s.importJob)
   useEffect(() => {

@@ -1,7 +1,6 @@
 import { SidebarToggle } from '../Sidebar/Sidebar.jsx'
 import './Panel.css'
 
-// Main content card. `title` may be text or nodes (breadcrumbs); `actions` sit on the right of the header.
 export function Panel({ as: Tag = 'main', title, actions: right, toolbar, children, className = '', bodyClassName = '', bodyRef, style, ...props }) {
   return (
     <Tag {...props} className={'panel ' + className} style={style}>
@@ -20,7 +19,6 @@ export function Panel({ as: Tag = 'main', title, actions: right, toolbar, childr
   )
 }
 
-// Breadcrumb: <Crumbs items={[{ label: 'Marketing', to: '/team/mkt' }, { label: 'Issues' }]} />
 export function Crumbs({ items, after }) {
   return (
     <div className="crumb">

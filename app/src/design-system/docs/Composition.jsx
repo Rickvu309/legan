@@ -193,7 +193,6 @@ function Explorer({ local, example }) {
   )
 }
 
-// Keep edits when the manager remounts MDX on a theme change.
 const overview = { selected: [] }
 export function IssuePreview() {
   const example = useExample(overview)

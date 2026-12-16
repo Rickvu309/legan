@@ -22,7 +22,6 @@ const cloneBlocks = bl => bl.map(b => ({ ...b, id: uid('b'), ...(b.rows ? { rows
 const bodyKey = bl => JSON.stringify(bl.map(({ id, ...rest }) => rest))
 const touch = () => ({ updated: TODAY_SHORT, group: 'week', touched: Date.now(), saved: nowTime() })
 
-// Turn unsaved edits into the next revision.
 export function commitRevision(id) {
   const d = getState().documents.find(x => x.id === id)
   if (!d?.revisions?.length) return
@@ -35,8 +34,6 @@ export function commitRevision(id) {
 }
 
 const accessOf = (d, me) => d.access || [{ person: d.owner, role: 'Owner' }, ...(d.owner !== me ? [{ person: me, role: 'Can edit' }] : [])]
-
-/* ---------- share ---------- */
 
 function ShareDialog({ id, close }) {
   const doc = useStore(s => s.documents.find(d => d.id === id))
@@ -125,8 +122,6 @@ function ShareDialog({ id, close }) {
 
 export const openShareDialog = id => openDialog(close => <ShareDialog id={id} close={close} />)
 
-/* ---------- version history ---------- */
-
 function Diff({ doc, rev, prev }) {
   const show = doc.historyShow
   const cur = toSections(rev.body)
@@ -187,8 +182,6 @@ function History({ doc, readOnly }) {
     </div>
   )
 }
-
-/* ---------- page ---------- */
 
 function ScopeChip({ icon, label, items, readOnly, className = '' }) {
   if (readOnly) return <span className="ws-chip"><Icon name={icon} />{label}</span>
@@ -350,7 +343,6 @@ export function DocPage({ params, query, documentId }) {
       toast('Could not download this document. Try again.', { tone: 'error' })
     }
   }
-  // Linear's document header: breadcrumb with star and more, then Share, copy link and notifications on the right.
   const titleNode = (
     <Crumbs items={crumbs} after={
       <span className="ws-crumb-acts">

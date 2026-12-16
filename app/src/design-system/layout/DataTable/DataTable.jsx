@@ -5,7 +5,6 @@ import { ContextMenu } from '../../overlays/ContextMenu/ContextMenu.jsx'
 import { GroupHead } from '../List/GroupHead.jsx'
 import './DataTable.css'
 
-// Native tables and expandable CSS grids share the same sorting behavior.
 export function ColumnHeader({ as: Tag = 'th', columnKey, sort, onSort, children, className = '' }) {
   const active = sort?.key === columnKey
   const ascending = active && sort.dir === 'asc'
@@ -24,13 +23,10 @@ export function ColumnHeader({ as: Tag = 'th', columnKey, sort, onSort, children
   )
 }
 
-// Sorting and grouping stay controlled. Only the page knows how records should be
-// ordered, which groups are open, and which actions the current user can perform.
 export function DataTable({
   label, columns, rows = [], groups, rowKey = 'id', sort, onSort, onRowClick, rowActions,
   selectedIds, empty = 'No results', className = '', minWidth, stackOnNarrow = false, showActions = false,
 }) {
-  // Scale fixed columns together until the table switches to labelled records.
   const fit = stackOnNarrow && typeof minWidth === 'number' && minWidth > 0
   const columnWidth = width => fit && typeof width === 'number'
     ? `min(${width}px, ${100 * width / minWidth}cqi)`

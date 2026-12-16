@@ -1,5 +1,3 @@
-// These are values saved with records. A chosen label or avatar color must stay
-// the same in both themes and round-trip through the browser's color input.
 const colors = {
   Jade: '#43987C', Apricot: '#CD8654', Rose: '#BA6666', Gray: '#8A8F95',
   Teal: '#367E91', Lavender: '#9C77C5', Blue: '#7394B8', Ochre: '#96733E',

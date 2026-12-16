@@ -22,7 +22,6 @@ const EMPTY = []
 const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: 'Subscribed' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
 const BOARD_TABS = [{ id: 'all', label: 'All issues' }, { id: 'active', label: 'Active board' }]
-// Linear's empty states: the issue status discs, a title, then what the view holds and when issues show up in it
 const EMPTY_COPY = {
   assigned: ['Assigned issues', 'Issues assigned to you show up here. Add a task or client request and Legan drafts the first step.'],
   created: ['Created issues', 'Issues you create show up here, whoever works on them.'],
@@ -81,20 +80,17 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const boardTop = prefs.subIssues ? shown : top
   const hiddenCount = board ? applyFilters(base, filters, index).length - boardTop.length : 0
 
-  // A board always has columns, so "No grouping" shows status columns there
   const grouping = board && prefs.grouping === 'none' ? 'status' : prefs.grouping
   const groups = useMemo(() => {
     if (tab === 'activity') return []
     return board ? groupIssues(boardTop, grouping, ctx, { board: true }) : groupIssues(top, grouping, ctx)
   }, [tab, board, boardTop, top, grouping, ctx])
-  // Keyboard and range order on a board follow the columns on screen, top to bottom, left to right
   const boardOrder = useMemo(() => {
     if (!board) return EMPTY
     const hide = prefs.boardHide || EMPTY, show = prefs.boardShow || EMPTY
     return groups.filter(g => { const k = grouping + ':' + g.key; return !hide.includes(k) && (g.count > 0 || show.includes(k)) }).flatMap(g => g.items)
   }, [board, groups, grouping, prefs.boardHide, prefs.boardShow])
 
-  // ----- selection, focus, expansion -----
   const [sel, setSel] = useState(() => new Set())
   const [focusId, setFocusId] = useState(null)
   const anchorRef = useRef(null)
@@ -102,8 +98,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const rowEls = useRef({})
   useEffect(() => { setSel(new Set()); setFocusId(null); anchorRef.current = null }, [scope, tab, view])
 
-  // Keep collapsed children mounted for the exit animation. Only visible issues
-  // belong in the keyboard and range selection order.
   const model = useMemo(() => {
     const visible = []
     function rowsFor(items, hidden) {
@@ -155,15 +149,12 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     setFocusId(issue.id)
   }
 
-  // ----- menus -----
   const [menu, setMenu] = useState(null)
   const targetsFor = id => (sel.has(id) && sel.size > 1 ? selIds : [id])
   const openProp = (kind, anchor, issue) => setMenu({ kind, anchor, issueId: issue?.id, ids: issue ? targetsFor(issue.id) : selIds })
   const onContext = (e, issue) => { e.preventDefault(); setMenu({ kind: 'row', anchor: noAnchor(e.clientX, e.clientY), ids: targetsFor(issue.id) }) }
   const closeMenu = () => {
     setMenu(null)
-    // Changing a grouping property can remount the row under a different heading.
-    // Let the popover restore focus first, then follow the issue if its trigger disappeared.
     if (menu?.issueId) requestAnimationFrame(() => {
       if (menu.anchor.isConnected || document.activeElement !== document.body) return
       const row = rowEls.current[menu.issueId]
@@ -177,12 +168,11 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     toast(all ? 'Removed from favorites' : 'Added to favorites')
   }
 
-  const [pop, setPop] = useState(null) // 'filter' | 'display'
+  const [pop, setPop] = useState(null)
   const [panel, setPanel] = useState(null)
   const filterBtn = useRef(null), displayBtn = useRef(null)
   useEffect(() => { setPanel(null) }, [scope])
 
-  // ----- filters -----
   const toggleFilter = (field, value) => setFilters(scope, cur => {
     if (field === 'text') return [...cur.filter(f => f.field !== 'text'), { field: 'text', values: [value] }]
     const f = cur.find(x => x.field === field)
@@ -196,7 +186,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const advancedFilter = () => {
     setFilters(scope, cur => cur.some(f => f.field === 'text') ? cur : [...cur, { field: 'text', values: [''] }])
   }
-  // FilterBar pills: one per field, Linear's "Field is value" with a flip to "is not"
   const barFilters = useMemo(() => filters.map(f => {
     if (f.field === 'text') return { id: 'text', field: 'Text', operator: 'contains', editable: true, value: f.values[0], autoFocus: !f.values[0] }
     const def = FILTER_FIELDS.find(x => x.id === f.field)
@@ -233,7 +222,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     <SaveViewDialog close={close} teamId={teamId} teamName={team?.name} filters={filters} count={shown.length ? top.length : 0} state={ctx} prefs={{ ...prefs, view }} tab={tab} />
   ))
 
-  // ----- list actions -----
   const newIssue = extra => actions.newIssue?.(extra)
   const addInGroup = g => newIssue(groupDefaults(grouping, g))
   const collapse = key => setPrefs(scope, p => ({ collapsed: { ...p.collapsed, [key]: !p.collapsed[key] } }))
@@ -245,7 +233,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   }
   const onCardClick = (id, e) => e ? onRowClick(e, { id }) : open(id)
 
-  // ----- keyboard -----
   const move = dir => {
     if (!flatIds.length) return
     const at = flatIds.indexOf(focusId ?? hoverRef.current ?? '')
@@ -280,7 +267,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     if (focusId && !flatIds.includes(focusId)) setFocusId(null)
   }, [flatIds, focusId])
 
-  // ----- activity -----
   const entries = useMemo(() => {
     if (tab !== 'activity') return EMPTY
     const out = []
@@ -294,7 +280,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     return out.reverse()
   }, [tab, shown, activity, people])
 
-  // ----- render pieces -----
   const tabs = mode === 'my' ? MY_TABS : board ? BOARD_TABS : TEAM_TABS
   const count = tab === 'activity' ? entries.length : top.length
   const emptyKey = EMPTY_COPY[tab] ? tab : 'all'
@@ -351,7 +336,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
           cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
       )
     }
-    // like Linear, the ID column is as wide as the longest ID in the list
     const idChars = Math.max(...flat.map(i => i.id.length), 5)
     return <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={{ '--issue-key-width': idChars + 'ch' }}>{model.sections.map(renderSection)}</div>
   })()

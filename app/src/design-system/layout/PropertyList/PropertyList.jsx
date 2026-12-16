@@ -1,12 +1,10 @@
 import { Icon } from '../../icons/Icon.jsx'
 import './PropertyList.css'
 
-// The issue inspector column: stacked PropertySections of PropertyRows.
 export function PropertyList({ children, className = '', style }) {
   return <div className={'proplist ' + className} style={style}>{children}</div>
 }
 
-// A muted heading ("Properties", "Labels", "Project") with an optional action on the right, then its rows.
 export function PropertySection({ title, action, children, className = '' }) {
   return (
     <section className={'proplist-section ' + className} aria-label={title}>
@@ -22,8 +20,6 @@ export function PropertySection({ title, action, children, className = '' }) {
   )
 }
 
-// One property: leading icon (an icon name or a node), the value or a muted placeholder, optional trailing node or chevron.
-// With onClick it is a button whose accessible name starts with `label` ("Priority: Set priority").
 export function PropertyRow({ icon, label, children, placeholder, trailing, chevron = false, onClick, disabled, className = '', ...rest }) {
   const empty = children == null || children === false || children === ''
   const lead = typeof icon === 'string' ? <Icon name={icon} /> : icon

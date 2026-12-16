@@ -1,4 +1,3 @@
-// Within a field, selection is a union. Across fields, each condition must hold.
 export function filterDocuments(documents, filters, fields) {
   return documents.filter(doc => filters.every(({ id, values, exclude }) => {
     if (id === 'title') return doc.title.toLowerCase().includes(values[0].trim().toLowerCase())

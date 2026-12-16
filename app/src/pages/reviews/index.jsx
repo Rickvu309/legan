@@ -6,7 +6,6 @@ import './icons.js'
 import './reviews.css'
 import { ReviewsHome, ReviewPage } from './Page.jsx'
 
-// "Review as" previews another person's queue only inside Reviews.
 export function Host() {
   const { path } = useRoute()
   const me = useStore(s => s.session.me)

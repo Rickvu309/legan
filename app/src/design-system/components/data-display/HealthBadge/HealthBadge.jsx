@@ -1,4 +1,3 @@
-// HealthBadge: a project's health from its latest update, as in Linear's Projects table (On track, At risk, Off track, No updates).
 import './HealthBadge.css'
 
 export const HEALTH_STATES = [

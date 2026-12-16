@@ -1,7 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
 
-// Portals can be siblings in the DOM even when one control opens another.
-// Only the front layer handles Escape. A child may consume it first, e.g. to clear a search.
 const layers = []
 const top = () => layers.at(-1)
 export const hasOpenLayer = () => layers.length > 0
@@ -10,7 +8,6 @@ export function returnTarget() {
   if (typeof document === 'undefined') return null
   const active = document.activeElement
   const layer = top()
-  // A dialog launched from a disappearing menu should return to the menu trigger.
   if (layer && !layer.modal && layer.node.contains(active)) return layer.trigger
   return active === document.body ? null : active
 }
@@ -41,7 +38,6 @@ function keydown(event) {
     const target = (event.shiftKey ? last : first) || layer.node
     target.focus()
   } else {
-    // Let the browser continue from the trigger in the user's chosen direction.
     layer.trigger?.focus?.({ preventScroll: true })
     layer.dismiss()
   }

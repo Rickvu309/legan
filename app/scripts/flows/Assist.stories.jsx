@@ -4,7 +4,6 @@ import { page } from '../../src/pages/StoryPage.jsx'
 
 export default { title: 'Checks/Assist', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
 
-// Opening an unread notification under the Unread filter marks it read and keeps it open.
 export const InboxUnreadKeepsOpenItem = {
   ...page('/inbox'),
   play: async ({ canvasElement }) => {
@@ -19,7 +18,6 @@ export const InboxUnreadKeepsOpenItem = {
   },
 }
 
-// The Reviews tab searches the review records, not only issues with a drafts list.
 export const SearchFindsEveryReview = {
   ...page('/search?q=invoice&type=reviews'),
   play: async ({ canvasElement }) => {
@@ -30,7 +28,6 @@ export const SearchFindsEveryReview = {
   },
 }
 
-// The artifact shows the revision the review holds, not one ahead of it.
 export const WorkArtifactShowsReviewRevision = {
   ...page('/workbench/run-mkt1'),
   play: async ({ canvasElement }) => {
@@ -45,7 +42,6 @@ export const WorkArtifactShowsReviewRevision = {
   },
 }
 
-// C in Work starts a new chat, as the New chat button shows, instead of opening New issue.
 export const WorkCStartsNewChat = {
   ...page('/workbench/run-mkt1'),
   play: async ({ canvasElement }) => {
@@ -58,7 +54,6 @@ export const WorkCStartsNewChat = {
   },
 }
 
-// A finished Code run on an issue with a review proposes the next revision in Reviews.
 export const WorkRunProposesRevision = {
   ...page('/workbench'),
   play: async ({ canvasElement }) => {

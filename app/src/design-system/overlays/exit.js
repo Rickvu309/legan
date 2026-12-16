@@ -1,11 +1,8 @@
 import { useLayoutEffect, useRef } from 'react'
 import { EASE_OUT, isViaKey, reduced } from './modality.js'
 
-// Play an exit on a detached copy, so the real element unmounts at once and clicks pass straight through.
-// Skipped for keyboard-initiated closes. parts: [[selector or null for the element itself, keyframes]]
 export function exitGhost(el, parts, duration = 140) {
   if (!el?.isConnected || isViaKey() || reduced()) return
-  // start each exit from where the element is right now, even if its entrance is still playing
   const from = parts.map(([sel]) => {
     const src = sel ? el.querySelector(sel) : el
     const cs = src && getComputedStyle(src)
@@ -25,7 +22,6 @@ export function exitGhost(el, parts, duration = 140) {
   }).filter(Boolean)
   Promise.allSettled(runs.map(a => a.finished)).finally(() => ghost.remove())
 }
-// const ref = useExit(parts, ms): attach to an element that should animate out when it unmounts
 export function useExit(parts, duration) {
   const ref = useRef(null)
   useLayoutEffect(() => () => exitGhost(ref.current, parts, duration), []) // eslint-disable-line

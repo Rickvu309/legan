@@ -97,7 +97,6 @@ function Editable({ value, onChange, className, placeholder, multiline, label, r
   )
 }
 
-/* ---------- initiative ---------- */
 
 export function InitiativePage({ params, query }) {
   const ini = useStore(s => s.initiatives.find(i => i.id === params.id))
@@ -181,19 +180,16 @@ function InitiativeBody({ ini, projects, people, updates, tab }) {
   )
 }
 
-/* ---------- project ---------- */
 
 export function ProjectPage({ params, query }) {
   const p = useProjects().find(x => x.id === params.id)
   if (!p) return <Panel title={<Crumbs items={[{ label: 'Projects', to: '/projects' }, { label: 'Not found' }]} />}><EmptyState title="Project not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate('/projects')}>Back to projects</Button></EmptyState></Panel>
-  // "updates" is the old name of the Activity tab; keep its links working.
   const tab = query.tab === 'issues' ? 'issues' : ['activity', 'updates'].includes(query.tab) ? 'activity' : 'overview'
   return <ProjectBody key={p.id} p={p} tab={tab} />
 }
 
 const teamIcon = t => (t?.id === 'fin' ? 'finance' : t?.icon)
 
-// A raised inspector card with a collapsible title and an optional action on the right.
 function InspectorCard({ title, action, children, className = '' }) {
   const [open, setOpen] = useState(true)
   return (
@@ -210,7 +206,6 @@ function InspectorCard({ title, action, children, className = '' }) {
   )
 }
 
-// One labelled property: label column, then a PropertyRow value that opens a menu.
 function PropRow({ label, icon, items, width = 220, search, placeholder, children }) {
   const pop = usePopover()
   return (
@@ -274,7 +269,6 @@ function MilestonesCard({ p, adding, setAdding }) {
   )
 }
 
-// Burn-up: scope, started and completed issues from the start date to today, then the completed line projected to the target.
 function BurnUp({ p, linked }) {
   const c = p.counts || { done: 0, active: 0, todo: 0 }
   const scope = c.done + c.active + c.todo

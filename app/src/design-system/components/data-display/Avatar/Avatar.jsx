@@ -30,7 +30,6 @@ export function WorkspaceAvatar({ size = 24, label = 'MC' }) {
   return <span className="avatar ws" style={{ width: size, height: size, fontSize: Math.round(size * 0.42), borderRadius: Math.round(size / 4) }}>{label}</span>
 }
 
-// Read the person or agent behind an id from the nearest DesignSystemProvider.
 export function usePerson(id) {
   const { people, agent } = useDesignSystem()
   return id === 'legan' ? agent : people.find(p => p.id === id)
