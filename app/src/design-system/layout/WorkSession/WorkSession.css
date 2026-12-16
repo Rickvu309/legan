@@ -68,6 +68,8 @@
 .wsess-tip-text { font-size: var(--text-xs); line-height: 16px; font-weight: var(--weight-normal); color: var(--muted); }
 .wsess-tip-actions { display: flex; gap: var(--space-1); margin-top: var(--space-2); }
 .wsess-tip-actions .btn { padding: 0 9px; }
+/* the tip sits on the sidebar's tinted shell, where the raised hover would blend in: darken the shell instead */
+.wsess-tip-actions .btn.secondary:hover { background: color-mix(in srgb, var(--shell), var(--ink) 7%); }
 .wsess-fold { padding: 11px 0 10px; }
 .wsess-fold-head { display: flex; align-items: center; gap: var(--space-1-5); width: 100%; height: 28px; margin: 1px 0; padding: 0 var(--space-2); border-radius: var(--r-item); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--body); transition: background var(--speed-highlight-out) var(--ease-quad-out); }
 .wsess-fold-head:hover { background: var(--hover-row); transition-duration: var(--speed-highlight-in); }

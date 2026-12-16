@@ -48,13 +48,13 @@ export const WorkAndInitiatives = {
     await userEvent.click(await c.findByRole('switch', { name: 'Enable initiatives' }))
     navigate('/settings/work')
     await userEvent.click(await c.findByRole('switch', { name: 'Enable Work' }))
-    await userEvent.click(c.getByRole('switch', { name: 'Show sources beside runs' }))
     navigate('/issues')
     await c.findByRole('checkbox', { name: 'Select MKT-1' })
     await expect(c.queryByRole('link', { name: 'Initiatives' })).toBeNull()
     await expect(c.queryByRole('link', { name: 'Work' })).toBeNull()
-    navigate('/workbench/run-mkt1')
-    await waitFor(() => expect(c.getByRole('button', { name: 'Expand artifact sidebar' })).toHaveAttribute('aria-expanded', 'false'))
+    // A link to a session still opens it in Work. Like Linear, its details start closed and open from the header.
+    navigate('/workbench/email')
+    await waitFor(() => expect(c.getByRole('button', { name: 'Session details' })).toHaveAttribute('aria-expanded', 'false'))
   },
 }
 
@@ -74,9 +74,11 @@ export const DisplayPreferences = {
     await expect(c.getByRole('button', { name: 'Due date: Jan 15, 09:00 ICT' })).toBeVisible()
     await expect(c.getByRole('link', { name: 'Hộp thư' })).toBeVisible()
     await userEvent.click(c.getByRole('link', { name: 'Hộp thư' }))
-    await userEvent.click(await c.findByRole('button', { name: 'Lọc' }))
-    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Chưa đọc' }))
+    // Like Linear, the inbox filters unread items with its own toggle beside Filter.
+    await expect(await c.findByRole('button', { name: 'Lọc' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Chỉ hiện mục chưa đọc' }))
     await expect(c.getByRole('option', { name: /FIN-32/ })).toBeVisible()
+    await waitFor(() => expect(c.queryByRole('option', { name: /MKT-1/ })).toBeNull())
   },
 }
 
@@ -84,7 +86,8 @@ export const CollapsedReviewSources = {
   ...page('/settings/preferences'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('switch', { name: 'Show sources beside drafts' }))
+    // Personal settings open as a modal over the app, outside the page.
+    await userEvent.click(await screen.findByRole('switch', { name: 'Show sources beside drafts' }))
     navigate('/review/MKT-1')
     const show = await c.findByRole('button', { name: 'Show sources' })
     await expect(c.queryByRole('link', { name: /Q1 launch brief/ })).toBeNull()

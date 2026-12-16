@@ -16,8 +16,9 @@ const urlFor = (q, type) => {
   return '/search' + (s ? '?' + s : '')
 }
 
+// The text around a match stays plain text: wrapped in elements, its edge spaces drop out of the row's accessible name.
 function Hl({ text, q }) {
-  return <>{highlightParts(text, q).map((p, i) => p.hit ? <mark key={i}>{p.t}</mark> : <span key={i}>{p.t}</span>)}</>
+  return <>{highlightParts(text, q).map((p, i) => p.hit ? <mark key={i}>{p.t}</mark> : p.t)}</>
 }
 
 // Linear's search: typing edits the query and Enter runs it. Results are one flat list of typed rows.

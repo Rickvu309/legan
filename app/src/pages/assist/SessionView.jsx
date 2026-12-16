@@ -4,9 +4,10 @@ import {
 } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
+import { agentDocument, agentIssue } from './access.js'
 import { AGENT_NAME, isLive, latestRun, runSeconds, sessionState, stateLabel, thread } from './agentSession.js'
 import { followUp, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
-import { Shimmer, WorkedFor } from './chat.jsx'
+import { PromptBubble, Shimmer, WorkedFor } from './chat.jsx'
 import { Markdown } from './Markdown.jsx'
 import './icons.js'
 import './session.css'
@@ -105,7 +106,7 @@ export function SessionActivities({ session, skipFirstPrompt = false }) {
 
 function Activity({ a }) {
   switch (a.type) {
-    case 'prompt': return <div className="ses-prompt"><div className="as-bubble">{a.body}</div></div>
+    case 'prompt': return <div className="ses-prompt"><PromptBubble text={a.body} files={a.files} connection={a.connection} /></div>
     case 'thought': return <div className="ses-thought"><Markdown text={a.body} breaks /></div>
     case 'action': return <RunStep title={a.action.label} detail={a.action.detail} status={a.action.state === 'active' ? 'running' : a.action.state === 'failed' ? 'error' : 'done'} />
     case 'response': return a.signal === 'stop'
@@ -145,6 +146,26 @@ export function useSessionFiles(session) {
     return () => { current = false }
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
   return files
+}
+
+// The documents and issues picked as sources when the session started; Legan got their text with the request.
+export function SessionSources({ session }) {
+  const state = useStore()
+  const items = (session.sources ?? []).map(id => {
+    const doc = state.documents.find(d => d.id === id && agentDocument(state, d))
+    if (doc) return { id, title: doc.title, icon: 'docLink', to: '/document/' + id }
+    const issue = state.issues.find(i => i.id === id && agentIssue(state, i))
+    return issue && { id, title: issue.id + ' ' + issue.title, icon: 'issues', to: '/issue/' + id }
+  }).filter(Boolean)
+  if (!items.length) return null
+  return (
+    <section className="ses-files" aria-label="Sources">
+      <div className="ses-label">Sources <span>{items.length}</span></div>
+      <div className="ses-file-list">
+        {items.map(x => <ResourceLink key={x.id} icon={x.icon} title={x.title} onClick={() => navigate(x.to)} />)}
+      </div>
+    </section>
+  )
 }
 
 export function SessionFiles({ session }) {

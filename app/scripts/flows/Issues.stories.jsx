@@ -136,6 +136,8 @@ export const UndoWhileCreating = {
   },
 }
 
+// A task is an issue: delegating a new issue to Legan from the assignee menu starts its session,
+// which lives on the issue and opens full-screen in Work.
 export const NewIssueStartsTask = {
   ...page('/issues'),
   play: async ({ canvasElement }) => {
@@ -144,11 +146,19 @@ export const NewIssueStartsTask = {
     await userEvent.keyboard('c')
     const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
     await userEvent.type(dialog.getByRole('textbox', { name: 'Issue title' }), 'Prepare client agenda')
+    await userEvent.click(dialog.getByRole('button', { name: /^Assignee/ }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^Legan/ }))
     await userEvent.click(dialog.getByRole('button', { name: 'Create issue' }))
     await userEvent.click(await screen.findByRole('button', { name: 'View' }))
-    await userEvent.click(await c.findByRole('link', { name: 'Open in Work' }))
-    const artifact = within(await c.findByRole('complementary', { name: 'Artifact' }))
-    await expect(artifact.getByRole('heading', { name: 'Prepare client agenda' })).toBeVisible()
-    await waitFor(() => expect(artifact.getByText('Open issue')).toBeEnabled(), { timeout: 8500 })
+    const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
+    await userEvent.click(card.getByRole('button', { name: 'Session options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Open in Work' }))
+    // the session's name and its menu fade in, so wait for them to show
+    await waitFor(() => expect(c.getByText('Prepare client agenda', { selector: '.as-sess-name' })).toBeVisible())
+    await waitFor(() => expect(c.getByRole('button', { name: /^Worked for/ })).toBeVisible(), { timeout: 8500 })
+    await userEvent.click(c.getByRole('button', { name: 'Session options' }))
+    const openIssue = await screen.findByRole('menuitem', { name: 'Open issue' })
+    await waitFor(() => expect(openIssue).toBeVisible())
+    await userEvent.keyboard('{Escape}')
   },
 }

@@ -1,6 +1,7 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { navigate } from '../../src/lib/router.js'
 import { page } from '../../src/pages/StoryPage.jsx'
+import { startWork } from '../../src/pages/assist/sessions.js'
 
 export default { title: 'Checks/Assist', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
 
@@ -39,7 +40,7 @@ export const SearchRunsOnEnter = {
     await expect(c.queryByRole('listbox', { name: 'Search results' })).toBeNull()
     await userEvent.keyboard('{Enter}')
     const results = within(await c.findByRole('listbox', { name: 'Search results' }))
-    await expect(results.getByRole('option', { name: /Follow up on invoice 1042/ })).toBeVisible()
+    await expect(results.getByRole('option', { name: /^Issue Follow up on invoice 1042/ })).toBeVisible()
     await userEvent.keyboard('{Escape}')
     await expect(field).not.toHaveFocus()
     await expect(field).toHaveValue('invoice')
@@ -49,24 +50,29 @@ export const SearchRunsOnEnter = {
   },
 }
 
-// The artifact shows the revision the review holds, not one ahead of it.
-export const WorkArtifactShowsReviewRevision = {
-  ...page('/workbench/run-mkt1'),
+// Legan's session on an issue, open in Work while the preview engine plays it.
+const issueSession = issue => page('/workbench', { setup: () => '/workbench/' + startWork({ issue }) })
+
+// Work shows the answer and file the issue holds, not another draft: the session's reply is Legan's comment on the issue.
+export const WorkSessionShowsIssueAnswer = {
+  ...issueSession('MKT-84'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const artifact = within(await c.findByRole('complementary', { name: 'Artifact' }))
-    await expect(artifact.getByText('Revision 2')).toBeVisible()
-    await expect(artifact.getByRole('button', { name: 'Review draft' })).toBeEnabled()
-    await userEvent.click(artifact.getByRole('tab', { name: /^Diff/ }))
-    await expect(artifact.getByText('Revision 1 to 2')).toBeVisible()
-    await expect(artifact.getByText(/^We’re excited to introduce a simpler way/)).toBeVisible()
-    await expect(artifact.getByText(/^Starting Jan 15, you can review every task/)).toBeVisible()
+    await userEvent.click(await c.findByRole('button', { name: 'Session details' }))
+    const details = within(await c.findByRole('complementary', { name: 'Session details' }))
+    await waitFor(() => expect(details.getByText('Done')).toBeVisible(), { timeout: 9000 })
+    await expect(details.getByRole('button', { name: /^draft\.md/ })).toBeVisible()
+    const answer = canvasElement.querySelector('.as-ses-col .ses-response').textContent
+    await userEvent.click(details.getByRole('link', { name: /^MKT-84/ }))
+    const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
+    await expect(card.getByText(answer)).toBeVisible()
+    await expect(card.getByRole('button', { name: /^draft\.md/ })).toBeVisible()
   },
 }
 
 // C in Work starts a new chat, as the New chat button shows, instead of opening New issue.
 export const WorkCStartsNewChat = {
-  ...page('/workbench/run-mkt1'),
+  ...page('/workbench/email'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await c.findByRole('textbox', { name: 'Reply' })
@@ -77,19 +83,18 @@ export const WorkCStartsNewChat = {
   },
 }
 
-// A finished Code run on an issue with a review proposes the next revision in Reviews.
-export const WorkRunProposesRevision = {
-  ...page('/workbench'),
+// A finished run proposes its work and leaves the decision to the person: the issue stays In Progress, and the Inbox says Legan finished.
+export const WorkRunWaitsForReview = {
+  ...issueSession('MKT-84'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await waitFor(() => expect(canvasElement.querySelector('.as-hero textarea')).toBeTruthy())
-    await userEvent.type(canvasElement.querySelector('.as-hero textarea'), 'Draft the Q1 launch email for MKT-1{Enter}')
-    const artifact = within(await c.findByRole('complementary', { name: 'Artifact' }))
-    await waitFor(() => expect(artifact.getByRole('button', { name: 'Review draft' })).toBeEnabled(), { timeout: 8000 })
-    await expect(artifact.getByText('Revision 3', { selector: '.as-art-meta span' })).toBeVisible()
-    navigate('/review/MKT-1')
-    await expect(await c.findByRole('button', { name: 'Use revision 3' })).toBeVisible()
-    await expect(c.getByRole('button', { name: 'Keep revision 2' })).toBeVisible()
+    await waitFor(() => expect(c.getByRole('button', { name: /^Worked for/ })).toBeVisible(), { timeout: 9000 })
+    navigate('/issue/MKT-84')
+    const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
+    await expect(card.getByText('finished')).toBeVisible()
+    await expect(c.getAllByText('In Progress').length).toBeGreaterThan(0)
+    navigate('/inbox')
+    await expect(await c.findByRole('option', { name: /Legan finished working on this/ })).toBeVisible()
   },
 }
 
@@ -167,11 +172,14 @@ export const CodeUsesSelectedDocument = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Claude Sonnet 5.5' }))
     await expect(dialog.getByText('Claude Sonnet 5.5')).toBeVisible()
     await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
+    // Code starts Legan's session in Work. The message keeps its file and connection, and the details list
+    // the document Legan was given with the request.
     await waitFor(() => expect(screen.getByText('plan.txt')).toBeVisible())
     await waitFor(() => expect(screen.getByText('Google Drive')).toBeVisible())
-    const selected = within(await screen.findByRole('group', { name: 'Chat sources' }))
-    await expect(selected.getByText('Brand voice guide')).toBeVisible()
-    await expect((await screen.findAllByText(/read the brand voice guide/i))[0]).toBeVisible()
+    await userEvent.click(await screen.findByRole('button', { name: 'Session details' }))
+    const sources = within(await screen.findByRole('region', { name: 'Sources' }))
+    await userEvent.click(sources.getByRole('button', { name: /^Brand voice guide/ }))
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/document/brand-voice'))
   },
 }
 

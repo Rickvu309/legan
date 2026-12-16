@@ -192,6 +192,14 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-compare h2 { font-size: 22px; font-weight: 600; line-height: 26px; margin-top: 8px; letter-spacing: -.015em; }
 .ws-compare .wx-sub { margin-top: 16px; font-size: 13px; font-weight: 400; color: var(--muted); }
 .ws-compare-actions { display: flex; gap: 8px; margin-top: 26px; }
+/* a narrow document panel stacks the list of versions over the one it shows */
+@container (max-width: 720px) {
+  .ws-history { padding: var(--space-8) var(--space-4) var(--space-10); }
+  .ws-history-body { flex-direction: column; gap: var(--space-6); margin-top: var(--space-6); }
+  .ws-revs { width: auto; margin-left: 0; }
+  .ws-compare { margin-left: 0; padding-left: 0; border-left: 0; min-height: 0; overflow-wrap: anywhere; }
+  .ws-compare-actions { flex-wrap: wrap; }
+}
 .dialog.ws-vh { height: min(722px, calc(100dvh - 32px)); max-height: none; overflow: hidden; border-radius: var(--r-dialog); }
 .ws-vh .dialog-head { height: 49px; padding: 0 17px 0 20px; }
 .ws-vh-head { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-sm); font-weight: var(--weight-normal); color: var(--muted); }
@@ -329,6 +337,10 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 @container workspace-detail (max-width: 340px) {
   .ws-detail-panel .tab { font-size: var(--text-2xs); padding-inline: var(--space-1-5); }
   .ws-detail-panel .panel-head { gap: var(--space-1); padding-left: var(--space-2); }
+}
+/* a narrow header names only the page, so its star and menu stay clear of the link and bell */
+@container workspace-detail (max-width: 480px) {
+  .ws-detail-panel .crumb > .crumb-parent, .ws-detail-panel .crumb .sep { display: none; }
 }
 .ws-detail, .ws-pdetail { display: flex; min-height: 100%; }
 .ws-main { flex: 1; min-width: 0; max-width: 920px; margin-inline: auto; padding: 60px var(--space-10) 80px; }

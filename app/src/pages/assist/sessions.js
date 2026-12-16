@@ -1,11 +1,12 @@
 import { getState, patch, update, uid } from '../../lib/store.js'
 import { statusLabel } from '../../design-system'
-import { agentIssue, canAssign } from './access.js'
-import { addActivity, createSession, folderOf, isLive, latestRun, projectBrief, responseOf } from './agentSession.js'
+import { agentDocument, agentIssue, canAssign } from './access.js'
+import { addActivity, createSession, folderOf, isLive, latestRun, projectBrief, promptActivity, responseOf, sourcesBrief } from './agentSession.js'
 import { createRunner } from './agentRunner.js'
 import { transport } from './agentTransport.js'
 import { AGENTS, agentChoice } from '../settings/computer.js'
 import { clock, updateInbox } from './runs.js'
+import { blockLines } from '../workspace/documents/documentBlocks.js'
 
 // Agent sessions in the app: state.agentSessions, one per issue delegated to Legan, plus sessions started from Work.
 // Runs go to the engine picked at startup (the local worker on the dev server, the preview elsewhere).
@@ -18,18 +19,23 @@ const now = () => new Date().toISOString()
 export const sessionById = (state, id) => state.agentSessions.find(s => s.id === id)
 export const sessionOfIssue = (state, issueId) => state.agentSessions.find(s => s.issue === issueId)
 
-// What Legan is asked: the issue, the document the session works on, and the project's brief.
+// What Legan is asked: the issue, the document the session works on, the project's brief and the picked sources.
 // A session started from Work has no issue; its first message is the request.
 function request(session) {
   const s = getState()
   const issue = s.issues.find(i => i.id === session.issue)
   const doc = s.documents.find(d => d.id === session.document)
   const project = s.projects.find(p => p.id === (issue ? issue.project : session.project))
+  const sources = session.sources ?? []
   return [
     issue && `${issue.id}: ${issue.title}`,
     issue?.description?.trim(),
     doc && `Document: ${doc.title} (${doc.kind === 'deck' ? 'a slide deck' : 'a document'} in Legan, id ${doc.id})`,
     projectBrief(project),
+    sourcesBrief({
+      documents: s.documents.filter(d => sources.includes(d.id) && agentDocument(s, d)).map(d => ({ title: d.title, lines: blockLines(d.body ?? []) })),
+      issues: s.issues.filter(i => sources.includes(i.id) && agentIssue(s, i)),
+    }),
   ].filter(Boolean).join('\n\n')
 }
 
@@ -106,16 +112,17 @@ const ENABLE = {
 
 // Runs with the agent and model This computer allows. When it can't, the session asks the person: connect a computer,
 // or turn on an agent. The question stays, and Run again or a reply starts the session once that's done.
-async function begin(id, { ask, agent } = {}) {
+// attach: the file names and connection sent with ask.
+async function begin(id, { ask, attach, agent } = {}) {
   const computer = await computerNow()
   let session = sessionById(getState(), id)
   if (!session) return null
   const choice = computer && agentChoice(computer, agent ?? session.agent)
   // The model picked in the session's reply wins when the agent that runs offers it.
   const model = AGENTS[choice?.agent]?.models.some(m => m.value === session.model) ? session.model : choice?.model
-  if (choice) return runner.start(id, { ask, agent: choice.agent, model })
+  if (choice) return runner.start(id, { ask, attach, agent: choice.agent, model })
   const at = now()
-  if (ask) session = addActivity(session, { id: uid('act'), at, type: 'prompt', body: ask })
+  if (ask) session = addActivity(session, promptActivity(uid('act'), at, ask, attach))
   const question = computer ? ENABLE : CONNECT
   const last = session.activities.at(-1)
   if (last?.type === 'elicitation' && last.body === question.body) return change(id, () => session)
@@ -134,7 +141,8 @@ const titleOf = text => {
 //   issue: the issue to work on. Delegating again continues the issue's session.
 //   prompt: the person's message; without it, Legan works from the issue.
 //   project: the project for a session without an issue. document: a document or deck id the brief names.
-export function startWork({ issue: issueId = null, prompt, project = null, document = null, agent } = {}) {
+//   sources: document and issue ids picked in the composer. files, connection: attached to the prompt, as in a chat.
+export function startWork({ issue: issueId = null, prompt, project = null, document = null, agent, sources = [], files = [], connection = null } = {}) {
   const s = getState()
   const issue = issueId ? s.issues.find(i => i.id === issueId) : null
   if (issueId && (!issue || !agentIssue(s, issue))) return null
@@ -146,7 +154,7 @@ export function startWork({ issue: issueId = null, prompt, project = null, docum
     if (!issue && !ask) return null
     session = createSession({
       id: uid('ses'), issue: issue?.id ?? null, document, project: issue ? issue.project ?? null : project,
-      title: issue ? issue.title : titleOf(ask), creator: s.session.me, agent: agent ?? s.computer?.agent ?? 'claude', now: now(),
+      title: issue ? issue.title : titleOf(ask), creator: s.session.me, agent: agent ?? s.computer?.agent ?? 'claude', sources, now: now(),
       // Store ids start over with each page load, so every session gets a folder of its own:
       // a new workspace's MIN-1 must not open the files an earlier MIN-1 left behind.
       folder: (issue ? issue.id : 'work') + '-' + Date.now().toString(36),
@@ -156,7 +164,9 @@ export function startWork({ issue: issueId = null, prompt, project = null, docum
     change(session.id, x => ({ ...x, document }))
   }
   if (issue) delegate(issue, session.id)
-  if (!isLive(latestRun(session))) begin(session.id, { ask, agent })
+  // Like a chat, only a connected connection goes with the message. This preview keeps file names, not contents.
+  const attach = { files, connection: s.connections.find(c => c.id === connection && c.status === 'connected')?.id }
+  if (!isLive(latestRun(session))) begin(session.id, { ask, attach, agent })
   return session.id
 }
 
