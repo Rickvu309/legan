@@ -16,6 +16,7 @@ function storiesFor(path) {
   let story = pages[section]
   if (section === 'team' && area === 'issues') story = params.get('view') === 'board' ? 'marketing-board' : 'marketing-issues'
   if (section === 'team' && (area === 'projects' || area === 'documents')) story = area
+  if (section === 'team' && area === 'triage') story = 'triage'
   if (section === 'workbench' && id) story = 'work-session'
   if (section === 'inbox' && id) story = 'inbox-issue'
   if (section === 'project' && params.get('tab') === 'issues') story = 'project-issues'

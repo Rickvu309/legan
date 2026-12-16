@@ -17,6 +17,7 @@ import './icons.js'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
 import { FilePreview } from './FilePreview.jsx'
+import { IssueSource, TriageBar } from './TriageBar.jsx'
 import { clock, personName, setStatus, toggleLabel, nextIssueId, isSubscribed } from './lib.js'
 
 export function IssuePage({ params, actions: headerActions }) {
@@ -213,10 +214,12 @@ function IssueView({ issue, headerActions }) {
 
       <div className="iss-grid">
         <div className="iss-main">
+          <TriageBar issue={issue} />
           <Textarea bare autoSize className="iss-title type-title" rows={1} value={title} aria-label="Title" placeholder="Issue title"
             onChange={e => setTitle(e.target.value.replace(/\n/g, ' '))}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { setTitle(issue.title); e.currentTarget.blur() } }}
             onBlur={() => { const t = title.trim(); if (!t) setTitle(issue.title); else if (t !== issue.title) patch('issues', id, { title: t }) }} />
+          <IssueSource issue={issue} />
           {agentOpen && (
             <PropertyList className="iss-inline">
               {properties}

@@ -11,6 +11,8 @@ import { Labels } from './labels.jsx'
 import { Templates, EditTemplate } from './templates.jsx'
 import { Connections, Gmail } from './connections.jsx'
 import { Agents, AgentSetup } from './agents.jsx'
+import { Computer } from './thisComputer.jsx'
+import { Email, Telegram } from './channelPages.jsx'
 import { ImportPage, MapColumns, ImportResults } from './importing.jsx'
 export { ImportWorker as Host } from './importing.jsx'
 import { Billing, PlanDetails } from './billing.jsx'
@@ -45,6 +47,7 @@ const NAV = [
   ] },
   { group: 'Features', items: [
     { id: 'agents', label: 'AI & agents', icon: 'sAgents', to: '/settings/agents', words: 'ai agents legan approver usage drafts' },
+    { id: 'computer', label: 'This computer', icon: 'sComputer', to: '/settings/agents/computer', words: 'claude code codex worker model sandbox device' },
     { id: 'work', label: 'Work', icon: 'railWorkbench', to: '/settings/work', words: 'runs tasks legan' },
     { id: 'automations', label: 'Automations', icon: 'automations', to: '/settings/automations', words: 'rules triggers' },
     { id: 'reviews', label: 'Reviews', icon: 'railReviews', to: '/settings/reviews', words: 'approval approver drafts' },
@@ -54,6 +57,8 @@ const NAV = [
   { group: 'Integrations', items: [
     { id: 'connections', label: 'All integrations', icon: 'sConn', to: '/settings/connections', words: 'connections drive calendar outlook zoom dropbox' },
     { id: 'gmail', label: 'Gmail', icon: 'sGmail', to: '/settings/connections/gmail', words: 'mail mailbox reconnect disconnect' },
+    { id: 'email', label: 'Email', icon: 'mail', to: '/settings/connections/email', words: 'requests forward triage allowed senders test message' },
+    { id: 'telegram', label: 'Telegram', icon: 'telegram', to: '/settings/connections/telegram', words: 'requests chat bot code triage test message' },
   ] },
   { group: 'Administration', items: [
     { id: 'general', label: 'General', icon: 'sGeneral', to: '/settings/workspace', words: 'workspace name url logo time zone fiscal region delete' },
@@ -71,7 +76,8 @@ function activeNav(section, id) {
   if (!section) return 'overview'
   if (section === 'workspace') return 'general'
   if (section === 'audit') return 'security'
-  if (section === 'connections') return id === 'gmail' ? 'gmail' : 'connections'
+  if (section === 'connections') return ['gmail', 'email', 'telegram'].includes(id) ? id : 'connections'
+  if (section === 'agents' && id === 'computer') return 'computer'
   if (section === 'projects') return id === 'updates' ? 'project-updates' : 'project-statuses'
   return section
 }
@@ -137,8 +143,8 @@ function Body({ section, id, query }) {
     case 'teams': return <Teams />
     case 'labels': return <Labels />
     case 'templates': return id ? <EditTemplate id={id} type={query.type} /> : <Templates />
-    case 'connections': return id === 'gmail' ? <Gmail /> : <Connections />
-    case 'agents': return id === 'legan' ? <AgentSetup /> : <Agents />
+    case 'connections': return id === 'gmail' ? <Gmail /> : id === 'email' ? <Email /> : id === 'telegram' ? <Telegram /> : <Connections />
+    case 'agents': return id === 'legan' ? <AgentSetup /> : id === 'computer' ? <Computer /> : <Agents />
     case 'import': return id === 'map' ? <MapColumns /> : id === 'results' ? <ImportResults /> : <ImportPage />
     case 'billing': return id === 'plan' ? <PlanDetails /> : <Billing />
     case 'security': return <Security />

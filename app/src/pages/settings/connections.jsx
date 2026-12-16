@@ -4,6 +4,7 @@ import { reconnectGmail as connectMailbox } from '../reviews/model.js'
 import { navigate } from '../../lib/router.js'
 import { Input, SettingsSection, SettingsCard, SettingsRow, Button, EmptyState, Icon, LeganLogo, Dialog, Menu, usePopover, openDialog, toast } from '../../design-system'
 import { Page, Go, Val, MetaGap, logAudit, me } from './kit.jsx'
+import { channelCard, goChannel } from './channelPages.jsx'
 
 const ICONS = { gmail: 'mail', drive: 'docRow', calendar: 'calendar' }
 
@@ -55,8 +56,13 @@ export function Connections() {
   const match = c => !t || (c.name + ' ' + c.description).toLowerCase().includes(t)
   const gmail = conns.find(c => c.id === 'gmail')
   const attention = gmail?.status === 'needs-signin' && match(gmail)
+  const channels = useStore(s => s.channels)
+  const teams = useStore(s => s.teams)
+  const cards = Object.keys(channels).map(kind => channelCard(kind, channels[kind], teams)).filter(c => match({ name: c.label, description: c.description }))
   const enabled = conns.filter(c => c.status === 'connected' && match(c))
   const available = conns.filter(c => c.status === 'available' && match(c))
+  const channelsOn = cards.filter(c => c.connected)
+  const channelsOff = cards.filter(c => !c.connected)
 
   return (
     <Page title="Connections" sub="Services Legan can read from or send through. A person approves every send.">
@@ -80,17 +86,28 @@ export function Connections() {
         </SettingsSection>
       )}
 
-      {enabled.length > 0 && (
+      {enabled.length + channelsOn.length > 0 && (
         <SettingsSection className="s-section" title="Enabled">
           <div className="s-pair" style={{ gridTemplateColumns: 'repeat(2, 1fr)', gap: 12 }}>
             {enabled.map(c => <EnabledCard key={c.id} c={c} />)}
+            {channelsOn.map(c => (
+              <a key={c.kind} className="s-conn" href={'#' + c.route}>
+                <span className="ico-box"><Icon name={c.icon} /></span>
+                <div><div className="a">{c.label}</div><div className="b">{c.description}</div></div>
+              </a>
+            ))}
           </div>
         </SettingsSection>
       )}
 
-      {available.length > 0 && (
+      {available.length + channelsOff.length > 0 && (
         <SettingsSection className="s-section" title="Available" style={{ marginTop: 42.6 }}>
           <SettingsCard flush>
+            {channelsOff.map(c => (
+              <SettingsRow key={c.kind} label={c.label} description={c.description} onClick={() => goChannel(c.kind)}>
+                <Val>Set up</Val><Go />
+              </SettingsRow>
+            ))}
             {available.map(c => (
               <SettingsRow key={c.id} label={c.name} description={c.description} onClick={() => connect(c)}>
                 <Val>Connect</Val><Go />
@@ -100,7 +117,7 @@ export function Connections() {
         </SettingsSection>
       )}
 
-      {!attention && enabled.length === 0 && available.length === 0 && (
+      {!attention && enabled.length + available.length + cards.length === 0 && (
         <EmptyState title={`No connections match “${q.trim()}”`}><Button onClick={() => setQ('')}>Clear search</Button></EmptyState>
       )}
     </Page>

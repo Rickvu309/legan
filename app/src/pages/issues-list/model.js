@@ -162,14 +162,14 @@ export function sortIssues(list, ordering) {
 
 // Returns [{ key, label, icon, count, items, opts }] for a grouping.
 // `columns` forces empty groups to exist (board columns).
-const LIST_STATUS_ORDER = ['in-progress', 'in-review', 'todo', 'backlog', 'done', 'canceled']
+const LIST_STATUS_ORDER = ['triage', 'in-progress', 'in-review', 'todo', 'backlog', 'done', 'canceled']
 export function groupIssues(list, grouping, state, { columns, board } = {}) {
   const make = (key, label, extra = {}) => ({ key, label, items: [], ...extra })
   let defs = []
   let pick
   switch (grouping) {
     case 'status':
-      defs = (board ? STATUSES.map(s => s.id) : LIST_STATUS_ORDER).map(id => { const s = STATUSES.find(x => x.id === id); return make(s.id, s.label, { status: s.id, icon: s.icon }) })
+      defs = (board ? STATUSES.map(s => s.id).filter(id => id !== 'triage') : LIST_STATUS_ORDER).map(id => { const s = STATUSES.find(x => x.id === id); return make(s.id, s.label, { status: s.id, icon: s.icon }) })
       pick = i => i.status
       break
     case 'priority':
@@ -218,8 +218,9 @@ export function myIssuesFor(tab, issues) {
     default: return issues.filter(i => i.assignee === ME)
   }
 }
+// Like Linear, issues waiting in Triage stay out of the team's issue views until someone accepts them.
 export function teamIssuesFor(tab, issues, teamId) {
-  const t = issues.filter(i => i.team === teamId)
+  const t = issues.filter(i => i.team === teamId && i.status !== 'triage')
   if (tab === 'backlog') return t.filter(i => i.status === 'backlog')
   if (tab === 'active') return t.filter(i => ['todo', 'in-progress', 'in-review'].includes(i.status))
   return t

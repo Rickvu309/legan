@@ -6,6 +6,7 @@ import { useStore } from '../lib/store.js'
 import './home.css'
 import { actions } from './actions.js'
 import { sidebarItems } from './sidebarItems.js'
+import { inTriage, showsTriage } from '../pages/issues-list/triage.js'
 
 const RAIL = [
   { id: 'home', icon: 'railHome', label: 'Home', to: '/workspace', keys: 'G H' },
@@ -92,6 +93,8 @@ export function HomeSidebar() {
   const label = useNavigationLabel()
   const { path, query } = useRoute()
   const teams = useStore(s => s.teams)
+  const issues = useStore(s => s.issues)
+  const channels = useStore(s => s.channels)
   const [open, setOpen] = useState({ workspace: true, teams: true })
   const [teamOpen, setTeamOpen] = useState({})
   const addTeam = usePopover()
@@ -165,6 +168,7 @@ export function HomeSidebar() {
       <Collapse open={open.teams}>{pinned.map(t => {
         const base = '/team/' + t.id
         const issue = t.key && path.startsWith('/issue/' + t.key + '-')
+        const triaging = issue && issues.find(i => i.id === path.slice(7))?.status === 'triage'
         const active = is(base) || !!issue
         const expanded = teamOpen[t.id] ?? active
         const docs = path === base + '/documents' || (path === base && query.tab === 'documents')
@@ -182,7 +186,12 @@ export function HomeSidebar() {
           <Collapse open={expanded}>
             <div className="home-team-pages">
               <NavItem to={base} name={named('Home')} icon="home" current={path === base && !docs}>{label('Home')}</NavItem>
-              <NavItem to={base + '/issues'} name={named('Issues')} icon="issues" current={is(base + '/issues') || !!issue}>{label('Issues')}</NavItem>
+              {showsTriage(t, { issues, channels, teams }) && (
+                <NavItem to={base + '/triage'} name={named('Triage')} icon="railInbox" current={is(base + '/triage') || triaging}>
+                  {label('Triage')}{inTriage(issues, t.id).length > 0 && <span className="count">{inTriage(issues, t.id).length}</span>}
+                </NavItem>
+              )}
+              <NavItem to={base + '/issues'} name={named('Issues')} icon="issues" current={is(base + '/issues') || (!!issue && !triaging)}>{label('Issues')}</NavItem>
               <NavItem to={base + '/projects'} name={named('Projects')} icon="projects" is={is}>{label('Projects')}</NavItem>
               <NavItem to={base + '/documents'} name={named('Documents')} icon="documents" current={docs}>{label('Documents')}</NavItem>
             </div>

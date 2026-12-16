@@ -7,54 +7,47 @@ export const demoComputer = () => ({
   name: 'Quân’s MacBook Pro',
   os: 'macOS 15.2',
   worker: '0.4.2',
-  // agent is the default for new tasks. A task can pick the other one.
-  // models: the model the person chose for each agent. agents[id].model: what the worker runs when none is chosen.
+  // agent is the default for new sessions. enabled: agents Legan may use. models: the model the person chose for each agent.
+  // agents[id].model: what the worker runs when none is chosen.
   agent: 'claude',
   agents: { claude: { version: '2.1.4', state: 'ready' }, codex: { version: '0.71.0', state: 'ready' } },
+  enabled: { claude: true, codex: true },
   models: { claude: 'opus', codex: 'gpt-5-codex' },
-  folder: '~/Legan',
-  lastSeenAt: '2026-12-16T09:42:00',
-  connectedAt: 'Dec 2, 2026',
-  pairingCode: null,
-  permissions: { files: true, web: true },
 })
 
 export const unchecked = () => ({ claude: { version: null, state: 'unknown' }, codex: { version: null, state: 'unknown' } })
 
 export const emptyComputer = () => ({
   status: 'not_connected', name: null, os: null, worker: null,
-  agent: 'claude', agents: unchecked(), models: {},
-  folder: '~/Legan', lastSeenAt: null, connectedAt: null, pairingCode: null,
-  permissions: { files: true, web: true },
+  agent: 'claude', agents: unchecked(), enabled: { claude: true, codex: true }, models: {},
 })
 
-// Email and Telegram: how requests reach Legan from outside the app (see channels.js).
-const REPLIES = { ack: true, updates: true, result: true }
+// Email and Telegram: how requests reach the workspace from outside the app (see channels.js).
 const demoChannels = () => ({
+  // team: whose Triage new requests land in. null means the first team you belong to.
   email: {
     status: 'connected',
+    team: 'cl',
     address: 'quan@in.legan.app',
     allowedSenders: ['quan@minhcorp.vn', 'quan.vu@gmail.com'],
-    holdUnknown: true,
-    replies: REPLIES,
     connectedAt: '2026-12-01T09:00:00+07:00',
     lastMessageAt: '2026-12-16T09:40:00+07:00',
     error: null,
   },
   telegram: {
     status: 'connected',
+    team: 'cl',
     username: 'quanvu',
     displayName: 'Quân Vũ',
     linkedAt: '2026-12-02T20:14:00+07:00',
     lastMessageAt: '2026-12-16T09:12:00+07:00',
-    replies: REPLIES,
     code: null,
     error: null,
   },
 })
 const noChannels = () => ({
-  email: { status: 'not_connected', address: null, allowedSenders: [], holdUnknown: true, replies: REPLIES, connectedAt: null, lastMessageAt: null, error: null },
-  telegram: { status: 'not_connected', username: null, displayName: null, linkedAt: null, lastMessageAt: null, replies: REPLIES, code: null, error: null },
+  email: { status: 'not_connected', team: null, address: null, allowedSenders: [], connectedAt: null, lastMessageAt: null, error: null },
+  telegram: { status: 'not_connected', team: null, username: null, displayName: null, linkedAt: null, lastMessageAt: null, code: null, error: null },
 })
 
 const SEED_LABEL_META = {
