@@ -347,3 +347,11 @@
   .setlist-row .icon-btn.more:not([aria-expanded=true]) { opacity: 0; }
   .setlist-row:is(:hover, :focus-within) .icon-btn.more { opacity: 1; }
 }
+
+/* Search results, as Linear lists them: no group headings, each page then the settings on it that match, their
+   text on the page name's line. */
+.s-nav.is-search .s-group { display: none; }
+.s-nav.is-search .s-navgroup + .s-navgroup { margin-top: var(--space-2); }
+.s-item.s-hit { padding-left: var(--space-8); }
+.s-hit-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.s-item.s-hit:has(+ .s-item:not(.s-hit)) { margin-bottom: var(--space-2); }

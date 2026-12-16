@@ -48,6 +48,21 @@ export const SettingsAppearance = {
 export const SettingsAccount = { ...page('/settings/account'), name: 'Account' }
 export const Settings = { ...page('/settings/workspace'), name: 'Workspace' }
 export const SettingsMembers = { ...page('/settings/members'), name: 'Members' }
+// Search finds settings inside pages too, and lists them under their page.
+export const SettingsSearch = {
+  ...page('/settings/members'),
+  name: 'Search settings',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Search settings' }), 'email')
+    const nav = within(c.getByRole('navigation', { name: 'Settings sections' }))
+    await expect(nav.getByRole('link', { name: 'Security' })).toBeVisible()
+    await expect(nav.getByRole('link', { name: 'Allowed email domains' })).toBeVisible()
+    await userEvent.click(nav.getByRole('link', { name: 'Billing email' }))
+    await expect(await c.findByRole('heading', { level: 1, name: 'Billing' })).toBeVisible()
+    await expect(c.getByRole('textbox', { name: 'Search settings' })).toHaveValue('')
+  },
+}
 export const SettingsTeams = { ...page('/settings/teams'), name: 'Teams' }
 export const SettingsLabels = { ...page('/settings/labels'), name: 'Labels' }
 export const SettingsTemplates = { ...page('/settings/templates'), name: 'Templates' }

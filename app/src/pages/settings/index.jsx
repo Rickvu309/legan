@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import './icons.js'
 import './settings.css'
+import { ROWS } from './search.js'
 import { Input, Sidebar, Frame, Panel, Icon, IconButton, Dialog, EmptyState, Button, useHotkey } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
@@ -98,8 +99,12 @@ function parentOf(section, id) {
   return null
 }
 
+// A page matches on its name and keywords, or on the settings inside it, which list under it as hits.
 const filterGroups = (groups, t) => !t ? groups : groups
-  .map(g => ({ ...g, items: g.items.filter(i => (i.label + ' ' + (i.words || '')).toLowerCase().includes(t)) }))
+  .map(g => ({ ...g, items: g.items.flatMap(i => {
+    const hits = (ROWS[i.id] || []).filter(r => r.toLowerCase().includes(t))
+    return hits.length || (i.label + ' ' + (i.words || '')).toLowerCase().includes(t) ? [{ ...i, hits }] : []
+  }) }))
   .filter(g => g.items.length)
 
 // The pill search above a settings nav. Esc clears the text; with nothing typed it blurs, or closes the modal around it.
@@ -129,9 +134,12 @@ function NavGroups({ groups, current, query, onPick }) {
         <div key={g.group || 'top'} className="s-navgroup">
           {g.group && <div className="s-group">{g.group}</div>}
           {g.items.map(i => (
-            <a key={i.id} href={'#' + i.to} className="s-item" aria-current={!query && current === i.id ? 'page' : undefined} onClick={onPick}>
-              <span className="s-ico"><Icon name={i.icon} /></span>{i.label}
-            </a>
+            <Fragment key={i.id}>
+              <a href={'#' + i.to} className="s-item" aria-current={!query && current === i.id ? 'page' : undefined} onClick={onPick}>
+                <span className="s-ico"><Icon name={i.icon} /></span>{i.label}
+              </a>
+              {i.hits?.map(h => <a key={h} href={'#' + i.to} className="s-item s-hit" onClick={onPick}><span className="s-hit-text">{h}</span></a>)}
+            </Fragment>
           ))}
         </div>
       ))}
