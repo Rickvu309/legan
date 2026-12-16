@@ -30,7 +30,8 @@ export const IssueReactions = {
     await expect(chip).toHaveAttribute('aria-pressed', 'true')
     const comment = within(c.getByRole('article', { name: 'Comment by Lan Nguyen' }))
     await userEvent.click(comment.getByRole('button', { name: 'Comment options' }))
-    await expect(await screen.findByRole('menuitem', { name: 'New issue from comment…' })).toBeVisible()
+    const fromComment = await screen.findByRole('menuitem', { name: 'New issue from comment…' })
+    await waitFor(() => expect(fromComment).toBeVisible())
     await userEvent.keyboard('{Escape}')
   },
 }
@@ -42,10 +43,10 @@ export const IssueFromList = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Review the launch FAQ' }))
-    const pager = within(await c.findByRole('group', { name: 'Issues in this list' }))
-    await expect(pager.getByText(/^1/)).toBeVisible()
+    const pager = () => c.getByRole('group', { name: 'Issues in this list' })
+    await waitFor(() => expect(pager()).toHaveTextContent(/^1 \/ \d+/))
     await userEvent.keyboard('j')
-    await waitFor(() => expect(pager.getByText(/^2/)).toBeVisible())
+    await waitFor(() => expect(pager()).toHaveTextContent(/^2 \/ \d+/))
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/team/mkt/issues'))
   },
