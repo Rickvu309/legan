@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net'
 import type { TestContext } from 'node:test'
 import { newId, Secret, type AccountId, type MachineId, type Module } from '../../../platform/index.ts'
 import { testApp, type TestPlatform } from '../../../platform/testing/index.ts'
+import { documents } from '../../documents/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { identity, testSignIn } from '../../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunSpec } from '../../machines/index.ts'
@@ -89,7 +90,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, channels, probe], {
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, documents, channels, probe], {
     start: new Date('2026-12-16T10:00:00.000Z'),
     channels: {
       emailSecret: email ? new Secret(EMAIL_SECRET) : null,
