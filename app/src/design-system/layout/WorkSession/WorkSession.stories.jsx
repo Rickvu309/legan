@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useArgs } from 'storybook/preview-api'
 import { Button, Stack, StatusIcon, Text } from '../../index.js'
-import { expect, fn, userEvent, within } from 'storybook/test'
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { WorkSessionItem, WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSessionTip, WorkSpinner, RunStep, ApprovalCard } from './WorkSession.jsx'
 import { CodeBlock } from '../../components/data-display/CodeBlock/CodeBlock.jsx'
 
@@ -18,12 +18,12 @@ export default {
     unread: { control: 'boolean', description: 'Legan said something the person hasn’t opened yet. Brightens the title and status line, with no dot.' },
     icon: { control: 'inline-radio', options: ['server', 'documents'], description: 'Where the session runs, right-aligned.' },
     iconLabel: { control: 'text', description: 'Screen reader text for the icon.' },
-    badge: { control: false, description: 'A 14px glyph before the icon, such as the status of the issue the session works on.' },
-    badgeLabel: { control: 'text', description: 'Screen reader text for the badge.' },
-    action: { control: false, description: '{ icon, label, onClick }: the row’s one decision, such as Mark as done. It takes the icon’s place on hover and focus.' },
-    menu: { control: false, description: 'Context menu items, or a function that returns them.' },
-    preview: { control: false, description: 'The hover card beside the row, usually a WorkSessionPreview.' },
-    time: { control: 'text', description: 'A short timestamp at the end of the status line.' },
+    badge: { control: false, table: { type: { summary: 'ReactNode' } }, description: 'A 14px glyph before the icon, such as the status of the issue the session works on.' },
+    badgeLabel: { control: 'text', table: { type: { summary: 'string' } }, description: 'Screen reader text for the badge.' },
+    action: { control: false, table: { type: { summary: '{ icon, label, onClick }' } }, description: '{ icon, label, onClick }: the row’s one decision, such as Mark as done. It takes the icon’s place on hover and focus.' },
+    menu: { control: false, table: { type: { summary: 'MenuItem[] | (event) => MenuItem[]' } }, description: 'Context menu items, or a function that returns them.' },
+    preview: { control: false, table: { type: { summary: 'ReactNode' } }, description: 'The hover card beside the row, usually a WorkSessionPreview.' },
+    time: { control: 'text', table: { type: { summary: 'string' } }, description: 'A short timestamp at the end of the status line.' },
     faded: { control: 'boolean', description: 'One quiet line: a parent shown only for context, in the section its child sits in.' },
     active: { control: 'boolean', description: 'The session open in the Panel.' },
     href: { control: 'text', description: 'Opens the session as a link. Without it the title is a button.' },
@@ -256,7 +256,7 @@ export const Sidebar = {
     // Done opens with the done child under its faded parent, and a separator to resize it
     await userEvent.click(c.getByRole('button', { name: 'Done' }))
     const done = within(c.getByRole('region', { name: 'Done' }))
-    await expect(done.getByRole('button', { name: /Draft the Q1 launch email/ })).toBeVisible()
+    await waitFor(() => expect(done.getByRole('button', { name: /Draft the Q1 launch email/ })).toBeVisible())
     await expect(done.getByRole('button', { name: /^Check the 248 active recipients/ })).toBeVisible()
     const edge = c.getByRole('separator', { name: 'Resize Done panel' })
     edge.focus()
