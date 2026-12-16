@@ -29,15 +29,14 @@
 .side-resize.dragging::after, [data-focus=key] .side-resize:focus-visible::after { opacity: 1; }
 body:has(.side-resize.dragging) { cursor: col-resize; user-select: none; }
 
-/* Hiding: the column shrinks to nothing; dragging past the minimum previews it fading out */
-.side { transition: width .24s var(--ease-in-out), padding .24s var(--ease-in-out); }
-/* While open the content fills the column (less Linear's stable scrollbar gutter); while closing it keeps its last width */
-.side-inner { flex: none; display: flex; flex-direction: column; width: 100%; min-height: 100%; transition: opacity .16s var(--ease-out); }
+/* Hiding and showing: the column eases its width, starting fast so it answers at once (also when a drag closes or reopens it) */
+.side { transition: width var(--duration-slow) var(--ease-drawer), padding var(--duration-slow) var(--ease-drawer); }
+/* While open the content fills the column (less Linear's stable scrollbar gutter); while closing or opening, Sidebar.jsx pins its width */
+.side-inner { flex: none; display: flex; flex-direction: column; width: 100%; min-height: 100%; transition: opacity var(--duration-medium) var(--ease-out); }
 .side:not(.side-peek) { overflow: hidden auto; scrollbar-gutter: stable; }
-.side-hidden .side-inner, .side-closing .side-inner { width: var(--side-inner); }
 .side-hidden { padding: 0; overflow: hidden; }
-.side-hidden .side-inner { opacity: 0; transition-duration: .12s; }
-.side-closing .side-inner { opacity: .45; }
+/* the content fades over the first part of the close, so the column never travels empty for long */
+.side-hidden .side-inner { opacity: 0; transition-duration: var(--duration-base); }
 [data-input=key] .side { transition: none; }
 /* Peek: while hidden, hovering the header toggle floats the sidebar over a dimmed page */
 .side-toggle { position: relative; z-index: calc(var(--z-peek) + 1); margin-left: -6px; }
