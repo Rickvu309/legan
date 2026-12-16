@@ -1,9 +1,16 @@
 import { createHash, createHmac } from 'node:crypto'
+import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import type { TestContext } from 'node:test'
-import { newId, Secret, type AccountId } from '../../../platform/index.ts'
+import { newId, Secret, type AccountId, type MachineId, type Module } from '../../../platform/index.ts'
 import { testApp, type TestPlatform } from '../../../platform/testing/index.ts'
+import { files, type FilesHandle } from '../../files/index.ts'
 import { identity, testSignIn } from '../../identity/index.ts'
+import { machines, setPollHold, type MachinesHandle, type RunSpec } from '../../machines/index.ts'
+import { runs, type RunsHandle } from '../../runs/index.ts'
+import { workspace, type WorkspaceHandle } from '../../workspace/index.ts'
 import { channels, type ChannelsHandle } from '../index.ts'
 
 export const EMAIL_SECRET = 'email-secret-0123456789-abcdefghijklmnop'
@@ -13,25 +20,145 @@ export const BOT_NAME = 'LeganTestBot'
 
 export const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), 'latin1')
 
-export type Setup = { app: Awaited<ReturnType<typeof testApp>>['app']; platform: TestPlatform; handle: ChannelsHandle }
+export type TelegramCall = { method: string; body: Record<string, unknown>; raw: Buffer }
 
-export async function setup(t: TestContext, options: { email?: boolean; telegram?: boolean } = {}): Promise<Setup> {
-  const { email = true, telegram = true } = options
-  const { app, platform } = await testApp([identity, channels], {
+export type Setup = {
+  app: Awaited<ReturnType<typeof testApp>>['app']
+  platform: TestPlatform
+  handle: ChannelsHandle
+  records: WorkspaceHandle
+  runs: RunsHandle
+  files: FilesHandle
+  machines: MachinesHandle
+  telegramCalls: TelegramCall[]
+  telegramAnswer: { next: ((call: TelegramCall) => { status: number; body: unknown } | 'hang') | null }
+}
+
+export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean }
+
+const noMigrations = new URL('../../../platform/fixtures/no-migrations/', import.meta.url)
+
+async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Setup['telegramAnswer']) {
+  let messageId = 9000
+  const server = createServer(async (req, res) => {
+    const parts: Buffer[] = []
+    for await (const part of req) parts.push(part as Buffer)
+    const raw = Buffer.concat(parts)
+    const method = (req.url ?? '').split('/').at(-1) ?? ''
+    const type = req.headers['content-type'] ?? ''
+    const body = type.includes('json') ? (JSON.parse(raw.toString('utf8')) as Record<string, unknown>) : { chat_id: /name="chat_id"\r\n\r\n(-?\d+)/.exec(raw.toString('latin1'))?.[1] }
+    const call = { method, body, raw }
+    if ((req.url ?? '').startsWith('/file/')) {
+      res.writeHead(200, { 'content-type': 'application/octet-stream' })
+      res.end(Buffer.from('telegram file bytes'))
+      return
+    }
+    calls.push(call)
+    const custom = answer.next?.(call)
+    if (custom === 'hang') return
+    if (custom) {
+      answer.next = null
+      res.writeHead(custom.status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(custom.body))
+      return
+    }
+    const result = method === 'getFile' ? { file_id: body['file_id'], file_path: 'documents/file_1.docx', file_size: 19 } : { message_id: ++messageId, chat: { id: body['chat_id'] } }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ ok: true, result }))
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+}
+
+export async function setup(t: TestContext, options: SetupOptions = {}): Promise<Setup> {
+  const { email = true, telegram = true, taskEmailFrom = 'Legan <task@in.legan.app>', worker = false } = options
+  const telegramCalls: TelegramCall[] = []
+  const telegramAnswer: Setup['telegramAnswer'] = { next: null }
+  const telegramApiUrl = await telegramStandIn(t, telegramCalls, telegramAnswer)
+  let handles: Omit<Setup, 'app' | 'platform' | 'telegramCalls' | 'telegramAnswer'> | undefined
+  const probe: Module = {
+    name: 'probe',
+    migrations: noMigrations,
+    start(_platform, use) {
+      handles = { handle: use(channels), records: use(workspace), runs: use(runs), files: use(files), machines: use(machines) }
+      return {}
+    },
+  }
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, channels, probe], {
     start: new Date('2026-12-16T10:00:00.000Z'),
     channels: {
       emailSecret: email ? new Secret(EMAIL_SECRET) : null,
       telegramBotToken: telegram ? new Secret(BOT_TOKEN) : null,
       telegramWebhookSecret: telegram ? new Secret(WEBHOOK_SECRET) : null,
       telegramBotName: telegram ? BOT_NAME : null,
+      taskEmailFrom,
+      telegramApiUrl,
+      worker,
     },
   })
   t.after(() => platform.close())
-  const signedIn = identity.start(platform, () => {
-    throw new Error('identity uses no module')
-  })
-  const handle = channels.start(platform, <H extends object>() => signedIn as unknown as H)
-  return { app, platform, handle }
+  setPollHold(platform, 0)
+  if (!handles) throw new Error('channels did not start')
+  return { app, platform, ...handles, telegramCalls, telegramAnswer }
+}
+
+export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }
+
+export type Runner = {
+  machineId: MachineId
+  claim(running?: string[]): Promise<RunSpec[]>
+  events(run: RunSpec, events: unknown[]): Promise<Response>
+  upload(run: RunSpec, path: string, content: string): Promise<string>
+  finish(run: RunSpec, text: string, files?: Array<{ path: string; content: string }>): Promise<void>
+  ask(run: RunSpec, question: string): Promise<void>
+  fail(run: RunSpec, error: string): Promise<void>
+}
+
+export async function runner(s: Setup, accountId: AccountId): Promise<Runner> {
+  const { code } = await s.machines.createPairingCode(accountId)
+  const paired = await s.app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'CI laptop', os: 'Ubuntu 24.04' }) })
+  const { token, machineId } = (await paired.json()) as { token: string; machineId: MachineId }
+  const auth = { authorization: `Bearer ${token}` }
+  const json = { ...auth, 'content-type': 'application/json' }
+  const events = async (run: RunSpec, list: unknown[]): Promise<Response> =>
+    s.app.request(`/api/runner/runs/${run.id}/events`, { method: 'POST', headers: json, body: JSON.stringify({ leaseToken: run.leaseToken, events: list }) })
+  const upload = async (run: RunSpec, path: string, content: string) => {
+    const form = new FormData()
+    form.set('leaseToken', run.leaseToken)
+    form.set('path', path)
+    form.set('file', new Blob([content]), path)
+    const res = await s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: auth, body: form })
+    return ((await res.json()) as { fileId: string }).fileId
+  }
+  return {
+    machineId,
+    async claim(running = []) {
+      const res = await s.app.request('/api/runner/poll', { method: 'POST', headers: json, body: JSON.stringify({ agents: [CLAUDE], running }) })
+      const { commands } = (await res.json()) as { commands: Array<{ type: string; run?: RunSpec }> }
+      return commands.flatMap(c => (c.type === 'run' && c.run ? [c.run] : []))
+    },
+    events,
+    upload,
+    async finish(run, text, list = []) {
+      const ids = []
+      for (const file of list) ids.push(await upload(run, file.path, file.content))
+      const res = await events(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'text', text }, { seq: 3, type: 'done', text, files: ids }])
+      if (res.status !== 200) throw new Error(`done answered ${res.status}: ${await res.text()}`)
+    },
+    async ask(run, question) {
+      const res = await events(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: question }])
+      if (res.status !== 200) throw new Error(`question answered ${res.status}: ${await res.text()}`)
+    },
+    async fail(run, error) {
+      const res = await events(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'failed', error }])
+      if (res.status !== 200) throw new Error(`failed answered ${res.status}: ${await res.text()}`)
+    },
+  }
 }
 
 export const account = (): AccountId => newId('acct')

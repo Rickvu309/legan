@@ -1,0 +1,80 @@
+export const TELEGRAM_DOWNLOAD_LIMIT = 20 * 1024 * 1024
+export const TELEGRAM_UPLOAD_LIMIT = 50 * 1024 * 1024
+
+export class TelegramError extends Error {
+  readonly definite: boolean
+  readonly status: number | null
+  constructor(message: string, definite: boolean, status: number | null) {
+    super(message)
+    this.name = 'TelegramError'
+    this.definite = definite
+    this.status = status
+  }
+}
+
+export type TelegramApi = {
+  sendMessage(chatId: number, text: string, replyTo: number | null): Promise<number>
+  sendDocument(chatId: number, file: { name: string; bytes: Uint8Array }, caption: string, replyTo: number | null): Promise<number>
+  getFile(fileId: string): Promise<{ path: string; size: number | null }>
+  download(path: string): Promise<Uint8Array>
+}
+
+type Answer = { ok: boolean; result?: unknown; description?: string; error_code?: number }
+
+const reply = (replyTo: number | null) => (replyTo === null ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } })
+
+const messageId = (result: unknown) => {
+  const id = (result as { message_id?: unknown } | null)?.message_id
+  if (typeof id !== 'number') throw new TelegramError('Telegram answered without a message id', false, 200)
+  return id
+}
+
+export function telegramApi(base: string, token: string, timeoutMs = 20_000): TelegramApi {
+  const call = async (method: string, body: string | FormData, headers: Record<string, string> = {}): Promise<unknown> => {
+    let response: Response
+    try {
+      response = await fetch(`${base}/bot${token}/${method}`, { method: 'POST', body, headers, signal: AbortSignal.timeout(timeoutMs) })
+    } catch (error) {
+      const timedOut = error instanceof Error && error.name === 'TimeoutError'
+      throw new TelegramError(`Telegram ${method} ${timedOut ? 'did not answer' : 'could not be reached'}`, !timedOut && isRefused(error), null)
+    }
+    const answer = (await response.json().catch(() => null)) as Answer | null
+    if (!answer?.ok) throw new TelegramError(`Telegram ${method} refused with ${response.status}`, response.status < 500, response.status)
+    return answer.result
+  }
+  return {
+    async sendMessage(chatId, text, replyTo) {
+      return messageId(await call('sendMessage', JSON.stringify({ chat_id: chatId, text, ...reply(replyTo) }), { 'content-type': 'application/json' }))
+    },
+    async sendDocument(chatId, file, caption, replyTo) {
+      const form = new FormData()
+      form.set('chat_id', String(chatId))
+      form.set('document', new Blob([file.bytes]), file.name)
+      if (caption) form.set('caption', caption)
+      if (replyTo !== null) form.set('reply_parameters', JSON.stringify(reply(replyTo).reply_parameters))
+      return messageId(await call('sendDocument', form))
+    },
+    async getFile(fileId) {
+      const result = (await call('getFile', JSON.stringify({ file_id: fileId }), { 'content-type': 'application/json' })) as { file_path?: unknown; file_size?: unknown } | null
+      if (typeof result?.file_path !== 'string') throw new TelegramError('Telegram gave no file path', true, 200)
+      return { path: result.file_path, size: typeof result.file_size === 'number' ? result.file_size : null }
+    },
+    async download(path) {
+      let response: Response
+      try {
+        response = await fetch(`${base}/file/bot${token}/${path}`, { signal: AbortSignal.timeout(timeoutMs * 3) })
+      } catch {
+        throw new TelegramError('Telegram file download failed', true, null)
+      }
+      if (!response.ok) throw new TelegramError(`Telegram file download refused with ${response.status}`, true, response.status)
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      if (bytes.byteLength > TELEGRAM_DOWNLOAD_LIMIT) throw new TelegramError('Telegram file is over 20 MB', true, 200)
+      return bytes
+    },
+  }
+}
+
+function isRefused(error: unknown): boolean {
+  const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code
+  return code === 'ECONNREFUSED' || code === 'ENOTFOUND' || code === 'EAI_AGAIN'
+}
