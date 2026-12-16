@@ -213,8 +213,10 @@
 .ws-compare-actions { display: flex; gap: 8px; margin-top: 26px; }
 
 /* ---------- workspace menu and switcher ---------- */
-/* The menu fits its longest row, so a shortcut and submenu caret never truncate a label (Linear keeps menus at least 240 wide) */
-.popover.ws-menu { min-width: 240px; }
+/* Linear's account menu: at least 229 wide and fitted to its longest row, 5px right of and below the
+   workspace button, with 11px shortcuts */
+.popover.ws-menu { min-width: 229px; margin: 1px 0 0 5px; }
+.ws-menu .menu-list :is(.kbd, .keys-then) { font-size: var(--text-2xs); }
 .ws-sw { padding: 31px 0 0; }
 .ws-sw-search { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 24px; padding: 0 14px; border-radius: 16px; box-shadow: inset 0 0 0 .5px var(--field); background: var(--raised); color: var(--muted); }
 .ws-sw-search:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }

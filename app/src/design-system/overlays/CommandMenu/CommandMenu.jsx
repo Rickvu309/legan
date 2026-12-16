@@ -137,7 +137,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
             })}
           </div>
         ))}
-        {flat.length === 0 && <div className="cmdm-empty" role="status">{emptyText}</div>}
+        {flat.length === 0 && <div className="cmdm-empty" role="status"><span className="cmdm-icon"><Icon name="search" /></span>{emptyText}</div>}
       </div>
     </div>
   )

@@ -1,7 +1,10 @@
+/* Linear: the team row's icon sits 9px in with the name 7px after it; its pages indent 19px with 6px padding */
+.home-team { padding-left: 9px; gap: 7px; }
 .home-team .txt-trunc { flex: 0 1 auto; min-width: 0; }
 .home-team .chev { color: var(--status); }
 .home-team:hover .chev { color: var(--muted); }
 .home-team-pages { padding-left: 19px; }
+.home-team-pages .nav-item { padding-left: var(--space-1-5); }
 
 .home-teams-heading { display: flex; align-items: center; margin: var(--space-4) 0 var(--space-0-5); gap: var(--space-1); }
 .home-teams-heading .side-section { margin: 0 0 0 5px; flex: 1; }

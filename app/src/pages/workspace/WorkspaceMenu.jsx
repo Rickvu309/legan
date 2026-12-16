@@ -69,7 +69,7 @@ export function logOut() {
   navigate('/login')
 }
 
-// Linear's workspace menu: settings first, then switching and signing out. Shortcuts use the shared key caps.
+// Linear's workspace menu: your preferences, then the workspace, then switching and signing out.
 function WorkspaceMenu({ popover }) {
   const label = useNavigationLabel()
   const workspaces = useStore(s => s.workspaces)
@@ -78,6 +78,7 @@ function WorkspaceMenu({ popover }) {
   const list = workspaces.map(w => w.id === cur ? workspace : w)
   const items = [
     { id: 'pref', label: 'Preferences', shortcut: 'G then S', onSelect: () => navigate('/settings/preferences') },
+    { separator: true },
     { id: 'ws', label: 'Workspace settings', shortcut: 'G then K', onSelect: () => navigate('/settings/workspace') },
     { id: 'members', label: 'Invite and manage members', onSelect: () => navigate('/settings/members') },
     { separator: true },
