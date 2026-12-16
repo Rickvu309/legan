@@ -35,7 +35,7 @@ export const IssueRow = forwardRef(function IssueRow({
   </>
   const trailing = (
     <Inline as="span" gap={1} className="issue-meta">
-      {progress && <ProgressRing {...progress} size="sm" pill />}
+      {progress && <ProgressRing {...progress} pill />}
       {draft && <Chip icon="draftDoc">Draft</Chip>}
       {labels.length > 0 && property('labels', 'Labels', labels.map(l => l.name).join(', '), 'issue-tags',
         labels.map(l => <Chip key={l.id ?? l.name} dot={l.color}>{l.name}</Chip>))}
