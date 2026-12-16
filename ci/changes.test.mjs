@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { PAGES_STORIES, changes } from './changes.mjs'
 
 const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli', 'server', 'site', 'image'], stories: 'all' }
-const app = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli'], stories: 'pages' }
+const app = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli', 'site'], stories: 'pages' }
 const server = { lanes: ['server', 'image'], stories: null }
 const runner = { lanes: ['server'], stories: null }
 const image = { lanes: ['image'], stories: null }
