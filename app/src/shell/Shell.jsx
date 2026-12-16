@@ -218,7 +218,9 @@ export function HomeSidebar({ page }) {
             </div>
           </Collapse>
         </div>
-      })}</Collapse>
+      })}
+      {!pinned.length && <NavItem to="/teams" icon="teamClient" current={false}>{label('Browse teams')}</NavItem>}
+      </Collapse>
     </Sidebar>
   )
 }

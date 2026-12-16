@@ -1,11 +1,11 @@
 import { canAssign } from '../assist/access.js'
 import { useMemo, useState } from 'react'
-import { DataTable, Field, Select, Input, Textarea, Button, IconButton, Icon, Avatar, Collection, Checkbox, StatusIcon, PrefixInput, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
+import { DataTable, Field, Select, Input, Textarea, Button, IconButton, Icon, Avatar, Collection, Checkbox, EmptyState, StatusIcon, PrefixInput, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid, getState } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { automationSources, sourcesLabel, sample, runAutomation, runStatus } from './automationModel.js'
-import { OrgEmpty, Who, useMe, nowLabel, firstName, useAutoFocus } from './common.jsx'
+import { Who, useMe, nowLabel, firstName, useAutoFocus } from './common.jsx'
 
 const FREQ = {
   Weekly: { trigger: 'Every Mon, 8:00 AM', schedule: 'Every Monday at 8:00 AM ICT', next: 'Jan 18 at 8:00 AM ICT', long: 'Monday, Jan 18 at 8:00 AM ICT' },
@@ -163,14 +163,28 @@ export function Automations({ canCreate }) {
         </div>
 
         </>}
-        {automations.length === 0 && canCreate ? (
-          <OrgEmpty icon="orgAuto" title="No automations yet" text="Start from a template above. Every run ends as a draft for review.">
-            <Button kind="primary" onClick={newAuto}>New automation</Button>
-            <Button onClick={() => actions.askLegan?.('Set up an automation for me')}>Ask Legan</Button>
-          </OrgEmpty>
+        {automations.length === 0 ? (
+          canCreate ? (
+            <EmptyState title="No automations yet" text="Start from a template above or from scratch. Each run ends as a draft, and a person approves it before anything is sent.">
+              <Button kind="primary" onClick={newAuto}>New automation</Button>
+              <Button onClick={() => actions.askLegan?.('Set up an automation for me')}>Ask Legan</Button>
+            </EmptyState>
+          ) : (
+            <EmptyState icon="orgAuto" title="No automations yet" text="Admins set up automations for this workspace. Ones you own or review appear here." />
+          )
+        ) : shown.length === 0 ? (
+          q.trim() || status !== 'any' ? (
+            <EmptyState title={q.trim() ? `No automations match “${q.trim()}”` : 'No automations match this filter'}>
+              <Button onClick={() => { setQ(''); setStatus('any') }}>Clear filters</Button>
+            </EmptyState>
+          ) : (
+            <EmptyState title="No automations of yours" text="Automations you own or review appear under My automations.">
+              <Button onClick={() => setTab('all')}>Show all automations</Button>
+            </EmptyState>
+          )
         ) : (
           <DataTable stackOnNarrow label="Automations" className="org-table org-automations" minWidth={840}
-            columns={automationColumns} empty="No automations match."
+            columns={automationColumns}
             onRowClick={a => navigate('/automation/' + a.id)} rowActions={automationActions}
             groups={groups.map(g => ({
               id: g.id, rows: g.items, label: g.label, glyph: g.icon && <Icon name={g.icon} />,
@@ -255,9 +269,9 @@ export function AutomationPage({ params }) {
   if (!a) {
     return (
       <Panel title={<Crumbs items={[{ label: 'Automations', to: '/automations' }, { label: 'Not found' }]} />}>
-        <OrgEmpty plain icon="orgAuto" title="Automation not found" text="It may have been deleted.">
+        <EmptyState icon="orgAuto" title="Automation not found" text="It may have been deleted.">
           <Button kind="primary" onClick={() => navigate('/automations')}>Back to Automations</Button>
-        </OrgEmpty>
+        </EmptyState>
       </Panel>
     )
   }

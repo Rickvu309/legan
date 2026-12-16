@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
 import { pageLink } from '../pageLink.js'
-import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Menu, Field, Input, FormDialog, Select, Tabs, Inline, Chip, Text, openDialog, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system'
+import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyChord, EmptyState, Menu, Field, Input, FormDialog, Select, Tabs, Inline, Chip, Text, openDialog, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid } from '../../lib/store.js'
 import { IssuesPage } from '../issues-list/IssuesPage.jsx'
 import { useReviewIndex, filterLabel } from '../issues-list/model.js'
 import { viewChoices, matchingRows } from './viewRules.js'
-import { OrgEmpty, Who, useMe } from './common.jsx'
+import { Who, useMe } from './common.jsx'
 
 const DAY = { Jan: 0, Feb: 31, Mar: 59, Apr: 90, May: 120, Jun: 151, Jul: 181, Aug: 212, Sep: 243, Oct: 273, Nov: 304, Dec: 334 }
 function dayOf(s) {
@@ -156,13 +156,16 @@ export function Views({ query }) {
   return (
     <Collection title="Views" tabs={tabs} value={kind} onChange={tab => navigate(viewsPath(tab))} create={{ label: 'New view', onClick: () => newView(kind) }} tools={tools}>
       {shown.length === 0 && mine && views.some(v => v.kind === kind) ? (
-        <OrgEmpty icon="orgLayers" title="No views of yours" text="Switch the owner filter to see every view.">
-          <Button kind="primary" onClick={() => setMine(false)}>Show all views</Button>
-        </OrgEmpty>
+        <EmptyState title={kind === 'projects' ? 'No project views of yours' : 'No issue views of yours'}>
+          <Button onClick={() => setMine(false)}>Show all views</Button>
+        </EmptyState>
       ) : shown.length === 0 ? (
-        <EmptyState illustration="views" variant="feature" title="Views"
-          text={kind === 'projects' ? 'Save a filtered list of projects.' : 'Save the issues you check often.'}>
-          <Button kind="primary" onClick={() => newView(kind)}>Create new view</Button>
+        <EmptyState illustration="views" variant="feature"
+          title={kind === 'projects' ? 'Save the projects you check often' : 'Save the issues you check often'}
+          text={kind === 'projects'
+            ? 'A view keeps a set of filters, like one team’s projects or everything due this quarter. Share it with the workspace or keep it to yourself.'
+            : 'A view keeps a set of filters, like your open bugs or everything due this week. Share it with the workspace or keep it to yourself.'}>
+          <Button kind="primary" onClick={() => newView(kind)}>Create new view<EmptyChord keys={['⌥V']} /></Button>
         </EmptyState>
       ) : (
         <DataTable stackOnNarrow label="Saved views" className="org-table org-views" minWidth={940} columns={viewColumns}
@@ -191,9 +194,9 @@ export function ViewPage({ params, query }) {
   if (!view) {
     return (
       <Panel title={<Crumbs items={[{ label: 'Views', to: '/views' }, { label: 'Not found' }]} />}>
-        <OrgEmpty plain icon="orgLayers" title="View not found" text="It may have been deleted.">
+        <EmptyState icon="orgLayers" title="View not found" text="It may have been deleted.">
           <Button kind="primary" onClick={() => navigate('/views')}>Back to Views</Button>
-        </OrgEmpty>
+        </EmptyState>
       </Panel>
     )
   }
@@ -226,7 +229,8 @@ export function ViewPage({ params, query }) {
       actions={actions}
       toolbar={<>{view.filters.map(f => <Chip key={f}>{f}</Chip>)}<span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12, lineHeight: '28px' }}>Shared with {view.shared}</span></>}>
       {rows.length === 0 ? (
-        <OrgEmpty plain icon="orgLayers" title="Nothing matches" text={view.kind === 'projects' ? 'No projects match these filters.' : 'No issues match these filters right now.'} />
+        <EmptyState title={view.kind === 'projects' ? 'No projects match this view' : 'No issues match this view'}
+          text={view.kind === 'projects' ? 'Projects that fit its filters show up here as they change.' : 'Issues that fit its filters show up here as they change.'} />
       ) : groups.map(g => {
         if (!grouped) return g.items.map(row)
         const key = view.id + ':' + g.id

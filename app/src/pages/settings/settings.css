@@ -233,7 +233,7 @@ button.s-conn:hover, a.s-conn:hover { background: var(--hover-raised); }
 .s-audit-row .who .gi { width: 18px; display: inline-flex; justify-content: center; }
 .s-audit-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 24px; padding: 0 0 0 16px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .s-audit-foot .s-meta-gap { margin: 0 9px; }
-.s-empty { padding: 56px 16px; text-align: center; font-size: 13px; font-weight: 500; color: var(--muted); }
+.s-empty { padding: var(--space-7) var(--space-4); text-align: center; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); }
 
 @container settings (max-width: 620px) {
   .s-audit-tools { flex-wrap: wrap; margin-top: var(--space-6); }

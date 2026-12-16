@@ -15,3 +15,5 @@ export const SettingsLabels = { ...page('/settings/labels'), name: 'Labels' }
 export const SettingsTemplates = { ...page('/settings/templates'), name: 'Templates' }
 export const SettingsImport = { ...page('/settings/import'), name: 'Import' }
 export const SettingsBilling = { ...page('/settings/billing'), name: 'Billing' }
+export const SettingsTemplatesEmpty = { ...page('/settings/templates', { fresh: true }), name: 'No templates' }
+export const SettingsAuditEmpty = { ...page('/settings/audit', { fresh: true }), name: 'Empty audit log' }

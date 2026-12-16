@@ -9,3 +9,4 @@ export default {
 
 export const Views = { ...page('/views'), name: 'All views' }
 export const SavedView = { ...page('/view/due-this-week'), name: 'Saved view' }
+export const ViewsEmpty = { ...page('/views', { fresh: true }), name: 'No views' }
