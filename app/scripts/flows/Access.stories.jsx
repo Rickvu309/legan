@@ -38,7 +38,8 @@ export const RestrictTeam = {
     await expect(screen.queryByRole('menuitemcheckbox', { name: /^MKT-/ })).toBeNull()
     await expect(screen.queryByRole('menuitemcheckbox', { name: 'Q1 launch brief' })).toBeNull()
     await userEvent.keyboard('{Escape}')
-    navigate('/workbench/run-mkt1')
+    // Legan's session on the Q1 launch email belongs to Marketing.
+    navigate('/workbench/email')
     await expect(await c.findByText('Legan doesn’t have access to this team')).toBeVisible()
   },
 }
