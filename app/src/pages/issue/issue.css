@@ -59,6 +59,12 @@
 .ni-send { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--key-edge), var(--shadow-card); margin-left: 4px; }
 .ni-send.ready { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .ni-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 19px 0; }
+.ni-subs { display: flex; flex-direction: column; }
+.ni-sub { display: flex; align-items: center; gap: 8px; height: 32px; padding-left: 2px; }
+.ni-sub-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; color: var(--heading); }
+.ni-sub-title::placeholder { color: var(--caption); opacity: 1; }
+.ni-sub-rm { width: 24px; height: 24px; flex: none; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.ni-sub-rm:hover { background: var(--hover-control); color: var(--heading); }
 .ni-file { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px 0 8px; border-radius: 9999px; font-size: 12px; font-weight: 500; color: var(--muted); box-shadow: inset 0 0 0 .5px var(--key-edge); }
 .ni-file button { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
 .ni-file button:hover { background: var(--hover-control); }

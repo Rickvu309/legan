@@ -5,6 +5,7 @@ import { getRoute, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from '../assist/access.js'
 import { MODELS } from '../assist/data.js'
 import { availableTeam } from '../org/teamState.js'
+import { documentRole } from '../workspace/documents/documentState.js'
 import { issueDefaults } from './creation.js'
 import { actions } from '../../shell/actions.js'
 import './icons.js'
@@ -45,6 +46,7 @@ function NewIssue({ opts, close }) {
   const [d, setD] = useState({
     team: opts.team, status: opts.status || 'backlog', priority: opts.priority || 'none', assignee: opts.assignee ?? null, labels: opts.labels || [],
     project: opts.project ?? null, due: opts.due ?? null, parent: opts.parent ?? null, title: '', description: '', delegate: false,
+    links: [], subs: [],
   })
   const [text, setText] = useState('')
   const [pop, setPop] = useState(null)
@@ -54,12 +56,29 @@ function NewIssue({ opts, close }) {
   const [connection, setConnection] = useState(null)
   const [error, setError] = useState(false)
   const [project, setProject] = useState(() => canAssign(state, opts.team) ? opts.project ?? null : null)
-  const title = useRef(null), desc = useRef(null), prompt = useRef(null), file = useRef(null)
+  const title = useRef(null), desc = useRef(null), prompt = useRef(null), file = useRef(null), moreChip = useRef(null), subRefs = useRef([])
   const set = (k, v) => setD(o => ({ ...o, [k]: v }))
   const team = teams.find(t => t.id === d.team)
   const canDraft = canAssign(state, d.team)
   const open = (kind, e) => { const el = e.currentTarget; setPop(p => p?.kind === kind ? null : { kind, el }) }
   const shut = () => setPop(null)
+  // A shortcut, or a row in the "…" menu, opens its popover at the "…" chip. From the menu, it opens once the menu has closed.
+  const openAt = kind => setPop({ kind, el: moreChip.current })
+  const later = kind => () => setTimeout(() => openAt(kind), 0)
+
+  // Sub-issues are typed in rows under the description and created with the issue.
+  const addSub = (at = d.subs.length) => {
+    setD(o => ({ ...o, subs: [...o.subs.slice(0, at), '', ...o.subs.slice(at)] }))
+    setTimeout(() => subRefs.current[at]?.focus(), 0)
+  }
+  const setSub = (i, v) => setD(o => ({ ...o, subs: o.subs.map((s, j) => j === i ? v : s) }))
+  const dropSub = i => {
+    setD(o => ({ ...o, subs: o.subs.filter((_, j) => j !== i) }))
+    setTimeout(() => (i > 0 ? subRefs.current[i - 1] : desc.current)?.focus(), 0)
+  }
+  // Links are documents, as on the issue page.
+  const linkable = state.documents.filter(doc => documentRole(doc, state.session.me))
+  const toggleLink = name => setD(o => ({ ...o, links: o.links.includes(name) ? o.links.filter(l => l !== name) : [...o.links, name] }))
 
   // The dialog focuses the title or prompt when it opens. Switching tabs moves focus to the new field,
   // unless the person is moving through the tabs with the keyboard.
@@ -79,8 +98,16 @@ function NewIssue({ opts, close }) {
     const meId = me()
     insert('issues', {
       id, team: d.team, title: d.title.trim(), description: d.description.trim(), status: d.status, priority: d.priority,
-      assignee: d.assignee, creator: meId, labels: d.labels, project: d.project, ...f, parent: d.parent, subscribed: true,
+      assignee: d.assignee, creator: meId, labels: d.labels, project: d.project, ...f, parent: d.parent, subscribed: true, links: d.links,
     }, true)
+    for (const sub of d.subs.map(s => s.trim()).filter(Boolean)) {
+      const subId = nextIssueId(d.team)
+      insert('issues', {
+        id: subId, team: d.team, title: sub, description: '', status: 'backlog', priority: 'none',
+        assignee: null, creator: meId, labels: [], project: d.project, ...dueFields(null), parent: id, subscribed: true,
+      }, true)
+      update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', time: clock() }] } }))
+    }
     const feed = [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', time: clock() }]
     files.forEach(n => feed.push({ id: uid('act'), kind: 'event', who: meId, text: `attached ${n}`, time: clock() }))
     update(s => ({ activity: { ...s.activity, [id]: feed } }))
@@ -105,9 +132,16 @@ function NewIssue({ opts, close }) {
   }
 
   const submit = () => (mode === 'issue' ? create(false) : send())
+  // The shortcuts the composer's menus show. ⇧ D works outside text fields, where it would type a capital D.
   const onKey = e => {
-    if (e.key === 'Enter' && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey) && !e.defaultPrevented) { e.preventDefault(); submit() }
-    else if (mode === 'issue' && canDraft && chord(e, 'ctrl shift', 'KeyB')) { e.preventDefault(); create(true) }
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey) && !e.defaultPrevented) { e.preventDefault(); return submit() }
+    if (mode !== 'issue') return
+    const run = canDraft && chord(e, 'ctrl shift', 'KeyB') ? () => create(true)
+      : chord(e, 'ctrl shift', 'KeyO') ? () => addSub()
+      : chord(e, 'ctrl alt', 'KeyL') ? () => openAt('link')
+      : chord(e, 'shift', 'KeyD') && !e.target.closest('input, textarea') ? () => openAt('due')
+      : null
+    if (run) { e.preventDefault(); run() }
   }
 
   const addMenu = e => open('add', e)
@@ -117,6 +151,10 @@ function NewIssue({ opts, close }) {
     ...files.map(n => ({ key: 'f' + n, label: n, icon: 'attach', rm: () => setFiles(f => f.filter(x => x !== n)) })),
     ...documents.filter(d => sources.includes(d.id)).map(d => ({ key: d.id, label: d.title, icon: 'docLink', rm: () => toggleSource(d.id) })),
     ...(mode === 'chat' && selectedConnection ? [{ key: 'conn', label: selectedConnection.name, icon: 'connection', rm: () => setConnection(null) }] : []),
+  ]
+  const issueChips = [
+    ...files.map(n => ({ key: 'f' + n, label: n, icon: 'attach', rm: () => setFiles(f => f.filter(x => x !== n)) })),
+    ...d.links.map(l => ({ key: 'l' + l, label: l, icon: 'docLink', rm: () => toggleLink(l) })),
   ]
   const connectionItems = connections.map(c => ({ id: c.id, label: c.name, radio: true, checked: c.id === connection, onSelect: () => setConnection(c.id) }))
 
@@ -165,8 +203,24 @@ function NewIssue({ opts, close }) {
                   onKeyDown={e => { if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); desc.current?.focus() } }} />
                 <Textarea bare autoSize ref={desc} className="ni-desc" rows={1} placeholder="Add description…" aria-label="Description" value={d.description}
                   onChange={e => set('description', e.target.value)} />
+                {d.subs.length > 0 && (
+                  <div className="ni-subs">
+                    {d.subs.map((s, i) => (
+                      <div key={i} className="ni-sub">
+                        <StatusIcon status="backlog" />
+                        <Input bare ref={el => { subRefs.current[i] = el }} className="ni-sub-title" value={s} placeholder="Sub-issue title" aria-label={`Sub-issue ${i + 1} title`}
+                          onChange={e => setSub(i, e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) { e.preventDefault(); addSub(i + 1) }
+                            else if (e.key === 'Backspace' && !s) { e.preventDefault(); dropSub(i) }
+                          }} />
+                        <button className="ni-sub-rm" aria-label={`Remove sub-issue ${i + 1}`} onClick={() => dropSub(i)}><Icon name="close" /></button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-              {files.length > 0 && <div className="ni-files">{ctxChips.filter(c => c.icon === 'attach').map(c => <FileChip key={c.key} c={c} />)}</div>}
+              {issueChips.length > 0 && <div className="ni-files">{issueChips.map(c => <FileChip key={c.key} c={c} />)}</div>}
               <div className="ni-foot">
                 <button className="ni-chip on" onClick={e => open('team', e)}><Icon name="isCTeam" />{team?.key}</button>
                 <button className="ni-chip on" onClick={e => open('status', e)}><StatusIcon status={d.status} />{statusName(d.status)}</button>
@@ -184,7 +238,7 @@ function NewIssue({ opts, close }) {
                   {labelObjs.length === 0 ? 'Labels' : labelObjs.length === 1 ? labelObjs[0].name : `${labelObjs.length} labels`}
                 </button>
                 {dueLabel && <button className="ni-chip on" onClick={e => open('due', e)}><Icon name="calendar" />{dueLabel}</button>}
-                <button className="ni-chip dots" aria-label="More properties" onClick={e => open('more', e)}><Icon name="isNwMore" /></button>
+                <button ref={moreChip} className="ni-chip dots" aria-label="More actions" aria-expanded={pop?.kind === 'more'} onClick={e => open('more', e)}><Icon name="isNwMore" /></button>
                 <div className="ni-submit">
                   <button className="ni-ico" aria-label="Attach file" onClick={() => file.current?.click()}><Icon name="isCAttach" /></button>
                   <SplitButton variant="primary" size="sm" className="ni-split" onClick={() => create(false)} menuLabel="More create options" menuWidth={236}
@@ -236,9 +290,17 @@ function NewIssue({ opts, close }) {
       {pop?.kind === 'project' && <ProjectMenu anchor={pop.el} onClose={shut} team={d.team} value={d.project} onPick={v => set('project', v)} />}
       {pop?.kind === 'cproject' && <ProjectMenu anchor={pop.el} onClose={shut} value={project} onPick={setProject} allowedTeams={teams.filter(t => canAssign(state, t.id)).map(t => t.id)} />}
       {pop?.kind === 'due' && <DueDateMenu anchor={pop.el} onClose={shut} value={d.due} onPick={v => set('due', v)} />}
+      {pop?.kind === 'link' && (
+        <Menu anchor={pop.el} onClose={shut} search width={272} label="Add link" placeholder="Link a document…"
+          items={linkable.length ? linkable.map(doc => ({ id: doc.id, label: doc.title, icon: 'docLink', checked: d.links.includes(doc.title), onSelect: () => toggleLink(doc.title) }))
+            : [{ id: 'none', label: 'No documents yet', disabled: true }]} />
+      )}
       {pop?.kind === 'more' && (
         <Menu anchor={pop.el} onClose={shut} width={200} items={[
-          { id: 'due', label: 'Due date', icon: 'calendar', onSelect: () => { const el = pop.el; setTimeout(() => setPop({ kind: 'due', el }), 0) } },
+          { id: 'due', label: 'Set due date', icon: 'calendar', shortcut: '⇧ D', onSelect: later('due') },
+          { id: 'link', label: 'Add link…', icon: 'link', shortcut: '⌃ ⌥ L', onSelect: later('link') },
+          { separator: true },
+          { id: 'sub', label: 'Add sub-issue', icon: 'plus', shortcut: '⌃ ⇧ O', onSelect: () => addSub() },
         ]} />
       )}
       {pop?.kind === 'head' && (

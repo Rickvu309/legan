@@ -55,3 +55,28 @@ export const NewIssueCreateAndBuild = {
     await waitFor(() => expect(getState().issues.find(i => i.id === id)?.delegate).toBe('legan'))
   },
 }
+
+// The "…" chip holds Linear's More actions: a due date, a link to a document, and sub-issues typed under the description.
+export const NewIssueMoreActions = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, more actions',
+  play: async ({ canvasElement }) => {
+    const dialog = await compose(canvasElement)
+    await userEvent.keyboard('Plan the webinar')
+    await userEvent.click(dialog.getByRole('button', { name: 'More actions' }))
+    const items = (await screen.findAllByRole('menuitem')).map(item => item.textContent.replace(/\s+/g, ''))
+    await expect(items).toEqual(['Setduedate⇧D', 'Addlink…⌃⌥L', 'Addsub-issue⌃⇧O'])
+    await userEvent.click(screen.getByRole('menuitem', { name: /Add sub-issue/ }))
+    const sub = dialog.getByRole('textbox', { name: 'Sub-issue 1 title' })
+    await waitFor(() => expect(sub).toHaveFocus())
+    await userEvent.keyboard('Book speakers{Control>}{Alt>}l{/Alt}{/Control}')
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Q1 launch brief' }))
+    await expect(dialog.getByRole('button', { name: 'Remove Q1 launch brief' })).toBeVisible()
+    await userEvent.click(dialog.getByRole('button', { name: 'Create issue' }))
+    const created = await screen.findByText(/^[A-Z]+-\d+ created$/)
+    const id = created.textContent.split(' ')[0]
+    const issues = getState().issues
+    await expect(issues.find(i => i.id === id).links).toEqual(['Q1 launch brief'])
+    await expect(issues.filter(i => i.parent === id).map(i => i.title)).toEqual(['Book speakers'])
+  },
+}
