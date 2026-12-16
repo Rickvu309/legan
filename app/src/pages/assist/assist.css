@@ -42,9 +42,8 @@ kbd { font-family: inherit; }
   .in-issue .panel-head, .in-issue .crumb, .in-tools { gap: var(--space-0-5); }
   .in-issue .iss-crumb-id { margin-right: 0; }
 }
-.as-list-empty, .as-side-empty { color: var(--caption); font-weight: 400; text-align: center; }
-.as-list-empty { padding: 32px 0; }
-.as-side-empty { flex: 1; display: flex; align-items: center; justify-content: center; margin-bottom: 60px; font-size: 13px; }
+/* an empty sidebar list: a quiet line where the first row would be, and a way back when a filter hid everything */
+.as-list-empty, .as-side-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: 32px 0; color: var(--caption); font-size: 13px; font-weight: 400; text-align: center; }
 .side.in-side { width: 340px; }
 .side.in-side .side-head { gap: 4px; }
 

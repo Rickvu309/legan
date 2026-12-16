@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Avatar, EmptyState, Icon, IconButton, Menu, StatusIcon, toast, usePopover, useHotkey, Panel, Sidebar } from '../../design-system'
+import { Avatar, Button, EmptyState, Icon, IconButton, Menu, StatusIcon, toast, usePopover, useHotkey, Panel, Sidebar } from '../../design-system'
 import { useNavigationLabel } from '../../lib/presentation.js'
 import { actions } from '../../shell/actions.js'
 import { navigate } from '../../lib/router.js'
@@ -144,7 +144,12 @@ export function Inbox({ params }) {
               const anchor = e.type === 'keydown' ? e.currentTarget : { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }
               setCtx({ n, anchor })
             }} />)}
-          {!visible.length && inbox.some(n => !n.archived) && <div className="as-list-empty">{t('No notifications match')}</div>}
+          {!visible.length && inbox.some(n => !n.archived) && (
+            <div className="as-list-empty" role="status">
+              <span>{t('No notifications match')}</span>
+              {view.filter !== 'all' && <Button kind="ghost" size="sm" onClick={() => setView({ filter: 'all' })}>{t('Show all notifications')}</Button>}
+            </div>
+          )}
         </div>
         {ctx && <Menu anchor={ctx.anchor} onClose={() => setCtx(null)} width={200} items={rowMenu(ctx.n)} />}
       </Sidebar>

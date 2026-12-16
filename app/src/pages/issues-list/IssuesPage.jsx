@@ -22,17 +22,19 @@ const EMPTY = []
 const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: 'Subscribed' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
 const BOARD_TABS = [{ id: 'all', label: 'All issues' }, { id: 'active', label: 'Active board' }]
-// Linear's empty states: the issue status discs, a title, then what the view holds and when issues show up in it
+// Linear's empty states: the issue status discs, what the view is waiting for, and the Create button.
+// A workspace with no issues at all gets the first-run invitation instead of the per-tab copy.
+const FIRST_ISSUE = ['Create your first issue', 'An issue is a piece of work you track, like a memo to draft or a contract to review. Do it yourself or delegate it to Legan.']
 const EMPTY_COPY = {
-  assigned: ['Assigned issues', 'Issues assigned to you show up here. Add a task or client request and Legan drafts the first step.'],
-  created: ['Created issues', 'Issues you create show up here, whoever works on them.'],
-  subscribed: ['Subscribed issues', 'Issues you follow show up here. Subscribe to an issue to keep up with its changes.'],
-  activity: ['Activity', 'Changes and comments on your issues show up here.'],
-  active: ['Active issues', 'Issues in Todo, In Progress or In Review appear here.'],
-  backlog: ['Backlog', 'Issues you have yet to plan appear here.'],
-  all: ['Issues', 'Issues track the work your team does for clients. There are no issues in this team yet.'],
+  assigned: ['Nothing assigned to you', 'Issues assigned to you show up here. Create one, or pick one up from a team.'],
+  created: ['You haven’t created any issues', 'Issues you create show up here, whoever works on them.'],
+  subscribed: ['No subscribed issues', 'Subscribe to an issue to follow its changes here. You’re subscribed to issues you create.'],
+  activity: ['No activity yet', 'Changes and comments on issues you’re part of show up here.'],
+  active: ['No active issues', 'Issues move here once they’re in Todo, In Progress or In Review.'],
+  backlog: ['Backlog is empty', 'Issues the team hasn’t planned yet wait here.'],
+  all: ['No issues in this team yet', 'Issues track the work this team does for clients.'],
   // A team with no issues at all, like the one a new workspace starts with, on any tab.
-  newTeam: ['Create your first issue', 'An issue is a task your team tracks. Do it yourself or delegate it to Legan.'],
+  newTeam: FIRST_ISSUE,
 }
 const BULK = [['status', 'Status', 'issue', 'S'], ['assignee', 'Assign', 'person', 'A'], ['priority', 'Priority', 'ilPriority', 'P'], ['labels', 'Labels', 'ilLabels', 'L'], ['due', 'Due date', 'calendar', '⇧ D'], ['project', 'Project', 'project', '⇧ P']]
 const PLURAL = { owner: 'owners', prepared: 'people', creator: 'creators', review: 'states', labels: 'labels', project: 'projects', due: 'dates' }
@@ -359,7 +361,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     return <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={{ '--issue-key-width': idChars + 'ch' }}>{model.sections.map(renderSection)}</div>
   })()
   function emptyState() {
-    const [title, text] = EMPTY_COPY[emptyKey]
+    const [title, text] = issues.length ? EMPTY_COPY[emptyKey] : FIRST_ISSUE
     return (
       <EmptyState illustration="issues" variant="feature" title={title} text={text}>
         <Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>
@@ -368,7 +370,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   }
   function noMatchEmpty() {
     return (
-      <EmptyState icon="filter" title="No matching issues" text="Nothing fits these filters.">
+      <EmptyState icon="filter" title="No issues match these filters" text="Try a different filter, or clear them to see every issue.">
         <Button onClick={clearFilters}>Clear filters</Button>
       </EmptyState>
     )
@@ -400,7 +402,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
         onRemove={field => setFilters(scope, cur => cur.filter(f => f.field !== field))}
         onToggleOperator={(field, op) => setFilters(scope, cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f))} />
       <span className="spacer" />
-      <span className="il-strip-count">{count} {count === 1 ? 'issue' : 'issues'}</span>
+      {count > 0 && <span className="il-strip-count">{count} {count === 1 ? 'issue' : 'issues'}</span>}
       <Button onClick={saveView}>{savedView ? 'Save as new view' : 'Save view'}</Button>
     </div>
   )

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Icon, IconButton, Tabs, Menu, usePopover, useHotkey, Sidebar } from '../../design-system'
+import { Button, Icon, IconButton, Tabs, Menu, usePopover, useHotkey, Sidebar } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { actions } from '../../shell/actions.js'
 import { useReviews, useAs, useUi, buildQueue, tabCount, iconOf, trailOf, ageLabel, setUi } from './model.js'
@@ -12,6 +12,7 @@ export function Queue({ current, tab }) {
   const groups = useMemo(() => buildQueue(reviews, as, tab, ui), [reviews, as, tab, ui])
   const display = usePopover()
   const filter = usePopover()
+  const filtered = !!ui.kind && ui.kind !== 'all'
   const collapsed = key => ui.collapsed?.[key] ?? key === 'done'
   const isOpen = g => !collapsed(g.key) || g.items.some(r => r.id === current)
   const flat = useMemo(() => groups.filter(isOpen).flatMap(g => g.items), [groups, ui, current]) // eslint-disable-line
@@ -50,7 +51,7 @@ export function Queue({ current, tab }) {
       <div className="rv-tabs">
         <Tabs variant="sidebar" label="Reviews" value={tab} panelId="review-queue" onChange={tab => setUi({ tab })}
           tabs={[{ id: 'review', label: 'To review' }, { id: 'created', label: 'Created', count: created || undefined }]} />
-        <IconButton ref={filter.ref} icon="rvFilter" label="Filter" pressed={filter.open || (ui.kind && ui.kind !== 'all')} onClick={filter.toggle} />
+        <IconButton ref={filter.ref} icon="rvFilter" label="Filter" pressed={filter.open || filtered} onClick={filter.toggle} />
       </div>
       {filter.open && (
         <Menu anchor={filter.ref.current} onClose={filter.close} align="end" width={180} items={[
@@ -82,6 +83,12 @@ export function Queue({ current, tab }) {
             </div>
           )
         })}
+        {!groups.length && filtered && (
+          <div className="rv-list-empty" role="status">
+            <span>No {ui.kind === 'doc' ? 'document' : 'email'} reviews here</span>
+            <Button kind="ghost" size="sm" onClick={() => setUi({ kind: 'all' })}>Show all types</Button>
+          </div>
+        )}
       </div>
     </Sidebar>
   )
