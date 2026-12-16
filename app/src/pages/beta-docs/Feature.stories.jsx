@@ -43,16 +43,23 @@ export const Fresh = {
   play: async ({ canvasElement }) => {
     let c = await main(canvasElement)
     await c.findByText('No documents yet')
-    await userEvent.click(c.getAllByRole('button', { name: 'New document' })[0])
+    await expect(c.getByRole('tab', { name: 'All' })).toBeVisible()
+    const start = within(c.getByRole('navigation', { name: 'Start from a template' }))
+    await userEvent.click(start.getByRole('link', { name: /^Blank/ }))
     await within(canvasElement).findByRole('form', { name: 'New document' })
     c = await main(canvasElement)
-    await userEvent.click(c.getByRole('button', { name: /^Blank/ }))
-    await expect(c.getByRole('button', { name: 'Create document' })).toBeDisabled()
+    await expect(c.getByRole('button', { name: /^Blank/, pressed: true })).toBeVisible()
+    await expect(c.getByText('Blank has no default guidelines. Check any Legan should follow when it drafts and edits.')).toBeVisible()
     await userEvent.type(c.getByRole('textbox', { name: 'Title' }), 'Ghi chú họp khách hàng')
     await userEvent.click(c.getByRole('button', { name: 'Create document' }))
-    await within(canvasElement).findByText(/Start writing, or let Legan draft it/)
+    await within(canvasElement).findByText('Start writing, or let Legan draft it')
     c = await main(canvasElement)
     await expect(c.getByRole('textbox', { name: 'Title' })).toHaveValue('Ghi chú họp khách hàng')
+    // Typing a letter that is also a shortcut (C creates an issue) stays in the document.
+    const paragraph = c.getByRole('textbox', { name: 'Paragraph' })
+    paragraph.focus()
+    paragraph.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', bubbles: true, cancelable: true }))
+    await expect(screen.queryByRole('dialog')).toBeNull()
     await userEvent.click(c.getByRole('button', { name: 'Ask Legan to draft' }))
     const ask = within(await screen.findByRole('dialog', { name: 'Ask Legan' }))
     await userEvent.type(ask.getByRole('textbox', { name: 'What should Legan draft?' }), 'Tóm tắt cuộc họp và các việc cần làm')
@@ -60,6 +67,101 @@ export const Fresh = {
     await c.findByText('Legan is drafting this document')
     await screen.findByText('Legan finished the draft', {}, slow)
     await expect(await c.findByText('Bản nháp cho yêu cầu: Tóm tắt cuộc họp và các việc cần làm.')).toBeVisible()
+    await userEvent.click(c.getByRole('tab', { name: /History/ }))
+    await expect(c.getByRole('option', { name: /Version 2/ })).toHaveTextContent('Drafted from your prompt')
+    await expect(c.getByRole('option', { name: /Version 1/ })).toHaveTextContent('Created from Blank')
+    await userEvent.click(c.getByRole('button', { name: 'Export' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download Word (.docx)' }))
+    await screen.findByText('Exported Blank as Word', {}, slow)
+  },
+}
+
+export const FreshDraft = {
+  ...page(feature.to, { fresh: true }),
+  name: 'Fresh workspace, Legan drafts the first document',
+  play: async ({ canvasElement }) => {
+    let c = await main(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Ask Legan to draft' }))
+    await within(canvasElement).findByRole('form', { name: 'New document' })
+    c = await main(canvasElement)
+    await expect(c.getByRole('button', { name: /^Blank/, pressed: true })).toBeVisible()
+    const prompt = c.getByRole('textbox', { name: /Describe the document/ })
+    await waitFor(() => expect(prompt).toHaveFocus())
+    await userEvent.type(prompt, 'ghi chú cuộc họp gia hạn hợp đồng thuê. Thêm các việc cần làm.')
+    await userEvent.click(c.getByRole('button', { name: 'Create and draft' }))
+    await within(canvasElement).findByText('Legan is drafting this document')
+    await screen.findByText('Legan finished the draft', {}, slow)
+    c = await main(canvasElement)
+    await expect(c.getByRole('textbox', { name: 'Title' })).toHaveValue('Ghi chú cuộc họp gia hạn hợp đồng thuê')
+  },
+}
+
+export const FreshCongVan = {
+  ...page('/beta/doc/new?template=cong-van', { fresh: true }),
+  name: 'Fresh workspace, first Công văn to Word',
+  play: async ({ canvasElement }) => {
+    let c = await main(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Create document' }))
+    c = await main(canvasElement)
+    const title = await c.findByRole('textbox', { name: 'Title' })
+    await waitFor(() => expect(title).toHaveFocus())
+    await c.findByText('Fill in the outline, or let Legan draft it')
+    await userEvent.click(c.getByRole('button', { name: 'Fill in 8 fields to export' }))
+    await expect(c.getByRole('textbox', { name: 'Issuing body' })).toHaveFocus()
+    await userEvent.click(c.getByRole('button', { name: 'Export' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download Word (.docx)' }))
+    await screen.findByText('Word export needs the 8 highlighted fields')
+    await expect(c.getByRole('textbox', { name: 'Number' })).toHaveAttribute('aria-invalid', 'true')
+    const values = {
+      'Issuing body': 'Công ty TNHH Minh Corp', Number: '01/2027/CV-MC', Place: 'Hà Nội', Date: '16/12/2026', Subject: 'V/v gia hạn nộp hồ sơ',
+      To: 'Sở Tài chính Thành phố Hà Nội', 'Signer title': 'Giám đốc', Signer: 'Vũ Minh Quân',
+    }
+    for (const [name, value] of Object.entries(values)) await userEvent.type(c.getByRole('textbox', { name }), value)
+    await waitFor(() => expect(c.queryByRole('button', { name: /fields? to export/ })).toBeNull())
+    await expect(c.getByRole('textbox', { name: 'Number' })).not.toHaveAttribute('aria-invalid')
+    await userEvent.click(c.getByRole('button', { name: 'Export' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download Word (.docx)' }))
+    await screen.findByText('Exported Công văn as Word', {}, slow)
+  },
+}
+
+export const FreshOutline = {
+  ...page('/beta/doc/new?template=legal-memo', { fresh: true }),
+  name: 'Fresh workspace, untouched outline',
+  play: async ({ canvasElement }) => {
+    let c = await main(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Create document' }))
+    c = await main(canvasElement)
+    await c.findByText('Fill in the outline, or let Legan draft it')
+    await userEvent.click(c.getByRole('button', { name: 'Ask Legan' }))
+    const ask = within(await screen.findByRole('dialog', { name: 'Ask Legan' }))
+    await ask.findByRole('textbox', { name: 'What should Legan draft?' })
+    await expect(ask.queryByRole('button', { name: 'Make it more concise' })).toBeNull()
+  },
+}
+
+export const FreshProject = {
+  ...page('/beta/doc/new', { fresh: true }),
+  name: 'Fresh workspace, first project',
+  play: async ({ canvasElement }) => {
+    const c = await main(canvasElement)
+    await c.findByText('Optional. Projects keep a client’s documents and tasks together.')
+    await userEvent.click(c.getByRole('button', { name: 'Project: No project' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'New project…' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'New project' }))
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Name' }), 'Gia hạn thuê văn phòng')
+    await userEvent.click(dialog.getByRole('button', { name: 'Create project' }))
+    await expect(await c.findByRole('button', { name: 'Project: Gia hạn thuê văn phòng' })).toBeVisible()
+    await expect(c.getByText('This project has no tasks yet.')).toBeVisible()
+  },
+}
+
+export const FreshReview = {
+  ...page(feature.to + '?tab=review', { fresh: true }),
+  name: 'Fresh workspace, nothing to review',
+  play: async ({ canvasElement }) => {
+    const c = await main(canvasElement)
+    await c.findByText('When Legan suggests changes to a document, it waits here until you accept or reject them.')
   },
 }
 
@@ -261,12 +363,15 @@ export const ExportError = {
   name: 'Export error',
   play: async ({ canvasElement }) => {
     const c = await main(canvasElement)
-    await c.findByText(/Can’t export yet. Fill in Number, To/)
+    await expect(await c.findByRole('button', { name: 'Fill in 2 fields to export' })).toBeVisible()
+    await expect(c.getByRole('textbox', { name: 'To' })).toHaveAttribute('aria-invalid', 'true')
     await userEvent.type(c.getByRole('textbox', { name: 'Number' }), '126/2026/CV-HT')
-    await waitFor(() => expect(c.queryByText(/Can’t export yet/)).toBeNull())
+    await c.findByRole('button', { name: 'Fill in To to export' })
+    await expect(c.getByRole('textbox', { name: 'Number' })).not.toHaveAttribute('aria-invalid')
     await userEvent.click(c.getByRole('button', { name: 'Export' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Download Word (.docx)' }))
-    await c.findByText(/Can’t export yet. Fill in To/)
+    await screen.findByText('Word export needs To')
+    await expect(c.getByRole('textbox', { name: 'To' })).toHaveFocus()
     await userEvent.type(c.getByRole('textbox', { name: 'To' }), 'Sở Tài chính Thành phố Hà Nội')
     await userEvent.click(c.getByRole('button', { name: 'Export' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Download Word (.docx)' }))
