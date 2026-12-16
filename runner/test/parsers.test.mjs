@@ -1,5 +1,3 @@
-// The parsers are copies of app/worker's. Every recorded fixture must replay to the events the originals produced,
-// which fixtures/events.json holds (recorded from app/worker at the time of the copy).
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -17,7 +15,6 @@ test('every recorded fixture replays to the same events as the original parsers'
     const parse = (name.startsWith('codex-') ? createCodexParser : createStreamParser)({ cwd: FIXTURE_CWD })
     assert.deepEqual(fixture(name.replace('.jsonl', '')).trim().split('\n').flatMap(parse), golden[name], name)
   }
-  // Spot checks, so the golden file can't drift into nonsense unnoticed.
   assert.deepEqual(golden['write-and-read.jsonl'].map(e => e.type), ['started', 'step', 'stepDone', 'step', 'stepDone', 'text', 'done'])
   assert.equal(golden['write-and-read.jsonl'][1].label, 'Wrote note.md')
   assert.deepEqual(golden['codex-answer.jsonl'].at(-1).tokens, { input: 57398, output: 334 })

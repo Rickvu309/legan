@@ -1,6 +1,3 @@
-// One real run, not part of npm test: the real `claude` on this computer, driven through `node runner pair` and
-// `node runner start` against the fake backend, with a tiny request. Prints the events and the uploaded file.
-//   node runner/live-check.mjs [--model haiku]
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

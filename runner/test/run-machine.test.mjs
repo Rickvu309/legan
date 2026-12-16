@@ -21,7 +21,6 @@ test('stop ends the agent first, and stopped is sent only when the agent has clo
   assert.equal(transition('stopping', { type: 'stop' }), null)
   assert.equal(transition('stopping', { type: 'ended', event: { type: 'done' } }), null)
   assert.deepEqual(transition('stopping', { type: 'closed' }), { state: 'settling', effects: [{ send: { type: 'stopped' } }] })
-  // Before the agent starts or after it ends there is no process to wait for.
   for (const state of ['claimed', 'preparing', 'uploading']) {
     assert.deepEqual(transition(state, { type: 'stop' }), { state: 'settling', effects: ['abort', { send: { type: 'stopped' } }] })
   }

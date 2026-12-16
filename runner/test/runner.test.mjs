@@ -1,4 +1,3 @@
-// The runner against the fake backend, with the fake claude and codex commands.
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -20,10 +19,8 @@ test('a claimed run downloads its inputs, sends ordered events, and uploads its 
   const events = backend.events(run.id)
   assert.deepEqual(types(events), ['started', 'text', 'done'])
   assert.deepEqual(seqs(events), range(3))
-  // The machine reported Claude Code and Codex as usable, and the run as its own while it ran.
   const machine = [...backend.machines.values()][0]
   assert.deepEqual(machine.agents.map(a => [a.id, a.version]), [['claude', '2.1.347'], ['codex', '0.177.3']])
-  // The input landed in inputs/, the agent read it, and only the file it made went up. The input did not go back.
   const folder = join(home.tasks, 'issue-7')
   assert.equal(readFileSync(join(folder, 'inputs/brief.md'), 'utf8'), 'thuê văn phòng\n')
   assert.deepEqual(run.uploads.map(u => u.path), ['summary.md'])
@@ -32,12 +29,10 @@ test('a claimed run downloads its inputs, sends ordered events, and uploads its 
   const uploadAt = backend.log.findIndex(l => l.route === 'artifact')
   const doneAt = backend.log.findIndex(l => l.route === 'event' && l.type === 'done')
   assert.ok(uploadAt >= 0 && uploadAt < doneAt, 'the file went up before done')
-  // The agent got the wrapped request and the worker's arguments.
   const [call] = calls(dir)
   assert.equal(call.cwd, folder)
   assert.equal(call.args[call.args.indexOf('--model') + 1], 'sonnet')
   assert.match(readFileSync(join(folder, '.prompt'), 'utf8'), /LEGAN_QUESTION:[\s\S]*\[summarize\] the brief$/)
-  // A second run in the same folder sends only what changed: the agent rewrote note.md with the same text.
   const first = backend.queueRun({ prompt: 'write a note', folder: 'issue-7' })
   await backend.settled(first.id)
   const again = backend.queueRun({ prompt: 'write a note', folder: 'issue-7' })
@@ -105,7 +100,6 @@ test('a stop command ends the agent, and stopped is sent only after the process 
   const asked = Date.now()
   backend.askStop(run.id)
   await backend.settled(run.id)
-  // The agent ignores SIGTERM, so only the SIGKILL after the grace period ends it.
   assert.ok(Date.now() - asked >= 600, 'stopped waited for SIGKILL')
   assert.equal(aliveAtStopped, false)
   const events = backend.events(run.id)
@@ -134,20 +128,17 @@ test('a question ends the run, and the answer resumes the same agent session', a
   assert.equal(events.at(-1).text, 'Which year should the summary cover?')
   assert.equal(asking.status, 'waiting_input')
   assert.deepEqual(asking.uploads, [])
-  // The answer is a new run that resumes the session the question's run started.
   const answer = backend.queueRun({ prompt: '2026, thanks', folder: 'q1', resumeSessionId: events[0].sessionId })
   await backend.settled(answer.id)
   assert.equal(answer.status, 'done')
   const resumed = calls(dir)[1].args
   assert.equal(resumed[resumed.indexOf('--resume') + 1], events[0].sessionId)
-  // draft.md, written before the question, goes up with the answer's result.
   assert.deepEqual(answer.uploads.map(u => u.path).sort(), ['draft.md', 'note.md'])
 })
 
 test('events cut off by a dropped connection are sent again with the same seqs, never lost or doubled', async t => {
   const { backend, start } = await setup(t)
   start()
-  // The first post is saved and then cut off, the next one is cut off before it is saved.
   backend.dropEvents('after')
   backend.dropEvents('before')
   const run = backend.queueRun({ prompt: 'write a note', folder: 'drop-1' })
@@ -192,7 +183,6 @@ test('a revoked token stops polling, ends the agents and says so', async t => {
 
 test('events the server never answered survive a restart and go out once', async t => {
   const { backend, home, start, config } = await setup(t)
-  // A runner that died with a done queued but unsent leaves the run in settling.
   const run = backend.queueRun({ prompt: 'x', folder: 's1' })
   run.status = 'running'
   run.leaseUntil = Date.now() + 60000

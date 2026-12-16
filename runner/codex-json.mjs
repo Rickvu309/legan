@@ -1,10 +1,6 @@
 import { short, taskPaths } from './stream-json.mjs'
 
-// Turns `codex exec --json` lines into the same task events as Claude Code's stream (see stream-json.mjs).
-// Codex reports tokens, not cost, and a run that ends normally can still have been unable to touch the
-// task folder: when its sandbox can't start, every write fails and the reply explains why.
 export const SANDBOX_ERROR = 'Codex couldn’t write files because its sandbox isn’t available on this computer.'
-// What the Linux sandbox prints when it can't start. Not "sandbox": a legal reply may mention a regulatory sandbox.
 export const SANDBOX_OUTPUT = /\bbwrap\b|bubblewrap|landlock|seccomp/i
 const ACTIONS = { add: 'Created', update: 'Edited', delete: 'Deleted' }
 
@@ -23,7 +19,6 @@ export function createCodexParser({ cwd }) {
         return [`Changed ${changes.length} files`, changes.map(c => file(c.path)).join(', ')]
       }
       case 'web_search': {
-        // "site:vbpl.vn thời hạn thuê" reads as a search for "thời hạn thuê" on vbpl.vn.
         const query = item.query || item.action?.query || ''
         const words = query.replace(/\bsite:\S+/g, '').replace(/\s+/g, ' ').trim()
         const sites = [...query.matchAll(/\bsite:(\S+)/g)].map(m => m[1]).join(', ')
@@ -44,7 +39,6 @@ export function createCodexParser({ cwd }) {
       return []
     }
     const { item } = message
-    // Codex keeps its plan as a todo list item that it updates as it goes.
     if (item?.type === 'todo_list' && message.type.startsWith('item.')) {
       return [{ type: 'plan', items: (item.items ?? []).map(t => ({ text: t.text, state: t.completed ? 'completed' : 'pending' })) }]
     }
@@ -84,7 +78,6 @@ export function createCodexParser({ cwd }) {
   }
 }
 
-// Codex runs commands through a shell: "/bin/bash -lc 'wc -c a.txt'". Show the command itself.
 function command(text = '') {
   const inner = text.match(/^\S*\b(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/)
   return inner ? inner[2] : text
