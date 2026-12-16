@@ -21,22 +21,37 @@
 .side-section .ico { color: var(--caption); transition: color .12s ease, transform .22s var(--ease-out); }
 .side-section:hover .ico, .side-section:focus-visible .ico { color: var(--heading); }
 
-/* Resize handle on the sidebar's right edge: an 8px hit area with a resize cursor; like Linear, a line shows only while dragging,
-   and only along the panel's straight edge (never past its rounded corners) */
+/* Resize handle on the sidebar's right edge: an 8px hit area with a resize cursor */
 .side-resize { position: relative; width: 8px; margin: 0 -4px; flex: none; z-index: 2; cursor: col-resize; touch-action: none; outline: none; }
-/* the line starts where the panel's 12px corner ends (8px margin + 12px radius) and fades in over 20px, so nothing shows beside the curve */
-.side-resize::after { content: ""; position: absolute; top: 20px; bottom: 20px; left: 3.5px; width: 1px; background: linear-gradient(to bottom, transparent, var(--accent) 20px, var(--accent) calc(100% - 20px), transparent); opacity: 0; transition: opacity .12s ease; }
-.side-resize.dragging::after, [data-focus=key] .side-resize:focus-visible::after { opacity: 1; }
+/* Like Linear, hovering the edge fades in a faint line after a beat. Inside it, a dark band follows the pointer up and down
+   (--y is the pointer's height in the handle) and fades out over most of the line's length. The line starts where the panel's
+   12px corner ends (8px margin + 12px radius), and its ends fade, so nothing shows beside the curve. */
+.side-resize::after {
+  --c: calc(var(--y, 50%) - 20px);
+  --band: color-mix(in srgb, var(--ink) 95%, transparent);
+  content: ""; position: absolute; top: 20px; bottom: 20px; left: 3.5px; width: 1px; pointer-events: none;
+  background:
+    linear-gradient(transparent calc(var(--c) - 90%), color-mix(in srgb, var(--ink) 24%, transparent) calc(var(--c) - 60.5%),
+      color-mix(in srgb, var(--ink) 48%, transparent) calc(var(--c) - 39.4%), color-mix(in srgb, var(--ink) 71%, transparent) calc(var(--c) - 26.7%),
+      var(--band) calc(var(--c) - 22.5%), var(--band) calc(var(--c) + 22.5%),
+      color-mix(in srgb, var(--ink) 71%, transparent) calc(var(--c) + 26.7%), color-mix(in srgb, var(--ink) 48%, transparent) calc(var(--c) + 39.4%),
+      color-mix(in srgb, var(--ink) 24%, transparent) calc(var(--c) + 60.5%), transparent calc(var(--c) + 90%)),
+    var(--field);
+  mask-image: linear-gradient(transparent, currentColor 10%, currentColor 90%, transparent);
+  opacity: 0; transition: opacity .25s;
+}
+.side-resize.dragging::after, [data-focus=key] .side-resize:focus-visible::after { opacity: 1; transition-delay: .1s; }
+@media (any-hover: hover) and (any-pointer: fine) { .side-resize:hover::after { opacity: 1; transition-delay: .1s; } }
+/* Dragged past a limit, the edge stops while the pointer moves on, so the line fades until the pointer is back on the edge */
+.side-resize.dragging.off::after { opacity: 0; transition-delay: 0s; }
 body:has(.side-resize.dragging) { cursor: col-resize; user-select: none; }
 
-/* Hiding and showing: the column eases its width, starting fast so it answers at once (also when a drag closes or reopens it) */
-.side { transition: width var(--duration-slow) var(--ease-drawer), padding var(--duration-slow) var(--ease-drawer); }
-/* While open the content fills the column (less Linear's stable scrollbar gutter); while closing or opening, Sidebar.jsx pins its width */
-.side-inner { flex: none; display: flex; flex-direction: column; width: 100%; min-height: 100%; transition: opacity var(--duration-medium) var(--ease-out); }
+/* Hiding and showing, like Linear: the whole column slides left under the rail on a spring (its margin goes to minus its width),
+   and the panel's edge follows it. Width changes that aren't a held drag (arrow keys, double-click) ride the same spring. */
+.side { transition: margin-left var(--duration-spring) var(--ease-spring), width var(--duration-spring) var(--ease-spring); }
+.side-inner { flex: none; display: flex; flex-direction: column; width: 100%; min-height: 100%; }
 .side:not(.side-peek) { overflow: hidden auto; scrollbar-gutter: stable; }
-.side-hidden { padding: 0; overflow: hidden; }
-/* the content fades over the first part of the close, so the column never travels empty for long */
-.side-hidden .side-inner { opacity: 0; transition-duration: var(--duration-base); }
+.side-hidden { overflow: hidden; }
 [data-input=key] .side { transition: none; }
 /* Peek: while hidden, hovering the header toggle floats the sidebar over a dimmed page */
 .side-toggle { position: relative; z-index: calc(var(--z-peek) + 1); margin-left: -6px; }
