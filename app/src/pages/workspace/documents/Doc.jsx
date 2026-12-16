@@ -413,7 +413,7 @@ export function DocPage({ params, query, documentId }) {
   )
 
   if (history) {
-    return <Panel title={titleNode} actions={actionsRight} toolbar={toolbar}>{deck ? <DeckHistory key={doc.versions[0]?.n} doc={doc} readOnly={readOnly} /> : <History key={doc.revision} doc={doc} readOnly={readOnly} />}</Panel>
+    return <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar}>{deck ? <DeckHistory key={doc.versions[0]?.n} doc={doc} readOnly={readOnly} /> : <History key={doc.revision} doc={doc} readOnly={readOnly} />}</Panel>
   }
 
   const projectItems = [

@@ -207,6 +207,14 @@
 .ws-diff { display: flex; gap: 6px; align-items: flex-start; min-height: 46px; padding: 13px 12px; margin-bottom: 8px; border-radius: 8px; box-shadow: inset 0 0 0 .5px var(--rule); background: var(--panel); font-size: 14px; line-height: 20px; color: var(--body); }
 .ws-diff span { width: 10px; color: var(--muted); font-weight: 500; flex: none; }
 .ws-compare-actions { display: flex; gap: 8px; margin-top: 26px; }
+/* a narrow document panel stacks the list of versions over the one it shows */
+@container (max-width: 720px) {
+  .ws-history { padding: var(--space-8) var(--space-4) var(--space-10); }
+  .ws-history-body { flex-direction: column; gap: var(--space-6); margin-top: var(--space-6); }
+  .ws-revs { width: auto; margin-left: 0; }
+  .ws-compare { margin-left: 0; padding-left: 0; border-left: 0; min-height: 0; overflow-wrap: anywhere; }
+  .ws-compare-actions { flex-wrap: wrap; }
+}
 
 /* ---------- workspace menu and switcher ---------- */
 /* Linear's account menu: at least 229 wide and fitted to its longest row, 5px right of and below the
