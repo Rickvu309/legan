@@ -16,6 +16,7 @@ export function checkout(t) {
   for (const path of ['src', 'scripts', '.storybook', 'public', 'index.html', 'vite.config.js', 'package.json', 'package-lock.json']) {
     cpSync(join(repo, 'app', path), join(app, path), { recursive: true })
   }
+  cpSync(join(repo, 'packwerk.yml'), join(root, 'packwerk.yml'))
   symlinkSync(join(repo, 'app/node_modules'), join(app, 'node_modules'), 'junction')
   return { root, app, pages: join(app, 'src/pages') }
 }

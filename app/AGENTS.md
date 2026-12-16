@@ -58,7 +58,7 @@ A pack is a folder with a `pack.yml`. It owns every file under it, down to the n
 - Fix a failure in the import first: use the other pack's public file, or move the shared code into a pack both sides may use.
 - Each `pack_todo.yml` records violations that existed when packs were adopted. They pass and a new one fails. After you remove one, run `npx ts-packwerk update-todo`, which only deletes entries, or the check fails on the stale entry.
 - A new entry under `dependencies` or `public`, or a new todo entry, is a design decision. Give the reason in the PR. `npx ts-packwerk update-todo --all` records every current violation, so run it only when the check lists exactly the ones you mean to record.
-- A new page area is a new pack, so copy a sibling's `pack.yml`. `src/areas.js` loads every area's `data.js` and `feature.json`, so list the area's `feature.json` under `public` too when it has one.
+- A new page area is a new pack, and `node cli create` writes its `pack.yml`. For an area you make by hand, copy a sibling's `pack.yml`. `src/areas.js` loads every area's `data.js` and `feature.json`, so also list the area's `feature.json` under `public` when it has one.
 
 ## Your area
 
