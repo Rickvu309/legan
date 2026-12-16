@@ -17,6 +17,7 @@ browser ──► legan.app (Cloudflare Worker legan-web, site/worker/index.js)
 | --- | --- |
 | Railway project | `legan`, id `47929477-d4e1-42a9-98ef-73442ccab8e7`, environment `production`, workspace on the Hobby plan |
 | Railway services | `api` (the backend), `postgres` (database), volume `api-files` mounted on `api` at `/data` |
+| Backend address | `https://api-production-cd61333c.up.railway.app`, set as `BACKEND_ORIGIN` in `site/wrangler.jsonc`. Region `asia-southeast1` (Singapore) |
 | Settings as code | `.railway/railway.ts`, applied with `railway config apply`. Railway does not read it during a deploy. |
 | Image | `server/Dockerfile`: Node 24.24.0, production dependencies only, runs as user `node` |
 | Health check | `GET /api/health` answers `{ ok, version, db }`. `version` is the deployed commit. |
@@ -310,4 +311,4 @@ The `image` lane proves the image, the migrations, the edge secret, the volume o
 
 | Date (UTC) | Who | Dump | sha256 | Result |
 | --- | --- | --- | --- | --- |
-| | | | | Not run yet |
+| 2026-12-16 | Lead agent | `legan-20261216T220405Z.dump` (55,875 bytes) | `2c8dd95d5a5b4dd6fd507868c0589bbfcc4c79b61338b1615cf80d396b03b420` | `drill ok: the backup restored into legan_restore_drill with 10 applied migrations, and legan_restore_drill was dropped`. The database held no account data yet: 29 tables matched, 28 of them at 0 rows. Run the drill again once real data exists. |
