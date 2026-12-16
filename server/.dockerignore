@@ -4,5 +4,5 @@
 !docker-entrypoint.sh
 !src/
 src/**/*.test.ts
-src/platform/testing/
-src/platform/fixtures/
+src/**/testing/
+src/**/fixtures/
