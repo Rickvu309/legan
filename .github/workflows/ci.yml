@@ -186,11 +186,15 @@ jobs:
           if [ "$(echo "$NEEDS" | jq -r .changes.result)" != success ]; then
             echo "::error::The change map failed, so no lane ran."; exit 1
           fi
+          if ! echo "$LANES" | jq -e '.lanes | type == "array"' > /dev/null 2>&1; then
+            echo "::error::The change map printed no valid lane list: '$LANES'"; exit 1
+          fi
+          selected=$(echo "$LANES" | jq -r '.lanes[]')
           bad=$(echo "$NEEDS" | jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key' | xargs)
           if [ -n "$bad" ]; then
             echo "::error::Failed: $bad. Read the log with: gh run view $GITHUB_RUN_ID --log-failed"; exit 1
           fi
-          for lane in $(echo "$LANES" | jq -r '.lanes[]'); do
+          for lane in $selected; do
             result=$(echo "$NEEDS" | jq -r --arg lane "$lane" '.[$lane].result')
             if [ "$result" != success ]; then
               echo "::error::Lane $lane was selected but ended as $result."; exit 1
