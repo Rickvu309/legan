@@ -1,4 +1,5 @@
 import { handleEmail } from './email.js'
+import { APP_HEADERS } from './headers.js'
 
 const CANONICAL_HOST = 'legan.app'
 
@@ -13,12 +14,11 @@ export default {
 
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return proxy(request, env, url)
 
-    const product = productPage(url.pathname)
-    if (product) {
-      const page = await env.ASSETS.fetch(new URL(product, url))
-      const headers = new Headers(page.headers)
-      headers.set('cache-control', 'no-store')
-      return new Response(page.body, { status: page.status, headers })
+    if (isApp(url.pathname)) return app(env, url)
+
+    if (url.pathname === '/login' || url.pathname === '/login/') {
+      const page = await env.ASSETS.fetch(new URL('/login', url))
+      return withHeaders(page, { 'cache-control': 'no-store' })
     }
 
     return env.ASSETS.fetch(request)
@@ -29,10 +29,26 @@ export default {
   },
 }
 
-export function productPage(path) {
-  if (path === '/login' || path === '/login/') return '/login'
-  if (path === '/app' || path.startsWith('/app/')) return '/app'
-  return null
+const isApp = path => path === '/app' || path.startsWith('/app/')
+
+function withHeaders(response, extra) {
+  const headers = new Headers(response.headers)
+  for (const [name, value] of Object.entries(extra)) headers.set(name, value)
+  return new Response(response.body, { status: response.status, headers })
+}
+
+async function app(env, url) {
+  const file = /\/[^/]+\.[a-z0-9]+$/i.test(url.pathname)
+  if (!file) {
+    const page = await env.ASSETS.fetch(new URL('/app/', url))
+    return withHeaders(page, { ...APP_HEADERS, 'cache-control': 'no-store' })
+  }
+  const asset = await env.ASSETS.fetch(new URL(url.pathname, url))
+  if (!asset.ok) {
+    return new Response('Not found', { status: 404, headers: { ...APP_HEADERS, 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' } })
+  }
+  const immutable = url.pathname.startsWith('/app/assets/')
+  return withHeaders(asset, { ...APP_HEADERS, 'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'public, max-age=3600' })
 }
 
 async function proxy(request, env, url) {

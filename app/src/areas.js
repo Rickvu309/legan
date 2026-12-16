@@ -1,13 +1,16 @@
-import { startStore, update } from './lib/store.js'
+import { startStore } from './lib/store.js'
 import { remoteMode, startRemote } from './lib/remote/index.js'
 import { setFeaturePages } from './shell/sidebarItems.js'
+import { toast } from './design-system'
 
 setFeaturePages(Object.values(import.meta.glob('./pages/*/feature.json', { eager: true, import: 'default' })))
 startStore(Object.values(import.meta.glob('./pages/*/data.js', { eager: true })))
 
+const signOutFailed = () => toast('Couldn’t sign out. Check your connection, then try again.')
+
 export const ready = remoteMode()
-  ? startRemote().catch(error => {
-    console.error('remote.start_failed', error)
-    update(s => ({ session: { ...s.session, signedIn: false } }))
+  ? startRemote({ onSignOutFailed: signOutFailed }).catch(error => {
+    console.warn('remote.start_failed', { error: String(error) })
+    return { state: 'unavailable', status: 0 }
   })
-  : Promise.resolve()
+  : Promise.resolve({ state: 'demo' })

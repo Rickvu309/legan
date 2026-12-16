@@ -72,7 +72,7 @@ const hasSite = existsSync(join(root, 'site/package.json'))
 const hasRunner = existsSync(join(root, 'runner/package.json'))
 const hasDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status === 0
 const installs = [
-  order.some(name => !OWN_PACKAGE[name]) && 'app',
+  order.some(name => !OWN_PACKAGE[name] || name === 'site') && 'app',
   order.includes('server') && 'server',
   order.includes('server') && existsSync(join(root, 'runner/package-lock.json')) && 'runner',
   order.includes('site') && existsSync(join(root, 'site/package-lock.json')) && 'site',

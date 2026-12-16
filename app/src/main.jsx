@@ -3,5 +3,9 @@ import { ready } from './areas.js'
 import { createRoot } from 'react-dom/client'
 import './design-system'
 import { App } from './App.jsx'
+import { Unavailable } from './Unavailable.jsx'
 
-ready.then(() => createRoot(document.getElementById('root')).render(<App />))
+ready.then(({ state }) => {
+  if (state === 'signed-out') return
+  createRoot(document.getElementById('root')).render(state === 'unavailable' ? <Unavailable /> : <App />)
+})

@@ -1,12 +1,17 @@
 import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import worker from './index.js'
+import * as main from './index.js'
+import { APP_CSP } from './headers.js'
+
+const worker = main.default
 
 const assets = {
   seen: [],
+  missing: new Set(),
   async fetch(input) {
     const url = new URL(input instanceof Request ? input.url : input)
     this.seen.push(url.pathname)
+    if (this.missing.has(url.pathname)) return new Response('missing', { status: 404 })
     return new Response('asset ' + url.pathname, { headers: { 'content-type': 'text/html' } })
   },
 }
@@ -95,8 +100,8 @@ test('www.legan.app redirects to legan.app and keeps the path', async () => {
   assert.equal(res.headers.get('location'), 'https://legan.app/login?next=%2Fapp')
 })
 
-test('/login serves the sign-in page and /app routes serve the app page, never cached', async () => {
-  for (const [path, page] of [['/login', '/login'], ['/login/', '/login'], ['/app', '/app'], ['/app/projects/1', '/app']]) {
+test('/login serves the sign-in page and every /app route serves the app page, never cached', async () => {
+  for (const [path, page] of [['/login', '/login'], ['/login/', '/login'], ['/app', '/app/'], ['/app/', '/app/'], ['/app/projects/1', '/app/'], ['/app/issue/CL-1?tab=a', '/app/']]) {
     assets.seen = []
     const res = await worker.fetch(new Request('https://legan.app' + path), env(''))
     assert.equal(res.status, 200)
@@ -107,4 +112,40 @@ test('/login serves the sign-in page and /app routes serve the app page, never c
     const other = await worker.fetch(new Request('https://legan.app' + path), env(''))
     assert.equal(await other.text(), 'asset ' + path)
   }
+})
+
+test('/app pages carry the content security policy and refuse framing', async () => {
+  const res = await worker.fetch(new Request('https://legan.app/app/project/launch'), env(''))
+  assert.equal(res.headers.get('content-security-policy'), APP_CSP)
+  assert.match(APP_CSP, /frame-ancestors 'none'/)
+  assert.match(APP_CSP, /script-src 'self'(;|$)/)
+  assert.match(APP_CSP, /connect-src 'self'(;|$)/)
+  assert.equal(res.headers.get('x-frame-options'), 'DENY')
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(res.headers.get('referrer-policy'), 'strict-origin-when-cross-origin')
+})
+
+test('/app hashed assets are cached for a year, other app files for an hour, and a missing one is a 404', async () => {
+  assets.missing = new Set(['/app/assets/gone-123.js'])
+  try {
+    const js = await worker.fetch(new Request('https://legan.app/app/assets/index-abc123.js'), env(''))
+    assert.equal(js.status, 200)
+    assert.equal(js.headers.get('cache-control'), 'public, max-age=31536000, immutable')
+    assert.equal(js.headers.get('x-content-type-options'), 'nosniff')
+    assert.deepEqual(assets.seen, ['/app/assets/index-abc123.js'])
+
+    const icon = await worker.fetch(new Request('https://legan.app/app/favicon.svg'), env(''))
+    assert.equal(icon.headers.get('cache-control'), 'public, max-age=3600')
+
+    const gone = await worker.fetch(new Request('https://legan.app/app/assets/gone-123.js'), env(''))
+    assert.equal(gone.status, 404)
+    assert.equal(gone.headers.get('cache-control'), 'no-store')
+    assert.notEqual(await gone.text(), 'asset /app/')
+  } finally {
+    assets.missing = new Set()
+  }
+})
+
+test('the Worker module exports only its handler, because the runtime reads every named export as an entrypoint', () => {
+  assert.deepEqual(Object.keys(main), ['default'])
 })
