@@ -11,7 +11,6 @@ export function Dialog({ onClose, width = 540, title, children, footer, classNam
   const id = useId()
   const instant = useInstant()
   const scrim = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]], ['.dialog', [{ transform: 'scale(1)' }, { transform: 'scale(.97)' }]]], 150)
-  // Capture before a child with autoFocus mounts.
   const [trigger] = useState(returnTarget)
   useLayer(ref, { modal: true, onDismiss: onClose, trigger, initialFocus })
 

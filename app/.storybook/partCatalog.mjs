@@ -7,7 +7,6 @@ import { attachExamples, checkLayers, partDirectories } from '../scripts/atomic-
 import { vesselRing, vesselBody } from '../src/design-system/foundations/brand.js'
 import { readThemes } from '../scripts/token-contract.mjs'
 
-// Pass plain metadata to the preview. All parsing stays in Node.
 const id = 'virtual:legan-parts'
 const themeId = 'virtual:legan-themes'
 const ds = fileURLToPath(new URL('../src/design-system', import.meta.url))
@@ -16,9 +15,6 @@ const pages = fileURLToPath(new URL('../src/pages', import.meta.url))
 const exampleDir = fileURLToPath(new URL('./examples', import.meta.url))
 const tokensFile = join(ds, 'tokens', 'tokens.css')
 
-// Storybook puts brandImage in an <img>, which cannot reach the page's web fonts,
-// so the wordmark would fall back to a system face. With brandImage null it renders
-// brandTitle as HTML in the manager document, where Inter Variable is loaded.
 function brand(colors, font) {
   const mark = `<svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true" focusable="false"
     style="display:block;flex:none" fill="${colors.get('--ink')}">
@@ -53,7 +49,6 @@ export function storyThemes() {
   }]))
 }
 
-// Storybook and local tools read the same exports, dependency graph and examples.
 export function readParts(watch = () => {}) {
   const files = readdirSync(ds, { recursive: true, withFileTypes: true })
     .filter(f => f.isFile()).map(f => join(f.parentPath, f.name))
@@ -74,8 +69,6 @@ export function readParts(watch = () => {}) {
   return catalog
 }
 
-// Read the public page index from CSF, without loading the app into Overview.
-// The same section order, titles and links drive both ways into a screen.
 export function readPageSections(watch = () => {}) {
   const preview = fileURLToPath(new URL('./preview.jsx', import.meta.url))
   watch(preview)

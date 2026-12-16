@@ -2,8 +2,6 @@ import { update } from '../../lib/store.js'
 import { newRun, patchRun } from './runs.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 
-// One session or chat open in Work, as Linear's Workbench shows it: the date, your message, "Worked for…" folding
-// what Legan thought and the tools it used, the answer, and the reply card.
 export default {
   title: 'Pages/Work session',
   id: 'pages',
@@ -15,8 +13,6 @@ const ago = minutes => new Date(Date.now() - minutes * 60000).toISOString()
 const step = (runId, n, label, detail = '', state = 'done') => ({ id: `${runId}:s${n}`, runId, at: ago(30), type: 'action', action: { tool: 'Read', label, detail, state } })
 const said = (runId, n, body, type = 'thought') => ({ id: `${runId}:t${n}`, runId, at: ago(30), type, body })
 
-// A code session on this computer: a first run with thoughts between its tools, one tool failing, then a follow-up.
-// live: the follow-up is still running, on a step. stopped: the person stopped it.
 function codeSession({ live = false, stopped = false, runs = 1 } = {}) {
   const id = 'story-theme'
   const first = 'run-story-1'
@@ -57,7 +53,6 @@ function codeSession({ live = false, stopped = false, runs = 1 } = {}) {
   return '/workbench/' + id
 }
 
-// A chat that has answered: the tools it used fold under "Worked for…".
 function chat() {
   const id = newRun({ prompt: 'Which issues are blocking the Q1 launch email?' })
   patchRun(id, {

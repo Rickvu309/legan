@@ -60,7 +60,6 @@ export const Interactive = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
 
-    // add Status: In Progress from the submenu, where every value is a checkbox as in Linear
     await userEvent.click(c.getByRole('button', { name: 'Filter' }))
     await userEvent.hover(await screen.findByRole('menuitem', { name: 'Status' }))
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'In Progress' }))
@@ -68,12 +67,10 @@ export const Interactive = {
     const status = await c.findByRole('group', { name: 'Status filter' })
     await expect(status).toHaveTextContent('In Progress')
 
-    // negate it
     await userEvent.click(within(status).getByRole('button', { name: 'is' }))
     await expect(args.onToggleOperator).toHaveBeenCalledWith('status:in-progress', 'is not')
     await waitFor(() => expect(within(status).getByRole('button', { name: 'is not' })).toBeInTheDocument())
 
-    // add a filter without options, then remove it
     await userEvent.click(c.getByRole('button', { name: 'Add filter' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Subscribed' }))
     await expect(c.getByRole('group', { name: 'Subscribed filter' })).toHaveTextContent('Yes')
@@ -81,7 +78,6 @@ export const Interactive = {
     await expect(args.onRemove).toHaveBeenCalledWith('subscribed:Yes')
     await waitFor(() => expect(c.queryByRole('group', { name: 'Subscribed filter' })).not.toBeInTheDocument())
 
-    // clear everything
     await userEvent.click(c.getByRole('button', { name: 'Clear all' }))
     await expect(args.onClear).toHaveBeenCalled()
     await waitFor(() => expect(c.queryAllByRole('group')).toHaveLength(0))

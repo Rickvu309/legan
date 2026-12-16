@@ -6,13 +6,8 @@ import { usePopover } from '../../../overlays/Popover/Popover.jsx'
 import { useFlip } from '../../../hooks/useFlip.js'
 import './FilterBar.css'
 
-// the operator button flips between the positive and negative form
 const NEXT_OPERATOR = { 'is': 'is not', 'is not': 'is', 'includes': 'does not include', 'does not include': 'includes' }
 
-// Both an external trigger and the active filter bar use the same field and value menus.
-// Like Linear, nothing is highlighted until you point or press an arrow, and each value menu is 230 wide with a
-// "Filter…" field, a checkbox slot and the option's trail (a count such as "2 issues"). A { separator: true }
-// definition splits the fields.
 export function FilterMenu({ availableFilters = [], onAdd, actions = [], onText, ...menu }) {
   const options = availableFilters.map(def => {
     if (def.separator) return def
@@ -37,10 +32,6 @@ export function FilterMenu({ availableFilters = [], onAdd, actions = [], onText,
   return <Menu search placeholder="Filter…" width={200} autoHighlight={false} {...menu} items={items} emptyItem={emptyItem} />
 }
 
-// Linear's filter row: a Filter button, one compound pill per active filter, and Clear all.
-// filters: [{ id, field, fieldIcon, operator, value, valueNode }]
-// availableFilters: [{ id, label, icon, defaultValue, options: [{ value, label, icon | iconNode }] }]
-// onAdd(filter, definition, option) gets a ready-to-insert filter; onToggleOperator(id, nextOperator); onRemove(id); onClear()
 export function FilterBar({ filters = [], availableFilters = [], onAdd, onText, onEdit, onRemove, onToggleOperator, onClear, className = '' }) {
   const p = usePopover()
   const barRef = useRef(null)

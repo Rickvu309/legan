@@ -1,9 +1,6 @@
 import { Fragment } from 'react'
 import { CodeBlock } from '../../design-system'
 
-// Reads the Markdown Legan writes: headings, paragraphs, lists, tables, quotes, rules, fenced code, bold, italic,
-// inline code and web links. It builds React elements, so HTML in a file shows as text and never runs.
-// breaks keeps each line of a paragraph on its own line, the way a chat reply reads.
 export function Markdown({ text, breaks = false }) {
   return <div className="as-md">{blocks(text.replace(/\r\n?/g, '\n').split('\n'), breaks)}</div>
 }
@@ -17,7 +14,6 @@ const FENCE = /^\s*```/
 const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 const cells = line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim())
 
-// A file's top heading is the third level on the page, under the issue title and the session.
 const HEADINGS = ['h3', 'h4', 'h5', 'h5', 'h5', 'h5']
 
 function blocks(lines, breaks) {
@@ -80,7 +76,6 @@ function blocks(lines, breaks) {
   return out
 }
 
-// Inline marks, first match wins: code, bold, italic, then a link to a web page.
 const INLINE = /`([^`]+)`|\*\*(.+?)\*\*|__(.+?)__|\*([^*\s](?:[^*]*[^*\s])?)\*|(?<![\w])_([^_\s](?:[^_]*[^_\s])?)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)\)/
 
 function inline(text) {

@@ -1,8 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 
-// Linear's anti-flicker loading hook (from startup-root):
-// waits `delay` ms (default 100ms) before revealing a spinner or skeleton, so fast operations never flash;
-// once shown, holds it visible for at least `minDuration` ms (default 500ms) so it never blinks out mid-frame.
 export function useDelayedPending(active, { delay = 100, minDuration = 500 } = {}) {
   const [shown, setShown] = useState(false)
   const shownAt = useRef(0)

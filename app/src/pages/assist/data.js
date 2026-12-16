@@ -1,10 +1,7 @@
-// Data owned by the assist area: inbox, chats (runs), agent sessions, the Work sidebar's view, search history, agent panel state.
-
 export const MODELS = ['Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Haiku 5.5']
 
 export const unreadCount = inbox => inbox.filter(n => !n.read && !n.archived && !n.snoozed).length
 
-// Demo agent sessions, timed from page load: one Legan is running, one waiting on a question, two done and read.
 function demoSessions() {
   const at = minutesAgo => new Date(Date.now() - minutesAgo * 60000).toISOString()
   const session = (id, fields) => ({ id, issue: null, document: null, project: null, creator: 'mv', agent: 'claude', sessionId: 'demo-' + id, plan: null, folder: 'work-demo-' + id, ...fields })
@@ -39,7 +36,6 @@ function demoSessions() {
         { id: 'run-demo-email-end', runId: 'run-demo-email', at: at(170), type: 'response', body: 'Revision 2 is ready for Lan’s review.\n\nI shortened the introduction to one sentence and kept the Jan 15 date.' },
       ],
     }),
-    // Started from the email session, and marked done: Done shows it under its open parent, faded.
     session('subjects', {
       title: 'Write three subject lines', project: 'q1-launch', parent: 'email', createdAt: at(160), seenAt: at(150), doneAt: at(140),
       runs: [run('run-demo-subjects', at(160), at(150))],

@@ -1,7 +1,3 @@
-// Work session parts, from Linear's Workbench (called Work in Legan):
-// WorkSessionItem, a session in the Work sidebar; WorkSessionPreview, the card beside a hovered one; WorkSessionTree, sessions nested under the one they continue;
-// WorkSessionGroup, a project's sessions; WorkSessionFold, a folded section such as Done; WorkSessionTip, a tip above it;
-// WorkSpinner, the dotted mark of a running session; RunStep, a foldable tool or agent step; ApprovalCard, the approve or reject gate.
 import { useRef, useState } from 'react'
 import { Icon } from '../../icons/Icon.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
@@ -14,7 +10,6 @@ import './WorkSession.css'
 const SESSION_LABEL = { running: 'Working', 'needs-review': 'Needs input', failed: 'Failed' }
 const INDENT = 21
 
-// The dotted mark Linear shows while an agent works: twelve dots in a rounded square, a wave of shade across them.
 const DOTS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [3, 1], [0, 2], [1, 2], [2, 2], [3, 2], [1, 3], [2, 3]]
 export function WorkSpinner({ label = 'Working', className = '' }) {
   return (
@@ -24,8 +19,6 @@ export function WorkSpinner({ label = 'Working', className = '' }) {
   )
 }
 
-// The mark before the title: the spinner while running, a dot when Legan asks something, a red dot after a failure.
-// Like Linear, unread work has no mark: its title and status line brighten instead.
 function leadMark(status) {
   if (status === 'running') return <WorkSpinner />
   if (status === 'failed') return <span className="wsess-dot is-failed" />
@@ -33,7 +26,6 @@ function leadMark(status) {
   return null
 }
 
-// The line from a parent to this row: one vertical per ancestor level that continues past it, and the elbow into this row.
 function Guides({ depth, guides = [], last, branch }) {
   if (!depth && !branch) return null
   const x = level => 15 + INDENT * level
@@ -49,14 +41,6 @@ function Guides({ depth, guides = [], last, branch }) {
   )
 }
 
-// A session row, Linear's two-line Workbench item: a mark, the title and a type icon, the latest status under it.
-// The title opens the session (href or onClick); a parent's caret folds the sessions under it.
-//   status: idle | running | needs-review | done | failed. unread: Legan said something the person hasn't seen.
-//   icon: where the session runs, such as server or documents. badge: a 14px glyph before it, such as the issue's status.
-//   action: { icon, label, onClick }, the one decision for the row (snooze, mark done). It takes the icon's place on hover.
-//   menu: context menu items (or a function returning them). preview: a hover card's content, shown beside the row.
-//   time: a short timestamp at the end of the status line. faded: one quiet line, a parent shown only for context.
-//   depth, guides, last, branch: set by WorkSessionTree.
 export function WorkSessionItem({
   title, subtitle, status = 'idle', unread = false, icon, iconLabel, badge, badgeLabel, action, menu, preview, time, faded = false,
   active = false, href, onClick, depth = 0, guides, last = false, expanded, onToggle, className = '',
@@ -64,7 +48,6 @@ export function WorkSessionItem({
   const Link = href != null ? 'a' : 'button'
   const lead = !faded && leadMark(status)
   const said = [SESSION_LABEL[status], unread && 'Unread', badgeLabel, iconLabel].filter(Boolean).join(', ')
-  // A status line that changes after the row first showed fades in, as Linear's does.
   const [firstLine] = useState(subtitle)
   const single = faded || !(subtitle || time)
   const classes = `wsess-item is-${status}${active && !faded ? ' active' : ''}${unread ? ' unread' : ''}${single ? ' single' : ''}${faded ? ' faded' : ''}${action ? ' has-action' : ''} ${className}`
@@ -104,9 +87,6 @@ export function WorkSessionItem({
   return menu ? <ContextMenu items={menu} className="wsess-ctx">{card}</ContextMenu> : card
 }
 
-// The card beside a hovered session row, as in Linear: how it stands and since when, what Legan said last, what it made.
-//   state: a short line such as "Finished 6h ago". working: the state shimmers while Legan works.
-//   summary: plain text, three lines at most. artifacts: [{ icon, label, badge? }], such as the issue and its status.
 export function WorkSessionPreview({ state, working = false, summary, artifacts = [] }) {
   return (
     <div className="wsess-preview">
@@ -131,8 +111,6 @@ export function WorkSessionPreview({ state, working = false, summary, artifacts 
   )
 }
 
-// Sessions with the ones they started nested under them, joined by Linear's tree lines. A parent's caret folds its children.
-//   items: [{ id, children?, ...WorkSessionItem props }]. activeId: the open session.
 export function WorkSessionTree({ items, activeId }) {
   const [folded, setFolded] = useState(() => new Set())
   const toggle = id => setFolded(f => { const next = new Set(f); next.has(id) ? next.delete(id) : next.add(id); return next })
@@ -148,8 +126,6 @@ export function WorkSessionTree({ items, activeId }) {
   return <div className="wsess-tree">{rows}</div>
 }
 
-// A project's sessions under its name. The header folds them. action: a control the header shows on hover,
-// such as New chat in this project. menu: the header's context menu items.
 export function WorkSessionGroup({ label, icon = 'project', defaultOpen = true, open: controlled, onToggle, action, menu, children }) {
   const [own, setOwn] = useState(defaultOpen)
   const open = controlled ?? own
@@ -172,9 +148,6 @@ export function WorkSessionGroup({ label, icon = 'project', defaultOpen = true, 
   )
 }
 
-// A section pinned under the list, such as Done: a hairline, its label and caret, and its own scrolling body.
-// size: the open body's greatest height in px (never past 60% of the window); dragging the top edge, or the arrow keys
-// on it, calls onResize with a new one.
 export function WorkSessionFold({ label, open, onToggle, size, onResize, minSize = 84, maxSize = 640, children }) {
   const drag = useRef(null)
   const clamp = px => Math.round(Math.min(maxSize, Math.max(minSize, px)))
@@ -209,7 +182,6 @@ export function WorkSessionFold({ label, open, onToggle, size, onResize, minSize
   )
 }
 
-// A tip above the folds: a title, a line on what it does, and its actions.
 export function WorkSessionTip({ title, text, onAccept, onDismiss, acceptLabel = 'Turn on', dismissLabel = 'Not now' }) {
   return (
     <section className="wsess-tip" aria-label={title}>
@@ -225,7 +197,6 @@ export function WorkSessionTip({ title, text, onAccept, onDismiss, acceptLabel =
 
 const STEP_LABEL = { pending: 'Pending', running: 'Running', done: 'Done', error: 'Error' }
 
-// A step in a run. With children it folds open to show the tool's input and output.
 export function RunStep({ title, detail, status = 'done', duration, children, defaultOpen = false, className = '' }) {
   const [open, setOpen] = useState(defaultOpen)
   const foldable = children != null
@@ -259,7 +230,6 @@ function StepMark({ status }) {
   )
 }
 
-// The gate before Legan acts. Pending shows Approve (Legan Green) and Reject (ghost); afterwards, the outcome.
 export function ApprovalCard({ title, summary, status = 'pending', onApprove, onReject, approveLabel = 'Approve', rejectLabel = 'Reject', children, className = '' }) {
   return (
     <section className={`wsess-approval is-${status} ${className}`} aria-label={title}>

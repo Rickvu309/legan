@@ -9,13 +9,6 @@ import { Auth } from './auth/Auth.jsx'
 import { actions } from './shell/actions.js'
 import { Styleguide } from './styleguide/Styleguide.jsx'
 
-// Every area folder exports `routes`: [{ path, area, layout, Component }]
-//   area:   which rail item is current ('home' | 'inbox' | 'workbench' | 'reviews' | 'search' | 'settings' | 'agent')
-//   layout: 'home'  -> rail + Home sidebar + Component (render a <Panel> yourself)
-//           'rail'  -> rail + Component (draws its own side column and panel)
-//           'bare'  -> Component only (full window, e.g. settings)
-//           'modal' -> Component draws a dialog over the last page that isn't a modal (e.g. personal settings).
-//                      It gets that page's path as `under` and closes by navigating there.
 const modules = import.meta.glob('./pages/*/index.jsx', { eager: true })
 const hosts = Object.values(modules).map(m => m.Host).filter(Boolean)
 const routes = Object.values(modules).flatMap(m => m.routes || [])
@@ -45,7 +38,6 @@ export function App() {
   const labels = useStore(s => s.labels)
   const themePref = useStore(s => s.settings?.preferences?.theme)
   const theme = themePref === 'Dark' ? 'dark' : themePref === 'Light' ? 'light' : undefined
-  // Linear's "Use pointer cursors": base.css shows the pointer on interactive elements only under this attribute.
   const pointerCursors = useStore(s => !!s.settings?.preferences?.pointerCursors)
   useEffect(() => { document.documentElement.toggleAttribute('data-pointer-cursors', pointerCursors) }, [pointerCursors])
   const { path, query, raw } = useRoute()
@@ -53,7 +45,6 @@ export function App() {
   const isSystem = path === '/design-system'
   const hit = resolve(path)
   const modal = hit?.route.layout === 'modal'
-  // The page a modal route opens over. Opened directly, a modal sits over the person's home.
   const lastPage = useRef(null)
   useEffect(() => { if (signedIn && !modal && !isAuth && !isSystem && path !== '/') lastPage.current = raw }, [signedIn, modal, isAuth, isSystem, path, raw])
   const under = modal ? lastPage.current || home : null

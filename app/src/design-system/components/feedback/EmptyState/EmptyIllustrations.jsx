@@ -1,11 +1,5 @@
 import './EmptyState.css'
 
-// Linear-style wireframe empty-state drawings on one shared system:
-// - one 2:1 isometric grid. A point on the plane (u, v) at height z lands at x = u - v, y = (u + v) / 2 - z,
-//   so every edge runs at the pixel-clean 2:1 slope and every circle is a 2:1 ellipse;
-// - one unit is one pixel at the natural size, and every stroke is 1.5px on screen, at any `size` (the tray is 1.875, as Linear draws it);
-// - four gray tones mapped to tokens in EmptyState.css: 1 darkest (--body), 2 currentColor (--muted), 3 mid gray,
-//   4 lightest (--field). Top faces take 2, sides 3, guides 4, and the one focal object 1. `f` fills with --panel.
 const s = n => `empty-illus-s${n}`
 const k = n => `empty-illus-k${n}`
 const F = 'empty-illus-f'
@@ -16,10 +10,8 @@ const xy = (u, v, z = 0) => [n2(u - v), n2((u + v) / 2 - z)]
 const at = (u, v, z) => xy(u, v, z).join(' ')
 const M = (u, v, z) => 'M' + at(u, v, z)
 const L = (u, v, z) => 'L' + at(u, v, z)
-// an arc of a plane circle of radius r; sweep 1 turns from +u toward +v
 const A = (r, sweep, u, v, z, large = 0) => `A${n2(r * Math.SQRT2)} ${n2(r * Math.SQRT1_2)} 0 ${large} ${sweep} ${at(u, v, z)}`
 
-// the outline of a rounded rectangle lying on the plane at height z
 function plate(u, v, w, d, r, z) {
   const R = Math.min(r, w / 2, d / 2), u1 = u + w, v1 = v + d
   if (!R) return M(u, v, z) + L(u1, v, z) + L(u1, v1, z) + L(u, v1, z) + 'Z'
@@ -27,7 +19,6 @@ function plate(u, v, w, d, r, z) {
     + L(u + R, v1, z) + A(R, 1, u, v1 - R, z) + L(u, v + R, z) + A(R, 1, u + R, v, z) + 'Z'
 }
 
-// the two visible side walls of that rectangle raised from z to z + h, as one silhouette
 function walls(u, v, w, d, r, z, h) {
   const R = Math.min(r, w / 2, d / 2), u1 = u + w, v1 = v + d, z1 = z + h, c = R * Math.SQRT1_2
   if (!R) return M(u, v1, z1) + L(u, v1, z) + L(u1, v1, z) + L(u1, v, z) + L(u1, v, z1) + L(u1, v1, z1) + 'Z'
@@ -36,7 +27,6 @@ function walls(u, v, w, d, r, z, h) {
     + L(ru, rv, z1) + A(R, 1, u1, v + R, z1) + L(u1, v1 - R, z1) + A(R, 1, u1 - R, v1, z1) + L(u + R, v1, z1) + A(R, 1, lu, lv, z1) + 'Z'
 }
 
-// a rounded slab standing on z: walls in `side` tone, the top face in `top` tone
 const Slab = ({ u = 0, v = 0, w, d, r = 0, z = 0, h = 0, top = 2, side = 3 }) => (
   <>
     {h > 0 && <path className={`${F} ${s(side)}`} {...line} d={walls(u, v, w, d, r, z, h)} />}
@@ -45,24 +35,20 @@ const Slab = ({ u = 0, v = 0, w, d, r = 0, z = 0, h = 0, top = 2, side = 3 }) =>
   </>
 )
 
-// a straight stroke along the grid
 const Stroke = ({ from, to, tone = 3, dash }) => (
   <path className={s(tone)} {...line} fill="none" strokeDasharray={dash} d={M(...from) + L(...to)} />
 )
 
-// a polygon through grid points, for faces that stand upright
 const Face = ({ points, tone = 2 }) => (
   <path className={`${F} ${s(tone)}`} {...line} d={points.map((p, i) => (i ? L : M)(...p)).join('') + 'Z'} />
 )
 
-// a pie wedge on a plane circle, clockwise on screen from 12 o'clock; `turn` is the share filled, 0 to 1
 function wedge(cu, cv, z, r, turn) {
   const p = a => [cu + r * Math.cos(a), cv + r * Math.sin(a)]
   const a0 = 1.25 * Math.PI, a1 = a0 + turn * 2 * Math.PI
   return M(cu, cv, z) + L(...p(a0), z) + A(r, 1, ...p(a1), z, turn > 0.5 ? 1 : 0) + 'Z'
 }
 
-// Issues: four status discs on the grid, todo to in review; the front disc is the focal one
 const Disc = ({ u, v, turn, focal }) => {
   const r = 12, h = 6, [x, y] = xy(u, v, h)
   return (
@@ -82,7 +68,6 @@ const Issues = () => (
   </>
 )
 
-// No matching issues: a dashed plate with the three filter bars lying on it, longest at the back, Linear's filtered-out list
 const Filter = () => (
   <>
     <path className={s(4)} {...line} fill="none" strokeDasharray="4 4" d={plate(0, 0, 80, 80, 10, 0)} />
@@ -92,7 +77,6 @@ const Filter = () => (
   </>
 )
 
-// Initiatives: three roadmap bars side by side, each with its progress along the top
 const Bar = ({ u, v, w, done, focal }) => (
   <>
     <Slab u={u} v={v} w={w} d={14} r={7} h={5} top={focal ? 1 : 2} />
@@ -108,7 +92,6 @@ const Initiatives = () => (
   </>
 )
 
-// Views: a stack of sheets, the top one lifted with the filter lines of a saved view
 const Views = () => (
   <>
     <Slab w={40} d={40} r={4} h={2} top={4} side={4} />
@@ -121,7 +104,6 @@ const Views = () => (
   </>
 )
 
-// Reviews: a flask over three dashed rings, Linear's "Nothing to review". Drawn front on, like Linear's, not on the grid
 const ring = (cy, rx, ry, tone, offset) => (
   <ellipse className={s(tone)} {...line} fill="none" cx={64.5} cy={cy} rx={rx} ry={ry} strokeDasharray="3 4" strokeDashoffset={offset} />
 )
@@ -138,7 +120,6 @@ const Flask = () => (
   </>
 )
 
-// Reviews with items: the flask tipped over a stack of three drafts, Linear's "10 reviews". Drawn front on, like the flask.
 const SHEET = [[12.8, 65.3], [76.2, 55.3], [129.5, 115.3], [64.5, 130]]
 const sheet = (dx, dy, r = 3) => {
   const p = SHEET.map(([x, y]) => [x + dx, y + dy])
@@ -148,7 +129,6 @@ const sheet = (dx, dy, r = 3) => {
     return `${i ? 'L' : 'M'}${a.join(' ')}Q${n2(c[0])} ${n2(c[1])} ${b.join(' ')}`
   }).join('') + 'Z'
 }
-// a tilted ellipse as a point list, and the two outer lines that join two of them into a cone
 const oval = (cx, cy, rx, ry, deg) => {
   const t = deg * Math.PI / 180
   return a => [cx + rx * Math.cos(a) * Math.cos(t) - ry * Math.sin(a) * Math.sin(t), cy + rx * Math.cos(a) * Math.sin(t) + ry * Math.sin(a) * Math.cos(t)]
@@ -180,8 +160,6 @@ const FlaskOverSheets = () => (
   </>
 )
 
-// Inbox: an empty letter tray seen from the front, Linear's "No notification selected". Front on, not on the grid:
-// the rim in the mid tone and the floor inside it in the darkest, both dipping at the front where a hand reaches in
 const TRAY_RIM = 'M25 1.5H73Q83.5 1.5 85.2 11.6L94.8 63.5Q96.4 78.5 82 78.5H69Q63 78.5 60.7 82.6Q58.4 86.5 53.4 86.5H44.6Q39.6 86.5 37.3 82.6Q35 78.5 29 78.5H16Q1.6 78.5 3.2 63.5L12.8 11.6Q14.5 1.5 25 1.5Z'
 const TRAY_FLOOR = 'M24.5 6.5H73.5Q78.2 6.5 79.2 11L89.2 64.5Q90.6 74.5 81.5 74.5H66.5Q61.5 74.5 59.4 78.4Q57.4 82 53 82H45Q40.6 82 38.6 78.4Q36.5 74.5 31.5 74.5H16.5Q7.4 74.5 8.8 64.5L18.8 11Q19.8 6.5 24.5 6.5Z'
 const trayLine = { ...line, strokeWidth: 1.875 }
@@ -193,7 +171,6 @@ const Inbox = () => (
   </>
 )
 
-// Search: a magnifier held over a grid of cards; the card under the lens shows magnified
 const ellipse = (r, u, v, z) => {
   const [x, y] = xy(u, v, z), rx = n2(r * Math.SQRT2), ry = n2(r * Math.SQRT1_2)
   return `M${n2(x - rx)} ${y}a${rx} ${ry} 0 1 0 ${n2(2 * rx)} 0a${rx} ${ry} 0 1 0 ${n2(-2 * rx)} 0Z`
@@ -214,7 +191,6 @@ const Search = () => {
   )
 }
 
-// Legan Work: a pad with the agent spark lifting off it
 const spark = (x, y, r) => {
   const c = r * 0.28
   return `M${x} ${y - r}C${x + c * 0.3} ${y - c} ${x + c} ${y - c * 0.3} ${x + r} ${y}C${x + c} ${y + c * 0.3} ${x + c * 0.3} ${y + c} ${x} ${y + r}`
@@ -231,7 +207,6 @@ const Work = () => (
   </>
 )
 
-// Projects: a box with timeline bars on one face and planned columns on the other
 const Projects = () => (
   <>
     <Face points={[[0, 36, 0], [36, 36, 0], [36, 36, 36], [0, 36, 36]]} tone={3} />
@@ -247,7 +222,6 @@ const Projects = () => (
   </>
 )
 
-// Documents: two pages standing on the grid, the front one with a folded corner
 const Documents = () => (
   <>
     <Face points={[[12, 0, 6], [46, 0, 6], [46, 0, 54], [12, 0, 54]]} tone={3} />
@@ -258,7 +232,6 @@ const Documents = () => (
   </>
 )
 
-// Decks: a slide on an easel, with a chart and notes on its face
 const Decks = () => (
   <>
     <Stroke from={[28, 0, 30]} to={[28, -14, 0]} tone={4} />
@@ -273,7 +246,6 @@ const Decks = () => (
   </>
 )
 
-// name: viewBox (one unit per pixel, so the natural size is the viewBox size), drawing, accessible label
 export const EMPTY_ILLUSTRATIONS = {
   issues: { viewBox: '-50 -16 100 58', label: 'Issue status discs', Draw: Issues },
   initiatives: { viewBox: '-53 -4 100 54', label: 'Initiative progress bars', Draw: Initiatives },
@@ -290,7 +262,6 @@ export const EMPTY_ILLUSTRATIONS = {
 }
 for (const art of Object.values(EMPTY_ILLUSTRATIONS)) [, , art.w, art.h] = art.viewBox.split(' ').map(Number)
 
-// size sets the height in px; the width follows the drawing's proportions
 export function EmptyIllustration({ name, size }) {
   const art = EMPTY_ILLUSTRATIONS[name]
   if (!art) return null

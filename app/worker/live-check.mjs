@@ -1,10 +1,3 @@
-// Drives an issue delegated to Legan against the real local worker and Claude Code, and saves screenshots.
-//   LEGAN_CLAUDE_MODEL=haiku npx vite --port 5199 --strictPort    (in app/, separately)
-//   node worker/live-check.mjs --port 5199 --out /tmp/legan-session-shots
-// In a fresh workspace: C, type the request, delegate to Legan, Create. The issue page must show the session's real
-// steps, move the issue to In Progress, end with the output file and Legan's comment, and notify the Inbox.
-// A reply must resume the same Claude session and change the file. A third run is stopped and its process must be gone.
-// Then the seeded workspace's issue page and assignee menu, without starting a run there.
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -82,10 +75,8 @@ const claudeIn = folder => readdirSync('/proc').filter(p => /^\d+$/.test(p)).fil
 })
 const TASKS = join(homedir(), '.legan/tasks')
 const step = text => console.log('-', text)
-// The store lives in the page, so moving around keeps to hash changes.
 const go = path => b.evaluate(`location.hash = ${JSON.stringify('#' + path)}`)
 
-// Opens the file from the session's Files and returns its text.
 async function readOutput() {
   await b.until(FILE + ' in Files', `[...document.querySelectorAll('.ses-card .ses-files .reslink-title')].some(e => e.textContent === ${JSON.stringify(FILE)})`, 30)
   await b.evaluate(`[...document.querySelectorAll('.ses-card .ses-files .reslink-main')].find(e => e.textContent.includes(${JSON.stringify(FILE)})).click()`)
@@ -155,13 +146,11 @@ try {
   const sessions = b.sse.filter(e => e.type === 'started').map(e => e.sessionId)
   console.log('  POST /runs bodies:', JSON.stringify(b.runs.map(r => ({ taskId: r.taskId, sessionId: r.sessionId, prompt: r.prompt.slice(0, 50) }))))
   console.log('  started sessions:', sessions.join(', '))
-  // Each session gets its own folder, the issue id plus a stamp, so a reused issue id never sees old files.
   const taskId = b.runs[0]?.taskId || ''
   if (!new RegExp(`^${issueId}-[a-z0-9]+$`).test(taskId)) throw new Error('The run folder is not the issue id plus a stamp: ' + taskId)
   if (b.runs.some(r => r.taskId !== taskId)) throw new Error('A follow-up ran in a different folder')
   folder = join(TASKS, taskId)
   if (!b.runs[1]?.sessionId || b.runs[1].sessionId !== sessions[0]) throw new Error('The reply did not resume the first session')
-  // The model words the new line itself, so the check is that the file changed and still speaks of where the decree applies.
   if (second === first || !/phạm vi|áp dụng/i.test(second)) throw new Error('The reply did not change ' + FILE)
   console.log(`  ${FILE} went from ${first.length} to ${second.length} characters`)
   await b.shot('8-follow-up-done')

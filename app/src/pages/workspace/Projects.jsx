@@ -10,8 +10,6 @@ import { useProjects, HEALTH, InfoButton, PRIORITY_ICON, PRIORITY_LABEL, PRIORIT
 import { deleteProject, projectRowMenu, setProject, teamIcon, toggleFavorite } from './projectActions.jsx'
 
 
-// Linear's project composer: a team crumb, the icon, name and summary, one row of property chips, a tall description
-// and a Milestones card. Escape closes it; there is no Cancel.
 function NewProject({ close, teamId, initiative }) {
   const people = useDisplayPeople()
   const teams = useStore(s => s.teams).filter(availableTeam)
@@ -130,7 +128,6 @@ function NewProject({ close, teamId, initiative }) {
   )
 }
 
-// The composer's 28px icon tile, with the same color menu as the project page's.
 function IconTileSmall({ color, colorId, onColor }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
@@ -160,7 +157,6 @@ const STATUS_RANK = Object.fromEntries(PROJECT_STATUS.map((s, i) => [s.id, i]))
 const CLOSED = ['completed', 'canceled']
 const noAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })
 
-// Two lines like Linear's Status cell: scope in gray, completed in the done tone. Nothing until the project has issues.
 function StatusCell({ p, compact }) {
   const c = p.counts || { done: 0, active: 0, todo: 0 }
   const total = c.done + c.active + c.todo
@@ -211,7 +207,6 @@ export function Projects({ team }) {
   const [focusId, setFocusId] = useState(null)
   const filterBtn = useRef(null), displayBtn = useRef(null), lastClick = useRef({ x: 0, y: 0 }), hoverId = useRef(null)
   const ctx = { people, teams, labels, initiatives }
-  // Like Linear at narrow widths, Health and Status shrink to their icons so the other headers stay whole.
   const wrapRef = useRef(null)
   const compact = useNarrow(wrapRef, 900)
 
@@ -253,7 +248,6 @@ export function Projects({ team }) {
     : null
   const flat = groups ? groups.filter(g => g.open !== false).flatMap(g => g.rows) : list
 
-  // ----- row menu, keyboard -----
   const open = p => navigate('/project/' + p.id)
   const rowMenu = p => projectRowMenu(p, ctx, {
     onDate: kind => setDateFor({ kind, id: p.id, anchor: noAnchor(lastClick.current.x, lastClick.current.y) }),
@@ -276,7 +270,6 @@ export function Projects({ team }) {
   useHotkey('f', () => setPop('filter'))
   useHotkey('alt+f', () => { const p = all.find(x => x.id === (focusId ?? hoverId.current)); if (p) toggleFavorite(p) })
 
-  // ----- filters -----
   const toggleFilter = (field, value) => setFilters(cur => {
     const f = cur.find(x => x.field === field)
     if (!f) return [...cur, { field, values: [value] }]
@@ -409,7 +402,6 @@ export function Projects({ team }) {
 
 const myName = people => people.find(x => x.id === getState().session.me)?.first || 'Someone'
 
-// An initiative's projects in the Projects list's columns, with the same row menu.
 export function ProjectTable({ projects }) {
   const people = useDisplayPeople()
   const teams = useStore(s => s.teams)
@@ -439,7 +431,6 @@ export function ProjectTable({ projects }) {
   )
 }
 
-// True while the element is narrower than `width`.
 function useNarrow(ref, width) {
   const [narrow, setNarrow] = useState(false)
   useLayoutEffect(() => {

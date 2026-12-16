@@ -4,9 +4,6 @@ import { update, uid, useStore } from '../../lib/store.js'
 import { Button, Checkbox, EmptyState, Icon, IconButton, Input, Textarea, toast } from '../../design-system'
 import { Page, SettingsTable, confirmDialog } from './kit.jsx'
 
-// Document templates (Settings, Templates): the page, type, fields and starting outline of documents made from them.
-// Word export lays out a document with its template's `layout` (see templateWord.js).
-
 const pageOf = t => `${t.format.paper}, ${t.format.font} ${t.format.size} pt`
 const fieldCount = t => t.fields?.length ? `${t.fields.length} ${t.fields.length === 1 ? 'field' : 'fields'}` : 'No fields'
 const back = () => navigate('/settings/templates')
@@ -45,7 +42,6 @@ export function DocumentTemplateTable() {
   )
 }
 
-// The outline is edited as lines: "# " starts a heading, "- " a bullet and "1. " a numbered item.
 const PREFIX = { h: '# ', li: '- ', ol: '1. ' }
 const outlineText = blocks => (blocks || []).filter(b => b.type !== 'table').map(b => (PREFIX[b.type] || '') + (b.text || '')).join('\n')
 const outlineBlocks = text => text.split('\n').map(line => {

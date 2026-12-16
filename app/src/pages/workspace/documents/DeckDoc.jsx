@@ -8,16 +8,10 @@ import { LAYOUTS, changeLayout, cloneSlides, formatWhen, getDeck, isDirty, layou
 import { SlideView, sectionNumber } from './SlideView.jsx'
 import './DeckDoc.css'
 
-// A deck is a document of kind 'deck'. The document page keeps its header, breadcrumbs and properties;
-// this file draws the slide strip, the canvas, versions and present mode inside it.
-
 const layoutItems = (slide, onLayout) => LAYOUTS.map(l => ({
   id: l.id, label: l.label, icon: l.icon, checked: slide.layout === l.id, onSelect: () => onLayout(slide.id, l.id),
 }))
 
-/* ---------- slide strip ---------- */
-
-// Click or arrow keys select; Alt+Up and Alt+Down or dragging reorder; right-click opens the slide actions.
 function SlideStrip({ slides, selected, onSelect, onMove, onAdd, onDuplicate, onDelete, onLayout, readOnly }) {
   const list = useRef(null)
   const [drag, setDrag] = useState(null)
@@ -116,8 +110,6 @@ function AddSlideButton({ onAdd }) {
   )
 }
 
-/* ---------- body ---------- */
-
 export function DeckBody({ doc, readOnly, selected, onSelect, head }) {
   const slides = doc.slides
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
@@ -203,8 +195,6 @@ export function DeckBody({ doc, readOnly, selected, onSelect, head }) {
   )
 }
 
-/* ---------- versions ---------- */
-
 export function DeckSaveState({ doc }) {
   const dirty = isDirty(doc)
   const n = doc.versions[0]?.n || 1
@@ -282,10 +272,6 @@ export function DeckHistory({ doc, readOnly }) {
   )
 }
 
-/* ---------- present ---------- */
-
-// The deck full screen on black. Right, Down, Space and Page Down advance; Left, Up and Page Up go back;
-// N shows speaker notes and Esc ends the show. Past the last slide a black end screen shows, as PowerPoint does.
 export function Presenter({ slides, start = 0, onClose }) {
   const root = useRef(null)
   const [at, setAt] = useState(Math.min(Math.max(0, start), slides.length))

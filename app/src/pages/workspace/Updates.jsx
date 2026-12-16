@@ -112,7 +112,6 @@ function AddLink({ target, kind, links, onAdd }) {
   )
 }
 
-// Linear's health pill in the update composer: the state's icon and its name in the state's color.
 function HealthPill({ value, onChange }) {
   const id = HEALTH.find(h => h.id === value)?.health || 'on-track'
   return (
@@ -151,7 +150,6 @@ function Comment({ c, people }) {
   )
 }
 
-// One activity event on one muted line: the person, what happened and when.
 function Event({ a, people }) {
   const time = useTime()
   const who = people.find(p => p.id === a.who)
@@ -164,7 +162,6 @@ function Event({ a, people }) {
   )
 }
 
-// "Today, 8:54 AM" and "Jan 13" in story order, newest last.
 const MINUTES = t => {
   const m = /(\d+):(\d+)\s*(AM|PM)/i.exec(t || '')
   return m ? (+m[1] % 12) * 60 + +m[2] + (m[3].toUpperCase() === 'PM' ? 720 : 0) : 0
@@ -174,8 +171,6 @@ const when = (date, time) => {
   return dv(today ? TODAY_SHORT : date) * 1440 + MINUTES(time || date)
 }
 
-// The Activity tab of a project or initiative, as in Linear: one composer that writes a comment or an update,
-// then updates, comments and events in one timeline, newest first.
 export function UpdatesTab({ kind, target, record, compose }) {
   const updates = useStore(s => s.updates)
   const people = useStore(s => s.people)
@@ -188,7 +183,6 @@ export function UpdatesTab({ kind, target, record, compose }) {
   const [u, setU] = useState(() => (draft ? { health: draft.health, by: draft.by, author: draft.author, lines: draft.lines.map(t => ({ id: uid('l'), text: t })), links: draft.links } : blank()))
   const [comment, setComment] = useState('')
   const commentRef = useRef(null)
-  // "Write first update" and "New comment…" elsewhere open the composer once; a reload or Back shows the tab as it is.
   useEffect(() => {
     if (!compose) return
     if (compose === 'comment') commentRef.current?.focus()
@@ -215,7 +209,6 @@ export function UpdatesTab({ kind, target, record, compose }) {
   }
   const writeWithLegan = () => actions.askLegan?.(`Draft a ${kind} update for ${record.name}`, { type: kind, id: target })
 
-  // Posting an update also logs an event; the update's own card already says so.
   const events = (record.activity || []).filter(a => !(list.length && / posted an? (project|initiative) update$/.test(a.text)))
   const timeline = [
     ...list.map((x, i) => ({ key: 'u' + x.id, at: when(x.date, x.time), i, node: <Posted u={x} people={people} /> })),

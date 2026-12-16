@@ -12,7 +12,6 @@ function GroupGlyph({ g }) {
   return null
 }
 
-// where the pointer held the card, so the drop can animate from the release point
 const grab = { x: 0, y: 0 }
 
 function Card({ issue, parent, kids, project, labels, props, focused, selected, onOpen, onContext, onProp, onDragStart, dragging, onHover, cardRef }) {
@@ -58,7 +57,6 @@ export function Board({ groups, grouping, props, cols, onCols, hiddenCount, onSh
   const [drag, setDrag] = useState(null)
   const [over, setOver] = useState(null)
   const droppable = ['status', 'priority', 'assignee', 'project'].includes(grouping)
-  // FLIP: remember every card's box before a drop, then slide each from there to its new place
   const boardRef = useRef(null)
   const before = useRef(null)
   const record = (id, e) => {
@@ -80,7 +78,6 @@ export function Board({ groups, grouping, props, cols, onCols, hiddenCount, onSh
     })
   })
   const id = g => grouping + ':' + g.key
-  // Linear hides empty columns and the ones you hide yourself; they wait in the Hidden columns rail
   const visible = g => !cols.hide.includes(id(g)) && (g.count > 0 || cols.show.includes(id(g)))
   const shownGroups = groups.filter(visible)
   const hiddenGroups = groups.filter(g => !visible(g))

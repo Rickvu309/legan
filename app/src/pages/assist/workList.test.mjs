@@ -1,5 +1,3 @@
-// The Work sidebar's list: project groups, nesting, Running and Done, the way Linear's Workbench lists sessions.
-// Work is an inbox: finished work stays open until the person marks it done.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession } from './agentSession.js'

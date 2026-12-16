@@ -7,8 +7,6 @@ import { Kbd } from '../../data-display/Kbd/Kbd.jsx'
 import { Icon } from '../../../icons/Icon.jsx'
 import { useHotkey } from '../../../hooks/useHotkey.js'
 
-// Each action creates the first record, the outcome a page shows next. `chord` keys are shown on the button and
-// bound as a shortcut (['N', 'I'] is N then I); an action without a label is a shortcut the copy mentions.
 function Fill({ actions = [], ...props }) {
   const [created, setCreated] = useState([])
   const empty = !created.length
@@ -45,7 +43,6 @@ function Shortcut({ keys, enabled, run }) {
 
 const issueActions = [{ label: 'Create new issue', chord: ['C'], created: 'Untitled issue' }]
 
-// The story frame is the panel a page gives the empty state. `width` narrows it like a phone.
 const frame = width => Story => (
   <div data-frame style={{ display: 'grid', width: width ?? '100%', maxWidth: '100%', minHeight: 440, margin: '0 auto', overflowX: 'auto', background: 'var(--panel)', boxShadow: width ? 'inset 0 0 0 .7px var(--rule)' : undefined }}>
     <Story />
@@ -143,7 +140,6 @@ export const InboxCompact = { args: { illustration: 'inbox', variant: 'compact',
 
 export const SearchCompact = { args: { illustration: 'search', variant: 'compact', title: 'Search', text: 'Find issues, projects, initiatives, documents, and reviews' } }
 
-// Compact without a drawing: a split pane, side panel or popover body with nothing selected
 export const CompactTextOnly = {
   name: 'Compact, text only',
   args: { illustration: undefined, variant: 'compact', title: 'No review selected', text: 'Pick a review from the list to read it here' },
@@ -154,7 +150,6 @@ export const CompactTextOnly = {
   },
 }
 
-// Inline: a section inside a page that has no rows yet. One quiet line where the rows go, and the action that adds one.
 function Section({ heading, empty, action, created }) {
   const [rows, setRows] = useState([])
   return (
@@ -268,7 +263,6 @@ export const CompactNarrow = {
   play: async ({ canvasElement }) => expectFits(canvasElement),
 }
 
-// Every drawing at the size it ships, on one artboard height so the names share a baseline
 export const AllIllustrations = {
   parameters: { layout: 'padded' },
   render: () => (

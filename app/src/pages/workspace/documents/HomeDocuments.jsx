@@ -11,7 +11,6 @@ import { useDocumentActions } from './DocumentActions.jsx'
 
 const created = createdOn
 
-// The Documents tab with nothing in it: the same page empty state as every other list.
 export function NoDocuments({ team, create }) {
   return (
     <EmptyState illustration="documents" variant="feature" title="No documents yet"
@@ -21,8 +20,6 @@ export function NoDocuments({ team, create }) {
   )
 }
 
-// The overview and the full list share a title, destination and edit date.
-// Opening a document changes personal recents, never the team's edit order.
 export function RecentDocuments({ documents, team }) {
   const people = useDisplayPeople()
   const table = useRef(null)
@@ -58,7 +55,6 @@ export function RecentDocuments({ documents, team }) {
 const defaults = { sort: { key: 'updated', dir: 'desc' }, group: 'date', hidden: [], closed: [], filters: [] }
 export const flip = (list, value) => list.includes(value) ? list.filter(item => item !== value) : [...list, value]
 
-// A list's display and filters belong to the person, so they survive opening a document and coming back.
 export function useDocumentView(scope, initial = defaults) {
   const view = useStore(s => s.homeDocumentViews[scope])
   const set = changes => update(s => ({
@@ -101,8 +97,6 @@ export function DocumentFilters({ fields, filters, set, className = 'home-doc-fi
 
 const dateLabel = { Today: 'today', 'This month': 'this month', Earlier: 'before this month' }
 
-// Linear's document filter: team, creator, owner, visibility, project, initiative and dates.
-// Each menu lists only the values the documents in view have.
 export function useDocumentFields(documents) {
   const people = useDisplayPeople()
   const agent = useStore(s => s.agent)

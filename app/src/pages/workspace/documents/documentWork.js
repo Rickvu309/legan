@@ -1,7 +1,3 @@
-// New documents from a template, new decks, and handing a document to Legan.
-// A templated document keeps its template id and fields; its body starts as the template's outline in editor blocks.
-// Asking Legan to work on a document goes through an issue, the way any work does: the document's linked issue,
-// or a new one, and an agent session started on it with actions.startWork.
 import { toast } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { getState, insert, patch, uid, update } from '../../../lib/store.js'
@@ -19,7 +15,6 @@ const fresh = blocks => blocks.map(b => ({ ...b, id: uid('b'), ...(b.rows ? { ro
 export const templateOf = (doc, state = getState()) => doc?.template && !doc.kind ? state.documentTemplates.find(t => t.id === doc.template) : null
 export const templateBlocks = tpl => fresh(tpl.blocks || tpl.skeleton?.() || [{ type: 'p', text: '' }])
 
-// Where a new document lands: in a project (and its team), a team, the workspace, or the creator's drafts.
 export function placement({ project, team, workspace } = {}) {
   const s = getState()
   if (project) {
@@ -72,7 +67,6 @@ export function createDeckDocument({ template, ...where }) {
 
 export const openNew = id => id && navigate('/document/' + id)
 
-// The issue Legan works on for this document: the open linked issue, or a new one in the document's team.
 function issueFor(doc, prompt) {
   const s = getState()
   const linked = doc.issue && s.issues.find(i => i.id === doc.issue && !['done', 'canceled'].includes(i.status))
@@ -92,7 +86,6 @@ function issueFor(doc, prompt) {
   return id
 }
 
-// Returns { issue, session }. The session id is null when Legan cannot start here; the issue stays linked either way.
 export function askLeganOnDocument(docId, prompt) {
   const doc = getState().documents.find(d => d.id === docId)
   const text = prompt.trim()

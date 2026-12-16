@@ -1,5 +1,3 @@
-// Generates Word files from the demo documents and reads them back.
-// Run from app/: node --test src/pages/workspace/documents/templateWord.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import JSZip from 'jszip'

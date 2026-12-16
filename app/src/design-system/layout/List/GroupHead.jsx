@@ -2,7 +2,6 @@ import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 import { Icon } from '../../icons/Icon.jsx'
 import './List.css'
 
-// tint: a CSS color that washes the left of the head and colors the caret, count and add button, like Linear's status groups.
 export function GroupHead({ label, count, glyph, tint, open = true, onToggle, onAdd, actions, addLabel = 'Add…', className = '' }) {
   const Tag = onToggle ? 'button' : 'div'
   return (

@@ -1,5 +1,3 @@
-// Issue area data: sub-issues and the comment thread for MKT-1 as designed and linked files.
-
 export const data = state => ({
   issues: state.issues.map(i => {
     if (i.id === 'MKT-89') return { ...i, id: 'MKT-91', title: 'Check links against the brief', status: 'done', assignee: 'ln', creator: 'mv', labels: ['email'], due: 'Jan 14', dueSort: 14 }
@@ -13,7 +11,6 @@ export const data = state => ({
       ? { ...a, replies: [{ id: 'a4r', who: 'mv', text: 'I asked Legan to cut it to one sentence. Revision 2 is ready.', time: '8:54 AM', draft: { name: 'Q1 launch email', revision: 2 } }] }
       : a),
   },
-  // Unsent New issue forms by team, kept when the composer closes without creating (NewIssue.jsx).
   issueDrafts: {},
   issueFiles: {
     'Q1 launch brief': {

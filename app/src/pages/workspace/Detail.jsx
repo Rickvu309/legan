@@ -1,4 +1,3 @@
-// The initiative page, in the project page's frame: crumbs with icons, chips under the title, Details cards and the same toolbar.
 import { useMemo, useState } from 'react'
 import { copyWithToast, HealthBadge, Avatar, Button, Crumbs, EmptyState, Icon, IconButton, Panel, PropertyList, Tabs, toast, useHotkey } from '../../design-system'
 import { useDisplayPeople, useTime } from '../../lib/presentation.js'

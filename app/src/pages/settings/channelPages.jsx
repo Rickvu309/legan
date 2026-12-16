@@ -1,5 +1,3 @@
-// Settings, Integrations, Email and Telegram: connect a channel, choose who may send and which team's Triage requests land in.
-// Pages read channels.js for the rules, so what they say is what the rules do.
 import { useMemo, useState } from 'react'
 import { useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
@@ -14,10 +12,8 @@ import './channels.css'
 
 const CRUMB = { to: '/settings/connections', icon: 'connection', label: 'Integrations' }
 
-// Integration pages lead with the channel's logo, as Linear's do.
 const brand = kind => ({ icon: <Icon name={CHANNELS[kind].icon} size={24} />, title: CHANNELS[kind].label })
 
-// Which team's Triage new requests land in, and the demo test.
 function Requests({ kind, ch, children }) {
   const teams = useStore(s => s.teams)
   const team = triageTeam(ch, teams)
@@ -52,9 +48,6 @@ function Rules({ kind }) {
   )
 }
 
-/* ---------- Email ---------- */
-
-// Linear adds list entries from a "+ Add" action on the section heading and keeps row actions behind "…".
 function AddSenderDialog({ close }) {
   const [v, setV] = useState('')
   const [err, setErr] = useState('')
@@ -155,8 +148,6 @@ export function Email() {
     </Page>
   )
 }
-
-/* ---------- Telegram ---------- */
 
 function LinkCode() {
   const [v, setV] = useState('')

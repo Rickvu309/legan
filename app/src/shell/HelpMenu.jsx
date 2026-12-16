@@ -3,8 +3,6 @@ import { FormDialog, Field, Icon, LeganLogo, Menu, Textarea, openDialog, toast }
 import { navigate } from '../lib/router.js'
 import { actions } from './actions.js'
 
-// What's new, newest first. Labels are short feature names that fit the 225px menu, as Linear's changelog entries are.
-// Each entry opens the place where the change lives.
 export const WHATS_NEW = [
   { id: 'computer', label: 'Run on this computer', to: '/settings/agents/computer' },
   { id: 'deleted', label: 'Recently deleted', to: '/documents/recently-deleted' },
@@ -29,7 +27,6 @@ function ContactDialog({ close }) {
 }
 export const openContact = () => openDialog(close => <ContactDialog close={close} />)
 
-// Linear's changelog rows hang on a dashed line, a dot per entry.
 function Dot({ at }) {
   const y1 = at === 'first' ? 16 : 0, y2 = at === 'last' ? 16 : 32
   return (
@@ -40,7 +37,6 @@ function Dot({ at }) {
   )
 }
 
-// Linear's "Help and changelog" menu: help first, then what's new. It opens above the button that owns it.
 export function HelpMenu({ anchor, onClose }) {
   const last = WHATS_NEW.length - 1
   return (

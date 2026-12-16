@@ -4,7 +4,6 @@ import { page } from '../../src/pages/StoryPage.jsx'
 
 export default { title: 'Checks/Reviews', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
 
-// Accepting a new revision updates the issue's Drafts list too.
 export const ReviewRevisionUpdatesIssue = {
   ...page('/review/MKT-1'),
   play: async ({ canvasElement }) => {

@@ -7,13 +7,8 @@ import { Keys } from '../../components/data-display/Kbd/Kbd.jsx'
 import { hasOpenLayer } from '../layers.js'
 import './ShortcutSheet.css'
 
-/* ---------- ShortcutSheet: Linear's keyboard shortcuts panel ---------- */
-
 const keyText = keys => (Array.isArray(keys) ? keys.join(' ') : String(keys))
 
-// groups: [{ title, items: [{ label, keys }] }]
-// Like Linear's Ctrl / panel it docks to the right edge without a scrim, so the app stays usable beside it.
-// Esc or the close button closes it and focus goes back where it was. `inline` renders it in place for docs.
 export function ShortcutSheet({ open, onClose, title = 'Keyboard shortcuts', groups = [], searchable = true, inline = false, footer, className = '' }) {
   const [q, setQ] = useState('')
   const field = useRef(null)
@@ -28,7 +23,6 @@ export function ShortcutSheet({ open, onClose, title = 'Keyboard shortcuts', gro
     }).filter(g => g.items.length)
   }, [groups, q])
 
-  // Focus the search on open. On close, focus goes back only if it was still in the panel: the panel is not modal.
   useLayoutEffect(() => {
     if (!open || inline) return
     const back = document.activeElement
@@ -39,7 +33,6 @@ export function ShortcutSheet({ open, onClose, title = 'Keyboard shortcuts', gro
       if (inside && back?.isConnected) back.focus?.({ preventScroll: true })
     }
   }, [open, inline])
-  // Esc closes the panel unless a menu or dialog is open in front of it.
   useEffect(() => {
     if (!open || inline) return
     const key = e => {

@@ -53,7 +53,6 @@ export function duplicateDocument(id) {
   toast('Document duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
 }
 
-// Keep the previous owner as an editor, so handing a private draft over never locks its author out.
 export function setDocumentOwner(doc, person) {
   if (doc.owner === person) return
   const access = (doc.access || [{ person: doc.owner, role: 'Owner' }])
@@ -72,7 +71,6 @@ export function documentPlace(doc, { projects, teams, workspace }) {
   return { kind: 'private', label: 'Private documents', icon: 'shield', to: '/documents?tab=mine' }
 }
 
-// Linear's Move to: private, workspace, then every team and project, searchable.
 export function moveItems(doc, place = changes => patch('documents', doc.id, current => documentLocationChange(current, changes, getState().projects))) {
   const { projects, teams, workspace } = getState()
   const where = documentPlace(doc, { projects, teams, workspace }).kind
@@ -118,7 +116,6 @@ function copyItems(doc) {
   ]
 }
 
-// Pinned on the Documents page, and on the workspace or team home.
 function addToItems(doc, { skip } = {}) {
   const { pins, projects, teams, session } = getState()
   const team = teams.find(t => t.id === documentTeam(doc, projects))
@@ -161,10 +158,6 @@ function RenameDialog({ doc, close }) {
   )
 }
 
-/*
- * One action list for a document, in Linear's order. The document's "…" menu passes `page`
- * (its own rename, share, history and download); a list row passes the list's `team` for "Pin".
- */
 export function documentActions(doc, { team, page } = {}) {
   const state = getState()
   const editable = canEditDocument(doc, state.session.me)
@@ -197,13 +190,10 @@ export function documentActions(doc, { team, page } = {}) {
     { separator: true },
     editable && { id: 'del', label: 'Delete', icon: 'trash', onSelect: () => (page?.delete ? page.delete() : deleteDocument(doc.id)) },
   ].filter(Boolean)
-  // Drop separators left at the edges or doubled by hidden items.
   return items.filter((item, i) => !item.separator || (i > 0 && i < items.length - 1 && !items[i - 1].separator))
     .filter((item, i, list) => !item.separator || (i < list.length - 1))
 }
 
-// Shortcuts shown in the menu work on the focused or hovered row, or on the open document.
-// `target` returns { doc, anchor }; the anchor places a submenu such as Remind me.
 export function useDocumentActions(target, team, page) {
   useStore(s => s.pins)
   const [picker, setPicker] = useState(null)

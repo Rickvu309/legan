@@ -22,7 +22,6 @@ registerIcons({
 })
 
 const monthOf = s => Math.floor(dv(s) / 100)
-// Recent is personal: opening a document today puts it under Today.
 const recentGroup = d => d.updated === TODAY_SHORT || activityTime(d) ? 'Today' : monthOf(d.updated) === monthOf(TODAY_SHORT) ? 'This month' : 'Earlier'
 const daysAgo = n => (n <= 0 ? 'today' : n === 1 ? '1 day ago' : n < 7 ? n + ' days ago' : n < 14 ? '1 week ago' : n < 30 ? Math.floor(n / 7) + ' weeks ago' : n < 60 ? '1 month ago' : Math.floor(n / 30) + ' months ago')
 const updatedAgo = d => 'Updated ' + daysAgo(dayOf(TODAY_SHORT) - dayOf(d.updated))
@@ -31,7 +30,6 @@ const lastActivity = d => (viewedLast(d) ? 'Viewed ' : 'Edited ') + ago(d.update
 const whereOf = (d, projects, teams) => projectOrTeam(d, projects, teams) || (d.visibility === 'Workspace' ? 'Workspace' : 'Private')
 const locationOf = (d, projects) => documentTeam(d, projects) || (d.visibility === 'Workspace' && !d.draft ? 'workspace' : 'private')
 
-// Linear's columns. Visibility and Last activity share the room the title leaves, up to their caps.
 const COLUMNS = {
   where: { label: 'Visibility', track: 'minmax(0, clamp(140px, min(calc((100% - 84px) * .328), calc((100% - 364px) * .657), calc(100% - 504px)), 400px))' },
   activity: { label: 'Last activity', track: 'minmax(0, clamp(140px, min(calc((100% - 84px) * .171), calc((100% - 364px) * .342), calc(100% - 504px)), 208px))' },
@@ -40,7 +38,6 @@ const COLUMNS = {
   owner: { label: 'Owner', track: 'minmax(0, 200px)' },
   edited: { label: 'Updated', track: '96px' },
 }
-// Recent groups by day, My documents by where a document lives, Library by kind.
 const LISTS = {
   recent: { columns: ['where', 'activity'], end: 20, group: 'date', sort: { key: 'activity', dir: 'desc' }, toggles: ['viewed', 'parents'] },
   shared: { columns: ['where', 'activity'], end: 20, group: 'date', sort: { key: 'activity', dir: 'desc' }, toggles: ['parents'] },
@@ -141,7 +138,6 @@ export function Documents({ query, path }) {
   const ids = visible.map(d => d.id)
   const columns = list.columns.filter(c => !hidden.includes(c))
   const tracks = cols => ['40px', 'minmax(0, 1fr)', ...cols.map(c => COLUMNS[c].track), list.end + 'px'].join(' ')
-  // A narrow list keeps one detail column, only as wide as its text, so the title keeps the room.
   const narrowTracks = cols => ['40px', 'minmax(0, 1fr)', ...cols.map(() => 'auto'), '8px'].join(' ')
 
   useEffect(() => {
@@ -160,7 +156,6 @@ export function Documents({ query, path }) {
   const newDoc = () => navigate('/document/new')
   const rowFor = id => listRef.current?.querySelector(`.ws-row[data-doc="${CSS.escape(id)}"]`)
 
-  // Keyboard: j/k or arrows move the focused row, starting from the hovered one. Enter opens it, X selects it.
   const move = dir => {
     if (!ids.length) return
     const at = ids.indexOf(focusId ?? hoverRef.current ?? '')
@@ -208,7 +203,6 @@ export function Documents({ query, path }) {
     const current = visible.find(d => d.id === focused) || visible.find(d => d.id === focusId)
     if (current) showContextMenu(e, current)
   }
-  // A row takes over from the focused one only when the pointer moves, not when the list scrolls under it.
   const onPointer = (e, id) => {
     hoverRef.current = id
     const at = e.clientX + ',' + e.clientY
@@ -403,7 +397,6 @@ export function Documents({ query, path }) {
   )
 }
 
-// A deleted document keeps the place it was in, so the list can say where it comes back to.
 function placeOf(doc, state) {
   const project = state.projects.find(p => p.id === doc.project)
   if (project) return { icon: 'project', label: project.name }

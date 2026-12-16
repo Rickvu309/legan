@@ -141,7 +141,6 @@ function HomeAdd({ section, sections, change, documents, create, location, resto
   </>
 }
 
-// restore lists the parts of the page this person has hidden, so Add can bring them back.
 export function homeResources({ workspace, team, documents, create, restore }) {
   const sections = (team || workspace).homeSections || []
   const change = fn => {

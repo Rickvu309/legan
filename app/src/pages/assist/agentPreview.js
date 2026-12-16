@@ -1,7 +1,5 @@
 import { TERMINAL } from './agentSession.js'
 
-// The preview engine: replays a run modeled on recorded Claude Code and Codex runs with short timers, so
-// Storybook, the static build and tests work without a local worker. Files live in memory, one folder per session.
 const STEP_MS = 500
 const folders = new Map()
 const runs = new Map()
@@ -11,7 +9,6 @@ const lines = text => `${text.trimEnd().split('\n').length} lines`
 const short = text => text.length > 48 ? text.slice(0, 47).trimEnd() + '…' : text
 const newest = folder => [...(folder?.values() ?? [])].sort((a, b) => b.modified.localeCompare(a.modified))[0]
 
-// How each agent's steps read and what a run reports at the end.
 const AGENT = {
   claude: {
     look: { tool: 'Glob', label: 'Looked for files', detail: '*' },
@@ -75,7 +72,6 @@ function emit(run, event) {
 }
 
 export const preview = {
-  // The preview names the model it was asked for, the way a real agent names the one it runs.
   async start({ taskId, prompt, sessionId, agent = 'claude', model }) {
     const id = `preview-run-${++count}-${Date.now().toString(36)}`
     const run = { events: [], listeners: new Set(), timers: [], ended: false, began: Date.now() }

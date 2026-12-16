@@ -1,12 +1,9 @@
 import './Kbd.css'
 
-// kind: '' (outlined key cap), 'plain' (filled, inside menus) or 'on-accent' (on a primary button)
 export const Kbd = ({ children, kind = '', ...props }) => <kbd className={'kbd ' + kind} {...props}>{children}</kbd>
 
 const MODIFIERS = new Set(['⌘', '⇧', '⌥', '⌃', 'Cmd', 'Ctrl', 'Alt', 'Shift', 'Option', 'Meta'])
 
-// Split a shortcut into the chords pressed one after another.
-// '⌘ K' and 'Ctrl F' are one chord; 'G I' and 'G then I' are two. An array lists the keys of one chord.
 export function shortcutSteps(keys) {
   if (Array.isArray(keys)) return [keys]
   const steps = []
@@ -25,7 +22,6 @@ export function shortcutSteps(keys) {
   return steps
 }
 
-// A shortcut as key caps, with Linear's muted "then" between the steps of a sequence.
 export function Keys({ keys, kind, className = '' }) {
   return (
     <span className={'keys ' + className}>

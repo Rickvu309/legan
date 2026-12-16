@@ -6,7 +6,6 @@ import { Popover } from '../Popover/Popover.jsx'
 import './Menu.css'
 
 const KEYS = { '⌫': 'Backspace', '↵': 'Enter' }
-// A sequence such as 'G then S' is only a hint here; the app binds it globally.
 function matchesShortcut(shortcut, e) {
   const steps = shortcutSteps(shortcut)
   if (steps.length !== 1) return false
@@ -22,9 +21,6 @@ function titleOf(item) {
   return String(item.searchText ?? item.label ?? '').toLowerCase()
 }
 
-// The search field or menu keeps DOM focus. Active descendants can move past disabled rows and headings.
-// An item with `submenu` opens a flyout beside it on hover, Enter, → or its shortcut. `submenuProps` passes Menu props
-// to the flyout (search, placeholder, searchShortcut, checkboxes, create, emptyItem), so a property picker can open in place.
 export function Menu({
   anchor, onClose, items = [], create, search = !!create, placeholder = 'Search…', align, side, gap, width = 240, footer, className,
   label, parent, onComplete = onClose, searchShortcut, emptyItem, inline = false, autoHighlight = !inline, checkboxes = false, onEnter,
@@ -37,9 +33,7 @@ export function Menu({
   const [creating, setCreating] = useState(false)
   const [index, setIndex] = useState(null)
   const [sub, setSub] = useState(null)
-  // A flyout lines its first row up with the row that opened it; a search field or heading sits above.
   const [offset, setOffset] = useState()
-  // Moving toward an open flyout crosses other rows. Wait a moment before switching, and stop if the pointer arrives.
   const intent = useRef(null)
   useEffect(() => () => clearTimeout(intent.current), [])
   const query = q.trim().toLowerCase()
@@ -66,7 +60,6 @@ export function Menu({
   if (!list.length && query && emptyItem) list.push(emptyItem(q.trim()))
   const enabled = list.flatMap((it, i) => !it.separator && !it.header && !it.disabled ? [i] : [])
   const highlightFirst = parent || (search && (autoHighlight || !!query))
-  // Until you type, the menu opens on the current value, like Linear.
   const current = query ? undefined : enabled.find(i => list[i].checked)
   const active = enabled.includes(index) ? index : highlightFirst ? current ?? enabled[0] : undefined
   const activeId = active != null ? id + '-' + active : undefined
@@ -80,7 +73,7 @@ export function Menu({
     if (!parent || inline) return
     const first = enabled.length ? document.getElementById(id + '-' + enabled[0]) : null
     if (first) setOffset(first.offsetTop)
-  }, [parent, inline]) // measured once, so the flyout stays put while you type
+  }, [parent, inline])
 
   const move = (i, pointer = false) => {
     setSub(null)
@@ -120,7 +113,6 @@ export function Menu({
       e.preventDefault()
       onClose()
     } else {
-      // A search menu takes row shortcuts (Linear's 1-7 and 0) until you type in the field.
       const hit = q ? undefined : enabled.find(i => list[i].shortcut && matchesShortcut(list[i].shortcut, e))
       if (hit != null) {
         e.preventDefault()

@@ -1,7 +1,3 @@
-// Project files: documents a person uploads to a project for Legan to read. A file keeps the text extract.js
-// reads from it (excerpt), and usedByLegan decides whether the project's brief for an agent session includes it.
-// project.files: [{ id, name, kind, size, addedAt, addedBy, usedByLegan, excerpt? }]. Uploads in progress live in
-// state.projectUploads until they finish.
 import { toast } from '../../design-system'
 import { TODAY } from '../../data/seed.js'
 import { getState, update, uid } from '../../lib/store.js'
@@ -42,7 +38,6 @@ export function formatDate(iso) {
   if (!iso) return ''
   const [y, m, d] = iso.split('-').map(Number)
   if (iso === TODAY) return 'Today'
-  // Like Linear, the year shows only for dates more than about a year back.
   const [ty, tm] = TODAY.split('-').map(Number)
   return `${MONTHS[m - 1]} ${d}` + ((ty - y) * 12 + tm - m < 11 ? '' : `, ${y}`)
 }
@@ -87,7 +82,6 @@ export function deleteFiles(projectId, ids) {
   toast(removed.length === 1 ? 'File deleted' : `${removed.length} files deleted`, { action: 'Undo', onAction: restore, replaceKey: 'project-file-delete' })
 }
 
-// Uploads run on a timer at a steady rate, so a large file shows its progress for a while.
 const TICK = 150
 const BYTES_PER_SECOND = 2 * MB
 let timer = null
@@ -104,7 +98,6 @@ export function uploadFiles(projectId, files) {
   resumeUploads()
 }
 
-// The file's text becomes what Legan reads (excerpt), on the upload while it runs or on the file once it is added.
 async function readInto({ id, fileId, project, kind, source }) {
   const excerpt = await extractText(source, kind)
   if (!excerpt?.length) return
@@ -113,7 +106,6 @@ async function readInto({ id, fileId, project, kind, source }) {
     : { projects: s.projects.map(p => p.id !== project ? p : { ...p, files: filesOf(p).map(f => f.id === fileId ? { ...f, excerpt } : f) }) })
 }
 
-// Continue any upload in the store, for example after a session is restored.
 export function resumeUploads() {
   if (!timer && getState().projectUploads?.some(u => !u.error)) timer = setInterval(step, TICK)
 }

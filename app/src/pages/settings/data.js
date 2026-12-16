@@ -1,14 +1,8 @@
-// Settings area data: preferences, connections, templates, billing, import and audit log.
-// Members, teams and labels stay in the shared seed (people, teams, labels).
-
-// This computer: where Legan runs agent sessions with Claude Code or Codex (see computer.js).
 export const demoComputer = () => ({
   status: 'online',
   name: 'Quân’s MacBook Pro',
   os: 'macOS 15.2',
   worker: '0.4.2',
-  // agent is the default for new sessions. enabled: agents Legan may use. models: the model the person chose for each agent.
-  // agents[id].model: what the worker runs when none is chosen.
   agent: 'claude',
   agents: { claude: { version: '2.1.4', state: 'ready' }, codex: { version: '0.71.0', state: 'ready' } },
   enabled: { claude: true, codex: true },
@@ -22,9 +16,7 @@ export const emptyComputer = () => ({
   agent: 'claude', agents: unchecked(), enabled: { claude: true, codex: true }, models: {},
 })
 
-// Email and Telegram: how requests reach the workspace from outside the app (see channels.js).
 const demoChannels = () => ({
-  // team: whose Triage new requests land in. null means the first team you belong to.
   email: {
     status: 'connected',
     team: 'cl',
@@ -162,7 +154,6 @@ export function fresh(state, info = {}) {
       username: local ? { mv: local.toLowerCase() } : base.settings.username,
       security: { ...base.settings.security, domains: !domain || PUBLIC_MAIL.includes(domain.toLowerCase()) ? [] : [domain.toLowerCase()] },
       agent: { ...base.settings.agent, teams: state.teams.map(t => t.id), draftsUsed: 0 },
-      // A new workspace opens on its one team's issues.
       preferences: { ...base.settings.preferences, home: 'Team issues' },
       billing: { ...base.settings.billing, plan: 'Free', renews: '', paymentMethod: 'No card on file', billingEmail: info.email || base.settings.billing.billingEmail },
     },

@@ -1,4 +1,3 @@
-// A copied URL must open the page itself, even when copied from a workflow.
 const pages = {
   workspace: 'workspace-home', issues: 'my-issues', issue: 'issue', team: 'team-overview', teams: 'teams',
   project: 'project-detail', projects: 'projects', initiative: 'initiative-detail', initiatives: 'initiatives',
@@ -22,7 +21,6 @@ function storiesFor(path) {
   if (section === 'project' && params.get('tab') === 'issues') story = 'project-issues'
   if (section === 'search' && params.has('q')) story = 'search-results'
   if (section === 'settings' && ['labels', 'members', 'teams', 'templates', 'account', 'billing', 'import'].includes(id)) story += '-' + id
-  // Dedicated tab examples keep accepting links copied before they existed.
   const tab = params.get('tab')
   let example
   if (section === 'team' && (area === 'projects' || area === 'documents')) example = 'team-' + area
@@ -44,7 +42,6 @@ export function pageLink(path = location.hash.slice(1), href = location.href) {
   return url.href
 }
 
-// Never carry the last story's hash into the next selection in the manager.
 export function initialPage(fallback, href = location.href) {
   const { hash, searchParams } = new URL(href)
   const path = hash.slice(1)

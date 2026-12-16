@@ -8,7 +8,6 @@ import { documentRole, documentTeam } from './documentState.js'
 export const accessOf = (d, me) => d.access || [{ person: d.owner, role: 'Owner' }, ...(d.owner !== me ? [{ person: me, role: 'Can edit' }] : [])]
 const short = role => role === 'Can view' ? 'View' : role === 'Can edit' ? 'Edit' : role
 
-// Linear's share panel: add people, who has access, general access, then where the document lives.
 function ShareBody({ id }) {
   const doc = useStore(s => s.documents.find(d => d.id === id))
   const people = useStore(s => s.people)
@@ -39,7 +38,6 @@ function ShareBody({ id }) {
     { separator: true },
     { id: 'rm', label: 'Remove access', onSelect: () => setAccess(access.filter(x => x !== a)) },
   ]
-  // What everyone else in the workspace gets, from the same rule the app uses to open the document.
   const general = documentRole(doc, '\u0000') || 'No access'
   const team = teams.find(t => t.id === documentTeam(doc, projects))
   const everyone = doc.visibility !== 'Workspace' && team && !doc.access ? team.name : workspace.name
@@ -107,7 +105,6 @@ function ShareBody({ id }) {
   )
 }
 
-// The document page opens the panel under its Share button.
 export function SharePopover({ id, anchor, onClose }) {
   return (
     <Popover anchor={anchor} onClose={onClose} align="end" width={402} className="ws-sharepop" label="Share">
@@ -116,7 +113,6 @@ export function SharePopover({ id, anchor, onClose }) {
   )
 }
 
-// A list row has no Share button, so Linear opens the same panel as a dialog named for the document.
 function ShareDialog({ id, onClose }) {
   const title = useStore(s => s.documents.find(d => d.id === id)?.title)
   if (title == null) return null

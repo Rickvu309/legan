@@ -27,7 +27,6 @@ export const Playground = {}
 export const TrendingUp = { args: { data: UP, tone: 'review' } }
 export const WithTarget = { args: { data: [0, 2, 3, 3, 5, 6], target: [0, 2, 4, 6, 8, 10, 12, 14], tone: 'pending', width: 64, height: 20 } }
 export const Tones = { render: args => <Row>{TONES.map(t => <Sparkline key={t} {...args} tone={t} />)}</Row> }
-// An empty line keeps its own size: it must not pick up EmptyState's page-filling .empty class.
 export const Empty = {
   args: { data: [] },
   play: async ({ canvasElement }) => {

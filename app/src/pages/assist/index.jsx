@@ -21,7 +21,6 @@ export const routes = [
   { path: '/search', area: 'search', layout: 'rail', Component: Search },
 ]
 
-// Keep page shortcuts and floating UI inside the signed-in app's lifetime.
 export function Host() {
   const [cmd, setCmd] = useState(false)
   const { path } = useRoute()
@@ -36,7 +35,6 @@ export function Host() {
     }
   }, [])
   useHotkey('mod+k', () => setCmd(o => !o), { allowInInput: true, global: true })
-  // In Work, C starts a new chat as its button shows, whichever handler registered last.
   useHotkey('c', () => (path.startsWith('/workbench') ? navigate('/workbench') : actions.newIssue?.()))
   useHotkey('j', () => openAgentPanel(), { enabled: !!match('/issue/:id', path) })
   return (

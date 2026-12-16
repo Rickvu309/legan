@@ -108,7 +108,6 @@ export function Notifications() {
   )
 }
 
-// A settings select: Linear's 30px field, its menu aligned to the trigger's right edge.
 const Pick = props => <Select variant="field" align="end" width={200} {...props} />
 
 export function Preferences() {
@@ -139,7 +138,6 @@ export function Preferences() {
   )
 }
 
-// Linear's theme chip: "Aa" on the theme's own surface, with an accent dot.
 const ThemeChip = ({ theme }) => <span className={'s-theme-chip is-' + theme.toLowerCase()} data-theme={theme === 'Dark' ? 'dark' : undefined} aria-hidden="true"><i />Aa</span>
 const THEMES = ['System', 'Light', 'Dark'].map(value => ({ value, label: value, iconNode: <ThemeChip theme={value} /> }))
 

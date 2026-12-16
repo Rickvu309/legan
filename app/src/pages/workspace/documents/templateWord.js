@@ -1,5 +1,3 @@
-// Word export for documents made from a template (Settings, Templates). Each template sets the page, margins, type and the
-// header and signature layout. Only the `docx` package is imported, so Node can test it.
 import {
   AlignmentType, BorderStyle, Document, Footer, Header, LineRuleType, Packer, PageNumber,
   Paragraph, Table, TableBorders, TableCell, TableLayoutType, TableRow, TabStopType, TextRun, WidthType,
@@ -19,7 +17,6 @@ function page(format) {
   }
 }
 
-// Text runs for one line in the template's font. `opts` adds size, bold, italics or caps.
 const runs = (format, text, opts = {}) => String(text).split('\n').map((line, i) => new TextRun({
   text: line, break: i ? 1 : undefined, font: format.font, size: half(opts.size || format.size),
   bold: opts.bold, italics: opts.italics, allCaps: opts.caps,
@@ -80,7 +77,6 @@ function table(format, rows) {
   })
 }
 
-// A two-column layout table without borders, for headers and signatures.
 function columns(format, ratio, left, right) {
   const width = textWidth(format)
   const a = Math.round(width * ratio), b = width - a
@@ -92,7 +88,6 @@ function columns(format, ratio, left, right) {
   })
 }
 
-// A short centered rule under a heading line: the paragraph is narrowed with indents, then gets a bottom border.
 const rule = (format, colWidth, share) => {
   const inset = Math.round(colWidth * (1 - share) / 2)
   return line(format, '', { size: 4, border: { bottom: LINE }, indent: { left: inset, right: inset } })
@@ -180,7 +175,6 @@ export function buildDocx(doc, template) {
     alignment: AlignmentType.CENTER,
     children: [new TextRun({ children: [PageNumber.CURRENT], font: format.font, size: half(format.size - 1) })],
   })
-  // Nghị định 30 numbers pages in the header from page 2. Memos number every page in the footer.
   const numbering = (template.layout || template.id) === 'cong-van'
     ? { headers: { default: new Header({ children: [number] }), first: new Header({ children: [] }) } }
     : { footers: { default: new Footer({ children: [number] }) } }

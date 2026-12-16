@@ -3,9 +3,6 @@ import { getState, update } from '../../../lib/store.js'
 import { isLive, latestRun } from '../agentSession.js'
 import { markSeen } from '../sessions.js'
 
-// Triage for Work, as Linear's Workbench does it: the person decides when work is handled.
-// Sessions (state.agentSessions) and chats (state.runs) carry the same fields; see workList.js.
-
 const now = () => new Date().toISOString()
 const KEY = { session: 'agentSessions', chat: 'runs' }
 
@@ -25,10 +22,8 @@ export function patchItem(id, changes) {
   })
 }
 
-// Done: out of the open list, into Done. Not done: back. Marking done also ends a snooze.
 export const markDone = (id, done = true) => patchItem(id, done ? { doneAt: now(), snooze: null } : { doneAt: null })
 
-// until: 'attention' (hidden while Legan works), or an ISO time.
 export function snooze(id, until, label) {
   patchItem(id, { snooze: until })
   toast(label ?? 'Snoozed', { action: 'Undo', onAction: () => patchItem(id, { snooze: null }) })
@@ -37,27 +32,23 @@ export function snooze(id, until, label) {
 export const unsnooze = id => patchItem(id, { snooze: null })
 export const pin = (id, on = true) => patchItem(id, { pinned: on })
 
-// Unread again, or read: for a session, read means everything Legan said so far is seen.
 export function markUnread(id, on = true) {
   patchItem(id, { markedUnread: on })
   if (!on && kindOf(getState(), id) === 'session') markSeen(id)
 }
 
-// Undo puts it back where it was, done or not.
 export function archive(id) {
   const doneAt = itemOf(getState(), id)?.doneAt ?? null
   patchItem(id, { archivedAt: now() })
   toast('Archived', { action: 'Undo', onAction: () => patchItem(id, { archivedAt: null, doneAt }) })
 }
 
-// Unarchiving returns work to the open list, even if auto-archive took it from Done.
 export const unarchive = id => patchItem(id, { archivedAt: null, doneAt: null })
 
 export const rename = (id, title) => patchItem(id, { title })
 export const setProject = (id, project) => patchItem(id, { project })
 export const removeFromParent = id => patchItem(id, { parent: null })
 
-// Linear's "Mark all merged work as done", as "Mark all closed work as done": work is closed when its issue is done or canceled.
 export function markCompletedIssuesDone() {
   const s = getState()
   const closed = new Set(s.issues.filter(i => i.status === 'done' || i.status === 'canceled').map(i => i.id))
@@ -67,7 +58,6 @@ export function markCompletedIssuesDone() {
   return ids.length
 }
 
-// Snooze lengths, from now.
 export function snoozeUntil(choice, from = new Date()) {
   const d = new Date(from)
   if (choice === 'hour') d.setHours(d.getHours() + 1)

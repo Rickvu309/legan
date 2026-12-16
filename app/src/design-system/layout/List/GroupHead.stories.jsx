@@ -33,14 +33,12 @@ function Rows() {
 
 export const Playground = { args: { glyph: <StatusIcon status="in-review" />, open: true, onToggle: fn() } }
 export const Head = { args: { glyph: <StatusIcon status="in-review" />, open: true, onToggle: fn() } }
-// Linear's status groups: a trace of the status hue on the left, and a caret, count and add button in that hue
 export const Tinted = {
   render: args => ['in-review', 'in-progress', 'todo', 'done'].map(status => (
     <GroupHead key={status} {...args} label={{ 'in-review': 'In Review', 'in-progress': 'In Progress', todo: 'Todo', done: 'Done' }[status]}
       glyph={<StatusIcon status={status} />} tint={{ 'in-review': 'var(--review)', 'in-progress': 'var(--pending)', todo: 'var(--status-todo)', done: 'var(--accent)' }[status]} onToggle={fn()} />
   )),
 }
-// An avatar keeps the same 9px gap to the name as a status icon
 export const PersonGroup = { args: { label: 'Lan Nguyen', count: 2, glyph: <Avatar id="ln" size={16} />, open: true, onToggle: fn() } }
 export const GroupWithRows = {
   render: function Render(args) {

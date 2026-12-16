@@ -9,8 +9,6 @@ export default {
   parameters: pageParameters,
 }
 
-// Personal settings open as a modal over the page you came from (here, Home). They render outside the
-// story canvas, so plays query the whole document, and wait out the dialog's fade-in before checking visibility.
 const settingsDialog = async () => {
   const dialog = await screen.findByRole('dialog', { name: 'Settings' })
   await waitFor(() => expect(dialog).toBeVisible())
@@ -31,7 +29,6 @@ export const SettingsPersonal = {
     await expect(canvasElement.ownerDocument.location.hash).not.toContain('/settings')
   },
 }
-// "Use pointer cursors" marks the whole document, so base.css can give interactive elements the pointer.
 export const SettingsAppearance = {
   ...page('/settings/appearance'),
   name: 'Appearance',
@@ -48,7 +45,6 @@ export const SettingsAppearance = {
 export const SettingsAccount = { ...page('/settings/account'), name: 'Account' }
 export const Settings = { ...page('/settings/workspace'), name: 'Workspace' }
 export const SettingsMembers = { ...page('/settings/members'), name: 'Members' }
-// Project statuses: grouped by category, each with its icon and how many projects use it.
 export const SettingsProjectStatuses = {
   ...page('/settings/project-statuses'),
   name: 'Project statuses',
@@ -59,7 +55,6 @@ export const SettingsProjectStatuses = {
     await expect(started.getByText(/^\d+ projects?$/)).toBeVisible()
   },
 }
-// Search finds settings inside pages too, and lists them under their page.
 export const SettingsSearch = {
   ...page('/settings/members'),
   name: 'Search settings',
@@ -75,7 +70,6 @@ export const SettingsSearch = {
   },
 }
 export const SettingsTeams = { ...page('/settings/teams'), name: 'Teams' }
-// One team's settings hub, opened from "Your teams" in the settings sidebar or from the Teams list.
 export const SettingsTeam = {
   ...page('/settings/teams/mkt'),
   name: 'Team',
@@ -98,7 +92,6 @@ export const SettingsBilling = { ...page('/settings/billing'), name: 'Billing' }
 export const SettingsTemplatesEmpty = { ...page('/settings/templates', { fresh: true }), name: 'No templates' }
 export const SettingsAuditEmpty = { ...page('/settings/audit', { fresh: true }), name: 'Empty audit log' }
 
-// This computer. Storybook has no Legan worker, so the page shows the preview with the sample computer.
 export const SettingsThisComputer = { ...page('/settings/agents/computer'), name: 'This computer' }
 export const SettingsComputerCodexSandbox = {
   ...page('/settings/agents/computer', { setup: () => demoState('codex_sandbox') }),
@@ -114,7 +107,6 @@ export const SettingsComputerCodexSandbox = {
 }
 export const SettingsComputerNoWorker = { ...page('/settings/agents/computer', { fresh: true }), name: 'This computer, no worker' }
 
-// Email and Telegram
 export const SettingsEmail = { ...page('/settings/connections/email'), name: 'Email' }
 export const SettingsEmailConnect = {
   ...page('/settings/connections/email', { fresh: true }),
@@ -123,7 +115,6 @@ export const SettingsEmailConnect = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Connect' }))
     const senders = within(await c.findByRole('region', { name: 'Allowed senders' }))
-    // Senders are added from the heading's "+ Add", in a dialog outside the canvas.
     const addSender = async () => {
       await userEvent.click(senders.getByRole('button', { name: 'Add' }))
       const dialog = await screen.findByRole('dialog', { name: 'Add a sender' })
@@ -138,7 +129,6 @@ export const SettingsEmailConnect = {
     await expect(again).toHaveAccessibleDescription('This address is already allowed.')
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
-    // Each sender's actions sit behind its "…" menu.
     await userEvent.click(senders.getByRole('button', { name: 'Actions for lan@minhcorp.vn' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove sender' }))
     await waitFor(() => expect(senders.queryByText('lan@minhcorp.vn')).toBeNull())

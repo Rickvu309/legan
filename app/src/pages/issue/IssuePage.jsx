@@ -27,10 +27,8 @@ import { FilePreview } from './FilePreview.jsx'
 import { IssueSource, TriageActions } from './TriageActions.jsx'
 import { clock, personName, setStatus, nextIssueId, isSubscribed, logActivity } from './lib.js'
 
-// as: the element the page renders as, 'section' when another page shows the issue in a pane (Triage)
 export function IssuePage({ params, actions: headerActions, as }) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
-  // Linear: no header, just the drawing and two quiet lines in the middle of the page.
   if (!issue) {
     return (
       <Panel as={as}>
@@ -59,7 +57,6 @@ function IssueView({ issue, headerActions, as }) {
   const project = projects.find(p => p.id === issue.project)
   const assignee = people.find(p => p.id === issue.assignee)
   const parent = issues.find(i => i.id === issue.parent)
-  // the same favorites the issue list and sidebar read
   const starred = favorites.some(f => f.kind === 'issue' && f.id === id)
   const done = issue.status === 'done'
   const children = useMemo(() => issues.filter(i => i.parent === id).sort((a, b) => parseInt(a.id.split('-')[1]) - parseInt(b.id.split('-')[1])), [issues, id])
@@ -81,7 +78,6 @@ function IssueView({ issue, headerActions, as }) {
   useHotkey('alt+f', () => toggleStar())
   useHotkey('shift+s', () => toggleSub())
 
-  // Opened from a list: step through it, and Escape goes back to it. Not when another page shows this issue (Inbox).
   const route = useRoute()
   const list = route.path === '/issue/' + id ? listOf(id) : null
   const at = list ? list.ids.indexOf(id) : -1
@@ -111,7 +107,6 @@ function IssueView({ issue, headerActions, as }) {
   const agentOpen = useStore(s => !!s.agentPanel)
   const computer = useStore(s => s.computer)
   const buildAgent = computer?.agent ?? 'claude'
-  // Like Linear, a narrow page (or one sharing the window with the agent) shows the properties as chips under the title.
   const bodyRef = useRef(null)
   const [narrow, setNarrow] = useState(false)
   useEffect(() => {
@@ -128,7 +123,6 @@ function IssueView({ issue, headerActions, as }) {
   const copyBranch = () => copyWithToast(branch, 'Branch name copied')
 
   const attachRef = useRef(null)
-  // Attached files join the issue's links, under the description, and the activity says so.
   const attachFiles = list => {
     const names = [...(list || [])].map(f => f.name).filter(n => !(issue.links || []).includes(n))
     if (!names.length) return
@@ -176,8 +170,6 @@ function IssueView({ issue, headerActions, as }) {
     })
   }
 
-  // Build delegates the issue to Legan, which starts or continues its session in the activity below.
-  // Planning and drafting an email are a chat with Legan first.
   const run = kind => {
     const about = `${id}: ${issue.title}`
     if (kind === 'build' || kind === 'work') {
@@ -193,8 +185,6 @@ function IssueView({ issue, headerActions, as }) {
   const hasPriority = issue.priority && issue.priority !== 'none'
   const myLabels = (issue.labels || []).map(lid => labels.find(x => x.id === lid)).filter(Boolean)
 
-  // Linear's Build: the button starts the agent, the chevron picks which one, and the model shows under it.
-  // Without access the button stays, turned off, and its tooltip says why.
   const build = !canUseAgent ? (
     <Tooltip label="Legan can’t work on this team’s issues"><span className="iss-run-off"><SplitButton variant="secondary" icon="isCode" className="iss-run" disabled menuLabel="Choose build agent">Build</SplitButton></span></Tooltip>
   ) : !canAgentRead(issue) ? <Button onClick={() => {
@@ -239,7 +229,6 @@ function IssueView({ issue, headerActions, as }) {
   const labelsAndProject = (
     <>
       <PropertySection title="Labels">
-        {/* Linear: the chips with a + after them; the "Add label" row only while there are none. */}
         {myLabels.length > 0 ? (
           <div className="iss-labels">
             {myLabels.map((l, i) => (
@@ -305,7 +294,6 @@ function IssueView({ issue, headerActions, as }) {
               {issue.links.map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name="docLink" />{l}</Chip>)}
             </div>
           )}
-          {/* Linear: reactions to the issue and Attach, right under the description */}
           <div className="iss-desc-tools">
             <Reactions reactions={issue.reactions} onToggle={e => patch('issues', id, { reactions: toggleReaction(issue.reactions, e, meId) })} />
             <IconButton icon="attach" label="Attach files" onClick={() => attachRef.current?.click()} />
@@ -382,7 +370,6 @@ function IssueView({ issue, headerActions, as }) {
       {menu?.kind === 'project' && <ProjectMenu anchor={menu.el} onClose={shut} ids={[id]} />}
       {menu?.kind === 'due' && <DueDateMenu anchor={menu.el} onClose={shut} ids={[id]} />}
       {menu?.kind === 'issue' && (
-        // Linear's issue menu: properties first, then making things from the issue, copying, following, and Delete last.
         <Menu anchor={menu.el} onClose={shut} width={237} items={[
           { id: 'due', label: 'Due date', icon: 'calendar', shortcut: '⇧ D', onSelect: () => openMenu('due') },
           { id: 'brief', label: 'Open brief', icon: 'agentPanel', disabled: !issue.links?.length, onSelect: () => preview(issue.links[0]) },
@@ -415,8 +402,6 @@ function fileFromDoc(name, documents, teams, projects) {
   }
 }
 
-/* ---------- activity ---------- */
-
 const saveFeed = (id, fn) => update(s => ({ activity: { ...s.activity, [id]: fn(s.activity[id] || []) } }))
 const pickNames = (e, set) => {
   const names = [...(e.target.files || [])].map(f => f.name)
@@ -424,7 +409,6 @@ const pickNames = (e, set) => {
   e.target.value = ''
 }
 
-// Like Linear, every issue's activity starts with who created it; older issues have no such entry, so it is added here.
 const withCreated = (issue, feed) => !issue.creator || feed.some(a => a.kind === 'event' && /^(created|duplicated)\b/.test(a.text)) ? feed
   : [{ id: 'created', kind: 'event', who: issue.creator, text: 'created the issue', time: issue.created }, ...feed]
 
@@ -436,7 +420,6 @@ function Activity({ issue, feed: saved, subscribed, onSub }) {
   const [attach, setAttach] = useState([])
   const fileRef = useRef(null)
 
-  // @Legan in a comment asks Legan: the issue's session continues with the comment, or starts with it.
   const post = body => {
     const t = (body ?? text).trim()
     if (!t && !attach.length) return
@@ -448,11 +431,9 @@ function Activity({ issue, feed: saved, subscribed, onSub }) {
     if (session && isLive(latestRun(session))) return toast('Legan is still working. Ask again when it finishes, or stop it.')
     if (!startWork({ issue: id, prompt: ask })) toast('Legan doesn’t have access here')
   }
-  // A session's answer also arrives as Legan's comment; while its card is in the feed, the card already shows it.
   const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
   const threads = threadSessions(feed)
   const reply = (cid, body, names) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, time: clock(), attach: names }] } : a))
-  // the people who get updates: the assignee, the creator and me while subscribed
   const watchers = [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter(Boolean))].filter(w => w !== meId || subscribed)
 
   return (
@@ -476,8 +457,6 @@ function Activity({ issue, feed: saved, subscribed, onSub }) {
   )
 }
 
-// Like Linear, a session started by an @Legan comment is Legan's reply in that comment's thread.
-// It joins the feed right after the comment; only events (Legan moving the status) can sit between them.
 function threadSessions(feed) {
   const of = {}, started = new Set()
   let asking = null
@@ -498,7 +477,6 @@ function SessionEntry({ a }) {
   return session ? <SessionCard session={session} time={time(a.time)} /> : null
 }
 
-// Linear's reactions: the smiley button offers six emoji; each emoji in use is a chip with its count, mine pressed.
 const EMOJI = ['👍', '👎', '❤️', '🎉', '😄', '👀']
 const toggleReaction = (reactions = {}, emoji, who) => {
   const list = reactions[emoji] || []
@@ -544,7 +522,6 @@ function Files({ names, onRemove }) {
   )
 }
 
-// Like Linear, a status change shows the new status's icon where the avatar would be.
 const statusOfEvent = text => {
   if (/^marked \S+ as Done$/.test(text)) return 'done'
   const label = /^changed status to (.+)$/.exec(text)?.[1]
@@ -561,8 +538,6 @@ function Event({ a }) {
   )
 }
 
-// Linear's comment card: the comment, its replies, then a "Leave a reply…" line under a hairline.
-// session: the session this @Legan comment started. Legan's work is the last reply, and replying continues it.
 function Comment({ c, issueId, onReply, session: thread }) {
   const time = useTime()
   const meId = useStore(s => s.session.me)
@@ -575,7 +550,6 @@ function Comment({ c, issueId, onReply, session: thread }) {
   const react = e => change(a => ({ ...a, reactions: toggleReaction(a.reactions, e, meId) }))
   const saveEdit = () => { const t = editing.trim(); if (t && t !== c.text) change(a => ({ ...a, text: t, edited: true })); setEditing(null) }
   const mine = c.who === meId
-  // Linear's hover tools on a comment: Add reaction, and options to edit, make an issue from it, or delete it.
   const tools = (
     <span className="cm-tools">
       <ReactionButton size="sm" onPick={react} />

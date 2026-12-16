@@ -10,9 +10,6 @@ import { Row } from '../Row/Row.jsx'
 import { Text } from '../../components/primitives/Text/Text.jsx'
 import './IssueRow.css'
 
-// Omit a property to hide it. Null represents an empty value, such as an unassigned issue.
-// parentTitle: a sub-issue listed without its parent reads "Title › Parent", and the parent gives way first.
-// note: a trailing caption such as Linear's Activity "Changed status on Jan 13".
 export const IssueRow = forwardRef(function IssueRow({
   id, title, parentTitle, showId = true, priority, status, progress, draft, labels = [], project,
   reviewers, assignee, due, note, onProperty, className = '', ...row
@@ -28,8 +25,6 @@ export const IssueRow = forwardRef(function IssueRow({
       </button>
     )
   }
-  // One box for the leading cells, so a sub-issue's indent is a margin inside the row and every depth
-  // answers the row's container queries at the same list width.
   const leading = <span className="issue-lead">
     {priority !== undefined && property('priority', 'Priority', priorityLabel(priority), 'list-cell list-priority halo sq',
       <PriorityIcon priority={priority} />)}
@@ -61,9 +56,6 @@ export const IssueRow = forwardRef(function IssueRow({
     leading={leading} trailing={trailing} {...row} />
 })
 
-// Linear sizes the ID column to the widest ID in the list, plus 3px. Pass this to the list's style: it names the
-// longest ID of each team, and every row lays out a hidden copy of them in the real ID type (tabular digits,
-// tracking), so the column is exact and follows font loading. Digits are tabular, so within a team the longest is widest.
 IssueRow.keyColumn = function keyColumn(ids) {
   const longest = new Map()
   for (const id of ids) {

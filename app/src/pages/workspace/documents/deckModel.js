@@ -1,4 +1,3 @@
-// Decks: documents of kind 'deck', drawn slide by slide with SlideView. Slide layouts, edits and versions.
 import { getState, uid, update } from '../../../lib/store.js'
 import { coverTitle, newDeckDoc, restoredTo, slideFrom, slidesKey, withVersion } from './deckSlides.js'
 
@@ -18,7 +17,6 @@ export function formatTime(iso) {
   const [h, m] = iso.slice(11, 16).split(':').map(Number)
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
 }
-// The demo's today is Dec 16, 2026.
 export function formatWhen(iso) {
   if (!iso) return ''
   if (iso.startsWith('2026-12-16')) return 'Today, ' + formatTime(iso)
@@ -27,10 +25,7 @@ export function formatWhen(iso) {
 }
 export const formatDay = iso => iso.startsWith('2026-12-16') ? 'Today' : iso.startsWith('2026-12-15') ? 'Yesterday' : `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${Number(iso.slice(8, 10))}`
 
-// A deck's project is a projects id and its issue an issues id.
 export const deckProject = (deck, state) => state.projects.find(p => p.id === deck.project) ?? null
-
-/* ---------- store writes ---------- */
 
 export const isDeck = doc => doc?.kind === 'deck'
 export const getDeck = id => getState().documents.find(d => d.id === id && isDeck(d))
@@ -58,8 +53,6 @@ export function restoreVersion(id, n) {
   return { next: next.versions[0].n, previous: deck.slides }
 }
 
-// A new deck starts from a template's slides. `place` gives the document's project, team and visibility.
-// Asking Legan to build or revise it is an agent session on an issue (see documentWork.js), not a step here.
 export function createDeck({ title, template, place = {}, at = nowIso() }) {
   const state = getState()
   const tpl = state.deckTemplates.find(t => t.id === template) || state.deckTemplates[0]
@@ -68,7 +61,6 @@ export function createDeck({ title, template, place = {}, at = nowIso() }) {
   return deck.id
 }
 
-// A copy keeps the slides and starts its own history.
 export function duplicateDeck(deck, { id, title, place = {} }) {
   const me = getState().session.me
   const slides = cloneSlides(deck.slides)
@@ -80,13 +72,10 @@ export function duplicateDeck(deck, { id, title, place = {} }) {
   return id
 }
 
-/* ---------- Ask Legan (simulated) ---------- */
-
 export const SLIDE_SUGGESTIONS = ['Sharpen the action title', 'Add a source footnote', 'Make it shorter', 'Turn the points into a chart']
 export const DECK_SUGGESTIONS = ['Make every title an action title', 'Add missing source footnotes', 'Tighten the deck to one message per slide']
 export const DRAFT_SUGGESTION = 'Draft the rest of the deck'
 
-// A deck that is only a cover gets the outline first; a title slide has no points, chart or footnote to edit.
 export function suggestionsFor(scope, slide, count) {
   const draft = count <= 2 ? [DRAFT_SUGGESTION] : []
   if (scope === 'deck') return [...draft, ...DECK_SUGGESTIONS]
@@ -134,8 +123,6 @@ function editSlide(slide, prompt, scope) {
   return next
 }
 
-// Returns the slides Legan proposes and the pairs that changed, so the editor can show a before and after.
-// A new slide has no before.
 export function proposeEdit(slides, { scope, slideId, prompt }) {
   if (/draft|outline|the rest|storyline|dàn ý|phác thảo/.test(prompt.toLowerCase())) return proposeOutline(slides, { slideId, prompt })
   const next = slides.map(s => (scope === 'deck' || s.id === slideId) ? editSlide(s, prompt, scope) : s)
@@ -143,7 +130,6 @@ export function proposeEdit(slides, { scope, slideId, prompt }) {
   return { scope, slideId, prompt, slides: next, changes }
 }
 
-// The consulting storyline after the cover: answer, section, evidence and the ask, for you to fill in.
 function proposeOutline(slides, { slideId, prompt }) {
   const tpl = getState().deckTemplates.find(t => t.id === 'storyline') || getState().deckTemplates[0]
   const rest = tpl.slides.filter(s => s.layout !== 'title')

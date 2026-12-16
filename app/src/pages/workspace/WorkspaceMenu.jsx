@@ -5,8 +5,6 @@ import { useNavigationLabel } from '../../lib/presentation.js'
 import { changeWorkspace, update, useStore } from '../../lib/store.js'
 import { MetaGap, WsDialog } from './common.jsx'
 
-/* ---------- workspace switching ---------- */
-
 export function switchWorkspace(targetId) {
   const target = changeWorkspace(targetId)
   if (!target) return
@@ -69,7 +67,6 @@ export function logOut() {
   navigate('/login')
 }
 
-// Linear's workspace menu: your preferences, then the workspace, then switching and signing out.
 function WorkspaceMenu({ popover }) {
   const label = useNavigationLabel()
   const workspaces = useStore(s => s.workspaces)

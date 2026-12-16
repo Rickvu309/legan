@@ -15,7 +15,6 @@ const KINDS = [
   { id: 'assigned', label: 'Assignments' },
   { id: 'agent', label: 'Agent updates' },
 ]
-// Linear's priority inbox puts what is addressed to you first: mentions, assignments and urgent or high issues.
 const important = (n, issue) => n.kind === 'mention' || n.kind === 'assigned' || issue?.priority === 'urgent' || issue?.priority === 'high'
 const RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 }
 
@@ -44,7 +43,6 @@ export function Inbox({ params }) {
   const kept = useMemo(() => inbox.filter(n => !n.archived), [inbox])
   const groups = useMemo(() => {
     const issueFor = n => issues.find(i => i.id === n.issue)
-    // The open notification stays in the list after opening marks it read, like Linear.
     let list = kept.filter(n => (!n.snoozed || view.showSnoozed) && (!view.unreadOnly || !n.read || n.id === params.id))
     list = list.filter(n => { const issue = issueFor(n); return passes(n, issue, projects.find(p => p.id === issue?.project), filters) })
     if (view.order === 'old') list = [...list].reverse()
@@ -66,7 +64,6 @@ export function Inbox({ params }) {
   }, [kept, issues, projects, view, filters, params.id, t])
   const visible = useMemo(() => groups.flatMap(g => g.items), [groups])
 
-  // Like Linear, nothing is selected until you pick a notification
   const selected = visible.find(n => n.id === params.id) || null
   const index = selected ? visible.indexOf(selected) : -1
   const issue = selected && issueOf(selected)
@@ -129,7 +126,6 @@ export function Inbox({ params }) {
   const subscribed = issue && isSubscribed(issue)
   const toggleSub = () => { patch('issues', issue.id, { subscribed: !subscribed }); toast(subscribed ? 'Unsubscribed' : 'Subscribed') }
 
-  // The filter builder offers only values that occur in the inbox, so one choice never empties the list by itself.
   const inboxIssues = kept.map(issueOf).filter(Boolean)
   const used = (ids, list) => list.filter(x => ids.includes(x.id))
   const projectIds = inboxIssues.map(i => i.project)

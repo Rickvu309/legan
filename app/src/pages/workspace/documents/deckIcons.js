@@ -1,6 +1,5 @@
 import { registerIcons } from '../../../design-system'
 
-// Deck icons: the deck document and the slide layouts, drawn on the 14px grid the shared icons use.
 registerIcons({
   dkDeck: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2.5" width="11" height="7.5" rx="1.2"/><path d="M7 10v2M4.75 12h4.5"/></g></svg>',
   dkLayoutTitle: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="1.25" y="2.5" width="11.5" height="9" rx="1"/><path d="M3.5 6h6M3.5 8.25h3.5"/></g></svg>',

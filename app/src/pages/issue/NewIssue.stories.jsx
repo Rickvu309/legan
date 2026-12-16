@@ -10,7 +10,6 @@ export default {
   parameters: pageParameters,
 }
 
-// Press C on a list: the composer opens with the title focused, so typing goes straight into it.
 async function compose(canvasElement) {
   await within(canvasElement).findByRole('tab', { name: 'All issues' })
   await userEvent.keyboard('c')
@@ -29,7 +28,6 @@ export const NewIssueComposer = {
   },
 }
 
-// Expand fills the window like Linear's, and the button turns into Collapse.
 export const NewIssueExpanded = {
   ...page('/team/mkt/issues'),
   name: 'New issue, expanded',
@@ -40,7 +38,6 @@ export const NewIssueExpanded = {
   },
 }
 
-// The Create menu has one option, like Linear's: create the issue and start Legan on it.
 export const NewIssueCreateAndBuild = {
   ...page('/team/mkt/issues'),
   name: 'New issue, create and build',
@@ -57,7 +54,6 @@ export const NewIssueCreateAndBuild = {
   },
 }
 
-// The "…" chip holds Linear's More actions: a due date, a link to a document, and sub-issues typed under the description.
 export const NewIssueMoreActions = {
   ...page('/team/mkt/issues'),
   name: 'New issue, more actions',
@@ -82,7 +78,6 @@ export const NewIssueMoreActions = {
   },
 }
 
-// ⌃ ⌥ T opens Templates with a search, grouped by team with this team first. A template from another team moves the issue there.
 export const NewIssueTemplates = {
   ...page('/team/mkt/issues'),
   name: 'New issue, templates',
@@ -98,7 +93,6 @@ export const NewIssueTemplates = {
   },
 }
 
-// The team chip opens a short list of teams with their keys and no search, like Linear's.
 export const NewIssueTeamMenu = {
   ...page('/team/mkt/issues'),
   name: 'New issue, team menu',
@@ -112,8 +106,6 @@ export const NewIssueTeamMenu = {
   },
 }
 
-// Escape keeps what was typed: the next C in the team starts from the draft. A caller's title or description,
-// such as New issue from a comment, wins over the draft's, and creating the issue clears the draft.
 export const NewIssueKeepsDraft = {
   ...page('/team/mkt/issues'),
   name: 'New issue, draft kept',

@@ -21,8 +21,6 @@ function Search({ value, onChange, placeholder }) {
   )
 }
 
-/* ---------- Members ---------- */
-
 export function Members() {
   const people = useStore(s => s.people)
   const teams = useStore(s => s.teams)
@@ -122,8 +120,6 @@ export function Members() {
   )
 }
 
-/* ---------- Member access ---------- */
-
 export function MemberAccess({ id }) {
   const person = useStore(s => s.people.find(p => p.id === id))
   const teams = useStore(s => s.teams)
@@ -139,7 +135,6 @@ export function MemberAccess({ id }) {
       people: s.people.map(p => p.id === person.id ? { ...p, role, teams: [...on] } : p),
       teams: s.teams.map(t => {
         const next = on.has(t.id) ? (t.members.includes(person.id) ? t.members : [...t.members, person.id]) : t.members.filter(m => m !== person.id)
-        // Changing your own teams also changes which teams you have joined across the app.
         const mine = person.id === s.session.me ? { joined: on.has(t.id) } : null
         return next === t.members && !mine ? t : { ...t, members: next, ...mine }
       }),
@@ -183,8 +178,6 @@ export function MemberAccess({ id }) {
     </Page>
   )
 }
-
-/* ---------- Teams ---------- */
 
 const metaOf = (t, issues) => ({
   visibility: teamVisibility(t),
@@ -322,7 +315,6 @@ export function Teams() {
 
 export const openCreateTeam = () => openDialog(close => <TeamDialog close={close} />)
 
-// One team's settings, like Linear's team hub: what the team is, then where its issues come from and live.
 export function TeamSettings({ id }) {
   const team = useStore(s => s.teams.find(t => t.id === id))
   const teams = useStore(s => s.teams)

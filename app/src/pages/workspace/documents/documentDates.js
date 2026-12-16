@@ -1,7 +1,5 @@
 import { dayOf, dv, TODAY_SHORT } from '../common.jsx'
 
-// Viewing a document affects personal history only. Shared lists and the
-// picker use edit time and the same month boundaries.
 export const dates = ['Today', 'This month', 'Earlier']
 export const lastEdit = doc => doc.touched || dv(doc.updated)
 export const recentlyEdited = docs => [...docs].sort((a, b) => lastEdit(b) - lastEdit(a))
@@ -11,8 +9,6 @@ export const dateGroup = doc => groupOf(doc.updated)
 export const createdOn = doc => (doc.created || doc.revisions?.at(-1)?.date || doc.updated).split(',')[0]
 export const createdGroup = doc => groupOf(createdOn(doc))
 
-// Linear's short relative time: "just now", "21min ago", "9h ago", "3d ago", "2w ago".
-// A record without a timestamp only knows its day.
 export function ago(day, stamp, now = Date.now()) {
   if (stamp) {
     const minutes = Math.floor((now - stamp) / 60000)

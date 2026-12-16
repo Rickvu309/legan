@@ -1,5 +1,3 @@
-// Data for the org area: automations, runs, invitations, team activity, views, sidebar layout.
-
 const PROMPT = 'Summarize the last seven days of project activity. Link completed work, call out blockers and name the owner of each next step.'
 
 const run = (id, date, time, items, result) => ({ id, date, time, items, result })

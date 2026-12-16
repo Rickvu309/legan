@@ -5,8 +5,6 @@ const opts = list => list.map(o => ({ value: o.id, label: o.label }))
 const NESTED = [{ id: 'all', label: 'Show all' }, { id: 'matching', label: 'Show matching' }, { id: 'hide', label: 'Hide' }]
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
-// Linear's Display options: List/Board, grouping (and sub-grouping in a grouped list), ordering and its direction,
-// Completed issues and sub-issues, List options, display properties. Reset to default shows once something differs.
 export function DisplayMenu({ anchor, onClose, prefs, set, defaults }) {
   const board = prefs.view === 'board'
   const grouping = board && prefs.grouping === 'none' ? 'status' : prefs.grouping

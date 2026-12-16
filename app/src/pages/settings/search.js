@@ -1,5 +1,3 @@
-// What settings search finds inside each page, by nav item id. Linear lists these under their page when they match.
-// Keep the labels in step with the rows they name.
 export const ROWS = {
   'project-statuses': ['Project health'],
   'project-updates': ['Update reminders', 'Reminder schedule', 'Reminder day'],

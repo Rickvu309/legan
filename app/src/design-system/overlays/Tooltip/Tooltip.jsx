@@ -55,7 +55,6 @@ export function Tooltip({ label, keys, children, side = 'bottom', align = 'cente
     }
   }, [tip, side, align])
 
-  // tooltip={false} on an IconButton: the control keeps its accessible name but shows no tooltip, like Linear's "Sidebar options"
   if (label === false) return children
   const child = tip && isValidElement(children)
     ? cloneElement(children, { 'aria-describedby': [children.props['aria-describedby'], id].filter(Boolean).join(' ') })

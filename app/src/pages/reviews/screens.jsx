@@ -18,8 +18,6 @@ export const Sub = ({ children, light, big, loose }) => <div className={'rv-sub'
 
 function Gap({ h = 30 }) { return <div style={{ height: h }} /> }
 
-/* ---------- the message card ---------- */
-
 function Addr({ name, address }) {
   return <><span style={{ color: 'var(--heading)' }}>{name}</span><span className="addr">&lt;{address}&gt;</span></>
 }
@@ -62,8 +60,6 @@ function Facts({ r }) {
 }
 
 function Foot({ children, plain, style }) { return <div className={'rv-foot' + (plain ? ' plain' : '')} style={style}>{children}</div> }
-
-/* ---------- dialogs ---------- */
 
 function Info({ close, title, text, actions, width = 440 }) {
   return (
@@ -168,8 +164,6 @@ function ReconnectDialog({ close }) {
   )
 }
 
-/* ---------- 5.9 draft, 5.10 edit, 5.12 compare ---------- */
-
 export function Draft({ r }) {
   const canRevise = useStore(s => canAssign(s, s.issues.find(i => i.id === r.issue)?.team))
   return (
@@ -273,8 +267,6 @@ export function Compare({ r, from }) {
   )
 }
 
-/* ---------- 5.3 waiting ---------- */
-
 export function Waiting({ r }) {
   return (
     <>
@@ -293,8 +285,6 @@ export function Waiting({ r }) {
     </>
   )
 }
-
-/* ---------- 5.13 audience review (as Lan), 5.15 return ---------- */
 
 function Summary({ r, children }) {
   const s = recipientStats(r)
@@ -378,8 +368,6 @@ export function ReviewerDone({ r, as }) {
   )
 }
 
-/* ---------- 5.16 audience changed ---------- */
-
 export function AudienceChanged({ r }) {
   const s = recipientStats(r)
   const fb = r.feedback
@@ -408,8 +396,6 @@ export function AudienceChanged({ r }) {
     </>
   )
 }
-
-/* ---------- 5.14 recipients ---------- */
 
 export function Recipients({ r }) {
   const [tab, setTab] = useState('all')
@@ -465,8 +451,6 @@ export function Recipients({ r }) {
   )
 }
 
-/* ---------- 5.17 final review ---------- */
-
 export function FinalReview({ r }) {
   const s = recipientStats(r)
   const approval = [...r.log].reverse().find(l => l.who === 'ln')
@@ -491,8 +475,6 @@ export function FinalReview({ r }) {
     </>
   )
 }
-
-/* ---------- 5.18 sent, 5.19 delivering, 5.20 partial, 5.21 retry ---------- */
 
 const ICON = { ok: 'statusDone', wait: 'statusInProgress', bad: 'alertCircle' }
 
@@ -601,8 +583,6 @@ export function RetryConfirm({ r }) {
   )
 }
 
-/* ---------- 5.23 offline, 5.24 conflict ---------- */
-
 export function Offline({ r }) {
   const offline = useStore(s => s.reviewsOffline)
   const l = r.local
@@ -655,8 +635,6 @@ export function Conflict({ r }) {
     </>
   )
 }
-
-/* ---------- 5.25 needs input, 5.26 invoice draft, 5.22 recovered, 5.27 failed ---------- */
 
 export function NeedsInput({ r }) {
   const i = r.input
@@ -741,8 +719,6 @@ export function Failed({ r }) {
   )
 }
 
-/* ---------- documents (FAQ) ---------- */
-
 function DocCard({ r }) {
   const d = r.doc
   return (
@@ -816,8 +792,6 @@ export function DocOwner({ r }) {
   )
 }
 
-/* ---------- digest ---------- */
-
 export function Digest({ r, as }) {
   const mine = as === r.owner
   const d = r.digest
@@ -848,8 +822,6 @@ export function Digest({ r, as }) {
   )
 }
 
-/* ---------- plain pages ---------- */
-
 export function Simple({ title, sub, text }) {
   return (
     <>
@@ -860,8 +832,6 @@ export function Simple({ title, sub, text }) {
     </>
   )
 }
-
-/* ---------- dispatcher ---------- */
 
 export function ReviewBody({ r, as, query }) {
   const view = query.view || (query.compare ? 'compare' : undefined)

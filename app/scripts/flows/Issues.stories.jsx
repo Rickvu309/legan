@@ -7,7 +7,6 @@ export default { title: 'Checks/Issues', tags: ['!autodocs'], parameters: { layo
 const card = (root, id) => root.querySelector(`.il-drag[data-id="${id}"]`)
 const column = (root, name) => [...root.querySelectorAll('.il-drop')].find(c => within(c).queryByText(name, { selector: '*' }))
 
-// Dropping a card on Done goes through the status setter: activity is logged and open sub-issues complete.
 export const BoardDropCompletesSubIssues = {
   ...page('/team/mkt/issues?view=board&tab=all'),
   play: async ({ canvasElement }) => {
@@ -26,7 +25,6 @@ export const BoardDropCompletesSubIssues = {
   },
 }
 
-// Cmd or Ctrl click on a card selects it and stays on the board, like a row.
 export const BoardModClickSelects = {
   ...page('/team/mkt/issues?view=board&tab=all'),
   play: async ({ canvasElement }) => {
@@ -39,7 +37,6 @@ export const BoardModClickSelects = {
   },
 }
 
-// J walks the cards in the order they appear: down a column, then on to the next column.
 export const BoardKeysFollowColumns = {
   ...page('/team/mkt/issues?view=board&tab=all'),
   play: async ({ canvasElement }) => {
@@ -50,7 +47,6 @@ export const BoardKeysFollowColumns = {
   },
 }
 
-// An issue the list shows under Subscribed reads as subscribed on its page.
 export const IssueSubscriptionMatchesList = {
   ...page('/issues?tab=subscribed'),
   play: async ({ canvasElement }) => {
@@ -61,7 +57,6 @@ export const IssueSubscriptionMatchesList = {
   },
 }
 
-// The star on an issue page and the row menu Favorite share one favorites list.
 export const IssueFavoriteSyncsWithList = {
   ...page('/issue/MKT-84'),
   play: async ({ canvasElement }) => {
@@ -77,7 +72,6 @@ export const IssueFavoriteSyncsWithList = {
   },
 }
 
-// Linear sets the due date with Shift D.
 export const ListShiftDOpensDueDate = {
   ...page('/issues'),
   play: async ({ canvasElement }) => {
@@ -90,7 +84,6 @@ export const ListShiftDOpensDueDate = {
   },
 }
 
-// Shift P moves the open issue to a project, as the row menu shortcut says.
 export const IssueShiftPOpensProject = {
   ...page('/issue/MKT-84'),
   play: async ({ canvasElement }) => {
@@ -101,7 +94,6 @@ export const IssueShiftPOpensProject = {
   },
 }
 
-// "Assign an issue" on a person opens New issue with that person as the assignee.
 export const AssignIssuePrefillsAssignee = {
   ...page('/person/ln'),
   play: async ({ canvasElement }) => {
@@ -110,7 +102,6 @@ export const AssignIssuePrefillsAssignee = {
     const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
     const assignee = dialog.getByRole('button', { name: /Lan Nguyen/ })
     await waitFor(() => expect(assignee).toBeVisible())
-    // Leave this open so the narrow preview checks the toolbar and the submit controls.
     await expect(dialog.getByRole('button', { name: 'Create issue' })).toBeVisible()
   },
 }
@@ -136,8 +127,6 @@ export const UndoWhileCreating = {
   },
 }
 
-// A task is an issue: delegating a new issue to Legan from the assignee menu starts its session,
-// which lives on the issue and opens full-screen in Work.
 export const NewIssueStartsTask = {
   ...page('/issues'),
   play: async ({ canvasElement }) => {
@@ -153,7 +142,6 @@ export const NewIssueStartsTask = {
     const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
     await userEvent.click(card.getByRole('button', { name: 'Session options' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Open in Work' }))
-    // the session's name and its menu fade in, so wait for them to show
     await waitFor(() => expect(c.getByText('Prepare client agenda', { selector: '.as-sess-name' })).toBeVisible())
     await waitFor(() => expect(c.getByRole('button', { name: /^Worked for/ })).toBeVisible(), { timeout: 8500 })
     await userEvent.click(c.getByRole('button', { name: 'Session options' }))

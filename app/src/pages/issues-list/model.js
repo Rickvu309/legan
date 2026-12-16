@@ -47,7 +47,6 @@ export const DUE_OPTIONS = [
   { id: 'later', label: 'Later' },
   { id: 'none', label: 'No due date' },
 ]
-// Linear's order: the issue's own fields first, then what it belongs to
 export const FILTER_FIELDS = [
   { id: 'status', label: 'Status', icon: 'issue' },
   { id: 'owner', label: 'Owner', icon: 'person' },
@@ -71,10 +70,7 @@ export function defaultPrefs(scope) {
     orderDirection: 'asc',
     completedByRecency: false,
     subIssues: true,
-    // Linear's Completed issues: 'all' | 'day' | 'week' | 'month' | 'none'. A team's Active and Backlog tabs
-    // hold no closed issues, so 'all' only shows on its All issues tab; My issues hides them.
     completed: my ? 'none' : 'all',
-    // Linear's Nested sub-issues: 'all' | 'matching' | 'hide'
     nested: 'matching',
     props: { id: true, status: true, owner: true, reviewer: false, priority: true, due: true, labels: true, project: false },
     collapsed: {},
@@ -100,8 +96,6 @@ export function setFilters(scope, fn) {
   })
 }
 
-/* ---------- classification ---------- */
-
 export const isClosed = i => CLOSED.includes(i.status)
 
 export const COMPLETED_WINDOWS = [
@@ -111,14 +105,10 @@ export const COMPLETED_WINDOWS = [
   { id: 'month', label: 'Past month', days: 30 },
   { id: 'none', label: 'None' },
 ]
-// The window for closed issues. Older prefs stored a boolean: true showed every closed issue,
-// false left it to the view (team lists show them, My issues hides them).
 export function completedWindow(value, team) {
   if (COMPLETED_WINDOWS.some(w => w.id === value)) return value
   return value === true || team ? 'all' : 'none'
 }
-// The day an issue was closed, on the dueSort scale. Issues do not record it yet: a closed issue
-// was finished by its due date at the latest, and one without a due date was closed today.
 export const completedDay = i => i.completedSort ?? Math.min(i.dueSort ?? TODAY_DAY, TODAY_DAY)
 function keepClosed(i, window) {
   if (window === 'all') return true
@@ -156,7 +146,6 @@ function valuesMatch(f, i, review) {
     default: return true
   }
 }
-// f.not flips a filter to Linear's "is not"
 export const applyFilters = (issues, filters, index) => filters.length ? issues.filter(i => filters.every(f => valuesMatch(f, i, index?.get(i.id)) !== !!f.not)) : issues
 
 export function filterLabel(f, state) {
@@ -179,8 +168,6 @@ export function valueLabel(field, v, state) {
   }
 }
 
-/* ---------- ordering and grouping ---------- */
-
 const PRIO_RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 }
 const STATUS_RANK = Object.fromEntries(STATUSES.map((s, i) => [s.id, i]))
 const idNum = i => Number(String(i.id).split('-').pop())
@@ -196,9 +183,6 @@ export function sortIssues(list, ordering) {
   return [...list].sort(by)
 }
 
-// Returns [{ key, label, icon, count, items, opts }] for a grouping.
-// `columns` forces empty groups to exist (board columns).
-// Linear's list order: work closest to done first, so In Review sits above In Progress
 const LIST_STATUS_ORDER = ['triage', 'in-review', 'in-progress', 'todo', 'backlog', 'done', 'canceled']
 export function groupIssues(list, grouping, state, { columns, board } = {}) {
   const make = (key, label, extra = {}) => ({ key, label, items: [], ...extra })
@@ -245,10 +229,7 @@ export function groupIssues(list, grouping, state, { columns, board } = {}) {
   return defs.filter(d => board || d.items.length || columns?.includes(d.key)).map(d => ({ ...d, count: d.items.length }))
 }
 
-/* ---------- activity ---------- */
-
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-// Activity times are a clock time ("8:52 AM") today or a day ("Jan 12") before. A day after today was last year.
 function activityMoment(time, today) {
   const day = /^([A-Z][a-z]{2}) (\d{1,2})$/.exec(time || '')
   if (day) {
@@ -262,7 +243,6 @@ function activityMoment(time, today) {
   return at
 }
 
-// Linear names the last change in a few words: "Changed status", "Commented", "Created"
 const VERBS = [
   [/^changed status|^marked .* as done|^accepted/, 'Changed status'],
   [/priority/, 'Changed priority'],
@@ -278,7 +258,6 @@ const VERBS = [
 ]
 const verbOf = entry => entry.kind === 'comment' ? 'Commented' : VERBS.find(([pattern]) => pattern.test(entry.text))?.[1] || 'Updated'
 
-// The last thing that happened to each issue, newest first: { issue, at, note: 'Changed status on Jan 13' }
 export function lastActivity(issues, activity, today) {
   return issues.map(issue => {
     let last = { verb: 'Created', at: activityMoment(issue.created, today) }
@@ -302,7 +281,6 @@ export function daysAgoLabel(at, today) {
   return n < 60 ? '1 month ago' : Math.floor(n / 30) + ' months ago'
 }
 
-// Linear's Activity tab groups issues by how long ago they last changed: "Today", "2 days ago", "2 weeks ago"
 export function activityGroups(list, latest, today) {
   const groups = new Map()
   for (const issue of list) {
@@ -313,8 +291,6 @@ export function activityGroups(list, latest, today) {
   return [...groups.values()].map(g => ({ ...g, count: g.items.length }))
 }
 
-/* ---------- tabs ---------- */
-
 export function myIssuesFor(tab, issues) {
   switch (tab) {
     case 'created': return issues.filter(i => i.creator === ME)
@@ -323,7 +299,6 @@ export function myIssuesFor(tab, issues) {
     default: return issues.filter(i => i.assignee === ME)
   }
 }
-// Like Linear, issues waiting in Triage stay out of the team's issue views until someone accepts them.
 export function teamIssuesFor(tab, issues, teamId) {
   const t = issues.filter(i => i.team === teamId && i.status !== 'triage')
   if (tab === 'backlog') return t.filter(i => i.status === 'backlog')
@@ -331,14 +306,11 @@ export function teamIssuesFor(tab, issues, teamId) {
   return t
 }
 
-// Everything the list shows: filters, completed and sub-issue rules, ordering.
 export function visibleIssues(base, { filters, prefs, team, index }) {
   let list = applyFilters(base, filters, index)
   const window = completedWindow(prefs.completed, team)
   list = list.filter(i => !isClosed(i) || keepClosed(i, window))
-  // Descending keeps ties in their ascending order: sort the reversed list, then reverse it back.
   let sorted = prefs.orderDirection === 'desc' ? sortIssues([...list].reverse(), prefs.ordering).reverse() : sortIssues(list, prefs.ordering)
-  // Order completed by recency: closed issues keep their places but fill them most recent first.
   if (prefs.completedByRecency) {
     const recent = sorted.filter(isClosed).sort((a, b) => completedDay(b) - completedDay(a))
     sorted = sorted.map(i => isClosed(i) ? recent.shift() : i)
@@ -346,7 +318,6 @@ export function visibleIssues(base, { filters, prefs, team, index }) {
   return sorted
 }
 
-// Splits into top-level rows and a map of children by parent id (only parents that are visible).
 export function nest(list, showSub) {
   const ids = new Set(list.map(i => i.id))
   const children = {}
@@ -358,25 +329,18 @@ export function nest(list, showSub) {
   return { top, children }
 }
 
-// The issues a list shows as rows of their own. With Show sub-issues off, a sub-issue whose parent is listed drops out.
 export function listedIssues(list, showSub) {
   if (showSub) return list
   const ids = new Set(list.map(i => i.id))
   return list.filter(i => !(i.parent && ids.has(i.parent)))
 }
 
-// Linear's sub-issue tree inside one group. Every issue sits in its own group; a sub-issue nests under its parent
-// when both are in the group. When an ancestor sits in another group, it shows above the sub-issue as a faded,
-// inert context row, so the tree still reads. A sub-issue listed without its parent shows "› Parent" instead.
-// nested: 'matching' (only listed sub-issues), 'all' (also the parent's other sub-issues from `extra`), 'hide' (flat rows).
-// Returns [{ issue, depth, last, faded, parentTitle }].
 export function treeRows(items, { listed, all, nested = 'matching', extra = [] }) {
   const byId = new Map(all.map(i => [i.id, i]))
   const parentTitle = i => (i.parent && byId.get(i.parent)?.title) || undefined
   if (nested === 'hide') return items.map(issue => ({ issue, depth: 0, last: false, parentTitle: parentTitle(issue) }))
   const own = new Set(items.map(i => i.id))
   const listedById = new Map(listed.map(i => [i.id, i]))
-  // The group's issues, their listed ancestors, and with 'all' the parents' unlisted sub-issues
   const nodes = new Map()
   const order = new Map()
   items.forEach((issue, n) => {
@@ -409,9 +373,6 @@ export function treeRows(items, { listed, all, nested = 'matching', extra = [] }
   return rows
 }
 
-/* ---------- mutations ---------- */
-
-// What a new issue starts with when it is added from a group or board column.
 export function groupDefaults(grouping, g) {
   switch (grouping) {
     case 'status': return { status: g.key }
@@ -423,8 +384,6 @@ export function groupDefaults(grouping, g) {
   }
 }
 
-// Dropping a card on a column sets that property through the same setters as the menus,
-// so the change is logged and Done completes open sub-issues.
 export function moveToGroup(id, grouping, key) {
   const set = { status: setStatus, priority: setPriority, assignee: setAssignee, project: setProject }[grouping]
   if (!set) return

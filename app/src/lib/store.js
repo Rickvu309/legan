@@ -13,24 +13,18 @@ function initial() {
 }
 
 let state = initial()
-// Dev and QA shortcut: ?in opens the app signed in; ?in&fresh starts an empty workspace.
 const qs = new URLSearchParams(location.search)
 if (qs.has('in')) state = { ...state, session: { ...state.session, signedIn: true } }
 const listeners = new Set()
 
 export const getState = () => state
 
-// update(draft => { draft.issues[0].title = 'x' }) or update({ key: value }).
-// The function receives a shallow copy; replace nested objects you change
-// (immutable style) so selectors see new references.
 export function update(fn) {
   const next = typeof fn === 'function' ? fn(state) : fn
   state = { ...state, ...next }
   listeners.forEach(l => l())
 }
 
-// A brand-new account (sign-up path): every area empties its own data.
-// Each src/pages/<area>/data.js may export fresh(state, info) returning the keys to replace.
 function freshState(info) {
   const base = initial()
   const next = { ...base, ...fresh(base, info), session: { ...base.session, signedIn: state.session.signedIn } }
@@ -46,8 +40,6 @@ export function startFresh(info) {
   listeners.forEach(l => l())
 }
 
-// Workspace changes are atomic. A subscriber should never see one workspace's
-// session or pending job paired with another workspace's data.
 export function changeWorkspace(targetId, { discardCurrent = false } = {}) {
   const { session, workspaces, workspaceSnapshots, ...current } = state
   let list = workspaces.filter(w => !discardCurrent || w.id !== session.workspace)
@@ -78,9 +70,6 @@ if (qs.has('fresh')) startFresh({ name: 'Minh Quân Vũ', workspace: 'Minh Corp'
 
 const subscribe = l => { listeners.add(l); return () => listeners.delete(l) }
 
-// Select a value that already exists in state (an object, array or primitive).
-// Do not build new arrays or objects inside the selector: derive them with
-// useMemo in the component instead.
 export function useStore(select = s => s) {
   return useSyncExternalStore(subscribe, () => select(state))
 }
@@ -88,7 +77,6 @@ export function useStore(select = s => s) {
 let seq = 1000
 export const uid = (prefix = 'id') => `${prefix}-${++seq}`
 
-// Helpers for collections stored as arrays of objects with an `id`.
 export function patch(key, id, changes) {
   update(s => ({ [key]: s[key].map(x => x.id === id ? { ...x, ...(typeof changes === 'function' ? changes(x) : changes) } : x) }))
 }

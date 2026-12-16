@@ -1,5 +1,3 @@
-// A part's Storybook title is its layer declaration. Validate the actual import graph,
-// including re-exports and dynamic imports, rather than maintaining a second inventory.
 import { parse } from '@babel/parser'
 import { readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
@@ -24,8 +22,6 @@ const nativeInputs = new Set(['file', 'color', 'range', 'hidden'])
 const literal = n => n?.type === 'StringLiteral' ? n.value :
   n?.type === 'TemplateLiteral' && !n.expressions.length ? n.quasis[0].value.cooked : undefined
 
-// Consider values that can appear as complete class names. Ignore expressions used
-// as conditions, comments, code samples, and prefixes such as "row-" + variant.
 function classNames(expr) {
   if (!expr) return []
   switch (expr.type) {
@@ -143,7 +139,6 @@ export function checkLayers({ ds, files, parts, read, report, inspect = f => ins
     graph.set(file, edges)
   }
 
-  // Sibling composition (Button uses Kbd) is legal only in an acyclic graph.
   const done = new Set(), active = new Set()
   function visit(file) {
     if (done.has(file)) return
@@ -160,14 +155,12 @@ export function checkLayers({ ds, files, parts, read, report, inspect = f => ins
   }
   graph.forEach((_, file) => visit(file))
 
-  // The same graph powers the links on each Storybook documentation page.
   if (known.has(entry)) {
     for (const { path, names } of inspect(entry).reexports) {
       const target = localPath(entry, path, dirname(ds))
       if (target) catalog.get(owner(target))?.exports.push(...names)
     }
   }
-  // Show the closest composition layer first, then alphabetize its parts.
   const rank = title => layers.indexOf(title.split('/')[0])
   const order = (a, b) => rank(a) - rank(b) || a.localeCompare(b, 'en')
   const inputs = (a, b) => rank(b) - rank(a) || a.localeCompare(b, 'en')
@@ -176,8 +169,6 @@ export function checkLayers({ ds, files, parts, read, report, inspect = f => ins
   ]))
 }
 
-// A component family may export several parts (Skeleton, SkeletonRow, etc.).
-// Require one live, copyable example that imports a member of that family.
 export function attachExamples(catalog, examples) {
   const unused = new Set(examples.keys())
   const entry = '../../src/design-system'

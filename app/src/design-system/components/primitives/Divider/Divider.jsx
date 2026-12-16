@@ -1,7 +1,6 @@
 import { forwardRef } from 'react'
 import './Divider.css'
 
-// Hairline rule atom: horizontal or vertical separator with optional centered label.
 export const Divider = forwardRef(function Divider({
   orientation = 'horizontal', tone = 'separator', label, className = '', ...rest
 }, ref) {

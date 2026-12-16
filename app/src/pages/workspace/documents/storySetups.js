@@ -1,4 +1,3 @@
-// Records the document, deck and project file stories add before their route opens.
 import { getState, update } from '../../../lib/store.js'
 import { deckTemplates } from './deckTemplates.js'
 import { newDeckDoc, withVersion } from './deckSlides.js'

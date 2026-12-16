@@ -1,4 +1,3 @@
-// Agent sessions: the run state machine, Linear's activity model and derived states, and what the runner sends to an engine.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession, firstLine, isUnread, nextPrompt, projectBrief, responseOf, sessionFor, sessionState, sourcesBrief, statusLine, thread } from '../src/pages/assist/agentSession.js'
@@ -28,7 +27,6 @@ test('a run moves from waiting to running to done, as actions, thoughts and a re
   assert.equal(run.state, 'done')
   assert.equal(sessionState(session), 'complete')
   assert.equal(session.sessionId, 's-1')
-  // The last thought repeats the answer, so it becomes the response.
   assert.deepEqual(types(session), ['thought', 'action', 'response'])
   assert.deepEqual(session.activities[1].action, { tool: 'Write', label: 'Wrote memo.md', detail: '12 lines', state: 'done' })
   assert.deepEqual([run.costUsd, run.durationMs, run.endedAt], [0.02, 9000, NOW])
@@ -165,13 +163,11 @@ test('the runner sends the model chosen for the run\'s agent, and none without a
   const first = await box.runner.start('ses-1')
   assert.equal(transport.calls[0].model, 'haiku')
   assert.equal(box.sessions[0].runs[0].model, 'haiku')
-  // The agent names the model it runs once it starts.
   transport.emit(first, { type: 'started', sessionId: 's-1', model: 'claude-haiku-5-5' })
   transport.emit(first, { type: 'done', text: 'Xong.' })
   assert.equal(box.sessions[0].runs[0].model, 'claude-haiku-5-5')
   const second = await box.runner.start('ses-1', { agent: 'codex' })
   assert.ok(!('model' in transport.calls[1]))
-  // This computer's choice replaces the callback, and an undefined model leaves the engine's default.
   transport.emit(second, { type: 'stopped' })
   await box.runner.start('ses-1', { agent: 'claude', model: undefined })
   assert.ok(!('model' in transport.calls[2]))

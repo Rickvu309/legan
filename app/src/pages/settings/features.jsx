@@ -5,10 +5,8 @@ import { PROJECT_STATUS } from '../workspace/common.jsx'
 import { Page, Val, setIn } from './kit.jsx'
 
 const opts = list => list.map(v => ({ value: v, label: v }))
-// Shared with Agents > Legan > Approver, so both screens show and change one value.
 export const APPROVERS = ['Issue owner', 'Team lead', 'Any admin']
 
-// Feature and project settings pages, one config each. Values live in settings.features[page][key].
 export const FEATURES = {
   'project-updates': {
     title: 'Project updates', sub: 'How leads post progress on their projects.',
@@ -93,7 +91,6 @@ export function FeaturePage({ id }) {
   const f = FEATURES[id]
   const saved = useStore(s => s.settings.features?.[id])
   const settings = useStore(s => s.settings)
-  // A row with `group` reads and writes settings[group][key], a value another settings page also edits.
   const get = r => r.group ? settings[r.group]?.[r.key] : saved?.[r.key] ?? r.value
   const set = (r, v) => r.group ? setIn(r.group, { [r.key]: v }) : setIn('features', { [id]: { ...saved, [r.key]: v } })
   const control = r => {
@@ -114,8 +111,6 @@ export function FeaturePage({ id }) {
   )
 }
 
-// Linear's project statuses: a grey bar per category, then each status with its tinted icon and how many projects
-// use it. Statuses share the Projects page's names and icons. Each icon's own colour tints its tile.
 const TINT = { statusBacklog: 'var(--status-backlog)', statusTodo: 'var(--status-todo)', statusInProgress: 'var(--pending)', statusDone: 'var(--accent)', statusCanceled: 'var(--status)' }
 const status = id => PROJECT_STATUS.find(x => x.id === id)
 const STATUS_GROUPS = [

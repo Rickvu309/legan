@@ -45,9 +45,7 @@ function EditableRow({ args, updateArgs }) {
 
 export const Playground = {}
 export const Selected = { args: { selected: true } }
-// j/k moves the keyboard cursor: an edge instead of a fill, so it reads apart from hover and selection
 export const Focused = { args: { focused: true } }
-// Touching selected rows merge into one block; the cursor on a selected row adds a tinted edge
 export const SelectedBlock = {
   render: () => (
     <div role="list" aria-label="Documents">

@@ -19,7 +19,6 @@ export function copyChatItem(run) {
     copyWithToast(lines.join('\n\n'), 'Conversation copied')
   }
   const text = { id: 'text', label: 'Copy conversation', onSelect: copyText }
-  // A fresh Storybook tab can restore seeded sessions only.
   if (run.sessionOnly) return { ...text, icon: 'copy' }
   return { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
     { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(pageLink('/workbench/' + run.id), 'Link copied') },
@@ -36,7 +35,6 @@ export function Cite({ c }) {
 }
 
 
-// The tool steps Legan "runs" before it answers, from what the reply cites.
 function stepsFor(prompt, reply) {
   const short = prompt.length > 32 ? prompt.slice(0, 32) + '…' : prompt
   const steps = [{ live: 'Searching your work', title: 'Searched your work', detail: `“${short}”` }]
@@ -51,9 +49,6 @@ function stepsFor(prompt, reply) {
 }
 export const summaryOf = steps => steps.map(s => s.title.charAt(0).toLowerCase() + s.title.slice(1)).join(', ').replace(/^./, c => c.toUpperCase())
 
-// Messages live with the caller (store or local state); the live reply lives here.
-// The live reply moves through Linear's phases: "Thinking…", a step label, then streamed text.
-// onStatus(text, busy) reports the live step, so the Work sidebar can show it under the title.
 export function useConversation(messages, commit, onStatus) {
   const [stream, setStream] = useState(null)
   const ref = useRef(messages)
@@ -116,12 +111,8 @@ export function useConversation(messages, commit, onStatus) {
   return { stream, send, stop, busy: !!stream }
 }
 
-/* ---------- Pieces shared by the Work thread and the Agent drawer ---------- */
-
-// "Thinking…" or the live step, revealed after 150ms with a highlight band sweeping across it.
 export const Shimmer = ({ children, className = '' }) => <p className={'as-shimmer ' + className} role="status">{children}</p>
 
-// How long a run took, in Linear's words: seconds under a minute, then minutes, then hours.
 export function duration(seconds) {
   const unit = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
   if (seconds < 60) return unit(seconds, 'second')
@@ -129,7 +120,6 @@ export function duration(seconds) {
   return minutes < 60 ? unit(minutes, 'minute') : unit(Math.round(seconds / 3600), 'hour')
 }
 
-// When a thread started, as Linear stamps it: "Today 2:11 PM", "Yesterday …", a weekday this week, else the date.
 export function stampOf(at, now = new Date()) {
   const d = new Date(at)
   if (Number.isNaN(d.getTime())) return null
@@ -142,8 +132,6 @@ export function stampOf(at, now = new Date()) {
   return `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...year })}, ${time}`
 }
 
-// A muted line that opens what it folds: "Worked for 11 minutes ▸", "Used 3 tools ▸".
-// What it folds mounts on the first open, so a long session doesn't build every run's work up front.
 function Fold({ head, className = '', children }) {
   const [open, setOpen] = useState(false)
   const [shown, setShown] = useState(false)
@@ -158,12 +146,10 @@ function Fold({ head, className = '', children }) {
   )
 }
 
-// Linear's "Worked for N minutes ▸": once a run is done, what Legan thought and did on the way folds under it.
 export function WorkedFor({ seconds, stopped, children, className = '' }) {
   return <Fold className={'as-worked ' + className} head={`${stopped ? 'Stopped after' : 'Worked for'} ${duration(seconds)}`}>{children}</Fold>
 }
 
-// Tools Legan used in a row, folded as "Used 3 tools": one line each, the step then what it touched.
 export function ToolsFold({ steps, className = '' }) {
   return (
     <Fold className={'as-tools-fold ' + className} head={steps.length === 1 ? 'Used 1 tool' : `Used ${steps.length} tools`}>
@@ -201,8 +187,6 @@ export function PromptBubble({ text, files = [], connection }) {
 
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-// Keeps a thread's scroll at the newest message while the person reads at the end, and lets them scroll back
-// without being pulled down. away: they are far enough up for the Latest pill; toEnd: back to the newest.
 export function useFollow(deps) {
   const ref = useRef(null)
   const stick = useRef(true)
@@ -216,7 +200,6 @@ export function useFollow(deps) {
       stick.current = gap < 48
       setAway(gap > 80)
     }
-    // the reply growing or the window resizing keeps the end in view
     const observer = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight })
     observer.observe(el)
     el.addEventListener('scroll', onScroll, { passive: true })
@@ -234,7 +217,6 @@ export function useFollow(deps) {
   return { ref, away, toEnd }
 }
 
-// Linear's "↓ Latest", centered above the reply while the person reads further up.
 export function LatestPill({ follow }) {
   return (
     <div className="as-latest" data-show={follow.away || undefined} inert={!follow.away || undefined}>
@@ -243,8 +225,6 @@ export function LatestPill({ follow }) {
   )
 }
 
-// follow: the thread keeps its own scroll at the end (the drawer). Work's pages scroll with useFollow instead.
-// stamp: when the chat started, from stampOf; without it, the time of the first message today.
 export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, started, stamp, follow = true }) {
   const end = useRef(null)
   useEffect(() => { if (follow) end.current?.scrollIntoView({ block: 'end' }) }, [follow, messages.length, stream?.text, stream?.label])
@@ -259,7 +239,6 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
             <PromptBubble text={m.text} files={m.files} connection={m.connection} />
             <MsgActions align="end" items={[
               { icon: 'copy', label: 'Copy message', onClick: () => copyWithToast(m.text) },
-              // like Linear, Edit appears once the reply is done
               onEdit && !(stream && i === messages.length - 1) && { icon: 'edit', label: 'Edit message', onClick: () => onEdit(m) },
             ]} />
           </div>
@@ -290,10 +269,6 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
   )
 }
 
-// Linear's reply card: what you write on top, then the model, tools and send at the right of the row below.
-// Enter sends and Shift+Enter starts a new line. While Legan works, Send becomes Stop.
-// Without onSourcesChange it has no source picker, as in an agent session that works from its issue.
-// model: { value, options: [{ value, label }], onChange, placeholder? } adds the model picker before the tools.
 export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder = 'Reply…', inputRef, sources = [], onSourcesChange, model }) {
   const picker = useSources(sources, onSourcesChange ?? (() => {}))
   const { tools, selected } = onSourcesChange ? picker : {}
@@ -304,7 +279,6 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
     if (typeof inputRef === 'function') inputRef(node)
     else if (inputRef) inputRef.current = node
   }, [inputRef])
-  // a press on the card's empty space puts the caret in the text, as Linear's does
   const focus = e => {
     if (e.target !== e.currentTarget && !e.target.classList.contains('as-reply-foot')) return
     e.preventDefault()
@@ -336,7 +310,6 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
   )
 }
 
-// The issue the answer cited is delegated to Legan with the task, so the session works on it.
 export function startTask(prompt, issue, context) {
   const id = startWork({ issue, prompt, project: issue ? null : context?.project, parent: context?.id ?? null })
   if (!id) {

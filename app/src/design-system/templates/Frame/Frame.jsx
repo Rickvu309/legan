@@ -3,12 +3,8 @@ import { Rail } from '../../layout/Rail/Rail.jsx'
 import { SidebarContext } from '../../layout/Sidebar/Sidebar.jsx'
 import './Frame.css'
 
-// Linear's breakpoints: below 900px the navigation sidebar becomes a drawer and the panel goes full-bleed;
-// below 760px a list column (Inbox, Work, Reviews) becomes a drawer too.
 const sizeOf = width => width < 760 ? 'compact' : width < 900 ? 'narrow' : 'wide'
 
-// Each frame owns its navigation. A small story or a narrow window can use the
-// drawer without hiding the sidebar in another example or saving a preference.
 export function Frame({ navigation, sidebar, children, className = '', ...props }) {
   const frame = useRef(null)
   const [control, setControl] = useState(null)

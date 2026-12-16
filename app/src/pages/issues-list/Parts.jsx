@@ -8,9 +8,6 @@ import { useStatusMenu, usePriorityMenu, useAssigneeMenu, useDueMenu, useLabelsM
 
 export const noAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })
 
-/* ---------- hidden by display options ---------- */
-
-// Linear's line under the last row: "N issues hidden by display options  Show options". Under an empty state it sits in a box.
 export function HiddenByDisplay({ count, onShow, boxed, className = '' }) {
   if (!count) return null
   return (
@@ -21,12 +18,9 @@ export function HiddenByDisplay({ count, onShow, boxed, className = '' }) {
   )
 }
 
-/* ---------- row menu (2.25) ---------- */
-
 export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, onCopyIssue, onDelete, align, side }) {
   const one = ids.length === 1
   const link = id => pageLink('/issue/' + id)
-  // Linear: each property opens its picker as a flyout, 230 wide, with the picker's own field and number keys
   const flyout = (id, label, icon, shortcut, { items, ...menu }, width = 230) => ({ id, label, icon, shortcut, submenu: items, submenuWidth: width, submenuProps: menu })
   const items = [
     flyout('status', 'Status', 'issue', 'S', useStatusMenu({ ids })),
@@ -53,8 +47,6 @@ export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, 
   return <Menu anchor={anchor} onClose={onClose} items={items} width={188} align={align} side={side} className="il-rowmenu" />
 }
 
-/* ---------- row ---------- */
-
 export function IssueListRow({ issue, depth, props, selected, focused, selecting, last, faded, parentTitle, note, menuOpen, onClick, onCheck, onProp, onContext, onHover, rowRef }) {
   const labels = useStore(s => s.labels)
   const projects = useStore(s => s.projects)
@@ -76,8 +68,6 @@ export function IssueListRow({ issue, depth, props, selected, focused, selecting
       onProperty={(key, anchor) => onProp(key, anchor, issue)} />
   )
 }
-
-/* ---------- save view (2.32) ---------- */
 
 export function SaveViewDialog({ close, scopeLabel, teamId, teamName, filters, count, state, prefs, tab, onSaved }) {
   const first = filters[0]

@@ -1,19 +1,15 @@
-// ProgressRing: Linear's sub-issue ring (2/3) and project progress (13%). A 2px arc in the tone's color fills clockwise from the top,
-// and a faint track covers the rest, with a short gap between the two at each end.
 import './ProgressRing.css'
 
 const SIZES = { sm: 12, md: 14, lg: 18 }
 const R = 7, C = 2 * Math.PI * R, GAP = 3, NUB = 0.5
 const turn = length => (length / C) * 360
 
-// Pass done and total for a fraction ("2/3"), or value (0-100) for a percentage. label replaces the text; label={null} hides it.
 export function ProgressRing({ value, done, total, size = 'md', label, pill = false, tone = 'accent', className = '', ...rest }) {
   const fraction = total > 0 && done != null
   const pct = Math.min(100, Math.max(0, fraction ? (done / total) * 100 : (Number(value) || 0)))
   const text = label !== undefined ? label : fraction ? `${done}/${total}` : `${Math.round(pct)}%`
   const px = SIZES[size] || SIZES.md
   const name = fraction ? `${done} of ${total} done` : `${Math.round(pct)}% complete`
-  // The arc starts half a gap past twelve o'clock, so the gap is centered on the top when nothing is done.
   const arc = Math.max(NUB, (pct / 100) * (C - GAP * 2))
   const start = -90 + turn(GAP / 2)
   const track = C - arc - GAP * 2

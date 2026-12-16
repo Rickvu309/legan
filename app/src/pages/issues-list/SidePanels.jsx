@@ -13,11 +13,9 @@ const SEGMENTS = [{ id: 'none', label: 'No value' }, ...SLICES.slice(0, 3)]
 const MEASURES = [{ id: 'count', label: 'Issue count' }, { id: 'done', label: 'Completed issues' }]
 const RAMP = ['var(--accent)', 'var(--chart-mid)', 'var(--chart-low)', 'var(--status)', 'var(--chart-neutral)', 'var(--rule)']
 const STATUS_RANK = Object.fromEntries(STATUSES.map((s, i) => [s.id, i]))
-// Linear draws the moving statuses in their own hue and the resting ones (Backlog, Todo, Canceled) in a light neutral
 const NEUTRAL = ['backlog', 'todo', 'canceled']
 const opts = list => list.map(o => ({ value: o.id, label: o.label }))
 
-// Whole-number ticks like Linear's: every number up to 10, then the smallest 2, 5 or 10 step that keeps ten or fewer
 function ticksFor(max) {
   const nice = [1, 2, 5]
   let step = 1
@@ -40,7 +38,6 @@ export function Insights({ issues, state, onClose }) {
   const [measure, setMeasure] = useState('count')
   const [slice, setSlice] = useState('status')
   const [segment, setSegment] = useState('none')
-  // Rows and bars follow the slice's own order (the workflow for statuses) until you sort by the count
   const [sort, setSort] = useState({ by: 'slice', reversed: false })
   const sliceMeta = SLICES.find(s => s.id === slice)
   const optMenu = useRef(null)
@@ -77,7 +74,6 @@ export function Insights({ issues, state, onClose }) {
   }
   const head = (by, label) => {
     const on = sort.by === by
-    // Status reads in workflow order, a count from the highest down
     const ascending = by === 'slice' ? !sort.reversed : sort.reversed
     return (
       <div role="columnheader" className="il-td il-th" aria-sort={on ? (ascending ? 'ascending' : 'descending') : 'none'}>
@@ -184,7 +180,6 @@ export function Details({ issues, state, filters, onToggle }) {
     for (const i of issues) c[i.team] = (c[i.team] || 0) + 1
     return state.teams.filter(t => c[t.id]).map(t => ({ id: t.id, label: t.name, n: c[t.id], lead: <Icon name={t.icon} /> }))
   }, [tab, issues, state])
-  // priority and teams always have a row once there are issues
   const empty = !issues.length ? 'No issues in this view' : { labels: 'None of these issues have labels', projects: 'None of these issues are in a project' }[tab]
   return (
     <aside className="il-side il-details" aria-label="Details">

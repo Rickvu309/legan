@@ -3,8 +3,6 @@ import { Icon } from '../../../icons/Icon.jsx'
 import { choices } from '../../../hooks/choice.js'
 import './SegmentedControl.css'
 
-// variant 'track': Linear's List | Board, one pill per option and the chosen one pressed in.
-// variant 'pills': mode pills above a prompt, a white pill slides to the chosen one.
 export function SegmentedControl({ options, value, onChange, label, variant = 'track', disabled, className = '' }) {
   const box = useRef(null)
   const [thumb, setThumb] = useState(null)
@@ -21,7 +19,6 @@ export function SegmentedControl({ options, value, onChange, label, variant = 't
         ? old : { x, width, height, animate: !!old })
     }
     measure()
-    // Container queries can change padding or gaps without changing a label's content box.
     const observer = new ResizeObserver(measure)
     observer.observe(root)
     for (const button of root.querySelectorAll('button')) observer.observe(button, { box: 'border-box' })

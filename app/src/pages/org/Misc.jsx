@@ -6,7 +6,6 @@ import { navigate } from '../../lib/router.js'
 import { getState, useStore } from '../../lib/store.js'
 import { documentRole } from '../workspace/documents/documentState.js'
 
-// Linear's Ctrl / panel: General, Navigation, then each area's own keys.
 const GROUPS = [
   { title: 'General', items: [
     ['Open command menu', '⌘ K'], ['Open search', '/'], ['Open help menu', '?'], ['View keyboard shortcuts', '⌘ /'],
@@ -27,7 +26,6 @@ const GROUPS = [
   ] },
   { title: 'Projects', items: [['New project', 'N then P']] },
   { title: 'Documents', items: [['New document', 'N then D']] },
-  // C opens New task only on the Tasks list. Elsewhere it opens New issue.
   { title: 'Tasks', items: [
     ['New task, from the Tasks list', 'C'], ['Send a message to Legan', '↵'], ['New line in a message', '⇧ ↵'],
   ] },
@@ -37,7 +35,6 @@ const GROUPS = [
   ] },
 ].map(group => ({ ...group, items: group.items.map(([label, keys]) => ({ label, keys })) }))
 
-// Ctrl / toggles the panel. It is not modal, so the page stays usable beside it.
 let closeShortcuts = null
 export function showShortcuts() {
   if (closeShortcuts) { closeShortcuts(); return }
@@ -47,7 +44,6 @@ export function showShortcuts() {
   })
 }
 
-// ? opens the command menu on its Help page, as in Linear.
 export function showHelp() {
   openDialog(close => (
     <CommandMenu open onClose={close} context="Help" placeholder="Help" emptyText="No results found" items={[
@@ -60,7 +56,6 @@ export function showHelp() {
   ))
 }
 
-// Linear's O then F, T, P, D, V or U: the command menu narrowed to one kind of thing, to jump straight to one.
 const PICKERS = {
   f: ['Favorites', s => favoriteEntries(s).map(([path, icon, label, color]) => ({ to: '/' + path, label,
     iconNode: <Icon name={icon} className={color ? 'team-ico' : ''} style={color ? { '--team': color } : undefined} /> }))],

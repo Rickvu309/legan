@@ -62,7 +62,6 @@ const viewActions = view => [
   { id: 'del', label: 'Delete view', icon: 'trash', danger: true, onSelect: () => removeView(view) },
 ]
 
-// Linear's views list: two-line rows (the name, then what the view shows) and the owner.
 const viewColumns = [
   { key: 'name', label: 'Name', render: view => (
     <span className="oview-name">

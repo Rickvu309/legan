@@ -7,7 +7,6 @@ import { Queue } from './Queue.jsx'
 import { ReviewBody } from './screens.jsx'
 import * as M from './model.js'
 
-// The queue shows the review's own tab; a tab the person picked in Reviews stays picked.
 function useTab(current) {
   const reviews = M.useReviews(), as = M.useAs(), ui = M.useUi()
   const r = reviews.find(x => x.id === current)
@@ -16,14 +15,12 @@ function useTab(current) {
   return ui.tab ?? natural ?? 'review'
 }
 
-// "To review" lives at /reviews and "Created" at /reviews/created, like Linear.
 export function ReviewsHome({ query }) {
   const { path } = useRoute()
   const tab = path === '/reviews/created' ? 'created' : 'review'
   const reviews = M.useReviews(), as = M.useAs(), ui = M.useUi()
   useEffect(() => { if (query.tab === 'created' && path === '/reviews') navigate('/reviews/created', { replace: true }) }, [query.tab, path])
   useEffect(() => { M.setUi({ tab }) }, [tab])
-  // a type filter that hides everything is handled in the queue; here only an empty tab counts
   const n = M.buildQueue(reviews, as, tab, { ...ui, kind: 'all', showDone: false }).reduce((a, g) => a + g.items.length, 0)
   return (
     <>

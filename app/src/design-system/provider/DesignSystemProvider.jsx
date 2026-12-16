@@ -11,8 +11,6 @@ function subscribe(listener) {
   return () => media?.removeEventListener('change', listener)
 }
 
-// The document owns the theme so that portalled menus and dialogs inherit it.
-// Storybook may mount and unmount several examples in one document, in any order.
 const mounted = new Map()
 let originalTheme
 function syncTheme() {

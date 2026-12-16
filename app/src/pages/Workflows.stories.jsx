@@ -72,7 +72,6 @@ export const EditProfile = {
   name: 'Edit profile',
   ...page('/settings/account'),
   play: async () => {
-    // Personal settings open as a modal, which renders outside the story canvas.
     const name = await screen.findByRole('textbox', { name: 'Full name' })
     const before = name.value
     await userEvent.clear(name)
@@ -135,7 +134,6 @@ export const FilterIssues = {
     const email = () => c.queryByRole('checkbox', { name: 'Select MKT-1' })
     await userEvent.click(trigger)
     await userEvent.type(await screen.findByRole('textbox', { name: 'Add filter…' }), 'labels{Enter}')
-    // each value ends in its count, as in Linear: "Email 2 issues"
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^Email/ }))
     await expect(trigger).toHaveFocus()
     const label = within(c.getByRole('group', { name: 'Labels filter' }))

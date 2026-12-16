@@ -14,9 +14,6 @@ import './home.css'
 const MODES = [{ id: 'chat', label: 'Chat', icon: 'asChat' }, { id: 'action', label: 'Code', icon: 'asTerminal' }]
 const short = label => label.replace(/^Claude /, '')
 
-// Like Linear's Workbench prompt. Above the card: Chat or Code, then where Code runs. This computer is its own chip, so
-// pressing it starts Code there, and "…" lists the computer and which agent runs Code. In the card's foot, Code picks the
-// model for this session and Chat only the project.
 export function NewSession() {
   useLocalComputer()
   const workspace = useStore()
@@ -27,7 +24,6 @@ export function NewSession() {
   const chatModel = useStore(s => s.agentModel) || MODELS[0]
   const [mode, setMode] = useState('chat')
   const [text, setText] = useState(initial?.text || '')
-  // agent and model stay null until picked here: the session then runs what This computer runs.
   const [agent, setAgent] = useState(null)
   const [model, setModel] = useState(null)
   const [project, setProject] = useState(initial?.project || null)
@@ -43,7 +39,6 @@ export function NewSession() {
   const runsWith = agent ?? computer.agent ?? AGENT_IDS[0]
   const runs = AGENTS[runsWith].models.find(m => m.value === model) ?? modelOf(computer, runsWith)
   const offered = AGENTS[runsWith].models.some(m => m.value === runs.value)
-  // An agent This computer can't run now says why. The session then runs one that can, or asks.
   const note = id => {
     if (!isEnabled(computer, id)) return 'Off'
     const state = agentOf(computer, id).state
@@ -55,12 +50,10 @@ export function NewSession() {
     const t = text.trim()
     if (!t) return
     const p = projects.find(x => x.id === project)
-    // Code starts an agent session on this computer; Chat asks Legan about your work.
     const id = code
       ? startWork({ prompt: t, issue: initial?.issue, project, agent: agent ?? undefined, sources, files: initial?.files, connection: initial?.connection })
       : newRun({ prompt: t, team: p?.team || initial?.team, project, sources, issue: initial?.issue, files: initial?.files, connection: initial?.connection })
     if (!id) return toast('Legan doesn’t have access here')
-    // The session reads its model when the computer answers, so a model picked here is in place by then.
     if (code && model) setSessionModel(id, model)
     if (!code) patchRun(id, { model: chatModel })
     navigate('/workbench/' + id)
@@ -84,7 +77,6 @@ export function NewSession() {
     )}
   </>
 
-  // Linear's "Opus High": the model in body ink. The agent's own default, which the menu doesn't offer, reads Default.
   const modelPicker = <>
     <Button ref={models.ref} kind="ghost" size="sm" icon="asModel" className="as-model" aria-haspopup="menu" aria-expanded={models.open}
       aria-label={`Model: ${offered ? runs.label : `${AGENTS[runsWith].label} default`}`} onClick={models.toggle}>

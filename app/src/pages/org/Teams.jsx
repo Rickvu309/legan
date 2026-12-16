@@ -35,8 +35,6 @@ function MembershipPill({ team, me }) {
   )
 }
 
-/* ---------------- Teams list ---------------- */
-
 const MEMBERSHIP = [
   { value: 'any', label: 'Active' },
   { value: 'joined', label: 'Joined' },
@@ -123,8 +121,6 @@ export function Teams() {
   )
 }
 
-/* ---------------- New team ---------------- */
-
 function NewTeam({ close }) {
   const teams = useStore(s => s.teams)
   const people = useStore(s => s.people)
@@ -192,7 +188,6 @@ function NewTeam({ close }) {
     </FormDialog>
   )
 }
-// A new team gets the next color, as Linear picks one for each team's icon.
 const TEAM_COLORS = ['#26B5CE', '#F2994A', '#4CB782', '#8B7FE0', '#EB5757', '#E88BD6']
 
 export const openNewTeam = () => openDialog(c => <NewTeam close={c} />)

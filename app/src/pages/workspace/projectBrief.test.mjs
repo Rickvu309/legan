@@ -1,5 +1,3 @@
-// A Word file uploaded to a project reaches Legan: extract.js reads its text, and the project's brief carries it
-// while the file is used by Legan. Run from app/: node --test src/pages/workspace/projectBrief.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Document, Packer, Paragraph, TextRun } from 'docx'

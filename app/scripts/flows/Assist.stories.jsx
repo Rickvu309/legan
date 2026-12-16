@@ -5,7 +5,6 @@ import { startWork } from '../../src/pages/assist/sessions.js'
 
 export default { title: 'Checks/Assist', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
 
-// Opening an unread notification while only unreads show marks it read and keeps it open.
 export const InboxUnreadKeepsOpenItem = {
   ...page('/inbox'),
   play: async ({ canvasElement }) => {
@@ -19,7 +18,6 @@ export const InboxUnreadKeepsOpenItem = {
   },
 }
 
-// The Reviews tab searches the review records, not only issues with a drafts list.
 export const SearchFindsEveryReview = {
   ...page('/search?q=invoice&type=reviews'),
   play: async ({ canvasElement }) => {
@@ -30,7 +28,6 @@ export const SearchFindsEveryReview = {
   },
 }
 
-// Like Linear, typing only edits the query: Enter runs it and saves it to recent searches, and Escape leaves the field with the query kept.
 export const SearchRunsOnEnter = {
   ...page('/search'),
   play: async ({ canvasElement }) => {
@@ -50,10 +47,8 @@ export const SearchRunsOnEnter = {
   },
 }
 
-// Legan's session on an issue, open in Work while the preview engine plays it.
 const issueSession = issue => page('/workbench', { setup: () => '/workbench/' + startWork({ issue }) })
 
-// Work shows the answer and file the issue holds, not another draft: the session's reply is Legan's comment on the issue.
 export const WorkSessionShowsIssueAnswer = {
   ...issueSession('MKT-84'),
   play: async ({ canvasElement }) => {
@@ -70,8 +65,6 @@ export const WorkSessionShowsIssueAnswer = {
   },
 }
 
-// Like Linear's Workbench, work stays in the list until the person marks it done, whatever state it ended in.
-// Done takes it to the panel at the bottom, Mark as not done brings it back, and Archive moves it to the archive with Undo.
 export const WorkStaysUntilMarkedDone = {
   ...page('/workbench'),
   play: async ({ canvasElement }) => {
@@ -100,8 +93,6 @@ export const WorkStaysUntilMarkedDone = {
   },
 }
 
-// Like Linear, a finished run folds its work: "Worked for…" opens to what Legan thought and "Used N tools",
-// which opens to one row per tool. The answer stays in view below.
 export const WorkedForOpensTools = {
   ...issueSession('MKT-84'),
   play: async ({ canvasElement }) => {
@@ -121,7 +112,6 @@ export const WorkedForOpensTools = {
   },
 }
 
-// The session header's menu is the Work row's: Mark as unread holds while the session is open, and Rename… (or ⇧R) renames it.
 export const SessionHeaderMenu = {
   ...page('/workbench/email'),
   play: async ({ canvasElement }) => {
@@ -146,7 +136,6 @@ export const SessionHeaderMenu = {
   },
 }
 
-// The reply card sends on Enter and starts a new line on Shift+Enter.
 export const ReplyCardKeys = {
   ...page('/workbench/email'),
   play: async ({ canvasElement }) => {
@@ -162,7 +151,6 @@ export const ReplyCardKeys = {
   },
 }
 
-// C in Work starts a new chat, as the New chat button shows, instead of opening New issue.
 export const WorkCStartsNewChat = {
   ...page('/workbench/email'),
   play: async ({ canvasElement }) => {
@@ -175,7 +163,6 @@ export const WorkCStartsNewChat = {
   },
 }
 
-// A finished run proposes its work and leaves the decision to the person: the issue stays In Progress, and the Inbox says Legan finished.
 export const WorkRunWaitsForReview = {
   ...issueSession('MKT-84'),
   play: async ({ canvasElement }) => {
@@ -264,8 +251,6 @@ export const CodeUsesSelectedDocument = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Claude Sonnet 5.5' }))
     await expect(dialog.getByText('Claude Sonnet 5.5')).toBeVisible()
     await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
-    // Code starts Legan's session in Work. The message keeps its file and connection, and the details list
-    // the document Legan was given with the request.
     await waitFor(() => expect(screen.getByText('plan.txt')).toBeVisible())
     await waitFor(() => expect(screen.getByText('Google Drive')).toBeVisible())
     await userEvent.click(await screen.findByRole('button', { name: 'Session details' }))

@@ -6,10 +6,6 @@ import { Select } from '../../components/forms/Select/Select.jsx'
 import { Toggle } from '../../components/forms/Toggle/Toggle.jsx'
 import './DisplayPopover.css'
 
-// Linear's Display options for Issues, Projects and Views: layout, grouping, ordering, view options, list options and display properties.
-// properties: chips that show or hide a part of each row, under propertiesLabel (Linear's Workbench says List properties).
-// toggles, orderingToggles (rows under Ordering) and listOptions (under a List options heading) share one row shape and onToggleOption.
-// inline renders the panel as a Raised card on its own; pass inline={false} when it sits inside a Popover that already draws the surface.
 const VIEWS = [
   { id: 'list', label: <span className="dpop-view"><Icon name="details" />List</span> },
   { id: 'board', label: <span className="dpop-view"><Icon name="views" />Board</span> },
@@ -28,7 +24,6 @@ function SelectRow({ label, value, options, onChange, lead }) {
   )
 }
 
-// An option is a Toggle ({ id, label, checked }) or, when it has options, a Select ({ id, label, value, options }).
 function OptionRow({ option, onChange }) {
   if (option.options) return <SelectRow label={option.label} value={option.value} options={option.options} onChange={v => onChange?.(option.id, v)} />
   return (

@@ -1,5 +1,3 @@
-// The local worker boundary: recorded Claude Code and Codex streams become agent session activities, and the HTTP worker
-// runs, streams, stops and serves files for one issue's folder.
 import assert from 'node:assert/strict'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -14,7 +12,6 @@ import { createStreamParser } from '../worker/stream-json.mjs'
 
 const fixture = name => readFileSync(new URL(`../worker/fixtures/${name}.jsonl`, import.meta.url), 'utf8')
 const NOW = '2026-12-16T09:00:00.000Z'
-// The worker's default models, whatever this shell sets.
 delete process.env.LEGAN_CLAUDE_MODEL
 delete process.env.LEGAN_CODEX_MODEL
 
@@ -31,7 +28,6 @@ test('a recorded run becomes a finished session with readable actions', () => {
   const { events, task } = replay(createTask({ id: 'task-fixture', title: 'Ghi chú', now: NOW }), 'r1', 'write-and-read', 'claude', 'haiku')
   const [run] = task.runs
   assert.equal(run.state, 'done')
-  // The run asked for haiku; Claude Code names the model it ran.
   assert.deepEqual(events[0], { type: 'started', sessionId: 'f9382518-ce39-4b93-b00d-a84824b00004', model: 'claude-haiku-5-5' })
   assert.equal(run.model, 'claude-haiku-5-5')
   assert.equal(task.sessionId, 'f9382518-ce39-4b93-b00d-a84824b00004')
@@ -101,7 +97,6 @@ test('the worker resumes with the session id and never offers a shell', () => {
 test('a recorded Codex answer becomes a finished run with its reply and token count', () => {
   const { task } = replay(createTask({ id: 'task-fixture', title: 'Gia hạn', agent: 'codex', now: NOW }), 'r1', 'codex-answer', 'codex', 'gpt-5-codex')
   const [run] = task.runs
-  // Codex doesn't name its model, so the run keeps the one it asked for.
   assert.deepEqual([run.state, run.agent, run.model, sessionState(task)], ['done', 'codex', 'gpt-5-codex', 'complete'])
   assert.equal(task.sessionId, '01a27d0b-9e00-7483-9b3b-68167cd22470')
   assert.deepEqual(actions(task).map(s => [s.label, s.detail, s.state]), [
@@ -120,13 +115,10 @@ test('Codex without a working sandbox fails the run with the reason, and keeps i
   const [run] = blocked.runs
   assert.deepEqual([run.state, run.reason, run.error], ['failed', 'sandbox', SANDBOX_ERROR])
   assert.deepEqual(actions(blocked).map(s => [s.label, s.state]), Array(3).fill(['Created note.md', 'failed']))
-  // The reply stays as Legan's last thought, before the error.
   assert.match(reply({ ...blocked, activities: blocked.activities.filter(a => a.type !== 'error') }), /Chưa thể lưu `note.md`/)
   assert.equal(sessionState(blocked), 'error')
-  // A command the sandbox can't start leaves no item, only the reply naming bwrap.
   const command = replay(createTask({ id: 'task-fixture', title: 'wc', agent: 'codex', now: NOW }), 'r1', 'codex-command-blocked', 'codex').task
   assert.deepEqual([command.runs[0].state, command.runs[0].reason], ['failed', 'sandbox'])
-  // A reply about a regulatory sandbox is not a sandbox failure.
   const parse = createCodexParser({ cwd: FIXTURE_CWD })
   parse(JSON.stringify({ type: 'item.completed', item: { id: 'a', type: 'agent_message', phase: 'final_answer', text: 'Cơ chế sandbox pháp lý cho fintech…' } }))
   assert.equal(parse(JSON.stringify({ type: 'turn.completed', usage: {} }))[0].type, 'done')
@@ -157,8 +149,6 @@ test('Codex runs in its workspace sandbox and resumes the thread', () => {
   for (const args of [first, resume]) assert.ok(!args.some(a => /danger|bypass/.test(a)))
 })
 
-// A stand-in for the claude binary: prints a recorded stream (with this folder as cwd), writes the file,
-// and waits when asked to, so Stop has something to stop. Both stand-ins keep their arguments in .args.
 function fakeClaude(dir) {
   const bin = join(dir, 'claude')
   writeFileSync(bin, `#!${process.execPath}
@@ -177,7 +167,6 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   return bin
 }
 
-// A stand-in for codex: reports its version and replays the recorded answer.
 function fakeCodex(dir) {
   const bin = join(dir, 'codex')
   writeFileSync(bin, `#!${process.execPath}
@@ -189,8 +178,6 @@ process.stdin.resume().on('end', () => process.stdout.write(${JSON.stringify(fix
   return bin
 }
 
-// A worker with both stand-ins on a free port, gone when the test ends.
-// cli(taskId, flag) is the value of that flag in the arguments the task's agent was started with.
 async function serve(t) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-worker-test-'))
   const worker = createWorker({ root: join(dir, 'tasks'), commands: { claude: fakeClaude(dir), codex: fakeCodex(dir) }, defaultAgent: 'codex' })
@@ -256,16 +243,13 @@ test('a run uses the model it names, refuses one its agent does not offer, and o
     assert.equal(refused.status, 400, `${agent} with ${model}`)
     assert.equal(typeof (await refused.json()).error, 'string')
   }
-  // Claude Code gets the model and its started event names the one it runs.
   const haiku = await post('/runs', { taskId: 'task-h', prompt: 'Viết ghi chú', model: 'haiku' })
   assert.equal(haiku.status, 200)
   assert.equal((await stream((await haiku.json()).runId))[0].model, 'claude-haiku-5-5')
   assert.equal(cli('task-h', '--model'), 'haiku')
-  // Codex gets the model, and started names it because Codex doesn't.
   const mini = (await (await post('/runs', { taskId: 'task-m', prompt: 'Gia hạn', agent: 'codex', model: 'gpt-5-codex-mini' })).json()).runId
   assert.equal((await stream(mini))[0].model, 'gpt-5-codex-mini')
   assert.equal(cli('task-m', '-m'), 'gpt-5-codex-mini')
-  // Without a model, each runs the default the probe reports: sonnet for Claude Code, Codex's own for Codex.
   const sonnet = (await (await post('/runs', { taskId: 'task-s', prompt: 'Viết ghi chú' })).json()).runId
   await stream(sonnet)
   assert.equal(cli('task-s', '--model'), 'sonnet')
@@ -274,7 +258,6 @@ test('a run uses the model it names, refuses one its agent does not offer, and o
   assert.equal(cli('task-o', '-m'), null)
 })
 
-// Codex's Linux sandbox is bubblewrap. When AppArmor stops it, the probe says so before any task runs.
 test('the probe reports a Codex whose sandbox cannot start', { skip: process.platform !== 'linux' }, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-worker-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

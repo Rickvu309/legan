@@ -9,9 +9,6 @@ import { NewSession } from './work/NewSession.jsx'
 import { SessionPage } from './work/SessionPage.jsx'
 import { ChatPage } from './work/ChatPage.jsx'
 
-// Linear's Workbench, called Work in Legan. The route stays /workbench.
-// The sidebar lists Legan's sessions; the main panel is the new session home, a session, or a chat.
-
 export function Workbench({ params, query }) {
   const runs = useStore(s => s.runs)
   const enabled = useStore(canAssign)

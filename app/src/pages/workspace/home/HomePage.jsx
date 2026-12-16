@@ -34,16 +34,13 @@ function Pins({ team, documents, me, create, dismissed, onDismiss }) {
   const edit = usePopover()
   const pinned = team ? documents.filter(d => d.pinnedToTeam === team.id)
     : pins.map(id => all.find(d => d.id === id && canLinkFromHome(d))).filter(Boolean)
-  // Keep the trigger in place when the first pin is added or the last is removed.
   const [startedEmpty, setStartedEmpty] = useState(false)
   const choosing = edit.open ? startedEmpty : !pinned.length
   if (choosing && dismissed && !edit.open) return null
   const suggestions = recentlyEdited(documents).filter(d => canEditDocument(d, me)).slice(0, 3)
   const recent = () => update({ pins: suggestions.map(d => d.id) })
-  // Before there is anything to pin, the well offers the document that fills it.
   const blank = !documents.length && !pinned.length && !edit.open
   const audience = team ? 'your team' : 'everyone'
-  // The card and the pinned grid draw different buttons, so focus follows to the one that is left.
   const closeEdit = () => {
     edit.close()
     requestAnimationFrame(() => { if (document.activeElement === document.body) edit.ref.current?.focus({ preventScroll: true }) })
@@ -56,7 +53,6 @@ function Pins({ team, documents, me, create, dismissed, onDismiss }) {
     {edit.open && <DocumentPinPicker home align={choosing ? 'center' : 'end'} team={team} candidates={team ? documents : undefined}
       anchor={edit.anchor} onClose={closeEdit} />}
   </>
-  // Linear offers the most recent documents on the workspace home only. A team picks its own.
   if (choosing) return (
     <PinWell className="home-pin-well" onDismiss={onDismiss}
       text={blank ? `Create a document, then pin the ones ${audience} uses most` : `Keep the documents ${audience} uses most at the top`}>
@@ -90,8 +86,6 @@ function SectionMenu({ onHide }) {
 
 const homeTabs = [{ id: 'overview', label: 'Overview' }, { id: 'documents', label: 'Documents' }]
 
-// Tabs share a scroll container. A long overview must not open the next tab
-// at the bottom of its list, or lose the reader's place on the way back.
 function useTabScroll(tab) {
   const results = useRef(null)
   const offsets = useRef({})
@@ -105,8 +99,6 @@ function useTabScroll(tab) {
   return results
 }
 
-// A team's canonical documents URL and the original ?tab=documents link open
-// the same collection. Both tabs keep their toolbar and keyboard focus in place.
 export function HomePage({ team, tab, options, description, details, automations, canAutomate, children }) {
   const workspace = useStore(s => s.workspace)
   const all = useStore(s => s.documents)
@@ -124,7 +116,6 @@ export function HomePage({ team, tab, options, description, details, automations
     automations: base + '?tab=automations',
   }
   const create = () => actions.newDocument()
-  // Dismissing the pins card or hiding a section only changes this person's view.
   const [home, setHome] = useDocumentView(team ? 'home:team:' + team.id : 'home:workspace', { pinsDismissed: false, recentHidden: false })
   const restore = [
     ...(home.pinsDismissed ? [{ id: 'show-pins', icon: 'pinnedDocument', label: 'Show pinned documents', onSelect: () => setHome({ pinsDismissed: false }) }] : []),

@@ -22,10 +22,8 @@ const DEFAULTS = {
   view: 'list', grouping: 'status', subGrouping: 'none', ordering: 'priority', orderingDirection: 'asc',
   properties: PROPERTIES, toggles: TOGGLES, orderingToggles: ORDERING_TOGGLES, listOptions: LIST_OPTIONS,
 }
-// Rows hold a Toggle (checked) or a Select (value); a change sets whichever the row has.
 const setRow = (rows, id, v) => rows.map(t => t.id !== id ? t : t.options ? { ...t, value: v } : { ...t, checked: v })
 
-// Holds every option in state, so the story behaves like real use and still reports each change through fn().
 function useDisplay(args) {
   const [s, set] = useState({
     view: args.view, grouping: args.grouping, subGrouping: args.subGrouping, ordering: args.ordering, orderingDirection: args.orderingDirection,
@@ -121,7 +119,6 @@ export const Playground = {
   },
 }
 
-// A board has no Sub-grouping or List options
 export const Board = { args: { view: 'board', grouping: 'assignee', subGroupingOptions: [], listOptions: [] } }
 
 export const InsidePopover = {

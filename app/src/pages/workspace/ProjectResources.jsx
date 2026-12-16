@@ -8,9 +8,6 @@ import { createBlankDocument, openNew } from './documents/documentWork.js'
 import { documentRole } from './documents/documentState.js'
 import { ACCEPT, EMPTY_FILE, KINDS, TOO_LARGE, deleteFiles, dismissUpload, formatDate, formatSize, resumeUploads, setUsedByLegan, uploadFiles } from './projectFiles.js'
 
-// The Resources section of a project's overview: linked documents and decks, and files uploaded for Legan to read.
-// A file's text (excerpt) goes into the brief of every agent session on the project's issues while "Used by Legan" is on.
-
 const TYPES = 'DOCX, PDF, XLSX, PPTX, text, Markdown or images'
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files')
 
@@ -112,8 +109,6 @@ export function ProjectResources({ p, who, set }) {
     </section>
   )
 }
-
-/* ---------- file preview ---------- */
 
 function FilePreview({ projectId, fileId, close }) {
   const project = useStore(s => s.projects.find(x => x.id === projectId))

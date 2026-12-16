@@ -1,6 +1,3 @@
-// This computer: the Legan worker that runs agent sessions with Claude Code or Codex, the agents it found, whether each is
-// enabled and the model it runs. state.computer keeps it for the session; computerLive.js takes it from the worker on the dev server.
-// The models are the worker's allowlist (MODELS in app/worker/legan-worker.mjs). The worker refuses any other.
 import { getState, update } from '../../lib/store.js'
 import { demoComputer, emptyComputer } from './data.js'
 
@@ -23,8 +20,6 @@ export const AGENTS = {
 }
 export const AGENT_IDS = ['claude', 'codex']
 export const agentOf = (c, id) => c.agents?.[id] ?? { version: null, state: 'unknown' }
-// The model the agent's next run uses: the person's choice, else what the worker runs when none is chosen.
-// A default the settings don't offer shows as itself, and an unknown one as the agent's own default.
 export function modelOf(c, id) {
   const value = c.models?.[id] ?? agentOf(c, id).model
   return AGENTS[id].models.find(m => m.value === value)
@@ -39,9 +34,7 @@ export const AGENT_STATE = {
   unknown: { label: 'Not checked', tone: 'neutral' },
 }
 
-// Agents that are installed on an online computer but can't run tasks.
 export const agentIssues = c => c.status === 'online' ? AGENT_IDS.filter(id => agentOf(c, id).state !== 'ready') : []
-// 'error' is a display state: the worker is online but the default agent can't run tasks.
 export const computerStatus = c => c.status === 'online' && agentOf(c, c.agent).state !== 'ready' ? 'error' : c.status
 
 const BWRAP_PROFILE = `sudo tee /etc/apparmor.d/bwrap > /dev/null <<'EOF'
@@ -53,7 +46,6 @@ profile bwrap /usr/bin/bwrap flags=(unconfined) {
 EOF
 sudo systemctl reload apparmor`
 
-// What went wrong with an agent and the steps to fix it. Never offer to run an agent without its sandbox.
 export function agentIssue(c, id) {
   const a = AGENTS[id]
   const st = agentOf(c, id)
@@ -94,17 +86,13 @@ export const isEnabled = (c, id) => c.enabled?.[id] !== false
 export const setEnabled = (id, on) => {
   const c = computerOf()
   const enabled = { ...c.enabled, [id]: on }
-  // The default stays on an enabled agent when there is one.
   const agent = !on && c.agent === id ? AGENT_IDS.find(o => o !== id && enabled[o] !== false) ?? c.agent : c.agent
   setComputer({ enabled, agent })
 }
-// "Use Claude Code instead": the other agent becomes the default and this one is turned off until it works.
 export function switchTo(id, other) {
   setComputer({ agent: other, enabled: { ...computerOf().enabled, [id]: false, [other]: true } })
 }
 
-// What a new agent session runs: the agent asked for, else the default, else any enabled agent that is ready.
-// null when none can run. model is undefined when the worker's default applies.
 export function agentChoice(c, requested) {
   const usable = id => id && AGENTS[id] && isEnabled(c, id) && agentOf(c, id).state === 'ready'
   const agent = [requested, c.agent, ...AGENT_IDS].find(usable)
@@ -116,13 +104,11 @@ export function agentChoice(c, requested) {
 export const setDefaultAgent = agent => setComputer({ agent })
 export const setModel = (id, value) => setComputer({ models: { ...computerOf().models, [id]: value } })
 
-// The demo fix always works: the worker finds the agent installed, updated and able to write.
 export function checkAgent(id) {
   const c = computerOf()
   setComputer({ agents: { ...c.agents, [id]: { version: AGENTS[id].version, state: 'ready' } } })
 }
 
-// Stories jump straight to a state so every screen can be reviewed.
 export function demoState(state) {
   const c = computerOf()
   const base = demoComputer()

@@ -4,8 +4,6 @@ import { ProgressRing } from '../ProgressRing/ProgressRing.jsx'
 import { StatusIcon } from '../Status/Status.jsx'
 import './RelationChip.css'
 
-// Linear's issue relations: the "Sub-issue of AIR-82 …" line under an issue title, and the Blocks, Blocked by, Related and Duplicate rows.
-// icon is null for the parent line, which Linear writes as plain text.
 export const RELATION_TYPES = {
   parent: { label: 'Sub-issue of', icon: null },
   blocks: { label: 'Blocks', icon: 'arrowRight' },
@@ -14,8 +12,6 @@ export const RELATION_TYPES = {
   duplicate: { label: 'Duplicate of', icon: 'copy' },
 }
 
-// The kind sits outside the link, as in Linear, so only "status id title" highlights on hover; the link names it as its description.
-// status shows the linked issue's status icon before its id. progress: { done, total } adds the sub-issue ring chip (0/3).
 export function RelationChip({ type = 'related', issueId, title, status, progress, onClick, onRemove, className = '', ...props }) {
   const t = RELATION_TYPES[type] || RELATION_TYPES.related
   const kindId = useId()

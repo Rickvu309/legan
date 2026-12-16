@@ -24,10 +24,8 @@ actions.shortcuts = showShortcuts
 actions.help = showHelp
 actions.NotFound = NotFound
 
-// The teams in the sidebar, in its order
 const sidebarTeams = () => getState().teams.filter(t => t.pinned && t.joined && !t.archived).sort((a, b) => a.name.localeCompare(b.name))
 
-// The team a team chord (G then T, A, B, E) means: the one on screen, else the first in the sidebar.
 function currentTeam() {
   const { teams } = getState()
   const [, area, id] = getRoute().path.split('/')
@@ -37,7 +35,6 @@ function currentTeam() {
 }
 const toTeam = path => { const team = currentTeam(); navigate(team ? '/team/' + team.id + path : '/teams') }
 
-// Linear's global keys: ? opens Help in the command menu, Ctrl / the shortcuts panel, G then a letter goes somewhere.
 export function Host() {
   useHotkey('?', showHelp)
   useHotkey('mod+/', showShortcuts, { allowInInput: true })
@@ -52,7 +49,6 @@ export function Host() {
   useHotkey('g e', () => toTeam('/issues?tab=all'))
   useHotkey(['o f', 'o t', 'o p', 'o d', 'o v', 'o u'], e => openPicker(e.key.toLowerCase()))
   useHotkey('alt+shift+q', logOut)
-  // Linear: Ctrl ⇧ 1 to 9 open the sidebar's teams in order
   useHotkey(Array.from({ length: 9 }, (_, i) => 'mod+shift+' + (i + 1)), e => {
     const team = sidebarTeams()[Number(e.code.slice(-1)) - 1]
     if (team) navigate('/team/' + team.id)

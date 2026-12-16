@@ -20,7 +20,6 @@ import { templateOf } from './documentWork.js'
 import { AskLeganButton, TemplateFields, exportTemplated } from './TemplateDoc.jsx'
 import { PickButton, dayOf, docUrl, longDate, nowTime, TODAY_SHORT } from '../common.jsx'
 
-// Turn unsaved edits into the next revision.
 export function commitRevision(id) {
   const d = getState().documents.find(x => x.id === id)
   if (!d?.revisions?.length) return
@@ -33,14 +32,12 @@ export function commitRevision(id) {
 }
 const bodyKey = bl => JSON.stringify(bl.map(({ id, ...rest }) => rest))
 
-// Escape returns to the list a document was opened from: the last route that was not a document.
 let cameFrom = null
 if (typeof window !== 'undefined') addEventListener('hashchange', e => {
   const from = new URL(e.oldURL).hash.slice(1) || '/'
   if (location.hash.startsWith('#/document/') && !from.startsWith('/document/')) cameFrom = from
 })
 
-// "Updated 4min ago" in the header, like Linear. Older edits count days from the story's today.
 function updatedAgo(doc) {
   if (doc.touched) {
     const minutes = Math.floor((Date.now() - doc.touched) / 60000)
@@ -59,7 +56,6 @@ function useMinuteClock() {
   }, [])
 }
 
-// The metadata pill under the title opens owner and last edit, as in Linear. Last edit opens the history.
 function DocMeta({ doc, readOnly, issue, onHistory }) {
   const pop = usePopover()
   const people = useStore(s => s.people)
@@ -109,8 +105,6 @@ function DocMeta({ doc, readOnly, issue, onHistory }) {
 const ownerItems = doc => getState().people.map(p => ({
   id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: doc.owner === p.id, onSelect: () => setDocumentOwner(doc, p.id),
 }))
-
-/* ---------- page ---------- */
 
 function ScopeChip({ icon, label, items, readOnly, className = '' }) {
   if (readOnly) return <span className="ws-chip"><Icon name={icon} />{label}</span>
@@ -235,7 +229,6 @@ export function DocPage({ params, query, documentId }) {
   const template = templateOf(doc, { documentTemplates: templates })
   const docIcon = deck ? 'dkDeck' : 'docRow'
   const name = (doc?.title || title).trim() || 'New document'
-  // Linear's crumb is the project, else the team, else the workspace, each with its 16px icon.
   const place = doc ? documentPlace(doc, { projects, teams, workspace })
     : team ? { kind: 'team', label: team.name, icon: team.id === 'fin' ? 'finance' : team.icon || 'teamClient', to: '/team/' + team.id } : { kind: 'workspace' }
   const placeCrumb = place.kind === 'project' || place.kind === 'team'
@@ -282,7 +275,6 @@ export function DocPage({ params, query, documentId }) {
       toast('Could not download this document. Try again.', { tone: 'error' })
     }
   }
-  // Linear's document header: breadcrumb with star and more, then Share, copy link and notifications on the right.
   const titleNode = (
     <Crumbs items={crumbs} after={
       <span className="ws-crumb-acts">
@@ -316,7 +308,6 @@ export function DocPage({ params, query, documentId }) {
       {doc && !deck && (
         <>
           {view === 'layout' && <div className="dl-slot" ref={controls} />}
-          {/* Legan's print layout stays one click away; data-id names the view it switches to. */}
           <IconButton icon="docLayout" kind="secondary" className="ws-doc-view" label={view === 'layout' ? 'Back to reading view' : 'Print layout'}
             pressed={view === 'layout'} data-id={view === 'layout' ? 'reading' : 'layout'} onClick={() => setView(view === 'layout' ? 'reading' : 'layout')} />
         </>
@@ -375,7 +366,6 @@ export function DocPage({ params, query, documentId }) {
     )
   }
 
-  // A first Escape leaves the title or body, a second returns to the list.
   const leaveField = e => {
     if (e.key !== 'Escape' || e.defaultPrevented || !(e.target.isContentEditable || e.target.matches('textarea, input'))) return
     e.preventDefault()

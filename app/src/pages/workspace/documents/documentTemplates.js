@@ -1,6 +1,3 @@
-// Document templates (Công văn per Nghị định 30/2020 and others), writing guidelines and sample documents made from them.
-// Plain data with no app imports, so the Word export test can load it in Node.
-
 const HOUR = 3600e3
 const DAY = 24 * HOUR
 
@@ -12,8 +9,6 @@ const li = (text, by) => block('li', text, by && { by })
 const ol = (text, by) => block('ol', text, by && { by })
 const table = (rows, by) => block('table', '', { rows, ...(by && { by }) })
 
-// Page sizes in millimetres, type sizes in points. Margins follow each firm's house style;
-// the Công văn margins and type follow Nghị định 30/2020/NĐ-CP, Phụ lục I.
 export const docTemplates = [
   {
     id: 'cong-van',
@@ -185,7 +180,6 @@ function marketMemo(now) {
     updatedAt: now - 25 * 60e3,
     updatedBy: 'legan',
     blocks,
-    // Legan revised the memo from the task thread and is waiting for review.
     review: {
       status: 'ready',
       prompt: 'Đưa con số và mốc thời gian vào đoạn khuyến nghị, viết ngắn hơn',

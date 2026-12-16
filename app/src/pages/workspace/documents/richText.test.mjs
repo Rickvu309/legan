@@ -1,4 +1,3 @@
-// Rich text in document blocks: the stored html, Markdown typing rules and paste. Run from app/: node --test src/pages/workspace/documents/*.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {

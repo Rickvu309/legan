@@ -1,12 +1,10 @@
 import { blockRuns, hasMarks, sliceRuns, toHtml } from './richText.js'
 
-// Print dimensions in points. A4 with one-inch margins, at 96 CSS pixels per inch.
 export const paper = { width: 595.28, height: 841.89, margin: 72, font: 'Arial' }
 export const column = paper.width - 2 * paper.margin
 export const px = pt => pt * 4 / 3
 const height = paper.height - 2 * paper.margin - 1
 const body = { size: 11, line: 16.5, before: 0, after: 8 }
-// `indent` and `right` inset the words from the column; `font` overrides the paper font.
 export const types = {
   title: { size: 21, line: 27, bold: true, before: 0, after: 16 },
   h1: { size: 16, line: 22, bold: true, before: 16, after: 6 },
@@ -44,8 +42,6 @@ export const typeStyle = t => ({
   whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', letterSpacing: 'normal',
 })
 
-// Measure at print size, never at the viewer's zoom. Fit the longest whole words
-// that will fit, falling back to a grapheme boundary for unbroken strings.
 function takeLines(probe, text, style, width, lines) {
   Object.assign(probe.style, typeStyle(style), { width: width + 'pt' })
   const fits = n => {
@@ -93,7 +89,6 @@ export function paginate(blocks, probe) {
 
   function table(b) {
     const width = column / b.rows[0].length - 13
-    // A pathological header may itself span pages. Repeat only regular headers.
     let repeat = null, group = null
     b.rows.forEach((cells, index) => {
       let row = cells

@@ -4,12 +4,8 @@ import { ago } from '../../issues-list/triage.js'
 import { firstLine, isLive, latestRun, sessionState, statusLine } from '../agentSession.js'
 import { itemOf, kindOf } from './triage.js'
 
-// The hover card beside a Work row, as Linear's Workbench draws it: how the work stands and since when,
-// what Legan said last, then what it works on (the issue with its status, the document).
-
 const ENDED = { awaitingInput: 'Needs input', error: 'Failed', stopped: 'Stopped' }
 
-// A message as a few plain lines: each line without its markdown marks, empty lines dropped.
 const plain = (text = '') => text.split('\n').map(firstLine).filter(Boolean).join(' ')
 
 export function WorkPreview({ id }) {

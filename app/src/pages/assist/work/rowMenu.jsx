@@ -9,11 +9,6 @@ import {
   archive, itemOf, kindOf, markDone, markUnread, pin, removeFromParent, rename, setProject, snooze, snoozeUntil, unarchive, unsnooze,
 } from './triage.js'
 
-// The actions on a piece of Work, as Linear's Workbench row menu lists them. The sidebar row's context menu and
-// the session header's "…" use the same list. item: the row from workList (done, unread, live, snooze, parent).
-//   header: the session header leaves out what the header already does (Pin, Snooze, Done) and keeps the rest.
-//   archived: the row is in the archive, where the menu offers Unarchive.
-
 export const openRename = id => {
   const x = itemOf(getState(), id)
   if (!x) return

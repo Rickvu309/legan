@@ -1,8 +1,5 @@
-// Status: where an issue is in its life, shown as a round icon.
 import { Icon } from '../../../icons/Icon.jsx'
 
-// color: the status's hue, for a tint behind its group (Linear's group header gradient).
-// Triage holds requests that arrived from outside (email, Telegram) until someone accepts or declines them.
 export const STATUSES = [
   { id: 'triage', label: 'Triage', icon: 'statusTriage', color: 'var(--status-triage)' },
   { id: 'backlog', label: 'Backlog', icon: 'statusBacklog', color: 'var(--status-backlog)' },

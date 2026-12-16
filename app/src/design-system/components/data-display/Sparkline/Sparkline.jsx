@@ -1,4 +1,3 @@
-// Sparkline: a tiny trend line, as in Linear's Projects Status column. Optional dashed target line and an end dot.
 import './Sparkline.css'
 
 const PAD = 2

@@ -1,13 +1,8 @@
 import { Icon } from '../../../icons/Icon.jsx'
 import './ResourceLink.css'
 
-/* ---------- ResourceLink: Linear's linked resource pill (a pull request, a Figma frame, a Slack thread, a doc) ---------- */
-
 const TONE_LABEL = { neutral: '', accent: 'Open', review: 'In review', pending: 'Pending', error: 'Failed' }
 
-// icon: an icon name or a node (a brand mark). tone colors the status dot. href opens in a new tab; onClick makes it a button.
-// onRemove adds a remove button beside the link, shown on hover.
-// variant: 'pill' (default) for links on an issue; 'plain' for a borderless 32px row, like a project's Resources grid.
 export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral', variant = 'pill', href, onClick, onRemove, className = '', ...props }) {
   const body = (
     <>

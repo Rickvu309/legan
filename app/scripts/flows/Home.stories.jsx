@@ -18,7 +18,6 @@ export const FirstDocument = {
     await click(button(c, /^Create document/))
     const title = await c.findByRole('textbox', { name: 'Title' })
     await userEvent.type(title, 'How to onboard a client')
-    // The first Escape leaves the title and the second returns to the workspace home.
     await userEvent.keyboard('{Escape}{Escape}')
     await click(c.findByRole('tab', { name: 'Documents' }))
     const list = within(await c.findByRole('table', { name: 'Workspace documents' }))
@@ -27,7 +26,6 @@ export const FirstDocument = {
     await click(button(c, 'Pin most recent'))
     const pins = within(await c.findByRole('group', { name: 'Pinned documents' }))
     await expect(pins.getByRole('link', { name: /^How to onboard a client/ })).toBeVisible()
-    // A new workspace has one team, named after it.
     navigate('/team/' + getState().teams[0].id)
     await expect(await button(c, /^Create document/)).toBeVisible()
     await expect(c.queryByRole('link', { name: /^How to onboard/ })).toBeNull()

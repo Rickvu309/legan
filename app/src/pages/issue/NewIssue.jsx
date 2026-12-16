@@ -15,7 +15,6 @@ import { me, clock, dueFields, nextIssueId } from './lib.js'
 
 let isOpen = false
 
-// opts: team, status, priority, assignee, labels, project, due, parent, title, description, mode.
 export function openNewIssue(opts = {}) {
   if (isOpen) return
   const defaults = issueDefaults(getState(), getRoute(), opts)
@@ -24,9 +23,6 @@ export function openNewIssue(opts = {}) {
   openDialog(close => <NewIssue opts={defaults} chosen={opts} close={close} />)
 }
 
-// The issue being written. Closing without creating keeps it as the team's draft (state.issueDrafts),
-// and the next New issue in that team starts from it. What the caller chose, such as a board
-// column's status, a parent or a comment's text, wins over the draft.
 function startForm(state, opts, chosen) {
   const blank = {
     team: opts.team, status: opts.status || 'backlog', priority: opts.priority || 'none', assignee: opts.assignee ?? null, labels: opts.labels || [],
@@ -54,7 +50,6 @@ function NewIssue({ opts, chosen, close }) {
   const enabled = canAssign(state)
   const [mode, setMode] = useState(enabled ? opts.mode || 'issue' : 'issue')
   const [d, setD] = useState(() => startForm(state, opts, chosen))
-  // Escape, Close and a click outside all keep the draft; creating the issue clears it.
   const form = useRef(d)
   form.current = d
   const created = useRef(false)
@@ -85,11 +80,9 @@ function NewIssue({ opts, chosen, close }) {
   const canDraft = canAssign(state, d.team)
   const open = (kind, e) => { const el = e.currentTarget; setPop(p => p?.kind === kind ? null : { kind, el }) }
   const shut = () => setPop(null)
-  // A shortcut, or a row in the "…" menu, opens its popover at the "…" chip. From the menu, it opens once the menu has closed.
   const openAt = (kind, el = moreChip.current) => setPop({ kind, el })
   const later = kind => () => setTimeout(() => openAt(kind), 0)
 
-  // Sub-issues are typed in rows under the description and created with the issue.
   const addSub = (at = d.subs.length) => {
     setD(o => ({ ...o, subs: [...o.subs.slice(0, at), '', ...o.subs.slice(at)] }))
     setTimeout(() => subRefs.current[at]?.focus(), 0)
@@ -99,12 +92,9 @@ function NewIssue({ opts, chosen, close }) {
     setD(o => ({ ...o, subs: o.subs.filter((_, j) => j !== i) }))
     setTimeout(() => (i > 0 ? subRefs.current[i - 1] : desc.current)?.focus(), 0)
   }
-  // Links are documents, as on the issue page.
   const linkable = state.documents.filter(doc => documentRole(doc, state.session.me))
   const toggleLink = name => setD(o => ({ ...o, links: o.links.includes(name) ? o.links.filter(l => l !== name) : [...o.links, name] }))
 
-  // The dialog focuses the title or prompt when it opens. Switching tabs moves focus to the new field,
-  // unless the person is moving through the tabs with the keyboard.
   const mounted = useRef(false)
   useEffect(() => {
     if (!mounted.current) { mounted.current = true; return }
@@ -113,7 +103,6 @@ function NewIssue({ opts, chosen, close }) {
     return () => clearTimeout(t)
   }, [mode])
 
-  // Create issue & build also starts Legan on the new issue, as Build does on the issue page.
   const create = build => {
     if (!d.title.trim()) { setError(true); title.current?.focus(); return }
     const id = nextIssueId(d.team)
@@ -134,7 +123,6 @@ function NewIssue({ opts, chosen, close }) {
     const feed = [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', time: clock() }]
     files.forEach(n => feed.push({ id: uid('act'), kind: 'event', who: meId, text: `attached ${n}`, time: clock() }))
     update(s => ({ activity: { ...s.activity, [id]: feed } }))
-    // Delegating starts Legan's session on the new issue, which joins its activity.
     if ((build || d.delegate) && canDraft && !['done', 'canceled'].includes(d.status)) actions.startWork?.({ issue: id })
     toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
     created.current = true
@@ -156,7 +144,6 @@ function NewIssue({ opts, chosen, close }) {
   }
 
   const submit = () => (mode === 'issue' ? create(false) : send())
-  // The shortcuts the composer's menus show. ⇧ D works outside text fields, where it would type a capital D.
   const onKey = e => {
     if (e.key === 'Enter' && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey) && !e.defaultPrevented) { e.preventDefault(); return submit() }
     if (mode !== 'issue') return
@@ -195,7 +182,6 @@ function NewIssue({ opts, chosen, close }) {
   const delegated = d.delegate && canDraft
   const parent = issues.find(i => i.id === d.parent)
   const dueLabel = d.due ? dueFields(d.due).due : null
-  // Templates grouped by team, this team's first, as in Linear. Applying one from another team moves the issue there.
   const teamList = teams.filter(availableTeam)
   const issueTemplates = (templates || []).filter(t => t.type === 'issue' && (!t.team || teamList.some(x => x.id === t.team)))
   const applyTemplate = t => setD(o => ({
@@ -259,7 +245,6 @@ function NewIssue({ opts, chosen, close }) {
               <div className="ni-foot">
                 <button className="ni-chip on" aria-expanded={pop?.kind === 'team'} onClick={e => open('team', e)}><Icon name={team?.icon || 'isCTeam'} />{team?.key}</button>
                 <button className="ni-chip on" onClick={e => open('status', e)}><StatusIcon status={d.status} />{statusName(d.status)}</button>
-                {/* Like Linear, an unset priority or label and a single assignee are round icon chips; a value earns a label */}
                 {d.priority === 'none'
                   ? <Tooltip label="Set priority"><button className="ni-chip solo" aria-label="Set priority" onClick={e => open('priority', e)}><Icon name="isCPriority" /></button></Tooltip>
                   : <button className="ni-chip on" onClick={e => open('priority', e)}><PriorityIcon priority={d.priority} />{priorityName(d.priority)}</button>}
@@ -381,7 +366,6 @@ function FileChip({ c }) {
   )
 }
 
-// A key pressed with exactly these modifiers: chord(e, 'ctrl shift', 'KeyB') is ⌃ ⇧ B.
 function chord(e, mods, code) {
   const has = m => mods.split(' ').includes(m)
   return e.code === code && e.ctrlKey === has('ctrl') && e.shiftKey === has('shift') && e.altKey === has('alt') && e.metaKey === has('meta')

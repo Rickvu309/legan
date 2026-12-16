@@ -1,6 +1,5 @@
 import { registerIcons } from '../../../design-system'
 
-// Block icons for the document editor's / menu and callouts. Quote, code block and the callout bulb are Linear's glyphs.
 registerIcons({
   edH1: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.75 3.5v9M7.75 3.5v9M1.75 8h6M11.25 6.25 13.25 4.5v8"/></svg>',
   edH2: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.75 3.5v9M7.75 3.5v9M1.75 8h6M10.5 6.25c.25-1 1-1.75 2.1-1.75 1.2 0 2.05.8 2.05 1.9 0 .85-.45 1.45-1.15 2.15l-3 3.95h4.25"/></svg>',

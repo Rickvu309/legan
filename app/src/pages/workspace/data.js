@@ -1,5 +1,3 @@
-// Workspace area data: document bodies and revisions, library, pins, project and initiative detail, updates.
-// Documents, projects and initiatives extend the shared records in seed.js.
 import { deckTemplates } from './documents/deckTemplates.js'
 import { docGuidelines, docTemplates } from './documents/documentTemplates.js'
 
@@ -167,8 +165,6 @@ export const data = state => {
   }
 }
 
-// Document and deck templates, the writing guidelines documents follow, and project file uploads in progress.
-// A project's files live on the project (project.files, see projectFiles.js).
 const templateData = () => ({ documentTemplates: docTemplates, documentGuidelines: docGuidelines, deckTemplates: deckTemplates(), projectUploads: [] })
 
 export function fresh(state) {

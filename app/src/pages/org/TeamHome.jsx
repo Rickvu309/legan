@@ -11,7 +11,6 @@ import { openInvite } from './Members.jsx'
 import { setMembership } from './Teams.jsx'
 import { availableTeam, canInvite } from './teamState.js'
 
-// Linear's team page header: an outlined 28px "Add to favorites" star, then the same menu as the team's sidebar row.
 function TeamOptions({ team }) {
   const me = useMe()
   const menu = usePopover()

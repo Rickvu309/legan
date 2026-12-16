@@ -1,4 +1,3 @@
-// The deck templates a new deck starts from. Each is a list of slides in SlideView's layouts.
 export function deckTemplates() {
   return [
     {

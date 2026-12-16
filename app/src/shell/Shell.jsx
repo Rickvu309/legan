@@ -30,7 +30,6 @@ export function WorkspaceFrame({ area, children, sidebar }) {
   useHotkey('g r', () => navigate('/reviews'))
   useHotkey('/', () => navigate('/search'))
   useHotkey('b', () => navigate('/workbench'), { enabled: showWork, fallback: true })
-  // Linear: 1 to 9 go to the rail's items in order, unless the page uses the number (Triage's 1 and 2)
   useHotkey(rail.map((_, i) => String(i + 1)), e => navigate(rail[Number(e.key) - 1].to), { fallback: true })
   const wsMenu = usePopover()
   const help = usePopover()
@@ -40,10 +39,8 @@ export function WorkspaceFrame({ area, children, sidebar }) {
     items: rail.map(item => ({
       ...item, label: label(item.label), href: '#' + item.to,
       unread: (item.id === 'inbox' && unread > 0) || (item.id === 'reviews' && pendingReviews > 0),
-      // Linear's Inbox tooltip reports the inbox's state instead of naming it
       ...(item.id === 'inbox' && { keys: undefined, tooltip: unread ? `${unread} unread notification${unread === 1 ? '' : 's'}` : label('No notifications') }),
     })),
-    // Linear keeps settings in the workspace menu; the rail's foot holds the agent and "Help and changelog".
     footer: [
       { id: 'agent', label: label('Legan agent'), glyph: <LeganLogo size={18} />, href: '#/agent' },
       { id: 'help', label: label('Help and changelog'), glyph: <Icon name="help" />, ref: help.ref, expanded: help.open, onClick: help.toggle },
@@ -58,13 +55,11 @@ export function WorkspaceFrame({ area, children, sidebar }) {
   )
 }
 
-// Linear: each sidebar row says where it goes and its key, 8px to its right.
 function NavItem({ to, icon, size, children, current, is, name, tip, keys }) {
   const link = <a href={'#' + to} className="nav-item" aria-label={name} aria-current={(current ?? is(to)) ? 'page' : undefined}><Icon name={icon} size={size} />{children}</a>
   return tip ? <Tooltip label={tip} keys={keys} side="right">{link}</Tooltip> : link
 }
 
-// Favorites as [path, icon, label, team colour], in the sidebar's order. O then F opens the same list.
 export function favoriteEntries({ favorites, issues, teams, documents, projects, initiatives, orgViews = [], savedViews = [], automations = [], agentStarred }) {
   const entries = []
   if (agentStarred) entries.push(['agent', 'bot', 'Legan'])
@@ -108,12 +103,10 @@ function Favorites() {
   </>
 }
 
-// Linear opens every team on first run and remembers the ones you fold.
 const TEAMS_KEY = 'legan.sidebar.teams'
 const loadTeams = () => { try { return JSON.parse(localStorage.getItem(TEAMS_KEY)) || {} } catch { return {} } }
 const saveTeams = value => { try { localStorage.setItem(TEAMS_KEY, JSON.stringify(value)) } catch {} }
 
-// A team row: the toggle with its caret after the name, then Linear's "Team menu" (…), which right-click opens too.
 function TeamRow({ team, active, expanded, onToggle }) {
   const label = useNavigationLabel()
   const button = usePopover()
@@ -136,7 +129,6 @@ function TeamRow({ team, active, expanded, onToggle }) {
   )
 }
 
-// The Home sidebar (rail destination "Home").
 export function HomeSidebar() {
   const label = useNavigationLabel()
   const { path, query } = useRoute()
@@ -152,7 +144,6 @@ export function HomeSidebar() {
     view: '/views', automation: '/automations', person: '/members', invitation: '/members' }[path.split('/')[1]]
   const is = p => path === p || path.startsWith(p + '/') || p === section
   const pinned = teams.filter(t => t.pinned && t.joined && !t.archived).sort((a, b) => a.name.localeCompare(b.name))
-  // Sidebar layout (hidden items and folders) is edited from the "More" menu and "Customize sidebar".
   const features = useStore(s => s.settings.features)
   const items = sidebarItems(features)
   const workspaceItems = items.filter(item => item.key !== 'documents')

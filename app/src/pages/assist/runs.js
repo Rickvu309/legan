@@ -10,7 +10,6 @@ export const clock = () => new Date().toLocaleTimeString('en-US', { hour: 'numer
 
 const sentence = s => { const t = s.trim().replace(/\s+/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1).replace(/[.!?]+$/, '') }
 
-// A chat with Legan, in Work or the agent panel. Work on an issue is an agent session (sessions.js), not a chat.
 export function newRun({ prompt, team, project, sources = [], issue = null, title, model, files = [], connection }) {
   const state = getState()
   const projectTeam = state.projects.find(p => p.id === project)?.team
@@ -21,7 +20,6 @@ export function newRun({ prompt, team, project, sources = [], issue = null, titl
   const run = {
     id: uid('run'), kind: 'chat', title: title || sentence(text).slice(0, 60), prompt: text, issue, model, team: target || null, project: project || null,
     status: 'ready', startedAt: clock(), createdAt: new Date().toISOString(), messages: [], sources,
-    // This preview keeps attachment names in memory. No file contents are uploaded.
     files, connection: state.connections.find(c => c.id === connection && c.status === 'connected')?.id,
   }
   run.model = model || state.agentModel
@@ -30,7 +28,6 @@ export function newRun({ prompt, team, project, sources = [], issue = null, titl
   return run.id
 }
 
-// A new message moves the chat up in Work (updatedAt); the person's own message also reopens it if it was done (askedAt).
 export const patchRun = (id, changes) => update(s => ({
   runs: s.runs.map(r => {
     if (r.id !== id) return r

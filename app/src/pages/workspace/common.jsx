@@ -6,10 +6,7 @@ import { useStore } from '../../lib/store.js'
 import './icons.js'
 import './ws.css'
 
-/* ---------- dates ---------- */
-
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-// Sortable value for "Jan 15". December belongs to the year before the story (Dec 2026).
 export const dv = s => {
   if (!s) return 0
   const m = MON.indexOf(String(s).slice(0, 3))
@@ -21,7 +18,6 @@ const toIso = s => {
   if (m < 0 || !d) return ''
   return `${m === 11 ? 2026 : 2027}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
 }
-// The story clock starts at 8:55 AM on Jan 15 and moves with real minutes.
 const t0 = Date.now()
 export const nowTime = () => {
   const m = 8 * 60 + 55 + Math.floor((Date.now() - t0) / 60000)
@@ -30,9 +26,6 @@ export const nowTime = () => {
 }
 export const TODAY_SHORT = 'Jan 15'
 
-/* ---------- health, priority, status ---------- */
-
-// Project records store the display label. Components take the stable state id.
 export const HEALTH = HEALTH_STATES.filter(state => state.id !== 'no-updates').map(({ id, label }) => ({ id: label, health: id }))
 export const healthRank = value => HEALTH.findIndex(item => item.id === value)
 export const healthId = value => HEALTH[healthRank(value)]?.health || 'no-updates'
@@ -45,8 +38,6 @@ export const PRIORITY_ICON = Object.fromEntries(PRIORITIES.map(p => [p.id, p.ico
 export const PRIORITY_LABEL = Object.fromEntries(PRIORITIES.map(p => [p.id, p.label]))
 export const PRIORITY_RANK = Object.fromEntries(PRIORITIES.map((p, i) => [p.id, p.id === 'none' ? PRIORITIES.length : i]))
 
-// Linear's project statuses: a hexagon per status, filled like a pie with the project's progress.
-// `fill` is the share drawn in menus, where no project's progress applies.
 export const PROJECT_STATUS = [
   { id: 'backlog', label: 'Backlog', color: 'var(--ws-project-backlog)', fill: 0 },
   { id: 'planned', label: 'Planned', color: 'var(--status-backlog)', fill: 0 },
@@ -61,7 +52,6 @@ const HOLE = 'M8.378 4.742a.75.75 0 0 0-.756 0l-2.25 1.313A.75.75 0 0 0 5 6.703v
 const CHECK = 'M10.78 5.28a.75.75 0 0 0-1.06-1.06L5.75 8.19 4.28 6.72a.75.75 0 0 0-1.06 1.06l2 2a.75.75 0 0 0 1.06 0Z'
 const CROSS = 'M3.737 3.737a.81.81 0 0 1 1.142 0L7 5.858l2.121-2.121a.81.81 0 1 1 1.142 1.142L8.142 7l2.121 2.121a.81.81 0 1 1-1.142 1.142L7 8.142l-2.121 2.121a.81.81 0 1 1-1.142-1.142L5.858 7 3.737 4.879a.81.81 0 0 1 0-1.142Z'
 
-// The status hexagon. Backlog is dashed and empty; Completed and Canceled are solid with a check or a cross cut out.
 export function ProjectStatusIcon({ status, progress, size = 16, className = '' }) {
   const id = 'ws-ps' + useId().replace(/[^a-zA-Z0-9]/g, '')
   const s = projectStatus(status)
@@ -82,12 +72,10 @@ export function ProjectStatusIcon({ status, progress, size = 16, className = '' 
   )
 }
 
-// Status menu items for a project, with Linear's 1 to 5 number keys.
 export const projectStatusItems = (current, onPick) => PROJECT_STATUS.map((s, i) => ({
   id: s.id, label: s.label, iconNode: <ProjectStatusIcon status={s.id} />, checked: current === s.id, shortcut: String(i + 1), onSelect: () => onPick(s),
 }))
 
-// Project colors for the icon tile, list icons and crumbs. Yellow is the default.
 export const PROJECT_COLORS = [
   { id: 'yellow', label: 'Yellow', color: 'var(--pending)' },
   { id: 'orange', label: 'Orange', color: 'var(--status-triage)' },
@@ -127,7 +115,6 @@ export function useProjects() {
   return useMemo(() => projectsWithProgress(projects, issues), [projects, issues])
 }
 
-// Day of the story year for "Jan 15" (Dec 1, 2026 is day 1), for spacing dates on a chart.
 const MONTH_DAYS = [31, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30]
 export const dayOf = s => {
   const v = dv(s)
@@ -136,7 +123,6 @@ export const dayOf = s => {
   return MONTH_DAYS.slice(0, k).reduce((a, b) => a + b, 0) + (v % 100)
 }
 
-// Completion over the project's life so far, for the Status sparkline: done share rising to today's value.
 export const progressSeries = c => {
   const total = c ? c.done + c.active + c.todo : 0
   if (!total) return []
@@ -145,16 +131,12 @@ export const progressSeries = c => {
   return [0, 0, Math.min(now, started * .25), Math.min(now, started * .6), now]
 }
 
-// Scope over the same span: most issues are added early, the rest as the work is understood.
 export const scopeSeries = c => {
   const total = c ? c.done + c.active + c.todo : 0
   if (!total) return []
   return [35, 60, 85, 100, 100]
 }
 
-/* ---------- general helpers ---------- */
-
-// The Option key as Linear writes it: ⌥ on a Mac, Alt elsewhere.
 export const ALT = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt'
 
 export const slug = (s, taken = []) => {
@@ -182,8 +164,6 @@ export function sortBy(list, sort, getters) {
     return m * (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y)))
   })
 }
-
-/* ---------- toolbar buttons ---------- */
 
 export function MenuButton({ icon, label, items, width = 224, active, search, placeholder }) {
   const p = usePopover()
@@ -213,8 +193,6 @@ export function InfoButton({ icon, label, title, rows, note }) {
   )
 }
 
-/* ---------- dialogs ---------- */
-
 export function WsDialog({ title, onClose, width = 540, top, children, label }) {
   return (
     <Dialog onClose={onClose} width={width} top={top} label={label || title} className="ws-dlg">
@@ -227,8 +205,6 @@ export function WsDialog({ title, onClose, width = 540, top, children, label }) 
   )
 }
 
-/* ---------- property pickers ---------- */
-
 export function personItems(people, current, onPick, extra = []) {
   return [
     ...extra,
@@ -236,13 +212,10 @@ export function personItems(people, current, onPick, extra = []) {
   ]
 }
 
-// Key caps for a chord such as 'P S', with Linear's muted "then" between the steps.
 export const ChordKeys = ({ keys }) => (
   <span className="keys ws-chord">{keys.split(' ').map((k, i) => [i > 0 && <span key={'t' + i} className="keys-then">then</span>, <Kbd key={k + i} kind="plain">{k}</Kbd>])}</span>
 )
 
-// A menu that opens from a value. `hotkey` opens it from the keyboard (Linear's P then S); `numberKeys` picks an item with
-// its number shortcut (or the nth item when none has one) while the menu is open.
 export function usePick(items, { hotkey, numberKeys, disabled } = {}) {
   const p = usePopover()
   useHotkey(hotkey || '', () => p.show(), { enabled: !!hotkey && !disabled })
@@ -269,7 +242,6 @@ export const PickMenu = ({ pick, items, width = 200, search, placeholder, align,
     className={menuClassName} searchShortcut={searchShortcut && <ChordKeys keys={searchShortcut} />} />
 )
 
-// A value that opens a menu on click. `children` is the displayed value.
 export function PickButton({ items, children, className = '', label, disabled, hotkey, numberKeys, ...menu }) {
   const p = usePick(items, { hotkey, numberKeys, disabled })
   return (
@@ -282,11 +254,9 @@ export function PickButton({ items, children, className = '', label, disabled, h
   )
 }
 
-// Linear's searchable value menus on a project: a "Change status…" field with its chord, and number keys.
 export const STATUS_MENU = { width: 307, search: true, placeholder: 'Change status…', searchShortcut: 'P S', hotkey: 'p s', numberKeys: true, menuClassName: 'ws-statusmenu' }
 export const PRIORITY_MENU = { width: 240, search: true, placeholder: 'Change priority…', searchShortcut: 'P P', hotkey: 'p p', numberKeys: true, menuClassName: 'ws-statusmenu' }
 
-// Linear's date picker for story dates written as "Jan 15".
 export function StoryDatePopover({ anchor, value, onChange, onClose, label }) {
   const weekStart = useStore(s => s.settings.preferences.weekStart)
   return <DatePopover weekStart={weekStart} anchor={anchor} label={label} onClose={onClose}
@@ -306,7 +276,5 @@ export function DateButton({ value, onChange, children, className = '', label })
     </>
   )
 }
-
-/* ---------- misc ---------- */
 
 export const docUrl = id => pageLink('/document/' + id)

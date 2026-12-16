@@ -14,16 +14,13 @@ registerIcons({
 })
 
 registerIcons({
-  // Inbox: show unreads only, a tray with the unread dot
   asUnreadOnly: '<svg viewBox="0 0 14 14"><path d="M6.4 2.1H4.4c-.6 0-1.1.4-1.3.9L1.9 7.1v3.1c0 1 .8 1.8 1.8 1.8h6.6c1 0 1.8-.8 1.8-1.8V7.6M2 7.3h2.5l.9 1.3h3.2l.9-1.3h2.5" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="10.7" cy="3.3" r="1.85" fill="currentColor"/></svg>',
   asArchive: '<svg viewBox="0 0 14 14"><path d="M2 3.2h10v2.6H2zM3 5.8v5c0 .5.4.9.9.9h6.2c.5 0 .9-.4.9-.9v-5M5.6 8.2h2.8" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
 })
 
-// Work page: Code mode, Stop, message actions, pickers and the artifact sidebar toggle
 registerIcons({
   asTerminal: '<svg viewBox="0 0 14 14"><path d="M2.2 3.4l4 3.6-4 3.6M7.6 11h4.2" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   asStop: '<svg viewBox="0 0 14 14"><rect x="4" y="4" width="6" height="6" rx="1.2" fill="currentColor"/></svg>',
-  // Latest: back to the newest message, the send arrow's stroke pointing down
   asDown: '<svg viewBox="0 0 14 14"><path d="M7 2.9v8.1M3.9 7.9 7 11l3.1-3.1" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   asBranch: '<svg viewBox="0 0 14 14"><circle cx="4" cy="3.2" r="1.4" stroke="currentColor" stroke-width="1.2" fill="none"/><circle cx="4" cy="10.8" r="1.4" stroke="currentColor" stroke-width="1.2" fill="none"/><circle cx="10.2" cy="5" r="1.4" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M4 4.6v4.8M10.2 6.4c0 2-2 2.6-6.2 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" fill="none"/></svg>',
   asEnv: '<svg viewBox="0 0 14 14"><path d="M7 1.8a5.2 5.2 0 1 1 0 10.4A5.2 5.2 0 0 1 7 1.8z" stroke="currentColor" stroke-width="1.25" stroke-dasharray="1.6 1.7" fill="none"/></svg>',

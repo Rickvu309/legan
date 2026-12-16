@@ -1,19 +1,11 @@
 import { TERMINAL, addRun, applyEvent, folderOf, isLive, latestRun, nextPrompt, sessionFor } from './agentSession.js'
 
-// Starts and stops runs and folds their events into the session list. Subscriptions live here, not in a page,
-// so a run keeps updating its session while the person looks at something else.
-// read() returns the current sessions; write(fn) replaces them with fn(sessions).
-// request(session) is what the session was asked for, with its project's brief; it goes with the first run.
-// model(agent) is the model the person chose for that agent. Without one the engine runs its own default.
-// settled(sessionId, runId) runs once a run ends, after its last event is folded in.
 export function createRunner({ transport, read, write, request = () => '', model = () => null, settled = () => {} }) {
   const starting = new Set()
   const watching = new Set()
   const change = (sessionId, fn) => write(sessions => sessions.map(s => s.id === sessionId ? fn(s) : s))
   const now = () => new Date().toISOString()
 
-  // ask: the person's follow-up message. Without it, the run repeats the latest message or the request. attach: files and connection sent with it.
-  // agent: run with this agent instead of the session's. options.model, when given, replaces model(agent); undefined runs the default.
   async function start(sessionId, options = {}) {
     const { ask, attach, agent } = options
     const session = read().find(s => s.id === sessionId)
@@ -38,7 +30,6 @@ export function createRunner({ transport, read, write, request = () => '', model
       settled(sessionId, runId)
       return runId
     }
-    // A subscription ends by itself after the run's last event.
     watching.add(runId)
     transport.subscribe(runId, event => {
       const state = () => read().find(s => s.id === sessionId)?.runs.find(r => r.id === runId)?.state
@@ -49,8 +40,6 @@ export function createRunner({ transport, read, write, request = () => '', model
     return runId
   }
 
-  // Stops the session's live run, if it has one. A run this page isn't following (it started before the page loaded)
-  // has no events left to wait for, so it stops here.
   async function stop(sessionId) {
     const run = latestRun(read().find(s => s.id === sessionId) ?? { runs: [] })
     if (!isLive(run)) return

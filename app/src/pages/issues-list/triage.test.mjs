@@ -1,5 +1,3 @@
-// Triage contracts: how an incoming message becomes an issue, and what Accept and Decline change.
-// Run from app/: node --test src/pages/issues-list/triage.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {

@@ -1,8 +1,6 @@
 import { Icon } from '../../icons/Icon.jsx'
 import './SettingsList.css'
 
-// One settings page: a 640px column with a title, an optional description and SettingsSections below.
-// Pass icon for an integration or device page, above for a back link, and wide for a page built around a table.
 export function SettingsPage({ title, description, icon, actions, above, wide = false, children, className = '', ...props }) {
   const head = title != null || description != null || icon != null || actions != null
   return (
@@ -23,8 +21,6 @@ export function SettingsPage({ title, description, icon, actions, above, wide = 
   )
 }
 
-// size sm is the 13px heading Linear uses on Workspace General ("Time & region", "Danger zone").
-// actions sit at the right of the heading, like "View all" or "Show completed".
 export function SettingsSection({ title, description, actions, size = 'md', children, className = '', ...props }) {
   return (
     <section className={['setlist-section', size === 'sm' && 'is-sm', className].filter(Boolean).join(' ')} aria-label={typeof title === 'string' ? title : undefined} {...props}>
@@ -46,8 +42,6 @@ export function SettingsCard({ children, flush = false, className = '', ...props
   return <div className={`setlist-card${flush ? ' is-flush' : ''} ${className}`} {...props}>{children}</div>
 }
 
-// Use href or onClick when the whole row is the action. Rows with an interactive control stay static.
-// icon puts Linear's 32px tile before the text: an icon name or a node.
 export function SettingsRow({
   label, description, control, children, icon, locked, disabled = false, danger = false, compact = false,
   htmlFor, href, onClick, className = '', ...props

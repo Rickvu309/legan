@@ -14,24 +14,17 @@ import { markCompletedIssuesDone, markDone, snooze, unarchive } from './triage.j
 import { WorkPreview } from './WorkPreview.jsx'
 import './sidebar.css'
 
-// Work's sidebar, Linear's Workbench list. Work is an inbox: a session or chat stays in the list, under its project,
-// until the person marks it done. Each row offers that one decision on hover (snooze while Legan works, mark as done
-// once it has finished), a context menu with the rest, and a hover card with the latest answer. Done waits at the
-// bottom in its own resizable panel; Open archive lists what was archived.
 const SHOW = [['all', 'All'], ['chat', 'Chats'], ['action', 'Code']]
 const ICON_LABEL = { documents: 'Works on a document', server: 'Runs on this computer' }
 const AUTO_ARCHIVE = [['never', 'Never'], ['12h', '12 hours'], ['1d', '1 day'], ['1w', '1 week']]
-// List properties: the parts of a row the person can hide. Timestamp starts hidden, as in Linear.
 const PROPERTIES = [['where', 'Where it runs'], ['summary', 'Summary'], ['time', 'Timestamp']]
 const DONE_SIZE = 216
 
 const setView = changes => update(s => ({ workView: { ...s.workView, ...changes } }))
 const opts = list => list.map(([value, label]) => ({ value, label }))
 
-// A row's age: "now", "6m", "3h", "2d".
 const short = at => { const a = ago(at); return a === 'Just now' ? 'now' : a.replace(' ago', '') }
 
-// The time, a minute at a time: timestamps, snoozes and auto-archive follow it.
 function useMinute() {
   const [now, setNow] = useState(() => new Date().toISOString())
   useEffect(() => {
@@ -41,8 +34,6 @@ function useMinute() {
   return now
 }
 
-// The row's one decision, in Linear's order: snooze while Legan works, mark as done once it has finished,
-// mark as not done from Done, unarchive from the archive.
 function rowAction(item, archived) {
   if (archived) return { icon: 'asArchive', label: 'Unarchive', onClick: () => unarchive(item.id) }
   if (item.done) return { icon: 'reply', label: 'Mark as not done', onClick: () => markDone(item.id, false) }
@@ -79,7 +70,6 @@ export function WorkSidebar({ runs: chats, selectedId }) {
     [sessions, chats, projects, issues, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
   )
   const unread = sessions.filter(isUnread)
-  // The open session stays in view: a fold opens when the session in it is the one on screen, as when it finishes.
   const inDone = holds(list.done, selectedId)
   const inRunning = holds(list.running, selectedId)
   useEffect(() => { if (inDone) setView({ doneOpen: true }) }, [inDone])
@@ -87,7 +77,6 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   const closeFind = () => { setFinding(false); setQ('') }
   const row = i => ({
     ...i,
-    // Done is handled: a question or a failure there no longer asks for attention
     status: i.done ? 'done' : i.status,
     subtitle: hidden.includes('summary') ? undefined : i.subtitle,
     icon: hidden.includes('where') ? null : i.icon,
@@ -103,7 +92,6 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   })
   const tree = items => <WorkSessionTree items={items.map(row)} activeId={selectedId} />
   const setGroup = (id, open) => setView({ closedGroups: open ? closed.filter(x => x !== id) : [...closed, id] })
-  // New chat in a project: the home opens with that project picked.
   const newIn = id => { update({ workDraft: { project: id } }); navigate('/workbench?project=' + id) }
   const groupMenu = g => [
     { id: 'go', label: 'Go to project', icon: 'project', onSelect: () => navigate('/project/' + g.id) },
@@ -116,7 +104,6 @@ export function WorkSidebar({ runs: chats, selectedId }) {
     <Sidebar id="work" label="Work" className="as-work-side" initial={244} min={220} max={420}>
       <div className="side-head as-work-head">
         {finding ? (
-          // Linear's find field: a grey pill in place of the title, with Find still pressed beside it
           <div className="as-find">
             <Icon name="asSearch14" size={16} />
             <Input bare autoFocus placeholder="Find chat…" aria-label="Find chat" value={q} onChange={e => setQ(e.target.value)}

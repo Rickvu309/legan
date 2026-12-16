@@ -1,4 +1,3 @@
-// HealthBadge: a project's health from its latest update, as in Linear's Projects table (On track, At risk, Off track, No updates).
 import './HealthBadge.css'
 
 export const HEALTH_STATES = [
@@ -9,7 +8,6 @@ export const HEALTH_STATES = [
 ]
 export const healthLabel = id => HEALTH_STATES.find(h => h.id === id)?.label ?? id
 
-// 16px marks, as in Linear's Projects table. No updates is Linear's 1px dotted circle; the others ring a 1.5px glyph.
 function HealthIcon({ health }) {
   if (health === 'no-updates') return (
     <svg className="hbadge-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">

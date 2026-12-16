@@ -1,5 +1,3 @@
-// Pure document helpers: copying blocks, comparing versions, checking export fields and
-// the simulated Legan edits. No app imports, so Node tests can use them.
 import { block } from './documentTemplates.js'
 import { blockRuns, concatRuns, plainRuns, sliceRuns, withRuns, withText } from './richText.js'
 
@@ -12,7 +10,6 @@ export const cloneBlocks = (blocks, freshIds = false) => blocks.map(b => ({
 const comparable = blocks => blocks.map(b => b.type === 'table' ? { type: b.type, rows: b.rows } : { type: b.type, level: b.level, text: b.text, html: b.html })
 export const sameBlocks = (a, b) => JSON.stringify(comparable(a)) === JSON.stringify(comparable(b))
 
-// Numbered list items count up within a run and restart after any other block.
 export function listNumbers(blocks) {
   let n = 0
   return blocks.map(b => (b.type === 'ol' ? ++n : (n = 0, 0)))
@@ -31,7 +28,6 @@ export function blockLines(blocks) {
   })
 }
 
-// Longest common subsequence over lines. Documents are short enough for the quadratic table.
 export function lineDiff(before, after) {
   const n = before.length, m = after.length
   const lcs = Array.from({ length: n + 1 }, () => new Int32Array(m + 1))
@@ -48,7 +44,6 @@ export function lineDiff(before, after) {
   return out
 }
 
-// DiffView hunks: each run of changes with one line of context, headed by the nearest heading.
 export function diffHunks(oldBlocks, newBlocks) {
   const lines = lineDiff(blockLines(oldBlocks), blockLines(newBlocks))
   const changed = lines.map((l, i) => l.type !== 'context' ? i : -1).filter(i => i >= 0)
@@ -66,13 +61,11 @@ export function diffHunks(oldBlocks, newBlocks) {
   })
 }
 
-// A document stays empty until it holds writing of its own. A template's untouched outline does not count.
 export function isEmptyDoc(doc, template) {
   const outline = template?.skeleton?.() || []
   return !doc.blocks.some(b => b.rows || (b.text?.trim() && !outline.some(o => o.type === b.type && o.text === b.text)))
 }
 
-// A title for a document Legan drafts before anyone names it: the request's first sentence, cut at a word.
 export function titleFromPrompt(prompt) {
   const first = String(prompt || '').trim().split(/(?<=[.!?])\s|\n/)[0].replace(/[.!?]+$/, '').trim()
   const cut = first.length > 80 ? first.slice(0, 80).replace(/\s+\S*$/, '') + '…' : first
@@ -83,7 +76,6 @@ export function missingFields(doc, template) {
   return (template?.fields || []).filter(f => f.required && !String(doc.fields?.[f.id] || '').trim())
 }
 
-// The day, month and year words a Công văn uses after the place name.
 export function longVietnameseDate(value) {
   const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(value || '').trim())
   if (!m) return value || ''
@@ -103,14 +95,11 @@ export function ago(at, now = Date.now()) {
   return new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
 
-/* ---------- simulated Legan ---------- */
-
 const FILLER = [
   /^(Sau khi xem xét nhiều yếu tố|Về cơ bản|Nhìn chung|Có thể nói rằng|Thực tế là),\s*/i,
   /\b(về cơ bản|có lẽ|nhìn chung|thực ra|khá là|cân nhắc việc)\s+/gi,
   /\s*\([^)]*\)/g,
 ]
-// Shorter wording Legan prefers in Vietnamese business writing.
 const SHORTER = [
   [/^Do cần thêm thời gian để /, 'Để '],
   [/báo cáo đánh giá tác động môi trường/g, 'báo cáo ĐTM'],
@@ -196,14 +185,12 @@ function summaryTable(doc) {
   return [{ kind: 'insert', after: anchor.id, block: block('table', '', { rows }) }]
 }
 
-// The changes Legan proposes for a prompt. Each change replaces, inserts or removes one block.
 export function leganChanges(doc, { scope, selection, prompt }, guidelines = doc.guidelines || []) {
   let changes = []
   if (scope === 'selection' && selection) {
     const target = doc.blocks.find(b => b.id === selection.blockId)
     if (target) {
       const revised = reviseText(selection.text, prompt)
-      // Marks outside the selection stay where they were.
       const runs = blockRuns(target)
       const next = withRuns(target, concatRuns(sliceRuns(runs, 0, selection.start), plainRuns(revised), sliceRuns(runs, selection.end)))
       if (next.text !== target.text) changes.push({ kind: 'replace', target: target.id, block: next })
@@ -223,7 +210,6 @@ export function leganChanges(doc, { scope, selection, prompt }, guidelines = doc
   return changes.map((c, i) => ({ id: 'c' + (i + 1), ...c, block: { ...c.block, by: 'legan' } }))
 }
 
-// Apply accepted changes in order. Rejected ones are simply left out.
 export function applyChanges(blocks, changes) {
   let out = [...blocks]
   for (const c of changes) {
@@ -239,7 +225,6 @@ export function applyChanges(blocks, changes) {
 
 const subjectOf = (title, prompt) => (title || prompt || 'nội dung đề nghị').replace(/^công văn\s*/i, '').replace(/^./, c => c.toLocaleLowerCase('vi'))
 
-// A first draft in the template's structure. Legan writes every block.
 export function leganDraft(template, { title, prompt }) {
   const by = 'legan'
   const t = block

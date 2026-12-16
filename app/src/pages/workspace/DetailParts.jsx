@@ -1,5 +1,3 @@
-// Pieces the project and initiative pages share: editable title text, the latest-update card, the colored icon tile,
-// property chips under the title and the raised cards of the Details panel.
 import { useState } from 'react'
 import { Avatar, Icon, IconButton, Menu, PropertyRow, Textarea, usePopover } from '../../design-system'
 import { useDisplayPeople } from '../../lib/presentation.js'
@@ -32,7 +30,6 @@ export function LatestCard({ u, onOpen }) {
   )
 }
 
-// Linear's 36px "Choose icon" tile: the icon at 24px on a wash of its color, opening a color menu.
 export function IconTile({ icon, color, colorId, onColor, label }) {
   const p = usePopover()
   return (
@@ -48,7 +45,6 @@ export function IconTile({ icon, color, colorId, onColor, label }) {
   )
 }
 
-// A raised Details card with a collapsible title and an optional action on the right.
 export function InspectorCard({ title, action, children, className = '' }) {
   const [open, setOpen] = useState(true)
   return (
@@ -65,8 +61,6 @@ export function InspectorCard({ title, action, children, className = '' }) {
   )
 }
 
-// One labelled property in the Details card: a PropertyRow value that opens its menu, from a click or its chord.
-// `empty` is the text shown while the property has no value; `placeholder` is the menu's search text.
 export function PropRow({ label, icon, items, empty, children, hotkey, numberKeys, ...menu }) {
   const pick = usePick(items, { hotkey, numberKeys })
   return (
@@ -80,7 +74,6 @@ export function PropRow({ label, icon, items, empty, children, hotkey, numberKey
   )
 }
 
-// The header's "…": a project's or initiative's actions.
 export function MoreButton({ items, label = 'More actions' }) {
   const p = usePopover()
   return (
@@ -91,8 +84,6 @@ export function MoreButton({ items, label = 'More actions' }) {
   )
 }
 
-// A project's or initiative's description in the document editor: headings, lists and marks. The blocks are kept in
-// `descriptionBody`, and `description` keeps the plain words for search and summaries.
 export function DescriptionEditor({ record, onChange }) {
   const initial = record.descriptionBody || (record.description || '').split('\n').filter(Boolean).map(line => newBlock('p', line))
   return (

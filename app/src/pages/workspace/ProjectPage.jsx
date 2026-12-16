@@ -1,4 +1,3 @@
-// The project page in Linear's frame: Overview, Activity and Issues, with Details or Insights on the right.
 import { useMemo, useRef, useState } from 'react'
 import { copyWithToast, Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, IconButton, Input, Menu, Panel, ProgressRing, PropertyList, SegmentedControl, Tabs, useHotkey } from '../../design-system'
 import { useDisplayPeople } from '../../lib/presentation.js'
@@ -18,7 +17,6 @@ import { deleteProject, projectMoreMenu, projectPickers, setProject, teamIcon, t
 export function ProjectPage({ params, query }) {
   const p = useProjects().find(x => x.id === params.id)
   if (!p) return <Panel title={<Crumbs items={[{ label: 'Projects', to: '/projects' }, { label: 'Not found' }]} />}><EmptyState title="Project not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate('/projects')}>Back to projects</Button></EmptyState></Panel>
-  // "updates" is the old name of the Activity tab; keep its links working.
   const tab = query.tab === 'issues' ? 'issues' : ['activity', 'updates'].includes(query.tab) ? 'activity' : 'overview'
   const compose = query.compose === 'comment' ? 'comment' : query.compose ? 'update' : null
   return <ProjectBody key={p.id} p={p} tab={tab} compose={compose} />
@@ -32,7 +30,6 @@ function Diamond({ done }) {
   )
 }
 
-// The milestone rows and the inline "add" row, shown in the Details card or, with Details closed, under the description.
 function MilestoneList({ p, adding, setAdding }) {
   const [name, setName] = useState('')
   const [date, setDate] = useState('')
@@ -83,7 +80,6 @@ function MilestonesCard({ p, adding, setAdding }) {
   )
 }
 
-// Burn-up: scope, started and completed issues from the start date to today, then the completed line projected to the target.
 function BurnUp({ p, linked }) {
   const c = p.counts || { done: 0, active: 0, todo: 0 }
   const scope = c.done + c.active + c.todo
@@ -210,7 +206,6 @@ function ProjectBody({ p, tab, compose }) {
   const link = pageLink()
   const overview = tab === 'overview'
 
-  // Escape goes back to the projects list, as in Linear; open menus, fields and a list selection keep it first.
   useHotkey('escape', () => navigate(team ? '/team/' + team.id + '/projects' : '/projects'), { enabled: !issueList.busy })
   useHotkey('alt+f', () => toggleFavorite(p), { enabled: tab !== 'issues' })
   useHotkey('p l', () => setKeyPick('labels'), { enabled: overview && !shown && !plabels.length })

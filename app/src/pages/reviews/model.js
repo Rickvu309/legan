@@ -7,7 +7,6 @@ import { toast } from '../../design-system'
 import { CONTACTS, FAILED_AT, pendingCount, recipientStats } from './data.js'
 import { updateInbox } from '../assist/runs.js'
 
-/* ---------- clock: a scripted morning, one minute per step ---------- */
 let minutes = 8 * 60 + 54
 export function stamp() {
   minutes += 1
@@ -23,7 +22,6 @@ export function ageLabel(min) {
   return `${Math.floor(min / 1440)}d`
 }
 
-/* ---------- reads ---------- */
 export const useReviews = () => useStore(s => s.reviews)
 export const useAs = () => useStore(s => s.reviewsAs)
 export const useUi = () => useStore(s => s.reviewsUi)
@@ -78,7 +76,6 @@ export function trailOf(r, group) {
   return null
 }
 
-// Which reviews belong to a tab for a person, grouped in display order.
 export function buildQueue(reviews, as, tab, ui = {}) {
   const order = tab === 'review' ? ['ready', 'changes', 'open', 'done'] : ['ready', 'open', 'draft', 'done']
   const names = { ready: 'Ready for review', changes: 'Changes requested', open: 'Open', draft: 'Draft', done: 'Done' }
@@ -98,7 +95,6 @@ export function tabCount(reviews, as, tab) {
   return reviews.filter(r => tabOf(r, as) === tab && ['ready', 'changes', 'open', 'draft'].includes(groupOf(r, as))).length
 }
 
-/* ---------- writes ---------- */
 function commit(id, fn) {
   update(s => ({
     reviews: s.reviews.map(r => r.id === id ? { ...fn(r), age: 0 } : { ...r, age: r.age + (r.age < 1440 ? 1 : 0) }),
@@ -130,7 +126,6 @@ export const setAs = person => update(s => ({ reviewsAs: person, reviewsUi: { ..
 export const setUi = changes => update(s => ({ reviewsUi: { ...s.reviewsUi, ...changes } }))
 export const setOffline = on => update({ reviewsOffline: on })
 
-/* revisions */
 export function reviseBody(text, prompt) {
   const paras = text.split('\n\n')
   const framed = paras.length >= 3
@@ -169,7 +164,6 @@ function pushRevision(id, text, by, extra = {}) {
     const next = { ...r, rev: n, revisions: [...r.revisions, { n, by, at: stamp(), body: text, ...extra }] }
     return expire(next)
   })
-  // The issue's Drafts list, Work and Inbox read the revision from the issue record.
   const r = getState().reviews.find(x => x.id === id)
   const issue = r && getState().issues.find(i => i.id === r.issue)
   if (issue?.drafts?.length) setIssue(issue.id, { drafts: issue.drafts.map(d => d.name === (r.name ?? r.title) ? { ...d, revision: r.rev } : d) })
@@ -211,7 +205,6 @@ export function rejectProposal(id) {
   toast(`Revision ${r.rev} retained`)
 }
 
-/* review flow */
 export function requestReview(id) {
   const r = getState().reviews.find(x => x.id === id)
   commit(id, x => ({ ...x, status: 'waiting', feedback: null, reviewers: x.reviewers.map(p => ({ ...p, requested: true, decision: null, note: null })) }))
@@ -353,7 +346,6 @@ export function sendSingle(id) {
   toast(r.id === 'FIN-32' ? 'Invoice reminder sent' : 'Meeting follow-up sent')
 }
 
-/* documents */
 export function approveDoc(id) {
   const r = getState().reviews.find(x => x.id === id)
   const at = 'Jan 18, 9:12 AM ICT'
@@ -370,7 +362,6 @@ export function requestDocChanges(id, text) {
   activity(r.issue, 'mv', text, 'comment', '9:12 AM')
 }
 
-/* digest */
 function canResolveDigest(id) {
   const { reviews, reviewsAs } = getState()
   return reviews.some(r => r.id === id && r.kind === 'digest' && r.owner === reviewsAs && r.status === 'ready')
@@ -396,7 +387,6 @@ export function discardDigest(id) {
   toast('Digest discarded')
 }
 
-/* invoice and recovery */
 export function chooseRecipient(id, option, source = 'option') {
   const r = getState().reviews.find(x => x.id === id)
   const first = option.name.split(' ')[0]
@@ -434,7 +424,6 @@ export function reconnectGmail() {
   logAudit(paused ? 'gmail' : s.session.me, paused ? 'Reconnected Gmail' : 'Connected Gmail')
 }
 
-/* offline */
 export function syncLocal(id) {
   const r = getState().reviews.find(x => x.id === id)
   if (navigator.onLine === false) { toast('Still offline'); return 'offline' }

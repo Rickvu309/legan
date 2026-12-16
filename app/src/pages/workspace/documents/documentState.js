@@ -1,4 +1,3 @@
-// An explicit access list takes precedence over the sample team's default access.
 export function documentRole(doc, me) {
   if (doc.owner === me) return 'Owner'
   const shared = doc.access?.find(entry => entry.person === me)
@@ -20,8 +19,6 @@ export const canEditDocument = (doc, me) => ['Owner', 'Can edit'].includes(docum
 export const documentTeam = (doc, projects) => projects.find(p => p.id === doc.project)?.team || doc.team
 export const canLinkFromHome = doc => !doc.draft && doc.visibility !== 'Only you'
 
-// A team pin belongs to a location. Moving a document away and back must
-// never silently publish it again on the original team's home.
 export function documentLocationChange(doc, changes, projects) {
   const next = { ...doc, ...changes }
   if (doc.pinnedToTeam && (!canLinkFromHome(next) || doc.pinnedToTeam !== documentTeam(next, projects))) {
@@ -54,8 +51,6 @@ export function recentDeletions(state, now = Date.now()) {
     entry.user === state.session.me && now - entry.time < retention)
 }
 
-// Undo and restore share a snapshot of the document's relationships. Only private
-// documents belong in the owner's recently deleted list.
 export function deleteSnapshot(state, id, time = Date.now()) {
   const doc = state.documents.find(d => d.id === id)
   const { me, workspace } = state.session

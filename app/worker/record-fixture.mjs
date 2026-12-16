@@ -1,8 +1,3 @@
-// Records a real Claude Code or Codex run as a test fixture for the agent parsers.
-//   node worker/record-fixture.mjs <name> "<prompt>" [--agent codex] [--resume <sessionId> --dir <folder>]
-// Runs with the worker's own arguments (LEGAN_CLAUDE_MODEL picks the model, haiku keeps it cheap), then keeps
-// only the fields the parser reads. Paths become /home/user/.legan/tasks/task-fixture and private
-// settings (tools, plugins, MCP servers, signatures) are dropped. Codex lines carry no settings.
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

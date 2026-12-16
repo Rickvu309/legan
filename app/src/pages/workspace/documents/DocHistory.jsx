@@ -5,7 +5,6 @@ import { TODAY_SHORT, dayOf, longDate, nowTime } from '../common.jsx'
 import { cloneBlocks, touch } from './DocumentActions.jsx'
 import { blockText, changeCount, diffBlocks } from './docDiff.js'
 
-// "Jan 12, 2027" heads its day in the rail as Today, Yesterday or the date.
 const dayLabel = date => {
   const short = String(date).replace(/, \d{4}$/, '')
   const days = dayOf(TODAY_SHORT) - dayOf(short)
@@ -39,8 +38,6 @@ function Block({ entry, highlight, number, change, active }) {
   return <div {...props}><p className={'type-reading' + (lead ? ' ws-vh-item' : '')}>{lead}<span>{text}</span></p></div>
 }
 
-// Linear's document history: the whole body with inline changes, a version rail by day,
-// and a floating bar to step through changes and restore.
 export function DocHistory({ doc, readOnly, onClose }) {
   const people = useStore(s => s.people)
   const me = useStore(s => s.session.me)

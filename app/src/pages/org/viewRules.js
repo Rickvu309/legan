@@ -1,6 +1,5 @@
 import { TODAY_DAY, WEEK_END } from '../issue/fields.js'
 
-// Rule IDs survive team and project renames. Choices in the same field are alternatives.
 export function viewChoices(kind, teams, projects) {
   const options = kind === 'projects'
     ? [

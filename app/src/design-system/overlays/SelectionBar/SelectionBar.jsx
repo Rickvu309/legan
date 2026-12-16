@@ -4,12 +4,6 @@ import { Tooltip } from '../Tooltip/Tooltip.jsx'
 import { useHotkey } from '../../hooks/useHotkey.js'
 import './SelectionBar.css'
 
-// Linear's pill: "2 selected", then "⌘ Actions" or the bulk actions, then ×. It floats at the bottom center
-// while count > 0, over the list it sits in when that list's container is positioned.
-// actions: [{ id, label, icon, shortcut, danger, disabled, onClick }]. onActions(button) opens the caller's
-// actions menu (actionsRef holds that button, for a shortcut to open it from), and actionsOpen marks it open.
-// Escape calls onClear.
-// inline renders it in place (Storybook, the design system page) instead of floating.
 export function SelectionBar({ count = 0, actions = [], onActions, actionsRef, actionsOpen = false, onClear, inline = false, noun = 'selected', className = '' }) {
   useHotkey('escape', () => onClear?.(), { enabled: count > 0 && !!onClear })
   if (count <= 0) return null

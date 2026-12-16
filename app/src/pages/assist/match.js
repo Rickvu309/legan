@@ -24,7 +24,6 @@ export const REVIEW_STATE = {
   failed: 'Not sent', delivering: 'Checking delivery', partial: 'Partly delivered', sent: 'Sent', approved: 'Approved', canceled: 'Canceled', discarded: 'Discarded',
 }
 
-// Linear's status types, which the Status type filter offers across issues, projects and reviews.
 export const STATUS_TYPES = [
   { id: 'backlog', label: 'Backlog', status: 'backlog' },
   { id: 'unstarted', label: 'Unstarted', status: 'todo' },
@@ -36,8 +35,6 @@ const ISSUE_TYPE = { triage: 'unstarted', backlog: 'backlog', todo: 'unstarted',
 const PROJECT_TYPE = { backlog: 'backlog', planned: 'unstarted', active: 'started', paused: 'started', completed: 'completed', canceled: 'canceled' }
 const reviewType = status => (status === 'canceled' || status === 'discarded' ? 'canceled' : REVIEW_DONE.includes(status) ? 'completed' : 'started')
 
-// Ages count back from the demo's morning, 9:00 on Jan 15 2027, the day the review clock runs.
-// Seed dates are "Jan 3" or "Dec 18"; a month after January belongs to the year before.
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const NOW = Date.UTC(2027, 0, 15, 9)
 export function minutesSince(day) {
@@ -47,7 +44,6 @@ export function minutesSince(day) {
   return Math.max(0, Math.round((NOW - Date.UTC(month ? 2026 : 2027, month, +m[2])) / 60000))
 }
 
-// Linear's short ages: 16min, 10h, 13d, 2w, 3mo.
 export function ageText(min) {
   if (min == null) return ''
   if (min < 60) return `${Math.max(1, min)}min`
@@ -61,7 +57,6 @@ export function ageText(min) {
 const newest = list => list.filter(v => v != null).reduce((a, b) => Math.min(a, b), Infinity)
 const known = v => (v === Infinity ? null : v)
 
-// One record per searchable thing. `updated` and `created` are minutes ago; `lead` and `creator` are person ids.
 function entries(state) {
   const out = []
   const issueAge = new Map(state.issues.map(i => [i.id, minutesSince(i.updated ?? i.created)]))
@@ -72,7 +67,6 @@ function entries(state) {
       hay: [i.id, i.title, i.description, teamName(state, i.team)],
     })
   }
-  // Reviews come from the review records, so every draft, request and sent email is findable.
   const as = state.session.me
   for (const r of state.reviews || []) {
     if (r.creator !== as && r.owner !== as && !r.reviewers?.some(p => p.person === as && p.requested)) continue
@@ -94,7 +88,6 @@ function entries(state) {
       hay: [d.title, teamName(state, team), project?.name],
     })
   }
-  // A project was last touched when its newest issue was; an initiative when its newest project was.
   const projectAge = new Map(state.projects.map(p => [p.id, known(newest(state.issues.filter(i => i.project === p.id).map(i => issueAge.get(i.id))))]))
   for (const p of state.projects) {
     out.push({
@@ -113,8 +106,6 @@ function entries(state) {
   return out
 }
 
-// Values of one field are alternatives and fields narrow each other, like Linear's filter bar.
-// filters: [{ key, val, operator }]; value maps each key to the record's value.
 export function passesFilters(value, filters = []) {
   const byField = {}
   for (const f of filters) (byField[f.key] ??= []).push(f)
@@ -127,7 +118,6 @@ export function passesFilters(value, filters = []) {
 
 const later = key => (a, b) => (a[key] ?? Infinity) - (b[key] ?? Infinity)
 
-// Search across the store. Every word must appear; title hits rank first, then the most recently updated.
 export function searchAll(state, q, { type = 'all', done = true, filters = [], order = 'relevance' } = {}) {
   const toks = tokens(q)
   if (!toks.length) return []
@@ -153,8 +143,6 @@ export function highlightParts(text, q) {
   return String(text).split(re).map((t, i) => ({ t, hit: i % 2 === 1 })).filter(x => x.t !== '')
 }
 
-/* ---------- Grounded answers for the agent ---------- */
-
 const STOP = new Set('the a an and or of to in on for with about my me i is are was be what whats which who when where how why do does did can could would should please tell show list give find us our it this that these those any all from at by as there their have has had will just now'.split(' '))
 const content = q => tokens(q).filter(t => !STOP.has(t) && t.length > 1)
 
@@ -171,7 +159,6 @@ function scored(list, toks, fields) {
   }).filter(r => r.s > 0).sort((a, b) => b.s - a.s)
 }
 
-// Search can list a private import for its owner. Agent answers and runs cannot read it.
 function agentContext(state) {
   const issues = state.issues.filter(i => agentIssue(state, i))
   const documents = state.documents.filter(d => agentDocument(state, d))

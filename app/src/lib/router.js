@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from 'react'
 
-// Hash routes: #/issues, #/issue/MKT-1?tab=activity
 const read = () => {
   const raw = location.hash.slice(1) || '/'
   const [path, q = ''] = raw.split('?')
@@ -23,7 +22,6 @@ export function navigate(to, { replace = false } = {}) {
 }
 export const back = () => history.back()
 
-// match('/issue/:id', '/issue/MKT-1') -> { id: 'MKT-1' } or null
 export function match(pattern, path) {
   const a = pattern.split('/').filter(Boolean), b = path.split('/').filter(Boolean)
   if (a.length !== b.length) return null

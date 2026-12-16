@@ -1,4 +1,3 @@
-// Version comparison and simulated Legan edits. Run from app/: node --test src/pages/workspace/documents/*.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { demoDocs } from './documentTemplates.js'

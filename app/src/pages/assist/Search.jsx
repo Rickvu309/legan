@@ -16,12 +16,10 @@ const urlFor = (q, type) => {
   return '/search' + (s ? '?' + s : '')
 }
 
-// The text around a match stays plain text: wrapped in elements, its edge spaces drop out of the row's accessible name.
 function Hl({ text, q }) {
   return <>{highlightParts(text, q).map((p, i) => p.hit ? <mark key={i}>{p.t}</mark> : p.t)}</>
 }
 
-// Linear's search: typing edits the query and Enter runs it. Results are one flat list of typed rows.
 export function Search({ query }) {
   const q = (query.q || '').trim()
   const type = TYPES.some(t => t.id === query.type) ? query.type : 'all'
@@ -38,7 +36,6 @@ export function Search({ query }) {
   const filterMenu = usePopover()
   const displayMenu = usePopover()
 
-  // A run shows Linear's skeleton for a moment before the rows, the way a fetch would.
   const run = q && q + '\n' + type
   const [ran, setRan] = useState(null)
   const loading = !!q && ran !== run
@@ -84,7 +81,6 @@ export function Search({ query }) {
     if (expanded && e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(rows.length - 1, a + 1)) }
     else if (expanded && e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(0, a - 1)) }
     else if (e.key === 'Enter') { e.preventDefault(); text.trim() === q && active >= 0 ? open(rows[active]) : commit(text) }
-    // The first Escape leaves the field with the query kept; the next one leaves search.
     else if (e.key === 'Escape') { e.preventDefault(); e.currentTarget.blur() }
   }
   useHotkey('escape', () => navigate('/issues'))

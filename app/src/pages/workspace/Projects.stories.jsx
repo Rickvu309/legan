@@ -11,7 +11,6 @@ export default {
 
 export const Initiatives = page('/initiatives')
 export const InitiativeDetail = { ...page('/initiative/q1-growth'), name: 'Initiative detail' }
-// Right-clicking a row opens Linear's project menu, with each property as a submenu.
 export const Projects = {
   ...page('/projects'), name: 'All projects',
   play: async ({ canvasElement }) => {
@@ -23,7 +22,6 @@ export const Projects = {
     await userEvent.keyboard('{Escape}')
   },
 }
-// The status chip opens a searchable menu, and its number keys pick a status.
 export const ProjectDetail = {
   ...page('/project/q1-launch'), name: 'Project overview',
   play: async ({ canvasElement }) => {
@@ -36,7 +34,6 @@ export const ProjectDetail = {
     await expect(c.queryByRole('complementary', { name: 'Project details' })).toBeNull()
   },
 }
-// One composer writes a comment or an update; a comment joins the timeline.
 export const ProjectActivity = {
   ...page('/project/q1-launch?tab=activity'), name: 'Project activity',
   play: async ({ canvasElement }) => {
@@ -48,7 +45,6 @@ export const ProjectActivity = {
   },
 }
 export const ProjectIssues = { ...page('/project/q1-launch?tab=issues'), name: 'Project issues' }
-// Linear's composer: a team crumb, one row of chips and a single Create button.
 export const NewProject = {
   ...page('/projects'), name: 'New project',
   play: async ({ canvasElement }) => {

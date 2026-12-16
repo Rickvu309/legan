@@ -169,9 +169,6 @@ export const Interactive = {
   },
 }
 
-// The Work sidebar as Linear's Workbench lays it out: a project's sessions, one nested under the session it continues,
-// the rest after, a tip, and Done at the bottom with its own scroll. Work stays in the list until it's marked done;
-// a child marked done shows its parent faded above it in Done.
 const SEED = [
   { id: 'brief', group: true, title: 'Tighten the Q1 launch brief', subtitle: 'Keep Jan 15, or move to Jan 19?', status: 'needs-review', icon: 'documents', time: '4m' },
   { id: 'list', group: true, title: 'Check the 248 active recipients', subtitle: 'Compared both unsubscribe lists', icon: 'server', time: '1h', issue: 'in-progress' },
@@ -183,7 +180,6 @@ const SEED = [
   { id: 'email', title: 'Draft the Q1 launch email', subtitle: 'Revision 2 is ready for Lan’s review', icon: 'server', time: '1d', issue: 'done', done: true },
 ]
 
-// Each row in its section: under its parent when the parent is there too, else under a faded copy of it.
 function tree(rows, inDone, decorate) {
   const here = rows.filter(r => !!r.done === inDone)
   const ids = new Set(here.map(r => r.id))
@@ -253,7 +249,6 @@ export const Sidebar = {
     await expect(c.queryByRole('button', { name: /Remove the duplicate addresses/ })).not.toBeInTheDocument()
     await userEvent.click(c.getByRole('button', { name: 'Expand threads' }))
     await expect(c.getByRole('button', { name: /Remove the duplicate addresses/ })).toBeVisible()
-    // Done opens with the done child under its faded parent, and a separator to resize it
     await userEvent.click(c.getByRole('button', { name: 'Done' }))
     const done = within(c.getByRole('region', { name: 'Done' }))
     await waitFor(() => expect(done.getByRole('button', { name: /Draft the Q1 launch email/ })).toBeVisible())
@@ -262,7 +257,6 @@ export const Sidebar = {
     edge.focus()
     await userEvent.keyboard('{ArrowUp}')
     await expect(edge).toHaveAttribute('aria-valuenow', '176')
-    // marking work done moves it to Done; marking it not done brings it back
     await userEvent.click(c.getAllByRole('button', { name: 'Mark as done' })[0])
     await expect(done.getByRole('button', { name: /Tighten the Q1 launch brief/ })).toBeVisible()
     await userEvent.click(done.getAllByRole('button', { name: 'Mark as not done' })[0])

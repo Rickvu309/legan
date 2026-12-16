@@ -16,7 +16,6 @@ const home = async canvasElement => {
   return c
 }
 
-// Code asks what Legan should work on and shows the model this session runs. The pick goes with the session.
 export const WorkHomeCode = {
   ...page('/workbench'),
   name: 'Work home, Code',
@@ -34,7 +33,6 @@ export const WorkHomeCode = {
   },
 }
 
-// This computer is a destination of its own: pressing it turns Code on, and it stays pressed while Code is on.
 export const WorkHomeComputer = {
   ...page('/workbench'),
   name: 'Work home, this computer',
@@ -51,7 +49,6 @@ export const WorkHomeComputer = {
   },
 }
 
-// "…" lists this computer and which agent runs Code. Picking Codex turns Code on with Codex's model.
 export const WorkHomeDestinations = {
   ...page('/workbench'),
   name: 'Work home, more destinations',
@@ -59,7 +56,6 @@ export const WorkHomeDestinations = {
     const c = await home(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'More destinations' }))
     const menu = within(await screen.findByRole('menu'))
-    // The menu fades in, so wait until it shows.
     await waitFor(() => expect(menu.getByText('Code runs with')).toBeVisible())
     await expect(menu.getByText('Local')).toBeVisible()
     await expect(menu.getByRole('menuitemradio', { name: 'Claude Code' })).toHaveAttribute('aria-checked', 'true')
@@ -70,7 +66,6 @@ export const WorkHomeDestinations = {
   },
 }
 
-// With no computer connected the chip says so, and Code still starts the session, which asks to connect one.
 export const WorkHomeNoComputer = {
   ...page('/workbench', { setup: () => demoState('not_connected') }),
   name: 'Work home, no computer',

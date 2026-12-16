@@ -1,7 +1,3 @@
-// The text Legan reads from an uploaded file: its paragraphs, one per line.
-// Plain text reads as is. DOCX, PPTX and XLSX are zip archives of XML, read with the browser's own inflater.
-// PDF and images give no text, so Legan sees only their names.
-
 const LIMIT = 20000
 
 export async function extractText(file, kind) {
@@ -41,13 +37,11 @@ async function fromZip(file, pick, block, run) {
   return lines
 }
 
-// Each <w:p> or <a:p> is one line, made of its <w:t> or <a:t> runs.
 function paragraphs(xml, block, run) {
   const text = new RegExp(`<${run}(?:\\s[^>]*)?>([^<]*)</${run}>`, 'g')
   return xml.split(`</${block}>`).map(part => [...part.matchAll(text)].map(m => decode(m[1])).join(''))
 }
 
-// The first sheet, one row per line, cells separated by tabs.
 async function fromSheet(file) {
   const zip = await openZip(file)
   const shared = zip.has('xl/sharedStrings.xml')
@@ -65,7 +59,6 @@ const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'' }
 const decode = s => s.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (m, e) =>
   e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ENTITIES[e] ?? m)
 
-// A map from entry name to a function that inflates that entry to text.
 async function openZip(file) {
   const bytes = new Uint8Array(await file.arrayBuffer())
   const view = new DataView(bytes.buffer)

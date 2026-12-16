@@ -1,11 +1,8 @@
-// Callout: Linear's document callout block. A 6px box with a faint tint and a hairline in the tone's color, an icon on the first line.
 import { Icon } from '../../../icons/Icon.jsx'
 import './Callout.css'
 
 const TONE_ICONS = { neutral: 'info', accent: 'sparkle', review: 'checkCircle', pending: 'clock', error: 'alert' }
 
-// icon: an icon name; leave it out for the tone's default, or pass null for none.
-// size sm sets 13px text for settings pages, where nothing outside a title is larger.
 export function Callout({ tone = 'neutral', size = 'md', icon, title, children, className = '', ...rest }) {
   const name = icon === undefined ? TONE_ICONS[tone] : icon
   return (

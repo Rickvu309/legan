@@ -1,4 +1,3 @@
-// What you can do to a project, shared by the Projects row menu, the project page's chips, its P chords and its "…" menu.
 import { Avatar, PRIORITIES, copyWithToast, toast } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { getState, patch, update } from '../../lib/store.js'
@@ -47,7 +46,6 @@ function setInitiative(p, id) {
   }))
 }
 
-// The value menus behind every project property. `ctx` holds the people, teams, labels and initiatives to pick from.
 export function projectPickers(p, { people, teams, labels, initiatives }) {
   const who = myFirst()
   const set = (changes, note) => setProject(p.id, changes, note)
@@ -98,7 +96,6 @@ const copyItems = p => [
   { id: 'name', label: 'Copy name', icon: 'copy', onSelect: () => copyWithToast(p.name, 'Name copied') },
 ]
 
-// Linear's right-click menu on a project row.
 export function projectRowMenu(p, ctx, { onDate, onDelete }) {
   const pick = projectPickers(p, ctx)
   return [
@@ -125,7 +122,6 @@ export function projectRowMenu(p, ctx, { onDate, onDelete }) {
   ]
 }
 
-// Linear's "…" menu on the project page.
 export function projectMoreMenu(p, { onDelete, onActivity }) {
   return [
     { id: 'copy', label: 'Copy', icon: 'copy', submenu: copyItems(p) },

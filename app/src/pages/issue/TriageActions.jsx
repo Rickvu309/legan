@@ -1,4 +1,3 @@
-// What the issue page adds for Triage: where the request came from, and Accept or Decline while it waits.
 import { useState } from 'react'
 import { Button, Dialog, Icon, Textarea, Tooltip, openDialog, useHotkey } from '../../design-system'
 import { useTime } from '../../lib/presentation.js'
@@ -8,7 +7,6 @@ import './triage.css'
 
 const timeFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
-// "Email from quan@minhcorp.vn, Dec 16, 9:40 AM"
 export function IssueSource({ issue }) {
   const time = useTime()
   const src = issue.source && SOURCES[issue.source.kind]
@@ -40,7 +38,6 @@ function DeclineDialog({ ids, close, onDone }) {
 
 export const openDecline = (ids, onDone) => openDialog(close => <DeclineDialog ids={ids} close={close} onDone={onDone} />)
 
-// Accept and Decline sit in the issue's header while it waits in Triage, like Linear. 1 or A accepts, 2 declines.
 export function TriageActions({ issue }) {
   const waiting = issue.status === TRIAGE
   useHotkey('1', () => acceptIssues([issue.id]), { enabled: waiting })

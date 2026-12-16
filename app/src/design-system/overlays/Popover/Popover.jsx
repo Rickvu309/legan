@@ -5,11 +5,6 @@ import { useExit } from '../exit.js'
 import { useLayer, returnTarget } from '../layers.js'
 import './Popover.css'
 
-/* ---------- Popover: anchored like Linear (edge aligned to trigger, 4px gap) ---------- */
-
-// Position a floating box against an anchor rect.
-// align: 'start' (left edges match) | 'center' | 'end' (right edges match); side: 'bottom' | 'top' | 'right' | 'left'
-// offset (beside only): how far the box's top sits above the anchor's top, so a flyout's first row lines up with it
 export function place(anchor, box, { align = 'start', side = 'bottom', gap = 4, offset = 6 } = {}) {
   const vw = innerWidth, vh = innerHeight
   let x, y
@@ -29,7 +24,6 @@ export function place(anchor, box, { align = 'start', side = 'bottom', gap = 4, 
   }
   x = Math.max(8, Math.min(x, vw - box.width - 8))
   y = Math.max(8, Math.min(y, vh - box.height - 8))
-  // scale in from the point nearest the trigger
   const ox = Math.min(Math.max(0, (beside ? (x > anchor.left ? anchor.right : anchor.left) : (anchor.left + anchor.right) / 2) - x), box.width)
   const oy = Math.min(Math.max(0, (beside ? (anchor.top + anchor.bottom) / 2 : (y > anchor.top ? anchor.bottom : anchor.top)) - y), box.height)
   return { left: x, top: y, '--origin': `${Math.round(ox)}px ${Math.round(oy)}px` }
@@ -71,7 +65,6 @@ export function Popover({
   useEffect(() => {
     const down = e => {
       if (!ref.current || ref.current.contains(e.target) || anchor?.contains?.(e.target)) return
-      // A submenu is portalled after its parent.
       const inner = e.target.closest?.('.popover')
       if (inner && ref.current.compareDocumentPosition(inner) & Node.DOCUMENT_POSITION_FOLLOWING) return
       onClose?.()
@@ -86,7 +79,6 @@ export function Popover({
     document.body)
 }
 
-// usePopover(): const p = usePopover(); <button ref={p.ref} onClick={p.toggle}/> {p.open && <Popover anchor={p.anchor} onClose={p.close}/>}
 export function usePopover() {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)

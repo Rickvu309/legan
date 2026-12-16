@@ -1,5 +1,3 @@
-// A team's Triage: requests that arrived by email or Telegram, waiting for someone to accept or decline them (Linear Asks).
-// Linear's split view: the requests in a list on the left, the one you pick open on the right.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Avatar, Button, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Inline, Menu, Panel, Popover, Row, Select, SelectionBar, Text,
@@ -23,7 +21,6 @@ const ORDERS = [{ value: 'new', label: 'Newest' }, { value: 'old', label: 'Oldes
 const FIELDS = { source: { label: 'Source', icon: 'mail' }, from: { label: 'From', icon: 'person' } }
 const plural = (n, word) => `${n} ${n === 1 ? word : word + 's'}`
 
-// Two lines, like Linear: the title and the ID, then where it came from and how long ago.
 function TriageRow({ issue, current, selected, onOpen, onContext, onHover, rowRef }) {
   const src = issue.source && SOURCES[issue.source.kind]
   const creator = usePerson(src ? null : issue.creator)
@@ -65,17 +62,15 @@ export function Triage({ params }) {
   const ids = useMemo(() => list.map(i => i.id), [list])
   const [sel, setSel] = useState(() => new Set())
   const [menu, setMenu] = useState(null)
-  const [pop, setPop] = useState(null) // 'filter' | 'display'
+  const [pop, setPop] = useState(null)
   const filterBtn = useRef(null), displayBtn = useRef(null)
   const hover = useRef(null)
   const rows = useRef({})
   const base = `/team/${teamId}/triage`
 
-  // The open issue lives in the URL, so Back closes it and a link opens it.
   const here = route.path === base
   const picked = here && ids.includes(route.query.issue) ? route.query.issue : null
   const pick = (id, replace = true) => navigate(base + (id ? '?issue=' + id : ''), { replace })
-  // When the open issue is accepted or declined, the next one opens in its place. Runs only when the list changes.
   const before = useRef(ids)
   useEffect(() => {
     const wanted = here ? route.query.issue ?? null : null
@@ -104,7 +99,6 @@ export function Triage({ params }) {
   useHotkey('k|arrowup', () => move(-1))
   useHotkey('enter', () => picked && open(picked), { enabled: !!picked })
   useHotkey('x', () => { const id = picked ?? hover.current; if (id) toggle(id) })
-  // While an issue is open, its own Accept and Decline take 1 and 2, and A assigns it, as on the issue page.
   useHotkey('1|a', () => accept(), { enabled: !previewing })
   useHotkey('2', () => decline(), { enabled: !previewing })
   useHotkey('f', () => setPop('filter'))
@@ -120,7 +114,6 @@ export function Triage({ params }) {
     toast(fav ? 'Removed from favorites' : 'Added to favorites')
   }
 
-  // ----- filters: by source and by sender -----
   const toggleFilter = (field, value) => setFilters(cur => {
     const f = cur.find(x => x.field === field)
     if (!f) return [...cur, { field, values: [value] }]

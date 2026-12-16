@@ -21,7 +21,6 @@ import { Billing, PlanDetails } from './billing.jsx'
 import { Security, AuditLog } from './security.jsx'
 import { FEATURES, FeaturePage } from './features.jsx'
 
-/* "Back to app" returns to the last page outside settings. */
 let lastApp = null
 const trackApp = () => {
   const p = location.hash.slice(1) || '/'
@@ -66,7 +65,6 @@ const NAV = [
   ] },
 ]
 
-// Personal settings open as a modal over the app, like Linear's account settings. Workspace settings stay a full page.
 const PERSONAL = [
   { group: 'Preferences', items: [
     { id: 'preferences', label: 'General', icon: 'sPrefs', to: '/settings/preferences', words: 'default home view display names first day week language time format review sources' },
@@ -101,7 +99,6 @@ function parentOf(section, id) {
   return null
 }
 
-// A page matches on its name and keywords, or on the settings inside it, which list under it as hits.
 const filterGroups = (groups, t) => !t ? groups : groups
   .map(g => ({ ...g, items: g.items.flatMap(i => {
     const hits = (ROWS[i.id] || []).filter(r => r.toLowerCase().includes(t))
@@ -109,7 +106,6 @@ const filterGroups = (groups, t) => !t ? groups : groups
   }) }))
   .filter(g => g.items.length)
 
-// The pill search above a settings nav. Esc clears the text; with nothing typed it blurs, or closes the modal around it.
 function NavSearch({ value, onChange, onEnter, inModal }) {
   const input = useRef(null)
   return (
@@ -163,13 +159,11 @@ function SettingsSidebar({ section, id }) {
   const help = usePopover()
   const cur = activeNav(section, id)
   const t = q.trim().toLowerCase()
-  // Like Linear, each team opens its settings here, in its own colour, and the list ends with "Create a team".
   const teamItems = useMemo(() => [
     ...teams.filter(x => x.joined !== false && !x.archived).map(x => ({ id: 'team-' + x.id, label: x.name, icon: x.icon || TEAM_ICON[x.id] || 'teamClient', color: x.color, to: '/settings/teams/' + x.id, words: 'team' })),
     { id: 'create-team', label: 'Create a team', icon: 'plus', onSelect: openCreateTeam, words: 'new team' },
   ], [teams])
   const groups = useMemo(() => filterGroups([...NAV, { group: 'Your teams', items: teamItems }], t), [t, teamItems])
-  // Like Linear, the list scrolls to the current page when it would be out of view.
   useLayoutEffect(() => {
     const list = nav.current, item = list?.querySelector('[aria-current=page]')
     if (!item) return
@@ -183,7 +177,6 @@ function SettingsSidebar({ section, id }) {
       <nav ref={nav} className={'s-nav' + (t ? ' is-search' : '')} aria-label="Settings sections">
         <NavGroups groups={groups} current={cur} query={q} onPick={() => setQ('')} />
       </nav>
-      {/* Linear keeps the rail's Help button at the sidebar's foot while you are in settings. */}
       <IconButton ref={help.ref} icon="help" size="sm" className="s-help" label="Help and changelog" align="start"
         aria-haspopup="menu" aria-expanded={help.open} onClick={help.toggle} />
       {help.open && <HelpMenu anchor={help.anchor} onClose={help.close} />}
@@ -191,8 +184,6 @@ function SettingsSidebar({ section, id }) {
   )
 }
 
-// Personal settings: a 1020 by 632 modal over the page it opened from, with its own nav pane.
-// Below 900px it fills the window, and the nav opens as a drawer from the top bar.
 function PersonalSettings({ path, under }) {
   const item = PERSONAL_ITEMS.find(i => i.to === path) || PERSONAL_ITEMS[0]
   const [q, setQ] = useState('')
@@ -263,10 +254,8 @@ function Settings({ params, query, path }) {
   const { section, id } = params
   const panel = useRef(null)
   useEffect(() => { panel.current?.scrollTo(0, 0) }, [path])
-  // Esc goes up from a sub-page. On a top-level page it does nothing, like Linear.
   const up = parentOf(section, id)
   useHotkey('escape', () => navigate(up), { enabled: !!up })
-  // The title only shows while the sidebar is hidden (a narrow window): settings.css hides the bar otherwise.
   return (
     <Frame className="s-app" sidebar={<SettingsSidebar section={section} id={id} />}>
       <Panel className="s-main" bodyClassName="s-panel" bodyRef={panel}

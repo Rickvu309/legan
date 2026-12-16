@@ -1,4 +1,3 @@
-// Triage changes on the store: a message arrives, someone accepts or declines an issue.
 import { getState, update, patch } from '../../lib/store.js'
 import { logAudit } from '../../lib/audit.js'
 import { unreadCount } from '../assist/data.js'
@@ -7,7 +6,6 @@ import { navigate } from '../../lib/router.js'
 import { clock, logActivity, me } from '../issue/lib.js'
 import { acceptChanges, declineChanges, intake } from './triage.js'
 
-// Adds the message to its channel's log. A request for Triage also adds the issue, its activity and an Inbox notification.
 export function receiveMessage(message, { force = false } = {}) {
   const s = getState()
   const r = intake(s, message, { time: clock(), force })

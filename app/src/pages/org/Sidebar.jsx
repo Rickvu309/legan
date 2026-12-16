@@ -7,7 +7,6 @@ import { sidebarItems } from '../../shell/sidebarItems.js'
 
 export { SIDEBAR_ITEMS } from '../../shell/sidebarItems.js'
 
-// Outside the sidebar, an item in a section carries the section name, so beta Projects and Projects differ.
 const named = item => item.section ? `${item.label} (${item.section})` : item.label
 
 function AddFolder({ close }) {
@@ -116,14 +115,12 @@ function TeamMenu({ p }) {
 
 export const teamMenu = p => <TeamMenu p={p} />
 
-// A team's favorite sits in Favorites, like Linear's Alt F.
 export function toggleTeamFavorite(team) {
   const on = getState().favorites.some(f => f.kind === 'team' && f.id === team.id)
   update(s => ({ favorites: on ? s.favorites.filter(f => !(f.kind === 'team' && f.id === team.id)) : [...s.favorites, { kind: 'team', id: team.id }] }))
   toast(on ? `${team.name} removed from favorites` : `${team.name} added to favorites`)
 }
 
-// Linear's team menu ("…" on a team row, or right-click it): copy, favorite, settings, then leave.
 export function teamItems(team) {
   const state = getState()
   const me = state.people.find(p => p.id === state.session.me)

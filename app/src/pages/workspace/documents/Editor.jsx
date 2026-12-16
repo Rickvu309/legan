@@ -28,14 +28,12 @@ const SLASH = [
   { id: 'legan', label: 'Ask Legan to draft', icon: 'vessel' },
 ]
 
-// Linear's Markdown shortcuts at the start of a paragraph.
 const BLOCK_RULES = [
   [/^# $/, { type: 'h', level: 1 }], [/^## $/, { type: 'h' }], [/^#{3,6} $/, { type: 'h', level: 3 }],
   [/^[-*+] $/, { type: 'li' }], [/^\d+[.)] $/, { type: 'ol' }], [/^\[ ?\] $/, { type: 'check' }], [/^\[[xX]\] $/, { type: 'check', done: true }],
   [/^> $/, { type: 'quote' }], [/^```$/, { type: 'code' }],
 ]
 
-// Linear's block shortcuts: ⌘⌥0-3 text and headings, ⌘⇧7/8/9 lists, ⌘⇧\ code block, ⌥⇧. quote.
 function blockShortcut(e) {
   const mod = e.metaKey || e.ctrlKey
   if (mod && e.altKey && !e.shiftKey) {
@@ -56,10 +54,6 @@ function retype(b, { type, level, done }) {
   return next
 }
 
-/* ---------- caret ---------- */
-
-// A caret position inside a block counts its characters, leaving out the zero-width placeholder that holds a mark
-// for the next character typed.
 const visible = s => s.replaceAll(ZWSP, '').length
 function textNodes(el) {
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
@@ -113,7 +107,6 @@ function placeCaret(el, pos) {
   const length = visible(el.textContent)
   select(el, pos === 'start' ? 0 : typeof pos === 'number' ? Math.min(pos, length) : length)
 }
-// Typing continues just after the placeholder, so it takes the placeholder's marks.
 function caretAfterPlaceholder(el) {
   for (const n of textNodes(el)) {
     const i = n.data.indexOf(ZWSP)
@@ -128,28 +121,22 @@ function caretAfterPlaceholder(el) {
   }
 }
 const placeholderAt = (runs, at, marks) => toHtml(concatRuns(sliceRuns(runs, 0, at), [{ ...marks, text: ZWSP }], sliceRuns(runs, at)))
-// The marks the next character will take: a pending placeholder's, or the character before the caret's.
 function typingMarks(el, runs, at) {
   const shown = parseInline(el.innerHTML, { keepZwsp: true })
   const z = textOf(shown).indexOf(ZWSP)
   return z >= 0 && visible(textOf(shown).slice(0, z)) === at ? marksAt(shown, z + 1) : marksAt(runs, at)
 }
-// Chrome shows a code block's final line break only when another follows it, so the DOM carries one extra.
 const codeDom = text => text + (text.endsWith('\n') ? '\n' : '')
 const codeText = el => el.textContent.replace(/\n$/, '')
-// Once something is typed into a pending mark's placeholder, the placeholder has done its job.
 function dropPlaceholder(el) {
   for (const n of textNodes(el)) {
     const i = n.data.indexOf(ZWSP)
     if (i >= 0 && n.data.length > 1) n.deleteData(i, 1)
   }
 }
-// The browser may write tags of its own (a <span style> after a delete, a <br> in an emptied block).
 const TIDY = new Set(['B', 'I', 'U', 'S', 'CODE', 'A'])
 const tidy = el => !el.textContent.includes(' ') && [...el.querySelectorAll('*')].every(n =>
   TIDY.has(n.tagName) && n.attributes.length === (n.tagName === 'A' ? 1 : 0) && (n.tagName !== 'A' || n.hasAttribute('href')))
-
-/* ---------- blocks ---------- */
 
 function Editable({ b, className, ph, label, reg, readOnly, on, plain }) {
   const ref = useRef(null)
@@ -158,7 +145,6 @@ function Editable({ b, className, ph, label, reg, readOnly, on, plain }) {
     const el = ref.current
     if (!el) return
     if (plain) { if (el.textContent !== codeDom(b.text || '')) el.textContent = codeDom(b.text || ''); return }
-    // Leave the DOM alone while it already shows this block, so typing keeps its caret and any pending mark.
     if (toHtml(parseInline(el.innerHTML)) !== html) el.innerHTML = html
   }, [html, plain, b.text])
   return (
@@ -239,7 +225,6 @@ function LinkBlock({ b, onRemove, readOnly }) {
   )
 }
 
-// ⌘K on selected words: a field anchored to them. An empty field removes the link.
 function LinkField({ at, onApply, onClose }) {
   const [value, setValue] = useState(at.href)
   const [invalid, setInvalid] = useState(false)
@@ -261,10 +246,6 @@ function LinkField({ at, onApply, onClose }) {
   )
 }
 
-/* ---------- editor ---------- */
-
-// Block editor. `initial` is the starting list; `onChange` receives every new list. Remount (key) to load another body.
-// Text blocks keep `text` and, when they carry marks, sanitized `html` (see richText.js).
 export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 'Type / for commands' }) {
   const [blocks, setBlocks] = useState(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState(null)
@@ -327,7 +308,6 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
   const toggleMark = (b, el, sel, key) => {
     const runs = blockRuns(b)
     if (sel.collapsed) {
-      // Nothing selected: the next characters typed take the mark, or lose it.
       const marks = typingMarks(el, runs, sel.start)
       if (marks[key]) delete marks[key]
       else marks[key] = 1
@@ -368,7 +348,6 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
         focus(b.id, 'start')
       }
     }
-    // The query may hold spaces, as in "/heading 3", until it starts with one or runs long.
     if (next.type === 'p' && /^\/(?!\s)[^\n]{0,24}$/.test(next.text)) setSlash({ id: b.id, q: next.text.slice(1) })
     else setSlash(null)
     commit(blocks.map(x => (x.id === b.id ? next : x)))
@@ -427,7 +406,6 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
       const nextType = b.type === 'h' ? 'p' : b.type
       const fresh = newBlock(nextType, '', nextType === 'check' ? { done: false } : undefined)
       if (sel.collapsed && sel.start === 0 && b.text) {
-        // At the start of a line the new empty line goes above, and the caret stays with the words.
         commit([...blocks.slice(0, i), b.type === 'h' ? newBlock() : fresh, ...blocks.slice(i)])
         focus(b.id, 'start')
         return
@@ -439,7 +417,6 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
       return
     }
     if (e.key === 'Backspace' && sel.collapsed && rule?.id === b.id && sel.start === rule.after) {
-      // Backspace right after a Markdown mark puts the typed characters back, like Linear.
       e.preventDefault()
       replace(b.id, rule.before)
       focus(b.id, rule.caret)
@@ -479,7 +456,6 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
     const runs = blockRuns(b)
     const url = plain.trim()
     if (!sel.collapsed && /^(https?:\/\/|mailto:)\S+$/i.test(url) && safeHref(url)) {
-      // A link pasted over selected words links them.
       replace(b.id, withRuns(b, setMark(runs, sel.start, sel.end, 'href', url)))
       focus(b.id, sel.end)
       return
@@ -498,7 +474,6 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
       if (p.type === 'code') return newBlock('code', p.text)
       return withRuns(retype(newBlock('p'), p), p.runs)
     })
-    // Words land inside this line; whole blocks keep their own kind.
     const out = pasted[0].type === 'p' ? [withRuns(b, concatRuns(left, pasted[0].runs)), ...made.slice(1)]
       : b.type === 'p' && !textOf(left) ? made : [withRuns(b, left), ...made]
     let last = out[out.length - 1]
@@ -523,7 +498,6 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
     focus(b.id, at.end)
   }
 
-  // Links open with ⌘-click while editing, and with a plain click when reading.
   const onClick = e => {
     const a = e.target.closest?.('.ws-b a[href]')
     if (!a || (!readOnly && !e.metaKey && !e.ctrlKey)) return

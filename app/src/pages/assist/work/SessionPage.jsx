@@ -12,7 +12,6 @@ import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markUnread } from './triage.js'
 import './session-page.css'
 
-// Legan's work in one session, full-screen: on an issue, a document, or code on this computer.
 function IssueWidget({ issue }) {
   const people = useDisplayPeople()
   const assignee = people.find(p => p.id === issue.assignee)
@@ -34,8 +33,6 @@ function IssueWidget({ issue }) {
   )
 }
 
-// The same session as the issue's activity shows: when it started, what Legan did and said, its files, and a reply
-// that continues it. The header has the session's menu, as its Work row does, and the details toggle.
 export function SessionPage({ session }) {
   const issue = useStore(s => s.issues.find(i => i.id === session.issue))
   const root = useRef(null)
@@ -45,7 +42,6 @@ export function SessionPage({ session }) {
   const [text, setText] = useState('')
   const more = usePopover()
   const computer = useStore(s => s.computer) ?? {}
-  // Like Linear, the details open from the header and start closed.
   const side = requested ?? false
   const run = latestRun(session)
   const live = isLive(run)
@@ -58,9 +54,7 @@ export function SessionPage({ session }) {
     return () => observer.disconnect()
   }, [])
   useEffect(() => { document.title = session.title; return () => { document.title = 'Legan' } }, [session.title])
-  // The person is looking at the session, so what Legan has said is read.
   useEffect(() => { markSeen(session.id) }, [session.id, session.activities.length, live])
-  // Opening it reads it; Mark as unread from the header then holds until the person opens it again.
   useEffect(() => { if (session.markedUnread) markUnread(session.id, false) }, [session.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const closeSide = () => {
     setRequested(false)
@@ -74,8 +68,6 @@ export function SessionPage({ session }) {
     follow.toEnd()
   }
   const agent = run?.agent ?? session.agent ?? computer.agent ?? AGENT_IDS[0]
-  // The model picked here, else the one the last run used, else This computer's; the worker's own default shows as Default.
-  // A run names its model in full ("claude-haiku-…"), so it matches the option it contains.
   const options = AGENTS[agent].models
   const ran = run?.model && options.find(m => run.model === m.value || run.model.includes(m.value))?.value
   const model = {
@@ -85,7 +77,6 @@ export function SessionPage({ session }) {
     onChange: value => setSessionModel(session.id, value),
   }
   const stamp = stampOf(session.createdAt ?? session.activities[0]?.at)
-  // Like the Work row: the spinner while Legan works, otherwise where the session works.
   const title = (
     <span className="as-sess-title">
       <span className="as-sess-mark">{live ? <WorkSpinner /> : <Icon name={session.document ? 'documents' : 'server'} />}</span>

@@ -1,21 +1,10 @@
-// Inline formatting for document blocks. A text block always keeps `text`, its plain words, which search, diffs and
-// exports read. When it has bold, italic, underline, strikethrough, inline code or links it also keeps `html`, limited
-// to <b>, <i>, <u>, <s>, <code> and <a href>. Everything here is string work with no DOM, so Node tests, the Word
-// export and the print layout share it with the editor.
-//
-// Inside, a block's words are runs: [{ text, b, i, u, s, code, href }], one run per stretch with the same marks.
-
 export const ZWSP = '​'
-// Nesting order in the stored html, outermost first.
 const ORDER = ['href', 'code', 'b', 'i', 'u', 's']
 const ALIAS = { b: 'b', strong: 'b', i: 'i', em: 'i', u: 'u', ins: 'u', s: 's', strike: 's', del: 's', code: 'code', kbd: 'code', tt: 'code', samp: 'code' }
 const VOID = new Set(['br', 'img', 'input', 'hr', 'meta', 'link', 'col', 'wbr', 'source', 'area', 'base', 'embed', 'param', 'track'])
 const SKIP = new Set(['script', 'style', 'head', 'title', 'template', 'noscript', 'svg', 'math', 'button', 'select', 'textarea', 'iframe', 'object'])
 const BLOCK = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'ul', 'ol', 'blockquote', 'pre', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav', 'figure', 'figcaption', 'dl', 'dt', 'dd', 'hr', 'address', 'details', 'summary', 'caption'])
 
-/* ---------- html strings ---------- */
-
-// Named entities a clipboard may hold, as code points. Spaces of every width become plain spaces; a soft hyphen is dropped.
 const NAMED = { amp: 38, lt: 60, gt: 62, quot: 34, apos: 39, nbsp: 32, ensp: 32, emsp: 32, thinsp: 32, ndash: 8211, mdash: 8212, hellip: 8230, lsquo: 8216, rsquo: 8217, ldquo: 8220, rdquo: 8221, bull: 8226, middot: 183, copy: 169, reg: 174, trade: 8482, shy: 0 }
 export function decode(s) {
   return s.replace(/&(#[xX][0-9a-fA-F]+|#\d+|[a-zA-Z][a-zA-Z0-9]*);/g, (m, e) => {
@@ -40,7 +29,6 @@ function* tokens(html) {
   }
 }
 
-// Links may point at the web, mail, a phone or a page inside Legan. Anything else (javascript:, data:) is dropped.
 export function safeHref(href) {
   const h = String(href ?? '').trim()
   if (!h) return null
@@ -49,7 +37,6 @@ export function safeHref(href) {
   return h
 }
 
-// What someone typed into the link field, as an href: a bare domain gets https://, an address gets mailto:.
 export function normalizeHref(input) {
   const v = String(input ?? '').trim()
   if (!v) return null
@@ -78,8 +65,6 @@ function tagMarks({ tag, attrs }) {
   return m
 }
 
-/* ---------- runs ---------- */
-
 const marksOf = r => { const m = {}; for (const k of ORDER) if (r[k]) m[k] = r[k]; return m }
 const sameMarks = (a, b) => ORDER.every(k => (a[k] || 0) === (b[k] || 0))
 function pushRun(runs, text, marks) {
@@ -91,8 +76,6 @@ function pushRun(runs, text, marks) {
 export const textOf = runs => runs.map(r => r.text).join('')
 export const hasMarks = runs => runs.some(r => ORDER.some(k => r[k]))
 
-// Runs from html. Block tags inside a block (a pasted <div>, a <br>) become line breaks; one trailing <br>, the
-// placeholder a browser leaves in an emptied field, is dropped. Zero-width placeholders go unless asked to stay.
 export function parseInline(html, { keepZwsp = false } = {}) {
   const runs = [], stack = []
   let skip = 0, brAtEnd = false
@@ -145,7 +128,6 @@ export function toHtml(runs) {
 export const sanitizeHtml = html => toHtml(parseInline(html))
 export const htmlToText = html => textOf(parseInline(html))
 
-// A block's runs. Stored html that no longer spells the block's text (an edit that only changed `text`) is ignored.
 export function blockRuns(b) {
   const text = b.text || ''
   if (b.html) {
@@ -184,7 +166,6 @@ export function concatRuns(...parts) {
 }
 export const plainRuns = text => (text ? [{ text }] : [])
 
-// Turn one mark on or off across [from, to). For links the value is the href.
 export function setMark(runs, from, to, key, value) {
   const mid = sliceRuns(runs, from, to).map(r => { const { [key]: _, ...rest } = r; return value ? { ...rest, [key]: value } : rest })
   return concatRuns(sliceRuns(runs, 0, from), mid, sliceRuns(runs, to))
@@ -193,12 +174,10 @@ export const hasMark = (runs, from, to, key) => {
   const part = sliceRuns(runs, from, to)
   return part.length > 0 && part.every(r => r[key])
 }
-// The marks new typing at `at` picks up: those of the character before it.
 export function marksAt(runs, at) {
   const r = sliceRuns(runs, Math.max(0, at - 1), Math.max(1, at))[0]
   return r ? marksOf(r) : {}
 }
-// The link around a position or selection, as [start, end, href].
 export function linkAt(runs, from, to = from) {
   const spans = []
   let at = 0
@@ -212,9 +191,6 @@ export function linkAt(runs, from, to = from) {
   return hit ? [hit.start, hit.end, hit.href] : null
 }
 
-/* ---------- Markdown ---------- */
-
-// Linear's Markdown shortcuts. A closing delimiter typed at `caret` turns the text it closes into a mark.
 const RULES = [
   { key: 'code', re: /(^|[^`\\])`([^`]+)`$/, size: 1 },
   { key: 'b', re: /(^|[^*\\])\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/, size: 2 },
@@ -256,7 +232,6 @@ export function inlineMarkdown(md) {
 }
 
 const tableCells = line => line.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim())
-// Pasted plain text, one block per line, with Markdown headings, lists, checklists, quotes, fences and tables.
 export function markdownToBlocks(text) {
   const lines = String(text).replace(/\r\n?/g, '\n').split('\n')
   const out = []
@@ -289,10 +264,7 @@ export function markdownToBlocks(text) {
 }
 export const hasMarkdown = text => /[*_~`#>|[]|^\s*([-+]|\d+[.)])\s/.test(text)
 
-/* ---------- pasted html ---------- */
-
 const truthy = v => v != null && v !== 'false' && v !== '0'
-// Pasted html as blocks: paragraphs, headings, lists, checklists, quotes, callouts, code and tables, each with its marks.
 export function htmlToBlocks(html) {
   const out = [], stack = []
   let cur = null, skip = 0, table = null, cell = null

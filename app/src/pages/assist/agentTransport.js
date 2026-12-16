@@ -1,15 +1,6 @@
 import { AGENT_NAME, TERMINAL } from './agentSession.js'
 import { preview } from './agentPreview.js'
 
-// Two engines, one interface:
-//   probe(): Promise<{ available, agents: [{ id, name, model, available, version, problem? }], defaultAgent, computer, worker }>
-//                                                      the local worker, when this page can reach one
-//   start({ taskId, prompt, sessionId, agent, model? }): Promise<runId>   no model runs the agent's default
-//   subscribe(runId, onEvent): unsubscribe              events arrive asynchronously and end after done, failed or stopped
-//   stop(runId)
-//   files(taskId): Promise<[{ name, size, modified }]>
-//   readFile(taskId, name): Promise<string>
-// The local worker exists only on the dev server (app/worker/legan-worker.mjs). Builds and Storybook use the preview.
 const API = '/api/worker'
 
 async function call(path, init) {
@@ -35,7 +26,6 @@ const local = {
       if (TERMINAL.has(event.type)) source.close()
       onEvent(event)
     }
-    // The browser retries a dropped stream by itself. It gives up only when the worker no longer knows the run.
     source.onerror = () => {
       if (source.readyState === EventSource.CLOSED) onEvent({ type: 'failed', error: 'The local worker lost this run. It may have restarted.' })
     }
@@ -63,7 +53,6 @@ async function probe(again = false) {
   }
 }
 
-// The engine is chosen once, when the app starts. The preview plays both agents.
 const probed = probe()
 const simulated = Object.entries(AGENT_NAME).map(([id, name]) => ({ id, name, available: true }))
 let engineInfo = { kind: 'checking', agents: simulated, defaultAgent: 'claude' }
@@ -82,7 +71,6 @@ const ready = probed.then(info => {
 export const engine = {
   get: () => engineInfo,
   subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
-  // Ask the local worker to look for the agents again, for example after a person installs one. Stays on the engine picked at startup.
   async refresh() {
     if (engineInfo.kind !== 'local') return engineInfo
     const info = await probe(true)

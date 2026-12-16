@@ -6,8 +6,6 @@ import { documentContent, paginate, paper, px, types, typeStyle } from './docume
 import { toHtml } from './richText.js'
 import './DocViews.css'
 
-// A single paragraph can occupy several sheets. Map its position by the proportion
-// of rendered text above the reading line, excluding the space between sheets.
 function fragments(root, id) {
   return [...root.querySelectorAll('[data-block]')].filter(el => el.dataset.block === id).map(el => el.getBoundingClientRect())
 }
@@ -43,7 +41,6 @@ export function restorePosition(root, pending) {
   }
 }
 
-// Linear's outline: a tick per heading at the panel's left edge, and on hover a list of headings over it.
 export function DocRail({ blocks, root }) {
   const headings = blocks.filter(b => b.type === 'h' && b.text.trim())
   const [active, setActive] = useState(headings[0]?.id)
@@ -137,7 +134,6 @@ function PrintBlock({ b }) {
       ...style, ...typeStyle(format), paddingLeft: (format.indent || 0) + 'pt', paddingRight: (format.right || 0) + 'pt',
     }}>
       {b.mark && <span className="dl-marker">{b.mark}</span>}
-      {/* toHtml escapes the words and writes only <b>, <i>, <u>, <s>, <code> and safe links. */}
       {b.runs ? <span dangerouslySetInnerHTML={{ __html: toHtml(b.runs) }} /> : b.text || ' '}
     </Tag>
   )

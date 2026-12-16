@@ -17,7 +17,6 @@ export const MarketingIssues = { ...page('/team/mkt/issues'), name: 'Team issues
 export const MarketingBoard = { ...page('/team/mkt/issues?view=board'), name: 'Board' }
 export const Issue = { ...page('/issue/MKT-1'), name: 'Issue detail' }
 
-// Linear's comment tools: react to the issue or a comment, and a comment's options.
 export const IssueReactions = {
   ...page('/issue/MKT-1'),
   name: 'Issue reactions and comment options',
@@ -36,7 +35,6 @@ export const IssueReactions = {
   },
 }
 
-// Opened from a list, the issue shows its place and J steps to the next one.
 export const IssueFromList = {
   ...page('/team/mkt/issues'),
   name: 'Issue opened from a list',
@@ -44,7 +42,6 @@ export const IssueFromList = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Review the launch FAQ' }))
     const pager = () => c.getByRole('group', { name: 'Issues in this list' })
-    // In Review lists before In Progress, so the issue is wherever its group puts it
     await waitFor(() => expect(pager()).toHaveTextContent(/^\d+ \/ \d+/))
     const at = Number(pager().textContent.split(' / ')[0])
     await userEvent.keyboard('j')
@@ -56,7 +53,6 @@ export const IssueFromList = {
 export const EmptyWorkspace = {
   ...page('/issues', { fresh: true }),
   name: 'Empty list',
-  // A new workspace invites the first issue instead of naming the empty tab
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByRole('heading', { name: 'Create your first issue' })).toBeVisible()
@@ -64,14 +60,11 @@ export const EmptyWorkspace = {
   },
 }
 
-// Triage: requests from Email and Telegram wait here until someone accepts or declines them.
 const twoRequests = () => { sendTestMessage('email'); sendTestMessage('telegram') }
 export const TriageView = { ...page('/team/cl/triage', { setup: twoRequests }), name: 'Triage' }
 export const TriageEmpty = { ...page('/issues', { fresh: true, setup: () => `/team/${getState().teams[0].id}/triage` }), name: 'Triage, empty' }
 export const IssueInTriage = { ...page('/issues', { setup: () => '/issue/' + sendTestMessage('email').id }), name: 'Issue in Triage' }
 
-// Send a test message, find it in Triage, open it beside the list and accept it: the next request opens in its place,
-// and the accepted one is a normal issue in the team.
 export const AcceptFromTriage = {
   ...page('/settings/connections/email', { fresh: true }),
   name: 'Accept a request from Triage',
@@ -97,7 +90,6 @@ export const AcceptFromTriage = {
   },
 }
 
-// Key 2 declines the focused request, with an optional reason.
 export const DeclineFromTriage = {
   ...page('/team/cl/triage', { setup: twoRequests }),
   name: 'Decline a request from Triage',
@@ -113,7 +105,6 @@ export const DeclineFromTriage = {
   },
 }
 
-// Delegated to Legan: the preview engine plays a whole session on the issue, from the plan to the file and the comment.
 export const IssueSession = {
   ...page('/issue/MKT-84', { setup: () => { startWork({ issue: 'MKT-84' }) } }),
   name: 'Issue delegated to Legan',
@@ -134,7 +125,6 @@ export const IssueSession = {
   },
 }
 
-// Asking @Legan in a comment: Legan's work is the last reply in that comment's thread, and the reply line continues it.
 export const IssueMention = {
   ...page('/issue/MKT-84', {
     setup: () => {
@@ -154,7 +144,6 @@ export const IssueMention = {
   },
 }
 
-// No computer connected yet: delegating asks to connect one, and the button goes to This computer.
 export const IssueNoComputer = {
   ...page('/issue/CL-1', {
     fresh: true,

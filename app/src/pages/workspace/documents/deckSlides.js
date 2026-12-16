@@ -1,6 +1,3 @@
-// Deck slides and versions as plain data, with no app imports, so Node tests can use them.
-// A deck is a document of kind 'deck' with `slides` and `versions` (newest first, each a full copy of the slides).
-
 export const LAYOUTS = [
   { id: 'title', label: 'Title', icon: 'dkLayoutTitle', hint: 'Deck title and subtitle' },
   { id: 'action', label: 'Action title', icon: 'dkLayoutAction', hint: 'One message and its support' },
@@ -23,7 +20,6 @@ const DEFAULTS = {
   section: { title: 'Section name', body: 'What this section proves' },
 }
 
-// Every slide carries the same base fields so the renderer and the editor never check for missing keys.
 export function slideFrom(fields, id) {
   const { layout: given, ...rest } = fields
   const layout = given || 'action'
@@ -31,7 +27,6 @@ export function slideFrom(fields, id) {
   return { layout, title: '', body: '', notes: '', source: '', ...structuredClone(base), ...structuredClone(rest), id }
 }
 
-// Switching layout keeps the title, the notes, the source and any text that still fits.
 export function changeLayout(slide, layout) {
   const base = structuredClone(DEFAULTS[layout])
   const next = { ...slide, layout }
@@ -53,7 +48,6 @@ export function changeLayout(slide, layout) {
 export const slidesKey = slides => JSON.stringify(slides)
 export const isDirty = deck => !!deck.versions.length && slidesKey(deck.slides) !== slidesKey(deck.versions[0].slides)
 
-// A deck created without a name follows its cover slide until someone renames it.
 export const coverTitle = slides => (slides[0]?.layout === 'title' && slides[0].title.trim()) || ''
 
 export function newDeckDoc({ id, template, title, me, at, place = {}, newId }) {
@@ -66,13 +60,11 @@ export function newDeckDoc({ id, template, title, me, at, place = {}, newId }) {
   }
 }
 
-// Saving a version records the slides as they are now.
 export function withVersion(deck, { note, by, at }) {
   const n = (deck.versions[0]?.n || 0) + 1
   return { versions: [{ n, at, by, note, slides: deck.slides }, ...deck.versions], updatedAt: at, updatedBy: by }
 }
 
-// Restoring puts a version's slides back and saves that as a new version, so the restore can be undone from history.
 export function restoredTo(deck, n, { by, at }) {
   const version = deck.versions.find(v => v.n === n)
   if (!version) return null

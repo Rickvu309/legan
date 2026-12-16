@@ -1,14 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { hasOpenLayer } from '../overlays/layers.js'
 
-// Global shortcuts. Keys: 'c', '/', 'mod+k', 'g i' (sequence), 'shift+?', 'escape'.
-// Ignored while typing in a field unless `allowInInput` is set.
 const handlers = new Set()
 let pending = null, pendingAt = 0
 
-// Letters are read from the physical key when Alt or Shift is held, so ⌥F (which types "ƒ" on a Mac) is 'alt+f'
-// and ⇧R is 'shift+r' rather than plain 'r'. A digit with Shift and another modifier is read the same way, so
-// Linear's Ctrl ⇧ 1 is 'mod+shift+1' on any layout; Shift alone still types the symbol.
 function norm(e) {
   const parts = []
   const letter = /^Key([A-Z])$/.exec(e.code || '')?.[1]?.toLowerCase()
@@ -27,9 +22,7 @@ if (typeof window !== 'undefined') window.addEventListener('keydown', e => {
   const modal = hasOpenLayer()
   const k = norm(e)
   const seq = pending && Date.now() - pendingAt < 1200 ? pending + ' ' + k : null
-  // A complete sequence (G then S) wins over a page's single-key binding (S).
   const list = [...handlers].reverse().filter(h => (!typing || h.allowInInput) && (!modal || h.inOverlay || h.global))
-  // A page's own key beats a frame-wide fallback (Triage's 2 beats the rail's 2).
   const find = key => list.find(h => !h.fallback && h.keys.includes(key)) || list.find(h => h.fallback && h.keys.includes(key))
   const hit = (seq && find(seq)) || find(k)
   if (hit) {
@@ -41,8 +34,6 @@ if (typeof window !== 'undefined') window.addEventListener('keydown', e => {
   if (!modal && !typing && /^[a-z]$/.test(k)) { pending = k; pendingAt = Date.now() } else pending = null
 })
 
-// useHotkey('c', () => ..., { allowInInput, inOverlay, fallback })
-// fallback: the binding yields to any other binding for the same key, wherever it was registered.
 export function useHotkey(keys, run, opts = {}) {
   const ref = useRef(run)
   ref.current = run

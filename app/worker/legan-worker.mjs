@@ -6,31 +6,14 @@ import { createInterface } from 'node:readline'
 import { SANDBOX_OUTPUT, createCodexParser } from './codex-json.mjs'
 import { createStreamParser } from './stream-json.mjs'
 
-// The local worker: runs a task with the real Claude Code or Codex on this computer.
-// A Vite plugin with apply: 'serve', so it exists only on the dev server. Builds and Storybook never include it.
-//   GET  /api/worker/probe[?again]                { available, agents: [{ id, name, model, available, version, problem? }], defaultAgent,
-//                                                   computer: { name, os }, worker }   ?again checks the agents again
-//                                                   model: what the agent runs when a run names none (null: the agent's own default)
-//   POST /api/worker/runs { taskId, prompt, sessionId?, agent?, model? }  { runId }   model: one of MODELS for that agent
-//   GET  /api/worker/runs/:runId/events           server-sent task events, replayed from the start
-//   POST /api/worker/runs/:runId/stop
-//   GET  /api/worker/tasks/:taskId/files          [{ name, size, modified }]
-//   GET  /api/worker/tasks/:taskId/file?name=     the file as text
-// Each task works in ~/.legan/tasks/<taskId>/. Claude Code gets file and web tools, never a shell.
-// Codex runs in its own workspace-write sandbox, which confines writes and commands to that folder.
-// LEGAN_AGENT=codex makes Codex the default for new tasks. LEGAN_CLAUDE_MODEL and LEGAN_CODEX_MODEL set the model
-// a run uses when it names none.
 const ROOT = join(homedir(), '.legan', 'tasks')
 const TASK_ID = /^[a-z0-9-]+$/i
 const SESSION_ID = /^[a-z0-9-]{8,64}$/i
-// TodoWrite only keeps Legan's plan, which the session shows.
 const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite']
 const TERMINAL = new Set(['done', 'failed', 'stopped'])
 const MAX_READ = 1024 * 1024
 
-// The models a run may ask for: the ones Setup offers (AGENTS in src/pages/settings/computer.js). Others are refused.
 const MODELS = { claude: ['opus', 'sonnet', 'haiku'], codex: ['gpt-5-codex', 'gpt-5-codex-mini'] }
-// The model a run uses when it names none. null leaves it to the agent's own settings.
 const DEFAULT_MODEL = {
   claude: () => process.env.LEGAN_CLAUDE_MODEL || 'sonnet',
   codex: () => process.env.LEGAN_CODEX_MODEL || null,
@@ -44,8 +27,6 @@ export function claudeArgs({ model = DEFAULT_MODEL.claude(), sessionId } = {}) {
   ]
 }
 
-// The prompt arrives on stdin ("-"). `exec resume` has no --sandbox flag, so the same policy goes through config.
-// Never danger-full-access or --dangerously-bypass-approvals-and-sandbox: the sandbox is what keeps Codex in the folder.
 export function codexArgs({ model = DEFAULT_MODEL.codex(), sessionId } = {}) {
   const shared = ['--json', '--skip-git-repo-check', '-c', 'approval_policy="never"', ...(model ? ['-m', model] : [])]
   return sessionId
@@ -67,7 +48,6 @@ export function leganWorker() {
       server.middlewares.use('/api/worker', (req, res) => {
         worker.handle(req, res).catch(error => send(res, 500, { error: error.message }))
       })
-      // Stop every run when the dev server closes or restarts.
       process.once('exit', worker.close)
       server.httpServer?.once('close', () => {
         worker.close()
@@ -77,7 +57,6 @@ export function leganWorker() {
   }
 }
 
-// commands: the program for each agent. defaultAgent: the agent new tasks run with, when it is installed.
 export function createWorker({ root = ROOT, commands = { claude: 'claude', codex: 'codex' }, defaultAgent = process.env.LEGAN_AGENT || 'claude' } = {}) {
   const runs = new Map()
   let probed
@@ -107,7 +86,6 @@ export function createWorker({ root = ROOT, commands = { claude: 'claude', codex
     const child = spawn(commands[agent], args({ sessionId, model: using }), { cwd, stdio: ['pipe', 'pipe', 'pipe'] })
     run.child = child
     const parse = parser({ cwd })
-    // Codex doesn't say which model it runs, so started names the one it was given.
     const named = event => event.type === 'started' && !event.model && using ? { ...event, model: using } : event
     createInterface({ input: child.stdout }).on('line', line => parse(line).forEach(event => emit(run, named(event))))
     child.stderr.on('data', chunk => { run.stderr = (run.stderr + chunk).slice(-2000) })
@@ -168,7 +146,6 @@ export function createWorker({ root = ROOT, commands = { claude: 'claude', codex
   }
 
   async function handle(req, res) {
-    // Only this app may drive the worker. Browsers mark requests from other sites.
     const site = req.headers['sec-fetch-site']
     const origin = req.headers.origin
     if ((site && !['same-origin', 'none'].includes(site)) || (origin && host(origin) !== req.headers.host)) {
@@ -200,7 +177,6 @@ export function createWorker({ root = ROOT, commands = { claude: 'claude', codex
     send(res, 404, { error: 'Unknown worker endpoint.' })
   }
 
-  // "2.1.347 (Claude Code)" and "codex-cli 0.177.3". An installed Codex whose sandbox can't start has problem 'sandbox'.
   function probe(again) {
     if (again) probed = null
     probed ??= Promise.all(Object.entries(AGENTS).map(async ([id, { name }]) => {
@@ -220,7 +196,6 @@ export function createWorker({ root = ROOT, commands = { claude: 'claude', codex
     return probed
   }
 
-  // Codex on Linux writes through a bubblewrap sandbox, which AppArmor can stop from starting. Starting it once tells.
   async function sandboxBlocked(command) {
     if (process.platform !== 'linux') return false
     await mkdir(root, { recursive: true })
@@ -238,7 +213,6 @@ export function createWorker({ root = ROOT, commands = { claude: 'claude', codex
 const alive = child => child.exitCode === null && child.signalCode === null
 const list = words => `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`
 
-// Runs a short command with no input and settles with its output, never throwing.
 function run(command, args, cwd) {
   return new Promise(ok => {
     const child = execFile(command, args, { cwd, timeout: 10000 }, (error, stdout, stderr) => ok({ failed: !!error, stdout: String(stdout), stderr: String(stderr) }))

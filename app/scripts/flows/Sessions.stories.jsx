@@ -17,7 +17,6 @@ export const HomeAfterLogin = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Inbox' }))
     navigate('/workspace')
     await userEvent.click(await c.findByRole('button', { name: /Workspace menu for Minh Corp/ }))
-    // Like Linear, Log out shows its shortcut, which is part of the item's name.
     await userEvent.click(await screen.findByRole('menuitem', { name: /^Log out/ }))
     await signIn(c)
     await expect(await c.findByRole('button', { name: 'Inbox options' })).toBeVisible()
@@ -72,7 +71,6 @@ export const DeleteWorkspace = {
     await userEvent.type(name, 'Minh')
     await expect(dialog.getByRole('button', { name: 'Delete workspace' })).toBeDisabled()
     await userEvent.type(name, ' Corp{Enter}')
-    // The workspace left is a new one, so signing in opens its own team's issues, with no start guide.
     await signIn(c)
     await c.findByRole('button', { name: /Workspace menu for Personal/ })
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/team/per/issues'))

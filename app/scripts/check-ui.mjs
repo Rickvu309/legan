@@ -1,8 +1,3 @@
-// UI checks that run in a real browser against a built copy of the app.
-//   npm run check:ui
-// 1. hover-contrast: every :hover background must read darker than the surface under it.
-// 2. edge: a control may not touch or cross the rounded edge of the surface that contains it.
-// Exceptions live in EXCEPTIONS below, each with a reason, an expiry date and who approved it.
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -23,7 +18,6 @@ const ROUTES = [
   '/design-system',
 ]
 const EXCEPTIONS = [
-  // { check: 'edge', match: '.some-class', reason: '...', expires: '2027-03-01', approvedBy: 'Quan' },
 ]
 
 function findChrome() {
@@ -215,7 +209,6 @@ async function inspectRoute(route, width) {
 let documentCheck
 try {
   for (const route of ROUTES) await inspectRoute(route, 1440)
-  // Cover the debounce boundary and page splits with a temporary edit in this browser session.
   await browser.open(`file://${file}?in#/document/q1-brief`)
   documentCheck = await browser.eval(`(async () => {
     const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
@@ -241,7 +234,6 @@ try {
     return 'ok'
   })()`)
 
-  // A mobile editor can still hide controls inside a horizontally scrolling panel.
   await browser.resize(390, 844)
   for (const route of ['/issue/MKT-1', '/document/q1-brief', '/project/q1-launch', '/initiative/q1-growth']) {
     await inspectRoute(route, 390)

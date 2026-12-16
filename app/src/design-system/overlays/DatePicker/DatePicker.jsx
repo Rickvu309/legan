@@ -6,8 +6,6 @@ import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 import { Popover } from '../Popover/Popover.jsx'
 import './DatePicker.css'
 
-/* ---------- DatePicker: Linear's due date picker. Type a phrase, pick a preset or a day. ---------- */
-
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 const HEAD = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']
@@ -15,7 +13,6 @@ const HEAD = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']
 const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate())
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
 const sameDay = (a, b) => !!a && !!b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
-// Monday = 0 … Sunday = 6
 const weekday = d => (d.getDay() + 6) % 7
 const weekOffset = (day, start) => (weekday(day) - start + 7) % 7
 const nextWeekday = (from, wd) => addDays(from, ((wd - weekday(from) + 7) % 7) || 7)
@@ -37,7 +34,6 @@ export function toDate(value, today) {
 export const formatDate = (d, today = startOfDay(new Date())) =>
   `${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}${d.getFullYear() !== today.getFullYear() ? ', ' + d.getFullYear() : ''}`
 
-// Fuzzy phrases, as Linear accepts them: "tomorrow", "fri", "next monday", "24h", "in 3 days", "2w", "end of month", "dec 20", "20 dec 2027"
 export function parseDate(text, today = startOfDay(new Date()), start = 0) {
   const t = String(text).trim().toLowerCase().replace(/\s+/g, ' ')
   if (!t) return null
@@ -51,7 +47,6 @@ export function parseDate(text, today = startOfDay(new Date()), start = 0) {
   let m = /^(?:in )?(\d+|a|an|one) ?(h|hrs?|hours?|d|days?|w|wks?|weeks?|m|mos?|months?)(?: from now)?$/.exec(t)
   if (m) {
     const n = /^\d+$/.test(m[1]) ? +m[1] : 1
-    // a due date is a day: 24h is tomorrow, 36h the day after
     if (m[2][0] === 'h') return addDays(today, Math.max(1, Math.ceil(n / 24)))
     if (m[2][0] === 'd') return addDays(today, n)
     if (m[2][0] === 'w') return addDays(today, n * 7)
@@ -62,7 +57,6 @@ export function parseDate(text, today = startOfDay(new Date()), start = 0) {
     const wd = WEEKDAYS.findIndex(w => w.startsWith(m[2]) && m[2].length >= 2)
     if (wd >= 0) {
       const d = nextWeekday(today, wd)
-      // "next friday" on a Monday is the Friday of next week, as people mean it
       return m[1] === 'next ' && weekOffset(today, start) < weekOffset(d, start) ? addDays(d, 7) : d
     }
   }
@@ -173,7 +167,6 @@ function Calendar({ selected, today, min, onPick, onConfirm, autoFocus, start })
   )
 }
 
-// Commit immediately by default. An issue menu can stage a date until Set date or Enter.
 export function DatePicker({
   value, onChange, presets = DEFAULT_PRESETS, minDate, onClear, inline = true, confirm = false, today: reference, weekStart = 'Monday', className = '',
 }) {

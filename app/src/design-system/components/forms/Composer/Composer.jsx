@@ -4,11 +4,6 @@ import { IconButton } from '../../actions/IconButton/IconButton.jsx'
 import { Textarea } from '../Input/Input.jsx'
 import './Composer.css'
 
-// A raised writing card with a growing text area and a round send button, like Linear's Workbench prompt and issue comment box.
-// variant: 'prompt' (mode pills above, roomy), 'comment' (Linear's one-line comment box that grows as you write)
-// or 'reply' (the same line, borderless, for the foot of a comment card). ⌘↵ or Ctrl+↵ submits.
-// modes: [{ id, label, icon }] shown as pills above a prompt. modeTools: controls after the pills, past a divider,
-// such as where the prompt runs. leading: an avatar before the text (comment and reply).
 export function Composer({
   variant = 'prompt', value, defaultValue = '', onChange, onSubmit, placeholder,
   modes, mode, onModeChange, modeTools, leading, footerLeft, footerRight, submitLabel = 'Send',
@@ -31,7 +26,6 @@ export function Composer({
     if (!controlled) setOwn('')
   }
   const pickMode = id => { if (mode === undefined) setOwnMode(id); onModeChange?.(id) }
-  // The one-line boxes keep the send row beside the text, so attachments wrap onto a row of their own.
   const left = footerLeft && <div className="composer-left">{footerLeft}</div>
 
   return (
@@ -51,7 +45,6 @@ export function Composer({
           onKeyDown={e => {
             if (e.nativeEvent.isComposing) return
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit() }
-            // Linear: Escape leaves a comment or reply box and keeps what you typed.
             else if (e.key === 'Escape' && inline) e.currentTarget.blur()
           }} />
         {inline && left}

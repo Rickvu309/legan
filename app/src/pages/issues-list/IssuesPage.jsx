@@ -25,21 +25,17 @@ import { IssueListRow, RowMenu, SaveViewDialog, HiddenByDisplay, noAnchor } from
 const EMPTY = []
 const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: 'Subscribed' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
-// Linear's empty states: the issue status discs, what the view is waiting for, and the Create button.
-// A workspace with no issues at all gets the first-run invitation instead of the per-tab copy.
 const FIRST_ISSUE = ['Create your first issue', 'An issue is a piece of work you track, like a memo to draft or a contract to review. Do it yourself or delegate it to Legan.']
 const EMPTY_COPY = {
   assigned: ['Nothing assigned to you', 'Issues assigned to you show up here. Create one, or pick one up from a team.'],
   created: ['You haven’t created any issues', 'Issues you create show up here, whoever works on them.'],
   subscribed: ['No subscribed issues', 'Subscribe to an issue to follow its changes here. You’re subscribed to issues you create.'],
   activity: ['No activity yet', 'Changes and comments on issues you’re part of show up here.'],
-  // Linear's team tabs name what they hold, then say how issues get there, with a way to learn more
   active: ['Active issues', 'Active issues are the work in flight or up next: Todo, In Progress and In Review.',
     'Move an issue out of Backlog when the team is ready to start it.', 'What counts as an active issue, and how do issues become active?'],
   backlog: ['Backlog issues', 'The backlog holds issues the team hasn’t planned yet.',
     'Keep ideas and requests here, then move them to Todo when the team plans to work on them.', 'How should our team use the backlog?'],
   all: ['No issues in this team yet', 'Issues track the work this team does for clients.'],
-  // A team with no issues at all, like the one a new workspace starts with, on any tab.
   newTeam: FIRST_ISSUE,
 }
 const PLURAL = { status: 'statuses', priority: 'priorities', owner: 'owners', prepared: 'people', creator: 'creators', review: 'states', labels: 'labels', project: 'projects', due: 'dates' }
@@ -69,7 +65,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const prefs = useMemo(() => ({ ...defaultPrefs(scope), ...savedView?.prefs, ...list?.prefs?.[scope] }), [list, scope, savedView])
   const filters = list?.filters?.[scope] || savedView?.spec || EMPTY
   const view = query.view === 'board' || query.view === 'list' ? query.view : prefs.view
-  // Like Linear, the tabs stay the same on a board; Activity is always a list
   const tabIds = (mode === 'my' ? MY_TABS : TEAM_TABS).map(t => t.id)
   const requestedTab = query.tab || savedView?.tab
   const tab = tabIds.includes(requestedTab) ? requestedTab : mode === 'my' ? 'assigned' : 'all'
@@ -88,14 +83,11 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
 
   const base = useMemo(() => mode === 'my' ? myIssuesFor(tab, issues) : teamIssuesFor(tab, issues, teamId), [mode, tab, issues, teamId])
   const shown = useMemo(() => visibleIssues(base, { filters, prefs, tab, team: mode === 'team', index }), [base, filters, prefs, tab, mode, index])
-  // Activity: each issue under the day it last changed, newest first, ending "Changed status on Jan 13"
   const latest = useMemo(() => activityTab ? lastActivity(shown, activity, toDate(TODAY)) : null, [activityTab, shown, activity])
   const ordered = useMemo(() => latest ? latest.map(a => a.issue) : shown, [latest, shown])
   const notes = useMemo(() => latest && new Map(latest.map(a => [a.issue.id, a])), [latest])
-  // Every listed issue is a row in its own group; sub-issues nest inside it (see treeRows)
   const listed = useMemo(() => listedIssues(ordered, prefs.subIssues), [ordered, prefs.subIssues])
   const matching = useMemo(() => applyFilters(base, filters, index), [base, filters, index])
-  // Linear's "N issues hidden by display options": they match the filters, but Completed issues or Show sub-issues hides them
   const hiddenCount = activityTab ? 0 : matching.length - listed.length
   const nested = prefs.nested ?? 'matching'
   const unlisted = useMemo(() => {
@@ -104,18 +96,15 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     return base.filter(i => i.parent && !ids.has(i.id))
   }, [nested, prefs.subIssues, listed, base])
 
-  // A board always has columns, so "No grouping" shows status columns there
   const grouping = activityTab ? 'activity' : board && prefs.grouping === 'none' ? 'status' : prefs.grouping
   const groups = useMemo(() => notes ? activityGroups(listed, notes, toDate(TODAY)) : groupIssues(listed, grouping, ctx, { board }),
     [notes, board, listed, grouping, ctx])
-  // Keyboard and range order on a board follow the columns on screen, top to bottom, left to right
   const boardOrder = useMemo(() => {
     if (!board) return EMPTY
     const hide = prefs.boardHide || EMPTY, show = prefs.boardShow || EMPTY
     return groups.filter(g => { const k = grouping + ':' + g.key; return !hide.includes(k) && (g.count > 0 || show.includes(k)) }).flatMap(g => g.items)
   }, [board, groups, grouping, prefs.boardHide, prefs.boardShow])
 
-  // ----- selection, focus, expansion -----
   const [sel, setSel] = useState(() => new Set())
   const [focusId, setFocusId] = useState(null)
   const anchorRef = useRef(null)
@@ -123,8 +112,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const rowEls = useRef({})
   useEffect(() => { setSel(new Set()); setFocusId(null); anchorRef.current = null }, [scope, tab, view])
 
-  // Keep collapsed children mounted for the exit animation. Only visible issues
-  // belong in the keyboard and range selection order.
   const model = useMemo(() => {
     const visible = []
     function rowsFor(items, hidden) {
@@ -170,15 +157,12 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     setFocusId(issue.id)
   }
 
-  // ----- menus -----
   const [menu, setMenu] = useState(null)
   const targetsFor = id => (sel.has(id) && sel.size > 1 ? selIds : [id])
   const openProp = (kind, anchor, issue) => setMenu({ kind, anchor, issueId: issue?.id, ids: issue ? targetsFor(issue.id) : selIds })
   const onContext = (e, issue) => { e.preventDefault(); setMenu({ kind: 'row', anchor: noAnchor(e.clientX, e.clientY), ids: targetsFor(issue.id) }) }
   const closeMenu = () => {
     setMenu(null)
-    // Changing a grouping property can remount the row under a different heading.
-    // Let the popover restore focus first, then follow the issue if its trigger disappeared.
     if (menu?.issueId) requestAnimationFrame(() => {
       if (menu.anchor.isConnected || document.activeElement !== document.body) return
       const row = rowEls.current[menu.issueId]
@@ -192,7 +176,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     toast(all ? 'Removed from favorites' : 'Added to favorites')
   }
 
-  // Delete from the row menu or ⌘⌫, with Undo, like the issue page
   const deleteIssues = ids => {
     const restores = []
     for (const id of ids) {
@@ -210,19 +193,17 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       onAction: () => [...restores].reverse().forEach(restore => { const back = restore(getState()); if (back) update(back) }),
     })
   }
-  // Make a copy… opens New issue filled from the issue, like Linear
   const copyIssue = id => {
     const i = issues.find(x => x.id === id)
     if (i) actions.newIssue?.({ team: i.team, title: i.title, description: i.description || '', status: i.status, priority: i.priority || 'none', assignee: i.assignee ?? null, labels: i.labels || [], project: i.project ?? null, due: dueISO(i), parent: i.parent ?? null })
   }
 
-  const [pop, setPop] = useState(null) // 'filter' | 'display'
+  const [pop, setPop] = useState(null)
   const showOptions = () => setPop('display')
   const [panel, setPanel] = useState(null)
   const filterBtn = useRef(null), displayBtn = useRef(null)
   useEffect(() => { setPanel(null) }, [scope])
 
-  // ----- filters -----
   const toggleFilter = (field, value) => setFilters(scope, cur => {
     if (field === 'text') return [...cur.filter(f => f.field !== 'text'), { field: 'text', values: [value] }]
     const f = cur.find(x => x.field === field)
@@ -236,7 +217,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const advancedFilter = () => {
     setFilters(scope, cur => cur.some(f => f.field === 'text') ? cur : [...cur, { field: 'text', values: [''] }])
   }
-  // FilterBar pills: one per field, Linear's "Field is value" with a flip to "is not"
   const barFilters = useMemo(() => filters.map(f => {
     if (f.field === 'text') return { id: 'text', field: 'Text', operator: 'contains', editable: true, value: f.values[0], autoFocus: !f.values[0] }
     const def = FILTER_FIELDS.find(x => x.id === f.field)
@@ -262,7 +242,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       project: [...ctx.projects.map(p => ({ value: p.id, label: p.name, icon: 'project' })), { value: 'none', label: 'No project', icon: 'project' }],
       due: DUE_OPTIONS.map(d => ({ value: d.id, label: d.label, icon: 'calendar' })),
     }
-    // Linear counts each value's issues in the tab: "2 issues"
     const counted = (field, value) => {
       const n = applyFilters(base, [{ field, values: [value] }], index).length
       return n ? `${n} ${n === 1 ? 'issue' : 'issues'}` : undefined
@@ -277,8 +256,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     })
   }, [ctx, filters, base, index])
 
-  // Linear opens the filter menu over the toolbar rather than below it: its top 4px above the buttons and its
-  // right edge 7px past the last one. Clicks on the toolbar still count as the trigger's.
   const overTools = button => {
     const tools = button?.closest('.collection-tools')
     if (!tools) return button
@@ -289,12 +266,10 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     <SaveViewDialog close={close} teamId={teamId} teamName={team?.name} filters={filters} count={listed.length} state={ctx} prefs={{ ...prefs, view }} tab={tab} />
   ))
 
-  // ----- list actions -----
   const newIssue = extra => actions.newIssue?.(extra)
   const addInGroup = g => newIssue(groupDefaults(grouping, g))
   const collapse = key => setPrefs(scope, p => ({ collapsed: { ...p.collapsed, [key]: !p.collapsed[key] } }))
   const moveTo = (id, g) => moveToGroup(id, grouping, g.key)
-  // The issue page steps through the list as it is shown here, and Escape comes back to it.
   const open = id => openFromList(id, {
     ids: flatIds, to: getRoute().raw,
     crumbs: savedView ? [{ label: 'Views', to: '/views' }, { label: savedView.name }] : mode === 'my' ? [{ label: 'Issues' }] : [{ label: team.name, icon: team.icon || 'teamClient', to: '/team/' + teamId }, { label: 'Issues' }],
@@ -305,7 +280,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   }
   const onCardClick = (id, e) => e ? onRowClick(e, { id }) : open(id)
 
-  // ----- keyboard -----
   const move = dir => {
     if (!flatIds.length) return
     const at = flatIds.indexOf(focusId ?? hoverRef.current ?? '')
@@ -314,8 +288,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     rowEls.current[next]?.scrollIntoView({ block: 'nearest' })
   }
   const targetId = () => focusId ?? hoverRef.current
-  // Linear: Shift+↓/↑ (or Shift+J/K) first selects the row under the cursor, then moves the cursor and selects
-  // everything between it and where the selection started, shrinking again when it turns back
   const extend = dir => {
     const at = flatIds.indexOf(targetId() ?? '')
     if (at < 0) return move(dir)
@@ -344,7 +316,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     const el = rowEls.current[ids[0]]
     if (el) setMenu({ kind, anchor: el.querySelector('.title') || el, ids })
   }
-  // Linear's "⌘ Actions", and ⌘K while rows are selected, open the row menu for the whole selection
   const actionsBtn = useRef(null)
   const openActions = () => setMenu(m => m?.bar ? null : { kind: 'row', bar: true, anchor: actionsBtn.current, ids: selIds, side: 'top', align: 'center' })
   useHotkey('j|arrowdown', () => move(1))
@@ -370,7 +341,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     if (focusId && !flatIds.includes(focusId)) setFocusId(null)
   }, [flatIds, focusId])
 
-  // ----- render pieces -----
   const tabs = mode === 'my' ? MY_TABS : TEAM_TABS
   const count = listed.length
   const teamIsNew = mode === 'team' && !issues.some(i => i.team === teamId)
@@ -427,7 +397,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
           cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
       )
     }
-    // like Linear, the ID column is as wide as the widest ID in the list
     return (
       <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={IssueRow.keyColumn(flat.map(i => i.id))}>
         {model.sections.map(renderSection)}

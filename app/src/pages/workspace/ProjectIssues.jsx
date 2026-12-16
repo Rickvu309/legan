@@ -1,4 +1,3 @@
-// A project's Issues tab: the team issue list's grouped rows, filter and display, scoped to one project.
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Avatar, Button, Collapse, EmptyChord, EmptyState, FilterBar, FilterMenu, GroupHead, Icon, IconButton, toast, useHotkey } from '../../design-system'
 import { useDisplayPeople } from '../../lib/presentation.js'
@@ -22,7 +21,6 @@ function GroupGlyph({ g }) {
   return null
 }
 
-// Returns the toolbar buttons, the filter strip and the list, so the project page can place them in its own frame.
 export function useProjectIssues(p, { active }) {
   const scope = 'project:' + p.id
   const issues = useStore(s => s.issues)
@@ -32,7 +30,6 @@ export function useProjectIssues(p, { active }) {
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
   const ctx = useMemo(() => ({ people, labels, projects, teams }), [people, labels, projects, teams])
-  // A project shows its finished work too, grouped by status, with the project column hidden.
   const prefs = useMemo(() => ({ ...defaultPrefs(scope), completed: true, ...list?.prefs?.[scope] }), [list, scope])
   const board = prefs.view === 'board'
   const favorites = useStore(s => s.favorites)

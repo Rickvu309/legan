@@ -5,8 +5,6 @@ function queues(inbox, reviews) {
   return { inbox, inboxUnread: unreadCount(inbox), reviews, reviewsPending: pendingCount(reviews) }
 }
 
-// Delete the issue and dependent rows together. Undo puts back just those
-// records, leaving any intervening edits and newly created issues alone.
 export function detachIssue(state, issue) {
   const { id } = issue
   const workspace = state.session.workspace

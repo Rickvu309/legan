@@ -1,5 +1,3 @@
-// Personal settings, Code, This computer (Linear's "Local agents"): the Legan worker on this computer, and Claude Code
-// and Codex with their status, whether Legan may use each and the model it runs.
 import { useState } from 'react'
 import { useStore } from '../../lib/store.js'
 import {
@@ -15,7 +13,6 @@ import './computer.css'
 
 const wait = ms => new Promise(ok => setTimeout(ok, ms))
 
-// The device row, like Linear's "ubuntu-2404-110 · Connected to this workspace".
 function Device({ c, kind }) {
   const status = kind === 'preview' ? 'Sample computer for this preview' : 'Online'
   return (
@@ -26,7 +23,6 @@ function Device({ c, kind }) {
   )
 }
 
-// No worker answered: the page says so and how to start one. Nothing here pretends to pair a computer.
 function NoWorker() {
   return (
     <SettingsSection className="s-section" title="Start Legan on this computer">
@@ -52,7 +48,6 @@ function NoWorker() {
   )
 }
 
-// The worker looks for the agent again. In the preview the sample computer always finds it fixed.
 function CheckAgain({ id }) {
   const [busy, setBusy] = useState(false)
   const label = AGENTS[id].label
@@ -111,8 +106,6 @@ const statusLine = (c, id) => {
 }
 const fieldPick = { variant: 'field', align: 'end' }
 
-// One card per agent. Its first row names the agent with its status and version, as Linear shows "● Connected"
-// under a device, and holds the switch.
 function AgentCard({ c, id }) {
   const a = AGENTS[id]
   const st = agentOf(c, id)
@@ -131,7 +124,6 @@ function AgentCard({ c, id }) {
         <Select {...fieldPick} value={model.value} ariaLabel={`${a.label} model`} width={260}
           options={options}
           onChange={(v, o) => {
-            // Picking the worker's default clears the choice, so the run names no model and the worker's default applies.
             setModel(id, a.models.some(m => m.value === v) ? v : undefined)
             toast(`${a.label} sessions use ${o.label}`)
           }} />
@@ -157,7 +149,6 @@ function Agents({ c }) {
   )
 }
 
-// What the worker allows. These are fixed in the worker, so they show as facts, not switches.
 function Permissions() {
   return (
     <SettingsSection className="s-section" title="What Legan may do">

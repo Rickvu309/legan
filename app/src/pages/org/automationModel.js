@@ -20,8 +20,6 @@ export const sourcesLabel = (sources, options) => {
 
 const count = (n, what) => n + ' ' + what + (n === 1 ? '' : 's')
 
-// Both Test and Run now resolve the stored IDs against the current workspace.
-// A removed source never widens the scope to the rest of the team.
 export function sample(form, state) {
   const team = state.teams.find(t => t.id === form.team)
   const options = new Map(automationSources(state, form.team))

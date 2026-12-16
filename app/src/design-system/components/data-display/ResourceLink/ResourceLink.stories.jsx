@@ -95,7 +95,6 @@ const PROJECT_DOCS = [
   { id: 'pr', title: 'PR #3545', icon: 'connection' },
 ]
 
-// A project's Resources: plain rows in two columns, each row as wide as its column.
 export const Plain = {
   args: { onRemove: fn() },
   render: ({ onClick, onRemove }) => (

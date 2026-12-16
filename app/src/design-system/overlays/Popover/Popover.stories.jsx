@@ -43,7 +43,6 @@ export const Centered = {
   },
 }
 
-// Beside its trigger, top-aligned: the labels menu opens to the left so the chips it changes stay in view.
 export const Left = {
   args: { side: 'left' },
   decorators: [Story => <div style={{ display: 'flex', justifyContent: 'flex-end' }}><Story /></div>],

@@ -17,16 +17,11 @@ const useSelected = ids => {
   return useMemo(() => issues.filter(i => ids.includes(i.id)), [issues, ids])
 }
 const same = (sel, f, v) => sel.length > 0 && sel.every(i => f(i) === v)
-// Menus work on stored issues (`ids`) or, when `onPick` is given, on a draft whose current value is `value`.
 const isOn = (controlled, value, sel, f, v) => controlled ? value === v : same(sel, f, v)
-// Linear's property menus are 262 wide on screen. Our 1px ring sits outside the box, so the box is 260.
 const WIDTH = 260
 
-// Linear's order: the workflow from Backlog to Canceled on 1-6, then Triage on 0.
 const MENU_STATUSES = [...STATUSES.filter(s => s.id !== 'triage'), ...STATUSES.filter(s => s.id === 'triage')]
 
-// Each property menu is a hook that returns Menu props, so the same rows open from a property button,
-// a hotkey, or as a flyout in the row's context menu.
 export function useStatusMenu({ ids = [], value, onPick }) {
   const sel = useSelected(ids)
   const rows = MENU_STATUSES.map((s, n) => ({ id: s.id, label: s.label, iconNode: <StatusIcon status={s.id} />, shortcut: s.id === 'triage' ? '0' : String(n + 1), radio: true, checked: isOn(!!onPick, value, sel, i => i.status, s.id), onSelect: () => (onPick ? onPick(s.id) : setStatus(ids, s.id)) }))
@@ -45,9 +40,6 @@ export function PriorityMenu({ anchor, onClose, ...props }) {
   return <Menu anchor={anchor} onClose={onClose} width={WIDTH} {...usePriorityMenu(props)} />
 }
 
-// People are assignees. Legan is a delegate: the person stays the assignee and Legan works on the issue.
-// Linear's order: No assignee, you, the agent, then everyone else, numbered from 0.
-// A draft passes delegate and onDelegate(on); stored issues start or stop Legan's session.
 export function useAssigneeMenu({ ids = [], value, onPick, delegate, onDelegate }) {
   const sel = useSelected(ids)
   const people = useDisplayPeople()
@@ -75,14 +67,12 @@ export function AssigneeMenu({ anchor, onClose, ...props }) {
 const ORDER = ['email', 'brief', 'audience', 'invoice', 'report', 'meeting', 'event', 'budget']
 const rank = id => { const i = ORDER.indexOf(id); return i < 0 ? ORDER.length : i }
 
-// The three labels on the most issues. Read once when the menu opens, so rows stay put while you toggle.
 const frequentLabels = ({ issues, labels }) => {
   const count = {}
   issues.forEach(i => (i.labels || []).forEach(id => { count[id] = (count[id] || 0) + 1 }))
   return labels.filter(l => count[l.id]).sort((a, b) => count[b.id] - count[a.id] || rank(a.id) - rank(b.id)).slice(0, 3).map(l => l.id)
 }
 
-// side: the issue sidebar opens it to the left, like Linear, so the chips it changes stay in view.
 export function useLabelsMenu({ ids = [], value, onPick }) {
   const sel = useSelected(ids)
   const labels = useStore(s => s.labels)
@@ -125,7 +115,6 @@ export function ProjectMenu({ anchor, onClose, ...props }) {
   return <Menu anchor={anchor} onClose={onClose} width={WIDTH} {...useProjectMenu(props)} />
 }
 
-// The picker works with local calendar days. Store ISO days without a UTC conversion.
 const dayKey = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-')
 
 export function DueDateMenu({ anchor, onClose, ids = [], value, onPick }) {
@@ -140,7 +129,6 @@ export function DueDateMenu({ anchor, onClose, ids = [], value, onPick }) {
   return <DatePopover weekStart={weekStart} anchor={anchor} onClose={onClose} label="Due date" value={selected} today={TODAY} onChange={apply} />
 }
 
-// Linear's Due date flyout: a phrase field, Custom… for the calendar, then three quick dates with their day.
 const WEEKDAY_NAMES = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 export function useDueMenu({ ids = [], onCustom }) {
@@ -149,7 +137,6 @@ export function useDueMenu({ ids = [], onCustom }) {
   const today = toDate(TODAY)
   const when = d => `${DAY[d.getDay()]}, ${formatDate(d, today)}`
   const pick = d => ({ icon: 'calendar', trail: when(d), onSelect: () => setDue(ids, dayKey(d)) })
-  // Linear's "End of this week" is the working week's Friday
   const quick = [['tomorrow', 'Tomorrow'], ['friday', 'End of this week'], ['in 1 week', 'In one week']]
   const items = [
     { id: 'custom', label: 'Custom…', icon: 'calendar', onSelect: onCustom },

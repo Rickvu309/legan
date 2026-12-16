@@ -7,9 +7,6 @@ import { missingFields } from './documentBlocks.js'
 import { askLeganOnDocument, templateOf } from './documentWork.js'
 import { downloadDocx } from './templateWord.js'
 
-// Templated documents: the template's fields above the body, and the Word export that lays them out
-// the way the template says (page, margins, type, header and signature).
-
 export function TemplateFields({ doc, template, readOnly, flagged }) {
   const set = (id, value) => patch('documents', doc.id, { fields: { ...doc.fields, [id]: value } })
   if (!template.fields?.length) return null
@@ -32,7 +29,6 @@ export function TemplateFields({ doc, template, readOnly, flagged }) {
   )
 }
 
-// The template layout reads `blocks`; editor-only blocks become plain paragraphs.
 export function templatedContent(doc, state = getState()) {
   const blocks = (doc.body || []).map(b => {
     if (b.type === 'issue') return { ...b, type: 'p', text: [b.ref, state.issues.find(i => i.id === b.ref)?.title].filter(Boolean).join(' ') }
@@ -58,7 +54,6 @@ function MissingDialog({ missing, close, onFill, onExport }) {
   )
 }
 
-// Warns before exporting with empty required fields. `onFill` shows and focuses the first one.
 export async function exportTemplated(docId, { onFill, force = false } = {}) {
   const state = getState()
   const doc = state.documents.find(d => d.id === docId)
@@ -81,7 +76,6 @@ export async function exportTemplated(docId, { onFill, force = false } = {}) {
 
 const DOC_SUGGESTIONS = ['Draft the body from the fields', 'Check it against the template’s guidelines', 'Make it more formal']
 
-// Ask Legan to work on a deck or a templated document. It becomes an agent session on an issue.
 export function AskLeganButton({ doc }) {
   const pop = usePopover()
   const [prompt, setPrompt] = useState('')

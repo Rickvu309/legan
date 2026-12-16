@@ -189,7 +189,6 @@ export const DangerZone = {
 
 const opts = list => list.map(v => ({ value: v, label: v }))
 
-// A personal page like Preferences: sections of selects, switches and a button, with no rule under the header.
 export const PageWithDescription = {
   render: function Preferences() {
     const [home, setHome] = useState('My issues')
@@ -227,7 +226,6 @@ export const PageWithDescription = {
   },
 }
 
-// An integration or device page: icon header with a status line and an action, then rows that open details.
 export const PageWithIcon = {
   args: { onOpen: fn(), onDisconnect: fn() },
   argTypes: { onOpen: { table: { disable: true } }, onDisconnect: { table: { disable: true } } },
@@ -257,8 +255,6 @@ export const PageWithIcon = {
   },
 }
 
-// Linear's drill-in lists (Notifications, AI & agents, team settings): a 32px icon tile leads each row, and a
-// section heading carries an action on its right. Rows never fill on hover.
 export const IconRowsAndActions = {
   args: { onOpen: fn(), onViewAll: fn() },
   argTypes: { onOpen: { table: { disable: true } }, onViewAll: { table: { disable: true } } },
@@ -284,7 +280,6 @@ export const IconRowsAndActions = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
     const row = c.getByRole('button', { name: /^Legan/ })
-    // The 32px tile and its 12px gap push the label 44px past the row's own padding.
     const label = within(row).getByText('Legan', { exact: true })
     await expect(label.getBoundingClientRect().left - row.getBoundingClientRect().left).toBeGreaterThanOrEqual(44)
     await userEvent.click(row)

@@ -2,8 +2,6 @@ import { useStore } from '../../../lib/store.js'
 import { createDeckDocument, createTemplatedDocument, openNew } from './documentWork.js'
 import './deckIcons.js'
 
-// The items behind a "New document" button: a blank document, a deck from a deck template, or a document from a
-// document template (Settings, Templates). `where` places it: { project }, { team } or { workspace: true }.
 export function useNewDocumentItems(where, blank) {
   const templates = useStore(s => s.documentTemplates)
   const decks = useStore(s => s.deckTemplates)

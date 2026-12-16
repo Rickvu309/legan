@@ -10,7 +10,6 @@ import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markUnread } from './triage.js'
 import './session-page.css'
 
-// A chat with Legan. The header has the chat's menu, as its Work row does.
 export function ChatPage({ run }) {
   const text = run.draft || ''
   const setText = draft => patchRun(run.id, { draft })
@@ -26,7 +25,6 @@ export function ChatPage({ run }) {
     if (!started.current && run.messages.length === 0) { started.current = true; conv.send(run.prompt, run) }
   }, []) // eslint-disable-line
   useEffect(() => { document.title = run.title; return () => { document.title = 'Legan' } }, [run.title])
-  // Opening it reads it; Mark as unread from the header then holds until the person opens it again.
   useEffect(() => { if (run.markedUnread) markUnread(run.id, false) }, [run.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const focusReply = t => { if (t != null) setText(t); setTimeout(() => input.current?.focus(), 0) }
@@ -37,7 +35,6 @@ export function ChatPage({ run }) {
     setText('')
     follow.toEnd()
   }
-  // The branch starts from this chat's messages up to the one picked, and sits under it in Work.
   const branch = upto => {
     const id = newRun(run)
     if (!id) return toast('Legan doesn’t have access here')

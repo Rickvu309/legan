@@ -3,9 +3,6 @@ import { forwardRef } from 'react'
 import { Checkbox } from '../../components/forms/Checkbox/Checkbox.jsx'
 import './Row.css'
 
-// Selection, opening the item and using its other controls are independent actions.
-// faded: a context row, such as a parent shown above its sub-issue from another group. It reads at half strength
-// and takes no pointer, keyboard or selection.
 export const Row = forwardRef(function Row({
   title, href, leading, trailing, onOpen, onSelect, selectLabel, selected, selecting, focused, faded,
   depth = 0, last, style, className, ...props

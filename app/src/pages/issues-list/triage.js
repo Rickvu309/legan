@@ -1,6 +1,3 @@
-// Triage, the way Linear Asks works: a request that arrives by email or Telegram becomes an issue in the team's Triage.
-// Someone accepts it (it moves to the team's default status) or declines it (it moves to Canceled).
-// Pure functions over plain state, so the contract tests run them without the store.
 import { dueFields, issueIdSource } from '../issue/fields.js'
 
 export const TRIAGE = 'triage'
@@ -10,37 +7,28 @@ export const SOURCES = {
   telegram: { label: 'Telegram', icon: 'telegram', noun: 'a Telegram message' },
 }
 
-// Where an accepted issue goes. A team can name its own default status; otherwise Backlog, like a new issue.
 export const defaultStatus = team => team?.defaultStatus || 'backlog'
 
 const open = t => t && !t.archived && t.joined !== false
-// The team a channel's requests go to: the one it names, else the first team you belong to.
 export function triageTeam(channel, teams) {
   return teams.find(t => t.id === channel?.team && open(t)) || teams.find(open) || null
 }
 
 export const inTriage = (issues, teamId) => issues.filter(i => i.status === TRIAGE && i.team === teamId)
 
-// Linear shows Triage under a team once it has something in it, or once a channel feeds it.
 export function showsTriage(team, { issues, channels, teams }) {
   if (inTriage(issues, team.id).length) return true
   return Object.values(channels || {}).some(ch => ch.status === 'connected' && triageTeam(ch, teams)?.id === team.id)
 }
 
-/* ---------- The Triage list ---------- */
-
-// The list as shown. New requests and new issues go to the front of the store, so its order is newest first.
-// filters: [{ field: 'source' | 'from', values, not }]
 export function triageList(issues, teamId, { order = 'new', filters = [] } = {}) {
   const value = (field, i) => (field === 'source' ? i.source?.kind : i.source?.from) ?? 'none'
   const list = inTriage(issues, teamId).filter(i => filters.every(f => f.values.includes(value(f.field, i)) !== !!f.not))
   return order === 'old' ? list.reverse() : list
 }
 
-// Who sent it: their name, else the address or handle.
 export const senderName = issue => issue.source?.name || issue.source?.from || ''
 
-// Linear's age on a triage item: "Just now", "5m ago", "3h ago", "5d ago", "1w ago", "2mo ago".
 export function ago(iso, now = Date.now()) {
   const time = Date.parse(iso)
   if (Number.isNaN(time)) return ''
@@ -54,7 +42,6 @@ export function ago(iso, now = Date.now()) {
   return days < 365 ? Math.floor(days / 30) + 'mo ago' : Math.floor(days / 365) + 'y ago'
 }
 
-// When the previewed issue leaves Triage (accepted or declined), the one after it takes its place, else the one before.
 export function nextPick(before, ids, picked) {
   if (!picked || ids.includes(picked)) return picked
   const at = before.indexOf(picked)
@@ -62,12 +49,9 @@ export function nextPick(before, ids, picked) {
   return before.slice(at + 1).find(id => ids.includes(id)) ?? before.slice(0, at).reverse().find(id => ids.includes(id)) ?? null
 }
 
-/* ---------- Message to issue ---------- */
-
 const COMMAND = /^\/new(@\w+)?\s*/i
 const oneLine = text => text.trim().replace(/\s+/g, ' ')
 
-// The subject is the title. A Telegram message has none, so its first line is.
 export function messageTitle(m) {
   const subject = m.channel === 'email' && m.subject && oneLine(m.subject)
   const line = (m.text || '').replace(COMMAND, '').split('\n').find(l => l.trim())
@@ -76,11 +60,8 @@ export function messageTitle(m) {
   return title.length > 80 ? title.slice(0, 79).trimEnd() + '…' : title
 }
 
-// The body is the description, without the /new command.
 export const messageBody = m => (m.text || '').replace(COMMAND, '').trim()
 
-// Which rule applies, in the order Legan checks them (RULES in settings/channels.js).
-//   triage: becomes an issue in Triage. held: waits on the channel page until you send it to Triage. ignored: nothing happens.
 export function routeMessage(m, channels) {
   const ch = channels?.[m.channel]
   if (!ch || ch.status !== 'connected') return { routing: 'ignored', match: 'not_connected' }
@@ -94,7 +75,6 @@ export function routeMessage(m, channels) {
   return { routing: 'triage', match: COMMAND.test(m.text || '') ? 'command' : 'plain' }
 }
 
-// The person who sent it, when they are in the workspace: by email address, or the linked Telegram account is you.
 export function senderOf(m, state) {
   if (m.channel === 'telegram') return state.session.me
   const from = String(m.from).toLowerCase()
@@ -109,8 +89,6 @@ export function issueFromMessage(m, { id, team, creator }) {
   }
 }
 
-// Everything one incoming message changes: the message record, and for a request that goes to Triage,
-// the new issue, its first activity entry and an Inbox notification. force sends a held message to Triage.
 export function intake(state, message, { time = '', force = false } = {}) {
   const route = force ? { routing: 'triage', match: 'confirmed' } : routeMessage(message, state.channels)
   if (route.routing !== 'triage') return { message: { ...message, ...route, issue: null }, issue: null, notification: null, activity: null }
@@ -133,9 +111,6 @@ export function intake(state, message, { time = '', force = false } = {}) {
   return { message: { ...message, ...route, issue: id }, issue, notification, activity }
 }
 
-/* ---------- Accept and decline ---------- */
-
-// Both return the issue's changes, or null when the issue isn't in Triage any more.
 export function acceptChanges(issue, team) {
   if (issue?.status !== TRIAGE) return null
   return { status: defaultStatus(team) }

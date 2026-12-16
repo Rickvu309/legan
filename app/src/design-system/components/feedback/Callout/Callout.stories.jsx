@@ -38,5 +38,4 @@ export const Tones = {
 
 export const CompactNote = { args: { tone: 'neutral', title: undefined, children: 'Replies go to marketing@minhcorp.vn.' } }
 
-// Settings pages use the 13px size, so a notice never outweighs the rows around it.
 export const SettingsSize = { args: { tone: 'pending', size: 'sm', icon: 'alertCircle', title: 'Codex can’t write files on this computer', children: 'Codex runs each session in a sandbox, and bubblewrap isn’t installed.' } }

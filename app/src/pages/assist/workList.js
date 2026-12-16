@@ -1,23 +1,5 @@
 import { firstLine, isLive, isUnread, latestRun, sessionState, statusLine } from './agentSession.js'
 
-// What the Work sidebar lists, the way Linear's Workbench does. Work is an inbox of Legan's sessions and chats:
-// a session stays in the open list until the person marks it done, however it ended. Open work groups under its
-// project; a session started from another nests under it; Done waits at the bottom.
-//
-// workList({ sessions, chats, projects, issues, show, grouping, ordering, query, collapseRunning, autoArchive, archive, now })
-//   grouping: 'project' (the default) or 'none'. ordering: 'activity' (latest first, the default) or 'created'.
-//   autoArchive: 'never' or a duration ('12h', '1d', '1w'): Done work older than that counts as archived.
-//   archive: list archived work only, newest first, with no sections.
-//   → { groups: [{ id, name, items }], loose: Item[], running: Item[], done: Item[], live, total }
-// Item { id, kind: 'session'|'chat', title, subtitle, status, unread, icon, issue, issueStatus, time, createdAt,
-//        live, done, pinned, snooze, parent, faded?, children: Item[] }
-//   status: the WorkSessionItem mark. icon: where it runs: server (this computer), documents (a document); none for a chat.
-//   issueStatus: the status of the issue the session works on. time: the latest activity, ISO.
-//   faded: a parent shown only for context, because the parent itself sits in another section.
-//
-// Triage fields, the same on sessions and chats: doneAt, snooze ('attention' or an ISO time), pinned, markedUnread,
-// archivedAt, parent. A prompt after doneAt reopens the work, so replying to done work brings it back.
-
 const MARK = { pending: 'idle', active: 'running', awaitingInput: 'needs-review', complete: 'done', error: 'failed', stopped: 'done', stale: 'idle' }
 const SPAN = { '12h': 12 * 3600e3, '1d': 24 * 3600e3, '1w': 7 * 24 * 3600e3 }
 
@@ -48,7 +30,6 @@ function chatItem(r) {
   }
 }
 
-// Snoozed until it needs you: hidden while Legan works. Snoozed until a time: hidden until then.
 export const isSnoozed = (item, now) => item.snooze === 'attention' ? item.live : !!item.snooze && item.snooze > now
 
 function archived(item, autoArchive, now) {
@@ -57,14 +38,11 @@ function archived(item, autoArchive, now) {
   return !!span && item.done && !!item.doneAt && Date.parse(now) - Date.parse(item.doneAt) > span
 }
 
-// Pinned work first, then the latest activity (or the newest) first. Items without a time keep their order.
 function sorter(ordering) {
   const key = item => (ordering === 'created' ? item.createdAt : item.time) ?? ''
   return (a, b) => (b.pinned - a.pinned) || (key(a) < key(b) ? 1 : key(a) > key(b) ? -1 : 0)
 }
 
-// Nests each item under its parent. A parent in this section takes its children; a parent in another section
-// appears here faded, once, for context; an unknown parent leaves the child at the top.
 function nest(items, everyone, sort) {
   const here = new Map(items.map(i => [i.id, i]))
   const ghosts = new Map()
@@ -122,7 +100,6 @@ export function workList({
   }
 }
 
-// One session or chat as its Work row describes it (no children), for the session header and its menu.
 export function itemFor(state, id) {
   const session = state.agentSessions.find(s => s.id === id)
   if (session) return sessionItem(session, state.issues)

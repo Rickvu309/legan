@@ -3,10 +3,6 @@ import { Input, Textarea } from '../../../design-system'
 import './SlideView.css'
 import './deckIcons.js'
 
-// The slide renderer. Everything that draws a slide lives here so the existing PPTX engine can replace it later:
-// it takes one slide and returns a 16:9 page. Sizes use container units, so a thumbnail, the canvas and
-// present mode are the same drawing at different widths. With `onChange` the text is edited in place.
-// An empty `label` hides a decorative copy, such as a thumbnail, from assistive technology.
 export function SlideView({ slide, number, section, onChange, label, className = '' }) {
   const editable = !!onChange
   const set = changes => onChange?.(changes)
@@ -51,12 +47,10 @@ function Lines({ text, editable, onChange, label, className, placeholder }) {
     onChange={e => onChange(e.target.value)} />
 }
 
-// One field per bullet: Enter starts the next bullet, Backspace on an empty bullet removes it.
 function Bullets({ text, editable, onChange, label = 'Point', className = 'dk-slide-bullets' }) {
   const list = useRef(null)
   const next = useRef(null)
   const lines = text ? text.split('\n') : ['']
-  // Move the caret once the new bullets have rendered, before the next key arrives.
   useLayoutEffect(() => {
     if (!next.current) return
     const field = list.current?.querySelectorAll('textarea')[next.current.index]
@@ -212,5 +206,4 @@ function TableBody({ slide, editable, set }) {
 
 const LAYOUTS = { title: TitleBody, section: SectionBody, action: ActionBody, chart: ChartBody, twoColumn: ColumnsBody, table: TableBody }
 
-// Section slides count up through the deck: 01, 02 …
 export const sectionNumber = (slides, index) => slides.slice(0, index + 1).filter(s => s.layout === 'section').length

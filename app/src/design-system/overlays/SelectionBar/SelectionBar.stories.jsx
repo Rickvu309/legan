@@ -21,7 +21,6 @@ function BulkEdit({ count, onCount, onAction, onClear, ...args }) {
   const [rows, setRows] = useState(issues)
   const [selected, setSelected] = useState([])
   const [menu, setMenu] = useState(null)
-  // A count change from Controls selects the first N rows. A click keeps the exact IDs.
   const picked = selected.length === count ? selected : rows.slice(0, count).map(row => row.id)
   function select(ids) {
     setSelected(ids)
@@ -113,7 +112,6 @@ export const Interactive = {
   },
 }
 
-// The issue list's bar: one "⌘ Actions" button opens the row menu for the whole selection
 export const ActionsMenu = {
   args: { count: 2 },
   render: function ActionsMenu(args) {

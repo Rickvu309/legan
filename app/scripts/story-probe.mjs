@@ -1,5 +1,3 @@
-// Run inside the preview document. The channel remembers earlier events, including
-// failures during play. Forcing an extra mount can replace a focused element mid-test.
 async function readPreview({ id, type, timeout, settle }) {
   if (new URLSearchParams(location.search).get('id') !== id) return null
   const event = type === 'docs' ? 'docsRendered' : 'storyRendered'
@@ -62,7 +60,6 @@ export async function waitForPreview(evaluate, { id, type }, { timeout = 10000, 
       const result = await evaluate(`(${readPreview})(${options})`)
       if (result) return result
     } catch (error) {
-      // Navigation may replace the context while CDP is attaching to the new document.
       reason = error.message.split('\n')[0]
     }
     await new Promise(ok => setTimeout(ok, 50))

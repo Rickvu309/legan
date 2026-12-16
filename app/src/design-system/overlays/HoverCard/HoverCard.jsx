@@ -4,8 +4,6 @@ import { useAnchorPosition } from '../Popover/Popover.jsx'
 import { isViaKey, useInstant } from '../modality.js'
 import './HoverCard.css'
 
-// A read-only preview describes its trigger. Use a Popover for interactive content.
-// It opens after a pause under the pointer, or at once when the keyboard moves focus into the trigger; a click doesn't open it.
 export function HoverCard({
   children, content, side = 'bottom', align = 'start', gap = 6, width = 280,
   openDelay = 300, closeDelay = 120, disabled = false, className = '',

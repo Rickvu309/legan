@@ -12,17 +12,12 @@ import { Markdown } from './Markdown.jsx'
 import './icons.js'
 import './session.css'
 
-// An agent session as Linear shows one: the state, the plan, what Legan did and said, its files, and a reply box.
-// SessionCard sits in an issue's activity. Workbench shows the same parts full-screen.
-
 const TONE = { pending: 'neutral', active: 'accent', awaitingInput: 'pending', error: 'error', complete: 'review', stale: 'neutral', stopped: 'neutral' }
 
 export function SessionBadge({ session }) {
   return <Badge tone={TONE[sessionState(session)]} className="ses-badge">{stateLabel(session)}</Badge>
 }
 
-// The issue card's menu: the agent and model, Stop while Legan works or Run again once it has ended, and a way to Work.
-// Work's own header uses the Work row's menu (work/rowMenu.jsx).
 export function sessionMenuItems(session) {
   const run = latestRun(session)
   const answer = session.activities.findLast(a => a.type === 'response' && !a.signal)
@@ -48,7 +43,6 @@ export function SessionMenu({ session }) {
   )
 }
 
-// Linear's plan checklist: each step's status, the current one highlighted.
 export function SessionPlan({ plan }) {
   if (!plan?.length) return null
   const done = plan.filter(p => p.state === 'completed').length
@@ -68,16 +62,12 @@ export function SessionPlan({ plan }) {
 }
 const PLAN_STATUS = { pending: 'todo', inProgress: 'in-progress', completed: 'done', canceled: 'canceled' }
 
-// What Legan did, run by run. A finished run folds what it thought and did under "Worked for…" and keeps its answer
-// below; the live one shows its thoughts as they come, the tools it finished folded, and the step it is on.
-// skipFirstPrompt: the session hangs under the comment that asked, so that comment already shows the first prompt.
 const ENDED = new Set(['response', 'error', 'elicitation'])
 export function SessionActivities({ session, skipFirstPrompt = false }) {
   const segments = thread(session)
   const last = latestRun(session)
   const live = isLive(last)
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
-  // What was there when the session opened stays still; what Legan adds while it is open fades up.
   const known = useRef(null)
   known.current ??= { activities: new Set(session.activities.map(a => a.id)), ended: new Set(session.runs.filter(r => !isLive(r)).map(r => r.id)) }
   const fresh = id => known.current.activities.has(id) ? '' : 'ses-new'
@@ -108,8 +98,6 @@ export function SessionActivities({ session, skipFirstPrompt = false }) {
 
 const stepOf = a => ({ id: a.id, title: a.action.label, detail: a.action.detail, status: a.action.state === 'failed' ? 'error' : 'done' })
 
-// Thoughts as paragraphs, with the tools used between them folded as "Used N tools". While the run is live,
-// a tool still running is the shimmering line at the end, or "Thinking…" when Legan is between steps.
 function RunWork({ items, run, live = false, fresh = () => '' }) {
   const active = live ? items.filter(a => a.type === 'action' && a.action.state === 'active') : []
   const parts = []
@@ -158,13 +146,11 @@ function Activity({ a, className = '' }) {
   }
 }
 
-// The header's state, as words after "Legan".
 const DOING = { pending: 'is starting', active: 'is working', awaitingInput: 'needs your input', error: 'couldn’t finish', complete: 'finished', stale: 'stopped responding', stopped: 'was stopped' }
 
 const sizes = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
 const fileSize = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${sizes.format(bytes / 1024)} KB` : `${sizes.format(bytes / 1048576)} MB`
 
-// The files the session's runs left in its folder, read again whenever a run moves on.
 export function useSessionFiles(session) {
   const [files, setFiles] = useState([])
   const run = latestRun(session)
@@ -178,7 +164,6 @@ export function useSessionFiles(session) {
   return files
 }
 
-// The documents and issues picked as sources when the session started; Legan got their text with the request.
 export function SessionSources({ session }) {
   const state = useStore()
   const items = (session.sources ?? []).map(id => {
@@ -236,8 +221,6 @@ export async function openSessionFile(session, name) {
   ))
 }
 
-// Replying continues the session. While Legan works, the box waits.
-// In the card it is Linear's "Leave a reply…" line: your avatar, the text, Stop while Legan works, send.
 export function SessionReply({ session, placeholder = 'Reply to Legan…' }) {
   const [text, setText] = useState('')
   const me = useStore(s => s.session.me)
@@ -253,9 +236,6 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }) {
   )
 }
 
-// The session in an issue's activity, as Linear shows an agent session: "Legan is working" in the header,
-// the menu (with the agent and model) at the right, then the plan, what Legan did and said, its files, and a reply line.
-// time: when it joined the activity.
 export function SessionCard({ session, time }) {
   return (
     <ActivityItem actor="legan" actorName="Legan" className="ses-card" time={time}
@@ -272,7 +252,6 @@ export function SessionState({ session }) {
   return <span className="ses-state" data-state={state}>{DOING[state]}</span>
 }
 
-// The plan, what Legan did and said, and its files: the card's body, or Legan's reply under an @Legan comment.
 export function SessionBody({ session, skipFirstPrompt = false }) {
   return (
     <div className="ses-body" data-session={session.id}>

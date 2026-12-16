@@ -8,7 +8,6 @@ import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './c
 import { newRun, patchRun } from './runs.js'
 import { MODELS } from './data.js'
 
-// Where the user is looking, so the panel can start from it.
 export function contextIssue(context, strict) {
   const s = getState()
   const given = typeof context === 'string' ? context : context?.issue?.id || context?.issue || context?.id
@@ -29,7 +28,6 @@ export function contextIssue(context, strict) {
 
 export function openAgentPanel(prompt, context) {
   if (getState().agentPanel && !prompt) return closeAgentPanel()
-  // Explicit composer, team, project and document choices override a focused list row.
   const issue = context?.type || context?.team ? null : contextIssue(context, true)
   const state = getState()
   const item = state.issues.find(i => i.id === issue)
@@ -66,8 +64,6 @@ export function AgentPanel({ path }) {
   return st?.path === path ? <PanelBody key={st.key} st={st} /> : null
 }
 
-// The Agent drawer, like Linear: a 388px card right under the page's Agent button (which shows as pressed).
-// It starts as a blank new chat over an "Ask Legan…" pill and closes on Esc or a second press of Agent.
 const agentTrigger = () => [...document.querySelectorAll('.as-agent-trigger')].find(el => el.getClientRects().length)
 
 export function RenameChat({ title, onSave, close, heading = 'Rename chat' }) {
@@ -128,7 +124,6 @@ function PanelBody({ st }) {
   const box = useDrawerPosition()
   const defaultModel = useStore(s => s.agentModel)
   const model = chat?.model || defaultModel || MODELS[0]
-  // The drawer and Work share one transcript, including a reply settling during navigation.
   const conv = useConversation(messages, next => {
     if (!chatId.current) {
       const prompt = next[0].text
@@ -165,7 +160,6 @@ function PanelBody({ st }) {
     { separator: true },
     { id: 'delete', label: 'Delete', icon: 'trash', shortcut: '⌘ ⌫', danger: true, onSelect: del },
   ]
-  // ⇧R renames and ⌘⌫ deletes while focus is in the drawer but not in the text field
   const onCardKey = e => {
     if (!started || e.defaultPrevented || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
     if (e.shiftKey && e.key.toLowerCase() === 'r') { e.preventDefault(); rename() }
@@ -201,7 +195,6 @@ function PanelBody({ st }) {
     conv.send(q, context)
   }
 
-  // Linear's drawer appears in place, with no slide: the layout is final on the first frame.
   return (
     <aside id="legan-agent" className="ap" style={{ top: box.top, '--ap-inset': box.right + 'px' }} aria-label="Legan agent" tabIndex={-1} onKeyDown={onCardKey}>
       <header className="ap-head">

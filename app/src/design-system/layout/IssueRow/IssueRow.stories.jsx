@@ -70,7 +70,6 @@ export const WideIdentifier = {
   },
 }
 export const Selected = { args: { selected: true } }
-// Linear's ID column: the widest ID in the list plus 3px, so every status icon and title lines up
 export const SharedIdColumn = {
   render: () => {
     const rows = [['MKT-1', 'Draft the Q1 launch email', 'in-review'], ['MKT-82', 'Review the launch FAQ', 'in-progress'], ['CL-104', 'Send the meeting summary', 'todo']]
@@ -87,8 +86,6 @@ export const SharedIdColumn = {
     await expect(new Set(statuses).size).toBe(1)
   },
 }
-// A narrow list, as beside the sidebar and an inspector: the title truncates first, then the chips,
-// and nothing is pushed past the row. A sub-issue keeps its priority icon at the same list width.
 export const Narrow = {
   decorators: [Story => <div style={{ width: '100%', maxWidth: 660 }}><Story /></div>],
   render: () => {
@@ -113,7 +110,6 @@ export const Narrow = {
   },
 }
 export const SubIssue = { args: { depth: 1, last: true, id: 'MKT-92', title: 'Confirm the recipients', status: 'todo', progress: null, draft: false } }
-// A sub-issue in a different group from its parent: the parent shows above it faded and inert, as context.
 export const FadedParent = {
   render: () => (
     <div role="list" aria-label="In Progress" style={IssueRow.keyColumn(['MKT-1', 'MKT-92'])}>
@@ -127,7 +123,6 @@ export const FadedParent = {
     await expect(c.getByRole('checkbox', { name: 'Select MKT-92' })).toBeInTheDocument()
   },
 }
-// A sub-issue listed without its parent, or with Nested sub-issues off: "Title › Parent", the parent truncating first.
 export const WithParent = {
   decorators: [Story => <div style={{ width: '100%', maxWidth: 520 }}><Story /></div>],
   args: { id: 'MKT-93', title: 'Get final approval', parentTitle: 'Draft the Q1 launch email for every audience', status: 'todo', progress: null, draft: false },

@@ -75,7 +75,6 @@ export const FilterAndChoose = {
   },
 }
 
-// Opens on the current value. Number keys pick a row until you type, then they go into the field.
 export const NumberKeys = {
   name: 'Number keys',
   args: { searchShortcut: 'S' },
@@ -133,8 +132,6 @@ export const NestedKeyboard = {
   },
 }
 
-// Linear's row menu: a property opens its own picker beside the row, with the picker's field and number keys.
-// submenuProps passes Menu props to the flyout, and its first option lines up with the row that opened it.
 export const PickerFlyout = {
   render: function Example({ onSelect }) {
     const p = usePopover()

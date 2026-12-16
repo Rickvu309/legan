@@ -9,7 +9,6 @@ const twips = pt => Math.round(pt * 20)
 const margin = twips(paper.margin)
 const right = { type: TabStopType.RIGHT, position: twips(column) }
 const mono = 'Courier New'
-// `marks` is a rich text run: bold, italic, underline, strikethrough, inline code and links carry into Word.
 const run = (text, style, marks = {}) => new TextRun({
   text, font: marks.code ? mono : style.font || paper.font, size: Math.round(style.size * (marks.code ? 1.8 : 2)),
   bold: !!(style.bold || marks.b), italics: !!marks.i, strike: !!marks.s, color: style.color || '202124',
@@ -64,7 +63,6 @@ function table(b) {
   })
 }
 
-// Keep paragraphs and tables editable so Word can repaginate after an edit.
 export async function saveWord(content) {
   const muted = { size: 9, color: '62666D' }
   const header = new Header({ children: [new Paragraph({

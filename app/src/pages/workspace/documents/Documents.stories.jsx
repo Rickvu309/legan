@@ -48,7 +48,6 @@ export const DocumentHistory = {
   },
 }
 
-// Every block and mark the editor writes, in one document.
 function addRichText() {
   const me = getState().session.me
   let n = 0
@@ -87,7 +86,6 @@ export const RichTextDocument = {
     await expect(canvasElement.querySelector('.ed-callout b')).toHaveTextContent('In one paragraph.')
     await expect(canvasElement.querySelector('.wx-h3')).toHaveTextContent('The plan')
     await expect(canvasElement.querySelectorAll('.ed-code-gutter > div')).toHaveLength(2)
-    // Select "agent" and make it bold with the keyboard.
     words.focus()
     const node = words.firstChild, start = node.data.indexOf('agent')
     const range = document.createRange()

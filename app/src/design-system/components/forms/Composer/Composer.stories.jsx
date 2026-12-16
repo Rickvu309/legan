@@ -161,10 +161,8 @@ export const CommentBox = {
     await expect(args.onSubmit).toHaveBeenCalledWith('Looks good to me', expect.anything())
     await expect(c.getByRole('log')).toHaveTextContent('Brief.txt')
     await expect(input).toHaveValue('')
-    // whitespace alone never sends
     await userEvent.type(input, '   ')
     await expect(c.getByRole('button', { name: 'Comment' })).toBeDisabled()
-    // Escape leaves the box and keeps the text
     await userEvent.keyboard('{Escape}')
     await expect(input).not.toHaveFocus()
     await expect(input).toHaveValue('   ')

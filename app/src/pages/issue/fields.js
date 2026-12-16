@@ -1,6 +1,5 @@
 export const canAgentRead = issue => !issue.importedPrivate || !!issue.project
 
-// The demo calendar and its filters use the same reference day, Jan 13 2027.
 export const TODAY_DAY = 13
 export const WEEK_END = 17
 
@@ -26,7 +25,6 @@ export function reviewIndex(reviews, sessions, me) {
     if (input && owner) record.states.add('input')
     if ((pending && ready) || (owner && (input || (ready && review.status !== 'waiting')))) record.states.add('waiting')
   }
-  // An agent session whose latest run is still going means Legan is working on the issue.
   for (const session of sessions) {
     if (session.issue && ['queued', 'running'].includes(session.runs.at(-1)?.state)) entry(session.issue).states.add('drafting')
   }
@@ -53,7 +51,6 @@ export function dueFields(iso) {
   return { due: label, dueFull: `${label}, 9:00 AM ICT`, dueSort: (y - 2027) * 372 + (m - 1) * 31 + d, dueDate: iso }
 }
 
-// Allocate from each team's high water mark once, including for multi-team imports.
 export function issueIdSource({ issues, teams, retiredIssues = [] }) {
   const keys = new Map(teams.map(t => [t.id, t.key]))
   const last = new Map()

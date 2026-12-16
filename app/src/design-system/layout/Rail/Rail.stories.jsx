@@ -45,7 +45,6 @@ export const Navigate = {
   },
 }
 
-// Linear's "Help and changelog": a round footer button that opens a menu above itself.
 export const FooterMenu = {
   render: function Example(args) {
     const help = usePopover()
