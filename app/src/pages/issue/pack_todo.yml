@@ -17,7 +17,6 @@ app/src/pages/assist:
   app/src/pages/assist/data.js:
     violations:
       - dependency
-      - privacy
     files:
       - app/src/pages/issue/NewIssue.jsx
       - app/src/pages/issue/lifecycle.js
@@ -33,6 +32,5 @@ app/src/pages/reviews:
   app/src/pages/reviews/data.js:
     violations:
       - dependency
-      - privacy
     files:
       - app/src/pages/issue/lifecycle.js

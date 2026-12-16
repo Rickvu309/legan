@@ -1,7 +1,7 @@
 metadata:
   purpose: One issue, its fields and new-issue creation.
 layer: feature
-public: [index.jsx]
+public: [data.js, index.jsx]
 dependencies:
   - app/src/data
   - app/src/design-system#runtime
