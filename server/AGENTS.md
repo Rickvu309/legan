@@ -22,7 +22,7 @@ Run these commands from `server/`. Tests start a real Postgres through `embedded
 
 Work inside `src/modules/<name>/` only. You never edit `modules.ts`, `main.ts` or the platform to add a route or a table.
 
-- Routes: return `routes(app)` from `start`. The `app` is already mounted under `/api`, so `app.post('/auth/start', ...)` serves `POST /api/auth/start`. Parse every body and query with zod. Throw `new HttpError(status, 'snake_code', 'A sentence for people.')` for a refusal.
+- Routes: return `routes(app)` from `start`. The `app` is already mounted under `/api`, so `app.post('/auth/start', ...)` serves `POST /api/auth/start`. Parse every body and query with zod. Throw `new HttpError(status, 'snake_code', 'A sentence for people.')` for a refusal. Never use 502 or 504: Cloudflare replaces those from an origin with its own HTML page, so the browser never sees the code. Use 503. `HttpError` throws on both.
 - Tables: add `migrations/NNN_name.sql`, numbered from `001`. Prefix each table with the module name (`runs_events`), and list it under `owns_tables` in the module's `pack.yml`. Never edit a migration that has merged. Add a new file.
 - Functions for later modules: type the export as `Module<RunsHandle>` and return them from `start`. A later module gets them with `start(platform, use) { const runs = use(runsModule) }`. First add the earlier module (`server/src/modules/runs`) to your module's `pack.yml` `dependencies`.
 - Side effects after a write: call `platform.outbox.add(tx, topic, key, payload)` inside the `db.tx`. Register `platform.outbox.on(topic, handler)` in `start`. Delivery is at least once, so a handler must be safe to run twice.
