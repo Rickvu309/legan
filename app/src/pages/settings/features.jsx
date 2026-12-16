@@ -42,7 +42,6 @@ export const FEATURES = {
     sections: [
       { rows: [
         { key: 'enabled', label: 'Enable Work', help: 'Show Work in the sidebar for every member.', type: 'toggle', value: true },
-        { key: 'sources', label: 'Show sources beside runs', help: 'Keep linked items open while a task runs.', type: 'toggle', value: true },
         { key: 'retention', label: 'Keep finished runs', help: 'Older runs are removed from Work.', type: 'select', options: ['30 days', '90 days', '1 year', 'Forever'], value: '90 days' },
       ] },
     ],

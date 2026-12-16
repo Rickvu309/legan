@@ -47,13 +47,13 @@ export const WorkAndInitiatives = {
     await userEvent.click(await c.findByRole('switch', { name: 'Enable initiatives' }))
     navigate('/settings/work')
     await userEvent.click(await c.findByRole('switch', { name: 'Enable Work' }))
-    await userEvent.click(c.getByRole('switch', { name: 'Show sources beside runs' }))
     navigate('/issues')
     await c.findByRole('checkbox', { name: 'Select MKT-1' })
     await expect(c.queryByRole('link', { name: 'Initiatives' })).toBeNull()
     await expect(c.queryByRole('link', { name: 'Work' })).toBeNull()
-    navigate('/workbench/run-mkt1')
-    await waitFor(() => expect(c.getByRole('button', { name: 'Expand artifact sidebar' })).toHaveAttribute('aria-expanded', 'false'))
+    // A link to a session still opens it in Work. Like Linear, its details start closed and open from the header.
+    navigate('/workbench/email')
+    await waitFor(() => expect(c.getByRole('button', { name: 'Session details' })).toHaveAttribute('aria-expanded', 'false'))
   },
 }
 
