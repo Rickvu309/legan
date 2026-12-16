@@ -98,9 +98,9 @@ export function Initiatives({ query }) {
   const create = { label: 'New initiative', onClick: openNewInitiative }
   const tabs = [{ id: 'active', label: 'Active' }, { id: 'planned', label: 'Planned' }, { id: 'all', label: 'All initiatives' }]
   const empty = !initiatives.length
-  const tools = (
+  const tools = !empty && (
     <>
-      <MenuButton icon="filter" label="Filter" items={empty ? [{ id: 'none', label: 'Nothing to filter yet', disabled: true }] : filterItems} active={filtered} />
+      <MenuButton icon="filter" label="Filter" items={filterItems} active={filtered} />
       <MenuButton icon="display" label="Display" items={[{ header: 'Ordering' }, ...orderItems]} />
     </>
   )
@@ -108,8 +108,8 @@ export function Initiatives({ query }) {
   if (empty) {
     return (
       <Collection title="Initiatives" create={create} tabs={tabs} value={tab} onChange={setTab} tools={tools}>
-        <EmptyState illustration="initiatives" variant="feature" title="Initiatives"
-          text="Track projects that share a goal.">
+        <EmptyState illustration="initiatives" variant="feature" title="No initiatives yet"
+          text="Group the projects that serve one goal, like growing revenue, and follow their health in one place.">
           <Button kind="primary" onClick={openNewInitiative}>Create new initiative<EmptyChord keys={['N', 'I']} /></Button>
         </EmptyState>
       </Collection>
@@ -129,7 +129,7 @@ export function Initiatives({ query }) {
 
   return (
     <Collection title="Initiatives" create={create} tabs={tabs} value={tab} onChange={setTab} tools={tools}>
-      <div className="ws-table wx-ini" role="table" aria-label="Initiatives">
+      {list.length > 0 && <div className="ws-table wx-ini" role="table" aria-label="Initiatives">
         {cols}
         {list.map(i => {
           const isOpen = !!open[i.id]
@@ -172,12 +172,13 @@ export function Initiatives({ query }) {
             </div>
           )
         })}
-      </div>
+      </div>}
       {!list.length && (filtered ? (
-        <EmptyState title="No initiatives match"><Button onClick={clearFilters}>Clear filters</Button></EmptyState>
+        <EmptyState title="No initiatives match" text="Try other filters, or clear them to see every initiative."><Button onClick={clearFilters}>Clear filters</Button></EmptyState>
       ) : (
-        <EmptyState title={tab === 'planned' ? 'No planned initiatives' : 'No active initiatives'}>
-          <Button onClick={() => setTab('all')}>All initiatives</Button>
+        <EmptyState title={tab === 'planned' ? 'No planned initiatives' : 'No active initiatives'}
+          text={tab === 'planned' ? 'Initiatives that haven’t started yet appear here.' : 'Initiatives in progress appear here.'}>
+          <Button onClick={() => setTab('all')}>View all initiatives</Button>
         </EmptyState>
       ))}
     </Collection>

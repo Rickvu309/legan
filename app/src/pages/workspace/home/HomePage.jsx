@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, Collection, DocumentCard, DocumentCardGrid, Icon, IconButton, Text, WorkspaceAvatar, copyWithToast, usePopover } from '../../../design-system'
+import { Button, Collection, DocumentCard, DocumentCardGrid, EmptyChord, Icon, IconButton, Text, WorkspaceAvatar, copyWithToast, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
@@ -8,7 +8,7 @@ import { pageLink } from '../../pageLink.js'
 import { DocumentPinPicker } from '../documents/DocumentPins.jsx'
 import { canEditDocument, documentRole, documentsForTab, canLinkFromHome } from '../documents/documentState.js'
 import { recentlyEdited } from '../documents/documentDates.js'
-import { FirstDocument, RecentDocuments, useHomeDocuments } from '../documents/HomeDocuments.jsx'
+import { NoDocuments, RecentDocuments, useHomeDocuments } from '../documents/HomeDocuments.jsx'
 import { homeResources } from './Resources.jsx'
 import { HomeSection } from './Section.jsx'
 import './HomePage.css'
@@ -39,16 +39,17 @@ function Pins({ team, documents, me, create }) {
     if (team) update(s => ({ documents: s.documents.map(d => ids.includes(d.id) ? { ...d, pinnedToTeam: team.id } : d) }))
     else update({ pins: ids })
   }
-  if (!documents.length && !pinned.length && !edit.open) return (
-    <div className="home-well"><FirstDocument team={team} create={create} /></div>
-  )
+  // Before there is anything to pin, the well offers the document that fills it.
+  const blank = !documents.length && !pinned.length && !edit.open
+  const audience = team ? 'your team' : 'everyone'
   return (
     <div className={'home-well' + (choosing ? '' : ' has-pins')}>
       <div className={choosing ? 'home-choose' : 'home-pins-head'}>
         {choosing && <Icon name="pinnedDocument" />}
         <h2>Pinned documents</h2>
-        {choosing && <p>Keep the documents {team ? 'your team' : 'everyone'} uses most at the top.</p>}
+        {choosing && <p>{blank ? `Create a document, then pin the ones ${audience} uses most.` : `Keep the documents ${audience} uses most at the top.`}</p>}
         <div className="home-pin-actions">
+          {blank ? <Button kind="secondary" onClick={create}>Create document<EmptyChord kind="" keys={['N', 'D']} /></Button> : <>
           {choosing && suggestions.length > 0 && <Button onClick={recent} title={suggestions.map(d => d.title).join(', ')}>Pin most recent</Button>}
           <Button ref={edit.ref} kind={choosing ? 'secondary' : 'ghost'} aria-haspopup="menu"
             aria-expanded={edit.open} onClick={() => { setStartedEmpty(!pinned.length); edit.toggle() }}>
@@ -56,6 +57,7 @@ function Pins({ team, documents, me, create }) {
           </Button>
           {edit.open && <DocumentPinPicker home align={choosing ? 'center' : 'end'} team={team} candidates={team ? documents : undefined}
             anchor={edit.anchor} onClose={edit.close} />}
+          </>}
         </div>
       </div>
       {!choosing && <DocumentCardGrid plain label="Pinned documents" className="home-pins">
@@ -140,7 +142,7 @@ export function HomePage({ team, tab, options, description, details, automations
           )}
           {children}
         </div>
-      ) : documents ? (docs.length ? list : <FirstDocument team={team} create={create} />) : automations}
+      ) : documents ? (docs.length ? list : <NoDocuments team={team} create={create} />) : automations}
     </Collection>
   )
 }

@@ -136,7 +136,7 @@ export function Views({ query }) {
   }, [views, kind, mine, order, me])
 
   const tabs = [{ id: 'issues', label: 'Issues' }, { id: 'projects', label: 'Projects' }]
-  const tools = (
+  const tools = views.some(v => v.kind === kind) && (
     <>
       <IconButton ref={filter.ref} icon="filter" label="Filter" kind="secondary" pressed={filter.open || mine} onClick={filter.toggle} />
       <IconButton ref={display.ref} icon="display" label="Display" kind="secondary" pressed={display.open} onClick={display.toggle} />
@@ -160,11 +160,8 @@ export function Views({ query }) {
           <Button onClick={() => setMine(false)}>Show all views</Button>
         </EmptyState>
       ) : shown.length === 0 ? (
-        <EmptyState illustration="views" variant="feature"
-          title={kind === 'projects' ? 'Save the projects you check often' : 'Save the issues you check often'}
-          text={kind === 'projects'
-            ? 'A view keeps a set of filters, like one team’s projects or everything due this quarter. Share it with the workspace or keep it to yourself.'
-            : 'A view keeps a set of filters, like your open bugs or everything due this week. Share it with the workspace or keep it to yourself.'}>
+        <EmptyState illustration="views" variant="feature" title={kind === 'projects' ? 'No project views yet' : 'No issue views yet'}
+          text={kind === 'projects' ? 'Save a set of filters to get back to the projects you follow in one click.' : 'Save a set of filters to get back to the issues you check often in one click.'}>
           <Button kind="primary" onClick={() => newView(kind)}>Create new view<EmptyChord keys={['⌥V']} /></Button>
         </EmptyState>
       ) : (

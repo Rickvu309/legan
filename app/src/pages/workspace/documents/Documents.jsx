@@ -196,10 +196,14 @@ export function Documents({ query, path }) {
     const mine = tab === 'mine', shared = tab === 'shared'
     return (
       <Collection title={title} create={create} label="Documents" tabs={tabs} value={tab} onChange={goTab} tools={tools}>
-        <EmptyState illustration="documents" variant="feature" title={mine ? 'No documents of yours yet' : shared ? 'Nothing shared with you yet' : 'Documents'}
-          text={shared ? 'Documents shared directly with you appear here.' : 'Write briefs, notes and client letters next to your work.'}>
-          <Button kind="primary" onClick={newDoc}>Create new document<EmptyChord keys={['N', 'D']} /></Button>
-          <Button kind="secondary" onClick={() => (actions.askLegan ? actions.askLegan('Import a document') : navigate('/settings/import'))}>Import with Legan</Button>
+        <EmptyState illustration="documents" variant="feature" title={mine ? 'No documents of yours yet' : shared ? 'Nothing shared with you yet' : 'No documents yet'}
+          text={shared ? 'When someone shares a document with you directly, it appears here.'
+            : mine ? 'Documents you write appear here, wherever you keep them.'
+              : 'Write briefs, meeting notes and client letters next to the work they belong to.'}>
+          {!shared && <>
+            <Button kind="primary" onClick={newDoc}>Create new document<EmptyChord keys={['N', 'D']} /></Button>
+            <Button kind="secondary" onClick={() => (actions.askLegan ? actions.askLegan('Import a document') : navigate('/settings/import'))}>Import with Legan</Button>
+          </>}
         </EmptyState>
       </Collection>
     )
@@ -288,7 +292,7 @@ export function DeletedDocuments() {
             <Button kind="ghost" size="sm" aria-label={'Restore ' + entry.doc.title} onClick={() => restore(entry)}>Restore</Button>
           </li>
         ))}
-      </ul> : <div className="ws-deleted-empty">Deleted private documents appear here</div>}
+      </ul> : <div className="ws-deleted-empty">Private documents you delete stay here for 30 days.</div>}
     </Panel>
   )
 }
