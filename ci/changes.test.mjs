@@ -26,7 +26,7 @@ test('each row selects its lanes', () => {
     ['ci/changes.mjs', everything], ['ci/changes.rule.md', everything],
     ['docs/README.md', nothing], ['README.md', nothing], ['cli/README.md', nothing], ['app/AGENTS.md', nothing],
     ['.github/pull_request_template.md', nothing],
-    ['app/.oxlintrc.json', staticOnly],
+    ['app/oxlint.config.ts', staticOnly], ['app/lint/outtrue-baseline.json', staticOnly],
     ['packwerk.yml', packs], ['app/src/pack.yml', packs], ['app/src/design-system/pack.yml', packs],
     ['app/src/pages/org/pack_todo.yml', packs], ['app/src/lib/pack_todo.yml', packs],
     ['cli/check.js', cli],
