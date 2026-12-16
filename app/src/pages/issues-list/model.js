@@ -96,9 +96,9 @@ export const isClosed = i => CLOSED.includes(i.status)
 
 export function useReviewIndex() {
   const reviews = useStore(s => s.reviews)
-  const runs = useStore(s => s.runs)
+  const sessions = useStore(s => s.agentSessions)
   const me = useStore(s => s.session.me)
-  return useMemo(() => reviewIndex(reviews, runs, me), [reviews, runs, me])
+  return useMemo(() => reviewIndex(reviews, sessions, me), [reviews, sessions, me])
 }
 
 export function dueBucket(i) {

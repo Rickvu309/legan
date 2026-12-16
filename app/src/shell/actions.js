@@ -12,6 +12,6 @@ export const actions = {
   commandMenu: null,     // () => void, Cmd+K
   shortcuts: null,       // () => void, "?" help
   NotFound: null,        // component shown for unknown routes (2.73)
-  startWork: null,       // (opts) => session id for a task in Work
+  startWork: null,       // ({ issue, prompt, project, document }) => agent session id: delegate an issue to Legan, or start from Work
   askLegan: null,        // (prompt?: string, context?) => true when the agent panel opened
 }

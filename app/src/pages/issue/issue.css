@@ -200,3 +200,7 @@
 .fp-page footer { position: absolute; left: 60px; right: 60px; bottom: 57px; display: flex; justify-content: space-between; font-size: 12px; font-weight: 500; color: var(--paper-caption); }
 
 .iss-title:focus-visible, .iss-desc:focus-visible, .ni-body :is(input, textarea):focus-visible, .lm-search input:focus-visible { outline: none; }
+
+/* Delegated to Legan: the assignee row names the agent working on the issue. */
+.iss-delegate { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); color: var(--muted); }
+.cm-body.legan { white-space: normal; }

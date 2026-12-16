@@ -1,4 +1,4 @@
-// Data owned by the assist area: inbox, workbench runs, search history, agent panel state.
+// Data owned by the assist area: inbox, chats (runs), agent sessions, search history, agent panel state.
 
 export const MODELS = ['Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Haiku 5.5']
 
@@ -35,30 +35,6 @@ export const data = () => ({
   inboxView: { filter: 'all', order: 'new', showRead: true },
   runs: [
     {
-      id: 'run-mkt1',
-      kind: 'action',
-      title: 'Draft the Q1 launch email',
-      prompt: 'Draft the Q1 launch email from the approved brief for all 248 active customers.',
-      issue: 'MKT-1',
-      doc: 'q1-brief',
-      noun: 'revision 2 for review',
-      team: 'mkt',
-      project: 'q1-launch',
-      status: 'ready',
-      startedAt: '8:52 AM',
-      finishedAt: '8:54 AM',
-      started: 1799891520000,
-      finished: 1799891536000,
-      steps: [
-        { title: 'Read the launch brief', detail: 'Revision 3, 1 page', state: 'done' },
-        { title: 'Checked the audience', detail: '260 contacts, 12 unsubscribed', state: 'done' },
-        { title: 'Prepared revision 2', detail: 'Shortened intro to one sentence as Lan requested', state: 'done' },
-        { title: 'Ready for review', detail: 'Lan checks the list. Only you can send.', state: 'done' },
-      ],
-      notes: [],
-      sources: [],
-    },
-    {
       id: 'run-q1-check',
       kind: 'chat',
       title: 'Q1 launch readiness check',
@@ -76,6 +52,7 @@ export const data = () => ({
       sources: [],
     },
   ],
+  agentSessions: [],
   recents: [],
   searchView: { grouped: true, team: 'all', done: true },
   agentPanel: null,
@@ -84,5 +61,5 @@ export const data = () => ({
 })
 
 export function fresh() {
-  return { inbox: [], inboxUnread: 0, runs: [], recents: [], agentPanel: null, workDraft: null }
+  return { inbox: [], inboxUnread: 0, runs: [], agentSessions: [], recents: [], agentPanel: null, workDraft: null }
 }

@@ -4,13 +4,17 @@ import { pageLink } from '../pageLink.js'
 import {
   copyWithToast, Chip, Text, Textarea,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
-  SplitButton, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
+  SplitButton, LeganLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
 } from '../../design-system'
 import { detachIssue } from './lifecycle.js'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { actions } from '../../shell/actions.js'
 import { canAssign } from '../assist/access.js'
+import { sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
+import { isLive, latestRun } from '../assist/agentSession.js'
+import { SessionCard } from '../assist/SessionView.jsx'
+import { Markdown } from '../assist/Markdown.jsx'
 import { canAgentRead } from './fields.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import './icons.js'
@@ -135,13 +139,18 @@ function IssueView({ issue, headerActions }) {
     })
   }
 
-  // the agent run the Build button starts, and the other runs in its menu
+  // Build delegates the issue to Legan, which starts or continues its session. The menu asks for a particular piece of work.
+  const session = useStore(s => sessionOfIssue(s, id))
+  const start = prompt => {
+    if (!startWork({ issue: id, prompt })) return toast('Legan doesn’t have access here')
+    requestAnimationFrame(() => document.querySelector('.ses-card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+  }
   const run = kind => {
     const about = `${id}: ${issue.title}`
-    if (kind === 'build') return askAgent(`Work on ${about}`, `${id} ${issue.title}`)
-    if (kind === 'plan') return askAgent(`Plan the steps for ${about}`, `${id} Plan the steps`)
-    if (kind === 'draft') return askAgent(`Draft an email for ${about}`, `${id} Email draft`)
-    if (kind === 'work') return navigate('/workbench?' + new URLSearchParams({ prompt: `Work on ${about}`, issue: id }).toString())
+    if (kind === 'build') return start()
+    if (kind === 'plan') return start('Plan the steps for this issue before doing any work.')
+    if (kind === 'draft') return start('Draft an email for this issue and save it as a file.')
+    if (kind === 'work') return session ? navigate('/workbench/' + session.id) : navigate('/workbench')
     if (kind === 'prompt') return copyWithToast(`Work on ${about}\n\n${issue.description || ''}`.trim(), 'Prompt copied')
   }
   const hasPriority = issue.priority && issue.priority !== 'none'
@@ -157,7 +166,7 @@ function IssueView({ issue, headerActions }) {
         { id: 'plan', label: 'Plan the steps', icon: 'sparkle', onSelect: () => run('plan') },
         { id: 'draft', label: 'Draft an email', icon: 'mail', onSelect: () => run('draft') },
         { separator: true },
-        { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
+        { id: 'work', label: 'Open in Work', icon: 'arrowRight', disabled: !session, onSelect: () => run('work') },
         { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
       ]}>Build</SplitButton>
   )
@@ -170,7 +179,8 @@ function IssueView({ issue, headerActions }) {
       <PropertyRow ref={refs.priority} icon={<PriorityIcon priority={issue.priority} />} label="Priority" placeholder="Set priority" aria-expanded={menu?.kind === 'priority'} onClick={() => openMenu('priority')}>
         {hasPriority ? priorityLabel(issue.priority) : null}
       </PropertyRow>
-      <PropertyRow ref={refs.assignee} icon={assignee ? <Avatar person={assignee} size={16} /> : 'person'} label="Assignee" placeholder="Assign" aria-expanded={menu?.kind === 'assignee'} onClick={() => openMenu('assignee')}>
+      <PropertyRow ref={refs.assignee} icon={assignee ? <Avatar person={assignee} size={16} /> : 'person'} label="Assignee" placeholder="Assign" aria-expanded={menu?.kind === 'assignee'} onClick={() => openMenu('assignee')}
+        trailing={issue.delegate === 'legan' && <span className="iss-delegate" title="Delegated to Legan"><LeganLogo size={14} />Legan</span>}>
         {assignee?.name}
       </PropertyRow>
       <PropertyRow ref={refs.due} icon="calendar" label="Due date" placeholder="Set due date" aria-expanded={menu?.kind === 'due'} onClick={() => openMenu('due')}>
@@ -355,11 +365,17 @@ function Activity({ issue, feed, subscribed, onSub }) {
   const [open, setOpen] = useState({})
   const fileRef = useRef(null)
 
+  // @Legan in a comment asks Legan: the issue's session continues with the comment, or starts with it.
   const post = body => {
     const t = (body ?? text).trim()
     if (!t && !attach.length) return
     saveFeed(id, f => [...f, { id: uid('act'), kind: 'comment', who: meId, text: t, time: clock(), replies: [], attach }])
     setText(''); setAttach([])
+    if (!/@legan\b/i.test(t)) return
+    const ask = t.replace(/@legan\b/gi, '').replace(/\s+/g, ' ').trim() || t
+    const session = sessionOfIssue(getState(), id)
+    if (session && isLive(latestRun(session))) return toast('Legan is still working. Ask again when it finishes, or stop it.')
+    if (!startWork({ issue: id, prompt: ask })) toast('Legan doesn’t have access here')
   }
   const reply = (cid, body, names) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, time: clock(), attach: names }] } : a))
   // the people who get updates: the assignee, the creator and me while subscribed
@@ -379,9 +395,16 @@ function Activity({ issue, feed, subscribed, onSub }) {
       </>}>
       {feed.map(a => a.kind === 'comment'
         ? <Comment key={a.id} c={a} issueId={id} open={!!open[a.id]} onToggle={() => setOpen(o => ({ ...o, [a.id]: !o[a.id] }))} onReply={reply} />
-        : <Event key={a.id} a={a} />)}
+        : a.kind === 'session' ? <SessionEntry key={a.id} a={a} />
+          : <Event key={a.id} a={a} />)}
     </ActivityTimeline>
   )
+}
+
+function SessionEntry({ a }) {
+  const time = useTime()
+  const session = useStore(s => sessionById(s, a.session))
+  return session ? <SessionCard session={session} time={time(a.time)} /> : null
 }
 
 function Files({ names, onRemove }) {
@@ -420,7 +443,7 @@ function Comment({ c, issueId, open, onToggle, onReply }) {
   }
   return (
     <ActivityItem actor={c.who} actorName={personName(c.who)} time={time(c.time)} className={'iss-cm' + (open ? ' open' : '')}>
-      <div className="cm-body">{c.text}</div>
+      {c.who === 'legan' ? <div className="cm-body legan"><Markdown text={c.text} breaks /></div> : <div className="cm-body">{c.text}</div>}
       {c.attach?.length > 0 && <Files names={c.attach} />}
       <button className="cm-toggle" aria-expanded={open} onClick={onToggle}>
         <Icon name="isCaretMini" />{open ? (replies.length ? 'Hide reply' : 'Hide') : replies.length === 0 ? 'Reply' : replies.length === 1 ? '1 reply' : `${replies.length} replies`}

@@ -20,6 +20,7 @@ export function detachIssue(state, issue) {
   const removed = {
     favorites: state.favorites.filter(favorite),
     runs: state.runs.filter(belongs),
+    agentSessions: state.agentSessions.filter(belongs),
     inbox: state.inbox.filter(belongs),
     reviews: state.reviews.filter(belongs),
   }
@@ -29,6 +30,7 @@ export function detachIssue(state, issue) {
     favorites: state.favorites.filter(f => !favorite(f)),
     activity,
     runs: state.runs.filter(others),
+    agentSessions: state.agentSessions.filter(others),
     ...queues(state.inbox.filter(others), state.reviews.filter(others)),
   }
   function restore(s) {
@@ -39,6 +41,7 @@ export function detachIssue(state, issue) {
       favorites: [...s.favorites, ...removed.favorites],
       activity: feed ? { ...s.activity, [id]: feed } : s.activity,
       runs: [...removed.runs, ...s.runs],
+      agentSessions: [...removed.agentSessions, ...s.agentSessions],
       ...queues([...removed.inbox, ...s.inbox], [...removed.reviews, ...s.reviews]),
     }
   }

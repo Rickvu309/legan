@@ -3,7 +3,8 @@ import { copyWithToast, Input, Icon, IconButton, RunStep, toast, Tooltip } from 
 import { getState, uid, useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { answer } from './match.js'
-import { clock, newRun } from './runs.js'
+import { clock } from './runs.js'
+import { startWork } from './sessions.js'
 import { useSources } from './Sources.jsx'
 import { pageLink } from '../pageLink.js'
 
@@ -199,8 +200,10 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
 }
 
 // The bottom reply pill (44px, 22px radius). While Legan works, Send becomes Stop.
-export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder = 'Reply…', inputRef, sources, onSourcesChange }) {
-  const { tools, selected } = useSources(sources, onSourcesChange)
+// Without onSourcesChange it has no source picker, as in an agent session that works from its issue.
+export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder = 'Reply…', inputRef, sources = [], onSourcesChange }) {
+  const picker = useSources(sources, onSourcesChange ?? (() => {}))
+  const { tools, selected } = onSourcesChange ? picker : {}
   const ready = value.trim().length > 0
   return (
     <>
@@ -218,9 +221,9 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
   )
 }
 
-// The issue the answer cited travels with the task, so the run works on it.
+// The issue the answer cited is delegated to Legan with the task, so the session works on it.
 export function startTask(prompt, issue, context) {
-  const id = newRun({ ...context, kind: 'action', prompt, issue })
+  const id = startWork({ issue, prompt, project: issue ? null : context?.project })
   if (!id) {
     toast('Legan doesn’t have access here')
     return false
