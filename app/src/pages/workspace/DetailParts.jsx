@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Avatar, Icon, IconButton, Menu, PropertyRow, Textarea, usePopover } from '../../design-system'
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { Health, PROJECT_COLORS, PickMenu, usePick } from './common.jsx'
+import { Editor, newBlock } from './documents/Editor.jsx'
 
 export function Editable({ value, onChange, className, placeholder, multiline, label, required }) {
   return (
@@ -86,5 +87,17 @@ export function MoreButton({ items, label = 'More actions' }) {
       <IconButton ref={p.ref} icon="more" label={label} pressed={p.open} onClick={p.toggle} />
       {p.open && <Menu anchor={p.anchor} onClose={p.close} width={260} items={items} />}
     </>
+  )
+}
+
+// A project's or initiative's description in the document editor: headings, lists and marks. The blocks are kept in
+// `descriptionBody`, and `description` keeps the plain words for search and summaries.
+export function DescriptionEditor({ record, onChange }) {
+  const initial = record.descriptionBody || (record.description || '').split('\n').filter(Boolean).map(line => newBlock('p', line))
+  return (
+    <div className="ws-pdesc2">
+      <Editor key={record.id} initial={initial} placeholder="Add description…"
+        onChange={blocks => onChange({ descriptionBody: blocks, description: blocks.map(b => b.text).filter(Boolean).join('\n') })} />
+    </div>
   )
 }

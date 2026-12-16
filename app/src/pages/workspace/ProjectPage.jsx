@@ -9,7 +9,7 @@ import { AgentButton } from '../../shell/AgentButton.jsx'
 import { pageLink } from '../pageLink.js'
 import { Insights } from '../issues-list/SidePanels.jsx'
 import { useProjects, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_MENU, STATUS_MENU, DateButton, PickButton, ProjectStatusIcon, StoryDatePopover, TODAY_SHORT, dayOf, dv, pctOf, projectColor, projectStatus } from './common.jsx'
-import { Editable, IconTile, InspectorCard, LatestCard, MoreButton, PropRow } from './DetailParts.jsx'
+import { DescriptionEditor, Editable, IconTile, InspectorCard, LatestCard, MoreButton, PropRow } from './DetailParts.jsx'
 import { UpdatesTab } from './Updates.jsx'
 import { ProjectResources } from './ProjectResources.jsx'
 import { useProjectIssues } from './ProjectIssues.jsx'
@@ -334,7 +334,7 @@ function ProjectBody({ p, tab, compose }) {
         <div className="ws-psec-head">
           <button type="button" className="ws-psec-title" aria-expanded={descOpen} onClick={() => setDescOpen(o => !o)}>Description<Icon name="caretDown" className={descOpen ? '' : 'wx-shut'} /></button>
         </div>
-        {descOpen && <Editable className="ws-pdesc2 type-reading" multiline value={p.description || ''} label="Description" placeholder="Add description…" onChange={v => set({ description: v })} />}
+        {descOpen && <DescriptionEditor record={p} onChange={changes => set(changes)} />}
       </section>
 
       {shown !== 'details' && ((p.milestones || []).length > 0 || addingMs) && (

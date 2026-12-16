@@ -8,7 +8,7 @@ import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import { pageLink } from '../pageLink.js'
 import { useProjects, ALT, HEALTH, INITIATIVE_STATUS, DateButton, PickButton, healthId, pctOf, personItems, projectColor } from './common.jsx'
-import { Editable, IconTile, InspectorCard, LatestCard, MoreButton, PropRow } from './DetailParts.jsx'
+import { DescriptionEditor, Editable, IconTile, InspectorCard, LatestCard, MoreButton, PropRow } from './DetailParts.jsx'
 import { UpdatesTab, addActivity } from './Updates.jsx'
 import { sumCounts } from './Initiatives.jsx'
 import { ProjectTable } from './Projects.jsx'
@@ -191,7 +191,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }) {
           <div className="ws-psec-head">
             <button type="button" className="ws-psec-title" aria-expanded={descOpen} onClick={() => setDescOpen(o => !o)}>Description<Icon name="caretDown" className={descOpen ? '' : 'wx-shut'} /></button>
           </div>
-          {descOpen && <Editable className="ws-pdesc2 type-reading" multiline value={ini.description || ''} label="Description" placeholder="Add description…" onChange={v => set({ description: v })} />}
+          {descOpen && <DescriptionEditor record={ini} onChange={changes => set(changes)} />}
         </section>
         <section className="ws-psec ws-iprojects">
           <div className="ws-psec-head">
