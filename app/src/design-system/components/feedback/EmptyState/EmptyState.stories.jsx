@@ -138,6 +138,7 @@ export const Views = {
 }
 
 export const ReviewsCompact = { args: { illustration: 'reviews', variant: 'compact', title: 'Nothing to review', text: undefined } }
+export const ReviewsCount = { args: { illustration: 'reviewStack', variant: 'compact', title: '3 reviews', text: undefined } }
 
 export const InboxCompact = { args: { illustration: 'inbox', variant: 'compact', title: 'No notification selected', text: undefined } }
 

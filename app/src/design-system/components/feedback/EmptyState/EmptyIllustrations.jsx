@@ -128,6 +128,48 @@ const Flask = () => (
   </>
 )
 
+// Reviews with items: the flask tipped over a stack of three drafts, Linear's "10 reviews". Drawn front on, like the flask.
+const SHEET = [[12.8, 65.3], [76.2, 55.3], [129.5, 115.3], [64.5, 130]]
+const sheet = (dx, dy, r = 3) => {
+  const p = SHEET.map(([x, y]) => [x + dx, y + dy])
+  const toward = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [n2(a[0] + (b[0] - a[0]) * r / l), n2(a[1] + (b[1] - a[1]) * r / l)] }
+  return p.map((c, i) => {
+    const prev = p[(i + 3) % 4], next = p[(i + 1) % 4], a = toward(c, prev), b = toward(c, next)
+    return `${i ? 'L' : 'M'}${a.join(' ')}Q${n2(c[0])} ${n2(c[1])} ${b.join(' ')}`
+  }).join('') + 'Z'
+}
+// a tilted ellipse as a point list, and the two outer lines that join two of them into a cone
+const oval = (cx, cy, rx, ry, deg) => {
+  const t = deg * Math.PI / 180
+  return a => [cx + rx * Math.cos(a) * Math.cos(t) - ry * Math.sin(a) * Math.sin(t), cy + rx * Math.cos(a) * Math.sin(t) + ry * Math.sin(a) * Math.cos(t)]
+}
+function cone(e1, e2) {
+  const [x1, y1] = e1(0), [x2, y2] = e2(0), c1 = e1(Math.PI), c2 = e2(Math.PI)
+  const mx1 = (x1 + c1[0]) / 2, my1 = (y1 + c1[1]) / 2, mx2 = (x2 + c2[0]) / 2, my2 = (y2 + c2[1]) / 2
+  const nx = my1 - my2, ny = mx2 - mx1
+  const side = (e, sign) => { let best = null; for (let i = 0; i < 360; i++) { const q = e(i * Math.PI / 180), d = sign * (q[0] * nx + q[1] * ny); if (!best || d > best.d) best = { q, d } } return best.q }
+  const ln = sign => { const a = side(e1, sign), b = side(e2, sign); return `M${n2(a[0])} ${n2(a[1])}L${n2(b[0])} ${n2(b[1])}` }
+  return ln(1) + ln(-1)
+}
+const BASE = [76.8, 73.7, 34, 14, 30], NECK = [101.2, 34.3, 17, 10, 35], RIM = [108.2, 21.7, 17, 10, 35]
+const Ellipse = ({ e: [cx, cy, rx, ry, deg], tone, ...rest }) => (
+  <ellipse className={s(tone)} {...line} fill="none" cx={cx} cy={cy} rx={rx} ry={ry} transform={`rotate(${deg} ${cx} ${cy})`} {...rest} />
+)
+const FlaskOverSheets = () => (
+  <>
+    <path className={`${F} ${s(4)}`} {...line} d={sheet(-6.6, 19)} />
+    <path className={`${F} ${s(3)}`} {...line} d={sheet(-3.3, 9.5)} />
+    <path className={`${F} ${s(2)}`} {...line} d={sheet(0, 0)} />
+    <path className={s(3)} {...line} fill="none" strokeDasharray="2 2.5" d="M38.8 80.3L86.8 70.7M50.5 94.7L98.5 85M62.2 110.3L111.2 101" />
+    <path className={s(1)} {...line} fill="none" strokeDasharray="2 2.5" d="M60 75.3L88 70" />
+    <Ellipse e={NECK} tone={4} />
+    <path className={s(1)} {...line} fill="none" d={cone(oval(...BASE), oval(...NECK)) + cone(oval(...RIM), oval(...NECK))} />
+    <Ellipse e={BASE} tone={1} />
+    <Ellipse e={RIM} tone={1} />
+    <Ellipse e={[RIM[0], RIM[1], 13, 7, RIM[4]]} tone={1} />
+  </>
+)
+
 // Inbox: an empty letter tray seen from the front, Linear's "No notification selected". Front on, not on the grid:
 // the rim in the mid tone and the floor inside it in the darkest, both dipping at the front where a hand reaches in
 const TRAY_RIM = 'M25 1.5H73Q83.5 1.5 85.2 11.6L94.8 63.5Q96.4 78.5 82 78.5H69Q63 78.5 60.7 82.6Q58.4 86.5 53.4 86.5H44.6Q39.6 86.5 37.3 82.6Q35 78.5 29 78.5H16Q1.6 78.5 3.2 63.5L12.8 11.6Q14.5 1.5 25 1.5Z'
@@ -227,6 +269,7 @@ export const EMPTY_ILLUSTRATIONS = {
   initiatives: { viewBox: '-53 -4 100 54', label: 'Initiative progress bars', Draw: Initiatives },
   views: { viewBox: '-39 -30 78 70', label: 'Stacked view sheets', Draw: Views },
   reviews: { viewBox: '0 0 130 131', label: 'A flask over dashed rings', Draw: Flask },
+  reviewStack: { viewBox: '0 0 143 152', label: 'A flask over a stack of drafts', Draw: FlaskOverSheets },
   inbox: { viewBox: '0 0 98 100', label: 'Empty inbox tray', Draw: Inbox },
   search: { viewBox: '-90 -85 180 120', label: 'A magnifier over cards', Draw: Search },
   work: { viewBox: '-42 -35 84 79', label: 'Agent spark over a pad', Draw: Work },
