@@ -66,13 +66,14 @@ export function InspectorCard({ title, action, children, className = '' }) {
 }
 
 // One labelled property in the Details card: a PropertyRow value that opens its menu, from a click or its chord.
-export function PropRow({ label, icon, items, placeholder, children, hotkey, numberKeys, ...menu }) {
+// `empty` is the text shown while the property has no value; `placeholder` is the menu's search text.
+export function PropRow({ label, icon, items, empty, children, hotkey, numberKeys, ...menu }) {
   const pick = usePick(items, { hotkey, numberKeys })
   return (
     <div className="ws-prow">
       <span className="ws-pk">{label}</span>
       <div className="ws-pv" ref={pick.ref}>
-        <PropertyRow icon={icon} label={label} placeholder={placeholder} onClick={pick.toggle} aria-haspopup="menu" aria-expanded={pick.open}>{children}</PropertyRow>
+        <PropertyRow icon={icon} label={label} placeholder={empty} onClick={pick.toggle} aria-haspopup="menu" aria-expanded={pick.open}>{children}</PropertyRow>
       </div>
       <PickMenu pick={pick} items={items} {...menu} />
     </div>

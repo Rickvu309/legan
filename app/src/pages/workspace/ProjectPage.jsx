@@ -290,9 +290,9 @@ function ProjectBody({ p, tab, compose }) {
       <InspectorCard title="Properties">
         <PropertyList className="ws-plist">
           <PropRow label="Status" icon={statusIcon(16)} items={pick.status} {...STATUS_MENU}>{st.label}</PropRow>
-          <PropRow label="Priority" icon={PRIORITY_ICON[p.priority] || 'priorityNone'} items={pick.priority} {...PRIORITY_MENU} placeholder="No priority">{p.priority && p.priority !== 'none' ? PRIORITY_LABEL[p.priority] : null}</PropRow>
-          <PropRow label="Lead" icon={lead ? <Avatar person={lead} size={16} /> : 'wsLead'} items={pick.lead} {...leadMenu} placeholder="Add lead">{lead?.name}</PropRow>
-          <PropRow label="Members" icon={members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={16} /> : 'members'} items={pick.members} {...membersMenu} placeholder="Add members">{membersLabel}</PropRow>
+          <PropRow label="Priority" icon={PRIORITY_ICON[p.priority] || 'priorityNone'} items={pick.priority} {...PRIORITY_MENU} empty="No priority">{p.priority && p.priority !== 'none' ? PRIORITY_LABEL[p.priority] : null}</PropRow>
+          <PropRow label="Lead" icon={lead ? <Avatar person={lead} size={16} /> : 'wsLead'} items={pick.lead} {...leadMenu} empty="Add lead">{lead?.name}</PropRow>
+          <PropRow label="Members" icon={members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={16} /> : 'members'} items={pick.members} {...membersMenu} empty="Add members">{membersLabel}</PropRow>
           <div className="ws-prow">
             <span className="ws-pk">Dates</span>
             <div className="ws-pv ws-pdates">
@@ -301,9 +301,9 @@ function ProjectBody({ p, tab, compose }) {
               <DateButton className="ws-pdate" value={p.target} onChange={v => setDate('target', v)} label="Target date"><Icon name="calendar" /><span className={p.target ? '' : 'wx-ph'}>{p.target || 'Target'}</span></DateButton>
             </div>
           </div>
-          <PropRow label="Teams" icon={teamIcon(team) || 'teamClient'} items={pick.teams} {...teamsMenu} placeholder="Add team">{team?.name}</PropRow>
-          <PropRow label="Initiatives" icon="initiatives" items={pick.initiatives} width={240} placeholder="Add initiative">{ini?.name}</PropRow>
-          <PropRow label="Labels" icon="tag" items={pick.labels} {...labelsMenu} placeholder="Add label">
+          <PropRow label="Teams" icon={teamIcon(team) || 'teamClient'} items={pick.teams} {...teamsMenu} empty="Add team">{team?.name}</PropRow>
+          <PropRow label="Initiatives" icon="initiatives" items={pick.initiatives} width={240} empty="Add initiative">{ini?.name}</PropRow>
+          <PropRow label="Labels" icon="tag" items={pick.labels} {...labelsMenu} empty="Add label">
             {plabels.length ? plabels.map(l => <span key={l.id} className="ws-plabel"><i className="ws-ldot" style={{ background: l.color }} />{l.name}</span>) : null}
           </PropRow>
         </PropertyList>

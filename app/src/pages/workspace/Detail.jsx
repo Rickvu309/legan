@@ -151,7 +151,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }) {
         <PropertyList className="ws-plist">
           <PropRow label="Status" icon={<Icon name={st.icon} className="ws-istatus" />} items={pick.status} {...statusMenu}>{st.label}</PropRow>
           <PropRow label="Health" icon={<HealthBadge health={healthId(ini.health)} showLabel={false} />} items={pick.health} width={180}>{ini.health}</PropRow>
-          <PropRow label="Owner" icon={owner ? <Avatar person={owner} size={16} /> : 'wsLead'} items={pick.owner} {...ownerMenu} placeholder="Add owner">{owner?.name}</PropRow>
+          <PropRow label="Owner" icon={owner ? <Avatar person={owner} size={16} /> : 'wsLead'} items={pick.owner} {...ownerMenu} empty="Add owner">{owner?.name}</PropRow>
           <div className="ws-prow">
             <span className="ws-pk">Target</span>
             <div className="ws-pv ws-pdates">
