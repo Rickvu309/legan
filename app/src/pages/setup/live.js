@@ -27,6 +27,9 @@ function adopt(info) {
   })
 }
 
+// 'checking' until the app knows whether a Legan worker runs on this computer, then 'local' or 'preview'.
+export const useEngineKind = () => useSyncExternalStore(engine.subscribe, engine.get).kind
+
 // Takes the worker's computer once per workspace, so the demo controls still change it afterwards.
 export function useLocalComputer() {
   const info = useSyncExternalStore(engine.subscribe, engine.get)

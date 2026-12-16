@@ -1,10 +1,8 @@
 import { useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, LeganLogo } from '../../design-system'
+import { SettingsSection, SettingsCard, SettingsRow, Button, Icon } from '../../design-system'
 import { Page, Go, Val, MenuRow, TextField, Bar } from '../settings/kit.jsx'
-import { AGENTS, AGENT_IDS, FIRM_TYPES, STEPS, agentOf, agentIssues, computerStatus, firmLabel, setProfile, seenLabel } from './model.js'
-
-const STEP_LABELS = { welcome: 'Welcome', profile: 'About you', computer: 'Connect your computer', channels: 'Channels', project: 'First project', task: 'First task' }
+import { AGENTS, AGENT_IDS, WORK_TYPES, agentOf, agentIssues, computerStatus, workLabel, setProfile, setWorkType, seenLabel, useGetStarted } from './model.js'
 export const STATUS_LABEL = { not_connected: 'Not connected', pairing: 'Waiting to pair', online: 'Online', offline: 'Offline', error: 'Needs attention' }
 
 const ISSUE_TITLE = {
@@ -29,34 +27,46 @@ function attentionItems(c) {
   })
 }
 
+// The rest of a good start. Each row ticks itself once the work exists, and the list goes away when all are done.
+function GetStarted() {
+  const { items, done, total, next } = useGetStarted()
+  if (done === total) return null
+  return (
+    <SettingsSection className="s-section" title="Get started" description={`${done} of ${total} done`}>
+      <SettingsCard flush>
+        <div className="bs-checklist-bar"><Bar value={(done / total) * 100} /></div>
+        {items.map(i => (
+          <a key={i.id} href={'#' + i.to} className={'bs-check-row' + (i.done ? ' done' : '')} aria-current={i === next ? 'step' : undefined}
+            aria-label={`${i.label}, ${i.done ? 'done' : 'to do'}`} aria-describedby={i.done ? undefined : 'bs-check-' + i.id}>
+            <Icon name={i.done ? 'statusDone' : 'statusTodo'} size={16} />
+            <span className="main">
+              <span className="a">{i.label}</span>
+              {!i.done && <span className="b" id={'bs-check-' + i.id}>{i.text}</span>}
+            </span>
+            {i === next && <span className="bs-next">Next</span>}
+            {!i.done && <Go />}
+          </a>
+        ))}
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
 export function Overview() {
   const setup = useStore(s => s.betaSetup)
+  const channels = useStore(s => s.channels)
   const templates = useStore(s => s.setupTemplates)
   const guidelines = useStore(s => s.setupGuidelines)
-  const { profile, computer: c, onboarding: o, accounts } = setup
-  const count = o.done.length + o.skipped.length
-  const next = STEPS.find(s => !o.done.includes(s) && !o.skipped.includes(s))
+  const { profile, computer: c, onboarding: o } = setup
   const custom = templates.items.filter(t => !t.builtIn).length
   const active = guidelines.filter(g => g.enabled).length
   const alerts = attentionItems(c)
+  const email = channels.email.status === 'connected'
+  const telegram = channels.telegram.status === 'connected'
 
   return (
     <Page title="Setup" sub="How Legan runs your tasks and writes your documents.">
-      {!o.finished && (
-        <SettingsSection className="s-section" title="Get started">
-          <SettingsCard flush>
-            <div className="s-alert bs-resume">
-              <span className="bs-logo"><LeganLogo size={24} /></span>
-              <div className="main">
-                <div className="t">Finish setting up Legan</div>
-                <div className="s">{count} of {STEPS.length} steps done{next && <>. Next: {STEP_LABELS[next]}</>}</div>
-                <Bar value={(count / STEPS.length) * 100} />
-              </div>
-              <Button kind="primary" onClick={() => navigate('/beta/start')}>{count ? 'Resume' : 'Start'}</Button>
-            </div>
-          </SettingsCard>
-        </SettingsSection>
-      )}
+      <GetStarted />
 
       {alerts.length > 0 && (
         <SettingsSection className="s-section" title="Needs attention">
@@ -90,7 +100,7 @@ export function Overview() {
           <a className="s-stat" href="#/beta/setup/guidelines">
             <div className="k"><Icon name="edit" />Guidelines</div>
             <div className="n">{guidelines.length}</div>
-            <div className="d">{guidelines.length ? `${active} in use` : 'None yet'}</div>
+            <div className="d">{guidelines.length ? `${active} in use` : 'Add your house style'}</div>
           </a>
         </div>
       </SettingsSection>
@@ -100,18 +110,18 @@ export function Overview() {
           <SettingsRow label="Your role" description="Legan writes at the level your role expects.">
             <TextField value={profile.role} label="Your role" placeholder="Senior associate" onCommit={role => setProfile({ role: role.trim() })} normalize={v => v.trim()} />
           </SettingsRow>
-          <MenuRow label="Type of firm" help="Sets suggested templates and examples." value={firmLabel(profile.firmType) || 'Not set'} width={240}
-            items={FIRM_TYPES.map(f => ({ id: f.id, label: f.label, icon: f.icon, checked: profile.firmType === f.id, onSelect: () => setProfile({ firmType: f.id }) }))} />
+          <MenuRow label="Type of work" help="Sets suggested tasks and templates." value={workLabel(o.workType) || 'Not set'} width={240}
+            items={WORK_TYPES.map(w => ({ id: w.id, label: w.label, icon: w.icon, checked: o.workType === w.id, onSelect: () => setWorkType(w.id) }))} />
         </SettingsCard>
       </SettingsSection>
 
       <SettingsSection className="s-section" title="Accounts and channels">
         <SettingsCard flush>
-          <SettingsRow href="#/beta/setup/accounts" label="Email" description={accounts.email.status === 'connected' ? `Send tasks from ${accounts.email.address}` : 'Send tasks to Legan by email'}>
-            <Val>{accounts.email.status === 'connected' ? 'Connected' : 'Not set up'}</Val><Go />
+          <SettingsRow href="#/beta/channels" label="Email" description={email ? `Send tasks to ${channels.email.address}` : 'Send tasks to Legan by email'}>
+            <Val>{email ? 'Connected' : 'Not set up'}</Val><Go />
           </SettingsRow>
-          <SettingsRow href="#/beta/setup/accounts" label="Telegram" description={accounts.telegram.status === 'connected' ? `Chat as ${accounts.telegram.handle}` : 'Hand over tasks and get results in Telegram'}>
-            <Val>{accounts.telegram.status === 'connected' ? 'Connected' : 'Not set up'}</Val><Go />
+          <SettingsRow href="#/beta/channels" label="Telegram" description={telegram ? `Chatting as @${channels.telegram.username}` : 'Hand over tasks and get results in Telegram'}>
+            <Val>{telegram ? 'Connected' : 'Not set up'}</Val><Go />
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>

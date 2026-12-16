@@ -4,7 +4,7 @@ import { Page, Go, Val } from '../settings/kit.jsx'
 import { AGENTS, computerStatus } from './model.js'
 import { STATUS_LABEL } from './Overview.jsx'
 
-export function Channel({ icon, name, connected, detail, setup }) {
+function Channel({ icon, name, connected, detail, setup }) {
   return (
     <div className="bs-channel">
       <span className="ico-box"><Icon name={icon} /></span>
@@ -17,18 +17,20 @@ export function Channel({ icon, name, connected, detail, setup }) {
   )
 }
 
+// Channels belong to the Channels page. Setup shows the same state and sends you there to change it.
 export function Accounts() {
   const a = useStore(s => s.betaSetup.accounts)
+  const ch = useStore(s => s.channels)
   const c = useStore(s => s.betaSetup.computer)
   return (
     <Page title="Accounts" sub="How you sign in and where tasks can reach Legan.">
       <SettingsSection className="s-section" title="Channels" description="Hand over tasks and get results outside the app. Everything stays in the task.">
         <SettingsCard flush>
-          <Channel icon="mail" name="Email" connected={a.email.status === 'connected'}
-            detail={<>Send or forward from {a.email.address} to <InlineCode>{a.email.inbox}</InlineCode></>}
+          <Channel icon="mail" name="Email" connected={ch.email.status === 'connected'}
+            detail={<>Send or forward tasks to <InlineCode>{ch.email.address}</InlineCode></>}
             setup="Send tasks to Legan from your work address." />
-          <Channel icon="bsPlane" name="Telegram" connected={a.telegram.status === 'connected'}
-            detail={<>Chatting as {a.telegram.handle}</>}
+          <Channel icon="bsPlane" name="Telegram" connected={ch.telegram.status === 'connected'}
+            detail={<>Chatting as @{ch.telegram.username}</>}
             setup="Chat with the Legan bot to hand over tasks and get updates." />
         </SettingsCard>
       </SettingsSection>

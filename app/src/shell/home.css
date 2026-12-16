@@ -11,3 +11,6 @@
 .home-teams-heading .side-section { margin: 0; flex: 1; }
 .home-teams-heading .icon-btn { color: var(--muted); }
 .nav-item[aria-expanded=true] { background: var(--hover-row); color: var(--heading); }
+/* The lead section sits right under the sidebar header, so it needs less room above it. */
+.home-lead > .side-section { margin-top: var(--space-1); }
+.home-lead + .nav-item { margin-top: 18px; }

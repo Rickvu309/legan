@@ -122,6 +122,19 @@ export function HomeSidebar() {
     )
   }
   const nav = key => inFolder.has(key) ? null : link(key)
+  // A new workspace leads with the section it was made for (the store's sidebarLead), above Issues and Workspace.
+  const lead = useStore(s => s.sidebarLead)
+  const featureSection = name => {
+    const links = items.filter(item => item.section === name).map(item => nav(item.key)).filter(Boolean)
+    const shut = open[name] === false
+    const Top = actions.sectionTop[name]
+    return links.length > 0 && <div key={name} className={name === lead ? 'home-lead' : undefined}>
+      <button className="side-section" onClick={() => setOpen(o => ({ ...o, [name]: shut }))} aria-expanded={!shut}>
+        {label(name)} <Icon name="caretDown" className={'chev' + (shut ? ' shut' : '')} />
+      </button>
+      <Collapse open={!shut}>{Top && <Top />}{links}</Collapse>
+    </div>
+  }
   return (
     <Sidebar id="home" label={label('Home')}>
       <div className="side-head">
@@ -130,6 +143,7 @@ export function HomeSidebar() {
         <IconButton icon="compose" label={label('New issue')} keys="C" kind="tinted" onClick={() => actions.newIssue?.()} />
       </div>
       {menu.open && actions.homeMenu?.(menu)}
+      {lead && sections.includes(lead) && featureSection(lead)}
       <NavItem is={is} to="/issues" icon="issues" current={path === '/issues' || path === '/'}>{label('Issues')}</NavItem>
       {nav('documents')}
 
@@ -147,16 +161,7 @@ export function HomeSidebar() {
         {more.open && actions.moreMenu?.(more)}
       </Collapse>
 
-      {sections.map(name => {
-        const links = items.filter(item => item.section === name).map(item => nav(item.key)).filter(Boolean)
-        const shut = open[name] === false
-        return links.length > 0 && <div key={name}>
-          <button className="side-section" onClick={() => setOpen(o => ({ ...o, [name]: shut }))} aria-expanded={!shut}>
-            {label(name)} <Icon name="caretDown" className={'chev' + (shut ? ' shut' : '')} />
-          </button>
-          <Collapse open={!shut}>{links}</Collapse>
-        </div>
-      })}
+      {sections.filter(name => name !== lead).map(featureSection)}
 
       <Favorites />
       {folders.map(f => (
