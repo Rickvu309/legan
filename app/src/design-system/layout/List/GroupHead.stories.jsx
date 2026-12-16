@@ -3,6 +3,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { GroupHead } from './GroupHead.jsx'
 import { Collapse } from '../../components/disclosure/Collapse/Collapse.jsx'
 import { StatusIcon } from '../../components/data-display/Status/Status.jsx'
+import { Avatar } from '../../components/data-display/Avatar/Avatar.jsx'
 import { IssueRow } from '../IssueRow/IssueRow.jsx'
 
 export default {
@@ -13,6 +14,7 @@ export default {
   argTypes: {
     label: { description: 'Group name.' }, count: { description: 'Items in the group.' },
     glyph: { control: false, description: 'Icon or avatar before the label.' },
+    tint: { control: 'text', description: 'A status color. It washes the left of the head and colors the caret, count and add button.' },
     open: { description: 'Expanded state; the caret rotates.' }, onToggle: { description: 'Called on click, Enter or Space.' },
     onAdd: { description: 'Shows the round add button and is called when it is clicked.' }, addLabel: { description: 'Tooltip of the add button.' },
     className: { table: { disable: true } },
@@ -31,6 +33,15 @@ function Rows() {
 
 export const Playground = { args: { glyph: <StatusIcon status="in-review" />, open: true, onToggle: fn() } }
 export const Head = { args: { glyph: <StatusIcon status="in-review" />, open: true, onToggle: fn() } }
+// Linear's status groups: a trace of the status hue on the left, and a caret, count and add button in that hue
+export const Tinted = {
+  render: args => ['in-review', 'in-progress', 'todo', 'done'].map(status => (
+    <GroupHead key={status} {...args} label={{ 'in-review': 'In Review', 'in-progress': 'In Progress', todo: 'Todo', done: 'Done' }[status]}
+      glyph={<StatusIcon status={status} />} tint={{ 'in-review': 'var(--review)', 'in-progress': 'var(--pending)', todo: 'var(--status-todo)', done: 'var(--accent)' }[status]} onToggle={fn()} />
+  )),
+}
+// An avatar keeps the same 9px gap to the name as a status icon
+export const PersonGroup = { args: { label: 'Lan Nguyen', count: 2, glyph: <Avatar id="ln" size={16} />, open: true, onToggle: fn() } }
 export const GroupWithRows = {
   render: function Render(args) {
     const [open, setOpen] = useState(true)

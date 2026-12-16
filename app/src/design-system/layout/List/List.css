@@ -1,17 +1,20 @@
 .group-head { display: flex; align-items: center; gap: var(--space-2); height: var(--group-height); margin: 0 var(--panel-gutter); padding: 0 14px 0 var(--space-3); background: var(--group-surface); border-radius: var(--r-item); font-size: var(--text-sm); color: var(--heading); }
-.group-head .count { color: var(--caption); }
-/* A status group fades from a trace of its status hue on the left to the plain surface. */
-.group-head[data-tint] { background: linear-gradient(90deg, color-mix(in oklch, var(--group-surface) 95%, var(--group-tint)), var(--group-surface)); }
+/* A status group fades from a trace of its status hue on the left to the plain surface, like Linear's. */
+.group-head[data-tint] { background: linear-gradient(90deg, color-mix(in oklch, var(--group-tint) 3%, var(--group-surface)), var(--group-surface)); }
+/* The caret, count and add button carry the group's hue too; a group without one uses the neutral status grey. */
+.group-head .count, .list-head .list-add { color: color-mix(in oklch, var(--group-tint, var(--status)) 15%, var(--muted)); }
+.list-head .list-add:is(:hover, [aria-expanded=true]) { color: var(--heading); }
 
 .th { font-size: var(--text-xs); color: var(--caption); font-weight: var(--weight-medium); }
 
 /* Group head with caret, glyph, label, count and a round add button (GroupHead) */
-.list-head { padding: 0 var(--space-2) 0 14px; gap: 0; user-select: none; }
+.list-head { padding: 0 var(--space-1-5) 0 var(--space-2-5); gap: 0; user-select: none; }
 [data-focus=key] .list-disclosure:focus-visible { outline-offset: -1px; }
-.list-caret { margin-right: 18.6px; color: var(--status); transition: transform .22s var(--ease-out); }
+/* Linear's caret: a 16px box around the small triangle, so it turns on its own center */
+.list-caret { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--space-4); height: var(--space-4); margin-right: var(--group-glyph-gap); color: color-mix(in oklch, var(--group-tint, var(--status)) 20%, var(--field)); transition: transform .22s var(--ease-out); }
 .list-head { margin-bottom: var(--space-0-5); }
-.list-disclosure > .ico:not(.list-caret) { margin-right: var(--space-2-5); }
+.list-disclosure > :is(.ico, .avatar):not(.list-caret) { margin-right: var(--group-glyph-gap); }
 .list-disclosure { height: 100%; display: flex; align-items: center; flex: 1; min-width: 0; border-radius: var(--r-md); }
-.list-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
+.list-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--body); }
 .list-head .count { margin-left: var(--space-2); font-weight: var(--weight-normal); font-variant-numeric: tabular-nums; }
 [data-input=key] .list-caret { transition: none; }

@@ -277,6 +277,8 @@
   --panel-header-height: var(--space-11);
   --toolbar-height: var(--space-11);
   --group-height: var(--space-9);
+  /* Linear's group head: caret box, glyph and label sit 9px apart */
+  --group-glyph-gap: 9px;
   --row-height: var(--space-11);
   --row-indent: var(--space-6);
   --issue-key-width: 7ch;
