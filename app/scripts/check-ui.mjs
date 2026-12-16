@@ -274,9 +274,11 @@ try {
     await inspectRoute(route, 390)
     const problems = await browser.eval(`(() => {
       const issues = []
-      const visible = document.querySelectorAll('.setlist-page-actions button, .s-fieldbox input, .dtable .dtable-more, .dtable-sort')
-      const table = document.querySelector('.dtable-table')
-      if (location.hash.endsWith('/account') ? !document.querySelector('.s-fieldbox input') : !table) issues.push('missing form or table')
+      // Personal settings open as a modal over the last page, so look inside the modal, not at the page under it.
+      const root = document.querySelector('[role=dialog][aria-modal=true]') || document
+      const visible = root.querySelectorAll('.setlist-page-actions button, .s-fieldbox input, .dtable .dtable-more, .dtable-sort')
+      const table = root.querySelector('.dtable-table')
+      if (location.hash.endsWith('/account') ? !root.querySelector('.s-fieldbox input') : !table) issues.push('missing form or table')
       if (table && table.scrollWidth > table.parentElement.clientWidth + 1) issues.push('table overflows its container')
       for (const control of visible) {
         const rect = control.getBoundingClientRect()
