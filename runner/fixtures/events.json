@@ -1,0 +1,251 @@
+{
+ "codex-answer.jsonl": [
+  {
+   "type": "started",
+   "sessionId": "01a27d0b-9e00-7483-9b3b-68167cd22470"
+  },
+  {
+   "type": "text",
+   "text": "Mình sẽ đối chiếu nhanh với Bộ luật Dân sự Việt Nam và tóm gọn thành 3 ý."
+  },
+  {
+   "type": "step",
+   "id": "item_1",
+   "tool": "web_search",
+   "label": "Searched the web",
+   "detail": ""
+  },
+  {
+   "type": "stepDone",
+   "id": "item_1",
+   "ok": true,
+   "label": "Searched the web for “bộ luật dân sự 2015 Điều 473 thời hạn thuê Điều 481”",
+   "detail": "vbpl.vn"
+  },
+  {
+   "type": "step",
+   "id": "item_2",
+   "tool": "web_search",
+   "label": "Searched the web",
+   "detail": ""
+  },
+  {
+   "type": "stepDone",
+   "id": "item_2",
+   "ok": true,
+   "label": "Searched the web for “bộ luật dân sự 2015 Điều 473 thời hạn thuê Điều 481”",
+   "detail": "vbpl.vn"
+  },
+  {
+   "type": "text",
+   "text": "- **Chi phí thuê** gồm giá thuê mới, mức tăng hằng năm, phí dịch vụ, thuế và tiền đặt cọc.\n- **Thời hạn thuê** gồm thời gian gia hạn, quyền ưu tiên gia hạn tiếp và thời hạn báo trước.\n- **Quyền và nghĩa vụ** gồm trách nhiệm sửa chữa, điều kiện chấm dứt sớm, mức phạt, hoàn cọc và bàn giao mặt bằng theo [Bộ luật Dân sự](https://vbpl.vn/FileData/TW/Lists/vbpq/Attachments/95942/VanBanGoc_91.2015.QH13.P2.pdf)."
+  },
+  {
+   "type": "done",
+   "text": "- **Chi phí thuê** gồm giá thuê mới, mức tăng hằng năm, phí dịch vụ, thuế và tiền đặt cọc.\n- **Thời hạn thuê** gồm thời gian gia hạn, quyền ưu tiên gia hạn tiếp và thời hạn báo trước.\n- **Quyền và nghĩa vụ** gồm trách nhiệm sửa chữa, điều kiện chấm dứt sớm, mức phạt, hoàn cọc và bàn giao mặt bằng theo [Bộ luật Dân sự](https://vbpl.vn/FileData/TW/Lists/vbpq/Attachments/95942/VanBanGoc_91.2015.QH13.P2.pdf).",
+   "tokens": {
+    "input": 57398,
+    "output": 334
+   }
+  }
+ ],
+ "codex-command-blocked.jsonl": [
+  {
+   "type": "started",
+   "sessionId": "01a27d0c-ca30-7600-b27a-c881eeb400c1"
+  },
+  {
+   "type": "text",
+   "text": "Tôi sẽ chỉ chạy `wc -c a.txt` trong thư mục hiện tại."
+  },
+  {
+   "type": "text",
+   "text": "Lệnh không chạy được do lỗi môi trường:\n\n```text\nbwrap: loopback: Failed RTM_NEWADDR: Operation not permitted\n```"
+  },
+  {
+   "type": "failed",
+   "error": "Codex couldn’t write files because its sandbox isn’t available on this computer.",
+   "reason": "sandbox"
+  }
+ ],
+ "codex-resume.jsonl": [
+  {
+   "type": "started",
+   "sessionId": "01a27d0b-9e00-7483-9b3b-68167cd22470"
+  },
+  {
+   "type": "text",
+   "text": "- **Phạm vi sử dụng văn phòng** gồm diện tích thực tế, giờ làm việc, quyền cải tạo, lắp đặt biển hiệu và chỗ đậu xe."
+  },
+  {
+   "type": "done",
+   "text": "- **Phạm vi sử dụng văn phòng** gồm diện tích thực tế, giờ làm việc, quyền cải tạo, lắp đặt biển hiệu và chỗ đậu xe.",
+   "tokens": {
+    "input": 72283,
+    "output": 374
+   }
+  }
+ ],
+ "codex-unknown-model.jsonl": [
+  {
+   "type": "started",
+   "sessionId": "01a27d0d-2ece-7563-aac3-12852651f31b"
+  },
+  {
+   "type": "failed",
+   "error": "The 'no-such-model' model is not supported when using Codex with a ChatGPT account."
+  },
+  {
+   "type": "failed",
+   "error": "The 'no-such-model' model is not supported when using Codex with a ChatGPT account."
+  }
+ ],
+ "codex-write-blocked.jsonl": [
+  {
+   "type": "started",
+   "sessionId": "01a27d0c-2b39-7310-9f70-f0aff0f490be"
+  },
+  {
+   "type": "text",
+   "text": "Mình sẽ kiểm tra `note.md` trước khi lưu ghi chú 3 dòng."
+  },
+  {
+   "type": "step",
+   "id": "item_1",
+   "tool": "file_change",
+   "label": "Created note.md",
+   "detail": ""
+  },
+  {
+   "type": "stepDone",
+   "id": "item_1",
+   "ok": false,
+   "label": "Created note.md",
+   "detail": ""
+  },
+  {
+   "type": "step",
+   "id": "item_2",
+   "tool": "file_change",
+   "label": "Created note.md",
+   "detail": ""
+  },
+  {
+   "type": "stepDone",
+   "id": "item_2",
+   "ok": false,
+   "label": "Created note.md",
+   "detail": ""
+  },
+  {
+   "type": "step",
+   "id": "item_3",
+   "tool": "file_change",
+   "label": "Created note.md",
+   "detail": ""
+  },
+  {
+   "type": "stepDone",
+   "id": "item_3",
+   "ok": false,
+   "label": "Created note.md",
+   "detail": ""
+  },
+  {
+   "type": "text",
+   "text": "Chưa thể lưu `note.md` do lỗi quyền ghi của môi trường. Nội dung 3 dòng như sau:\n\n```markdown\n- Giá thuê có thể tăng vượt ngân sách khi gia hạn.\n- Bên thuê có thể phải chịu thêm chi phí sửa chữa.\n- Bỏ lỡ thời hạn thông báo có thể làm mất quyền gia hạn.\n```"
+  },
+  {
+   "type": "failed",
+   "error": "Codex couldn’t write files because its sandbox isn’t available on this computer.",
+   "reason": "sandbox"
+  }
+ ],
+ "missing-session.jsonl": [
+  {
+   "type": "failed",
+   "error": "No conversation found with session ID: 00000000-0000-0000-0000-000000000000"
+  }
+ ],
+ "resume-and-edit.jsonl": [
+  {
+   "type": "started",
+   "sessionId": "f9382518-ce39-4b93-b00d-a84824b00004",
+   "model": "claude-haiku-5-5"
+  },
+  {
+   "type": "step",
+   "id": "toolu_017wBVcckUNtEPvh7x98C6Pk",
+   "tool": "Edit",
+   "label": "Edited note.md",
+   "detail": ""
+  },
+  {
+   "type": "stepDone",
+   "id": "toolu_017wBVcckUNtEPvh7x98C6Pk",
+   "ok": true
+  },
+  {
+   "type": "text",
+   "text": "Đã thêm dòng khuyến nghị vào cuối `note.md`:\n\n4. Khuyến nghị: trước khi ký gia hạn, nên nhờ luật sư hoặc người có chuyên môn rà soát hợp đồng và so sánh với giá thuê thị trường."
+  },
+  {
+   "type": "done",
+   "text": "Đã thêm dòng khuyến nghị vào cuối `note.md`:\n\n4. Khuyến nghị: trước khi ký gia hạn, nên nhờ luật sư hoặc người có chuyên môn rà soát hợp đồng và so sánh với giá thuê thị trường.",
+   "costUsd": 0.00242884,
+   "durationMs": 3085
+  }
+ ],
+ "unknown-model.jsonl": [
+  {
+   "type": "started",
+   "sessionId": "6fdc770c-4573-4c32-98d9-bb4d2b0d69c7",
+   "model": "not-a-model"
+  },
+  {
+   "type": "failed",
+   "error": "API Error: 400 unknown provider for model not-a-model"
+  }
+ ],
+ "write-and-read.jsonl": [
+  {
+   "type": "started",
+   "sessionId": "f9382518-ce39-4b93-b00d-a84824b00004",
+   "model": "claude-haiku-5-5"
+  },
+  {
+   "type": "step",
+   "id": "toolu_01AymCqy5f6DgMdnECTy3SLy",
+   "tool": "Write",
+   "label": "Wrote note.md",
+   "detail": "3 lines"
+  },
+  {
+   "type": "stepDone",
+   "id": "toolu_01AymCqy5f6DgMdnECTy3SLy",
+   "ok": true
+  },
+  {
+   "type": "step",
+   "id": "toolu_01XCKar4tgF86CCAG71fqef9",
+   "tool": "Read",
+   "label": "Read note.md",
+   "detail": ""
+  },
+  {
+   "type": "stepDone",
+   "id": "toolu_01XCKar4tgF86CCAG71fqef9",
+   "ok": true
+  },
+  {
+   "type": "text",
+   "text": "Đã viết ghi chú 3 dòng về rủi ro khi gia hạn hợp đồng thuê văn phòng vào `note.md`, và đã đọc lại file. Nội dung gồm:\n\n1. Rủi ro giá thuê: giá mới có thể tăng mạnh, nên đàm phán mức tăng cố định hoặc điều khoản điều chỉnh rõ ràng trước khi ký.\n2. Rủi ro pháp lý và điều khoản: các điều khoản cũ (phạt vi phạm, trách nhiệm sửa chữa, thời hạn báo trước) có thể bất lợi, nên rà soát lại toàn bộ hợp đồng.\n3. Rủi ro gián đoạn kinh doanh: chậm chốt hoặc thiếu quyền chọn gia hạn có thể mất mặt bằng, nên chốt sớm và ghi rõ thời hạn thông báo."
+  },
+  {
+   "type": "done",
+   "text": "Đã viết ghi chú 3 dòng về rủi ro khi gia hạn hợp đồng thuê văn phòng vào `note.md`, và đã đọc lại file. Nội dung gồm:\n\n1. Rủi ro giá thuê: giá mới có thể tăng mạnh, nên đàm phán mức tăng cố định hoặc điều khoản điều chỉnh rõ ràng trước khi ký.\n2. Rủi ro pháp lý và điều khoản: các điều khoản cũ (phạt vi phạm, trách nhiệm sửa chữa, thời hạn báo trước) có thể bất lợi, nên rà soát lại toàn bộ hợp đồng.\n3. Rủi ro gián đoạn kinh doanh: chậm chốt hoặc thiếu quyền chọn gia hạn có thể mất mặt bằng, nên chốt sớm và ghi rõ thời hạn thông báo.",
+   "costUsd": 0.0019319699999999999,
+   "durationMs": 4436
+  }
+ ]
+}
