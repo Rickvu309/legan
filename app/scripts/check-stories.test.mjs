@@ -1,0 +1,73 @@
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+const catalog = [
+  ['Introduction/Overview', []], ['Introduction/Composition', ['Playground']],
+  ['Foundations/Color', ['Palette']], ['Foundations/Layout', ['Spacing']], ['Foundations/Motion lab', ['Playground']],
+  ['Atoms/Actions/Button', ['Playground', 'Disabled']], ['Atoms/Forms/Checkbox', ['Playground']], ['Atoms/Brand/Legan logo', ['Playground']],
+  ['Molecules/Forms/Color field', ['Playground', 'Invalid']], ['Molecules/Navigation/Segmented control', ['Playground']],
+  ['Pages/Workspace', ['Home', 'Documents']], ['Pages/Issues', ['Issue', 'Board', 'Empty']],
+  ['Pages/Workflows', ['Plan issue', 'Pin documents']],
+  ['Checks/Access', ['Pause and resume', 'Restrict team']], ['Checks/Narrow', ['Dialog']],
+]
+const entries = catalog.flatMap(([title, names]) => [
+  { id: slug(title) + '--docs', title, name: 'Docs', type: 'docs' },
+  ...names.map(name => ({ id: slug(title) + '--' + slug(name), title, name, type: 'story' })),
+])
+
+function fixture(list) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-shard-'))
+  writeFileSync(join(dir, 'index.json'), JSON.stringify({ v: 5, entries: Object.fromEntries(list.map(e => [e.id, e])) }))
+  return dir
+}
+const build = fixture(entries)
+const reordered = fixture(entries.toReversed())
+after(() => { for (const dir of [build, reordered]) rmSync(dir, { recursive: true }) })
+
+const script = new URL('./check-stories.mjs', import.meta.url).pathname
+const check = (args, env) => new Promise(done => execFile(process.execPath, [script, ...args], { env: { ...process.env, ...env } },
+  (error, stdout) => done({ status: error ? error.code : 0, ids: stdout.split('\n').filter(Boolean) })))
+const run = (dir, ...args) => check([dir, ...args, '--list'])
+const sizes = [1, 2, 3, 4, 5, 6]
+
+for (const [label, mode] of [['every entry', []], ['--a11y', ['--a11y']], ["--only '^pages-'", ['--only', '^pages-']]]) {
+  test(`shards of ${label} cover the selection once with none empty`, async () => {
+    const [all, ...splits] = await Promise.all([run(build, ...mode),
+      ...sizes.map(n => Promise.all(sizes.slice(0, n).map(k => run(build, ...mode, '--shard', `${k}/${n}`))))])
+    assert.equal(all.status, 0)
+    for (const [n, shards] of splits.entries()) {
+      for (const s of shards) {
+        assert.equal(s.status, 0)
+        assert.ok(s.ids.length > 0, `empty shard with n=${n + 1}`)
+      }
+      const union = shards.flatMap(s => s.ids)
+      assert.equal(new Set(union).size, union.length, `duplicate id with n=${n + 1}`)
+      assert.deepEqual(new Set(union), new Set(all.ids))
+    }
+  })
+}
+
+test('a shard holds the same entries whatever order the index lists them in', async () => {
+  const shards = dir => Promise.all([1, 2, 3, 4].map(k => run(dir, '--shard', `${k}/4`)))
+  assert.deepEqual(await shards(reordered), await shards(build))
+})
+
+test('an invalid shard or a selection with no entries fails', async () => {
+  const invalid = [['--shard', '0/4'], ['--shard', '5/4'], ['--shard', '2'], ['--shard', 'a/b'], ['--shard=']]
+  const results = await Promise.all(invalid.map(args => run(build, ...args)))
+  for (const [i, r] of results.entries()) assert.notEqual(r.status, 0, invalid[i].join(' '))
+  assert.notEqual((await run(build, '--only', '^nothing$', '--shard', '1/4')).status, 0)
+})
+
+test('a shard left empty by a narrow selection passes before starting Chromium', async () => {
+  const workflows = ['--only', '^pages-workflows-']
+  assert.equal((await run(build, ...workflows, '--shard', '2/2')).status, 0)
+  assert.deepEqual(await run(build, ...workflows, '--shard', '6/6'), { status: 0, ids: [] })
+  assert.equal((await check([build, ...workflows, '--shard', '6/6'], { CHROME: '/nonexistent' })).status, 0)
+  assert.notEqual((await check([build, ...workflows, '--shard', '1/6'], { CHROME: '/nonexistent' })).status, 0)
+})

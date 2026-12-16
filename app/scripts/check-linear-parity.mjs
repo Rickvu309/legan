@@ -1,33 +1,21 @@
 // Renders every Storybook story in chrome-headless-shell over CDP and checks Linear parity on the Pages stories.
 //   node scripts/check-linear-parity.mjs [storybook-static]
-// Needs only Node 24 (built-in WebSocket) and chrome-headless-shell. Set CHROME to the binary if it is not in ~/.cache/ms-playwright.
+// Needs only Node 24 (built-in WebSocket) and chrome-headless-shell. scripts/chrome.mjs names the pinned binary. Set CHROME to use another one.
 // 1. Every story: no uncaught error, no console error, no failed play() (same preview probe as check-stories.mjs).
 // 2. Pages/* at 1440x900: typography, frame geometry, header rhythm, Legan brand (no "Workbench", no Linear blue, green primary),
 //    visual integrity (no missing icon, no control within 2px of its rounded surface edge, no broken image).
 // Thresholds come from scripts/linear-spec.json (measured from Linear, see docs/LINEAR-GRID-AND-RATIOS.md).
 import { createServer } from 'node:http'
-import { readFile, readdir, rm } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { readFile, rm } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
-import { homedir } from 'node:os'
+import { findChrome } from './chrome.mjs'
 import { waitForPreview } from './story-probe.mjs'
 
 const root = resolve(process.argv[2] || 'storybook-static')
 const spec = JSON.parse(await readFile(new URL('./linear-spec.json', import.meta.url), 'utf8'))
 const T = spec.thresholds
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null
-
-async function findChrome() {
-  if (process.env.CHROME) return process.env.CHROME
-  const base = join(homedir(), '.cache/ms-playwright')
-  const dirs = existsSync(base) ? (await readdir(base)).filter(d => d.startsWith('chromium_headless_shell-')).sort().reverse() : []
-  for (const d of dirs) {
-    const bin = join(base, d, 'chrome-headless-shell-linux64/chrome-headless-shell')
-    if (existsSync(bin)) return bin
-  }
-  throw new Error('chrome-headless-shell not found: set CHROME=/path/to/chrome-headless-shell')
-}
 
 // static server for storybook-static
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.txt': 'text/plain' }
@@ -43,7 +31,7 @@ const origin = `http://127.0.0.1:${server.address().port}`
 
 // chrome over CDP
 const profile = join(process.env.TMPDIR || '/tmp', `legan-parity-${process.pid}`)
-const chrome = spawn(await findChrome(), [
+const chrome = spawn(findChrome(), [
   '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--hide-scrollbars',
   `--window-size=${T.viewport.width},${T.viewport.height}`, '--user-data-dir=' + profile, 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe'] })
