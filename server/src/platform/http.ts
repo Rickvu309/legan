@@ -11,6 +11,7 @@ export class HttpError extends Error {
   readonly status: number
   readonly code: string
   constructor(status: number, code: string, message: string) {
+    if (status === 502 || status === 504) throw new RangeError(`HttpError cannot use status ${status}. The edge replaces it with its own page. Use 503.`)
     super(message)
     this.name = 'HttpError'
     this.status = status
