@@ -1,8 +1,11 @@
 import { freshState, getState, subscribe, update } from '../store.js'
 import { createClient } from './client.js'
+import { createApi } from './api.js'
 
 export { remoteMode } from '../mode.js'
 export { SYNCED, STRICT } from './keys.js'
+export { ApiError, FILE_REFUSALS, createApi, newRequestId } from './api.js'
+export { followRun } from './follow.js'
 
 export const LOGIN = '/login'
 
@@ -96,6 +99,9 @@ export async function startRemote({
 export const signOut = () => signOutNow()
 
 export const remote = () => client
+
+let shared = null
+export const api = () => (shared ??= createApi({ onSignedOut: () => location.replace(LOGIN) }))
 
 export function onConflict(collection, fn) {
   if (!client) return () => {}
