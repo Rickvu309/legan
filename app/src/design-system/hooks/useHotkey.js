@@ -7,14 +7,16 @@ const handlers = new Set()
 let pending = null, pendingAt = 0
 
 // Letters are read from the physical key when Alt or Shift is held, so ⌥F (which types "ƒ" on a Mac) is 'alt+f'
-// and ⇧R is 'shift+r' rather than plain 'r'.
+// and ⇧R is 'shift+r' rather than plain 'r'. A digit with Shift and another modifier is read the same way, so
+// Linear's Ctrl ⇧ 1 is 'mod+shift+1' on any layout; Shift alone still types the symbol.
 function norm(e) {
   const parts = []
   const letter = /^Key([A-Z])$/.exec(e.code || '')?.[1]?.toLowerCase()
+  const digit = e.shiftKey && (e.metaKey || e.ctrlKey || e.altKey) ? /^Digit(\d)$/.exec(e.code || '')?.[1] : undefined
   if (e.metaKey || e.ctrlKey) parts.push('mod')
   if (e.altKey) parts.push('alt')
-  if (e.shiftKey && (e.key.length > 1 || letter)) parts.push('shift')
-  parts.push(letter && (e.altKey || e.shiftKey) ? letter : e.key.toLowerCase())
+  if (e.shiftKey && (e.key.length > 1 || letter || digit)) parts.push('shift')
+  parts.push(letter && (e.altKey || e.shiftKey) ? letter : digit ?? e.key.toLowerCase())
   return parts.join('+')
 }
 

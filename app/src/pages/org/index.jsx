@@ -23,13 +23,16 @@ actions.shortcuts = showShortcuts
 actions.help = showHelp
 actions.NotFound = NotFound
 
+// The teams in the sidebar, in its order
+const sidebarTeams = () => getState().teams.filter(t => t.pinned && t.joined && !t.archived).sort((a, b) => a.name.localeCompare(b.name))
+
 // The team a team chord (G then T, A, B, E) means: the one on screen, else the first in the sidebar.
 function currentTeam() {
   const { teams } = getState()
   const [, area, id] = getRoute().path.split('/')
   const key = area === 'issue' && id?.split('-')[0]
   const mine = teams.filter(t => t.joined && !t.archived)
-  return mine.find(t => (area === 'team' && t.id === id) || (key && t.key === key)) || mine.find(t => t.pinned) || mine[0]
+  return mine.find(t => (area === 'team' && t.id === id) || (key && t.key === key)) || sidebarTeams()[0] || mine[0]
 }
 const toTeam = path => { const team = currentTeam(); navigate(team ? '/team/' + team.id + path : '/teams') }
 
@@ -46,6 +49,11 @@ export function Host() {
   useHotkey('g a', () => toTeam('/issues?tab=active'))
   useHotkey('g b', () => toTeam('/issues?tab=backlog'))
   useHotkey('g e', () => toTeam('/issues?tab=all'))
+  // Linear: Ctrl ⇧ 1 to 9 open the sidebar's teams in order
+  useHotkey(Array.from({ length: 9 }, (_, i) => 'mod+shift+' + (i + 1)), e => {
+    const team = sidebarTeams()[Number(e.code.slice(-1)) - 1]
+    if (team) navigate('/team/' + team.id)
+  })
   return null
 }
 
