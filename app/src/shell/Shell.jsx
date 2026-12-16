@@ -5,7 +5,7 @@ import { useNavigationLabel } from '../lib/presentation.js'
 import { useStore } from '../lib/store.js'
 import './home.css'
 import { actions } from './actions.js'
-import { featurePages, sidebarItems } from './sidebarItems.js'
+import { sidebarItems } from './sidebarItems.js'
 
 const RAIL = [
   { id: 'home', icon: 'railHome', label: 'Home', to: '/workspace', keys: 'G H' },
@@ -88,30 +88,23 @@ function Favorites() {
 }
 
 // The Home sidebar (rail destination "Home").
-// page: the src/pages folder of the current route. A feature page's other routes, like a task, light up its item.
-export function HomeSidebar({ page }) {
+export function HomeSidebar() {
   const label = useNavigationLabel()
   const { path, query } = useRoute()
   const teams = useStore(s => s.teams)
-  // A new workspace leads with the section it was made for (the store's sidebarLead). Workspace and Your teams
-  // then start closed, unless the current page is in them.
-  const lead = useStore(s => s.sidebarLead)
-  const [open, setOpen] = useState({})
+  const [open, setOpen] = useState({ workspace: true, teams: true })
   const [teamOpen, setTeamOpen] = useState({})
   const addTeam = usePopover()
   const more = usePopover()
   const menu = usePopover()
-  const onFeature = featurePages.some(page => page.to === path)
   const section = { project: '/projects', initiative: '/initiatives', document: '/documents', library: '/documents',
     view: '/views', automation: '/automations', person: '/members', invitation: '/members' }[path.split('/')[1]]
-  const owner = featurePages.find(feature => feature.key === page)?.to
-  const is = p => path === p || p === owner || (!onFeature && (path.startsWith(p + '/') || p === section))
+  const is = p => path === p || path.startsWith(p + '/') || p === section
   const pinned = teams.filter(t => t.pinned && t.joined && !t.archived).sort((a, b) => a.name.localeCompare(b.name))
   // Sidebar layout (hidden items and folders) is edited from the "More" menu and "Customize sidebar".
   const features = useStore(s => s.settings.features)
   const items = sidebarItems(features)
-  const workspaceItems = items.filter(item => item.key !== 'documents' && !item.section)
-  const sections = [...new Set(items.map(item => item.section).filter(Boolean))]
+  const workspaceItems = items.filter(item => item.key !== 'documents')
   const side = useStore(s => s.sidebar) || { hidden: [], folders: [] }
   const [folderOpen, setFolderOpen] = useState({})
   const visible = new Map(items.filter(item => !side.hidden.includes(item.key)).map(item => [item.key, item]))
@@ -127,26 +120,6 @@ export function HomeSidebar({ page }) {
     )
   }
   const nav = key => inFolder.has(key) ? null : link(key)
-  const inWorkspace = path === '/issues' || [...visible.values()].some(item => !item.section && is(item.to))
-    || ['/members', '/person', '/invitation', '/teams'].some(is)
-  const inTeams = pinned.some(t => is('/team/' + t.id) || (t.key && path.startsWith('/issue/' + t.key + '-')))
-  const workspaceOpen = open.workspace ?? (!lead || inWorkspace)
-  const teamsOpen = open.teams ?? (!lead || inTeams)
-  const issuesAndDocuments = <>
-    <NavItem is={is} to="/issues" icon="issues" current={path === '/issues' || path === '/'}>{label('Issues')}</NavItem>
-    {nav('documents')}
-  </>
-  const featureSection = name => {
-    const links = items.filter(item => item.section === name).map(item => nav(item.key)).filter(Boolean)
-    const shut = open[name] === false
-    const Top = actions.sectionTop[name]
-    return links.length > 0 && <div key={name} className={name === lead ? 'home-lead' : undefined}>
-      <button className="side-section" onClick={() => setOpen(o => ({ ...o, [name]: shut }))} aria-expanded={!shut}>
-        {label(name)} <Icon name="caretDown" className={'chev' + (shut ? ' shut' : '')} />
-      </button>
-      <Collapse open={!shut}>{Top && <Top />}{links}</Collapse>
-    </div>
-  }
   return (
     <Sidebar id="home" label={label('Home')}>
       <div className="side-head">
@@ -155,14 +128,13 @@ export function HomeSidebar({ page }) {
         <IconButton icon="compose" label={label('New issue')} keys="C" kind="tinted" onClick={() => actions.newIssue?.()} />
       </div>
       {menu.open && actions.homeMenu?.(menu)}
-      {lead && sections.includes(lead) && featureSection(lead)}
-      {!lead && issuesAndDocuments}
+      <NavItem is={is} to="/issues" icon="issues" current={path === '/issues' || path === '/'}>{label('Issues')}</NavItem>
+      {nav('documents')}
 
-      <button className="side-section" onClick={() => setOpen(o => ({ ...o, workspace: !workspaceOpen }))} aria-expanded={workspaceOpen}>
-        {label('Workspace')} <Icon name="caretDown" className={'chev' + (workspaceOpen ? '' : ' shut')} />
+      <button className="side-section" onClick={() => setOpen(o => ({ ...o, workspace: !o.workspace }))} aria-expanded={open.workspace}>
+        {label('Workspace')} <Icon name="caretDown" className={'chev' + (open.workspace ? '' : ' shut')} />
       </button>
-      <Collapse open={workspaceOpen}>
-        {lead && issuesAndDocuments}
+      <Collapse open={open.workspace}>
         {workspaceItems.map(item => nav(item.key))}
         {(is('/members') || is('/person') || is('/invitation')) && <NavItem is={is} to="/members" icon="people">{label('Members')}</NavItem>}
         {is('/teams') && <NavItem is={is} to="/teams" icon="teamClient">{label('Teams')}</NavItem>}
@@ -172,8 +144,6 @@ export function HomeSidebar({ page }) {
         </button>
         {more.open && actions.moreMenu?.(more)}
       </Collapse>
-
-      {sections.filter(name => name !== lead).map(featureSection)}
 
       <Favorites />
       {folders.map(f => (
@@ -186,13 +156,13 @@ export function HomeSidebar({ page }) {
       ))}
 
       <div className="home-teams-heading">
-        <button type="button" className="side-section" onClick={() => setOpen(o => ({ ...o, teams: !teamsOpen }))} aria-expanded={teamsOpen}>
-          {label('Your teams')} <Icon name="caretDown" className={'chev' + (teamsOpen ? '' : ' shut')} />
+        <button type="button" className="side-section" onClick={() => setOpen(o => ({ ...o, teams: !o.teams }))} aria-expanded={open.teams}>
+          {label('Your teams')} <Icon name="caretDown" className={'chev' + (open.teams ? '' : ' shut')} />
         </button>
         <IconButton ref={addTeam.ref} icon="plus" size="sm" label={label('Add team')} aria-haspopup="menu" aria-expanded={addTeam.open} onClick={addTeam.toggle} />
         {addTeam.open && actions.teamMenu(addTeam)}
       </div>
-      <Collapse open={teamsOpen}>{pinned.map(t => {
+      <Collapse open={open.teams}>{pinned.map(t => {
         const base = '/team/' + t.id
         const issue = t.key && path.startsWith('/issue/' + t.key + '-')
         const active = is(base) || !!issue

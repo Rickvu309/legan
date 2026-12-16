@@ -27,7 +27,7 @@ const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch']
 const TERMINAL = new Set(['done', 'failed', 'stopped'])
 const MAX_READ = 1024 * 1024
 
-// The models a run may ask for: the ones Setup offers (AGENTS in src/pages/setup/model.js). Others are refused.
+// The models a run may ask for: the ones Setup offers (AGENTS in src/pages/settings/computer.js). Others are refused.
 const MODELS = { claude: ['opus', 'sonnet', 'haiku'], codex: ['gpt-5-codex', 'gpt-5-codex-mini'] }
 // The model a run uses when it names none. null leaves it to the agent's own settings.
 const DEFAULT_MODEL = {

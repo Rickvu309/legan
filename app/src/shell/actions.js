@@ -14,10 +14,4 @@ export const actions = {
   NotFound: null,        // component shown for unknown routes (2.73)
   startWork: null,       // (opts) => session id for a task in Work
   askLegan: null,        // (prompt?: string, context?) => true when the agent panel opened
-  newTask: null,         // (opts?: { project }) => void, opens the beta's New task dialog with a beta project filled in
-  createTask: null,      // ({ title, request?, project?, source?, owner?, start? }) => task id, adds a beta task without a dialog; Legan starts unless owner is 'me'
-  createProject: null,   // ({ name, client?, description? }) => beta project id
-  newBetaProject: null,  // () => Promise<beta project id | null>, opens the beta's New project dialog; null when cancelled
-  sectionTop: {},        // { [Home sidebar section]: Component } drawn first inside that section, like the beta's Get started item
-  leadHome: null,        // (state) => the route a workspace led by its sidebarLead section opens on, like the beta's start guide
 }

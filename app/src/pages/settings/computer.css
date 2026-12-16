@@ -1,0 +1,38 @@
+/* Settings, This computer: the worker, its agents, the pairing card and the demo controls. Reuses the settings layout. */
+/* Detail header */
+.pc-head .s-icon-box { color: var(--body); }
+.s-brand .s-live.pc-err { background: var(--error); }
+
+/* Computer */
+.pc-pair { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.pc-pair-lead { font-size: var(--text-sm); line-height: 18px; color: var(--body); }
+.pc-pair .cblock, .pc-problem .cblock { margin: 0; }
+.pc-wait { display: flex; align-items: center; gap: var(--space-3); padding-top: var(--space-1); }
+.pc-wait .main { flex: 1; min-width: 0; }
+.pc-wait .t { font-size: var(--text-sm); line-height: 16px; font-weight: var(--weight-medium); color: var(--heading); }
+.pc-wait .s { font-size: var(--text-xs); line-height: 15px; font-weight: var(--weight-medium); color: var(--muted); margin-top: 3px; }
+.pc-steps { padding: var(--space-5) var(--space-4) var(--space-1); }
+.pc-num { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; margin-top: 0; border-radius: 50%; background: var(--raised); box-shadow: inset 0 0 0 1px var(--field); font-size: var(--text-2xs); font-weight: var(--weight-semibold); color: var(--muted); position: relative; z-index: 1; }
+.pc-card-foot { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: .5px solid var(--separator); }
+.pc-foot-note { flex: 1; min-width: 0; font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); }
+.pc-problem { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-8); }
+.pc-problem .pc-pair-lead { padding: 0 var(--space-1); margin-top: var(--space-1); }
+.pc-agent-name { display: inline-flex; align-items: center; gap: var(--space-2); }
+.pc-agent-state { display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); }
+.pc-agent-state.missing, .pc-agent-state.sandbox { color: var(--error); }
+.pc-issue { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-1) var(--space-4) var(--space-4); }
+.pc-fix { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0 var(--space-1); list-style: none; }
+.pc-fix li { display: flex; align-items: flex-start; gap: var(--space-3); }
+.pc-fix .pc-num { margin-top: 1px; }
+.pc-fix .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.pc-fix .a { font-size: var(--text-sm); line-height: 18px; font-weight: var(--weight-medium); color: var(--heading); }
+.pc-fix .b { font-size: var(--text-xs); line-height: 16px; font-weight: var(--weight-medium); color: var(--muted); }
+.pc-fix .cblock { margin: var(--space-2) 0 0; }
+.pc-issue-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); padding-top: var(--space-3); border-top: .5px solid var(--separator); }
+.pc-issue-actions { display: inline-flex; gap: var(--space-2); margin-left: auto; }
+
+/* Demo controls: a floating raised card, like the sign-in demo inbox. */
+.pc-demo { position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: var(--z-sticky); width: 272px; padding: var(--space-3); border-radius: var(--r-panel); background: var(--raised); box-shadow: var(--shadow-menu); }
+.pc-demo-head { display: flex; justify-content: space-between; font-size: var(--text-xs); line-height: 16px; font-weight: var(--weight-medium); color: var(--heading); }
+.pc-demo-head span + span { color: var(--caption); font-weight: var(--weight-normal); }
+.pc-demo-row { display: flex; flex-wrap: wrap; gap: var(--space-1-5); margin-top: var(--space-2); }

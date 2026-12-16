@@ -1,9 +1,0 @@
-{
-  "key": "beta-docs",
-  "label": "Documents",
-  "section": "Legan beta",
-  "order": 3,
-  "icon": "documents",
-  "to": "/beta/docs",
-  "item": "document"
-}

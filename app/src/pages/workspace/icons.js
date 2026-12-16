@@ -19,4 +19,7 @@ registerIcons({
   wsDownload: '<svg viewBox="0 0 16 16"><path d="M8 2v8m-3.5-3.5L8 10l3.5-3.5M2.5 11v2.5h11V11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   wsMinus: '<svg viewBox="0 0 14 14"><path d="M3 7h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
   wsPrint: '<svg viewBox="0 0 16 16"><path d="M4 5V1.7h8V5M4 11H2V5h12v6h-2M4 9h8v5H4zM11.5 7h.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
+  wsSheet: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="10" height="10" rx="1.5"/><path d="M2 5.5h10M2 8.75h10M5.5 5.5v6.5"/></g></svg>',
+  wsSlides: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2.25" width="11" height="7.5" rx="1.5"/><path d="M7 9.75v2.25M4.75 12h4.5"/></g></svg>',
+  wsImage: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.25" width="10.5" height="9.5" rx="1.5"/><circle cx="5" cy="5.5" r="1"/><path d="M2 10.25 5.75 7l2.25 2 1.75-1.5L12 9.75"/></g></svg>',
 })

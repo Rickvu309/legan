@@ -1,4 +1,4 @@
-import { HOME_VIEWS } from './shell/sidebarItems.js'
+import { homePath } from './shell/sidebarItems.js'
 import { useEffect } from 'react'
 import { useRoute, match, navigate } from './lib/router.js'
 import { useDisplayPeople } from './lib/presentation.js'
@@ -16,8 +16,7 @@ import { Styleguide } from './styleguide/Styleguide.jsx'
 //           'bare'  -> Component only (full window, e.g. settings)
 const modules = import.meta.glob('./pages/*/index.jsx', { eager: true })
 const hosts = Object.values(modules).map(m => m.Host).filter(Boolean)
-// page: the route's folder under src/pages, which tells the Home sidebar which feature item a detail page belongs to.
-const routes = Object.entries(modules).flatMap(([file, m]) => (m.routes || []).map(r => ({ ...r, page: file.split('/')[2] })))
+const routes = Object.values(modules).flatMap(m => m.routes || [])
   .sort((a, b) => specificity(b.path) - specificity(a.path))
 function specificity(p) { return p.split('/').reduce((n, seg) => n + (seg.startsWith(':') ? 1 : seg ? 3 : 0), 0) }
 
@@ -38,8 +37,7 @@ function NotFound() {
 
 export function App() {
   const { signedIn, workspace } = useStore(s => s.session)
-  // A workspace led by a section (a new one leads with the Legan beta) opens where that section says.
-  const home = useStore(s => (s.sidebarLead && actions.leadHome?.(s)) || HOME_VIEWS[s.settings.preferences.home] || '/issues')
+  const home = useStore(homePath)
   const people = useDisplayPeople()
   const agent = useStore(s => s.agent)
   const labels = useStore(s => s.labels)
@@ -74,7 +72,7 @@ export function App() {
     <>
       {hosts.map((Host, i) => <Host key={i} />)}
       {layout === 'bare' ? page : (
-        <WorkspaceFrame area={area} sidebar={layout === 'home' && <HomeSidebar page={hit?.route.page} />}>
+        <WorkspaceFrame area={area} sidebar={layout === 'home' && <HomeSidebar />}>
           {page}
         </WorkspaceFrame>
       )}

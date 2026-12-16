@@ -1,6 +1,62 @@
 // Settings area data: preferences, connections, templates, billing, import and audit log.
 // Members, teams and labels stay in the shared seed (people, teams, labels).
 
+// This computer: where Legan runs agent sessions with Claude Code or Codex (see computer.js).
+export const demoComputer = () => ({
+  status: 'online',
+  name: 'Quân’s MacBook Pro',
+  os: 'macOS 15.2',
+  worker: '0.4.2',
+  // agent is the default for new tasks. A task can pick the other one.
+  // models: the model the person chose for each agent. agents[id].model: what the worker runs when none is chosen.
+  agent: 'claude',
+  agents: { claude: { version: '2.1.4', state: 'ready' }, codex: { version: '0.71.0', state: 'ready' } },
+  models: { claude: 'opus', codex: 'gpt-5-codex' },
+  folder: '~/Legan',
+  lastSeenAt: '2026-12-16T09:42:00',
+  connectedAt: 'Dec 2, 2026',
+  pairingCode: null,
+  permissions: { files: true, web: true },
+})
+
+export const unchecked = () => ({ claude: { version: null, state: 'unknown' }, codex: { version: null, state: 'unknown' } })
+
+export const emptyComputer = () => ({
+  status: 'not_connected', name: null, os: null, worker: null,
+  agent: 'claude', agents: unchecked(), models: {},
+  folder: '~/Legan', lastSeenAt: null, connectedAt: null, pairingCode: null,
+  permissions: { files: true, web: true },
+})
+
+// Email and Telegram: how requests reach Legan from outside the app (see channels.js).
+const REPLIES = { ack: true, updates: true, result: true }
+const demoChannels = () => ({
+  email: {
+    status: 'connected',
+    address: 'quan@in.legan.app',
+    allowedSenders: ['quan@minhcorp.vn', 'quan.vu@gmail.com'],
+    holdUnknown: true,
+    replies: REPLIES,
+    connectedAt: '2026-12-01T09:00:00+07:00',
+    lastMessageAt: '2026-12-16T09:40:00+07:00',
+    error: null,
+  },
+  telegram: {
+    status: 'connected',
+    username: 'quanvu',
+    displayName: 'Quân Vũ',
+    linkedAt: '2026-12-02T20:14:00+07:00',
+    lastMessageAt: '2026-12-16T09:12:00+07:00',
+    replies: REPLIES,
+    code: null,
+    error: null,
+  },
+})
+const noChannels = () => ({
+  email: { status: 'not_connected', address: null, allowedSenders: [], holdUnknown: true, replies: REPLIES, connectedAt: null, lastMessageAt: null, error: null },
+  telegram: { status: 'not_connected', username: null, displayName: null, linkedAt: null, lastMessageAt: null, replies: REPLIES, code: null, error: null },
+})
+
 const SEED_LABEL_META = {
   email: { description: 'Outbound messages that need approval', issues: 24, applied: 'Today', created: 'Oct 12', order: 1 },
   brief: { description: 'Source documents for a draft', issues: 17, applied: 'Jan 12', created: 'Oct 12', order: 2 },
@@ -65,6 +121,7 @@ export const data = state => {
       agent: { enabled: true, assigners: 'Team members', feedback: false, approver: 'Issue owner', teams: ['mkt', 'cl', 'fin'], sources: 'Linked only', sendThrough: 'Gmail', draftsUsed: 86 },
       billing: { plan: 'Team', paymentMethod: 'Visa ending 4821', billingEmail: 'quan@minhcorp.vn', renews: 'Feb 1, 2027' },
     },
+    computer: demoComputer(), channels: demoChannels(), channelMessages: [],
     sessions: [
       { id: 's1', device: 'MacBook Pro', place: 'Ho Chi Minh City', note: 'Current session', current: true },
       { id: 's2', device: 'iPhone', place: 'Ho Chi Minh City', note: 'Last active Jan 14, 2027', current: false },
@@ -123,5 +180,6 @@ export function fresh(state, info = {}) {
     importJob: null,
     importDraft: null,
     sessions: [base.sessions[0]],
+    computer: emptyComputer(), channels: noChannels(), channelMessages: [],
   }
 }
