@@ -154,6 +154,7 @@ kbd { font-family: inherit; }
   .as-sess .as-sess-title { gap: var(--space-1-5); }
 }
 @container work-artifact (max-width: 425px) {
+  .as-art .as-widget .as-widget-foot { flex-wrap: wrap; gap: var(--space-2); }
   .as-art .as-art-tabs { flex-wrap: wrap; }
   .as-art .as-art-tabs .tabs { flex-wrap: wrap; }
   .as-art .as-art-tabs .tab { padding-inline: var(--space-1-5); }
