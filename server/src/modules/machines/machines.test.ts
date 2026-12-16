@@ -7,6 +7,7 @@ import { after, test } from 'node:test'
 import { newId, type AccountId, type Module, type RunId } from '../../platform/index.ts'
 import { testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
+import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { machines, setPollHold, type MachinesHandle } from './index.ts'
 
 const CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/
@@ -15,17 +16,20 @@ after(() => Promise.all(closers.map(close => close())))
 
 async function setup(options: TestPlatformOptions = {}) {
   let handle: MachinesHandle | undefined
+  let records: WorkspaceHandle | undefined
   const probe: Module = {
     name: 'probe',
     migrations: pathToFileURL(mkdtempSync(join(tmpdir(), 'legan-probe-')) + '/'),
     start(_platform, use) {
       handle = use(machines)
+      records = use(workspace)
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, machines, probe], options)
+  const { app, platform } = await testApp([identity, workspace, machines, probe], options)
   closers.push(() => platform.close())
-  if (!handle) throw new Error('machines did not start')
+  if (!handle || !records) throw new Error('machines did not start')
+  const workspaceHandle: WorkspaceHandle = records
   const machinesHandle: MachinesHandle = handle
   const request = (method: string, path: string, init: { token?: string; body?: unknown; headers?: Record<string, string>; signal?: AbortSignal } = {}) =>
     app.request(path, {
@@ -46,7 +50,7 @@ async function setup(options: TestPlatformOptions = {}) {
   }
   const poll = (token: string, body: unknown = { agents: [], running: [] }, signal?: AbortSignal) =>
     request('POST', '/api/runner/poll', { token, body, ...(signal ? { signal } : {}) })
-  return { app, platform, handle: machinesHandle, request, pair, poll }
+  return { app, platform, handle: machinesHandle, records: workspaceHandle, request, pair, poll }
 }
 
 async function until(check: () => Promise<boolean> | boolean, label: string) {
@@ -298,4 +302,70 @@ test('a signed-in browser makes a pairing code, lists its computers and removes 
   assert.equal((await poll(token)).status, 401)
   assert.equal((await browser(a, 'DELETE', `/api/machines/${machineId}`)).status, 204)
   assert.deepEqual(await listed(a), [])
+})
+
+test('the account’s workspace shows each computer, written only when what the browser shows changes', async () => {
+  const first = await setup()
+  setPollHold(first.platform, 0)
+  const second = await setup({ database: first.platform.database })
+  const { app, platform, records, handle, poll } = first
+  const browser = await testSignIn(app, platform)
+  const account = browser.accountId
+  const { code } = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string }
+  const paired = await first.request('POST', '/api/runner/pair', { body: { code, name: 'Quan laptop', os: 'Ubuntu 24.04' } })
+  const { token, machineId } = (await paired.json()) as { token: string; machineId: string }
+
+  const writes = async () => {
+    const changes = await records.changesSince(account, 0)
+    assert.equal(changes.resync, false)
+    return changes.resync ? [] : changes.changes.filter(change => change.collection === 'computers')
+  }
+  const shown = async () => (await records.snapshot(account)).records.find(record => record.collection === 'computers' && record.id === machineId)?.data
+  assert.deepEqual(await shown(), { name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: null, agents: [] })
+
+  const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
+  await poll(token, { agents: [claude], running: [] })
+  const onlineAt = platform.clock.now().toISOString()
+  assert.deepEqual(await shown(), { name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'online', lastSeenAt: onlineAt, agents: [claude] })
+  assert.equal((await writes()).length, 2)
+
+  for (let i = 0; i < 3; i++) {
+    platform.clock.advance(20_000)
+    await poll(token, { agents: [claude], running: [] })
+  }
+  assert.equal((await handle.sweep()), 0)
+  assert.equal((await writes()).length, 2)
+
+  const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'sandbox' }
+  await poll(token, { agents: [claude, codex], running: [] })
+  const lastPoll = platform.clock.now().toISOString()
+  assert.equal((await writes()).length, 3)
+  assert.deepEqual((await shown())?.['agents'], [claude, codex])
+
+  platform.clock.advance(44_999)
+  assert.equal(await handle.sweep(), 0)
+  platform.clock.advance(1)
+  second.platform.clock.set(platform.clock.now())
+  const swept = await Promise.all([handle.sweep(), second.handle.sweep(), handle.sweep()])
+  assert.ok(swept.reduce((a, b) => a + b, 0) >= 1)
+  assert.deepEqual(await shown(), { name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: lastPoll, agents: [claude, codex] })
+  assert.equal((await writes()).length, 4)
+  assert.equal(await handle.sweep(), 0)
+
+  const refused = await app.request('/api/sync/mutations', {
+    method: 'POST',
+    headers: browser.headers,
+    body: JSON.stringify({ mutations: [{ mutationId: 'm1', collection: 'computers', id: machineId, op: 'patch', data: { status: 'online' } }] }),
+  })
+  assert.equal(refused.status, 200)
+  assert.deepEqual(((await refused.json()) as { results: Array<{ status: string; reason?: string }> }).results.map(r => [r.status, r.reason]), [['refused', 'server_owned']])
+
+  await poll(token, { agents: [claude, codex], running: [] })
+  assert.equal((await shown())?.['status'], 'online')
+  assert.equal((await app.request(`/api/machines/${machineId}`, { method: 'DELETE', headers: browser.headers })).status, 204)
+  assert.equal(await shown(), undefined)
+  const all = await writes()
+  assert.deepEqual(all.map(change => change.op), ['put', 'put', 'put', 'put', 'put', 'delete'])
+  assert.ok(all.every(change => change.origin === 'server:machines'))
+  assert.deepEqual(all.map(change => change.mutationId), [1, 2, 3, 4, 5, 6].map(n => `machines:${machineId}:${n}`))
 })

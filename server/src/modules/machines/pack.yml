@@ -3,6 +3,7 @@ dependencies:
   - server/src/platform#runtime
   - server/src/platform#testing
   - server/src/modules/identity
+  - server/src/modules/workspace
 public: [index.ts]
 enforce_public_types: true
 owns_tables: [machines_pairing_codes, machines_computers, machines_pair_failures]

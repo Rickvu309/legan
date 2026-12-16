@@ -200,7 +200,7 @@ Owns connected computers and their device tokens.
 
 ```sql
 machines_pairing_codes (code_hash primary key, account_id, created_at, expires_at, used_at)
-machines_computers     (id primary key, account_id, name, os, token_hash unique, agents jsonb, created_at, last_seen_at, revoked_at)
+machines_computers     (id primary key, account_id, name, os, token_hash unique, agents jsonb, created_at, last_seen_at, revoked_at, shown jsonb, shown_rev)
 machines_pair_failures (client, failed_at)
 ```
 
@@ -211,6 +211,8 @@ machines_pair_failures (client, failed_at)
 - Presence is computed at read time from the last poll, through `platform.clock`: a computer with no poll for 45 seconds is `offline`. A poll records the heartbeat when it arrives, and a held poll lasts at most 25 seconds, so a polling runner never reads as offline.
 - `agents` is what the runner reports on each poll, `[{ id, name, version, model, problem? }]`, validated (at most 10, `id` lower-case like `claude`) and kept on the computer.
 - The poll route belongs to machines. It authenticates, records the heartbeat and the agents, then calls the one handler registered with `onPoll` (runs registers it) and returns its commands. The handler's `signal` aborts after the 25-second hold, when the runner disconnects, when `platform.shutdown` aborts, or when the computer is revoked. With no handler the poll is held until the signal and answers `{ commands: [] }`. Tests shorten the hold with `setPollHold(platform, ms)`.
+- The browser sees computers in the workspace collection `computers`: record id is the machine id, data `{ name, os, status, lastSeenAt, agents }`, written with origin `server:machines`. Every field is server-owned through `workspace.policy`. `shown` on the computer's row holds what was last written, so a pair, a poll, a revoke or the sweep writes only when name, OS, status or agents change, or `lastSeenAt` of an offline computer. While a computer is online the record's `lastSeenAt` is when it came online, not its latest poll. A revoke deletes the record.
+- Going offline has no request behind it, so each process sweeps every 5 seconds for computers shown online whose last poll is 45 seconds old. A sweep compares under the computer's row lock and writes with `mutationId` `machines:<machineId>:<shown_rev>`, so two processes sweeping during a deploy write once. The browser therefore hears of offline 45 to 50 seconds after the last poll.
 - For other modules:
 
 ```ts
@@ -221,6 +223,7 @@ export type MachinesHandle = {
   get(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
   createPairingCode(accountId: AccountId): Promise<PairingCode>
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
+  sweep(): Promise<number>
 }
 export type PollHandler = (poll: PollRequest) => Promise<RunnerCommand[]>
 export type PollRequest = { machineId: MachineId; accountId: AccountId; agents: ComputerAgent[]; running: RunId[]; signal: AbortSignal }

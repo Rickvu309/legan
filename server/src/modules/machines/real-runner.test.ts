@@ -11,6 +11,7 @@ import { serve } from '@hono/node-server'
 import { type MachineId, type Module } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
+import { workspace } from '../workspace/index.ts'
 import { machines, type MachinesHandle } from './index.ts'
 
 const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
@@ -39,7 +40,7 @@ test('the real runner pairs with the real backend, shows online with its agents,
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, machines, probe])
+  const { app, platform } = await testApp([identity, workspace, machines, probe])
   const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' })
   await once(server, 'listening')
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
