@@ -5,14 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+const envWithoutGitHookVars = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
 
 function check(files) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-comments-'))
   try {
-    execFileSync('git', ['init', '-q'], { cwd: dir, env })
+    execFileSync('git', ['init', '-q'], { cwd: dir, env: envWithoutGitHookVars })
     for (const [name, src] of Object.entries(files)) writeFileSync(join(dir, name), src)
-    const r = spawnSync(process.execPath, [join(import.meta.dirname, 'comments.mjs')], { cwd: dir, env, encoding: 'utf8' })
+    const r = spawnSync(process.execPath, [join(import.meta.dirname, 'comments.mjs')], { cwd: dir, env: envWithoutGitHookVars, encoding: 'utf8' })
     return { status: r.status, lines: r.stdout.trim().split('\n') }
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -20,7 +20,7 @@ function check(files) {
 }
 
 const allowedOnly = {
-  'tool.mjs': '#!/usr/bin/env node\nexport const a = 1 // eslint-disable-line\n',
+  'tool.mjs': '#!/usr/bin/env node\nexport const a = 1 // eslint-disable-line no-unused-vars\n',
   'deploy.yml': 'name: deploy\n',
 }
 
@@ -33,12 +33,13 @@ test('fails and names every comment in every kind of code file, and nothing a to
     'Row.jsx': 'export const Row = () => <div>{/* jsx note */}</div>\n',
     'seed.sql': 'select 1;\n-- sql note\n',
     'index.html': '<p>hi</p>\n<!-- html note -->\n',
+    'hooks.mjs': 'export const c = 3 // eslint-disable-line\nexport const d = 4 // oxlint-disable-line no-unused-vars -- reason\n',
   })
   assert.equal(status, 1)
-  for (const want of ['page.css:2  /* css note */', 'ci.yml:2  # yml note', 'ci.yml:3  # inline note', 'run.mjs:2  // mjs note', 'Row.jsx:1  /* jsx note */', 'seed.sql:2  -- sql note', 'index.html:2  <!-- html note -->']) {
+  for (const want of ['page.css:2  /* css note */', 'ci.yml:2  # yml note', 'ci.yml:3  # inline note', 'run.mjs:2  // mjs note', 'Row.jsx:1  /* jsx note */', 'seed.sql:2  -- sql note', 'index.html:2  <!-- html note -->', 'hooks.mjs:1  // eslint-disable-line', 'hooks.mjs:2  // oxlint-disable-line no-unused-vars -- reason']) {
     assert.ok(lines.includes(want), `missing ${want} in\n${lines.join('\n')}`)
   }
-  assert.equal(lines.length, 8)
+  assert.equal(lines.length, 10)
   assert.match(lines.at(-1), /commit message/)
 })
 

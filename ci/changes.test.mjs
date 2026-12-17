@@ -104,9 +104,9 @@ test('the pages story scope keeps every docs page, since docs link to page stori
 
 test('run.mjs changed --json reads committed and untracked changes since origin/main', () => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-ci-'))
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, env, stdio: 'pipe' })
-  const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env, encoding: 'utf8' }).trim()
+  const envWithoutGitHookVars = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, env: envWithoutGitHookVars, stdio: 'pipe' })
+  const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env: envWithoutGitHookVars, encoding: 'utf8' }).trim()
   try {
     mkdirSync(join(dir, 'ci'))
     for (const file of ['changes.mjs', 'run.mjs', 'comments.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))

@@ -147,7 +147,7 @@ export function Workspace({ openDelete }) {
   const w = useStore(s => s.settings.workspace)
   const set = (k, v) => setIn('workspace', { [k]: v })
 
-  useEffect(() => { if (openDelete) { navigate('/settings/workspace', { replace: true }); openDeleteDialog() } }, [openDelete]) // eslint-disable-line
+  useEffect(() => { if (openDelete) { navigate('/settings/workspace', { replace: true }); openDeleteDialog() } }, [openDelete])
 
   return (
     <Page title="Workspace">

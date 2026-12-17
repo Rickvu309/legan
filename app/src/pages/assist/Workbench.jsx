@@ -341,7 +341,7 @@ function Session({ run }) {
   const started = useRef(false)
   useEffect(() => {
     if (isChat && !started.current && run.messages.length === 0) { started.current = true; conv.send(run.prompt, run) }
-  }, []) // eslint-disable-line
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { document.title = run.title; return () => { document.title = 'Legan' } }, [run.title])
 
   const busy = isChat ? conv.busy : run.status === 'running'

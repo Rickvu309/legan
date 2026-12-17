@@ -101,7 +101,7 @@ export function Documents({ query, path }) {
     sorted.forEach(d => { const k = g.key(d, ctx); if (!map.has(k)) map.set(k, []); map.get(k).push(d) })
     const keys = g.order ? g.order.filter(k => map.has(k)) : [...map.keys()].sort()
     return keys.map(k => ({ id: k, items: map.get(k) }))
-  }, [filtered, sort, getters, group, tab]) // eslint-disable-line
+  }, [filtered, sort, getters, group, tab]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const visible = useMemo(() => sections.flatMap(s => (closed[s.id] ? [] : s.items)), [sections, closed])
   const sel = visible.find(d => d.id === selected)

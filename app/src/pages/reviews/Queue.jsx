@@ -14,10 +14,10 @@ export function Queue({ current, tab }) {
   const filter = usePopover()
   const collapsed = key => ui.collapsed?.[key] ?? key === 'done'
   const isOpen = g => !collapsed(g.key) || g.items.some(r => r.id === current)
-  const flat = useMemo(() => groups.filter(isOpen).flatMap(g => g.items), [groups, ui, current]) // eslint-disable-line
+  const flat = useMemo(() => groups.filter(isOpen).flatMap(g => g.items), [groups, ui, current]) // eslint-disable-line react-hooks/exhaustive-deps
   const [cursor, setCursor] = useState(current)
   useEffect(() => { setCursor(current) }, [current])
-  useEffect(() => { if (cursor && !flat.some(r => r.id === cursor)) setCursor(current) }, [flat]) // eslint-disable-line
+  useEffect(() => { if (cursor && !flat.some(r => r.id === cursor)) setCursor(current) }, [flat]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const move = d => {
     if (!flat.length) return

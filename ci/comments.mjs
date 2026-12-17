@@ -39,7 +39,9 @@ const FINDERS = {
   jsonc: linesStarting(/^\s*\/\//),
 }
 
-const allowed = ({ line, text }) => (line === 1 && text.startsWith('#!')) || /^(\/\/|\/\*)\s*(eslint|oxlint)-(disable|enable)/.test(text)
+const RULE = '[@\\w/-]+'
+const DIRECTIVE = new RegExp(`^(//|/\\*)\\s*(eslint|oxlint)-(disable|enable)(-line|-next-line)?\\s+${RULE}(\\s*,\\s*${RULE})*\\s*(\\*/)?$`)
+const allowed = ({ line, text }) => (line === 1 && text.startsWith('#!')) || DIRECTIVE.test(text)
 
 const kind = file => basename(file) === 'Dockerfile' ? 'Dockerfile' : extname(file).slice(1)
 const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
