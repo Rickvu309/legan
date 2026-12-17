@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -77,6 +77,7 @@ async function setup() {
 type Setup = Awaited<ReturnType<typeof setup>>
 
 const newAccount = (): AccountId => newId('acct')
+const fixture = (name: string) => readFileSync(new URL(`../files/fixtures/${name}`, import.meta.url))
 
 const errorCode = async (res: Response) => ((await res.json()) as { error: { code: string } }).error.code
 
@@ -435,4 +436,35 @@ test('the runner downloads only its run’s inputs, and a result file uploads on
   assert.equal(download.status, 200)
   assert.equal(await download.text(), 'Tóm tắt')
   assert.equal((await s.request('GET', `/api/runner/runs/${run.id}/inputs/${brief.id}`, { token })).status, 404)
+})
+
+test('a Word, PowerPoint, Excel or PDF input comes with the text Legan read from it, which the agent can open', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const docx = await s.files.put(accountId, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
+  const xlsx = await s.files.put(accountId, { name: 'budget.xlsx', body: fixture('budget.xlsx'), source: 'upload' })
+  const notes = await s.files.put(accountId, { name: 'notes.txt', body: fixture('notes.txt'), source: 'upload' })
+  await s.records.mutate(accountId, 'server:test', [{ mutationId: 'p1', collection: 'projects', id: 'prj-1', op: 'put', data: { name: 'Q1', files: [{ id: xlsx.id, name: 'budget.xlsx', usedByLegan: true }] } }])
+  const run = await s.start(accountId, { sessionId: 'ses-office', projectId: 'prj-1', inputs: [{ fileId: docx.id, path: 'inputs/report.docx' }, { fileId: notes.id, path: 'inputs/notes.txt' }] })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  assert.deepEqual(spec.inputs.map(i => i.path), ['inputs/report.docx', 'inputs/notes.txt', 'inputs/budget.xlsx', 'inputs/report.docx.txt', 'inputs/budget.xlsx.txt'])
+  assert.match(spec.prompt, /in this folder: inputs\/report\.docx, inputs\/notes\.txt, inputs\/budget\.xlsx, inputs\/report\.docx\.txt, inputs\/budget\.xlsx\.txt\.\nEach file ending in \.txt next to a Word, PowerPoint, Excel or PDF file/)
+  const copy = async (path: string) => {
+    const input = spec.inputs.find(i => i.path === path)
+    const res = await s.request('GET', `/api/runner/runs/${run.id}/inputs/${input?.fileId}`, { token })
+    assert.equal(res.status, 200)
+    return res.text()
+  }
+  const docText = await s.files.text(accountId, docx.id)
+  assert.equal(await copy('inputs/report.docx.txt'), docText?.lines.map(l => l.text).join('\n') + '\n')
+  const sheet = await s.files.text(accountId, xlsx.id)
+  const first = sheet?.lines[0]
+  assert.ok((await copy('inputs/budget.xlsx.txt')).startsWith(`[${first?.sheet}, row ${first?.row}] ${first?.text}\n`))
+
+  const again = await s.start(accountId, { sessionId: 'ses-office-2', inputs: [{ fileId: docx.id, path: 'inputs/report.docx' }] })
+  const [second] = await s.claim(token, [spec.id])
+  assert.equal(second?.id, again.id)
+  assert.equal(second?.inputs.find(i => i.path === 'inputs/report.docx.txt')?.fileId, spec.inputs.find(i => i.path === 'inputs/report.docx.txt')?.fileId)
 })

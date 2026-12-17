@@ -13,6 +13,7 @@ export type PromptInput = {
   files: string[]
   message: string
   resuming: boolean
+  instructions?: string | null
 }
 
 const RULES = [
@@ -23,8 +24,13 @@ const RULES = [
 
 const indent = (text: string) => text.trim().replace(/\n/g, '\n  ')
 
+const TEXT_COPY = /\.(docx|pptx|xlsx|pdf)\.txt$/i
+
 function filesLine(files: string[], resuming: boolean): string | null {
-  if (files.length) return `The files for this request are in this folder: ${files.join(', ')}.`
+  const copies = files.filter(f => TEXT_COPY.test(f) && files.includes(f.slice(0, -4)))
+  const listed = `The files for this request are in this folder: ${files.join(', ')}.`
+  if (copies.length) return `${listed}\nEach file ending in .txt next to a Word, PowerPoint, Excel or PDF file of the same name holds the text Legan read from it, with its page, slide or sheet row in brackets. Read that copy, not the original.`
+  if (files.length) return listed
   return resuming ? null : 'The person gave you no files for this request.'
 }
 
@@ -51,7 +57,7 @@ function sourcesPart({ documents, issues }: PromptSources): string | null {
 }
 
 export function buildPrompt(input: PromptInput): string {
-  const head = [...RULES, filesLine(input.files, input.resuming)].filter(Boolean).join('\n')
+  const head = [...RULES, input.resuming ? null : input.instructions?.trim(), filesLine(input.files, input.resuming)].filter(Boolean).join('\n')
   const request = input.resuming
     ? [input.message.trim()]
     : [

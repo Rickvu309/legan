@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { HttpError, newId, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { Readable } from 'node:stream'
-import type { FileMeta, FilesHandle } from '../files/index.ts'
+import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
 import type { Computer, MachinesHandle, PollRequest, RunnerCommand, RunSpec } from '../machines/index.ts'
 import type { Mutation, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { readContext, type RunFile } from './context.ts'
@@ -328,6 +328,8 @@ async function byRequest(tx: Tx, accountId: AccountId, requestId: string | null)
   return one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and request_id = $2`, [accountId, requestId])
 }
 
+export type PromptRules = (accountId: AccountId, run: { issueId: string | null; documentId: string | null }) => Promise<string | null>
+
 export type QueueInput = {
   sessionId: string
   requestId: string | null
@@ -361,7 +363,14 @@ export type Store = {
   sweepReasons(): Promise<number>
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake): Store {
+const READ_AS_TEXT: ReadonlySet<FileKind> = new Set(['docx', 'pptx', 'xlsx', 'pdf'])
+
+function textLine(line: TextLine): string {
+  const where = line.page ? `page ${line.page}` : line.slide ? `slide ${line.slide}` : line.sheet ? `${line.sheet}, row ${line.row ?? ''}`.trim() : null
+  return where ? `[${where}] ${line.text}` : line.text
+}
+
+export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { provider: PromptRules | null }): Store {
   const { db, clock } = platform
   const logFor = (row: Pick<RunRow, 'id' | 'account_id' | 'claimed_by'>): Log =>
     platform.log.child({ runId: row.id, accountId: row.account_id, ...(row.claimed_by && { machineId: row.claimed_by }) })
@@ -478,12 +487,34 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return [issue, ...found].filter((r): r is WorkspaceRecord => r !== null)
   }
 
+  async function withText(accountId: AccountId, inputs: RunFile[]): Promise<RunFile[]> {
+    const taken = new Set(inputs.map(f => f.path))
+    const added: RunFile[] = []
+    for (const input of inputs) {
+      const path = `${input.path}.txt`
+      if (taken.has(path)) continue
+      const meta = await stored.meta(accountId, input.fileId)
+      if (!meta || !READ_AS_TEXT.has(meta.kind) || meta.text.status !== 'ok') continue
+      const text = await stored.text(accountId, input.fileId)
+      if (!text || text.status !== 'ok') continue
+      const body = new TextEncoder().encode(text.lines.map(textLine).join('\n') + '\n')
+      const ref = await stored.put(accountId, { name: `${meta.name}.txt`, body, source: 'export', idempotencyKey: `runs:text:${input.fileId}` })
+      taken.add(path)
+      added.push({ fileId: ref.id, path })
+    }
+    return [...inputs, ...added]
+  }
+
   async function queue(accountId: AccountId, input: QueueInput): Promise<RunView> {
     const [read, computers] = await Promise.all([readRecords(accountId, input), machines.list(accountId)])
     if (input.machineId && !computers.some(c => c.id === input.machineId)) {
       throw new HttpError(404, 'machine_not_found', 'That computer is not connected to your account. Pick another one.')
     }
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId: input.projectId, sourceIds: input.sources })
+    const given = new Set(input.inputs.map(f => f.path))
+    const inputs = await withText(accountId, [...input.inputs, ...context.projectFiles.filter(f => !given.has(f.path))])
+    const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
+    const instructions = rules.provider ? await rules.provider(accountId, { issueId: input.issueId, documentId: input.documentId }) : null
     return db.tx(async tx => {
       await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:' || $1 || ':' || $2, 0))`, [accountId, input.sessionId])
       const repeat = await byRequest(tx, accountId, input.requestId)
@@ -498,16 +529,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         )
       ).rows[0]?.agent_session_id ?? null
       await tx.query(`update runs_runs set lease_hash = null where account_id = $1 and session_id = $2 and state = 'lost'`, [accountId, input.sessionId])
-      const paths = new Set(input.inputs.map(f => f.path))
-      const inputs = [...input.inputs, ...context.projectFiles.filter(f => !paths.has(f.path))]
       const prompt = buildPrompt({
         issue: context.issue,
         document: context.document,
         project: context.project,
         sources: context.sources,
-        files: (resume ? input.inputs : inputs).map(f => f.path),
+        files: (resume ? explicit : inputs).map(f => f.path),
         message: input.message,
         resuming: resume !== null,
+        instructions,
       })
       const now = clock.now()
       const id = newId('run', now.getTime())
