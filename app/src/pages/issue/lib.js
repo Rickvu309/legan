@@ -1,11 +1,13 @@
 import { getState, update, patch, insert, uid } from '../../lib/store.js'
 import { logAudit } from '../../lib/audit.js'
+import { nowIso } from '../../lib/feed.js'
 import { LABEL_COLORS, STATUSES, PRIORITIES } from '../../design-system'
 
 import { dueFields, issueIdSource } from '../../lib/issueFields.js'
 export { dueFields, dueISO, MONTHS } from '../../lib/issueFields.js'
 
 export const clock = () => new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+export const stamp = () => ({ time: clock(), at: nowIso() })
 export const me = () => getState().session.me
 export function personName(id) {
   if (id === 'legan') return 'Legan'
@@ -18,7 +20,7 @@ const issueOf = id => getState().issues.find(i => i.id === id)
 export const isSubscribed = (issue, who = me()) => issue.subscribed ?? (issue.assignee === who || issue.creator === who)
 
 export function logActivity(issueId, text, extra = {}) {
-  const entry = { id: uid('act'), kind: 'event', who: me(), text, time: clock(), ...extra }
+  const entry = { id: uid('act'), kind: 'event', who: me(), text, ...stamp(), ...extra }
   update(s => ({ activity: { ...s.activity, [issueId]: [...(s.activity[issueId] || []), entry] } }))
 }
 

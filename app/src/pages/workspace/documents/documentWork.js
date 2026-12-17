@@ -2,7 +2,7 @@ import { toast } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { getState, insert, patch, uid, update } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
-import { clock, dueFields, nextIssueId } from '../../issue/lib.js'
+import { stamp, dueFields, nextIssueId } from '../../issue/lib.js'
 import { availableTeam } from '../../../lib/teamState.js'
 import { firstRevision, timeNow, todayShort } from './documentDates.js'
 import { createDeck } from './deckModel.js'
@@ -81,7 +81,7 @@ function issueFor(doc, prompt) {
     status: 'todo', priority: 'none', assignee: me, creator: me, labels: [], project: doc.project ?? null, ...dueFields(null),
     parent: null, subscribed: true, document: doc.id,
   }, true)
-  update(st => ({ activity: { ...st.activity, [id]: [{ id: uid('act'), kind: 'event', who: me, text: `created the issue from the ${noun} ${doc.title}`, time: clock() }] } }))
+  update(st => ({ activity: { ...st.activity, [id]: [{ id: uid('act'), kind: 'event', who: me, text: `created the issue from the ${noun} ${doc.title}`, ...stamp() }] } }))
   patch('documents', doc.id, { issue: id })
   return id
 }

@@ -11,7 +11,7 @@ import { actions } from '../../shell/actions.js'
 import './icons.js'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
-import { me, clock, dueFields, nextIssueId } from './lib.js'
+import { me, stamp, dueFields, nextIssueId } from './lib.js'
 
 let isOpen = false
 
@@ -118,12 +118,12 @@ function NewIssue({ opts, chosen, close }) {
         id: subId, team: d.team, title: sub, description: '', status: 'backlog', priority: 'none',
         assignee: null, creator: meId, labels: [], project: d.project, ...dueFields(null), parent: id, subscribed: true,
       }, true)
-      update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', time: clock() }] } }))
+      update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() }] } }))
     }
-    const feed = [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', time: clock() }]
-    files.forEach(n => feed.push({ id: uid('act'), kind: 'event', who: meId, text: `attached ${n}`, time: clock() }))
+    const feed = [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() }]
+    files.forEach(n => feed.push({ id: uid('act'), kind: 'event', who: meId, text: `attached ${n}`, ...stamp() }))
     update(s => ({ activity: { ...s.activity, [id]: feed } }))
-    if ((build || d.delegate) && canDraft && !['done', 'canceled'].includes(d.status)) actions.startWork?.({ issue: id })
+    if ((build || d.delegate) && canDraft && !['done', 'canceled'].includes(d.status) && actions.canStartWork?.() !== false) actions.startWork?.({ issue: id })
     toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
     created.current = true
     close()

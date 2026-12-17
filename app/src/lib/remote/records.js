@@ -1,4 +1,5 @@
-import { MIRRORS, ORDER, SYNCED, VALUES } from './keys.js'
+import { fromServer, placeByTime } from '../feed.js'
+import { FOLDS, MIRRORS, ORDER, SYNCED, VALUES } from './keys.js'
 
 export const rk = (collection, id) => `${collection}\u0000${id}`
 
@@ -19,6 +20,9 @@ export function keyOf(collection, id) {
   return SYNCED[collection] && SYNCED[collection] !== 'value' ? collection : null
 }
 
+const foldedIn = (key, data) => FOLDS[key] && fromServer(data)
+const byTime = (a, b) => (a.at ?? '').localeCompare(b.at ?? '') || a.id.localeCompare(b.id)
+
 export function project(key, value) {
   const kind = SYNCED[key]
   const out = new Map()
@@ -34,7 +38,25 @@ export function project(key, value) {
     }
     add(ORDER, key, { ids })
   } else if (kind === 'map' && value && typeof value === 'object') {
-    for (const [id, entry] of Object.entries(value)) if (entry !== undefined) add(key, id, { value: entry })
+    for (const [id, entry] of Object.entries(value)) {
+      if (entry === undefined) continue
+      if (!FOLDS[key] || !Array.isArray(entry)) {
+        add(key, id, { value: entry })
+        continue
+      }
+      const own = []
+      let folded = 0
+      for (const item of entry) {
+        if (!foldedIn(key, item) || item.id === undefined || item.id === null) {
+          own.push(item)
+          continue
+        }
+        const { id: itemId, ...data } = item
+        add(key, String(itemId), data)
+        folded++
+      }
+      if (own.length || !folded) add(key, id, { value: own.length === entry.length ? entry : own })
+    }
   } else if (kind === 'value' && value !== undefined) {
     add(VALUES, key, { value })
     const mirror = MIRRORS[key]
@@ -48,7 +70,23 @@ export function assemble(key, entries, current) {
   if (kind === 'value') return entries.find(e => e.collection === VALUES)?.data?.value
   if (kind === 'map') {
     const out = {}
-    for (const e of entries) if (e.collection === key) out[e.id] = e.data.value
+    const folds = []
+    for (const e of entries) {
+      if (e.collection !== key) continue
+      if (foldedIn(key, e.data)) folds.push({ id: e.id, ...e.data })
+      else out[e.id] = e.data.value
+    }
+    if (!folds.length) return out
+    const touched = new Set()
+    for (const item of folds.sort(byTime)) {
+      const into = item[FOLDS[key]]
+      out[into] = placeByTime(Array.isArray(out[into]) ? out[into] : [], item)
+      touched.add(into)
+    }
+    for (const id of touched) {
+      const was = current?.[id]
+      if (Array.isArray(was) && same(was, out[id])) out[id] = was
+    }
     return out
   }
   const order = entries.find(e => e.collection === ORDER)?.data?.ids ?? []
@@ -69,7 +107,7 @@ export function changes(key, prev, next) {
   for (const [k, n] of after) {
     const p = before.get(k)
     if (p && (p.data === n.data || same(p.data, n.data))) continue
-    if (!p || n.collection === ORDER || n.collection === VALUES || SYNCED[key] === 'map') {
+    if (!p || n.collection === ORDER || n.collection === VALUES || (SYNCED[key] === 'map' && !foldedIn(key, n.data))) {
       out.push({ op: 'put', collection: n.collection, id: n.id, data: plain(n.data) })
       continue
     }

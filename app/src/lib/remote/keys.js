@@ -57,6 +57,10 @@ export const MIRRORS = {
   computer: { collection: 'settings', id: 'computer', fields: ['agent', 'models'] },
 }
 
+export const FOLDS = {
+  activity: 'issue',
+}
+
 export const STRICT = {
   documents: ['body', 'slides'],
 }
