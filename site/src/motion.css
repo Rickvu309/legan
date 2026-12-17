@@ -24,25 +24,13 @@
 .header-row nav:has([aria-current])::after { opacity: 1; }
 .header-row nav:has(a:last-child[aria-current])::after { transform: translateX(100%); }
 
-.typing {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  opacity: 0;
-}
-.typing i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent);
-}
 .toolbar .export { position: relative; display: grid; overflow: hidden; }
 .export svg { grid-area: 1 / 1; }
 .export span { grid-area: 1 / 2; text-align: center; }
 .export.confirmed span:first-of-type, .confirmation { opacity: 0; }
-.confirmation path { stroke: currentColor; stroke-dashoffset: 1; }
-button:is(.confirmed, [aria-pressed="true"]) .confirmation { opacity: 1; }
-button:is(.confirmed, [aria-pressed="true"]) .confirmation path { stroke-dashoffset: 0; }
+.confirmation path { stroke: currentColor; stroke-width: 1.8; stroke-dasharray: 1; stroke-dashoffset: 1; }
+button.confirmed .confirmation { opacity: 1; }
+button.confirmed .confirmation path { stroke-dashoffset: 0; }
 button.confirmed > svg:first-child { opacity: 0; }
 .export.confirmed { color: var(--accent-text); background: var(--accent-tint); }
 @container (max-width: 420px) {
@@ -61,7 +49,6 @@ button.confirmed > svg:first-child { opacity: 0; }
 }
 @media (hover: hover) and (pointer: fine) {
   .task .replay:hover { background: var(--hover-control); }
-  .proposal:hover { color: var(--pine); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -232,30 +219,19 @@ button.confirmed > svg:first-child { opacity: 0; }
     .button--light:active .button__disc { transform: scale(.92) !important; }
   }
 
-  .step path, .confirmation path { transition: stroke-dashoffset var(--duration-medium) var(--ease-out); }
-  .queued .step path, .reading .step path { transition: none; }
-  .reading .step { animation: spin .7s linear infinite; }
-  .steps .reading span { color: var(--accent-text); }
-  .decision { transition: transform 320ms var(--ease-out); }
-  .task:has(.reading) .decision { transform: translateY(6px); }
-  .answers [aria-pressed="true"]::before {
-    content: "";
-    position: absolute;
-    inset: -4px;
-    border: 1px solid var(--accent);
-    border-radius: inherit;
-    opacity: 0;
-    animation: acknowledge .62s var(--ease-out);
+  .conversation > [hidden][inert], .as-art-body > [hidden][inert] { visibility: visible; opacity: 0; }
+  .as-worked .ds-icon { transition: transform var(--duration-medium) var(--ease-out); }
+  .wsess-step-mark[aria-label="Running"] { animation: spin .75s linear infinite; }
+  .as-live:not([hidden]) .wsess-step-mark[aria-label="Done"] svg { animation: check-in 240ms var(--ease-out); }
+  .as-live:not([hidden]) .as-shimmer {
+    background: linear-gradient(90deg, var(--muted) 40%, var(--heading) 50%, var(--muted) 60%) 100% 0 / 300% 100%;
+    background-clip: text;
+    color: transparent;
+    animation: sweep 1.6s linear infinite;
   }
-  .answers span, .stack::before, .stack::after { transition: transform var(--duration-drawer) var(--ease-out); }
-  .answers .confirmation { transition: opacity var(--duration-base) var(--ease-out); }
-  .answers [aria-pressed="true"] .confirmation path { transition-delay: 65ms; }
-  .answers [aria-pressed="true"] { animation: stamp var(--duration-slow) var(--ease-out); }
-  .proposal:not([hidden]) { animation: print-sheet 380ms var(--ease-expo-out); }
-  .proposal:not([hidden]) .ds-icon { animation: lift 340ms 75ms var(--ease-out) backwards; }
-  .task[aria-busy="true"] .run-state svg:first-child { animation: pulse .58s ease-in-out infinite alternate; }
-  .run-state { position: relative; overflow: hidden; }
-  .task[aria-busy="true"] .run-state::after, .export[aria-busy="true"]::after, .export.confirmed::after {
+  .stack::before, .stack::after { transition: transform var(--duration-drawer) var(--ease-out); }
+  .confirmation path { transition: stroke-dashoffset var(--duration-medium) var(--ease-out); }
+  .export[aria-busy="true"]::after, .export.confirmed::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -362,15 +338,8 @@ button.confirmed > svg:first-child { opacity: 0; }
   to { transform: translateX(0); }
 }
 @keyframes spin { to { transform: rotate(1turn); } }
-@keyframes stamp {
-  from { transform: scale(.92); }
-  53% { transform: scale(1.018); }
-}
-@keyframes print-sheet {
-  from { transform: translateY(-8px); clip-path: inset(0 0 90% round 10px); opacity: .4; }
-  to { transform: none; clip-path: inset(0 round 10px); opacity: 1; }
-}
-@keyframes pulse { to { transform: scale(.72); opacity: .42; } }
+@keyframes check-in { from { opacity: 0; transform: scale(.7); } }
+@keyframes sweep { to { background-position: 0 0; } }
 @keyframes polish { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 @keyframes acknowledge {
   from { opacity: 0; transform: scale(.97); }
