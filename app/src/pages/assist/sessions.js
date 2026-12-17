@@ -6,6 +6,7 @@ import { createRunner } from './agentRunner.js'
 import { transport } from '../../lib/agent/agentTransport.js'
 import { AGENTS, agentChoice } from '../../lib/agent/computer.js'
 import { clock, updateInbox } from './runs.js'
+import { remoteMode } from '../../lib/mode.js'
 import { blockLines } from '../workspace/documents/documentBlocks.js'
 
 const read = () => getState().agentSessions
@@ -84,6 +85,7 @@ function delegate(issue, sessionId) {
 export const COMPUTER_LINK = '/settings/agents/computer'
 
 async function computerNow() {
+  if (remoteMode()) return null
   const info = await transport.probe()
   const c = getState().computer ?? {}
   if (!info.available) return c.status === 'online' ? c : null

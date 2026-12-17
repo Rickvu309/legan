@@ -1,5 +1,6 @@
 import { AGENT_NAME, TERMINAL } from './agentSession.js'
 import { preview } from './agentPreview.js'
+import { remoteMode } from '../mode.js'
 
 const API = '/api/worker'
 
@@ -53,6 +54,14 @@ async function probe(again = false) {
   }
 }
 
+const notConnected = {
+  start: () => Promise.reject(new Error('Legan can’t run work from the web app yet.')),
+  subscribe: () => () => {},
+  stop: async () => {},
+  files: async () => [],
+  readFile: async () => '',
+}
+
 const probed = probe()
 const simulated = Object.entries(AGENT_NAME).map(([id, name]) => ({ id, name, available: true }))
 let engineInfo = { kind: 'checking', agents: simulated, defaultAgent: 'claude' }
@@ -65,7 +74,8 @@ const learn = info => {
 }
 const ready = probed.then(info => {
   learn(info)
-  return info.available ? local : preview
+  if (info.available) return local
+  return remoteMode() ? notConnected : preview
 })
 
 export const engine = {
