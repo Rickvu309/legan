@@ -80,7 +80,7 @@ export default {
     modes: { control: false, table: { type: { summary: '{ id, label, icon? }[]' } } },
     mode: { control: 'text', description: 'Controlled mode id; defaults to the first mode.' },
     onModeChange: { description: 'Called with the picked mode id.' },
-    modeTools: { control: false, description: 'Controls after the mode pills and a divider, such as the computer that takes the work and a More destinations menu. A ghost Button with aria-pressed reads as a pill like the chosen mode.' },
+    modeTools: { control: false, table: { type: { summary: 'ReactNode' } }, description: 'Controls after the mode pills and a divider, such as the computer that takes the work and a More destinations menu. A ghost Button with aria-pressed reads as a pill like the chosen mode.' },
     footerLeft: { control: false, description: 'Controls at the bottom left, such as the model and project pickers.' },
     footerRight: { control: false, description: 'Controls before the send button, such as attach.' },
     submitLabel: { control: 'text', description: 'Accessible name and tooltip of the send button.' },
