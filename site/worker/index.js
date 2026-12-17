@@ -1,7 +1,7 @@
 import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
-import { safeNext, slugShaped } from '../src/address.js'
+import { safeNext, slugShaped } from '../../app/src/lib/address.js'
 import { handleEmail } from './email.js'
-import { APP_HEADERS } from './headers.js'
+import { APP_HEADERS, LOGIN_HEADERS } from './headers.js'
 
 const CANONICAL_HOST = 'legan.app'
 const SESSION_COOKIE = '__Host-legan_session'
@@ -82,7 +82,9 @@ async function landing(request, env, url) {
 async function login(request, env, url) {
   const session = await lookup(request, env, url)
   if (session?.workspace) return redirect(url, safeNext(url.searchParams.get('next'), url.origin) ?? '/' + session.workspace.slug)
-  return withHeaders(await env.ASSETS.fetch(new URL('/login', url)), { ...PRIVATE_PAGE, 'cache-control': 'private, no-store' })
+  const page = await env.ASSETS.fetch(new URL(APP_ASSETS + 'login', url))
+  if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
+  return withHeaders(page, { ...LOGIN_HEADERS, vary: 'cookie', 'cache-control': 'private, no-store' })
 }
 
 async function oldAppAddress(request, env, url) {
