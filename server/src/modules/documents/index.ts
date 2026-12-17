@@ -77,6 +77,7 @@ export const documents: Module<DocumentsHandle> = {
     const work = createAgentWork(platform, store, records, stored, agentRuns)
     const exportFor = createExporter(store, records, platform.clock)
     platform.outbox.on(SETTLED_TOPIC, work.onSettled)
+    agentRuns.promptRules(work.promptRules)
 
     const handle: DocumentsHandle = { exportFor }
 
