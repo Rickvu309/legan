@@ -29,7 +29,7 @@ test('every route goes to its path with its method and body, and unwraps its ans
     if (url === '/api/documents/doc%201/ask') return json(200, { run })
     if (url === '/api/channels') return json(200, { email: { available: false }, telegram: { available: false } })
     if (url === '/api/channels/email/senders') return json(201, { sender: { address: 'a@b.co', status: 'pending' } })
-    if (url === '/api/channels/telegram/link') return json(201, { url: 'https://t.me/x', expiresAt: 'soon' })
+    if (url === '/api/channels/telegram/bot') return json(201, { bot: { username: 'MyBot', connectedAt: 'now', linked: null, startUrl: 'https://t.me/MyBot?start=x' } })
     if (url === '/api/files/file_1/text') return json(200, { status: 'ok', lines: [{ text: 'hi' }], truncated: false })
     return json(500, {})
   })
@@ -54,8 +54,8 @@ test('every route goes to its path with its method and body, and unwraps its ans
   assert.equal((await api.channels.state()).email.available, false)
   assert.equal((await api.channels.addSender('a@b.co')).status, 'pending')
   assert.equal(await api.channels.removeSender('a+x@b.co'), undefined)
-  assert.equal((await api.channels.linkTelegram()).url, 'https://t.me/x')
-  assert.equal(await api.channels.unlinkTelegram(), undefined)
+  assert.equal((await api.channels.connectTelegram('123:abc')).startUrl, 'https://t.me/MyBot?start=x')
+  assert.equal(await api.channels.disconnectTelegram(), undefined)
   assert.equal(api.files.downloadUrl('file_1'), '/api/files/file_1')
   assert.equal((await api.files.text('file_1')).lines[0].text, 'hi')
 
@@ -67,11 +67,12 @@ test('every route goes to its path with its method and body, and unwraps its ans
     'POST /api/documents/doc%201/save', 'GET /api/documents/doc%201/versions', 'GET /api/documents/doc%201/versions/1',
     'POST /api/documents/doc%201/versions/1/restore', 'POST /api/documents/doc%201/ask',
     'GET /api/channels', 'POST /api/channels/email/senders', 'DELETE /api/channels/email/senders/a%2Bx%40b.co',
-    'POST /api/channels/telegram/link', 'DELETE /api/channels/telegram/link', 'GET /api/files/file_1/text',
+    'POST /api/channels/telegram/bot', 'DELETE /api/channels/telegram/bot', 'GET /api/files/file_1/text',
   ])
   assert.ok(calls.every(c => c.credentials === 'same-origin'))
   assert.deepEqual(calls[3].body, { requestId, sessionId: 's1', agent: 'claude', message: 'Draft it' })
   assert.deepEqual(calls[9].body, { requestId, baseRev: 1, body: [] })
+  assert.deepEqual(calls.find(c => c.url === '/api/channels/telegram/bot' && c.method === 'POST').body, { token: '123:abc' })
   assert.ok(calls.filter(c => c.method !== 'GET').every(c => c.headers['content-type'] === 'application/json' && c.body !== undefined), 'the server refuses a POST or DELETE without a JSON body')
 })
 

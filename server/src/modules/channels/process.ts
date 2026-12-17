@@ -4,7 +4,7 @@ import type { FilesHandle } from '../files/index.ts'
 import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Queue, InboundClaim } from './queue.ts'
-import type { TelegramApi } from './telegram-api.ts'
+import type { Bots } from './bots.ts'
 import { inputPaths, stripQuoted, titleFrom } from './text.ts'
 
 export const NOTICE_TOPIC = 'channels.notice'
@@ -17,7 +17,7 @@ const MAX_ATTACHMENTS = 20
 
 export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; created: boolean; notes: string[] }
 
-type Deps = { platform: Platform; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Queue; telegram: TelegramApi | null; onSettledLate: (accountId: AccountId, runId: string) => Promise<void> }
+type Deps = { platform: Platform; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Queue; bots: Pick<Bots, 'own'>; onSettledLate: (accountId: AccountId, runId: string) => Promise<void> }
 
 type Message = {
   channel: 'email' | 'telegram'
@@ -85,7 +85,7 @@ async function saveThread(tx: Tx, claim: InboundClaim, m: Message, itemId: strin
   )
 }
 
-export function createProcessor({ platform, records, stored, work, queue, telegram, onSettledLate }: Deps) {
+export function createProcessor({ platform, records, stored, work, queue, bots, onSettledLate }: Deps) {
   const { db, clock, log } = platform
   const origin = 'server:channels'
 
@@ -122,6 +122,8 @@ export function createProcessor({ platform, records, stored, work, queue, telegr
       if (kept.length > MAX_ATTACHMENTS) notes.push(`Only the first ${MAX_ATTACHMENTS} attachments were kept.`)
     }
     const doc = claim.telegram?.message?.kind === 'document' ? claim.telegram.message.file : null
+    const bot = doc ? await bots.own(claim.accountId) : null
+    const telegram = bot && bot.botId === claim.telegram?.botId ? bot.api : null
     if (doc && telegram) {
       if ((doc.size ?? 0) > 20 * 1024 * 1024) notes.push(`${doc.name ?? 'The file'} is over 20 MB, which Telegram does not let bots download. Send it by email or upload it in Legan.`)
       else {

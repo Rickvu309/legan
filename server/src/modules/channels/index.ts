@@ -7,18 +7,20 @@ import { identity } from '../identity/index.ts'
 import { runs, type RunSettled } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { createAccounts, type ChannelState, type EmailSender } from './accounts.ts'
-import { sameSecret } from './crypto.ts'
+import { createBots, type TelegramBot, type TelegramState } from './bots.ts'
+import { matchesHash } from './crypto.ts'
 import { checkSignature, MAX_SIGNED_BYTES } from './email.ts'
 import { createProcessor, NOTICE_TOPIC, type Notice } from './process.ts'
 import { createQueue, type InboundClaim, type InboundMessage, type SentMessage } from './queue.ts'
 import { receiveEmail } from './receive-email.ts'
 import { createReplies } from './reply.ts'
 import { createSender } from './send.ts'
-import { receiveTelegram } from './receive-telegram.ts'
+import { receiveTelegram, SAY_TOPIC, type Say } from './receive-telegram.ts'
 import { INBOUND_NOTIFY } from './store.ts'
-import { botId, MAX_UPDATE_BYTES, parseUpdate } from './telegram.ts'
+import { TelegramError } from './telegram-api.ts'
+import { MAX_UPDATE_BYTES, parseUpdate } from './telegram.ts'
 
-export type { ChannelState, EmailSender, InboundClaim, InboundMessage, SentMessage }
+export type { ChannelState, EmailSender, InboundClaim, InboundMessage, SentMessage, TelegramBot, TelegramState }
 export type { EmailPayload } from './receive-email.ts'
 export type { TelegramPayload } from './receive-telegram.ts'
 export type { Classified, TelegramFile } from './telegram.ts'
@@ -34,8 +36,8 @@ export type ChannelsHandle = {
   state(accountId: AccountId): Promise<ChannelState>
   addSender(accountId: AccountId, address: string): Promise<EmailSender>
   removeSender(accountId: AccountId, address: string): Promise<boolean>
-  createTelegramLink(accountId: AccountId): Promise<{ url: string; expiresAt: string }>
-  unlinkTelegram(accountId: AccountId): Promise<boolean>
+  connectTelegram(accountId: AccountId, token: string): Promise<TelegramBot>
+  disconnectTelegram(accountId: AccountId): Promise<boolean>
   processNext(): Promise<boolean>
 }
 
@@ -43,6 +45,14 @@ export const SETTLED_TOPIC = 'runs.settled.channels'
 export const POLL_MS = 5000
 
 const senderBody = z.object({ address: z.string().max(320) })
+const botBody = z.object({ token: z.string().max(200) })
+
+const SAY: Record<Say['what'], string> = {
+  linked: 'Linked. Send a message here and Legan makes it a task. Reply to a Legan message to continue that task, or start with /new for a new one.',
+  unlinked: 'This bot is not linked to Legan yet. If it is yours, open Settings in Legan and press the Start link there.',
+  private: 'This bot is private. It only works for the person who connected it to Legan.',
+}
+const MAX_SAY_ATTEMPTS = 5
 
 const NOT_FOUND = () => new HttpError(404, 'not_found', 'Nothing is here.')
 
@@ -65,18 +75,34 @@ export const channels: Module<ChannelsHandle> = {
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const signedIn = use(identity)
-    const accounts = createAccounts(platform, signedIn)
+    const bots = createBots(platform)
+    const accounts = createAccounts(platform, signedIn, bots)
     const queue = createQueue(platform)
     const records = use(workspace)
     const stored = use(files)
     const work = use(runs)
     const c = platform.config.channels
-    const sender = createSender(platform, stored, queue)
+    const sender = createSender(platform, stored, queue, bots)
     const replies = createReplies({ platform, records, work, sender, docs: use(documents), stored })
     const settleLater = (accountId: AccountId, runId: string) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId }))
-    const processClaim = createProcessor({ platform, records, stored, work, queue, telegram: sender.telegram, onSettledLate: settleLater })
+    const processClaim = createProcessor({ platform, records, stored, work, queue, bots, onSettledLate: settleLater })
     platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload.accountId, message.payload.runId, message.attempt))
     platform.outbox.on<Notice>(NOTICE_TOPIC, message => replies.notice(message.payload))
+    platform.outbox.on<Say>(SAY_TOPIC, async message => {
+      const { accountId, botId, chatId, what } = message.payload
+      const bot = await bots.own(accountId)
+      if (!bot || bot.botId !== botId) return
+      try {
+        await bot.api.sendMessage(chatId, SAY[what], null)
+      } catch (error) {
+        const final = error instanceof TelegramError && error.definite && error.status !== null && error.status !== 429
+        if (final || message.attempt >= MAX_SAY_ATTEMPTS) {
+          platform.log.warn('channels.telegram_say_dropped', { botId, what, status: error instanceof TelegramError ? error.status : null })
+          return
+        }
+        throw error
+      }
+    })
 
     const processNext = async (): Promise<boolean> => {
       const claim = await queue.claimNextInbound()
@@ -95,6 +121,8 @@ export const channels: Module<ChannelsHandle> = {
       processNext,
       ...queue,
       ...accounts,
+      connectTelegram: bots.connect,
+      disconnectTelegram: bots.disconnect,
       routes(app) {
         app.post('/channels/email/inbound', async ctx => {
           const secret = c.emailSecret
@@ -111,12 +139,11 @@ export const channels: Module<ChannelsHandle> = {
           return ctx.json({ ok: true, duplicate: !result.stored, status: result.status, reason: result.reason }, result.stored ? 202 : 200)
         })
 
-        app.post('/channels/telegram/webhook', async ctx => {
-          const token = c.telegramBotToken
-          const secret = c.telegramWebhookSecret
-          if (!token || !secret || !c.telegramBotName) throw NOT_FOUND()
-          if (!sameSecret(ctx.req.header('x-telegram-bot-api-secret-token'), secret.reveal())) {
-            ctx.get('log').warn('channels.telegram_refused', {})
+        app.post('/channels/telegram/hook/:hookId', async ctx => {
+          const hook = await bots.byHook(ctx.req.param('hookId'))
+          if (!hook) throw NOT_FOUND()
+          if (!matchesHash(ctx.req.header('x-telegram-bot-api-secret-token'), hook.secretHash)) {
+            ctx.get('log').warn('channels.telegram_refused', { botId: hook.botId })
             throw new HttpError(401, 'secret_refused', 'The webhook secret does not match.')
           }
           const body = await readCapped(ctx.req.raw, MAX_UPDATE_BYTES)
@@ -128,11 +155,11 @@ export const channels: Module<ChannelsHandle> = {
           }
           const update = parseUpdate(json)
           if (!update) {
-            ctx.get('log').warn('channels.telegram_unreadable', { bytes: body?.byteLength ?? null })
+            ctx.get('log').warn('channels.telegram_unreadable', { botId: hook.botId, bytes: body?.byteLength ?? null })
             return ctx.json({ ok: true })
           }
-          const result = await receiveTelegram(platform, botId(token.reveal()), update)
-          ctx.get('log').info('channels.telegram_received', { stored: result.stored, status: result.status, reason: result.reason })
+          const result = await receiveTelegram(platform, hook, update)
+          ctx.get('log').info('channels.telegram_received', { botId: hook.botId, stored: result.stored, status: result.status, reason: result.reason })
           return ctx.json({ ok: true, duplicate: !result.stored, status: result.status, reason: result.reason })
         })
 
@@ -150,14 +177,15 @@ export const channels: Module<ChannelsHandle> = {
           return ctx.body(null, 204)
         })
 
-        app.post('/channels/telegram/link', async ctx => {
+        app.post('/channels/telegram/bot', async ctx => {
           const accountId = await signedIn.requireAccount(ctx)
-          return ctx.json(await accounts.createTelegramLink(accountId), 201)
+          const { token } = botBody.parse(await ctx.req.json())
+          return ctx.json({ bot: await bots.connect(accountId, token) }, 201)
         })
 
-        app.delete('/channels/telegram/link', async ctx => {
+        app.delete('/channels/telegram/bot', async ctx => {
           const accountId = await signedIn.requireAccount(ctx)
-          if (!(await accounts.unlinkTelegram(accountId))) throw NOT_FOUND()
+          if (!(await bots.disconnect(accountId))) throw NOT_FOUND()
           return ctx.body(null, 204)
         })
       },

@@ -1,10 +1,10 @@
 import { HttpError, type AccountId, type Platform, type Queryable } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
-import { base32Token, linkCode, sha256 } from './crypto.ts'
+import type { Bots, TelegramState } from './bots.ts'
+import { base32Token, sha256 } from './crypto.ts'
 import { normalizeAddress } from './email.ts'
 import type { ChannelsHandle } from './index.ts'
 
-export const LINK_CODE_TTL_MS: number = 10 * 60_000
 export const VERIFY_TTL_MS: number = 24 * 60 * 60_000
 const MAX_SENDERS = 20
 
@@ -12,7 +12,7 @@ export type EmailSender = { address: string; status: 'allowed' | 'pending'; veri
 
 export type ChannelState = {
   email: { available: false } | { available: true; address: string; senders: EmailSender[] }
-  telegram: { available: false } | { available: true; botName: string; linked: { username: string | null; linkedAt: string } | null }
+  telegram: TelegramState
 }
 
 type SenderRow = { address: string; verified_at: Date | null; verify_expires_at: Date | null }
@@ -21,14 +21,9 @@ export function emailOn(platform: Platform): boolean {
   return platform.config.channels.emailSecret !== null
 }
 
-export function telegramOn(platform: Platform): boolean {
-  const c = platform.config.channels
-  return c.telegramBotToken !== null && c.telegramWebhookSecret !== null && c.telegramBotName !== null
-}
-
 const unavailable = (channel: string) => new HttpError(404, 'channel_unavailable', `${channel} is not available on this Legan server yet.`)
 
-export type Accounts = Pick<ChannelsHandle, 'state' | 'addSender' | 'removeSender' | 'createTelegramLink' | 'unlinkTelegram'>
+export type Accounts = Pick<ChannelsHandle, 'state' | 'addSender' | 'removeSender'>
 
 export type AccountLookup = Pick<IdentityHandle, 'account' | 'accountByEmail'>
 
@@ -46,7 +41,7 @@ export async function seedSigninAddress(tx: Queryable, accountId: AccountId, add
   return true
 }
 
-export function createAccounts(platform: Platform, lookup: AccountLookup): Accounts {
+export function createAccounts(platform: Platform, lookup: AccountLookup, bots: Pick<Bots, 'state'>): Accounts {
   const { db, clock } = platform
   const domain = platform.config.channels.taskEmailDomain
 
@@ -69,14 +64,8 @@ export function createAccounts(platform: Platform, lookup: AccountLookup): Accou
   return {
     async state(accountId: AccountId): Promise<ChannelState> {
       await seeded(accountId)
-      const c = platform.config.channels
       const email: ChannelState['email'] = emailOn(platform) ? { available: true, address: `task@${domain}`, senders: await senders(accountId) } : { available: false }
-      let telegram: ChannelState['telegram'] = { available: false }
-      if (telegramOn(platform) && c.telegramBotName) {
-        const { rows } = await db.query<{ username: string | null; linked_at: Date }>('select username, linked_at from channels_telegram_links where account_id = $1', [accountId])
-        const link = rows[0]
-        telegram = { available: true, botName: c.telegramBotName, linked: link ? { username: link.username, linkedAt: link.linked_at.toISOString() } : null }
-      }
+      const telegram = await bots.state(accountId)
       return { email, telegram }
     },
 
@@ -108,24 +97,6 @@ export function createAccounts(platform: Platform, lookup: AccountLookup): Accou
       if (!normal) return false
       await seeded(accountId)
       const { rowCount } = await db.query('delete from channels_email_senders where account_id = $1 and address = $2', [accountId, normal])
-      return rowCount > 0
-    },
-
-    async createTelegramLink(accountId: AccountId): Promise<{ url: string; expiresAt: string }> {
-      const botName = platform.config.channels.telegramBotName
-      if (!telegramOn(platform) || !botName) throw unavailable('Telegram')
-      const code = linkCode()
-      const now = clock.now()
-      const expires = new Date(now.getTime() + LINK_CODE_TTL_MS)
-      await db.tx(async tx => {
-        await tx.query('delete from channels_telegram_codes where account_id = $1', [accountId])
-        await tx.query('insert into channels_telegram_codes (code_hash, account_id, expires_at, created_at) values ($1, $2, $3, $4)', [sha256(code), accountId, expires, now])
-      })
-      return { url: `https://t.me/${botName}?start=${code}`, expiresAt: expires.toISOString() }
-    },
-
-    async unlinkTelegram(accountId: AccountId): Promise<boolean> {
-      const { rowCount } = await db.query('delete from channels_telegram_links where account_id = $1', [accountId])
       return rowCount > 0
     },
   }

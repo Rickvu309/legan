@@ -15,8 +15,7 @@ owns_tables:
   - channels_inbound
   - channels_email_senders
   - channels_reply_tokens
-  - channels_telegram_links
-  - channels_telegram_codes
+  - channels_telegram_bots
   - channels_outbound
   - channels_threads
   - channels_runs

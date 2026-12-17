@@ -17,7 +17,12 @@ export type TelegramApi = {
   sendDocument(chatId: number, file: { name: string; bytes: Uint8Array }, caption: string, replyTo: number | null): Promise<number>
   getFile(fileId: string): Promise<{ path: string; size: number | null }>
   download(path: string): Promise<Uint8Array>
+  getMe(): Promise<{ id: number; username: string }>
+  setWebhook(url: string, secret: string): Promise<void>
+  deleteWebhook(): Promise<void>
 }
+
+export const ALLOWED_UPDATES: readonly string[] = ['message']
 
 type Answer = { ok: boolean; result?: unknown; description?: string; error_code?: number }
 
@@ -58,6 +63,17 @@ export function telegramApi(base: string, token: string, timeoutMs = 20_000): Te
       const result = (await call('getFile', JSON.stringify({ file_id: fileId }), { 'content-type': 'application/json' })) as { file_path?: unknown; file_size?: unknown } | null
       if (typeof result?.file_path !== 'string') throw new TelegramError('Telegram gave no file path', true, 200)
       return { path: result.file_path, size: typeof result.file_size === 'number' ? result.file_size : null }
+    },
+    async getMe() {
+      const result = (await call('getMe', '{}', { 'content-type': 'application/json' })) as { id?: unknown; username?: unknown; is_bot?: unknown } | null
+      if (typeof result?.id !== 'number' || typeof result.username !== 'string' || result.is_bot !== true) throw new TelegramError('Telegram getMe answered without a bot', true, 200)
+      return { id: result.id, username: result.username }
+    },
+    async setWebhook(url, secret) {
+      await call('setWebhook', JSON.stringify({ url, secret_token: secret, allowed_updates: ALLOWED_UPDATES, drop_pending_updates: true }), { 'content-type': 'application/json' })
+    },
+    async deleteWebhook() {
+      await call('deleteWebhook', JSON.stringify({ drop_pending_updates: true }), { 'content-type': 'application/json' })
     },
     async download(path) {
       let response: Response
