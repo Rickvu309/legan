@@ -65,6 +65,10 @@ test('a resumed run sends only the message and any new files, since the agent al
   )
 })
 
+test('a resumed run keeps the rules a later module adds, since the document it hands over may have changed since the last turn', () => {
+  assert.equal(buildPrompt({ ...none, files: ['report.md'], message: 'Thêm một dòng', resuming: true, instructions: 'The document is report.md.' }), `${RULES}\nThe document is report.md.\nThe files for this request are in this folder: report.md.\n\n---\n\nThêm một dòng`)
+})
+
 test('a deck is named as a slide deck', () => {
   assert.match(buildPrompt({ ...none, document: { id: 'd1', title: 'Pitch', kind: 'deck' }, message: '' }), /Document: Pitch \(a slide deck in Legan, id d1\)$/)
 })
