@@ -1,6 +1,7 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { demoState } from '../../lib/agent/computer.js'
+import { getState, update } from '../../lib/store.js'
 
 export default {
   title: 'Pages/Settings',
@@ -106,6 +107,39 @@ export const SettingsComputerCodexSandbox = {
   },
 }
 export const SettingsComputerNoWorker = { ...page('/settings/agents/computer', { fresh: true }), name: 'This computer, no worker' }
+
+const seen = '2027-01-15T09:12:00.000Z'
+const STUDIO = {
+  id: 'mach_studio', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: seen, runnerVersion: '0.2.0', updateAvailable: false,
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.71.0', model: null }],
+}
+const THINKPAD = {
+  id: 'mach_thinkpad', name: 'ThinkPad', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: seen, runnerVersion: '0.1.0', updateAvailable: true,
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.4', model: null }, { id: 'codex', name: 'Codex', version: '0.71.0', model: null, problem: 'signed_out' }],
+}
+
+export const SettingsComputers = {
+  ...page('/settings/agents/computer', { setup: () => update({ computers: [STUDIO, THINKPAD] }) }),
+  name: 'Computers',
+  play: async () => {
+    const c = await settingsDialog()
+    await expect(await c.findByRole('heading', { level: 1, name: 'Computers' })).toBeVisible()
+    await expect(c.getByText('Default')).toBeVisible()
+    await expect(c.getByText(/Codex not signed in/)).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Actions for ThinkPad' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Make default' }))
+    await waitFor(() => expect(getState().computer.machine).toBe('mach_thinkpad'))
+  },
+}
+export const SettingsComputersEmpty = {
+  ...page('/settings/agents/computer', { setup: () => update({ computers: [] }) }),
+  name: 'Computers, none yet',
+  play: async () => {
+    const c = await settingsDialog()
+    await expect(await c.findByText('No computers yet')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Add computer' })).toBeVisible()
+  },
+}
 
 export const SettingsEmail = { ...page('/settings/connections/email'), name: 'Email' }
 export const SettingsEmailConnect = {

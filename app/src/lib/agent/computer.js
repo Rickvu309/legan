@@ -58,6 +58,7 @@ export function computersOf(state) {
   const c = state.computer
   return { synced: false, list: c?.name ? [{ id: 'this', name: c.name, os: c.os, status: c.status === 'online' ? 'online' : 'offline' }] : [] }
 }
+export const COMPUTERS_LABEL = remoteMode() ? 'Computers' : 'This computer'
 export const chosenComputer = (c, list) => list.find(x => x.id === c?.machine) ?? list.find(x => x.status === 'online') ?? list[0] ?? null
 export const recordAgents = record => Object.fromEntries(AGENT_IDS.map(id => {
   const a = record?.agents?.find(x => x.id === id)
