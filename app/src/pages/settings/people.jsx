@@ -8,7 +8,6 @@ import { Page, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCel
 import { openInvite } from '../org/Members.jsx'
 import { inTriage, triageTeam } from '../../lib/triage.js'
 
-const JOINED = { mv: 'Oct 2026', ln: 'Oct 2026', hp: 'Nov 2026', tn: 'Dec 2026', legan: 'Oct 2026' }
 const TEAM_ICON = { mkt: 'teamMarketing', cl: 'teamClient', fin: 'finance', ops: 'teamOps' }
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
 
@@ -26,6 +25,8 @@ export function Members() {
   const people = useStore(s => s.people)
   const teams = useStore(s => s.teams)
   const agent = useStore(s => s.agent)
+  const orgPeople = useStore(s => s.orgPeople)
+  const joinedOf = p => p.joined ?? (p.id === 'legan' ? agent.joined : orgPeople?.[p.id]?.joined) ?? 'Jan 2027'
   const agentTeams = useStore(s => s.settings.agent.teams)
   const plan = useStore(s => s.settings.billing.plan)
   const [q, setQ] = useState('')
@@ -64,7 +65,7 @@ export function Members() {
     },
   })
   const exportCsv = () => {
-    const rows = [['Name', 'Email', 'Role', 'Teams', 'Joined'], ...list.map(p => [p.name, p.email, p.role, teamCount(p.id), p.joined ?? JOINED[p.id] ?? 'Jan 2027'])]
+    const rows = [['Name', 'Email', 'Role', 'Teams', 'Joined'], ...list.map(p => [p.name, p.email, p.role, teamCount(p.id), joinedOf(p)])]
     download('members.csv', rows.map(r => r.map(csvCell).join(',')).join('\n'))
     toast('Exported members.csv')
   }
@@ -114,7 +115,7 @@ export function Members() {
           { key: 'email', label: 'Email', width: 225 },
           { key: 'role', label: 'Role', width: 112, render: p => p.role === 'Admin' ? <Badge tone="accent" className="s-role">Admin</Badge> : p.role },
           { key: 'teams', label: 'Teams', width: 85, render: p => plural(p.teamCount ?? teamCount(p.id), 'team') },
-          { key: 'joined', label: 'Joined', width: 90, render: p => p.joined ?? JOINED[p.id] ?? 'Jan 2027' },
+          { key: 'joined', label: 'Joined', width: 90, render: p => joinedOf(p) },
           { key: 'lastSeen', label: 'Last seen', render: p => p.online ? <span><span className="s-online" />Online</span> : p.lastSeen },
         ]} />}
       {available('billing') && <div className="s-note">{people.length} of {seats} seats used</div>}

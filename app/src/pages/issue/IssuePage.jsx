@@ -10,7 +10,7 @@ import {
 import { detachIssue } from './lifecycle.js'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.js'
 import { navigate, useRoute, hrefTo } from '../../lib/router.js'
-import { hiddenPath } from '../../lib/available.js'
+import { available, hiddenPath } from '../../lib/available.js'
 import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
 import { canAssign } from '../assist/access.js'
@@ -122,7 +122,8 @@ function IssueView({ issue, headerActions, as }) {
     return () => ro.disconnect()
   }, [])
   const inline = agentOpen || narrow
-  const drafts = issue.drafts || []
+  const drafts = available('reviews') && issue.drafts || []
+  const reviewers = available('reviews') && issue.reviewers || []
   const link = pageLink('/issue/' + id)
   const branch = `${(people.find(p => p.id === meId)?.first || 'me').toLowerCase()}/${id.toLowerCase()}-${issue.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}`
   const copyBranch = () => copyWithToast(branch, 'Branch name copied')
@@ -338,7 +339,7 @@ function IssueView({ issue, headerActions, as }) {
           <Activity issue={issue} feed={feed || []} subscribed={subscribed} onSub={toggleSub} />
         </div>
 
-        {(!inline || drafts.length > 0 || issue.reviewers?.length > 0) && <aside className="iss-side">
+        {(!inline || drafts.length > 0 || reviewers.length > 0) && <aside className="iss-side">
           {!inline && build}
           <PropertyList className="iss-props">
             {drafts.length > 0 && (
@@ -354,9 +355,9 @@ function IssueView({ issue, headerActions, as }) {
 
             {!inline && properties}
 
-            {(issue.reviewers || []).length > 0 && (
+            {reviewers.length > 0 && (
               <PropertySection title="Reviewers">
-                {issue.reviewers.map(r => (
+                {reviewers.map(r => (
                   <PropertyRow key={r.person} icon={<Avatar id={r.person} size={16} />} label="Reviewer" trailing={r.role} onClick={() => navigate('/review/' + id)}>
                     {personName(r.person)}
                   </PropertyRow>
@@ -630,7 +631,7 @@ function Comment({ c, issueId, onReply, session: thread }) {
               <div className="cm-head"><Avatar id={r.who} size={18} /><b>{personName(r.who)}</b><span>{time(feedTime(r))}</span></div>
               <div className="cm-body">{r.text}</div>
               {r.attach?.length > 0 && <Files names={r.attach} />}
-              {r.draft && (
+              {r.draft && !hiddenPath('/review/' + issueId) && (
                 <div className="rp-draft">
                   <Icon name="mail" />
                   <a href={hrefTo('/review/' + issueId)}>{r.draft.name}, revision {r.draft.revision}</a><a href={hrefTo('/review/' + issueId + '?compare=1')}>Compare edits</a>

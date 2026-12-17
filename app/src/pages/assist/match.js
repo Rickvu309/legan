@@ -2,6 +2,7 @@ import { canAssign, agentIssue, agentDocument } from './access.js'
 import { projectsWithProgress } from '../workspace/projectProgress.js'
 import { documentRole, documentTeam } from '../workspace/documents/documentState.js'
 import { statusLabel } from '../../design-system'
+import { hiddenPath } from '../../lib/available.js'
 export const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
 export const tokens = q => norm(q).split(/[^a-z0-9-]+/).filter(Boolean)
 
@@ -15,7 +16,7 @@ export const TYPES = [
   { id: 'initiatives', label: 'Initiatives', noun: 'initiatives', kind: 'Initiative' },
   { id: 'documents', label: 'Documents', noun: 'documents', kind: 'Document' },
   { id: 'reviews', label: 'Reviews', noun: 'reviews', kind: 'Review' },
-]
+].filter(t => t.id !== 'reviews' || !hiddenPath('/reviews'))
 
 const REVIEW_DONE = ['sent', 'canceled', 'approved', 'discarded']
 export const REVIEW_STATE = {
@@ -68,7 +69,7 @@ function entries(state) {
     })
   }
   const as = state.session.me
-  for (const r of state.reviews || []) {
+  for (const r of hiddenPath('/reviews') ? [] : state.reviews || []) {
     if (r.creator !== as && r.owner !== as && !r.reviewers?.some(p => p.person === as && p.requested)) continue
     const issue = state.issues.find(i => i.id === r.issue)
     out.push({

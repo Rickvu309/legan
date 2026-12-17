@@ -67,7 +67,7 @@ export function Connections() {
   const channelsOff = cards.filter(c => !c.connected)
 
   return (
-    <Page title="Integrations" sub="Services Legan can read from or send through. A person approves every send.">
+    <Page title="Integrations" sub={available('reviews') ? 'Services Legan can read from or send through. A person approves every send.' : 'Services Legan can read from or send through.'}>
       <label className="s-bigsearch">
         <Icon name="search16" />
         <Input bare value={q} onChange={e => setQ(e.target.value)} placeholder="Search connections" aria-label="Search connections" spellCheck={false} />

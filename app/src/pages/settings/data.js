@@ -1,4 +1,5 @@
 import { demoComputer, emptyComputer } from '../../lib/agent/computer.js'
+import { remoteMode } from '../../lib/mode.js'
 
 const demoChannels = () => ({
   email: {
@@ -132,6 +133,7 @@ export function fresh(state, info = {}) {
   const labelMeta = {}
   for (const id of Object.keys(SEED_LABEL_META)) labelMeta[id] = { ...SEED_LABEL_META[id], issues: 0, seedCount: 0, applied: 'Never' }
   const base = data({ ...state, issues: [] })
+  const joined = remoteMode() ? new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'Today'
   return {
     settings: {
       ...base.settings,
@@ -141,15 +143,16 @@ export function fresh(state, info = {}) {
       preferences: { ...base.settings.preferences, home: 'Team issues' },
       billing: { ...base.settings.billing, plan: 'Free', renews: '', paymentMethod: 'No card on file', billingEmail: info.email || base.settings.billing.billingEmail },
     },
-    people: state.people.map(p => ({ ...p, joined: 'Today' })),
-    connections: base.connections.map(c => c.id === 'gmail' ? { ...c, status: 'available', account: info.email || c.account, reconnectedAt: null, draftRestored: false } : c.status === 'connected' ? { ...c, status: 'available' } : c),
+    people: state.people.map(p => ({ ...p, joined })),
+    ...(remoteMode() && { agent: { ...state.agent, joined }, orgPeople: { [state.session.me]: { joined, reportsTo: null } } }),
+    connections: remoteMode() ? [] : base.connections.map(c => c.id === 'gmail' ? { ...c, status: 'available', account: info.email || c.account, reconnectedAt: null, draftRestored: false } : c.status === 'connected' ? { ...c, status: 'available' } : c),
     labelMeta,
     templates: [],
     invoices: [],
     auditLog: [],
     importJob: null,
     importDraft: null,
-    sessions: [base.sessions[0]],
+    sessions: remoteMode() ? [] : [base.sessions[0]],
     computer: emptyComputer(), channels: noChannels(), channelMessages: [],
   }
 }
