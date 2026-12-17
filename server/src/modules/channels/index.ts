@@ -51,6 +51,7 @@ const SAY: Record<Say['what'], string> = {
   linked: 'Linked. Send a message here and Legan makes it a task. Reply to a Legan message to continue that task, or start with /new for a new one.',
   unlinked: 'This bot is not linked to Legan yet. If it is yours, open Settings in Legan and press the Start link there.',
   private: 'This bot is private. It only works for the person who connected it to Legan.',
+  armed: 'Send your request in the next message and Legan starts a new task.',
 }
 const MAX_SAY_ATTEMPTS = 5
 

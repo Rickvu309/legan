@@ -12,7 +12,7 @@ export type HeldReason =
   | 'not_private'
   | 'link_code_invalid'
 
-export type IgnoredReason = 'automatic' | 'sender_verified' | 'linked' | 'unsupported' | 'empty'
+export type IgnoredReason = 'automatic' | 'sender_verified' | 'linked' | 'unsupported' | 'empty' | 'armed'
 
 export type Decision = {
   status: 'accepted' | 'held' | 'ignored'

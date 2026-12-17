@@ -5,6 +5,7 @@ import { TelegramError, telegramApi, type TelegramApi } from './telegram-api.ts'
 export const TOKEN_SHAPE: RegExp = /^\d{3,20}:[A-Za-z0-9_-]{20,100}$/
 export const HOOK_PATTERN: RegExp = /^[A-Za-z0-9_-]{32}$/
 const CONNECT_TIMEOUT_MS = 10_000
+export const COMMANDS: ReadonlyArray<{ command: string; description: string }> = [{ command: 'new', description: 'Start a new task' }]
 
 export type TelegramBot = {
   username: string
@@ -30,6 +31,7 @@ type BotRow = {
   chat_id: string | null
   telegram_user_id: string | null
   chat_username: string | null
+  new_armed_at: Date | null
   linked_at: Date | null
   connected_at: Date
 }
@@ -139,7 +141,7 @@ export function createBots(platform: Platform): Bots {
                bot_id = excluded.bot_id, username = excluded.username, hook_id = excluded.hook_id, secret_hash = excluded.secret_hash,
                token_sealed = excluded.token_sealed, token_key_version = excluded.token_key_version, chat_id = excluded.chat_id,
                telegram_user_id = excluded.telegram_user_id, chat_username = excluded.chat_username, linked_at = excluded.linked_at,
-               connected_at = excluded.connected_at
+               connected_at = excluded.connected_at, new_armed_at = null
              returning *`,
             [
               accountId, me.id, me.username, hookId, sha256(secret), seal(k, token, context(accountId)), TOKEN_KEY_VERSION,
@@ -161,6 +163,11 @@ export function createBots(platform: Platform): Bots {
         throw error
       }
       if (previous && Number(previous.bot_id) !== me.id) await retire(k, previous, 'replaced')
+      try {
+        await bot.setMyCommands(COMMANDS)
+      } catch (error) {
+        log.warn('channels.telegram_commands_failed', { botId: me.id, status: error instanceof TelegramError ? error.status : null })
+      }
       log.info('channels.telegram_connected', { accountId, botId: me.id, replaced: previous ? Number(previous.bot_id) !== me.id : false })
       return view(k, saved)
     },
