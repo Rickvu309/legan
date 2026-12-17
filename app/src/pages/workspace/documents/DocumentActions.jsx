@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Avatar, Button, Dialog, Input, Menu, copyWithToast, openDialog, registerIcons, toast, useHotkey } from '../../../design-system'
+import { remoteMode } from '../../../lib/mode.js'
 import { navigate } from '../../../lib/router.js'
 import { getState, insert, patch, uid, useStore } from '../../../lib/store.js'
 import { availableTeam } from '../../../lib/teamState.js'
 import { docUrl, slug } from '../common.jsx'
-import { timeNow, todayLong, todayShort } from './documentDates.js'
+import { firstRevision, timeNow, todayShort } from './documentDates.js'
 import { deleteDocument } from './Doc.jsx'
 import { openShareDialog } from './DocShare.jsx'
 import { duplicateDeck, isDeck } from './deckModel.js'
@@ -29,14 +30,13 @@ export const documentIds = () => {
   const { documents, deletedDocuments } = getState()
   return [...documents.map(d => d.id), ...deletedDocuments.map(entry => entry.doc.id)]
 }
-const firstRevision = (me, body) => [{ n: 1, who: me, date: todayLong(), time: timeNow(), body: cloneBlocks(body) }]
 
 export function addDocumentPage(parentId) {
   const { documents, session: { me } } = getState()
   const src = documents.find(d => d.id === parentId)
   const nid = slug('untitled', documentIds())
   const body = [{ id: uid('b'), type: 'p', text: '' }]
-  insert('documents', { id: nid, title: 'Untitled', owner: me, pinned: false, revision: 1, visibility: src?.visibility || 'Restricted', parent: parentId, team: src?.team, project: src?.project, draft: true, body, revisions: firstRevision(me, body), ...touch() }, true)
+  insert('documents', { id: nid, title: 'Untitled', owner: me, pinned: false, visibility: src?.visibility || 'Restricted', parent: parentId, team: src?.team, project: src?.project, draft: true, body, ...firstRevision(me, cloneBlocks(body), timeNow()), ...touch() }, true)
   navigate('/document/' + nid)
 }
 
@@ -50,7 +50,7 @@ export function duplicateDocument(id) {
     duplicateDeck(doc, { id: nid, title, place: { visibility: 'Restricted', draft: true, team: undefined, project: undefined, access: undefined, ...touch() } })
     return toast('Deck duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
   }
-  insert('documents', { id: nid, title, pinned: false, owner: me, revision: 1, visibility: 'Restricted', draft: true, body: cloneBlocks(doc.body || []), revisions: firstRevision(me, doc.body || []), ...touch() }, true)
+  insert('documents', { id: nid, title, pinned: false, owner: me, visibility: 'Restricted', draft: true, body: cloneBlocks(doc.body || []), ...firstRevision(me, cloneBlocks(doc.body || []), timeNow()), ...touch() }, true)
   toast('Document duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
 }
 
@@ -169,7 +169,7 @@ export function documentActions(doc, { team, page } = {}) {
     : { id: 'pin', label: doc.pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => toggleDocumentPin(doc.id) }
   const canPin = !team || (canLinkFromHome(doc) && documentTeam(doc, state.projects) === team.id)
   const addTo = addToItems(doc, { skip: page ? undefined : team ? 'team' : 'documents' })
-  const history = features?.history !== false && !!doc.revisions?.length
+  const history = features?.history !== false && (remoteMode() || !!doc.revisions?.length)
   const items = [
     ...(page || !canPin ? [] : [pinItem, { separator: true }]),
     editable && { id: 'move', label: 'Move to', icon: 'docMove', shortcut: '⇧ P', submenu: moveItems(doc, page?.place), submenuWidth: 264, submenuSearch: true },

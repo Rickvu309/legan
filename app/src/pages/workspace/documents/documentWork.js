@@ -4,7 +4,7 @@ import { getState, insert, patch, uid, update } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { clock, dueFields, nextIssueId } from '../../issue/lib.js'
 import { availableTeam } from '../../../lib/teamState.js'
-import { timeNow, todayLong, todayShort } from './documentDates.js'
+import { firstRevision, timeNow, todayShort } from './documentDates.js'
 import { createDeck } from './deckModel.js'
 import { titleFromPrompt } from './documentBlocks.js'
 import { documentScope, documentTeam } from './documentState.js'
@@ -43,8 +43,8 @@ export function createTemplatedDocument({ template, ...where }) {
   const body = templateBlocks(tpl)
   const fields = Object.fromEntries((tpl.fields || []).map(f => [f.id, f.id === 'date' ? today() : '']))
   insert('documents', {
-    id, title: tpl.name, owner: me, pinned: false, revision: 1, template: tpl.id, fields, guidelines: [...(tpl.guidelines || [])],
-    ...placement(where), body, revisions: [{ n: 1, who: me, date: todayLong(), body: fresh(body) }], ...touch(),
+    id, title: tpl.name, owner: me, pinned: false, template: tpl.id, fields, guidelines: [...(tpl.guidelines || [])],
+    ...placement(where), body, ...firstRevision(me, fresh(body)), ...touch(),
   }, true)
   linkToProject(id, where.project)
   return id
@@ -54,7 +54,7 @@ export function createBlankDocument(where) {
   const me = getState().session.me
   const id = uid('doc')
   const body = [{ id: uid('b'), type: 'p', text: '' }]
-  insert('documents', { id, title: 'Untitled', owner: me, pinned: false, revision: 1, ...placement(where), body, revisions: [{ n: 1, who: me, date: todayLong(), body: fresh(body) }], ...touch() }, true)
+  insert('documents', { id, title: 'Untitled', owner: me, pinned: false, ...placement(where), body, ...firstRevision(me, fresh(body)), ...touch() }, true)
   linkToProject(id, where.project)
   return id
 }

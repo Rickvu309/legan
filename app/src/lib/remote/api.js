@@ -64,8 +64,9 @@ export function createApi({
 
   const unreachable = () => new ApiError({ code: 'network', message: UNREACHABLE, status: 0 })
 
-  async function request(method, path, { json = method === 'GET' ? undefined : {}, signal } = {}) {
+  async function request(method, path, { json = method === 'GET' ? undefined : {}, signal, keepalive } = {}) {
     const init = { method, credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' }, signal }
+    if (keepalive) init.keepalive = true
     if (json !== undefined) {
       init.headers['content-type'] = 'application/json'
       init.body = JSON.stringify(json)
@@ -146,7 +147,7 @@ export function createApi({
       rerun: async (runId, input) => (await request('POST', `/runs/${segment(runId)}/rerun`, { json: needsRequestId(input) })).run,
     },
     documents: {
-      save: async (documentId, input) => request('POST', `/documents/${segment(documentId)}/save`, { json: needsRequestId(input) }),
+      save: async (documentId, input, options = {}) => request('POST', `/documents/${segment(documentId)}/save`, { json: needsRequestId(input), keepalive: options.keepalive }),
       versions: async (documentId, options) => (await request('GET', `/documents/${segment(documentId)}/versions`, options)).versions,
       version: async (documentId, n, options) => (await request('GET', `/documents/${segment(documentId)}/versions/${segment(n)}`, options)).version,
       restore: async (documentId, n, input) => request('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/restore`, { json: needsRequestId(input) }),

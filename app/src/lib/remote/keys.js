@@ -28,6 +28,7 @@ export const SYNCED = {
   computer: 'value',
   computers: 'records',
   agentRuns: 'records',
+  documentVersions: 'records',
   channels: 'value',
   channelMessages: 'records',
   reviews: 'records',

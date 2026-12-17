@@ -7,6 +7,7 @@ export const dates = ['Today', 'This month', 'Earlier']
 export const todayShort = () => remoteMode() ? dayText(Date.now()) : TODAY_SHORT
 export const todayLong = () => remoteMode() ? longDayText(Date.now()) : longDate(TODAY_SHORT)
 export const timeNow = () => remoteMode() ? timeText(Date.now()) : nowTime()
+export const firstRevision = (who, body, time) => remoteMode() ? {} : { revision: 1, revisions: [{ n: 1, who, date: todayLong(), ...(time ? { time } : {}), body }] }
 
 const parsed = iso => Date.parse(iso ?? '') || 0
 export const editStamp = doc => doc.touched || (remoteMode() ? parsed(doc.updatedAt) : 0)

@@ -50,3 +50,9 @@ test('a deck document round-trips through versions', () => {
   assert.deepEqual(copy, deck)
   assert.equal(restoredTo(deck, 99, { by: 'mv', at: at(20) }), null)
 })
+
+test('a deck made for the signed-in app keeps no versions on the record', () => {
+  const deck = newDeckDoc({ id: 'deck-3', template: storyline(), me: 'mv', at: at(0), newId, history: false })
+  assert.equal('versions' in deck, false)
+  assert.equal(isDirty(deck), false)
+})

@@ -51,13 +51,13 @@ export const isDirty = deck => !!versionsOf(deck).length && slidesKey(deck.slide
 
 export const coverTitle = slides => (slides[0]?.layout === 'title' && slides[0].title.trim()) || ''
 
-export function newDeckDoc({ id, template, title, me, at, place = {}, newId }) {
+export function newDeckDoc({ id, template, title, me, at, place = {}, newId, history = true }) {
   const slides = template.slides.map(s => slideFrom(s, newId()))
   if (title && slides[0]?.layout === 'title') slides[0].title = title
   return {
     id, kind: 'deck', title: title || coverTitle(slides) || 'Untitled deck', autoTitle: !title, template: template.id,
     owner: me, pinned: false, body: [], ...place, updatedAt: at, updatedBy: me, slides,
-    versions: [{ n: 1, at, by: me, note: `Created from ${template.name}`, slides }],
+    ...(history ? { versions: [{ n: 1, at, by: me, note: `Created from ${template.name}`, slides }] } : {}),
   }
 }
 
