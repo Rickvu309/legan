@@ -854,7 +854,7 @@ async function main() {
       ctx.check('the result returns by email on the same thread', reply.body.subject.startsWith('Re: ') && (reply.body.headers?.References ?? '').includes(sent.headers['Message-ID']))
     })
 
-    await step('f5', 'Telegram: connect the person’s own bot, link the chat, a new request makes a work item, the result returns on Telegram', { needs: ['a2', 'f1'], skip: inbound }, async ctx => {
+    await step('f5', 'Telegram: connect the person’s own bot, link the chat, a bare /new then a request makes a work item, the result returns on Telegram', { needs: ['a2', 'f1'], skip: inbound }, async ctx => {
       const bot = await A.api.channels.connectTelegram(SECRETS.botToken)
       const url = bot.startUrl ?? ''
       const code = new URL(url || 'https://t.me/x').searchParams.get('start')
@@ -878,6 +878,14 @@ async function main() {
       ctx.check('channel state shows Telegram linked', Boolean(state))
       const callsBefore = telegram.calls.length
       const issuesBefore = (await A.records('issues')).map(r => r.id)
+      const bare = await telegramUpdate(site, telegram, msg('/new'))
+      const bareBody = await bare.json()
+      const armedText = 'Send your request in the next message and Legan starts a new task.'
+      await until(() => telegram.calls.slice(callsBefore).some(c => c.body.text === armedText), 'the answer to a bare /new', 15_000).catch(() => null)
+      const armed = telegram.calls.slice(callsBefore).filter(c => c.method === 'sendMessage' && c.body.chat_id === S.tgUser && c.body.text === armedText)
+      ctx.did('sent a bare /new, then the request as the next message')
+      ctx.fact('bare /new', { status: bare.status, state: bareBody.status, reason: bareBody.reason, answers: armed.length })
+      ctx.check('a bare /new makes no work item and the bot answers once', bareBody.reason === 'armed' && armed.length === 1 && (await A.records('issues')).length === issuesBefore.length)
       const request = msg('[stand-in:report] Please draft a short note for the staff about the March promotion results.')
       S.tgRequest = request
       const res = await telegramUpdate(site, telegram, request)
