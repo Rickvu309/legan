@@ -1,4 +1,6 @@
-import { update } from '../../lib/store.js'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getState, update } from '../../lib/store.js'
+import { getRoute } from '../../lib/router.js'
 import { newRun, patchRun } from './runs.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 
@@ -13,7 +15,7 @@ const ago = minutes => new Date(Date.now() - minutes * 60000).toISOString()
 const step = (runId, n, label, detail = '', state = 'done') => ({ id: `${runId}:s${n}`, runId, at: ago(30), type: 'action', action: { tool: 'Read', label, detail, state } })
 const said = (runId, n, body, type = 'thought') => ({ id: `${runId}:t${n}`, runId, at: ago(30), type, body })
 
-function codeSession({ live = false, stopped = false, runs = 1 } = {}) {
+function codeSession({ live = false, stopped = false, runs = 1, withDocument = false } = {}) {
   const id = 'story-theme'
   const first = 'run-story-1'
   const activities = [
@@ -46,7 +48,7 @@ function codeSession({ live = false, stopped = false, runs = 1 } = {}) {
   }
   update(s => ({
     agentSessions: [{
-      id, issue: null, document: null, project: null, title: 'Add a dark theme toggle', creator: s.session.me, createdAt: ago(42), seenAt: ago(1),
+      id, issue: null, document: withDocument ? s.documents.find(d => d.kind !== 'deck')?.id ?? null : null, project: null, title: 'Add a dark theme toggle', creator: s.session.me, createdAt: ago(42), seenAt: ago(1),
       agent: 'claude', sessionId: 'story-theme', plan: null, folder: 'work-story-theme', runs: list, activities,
     }, ...s.agentSessions],
   }))
@@ -73,5 +75,17 @@ export const SessionFollowUp = { ...page('/workbench', { setup: () => codeSessio
 export const SessionRunning = { ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }), name: 'Session running' }
 export const SessionStopped = { ...page('/workbench', { setup: () => codeSession({ runs: 2, stopped: true }) }), name: 'Session stopped' }
 export const SessionNeedsInput = { ...page('/workbench/brief'), name: 'Session needs input' }
+export const SessionWithDocument = {
+  ...page('/workbench', { setup: () => codeSession({ withDocument: true }) }),
+  name: 'Session with its document',
+  play: async () => {
+    const doc = getState().documents.find(d => d.kind !== 'deck')
+    const section = within(await screen.findByRole('region', { name: 'Document' }))
+    const link = section.getByRole('button', { name: new RegExp(doc.title) })
+    await waitFor(() => expect(link).toBeVisible())
+    await userEvent.click(link)
+    await waitFor(() => expect(getRoute().path).toBe('/document/' + doc.id))
+  },
+}
 export const SessionLong = { ...page('/workbench', { setup: () => codeSession({ runs: 6 }) }), name: 'Long session' }
 export const ChatAnswered = { ...page('/workbench', { setup: chat }), name: 'Chat answered' }
