@@ -1,4 +1,4 @@
-import { ORDER, SYNCED, VALUES } from './keys.js'
+import { MIRRORS, ORDER, SYNCED, VALUES } from './keys.js'
 
 export const rk = (collection, id) => `${collection}\u0000${id}`
 
@@ -37,6 +37,8 @@ export function project(key, value) {
     for (const [id, entry] of Object.entries(value)) if (entry !== undefined) add(key, id, { value: entry })
   } else if (kind === 'value' && value !== undefined) {
     add(VALUES, key, { value })
+    const mirror = MIRRORS[key]
+    if (mirror && value && typeof value === 'object') add(mirror.collection, mirror.id, Object.fromEntries(mirror.fields.filter(f => value[f] !== undefined).map(f => [f, value[f]])))
   }
   return out
 }

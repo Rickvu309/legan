@@ -8,6 +8,8 @@ import {
   sendTestMessage, sendToTriage, setChannel, startTelegramLink, useDates, verifyTelegramCode,
 } from './channels.js'
 import { triageTeam } from '../../lib/triage.js'
+import { remoteMode } from '../../lib/mode.js'
+import { RemoteEmail, RemoteTelegram, useRemoteChannelCards } from './remoteChannelPages.jsx'
 import './channels.css'
 
 const CRUMB = { to: '/settings/connections', icon: 'connection', label: 'Integrations' }
@@ -93,7 +95,7 @@ function Held() {
   )
 }
 
-export function Email() {
+function DemoEmail() {
   const ch = useStore(s => s.channels.email)
   const connected = ch.status === 'connected'
   const status = connected
@@ -182,7 +184,7 @@ function LinkCode() {
   )
 }
 
-export function Telegram() {
+function DemoTelegram() {
   const ch = useStore(s => s.channels.telegram)
   const connected = ch.status === 'connected'
   const status = connected
@@ -222,11 +224,21 @@ export function Telegram() {
   )
 }
 
-export const channelCard = (kind, ch, teams) => ({
+const channelCard = (kind, ch, teams) => ({
   kind, ...CHANNELS[kind], connected: ch.status === 'connected',
   description: ch.status === 'connected'
     ? `Requests go to ${triageTeam(ch, teams)?.name || 'no team'} Triage`
     : kind === 'email' ? 'Forward requests by email. They land in Triage.' : 'Send requests from Telegram. They land in Triage.',
 })
+
+function useDemoChannelCards() {
+  const channels = useStore(s => s.channels)
+  const teams = useStore(s => s.teams)
+  return Object.keys(channels).map(kind => channelCard(kind, channels[kind], teams))
+}
+
+export const Email = remoteMode() ? RemoteEmail : DemoEmail
+export const Telegram = remoteMode() ? RemoteTelegram : DemoTelegram
+export const useChannelCards = remoteMode() ? useRemoteChannelCards : useDemoChannelCards
 
 export const goChannel = kind => navigate(CHANNELS[kind].route)
