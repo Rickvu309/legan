@@ -20,6 +20,9 @@ captured to a file, a local stand-in for Telegram's API and both channels on, an
 --stand-in uses a stand-in agent for every run, so no claude is needed. --quick keeps only the machinery steps.
 Live mode drives a deployed site with the session in --cookie-file and skips what needs the server's secrets.`
 
+const STORE_COLLECTIONS = new Set(['settings', 'storeValues', 'storeOrder'])
+const STARTER_COLLECTIONS = new Set([...STORE_COLLECTIONS, 'connections', 'deckTemplates', 'documentGuidelines', 'documentTemplates', 'labelMeta', 'labels', 'orgPeople', 'people', 'sessions'])
+
 export function parseCli(argv) {
   let parsed
   try {
@@ -1068,9 +1071,15 @@ async function main() {
         throw new Error('live mode needs --second-cookie-file for this step')
       }
       const snap = await B.snapshot()
-      const made = new Set((await A.snapshot()).records.map(r => `${r.collection}/${r.id}`).filter(key => !S.startIds.has(key)))
-      ctx.fact('records this run made in the first account', made.size)
-      ctx.check('the second account’s snapshot holds none of the records this run made', made.size > 0 && !snap.records.some(r => made.has(`${r.collection}/${r.id}`) && r.collection !== 'settings' && r.collection !== 'storeValues' && r.collection !== 'storeOrder'))
+      const firstIds = (await A.snapshot()).records.map(r => `${r.collection}/${r.id}`)
+      const made = new Set(firstIds.filter(key => !S.startIds.has(key)))
+      const all = new Set(firstIds)
+      const shared = snap.records.filter(r => all.has(`${r.collection}/${r.id}`))
+      const outside = shared.filter(r => !STARTER_COLLECTIONS.has(r.collection))
+      ctx.fact('records of the first account', { all: all.size, madeInThisRun: made.size })
+      ctx.fact('ids both accounts hold', { starter: shared.length - outside.length, other: outside.map(r => `${r.collection}/${r.id}`).slice(0, 10) })
+      ctx.check('the two accounts share no id outside the starter collections', outside.length === 0)
+      ctx.check('the second account’s snapshot holds none of the records this run made', made.size > 0 && !snap.records.some(r => made.has(`${r.collection}/${r.id}`) && !STORE_COLLECTIONS.has(r.collection)))
       const tries = []
       const tryIt = async (label, method, path, body) => {
         const r = await B.json(method, path, body)
