@@ -1,2 +1,1 @@
-/* HoverCard: Linear's PopoverPeek / WorkbenchHoverCard */
 .hcard { position: fixed; max-width: calc(100vw - 16px); overflow-wrap: anywhere; z-index: var(--z-popover); padding: var(--space-3); border-radius: var(--r-menu); background: var(--raised); box-shadow: var(--shadow-menu); color: var(--body); transform-origin: var(--origin, top left); animation: pop var(--duration-base) var(--ease-out); }

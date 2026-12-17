@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PAGES_STORIES, changes } from './changes.mjs'
@@ -104,14 +104,15 @@ test('the pages story scope keeps every docs page, since docs link to page stori
 
 test('run.mjs changed --json reads committed and untracked changes since origin/main', () => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-ci-'))
-  // A git hook exports GIT_DIR and GIT_INDEX_FILE, which would point these commands at the real repo.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, env, stdio: 'pipe' })
-  // Run from outside the repo: run.mjs must find the repo from its own location.
-  const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env, encoding: 'utf8' }).trim()
+  const envWithoutGitHookVars = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, env: envWithoutGitHookVars, stdio: 'pipe' })
+  const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env: envWithoutGitHookVars, encoding: 'utf8' }).trim()
   try {
     mkdirSync(join(dir, 'ci'))
-    for (const file of ['changes.mjs', 'run.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    for (const file of ['changes.mjs', 'run.mjs', 'comments.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    mkdirSync(join(dir, 'app'))
+    symlinkSync(join(import.meta.dirname, '../app/node_modules'), join(dir, 'app/node_modules'))
+    writeFileSync(join(dir, '.gitignore'), 'node_modules\n')
     git('init', '-q')
     git('add', '.')
     git('commit', '-qm', 'ci')

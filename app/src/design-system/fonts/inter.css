@@ -1,5 +1,3 @@
-/* Inter 4.1 from https://rsms.me/inter/ under the SIL OFL. Let the system
-   emoji font draw U+2B1C (white large square) in both faces. */
 @font-face {
   font-family: "Inter Variable";
   src: url("./InterVariable.woff2") format("woff2");

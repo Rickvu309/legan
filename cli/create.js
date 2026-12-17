@@ -4,7 +4,6 @@ import { inventory, load, ownsPath, read } from './project.js'
 
 const templates = { collection: 'file', issues: 'issues', settings: 'railSettings' }
 
-// A file named pack.yml in templates/ would itself be a pack, so the template lives here.
 const pack = `layer: feature
 public: [data.js, feature.json, index.jsx]
 dependencies:
@@ -96,8 +95,6 @@ export async function planFeature(app, slug, options = {}) {
   }
 }
 
-// Reserve the folder exclusively, even if a second invocation races this one.
-// Track each file before writing so a partial write can also be rolled back.
 export function writeFeature(app, plan) {
   const destination = join(app, plan.directory)
   mkdirSync(destination)
@@ -111,7 +108,7 @@ export function writeFeature(app, plan) {
     }
   } catch (error) {
     for (const file of created) unlinkSync(file)
-    try { rmdirSync(destination) } catch { /* Leave unrelated files alone. */ }
+    try { rmdirSync(destination) } catch {}
     throw error
   }
 }

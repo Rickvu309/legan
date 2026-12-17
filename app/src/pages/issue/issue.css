@@ -1,6 +1,5 @@
 .is-label-dot { width: var(--space-2); height: var(--space-2); flex: none; border-radius: 50%; }
 
-/* ---------- new issue dialog ---------- */
 .scrim:has(.dialog.ni) { background: var(--scrim); }
 .dialog.ni { background: var(--panel); border-radius: 21px; padding: 0 6px 6px; box-shadow: var(--shadow-dialog); container: new-issue / inline-size; }
 .ni-head { height: 44.5px; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 4.5px; margin-right: 0; }
@@ -61,7 +60,6 @@
 .add-menu .menu-item { margin: 0; width: 100%; padding: 0 9px; gap: 9px; font-weight: 500; }
 .add-menu .menu-item.active { background: var(--shell); }
 
-/* ---------- issue page: Linear's issue detail, built from PropertyList, RelationChip, ActivityTimeline and Composer ---------- */
 .iss-page { container: issue-detail / inline-size; }
 .iss-body { position: relative; overflow: auto; }
 .iss-page .crumb-item:first-child, .iss-crumb-id { flex: none; }
@@ -74,8 +72,6 @@
 .iss-tools { position: absolute; top: 8px; right: 12px; display: flex; align-items: center; gap: 6px; z-index: 2; }
 .iss-agent { height: 28px; }
 .iss-grid {
-  /* A 1140px panel gives the editor 610px and its inspector about 360px.
-     Follow the panel so opening a sidebar also adjusts the gutters. */
   --column-gap: clamp(var(--space-5), 8cqi - var(--space-12), 56px);
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(256px, 26cqi + 64px, 400px);
@@ -185,7 +181,6 @@
 .iss-label .x:hover { background: var(--hover-control); }
 .iss-label .x .ico { transform: scale(.7); }
 
-/* ---------- file preview ---------- */
 .fp { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--viewer-scrim); animation: fade .15s ease; overflow: auto; }
 .fp-bar { position: sticky; top: 0; z-index: 1; height: 64px; background: var(--viewer-bar); display: flex; align-items: center; padding: 0 42px 0 30px; gap: 38px; }
 .fp-name { font-size: 14px; font-weight: 500; color: var(--on-fill); }

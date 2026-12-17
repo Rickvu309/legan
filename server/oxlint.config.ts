@@ -11,7 +11,6 @@ export default defineConfig({
     'typescript/no-floating-promises': 'off',
     'eqeqeq': 'error',
     'no-console': 'error',
-    'outtrue/no-comments': 'error',
   },
   overrides: [
     {

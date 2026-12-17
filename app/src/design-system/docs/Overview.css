@@ -38,7 +38,6 @@
 .overview-entry { position: relative; min-width: 0; overflow-wrap: anywhere; }
 .overview-entry > a {
   min-height: var(--control-lg); padding-block-start: var(--space-1-5);
-  /* Shift+Tab should reveal the preview above the label, clear of the sticky toolbar. */
   scroll-margin-block: calc(var(--overview-toolbar-height) + var(--overview-tile-height) + var(--space-4)) var(--space-4);
 }
 .overview-entry:is(:hover, :focus-within) > a { color: var(--heading); }
@@ -84,7 +83,6 @@
 .is-list .overview-entry a { padding: var(--space-2); }
 .is-list .overview-entry a:is(:hover, :focus-visible) { color: var(--heading); background: var(--hover-row); }
 
-/* Each row has the same label and reading order as the Storybook sidebar. */
 .overview-pages.is-list > section {
   display: grid; grid-template-columns: 18% minmax(0, 1fr); align-items: start;
   gap: var(--space-3); padding-block: var(--space-3); margin: 0;
