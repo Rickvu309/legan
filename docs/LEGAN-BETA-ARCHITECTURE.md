@@ -115,7 +115,7 @@ export type Platform = {
   files: FileStore
   mail: Mail
   shutdown: AbortSignal  // aborts when the process starts to stop; long-lived responses end on it
-  every: Every           // runs a background job on an interval until shutdown; the test platform runs none
+  every: Every           // runs a background job on an interval until shutdown, never after it; a job that throws or rejects is logged as every.job_failed and runs again next period; runs may overlap, so a job that must not overlap guards itself; the test platform runs none
 }
 ```
 

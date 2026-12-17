@@ -23,4 +23,17 @@ const slow: Module = {
   }),
 }
 
-await runServer([slow], process.env)
+const ticker: Module = {
+  name: 'ticker',
+  migrations: new URL('./no-migrations/', import.meta.url),
+  start: platform => {
+    let n = 0
+    platform.every(50, () => platform.log.info('ticker.tick', { n: ++n }))
+    platform.every(50, () => {
+      throw new Error('ticker job failed')
+    })
+    return {}
+  },
+}
+
+await runServer([slow, ticker], process.env)
