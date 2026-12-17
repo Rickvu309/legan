@@ -1,12 +1,14 @@
 import { dayOf, dv, TODAY_SHORT } from '../common.jsx'
 
 export const dates = ['Today', 'This month', 'Earlier']
-export const lastEdit = doc => doc.touched || dv(doc.updated)
+const SHORT_DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+export const updatedDay = doc => doc.updated ?? (doc.updatedAt ? SHORT_DAY.format(new Date(doc.updatedAt)) : '')
+export const lastEdit = doc => doc.touched || dv(updatedDay(doc))
 export const recentlyEdited = docs => [...docs].sort((a, b) => lastEdit(b) - lastEdit(a))
 const groupOf = day => day === TODAY_SHORT ? 'Today' : day.slice(0, 3) === TODAY_SHORT.slice(0, 3) ? 'This month' : 'Earlier'
-export const dateGroup = doc => groupOf(doc.updated)
+export const dateGroup = doc => groupOf(updatedDay(doc))
 
-export const createdOn = doc => (doc.created || doc.revisions?.at(-1)?.date || doc.updated).split(',')[0]
+export const createdOn = doc => (doc.created || doc.revisions?.at(-1)?.date || updatedDay(doc)).split(',')[0]
 export const createdGroup = doc => groupOf(createdOn(doc))
 
 export function ago(day, stamp, now = Date.now()) {

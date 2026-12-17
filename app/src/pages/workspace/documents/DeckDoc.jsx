@@ -4,7 +4,7 @@ import { Avatar, Button, ContextMenu, Icon, IconButton, Input, Menu, openDialog,
 import { navigate } from '../../../lib/router.js'
 import { useStore } from '../../../lib/store.js'
 import { WsDialog } from '../common.jsx'
-import { LAYOUTS, changeLayout, cloneSlides, formatWhen, getDeck, isDirty, layoutLabel, makeSlide, restoreVersion, saveVersion, setSlides } from './deckModel.js'
+import { LAYOUTS, changeLayout, cloneSlides, formatWhen, getDeck, isDirty, layoutLabel, makeSlide, restoreVersion, saveVersion, setSlides, versionsOf } from './deckModel.js'
 import { SlideView, sectionNumber } from './SlideView.jsx'
 import './DeckDoc.css'
 
@@ -197,7 +197,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, head }) {
 
 export function DeckSaveState({ doc }) {
   const dirty = isDirty(doc)
-  const n = doc.versions[0]?.n || 1
+  const n = versionsOf(doc)[0]?.n || 1
   return <span className="dk-save-state" aria-live="polite">{dirty ? `Edited since version ${n}` : <><Icon name="check" />Version {n} saved</>}</span>
 }
 
@@ -227,9 +227,10 @@ export const openSaveVersion = id => openDialog(close => <SaveVersionDialog id={
 
 export function DeckHistory({ doc, readOnly }) {
   const people = useStore(s => s.people)
-  const [sel, setSel] = useState(doc.versions[0]?.n)
-  const current = doc.versions[0]?.n
-  const version = doc.versions.find(v => v.n === sel) || doc.versions[0]
+  const versions = versionsOf(doc)
+  const [sel, setSel] = useState(versions[0]?.n)
+  const current = versions[0]?.n
+  const version = versions.find(v => v.n === sel) || versions[0]
   const name = id => id === 'legan' ? 'Legan' : people.find(p => p.id === id)?.name || ''
   if (!version) return <div className="ws-history"><h1>Version history</h1><p className="wx-sub">No saved versions yet.</p></div>
   const restore = () => {
@@ -243,7 +244,7 @@ export function DeckHistory({ doc, readOnly }) {
       <h1>Version history</h1>
       <div className="ws-history-body">
         <div className="ws-revs" role="listbox" aria-label="Versions">
-          {doc.versions.map(v => (
+          {versions.map(v => (
             // oxlint-disable-next-line outtrue/no-rebuilt-primitives
             <button key={v.n} role="option" aria-selected={v.n === version.n} className={'ws-rev dk-rev' + (v.n === version.n ? ' selected' : '')} onClick={() => setSel(v.n)}>
               <b>Version {v.n}{v.n === current ? ' (current)' : ''}</b>

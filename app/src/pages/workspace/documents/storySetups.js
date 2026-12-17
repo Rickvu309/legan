@@ -1,7 +1,7 @@
 import { getState, update } from '../../../lib/store.js'
 import { deckTemplates } from './deckTemplates.js'
 import { newDeckDoc, withVersion } from './deckSlides.js'
-import { demoDocs } from './documentTemplates.js'
+import { block, demoDocs } from './documentTemplates.js'
 
 const at = '2026-12-16T09:10:00'
 
@@ -25,6 +25,18 @@ export function addDeck() {
   deck = { ...deck, slides: deck.slides.map((s, i) => i === 1 ? { ...s, title: 'Mua lại 51% một chuỗi nhà thuốc nhanh hơn tự xây ba năm', body: 'Đạt 200 điểm bán trong 18 tháng\nRủi ro cấp phép thấp\nVốn ban đầu khoảng 900 tỷ đồng' } : s) }
   deck = { ...deck, ...withVersion(deck, { note: 'Wrote the answer slide', by: me, at: '2026-12-16T09:40:00' }) }
   update(s => ({ documents: [deck, ...s.documents], projects: s.projects.map(p => p.id === 'q1-launch' ? { ...p, resources: [...(p.resources || []), deck.id] } : p) }))
+}
+
+export function addServerDocuments() {
+  let n = 0
+  const template = deckTemplates().find(t => t.id === 'storyline')
+  const { slides } = newDeckDoc({ id: 'deck-run-1', template, title: 'Launch review deck', me: 'legan', at, newId: () => 'run-slide-' + ++n, place: {} })
+  const made = { team: 'mkt', draft: false, issue: null, owner: null, pinned: false, project: 'q1-launch', createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan' }
+  update(s => ({ documents: [
+    { ...made, id: 'doc-run-1', title: 'Launch email plan', body: [block('h1', 'Launch email plan'), block('p', 'Send the launch email to 248 recipients on Jan 15.')] },
+    { ...made, id: 'deck-run-1', kind: 'deck', title: 'Launch review deck', autoTitle: false, body: [], slides },
+    ...s.documents,
+  ] }))
 }
 
 export function addProjectFiles() {

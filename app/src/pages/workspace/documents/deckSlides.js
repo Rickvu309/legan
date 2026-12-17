@@ -46,7 +46,8 @@ export function changeLayout(slide, layout) {
 }
 
 export const slidesKey = slides => JSON.stringify(slides)
-export const isDirty = deck => !!deck.versions.length && slidesKey(deck.slides) !== slidesKey(deck.versions[0].slides)
+export const versionsOf = deck => deck.versions ?? []
+export const isDirty = deck => !!versionsOf(deck).length && slidesKey(deck.slides) !== slidesKey(versionsOf(deck)[0].slides)
 
 export const coverTitle = slides => (slides[0]?.layout === 'title' && slides[0].title.trim()) || ''
 
@@ -61,12 +62,13 @@ export function newDeckDoc({ id, template, title, me, at, place = {}, newId }) {
 }
 
 export function withVersion(deck, { note, by, at }) {
-  const n = (deck.versions[0]?.n || 0) + 1
-  return { versions: [{ n, at, by, note, slides: deck.slides }, ...deck.versions], updatedAt: at, updatedBy: by }
+  const versions = versionsOf(deck)
+  const n = (versions[0]?.n || 0) + 1
+  return { versions: [{ n, at, by, note, slides: deck.slides }, ...versions], updatedAt: at, updatedBy: by }
 }
 
 export function restoredTo(deck, n, { by, at }) {
-  const version = deck.versions.find(v => v.n === n)
+  const version = versionsOf(deck).find(v => v.n === n)
   if (!version) return null
   return { slides: version.slides, ...withVersion({ ...deck, slides: version.slides }, { note: `Restored version ${n}`, by, at }) }
 }
