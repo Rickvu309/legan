@@ -332,6 +332,32 @@ test('Telegram: each account’s replies go through its own bot, and none go onc
   assert.ok(s.platform.logs.some(l => l['event'] === 'channels.telegram_reply_unconfigured'))
 })
 
+test('Telegram: a bare /new makes no item and starts no run, and the next message is a new item beside the open one', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  await linkTelegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await postUpdate(s, privateMessage(an, { text: 'Làm báo cáo tháng 12' }, 901))
+  await s.handle.processNext()
+  await drain(s)
+  assert.equal((await issues(s, accountId)).length, 1)
+  const runsBefore = (await agentRuns(s, accountId)).length
+  s.telegramCalls.length = 0
+
+  await postUpdate(s, privateMessage(an, { text: '/new' }, 902))
+  assert.equal(await s.handle.processNext(), false)
+  await drain(s)
+  assert.equal((await issues(s, accountId)).length, 1)
+  assert.equal((await agentRuns(s, accountId)).length, runsBefore)
+  assert.deepEqual(s.telegramCalls.map(c => c.body['text']), ['Send your request in the next message and Legan starts a new task.'])
+
+  await postUpdate(s, privateMessage(an, { text: 'Soạn slide giới thiệu' }, 903))
+  await s.handle.processNext()
+  const titles = (await issues(s, accountId)).map(i => i.data?.['title']).toSorted()
+  assert.deepEqual(titles, ['Làm báo cáo tháng 12', 'Soạn slide giới thiệu'])
+})
+
 test('the account default agent from its settings record is used', async t => {
   const s = await setup(t)
   const accountId = await signedIn(s)

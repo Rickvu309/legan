@@ -59,9 +59,13 @@ export function createApi({ server, token }) {
 
   return {
     origin,
-    pair: ({ code, name, os }) => send('POST', '/api/runner/pair', { json: { code, name, os } }),
+    pair: ({ code, name, os, previousToken }) => send('POST', '/api/runner/pair', { json: { code, name, os, ...(previousToken && { previousToken }) } }),
     me: () => send('GET', '/api/runner/me'),
-    poll: ({ agents, running }, signal) => send('POST', '/api/runner/poll', { json: { agents, running }, timeout: POLL_TIMEOUT, signal }),
+    async forget() {
+      const res = await call('DELETE', '/api/runner/me')
+      if (!res.ok) await body(res)
+    },
+    poll: ({ agents, running, version }, signal) => send('POST', '/api/runner/poll', { json: { agents, running, ...(version && { version }) }, timeout: POLL_TIMEOUT, signal }),
     events: (runId, leaseToken, events) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, { json: { leaseToken, events } }),
     async input(runId, fileId) {
       const res = await call('GET', `/api/runner/runs/${encodeURIComponent(runId)}/inputs/${encodeURIComponent(fileId)}`, { timeout: UPLOAD_TIMEOUT })

@@ -20,6 +20,7 @@ export type TelegramApi = {
   getMe(): Promise<{ id: number; username: string }>
   setWebhook(url: string, secret: string): Promise<void>
   deleteWebhook(): Promise<void>
+  setMyCommands(commands: ReadonlyArray<{ command: string; description: string }>): Promise<void>
 }
 
 export const ALLOWED_UPDATES: readonly string[] = ['message']
@@ -74,6 +75,9 @@ export function telegramApi(base: string, token: string, timeoutMs = 20_000): Te
     },
     async deleteWebhook() {
       await call('deleteWebhook', JSON.stringify({ drop_pending_updates: true }), { 'content-type': 'application/json' })
+    },
+    async setMyCommands(commands) {
+      await call('setMyCommands', JSON.stringify({ commands }), { 'content-type': 'application/json' })
     },
     async download(path) {
       let response: Response

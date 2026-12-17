@@ -9,6 +9,10 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
   return {
     home,
     tasks: path('tasks'),
+    log: path('runner.log'),
+    disconnected: path('disconnected'),
+    background: path('background.pid'),
+    ensure,
     readConfig: () => readJson(path('runner.json')),
     writeConfig(config) {
       ensure()

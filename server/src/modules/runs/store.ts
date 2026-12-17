@@ -150,13 +150,13 @@ export function queuedReason(computers: readonly Computer[], agent: Agent, machi
   if (machineId) {
     const chosen = computers.find(c => c.id === machineId)
     if (!chosen) return 'The computer chosen for this work was removed. Stop this run and start it again on another computer.'
-    if (chosen.status !== 'online') return `“${chosen.name}” is offline. Start the Legan runner on it (node runner start) and the work begins.`
+    if (chosen.status !== 'online') return `“${chosen.name}” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.`
     if (!ready(chosen)) return `${name} is not ready on “${chosen.name}”. Install it or fix it there, and the work begins.`
     return null
   }
   if (!computers.length) return 'No computer is connected yet. Connect one in Settings, This computer, and the work begins.'
   const online = computers.filter(c => c.status === 'online')
-  if (!online.length) return 'None of your computers is online. Start the Legan runner on one (node runner start) and the work begins.'
+  if (!online.length) return 'None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.'
   if (!online.some(ready)) return `No online computer has ${name} ready. Install it on one, or run this with another agent.`
   return null
 }

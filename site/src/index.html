@@ -31,11 +31,6 @@
       <div class="canopy"></div>
     </div>
     <div class="sunlight" aria-hidden="true"></div>
-    <ul class="hero__labels" role="list">
-      <li><span class="eyebrow">Legan AI</span>More room to think</li>
-      <li><span class="eyebrow">Private AI agent</span>For professionals</li>
-      <li><span class="eyebrow">2026</span>Vietnam</li>
-    </ul>
     <div class="ring" aria-hidden="true">
       <div class="rim"><div class="glint"></div></div>
       <div class="sea">
@@ -67,7 +62,7 @@
     </div>
     <div class="hero__copy">
       <h1 id="hero-title"><span>Leave the legwork</span> <span>to Legan.</span></h1>
-      <p>Legan is a private AI agent that turns your files into briefs, reports and decks on your own computer.</p>
+      <p>Legan is a private AI agent for professionals. It handles the legwork with the care and precision.</p>
       <a class="button button--light" href="/login" data-primary>Get started<span class="button__disc" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h12M9 3l5 5-5 5"/></svg></span></a>
     </div>
     <div class="hero__base">
@@ -94,37 +89,44 @@
       <div class="private__intro">
         <p class="eyebrow">Private by design</p>
         <h2 id="private-title" class="display-2">The agent runs on your own computer.</h2>
-        <p>Legan sends each request to the computer you pair. Your own Claude Code or Codex does the work there.</p>
+        <p>Legan sends each request to the computer you pair. Your own <span>Claude Code</span> or Codex does the work there.</p>
       </div>
       <div class="connection">
         <div class="connection__path" aria-hidden="true">
-          <span class="node"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M2 19h20"/></svg></span>
-          <span class="wire"><span class="outbound"></span><span class="response"></span></span>
-          <span class="node">{{mark}}</span>
-        </div>
-        <div class="connection__labels"><span>Studio MacBook</span><span>legan.app</span></div>
-        <p class="protocol">HTTPS <span>Up to 25s per poll</span> Outbound only</p>
-      </div>
-      <div class="private__detail">
-        <div>
-          <h3>Pair once</h3>
-          <p>Get a one-time, 8-character code in Legan. Use it in your terminal within 10 minutes, then start the runner.</p>
-          <div class="command">
-            <code>node runner pair &lt;code&gt; <span>--server</span> https://legan.app <span>--name</span> "Studio MacBook"</code>
-            <button type="button" aria-label="Copy pairing command" title="Copy pairing command">
-              <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M12 4V3.8A1.8 1.8 0 0 0 10.2 2h-6A2.2 2.2 0 0 0 2 4.2v6A1.8 1.8 0 0 0 3.8 12H4"/></svg>
-              <svg class="icon confirmation" viewBox="0 0 20 20" aria-hidden="true"><path pathLength="1" d="m3 10 5 5 9-10"/></svg>
-            </button>
-            <span role="status"></span>
+          <span class="node computer">
+            <span class="resonance"></span>
+            <svg class="icon" viewBox="0 0 40 40"><rect x="6" y="8" width="28" height="19" rx="2.5"/><path d="M3 31h34l-3 2H6zM18 30h4"/></svg>
+          </span>
+          <div class="wire">
+            <svg viewBox="0 0 600 92" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="filament">
+                  <stop stop-color="#d6ffba"/>
+                  <stop offset=".5" stop-color="#fcffe7"/>
+                  <stop offset="1" stop-color="#bbf9ff"/>
+                </linearGradient>
+                <path id="strand" d="M0 46C130 46 177 4 300 46S470 46 600 46" />
+              </defs>
+              <g fill="none" stroke="url(#filament)" stroke-width=".9">
+                <use href="#strand"/>
+                <use href="#strand" transform="translate(0 92) scale(1 -1)"/>
+                <use href="#strand" transform="translate(0 -46) scale(1 2)" opacity=".48"/>
+                <use href="#strand" transform="translate(0 138) scale(1 -2)" opacity=".48"/>
+                <path d="M0 46Q300 9 600 46M0 46Q300 83 600 46" opacity=".65"/>
+              </g>
+            </svg>
+            <span class="packet request-light"></span>
+            <span class="packet return-light"></span>
           </div>
+          <span class="node workspace">
+            <span class="resonance"></span>
+            {{mark}}
+          </span>
+          <div class="phase"><span>Request sent</span><span>Working locally</span><span>Draft returned</span></div>
         </div>
-        <div>
-          <h3>Only outbound connections</h3>
-          <p>The runner checks for work over HTTPS. Each long poll waits up to 25 seconds. You don’t need an inbound port or an SSH tunnel.</p>
-        </div>
-        <div>
-          <h3>Files stay in your workspace</h3>
-          <p>Legan stores source files and results in your workspace. The runner downloads the inputs for each task and uploads the finished work.</p>
+        <div class="connection__labels">
+          <p><span>Your computer</span>Studio MacBook</p>
+          <p><span>Your workspace</span>legan.app</p>
         </div>
       </div>
     </div>

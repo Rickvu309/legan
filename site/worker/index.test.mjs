@@ -168,14 +168,14 @@ test('a signed-in account with no workspace yet is sent to /login, which shows i
   assets.seen = []
   const login = await worker.fetch(signedIn('/login'), env(API))
   assert.equal(login.status, 200)
-  assert.deepEqual(assets.seen, ['/login'])
+  assert.deepEqual(assets.seen, ['/assets/app/login'])
 })
 
 test('a backend that is down, slow, refusing or odd never breaks / or /login', async () => {
   for (const answer of [new TypeError('fetch failed'), 503, 500, 401, 'hang', { nope: true }, { account: { id: 'a' }, workspace: { slug: '../evil' } }]) {
     backendSays(answer)
     const started = Date.now()
-    for (const [path, page] of [['/', 'asset /'], ['/login', 'asset /login']]) {
+    for (const [path, page] of [['/', 'asset /'], ['/login', 'asset /assets/app/login']]) {
       const res = await worker.fetch(signedIn(path), env(API))
       assert.equal(res.status, 200, `${path} with ${String(answer)}`)
       assert.equal(await res.text(), page)
@@ -192,6 +192,27 @@ test('the sign-in page is never cached', async () => {
   assert.equal(res.headers.get('cache-control'), 'private, no-store')
   assert.equal(res.headers.get('vary'), 'cookie')
   assert.equal(upstream.length, 0)
+})
+
+test('the sign-in page is the app build\'s login page with the app\'s security headers, no referrer and no index', async () => {
+  const res = await worker.fetch(new Request('https://legan.app/login?next=%2Facme'), env(API))
+  assert.equal(await res.text(), 'asset /assets/app/login')
+  assert.equal(res.headers.get('content-security-policy'), APP_CSP)
+  assert.equal(res.headers.get('x-frame-options'), 'DENY')
+  assert.equal(res.headers.get('cross-origin-opener-policy'), 'same-origin')
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(res.headers.get('referrer-policy'), 'no-referrer')
+  assert.equal(res.headers.get('x-robots-tag'), 'noindex')
+  const direct = await worker.fetch(new Request('https://legan.app/assets/app/login.html'), env(API))
+  assert.equal(direct.status, 404)
+})
+
+test('a missing sign-in page is not cached either', async () => {
+  assets.missing.add('/assets/app/login')
+  const res = await worker.fetch(new Request('https://legan.app/login'), env(API))
+  assets.missing.clear()
+  assert.equal(res.status, 404)
+  assert.equal(res.headers.get('cache-control'), 'no-store')
 })
 
 test('/app addresses go to the workspace address and keep the rest of the path and the query', async () => {
@@ -237,7 +258,7 @@ test('/<workspace> and anything under it serve the app page with no backend call
 })
 
 test('reserved words, files and odd first segments are never a workspace', async () => {
-  for (const path of ['/pricing', '/about/team', '/admin', '/legan', '/www', '/status', '/fonts/Inter.woff2', '/favicon.svg', '/og.png', '/landing.1x2y3z45.js', '/documentWord.1x2y3z45.js', '/canopy.webp', '/light.webp', '/shade.webp', '/limestone.webp', '/fern.webp', '/timber.webp', '/robots.txt', '/sitemap.xml', '/.well-known/security.txt', '/_next/x', '/ab', '/' + 'x'.repeat(33), '/-acme', '/Acme', '/login.js', '/loginx/../x', '/404']) {
+  for (const path of ['/install', '/runner', '/runner/0.2.0', '/install.sh', '/runner/manifest.json', '/pricing', '/about/team', '/admin', '/legan', '/www', '/status', '/fonts/Inter.woff2', '/favicon.svg', '/og.png', '/landing.1x2y3z45.js', '/documentWord.1x2y3z45.js', '/canopy.webp', '/light.webp', '/shade.webp', '/limestone.webp', '/fern.webp', '/timber.webp', '/robots.txt', '/sitemap.xml', '/.well-known/security.txt', '/_next/x', '/ab', '/' + 'x'.repeat(33), '/-acme', '/Acme', '/login.js', '/loginx/../x', '/404']) {
     assets.seen = []
     const res = await worker.fetch(new Request('https://legan.app' + path), env(API))
     assert.notDeepEqual(assets.seen, ['/assets/app/'], path)
@@ -282,4 +303,42 @@ test('app files under /assets/app/ are cached for a year when hashed, an hour ot
 
 test('the Worker module exports only its handler, because the runtime reads every named export as an entrypoint', () => {
   assert.deepEqual(Object.keys(main), ['default'])
+})
+
+test('the install script and the runner manifest are served as text that is always checked again', async () => {
+  for (const [path, type] of [['/install.sh', 'text/plain; charset=utf-8'], ['/runner/manifest.json', 'application/json; charset=utf-8']]) {
+    assets.seen = []
+    const res = await worker.fetch(new Request('https://legan.app' + path), env(API))
+    assert.equal(res.status, 200, path)
+    assert.equal(await res.text(), 'asset ' + path)
+    assert.equal(res.headers.get('content-type'), type)
+    assert.equal(res.headers.get('cache-control'), 'public, max-age=0, must-revalidate')
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
+    assert.deepEqual(assets.seen, [path])
+  }
+  assert.equal(upstream.length, 0)
+})
+
+test('runner files live under their version and are cached for a year', async () => {
+  const res = await worker.fetch(new Request('https://legan.app/runner/0.2.0/cli.mjs'), env(API))
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('content-type'), 'text/javascript; charset=utf-8')
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=31536000, immutable')
+  const pkg = await worker.fetch(new Request('https://legan.app/runner/0.2.0/package.json'), env(API))
+  assert.equal(pkg.headers.get('content-type'), 'application/json; charset=utf-8')
+})
+
+test('anything else under /runner, a missing runner file, or a write is a plain 404 and never the app', async () => {
+  assets.missing.add('/runner/9.9.9/cli.mjs')
+  try {
+    for (const [method, path] of [['GET', '/runner'], ['GET', '/runner/'], ['GET', '/runner/latest/cli.mjs'], ['GET', '/runner/0.2.0/cli.js'], ['GET', '/runner/0.2.0/sub/cli.mjs'], ['GET', '/runner/9.9.9/cli.mjs'], ['POST', '/install.sh']]) {
+      assets.seen = []
+      const res = await worker.fetch(new Request('https://legan.app' + path, { method }), env(API))
+      assert.equal(res.status, 404, `${method} ${path}`)
+      assert.equal(await res.text(), 'Not found', `${method} ${path}`)
+      assert.ok(!assets.seen.includes('/assets/app/'), `${method} ${path}`)
+    }
+  } finally {
+    assets.missing.delete('/runner/9.9.9/cli.mjs')
+  }
 })

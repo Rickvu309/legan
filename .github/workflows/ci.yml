@@ -218,6 +218,33 @@ jobs:
       - run: npm ci --prefix .railway
       - run: node ci/run.mjs image
 
+  install:
+    name: install (${{ matrix.os }})
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'install')
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - run: echo "LEGAN_CHECK_HOME=$HOME" >> "$GITHUB_ENV"
+      - if: runner.os == 'Linux'
+        run: |
+          sudo loginctl enable-linger "$USER"
+          uid=$(id -u)
+          for _ in $(seq 1 40); do [ -S "/run/user/$uid/bus" ] && break; sleep 0.5; done
+          echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
+          echo "LEGAN_CHECK_SYSTEMD=1" >> "$GITHUB_ENV"
+      - run: node ci/run.mjs install
+        env:
+          LEGAN_CHECK_SUDO: '1'
+
   comments:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -233,7 +260,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [changes, comments, static, ui, storybook, stories, a11y, parity, cli, server, site, image]
+    needs: [changes, comments, static, ui, storybook, stories, a11y, parity, cli, server, site, image, install]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -1,55 +1,104 @@
 <section aria-labelledby="work-title" class="feature work">
   <div class="caption">
-    <h3 id="work-title"><span aria-hidden="true">03</span>Work</h3>
-    <p class="statement">You make the call.</p>
-    <p>Follow each step as Legan reads your files and drafts a proposal. When a decision comes up, answer it right here.</p>
+    <h3 id="work-title"><span aria-hidden="true">03 /</span>Work</h3>
+    <p class="statement">Review every step.</p>
+    <p>Watch Legan turn your workshop notes into a proposal. Check the sources and compare revisions before you share it.</p>
   </div>
   <div class="stage stage--work">
     <div class="window task">
-      <div class="task__heading">
-        <code>MC-013</code>
-        <h4>Proposal for Minh Corp</h4>
-        <button class="replay" type="button" aria-label="Replay run" title="Replay run">
-          <svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><path d="M3 3v5h5M3.5 8a6.8 6.8 0 1 1 .4 5"/></svg>
-        </button>
-      </div>
-      <div class="machine">
-        <span><svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="10" rx="1.5"/><path d="M1 16h18"/></svg>Studio MacBook</span>
-        <div class="segments" role="tablist" aria-label="Local agent">
-          <button role="tab" id="claude" aria-selected="true" aria-controls="trace">Claude Code</button>
-          <button role="tab" id="codex" aria-selected="false" tabindex="-1" aria-controls="trace">Codex</button>
+      <div class="as-sess">
+        <div class="as-sess-title">
+          {{mark}}Proposal for Minh Corp
+          <button class="replay" type="button" aria-label="Replay run" title="Replay run">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><path d="M3 3v5h5M3.5 8a6.8 6.8 0 1 1 .4 5"/></svg>
+          </button>
         </div>
-      </div>
-      <div id="trace" role="tabpanel" aria-labelledby="claude">
-        <ol class="steps" role="list">
-          <li><svg class="step" aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5"/><path pathLength="1" d="m5.6 10 3 3 5.8-6"/></svg>Read <span>Workshop notes, 14 Jan.pdf</span></li>
-          <li><svg class="step" aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5"/><path pathLength="1" d="m5.6 10 3 3 5.8-6"/></svg>Read <span>Fee schedule.xlsx</span></li>
-          <li><svg class="step" aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5"/><path pathLength="1" d="m5.6 10 3 3 5.8-6"/></svg>Read <span>Minh Corp brief.docx</span></li>
-        </ol>
-        <div class="decision">
-          <div class="agent">{{mark}}Legan asks</div>
-          <p>Should I include the phase two budget?</p>
-          <div class="answers">
-            <button aria-pressed="false">
-              <svg class="icon confirmation" viewBox="0 0 20 20" aria-hidden="true"><path pathLength="1" d="m3 10 5 5 9-10"/></svg>
-              <span>Include it</span>
-            </button>
-            <button aria-pressed="false">
-              <svg class="icon confirmation" viewBox="0 0 20 20" aria-hidden="true"><path pathLength="1" d="m3 10 5 5 9-10"/></svg>
-              <span>Leave it out</span>
-            </button>
+        <div class="as-thread">
+          <p class="as-stamp">Today 09:14</p>
+          <div class="as-bubble">
+            Draft the Minh Corp proposal from the workshop notes.
+            <a href="#library" class="as-attached" data-file="notes">{{icon:attach}}Workshop notes, 14 Jan.pdf</a>
+          </div>
+          <div class="as-response">
+            <div class="as-live" hidden>
+              <p>I will read your linked items, check the details and prepare a draft.</p>
+              <ol class="run-steps" role="list">
+                <li><span class="wsess-step-mark" role="img" aria-label="Done">{{icon:check}}</span>Read the workshop notes<small>Revision 2, 1 page</small></li>
+                <li><span class="wsess-step-mark" role="img" aria-label="Done">{{icon:check}}</span>Checked the details<small>Owners, dates and status</small></li>
+                <li><span class="wsess-step-mark" role="img" aria-label="Done">{{icon:check}}</span>Preparing a draft<small>Working from the approved brief</small></li>
+              </ol>
+              <p class="as-shimmer" role="status">Preparing a draft…</p>
+            </div>
+            <div class="as-done">
+              <button class="as-worked" aria-controls="work-steps" aria-expanded="false">Worked for 42s · 3 steps {{icon:chevronRight}}</button>
+              <div id="work-steps" hidden></div>
+              <div class="as-answer">
+                <p>I prepared a draft for MC-013, Proposal for Minh Corp. Please review it before anything is sent.</p>
+                <div class="as-widget">
+                  <a class="as-widget-link" data-file="proposal" href="#library"><span>MC-013</span><b>Proposal for Minh Corp</b></a>
+                  <div class="as-widget-foot">
+                    <span>{{icon:statusInReview}}In review</span>
+                    <span>{{icon:priorityMedium}}Medium</span>
+                    <a href="#library" data-file="proposal">{{icon:checkCircle}}Review</a>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
-        <div class="result">
-          <div class="run-state">
-            <span class="output" role="status">Waiting for your decision</span>
-            <span class="elapsed" aria-hidden="true"></span>
+      </div>
+      <div class="as-art">
+        <div class="as-art-tabs">
+          <div role="tablist" aria-label="Proposal details" class="segments">
+            <button role="tab" id="overview" aria-selected="true" aria-controls="art-overview">Overview</button>
+            <button role="tab" id="guide" aria-selected="false" aria-controls="art-guide" tabindex="-1">Guide</button>
+            <button role="tab" id="diff" aria-selected="false" aria-controls="art-diff" tabindex="-1">Diff <span class="as-plus">+6</span> <span class="as-minus">−2</span></button>
           </div>
-          <a href="#library" class="proposal" hidden>
-            <span class="file-icon"></span>
-            <span>Proposal for Minh Corp.docx<small>Budget included</small></span>
-            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15 15 5M6 5h9v9"/></svg>
-          </a>
+          <a href="#library" class="review-draft" data-file="proposal">Review draft</a>
+        </div>
+        <div class="as-art-body">
+          <div role="tabpanel" id="art-overview" aria-labelledby="overview">
+            <h4>Proposal for Minh Corp</h4>
+            <div class="as-art-meta"><code>MC-013</code> · Revision 2</div>
+            <dl class="as-art-props">
+              <div><dt>Status</dt><dd>{{icon:draftDoc}}<span class="draft-status">Proposed</span></dd></div>
+              <div><dt>Reviewers</dt><dd><span class="reviewer" aria-hidden="true">A</span>1 reviewer</dd></div>
+              <div><dt>Agent</dt><dd>{{mark}}Legan</dd></div>
+              <div><dt>Checks</dt><dd class="checks">{{icon:checkCircle}}{{icon:statusInProgress}}<span>Passed</span></dd></div>
+            </dl>
+            <div class="as-art-linked">
+              <a class="reslink" data-file="proposal" href="#library">{{icon:issues}}MC-013<span>Proposal for Minh Corp</span></a>
+            </div>
+            <p>Start with a two-week pilot at one branch in Hà Nội. Confirm the budget owner before phase two.</p>
+          </div>
+          <div role="tabpanel" id="art-guide" aria-labelledby="guide" hidden>
+            <h4>How Legan prepared this</h4>
+            <h4>What to check</h4>
+            <ul>
+              <li>Does the pilot match the workshop notes?</li>
+              <li>Confirm who owns the budget for phase two.</li>
+            </ul>
+          </div>
+          <div role="tabpanel" id="art-diff" aria-labelledby="diff" hidden>
+            <div class="as-art-diffbar">Revision 1 to 2 <span class="as-plus">+6</span> <span class="as-minus">−2</span></div>
+            <div class="diffv">
+              <div class="diffv-head">{{icon:file}}Proposal for Minh Corp<span>Modified</span></div>
+              <table aria-label="Changes to the proposal">
+                <tbody>
+                  <tr><td>1</td><td>1</td><td></td><td>Project scope</td></tr>
+                  <tr class="remove"><td>2</td><td></td><td>−</td><td>Pilot across all branches.</td></tr>
+                  <tr class="add"><td></td><td>2</td><td>+</td><td>Pilot at one branch in Hà Nội.</td></tr>
+                  <tr class="add"><td></td><td>3</td><td>+</td><td>Duration: two weeks.</td></tr>
+                  <tr class="add"><td></td><td>4</td><td>+</td><td>Review results with Minh Corp.</td></tr>
+                  <tr><td>3</td><td>5</td><td></td><td>Phase two</td></tr>
+                  <tr class="remove"><td>4</td><td></td><td>−</td><td>Start after the pilot.</td></tr>
+                  <tr class="add"><td></td><td>6</td><td>+</td><td>Confirm the budget owner.</td></tr>
+                  <tr class="add"><td></td><td>7</td><td>+</td><td>Agree on the rollout dates.</td></tr>
+                  <tr class="add"><td></td><td>8</td><td>+</td><td>Get approval before launch.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>
     </div>

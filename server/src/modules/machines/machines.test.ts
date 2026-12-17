@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -8,7 +8,8 @@ import { newId, type AccountId, type Module, type RunId } from '../../platform/i
 import { testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
-import { machines, setPollHold, type MachinesHandle } from './index.ts'
+import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
+import { isBehind } from './install.ts'
 
 const CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/
 const closers: Array<() => Promise<void>> = []
@@ -87,7 +88,7 @@ test('a pairing code links a computer once, and the device token opens the runne
   const fromPage = await request('GET', '/api/runner/me', { token, headers: { origin: 'https://legan.test' } })
   assert.equal(fromPage.status, 403)
 
-  assert.deepEqual(await handle.list(account), [{ id: machineId, name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: null, agents: [] }])
+  assert.deepEqual(await handle.list(account), [{ id: machineId, name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null, updateAvailable: false }])
 })
 
 test('a pairing code expires after 10 minutes', async () => {
@@ -286,7 +287,7 @@ test('a signed-in browser makes a pairing code, lists its computers and removes 
   const listed = async (who: { headers: Record<string, string> }) => ((await (await browser(who, 'GET', '/api/machines')).json()) as { computers: Array<{ id: string; status: string }> }).computers
   await until(async () => (await listed(a))[0]?.status === 'online', 'the computer to come online')
   assert.deepEqual(await listed(a), [
-    { id: machineId, name: 'Quan laptop', os: 'macOS 26.1', status: 'online', lastSeenAt: platform.clock.now().toISOString(), agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }] },
+    { id: machineId, name: 'Quan laptop', os: 'macOS 26.1', status: 'online', lastSeenAt: platform.clock.now().toISOString(), agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }], runnerVersion: null, updateAvailable: true },
   ])
   assert.deepEqual(await listed(b), [])
 
@@ -321,23 +322,25 @@ test('the account’s workspace shows each computer, written only when what the 
     return changes.resync ? [] : changes.changes.filter(change => change.collection === 'computers')
   }
   const shown = async () => (await records.snapshot(account)).records.find(record => record.collection === 'computers' && record.id === machineId)?.data
-  assert.deepEqual(await shown(), { name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: null, agents: [] })
+  const fresh = { runnerVersion: null, updateAvailable: false }
+  const current = { runnerVersion: LATEST_RUNNER_VERSION, updateAvailable: false }
+  assert.deepEqual(await shown(), { name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: null, agents: [], ...fresh })
 
   const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
-  await poll(token, { agents: [claude], running: [] })
+  await poll(token, { agents: [claude], running: [], version: LATEST_RUNNER_VERSION })
   const onlineAt = platform.clock.now().toISOString()
-  assert.deepEqual(await shown(), { name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'online', lastSeenAt: onlineAt, agents: [claude] })
+  assert.deepEqual(await shown(), { name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'online', lastSeenAt: onlineAt, agents: [claude], ...current })
   assert.equal((await writes()).length, 2)
 
   for (let i = 0; i < 3; i++) {
     platform.clock.advance(20_000)
-    await poll(token, { agents: [claude], running: [] })
+    await poll(token, { agents: [claude], running: [], version: LATEST_RUNNER_VERSION })
   }
   assert.equal((await handle.sweep()), 0)
   assert.equal((await writes()).length, 2)
 
   const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'sandbox' }
-  await poll(token, { agents: [claude, codex], running: [] })
+  await poll(token, { agents: [claude, codex], running: [], version: LATEST_RUNNER_VERSION })
   const lastPoll = platform.clock.now().toISOString()
   assert.equal((await writes()).length, 3)
   assert.deepEqual((await shown())?.['agents'], [claude, codex])
@@ -348,7 +351,7 @@ test('the account’s workspace shows each computer, written only when what the 
   second.platform.clock.set(platform.clock.now())
   const swept = await Promise.all([handle.sweep(), second.handle.sweep(), handle.sweep()])
   assert.ok(swept.reduce((a, b) => a + b, 0) >= 1)
-  assert.deepEqual(await shown(), { name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: lastPoll, agents: [claude, codex] })
+  assert.deepEqual(await shown(), { name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: lastPoll, agents: [claude, codex], ...current })
   assert.equal((await writes()).length, 4)
   assert.equal(await handle.sweep(), 0)
 
@@ -381,4 +384,70 @@ test('the account’s workspace shows each computer, written only when what the 
   assert.deepEqual(all.map(change => change.op), ['put', 'put', 'put', 'put', 'put', 'delete'])
   assert.ok(all.every(change => change.origin === 'server:machines'))
   assert.deepEqual(all.map(change => change.mutationId), [1, 2, 3, 4, 5, 6].map(n => `machines:${machineId}:${n}`))
+})
+
+test('the pairing answer carries the command to copy, with the code inside, pointed at this site', async () => {
+  const { app, platform } = await setup()
+  const browser = await testSignIn(app, platform)
+  const made = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string; expiresAt: string; commands: { unix: string } }
+  assert.match(made.code, CODE)
+  assert.ok(made.expiresAt)
+  assert.equal(made.commands.unix, `curl -fsSL ${platform.config.siteOrigin}/install.sh | LEGAN_SERVER=${platform.config.siteOrigin} LEGAN_CODE=${made.code} bash`)
+})
+
+test('the real site gets the short command with no server in it', async () => {
+  const { installCommands } = await import('./install.ts')
+  assert.deepEqual(installCommands('https://legan.app', 'ABCD2345'), { unix: 'curl -fsSL https://legan.app/install.sh | LEGAN_CODE=ABCD2345 bash' })
+})
+
+test('a computer shows its runner version, and is behind when it is older than the newest or never said', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  assert.equal((await poll(token, { agents: [], running: [] })).status, 200)
+  assert.deepEqual(await handle.get(account, machineId).then(c => [c?.runnerVersion, c?.updateAvailable]), [null, true])
+  assert.equal((await poll(token, { agents: [], running: [], version: '0.0.1' })).status, 200)
+  assert.deepEqual(await handle.get(account, machineId).then(c => [c?.runnerVersion, c?.updateAvailable]), ['0.0.1', true])
+  assert.equal((await poll(token, { agents: [], running: [], version: LATEST_RUNNER_VERSION })).status, 200)
+  assert.deepEqual(await handle.get(account, machineId).then(c => [c?.runnerVersion, c?.updateAvailable]), [LATEST_RUNNER_VERSION, false])
+  assert.equal((await poll(token, { agents: [], running: [], version: 'not a version' })).status, 400)
+  assert.equal(isBehind('0.2.0', '0.10.0'), true)
+  assert.equal(isBehind('1.0.0', '0.10.0'), false)
+  assert.equal(isBehind('0.10.0', '0.10.0'), false)
+})
+
+test('the newest runner version the server knows is the one in runner/package.json', async () => {
+  const runnerPackage = JSON.parse(readFileSync(new URL('../../../../runner/package.json', import.meta.url), 'utf8')) as { version: string }
+  assert.equal(LATEST_RUNNER_VERSION, runnerPackage.version)
+})
+
+test('linking again from the same computer retires its old key, and only within the same account', async () => {
+  const { handle, request, pair } = await setup()
+  const account = newId('acct')
+  const first = await pair(account)
+  const { code } = await handle.createPairingCode(account)
+  const again = await request('POST', '/api/runner/pair', { body: { code, name: 'Quan laptop', os: 'Ubuntu 24.04', previousToken: first.token } })
+  assert.equal(again.status, 200)
+  const second = (await again.json()) as { token: string; machineId: string }
+  assert.equal((await request('GET', '/api/runner/me', { token: first.token })).status, 401)
+  assert.equal((await request('GET', '/api/runner/me', { token: second.token })).status, 200)
+  assert.deepEqual((await handle.list(account)).map(c => c.id), [second.machineId])
+
+  const other = newId('acct')
+  const theirs = await pair(other)
+  const mine = await handle.createPairingCode(account)
+  const stolen = await request('POST', '/api/runner/pair', { body: { code: mine.code, name: 'x', os: 'y', previousToken: theirs.token } })
+  assert.equal(stolen.status, 200)
+  assert.equal((await request('GET', '/api/runner/me', { token: theirs.token })).status, 200)
+})
+
+test('a runner can ask to be forgotten when it is removed from the computer', async () => {
+  const { handle, request, pair } = await setup()
+  const account = newId('acct')
+  const { token } = await pair(account)
+  assert.equal((await request('DELETE', '/api/runner/me', { token })).status, 204)
+  assert.equal((await request('GET', '/api/runner/me', { token })).status, 401)
+  assert.equal((await request('DELETE', '/api/runner/me', { token })).status, 401)
+  assert.deepEqual(await handle.list(account), [])
 })

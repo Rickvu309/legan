@@ -130,6 +130,8 @@
     "forbiddenColors": ["rgb(94, 106, 210)", "rgb(94, 107, 210)"],
     "accent": "rgb(40, 129, 100)",
     "accentHover": "rgb(32, 112, 86)",
+    "accentDark": "rgb(54, 166, 127)",
+    "accentHoverDark": "rgb(46, 146, 111)",
     "primarySelector": ".btn.primary"
   }
 }

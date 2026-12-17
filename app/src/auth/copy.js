@@ -1,0 +1,45 @@
+export const UNREACHABLE = 'Legan can’t be reached right now. Check your connection, then try again.'
+
+export const COPY = {
+  emailTitle: 'Log in to Legan',
+  emailHint: 'New to Legan? This creates your account.',
+  codeHint: 'The code works for 10 minutes.',
+  slugHint: '3 to 32 lowercase letters, numbers or hyphens.',
+  emailMissing: 'Enter your email address.',
+  emailInvalid: 'Enter a valid email address, like name@example.com.',
+  codeShort: 'Enter the 6-digit code from the email.',
+  resent: 'We sent a new code. Codes from earlier emails no longer work.',
+  nameMissing: 'Enter a name for your workspace.',
+  nameLong: 'Use a name of 64 characters or fewer.',
+  slugShape: 'Use 3 to 32 lowercase letters, numbers or hyphens, starting and ending with a letter or number.',
+  slugOther: 'Choose another address.',
+  sessionExpired: 'Your sign-in expired. Enter your email to get a new code.',
+  linkUsed: 'That sign-in link is used or has expired. Enter your email to get a new one.',
+}
+
+const seconds = n => (n === 1 ? '1 second' : `${n} seconds`)
+
+export function startMessage(result) {
+  if (result.code === 'auth_rate_limited') return `Too many codes were sent to this address. Try again in ${seconds(result.retryAfter || 60)}.`
+  if (result.code === 'mail_failed') return 'We couldn’t send the email. Try again in a minute.'
+  if (result.code === 'invalid_request') return COPY.emailInvalid
+  return UNREACHABLE
+}
+
+export function verifyMessage(result) {
+  if (result.code === 'auth_code_invalid') return 'That code is wrong or has expired. Check the newest email, or resend the code.'
+  if (result.code === 'auth_too_many_tries') return 'Too many wrong codes. Resend the code to get a new one.'
+  if (result.code === 'invalid_request') return COPY.codeShort
+  return UNREACHABLE
+}
+
+export const codeDigits = value => String(value).replace(/\D/g, '').slice(0, 6)
+
+export const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+export function emailProblem(value) {
+  if (!value) return COPY.emailMissing
+  return EMAIL_SHAPE.test(value) ? '' : COPY.emailInvalid
+}
+
+export const cleanSlug = value => value.toLowerCase().replace(/\s+/g, '-')

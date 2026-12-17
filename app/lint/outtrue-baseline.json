@@ -29,7 +29,6 @@
     "src/pages/settings/overview.jsx": 1
   },
   "outtrue/no-rebuilt-primitives": {
-    "src/auth/Auth.jsx": 1,
     "src/pages/assist/chat.jsx": 4,
     "src/pages/issue/IssuePage.jsx": 7,
     "src/pages/issue/NewIssue.jsx": 17,

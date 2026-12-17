@@ -11,6 +11,7 @@ const id = 'virtual:legan-parts'
 const themeId = 'virtual:legan-themes'
 const ds = fileURLToPath(new URL('../src/design-system', import.meta.url))
 const pages = fileURLToPath(new URL('../src/pages', import.meta.url))
+const auth = fileURLToPath(new URL('../src/auth', import.meta.url))
 
 const exampleDir = fileURLToPath(new URL('./examples', import.meta.url))
 const tokensFile = join(ds, 'tokens', 'tokens.css')
@@ -75,9 +76,9 @@ export function readPageSections(watch = () => {}) {
   const { order } = getStorySortParameter(readFileSync(preview, 'utf8'))
   const ids = new Set()
   const groups = new Map(order[order.indexOf('Pages') + 1].map(name => [name, []]))
-  for (const file of readdirSync(pages, { recursive: true }).sort()) {
-    if (!/\.stories\.jsx?$/.test(file)) continue
-    const fileName = join(pages, file)
+  const files = [pages, auth].flatMap(dir => readdirSync(dir, { recursive: true }).sort().map(file => join(dir, file)))
+  for (const fileName of files) {
+    if (!/\.stories\.jsx?$/.test(fileName)) continue
     watch(fileName)
     const csf = loadCsf(readFileSync(fileName, 'utf8'), { fileName, makeTitle: title => title }).parse()
     const [root, group] = csf.meta.title.split('/')
@@ -90,7 +91,7 @@ export function readPageSections(watch = () => {}) {
       feature = JSON.parse(readFileSync(manifest, 'utf8'))
     }
     for (const { id, name } of csf.stories) {
-      if (ids.has(id)) throw new Error('Duplicate page id ' + id + ' in ' + file)
+      if (ids.has(id)) throw new Error('Duplicate page id ' + id + ' in ' + fileName)
       ids.add(id)
       groups.get(group).push(feature
         ? { id, name: name === 'Page' ? feature.label : feature.label + ' (' + name + ')', icon: feature.icon, slug: feature.key }

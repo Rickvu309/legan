@@ -33,9 +33,10 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000 } = {}) {
     const json = () => { try { return JSON.parse(raw.toString('utf8')) } catch { return {} } }
 
     if (route === 'POST /api/runner/pair') {
-      const { code, name, os } = json()
+      const { code, name, os, previousToken } = json()
       if (!codes.has(code) || codes.get(code).used) return send(res, 400, error('pairing_code_invalid', 'That pairing code is not valid.'))
       codes.get(code).used = true
+      if (tokens.has(previousToken)) { machines.get(tokens.get(previousToken)).revoked = true; wake() }
       const machineId = id('mch')
       const token = randomBytes(32).toString('base64url')
       tokens.set(token, machineId)
@@ -48,10 +49,18 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000 } = {}) {
     const machine = machines.get(machineId)
 
     if (route === 'GET /api/runner/me') return send(res, 200, { machineId, name: machine.name })
+    if (route === 'DELETE /api/runner/me') {
+      machine.revoked = true
+      machine.forgotten = true
+      wake()
+      changed()
+      res.writeHead(204)
+      return res.end()
+    }
 
     if (route === 'POST /api/runner/poll') {
-      const { agents, running } = json()
-      Object.assign(machine, { agents, running, polls: machine.polls + 1, seenAt: Date.now() })
+      const { agents, running, version } = json()
+      Object.assign(machine, { agents, running, version, polls: machine.polls + 1, seenAt: Date.now() })
       changed()
       if (!commands.length) await new Promise(ok => { waiters.add(ok); setTimeout(ok, holdMs) })
       const out = commands.splice(0)

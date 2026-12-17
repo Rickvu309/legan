@@ -6,9 +6,9 @@
   "reserved": [
     "404", "about", "account", "admin", "api", "app", "apps", "assets", "auth", "billing", "blog", "careers",
     "cdn", "changelog", "community", "contact", "customers", "dashboard", "developers", "docs", "download",
-    "downloads", "email", "enterprise", "favicon", "features", "fonts", "help", "home", "index", "integrations",
+    "downloads", "email", "enterprise", "favicon", "features", "fonts", "help", "home", "index", "install", "integrations",
     "invite", "jobs", "join", "legal", "legan", "login", "logout", "mail", "new", "oauth", "press", "pricing",
-    "privacy", "public", "robots", "security", "signin", "signout", "signup", "sitemap", "static", "status",
+    "privacy", "public", "robots", "runner", "security", "signin", "signout", "signup", "sitemap", "static", "status",
     "support", "terms", "workspace", "workspaces", "www"
   ],
   "vectors": [

@@ -4,7 +4,8 @@
 
 - `server/src/modules/identity/address.json` and `address.ts` run the server, site and image lanes. The site's Worker and sign-in page read the same reserved words and address rule, and the site tests compare both sides.
 - A change under `server/`, its own `package.json`, lockfile, Dockerfile and Markdown included, runs the server and image lanes.
-- A change under `runner/`, its own `package.json`, lockfile and Markdown included, runs the server lane.
+- A change under `runner/`, its own `package.json`, lockfile and Markdown included, runs the server, site and install lanes. The site build packs the runner and its installer into `site/dist`, so the site lane checks them, and the install lane runs the real installer.
+- `.github/workflows/ci.yml` runs everything and the install lane.
 - A change under `.railway/`, its own `package.json` and lockfile included, runs the image lane.
 - A change under `site/`, its own `package.json`, lockfile and Markdown included, runs the site lane.
 - A `package.json` or `package-lock.json` anywhere else runs everything.
@@ -26,4 +27,5 @@ Page changes do not narrow to one page area. Six of the seven page areas import 
 App changes also run the cli lane. `cli/test` parses every page area's `routes` with Babel and runs `check-harness --strict` over a copy of all of `app/src`. A route edit can pass every static check and still fail `cli test`.
 The image lane typechecks `.railway/railway.ts` and runs `ci/image.mjs`, which builds `server/Dockerfile`, starts it against Railway's Postgres image and checks migrations, health, the edge secret, the files volume, SIGTERM and the `.railway/pg-*.sh` backup scripts. The image holds only `server/`, so a `runner/` change does not run it. `node ci/run.mjs changed` skips the lane with a line saying so when Docker is not installed. CI always has Docker.
 `node ci/run.mjs all` and every push to main run everything.
+The install lane is not part of everything. It runs `runner/install/check.mjs` on Linux with `systemd --user` and on macOS with launchd, and macOS minutes cost ten times Linux ones, so only a change under `runner/` or to `.github/workflows/ci.yml` selects it, and pushes to main skip it. `node ci/run.mjs changed` runs it on Linux in a throwaway home with the background fallback, never touching your own `systemd --user`, and skips it on macOS, where it would load a LaunchAgent into your session.
 `ci/changes.test.mjs` holds this rule. Change the rows, this file and the tests together.

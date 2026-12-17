@@ -1,0 +1,503 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+LEGAN_RUNNER_VERSION='@@RUNNER_VERSION@@'
+LEGAN_NODE_VERSION='@@NODE_VERSION@@'
+LEGAN_LABEL='app.legan.runner'
+LEGAN_UNIT='legan-runner.service'
+LEGAN_STEP='starting'
+LEGAN_TMP=''
+
+legan_runner_files() {
+  cat <<'FILES'
+@@RUNNER_FILES@@
+FILES
+}
+
+legan_node_sha() {
+  case "$1" in
+@@NODE_CASES@@
+    *) return 1 ;;
+  esac
+}
+
+legan_say() { printf '%s\n' "$*"; }
+
+legan_fail() {
+  printf '\n%s\n' "$*" >&2
+  LEGAN_STEP='done'
+  exit 1
+}
+
+legan_unexpected() {
+  local status="$1"
+  if [ "$LEGAN_STEP" != 'done' ]; then
+    printf '\nSetup stopped while %s (error %s). Run the same command again. If it stops at the same place, send this message to Legan support.\n' "$LEGAN_STEP" "$status" >&2
+    LEGAN_STEP='done'
+  fi
+}
+
+legan_cleanup() {
+  if [ -n "$LEGAN_TMP" ] && [ -d "$LEGAN_TMP" ]; then rm -rf "$LEGAN_TMP"; fi
+}
+
+legan_check_url() {
+  case "$1" in
+    https://*) ;;
+    http://127.0.0.1:*|http://localhost:*) ;;
+    *) legan_fail "Legan only downloads over a secure (https) connection, and $1 is not one." ;;
+  esac
+}
+
+legan_fetch() {
+  local url="$1" out="$2" proto='=https'
+  case "$url" in http://*) proto='=http' ;; esac
+  if ! curl --proto "$proto" --proto-redir "$proto" -fsSL --retry 3 --connect-timeout 20 -o "$out" "$url" </dev/null; then
+    legan_fail "Couldn't download $url. Check the internet connection, then run the command again."
+  fi
+}
+
+legan_sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  else shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
+
+legan_verify() {
+  local file="$1" want="$2" what="$3"
+  if [ "$(legan_sha256 "$file")" != "$want" ]; then
+    legan_fail "The download of $what did not match what Legan expects, so nothing was installed. Run the command again in a minute."
+  fi
+}
+
+legan_quote() { printf '%q' "$1"; }
+
+legan_unit_exec() {
+  local value
+  value=$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g' -e 's/\$/$$/g')
+  printf '"%s"' "$value"
+}
+
+legan_unit_env() {
+  local value
+  value=$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g')
+  printf '"%s"' "$value"
+}
+
+legan_xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
+legan_platform() {
+  case "$(uname -s)" in
+    Darwin) LEGAN_OS=darwin ;;
+    Linux) LEGAN_OS=linux ;;
+    *) legan_fail "This command works on macOS and Linux. On Windows, copy the Windows command from Legan instead." ;;
+  esac
+  case "$(uname -m)" in
+    x86_64|amd64) LEGAN_ARCH=x64 ;;
+    arm64|aarch64) LEGAN_ARCH=arm64 ;;
+    *) legan_fail "Legan doesn't run on this kind of processor ($(uname -m)) yet." ;;
+  esac
+  if [ "$LEGAN_OS" = darwin ] && [ "$LEGAN_ARCH" = x64 ] && [ "$(sysctl -in sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
+    LEGAN_ARCH=arm64
+  fi
+  if [ "$LEGAN_OS" = linux ]; then
+    local glibc minor
+    glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null || true)
+    case "$glibc" in
+      'glibc 2.'*) minor=${glibc#glibc 2.}; minor=${minor%%.*} ;;
+      *) legan_fail "Legan needs a Linux that uses glibc, like Ubuntu, Debian or Fedora. This one doesn't, so Legan can't run here yet." ;;
+    esac
+    if [ "$minor" -lt 28 ]; then
+      legan_fail "This Linux is too old for Legan ($glibc; Legan needs glibc 2.28 or newer, as in Ubuntu 20.04 or Debian 10)."
+    fi
+  fi
+}
+
+legan_need_tools() {
+  local tool
+  for tool in curl tar gzip uname mktemp; do
+    command -v "$tool" >/dev/null 2>&1 || legan_fail "This computer is missing the '$tool' program, which the install needs. Install it, then run the command again."
+  done
+  if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
+    legan_fail "This computer has no way to check downloads (sha256sum or shasum). Install one, then run the command again."
+  fi
+}
+
+legan_service_kind() {
+  if [ "$LEGAN_OS" = darwin ]; then
+    LEGAN_SERVICE=launchd
+  elif command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1 </dev/null; then
+    LEGAN_SERVICE=systemd
+  else
+    LEGAN_SERVICE=background
+  fi
+}
+
+legan_paths() {
+  LEGAN_PLIST="$HOME/Library/LaunchAgents/$LEGAN_LABEL.plist"
+  LEGAN_UNIT_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$LEGAN_UNIT"
+  LEGAN_DOMAIN="gui/$(id -u)"
+}
+
+legan_stop_service() {
+  if [ "$LEGAN_OS" = darwin ] && [ -f "$LEGAN_PLIST" ]; then
+    launchctl bootout "$LEGAN_DOMAIN/$LEGAN_LABEL" </dev/null >/dev/null 2>&1 || true
+    local i=0
+    while launchctl print "$LEGAN_DOMAIN/$LEGAN_LABEL" </dev/null >/dev/null 2>&1 && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+  fi
+  if [ "$LEGAN_OS" = linux ] && [ -f "$LEGAN_UNIT_FILE" ] && command -v systemctl >/dev/null 2>&1; then
+    systemctl --user stop "$LEGAN_UNIT" </dev/null >/dev/null 2>&1 || true
+  fi
+  if [ -f "$LEGAN_HOME/background.pid" ]; then
+    local pid
+    pid=$(cat "$LEGAN_HOME/background.pid" 2>/dev/null || true)
+    case "$pid" in ''|*[!0-9]*) ;; *) kill "$pid" 2>/dev/null || true ;; esac
+    rm -f "$LEGAN_HOME/background.pid"
+  fi
+  local lock
+  lock=$(cat "$LEGAN_HOME/runner.lock" 2>/dev/null || true)
+  case "$lock" in ''|*[!0-9]*) ;; *)
+    local i=0
+    while kill -0 "$lock" 2>/dev/null && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+  ;; esac
+}
+
+legan_write_launchd() {
+  local node="$1" cli="$2" path="$3"
+  mkdir -p "$(dirname "$LEGAN_PLIST")"
+  cat >"$LEGAN_PLIST.tmp" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LEGAN_LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$(legan_xml "$node")</string>
+    <string>$(legan_xml "$cli")</string>
+    <string>service</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>$(legan_xml "$path")</string>
+    <key>LEGAN_HOME</key><string>$(legan_xml "$LEGAN_HOME")</string>
+  </dict>
+  <key>WorkingDirectory</key><string>$(legan_xml "$LEGAN_HOME")</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key><false/>
+  </dict>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>/dev/null</string>
+  <key>StandardErrorPath</key><string>$(legan_xml "$LEGAN_HOME/runner-errors.log")</string>
+</dict>
+</plist>
+PLIST
+  mv -f "$LEGAN_PLIST.tmp" "$LEGAN_PLIST"
+}
+
+legan_start_launchd() {
+  launchctl enable "$LEGAN_DOMAIN/$LEGAN_LABEL" </dev/null >/dev/null 2>&1 || true
+  local i=0
+  until launchctl bootstrap "$LEGAN_DOMAIN" "$LEGAN_PLIST" </dev/null >/dev/null 2>&1; do
+    i=$((i + 1))
+    if [ "$i" -ge 10 ]; then
+      legan_fail "macOS didn't accept Legan's background service. Log out and back in, then run the command again."
+    fi
+    sleep 1
+  done
+}
+
+legan_write_systemd() {
+  local node="$1" cli="$2" path="$3"
+  mkdir -p "$(dirname "$LEGAN_UNIT_FILE")"
+  cat >"$LEGAN_UNIT_FILE.tmp" <<UNIT
+[Unit]
+Description=Legan runner
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=$(legan_unit_exec "$node") $(legan_unit_exec "$cli") service
+WorkingDirectory=$(printf '%s' "$LEGAN_HOME" | sed -e 's/%/%%/g')
+Environment=$(legan_unit_env "PATH=$path")
+Environment=$(legan_unit_env "LEGAN_HOME=$LEGAN_HOME")
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target
+UNIT
+  mv -f "$LEGAN_UNIT_FILE.tmp" "$LEGAN_UNIT_FILE"
+}
+
+legan_start_systemd() {
+  systemctl --user daemon-reload </dev/null
+  systemctl --user enable "$LEGAN_UNIT" </dev/null >/dev/null 2>&1
+  systemctl --user restart "$LEGAN_UNIT" </dev/null
+}
+
+legan_start_background() {
+  local node="$1" cli="$2" path="$3"
+  if command -v setsid >/dev/null 2>&1; then
+    PATH="$path" LEGAN_HOME="$LEGAN_HOME" nohup setsid "$node" "$cli" background </dev/null >/dev/null 2>&1 &
+  else
+    PATH="$path" LEGAN_HOME="$LEGAN_HOME" nohup "$node" "$cli" background </dev/null >/dev/null 2>&1 &
+  fi
+}
+
+legan_start_service() {
+  local node="$LEGAN_HOME/node/bin/node" cli="$LEGAN_HOME/runner/current/cli.mjs" path="$1"
+  if [ "$LEGAN_SERVICE" = launchd ]; then
+    legan_write_launchd "$node" "$cli" "$path"
+    legan_start_launchd
+  elif [ "$LEGAN_SERVICE" = systemd ]; then
+    legan_write_systemd "$node" "$cli" "$path"
+    legan_start_systemd
+  else
+    legan_start_background "$node" "$cli" "$path"
+  fi
+}
+
+legan_service_path() {
+  printf '%s' "${PATH:-/usr/bin:/bin}:$HOME/.local/bin:$HOME/.claude/local:$HOME/.npm-global/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+}
+
+legan_wait_running() {
+  local i=0 pid
+  while [ "$i" -lt 40 ]; do
+    pid=$(cat "$LEGAN_HOME/runner.lock" 2>/dev/null || true)
+    case "$pid" in ''|*[!0-9]*) ;; *) if kill -0 "$pid" 2>/dev/null; then return 0; fi ;; esac
+    if [ -f "$LEGAN_HOME/disconnected" ]; then return 1; fi
+    sleep 0.5
+    i=$((i + 1))
+  done
+  return 1
+}
+
+legan_install_node() {
+  local key="$LEGAN_OS-$LEGAN_ARCH" sha name dir
+  name="node-v$LEGAN_NODE_VERSION-$key"
+  dir="$LEGAN_HOME/runtime/$name"
+  if [ -x "$dir/bin/node" ] && "$dir/bin/node" --version </dev/null >/dev/null 2>&1; then return 0; fi
+  sha=$(legan_node_sha "$key") || legan_fail "Legan doesn't have a runtime for this computer ($key) yet."
+  legan_say "Downloading what Legan needs to run (about 55 MB, only the first time)…"
+  legan_fetch "$LEGAN_NODE_MIRROR/v$LEGAN_NODE_VERSION/$name.tar.gz" "$LEGAN_TMP/node.tar.gz"
+  legan_verify "$LEGAN_TMP/node.tar.gz" "$sha" 'the runtime'
+  mkdir -p "$LEGAN_TMP/node"
+  tar -xzf "$LEGAN_TMP/node.tar.gz" -C "$LEGAN_TMP/node" "$name/bin/node"
+  rm -f "$LEGAN_TMP/node.tar.gz"
+  "$LEGAN_TMP/node/$name/bin/node" --version </dev/null >/dev/null 2>&1 || legan_fail "The runtime Legan downloaded won't start on this computer ($key)."
+  mkdir -p "$LEGAN_HOME/runtime"
+  rm -rf "$dir"
+  mv "$LEGAN_TMP/node/$name" "$dir"
+}
+
+legan_runner_ok() {
+  local dir="$1" files sha name
+  [ -d "$dir" ] || return 1
+  files=$(legan_runner_files)
+  while read -r sha name; do
+    [ -n "$name" ] || continue
+    [ -f "$dir/$name" ] || return 1
+    [ "$(legan_sha256 "$dir/$name")" = "$sha" ] || return 1
+  done <<EOF
+$files
+EOF
+}
+
+legan_install_runner() {
+  local dir="$LEGAN_HOME/runner/$LEGAN_RUNNER_VERSION" files sha name
+  if legan_runner_ok "$dir"; then return 0; fi
+  legan_say "Downloading the Legan runner ${LEGAN_RUNNER_VERSION}…"
+  mkdir -p "$LEGAN_TMP/runner"
+  files=$(legan_runner_files)
+  while read -r sha name; do
+    [ -n "$name" ] || continue
+    legan_fetch "$LEGAN_DOWNLOADS/runner/$LEGAN_RUNNER_VERSION/$name" "$LEGAN_TMP/runner/$name"
+    legan_verify "$LEGAN_TMP/runner/$name" "$sha" "the Legan runner ($name)"
+  done <<EOF
+$files
+EOF
+  mkdir -p "$LEGAN_HOME/runner"
+  rm -rf "$dir"
+  mv "$LEGAN_TMP/runner" "$dir"
+}
+
+legan_write_launcher() {
+  mkdir -p "$LEGAN_HOME/bin"
+  {
+    printf '#!/usr/bin/env bash\nset -Eeuo pipefail\n'
+    declare -p LEGAN_RUNNER_VERSION LEGAN_NODE_VERSION LEGAN_LABEL LEGAN_UNIT
+    printf 'LEGAN_STEP=starting\nLEGAN_TMP=\n'
+    declare -f
+    printf 'legan_main "$@"\n'
+  } >"$LEGAN_TMP/legan-setup"
+  {
+    printf '#!/usr/bin/env bash\n'
+    printf 'export LEGAN_HOME=%s\n' "$(legan_quote "$LEGAN_HOME")"
+    printf 'case "${1:-}" in\n'
+    printf '  uninstall) exec bash "$LEGAN_HOME/bin/legan-setup" --uninstall ;;\n'
+    printf '  restart) exec bash "$LEGAN_HOME/bin/legan-setup" --restart ;;\n'
+    printf 'esac\n'
+    printf 'exec "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" "$@"\n'
+  } >"$LEGAN_TMP/legan"
+  chmod 700 "$LEGAN_TMP/legan-setup" "$LEGAN_TMP/legan"
+  mv -f "$LEGAN_TMP/legan-setup" "$LEGAN_HOME/bin/legan-setup"
+  mv -f "$LEGAN_TMP/legan" "$LEGAN_HOME/bin/legan"
+}
+
+legan_prune() {
+  local entry keep_node="node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH"
+  for entry in "$LEGAN_HOME"/runtime/*; do
+    [ -e "$entry" ] || continue
+    [ "$(basename "$entry")" = "$keep_node" ] || rm -rf "$entry"
+  done
+  for entry in "$LEGAN_HOME"/runner/*; do
+    [ -e "$entry" ] || continue
+    case "$(basename "$entry")" in "$LEGAN_RUNNER_VERSION"|current) ;; *) rm -rf "$entry" ;; esac
+  done
+}
+
+legan_uninstall() {
+  LEGAN_STEP='removing Legan'
+  legan_stop_service
+  if [ -f "$LEGAN_PLIST" ]; then rm -f "$LEGAN_PLIST"; fi
+  if [ -f "$LEGAN_UNIT_FILE" ]; then
+    systemctl --user disable "$LEGAN_UNIT" </dev/null >/dev/null 2>&1 || true
+    rm -f "$LEGAN_UNIT_FILE"
+    systemctl --user daemon-reload </dev/null >/dev/null 2>&1 || true
+  fi
+  if [ -x "$LEGAN_HOME/node/bin/node" ] && [ -f "$LEGAN_HOME/runner/current/cli.mjs" ] && [ -f "$LEGAN_HOME/runner.json" ]; then
+    LEGAN_HOME="$LEGAN_HOME" "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" forget </dev/null || true
+  fi
+  rm -rf "$LEGAN_HOME/runtime" "$LEGAN_HOME/runner" "$LEGAN_HOME/node" "$LEGAN_HOME/bin" "$LEGAN_HOME"/.setup.*
+  rm -f "$LEGAN_HOME/runner.json" "$LEGAN_HOME/runner-state.json" "$LEGAN_HOME/runner.lock" "$LEGAN_HOME/runner.log" "$LEGAN_HOME/runner.log.1" \
+    "$LEGAN_HOME/runner-errors.log" "$LEGAN_HOME/disconnected" "$LEGAN_HOME/background.pid" "$LEGAN_HOME"/runner*.tmp
+  legan_say 'Legan is removed from this computer. Its background service, the runner and the key that linked this computer are gone.'
+  if [ -d "$LEGAN_HOME/tasks" ] && [ -n "$(ls -A "$LEGAN_HOME/tasks" 2>/dev/null)" ]; then
+    legan_say "Your task folders are still in $LEGAN_HOME/tasks. They hold the files from your Legan work. Delete that folder yourself when you no longer need them."
+  else
+    rm -rf "$LEGAN_HOME/tasks"
+    rmdir "$LEGAN_HOME" 2>/dev/null || true
+  fi
+  LEGAN_STEP='done'
+}
+
+legan_main() {
+  local mode=install code="${LEGAN_CODE:-}" arg
+  unset LEGAN_CODE
+  for arg in "$@"; do
+    case "$arg" in
+      --uninstall) mode=uninstall ;;
+      --restart) mode=restart ;;
+      -*) legan_fail "The command has an option Legan doesn't know ($arg). Copy the command from Legan again." ;;
+      *) code="$arg" ;;
+    esac
+  done
+
+  trap 'legan_unexpected $?' ERR
+  trap legan_cleanup EXIT
+  umask 077
+
+  if [ "$(id -u)" = 0 ]; then
+    legan_fail 'Legan runs as you, not as the administrator, so it only reaches your own files and your own Claude Code or Codex. Run the command again without sudo, in your own terminal.'
+  fi
+  if [ -z "${HOME:-}" ] || [ ! -d "$HOME" ]; then
+    legan_fail 'Your home folder could not be found, so Legan has nowhere to install. Open a normal terminal window and run the command again.'
+  fi
+
+  LEGAN_HOME="${LEGAN_HOME:-$HOME/.legan}"
+  LEGAN_SERVER="${LEGAN_SERVER:-https://legan.app}"
+  LEGAN_SERVER="${LEGAN_SERVER%/}"
+  LEGAN_DOWNLOADS="${LEGAN_DOWNLOADS:-$LEGAN_SERVER}"
+  LEGAN_DOWNLOADS="${LEGAN_DOWNLOADS%/}"
+  LEGAN_NODE_MIRROR="${LEGAN_NODE_MIRROR:-https://nodejs.org/dist}"
+  LEGAN_NODE_MIRROR="${LEGAN_NODE_MIRROR%/}"
+
+  LEGAN_STEP='checking this computer'
+  legan_platform
+  legan_paths
+  legan_service_kind
+
+  if [ "$mode" = uninstall ]; then legan_uninstall; return 0; fi
+  if [ "$mode" = restart ]; then
+    legan_stop_service
+    legan_start_service "$(legan_service_path)"
+    legan_say 'Legan is starting again in the background.'
+    LEGAN_STEP='done'
+    return 0
+  fi
+
+  legan_need_tools
+  legan_check_url "$LEGAN_SERVER"
+  legan_check_url "$LEGAN_DOWNLOADS"
+  legan_check_url "$LEGAN_NODE_MIRROR"
+  if [ -z "$code" ] && [ ! -f "$LEGAN_HOME/runner.json" ]; then
+    legan_fail 'This command is missing its connection code. Copy the whole command from Legan (Settings, Computers) and run it again.'
+  fi
+
+  mkdir -p "$LEGAN_HOME"
+  chmod 700 "$LEGAN_HOME"
+  LEGAN_TMP=$(mktemp -d "$LEGAN_HOME/.setup.XXXXXX")
+
+  LEGAN_STEP='downloading the runtime'
+  legan_install_node
+  LEGAN_STEP='downloading the runner'
+  legan_install_runner
+
+  local node="$LEGAN_HOME/runtime/node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH/bin/node"
+  local cli="$LEGAN_HOME/runner/$LEGAN_RUNNER_VERSION/cli.mjs"
+  local path
+  path=$(legan_service_path)
+
+  LEGAN_STEP='stopping the running copy'
+  legan_stop_service
+
+  if [ -n "$code" ]; then
+    LEGAN_STEP='connecting this computer'
+    if ! LEGAN_CODE="$code" LEGAN_HOME="$LEGAN_HOME" "$node" "$cli" pair --server "$LEGAN_SERVER" </dev/null; then
+      if [ -f "$LEGAN_HOME/runner.json" ] && [ -x "$LEGAN_HOME/node/bin/node" ] && [ -f "$LEGAN_HOME/runner/current/cli.mjs" ]; then
+        legan_start_service "$path" || true
+      fi
+      LEGAN_STEP='done'
+      exit 1
+    fi
+  fi
+  code=''
+
+  LEGAN_STEP='setting up the background service'
+  ln -sfn "$LEGAN_HOME/runtime/node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH" "$LEGAN_HOME/node"
+  ln -sfn "$LEGAN_HOME/runner/$LEGAN_RUNNER_VERSION" "$LEGAN_HOME/runner/current"
+  legan_write_launcher
+  legan_start_service "$path"
+  legan_prune
+
+  LEGAN_STEP='checking the connection'
+  local running=yes
+  legan_wait_running || running=no
+
+  legan_say ''
+  if [ "$running" = yes ]; then
+    case "$LEGAN_SERVICE" in
+      launchd|systemd) legan_say "Legan runner $LEGAN_RUNNER_VERSION is running in the background. It starts by itself when you log in, and again if it ever stops by accident." ;;
+      *) legan_say "Legan runner $LEGAN_RUNNER_VERSION is running in the background. This Linux has no user service manager (systemd --user), so after a restart, start it again with: $LEGAN_HOME/bin/legan restart" ;;
+    esac
+  elif [ -f "$LEGAN_HOME/disconnected" ]; then
+    legan_say "Legan runner $LEGAN_RUNNER_VERSION is installed, but this computer was disconnected in Legan, so it stays off."
+  else
+    legan_say "Legan runner $LEGAN_RUNNER_VERSION is installed, but it did not start. What went wrong is in $LEGAN_HOME/runner.log."
+  fi
+  legan_say "Its log is $LEGAN_HOME/runner.log. To remove Legan from this computer, run: $LEGAN_HOME/bin/legan uninstall"
+  legan_say ''
+  local status=0
+  PATH="$path" LEGAN_HOME="$LEGAN_HOME" "$node" "$cli" status </dev/null || status=$?
+  LEGAN_STEP='done'
+  if [ "$running" != yes ] || [ "$status" = 2 ]; then exit 1; fi
+}
+
+legan_main "$@"

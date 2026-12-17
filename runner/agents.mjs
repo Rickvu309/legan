@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { mkdir, readFile } from 'node:fs/promises'
+import { hostname } from 'node:os'
 import { SANDBOX_OUTPUT, createCodexParser } from './codex-json.mjs'
 import { createStreamParser } from './stream-json.mjs'
 
@@ -21,9 +22,11 @@ export function codexArgs({ model, sessionId } = {}) {
 }
 
 export const AGENTS = {
-  claude: { name: 'Claude Code', args: claudeArgs, parser: createStreamParser, defaultModel: 'sonnet' },
-  codex: { name: 'Codex', args: codexArgs, parser: createCodexParser, defaultModel: null },
+  claude: { name: 'Claude Code', args: claudeArgs, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'] },
+  codex: { name: 'Codex', args: codexArgs, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'] },
 }
+
+const SIGNED_OUT = /"loggedIn"\s*:\s*false|not logged in|not signed in/i
 
 const MODEL = /^[a-z0-9][a-z0-9._:-]{0,63}$/i
 const SESSION_ID = /^[a-z0-9][a-z0-9-]{7,63}$/i
@@ -45,14 +48,24 @@ export function questionOf(text = '') {
 }
 
 export async function probeAgents(commands, scratch) {
-  const agents = await Promise.all(Object.entries(AGENTS).map(async ([id, { name, defaultModel }]) => {
+  const agents = await Promise.all(Object.entries(AGENTS).map(async ([id, { name, defaultModel, signInCheck }]) => {
     if (!commands[id]) return null
     const version = (await quiet(commands[id], ['--version'])).stdout.match(/\d+\.\d+\.\d+/)?.[0]
     if (!version) return null
-    const blocked = id === 'codex' && await sandboxBlocked(commands[id], scratch)
-    return { id, name, version, model: defaultModel, ...(blocked && { problem: 'sandbox' }) }
+    const [blocked, signedOut] = await Promise.all([
+      id === 'codex' && sandboxBlocked(commands[id], scratch),
+      signedOutOf(commands[id], signInCheck, scratch),
+    ])
+    const problem = signedOut ? 'signed_out' : blocked ? 'sandbox' : null
+    return { id, name, version, model: defaultModel, ...(problem && { problem }) }
   }))
   return agents.filter(Boolean)
+}
+
+async function signedOutOf(command, args, scratch) {
+  await mkdir(scratch, { recursive: true })
+  const { failed, stdout, stderr } = await quiet(command, args, scratch)
+  return failed && SIGNED_OUT.test(stdout + stderr)
 }
 
 async function sandboxBlocked(command, scratch) {
@@ -67,6 +80,14 @@ export function quiet(command, args, cwd) {
     const child = execFile(command, args, { cwd, timeout: 10000 }, (error, stdout, stderr) => ok({ failed: !!error, stdout: String(stdout), stderr: String(stderr) }))
     child.stdin?.end()
   })
+}
+
+export async function computerName() {
+  if (process.platform === 'darwin') {
+    const { failed, stdout } = await quiet('scutil', ['--get', 'ComputerName'])
+    if (!failed && stdout.trim()) return stdout.trim()
+  }
+  return hostname().replace(/\.local$/, '')
 }
 
 export async function systemName() {
