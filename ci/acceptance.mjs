@@ -407,6 +407,7 @@ async function main() {
       const snap = await A.snapshot()
       ctx.fact('records in the workspace at start', snap.records.length)
       S.startCounts = snap.records.length
+      S.startIds = new Set(snap.records.map(r => `${r.collection}/${r.id}`))
       if (local) ctx.check('the new workspace starts empty', snap.records.length === 0, `${snap.records.length} records`)
     })
 
@@ -753,10 +754,11 @@ async function main() {
       const again = await A.api.documents.save(S.deck, { requestId: newRequestId(), baseRev: saved.rev, slides, newVersion: true })
       const auto = await A.api.documents.save(S.deck, { requestId: newRequestId(), baseRev: again.rev, slides: slides.map((s, i) => (i === 0 ? { ...s, notes: 'Open with the March number, then the target.' } : s)) })
       const after = await A.api.documents.versions(S.deck)
-      ctx.did('Save version twice within a minute (newVersion: true), then an ordinary save')
+      ctx.did('Save version twice within a minute with the same slides (newVersion: true), then an ordinary save with a change')
       ctx.fact('versions', { before: before.length, after: after.length, clicked: [saved.version.n, again.version.n], ordinary: auto.version.n })
-      ctx.check('each Save version gives its own saved version', saved.status === 'saved' && saved.version.reason === 'saved' && again.version.n === saved.version.n + 1)
-      ctx.check('the ordinary save after it adds a version instead of changing the one the person saved', auto.version.n === again.version.n + 1)
+      ctx.check('Save version gives a saved version', saved.status === 'saved' && saved.version.reason === 'saved' && saved.version.n === before.length + 1)
+      ctx.check('Save version again with nothing new answers that same version', again.status === 'saved' && again.version.n === saved.version.n)
+      ctx.check('the ordinary save after it adds a version instead of changing the one the person saved', auto.version.n === saved.version.n + 1)
       const content = await A.api.documents.version(S.deck, saved.version.n)
       ctx.check('the version holds the saved slides', content.slides?.[0]?.notes === 'Open with the March number.')
       S.deckVersion = saved.version.n
@@ -774,7 +776,7 @@ async function main() {
       const state = await A.api.channels.state()
       ctx.fact('channels', { email: state.email.available, telegram: state.telegram.available, senders: state.email.senders?.map(x => x.status), bot: state.telegram.bot?.username ?? null })
       ctx.check('email is available', state.email.available === true)
-      ctx.check('Telegram is available, with no bot connected yet', state.telegram.available === true && state.telegram.bot === null)
+      ctx.check(local ? 'Telegram is available, with no bot connected yet' : 'Telegram is available', state.telegram.available === true && (!local || state.telegram.bot === null))
       ctx.check('the sign-in address is an allowed sender from the start', state.email.senders?.some(x => x.address === S.email.toLowerCase() && x.status === 'allowed'))
       S.channels = state
     })
@@ -1066,8 +1068,9 @@ async function main() {
         throw new Error('live mode needs --second-cookie-file for this step')
       }
       const snap = await B.snapshot()
-      const ids = new Set((await A.snapshot()).records.map(r => `${r.collection}/${r.id}`))
-      ctx.check('the second account’s snapshot holds none of the first’s records', !snap.records.some(r => ids.has(`${r.collection}/${r.id}`) && r.collection !== 'settings' && r.collection !== 'storeValues' && r.collection !== 'storeOrder'))
+      const made = new Set((await A.snapshot()).records.map(r => `${r.collection}/${r.id}`).filter(key => !S.startIds.has(key)))
+      ctx.fact('records this run made in the first account', made.size)
+      ctx.check('the second account’s snapshot holds none of the records this run made', made.size > 0 && !snap.records.some(r => made.has(`${r.collection}/${r.id}`) && r.collection !== 'settings' && r.collection !== 'storeValues' && r.collection !== 'storeOrder'))
       const tries = []
       const tryIt = async (label, method, path, body) => {
         const r = await B.json(method, path, body)
