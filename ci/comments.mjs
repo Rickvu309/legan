@@ -16,7 +16,19 @@ const css = (file, src) => {
   return found
 }
 const markup = (file, src) => [...src.matchAll(/<!--[\s\S]*?-->/g)].map(m => ({ line: lineAt(src, m.index), text: m[0] }))
-const hash = linesStarting(/^\s*#/)
+const hashFrom = text => {
+  let quote = null
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (quote) quote = ch === quote ? null : quote
+    else if (ch === '"' || ch === "'") quote = ch
+    else if (ch === '#' && (i === 0 || /\s/.test(text[i - 1]))) return text.slice(i)
+  }
+}
+const hash = (file, src) => src.split('\n').flatMap((line, i) => {
+  const text = hashFrom(line)
+  return text === undefined ? [] : [{ line: i + 1, text }]
+})
 
 const FINDERS = {
   js: parsed, jsx: parsed, mjs: parsed, cjs: parsed, ts: parsed, tsx: parsed,

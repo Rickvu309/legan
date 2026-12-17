@@ -1,5 +1,5 @@
 metadata:
-  purpose: The design system page at #/design-system.
+  purpose: The design system page.
 layer: feature
 public: [Styleguide.jsx]
 dependencies:

@@ -28,17 +28,17 @@ test('fails and names every comment in every kind of code file, and nothing a to
   const { status, lines } = check({
     ...allowedOnly,
     'page.css': '.a { color: red; }\n/* css note */\n',
-    'ci.yml': 'name: ci\n  # yml note\n',
+    'ci.yml': 'name: ci\n  # yml note\nrun: echo "#kept" # inline note\n',
     'run.mjs': 'export const b = 2\n// mjs note\n',
     'Row.jsx': 'export const Row = () => <div>{/* jsx note */}</div>\n',
     'seed.sql': 'select 1;\n-- sql note\n',
     'index.html': '<p>hi</p>\n<!-- html note -->\n',
   })
   assert.equal(status, 1)
-  for (const want of ['page.css:2  /* css note */', 'ci.yml:2  # yml note', 'run.mjs:2  // mjs note', 'Row.jsx:1  /* jsx note */', 'seed.sql:2  -- sql note', 'index.html:2  <!-- html note -->']) {
+  for (const want of ['page.css:2  /* css note */', 'ci.yml:2  # yml note', 'ci.yml:3  # inline note', 'run.mjs:2  // mjs note', 'Row.jsx:1  /* jsx note */', 'seed.sql:2  -- sql note', 'index.html:2  <!-- html note -->']) {
     assert.ok(lines.includes(want), `missing ${want} in\n${lines.join('\n')}`)
   }
-  assert.equal(lines.length, 7)
+  assert.equal(lines.length, 8)
   assert.match(lines.at(-1), /commit message/)
 })
 
