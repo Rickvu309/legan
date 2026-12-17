@@ -10,6 +10,10 @@ const APP_ASSETS = '/assets/app/'
 const RESERVED = new Set(rules.reserved)
 const PRIVATE_PAGE = { 'cache-control': 'private, no-cache', vary: 'cookie' }
 const PRIVATE_REDIRECT = { 'cache-control': 'private, no-store', vary: 'cookie' }
+const INSTALL_SCRIPTS = new Set(['/install.sh'])
+const RUNNER = '/runner'
+const RUNNER_FILE = /^\/runner\/\d+\.\d+\.\d+\/[\w-]+\.(mjs|json)$/
+const DOWNLOAD_TYPES = { sh: 'text/plain; charset=utf-8', mjs: 'text/javascript; charset=utf-8', json: 'application/json; charset=utf-8' }
 
 export default {
   async fetch(request, env) {
@@ -23,6 +27,8 @@ export default {
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return proxy(request, env, url)
 
     if (url.pathname.startsWith(APP_ASSETS)) return appAsset(env, url)
+
+    if (INSTALL_SCRIPTS.has(url.pathname) || url.pathname === RUNNER || url.pathname.startsWith(RUNNER + '/')) return download(request, env, url)
 
     if (url.pathname === '/') return landing(request, env, url)
 
@@ -117,6 +123,20 @@ async function appAsset(env, url) {
   if (!asset.ok) return notFound()
   const hashed = /-[\w-]{8,}\.[a-z0-9]+$/i.test(name)
   return withHeaders(asset, { ...APP_HEADERS, 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=3600' })
+}
+
+async function download(request, env, url) {
+  const fresh = INSTALL_SCRIPTS.has(url.pathname) || url.pathname === RUNNER + '/manifest.json'
+  const versioned = RUNNER_FILE.test(url.pathname)
+  const missing = () => new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' } })
+  if ((!fresh && !versioned) || (request.method !== 'GET' && request.method !== 'HEAD')) return missing()
+  const file = await env.ASSETS.fetch(new URL(url.pathname, url), { method: request.method })
+  if (!file.ok) return missing()
+  return withHeaders(file, {
+    'content-type': DOWNLOAD_TYPES[url.pathname.split('.').at(-1)],
+    'cache-control': fresh ? 'public, max-age=0, must-revalidate' : 'public, max-age=31536000, immutable',
+    'x-content-type-options': 'nosniff',
+  })
 }
 
 async function proxy(request, env, url) {

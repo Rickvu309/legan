@@ -152,6 +152,18 @@ railway up server --path-as-root --service api --message "$SHA"
 4. Starts the new deployment. `main.ts` migrates again, which finds nothing to do, then listens.
 5. Marks it Active once `GET /api/health` answers 200.
 
+### A release that changes the runner
+
+The Worker serves the installer and the runner files from `site/dist`, built from `runner/`. The backend tells each computer whether it is behind `LATEST_RUNNER_VERSION`. Publish the Worker first, then deploy the backend, so a computer is never told to update to a runner that `legan.app` does not serve yet, and the command the backend hands out always points at a script that exists:
+
+```sh
+npm ci --prefix app && npm ci --prefix site && npm --prefix site run deploy
+curl -fsSI https://legan.app/install.sh | grep -i -E '^(content-type|cache-control)'
+curl -fsSL https://legan.app/runner/manifest.json | jq -r .version
+```
+
+The first `curl` shows `text/plain; charset=utf-8` and `public, max-age=0, must-revalidate`. The second prints the version in `runner/package.json`. Then deploy the backend as above. A computer that is behind shows it in Settings, and running its command again (no new code needed) updates it.
+
 ### What a deploy looks like to a connected browser
 
 Because `api` has a volume, Railway never runs two of its deployments at once, so a deploy has a short gap between steps 3 and 5 (Railway's volume docs say "there will be a small amount of downtime when re-deploying a service that has a volume attached"). Expect roughly 5 to 40 seconds during which `legan.app/api/*` answers 502 or 503 from Railway's edge. An open event stream ends when the old process stops. The browser reconnects with its cursor and replays what it missed. A request sent inside the gap fails and must be retried by the client. Runners keep long-polling and retry on their own. Deploy when few people are working.

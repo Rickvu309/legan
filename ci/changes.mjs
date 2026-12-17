@@ -1,5 +1,7 @@
 const BROWSER_LANES = ['static', 'ui', 'stories', 'a11y', 'parity', 'cli']
 export const LANES = [...BROWSER_LANES, 'server', 'site', 'image']
+export const OPT_IN_LANES = ['install']
+const ALL_LANES = [...LANES, ...OPT_IN_LANES]
 export const PAGES_STORIES = '^(pages|checks)-|--docs$'
 
 const everything = { lanes: LANES, stories: 'all' }
@@ -12,7 +14,8 @@ const ROWS = [
     selects: { lanes: ['server', 'site', 'image'], stories: null },
   },
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'image'], stories: null } },
-  { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server'], stories: null } },
+  { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'site', 'install'], stories: null } },
+  { name: 'ci workflow', match: p => p === '.github/workflows/ci.yml', selects: { lanes: ALL_LANES, stories: 'all' } },
   { name: 'railway', match: p => p.startsWith('.railway/'), selects: { lanes: ['image'], stories: null } },
   { name: 'site', match: p => p.startsWith('site/'), selects: { lanes: ['site'], stories: null } },
   { name: 'package file', match: p => /(^|\/)package(-lock)?\.json$/.test(p), selects: everything },
@@ -44,15 +47,17 @@ const ROWS = [
 export function changes(paths) {
   if (!paths) return { ...everything, reason: 'could not read the diff' }
   const picked = []
+  let reason = null
   for (const path of paths) {
     const row = ROWS.find(r => r.match(path))
-    if (!row) return { ...everything, reason: `${path} matches no row` }
-    if (row.selects === everything) return { ...everything, reason: `${path} matches the ${row.name} row` }
-    picked.push(row.selects)
+    if (!row) reason ??= `${path} matches no row`
+    else if (row.selects === everything) reason ??= `${path} matches the ${row.name} row`
+    else picked.push(row.selects)
   }
+  if (reason) return { lanes: [...LANES, ...OPT_IN_LANES.filter(lane => picked.some(s => s.lanes.includes(lane)))], stories: 'all', reason }
   return {
-    lanes: LANES.filter(lane => picked.some(s => s.lanes.includes(lane))),
-    stories: picked.some(s => s.stories === 'pages') ? 'pages' : null,
+    lanes: ALL_LANES.filter(lane => picked.some(s => s.lanes.includes(lane))),
+    stories: picked.some(s => s.stories === 'all') ? 'all' : picked.some(s => s.stories === 'pages') ? 'pages' : null,
     reason: null,
   }
 }
