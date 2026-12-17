@@ -1,5 +1,4 @@
 import { mkdtempSync, rmSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import EmbeddedPostgres from 'embedded-postgres'
@@ -35,24 +34,20 @@ let server: Promise<Server> | null = null
 let open = 0
 let stopTimer: NodeJS.Timeout | undefined
 
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer()
-    probe.once('error', reject)
-    probe.listen(0, '127.0.0.1', () => {
-      const address = probe.address()
-      probe.close(() => (typeof address === 'object' && address ? resolve(address.port) : reject(new Error('no port'))))
-    })
-  })
-}
-
 async function boot(): Promise<Server> {
-  const port = await freePort()
   const dir = mkdtempSync(join(tmpdir(), 'legan-pg-'))
-  const postgres = new EmbeddedPostgres({ databaseDir: dir, port, user: 'legan', password: 'legan', persistent: false, onLog: () => {} })
+  const postgres = new EmbeddedPostgres({
+    databaseDir: dir,
+    port: 5432,
+    user: 'legan',
+    password: 'legan',
+    persistent: false,
+    postgresFlags: ['-c', 'listen_addresses=', '-c', `unix_socket_directories=${dir}`],
+    onLog: () => {},
+  })
   await postgres.initialise()
   await postgres.start()
-  const url = (database: string) => `postgres://legan:legan@127.0.0.1:${port}/${database}`
+  const url = (database: string) => `postgres://legan:legan@/${database}?host=${encodeURIComponent(dir)}&port=5432`
   const admin = new pg.Pool({ connectionString: url('postgres'), max: 2 })
   admin.on('error', () => {})
   return {
@@ -91,7 +86,14 @@ export async function testPlatform(options: TestPlatformOptions = {}): Promise<T
     throw error
   }
   const database = options.database ?? `test_${process.pid}_${Math.random().toString(36).slice(2, 10)}`
-  if (!options.database) await s.admin.query(`create database ${database}`)
+  if (!options.database) {
+    try {
+      await s.admin.query(`create database ${database}`)
+    } catch (error) {
+      release()
+      throw error
+    }
+  }
 
   const config: Config = {
     databaseUrl: new Secret(s.url(database)),
@@ -134,6 +136,7 @@ export async function testPlatform(options: TestPlatformOptions = {}): Promise<T
     files: diskFileStore(config.filesDir),
     mail: memoryMail(),
     shutdown: shutdown.signal,
+    every: () => {},
     logs,
     database,
     async close() {
@@ -150,6 +153,11 @@ export async function testPlatform(options: TestPlatformOptions = {}): Promise<T
 
 export async function testApp(modules: readonly Module[], options: TestPlatformOptions = {}): Promise<{ app: Hono<Env>; platform: TestPlatform }> {
   const platform = await testPlatform(options)
-  await migrate(platform.db, modules)
-  return { app: createApp(modules, platform), platform }
+  try {
+    await migrate(platform.db, modules)
+    return { app: createApp(modules, platform), platform }
+  } catch (error) {
+    await platform.close()
+    throw error
+  }
 }
