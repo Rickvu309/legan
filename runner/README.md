@@ -62,7 +62,7 @@ Everything lives in `~/.legan/` (`LEGAN_HOME` moves it): `runner.json` holds the
 | `agents.mjs` | how Claude Code and Codex are started and probed, and how a question is read from the answer |
 | `stream-json.mjs`, `codex-json.mjs`, `fixtures/` | copies of `app/worker`'s parsers and recordings; `fixtures/events.json` holds what the originals produced |
 
-The runner reports its version on every poll, and the server marks a computer `updateAvailable` when that is older than the newest it knows (`LATEST_RUNNER_VERSION` in `server/src/modules/machines/install.ts`, kept equal to `package.json` by a test). Bump both together when the runner changes.
+The runner reports its version on every poll, and the server marks a computer `updateAvailable` when that is older than the newest it knows (`LATEST_RUNNER_VERSION` in `server/src/modules/machines/install.ts`, kept equal to `package.json` by a test). Bump both together when the runner changes. The site lane runs `install/release-check.mjs`, which fails when a file the manifest ships (every `.mjs` here but `live-check.mjs`, and `package.json` apart from its version) differs from the merge base with `origin/main` and the version is not newer, so an installed runner never misses code because nobody bumped it.
 
 `npm test` runs everything against an in-process fake backend (`test/fake-backend.mjs`) and fake agents. `node runner/live-check.mjs` runs the real `claude` through the runner once; it costs a few cents and is not part of `npm test`.
 

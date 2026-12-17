@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { snapshot, unbumped } from '../install/release-check.mjs'
+
+const release = (version, files) => snapshot(['package.json', ...Object.keys(files)], name => name === 'package.json' ? JSON.stringify({ name: 'legan-runner', version }) : files[name])
+
+test('a shipped runner file that changed without a newer version is caught, by name', () => {
+  assert.deepEqual(unbumped(release('0.2.0', { 'api.mjs': 'a' }), release('0.2.0', { 'api.mjs': 'b' })), ['api.mjs'])
+  assert.deepEqual(unbumped(release('0.2.0', { 'api.mjs': 'a' }), release('0.2.0', { 'api.mjs': 'a', 'launch.mjs': 'c' })), ['launch.mjs'])
+  assert.deepEqual(unbumped(release('0.2.0', { 'api.mjs': 'a', 'old.mjs': 'x' }), release('0.2.0', { 'api.mjs': 'a' })), ['old.mjs'])
+  assert.deepEqual(unbumped(release('0.2.1', { 'api.mjs': 'a' }), release('0.2.0', { 'api.mjs': 'b' })), ['api.mjs'], 'a lower version is no update either')
+})
+
+test('a newer version, or nothing shipped changing, passes', () => {
+  assert.equal(unbumped(release('0.2.0', { 'api.mjs': 'a' }), release('0.2.1', { 'api.mjs': 'b' })), null)
+  assert.equal(unbumped(release('0.2.0', { 'api.mjs': 'a' }), release('0.2.0', { 'api.mjs': 'a' })), null)
+  assert.equal(unbumped(release('0.2.0', { 'api.mjs': 'a' }), release('0.3.0', { 'api.mjs': 'a' })), null)
+})
+
+test('only what the manifest ships counts: tests, fixtures and live-check.mjs do not', () => {
+  const files = { 'api.mjs': 'a', 'live-check.mjs': 'x', 'README.md': 'x' }
+  assert.equal(unbumped(release('0.2.0', files), release('0.2.0', { ...files, 'live-check.mjs': 'y', 'README.md': 'y' })), null)
+  assert.deepEqual([...release('0.2.0', files).files.keys()].sort(), ['api.mjs', 'package.json'])
+})
