@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Button, EmptyState, Panel, toast } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
+import { available } from '../../lib/available.js'
 import { canAssign } from './access.js'
 import { canStartWork, clearPending, pendingSession, sessionById, startWork } from './sessions.js'
 import { WorkSidebar } from './work/WorkSidebar.jsx'
@@ -43,7 +44,7 @@ export function Workbench({ params, query }) {
       {!enabled || !teamAccess ? (
         <Panel>
           <EmptyState illustration="work" variant="compact" title={!enabled ? 'Legan is paused' : 'Legan doesn’t have access to this team'}>
-            <Button onClick={() => navigate('/settings/agents/legan')}>Manage permissions</Button>
+            {available('agentAccess') && <Button onClick={() => navigate('/settings/agents/legan')}>Manage permissions</Button>}
           </EmptyState>
         </Panel>
       ) : !params.id ? <NewSession key={query.project ?? ''} />
