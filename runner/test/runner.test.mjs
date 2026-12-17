@@ -57,6 +57,25 @@ test('a Codex run uses the workspace-write sandbox and names the model it was gi
   const [call] = calls(dir, 'codex')
   assert.equal(call.args[call.args.indexOf('--sandbox') + 1], 'workspace-write')
   assert.equal(call.args[call.args.indexOf('-m') + 1], 'gpt-5-codex-mini')
+  if (process.platform === 'win32') assert.ok(call.args.includes('windows.sandbox=mxc'), 'Codex is told which Windows sandbox passed the check')
+  else assert.ok(!call.args.some(a => a.startsWith('windows.sandbox')))
+})
+
+test('a Codex whose sandbox cannot start is reported as not usable, and the runner never starts it', async t => {
+  process.env.LEGAN_FAKE_NO_SANDBOX = '1'
+  t.after(() => { delete process.env.LEGAN_FAKE_NO_SANDBOX })
+  const { backend, start, dir } = await setup(t)
+  start()
+  await backend.until(() => [...backend.machines.values()][0].agents?.length, 10000, 'the agents')
+  const codex = [...backend.machines.values()][0].agents.find(a => a.id === 'codex')
+  if (process.platform === 'darwin') return assert.equal(codex.problem, undefined)
+  assert.equal(codex.problem, 'sandbox')
+  assert.ok(!('windowsSandbox' in codex), 'the sandbox choice stays on this computer')
+  const run = backend.queueRun({ agent: 'codex', prompt: 'Gia hạn', folder: 'issue-no-sandbox' })
+  await backend.settled(run.id)
+  assert.equal(backend.events(run.id).at(-1).type, 'failed')
+  assert.match(backend.events(run.id).at(-1).error, /safety sandbox can't start on this computer/)
+  assert.deepEqual(calls(dir, 'codex'), [])
 })
 
 test('an agent that fails sends failed with its error, and a bad run is refused without starting anything', async t => {
@@ -104,11 +123,29 @@ test('a stop command ends the agent, and stopped is sent only after the process 
   const asked = Date.now()
   backend.askStop(run.id)
   await backend.settled(run.id)
-  assert.ok(Date.now() - asked >= 600, 'stopped waited for SIGKILL')
+  if (process.platform !== 'win32') assert.ok(Date.now() - asked >= 600, 'stopped waited for SIGKILL')
   assert.equal(aliveAtStopped, false)
   const events = backend.events(run.id)
   assert.deepEqual(types(events).at(-1), 'stopped')
   assert.deepEqual(seqs(events), range(events.length))
+})
+
+test('stopping a run ends everything the agent started, so no process is left behind', async t => {
+  const { backend, start, dir } = await setup(t)
+  start()
+  const run = backend.queueRun({ prompt: '[wait] [grandchild]', folder: 'stop-tree' })
+  await started(backend, run.id)
+  const [{ pid, cwd }] = calls(dir)
+  const file = join(cwd, 'grandchild.pid')
+  await eventually(() => existsSync(file), 'the grandchild pid')
+  const grandchild = Number(readFileSync(file, 'utf8'))
+  t.after(() => { try { process.kill(grandchild, 'SIGKILL') } catch {} })
+  assert.ok(alive(grandchild))
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.equal(run.status, 'stopped')
+  assert.equal(alive(pid), false)
+  await eventually(() => !alive(grandchild), 'the grandchild to end')
 })
 
 test('{ stop: true } from an event post stops the run too', async t => {

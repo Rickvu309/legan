@@ -1,4 +1,5 @@
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync, chmodSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -17,6 +18,7 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
     writeConfig(config) {
       ensure()
       writePrivate(path('runner.json'), config)
+      if (process.platform === 'win32') onlyMe(path('runner.json'))
     },
     readState: () => readJson(path('runner-state.json')) ?? { runs: {}, folders: {} },
     writeState(state) {
@@ -45,6 +47,17 @@ export function alive(pid) {
   } catch (error) {
     return error.code === 'EPERM'
   }
+}
+
+export function onlyMe(file) {
+  const system32 = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')
+  const whoami = spawnSync(join(system32, 'whoami.exe'), ['/user', '/fo', 'csv', '/nh'], { windowsHide: true, encoding: 'utf8' })
+  const sid = /"(S-1-[\d-]+)"/.exec(whoami.stdout ?? '')?.[1]
+  const user = sid ? `*${sid}` : process.env.USERNAME
+  const icacls = args => spawnSync(join(system32, 'icacls.exe'), [file, ...args], { windowsHide: true, encoding: 'utf8' })
+  const reset = icacls(['/reset'])
+  const result = reset.status === 0 ? icacls(['/inheritance:r', '/grant:r', `${user}:F`]) : reset
+  if (result.status !== 0) throw new Error(`Couldn't make ${file} readable only by you: ${(result.stdout || result.stderr || '').trim()}`)
 }
 
 function readJson(file) {

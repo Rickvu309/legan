@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkServer } from './api.mjs'
 
@@ -63,6 +63,7 @@ export function switchTo(home, dir) {
   const current = join(home.home, 'runner', 'current')
   const next = `${current}.${process.pid}.tmp`
   rmSync(next, { force: true })
-  symlinkSync(dir, next)
+  symlinkSync(dir, next, 'junction')
+  if (process.platform === 'win32') rmdirSync(current)
   renameSync(next, current)
 }

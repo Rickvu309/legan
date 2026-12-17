@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { alive } from '../home.mjs'
 import { calls } from './fake-agents.mjs'
 import { eventually, setup } from './harness.mjs'
 
-const CLI = new URL('../cli.mjs', import.meta.url).pathname
+const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 
 function cli(env, args) {
   const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -16,6 +17,10 @@ function cli(env, args) {
   child.stderr.on('data', d => { output += d })
   const exited = new Promise(ok => child.on('close', code => ok(code)))
   return { child, exited, output: () => output }
+}
+function grantees(file) {
+  const { stdout } = spawnSync('icacls', [file], { encoding: 'utf8' })
+  return [...stdout.replace(file, '').matchAll(/^\s*(?:[^\s\\]+\\)?([^:\r\n]+):\(/gm)].map(m => m[1].trim().toLowerCase())
 }
 const envOf = ({ home, commands }) => ({ LEGAN_HOME: home.home, LEGAN_CLAUDE: commands.claude, LEGAN_CODEX: commands.codex })
 
@@ -26,8 +31,11 @@ test('pair trades a code for a device token, keeps it readable only by this user
   const run = cli(fresh, ['pair', code, '--server', ctx.backend.url, '--name', 'Quan laptop'])
   assert.equal(await run.exited, 0, run.output())
   const config = JSON.parse(readFileSync(join(ctx.dir, 'fresh/runner.json'), 'utf8'))
-  assert.equal(statSync(join(ctx.dir, 'fresh/runner.json')).mode & 0o777, 0o600)
-  assert.equal(statSync(join(ctx.dir, 'fresh')).mode & 0o777, 0o700)
+  if (process.platform === 'win32') assert.deepEqual(grantees(join(ctx.dir, 'fresh', 'runner.json')), [process.env.USERNAME.toLowerCase()], spawnSync('icacls', [join(ctx.dir, 'fresh', 'runner.json')], { encoding: 'utf8' }).stdout)
+  else {
+    assert.equal(statSync(join(ctx.dir, 'fresh/runner.json')).mode & 0o777, 0o600)
+    assert.equal(statSync(join(ctx.dir, 'fresh')).mode & 0o777, 0o700)
+  }
   assert.ok(config.token.length > 20)
   assert.ok(!run.output().includes(config.token), 'the token is never printed')
   assert.match(run.output(), /Connected this computer to .* as “Quan laptop”/)
@@ -120,7 +128,8 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   assert.match(second.output(), /Another runner \(process \d+\) is already working/)
   first.child.kill('SIGKILL')
   await first.exited
-  assert.ok(alive(pid), 'the agent outlived its runner')
+  if (process.platform === 'win32') await eventually(() => !alive(pid), 'Windows to end the agent with its runner')
+  else assert.ok(alive(pid), 'the agent outlived its runner')
   const restarted = cli(envOf(ctx), ['start'])
   t.after(() => restarted.child.kill('SIGKILL'))
   await backend.settled(run.id)

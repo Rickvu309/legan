@@ -1,6 +1,9 @@
 import { execFile } from 'node:child_process'
-import { mkdir, readFile } from 'node:fs/promises'
-import { hostname } from 'node:os'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, rm } from 'node:fs/promises'
+import { hostname, version as osVersion } from 'node:os'
+import { join } from 'node:path'
+import { resolveCommand } from './launch.mjs'
 import { SANDBOX_OUTPUT, createCodexParser } from './codex-json.mjs'
 import { createStreamParser } from './stream-json.mjs'
 
@@ -14,8 +17,11 @@ export function claudeArgs({ model = 'sonnet', sessionId } = {}) {
   ]
 }
 
-export function codexArgs({ model, sessionId } = {}) {
-  const shared = ['--json', '--skip-git-repo-check', '-c', 'approval_policy="never"', ...(model ? ['-m', model] : [])]
+export function codexArgs({ model, sessionId, windowsSandbox } = {}) {
+  const shared = [
+    '--json', '--skip-git-repo-check', '-c', 'approval_policy="never"',
+    ...(windowsSandbox ? ['-c', `windows.sandbox=${windowsSandbox}`] : []), ...(model ? ['-m', model] : []),
+  ]
   return sessionId
     ? ['exec', 'resume', ...shared, '-c', 'sandbox_mode="workspace-write"', sessionId, '-']
     : ['exec', ...shared, '--sandbox', 'workspace-write', '-']
@@ -52,12 +58,12 @@ export async function probeAgents(commands, scratch) {
     if (!commands[id]) return null
     const version = (await quiet(commands[id], ['--version'])).stdout.match(/\d+\.\d+\.\d+/)?.[0]
     if (!version) return null
-    const [blocked, signedOut] = await Promise.all([
-      id === 'codex' && sandboxBlocked(commands[id], scratch),
+    const [sandbox, signedOut] = await Promise.all([
+      id === 'codex' ? sandboxOf(commands[id], scratch) : { ok: true },
       signedOutOf(commands[id], signInCheck, scratch),
     ])
-    const problem = signedOut ? 'signed_out' : blocked ? 'sandbox' : null
-    return { id, name, version, model: defaultModel, ...(problem && { problem }) }
+    const problem = signedOut ? 'signed_out' : sandbox.ok ? null : 'sandbox'
+    return { id, name, version, model: defaultModel, ...(problem && { problem }), ...(sandbox.windows && { windowsSandbox: sandbox.windows }) }
   }))
   return agents.filter(Boolean)
 }
@@ -68,16 +74,43 @@ async function signedOutOf(command, args, scratch) {
   return failed && SIGNED_OUT.test(stdout + stderr)
 }
 
-async function sandboxBlocked(command, scratch) {
-  if (process.platform !== 'linux') return false
+export const WINDOWS_SANDBOXES = ['mxc', 'unelevated']
+
+async function sandboxOf(command, scratch) {
+  if (process.platform === 'win32') {
+    const windows = await windowsSandboxOf(command, scratch)
+    return { ok: !!windows, windows }
+  }
+  if (process.platform !== 'linux') return { ok: true }
   await mkdir(scratch, { recursive: true })
   const { failed, stdout, stderr } = await quiet(command, ['sandbox', '--', 'true'], scratch)
-  return failed && SANDBOX_OUTPUT.test(stdout + stderr)
+  return { ok: !(failed && SANDBOX_OUTPUT.test(stdout + stderr)) }
 }
 
-export function quiet(command, args, cwd) {
+async function windowsSandboxOf(command, scratch) {
+  const workspace = join(scratch, '.sandbox-check')
+  const inside = join(workspace, 'inside.txt')
+  const outside = join(scratch, '.sandbox-escape.txt')
+  const cmd = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
+  const clean = () => Promise.all([rm(workspace, { recursive: true, force: true }), rm(outside, { force: true })])
+  for (const mode of WINDOWS_SANDBOXES) {
+    await clean()
+    await mkdir(workspace, { recursive: true })
+    const write = target => quiet(command, ['-c', `windows.sandbox=${mode}`, 'sandbox', '--permission-profile', ':workspace', '--', cmd, '/d', '/c', `echo legan> "${target}"`], workspace, 30000)
+    await write(inside)
+    await write(outside)
+    const contained = existsSync(inside) && !existsSync(outside)
+    await clean()
+    if (contained) return mode
+  }
+  return null
+}
+
+export function quiet(command, args, cwd, timeout = 10000) {
   return new Promise(ok => {
-    const child = execFile(command, args, { cwd, timeout: 10000 }, (error, stdout, stderr) => ok({ failed: !!error, stdout: String(stdout), stderr: String(stderr) }))
+    const resolved = resolveCommand(command)
+    if (!resolved) return ok({ failed: true, stdout: '', stderr: '' })
+    const child = execFile(resolved.file, [...resolved.prefix, ...args], { cwd, timeout, windowsHide: true }, (error, stdout, stderr) => ok({ failed: !!error, stdout: String(stdout), stderr: String(stderr) }))
     child.stdin?.end()
   })
 }
@@ -96,5 +129,5 @@ export async function systemName() {
     return /^PRETTY_NAME="?([^"\n]+)"?$/m.exec(release)?.[1] ?? 'Linux'
   }
   if (process.platform === 'darwin') return ('macOS ' + (await quiet('sw_vers', ['-productVersion'])).stdout).trim()
-  return process.platform === 'win32' ? 'Windows' : process.platform
+  return process.platform === 'win32' ? osVersion() || 'Windows' : process.platform
 }

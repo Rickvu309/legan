@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
+import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
@@ -56,7 +57,7 @@ async function pair(home, code, { server, name }) {
     if (typeof token !== 'string' || !token) throw new Error('The server answered without a device token.')
     home.writeConfig({ server: api.origin, machineId, name, token })
     rmSync(home.disconnected, { force: true })
-    print(`Connected this computer to ${api.origin} as “${name}”. Its key is saved in ${home.home}/runner.json, readable only by you.`)
+    print(`Connected this computer to ${api.origin} as “${name}”. Its key is saved in ${join(home.home, 'runner.json')}, readable only by you.`)
     return 0
   } catch (error) {
     if (error instanceof Refused && error.code === 'pairing_code_invalid') print(`This command has expired or was used already. ${FRESH_COMMAND}`)
@@ -175,7 +176,7 @@ async function background(home) {
   process.once('SIGTERM', quit)
   process.once('SIGINT', quit)
   for (;;) {
-    child = spawn(process.execPath, [process.argv[1], 'service'], { stdio: 'ignore', env: process.env })
+    child = spawn(process.execPath, [process.argv[1], 'service'], { stdio: 'ignore', env: process.env, windowsHide: true })
     const [code, signal] = await once(child, 'exit')
     child = null
     if (code === 0) break

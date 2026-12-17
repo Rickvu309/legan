@@ -9,7 +9,7 @@ import { PAGES_STORIES, changes } from './changes.mjs'
 const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli', 'server', 'site', 'image'], stories: 'all' }
 const app = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli', 'site'], stories: 'pages' }
 const server = { lanes: ['server', 'image'], stories: null }
-const runner = { lanes: ['server', 'site', 'install'], stories: null }
+const runner = { lanes: ['server', 'site', 'install', 'windows'], stories: null }
 const image = { lanes: ['image'], stories: null }
 const site = { lanes: ['site'], stories: null }
 const cli = { lanes: ['cli'], stories: null }
@@ -61,18 +61,18 @@ test('a change only under server/, runner/, .railway/ or site/ runs only its own
   for (const path of ['site/package.json', 'site/package-lock.json', 'site/README.md']) assertSelects([path], site)
   assertSelects(['server/src/main.ts', 'site/src/worker.ts'], { lanes: ['server', 'site', 'image'], stories: null })
   assertSelects(['server/src/main.ts', 'cli/check.js'], { lanes: ['cli', 'server', 'image'], stories: null })
-  assertSelects(['runner/src/poll.ts', '.railway/railway.ts'], { lanes: ['server', 'site', 'image', 'install'], stories: null })
+  assertSelects(['runner/src/poll.ts', '.railway/railway.ts'], { lanes: ['server', 'site', 'image', 'install', 'windows'], stories: null })
   assert.ok(assertSelects(['server/src/main.ts', 'app/package.json'], everything).includes('app/package.json'))
 })
 
-test('the install lane runs real installs on macOS and Linux, so only the runner and the CI workflow select it', () => {
+test('the install and windows lanes run on costly machines, so only the runner and the CI workflow select them', () => {
   assertSelects(['runner/install/install.sh'], runner)
-  assertSelects(['.github/workflows/ci.yml'], { lanes: [...everything.lanes, 'install'], stories: 'all' })
-  assertSelects(['.github/workflows/ci.yml', 'app/src/App.jsx'], { lanes: [...everything.lanes, 'install'], stories: 'all' })
-  assert.ok(!everything.lanes.includes('install'))
+  assertSelects(['.github/workflows/ci.yml'], { lanes: [...everything.lanes, 'install', 'windows'], stories: 'all' })
+  assertSelects(['.github/workflows/ci.yml', 'app/src/App.jsx'], { lanes: [...everything.lanes, 'install', 'windows'], stories: 'all' })
+  assert.ok(!everything.lanes.includes('install') && !everything.lanes.includes('windows'))
   assertSelects(['.github/workflows/red-main.yml'], everything)
   const { lanes, reason } = changes(['ci/run.mjs', 'runner/cli.mjs'])
-  assert.deepEqual(lanes, [...everything.lanes, 'install'])
+  assert.deepEqual(lanes, [...everything.lanes, 'install', 'windows'])
   assert.match(reason, /ci\/run\.mjs matches the ci row/)
 })
 
