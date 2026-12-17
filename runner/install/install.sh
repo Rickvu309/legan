@@ -377,7 +377,7 @@ legan_uninstall() {
   fi
   rm -rf "$LEGAN_HOME/runtime" "$LEGAN_HOME/runner" "$LEGAN_HOME/node" "$LEGAN_HOME/bin" "$LEGAN_HOME"/.setup.*
   rm -f "$LEGAN_HOME/runner.json" "$LEGAN_HOME/runner-state.json" "$LEGAN_HOME/runner.lock" "$LEGAN_HOME/runner.log" "$LEGAN_HOME/runner.log.1" \
-    "$LEGAN_HOME/runner-errors.log" "$LEGAN_HOME/disconnected" "$LEGAN_HOME/background.pid" "$LEGAN_HOME"/runner*.tmp
+    "$LEGAN_HOME/runner-errors.log" "$LEGAN_HOME/downloads" "$LEGAN_HOME/disconnected" "$LEGAN_HOME/background.pid" "$LEGAN_HOME"/runner*.tmp
   legan_say 'Legan is removed from this computer. Its background service, the runner and the key that linked this computer are gone.'
   if [ -d "$LEGAN_HOME/tasks" ] && [ -n "$(ls -A "$LEGAN_HOME/tasks" 2>/dev/null)" ]; then
     legan_say "Your task folders are still in $LEGAN_HOME/tasks. They hold the files from your Legan work. Delete that folder yourself when you no longer need them."
@@ -473,6 +473,7 @@ legan_main() {
   LEGAN_STEP='setting up the background service'
   ln -sfn "$LEGAN_HOME/runtime/node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH" "$LEGAN_HOME/node"
   ln -sfn "$LEGAN_HOME/runner/$LEGAN_RUNNER_VERSION" "$LEGAN_HOME/runner/current"
+  printf '%s\n' "$LEGAN_DOWNLOADS" >"$LEGAN_HOME/downloads"
   legan_write_launcher
   legan_start_service "$path"
   legan_prune
