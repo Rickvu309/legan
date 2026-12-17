@@ -15,7 +15,8 @@ import { SharePopover } from './DocShare.jsx'
 import { canEditDocument, deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, restoreSnapshot } from './documentState.js'
 import { saveWord } from './documentWord.js'
 import { DeckBody, DeckHistory, DeckSaveState, Presenter, openSaveVersion } from './DeckDoc.jsx'
-import { isDeck, isDirty } from './deckModel.js'
+import { isDeck, isDirty, versionsOf } from './deckModel.js'
+import { updatedDay } from './documentDates.js'
 import { templateOf } from './documentWork.js'
 import { AskLeganButton, TemplateFields, exportTemplated } from './TemplateDoc.jsx'
 import { PickButton, dayOf, docUrl, longDate, nowTime, TODAY_SHORT } from '../common.jsx'
@@ -43,7 +44,7 @@ function updatedAgo(doc) {
     const minutes = Math.floor((Date.now() - doc.touched) / 60000)
     return minutes < 1 ? 'just now' : minutes < 60 ? minutes + 'min ago' : Math.floor(minutes / 60) + 'h ago'
   }
-  const days = dayOf(TODAY_SHORT) - dayOf(doc.updated)
+  const days = dayOf(TODAY_SHORT) - dayOf(updatedDay(doc))
   return days <= 0 ? 'today' : days === 1 ? 'yesterday' : days < 7 ? days + ' days ago' : days < 14 ? '1 week ago'
     : days < 30 ? Math.floor(days / 7) + ' weeks ago' : days < 60 ? '1 month ago' : Math.floor(days / 30) + ' months ago'
 }
@@ -64,7 +65,7 @@ function DocMeta({ doc, readOnly, issue, onHistory }) {
   const last = doc.revisions?.[0]
   const editorId = doc.touched ? doc.editor || doc.owner : last?.who || doc.owner
   const editor = people.find(p => p.id === editorId)
-  const editedAt = doc.touched ? `${TODAY_SHORT}, ${doc.saved || nowTime()}` : last ? last.date.replace(/, \d{4}$/, '') + (last.time ? ', ' + last.time : '') : doc.updated
+  const editedAt = doc.touched ? `${TODAY_SHORT}, ${doc.saved || nowTime()}` : last ? last.date.replace(/, \d{4}$/, '') + (last.time ? ', ' + last.time : '') : updatedDay(doc)
   const when = updatedAgo(doc)
   return (
     <>
@@ -320,7 +321,7 @@ export function DocPage({ params, query, documentId }) {
   )
 
   if (deckHistory) {
-    return <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar}><DeckHistory key={doc.versions[0]?.n} doc={doc} readOnly={readOnly} /></Panel>
+    return <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar}><DeckHistory key={versionsOf(doc)[0]?.n} doc={doc} readOnly={readOnly} /></Panel>
   }
 
   const projectItems = [
@@ -358,7 +359,7 @@ export function DocPage({ params, query, documentId }) {
     )
   }
 
-  const historyDialog = history && <DocHistory key={doc.revision} doc={doc} readOnly={readOnly} onClose={closeHistory} />
+  const historyDialog = history && !!doc.revisions?.length && <DocHistory key={doc.revision} doc={doc} readOnly={readOnly} onClose={closeHistory} />
 
   if (view === 'layout' && doc) {
     return (

@@ -1,7 +1,7 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
-import { addCongVan, addDeck } from './storySetups.js'
+import { addCongVan, addDeck, addServerDocuments } from './storySetups.js'
 
 export default {
   title: 'Pages/Documents',
@@ -139,4 +139,21 @@ export const DeckDocument = {
     await c.findByText('Version 3 saved')
   },
 }
+export const ServerMadeDocuments = {
+  ...page('/documents', { setup: addServerDocuments }), name: 'Documents the server made',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('link', { name: 'Launch email plan' })
+    await c.findByRole('link', { name: 'Launch review deck' })
+  },
+}
+export const ServerMadeDocument = {
+  ...page('/document/doc-run-1', { setup: addServerDocuments }), name: 'A document the server made',
+  play: async ({ canvasElement }) => { await within(canvasElement).findByText('Send the launch email to 248 recipients on Jan 15.') },
+}
+export const ServerMadeDeck = {
+  ...page('/document/deck-run-1', { setup: addServerDocuments }), name: 'A deck the server made',
+  play: async ({ canvasElement }) => { await within(canvasElement).findByRole('option', { name: /^Slide 1,/ }) },
+}
+export const ServerMadeDeckHistory = { ...page('/document/deck-run-1?v=history', { setup: addServerDocuments }), name: 'A deck the server made, version history' }
 export const DeckVersions = { ...page('/document/market-entry-deck?v=history', { setup: addDeck }), name: 'Deck version history' }

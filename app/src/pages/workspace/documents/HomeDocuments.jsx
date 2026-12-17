@@ -5,7 +5,7 @@ import { useDisplayPeople } from '../../../lib/presentation.js'
 import { update, useStore } from '../../../lib/store.js'
 import { sortBy, dv } from '../common.jsx'
 import { filterDocuments, toggleDocumentFilter } from './documentFilters.js'
-import { ago, createdGroup, createdOn, dateGroup, dates, lastEdit, recentlyEdited } from './documentDates.js'
+import { ago, createdGroup, createdOn, dateGroup, dates, lastEdit, recentlyEdited, updatedDay } from './documentDates.js'
 import { documentTeam } from './documentState.js'
 import { useDocumentActions } from './DocumentActions.jsx'
 
@@ -41,7 +41,7 @@ export function RecentDocuments({ documents, team }) {
             <ContextMenu key={doc.id} as="tr" items={() => itemsFor(doc)}>
               <td><a className="home-doc-name" data-doc={doc.id} href={'#/document/' + doc.id}><Icon name="docRow" /><span>{doc.title}</span></a></td>
               <td>{ago(created(doc))}</td>
-              <td>{ago(doc.updated, doc.touched)}</td>
+              <td>{ago(updatedDay(doc), doc.touched)}</td>
               <td>{owner && <span className="home-author"><span aria-hidden="true"><Avatar person={owner} size={16} /></span><span>{owner.name}</span></span>}</td>
             </ContextMenu>
           )
