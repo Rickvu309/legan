@@ -1,4 +1,3 @@
-/* Reading */
 .ws-doc-panel { container-type: inline-size; }
 .ws-doc-panel .panel-head { gap: 5px; }
 .ws-doc-panel .ws-crumb-title { overflow: hidden; text-overflow: ellipsis; }
@@ -56,7 +55,6 @@
   .ws-doc-panel .panel-tools .ws-agent { margin: 0; padding-inline: var(--space-1-5); }
 }
 
-/* Layout. Only the sheet scales. Neither the text probe nor the toolbar scales. */
 .ws-layout-body { background: var(--shell); overflow-anchor: none; }
 .dl-probe { position: fixed; visibility: hidden; top: 0; left: 0; pointer-events: none; }
 .dl { display: flex; flex-direction: column; align-items: center; gap: 20px; width: max-content; min-width: 100%; padding: 20px; }

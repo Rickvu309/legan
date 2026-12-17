@@ -12,8 +12,6 @@ test('generated features work together in the real shell and Storybook', t => {
     ['qa-settings', '--template', 'settings', '--icon', 'bell'],
   ]
   for (const args of examples) json(root, 'create', ...args)
-  // Exercise a new state that a developer adds after generation. It must also
-  // appear in the Overview and open from the existing workspace sidebar.
   appendFileSync(join(pages, 'qa-collection/Feature.stories.jsx'), `
 export const FromSidebar = {
   ...page('/issues'),

@@ -1,4 +1,3 @@
-/* MentionChip: Linear's --mention-chip-radius .35em on a soft shade, .2em start padding, inline so it wraps with prose. */
 .mchip { display: inline-block; max-width: 100%; padding: 0 .35em 0 .2em; border-radius: .35em; vertical-align: baseline;
   line-height: 1.45; font: inherit; font-weight: var(--weight-medium); color: var(--heading); background: var(--row-highlight); box-shadow: inset 0 0 0 .5px var(--hairline);
   overflow-wrap: anywhere; cursor: default; transition: background .12s, transform .16s var(--ease-out); }

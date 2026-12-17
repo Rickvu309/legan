@@ -1,21 +1,12 @@
-/* Assist area: Inbox, Work (Linear's Workbench), the Agent drawer, Search and the agent profile.
-   Linear is the reference; Legan Green (--accent) replaces Linear's indigo. */
-
 .grow { flex: 1; min-width: 0; }
 kbd { font-family: inherit; }
 
-/* ---------- Motion (Linear's keyframes) ---------- */
-/* a new message or block: fade up 6px */
 @keyframes as-enter { from { opacity: 0; transform: translateY(6px); } }
-/* Send and Stop swap with a small pop */
 @keyframes as-pop { from { opacity: 0; transform: scale(.8); filter: blur(2px); } }
-/* "Thinking…" waits half its time before it shows, so fast replies never flash it */
 @keyframes as-reveal { 0%, 50% { opacity: 0; } 100% { opacity: 1; } }
-/* the highlight band that crosses the live status text */
 @keyframes as-sweep { 0% { background-position: 100% 0; } 75%, 100% { background-position: 0 0; } }
 @keyframes as-blink { 50% { opacity: .2; } }
 
-/* ---------- Inbox list ---------- */
 .as-list { display: flex; flex-direction: column; gap: 4px; padding-top: 2px; }
 .as-row-main { flex: 1; min-width: 0; }
 .as-row-title { font-size: 13px; font-weight: 500; line-height: 16px; color: var(--heading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -48,7 +39,6 @@ kbd { font-family: inherit; }
 .side.in-side { width: 340px; }
 .side.in-side .side-head { gap: 4px; }
 
-/* ---------- Work sidebar ---------- */
 .side.as-work-side .side-head { gap: 4px; padding-right: 2px; }
 .as-work-title { flex: none; margin-right: 0; }
 .as-sessions { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow: auto; }
@@ -58,7 +48,6 @@ kbd { font-family: inherit; }
 .as-find input { flex: 1; min-width: 0; font-size: 13px; color: var(--heading); caret-color: var(--accent); }
 .as-find input:focus-visible { outline: none; }
 
-/* ---------- Work: new chat (hero) ---------- */
 .as-hero { display: flex; align-items: safe center; justify-content: center; padding: min(120px, 18vh) clamp(var(--space-3), 4vw, var(--space-6)) var(--space-10); }
 .as-hero-col { position: relative; width: 700px; max-width: 100%; min-width: 0; container: work-prompt / inline-size; }
 @container work-prompt (max-width: 520px) {
@@ -70,7 +59,6 @@ kbd { font-family: inherit; }
   .as-hero-composer .composer-left { flex-direction: column; align-items: stretch; }
   .as-hero-composer .sel .sel-caret { margin-left: auto; }
 }
-/* the faint Legan mark above the composer, fading into the surface */
 .as-watermark { position: absolute; left: 50%; top: -230px; transform: translateX(-50%); opacity: .05; filter: grayscale(1); pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, currentColor 35%, transparent 80%); mask-image: linear-gradient(to bottom, currentColor 35%, transparent 80%); }
 .as-hero-composer { position: relative; gap: 10px; }
 .as-hero-composer .composer-modes { gap: 2px; padding-left: 4px; }
@@ -81,7 +69,6 @@ kbd { font-family: inherit; }
 .as-hero-composer .composer-left { margin-left: 0; gap: 6px; }
 .as-hero-composer .composer-send { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); }
 .as-hero-composer .composer-send:disabled { opacity: 1; color: var(--muted); }
-/* Linear fills Send with its accent as soon as there is text; here that is Legan Green */
 .as-hero-composer .composer-send:not(:disabled) { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .as-hero-composer .composer-send:not(:disabled):hover { background: var(--accent-hover); }
 .as-sources { display: flex; flex-wrap: wrap; gap: var(--space-1-5); max-height: min(120px, 20vh); overflow: auto; padding: var(--space-1); }
@@ -91,7 +78,6 @@ kbd { font-family: inherit; }
 .as-sources + .as-reply-pill { margin-top: var(--space-1); }
 .popover.as-attach { max-height: 340px; }
 
-/* ---------- Work: session ---------- */
 .as-session { display: flex; flex: 1; min-width: 0; }
 .as-sess[hidden] { display: none; }
 .panel.as-sess.split { flex: none; width: min(50%, 570px); }
@@ -120,7 +106,6 @@ kbd { font-family: inherit; }
 .as-sess-col.foot { flex: none; width: 840px; padding: 8px 10px 17px; }
 .as-sess.split .as-sess-col.foot { width: 570px; padding: 8px 16px 12px; }
 
-/* ---------- Thread (Work and the Agent drawer) ---------- */
 .as-thread { display: flex; flex-direction: column; gap: 16px; padding-bottom: 24px; }
 .as-stamp { padding: 8px 0; text-align: center; font-size: 12px; font-weight: 500; color: var(--caption); }
 .as-msg { animation: as-enter var(--duration-slow) var(--ease-quart-out); }
@@ -134,7 +119,6 @@ kbd { font-family: inherit; }
 .as-prose p + p { margin-top: 16px; }
 .as-prose b { font-weight: 600; color: var(--heading); }
 .as-note { display: flex; flex-direction: column; gap: 16px; }
-/* message actions show on hover, like Linear: Copy and Edit for you, Copy, Branch and Reply for Legan */
 .as-msg-acts { display: flex; gap: 2px; opacity: 0; transition: opacity var(--duration-base); }
 .as-msg:hover .as-msg-acts, .as-msg-acts:focus-within { opacity: 1; }
 .as-msg-acts .icon-btn { color: var(--muted); }
@@ -155,7 +139,6 @@ kbd { font-family: inherit; }
 .as-suggest:hover { background: var(--hover-raised); color: var(--heading); }
 .as-suggest:active { transform: scale(.97); }
 
-/* issue widget card: a rich result inside an answer */
 .as-widget-link { display: block; }
 .as-widget-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .as-widget { position: relative; display: block; width: 448px; max-width: 100%; padding: 12px; border-radius: 12px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule), var(--shadow-control); transition: background var(--duration-base); animation: as-enter var(--duration-slow) var(--ease-quart-out); }
@@ -167,7 +150,6 @@ kbd { font-family: inherit; }
 .as-widget-act { position: relative; display: inline-flex; align-items: center; gap: 4px; height: 24px; margin-left: auto; padding: 0 8px 0 6px; border-radius: 9999px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); font-size: 12px; font-weight: 500; color: var(--heading); transition: background var(--duration-base); }
 .as-widget-act:hover { background: var(--hover-control); }
 
-/* reply pill: 44px tall, 22px radius; Send turns Legan Green once there is text and becomes Stop while Legan works */
 .as-reply-pill { display: flex; align-items: center; gap: 2px; height: 44px; padding: 8px 8px 8px 16px; border-radius: 22px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); transition: box-shadow var(--duration-base); }
 .as-reply-pill:focus-within { box-shadow: inset 0 0 0 .5px var(--field), var(--shadow-control); }
 .as-reply-pill input { flex: 1; min-width: 0; font-size: 15px; font-weight: 450; color: var(--heading); caret-color: var(--accent); }
@@ -180,7 +162,6 @@ kbd { font-family: inherit; }
 .as-circle.send.ready:hover { background: var(--accent-hover); }
 .as-circle.pop { animation: as-pop var(--duration-medium) var(--ease-out); }
 
-/* ---------- Work: artifact card ---------- */
 .as-art-content { display: flex; flex-direction: column; }
 .as-art-strip { display: flex; align-items: center; gap: 6px; height: 44px; flex: none; padding: 0 8px 0 10px; }
 .as-art-tab { display: inline-flex; min-width: 0; align-items: center; gap: 6px; max-width: 240px; height: 26px; padding: 0 1px 0 10px; border-radius: var(--r-item); background: var(--pressed); font-size: 13px; font-weight: 500; color: var(--heading); }
@@ -207,8 +188,6 @@ kbd { font-family: inherit; }
 .as-art-guide ul { padding-left: 18px; font-size: 15px; line-height: 30px; color: var(--body); }
 .as-art-diffbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 12px; font-weight: 500; }
 
-/* ---------- Agent drawer ---------- */
-/* Linear's drawer: 388px, white, 10px radius; it appears in place with no slide */
 .ap { position: fixed; z-index: calc(var(--z-modal) - 1); bottom: min(16px, 4vh); right: min(var(--ap-inset), max(8px, 100vw - 396px)); width: min(388px, 100vw - 16px); display: flex; flex-direction: column; background: var(--raised); border-radius: var(--r-card); box-shadow: inset 0 0 0 1px var(--separator), var(--shadow-control); overflow: hidden; }
 .ap:focus { outline: none; }
 .ap-head { display: flex; align-items: center; gap: 8px; height: 44px; flex: none; padding: 0 10px 0 18px; border-bottom: 1px solid var(--separator); }
@@ -230,10 +209,8 @@ kbd { font-family: inherit; }
 .ap-body .as-bubble { max-width: 85%; }
 .ap-foot { flex: none; padding: 0 16px 16px; }
 .ap-model { margin-right: 2px; font-size: 12px; color: var(--caption); }
-/* while the drawer is open, the page's Agent button reads as pressed */
 .btn.as-agent-trigger[aria-expanded=true] { background: var(--pressed); color: var(--heading); box-shadow: inset 0 0 0 .5px var(--hairline); }
 
-/* ---------- Agent profile (4.4) ---------- */
 .as-profile { container: agent-profile / inline-size; width: min(526px, 100% - var(--space-8)); margin: 0 auto; padding-block: min(100px, 12vh) var(--space-8); overflow-wrap: anywhere; }
 .as-profile-head { display: flex; align-items: center; gap: 18px; }
 .as-profile-mark { display: inline-flex; }
@@ -257,7 +234,6 @@ kbd { font-family: inherit; }
 .as-gmail i, .as-recent i { font-style: normal; margin: 0 8px; }
 .as-profile-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
 
-/* ---------- Search (6.1 to 6.3) ---------- */
 .as-search { container: search / inline-size; margin-left: 0; }
 .as-search .panel-head > .spacer { flex: none; }
 .as-search .panel-title { flex: 1; gap: var(--space-3); }
@@ -269,7 +245,6 @@ kbd { font-family: inherit; }
 .as-s-body { min-height: 100%; padding-bottom: var(--space-5); display: flex; flex-direction: column; }
 .as-s-body > .empty { flex: 1; }
 .as-s-art { color: var(--muted); }
-/* Linear centers the search empty state: drawing, a 13px title and one muted line */
 .as-s-body .empty-col { align-items: center; text-align: center; }
 .as-s-body .empty-col h2 { font-size: 13px; font-weight: 500; }
 .as-s-group { height: 15px; margin: 17px 0 1px 20px; font-size: 12px; line-height: 15px; font-weight: 500; color: var(--muted); }

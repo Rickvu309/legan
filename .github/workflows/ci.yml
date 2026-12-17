@@ -1,5 +1,3 @@
-# One required check, `ci`. The change map (ci/changes.mjs) picks the lanes a pull request needs.
-# A push to main runs every lane. Locally, `node ci/run.mjs changed` runs the same lanes.
 name: ci
 
 on:
@@ -10,13 +8,12 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request stops its old run. Runs on main are never stopped, so every commit gets a result.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  PLAYWRIGHT: 1.65.0 # installs chrome-headless-shell 1254, the revision app/scripts/chrome.mjs pins
+  PLAYWRIGHT: 1.65.0
 
 jobs:
   changes:
@@ -221,7 +218,6 @@ jobs:
       - run: npm ci --prefix .railway
       - run: node ci/run.mjs image
 
-  # The only required check. Green when every lane the change map selected passed, red otherwise.
   ci:
     if: always()
     needs: [changes, static, ui, storybook, stories, a11y, parity, cli, server, site, image]

@@ -104,10 +104,8 @@ test('the pages story scope keeps every docs page, since docs link to page stori
 
 test('run.mjs changed --json reads committed and untracked changes since origin/main', () => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-ci-'))
-  // A git hook exports GIT_DIR and GIT_INDEX_FILE, which would point these commands at the real repo.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
   const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, env, stdio: 'pipe' })
-  // Run from outside the repo: run.mjs must find the repo from its own location.
   const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env, encoding: 'utf8' }).trim()
   try {
     mkdirSync(join(dir, 'ci'))

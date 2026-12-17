@@ -7,7 +7,6 @@ import { join, resolve } from 'node:path'
 const cli = resolve(import.meta.dirname, '..')
 export const repo = resolve(cli, '..')
 
-// Always exercise writes in a copy. Only the installed dependencies are shared.
 export function checkout(t) {
   const root = mkdtempSync(join(tmpdir(), 'legan-cli-test-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))

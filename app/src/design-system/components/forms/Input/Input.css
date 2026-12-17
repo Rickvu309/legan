@@ -1,4 +1,3 @@
-/* Standalone fields own their edge. Bare fields inherit their enclosing control. */
 .input-bare, .textarea-bare { min-width: 0; }
 .input { height: var(--control-lg); width: 100%; padding: 0 var(--space-2-5); border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 1px var(--field); font-size: var(--text-sm); color: var(--heading); transition: box-shadow var(--duration-base) var(--ease-quad-out); }
 .input.sm { height: var(--control-md); padding: 0 var(--space-2); font-size: var(--text-xs); }

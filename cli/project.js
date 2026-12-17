@@ -46,7 +46,6 @@ function features(app) {
     })
 }
 
-// Inspect route declarations without executing page modules or rendering React.
 export function routes(app, manifests = features(app)) {
   const parse = parser(app)
   const registered = new Map(manifests.map(feature => [feature.key, feature.to]))
@@ -66,7 +65,6 @@ export function routes(app, manifests = features(app)) {
     if (!declaration) continue
     if (declaration.init?.type !== 'ArrayExpression') throw new Error(`Cannot read routes in ${file}.`)
     for (const item of declaration.init.elements) {
-      // The org area uses r(path, Component). Other areas declare path on the route.
       const path = item?.type === 'CallExpression' ? item.arguments[0]
         : item?.properties?.find(p => (p.key?.name ?? p.key?.value) === 'path')?.value
       const route = path?.type === 'StringLiteral' ? path.value

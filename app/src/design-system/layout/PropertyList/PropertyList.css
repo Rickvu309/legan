@@ -1,4 +1,3 @@
-/* Issue inspector: sections of property rows (PropertyList.jsx) */
 .proplist { display: flex; flex-direction: column; gap: var(--space-6); width: 100%; min-width: 0; }
 .proplist-section { display: flex; flex-direction: column; min-width: 0; }
 .proplist-head { display: flex; align-items: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-2); font-size: var(--text-sm); }

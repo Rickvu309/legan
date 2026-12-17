@@ -1,13 +1,10 @@
-// Maps changed paths to the CI lanes they need. The rules in plain sentences: ci/changes.rule.md.
 const BROWSER_LANES = ['static', 'ui', 'stories', 'a11y', 'parity', 'cli']
 export const LANES = [...BROWSER_LANES, 'server', 'site', 'image']
-// The pages story scope, as a check-stories --only regex. Docs pages link to page stories, and check-stories fails a broken link.
 export const PAGES_STORIES = '^(pages|checks)-|--docs$'
 
 const everything = { lanes: LANES, stories: 'all' }
 const nothing = { lanes: [], stories: null }
 
-// The first row that matches a path decides it, so order matters.
 const ROWS = [
   {
     name: 'workspace address',

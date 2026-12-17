@@ -1,4 +1,3 @@
-/* Shared by Storybook and the offline styleguide. */
 .comp-overview, .comp {
   color: var(--heading);
   font: var(--weight-medium) var(--text-sm)/var(--leading-normal) var(--font-sans);

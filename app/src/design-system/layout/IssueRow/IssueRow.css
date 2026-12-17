@@ -1,8 +1,5 @@
 .issue-row { container: issue-row / inline-size; gap: 0; user-select: none; }
-/* Read-only rows do not need to reserve room for a checkbox on small lists. */
 .issue-row:not(.row-child):not(:has(.row-check)) { padding-inline-start: clamp(var(--space-3), 4%, var(--space-9)); }
-/* Use the rendered glyphs when a wide team key exceeds the shared column.
-   Reserve at least 70% of a narrow row for the controls and title. */
 .issue-row .issue-key {
   width: max-content;
   min-width: min(var(--issue-key-width) + 5px, 30cqi);
@@ -24,7 +21,6 @@ button.issue-owner:hover { box-shadow: 0 0 0 3px var(--hover-control); }
 .issue-due { width: var(--space-10); margin-left: var(--space-6); justify-content: flex-end; height: var(--space-5); }
 button.issue-due:hover .date { color: var(--heading); }
 
-/* Keep the title and selection available as the list loses width to a sidebar or inspector. */
 @container issue-row (max-width: 780px) {
   .issue-meta .issue-tags, .issue-meta > .chip { display: none; }
 }

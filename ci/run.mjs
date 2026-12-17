@@ -1,9 +1,3 @@
-// Runs the CI lanes locally, the same commands CI runs.
-//   node ci/run.mjs changed           the lanes your diff against origin/main needs (ci/changes.rule.md)
-//   node ci/run.mjs changed --json    prints {"lanes":[...],"stories":"all"|"pages"|null} and runs nothing
-//   node ci/run.mjs storybook         builds Storybook into app/storybook-static and runs no lane
-//   node ci/run.mjs stories:pages --shard 2/4 --no-build    one shard of a lane, on an existing build
-// stories means stories:all. --no-build reuses app/storybook-static for stories, a11y and parity.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'

@@ -21,7 +21,6 @@
 .row .row-check::after { content: ""; position: absolute; inset: -8px -6px; }
 .row:is(:hover, :focus-within, .selected, .selecting, .focused) .row-check { opacity: 1; }
 @media (hover: none) { .row .row-check { opacity: 1; } }
-/* A stretched title link keeps native open-in-new-tab and text selection. */
 .row > a.title::after { content: ""; position: absolute; inset: 0; }
 .row:has(> a.title) button { position: relative; z-index: 1; }
 .row:has(> a.title) .row-check { position: absolute; }

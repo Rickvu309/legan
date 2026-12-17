@@ -1,7 +1,3 @@
-# Keeps one open "<branch> is red" issue while the newest finished ci run on that branch failed, and closes it once
-# the newest one passes. Every report syncs the issue to the newest result, so runs that finish out of order, or a
-# report the queue replaced, still end in the right state.
-# Sync by hand, or for another branch: gh workflow run red-main.yml -f branch=<branch>
 name: red-main
 
 on:
@@ -29,13 +25,12 @@ jobs:
       group: red-main-${{ inputs.branch || 'main' }}
       cancel-in-progress: false
     steps:
-      - shell: bash # adds pipefail, so a failed API call fails the step instead of looking like "no issue"
+      - shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ inputs.branch || 'main' }}
         run: |
-          # Main counts only pushes. Any other branch counts its pull request runs too.
           query=(-X GET -f branch="$BRANCH" -f status=completed -F per_page=30)
           if [ "$BRANCH" = main ]; then query+=(-f event=push); fi
           run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs" "${query[@]}" \

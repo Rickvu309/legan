@@ -3,7 +3,6 @@
 
 .th { font-size: var(--text-xs); color: var(--caption); font-weight: var(--weight-medium); }
 
-/* Group head with caret, glyph, label, count and a round add button (GroupHead) */
 .list-head { padding: 0 var(--space-2) 0 14px; gap: 0; user-select: none; }
 [data-focus=key] .list-disclosure:focus-visible { outline-offset: -1px; }
 .list-caret { margin-right: 18.6px; color: var(--status); transition: transform .22s var(--ease-out); }

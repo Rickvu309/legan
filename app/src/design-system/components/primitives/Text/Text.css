@@ -1,4 +1,3 @@
-/* Text atom: strict typography scale + semantic color roles */
 :where(.txt) { font-family: var(--font-sans); line-height: var(--leading-normal); }
 .txt-2xs { font-size: var(--text-2xs); line-height: 1.25; }
 .txt-xs { font-size: var(--text-xs); line-height: 1.4; }
