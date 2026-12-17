@@ -28,13 +28,16 @@ The whole script is one function called on its last line, so a download cut off 
 
 The service runs `legan service`, which writes to `~/.legan/runner.log` (moved to `runner.log.1` past 5 MB) and never to the terminal. When the server refuses the computer's key because it was disconnected in Legan, the runner writes `~/.legan/disconnected`, logs one plain line and exits 0, so neither launchd nor systemd starts it again, and later starts stop at once with the same line. Linking again removes the file.
 
+An installed runner updates itself. Ten seconds after the service starts, and every six hours after, it reads `/runner/manifest.json` from where it was installed from (`~/.legan/downloads`). When the manifest names a newer version on the same Node version, it downloads each file into `~/.legan/runner/<version>.part`, checks each against the manifest's SHA-256, and renames the folder into place. Once no run is in flight it points `runner/current` at the new folder, logs `Switching to Legan runner <version>.` and exits 75, and the service starts the new version. A file that does not match stops the update and leaves the running version alone. A newer runner that needs a newer Node logs once that the person should run the command from Legan again. A runner started from a checkout (no `runner/current` link) never updates itself.
+
 Everything lives in `~/.legan/` (`LEGAN_HOME` moves it): `runner.json` holds the device token (mode 600), `runner-state.json` the runs in flight and their unsent events, and `tasks/<folder>/` one folder per agent session. Uninstalling leaves `tasks/`, because it holds the person's work, and says so. Each input file is written at the path the server gives, relative to that folder (source files come as `inputs/<name>`, a document as `report.md`), and a path that leaves the folder fails the run.
 
 | File | What it is |
 | --- | --- |
 | `cli.mjs` | `pair`, `start`, `status`, `service` (what the system service runs), `background` (the fallback that restarts `service`), `forget`, `version` |
+| `update.mjs` | reads the manifest, downloads and checks a newer runner, and switches `runner/current` |
 | `install/install.sh` | the installer template; `install/build.mjs` fills in the runner version and checksums and writes it with the runner files into `site/dist` |
-| `install/check.mjs` | runs the real installer through `curl \| bash` against the fake backend: install, a run, a killed runner coming back, a used code, an update, a new link, a disconnect, uninstall. CI's install lane runs it on Ubuntu and macOS |
+| `install/check.mjs` | runs the real installer through `curl \| bash` against the fake backend: install, a run, a killed runner coming back, a used code, an update by running the command again, an update by itself that waits for a run to end, a new link, a disconnect, uninstall. CI's install lane runs it on Ubuntu and macOS |
 | `runner.mjs` | the poll loop: claims runs, runs the agent, sends events, uploads results |
 | `run-machine.mjs` | one run's states and transitions; the loop only carries out its effects |
 | `api.mjs` | the protocol calls, with typed outcomes: `Revoked`, `LeaseLost`, `Unreachable`, `Refused` |

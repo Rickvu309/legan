@@ -107,6 +107,7 @@ async function main() {
 
   const first = buildInstall(join(work, 'dist-1')).version
   const second = buildInstall(join(work, 'dist-2'), { version: bump(first) }).version
+  const third = buildInstall(join(work, 'dist-3'), { version: bump(second) }).version
   const files = await serveFiles()
   files.use(join(work, 'dist-1'))
   const backend = await fakeBackend({ holdMs: 1000 })
@@ -200,6 +201,26 @@ async function main() {
       assert.equal(readlinkSync(join(legan, 'runner/current')), join(legan, 'runner', second))
       assert.deepEqual(readdirSync(join(legan, 'runner')).sort(), [second, 'current'].sort())
       await backend.until(() => backend.machines.get(machineId).version === second, 30000, 'the new version to poll')
+    })
+
+    await step('a running service updates itself, but only once no work is running', async () => {
+      files.use(join(work, 'dist-3'))
+      const pid = runnerPid(legan)
+      process.kill(pid, 'SIGKILL')
+      await eventually(() => { const next = runnerPid(legan); return next && next !== pid }, 'a new runner process', 45000)
+      const busy = backend.queueRun({ prompt: '[wait] keep working', folder: 'update-wait' })
+      await backend.until(() => backend.events(busy.id).some(e => e.type === 'started'), 30000, 'the run to start')
+      await eventually(() => readFileSync(join(legan, 'runner.log'), 'utf8').includes(`Downloaded Legan runner ${third}`), 'the update to download', 60000)
+      await sleep(6000)
+      assert.equal(backend.machines.get(machineId).version, second, 'the update waits for the run')
+      assert.equal(busy.status, 'running')
+      assert.match(readFileSync(join(legan, 'runner.log'), 'utf8'), new RegExp(`The update waits for ${busy.id} \\(running\\)`))
+      backend.askStop(busy.id)
+      await backend.settled(busy.id, 30000)
+      assert.equal(busy.status, 'stopped')
+      await backend.until(() => backend.machines.get(machineId).version === third, 90000, 'the runner to update itself')
+      assert.equal(readlinkSync(join(legan, 'runner/current')), join(legan, 'runner', third))
+      assert.match(readFileSync(join(legan, 'runner.log'), 'utf8'), new RegExp(`Switching to Legan runner ${third.replaceAll('.', '\\.')}`))
     })
 
     await step('running it again with a new code links again and retires the old link', async () => {
