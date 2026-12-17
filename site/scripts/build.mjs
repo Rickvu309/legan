@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { icons } from '../../app/src/design-system/icons/icons.js'
 import { vesselRing, vesselBody } from '../../app/src/design-system/foundations/brand.js'
 
 const site = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -14,8 +15,8 @@ const dist = join(site, 'dist')
 
 const tokensCss = readFileSync(join(system, 'tokens/tokens.css'), 'utf8')
 const roots = tokensCss.match(/:root\s*\{[^}]*\}/g)
-if (!roots || roots.length < 2) throw new Error('tokens.css no longer starts with two :root blocks')
-const tokens = roots.slice(0, 2).join('\n')
+if (!roots || roots.length < 3) throw new Error('Missing design system tokens or sizing rules')
+const tokens = roots.join('\n')
 
 const hashOf = bytes => createHash('sha256').update(bytes).digest('hex').slice(0, 10)
 
@@ -71,6 +72,9 @@ const fill = (html, { css, fontUrl }) => {
     .replaceAll('{{css}}', css)
     .replaceAll('{{font}}', fontUrl)
     .replaceAll('{{scriptLanding}}', landingScriptUrl)
+    .replace(/\{\{icon:(\w+)\}\}/g, (_, name) =>
+      icons[name].replace('<svg ', '<svg class="ds-icon" aria-hidden="true" '),
+    )
     .replace(/\{\{mark(?::([\w-]+))?\}\}/g, (_, cls) => mark(cls))
   const left = out.match(/\{\{[^}]*\}\}/)
   if (left) throw new Error('Unfilled placeholder ' + left[0])

@@ -1,6 +1,6 @@
 <section aria-labelledby="work-title" class="feature work">
   <div class="caption">
-    <h3 id="work-title"><span aria-hidden="true">03</span>Work</h3>
+    <h3 id="work-title"><span aria-hidden="true">03 /</span>Work</h3>
     <p class="statement">You make the call.</p>
     <p>Follow each step as Legan reads your files and drafts a proposal. When a decision comes up, answer it right here.</p>
   </div>
@@ -42,11 +42,13 @@
         </div>
         <div class="result">
           <div class="run-state">
+            {{icon:statusInProgress}}
+            {{icon:statusInReview}}
             <span class="output" role="status">Waiting for your decision</span>
             <span class="elapsed" aria-hidden="true"></span>
           </div>
           <a href="#library" class="proposal" hidden>
-            <span class="file-icon"></span>
+            {{icon:docLink}}
             <span>Proposal for Minh Corp.docx<small>Budget included</small></span>
             <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15 15 5M6 5h9v9"/></svg>
           </a>

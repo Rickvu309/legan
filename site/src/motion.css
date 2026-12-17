@@ -250,8 +250,8 @@ button.confirmed > svg:first-child { opacity: 0; }
   .answers [aria-pressed="true"] .confirmation path { transition-delay: 65ms; }
   .answers [aria-pressed="true"] { animation: stamp var(--duration-slow) var(--ease-out); }
   .proposal:not([hidden]) { animation: print-sheet 380ms var(--ease-expo-out); }
-  .proposal:not([hidden]) .file-icon { animation: lift 340ms 75ms var(--ease-out) backwards; }
-  .task[aria-busy="true"] .run-state::before { animation: pulse .58s ease-in-out infinite alternate; }
+  .proposal:not([hidden]) .ds-icon { animation: lift 340ms 75ms var(--ease-out) backwards; }
+  .task[aria-busy="true"] .run-state svg:first-child { animation: pulse .58s ease-in-out infinite alternate; }
   .run-state { position: relative; overflow: hidden; }
   .task[aria-busy="true"] .run-state::after, .export[aria-busy="true"]::after, .export.confirmed::after {
     content: "";
