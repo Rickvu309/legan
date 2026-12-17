@@ -10,7 +10,7 @@ import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
-import { runs, SETTLED_TOPICS, type RunsHandle, type RunView } from './index.ts'
+import { runs, SETTLED_TOPICS, type PromptRulesRun, type RunsHandle, type RunView } from './index.ts'
 
 const closers: Array<() => Promise<void>> = []
 after(() => Promise.all(closers.map(close => close())))
@@ -467,4 +467,27 @@ test('a Word, PowerPoint, Excel or PDF input comes with the text Legan read from
   const [second] = await s.claim(token, [spec.id])
   assert.equal(second?.id, again.id)
   assert.equal(second?.inputs.find(i => i.path === 'inputs/report.docx.txt')?.fileId, spec.inputs.find(i => i.path === 'inputs/report.docx.txt')?.fileId)
+})
+
+test('the prompt rules provider learns the run id before the run is saved, and the files it adds reach the agent', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const doc = await s.files.put(accountId, { name: 'report.md', body: new TextEncoder().encode('# Báo cáo\n'), source: 'export' })
+  const seen: PromptRulesRun[] = []
+  s.runs.promptRules(async (_accountId, run) => {
+    seen.push(run)
+    return run.issueId ? { instructions: 'The document is report.md.', inputs: [{ fileId: doc.id, path: 'report.md' }] } : null
+  })
+  const run = await s.start(accountId, { requestId: 'req-rules', sessionId: 'ses-rules', issueId: 'MKT-1' })
+  assert.deepEqual(seen, [{ runId: run.id, sessionId: 'ses-rules', requestId: 'req-rules', issueId: 'MKT-1', documentId: null }])
+  const [spec] = await s.claim(token)
+  assert.deepEqual(spec?.inputs.map(i => [i.path, i.fileId]), [['report.md', doc.id]])
+  const head = spec?.prompt.split('---')[0] ?? ''
+  assert.match(head, /The document is report\.md\.\nThe files for this request are in this folder: report\.md\./)
+
+  const plain = await s.start(accountId, { sessionId: 'ses-plain' })
+  const [other] = await s.claim(token, [spec?.id ?? ''])
+  assert.equal(other?.id, plain.id)
+  assert.deepEqual(other?.inputs, [])
 })

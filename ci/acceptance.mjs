@@ -538,6 +538,10 @@ async function main() {
         return
       }
       S.doc = docId
+      const lead = doc.data.body[0]
+      const folded = t => String(t ?? '').trim().toLocaleLowerCase()
+      ctx.fact('first block', lead ? { type: lead.type, level: lead.level ?? null, sameAsTitle: folded(lead.text) === folded(doc.data.title) } : 'none')
+      ctx.check('the body does not open with a level 1 heading that repeats the title', !(lead?.type === 'h' && lead.level === 1 && folded(lead.text) === folded(doc.data.title)))
       const text = doc.data.body.map(b => (b.rows ? b.rows.flat().join(' ') : b.text ?? '')).join('\n')
       const report = run.files.find(f => f.path === 'report.md')
       if (report) writeFileSync(join(outDir, 'report-by-agent.md'), new Uint8Array(await (await A.fetch(A.api.files.downloadUrl(report.fileId))).arrayBuffer()))
@@ -649,6 +653,27 @@ async function main() {
       if (local) render('report.docx', ctx)
     })
 
+    await step('d6', 'A new request on the work item, in a new session, updates its document', { needs: ['a2', 'd1'] }, async ctx => {
+      const session = `ses-acc-again-${randomBytes(3).toString('hex')}`
+      const before = await A.record('documents', S.doc)
+      const run = await A.api.runs.start({ requestId: newRequestId(), sessionId: session, issueId: S.reportIssue, message: '[stand-in:edit-report] Add a short section to the report.', agent: 'claude', model: options.model })
+      startedRuns.push(run.id)
+      ctx.did(`api().runs.start on work item ${S.reportIssue} in a new session, not from the document; a stand-in agent adds a section to report.md`)
+      ctx.fact('run inputs', run.inputs.map(i => i.path))
+      ctx.check('the run is handed the document as report.md', run.inputs.some(i => i.path === 'report.md'))
+      const done = await followUntil(A, run.id, TERMINAL, 60_000)
+      ctx.check('the stand-in run is done', done.run.state === 'done')
+      const act = await until(async () => (await A.records('activity')).find(r => r.id === `act-${run.id}-document`), 'the documents activity', 20_000).catch(() => null)
+      const versions = await A.api.documents.versions(S.doc)
+      const v = versions.find(x => x.run === run.id)
+      const after = await A.record('documents', S.doc)
+      ctx.fact('agent version', v ? { n: v.n, reason: v.reason, applied: v.applied } : 'none')
+      ctx.check('the result is a new applied agent version of the same document', v?.reason === 'agent' && v.applied === true && after.rev > before.rev)
+      ctx.check('the person’s blocks are all still there', before.data.body.every(b => after.data.body.some(x => x.id === b.id)))
+      ctx.check('the work item comment says Legan updated the document', /updated/.test(act?.data?.text ?? '') && act?.data?.document === S.doc)
+      S.docRev = after.rev
+    })
+
     await step('e1', 'Ask Legan for a deck that presents the result', { needs: ['a2', 'd1'], skip: options.quick && 'skipped by --quick' }, async ctx => {
       S.deckIssue = `${S.key}-2`
       await A.mutate([{ op: 'put', collection: 'issues', id: S.deckIssue, data: { id: S.deckIssue, title: 'Present the Q1 review to the owner', status: 'todo', priority: 'none', project: S.project, team: 'acc', creator: 'me' } }])
@@ -722,10 +747,14 @@ async function main() {
       const deck = await A.record('documents', S.deck)
       const before = await A.api.documents.versions(S.deck)
       const slides = deck.data.slides.map((s, i) => (i === 0 ? { ...s, notes: 'Open with the March number.' } : s))
-      const saved = await A.api.documents.save(S.deck, { requestId: newRequestId(), baseRev: deck.rev, slides })
+      const saved = await A.api.documents.save(S.deck, { requestId: newRequestId(), baseRev: deck.rev, slides, newVersion: true })
+      const again = await A.api.documents.save(S.deck, { requestId: newRequestId(), baseRev: saved.rev, slides, newVersion: true })
+      const auto = await A.api.documents.save(S.deck, { requestId: newRequestId(), baseRev: again.rev, slides: slides.map((s, i) => (i === 0 ? { ...s, notes: 'Open with the March number, then the target.' } : s)) })
       const after = await A.api.documents.versions(S.deck)
-      ctx.fact('versions', { before: before.length, after: after.length, latest: `${after[0].n} ${after[0].reason}` })
-      ctx.check('the save gives a saved version', saved.status === 'saved' && saved.version.reason === 'saved')
+      ctx.did('Save version twice within a minute (newVersion: true), then an ordinary save')
+      ctx.fact('versions', { before: before.length, after: after.length, clicked: [saved.version.n, again.version.n], ordinary: auto.version.n })
+      ctx.check('each Save version gives its own saved version', saved.status === 'saved' && saved.version.reason === 'saved' && again.version.n === saved.version.n + 1)
+      ctx.check('the ordinary save after it adds a version instead of changing the one the person saved', auto.version.n === again.version.n + 1)
       const content = await A.api.documents.version(S.deck, saved.version.n)
       ctx.check('the version holds the saved slides', content.slides?.[0]?.notes === 'Open with the March number.')
       S.deckVersion = saved.version.n
