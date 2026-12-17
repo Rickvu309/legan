@@ -7,6 +7,6 @@ export { newId, parseId, type AccountId, type FileId, type Id, type InboundId, t
 export { systemClock, type Clock } from './clock.ts'
 export { createOutbox, type Outbox, type OutboxHandler, type OutboxMessage } from './outbox.ts'
 export { diskFileStore, s3FileStore, S3Error, type FileStore, type S3Options, type StoredFile } from './files.ts'
-export { MAX_MAIL_ATTACHMENT_BYTES, MailError, resendMail, unconfiguredMail, type Mail, type MailAttachment, type MailMessage, type ResendMailOptions } from './mail.ts'
+export { configuredMail, MAX_MAIL_ATTACHMENT_BYTES, MailError, resendMail, unconfiguredMail, type Mail, type MailAttachment, type MailMessage, type ResendMailOptions } from './mail.ts'
 export { runServer, type RunningServer } from './server.ts'
 export { startModules, type Env, type Module, type ModuleHandle, type Platform, type Use } from './module.ts'

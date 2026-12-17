@@ -102,6 +102,7 @@ export async function testPlatform(options: TestPlatformOptions = {}): Promise<T
     logLevel: 'debug',
     edgeSecret: options.edgeSecret ? new Secret(options.edgeSecret) : null,
     resendApiKey: null,
+    taskResendApiKey: null,
     mailFrom: null,
     channels: {
       emailSecret: null,
