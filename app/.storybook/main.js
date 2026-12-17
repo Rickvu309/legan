@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { partCatalog, storyThemes, managerTokens } from './partCatalog.mjs'
 
-const withFonts = head => head + `
+const withHead = head => head + `
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="preload" href="./fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./fonts/inter.css">`
 
@@ -12,12 +13,12 @@ export default {
   ],
   addons: ['@storybook/addon-docs', '@storybook/addon-a11y'],
   framework: { name: '@storybook/react-vite', options: {} },
-  staticDirs: [{ from: '../src/design-system/fonts', to: '/fonts' }],
-  previewHead: withFonts,
+  staticDirs: ['../public', { from: '../src/design-system/fonts', to: '/fonts' }],
+  previewHead: withHead,
   managerHead(head) {
     const json = JSON.stringify(storyThemes()).replaceAll('<', '\\u003c')
     const css = readFileSync(new URL('./manager.css', import.meta.url), 'utf8')
-    return withFonts(head) + `<style>${managerTokens()}${css}</style><script type="application/json" id="legan-themes">${json}</script>`
+    return withHead(head) + `<style>${managerTokens()}${css}</style><script type="application/json" id="legan-themes">${json}</script>`
   },
   core: { disableTelemetry: true, disableWhatsNewNotifications: true },
   features: { sidebarOnboardingChecklist: false },
