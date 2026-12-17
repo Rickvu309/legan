@@ -184,6 +184,19 @@ export function SessionSources({ session }) {
   )
 }
 
+export function SessionDocument({ session }) {
+  const doc = useStore(s => session.document ? s.documents.find(d => d.id === session.document) : null)
+  if (!doc) return null
+  return (
+    <section className="ses-files" aria-label="Document">
+      <div className="ses-label">Document</div>
+      <div className="ses-file-list">
+        <ResourceLink icon="docLink" title={doc.title || 'Untitled'} subtitle={doc.kind === 'deck' ? 'Slide deck' : 'Document'} onClick={() => navigate('/document/' + doc.id)} />
+      </div>
+    </section>
+  )
+}
+
 export function SessionFiles({ session }) {
   const files = useSessionFiles(session)
   if (!files.length) return null

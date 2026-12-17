@@ -7,7 +7,7 @@ import { LatestPill, ReplyPill, stampOf, useFollow } from '../chat.jsx'
 import { AGENT_NAME, isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { followUp, markSeen, setSessionModel, stopWork } from '../sessions.js'
 import { AGENTS, AGENT_IDS, modelOf } from '../../../lib/agent/computer.js'
-import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources } from '../SessionView.jsx'
+import { SessionActivities, SessionBadge, SessionDocument, SessionFiles, SessionPlan, SessionSources } from '../SessionView.jsx'
 import { itemFor } from '../workList.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markUnread } from './triage.js'
@@ -97,6 +97,7 @@ export function SessionPage({ session }) {
             {stamp && <div className="as-stamp">{stamp}</div>}
             <SessionActivities session={session} />
             {note && <p className="ses-note" role="status">{note}</p>}
+            <SessionDocument session={session} />
             <SessionFiles session={session} />
           </div>
         </div>
@@ -116,6 +117,7 @@ export function SessionPage({ session }) {
               <dt>Agent</dt><dd>{AGENT_NAME[run?.agent ?? session.agent]}</dd>
               {run?.model && <><dt>Model</dt><dd>{run.model}</dd></>}
             </dl>
+            <SessionDocument session={session} />
             <SessionPlan plan={session.plan} />
             <SessionSources session={session} />
             <SessionFiles session={session} />
