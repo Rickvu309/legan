@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+
+function check(files) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-comments-'))
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: dir, env })
+    for (const [name, src] of Object.entries(files)) writeFileSync(join(dir, name), src)
+    const r = spawnSync(process.execPath, [join(import.meta.dirname, 'comments.mjs')], { cwd: dir, env, encoding: 'utf8' })
+    return { status: r.status, lines: r.stdout.trim().split('\n') }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+const allowedOnly = {
+  'tool.mjs': '#!/usr/bin/env node\nexport const a = 1 // eslint-disable-line\n',
+  'deploy.yml': 'name: deploy\n',
+}
+
+test('fails and names every comment in every kind of code file, and nothing a tool needs', () => {
+  const { status, lines } = check({
+    ...allowedOnly,
+    'page.css': '.a { color: red; }\n/* css note */\n',
+    'ci.yml': 'name: ci\n  # yml note\n',
+    'run.mjs': 'export const b = 2\n// mjs note\n',
+    'Row.jsx': 'export const Row = () => <div>{/* jsx note */}</div>\n',
+    'seed.sql': 'select 1;\n-- sql note\n',
+    'index.html': '<p>hi</p>\n<!-- html note -->\n',
+  })
+  assert.equal(status, 1)
+  for (const want of ['page.css:2  /* css note */', 'ci.yml:2  # yml note', 'run.mjs:2  // mjs note', 'Row.jsx:1  /* jsx note */', 'seed.sql:2  -- sql note', 'index.html:2  <!-- html note -->']) {
+    assert.ok(lines.includes(want), `missing ${want} in\n${lines.join('\n')}`)
+  }
+  assert.equal(lines.length, 7)
+  assert.match(lines.at(-1), /commit message/)
+})
+
+test('passes a repository whose only comments are tool directives and hashbangs', () => {
+  const { status, lines } = check(allowedOnly)
+  assert.equal(status, 0)
+  assert.deepEqual(lines, ['No comments in 2 files.'])
+})

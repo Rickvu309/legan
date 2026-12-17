@@ -218,9 +218,22 @@ jobs:
       - run: npm ci --prefix .railway
       - run: node ci/run.mjs image
 
+  comments:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --prefix app
+      - run: node ci/comments.mjs
+
   ci:
     if: always()
-    needs: [changes, static, ui, storybook, stories, a11y, parity, cli, server, site, image]
+    needs: [changes, comments, static, ui, storybook, stories, a11y, parity, cli, server, site, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

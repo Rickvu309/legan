@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PAGES_STORIES, changes } from './changes.mjs'
@@ -109,7 +109,10 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
   const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env, encoding: 'utf8' }).trim()
   try {
     mkdirSync(join(dir, 'ci'))
-    for (const file of ['changes.mjs', 'run.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    for (const file of ['changes.mjs', 'run.mjs', 'comments.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    mkdirSync(join(dir, 'app'))
+    symlinkSync(join(import.meta.dirname, '../app/node_modules'), join(dir, 'app/node_modules'))
+    writeFileSync(join(dir, '.gitignore'), 'node_modules\n')
     git('init', '-q')
     git('add', '.')
     git('commit', '-qm', 'ci')
