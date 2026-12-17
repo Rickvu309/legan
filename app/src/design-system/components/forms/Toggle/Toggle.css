@@ -1,7 +1,7 @@
 .toggle { width: var(--toggle-width, 28px); height: var(--toggle-height, 16px); border-radius: var(--r-pill); background: var(--control-off); position: relative; flex: none; transition: background var(--duration-base) var(--ease-out); }
 .toggle::after { content: ""; position: absolute; top: var(--toggle-inset, 2px); left: var(--toggle-inset, 2px); width: var(--toggle-knob, 12px); height: var(--toggle-knob, 12px); border-radius: 50%; background: var(--on-fill); box-shadow: var(--shadow-knob); transition: transform var(--duration-medium) var(--ease-out); }
-.toggle[aria-checked=true] { background: var(--accent); }
-.toggle[aria-checked=true]::after { transform: translateX(calc(var(--toggle-width, 28px) - var(--toggle-knob, 12px) - 2 * var(--toggle-inset, 2px))); }
+.toggle:is([aria-checked=true], [data-on]) { background: var(--accent); }
+.toggle:is([aria-checked=true], [data-on])::after { transform: translateX(calc(var(--toggle-width, 28px) - var(--toggle-knob, 12px) - 2 * var(--toggle-inset, 2px))); }
 [data-input=key] .toggle::after { transition: none; }
 .toggle.sm { --toggle-width: 22px; --toggle-height: 14px; --toggle-knob: 10px; --toggle-inset: 2px; }
 .toggle.sm::before { content: ""; position: absolute; inset: -5px -1px; }
@@ -11,6 +11,6 @@
 @media (forced-colors: active) {
   .toggle { outline: 1px solid ButtonText; outline-offset: -1px; }
   .toggle::after { forced-color-adjust: none; background: ButtonText; }
-  .toggle[aria-checked=true] { forced-color-adjust: none; background: Highlight; }
-  .toggle[aria-checked=true]::after { background: HighlightText; }
+  .toggle:is([aria-checked=true], [data-on]) { forced-color-adjust: none; background: Highlight; }
+  .toggle:is([aria-checked=true], [data-on])::after { background: HighlightText; }
 }

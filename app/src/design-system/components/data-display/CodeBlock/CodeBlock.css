@@ -10,7 +10,7 @@
 .cblock-num { display: inline-block; min-width: 2ch; margin-right: var(--space-4); text-align: right; color: var(--status); user-select: none; }
 
 .btn.cblock-copy { position: absolute; top: 4px; right: 4px; height: 24px; padding: 0 var(--space-2); border-radius: var(--r-pill); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); opacity: 0; transition: opacity var(--duration-fast), background var(--duration-fast), color var(--duration-fast), transform var(--duration-base) var(--ease-out); }
-.cblock:hover .btn.cblock-copy, .btn.cblock-copy:focus-visible, .btn.cblock-copy.done { opacity: 1; }
+.cblock:hover .btn.cblock-copy, .cblock.copy-shown .btn.cblock-copy, .btn.cblock-copy:focus-visible, .btn.cblock-copy.done { opacity: 1; }
 .btn.cblock-copy:hover { background: var(--hover-control); color: var(--heading); }
 .btn.cblock-copy.done { color: var(--accent-text); }
 @media (hover: none) { .btn.cblock-copy { opacity: 1; } }

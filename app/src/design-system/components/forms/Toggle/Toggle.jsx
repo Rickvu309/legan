@@ -6,3 +6,7 @@ export function Toggle({ checked, onChange, label, size = 'md', className = '', 
       className={`toggle ${size} ${className}`} {...props} onClick={() => onChange?.(!checked)} />
   )
 }
+
+export function ToggleMark({ on, size = 'sm' }) {
+  return <span className={`toggle ${size}`} data-on={on || undefined} aria-hidden="true" />
+}
