@@ -3,6 +3,7 @@ import {
   Paragraph, Table, TableBorders, TableCell, TableLayoutType, TableRow, TabStopType, TextRun, WidthType,
 } from 'docx'
 import { listNumbers, longVietnameseDate } from './documentBlocks.js'
+import { fileTitle, saveFile } from './saveFile.js'
 
 export const mmToTwips = mm => Math.round(mm * 1440 / 25.4)
 const half = pt => Math.round(pt * 2)
@@ -190,16 +191,11 @@ export function buildDocx(doc, template) {
   })
 }
 
-export const docxFileName = doc => (doc.title || 'Untitled').replace(/[\\/:*?"<>|]/g, '-').slice(0, 120) + '.docx'
+export const docxFileName = doc => fileTitle(doc.title) + '.docx'
 
 export const docxBlob = (doc, template) => Packer.toBlob(buildDocx(doc, template))
 export const docxBuffer = (doc, template) => Packer.toBuffer(buildDocx(doc, template))
 
 export async function downloadDocx(doc, template) {
-  const url = URL.createObjectURL(await docxBlob(doc, template))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = docxFileName(doc)
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 30000)
+  saveFile(await docxBlob(doc, template), docxFileName(doc))
 }
