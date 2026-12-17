@@ -31,8 +31,9 @@ const hashFrom = text => {
   let quote = null
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]
-    if (quote) quote = ch === quote ? null : quote
-    else if (ch === '"' || ch === "'") quote = ch
+    if (quote === '"' && ch === '\\') i++
+    else if (quote) quote = ch === quote ? null : quote
+    else if ((ch === '"' || ch === "'") && (i === 0 || /[\s[{,=($]/.test(text[i - 1]))) quote = ch
     else if (ch === '#' && (i === 0 || /\s/.test(text[i - 1]))) return text.slice(i)
   }
 }

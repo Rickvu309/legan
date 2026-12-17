@@ -21,7 +21,7 @@ function check(files) {
 
 const allowedOnly = {
   'tool.mjs': '#!/usr/bin/env node\nexport const a = 1 // eslint-disable-line no-unused-vars\n',
-  'deploy.sh': '#!/bin/sh\necho "#kept"\n',
+  'deploy.sh': '#!/bin/sh\necho "#kept" "a \\" #kept"\ngit log --format=\'%h #kept\'\n',
   'deploy.yml': 'name: deploy\n',
   'notes.constructor': 'not code\n',
 }
@@ -30,7 +30,7 @@ test('fails and names every comment in every kind of code file, and nothing a to
   const { status, lines } = check({
     ...allowedOnly,
     'page.css': '.a { color: red; }\n/* css note */\n.b { color: /* value note */ blue; content: "/* kept */"; }\n',
-    'ci.yml': 'name: ci\n  # yml note\nrun: echo "#kept" # inline note\n',
+    'ci.yml': 'name: ci\n  # yml note\nrun: echo "#kept" # inline note\npurpose: The account\'s pack # apostrophe note\n',
     'run.mjs': 'export const b = 2\n// mjs note\n',
     'Row.jsx': 'export const Row = () => <div>{/* jsx note */}</div>\n',
     'seed.sql': "select 1;\n-- sql note\nselect 2; -- trailing note\nselect $$ -- kept $$, '-- kept';\n/* block note */\n",
@@ -41,7 +41,7 @@ test('fails and names every comment in every kind of code file, and nothing a to
   })
   const want = [
     'page.css:2  /* css note */', 'page.css:3  /* value note */',
-    'ci.yml:2  # yml note', 'ci.yml:3  # inline note',
+    'ci.yml:2  # yml note', 'ci.yml:3  # inline note', 'ci.yml:4  # apostrophe note',
     'run.mjs:2  // mjs note', 'Row.jsx:1  /* jsx note */',
     'seed.sql:2  -- sql note', 'seed.sql:3  -- trailing note', 'seed.sql:5  /* block note */',
     'index.html:2  <!-- html note -->',
