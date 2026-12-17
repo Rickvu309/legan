@@ -273,6 +273,18 @@ node ci/smoke.mjs <site origin> [--backend <direct backend origin>] [--version <
 
 It prints one line per check and exits 1 when any check fails. `ci/smoke.test.mjs` tests it against the real Worker code, and the `image` lane runs it against the built image.
 
+## 5.1 Acceptance run
+
+`ci/acceptance.mjs` drives the whole beta scenario (sign in, connect a computer, project files, a report with a question, document and deck editing, versions, exports, email and Telegram, stop, rerun, a lost run, disconnect, another account, reopen) through the public HTTP API and the browser client in `app/src/lib/remote/`, with the real runner and a real Claude Code. It writes `acceptance-record.md` and the exported files to its output folder. The record holds ids, states, counts and sizes, never bodies, codes, tokens or cookies.
+
+```sh
+node ci/acceptance.mjs                         # local: a real server from server/ on an embedded Postgres, real claude on haiku
+node ci/acceptance.mjs --stand-in --quick      # local, no claude: the machinery only, about 2 minutes
+node ci/acceptance.mjs --site https://legan.app --cookie-file <file> [--second-cookie-file <file>] [--out <dir>]
+```
+
+Live mode needs `claude` signed in on the machine that runs it, and the `__Host-legan_session` cookie of an account signed in at legan.app, in a file readable only by you (the cookie pair, a `Cookie:` header line or the bare value). It pairs this machine as a computer of that account and removes it at the end. It cannot sign inbound email or post Telegram updates (the secrets stay on the backend), restart the deployed server, or read the sign-in and reply mail; those steps are skipped and say so in the record. The second-account step needs `--second-cookie-file` from a different account. It is not a CI lane: the lost-run step waits for the 60-second lease on the real clock, so even the stand-in path takes about 2 minutes.
+
 ## 6. Read the logs for one request, run or account
 
 The backend writes one JSON line per event. Every line of a request carries `requestId`, and the response carries it as `x-request-id`. Lines about a run carry `runId`, and lines about an account carry `accountId`.
