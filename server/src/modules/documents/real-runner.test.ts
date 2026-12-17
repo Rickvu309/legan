@@ -28,9 +28,11 @@ const out = m => console.log(JSON.stringify(m))
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-0000000000d0', model: 'claude-haiku-5-5' })
-  const ok = prompt.includes('report.md in this folder') && fs.existsSync('report.md')
+  const fresh = prompt.includes('save it as report.md in this folder') && !fs.existsSync('report.md')
+  if (fresh) fs.writeFileSync('report.md', '# Thị trường văn phòng\\n\\nGiá thuê tăng.\\n')
+  const ok = !fresh && prompt.includes('report.md in this folder') && fs.existsSync('report.md')
   if (ok) fs.appendFileSync('report.md', '\\n## Chi phí\\n\\n| Hạng mục | Số tiền |\\n| --- | --- |\\n| Thuê | **20 triệu** |\\n')
-  const text = ok ? 'Đã thêm phần chi phí vào report.md.' : 'Không thấy report.md.'
+  const text = fresh ? 'Đã viết report.md.' : ok ? 'Đã thêm phần chi phí vào report.md.' : 'Không thấy report.md.'
   out({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [{ type: 'text', text }] } })
   out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.001, duration_ms: 500 })
 })
@@ -126,4 +128,28 @@ test('the real runner edits report.md for a document and the result lands in the
   assert.deepEqual(versions.map(v => [v.n, v.reason, v.run]), [[2, 'agent', run.id], [1, 'saved', null]])
   const said = (await handles.records.list(accountId, 'activity')).map(r => r.data ?? {}).filter(a => a['run'] === run.id)
   assert.deepEqual(said.map(a => a['text']).toSorted(), ['Legan updated “Báo cáo”. The earlier text is kept in the document’s history.', 'Đã thêm phần chi phí vào report.md.'])
+
+  const work = async (input: Record<string, unknown>) => {
+    const res = await app.request('/api/runs', { method: 'POST', headers: browser.headers, body: JSON.stringify({ agent: 'claude', issueId: null, documentId: null, ...input }) })
+    assert.equal(res.status, 200, await res.clone().text())
+    const started = ((await res.json()) as { run: RunView }).run
+    await until(async () => ['done', 'failed'].includes((await handles.runs.get(accountId, started.id as RunId))?.state ?? ''), 'the work run to finish')
+    await platform.outbox.drain()
+    return (await handles.runs.get(accountId, started.id as RunId)) as RunView
+  }
+  const typed = await work({ requestId: 'real-work-1', sessionId: 'ses-work', title: 'Thị trường', message: 'Viết báo cáo thị trường văn phòng.' })
+  assert.deepEqual([typed.state, typed.text, typed.files.map(f => f.path)], ['done', 'Đã viết report.md.', ['report.md']], runner.output())
+  const made = `doc-${typed.id}`
+  const session = await handles.records.get(accountId, 'agentSessions', 'ses-work')
+  assert.equal(session?.data?.['document'], made)
+  assert.equal((await handles.records.get(accountId, 'documents', made))?.data?.['title'], 'Thị trường văn phòng')
+
+  const again = await work({ requestId: 'real-work-2', sessionId: 'ses-work', documentId: made, message: 'Thêm phần chi phí.' })
+  assert.deepEqual([again.state, again.text], ['done', 'Đã thêm phần chi phí vào report.md.'], runner.output())
+  const resumed = readFileSync(calls, 'utf8').trim().split('\n').map(line => JSON.parse(line) as { cwd: string })
+  assert.equal(resumed.at(-1)?.cwd, resumed.at(-2)?.cwd)
+  const edited = await handles.records.get(accountId, 'documents', made)
+  assert.deepEqual(((edited?.data?.['body'] ?? []) as Array<{ type: string }>).map(b => b.type), ['p', 'h', 'table'])
+  const workHistory = (await (await app.request(`/api/documents/${made}/versions`, { headers: browser.headers })).json()) as { versions: VersionSummary[] }
+  assert.deepEqual(workHistory.versions.map(v => [v.n, v.reason, v.run]), [[2, 'agent', again.id], [1, 'agent', typed.id]])
 })
