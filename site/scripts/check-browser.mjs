@@ -129,8 +129,23 @@ async function checkDemos(where) {
         }
       }
     }
+    const inboxHeight = get('.thread').offsetHeight
+    const workHeight = get('.task').offsetHeight
+    const visible = selector => get(selector).checkVisibility({ visibilityProperty: true })
+    const open = (selector, id) => {
+      click(selector)
+      const file = get('[aria-controls="' + id + '"]')
+      if (document.activeElement !== file || file.getAttribute('aria-pressed') !== 'true' || get('#' + id).hidden) {
+        errors.push(selector + ' did not open ' + id + ' in Library')
+      }
+    }
     click('#email')
-    if (!get('#messages').innerText.includes('task@in.legan.app')) errors.push('email did not change the thread')
+    if (!visible('#mail-thread') || !get('#mail-thread').innerText.includes('to task@in.legan.app')) errors.push('email did not change the thread')
+    if (get('.thread').offsetHeight !== inboxHeight) errors.push('email resized Inbox')
+    open('.mail-doc', 'brief')
+    click('#telegram')
+    if (!visible('#messages') || get('#messages .presence span').textContent !== 'bot') errors.push('Telegram bot missing')
+    open('.open-brief', 'brief')
     click('#v2')
     click('.highlight')
     if (get('.highlight').getAttribute('aria-pressed') !== 'false') errors.push('cannot hide edits')
@@ -141,15 +156,24 @@ async function checkDemos(where) {
     if (!get('#summary').isContentEditable) errors.push('cannot edit the selected draft')
     click('.edit')
     click('.export')
-    click('#codex')
-    click('.answers button:first-child')
-    if (!get('#proposal').textContent.includes('budget included')) errors.push('budget missing from the proposal')
-    click('.answers button:last-child')
-    if (!get('#proposal').textContent.includes('separately')) errors.push('budget decision did not change the proposal')
-    if (get('.answers button:last-child').getAttribute('aria-pressed') !== 'true') errors.push('decision was not selected')
+    click('#guide')
+    if (!visible('#art-guide') || document.querySelectorAll('#art-guide .run-steps li').length !== 3) errors.push('guide missing steps')
+    click('#diff')
+    if (!visible('#art-diff') || document.querySelectorAll('.diffv .add').length !== 6 || document.querySelectorAll('.diffv .remove').length !== 2) errors.push('incorrect proposal diff')
+    click('#overview')
+    if (!visible('#art-overview') || get('.draft-status').textContent !== 'Proposed') errors.push('overview missing proposed draft')
+    click('.as-worked')
+    if (!visible('#work-steps') || get('.as-worked').getAttribute('aria-expanded') !== 'true') errors.push('step history did not expand')
+    if (get('.task').offsetHeight !== workHeight) errors.push('step history resized Work')
+    click('.as-worked')
+    if (visible('#work-steps')) errors.push('step history did not collapse')
+    open('.as-attached', 'notes')
+    open('.as-widget-foot a', 'proposal')
+    click('#diff')
     click('.replay')
-    if (get('.answers [aria-pressed="true"]') || !get('.proposal').hidden) errors.push('replay kept the previous result')
-    click('.answers button:first-child')
+    if (!visible('#art-overview')) errors.push('replay did not return to Overview')
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches && (!visible('.as-live') || get('.draft-status').textContent !== 'Writing' || !get('.as-live [aria-label="Running"]'))) errors.push('work did not start')
+    if (get('.task').offsetHeight !== workHeight) errors.push('replay resized Work')
     click('#lotus')
     if (!get('#deck').checkVisibility({ visibilityProperty: true })) errors.push('Lotus deck is missing')
     click('[aria-controls="rates"]')
@@ -158,9 +182,9 @@ async function checkDemos(where) {
   })()`)
   for (const error of errors) fail(where, error)
   await until(where, `document.querySelector('.export [role="status"]').textContent === 'Exported'`, 10000)
-  await until(where, `document.querySelector('.proposal:not([hidden]) small')?.textContent === 'Budget included'`)
+  await until(where, `document.querySelector('.as-done:not([hidden])') && document.querySelector('.checks span').textContent === 'Passed'`)
   const linked = await cdp.evaluate(`(() => {
-    document.querySelector('.proposal').click()
+    document.querySelector('.review-draft').click()
     const file = document.querySelector('[aria-controls="proposal"]')
     return document.activeElement === file && file.getAttribute('aria-pressed') === 'true' && !document.getElementById('proposal').hidden
   })()`)
