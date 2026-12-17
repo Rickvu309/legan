@@ -3,7 +3,7 @@ import { Button, EmptyState, Panel, toast } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { canAssign } from './access.js'
-import { sessionById, startWork } from './sessions.js'
+import { canStartWork, clearPending, pendingSession, sessionById, startWork } from './sessions.js'
 import { WorkSidebar } from './work/WorkSidebar.jsx'
 import { NewSession } from './work/NewSession.jsx'
 import { SessionPage } from './work/SessionPage.jsx'
@@ -13,10 +13,12 @@ export function Workbench({ params, query }) {
   const runs = useStore(s => s.runs)
   const enabled = useStore(canAssign)
   const session = useStore(s => params.id ? sessionById(s, params.id) : null)
+  const pending = useStore(s => params.id ? s.pendingWork?.[params.id] ?? null : null)
+  useEffect(() => { if (session && pending) clearPending(session.id) }, [session, pending])
   const run = params.id ? runs.find(r => r.id === params.id) : null
   const teamAccess = useStore(s => {
     if (!params.id) return true
-    const item = session ?? run
+    const item = session ?? run ?? (pending && { issue: pending.input.issueId, project: pending.input.projectId })
     const team = s.issues.find(i => i.id === item?.issue)?.team ?? s.projects.find(p => p.id === item?.project)?.team ?? item?.team
     return canAssign(s, team)
   })
@@ -28,6 +30,7 @@ export function Workbench({ params, query }) {
     const request = JSON.stringify([prompt, query.issue, query.project])
     if (consumed.current !== request) {
       consumed.current = request
+      if (!canStartWork()) return navigate('/workbench', { replace: true })
       const id = startWork({ prompt, issue: query.issue || null, project: query.project || null })
       if (!id) toast('Legan doesn’t have access here')
       navigate(id ? '/workbench/' + id : '/workbench', { replace: true })
@@ -45,6 +48,7 @@ export function Workbench({ params, query }) {
         </Panel>
       ) : !params.id ? <NewSession key={query.project ?? ''} />
         : session ? <SessionPage key={session.id} session={session} />
+          : pending ? <SessionPage key={params.id} session={pendingSession(params.id, pending)} />
           : run ? <ChatPage key={run.id} run={run} />
             : (
               <Panel>

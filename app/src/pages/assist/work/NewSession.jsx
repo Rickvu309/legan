@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Composer, Icon, IconButton, LeganLogo, Menu, Panel, Select, toast, usePopover } from '../../../design-system'
+import { remoteMode } from '../../../lib/mode.js'
 import { navigate } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
@@ -7,7 +8,7 @@ import { newRun, patchRun } from '../runs.js'
 import { MODELS } from '../data.js'
 import { canAssign } from '../access.js'
 import { useSources } from '../Sources.jsx'
-import { COMPUTER_LINK, setSessionModel, startWork } from '../sessions.js'
+import { COMPUTER_LINK, canStartWork, setSessionModel, startWork } from '../sessions.js'
 import { AGENTS, AGENT_IDS, AGENT_STATE, agentOf, chosenComputer, computersOf, isEnabled, modelOf, recordAgents, setComputer } from '../../../lib/agent/computer.js'
 import { useLocalComputer } from '../../../lib/agent/computerLive.js'
 import './home.css'
@@ -54,9 +55,16 @@ export function NewSession() {
   const pick = c => { if (synced) setComputer({ machine: c.id }); setMode('action') }
   const addComputer = () => synced && actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK)
 
+  const remote = remoteMode()
   const send = () => {
     const t = text.trim()
     if (!t) return
+    if (remote) {
+      if (!canStartWork()) return
+      const id = startWork({ prompt: t, issue: initial?.issue, project, agent: runsWith, model: offered ? runs.value : null, sources })
+      if (!id) return toast('Legan doesn’t have access here')
+      return navigate('/workbench/' + id)
+    }
     const p = projects.find(x => x.id === project)
     const id = code
       ? startWork({ prompt: t, issue: initial?.issue, project, agent: agent ?? undefined, sources, files: initial?.files, connection: initial?.connection })
@@ -115,7 +123,7 @@ export function NewSession() {
           placeholder={code ? 'What should Legan work on?' : 'Ask Legan…'}
           submitLabel={code ? 'Start coding' : 'Start chat'}
           footerLeft={<>
-            {code && modelPicker}
+            {(code || remote) && modelPicker}
             <Select variant="ghost" size="sm" ariaLabel="Project" placeholder="Project" value={project ?? 'none'} search={projects.length > 6}
               options={[{ value: 'none', label: 'Project', icon: 'asCube' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'asCube' }))]}
               onChange={v => setProject(v === 'none' ? null : v)} width={200} />

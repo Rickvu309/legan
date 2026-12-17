@@ -1,12 +1,14 @@
 import { getState, patch, update, uid } from '../../lib/store.js'
-import { statusLabel } from '../../design-system'
+import { statusLabel, toast } from '../../design-system'
 import { agentDocument, agentIssue, canAssign } from './access.js'
 import { addActivity, createSession, folderOf, isLive, latestRun, projectBrief, promptActivity, responseOf, sourcesBrief } from '../../lib/agent/agentSession.js'
 import { createRunner } from './agentRunner.js'
 import { transport } from '../../lib/agent/agentTransport.js'
-import { AGENTS, agentChoice } from '../../lib/agent/computer.js'
+import { AGENTS, agentChoice, chosenComputer, computersOf } from '../../lib/agent/computer.js'
 import { clock, updateInbox } from './runs.js'
 import { remoteMode } from '../../lib/mode.js'
+import { api, newRequestId } from '../../lib/remote/index.js'
+import { actions } from '../../shell/actions.js'
 import { blockLines } from '../workspace/documents/documentBlocks.js'
 
 const read = () => getState().agentSessions
@@ -125,13 +127,106 @@ const titleOf = text => {
   return line.length > 60 ? line.slice(0, 59).trimEnd() + '…' : line
 }
 
-export function startWork({ issue: issueId = null, prompt, project = null, document = null, agent, sources = [], files = [], connection = null, parent = null } = {}) {
+export const workComputer = (state = getState()) => chosenComputer(state.computer, computersOf(state).list)
+
+export function canStartWork() {
+  if (!remoteMode()) return true
+  const computer = workComputer()
+  if (computer?.status === 'online') return true
+  toast(computer ? `“${computer.name}” is offline. Turn it on, or add another computer.` : 'Connect a computer so Legan can do this work.', {
+    tone: 'error', replaceKey: 'need-computer', action: 'Add computer', onAction: () => actions.addComputer?.(),
+  })
+  return false
+}
+
+const failure = error => error?.network ? 'Legan can’t be reached. Check your connection and try again.' : error?.message || 'Legan couldn’t start this work.'
+const setPending = (id, fn) => update(s => {
+  const next = { ...s.pendingWork }
+  const value = fn(next[id])
+  if (value) next[id] = value
+  else delete next[id]
+  return { pendingWork: next }
+})
+
+function send(id, call) {
+  call().then(
+    () => setPending(id, p => p && { ...p, sent: true, error: null }),
+    error => {
+      if (getState().pendingWork?.[id]) setPending(id, p => ({ ...p, error: failure(error) }))
+      else toast(failure(error), { tone: 'error' })
+    },
+  )
+}
+
+const queue = (id, input) => send(id, () => api().runs.start(input))
+
+export function retryStart(id, message) {
+  const pending = getState().pendingWork?.[id]
+  if (!pending) return
+  const input = message && message !== pending.input.message ? { ...pending.input, message, requestId: newRequestId() } : pending.input
+  setPending(id, p => ({ ...p, input, error: null }))
+  queue(id, input)
+}
+
+export function pendingSession(id, { input, at, error }) {
+  const asked = input.message ? [{ id: id + '-ask', at, type: 'prompt', body: input.message }] : []
+  const failed = error ? [{ id: id + '-error', at, type: 'error', title: 'Legan couldn’t start', body: error, retry: () => retryStart(id) }] : []
+  return {
+    id, title: input.title, issue: input.issueId, document: input.documentId, project: input.projectId, agent: input.agent,
+    sources: input.sources ?? [], createdAt: at, plan: null, activities: [...asked, ...failed],
+    runs: [{ id: id + '-start', state: error ? 'failed' : 'queued', agent: input.agent, startedAt: at }],
+  }
+}
+
+export const clearPending = id => setPending(id, () => null)
+
+function startRemote({ issue, ask, project, document, agent, model, sources }) {
+  const s = getState()
+  const computer = workComputer(s)
+  if (computer?.status !== 'online') return null
+  const existing = issue && sessionOfIssue(s, issue.id)
+  if (existing) {
+    delegate(issue, existing.id)
+    followUpRemote(existing, ask ?? '')
+    return existing.id
+  }
+  const id = uid('ses')
+  const title = issue ? issue.title : titleOf(ask)
+  const input = {
+    requestId: newRequestId(), sessionId: id, issueId: issue?.id ?? null, documentId: document ?? null,
+    projectId: issue ? issue.project ?? null : project ?? null, title, message: ask ?? null,
+    agent: agent ?? s.computer?.agent ?? 'claude', model: model ?? null, machineId: computer.id, sources,
+  }
+  setPending(id, () => ({ input, at: now(), error: null }))
+  if (issue) delegate(issue, id)
+  queue(id, input)
+  return id
+}
+
+function followUpRemote(session, text) {
+  const run = latestRun(session)
+  if (isLive(run)) return false
+  if (run?.state === 'waiting_input' && text) {
+    send(session.id, () => api().runs.answer(run.id, { requestId: newRequestId(), text }))
+    return true
+  }
+  const computer = workComputer()
+  if ((!text && !session.issue && !session.document) || computer?.status !== 'online') return false
+  queue(session.id, {
+    requestId: newRequestId(), sessionId: session.id, issueId: session.issue ?? null, documentId: session.document ?? null,
+    projectId: session.project ?? null, message: text || null, agent: run?.agent ?? session.agent ?? 'claude', model: session.model ?? run?.model ?? null, machineId: computer.id,
+  })
+  return true
+}
+
+export function startWork({ issue: issueId = null, prompt, project = null, document = null, agent, model = null, sources = [], files = [], connection = null, parent = null } = {}) {
   const s = getState()
   const issue = issueId ? s.issues.find(i => i.id === issueId) : null
   if (issueId && (!issue || !agentIssue(s, issue))) return null
   const team = issue?.team ?? s.projects.find(p => p.id === project)?.team
   if (!canAssign(s, team)) return null
   const ask = prompt?.trim() || undefined
+  if (remoteMode()) return issue || ask ? startRemote({ issue, ask, project, document, agent, model, sources }) : null
   let session = issue && sessionOfIssue(s, issue.id)
   if (!session) {
     if (!issue && !ask) return null
@@ -153,13 +248,23 @@ export function startWork({ issue: issueId = null, prompt, project = null, docum
 
 export function followUp(id, text) {
   const session = sessionById(getState(), id)
+  if (!session && remoteMode() && getState().pendingWork?.[id]?.error && text.trim()) {
+    retryStart(id, text.trim())
+    return true
+  }
   if (!session || !text.trim()) return false
+  if (remoteMode()) return followUpRemote(session, text.trim())
   if (isLive(latestRun(session))) return false
   begin(id, { ask: text.trim() })
   return true
 }
 
-export const runAgain = id => begin(id)
+export function runAgain(id) {
+  if (!remoteMode()) return begin(id)
+  if (getState().pendingWork?.[id]?.error) return retryStart(id)
+  const run = latestRun(sessionById(getState(), id))
+  if (run && !isLive(run)) send(id, () => api().runs.rerun(run.id, { requestId: newRequestId() }))
+}
 
 export const setSessionModel = (id, model) => change(id, s => ({ ...s, model }))
 
@@ -169,7 +274,11 @@ export function markSeen(id) {
   if (at && !(session.seenAt >= at)) change(id, s => ({ ...s, seenAt: at }))
 }
 
-export const stopWork = id => runner.stop(id)
+export function stopWork(id) {
+  if (!remoteMode()) return runner.stop(id)
+  const run = latestRun(sessionById(getState(), id))
+  if (isLive(run) && run.state !== 'stopping') send(id, () => api().runs.stop(run.id))
+}
 
 export function undelegate(issueId) {
   const session = sessionOfIssue(getState(), issueId)
