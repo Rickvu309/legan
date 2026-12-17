@@ -4,6 +4,8 @@ Storybook is the current deliverable. Start with the [glossary map](GLOSSARY-MAP
 
 The backend lives in `server/`. Read the [backend guide](server/AGENTS.md) before you change it, and the [Beta architecture](docs/LEGAN-BETA-ARCHITECTURE.md) before you change a decision.
 
+Comments are banned in every file. Name things so the code reads without one, and put the reason for a change in its commit message. `node ci/comments.mjs` enforces this, and `node ci/run.mjs changed` and CI run it.
+
 ## Landing a change
 
 Many agents work on Legan at once. Every change lands through a pull request, and the `ci` check decides when it merges.

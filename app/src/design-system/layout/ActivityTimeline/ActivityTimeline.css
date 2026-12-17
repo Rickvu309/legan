@@ -1,11 +1,9 @@
-/* Issue activity: heading, a thin timeline of events, and Raised comment cards (ActivityTimeline.jsx) */
 .actfeed { display: flex; flex-direction: column; min-width: 0; }
 .actfeed-head { display: flex; align-items: center; gap: var(--space-2); height: 40px; }
 .actfeed-title { margin: 0; }
 .actfeed-actions { display: flex; align-items: center; gap: var(--space-2-5); }
 
 .actfeed-list { position: relative; display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: var(--space-1) 0; list-style: none; }
-/* the timeline line runs behind the avatars; comment cards and avatar rings cover it */
 .actfeed-list::before { content: ""; position: absolute; left: 17px; top: 16px; bottom: 16px; border-left: 1px solid var(--separator); pointer-events: none; }
 
 .actfeed-event { position: relative; display: flex; align-items: center; gap: var(--space-2-5); min-height: 25px; padding: var(--space-1) var(--space-2-5); }

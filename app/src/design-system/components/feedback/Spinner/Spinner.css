@@ -1,4 +1,3 @@
-/* Spinner atom */
 .spin-atom { display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .spin-muted { color: var(--muted); }
 .spin-accent { color: var(--accent); }

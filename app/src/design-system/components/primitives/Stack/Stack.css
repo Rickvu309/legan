@@ -1,4 +1,3 @@
-/* Stack & Inline layout atoms */
 .stk { display: flex; flex-direction: column; min-width: 0; }
 .inl { display: flex; flex-direction: row; min-width: 0; }
 .inl-wrap { flex-wrap: wrap; }

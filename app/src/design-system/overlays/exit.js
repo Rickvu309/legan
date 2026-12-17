@@ -24,6 +24,6 @@ export function exitGhost(el, parts, duration = 140) {
 }
 export function useExit(parts, duration) {
   const ref = useRef(null)
-  useLayoutEffect(() => () => exitGhost(ref.current, parts, duration), []) // eslint-disable-line
+  useLayoutEffect(() => () => exitGhost(ref.current, parts, duration), []) // eslint-disable-line react-hooks/exhaustive-deps
   return ref
 }

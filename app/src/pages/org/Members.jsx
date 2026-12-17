@@ -53,7 +53,7 @@ export function Members({ query = {} }) {
     return people
       .filter(p => (role === 'all' || p.role === role) && (!t || p.name.toLowerCase().includes(t) || p.email.toLowerCase().includes(t)))
       .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * (sort.dir === 'asc' ? 1 : -1) })
-  }, [people, t, sort, role, meta]) // eslint-disable-line
+  }, [people, t, sort, role, meta]) // eslint-disable-line react-hooks/exhaustive-deps
   const pending = useMemo(() => invites.filter(i => (role === 'all' || role === 'Pending' || i.role === role) && (!t || i.email.toLowerCase().includes(t))), [invites, t, role])
   const agentMatches = (role === 'all' || role === 'Agent') && agent && (!t || agent.name.toLowerCase().includes(t) || agent.handle.toLowerCase().includes(t))
 

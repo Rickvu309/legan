@@ -1,3 +1,2 @@
-/* ContextMenu: the wrapper takes no space of its own; the menu opens from the cursor and appears faster than a click menu. */
 .ctxm { display: contents; }
 .popover.ctxm-menu { animation-duration: .12s; }

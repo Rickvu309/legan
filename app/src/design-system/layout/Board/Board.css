@@ -1,7 +1,5 @@
-/* Kanban board: columns of Raised issue cards, and the hidden columns rail (Board.jsx) */
 .board { display: flex; align-items: stretch; gap: var(--space-1-5); height: 100%; min-height: 0; padding: var(--space-0-5) var(--panel-gutter) var(--panel-gutter); overflow-x: auto; overflow-y: hidden; scroll-padding-inline: var(--space-2); scroll-snap-type: x proximity; }
 
-/* Keep native scrolling and the system's touch behavior. */
 @media (pointer: fine) {
   .board, .board-col-cards, .board-hidden-list {
     scrollbar-width: thin;
@@ -9,7 +7,6 @@
   }
 }
 
-/* A column never outgrows the board, so one full column stays readable at 320px. */
 .board-col { display: flex; flex-direction: column; flex: none; width: var(--board-column-width); max-width: 100%; min-height: 0; scroll-snap-align: start; border-radius: var(--r-card); background: color-mix(in srgb, var(--panel), var(--shell) 55%); }
 .board-col-head { display: flex; align-items: center; gap: var(--space-2); height: var(--board-column-header); flex: none; padding: 0 var(--space-2) 0 14px; font-size: var(--text-sm); }
 .board-col-glyph { display: inline-flex; align-items: center; color: var(--status); }

@@ -1,4 +1,3 @@
-/* ResourceLink: a 28px white pill with an icon, title, muted meta and a status dot; the remove button tucks in at the end. */
 .reslink { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; height: var(--control-md); border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); font-size: var(--text-xs); color: var(--heading); transition: background .12s; }
 .reslink-main { display: inline-flex; align-items: center; gap: var(--space-1-5); min-width: 0; height: 100%; padding: 0 var(--space-2-5) 0 var(--space-2); border-radius: inherit; color: inherit; text-decoration: none; }
 .reslink.has-remove .reslink-main { padding-right: var(--space-1); }

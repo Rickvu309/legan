@@ -1,4 +1,3 @@
-/* Linear's pinned documents: tall Raised cards in a soft well above the documents list. */
 .doccard-grid { display: grid; grid-template-columns: repeat(auto-fill, 176px); gap: var(--space-4); padding: var(--space-6); border-radius: var(--r-panel); background: linear-gradient(var(--shell), var(--panel)); }
 .doccard-grid.is-plain { background: none; padding: 0; }
 .doccard { position: relative; display: flex; flex-direction: column; align-items: stretch; width: 176px; height: 220px; padding: 14px 14px var(--space-3); border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); text-align: left; color: var(--heading); overflow: hidden; transition: box-shadow .16s var(--ease-out), transform .16s var(--ease-out); }

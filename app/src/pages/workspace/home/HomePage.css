@@ -1,4 +1,3 @@
-/* Both Homes share the same column. The pin well reaches halfway into the gutter. */
 .home-panel .collection-results { container: home / inline-size; }
 .home-panel .panel-title .txt { font-weight: var(--weight-medium); }
 .home-content {
@@ -50,7 +49,6 @@
 .home-panel .empty-art { margin-bottom: var(--space-6); }
 .home-panel .empty-acts { margin-top: var(--space-4); }
 
-/* The three miniature pages use real type and vector icons, including at 2x. */
 .home-paper { position: relative; width: 340px; max-width: 100%; height: 112px; mask-image: linear-gradient(currentColor 25%, transparent); }
 .home-paper > span {
   position: absolute;
@@ -138,8 +136,6 @@
   .home-panel .collection-tools :is(.home-add, .as-agent-trigger) > span:not(.ico) { display: none; }
 }
 
-/* These short date columns fit beside a name in a Storybook panel.
-   Reserve DataTable's stacked records for smaller panels. */
 @container home (min-width: 600px) {
   .home-doc-table.stackable { container-name: home-documents; }
   .home-doc-table .dtable-td { padding-inline: var(--space-2); }

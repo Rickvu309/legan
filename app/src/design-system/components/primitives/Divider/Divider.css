@@ -1,4 +1,3 @@
-/* Divider atom */
 .div { flex: none; }
 .div-horizontal { width: 100%; height: 1px; }
 .div-vertical { width: 1px; align-self: stretch; min-height: 16px; }

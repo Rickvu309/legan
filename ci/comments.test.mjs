@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+
+const envWithoutGitHookVars = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+
+function check(files) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-comments-'))
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: dir, env: envWithoutGitHookVars })
+    for (const [name, src] of Object.entries(files)) writeFileSync(join(dir, name), src)
+    const r = spawnSync(process.execPath, [join(import.meta.dirname, 'comments.mjs')], { cwd: dir, env: envWithoutGitHookVars, encoding: 'utf8' })
+    return { status: r.status, lines: r.stdout.trim().split('\n') }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+const allowedOnly = {
+  'tool.mjs': '#!/usr/bin/env node\nexport const a = 1 // eslint-disable-line no-unused-vars\n',
+  'deploy.sh': '#!/bin/sh\necho "#kept" "a \\" #kept"\ngit log --format=\'%h #kept\'\n',
+  'deploy.yml': 'name: deploy\n',
+  'notes.constructor': 'not code\n',
+}
+
+test('fails and names every comment in every kind of code file, and nothing a tool needs', () => {
+  const { status, lines } = check({
+    ...allowedOnly,
+    'page.css': '.a { color: red; }\n/* css note */\n.b { color: /* value note */ blue; content: "/* kept */"; }\n',
+    'ci.yml': 'name: ci\n  # yml note\nrun: echo "#kept" # inline note\npurpose: The account\'s pack # apostrophe note\n',
+    'run.mjs': 'export const b = 2\n// mjs note\n',
+    'Row.jsx': 'export const Row = () => <div>{/* jsx note */}</div>\n',
+    'seed.sql': "select 1;\n-- sql note\nselect 2; -- trailing note\nselect $$ -- kept $$, '-- kept';\n/* block note */\n",
+    'index.html': '<p>hi</p>\n<!-- html note -->\n',
+    'wrangler.jsonc': '{\n  "url": "https://kept", // trailing note\n  /* block note */ "b": 1\n}\n',
+    'hooks.mjs': 'export const c = 3 // eslint-disable-line\nexport const d = 4 // oxlint-disable-line no-unused-vars -- reason\nexport const e = 5 // eslint-disable-line --\nexport const f = 6 // eslint-enable-next-line no-unused-vars\n',
+    'start.sh': 'echo ok #! note\n',
+  })
+  const want = [
+    'page.css:2  /* css note */', 'page.css:3  /* value note */',
+    'ci.yml:2  # yml note', 'ci.yml:3  # inline note', 'ci.yml:4  # apostrophe note',
+    'run.mjs:2  // mjs note', 'Row.jsx:1  /* jsx note */',
+    'seed.sql:2  -- sql note', 'seed.sql:3  -- trailing note', 'seed.sql:5  /* block note */',
+    'index.html:2  <!-- html note -->',
+    'wrangler.jsonc:2  // trailing note', 'wrangler.jsonc:3  /* block note */',
+    'hooks.mjs:1  // eslint-disable-line', 'hooks.mjs:2  // oxlint-disable-line no-unused-vars -- reason',
+    'hooks.mjs:3  // eslint-disable-line --', 'hooks.mjs:4  // eslint-enable-next-line no-unused-vars',
+    'start.sh:1  #! note',
+  ]
+  assert.equal(status, 1)
+  assert.deepEqual(lines.slice(0, -1).sort(), [...want].sort())
+  assert.match(lines.at(-1), /commit message/)
+})
+
+test('passes a repository whose only comments are tool directives and hashbangs', () => {
+  const { status, lines } = check(allowedOnly)
+  assert.equal(status, 0)
+  assert.deepEqual(lines, ['No comments in 3 files.'])
+})

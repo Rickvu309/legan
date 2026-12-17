@@ -1,4 +1,3 @@
-/* Sparkline: the actual line in the tone color, the target dashed in Status gray. */
 .spark { display: inline-block; flex: none; vertical-align: middle; overflow: visible; color: var(--muted); }
 .spark.tone-accent { color: var(--accent); }
 .spark.tone-review { color: var(--review); }

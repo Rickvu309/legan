@@ -1,5 +1,3 @@
-/* Workspace area: documents, initiatives and projects */
-
 .ws-health { color: var(--body); }
 .ws-ring { flex: none; color: var(--muted); }
 .ws-nomatch { padding: 28px 20px; color: var(--caption); font-size: 13px; font-weight: 400; text-align: center; }
@@ -7,7 +5,6 @@
 .panel-title .icon-btn { margin-left: 2px; }
 .panel-head .btn.ghost { margin-right: 0; }
 
-/* tool popovers */
 .ws-info { padding: 8px 14px 10px; font-size: 13px; }
 .ws-info-title { font-weight: 600; margin-bottom: 8px; }
 .ws-info-row { display: flex; justify-content: space-between; height: 24px; align-items: center; color: var(--muted); font-weight: 500; }
@@ -15,9 +12,6 @@
 .ws-info-note { color: var(--caption); font-size: 12px; font-weight: 400; margin-top: 6px; line-height: 17px; }
 .ws-agent { padding: 0 10px 0 8px; gap: 6px; }
 
-/* empty art */
-
-/* ---------- documents list ---------- */
 .ws-docs { container: documents-list / inline-size; padding: 0 8px 24px; min-height: 100%; }
 .ws-list { flex: 1; min-width: 0; outline: none; }
 .ws-thead { display: grid; grid-template-columns: 51% 32% 1fr; height: 32px; align-items: center; }
@@ -74,7 +68,6 @@
 .ws-row { cursor: pointer; }
 .ws-libnote { display: flex; align-items: center; gap: 13px; margin: 30px 0 0 15px; font-size: 13px; font-weight: 400; color: var(--muted); }
 
-/* Linear-style pinned area above the documents table */
 .ws-dpins-empty {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   min-height: 284px; margin: 8px 12px 12px; padding: var(--space-4);
@@ -104,7 +97,6 @@
 .ws-pin-picker .menu-item .trail { order: -1; display: flex; flex: 0 0 14px; margin: 0; color: var(--heading); }
 .ws-row .wx-w .ws-pj { color: var(--favorite); }
 
-/* ---------- document page ---------- */
 .ws-doc { display: flex; justify-content: center; padding: 0 24px 120px; }
 .ws-doc-col { width: min(100%, 840px); min-width: 0; padding-top: 37px; position: relative; }
 .ws-doc-icon { height: 14px; margin-left: 2px; color: var(--muted); display: flex; }
@@ -162,7 +154,6 @@
 .ws-li .wx-t { color: var(--heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-li .wx-d { font-size: 12px; color: var(--muted); }
 
-/* share dialog */
 .ws-dhead { display: flex; align-items: flex-start; justify-content: space-between; padding: 24px 24px 0; }
 .ws-dlg-title { font-size: 18px; font-weight: 600; line-height: 21px; color: var(--heading); letter-spacing: -.01em; }
 .ws-dhead .icon-btn { margin: -2px -4px 0 0; }
@@ -192,7 +183,6 @@
 .ws-share-link b { display: block; font-size: 14px; font-weight: 500; color: var(--heading); }
 .ws-share-link small { display: block; margin-top: 11px; font-size: 13px; font-weight: 400; color: var(--muted); }
 
-/* version history */
 .ws-history { padding: 67px 79px 80px 76px; }
 .ws-history h1 { font-size: 24px; font-weight: 600; line-height: 29px; padding-bottom: 35px; border-bottom: .5px solid var(--rule); margin: 0 -2px 0 0; letter-spacing: -.015em; }
 .ws-history-body { display: flex; margin-top: 36px; }
@@ -212,7 +202,6 @@
 .ws-diff span { width: 10px; color: var(--muted); font-weight: 500; flex: none; }
 .ws-compare-actions { display: flex; gap: 8px; margin-top: 26px; }
 
-/* ---------- workspace menu and switcher ---------- */
 .popover.ws-menu { margin-top: 6px; }
 .ws-menu .menu-label { padding: 0; }
 .ws-menu-head { display: flex; gap: 10px; align-items: flex-start; height: 64px; padding: 8px 14px 0; }
@@ -235,7 +224,6 @@
 .ws-sw-row small { display: block; margin-top: 8px; font-size: 13px; font-weight: 400; color: var(--muted); line-height: 16px; }
 .btn.ws-btn-off { background: var(--shell); color: var(--caption); box-shadow: none; opacity: 1; }
 
-/* ---------- initiatives and projects tables ---------- */
 .ws-table { padding: 0 8px 40px; }
 .ws-thead2, .ws-trow { display: grid; align-items: center; }
 .ws-table.wx-ini { container: initiatives / inline-size; }
@@ -288,7 +276,6 @@
   .ws-kids::before { left: 18px; }
 }
 
-/* ---------- detail pages ---------- */
 .ws-detail-panel { container: workspace-detail / inline-size; }
 @container workspace-detail (min-width: 760px) {
   .ws-detail-panel[data-drawer] .panel-body { margin-right: 408px; }
@@ -388,7 +375,6 @@
 .ws-msrow.wx-adding input { font-size: 13px; font-weight: 500; }
 .ws-issues { padding: 0 16px 40px; }
 
-/* ---------- updates ---------- */
 .ws-updates { width: min(640px, 100% - var(--space-6)); margin: 0 auto; padding-bottom: 80px; }
 .ws-newupd { position: absolute; top: 60px; right: 20px; }
 @container workspace-detail (max-width: 680px) {
@@ -427,7 +413,6 @@
 .ws-hpill .ws-health { font-size: 13px; color: var(--body); }
 .ws-hpill .ico { color: var(--muted); }
 
-/* ---------- dialogs: forms ---------- */
 .ws-ferr { margin-top: 6px; font-size: 12px; color: var(--error); }
 .ws-fchecks { border: 0; padding: 0; margin: 0; min-width: 0; }
 .ws-fchecks legend { padding: 0 0 var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-medium); }
@@ -483,9 +468,6 @@
 
 .ws-row .wx-n .ico { min-width: 14px; justify-content: center; }
 
-/* ---------- Linear 2026 alignment: Projects, Project detail, Initiatives, Documents ---------- */
-
-/* Projects table (DataTable) */
 .ws-dtable { padding-top: 4px; }
 .ws-lname { display: inline-flex; align-items: center; gap: 12px; min-width: 0; max-width: 100%; }
 .ws-lname b { font-weight: 500; color: var(--heading); overflow: hidden; text-overflow: ellipsis; }
@@ -494,12 +476,10 @@
 .ws-lmuted { color: var(--muted); }
 .ws-lstatus { display: inline-flex; align-items: center; gap: 10px; }
 
-/* Breadcrumb with icons and the star and more beside it */
 .ws-crumb { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-crumb > .ico, .ws-crumb > .avatar { flex: none; }
 .ws-crumb-acts { display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; flex: none; }
 
-/* Project overview: main column and raised inspector */
 .ws-pdetail:not(.wx-full) { gap: var(--space-4); padding-right: var(--space-3); }
 .ws-ptile2 { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--r-item); background: color-mix(in srgb, var(--pending) 14%, var(--panel)); color: var(--pending); }
 .ws-ptile2 .ico { width: 18px; height: 18px; }
@@ -627,7 +607,6 @@ input.ws-mname { font-weight: 400; }
 .ws-pact { max-width: 760px; margin: 0 auto; padding-bottom: 60px; }
 .ws-pact-feed { padding: 0 32px; }
 
-/* Documents: pinned cards and document header */
 .ws-dgrid { margin: 8px 12px 28px; }
 .ws-share-btn { color: var(--body); }
 .ws-doc-titlerow { display: flex; align-items: flex-start; gap: 16px; }

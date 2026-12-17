@@ -13,7 +13,7 @@ function useTab(current, queryTab) {
   const natural = r ? M.tabOf(r, as) : null
   const created = M.tabCount(reviews, as, 'created')
   useEffect(() => { if (queryTab === 'review' || queryTab === 'created') M.setUi({ tab: queryTab }) }, [queryTab])
-  useEffect(() => { if (natural) M.setUi({ tab: natural }) }, [current, as]) // eslint-disable-line
+  useEffect(() => { if (natural) M.setUi({ tab: natural }) }, [current, as]) // eslint-disable-line react-hooks/exhaustive-deps
   return ui.tab ?? natural ?? (created > 0 ? 'created' : 'review')
 }
 
