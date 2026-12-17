@@ -14,7 +14,8 @@ import { Labels } from './labels.jsx'
 import { Templates, EditTemplate } from './templates.jsx'
 import { Connections, Gmail } from './connections.jsx'
 import { Agents, AgentSetup } from './agents.jsx'
-import { Computer } from './thisComputer.jsx'
+import { ComputerSettings } from './computers.jsx'
+import { COMPUTERS_LABEL } from '../../lib/agent/computer.js'
 import { openAddComputer } from './addComputer.jsx'
 import { Email, Telegram } from './channelPages.jsx'
 import { ImportPage, MapColumns, ImportResults } from './importing.jsx'
@@ -76,7 +77,7 @@ const PERSONAL = [
     { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications', words: 'digest email desktop alerts mentions drafts agents' },
   ] },
   { group: 'Code', items: [
-    { id: 'computer', label: 'This computer', icon: 'sComputer', to: '/settings/agents/computer', words: 'local agents claude code codex worker model sandbox device' },
+    { id: 'computer', label: COMPUTERS_LABEL, icon: 'sComputer', to: '/settings/agents/computer', words: 'local agents claude code codex worker runner model sandbox device computers add remove' },
   ] },
   { group: 'Account', items: [
     { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account', words: 'account profile avatar email name username sessions sign out' },
@@ -223,7 +224,7 @@ function PersonalPage({ id }) {
   switch (id) {
     case 'appearance': return <Appearance />
     case 'notifications': return <Notifications />
-    case 'computer': return <Computer />
+    case 'computer': return <ComputerSettings />
     case 'account': return <Account />
     default: return <Preferences />
   }

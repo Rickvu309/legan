@@ -4,6 +4,7 @@ import { Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, Leg
 import { Page, Go, Val, MenuRow, Bar, setIn } from './kit.jsx'
 import { PLANS } from './billing.jsx'
 import { APPROVERS } from './features.jsx'
+import { COMPUTERS_LABEL, computersOf } from '../../lib/agent/computer.js'
 
 const ASSIGNERS = { 'Team members': 'Only members of teams Legan has joined.', 'Admins only': 'Only workspace admins.', Anyone: 'Any member of the workspace.' }
 
@@ -12,6 +13,9 @@ export const SOURCES = ['Linked only', 'Linked and team files']
 export function Agents() {
   const a = useStore(s => s.settings.agent)
   const computer = useStore(s => s.computer)
+  const computers = useStore(s => s.computers)
+  const { synced, list } = computersOf({ computers, computer })
+  const online = list.filter(c => c.status === 'online').length
   const plan = useStore(s => s.settings.billing.plan)
   const limit = (PLANS[plan] || PLANS.Team).drafts
   const set = c => setIn('agent', c)
@@ -22,8 +26,8 @@ export function Agents() {
           <SettingsRow href={hrefTo('/settings/agents/legan')} icon={<LeganLogo size={16} />} label="Legan" description="Emails, summaries and project updates from linked items.">
             <Val>{a.enabled ? 'Enabled' : 'Paused'}</Val><Go />
           </SettingsRow>
-          <SettingsRow href={hrefTo('/settings/agents/computer')} icon="sComputer" label="This computer" description="Where Legan runs sessions with Claude Code or Codex.">
-            <Val>{computer.name || 'Not connected'}</Val><Go />
+          <SettingsRow href={hrefTo('/settings/agents/computer')} icon="sComputer" label={COMPUTERS_LABEL} description="Where Legan runs sessions with Claude Code or Codex.">
+            <Val>{synced ? (list.length ? `${online} of ${list.length} online` : 'None yet') : computer.name || 'Not connected'}</Val><Go />
           </SettingsRow>
           <MenuRow icon="people" label="Who can assign work" help={ASSIGNERS[a.assigners]} value={a.assigners} width={200}
             items={Object.keys(ASSIGNERS).map(v => ({ id: v, label: v, checked: a.assigners === v, onSelect: () => set({ assigners: v }) }))} />

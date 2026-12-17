@@ -20,3 +20,4 @@
 .pc-fix .cblock { margin: var(--space-2) 0 0; }
 .pc-issue-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); padding-top: var(--space-3); border-top: .5px solid var(--separator); }
 .pc-issue-actions { display: inline-flex; gap: var(--space-2); margin-left: auto; }
+.pc-name { display: inline-flex; align-items: center; gap: var(--space-2); }
