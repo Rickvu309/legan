@@ -17,3 +17,14 @@ test('the version is the Railway commit, then LEGAN_VERSION, then the package ve
   assert.equal(loadConfig({ ...base, LEGAN_VERSION: 'stale', RAILWAY_GIT_COMMIT_SHA: SHA }).version, SHA)
   assert.equal(loadConfig({ ...base, LEGAN_VERSION: '', RAILWAY_GIT_COMMIT_SHA: ' ' }).version, '0.1.1')
 })
+
+test('CHANNELS_TOKEN_KEY is 32 bytes of base64 or absent, and never prints', () => {
+  const key = Buffer.alloc(32, 7).toString('base64')
+  const config = loadConfig({ ...base, CHANNELS_TOKEN_KEY: key })
+  assert.deepEqual(Buffer.from(config.channels.tokenKey?.reveal() ?? []), Buffer.alloc(32, 7))
+  assert.equal(JSON.stringify(config.channels).includes(key), false)
+  assert.equal(loadConfig(base).channels.tokenKey, null)
+  assert.equal(loadConfig({ ...base, CHANNELS_TOKEN_KEY: ' ' }).channels.tokenKey, null)
+  assert.throws(() => loadConfig({ ...base, CHANNELS_TOKEN_KEY: Buffer.alloc(16).toString('base64') }), /CHANNELS_TOKEN_KEY: must be 32 random bytes/)
+  assert.throws(() => loadConfig({ ...base, CHANNELS_TOKEN_KEY: 'not base64 at all!' }), /CHANNELS_TOKEN_KEY/)
+})

@@ -108,9 +108,7 @@ export async function testPlatform(options: TestPlatformOptions = {}): Promise<T
     mailFrom: null,
     channels: {
       emailSecret: null,
-      telegramBotToken: null,
-      telegramWebhookSecret: null,
-      telegramBotName: null,
+      tokenKey: null,
       taskEmailDomain: 'in.legan.app',
       taskEmailFrom: null,
       telegramApiUrl: 'http://127.0.0.1:9',

@@ -39,7 +39,7 @@ export default defineRailway(() => {
         'api/MAIL_FROM',
         'api/S3_*',
         'api/CHANNELS_EMAIL_SECRET',
-        'api/TELEGRAM_*',
+        'api/CHANNELS_TOKEN_KEY',
         'api/TASK_EMAIL_DOMAIN',
         'api/TASK_EMAIL_FROM',
       ],

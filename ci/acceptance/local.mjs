@@ -34,6 +34,7 @@ export async function startPostgres(work) {
 
 export async function startTelegram() {
   const calls = []
+  const webhooks = new Map()
   let messageId = 50_000
   const server = createServer(async (req, res) => {
     const parts = []
@@ -46,6 +47,7 @@ export async function startTelegram() {
       return
     }
     const method = path.split('/').at(-1) ?? ''
+    const token = /^\/bot([^/]+)\//.exec(path)?.[1] ?? ''
     const type = req.headers['content-type'] ?? ''
     let body = {}
     if (type.includes('json')) body = JSON.parse(raw.toString('utf8'))
@@ -58,8 +60,18 @@ export async function startTelegram() {
         reply_to: Number(/name="reply_parameters"\r\n\r\n\{"message_id":(\d+)/.exec(text)?.[1]) || null,
       }
     }
-    const result = method === 'getFile' ? { file_id: body.file_id, file_path: 'documents/file_1.txt', file_size: 19 } : { message_id: ++messageId, chat: { id: body.chat_id } }
-    calls.push({ method, body, result, at: Date.now() })
+    let result = { message_id: ++messageId, chat: { id: body.chat_id } }
+    if (method === 'getFile') result = { file_id: body.file_id, file_path: 'documents/file_1.txt', file_size: 19 }
+    if (method === 'getMe') result = { id: Number(token.split(':')[0]), is_bot: true, first_name: 'Acceptance', username: SECRETS.botName }
+    if (method === 'setWebhook') {
+      webhooks.set(token, { url: body.url, secret: body.secret_token, allowed: body.allowed_updates })
+      result = true
+    }
+    if (method === 'deleteWebhook') {
+      webhooks.delete(token)
+      result = true
+    }
+    calls.push({ method, body: method === 'setWebhook' ? { url: body.url, allowed_updates: body.allowed_updates } : body, result, at: Date.now() })
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ ok: true, result }))
   })
@@ -68,6 +80,7 @@ export async function startTelegram() {
   return {
     url: `http://127.0.0.1:${server.address().port}`,
     calls,
+    webhooks,
     stop: () => {
       server.closeAllConnections()
       server.close()
@@ -77,8 +90,8 @@ export async function startTelegram() {
 
 export const SECRETS = {
   email: randomBytes(24).toString('hex'),
-  botToken: `7${randomBytes(4).readUInt32BE() % 1_000_000_000}:${randomBytes(18).toString('base64url')}`,
-  webhook: randomBytes(24).toString('hex'),
+  botToken: `7${randomBytes(4).readUInt32BE() % 1_000_000_000}:${randomBytes(27).toString('base64url')}`,
+  tokenKey: randomBytes(32).toString('base64'),
   botName: 'LeganAcceptanceBot',
 }
 
@@ -99,9 +112,7 @@ export function serverProcess({ work, databaseUrl, port, origin, telegramUrl }) 
     RESEND_API_KEY: 're_acceptance_local',
     MAIL_FROM: 'Legan <sign-in@legan.app>',
     CHANNELS_EMAIL_SECRET: SECRETS.email,
-    TELEGRAM_BOT_TOKEN: SECRETS.botToken,
-    TELEGRAM_WEBHOOK_SECRET: SECRETS.webhook,
-    TELEGRAM_BOT_NAME: SECRETS.botName,
+    CHANNELS_TOKEN_KEY: SECRETS.tokenKey,
     TASK_EMAIL_DOMAIN: 'in.legan.app',
     TASK_EMAIL_FROM: 'Legan <task@in.legan.app>',
     LEGAN_VERSION: 'acceptance',

@@ -16,12 +16,16 @@ import { channels, type ChannelsHandle } from '../index.ts'
 
 export const EMAIL_SECRET = 'email-secret-0123456789-abcdefghijklmnop'
 export const BOT_TOKEN = '7000123456:AAH-test_token-abcdefghijklmnopqrstuv'
-export const WEBHOOK_SECRET = 'tg-webhook-secret-0123456789-abcdefghij'
-export const BOT_NAME = 'LeganTestBot'
+export const OTHER_TOKEN = '7000999999:AAH-other_token-abcdefghijklmnopqrstu'
+export const TOKEN_KEY = Buffer.alloc(32, 9)
+export const botName = (token: string) => `Bot${token.slice(0, token.indexOf(':'))}`
+export const BOT_NAME = botName(BOT_TOKEN)
 
 export const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), 'latin1')
 
-export type TelegramCall = { method: string; body: Record<string, unknown>; raw: Buffer }
+export type TelegramCall = { token: string; method: string; body: Record<string, unknown>; raw: Buffer }
+
+export type Webhook = { path: string; secret: string }
 
 export type Setup = {
   app: Awaited<ReturnType<typeof testApp>>['app']
@@ -33,22 +37,25 @@ export type Setup = {
   machines: MachinesHandle
   telegramCalls: TelegramCall[]
   telegramAnswer: { next: ((call: TelegramCall) => { status: number; body: unknown } | 'hang') | null }
+  webhooks: Map<string, Webhook>
+  rejected: Set<string>
 }
 
 export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean }
 
 const noMigrations = new URL('../../../platform/fixtures/no-migrations/', import.meta.url)
 
-async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Setup['telegramAnswer']) {
+async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Setup['telegramAnswer'], webhooks: Map<string, Webhook>, rejected: Set<string>) {
   let messageId = 9000
   const server = createServer(async (req, res) => {
     const parts: Buffer[] = []
     for await (const part of req) parts.push(part as Buffer)
     const raw = Buffer.concat(parts)
     const method = (req.url ?? '').split('/').at(-1) ?? ''
+    const token = /^\/(?:file\/)?bot([^/]+)\//.exec(req.url ?? '')?.[1] ?? ''
     const type = req.headers['content-type'] ?? ''
     const body = type.includes('json') ? (JSON.parse(raw.toString('utf8')) as Record<string, unknown>) : { chat_id: /name="chat_id"\r\n\r\n(-?\d+)/.exec(raw.toString('latin1'))?.[1] }
-    const call = { method, body, raw }
+    const call = { token, method, body, raw }
     if ((req.url ?? '').startsWith('/file/')) {
       res.writeHead(200, { 'content-type': 'application/octet-stream' })
       res.end(Buffer.from('telegram file bytes'))
@@ -63,7 +70,22 @@ async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Se
       res.end(JSON.stringify(custom.body))
       return
     }
-    const result = method === 'getFile' ? { file_id: body['file_id'], file_path: 'documents/file_1.docx', file_size: 19 } : { message_id: ++messageId, chat: { id: body['chat_id'] } }
+    if (rejected.has(token)) {
+      res.writeHead(401, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error_code: 401, description: 'Unauthorized' }))
+      return
+    }
+    let result: unknown = { message_id: ++messageId, chat: { id: body['chat_id'] } }
+    if (method === 'getFile') result = { file_id: body['file_id'], file_path: 'documents/file_1.docx', file_size: 19 }
+    if (method === 'getMe') result = { id: Number(token.slice(0, token.indexOf(':'))), is_bot: true, first_name: 'Test', username: botName(token) }
+    if (method === 'setWebhook') {
+      webhooks.set(token, { path: new URL(String(body['url'])).pathname, secret: String(body['secret_token']) })
+      result = true
+    }
+    if (method === 'deleteWebhook') {
+      webhooks.delete(token)
+      result = true
+    }
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ ok: true, result }))
   })
@@ -80,8 +102,10 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
   const { email = true, telegram = true, taskEmailFrom = 'Legan <task@in.legan.app>', worker = false } = options
   const telegramCalls: TelegramCall[] = []
   const telegramAnswer: Setup['telegramAnswer'] = { next: null }
-  const telegramApiUrl = await telegramStandIn(t, telegramCalls, telegramAnswer)
-  let handles: Omit<Setup, 'app' | 'platform' | 'telegramCalls' | 'telegramAnswer'> | undefined
+  const webhooks = new Map<string, Webhook>()
+  const rejected = new Set<string>()
+  const telegramApiUrl = await telegramStandIn(t, telegramCalls, telegramAnswer, webhooks, rejected)
+  let handles: Omit<Setup, 'app' | 'platform' | 'telegramCalls' | 'telegramAnswer' | 'webhooks' | 'rejected'> | undefined
   const probe: Module = {
     name: 'probe',
     migrations: noMigrations,
@@ -94,9 +118,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
     start: new Date('2026-12-16T10:00:00.000Z'),
     channels: {
       emailSecret: email ? new Secret(EMAIL_SECRET) : null,
-      telegramBotToken: telegram ? new Secret(BOT_TOKEN) : null,
-      telegramWebhookSecret: telegram ? new Secret(WEBHOOK_SECRET) : null,
-      telegramBotName: telegram ? BOT_NAME : null,
+      tokenKey: telegram ? new Secret(new Uint8Array(TOKEN_KEY)) : null,
       taskEmailFrom,
       telegramApiUrl,
       worker,
@@ -105,7 +127,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
   t.after(() => platform.close())
   setPollHold(platform, 0)
   if (!handles) throw new Error('channels did not start')
-  return { app, platform, ...handles, telegramCalls, telegramAnswer }
+  return { app, platform, ...handles, telegramCalls, telegramAnswer, webhooks, rejected }
 }
 
 export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'sonnet' }
@@ -205,10 +227,29 @@ export function privateMessage(user: TelegramUser, fields: Record<string, unknow
   return update({ from: { is_bot: false, first_name: 'An', ...user }, chat: { id: user.id, type: 'private' }, ...fields }, updateId)
 }
 
-export function postUpdate(s: Setup, body: unknown, secret: string = WEBHOOK_SECRET) {
-  return s.app.request('/api/channels/telegram/webhook', {
+export function webhookOf(s: Setup, token: string = BOT_TOKEN): Webhook {
+  const hook = s.webhooks.get(token)
+  if (!hook) throw new Error('That bot has no webhook set.')
+  return hook
+}
+
+export function postTo(s: Setup, hook: Webhook, body: unknown, secret: string = hook.secret) {
+  return s.app.request(hook.path, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': secret },
     body: JSON.stringify(body),
   })
+}
+
+export function postUpdate(s: Setup, body: unknown, token: string = BOT_TOKEN) {
+  return postTo(s, webhookOf(s, token), body)
+}
+
+export const startCodeOf = (url: string | null | undefined): string => new URL(url ?? 'https://t.me/x').searchParams.get('start') ?? ''
+
+export async function linkBot(s: Setup, accountId: AccountId, user: TelegramUser, token: string = BOT_TOKEN) {
+  const bot = await s.handle.connectTelegram(accountId, token)
+  const res = await postUpdate(s, privateMessage(user, { text: `/start ${startCodeOf(bot.startUrl)}` }), token)
+  if (res.status !== 200) throw new Error(`/start answered ${res.status}`)
+  return bot
 }
