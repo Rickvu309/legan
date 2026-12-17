@@ -106,6 +106,9 @@ test('a question goes back by email, and a reply to the item address answers it 
   assert.equal(answered.sessionId, (await run(s, accountId, first.id)).sessionId)
   const comments = (await activity(s, accountId, 'ISS-1')).filter(a => a.data?.['kind'] === 'comment' && a.data?.['source'])
   assert.equal(comments[0]?.data?.['text'], 'Cảm ơn. Thêm giúp mình điều khoản về tiền cọc nhé.')
+  assert.deepEqual([comments[0]?.data?.['session'], comments[0]?.data?.['run']], [answered.sessionId, second.id])
+  const [created] = (await activity(s, accountId, 'ISS-1')).filter(a => a.data?.['kind'] === 'event')
+  assert.deepEqual([created?.data?.['session'], created?.data?.['run']], [undefined, undefined])
 })
 
 test('a reply citing a sent Message-ID continues the item, and a new subject starts another', async t => {
@@ -190,7 +193,9 @@ test('a message while the item is busy is kept on the item, starts nothing, and 
   await sendEmail(s, REPLY.replace('task+w-7kq2xz9mpa@in.legan.app', address), { to: address })
   await s.handle.processNext()
   assert.equal((await agentRuns(s, accountId)).length, 1)
-  assert.equal((await activity(s, accountId, 'ISS-1')).filter(a => a.data?.['kind'] === 'comment').length, 1)
+  const kept = (await activity(s, accountId, 'ISS-1')).filter(a => a.data?.['kind'] === 'comment')
+  assert.equal(kept.length, 1)
+  assert.deepEqual([kept[0]?.data?.['session'], kept[0]?.data?.['run']], [undefined, undefined])
   await drain(s)
   assert.equal(s.platform.mail.sent.length, 0)
   await computer.finish(spec, 'Xong.')

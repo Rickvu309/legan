@@ -211,6 +211,16 @@ export function createProcessor({ platform, records, stored, work, queue, bots, 
     }])
   }
 
+  async function linkMessage(claim: InboundClaim, run: RunView) {
+    await records.mutate(claim.accountId, origin, [{
+      mutationId: `${claim.mutationId}:activity-run`,
+      collection: 'activity',
+      id: `act-${claim.id}`,
+      op: 'patch',
+      data: { session: run.sessionId, run: run.id },
+    }])
+  }
+
   async function agentFor(accountId: AccountId): Promise<{ agent: Agent; model: string | null }> {
     const settings = (await records.get(accountId, SETTINGS_COLLECTION, SETTINGS_ID))?.data ?? null
     const wanted = settings?.['agent']
@@ -287,6 +297,7 @@ export function createProcessor({ platform, records, stored, work, queue, bots, 
     const title = typeof issue?.data?.['title'] === 'string' ? issue.data['title'] : itemId
     await db.tx(tx => saveThread(tx, claim, m, itemId, false))
     const { run, busy } = await startWork(claim, m, itemId, created, title, attached)
+    if (run && !created) await linkMessage(claim, run)
     const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, created, notes }
     await db.tx(async tx => {
       if (busy) await saveThread(tx, claim, m, itemId, true)
