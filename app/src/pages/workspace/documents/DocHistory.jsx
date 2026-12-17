@@ -1,9 +1,14 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Avatar, Button, Dialog, Icon, IconButton, Toggle, toast } from '../../../design-system'
+import { Avatar, Button, Callout, Dialog, EmptyState, Icon, IconButton, Spinner, Toggle, toast } from '../../../design-system'
+import { remoteMode } from '../../../lib/mode.js'
+import { flushDocument } from '../../../lib/remote/index.js'
 import { patch, useStore } from '../../../lib/store.js'
 import { daysSinceDate, timeNow, todayLong } from './documentDates.js'
 import { cloneBlocks, touch } from './DocumentActions.jsx'
 import { blockText, changeCount, diffBlocks } from './docDiff.js'
+import { dayText, timeText } from './calendar.js'
+import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.js'
+import { authorOf, contentOf, newestApplied, reasonText, refusalText } from './versionHistory.js'
 
 const dayLabel = date => {
   const short = String(date).replace(/, \d{4}$/, '')
@@ -38,7 +43,147 @@ function Block({ entry, highlight, number, change, active }) {
   return <div {...props}><p className={'type-reading' + (lead ? ' ws-vh-item' : '')}>{lead}<span>{text}</span></p></div>
 }
 
-export function DocHistory({ doc, readOnly, onClose }) {
+export function DocHistory(props) {
+  return remoteMode() ? <ServerDocHistory {...props} /> : <LocalDocHistory {...props} />
+}
+
+function HistoryView({ doc, entries, highlight, setHighlight, pane, bar }) {
+  const toggleId = useId()
+  const [at, setAt] = useState(0)
+  const total = highlight ? changeCount(entries) : 0
+  let count = 0, change = -1
+  const numbers = entries.map(e => (e.block.type === 'ol' && e.kind !== 'removed' ? ++count : (count = 0)))
+  useLayoutEffect(() => { setAt(0); if (pane.current) pane.current.scrollTop = 0 }, [entries]) // eslint-disable-line react-hooks/exhaustive-deps
+  const go = i => {
+    setAt(i)
+    pane.current?.querySelector(`[data-change="${i}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
+  return (
+    <div className="ws-vh-main">
+      <div className="ws-vh-doc" ref={pane} tabIndex={-1}>
+        <h1 className="ws-vh-title type-title">{doc.title}</h1>
+        {bar.state ?? entries.map((entry, i) => {
+          if (entry.kind !== 'same' && highlight) change++
+          return <Block key={entry.kind + i} entry={entry} highlight={highlight} number={numbers[i]}
+            change={entry.kind !== 'same' && highlight ? change : undefined} active={entry.kind !== 'same' && change === at} />
+        })}
+      </div>
+      <div className="ws-vh-bar" role="toolbar" aria-label="History">
+        <Toggle id={toggleId} size="lg" checked={highlight} onChange={setHighlight} />
+        <label htmlFor={toggleId}>Highlight changes</label>
+        <span className="ws-vh-count">{total ? at + 1 : 0}<span> of {total}</span></span>
+        <IconButton icon="chevronDown" className="ws-vh-up" label="Previous change" disabled={at <= 0} onClick={() => go(at - 1)} />
+        <IconButton icon="chevronDown" label="Next change" disabled={at >= total - 1} onClick={() => go(at + 1)} />
+        {bar.restore}
+      </div>
+    </div>
+  )
+}
+
+const serverDay = iso => {
+  const at = Date.parse(iso) || 0
+  const days = daysSinceDate(iso)
+  return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : dayText(at)
+}
+
+function ServerDocHistory({ doc, readOnly, onClose }) {
+  const people = useStore(s => s.people)
+  const me = useStore(s => s.session.me)
+  const versions = useServerVersions(doc.id)
+  const [selected, setSelected] = useState(null)
+  const [highlight, setHighlight] = useState(true)
+  const [restoring, setRestoring] = useState(false)
+  const pane = useRef(null)
+  const current = newestApplied(versions)?.n
+  const rev = versions.find(v => v.n === selected) || versions[0]
+  const prev = rev ? versions[versions.indexOf(rev) + 1] : undefined
+  const mine = useVersionContent(doc.id, rev)
+  const before = useVersionContent(doc.id, prev)
+  const failed = mine.status === 'error' ? mine : before.status === 'error' ? before : null
+  const ready = mine.status === 'ready' && (!prev || before.status === 'ready')
+  const entries = useMemo(() => {
+    if (!ready) return []
+    const list = diffBlocks(prev ? contentOf('document', before.version) : [], contentOf('document', mine.version))
+    return highlight ? list : list.filter(e => e.kind !== 'removed')
+  }, [ready, mine.version, before.version, prev, highlight])
+  const nameOf = id => (id === 'legan' ? 'Legan' : people.find(p => p.id === id)?.name || 'Former member')
+
+  if (!rev) {
+    return (
+      <Dialog className="ws-vh" width={1020} top={59} onClose={onClose} label={'History for ' + doc.title}
+        title={<span className="ws-vh-head">History for <Icon name="docRow" /><b>{doc.title}</b></span>}>
+        <EmptyState title="No saved versions yet" text="A version appears here once your edits are saved." />
+      </Dialog>
+    )
+  }
+
+  const restore = async () => {
+    setRestoring(true)
+    try {
+      await flushDocument(doc.id)
+      await restoreServerVersion(doc.id, rev.n)
+      toast('Version restored')
+      onClose()
+    } catch (error) {
+      toast(refusalText(error, 'restore'), { tone: 'error' })
+      setRestoring(false)
+    }
+  }
+  const state = failed
+    ? <Callout tone="error" title={`Couldn’t load version ${failed === mine ? rev.n : prev.n}`}>{refusalText(failed.error, 'load it')} <Button kind="secondary" size="sm" onClick={failed.retry}>Try again</Button></Callout>
+    : !ready ? <Spinner size="sm" delayed label={`Loading version ${rev.n}`} /> : null
+  const days = versions.reduce((out, r) => {
+    const label = serverDay(r.at)
+    if (out.at(-1)?.label !== label) out.push({ label, revs: [] })
+    out.at(-1).revs.push(r)
+    return out
+  }, [])
+  const moveSelection = e => {
+    if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return
+    e.preventDefault()
+    const i = versions.indexOf(rev) + (e.key === 'ArrowDown' ? 1 : -1)
+    if (versions[i]) setSelected(versions[i].n)
+    requestAnimationFrame(() => e.currentTarget.querySelector('[aria-selected=true]')?.focus())
+  }
+  const restoreButton = !readOnly && <>
+    <i />
+    <Button kind="primary" size="sm" disabled={rev.n === current || restoring || !ready} onClick={restore}
+      title={rev.n === current ? 'This is the current version' : undefined}>Restore version</Button>
+  </>
+  const rail = (
+    <div className="ws-vh-rail" role="listbox" aria-label="Versions" onKeyDown={moveSelection}>
+      {days.map(day => (
+        <div key={day.label} role="group" aria-label={day.label}>
+          <div className="ws-vh-day" aria-hidden="true">{day.label}</div>
+          {day.revs.map(r => {
+            const author = authorOf(r, me)
+            const who = author && author !== 'legan' ? people.find(p => p.id === author) : null
+            return (
+              // oxlint-disable-next-line outtrue/no-rebuilt-primitives
+              <button key={r.n} role="option" aria-selected={r.n === rev.n} tabIndex={r.n === rev.n ? 0 : -1}
+                className="ws-vh-rev" onClick={() => setSelected(r.n)}>
+                <span className="ws-vh-when"><b>{dayText(Date.parse(r.at) || 0)}</b><span>{timeText(Date.parse(r.at) || 0)}</span>{r.n === current && <i>Current</i>}</span>
+                <span className="ws-vh-who">{author === 'legan' ? <Avatar id="legan" size={18} /> : <Avatar person={who} size={18} />}<span>{reasonText(r, author && nameOf(author))}</span></span>
+              </button>
+            )
+          })}
+        </div>
+      ))}
+    </div>
+  )
+  return (
+    <Dialog className="ws-vh" width={1020} top={59} onClose={onClose} label={'History for ' + doc.title}
+      title={<span className="ws-vh-head">History for <Icon name="docRow" /><b>{doc.title}</b></span>}>
+      <div className="ws-vh-body">
+        <HistoryView doc={doc} entries={entries} highlight={highlight} setHighlight={setHighlight} pane={pane}
+          bar={{ state, restore: restoreButton }} />
+        {rail}
+      </div>
+    </Dialog>
+  )
+}
+
+function LocalDocHistory({ doc, readOnly, onClose }) {
   const people = useStore(s => s.people)
   const me = useStore(s => s.session.me)
   const revs = doc.revisions

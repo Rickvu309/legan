@@ -2,15 +2,19 @@ import { freshState, getState, subscribe, update } from '../store.js'
 import { LOGIN, loginAddress, workspaceAddress } from '../address.js'
 import { createClient } from './client.js'
 import { createApi } from './api.js'
+import { createSaver } from './documents.js'
 
 export { remoteMode } from '../mode.js'
 export { SYNCED, STRICT } from './keys.js'
 export { ApiError, FILE_REFUSALS, createApi, newRequestId } from './api.js'
 export { followRun } from './follow.js'
+export { same } from './records.js'
 
 export { LOGIN }
 
 let client = null
+let saver = null
+const saveListeners = new Set()
 let signOutNow = async () => false
 let workspace = null
 let saveNow = async () => ({ ok: false, code: 'signed_out', message: '' })
@@ -114,7 +118,7 @@ export async function startRemote({
   signOutNow = async () => {
     if (signingOut || leaving) return false
     signingOut = true
-    await Promise.race([started.idle(), new Promise(resolve => setTimeout(resolve, 2000))])
+    await Promise.race([Promise.all([saver?.flushAll(), started.idle()]), new Promise(resolve => setTimeout(resolve, 2000))])
     const out = await fetch(`${base}/auth/sign-out`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -146,6 +150,7 @@ export async function startRemote({
     return { state: 'unavailable', status: 0 }
   }
   client = started
+  saver = createSaver({ client: started, api: api(), emit: event => { for (const fn of saveListeners) fn(event) } })
   return { state: 'signed-in', client }
 }
 
@@ -163,4 +168,13 @@ export const api = () => (shared ??= createApi({ onSignedOut: () => location.rep
 export function onConflict(collection, fn) {
   if (!client) return () => {}
   return client.onConflict(collection, fn)
+}
+
+export const saveDocument = (id, options) => (saver ? saver.save(id, options) : Promise.resolve(null))
+
+export const flushDocument = id => (saver ? saver.flush(id) : Promise.resolve(null))
+
+export function onDocumentSave(fn) {
+  saveListeners.add(fn)
+  return () => saveListeners.delete(fn)
 }

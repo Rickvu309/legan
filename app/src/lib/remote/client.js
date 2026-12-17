@@ -1,5 +1,5 @@
 import { MIRRORS, STRICT, SYNCED } from './keys.js'
-import { assemble, changes, keyOf, project, rk } from './records.js'
+import { assemble, changes, keyOf, project, rk, same } from './records.js'
 
 const BATCH = 100
 const MAX_BACKOFF = 30_000
@@ -14,6 +14,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const unresolved = []
   const statusListeners = new Set()
   const idleWaiters = new Set()
+  const revWaiters = new Set()
+  const held = new Map()
+  const heldListeners = new Set()
   let cursor = 0
   let status = 'starting'
   let stopped = false
@@ -51,6 +54,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   function view(k) {
+    const data = pendingView(k)
+    const mine = held.get(k)
+    return data && mine ? { ...data, ...mine.fields } : data
+  }
+
+  function pendingView(k) {
     const current = server.get(k)
     let data = current && !current.deleted ? current.data : null
     for (const e of pending) {
@@ -94,6 +103,19 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       any = true
     }
     if (any) store.update(next)
+    wake()
+  }
+
+  function revOf(collection, id) {
+    return server.get(rk(collection, id))?.rev ?? 0
+  }
+
+  function wake() {
+    for (const w of revWaiters) {
+      if (revOf(w.collection, w.id) < w.rev) continue
+      revWaiters.delete(w)
+      w.resolve()
+    }
   }
 
   function markDirty(key) {
@@ -124,6 +146,40 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     index(key, k)
   }
 
+  function hold(key, change) {
+    const strict = STRICT[change.collection]
+    const k = rk(change.collection, change.id)
+    if (!strict) return { change, fields: null }
+    if (change.op === 'delete') {
+      held.delete(k)
+      return { change, fields: null }
+    }
+    const before = pendingView(k)
+    if (!before) return { change, fields: null }
+    const data = { ...change.data }
+    const fields = {}
+    for (const f of strict) {
+      if (!(f in data)) continue
+      if (data[f] !== undefined) fields[f] = data[f]
+      if (change.op === 'put' && f in before) data[f] = before[f]
+      else delete data[f]
+    }
+    if (!Object.keys(fields).length) return { change, fields: null }
+    const rest = Object.keys(data).length || change.op === 'put' ? { ...change, data } : null
+    return { change: rest, fields, base: before }
+  }
+
+  function keep(k, collection, id, fields, base) {
+    const entry = held.get(k) ?? { collection, id, fields: {}, baseRev: expectedRev(k) }
+    for (const [f, value] of Object.entries(fields)) {
+      if (same(base[f], value)) delete entry.fields[f]
+      else entry.fields[f] = value
+    }
+    if (Object.keys(entry.fields).length) held.set(k, entry)
+    else held.delete(k)
+    for (const fn of heldListeners) fn(collection, id)
+  }
+
   function onStoreChange() {
     if (stopped) return
     const state = store.getState()
@@ -131,13 +187,28 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     for (const key of Object.keys(SYNCED)) {
       if (state[key] === shadow[key]) continue
       if (!(key in state) && !(key in shadow)) continue
-      for (const change of changes(key, shadow[key], state[key])) {
-        enqueue(key, change)
-        queued = true
+      for (const raw of changes(key, shadow[key], state[key])) {
+        const { change, fields, base } = hold(key, raw)
+        if (change) {
+          enqueue(key, change)
+          queued = true
+        }
+        if (fields) keep(rk(raw.collection, raw.id), raw.collection, raw.id, fields, base)
       }
       shadow[key] = state[key]
     }
     if (queued) void flush()
+  }
+
+  function release(collection, id, sent, rev) {
+    const k = rk(collection, id)
+    const entry = held.get(k)
+    if (!entry) return
+    if (sent) for (const [f, value] of Object.entries(sent)) if (same(entry.fields[f], value)) delete entry.fields[f]
+    if (!sent || !Object.keys(entry.fields).length) held.delete(k)
+    else if (rev !== undefined) entry.baseRev = rev
+    const key = keyOf(collection, id)
+    if (key) markDirty(key)
   }
 
   function settle(entry, result) {
@@ -146,6 +217,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const outcome = result.status === 'duplicate' ? result.first : result
     if (outcome.status === 'applied') {
       setServer(outcome.record)
+      wake()
       return
     }
     if (outcome.record) setServer(outcome.record)
@@ -213,7 +285,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (!pending.some(e => e.m.mutationId === change.mutationId)) setServer(record)
       return
     }
+    const k = rk(change.collection, change.id)
+    const before = server.get(k)
     if (!setServer(record)) return
+    const mine = held.get(k)
+    if (mine && record.deleted) held.delete(k)
+    else if (mine && STRICT[change.collection].every(f => same(before?.data?.[f], record.data?.[f]))) mine.baseRev += record.rev - (before?.rev ?? 0)
     const key = keyOf(change.collection, change.id)
     if (key) markDirty(key)
   }
@@ -338,6 +415,25 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       }
     },
     unresolvedConflicts: () => [...unresolved],
+    revOf,
+    held(collection, id) {
+      const k = rk(collection, id)
+      const entry = held.get(k)
+      return entry ? { fields: { ...entry.fields }, baseRev: entry.baseRev, data: view(k) } : null
+    },
+    current(collection, id) {
+      const k = rk(collection, id)
+      return { data: view(k), rev: revOf(collection, id) }
+    },
+    release,
+    onHeld(fn) {
+      heldListeners.add(fn)
+      return () => heldListeners.delete(fn)
+    },
+    reached(collection, id, rev) {
+      if (revOf(collection, id) >= rev) return Promise.resolve()
+      return new Promise(resolve => revWaiters.add({ collection, id, rev, resolve }))
+    },
     idle() {
       if (!pending.length && !sending) return Promise.resolve()
       return new Promise(resolve => idleWaiters.add(resolve))

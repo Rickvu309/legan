@@ -298,36 +298,83 @@ test('a conflict reaches the hook with the server record and the losing content,
   const one = open(server)
   const two = open(server)
   await one.client.start()
-  await settled(one.client)
-  one.store.update(() => ({ documents: [{ id: 'd', title: 'Plan', body: 'v1' }] }))
-  await settled(one.client)
   await two.client.start()
+  await settled(one.client)
   await settled(two.client)
 
   const got = []
-  one.client.onConflict('documents', c => got.push(c))
+  one.client.onConflict('projects', c => got.push(c))
   server.calls.failNext = 1
-  one.store.update(s => ({ documents: s.documents.map(d => ({ ...d, body: 'mine' })) }))
-  two.store.update(s => ({ documents: s.documents.map(d => ({ ...d, body: 'theirs' })) }))
+  one.store.update(s => ({ projects: [...s.projects, { id: 'p', name: 'mine' }] }))
+  two.store.update(s => ({ projects: [...s.projects, { id: 'p', name: 'theirs' }] }))
   await settled(two.client)
   await settled(one.client)
   await waitFor(() => got.length === 1)
-  assert.equal(got[0].mine.data.body, 'mine')
-  assert.equal(got[0].server.data.body, 'theirs')
-  assert.equal(server.records.get('documents/d').data.body, 'theirs')
-  await waitFor(() => one.store.getState().documents[0].body === 'theirs')
+  assert.equal(got[0].mine.data.name, 'mine')
+  assert.equal(got[0].server.data.name, 'theirs')
+  await waitFor(() => one.store.getState().projects.find(p => p.id === 'p')?.name === 'theirs')
 
-  one.store.update(s => ({ documents: s.documents.map(d => ({ ...d, body: 'one again' })) }))
-  two.store.update(s => ({ documents: s.documents.map(d => ({ ...d, body: 'stale from two' })) }))
+  server.calls.failNext = 1
+  two.store.update(s => ({ projects: [...s.projects, { id: 'q', name: 'from two' }] }))
+  one.store.update(s => ({ projects: [...s.projects, { id: 'q', name: 'from one' }] }))
   await settled(one.client)
   await settled(two.client)
-  assert.equal(server.records.get('documents/d').data.body, 'one again', 'a fresh edit carries the current baseRev')
   await waitFor(() => two.client.unresolvedConflicts().length === 1)
-  assert.equal(two.client.unresolvedConflicts()[0].mine.data.body, 'stale from two')
+  assert.equal(two.client.unresolvedConflicts()[0].mine.data.name, 'from two')
   const late = []
-  two.client.onConflict('documents', c => late.push(c))
+  two.client.onConflict('projects', c => late.push(c))
   assert.equal(late.length, 1)
   assert.deepEqual(two.client.unresolvedConflicts(), [])
+})
+
+test('body and slides edits are held for the save route, never sent by sync, and other fields still sync', async () => {
+  const server = fakeServer({ strict: { documents: ['body', 'slides'] } })
+  const tab = open(server)
+  await tab.client.start()
+  tab.store.update(s => ({ documents: [{ id: 'd', title: 'Plan', body: ['v1'] }, { id: 'k', kind: 'deck', title: 'Deck', slides: ['s1'] }] }))
+  await settled(tab.client)
+  assert.deepEqual(server.records.get('documents/d').data.body, ['v1'], 'a new document is created with its body')
+  const heard = []
+  tab.client.onHeld((collection, id) => heard.push(`${collection}/${id}`))
+
+  tab.store.update(s => ({ documents: s.documents.map(d => d.id === 'd' ? { ...d, body: ['mine'], title: 'Plan 2' } : d) }))
+  await settled(tab.client)
+  const sent = server.calls.mutations.flat().filter(m => m.collection === 'documents' && m.id === 'd')
+  assert.ok(sent.every(m => !('body' in m.data) || m.op === 'put' && m.baseRev === 0), 'no body patch went through sync')
+  assert.equal(server.records.get('documents/d').data.title, 'Plan 2')
+  assert.deepEqual(server.records.get('documents/d').data.body, ['v1'])
+  assert.deepEqual(tab.store.getState().documents.find(d => d.id === 'd').body, ['mine'], 'the store keeps showing the edit')
+  assert.deepEqual(heard, ['documents/d'])
+  assert.deepEqual(tab.client.held('documents', 'd').fields, { body: ['mine'] })
+  assert.equal(tab.client.held('documents', 'd').baseRev, 2)
+
+  server.mutate([{ mutationId: 'other-1', op: 'patch', collection: 'documents', id: 'd', data: { pinned: true } }])
+  await waitFor(() => tab.store.getState().documents.find(d => d.id === 'd').pinned === true)
+  assert.equal(tab.client.held('documents', 'd').baseRev, 3, 'a change elsewhere to other fields moves the base')
+  assert.deepEqual(tab.store.getState().documents.find(d => d.id === 'd').body, ['mine'])
+
+  server.mutate([{ mutationId: 'save-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 3, data: { body: ['mine'] } }])
+  await tab.client.reached('documents', 'd', 4)
+  assert.equal(tab.client.held('documents', 'd').baseRev, 3, 'a content change elsewhere keeps the base, so a save from it is a conflict')
+  tab.client.release('documents', 'd', { body: ['mine'] }, 4)
+  assert.equal(tab.client.held('documents', 'd'), null)
+  assert.equal(tab.client.revOf('documents', 'd'), 4)
+
+  tab.store.update(s => ({ documents: s.documents.map(d => d.id === 'k' ? { ...d, slides: ['s2'] } : d) }))
+  tab.store.update(s => ({ documents: s.documents.map(d => d.id === 'k' ? { ...d, slides: ['s1'] } : d) }))
+  assert.equal(tab.client.held('documents', 'k'), null, 'undoing back to the saved content holds nothing')
+
+  tab.store.update(s => ({ documents: s.documents.map(d => d.id === 'k' ? { ...d, slides: ['s3'] } : d) }))
+  server.mutate([{ mutationId: 'theirs-1', op: 'patch', collection: 'documents', id: 'k', baseRev: 1, data: { slides: ['theirs'] } }])
+  await waitFor(() => server.records.get('documents/k').rev === 2)
+  await settled(tab.client)
+  assert.deepEqual(tab.store.getState().documents.find(d => d.id === 'k').slides, ['s3'])
+  tab.client.release('documents', 'k')
+  await waitFor(() => tab.store.getState().documents.find(d => d.id === 'k').slides[0] === 'theirs')
+  tab.store.update(s => ({ documents: s.documents.filter(d => d.id !== 'k') }))
+  await settled(tab.client)
+  assert.equal(server.records.get('documents/k').deleted, true)
+  tab.client.stop()
 })
 
 test('two tabs creating the same id get a conflict, not an overwrite', async () => {
@@ -394,4 +441,33 @@ test('the computer choice is also written to settings/computer, the record chann
   await settled(second.client)
   assert.deepEqual(fresh.records.get('settings/computer').data, { agent: 'claude', models: {} })
   second.client.stop()
+})
+
+test('server-owned versions reach the store with no echo, and reached waits until the store shows the record at that rev', async () => {
+  const server = fakeServer()
+  server.mutate([{ mutationId: 'doc-1', op: 'put', collection: 'documents', id: 'd1', data: { id: 'd1', kind: 'deck', slides: [] } }])
+  const tab = open(server)
+  await tab.client.start()
+  await settled(tab.client)
+  assert.equal(tab.client.revOf('documents', 'd1'), 1)
+  assert.equal(tab.client.revOf('documents', 'nope'), 0)
+  assert.equal(tab.store.getState().documentVersions, undefined)
+
+  const sent = server.calls.mutations.flat().length
+  const later = tab.client.reached('documents', 'd1', 2)
+  let done = false
+  void later.then(() => { done = true })
+  server.mutate([
+    { mutationId: 'ver-1', op: 'put', collection: 'documentVersions', id: 'ver_abc_1', data: { document: 'd1', n: 1, reason: 'saved', applied: true, rev: 1 } },
+    { mutationId: 'srv-1', op: 'patch', collection: 'documents', id: 'd1', data: { slides: [{ id: 's1' }] } },
+  ])
+  await later
+  assert.equal(done, true)
+  assert.deepEqual(tab.store.getState().documents[0].slides, [{ id: 's1' }])
+  await settled(tab.client)
+  assert.deepEqual(tab.store.getState().documentVersions, [{ id: 'ver_abc_1', document: 'd1', n: 1, reason: 'saved', applied: true, rev: 1 }])
+  assert.equal(tab.client.revOf('documents', 'd1'), 2)
+  assert.equal(server.calls.mutations.flat().length, sent, 'nothing was sent back for server-owned records')
+  await tab.client.reached('documents', 'd1', 1)
+  tab.client.stop()
 })

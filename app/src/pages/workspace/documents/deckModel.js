@@ -40,7 +40,7 @@ export function writeDeck(id, changes) {
 export function setSlides(id, slides) {
   const deck = getDeck(id)
   const title = deck?.autoTitle ? { title: coverTitle(slides) || 'Untitled deck' } : {}
-  writeDeck(id, { slides, ...title, updatedAt: nowIso(), updatedBy: getState().session.me })
+  writeDeck(id, { slides, ...title, updatedAt: nowIso(), ...(remoteMode() ? {} : { updatedBy: getState().session.me }) })
 }
 
 export function saveVersion(id, note, by = getState().session.me) {
@@ -59,7 +59,7 @@ export function restoreVersion(id, n) {
 export function createDeck({ title, template, place = {}, at = nowIso() }) {
   const state = getState()
   const tpl = state.deckTemplates.find(t => t.id === template) || state.deckTemplates[0]
-  const deck = newDeckDoc({ id: uid('deck'), template: tpl, title, me: state.session.me, at, place, newId: () => uid('slide') })
+  const deck = newDeckDoc({ id: uid('deck'), template: tpl, title, me: state.session.me, at, place, newId: () => uid('slide'), history: !remoteMode() })
   update(s => ({ documents: [deck, ...s.documents] }))
   return deck.id
 }
@@ -69,7 +69,7 @@ export function duplicateDeck(deck, { id, title, place = {} }) {
   const slides = cloneSlides(deck.slides)
   const copy = {
     ...deck, ...place, id, title, autoTitle: false, owner: me, pinned: false, issue: undefined, slides, updatedAt: nowIso(), updatedBy: me,
-    versions: [{ n: 1, at: nowIso(), by: me, note: 'Duplicated from ' + deck.title, slides }],
+    versions: remoteMode() ? undefined : [{ n: 1, at: nowIso(), by: me, note: 'Duplicated from ' + deck.title, slides }],
   }
   update(s => ({ documents: [copy, ...s.documents] }))
   return id

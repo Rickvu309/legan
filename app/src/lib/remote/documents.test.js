@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createSaver } from './documents.js'
+
+function fakeClient(records) {
+  const held = new Map()
+  const listeners = new Set()
+  const released = []
+  let rev = Object.fromEntries(Object.entries(records).map(([id, r]) => [id, r.rev]))
+  return {
+    released,
+    edit(id, fields) {
+      held.set(id, { fields: { ...held.get(id)?.fields, ...fields }, baseRev: held.get(id)?.baseRev ?? rev[id] })
+      for (const fn of listeners) fn('documents', id)
+    },
+    setRev(id, n) {
+      rev = { ...rev, [id]: n }
+    },
+    idle: async () => {},
+    held(collection, id) {
+      const h = held.get(id)
+      return h ? { fields: { ...h.fields }, baseRev: h.baseRev, data: { ...records[id].data, ...h.fields } } : null
+    },
+    current: (collection, id) => ({ data: { ...records[id].data, ...held.get(id)?.fields }, rev: rev[id] }),
+    reached: async () => {},
+    release(collection, id, sent, n) {
+      released.push([id, sent, n])
+      const h = held.get(id)
+      if (!h) return
+      if (!sent) return void held.delete(id)
+      for (const [f, v] of Object.entries(sent)) if (h.fields[f] === v) delete h.fields[f]
+      if (!Object.keys(h.fields).length) held.delete(id)
+      else h.baseRev = n
+    },
+    onHeld(fn) {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
+  }
+}
+
+function fakeTimers() {
+  const queue = new Map()
+  let next = 0
+  return {
+    setTimer: (fn, ms) => (queue.set(++next, { fn, ms }), next),
+    clearTimer: id => queue.delete(id),
+    async run() {
+      const all = [...queue.values()]
+      queue.clear()
+      for (const t of all) t.fn()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    },
+    get size() {
+      return queue.size
+    },
+  }
+}
+
+const deck = { rev: 4, data: { id: 'k', kind: 'deck', title: 'Deck', slides: ['s1'], body: [] } }
+const doc = { rev: 7, data: { id: 'd', title: 'Doc', body: ['b1'] } }
+
+test('an edit is saved once after a pause with the base rev it started from, and the held copy is released at the saved rev', async () => {
+  const client = fakeClient({ k: structuredClone(deck), d: structuredClone(doc) })
+  const calls = []
+  const events = []
+  const timers = fakeTimers()
+  let n = 0
+  const api = { documents: { save: async (id, input) => (calls.push([id, input]), { status: 'saved', rev: 9, version: { n: 3 } }) } }
+  createSaver({ client, api, emit: e => events.push(e), ...timers, requestId: () => `req-${++n}` })
+
+  const slides = ['s2']
+  client.edit('k', { slides: ['s1b'] })
+  client.edit('k', { slides })
+  client.edit('d', { body: ['b2'] })
+  assert.equal(timers.size, 2, 'one pending save per document')
+  await timers.run()
+  assert.deepEqual(calls, [
+    ['k', { requestId: 'req-1', baseRev: 4, slides }],
+    ['d', { requestId: 'req-2', baseRev: 7, body: ['b2'] }],
+  ])
+  assert.deepEqual(client.released.map(([id, , rev]) => [id, rev]), [['k', 9], ['d', 9]])
+  assert.equal(client.held('documents', 'k'), null)
+  assert.deepEqual(events.map(e => [e.id, e.status, e.newVersion]), [['k', 'saved', false], ['d', 'saved', false]])
+})
+
+test('Save version sends newVersion with the current content even when nothing is waiting, and a conflict drops the held copy', async () => {
+  const client = fakeClient({ k: structuredClone(deck) })
+  const calls = []
+  const events = []
+  const timers = fakeTimers()
+  let answer = { status: 'saved', rev: 5, version: { n: 2 } }
+  const api = { documents: { save: async (id, input) => (calls.push(input), answer) } }
+  const saver = createSaver({ client, api, emit: e => events.push(e), ...timers, requestId: () => 'req' })
+
+  const first = await saver.save('k', { newVersion: true })
+  assert.equal(first.version.n, 2)
+  assert.deepEqual(calls[0], { requestId: 'req', baseRev: 4, slides: ['s1'], newVersion: true })
+
+  client.edit('k', { slides: ['mine'] })
+  answer = { status: 'conflict', rev: 6, version: { n: 3 } }
+  const second = await saver.save('k', { newVersion: true })
+  assert.equal(second.status, 'conflict')
+  assert.equal(timers.size, 0, 'Save version took the waiting edit')
+  assert.deepEqual(client.released.at(-1), ['k', undefined, undefined])
+  assert.equal(client.held('documents', 'k'), null)
+  assert.deepEqual(events.map(e => [e.status, e.version.n]), [['saved', 2], ['conflict', 3]])
+  assert.equal(await saver.flush('k'), null, 'nothing left to save')
+})
+
+test('a lost connection retries the same request, and a refusal keeps the edit and says why', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  const ids = []
+  const events = []
+  let fail = 2
+  const api = { documents: { save: async (id, input) => {
+    ids.push(input.requestId)
+    if (fail-- > 0) throw Object.assign(new Error('offline'), { code: 'network' })
+    return { status: 'saved', rev: 8, version: { n: 1 } }
+  } } }
+  let n = 0
+  const saver = createSaver({ client, api, emit: e => events.push(e), ...fakeTimers(), wait: async () => {}, requestId: () => `req-${++n}` })
+  client.edit('d', { body: ['b2'] })
+  await saver.flush('d')
+  assert.deepEqual(ids, ['req-1', 'req-1', 'req-1'])
+
+  const refusing = { documents: { save: async () => { throw Object.assign(new Error('This document is too large to save.'), { code: 'too_large' }) } } }
+  const other = createSaver({ client, api: refusing, emit: e => events.push(e), ...fakeTimers(), wait: async () => {} })
+  client.edit('d', { body: ['huge'] })
+  await assert.rejects(other.flush('d'), /too large/)
+  assert.deepEqual(client.held('documents', 'd').fields, { body: ['huge'] })
+  assert.equal(events.at(-1).status, 'error')
+})
+
+test('saves of one document run one after another, so the second starts from the first one’s rev', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  const order = []
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const api = { documents: { save: async (id, input) => {
+    order.push(input.baseRev)
+    if (order.length === 1) await gate
+    return { status: 'saved', rev: input.baseRev + 1, version: { n: order.length } }
+  } } }
+  const saver = createSaver({ client, api, ...fakeTimers() })
+  client.edit('d', { body: ['one'] })
+  const a = saver.save('d')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  client.edit('d', { body: ['two'] })
+  const b = saver.save('d')
+  release()
+  await Promise.all([a, b])
+  assert.deepEqual(order, [7, 8])
+})
