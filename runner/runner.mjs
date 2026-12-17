@@ -15,7 +15,7 @@ const BATCH = 100
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
   killGraceMs = 3000, heartbeatMs = 20000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000],
-  probeEveryMs = 10 * 60 * 1000,
+  probeEveryMs = 10 * 60 * 1000, version,
 } = {}) {
   const state = home.readState()
   state.folders ??= {}
@@ -275,7 +275,6 @@ export function createRunner({
   function revoke() {
     if (lifetime.signal.aborted) return
     log('This computer is no longer linked to Legan: the server refused its device token. Polling stopped.')
-    log('To link it again, get a new pairing code in Legan and run: node runner pair <code> --server <url>')
     for (const run of [...runs.values()]) dispatch(run, { type: 'revoked' })
     stop('revoked')
   }
@@ -301,7 +300,7 @@ export function createRunner({
       let answer
       try {
         const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
-        answer = await api.poll({ agents, running }, lifetime.signal)
+        answer = await api.poll({ agents, running, version }, lifetime.signal)
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()

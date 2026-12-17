@@ -1,0 +1,255 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { extname, join } from 'node:path'
+import { parseArgs } from 'node:util'
+import { fakeBackend } from '../test/fake-backend.mjs'
+import { fakeClaude } from '../test/fake-agents.mjs'
+import { buildInstall } from './build.mjs'
+
+const TYPES = { '.sh': 'text/plain; charset=utf-8', '.json': 'application/json', '.mjs': 'text/javascript' }
+const sleep = ms => new Promise(ok => setTimeout(ok, ms))
+
+export function serveFiles() {
+  let root = null
+  const server = createServer((req, res) => {
+    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+    const truncated = path.startsWith('/truncated/')
+    const file = join(root, truncated ? path.slice('/truncated'.length) : path)
+    if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) {
+      res.writeHead(404)
+      return res.end('not found')
+    }
+    const bytes = readFileSync(file)
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' })
+    res.end(truncated ? bytes.subarray(0, Math.floor(bytes.length / 2)) : bytes)
+  })
+  return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({
+    url: `http://127.0.0.1:${server.address().port}`,
+    use: dir => { root = realpathSync(dir) },
+    close: () => { server.closeAllConnections(); return new Promise(done => server.close(done)) },
+  })))
+}
+
+export function serviceState(home) {
+  if (process.platform === 'darwin') {
+    const out = spawnSync('launchctl', ['print', `gui/${process.getuid()}/app.legan.runner`], { encoding: 'utf8' })
+    if (out.status !== 0) return 'absent'
+    return /state = running/.test(out.stdout) ? 'running' : 'stopped'
+  }
+  const unit = join(process.env.XDG_CONFIG_HOME || join(home, '.config'), 'systemd/user/legan-runner.service')
+  if (existsSync(unit)) {
+    const out = spawnSync('systemctl', ['--user', 'is-active', 'legan-runner.service'], { encoding: 'utf8' })
+    return out.stdout.trim() === 'active' ? 'running' : 'stopped'
+  }
+  return existsSync(join(home, '.legan/background.pid')) ? 'running' : 'absent'
+}
+
+export function runnerPid(legan) {
+  const pid = Number(existsSync(join(legan, 'runner.lock')) && readFileSync(join(legan, 'runner.lock'), 'utf8'))
+  if (!pid) return null
+  try {
+    process.kill(pid, 0)
+    return pid
+  } catch {
+    return null
+  }
+}
+
+export async function eventually(check, label, ms = 30000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) if (await check()) return
+  throw new Error(`Timed out waiting for ${label}`)
+}
+
+export function installer(env, { files, code, args = [], path = 'install.sh' }) {
+  const script = `curl -fsSL "$LEGAN_CHECK_URL/${path}" | bash -s -- ${args.join(' ')}`
+  return run('bash', ['-c', script], { ...env, LEGAN_CHECK_URL: files.url, ...(code && { LEGAN_CODE: code }) })
+}
+
+export function run(command, args, env) {
+  const child = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  let output = ''
+  child.stdout.on('data', d => { output += d; process.stdout.write(`    | ${d}`.replaceAll('\n', '\n    | ').replace(/\n {4}\| $/, '\n')) })
+  child.stderr.on('data', d => { output += d; process.stdout.write(`    ! ${d}`.replaceAll('\n', '\n    ! ').replace(/\n {4}! $/, '\n')) })
+  return new Promise(ok => child.on('close', status => ok({ status, output })))
+}
+
+export function baseEnv(home) {
+  const env = {
+    HOME: home,
+    PATH: '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
+    USER: process.env.USER ?? '',
+    LOGNAME: process.env.LOGNAME ?? process.env.USER ?? '',
+    LANG: 'C.UTF-8',
+    TMPDIR: process.env.TMPDIR ?? '/tmp',
+  }
+  if (process.env.LEGAN_CHECK_SYSTEMD === '1') {
+    env.XDG_RUNTIME_DIR = process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid()}`
+    env.DBUS_SESSION_BUS_ADDRESS = process.env.DBUS_SESSION_BUS_ADDRESS ?? `unix:path=${env.XDG_RUNTIME_DIR}/bus`
+  }
+  return env
+}
+
+const bump = version => version.replace(/\d+$/, n => String(Number(n) + 1))
+
+async function main() {
+  const { values } = parseArgs({ options: { home: { type: 'string' }, keep: { type: 'boolean' } } })
+  const work = mkdtempSync(join(tmpdir(), 'legan-install-check-'))
+  const home = values.home ?? process.env.LEGAN_CHECK_HOME ?? join(work, 'home')
+  mkdirSync(home, { recursive: true })
+  const legan = join(home, '.legan')
+  if (existsSync(legan)) throw new Error(`${legan} already exists. Use a home without Legan in it.`)
+  const bin = join(home, '.local/bin')
+  mkdirSync(bin, { recursive: true })
+  fakeClaude(bin)
+
+  const first = buildInstall(join(work, 'dist-1')).version
+  const second = buildInstall(join(work, 'dist-2'), { version: bump(first) }).version
+  const files = await serveFiles()
+  files.use(join(work, 'dist-1'))
+  const backend = await fakeBackend({ holdMs: 1000 })
+  const env = { ...baseEnv(home), LEGAN_SERVER: backend.url, LEGAN_DOWNLOADS: files.url }
+  const results = []
+  const step = async (name, body) => {
+    const started = Date.now()
+    console.log(`\n▶ ${name}`)
+    await body()
+    const secs = ((Date.now() - started) / 1000).toFixed(1)
+    results.push(`ok  ${name} (${secs}s)`)
+    console.log(`✔ ${name} (${secs}s)`)
+  }
+  const onlyMachine = () => [...backend.machines.values()].filter(m => !m.revoked)
+  let machineId
+
+  try {
+    await step('a download cut off halfway runs nothing', async () => {
+      const { status } = await installer(env, { files, code: backend.pairingCode(), path: 'truncated/install.sh' })
+      assert.notEqual(status, 0)
+      assert.equal(existsSync(legan), false, 'nothing was written to ~/.legan')
+      assert.equal(backend.machines.size, 0)
+    })
+
+    await step('a command with no code and nothing installed says to copy the whole command', async () => {
+      const { status, output } = await installer(env, { files })
+      assert.equal(status, 1)
+      assert.match(output, /missing its connection code\. Copy the whole command from Legan/)
+    })
+
+    await step('install: one command downloads, links, starts the service and says what is ready', async () => {
+      const code = backend.pairingCode()
+      const started = Date.now()
+      const { status, output } = await installer(env, { files, code })
+      console.log(`    install took ${((Date.now() - started) / 1000).toFixed(1)}s`)
+      assert.equal(status, 0, output)
+      assert.match(output, /Connected to Legan as “.+”\./)
+      assert.match(output, /Claude Code: ready \(version 2\.1\.347\)\./)
+      assert.match(output, /Codex: not installed\. To use it, install it with: npm install -g @openai\/codex/)
+      assert.match(output, new RegExp(`runner ${first.replaceAll('.', '\\.')} is running in the background`))
+      assert.ok(!output.includes(code), 'the code is never printed')
+      const config = JSON.parse(readFileSync(join(legan, 'runner.json'), 'utf8'))
+      assert.ok(!output.includes(config.token), 'the device token is never printed')
+      assert.equal(statSync(join(legan, 'runner.json')).mode & 0o777, 0o600)
+      assert.equal(statSync(legan).mode & 0o777, 0o700)
+      machineId = config.machineId
+      await backend.until(() => backend.machines.get(machineId)?.polls > 0, 30000, 'the service to poll')
+      assert.equal(backend.machines.get(machineId).version, first)
+      assert.equal(serviceState(home), 'running')
+      const log = readFileSync(join(legan, 'runner.log'), 'utf8')
+      assert.ok(!log.includes(config.token) && !log.includes(code), 'the log holds no code or token')
+      console.log(`    service: ${serviceState(home)}, ~/.legan is ${execFileSync('du', ['-sh', legan], { encoding: 'utf8' }).split('\t')[0]}`)
+    })
+
+    await step('the service takes a run and finishes it with the agent it found on PATH', async () => {
+      const run = backend.queueRun({ prompt: 'Write the note.', folder: 'install-check' })
+      await backend.settled(run.id, 30000)
+      assert.equal(run.status, 'done', JSON.stringify(backend.events(run.id)))
+      assert.ok(existsSync(join(legan, 'tasks/install-check/note.md')))
+    })
+
+    await step('a killed runner is brought back by the service', async () => {
+      const pid = runnerPid(legan)
+      assert.ok(pid, 'the runner holds its lock')
+      process.kill(pid, 'SIGKILL')
+      await eventually(() => { const next = runnerPid(legan); return next && next !== pid }, 'a new runner process', 45000)
+      const polls = backend.machines.get(machineId).polls
+      await backend.until(() => backend.machines.get(machineId).polls > polls, 30000, 'polls from the new process')
+    })
+
+    await step('a used code says to copy a fresh command, and the existing link keeps working', async () => {
+      const used = backend.pairingCode()
+      const elsewhere = await fetch(`${backend.url}/api/runner/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: used, name: 'Elsewhere', os: 'Linux' }) })
+      assert.equal(elsewhere.status, 200)
+      const { status, output } = await installer(env, { files, code: used })
+      assert.equal(status, 1)
+      assert.match(output, /This command has expired or was used already\. Copy a fresh command from Legan/)
+      assert.equal(JSON.parse(readFileSync(join(legan, 'runner.json'), 'utf8')).machineId, machineId)
+      await eventually(() => runnerPid(legan), 'the old service to run again')
+      const polls = backend.machines.get(machineId).polls
+      await backend.until(() => backend.machines.get(machineId).polls > polls, 30000, 'polls after the failed relink')
+    })
+
+    await step('running the command again without a code updates the runner and keeps the link', async () => {
+      files.use(join(work, 'dist-2'))
+      const machines = backend.machines.size
+      const { status, output } = await installer(env, { files })
+      assert.equal(status, 0, output)
+      assert.match(output, new RegExp(`runner ${second.replaceAll('.', '\\.')} is running`))
+      assert.equal(backend.machines.size, machines, 'no new computer was linked')
+      assert.equal(readlinkSync(join(legan, 'runner/current')), join(legan, 'runner', second))
+      assert.deepEqual(readdirSync(join(legan, 'runner')).sort(), [second, 'current'].sort())
+      await backend.until(() => backend.machines.get(machineId).version === second, 30000, 'the new version to poll')
+    })
+
+    await step('running it again with a new code links again and retires the old link', async () => {
+      const { status, output } = await installer(env, { files, code: backend.pairingCode() })
+      assert.equal(status, 0, output)
+      const next = JSON.parse(readFileSync(join(legan, 'runner.json'), 'utf8')).machineId
+      assert.notEqual(next, machineId)
+      assert.equal(backend.machines.get(machineId).revoked, true)
+      machineId = next
+      await backend.until(() => backend.machines.get(machineId).polls > 0, 30000, 'the relinked service to poll')
+      assert.deepEqual(onlyMachine().map(m => m.id).filter(id => backend.machines.get(id).name !== 'Elsewhere'), [machineId])
+    })
+
+    await step('disconnecting in Legan stops the service for good, with a plain line in the log', async () => {
+      backend.revoke()
+      await eventually(() => !runnerPid(legan) && existsSync(join(legan, 'disconnected')), 'the runner to stop', 30000)
+      const polls = backend.machines.get(machineId).polls
+      await sleep(15000)
+      assert.equal(runnerPid(legan), null, 'nothing started it again')
+      assert.equal(backend.machines.get(machineId).polls, polls)
+      assert.notEqual(serviceState(home), 'running')
+      assert.match(readFileSync(join(legan, 'runner.log'), 'utf8'), /was disconnected in Legan, so the runner has stopped and will not start again by itself/)
+    })
+
+    await step('uninstall removes the service and the runner and keeps the task folders', async () => {
+      const result = await run('bash', [join(legan, 'bin/legan'), 'uninstall'], env)
+      assert.equal(result.status, 0, result.output)
+      assert.match(result.output, /Legan is removed from this computer/)
+      assert.match(result.output, /Your task folders are still in .*tasks/)
+      assert.deepEqual(readdirSync(legan), ['tasks'])
+      assert.equal(serviceState(home), 'absent')
+      assert.equal(existsSync(join(home, 'Library/LaunchAgents/app.legan.runner.plist')), false)
+      assert.equal(existsSync(join(home, '.config/systemd/user/legan-runner.service')), false)
+    })
+
+    if (process.env.LEGAN_CHECK_SUDO === '1') {
+      await step('run as root, it refuses and says why', async () => {
+        const result = spawnSync('sudo', ['-n', 'env', `HOME=${home}`, `PATH=${env.PATH}`, 'bash', join(work, 'dist-2/install.sh')], { encoding: 'utf8' })
+        assert.equal(result.status, 1, result.stdout + result.stderr)
+        assert.match(result.stderr, /Legan runs as you, not as the administrator/)
+      })
+    }
+
+    console.log(`\n${results.join('\n')}\nAll ${results.length} install checks passed on ${process.platform}-${process.arch}.`)
+  } finally {
+    if (existsSync(join(legan, 'bin/legan'))) await run('bash', [join(legan, 'bin/legan'), 'uninstall'], env)
+    await backend.close()
+    await files.close()
+    if (!values.keep) rmSync(work, { recursive: true, force: true })
+  }
+}
+
+if (import.meta.main) await main()

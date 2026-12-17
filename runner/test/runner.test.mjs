@@ -182,7 +182,6 @@ test('a revoked token stops polling, ends the agents and says so', async t => {
   assert.equal(machine.polls, polls)
   await backend.until(() => !alive(calls(dir)[0].pid), 5000, 'the agent to end')
   assert.ok(lines.some(l => /no longer linked to Legan/.test(l) && /device token/.test(l)))
-  assert.ok(lines.some(l => /pair <code> --server/.test(l)))
 })
 
 test('events the server never answered survive a restart and go out once', async t => {

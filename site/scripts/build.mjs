@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { icons } from '../../app/src/design-system/icons/icons.js'
 import { vesselRing, vesselBody } from '../../app/src/design-system/foundations/brand.js'
+import { buildInstall } from '../../runner/install/build.mjs'
 
 const site = join(dirname(fileURLToPath(import.meta.url)), '..')
 const appDir = join(site, '../app')
@@ -101,6 +102,9 @@ for (const script of ['auth.js', 'login.js', 'address.js']) copyFileSync(join(sr
 for (const asset of ['robots.txt', 'sitemap.xml', 'og.png', 'canopy.webp', 'light.webp', 'shade.webp', 'limestone.webp', 'fern.webp', 'timber.webp']) {
   copyFileSync(join(src, asset), join(dist, asset))
 }
+
+const installer = buildInstall(dist)
+console.log(`Built the installer for runner ${installer.version}`)
 
 const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#0E4A2E" fill-rule="evenodd" d="${vesselRing}"/><path fill="#0E4A2E" d="${vesselBody}"/></svg>`
 writeFileSync(join(dist, 'favicon.svg'), favicon)

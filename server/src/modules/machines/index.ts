@@ -5,8 +5,10 @@ import { identity } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import { createStore, OFFLINE_AFTER_MS, REVOKED_CHANNEL, type Computer, type ComputerAgent, type ComputerStatus, type PairingCode } from './store.ts'
+import { LATEST_RUNNER_VERSION, type InstallCommands } from './install.ts'
 
-export type { Computer, ComputerAgent, ComputerStatus, PairingCode }
+export type { Computer, ComputerAgent, ComputerStatus, InstallCommands, PairingCode }
+export { LATEST_RUNNER_VERSION }
 
 export type RunSpec = {
   id: RunId
@@ -53,7 +55,7 @@ export function setPollHold(platform: Platform, ms: number): void {
 
 const text = (max: number) => z.string().trim().min(1).max(max)
 
-const pairBody = z.object({ code: z.string().max(32), name: text(100), os: text(100) })
+const pairBody = z.object({ code: z.string().max(32), name: text(100), os: text(100), previousToken: z.string().max(200).optional() })
 
 const agentSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
@@ -66,6 +68,7 @@ const agentSchema = z.object({
 const pollBody = z.object({
   agents: z.array(agentSchema).max(10),
   running: z.array(z.string().max(64)).max(200),
+  version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/).optional(),
 })
 
 function bearer(c: Context<Env>): string | null {
@@ -126,7 +129,7 @@ export const machines: Module<MachinesHandle> = {
     async function poll(c: Context<Env>) {
       const { machineId, accountId } = await requireMachine(c)
       const body = pollBody.parse(await c.req.json())
-      if (!(await store.heartbeat(machineId, body.agents))) throw unauthorized()
+      if (!(await store.heartbeat(machineId, body.agents, body.version ?? null))) throw unauthorized()
       listen()
       const running = body.running.flatMap(id => parseId('run', id) ?? [])
       const revoked = new AbortController()
@@ -171,11 +174,16 @@ export const machines: Module<MachinesHandle> = {
         app.post('/runner/pair', async c => {
           const body = pairBody.parse(await c.req.json())
           const client = (c.req.header('x-legan-client-ip') ?? '').trim().slice(0, 64) || 'unknown'
-          return c.json(await store.pair(client, body))
+          return c.json(await store.pair(client, body, endHeld))
         })
         app.get('/runner/me', async c => {
           const { machineId } = await requireMachine(c)
           return c.json({ machineId })
+        })
+        app.delete('/runner/me', async c => {
+          const { machineId, accountId } = await requireMachine(c)
+          await store.revoke(accountId, machineId, () => endHeld(machineId))
+          return c.body(null, 204)
         })
         app.post('/runner/poll', c => poll(c))
       },

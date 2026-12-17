@@ -1,10 +1,19 @@
 import type { AccountId, MachineId, Platform, Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import { isBehind } from './install.ts'
 
 export const COLLECTION = 'computers'
-export const SHOWN_FIELDS: readonly string[] = ['name', 'os', 'status', 'lastSeenAt', 'agents']
+export const SHOWN_FIELDS: readonly string[] = ['name', 'os', 'status', 'lastSeenAt', 'agents', 'runnerVersion', 'updateAvailable']
 
-type Shown = { name: string; os: string; status: 'online' | 'offline'; lastSeenAt: string | null; agents: unknown[] }
+type Shown = {
+  name: string
+  os: string
+  status: 'online' | 'offline'
+  lastSeenAt: string | null
+  agents: unknown[]
+  runnerVersion: string | null
+  updateAvailable: boolean
+}
 
 type Row = {
   account_id: AccountId
@@ -12,6 +21,7 @@ type Row = {
   os: string
   agents: unknown[]
   last_seen_at: Date | null
+  runner_version: string | null
   revoked_at: Date | null
   shown: Shown | null
   shown_rev: number
@@ -20,6 +30,7 @@ type Row = {
 const same = (a: Shown | null, b: Shown | null) => {
   if (!a || !b) return a === b
   if (a.name !== b.name || a.os !== b.os || a.status !== b.status) return false
+  if (a.runnerVersion !== b.runnerVersion || a.updateAvailable !== b.updateAvailable) return false
   if (JSON.stringify(a.agents) !== JSON.stringify(b.agents)) return false
   return a.status === 'online' || a.lastSeenAt === b.lastSeenAt
 }
@@ -34,7 +45,7 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle, off
 
   async function reconcile(tx: Tx, machineId: MachineId) {
     const { rows } = await tx.query<Row>(
-      'select account_id, name, os, agents, last_seen_at, revoked_at, shown, shown_rev from machines_computers where id = $1 for update',
+      'select account_id, name, os, agents, last_seen_at, runner_version, revoked_at, shown, shown_rev from machines_computers where id = $1 for update',
       [machineId],
     )
     const row = rows[0]
@@ -43,7 +54,10 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle, off
     const online = seen !== null && clock.now().getTime() - seen.getTime() < offlineAfterMs
     const next: Shown | null = row.revoked_at
       ? null
-      : { name: row.name, os: row.os, status: online ? 'online' : 'offline', lastSeenAt: seen?.toISOString() ?? null, agents: row.agents }
+      : {
+          name: row.name, os: row.os, status: online ? 'online' : 'offline', lastSeenAt: seen?.toISOString() ?? null, agents: row.agents,
+          runnerVersion: row.runner_version ?? null, updateAvailable: seen !== null && isBehind(row.runner_version ?? null),
+        }
     if (same(row.shown, next)) return
     const rev = row.shown_rev + 1
     const mutationId = `machines:${machineId}:${rev}`

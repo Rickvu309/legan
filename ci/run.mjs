@@ -6,8 +6,8 @@ import { LANES, PAGES_STORIES, changes } from './changes.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
-const MODES = ['changed', 'all', 'static', 'ui', 'stories', 'stories:all', 'stories:pages', 'a11y', 'parity', 'cli', 'server', 'site', 'image', 'storybook']
-const OWN_PACKAGE = { server: 'server', site: 'site', image: '.railway' }
+const MODES = ['changed', 'all', 'static', 'ui', 'stories', 'stories:all', 'stories:pages', 'a11y', 'parity', 'cli', 'server', 'site', 'image', 'install', 'storybook']
+const OWN_PACKAGE = { server: 'server', site: 'site', image: '.railway', install: 'runner' }
 function usage() {
   console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--no-build]`)
   process.exit(2)
@@ -57,7 +57,7 @@ if (json) {
 const STORYBOOK = ['stories', 'a11y', 'parity']
 const build = mode === 'storybook' || (!noBuild && lanes.some(l => STORYBOOK.includes(l)))
 const runs = new Set([...lanes, build && 'storybook', (mode === 'changed' || mode === 'all') && 'comments'])
-const order = ['comments', 'static', 'ui', 'cli', 'server', 'site', 'image', 'storybook', 'stories', 'a11y', 'parity'].filter(name => runs.has(name))
+const order = ['comments', 'static', 'ui', 'cli', 'server', 'site', 'image', 'install', 'storybook', 'stories', 'a11y', 'parity'].filter(name => runs.has(name))
 const label = lane => lane === 'stories' ? `stories:${stories}${shard ? ` ${shard}` : ''}` : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
@@ -96,6 +96,7 @@ const STEPS = {
   server: [atRoot('npm --prefix server run -s check'), ...(hasRunner ? [atRoot('npm --prefix runner test')] : [])],
   site: [atRoot('npm --prefix site run check')],
   image: [atRoot('npm --prefix .railway run -s typecheck'), atRoot('node ci/image.mjs')],
+  install: [atRoot('node runner/install/check.mjs')],
   storybook: [inApp('LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
   stories: [inApp(`node scripts/check-stories.mjs storybook-static --narrow${stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
   a11y: [inApp('npm run -s check:a11y')],
@@ -121,6 +122,10 @@ for (const name of order) {
   }
   if (name === 'image' && !hasDocker) {
     console.log(`skip  ${tag}  docker is not on this machine, so only CI runs this lane`)
+    continue
+  }
+  if (name === 'install' && process.platform === 'darwin' && !process.env.CI) {
+    console.log(`skip  ${tag}  on a Mac it would load a LaunchAgent into your session, so only CI runs this lane here`)
     continue
   }
   if (name === 'site' && !hasSite) {
