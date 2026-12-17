@@ -471,3 +471,92 @@ test('server-owned versions reach the store with no echo, and reached waits unti
   await tab.client.reached('documents', 'd1', 1)
   tab.client.stop()
 })
+
+const channelRecords = () => [
+  { collection: 'activity', id: 'act-in1', data: { issue: 'MKT-7', kind: 'event', who: null, text: 'created the issue from an email', at: '2026-12-17T09:00:00.000Z', attach: [{ fileId: 'f1', path: 'brief.pdf', name: 'brief.pdf' }], source: { kind: 'email', from: 'ana@client.co', name: 'Ana Ruiz' } } },
+  { collection: 'activity', id: 'act-run1', data: { issue: 'MKT-7', kind: 'comment', who: 'legan', text: 'The brief is ready.', at: '2026-12-17T09:05:00.000Z', replies: [], attach: [], session: 'ch-in1', run: 'run1' } },
+  { collection: 'activity', id: 'act-run1-document', data: { issue: 'MKT-7', kind: 'comment', who: 'legan', text: 'Saved the document.', at: '2026-12-17T09:05:01.000Z', replies: [], attach: [], session: 'ch-in1', run: 'run1', document: 'doc-run1', version: 1 } },
+  { collection: 'activity', id: 'act-in2', data: { issue: 'MKT-7', kind: 'comment', who: null, text: 'Can you add the budget?', at: '2026-12-17T09:20:00.000Z', replies: [], attach: [], source: { kind: 'telegram', from: '@ana', name: 'Ana Ruiz' } } },
+  { collection: 'activity', id: 'MKT-7', data: { value: [{ id: 'act-me1', kind: 'comment', who: 'mv', text: 'Looks good', at: '2026-12-17T09:10:00.000Z', replies: [] }] } },
+  { collection: 'activity', id: 'act-in3', data: { issue: 'MKT-8', kind: 'event', who: null, text: 'created the issue from a Telegram message', at: '2026-12-17T08:00:00.000Z', attach: [], source: { kind: 'telegram', from: '@ana', name: 'Ana Ruiz' } } },
+]
+
+const seedRecords = (server, list) => server.mutate(list.map((r, i) => ({ mutationId: `seed-${i}`, op: 'put', ...r })))
+const ids = list => list.map(a => a.id)
+
+test('server activity records fold onto their work item by time, and loading them sends nothing back', async () => {
+  const server = fakeServer()
+  seedRecords(server, channelRecords())
+  const { client, store } = open(server, fakeStore(base()), { defaults: () => ({}) })
+  await client.start()
+  await settled(client)
+
+  const activity = store.getState().activity
+  assert.deepEqual(Object.keys(activity).sort(), ['MKT-7', 'MKT-8'], 'no act- record becomes a key of its own')
+  assert.deepEqual(ids(activity['MKT-7']), ['act-in1', 'act-run1', 'act-run1-document', 'act-me1', 'act-in2'])
+  assert.deepEqual(ids(activity['MKT-8']), ['act-in3'])
+  assert.deepEqual(activity['MKT-7'][2], { id: 'act-run1-document', ...channelRecords()[2].data })
+
+  server.mutate([{ mutationId: 'srv-run2', op: 'put', collection: 'activity', id: 'act-run2', data: { issue: 'MKT-7', kind: 'comment', who: 'legan', text: 'Added the budget.', at: '2026-12-17T09:25:00.000Z', replies: [], attach: [], session: 'ch-in1', run: 'run2' } }])
+  await settled(client)
+  assert.deepEqual(ids(store.getState().activity['MKT-7']), ['act-in1', 'act-run1', 'act-run1-document', 'act-me1', 'act-in2', 'act-run2'])
+  assert.equal(server.calls.mutations.flat().length, 0, 'the fold never writes')
+  client.stop()
+})
+
+test('an edit to a server comment patches only that record, and an own comment writes only the work item record', async () => {
+  const server = fakeServer()
+  seedRecords(server, channelRecords())
+  const { client, store } = open(server, fakeStore(base()), { defaults: () => ({}) })
+  await client.start()
+  await settled(client)
+  const edit = (issue, fn) => store.update(s => ({ activity: { ...s.activity, [issue]: fn(s.activity[issue]) } }))
+  const sent = () => server.calls.mutations.flat().map(m => [m.op, m.collection, m.id, m.data])
+
+  edit('MKT-7', list => list.map(a => (a.id === 'act-run1' ? { ...a, reactions: { '👍': ['mv'] } } : a)))
+  await settled(client)
+  assert.deepEqual(sent(), [['patch', 'activity', 'act-run1', { reactions: { '👍': ['mv'] } }]])
+  assert.equal(server.records.get('activity/act-run1').data.text, 'The brief is ready.')
+
+  server.calls.mutations.length = 0
+  const reply = { id: 'act-r1', who: 'mv', text: 'Thanks Ana', at: '2026-12-17T09:21:00.000Z', attach: [] }
+  edit('MKT-7', list => list.map(a => (a.id === 'act-in2' ? { ...a, replies: [reply] } : a)))
+  await settled(client)
+  assert.deepEqual(sent(), [['patch', 'activity', 'act-in2', { replies: [reply] }]])
+
+  server.calls.mutations.length = 0
+  const mine = { id: 'act-me2', kind: 'comment', who: 'mv', text: 'Sending it now', at: '2026-12-17T09:30:00.000Z', replies: [] }
+  edit('MKT-7', list => [...list, mine])
+  await settled(client)
+  assert.deepEqual(sent(), [['put', 'activity', 'MKT-7', { value: [channelRecords()[4].data.value[0], mine] }]])
+
+  server.calls.mutations.length = 0
+  const first = { id: 'act-me3', kind: 'comment', who: 'mv', text: 'On it', at: '2026-12-17T08:30:00.000Z', replies: [] }
+  edit('MKT-8', list => [...list, first])
+  await settled(client)
+  assert.deepEqual(sent(), [['put', 'activity', 'MKT-8', { value: [first] }]])
+  assert.deepEqual(ids(store.getState().activity['MKT-8']), ['act-in3', 'act-me3'])
+  client.stop()
+
+  const again = open(server, fakeStore(base()), { defaults: () => ({}) })
+  await again.client.start()
+  await settled(again.client)
+  const reloaded = again.store.getState().activity
+  assert.deepEqual(ids(reloaded['MKT-7']), ['act-in1', 'act-run1', 'act-run1-document', 'act-me1', 'act-in2', 'act-me2'])
+  assert.deepEqual(reloaded['MKT-7'][1].reactions, { '👍': ['mv'] })
+  assert.deepEqual(reloaded['MKT-7'][4].replies, [reply])
+  assert.deepEqual(ids(reloaded['MKT-8']), ['act-in3', 'act-me3'])
+  again.client.stop()
+})
+
+test('project splits a work item feed into its own record and one record per server item', () => {
+  const server = { id: 'act-run1', issue: 'MKT-7', kind: 'comment', who: 'legan', text: 'Done', at: '2026-12-17T09:05:00.000Z' }
+  const mine = { id: 'act-me1', kind: 'comment', who: 'mv', text: 'Hi', at: '2026-12-17T09:10:00.000Z' }
+  const out = [...project('activity', { 'MKT-7': [server, mine] }).values()].map(e => [e.collection, e.id, e.data])
+  assert.deepEqual(out, [
+    ['activity', 'act-run1', { issue: 'MKT-7', kind: 'comment', who: 'legan', text: 'Done', at: '2026-12-17T09:05:00.000Z' }],
+    ['activity', 'MKT-7', { value: [mine] }],
+  ])
+  assert.deepEqual(changes('activity', { 'MKT-7': [server] }, { 'MKT-7': [{ ...server, text: 'Done, edited' }] }).map(c => [c.op, c.id, c.data]), [['patch', 'act-run1', { text: 'Done, edited' }]])
+  assert.deepEqual(changes('activity', { 'MKT-7': [] }, { 'MKT-7': [] }), [])
+})

@@ -135,6 +135,7 @@
 .iss-unsub:hover { color: var(--heading); }
 .ev-link { margin-left: 10px; color: var(--body); text-decoration: underline; text-underline-offset: 2px; }
 .ev-link:hover { color: var(--heading); }
+.ev-files { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 10px; vertical-align: middle; }
 .iss-composer { margin-top: 8px; }
 .iss-composer.reply { margin-top: 0; }
 .cm-head { display: flex; align-items: center; height: 18px; gap: 8px; }

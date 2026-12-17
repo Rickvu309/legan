@@ -7,6 +7,7 @@ import { transport } from '../../lib/agent/agentTransport.js'
 import { AGENTS, agentChoice, chosenComputer, computersOf } from '../../lib/agent/computer.js'
 import { clock, updateInbox } from './runs.js'
 import { remoteMode } from '../../lib/mode.js'
+import { nowIso } from '../../lib/feed.js'
 import { api, newRequestId } from '../../lib/remote/index.js'
 import { actions } from '../../shell/actions.js'
 import { blockLines } from '../workspace/documents/documentBlocks.js'
@@ -46,7 +47,7 @@ function settled(id, runId) {
   if (session.snooze === 'attention') change(id, x => ({ ...x, snooze: null }))
   const response = responseOf(session, runId)
   if (session.issue && response) {
-    feed(session.issue, { id: uid('act'), kind: 'comment', who: 'legan', text: response.body, time: clock(), replies: [], attach: [], session: id })
+    feed(session.issue, { id: uid('act'), kind: 'comment', who: 'legan', text: response.body, time: clock(), at: nowIso(), replies: [], attach: [], session: id })
   }
   if (run.state === 'done') notify(session, 'complete')
   if (run.state === 'failed') notify(session, 'error')
@@ -78,8 +79,8 @@ function delegate(issue, sessionId) {
   }
   if (Object.keys(changes).length) patch('issues', issue.id, changes)
   const entries = (s.activity[issue.id] || []).some(a => a.kind === 'session' && a.session === sessionId) ? [] : [
-    ...(changes.status ? [{ id: uid('act'), kind: 'event', who: 'legan', text: `changed status to ${statusLabel(STARTED)}`, time: clock() }] : []),
-    { id: uid('act'), kind: 'session', who: 'legan', session: sessionId, time: clock() },
+    ...(changes.status ? [{ id: uid('act'), kind: 'event', who: 'legan', text: `changed status to ${statusLabel(STARTED)}`, time: clock(), at: nowIso() }] : []),
+    { id: uid('act'), kind: 'session', who: 'legan', session: sessionId, time: clock(), at: nowIso() },
   ]
   if (entries.length) feed(issue.id, ...entries)
 }
