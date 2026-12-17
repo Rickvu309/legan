@@ -2,7 +2,7 @@
 .segment-thumb { position: absolute; top: 1px; left: 0; height: 26px; border-radius: 7px; background: var(--raised); box-shadow: 0 0 0 .5px var(--separator), var(--shadow-control); pointer-events: none; z-index: 0; }
 .segment-thumb.moving { transition: transform var(--duration-medium) var(--ease-out), width var(--duration-medium) var(--ease-out); }
 [data-input=key] .segment-thumb.moving { transition: none; }
-.segment { position: relative; z-index: 1; height: 26px; padding: 0 11px; border-radius: 7px; font-size: var(--text-sm); font-weight: var(--weight-regular); color: var(--body); white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+.segment { position: relative; z-index: 1; height: 26px; padding: 0 11px; border-radius: 7px; text-align: center; font-size: var(--text-sm); font-weight: var(--weight-regular); color: var(--body); white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .segment:hover { color: var(--heading); background: var(--hover-row); transition-duration: var(--speed-highlight-in); }
 .segment[aria-checked=true] { color: var(--heading); }
 .segment[aria-checked=true]:hover { background: var(--hover-row); }
