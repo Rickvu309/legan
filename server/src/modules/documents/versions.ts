@@ -84,6 +84,8 @@ export type Versions = {
   latest(q: Queryable, accountId: AccountId, documentId: string, options?: { applied?: boolean }): Promise<(VersionSummary & { openedAt: Date; kept: boolean }) | null>
   add(tx: Tx, accountId: AccountId, documentId: string, version: NewVersion): Promise<VersionSummary>
   replace(tx: Tx, accountId: AccountId, documentId: string, n: number, version: NewVersion): Promise<VersionSummary>
+  matches(q: Queryable, accountId: AccountId, documentId: string, n: number, state: { title: string; content: VersionContent }): Promise<boolean>
+  keep(tx: Tx, accountId: AccountId, documentId: string, n: number): Promise<void>
   list(q: Queryable, accountId: AccountId, documentId: string): Promise<VersionSummary[]>
   one(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<DocumentVersion | null>
 }
@@ -131,6 +133,16 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
     },
     add: (tx, accountId, documentId, version) => write(tx, accountId, documentId, null, version),
     replace: (tx, accountId, documentId, n, version) => write(tx, accountId, documentId, n, version),
+    async matches(q, accountId, documentId, n, state) {
+      const { rows } = await q.query<{ n: number } & Row>(
+        'select n from documents_versions where account_id = $1 and document_id = $2 and n = $3 and title = $4 and content = $5::jsonb',
+        [accountId, documentId, n, state.title, JSON.stringify(state.content)],
+      )
+      return rows.length > 0
+    },
+    async keep(tx, accountId, documentId, n) {
+      await tx.query('update documents_versions set kept = true where account_id = $1 and document_id = $2 and n = $3', [accountId, documentId, n])
+    },
     async list(q, accountId, documentId) {
       const { rows } = await q.query<VersionRow & Row>(
         `select ${SUMMARY} from documents_versions where account_id = $1 and document_id = $2 order by n desc`,
