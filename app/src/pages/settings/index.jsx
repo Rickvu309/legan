@@ -4,6 +4,7 @@ import './settings.css'
 import { ROWS } from './search.js'
 import { Input, Sidebar, Frame, Panel, Icon, IconButton, Dialog, EmptyState, Button, useHotkey, usePopover } from '../../design-system'
 import { HelpMenu } from '../../shell/HelpMenu.jsx'
+import { actions } from '../../shell/actions.js'
 import { getRoute, hrefTo, navigate, onRoute } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { Overview } from './overview.jsx'
@@ -14,12 +15,15 @@ import { Templates, EditTemplate } from './templates.jsx'
 import { Connections, Gmail } from './connections.jsx'
 import { Agents, AgentSetup } from './agents.jsx'
 import { Computer } from './thisComputer.jsx'
+import { openAddComputer } from './addComputer.jsx'
 import { Email, Telegram } from './channelPages.jsx'
 import { ImportPage, MapColumns, ImportResults } from './importing.jsx'
 export { ImportWorker as Host } from './importing.jsx'
 import { Billing, PlanDetails } from './billing.jsx'
 import { Security, AuditLog } from './security.jsx'
 import { FEATURES, FeaturePage } from './features.jsx'
+
+actions.addComputer = openAddComputer
 
 let lastApp = null
 const trackApp = () => {

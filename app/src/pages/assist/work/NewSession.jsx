@@ -1,24 +1,30 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Composer, Icon, IconButton, LeganLogo, Menu, Panel, Select, toast, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
+import { actions } from '../../../shell/actions.js'
 import { newRun, patchRun } from '../runs.js'
 import { MODELS } from '../data.js'
 import { canAssign } from '../access.js'
 import { useSources } from '../Sources.jsx'
 import { COMPUTER_LINK, setSessionModel, startWork } from '../sessions.js'
-import { AGENTS, AGENT_IDS, AGENT_STATE, agentOf, isEnabled, modelOf } from '../../../lib/agent/computer.js'
+import { AGENTS, AGENT_IDS, AGENT_STATE, agentOf, chosenComputer, computersOf, isEnabled, modelOf, recordAgents, setComputer } from '../../../lib/agent/computer.js'
 import { useLocalComputer } from '../../../lib/agent/computerLive.js'
 import './home.css'
 
 const MODES = [{ id: 'chat', label: 'Chat', icon: 'asChat' }, { id: 'action', label: 'Code', icon: 'asTerminal' }]
 const short = label => label.replace(/^Claude /, '')
+const NO_COMPUTER = {}
 
 export function NewSession() {
   useLocalComputer()
   const workspace = useStore()
   const projects = workspace.projects.filter(p => canAssign(workspace, p.team))
-  const computer = workspace.computer ?? {}
+  const computer = workspace.computer ?? NO_COMPUTER
+  const listed = workspace.computers
+  const { synced, list: computers } = useMemo(() => computersOf({ computers: listed, computer }), [listed, computer])
+  const chosen = chosenComputer(computer, computers)
+  const target = synced ? { ...computer, status: chosen?.status ?? 'not_connected', agents: recordAgents(chosen) } : computer
   const handoff = useStore(s => s.workDraft)
   const [initial] = useState(handoff)
   const chatModel = useStore(s => s.agentModel) || MODELS[0]
@@ -35,16 +41,18 @@ export function NewSession() {
   const wrap = useRef(null)
   useEffect(() => { wrap.current?.querySelector('textarea')?.focus() }, [mode])
   const code = mode === 'action'
-  const online = computer.status === 'online'
+  const online = target.status === 'online'
   const runsWith = agent ?? computer.agent ?? AGENT_IDS[0]
-  const runs = AGENTS[runsWith].models.find(m => m.value === model) ?? modelOf(computer, runsWith)
+  const runs = AGENTS[runsWith].models.find(m => m.value === model) ?? modelOf(target, runsWith)
   const offered = AGENTS[runsWith].models.some(m => m.value === runs.value)
   const note = id => {
     if (!isEnabled(computer, id)) return 'Off'
-    const state = agentOf(computer, id).state
+    const state = agentOf(target, id).state
     return online && state !== 'ready' ? AGENT_STATE[state]?.label : undefined
   }
   const runWith = (id, value = null) => { setAgent(id); setModel(value); setMode('action') }
+  const pick = c => { if (synced) setComputer({ machine: c.id }); setMode('action') }
+  const addComputer = () => synced && actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK)
 
   const send = () => {
     const t = text.trim()
@@ -60,19 +68,19 @@ export function NewSession() {
   }
 
   const modeTools = <>
-    <Button kind="ghost" size="sm" icon="server" className="as-device" aria-pressed={code} onClick={() => setMode('action')}>
-      <span className="as-device-name">{computer.name ?? 'No computer'}</span>
+    <Button kind="ghost" size="sm" icon="server" aria-pressed={chosen ? code : undefined} onClick={chosen ? () => setMode('action') : addComputer}>
+      <span>{chosen?.name ?? 'No computer'}</span>
     </Button>
     <IconButton ref={more.ref} icon="more" size="sm" label="More destinations" aria-haspopup="menu" aria-expanded={more.open} pressed={more.open} onClick={more.toggle} />
     {more.open && (
-      <Menu anchor={more.anchor} onClose={more.close} width={240}
+      <Menu anchor={more.anchor} onClose={more.close} width={null}
         items={[
-          { header: 'Local' },
-          computer.name && { id: 'computer', label: computer.name, icon: 'server', checked: code, onSelect: () => setMode('action') },
-          { id: 'settings', label: computer.name ? 'This computer settings…' : 'Connect this computer…', icon: computer.name ? 'gear' : 'plus', onSelect: () => navigate(COMPUTER_LINK) },
-          { separator: true },
-          { header: 'Code runs with' },
-          ...AGENT_IDS.map(id => ({ id, label: AGENTS[id].label, trail: note(id), radio: true, checked: runsWith === id, onSelect: () => runWith(id) })),
+          computers.length > 0 && { header: 'Computers' },
+          ...computers.map(c => ({
+            id: c.id, label: c.name, icon: 'server', radio: true, switch: true, checked: c.id === chosen?.id,
+            trail: c.status === 'online' ? undefined : 'Offline', onSelect: () => pick(c),
+          })),
+          { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: addComputer },
         ].filter(Boolean)} />
     )}
   </>

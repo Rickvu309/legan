@@ -14,25 +14,49 @@ const MODES = [
   { id: 'code', label: 'Code', icon: 'agent' },
 ]
 
-const ENVIRONMENTS = [
-  { value: 'none', label: 'No environment', icon: 'connection' },
-  { value: 'staging', label: 'Staging', icon: 'shield' },
-  { value: 'production', label: 'Production', icon: 'shield' },
-]
-
 const MODELS = [
   { value: 'opus', label: 'Opus 5.5', icon: 'sparkle' },
   { value: 'sonnet', label: 'Sonnet 5.5', icon: 'sparkle' },
   { value: 'haiku', label: 'Haiku 5.5', icon: 'sparkle' },
 ]
 
+const PROJECTS = [
+  { value: 'none', label: 'Project', icon: 'project' },
+  { value: 'launch', label: 'Q1 launch', icon: 'project' },
+  { value: 'pricing', label: 'Pricing page', icon: 'project' },
+]
+
+const COMPUTERS = [{ id: 'ubuntu', name: 'ubuntu-2404-110' }, { id: 'studio', name: 'Studio Mac', offline: true }]
+
 function WorkFooter() {
-  const [env, setEnv] = useState('none')
   const [model, setModel] = useState('opus')
+  const [project, setProject] = useState('none')
   return (
     <>
-      <Select variant="ghost" size="sm" ariaLabel="Environment" value={env} onChange={setEnv} options={ENVIRONMENTS} />
       <Select variant="ghost" size="sm" ariaLabel="Model" value={model} onChange={setModel} options={MODELS} />
+      <Select variant="ghost" size="sm" ariaLabel="Project" value={project} onChange={setProject} options={PROJECTS} />
+    </>
+  )
+}
+
+function Destination({ code, onCode }) {
+  const more = usePopover()
+  const [chosen, setChosen] = useState('ubuntu')
+  return (
+    <>
+      <Button kind="ghost" size="sm" icon="server" aria-pressed={code} onClick={onCode}>
+        <span>{COMPUTERS.find(c => c.id === chosen).name}</span>
+      </Button>
+      <IconButton ref={more.ref} icon="more" size="sm" label="More destinations" aria-haspopup="menu" aria-expanded={more.open}
+        pressed={more.open} onClick={more.toggle} />
+      {more.open && <Menu anchor={more.anchor} onClose={more.close} width={null} items={[
+        { header: 'Computers' },
+        ...COMPUTERS.map(c => ({
+          id: c.id, label: c.name, icon: 'server', radio: true, switch: true, checked: c.id === chosen, trail: c.offline ? 'Offline' : undefined,
+          onSelect: () => { setChosen(c.id); onCode() },
+        })),
+        { id: 'add', label: 'Add computer…', icon: 'computerAdd' },
+      ]} />}
     </>
   )
 }
@@ -56,7 +80,8 @@ export default {
     modes: { control: false, table: { type: { summary: '{ id, label, icon? }[]' } } },
     mode: { control: 'text', description: 'Controlled mode id; defaults to the first mode.' },
     onModeChange: { description: 'Called with the picked mode id.' },
-    footerLeft: { control: false, description: 'Controls at the bottom left, such as environment and model pickers.' },
+    modeTools: { control: false, table: { type: { summary: 'ReactNode' } }, description: 'Controls after the mode pills and a divider, such as the computer that takes the work and a More destinations menu. A ghost Button with aria-pressed reads as a pill like the chosen mode.' },
+    footerLeft: { control: false, description: 'Controls at the bottom left, such as the model and project pickers.' },
     footerRight: { control: false, description: 'Controls before the send button, such as attach.' },
     submitLabel: { control: 'text', description: 'Accessible name and tooltip of the send button.' },
     disabled: { control: 'boolean' },
@@ -69,6 +94,7 @@ export default {
 }
 
 function WriteMessage({ context = false, attachments = false, ...args }) {
+  const [mode, setMode] = useState(args.mode ?? args.modes?.[0]?.id)
   const [messages, setMessages] = useState([])
   const [files, setFiles] = useState([])
   const picker = useRef(null)
@@ -99,7 +125,8 @@ function WriteMessage({ context = false, attachments = false, ...args }) {
           )}
         </Inline>
       )}
-      <Composer {...args} onSubmit={send}
+      <Composer {...args} onSubmit={send} mode={mode} onModeChange={id => { setMode(id); args.onModeChange(id) }}
+        modeTools={context && <Destination code={mode === 'code'} onCode={() => setMode('code')} />}
         footerLeft={context && <WorkFooter />}
         footerRight={context ? (
           <IconButton ref={menu.ref} icon="plus" label="Add context" aria-haspopup="menu"
@@ -131,10 +158,17 @@ export const PromptWork = {
     const input = c.getByRole('textbox', { name: 'What would you like to build?' })
     const send = c.getByRole('button', { name: 'Send' })
     await expect(send).toBeDisabled()
+    await expect(c.queryByRole('button', { name: 'Environment' })).toBeNull()
     await userEvent.click(c.getByRole('radio', { name: 'Chat' }))
     await expect(args.onModeChange).toHaveBeenCalledWith('chat')
     await expect(c.getByRole('radio', { name: 'Chat' })).toHaveAttribute('aria-checked', 'true')
     await expect(c.getByRole('radio', { name: 'Code' })).toHaveAttribute('aria-checked', 'false')
+    await expect(c.getByRole('button', { name: 'ubuntu-2404-110' })).toHaveAttribute('aria-pressed', 'false')
+    await userEvent.click(c.getByRole('button', { name: 'More destinations' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /^Studio Mac/ }))
+    await expect(c.getByRole('radio', { name: 'Code' })).toHaveAttribute('aria-checked', 'true')
+    await expect(c.getByRole('button', { name: 'Studio Mac' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(c.getByRole('radio', { name: 'Chat' }))
     await userEvent.click(c.getByRole('button', { name: 'Add context' }))
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Q1 launch brief' }))
     await expect(c.getByRole('button', { name: 'Remove Q1 launch brief' })).toBeVisible()

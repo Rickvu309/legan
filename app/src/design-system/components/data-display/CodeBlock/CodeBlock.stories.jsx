@@ -11,13 +11,14 @@ export default {
   title: 'Molecules/Data display/Code block',
   id: 'components-data-display-codeblock',
   component: CodeBlock,
-  args: { code: sample, language: 'js', filename: 'launch.js', lineNumbers: false, copyable: true },
+  args: { code: sample, language: 'js', filename: 'launch.js', lineNumbers: false, copyable: true, showCopy: false },
   argTypes: {
     code: { control: 'text', description: 'The source, shown as is. A trailing newline is dropped.' },
     language: { control: 'text', description: 'A short language name shown in the head, like js or sql.' },
     filename: { control: 'text', description: 'File name shown in the head.' },
     lineNumbers: { control: 'boolean', description: 'Show faint line numbers in a gutter.' },
     copyable: { control: 'boolean', description: 'Show the Copy button; it confirms with "Copied".' },
+    showCopy: { control: 'boolean', if: { arg: 'copyable' }, description: 'Keep Copy visible instead of showing it on hover, for a command the reader came to copy.' },
     className: { table: { disable: true } },
   },
   parameters: { docs: { description: { component: "Linear's editor code block: 12px padding, 1.4em lines, monospace, and a Copy button on hover. InlineCode is the inline span for prose." } } },
@@ -45,5 +46,14 @@ export const Copyable = {
       await expect(await c.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
       await expect(await navigator.clipboard.readText()).toBe('npm run test:stories')
     })
+  },
+}
+
+export const CommandToCopy = {
+  name: 'Command to copy',
+  args: { filename: 'Terminal', language: undefined, code: 'curl -fsSL https://legan.app/install.sh | LEGAN_CODE=ABCD2345 bash', showCopy: true },
+  play: async ({ canvasElement }) => {
+    const copy = within(canvasElement).getByRole('button', { name: 'Copy code' })
+    await expect(getComputedStyle(copy).opacity).toBe('1')
   },
 }

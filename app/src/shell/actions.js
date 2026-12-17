@@ -11,4 +11,5 @@ export const actions = {
   NotFound: null,
   startWork: null,
   askLegan: null,
+  addComputer: null,
 }
