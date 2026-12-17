@@ -203,3 +203,23 @@ test('content too big for keepalive falls back to a normal save', async () => {
   assert.deepEqual(calls, [false])
   assert.equal(client.held('documents', 'd'), null)
 })
+
+test('a save that changes nothing answers the same version and rev, and is released at once without waiting for the stream', async () => {
+  const client = fakeClient({ k: structuredClone(deck) })
+  client.reached = (collection, id, rev) => (rev <= 4 ? Promise.resolve() : new Promise(() => {}))
+  const events = []
+  const api = { documents: { save: async () => ({ status: 'saved', rev: 4, version: { n: 1, rev: 4 } }) } }
+  const saver = createSaver({ client, api, emit: e => events.push(e), ...fakeTimers(), settleWithin: 60_000, wait: ms => (ms >= 60_000 ? new Promise(() => {}) : Promise.resolve()) })
+
+  client.edit('k', { slides: ['same as version 1'] })
+  const autosave = await Promise.race([saver.flush('k'), new Promise(resolve => setTimeout(() => resolve('stuck'), 200))])
+  assert.notEqual(autosave, 'stuck')
+  assert.deepEqual([autosave.status, autosave.rev, autosave.version.n], ['saved', 4, 1])
+  assert.equal(client.held('documents', 'k'), null)
+  assert.deepEqual(client.released.at(-1), ['k', { slides: ['same as version 1'] }, 4])
+
+  const kept = await Promise.race([saver.save('k', { newVersion: true }), new Promise(resolve => setTimeout(() => resolve('stuck'), 200))])
+  assert.notEqual(kept, 'stuck', 'a Save version with nothing new does not wait either')
+  assert.equal(kept.version.n, 1)
+  assert.deepEqual(events.map(e => [e.status, e.version.n, e.newVersion]), [['saved', 1, false], ['saved', 1, true]])
+})
