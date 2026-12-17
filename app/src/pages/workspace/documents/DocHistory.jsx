@@ -1,13 +1,13 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Avatar, Button, Dialog, Icon, IconButton, Toggle, toast } from '../../../design-system'
 import { patch, useStore } from '../../../lib/store.js'
-import { TODAY_SHORT, dayOf, longDate, nowTime } from '../common.jsx'
+import { daysSinceDate, timeNow, todayLong } from './documentDates.js'
 import { cloneBlocks, touch } from './DocumentActions.jsx'
 import { blockText, changeCount, diffBlocks } from './docDiff.js'
 
 const dayLabel = date => {
   const short = String(date).replace(/, \d{4}$/, '')
-  const days = dayOf(TODAY_SHORT) - dayOf(short)
+  const days = daysSinceDate(date)
   return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : short
 }
 
@@ -65,7 +65,7 @@ export function DocHistory({ doc, readOnly, onClose }) {
   }
   const restore = () => {
     const n = current + 1
-    patch('documents', doc.id, { revision: n, body: cloneBlocks(rev.body), revisions: [{ n, who: me, date: longDate(TODAY_SHORT), time: nowTime(), body: cloneBlocks(rev.body) }, ...revs], restoredAt: Date.now(), ...touch() })
+    patch('documents', doc.id, { revision: n, body: cloneBlocks(rev.body), revisions: [{ n, who: me, date: todayLong(), time: timeNow(), body: cloneBlocks(rev.body) }, ...revs], restoredAt: Date.now(), ...touch() })
     toast('Version restored')
     onClose()
   }

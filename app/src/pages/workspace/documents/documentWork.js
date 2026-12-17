@@ -4,12 +4,12 @@ import { getState, insert, patch, uid, update } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { clock, dueFields, nextIssueId } from '../../issue/lib.js'
 import { availableTeam } from '../../../lib/teamState.js'
-import { TODAY_SHORT, longDate, nowTime } from '../common.jsx'
+import { timeNow, todayLong, todayShort } from './documentDates.js'
 import { createDeck } from './deckModel.js'
 import { titleFromPrompt } from './documentBlocks.js'
 import { documentScope, documentTeam } from './documentState.js'
 
-const touch = () => ({ updated: TODAY_SHORT, group: 'week', touched: Date.now(), saved: nowTime() })
+const touch = () => ({ updated: todayShort(), group: 'week', touched: Date.now(), saved: timeNow() })
 const fresh = blocks => blocks.map(b => ({ ...b, id: uid('b'), ...(b.rows ? { rows: b.rows.map(r => [...r]) } : {}) }))
 
 export const templateOf = (doc, state = getState()) => doc?.template && !doc.kind ? state.documentTemplates.find(t => t.id === doc.template) : null
@@ -44,7 +44,7 @@ export function createTemplatedDocument({ template, ...where }) {
   const fields = Object.fromEntries((tpl.fields || []).map(f => [f.id, f.id === 'date' ? today() : '']))
   insert('documents', {
     id, title: tpl.name, owner: me, pinned: false, revision: 1, template: tpl.id, fields, guidelines: [...(tpl.guidelines || [])],
-    ...placement(where), body, revisions: [{ n: 1, who: me, date: longDate(TODAY_SHORT), body: fresh(body) }], ...touch(),
+    ...placement(where), body, revisions: [{ n: 1, who: me, date: todayLong(), body: fresh(body) }], ...touch(),
   }, true)
   linkToProject(id, where.project)
   return id
@@ -54,7 +54,7 @@ export function createBlankDocument(where) {
   const me = getState().session.me
   const id = uid('doc')
   const body = [{ id: uid('b'), type: 'p', text: '' }]
-  insert('documents', { id, title: 'Untitled', owner: me, pinned: false, revision: 1, ...placement(where), body, revisions: [{ n: 1, who: me, date: longDate(TODAY_SHORT), body: fresh(body) }], ...touch() }, true)
+  insert('documents', { id, title: 'Untitled', owner: me, pinned: false, revision: 1, ...placement(where), body, revisions: [{ n: 1, who: me, date: todayLong(), body: fresh(body) }], ...touch() }, true)
   linkToProject(id, where.project)
   return id
 }
