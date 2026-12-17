@@ -27,6 +27,7 @@ const REPORT_FORMAT = [
 
 const REPORT_RULES = [
   'The document is the file report.md in this folder. Edit that file in place and save it as Markdown. When you finish, Legan reads report.md back and it becomes the whole document, so keep every part that should stay.',
+  'Make only the change the person asks for. Keep every other part as it is, word for word, including text the person wrote; never drop or reword a paragraph they did not ask you to change.',
   'Write it this way:',
   ...REPORT_FORMAT,
   '- Images and horizontal rules are dropped. Write no other copy of the document; only report.md is read.',
@@ -42,6 +43,7 @@ const DECK_FORMAT = [
 
 const DECK_RULES = [
   'The slide deck is the file deck.json in this folder. Edit that file in place and keep it valid JSON. When you finish, Legan reads deck.json back and it becomes the whole deck, so keep every slide that should stay.',
+  'Make only the change the person asks for. Keep every other slide and field as it is, word for word; never drop or reword a slide they did not ask you to change.',
   ...DECK_FORMAT,
   `- Keep the "id" of a slide you change or move. Leave "id" out for a new slide. At most ${LIMITS.slides} slides.`,
   '- Write no other copy of the deck; only deck.json is read.',

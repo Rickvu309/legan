@@ -454,3 +454,15 @@ test('a run on a work item with no document tells the agent to write report.md o
   assert.doesNotMatch(asked.prompt, rules)
   assert.equal(asked.prompt.split('The document is the file report.md').length, 2)
 })
+
+test('asking Legan to edit a document or a deck tells the agent to change only what was asked and keep the person’s text', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.newDocument(browser, 'doc-keep', { title: 'Báo cáo', body: BODY })
+  await s.newDocument(browser, 'deck-keep', { kind: 'deck', title: 'Slide', slides: [{ id: 's1', layout: 'title', title: 'Mở đầu', body: '', notes: '', source: '' }] })
+  await s.ask(browser, 'doc-keep', { message: 'Thêm phần kết luận.' })
+  assert.match((await runner.claim()).prompt, /Thêm phần kết luận\.[\s\S]*Make only the change the person asks for\. Keep every other part as it is, word for word, including text the person wrote/)
+  await s.ask(browser, 'deck-keep', { message: 'Thêm một slide cuối.' })
+  assert.match((await runner.claim()).prompt, /Make only the change the person asks for\. Keep every other slide and field as it is, word for word/)
+})
