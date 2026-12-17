@@ -13,6 +13,7 @@ const dist = join(site, 'dist')
 const axeSource = readFileSync(join(site, 'node_modules/axe-core/axe.min.js'), 'utf8')
 const WIDTHS = [320, 390, 768, 1440, 1920]
 const APP_READY = `!!document.querySelector('#root .rail-ws') && location.hash.startsWith('#/')`
+const appAt = slug => `${APP_READY} && location.pathname.split('/')[1] === ${JSON.stringify(slug)}`
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain' }
 
 const ASSETS = {
@@ -34,14 +35,14 @@ const server = createServer(async (req, res) => {
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks)
-  const request = new Request(new URL(req.url, 'http://localhost'), { method: req.method, headers: req.headers, body })
+  const request = new Request(new URL(req.url, `http://${req.headers.host}`), { method: req.method, headers: req.headers, body })
   const response = await worker.fetch(request, { ASSETS, BACKEND_ORIGIN: backendOrigin })
   res.writeHead(response.status, Object.fromEntries(response.headers))
   if (response.body) Readable.fromWeb(response.body).pipe(res)
   else res.end()
 })
 await new Promise(ok => server.listen(0, '127.0.0.1', ok))
-const origin = `http://127.0.0.1:${server.address().port}`
+const origin = `http://localhost:${server.address().port}`
 
 const backend = await startBackend()
 
@@ -109,7 +110,9 @@ async function checkReducedMotion() {
 }
 
 async function startBackend() {
-  const sessions = new Set()
+  const sessions = new Map()
+  const workspaces = new Map()
+  const taken = new Set(['takenco'])
   const sent = []
   const signOuts = []
   const records = new Map()
@@ -137,12 +140,14 @@ async function startBackend() {
     let raw = ''
     for await (const chunk of req) raw += chunk
     const body = raw ? JSON.parse(raw) : {}
-    const session = /(?:^|; )stub_session=(\w+)/.exec(req.headers.cookie || '')?.[1]
+    const session = /(?:^|; )__Host-legan_session=(\w+)/.exec(req.headers.cookie || '')?.[1]
+    const email = sessions.get(session)
+    const answer = address => ({ account: { id: 'acct_' + address.split('@')[0], email: address }, workspace: workspaces.get(address) ?? null })
     const signedIn = account => {
       const id = 's' + Math.random().toString(36).slice(2)
-      sessions.add(id)
-      res.setHeader('set-cookie', `stub_session=${id}; Path=/; HttpOnly; SameSite=Lax`)
-      json(res, 200, { account: { id: 'acct_1', email: account } })
+      sessions.set(id, account)
+      res.setHeader('set-cookie', `__Host-legan_session=${id}; Path=/; Secure; HttpOnly; SameSite=Lax`)
+      json(res, 200, answer(account))
     }
     if (req.method === 'POST' && req.headers.origin !== origin) return refuse(res, 403, 'origin_refused')
     if (req.url === '/api/auth/start') {
@@ -153,12 +158,20 @@ async function startBackend() {
     }
     if (req.url === '/api/auth/verify') {
       if (body.token === 'good-token') return signedIn('link@example.com')
-      if (body.code === '123456') return signedIn(body.email)
+      if (body.code === '123456') return signedIn(body.email.toLowerCase())
       if (body.code === '999999') return refuse(res, 400, 'auth_too_many_tries')
       return refuse(res, 400, 'auth_code_invalid')
     }
-    if (req.url === '/api/auth/session') return session && sessions.has(session) ? json(res, 200, { account: { id: 'acct_1', email: 'ada@example.com' } }) : refuse(res, 401, 'unauthenticated')
-    if (req.url.startsWith('/api/sync/') && !(session && sessions.has(session))) return refuse(res, 401, 'unauthenticated')
+    if (req.url === '/api/auth/session') return email ? json(res, 200, answer(email)) : refuse(res, 401, 'unauthenticated')
+    if (req.url === '/api/auth/workspace' && req.method === 'POST') {
+      if (!email) return refuse(res, 401, 'unauthenticated')
+      const slug = body.slug ?? body.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '')
+      if (taken.has(slug)) return json(res, 409, { error: { code: 'slug_taken', message: `legan.app/${slug} is taken. Try legan.app/${slug}2.`, suggestion: slug + '2' } })
+      taken.add(slug)
+      workspaces.set(email, { slug, name: body.name })
+      return json(res, 201, answer(email))
+    }
+    if (req.url.startsWith('/api/sync/') && !email) return refuse(res, 401, 'unauthenticated')
     if (req.url === '/api/sync/snapshot') {
       const live = [...records].filter(([, r]) => !r.deleted).map(([key, r]) => ({ collection: key.split('/')[0], id: key.slice(key.indexOf('/') + 1), ...r }))
       return json(res, 200, { seq, records: live })
@@ -174,7 +187,7 @@ async function startBackend() {
     if (req.url === '/api/auth/sign-out') {
       signOuts.push(session)
       sessions.delete(session)
-      return json(res, 204, null, { 'set-cookie': 'stub_session=; Path=/; Max-Age=0' })
+      return json(res, 204, null, { 'set-cookie': '__Host-legan_session=; Path=/; Secure; Max-Age=0' })
     }
     refuse(res, 404, 'not_found')
   })
@@ -225,10 +238,33 @@ async function layout(where) {
   if (page.h1 !== 1) fail(where, `shows ${page.h1} headings instead of one`)
 }
 
+async function signInWithCode(where, email) {
+  await cdp.evaluate(typeInto('email', email))
+  await cdp.evaluate(submit('email-form'))
+  await until(where, visible('code'))
+  await cdp.evaluate(typeInto('code', '123456'))
+}
+
+async function here() {
+  return cdp.evaluate('location.pathname + location.search + location.hash')
+}
+
+async function logOut(where) {
+  const signOutsBefore = backend.signOuts.length
+  await cdp.evaluate(`(document.querySelector('.rail-ws').click(), true)`)
+  const item = `[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.trim().startsWith('Log out'))`
+  await until(where, `!!${item}`)
+  await cdp.evaluate(`(${item}.click(), true)`)
+  await until(where, `location.pathname === '/login'`, 10000)
+  if (backend.signOuts.length !== signOutsBefore + 1) fail(where, 'Log out in the app did not end the session on the server')
+}
+
 async function checkSignIn() {
   backendOrigin = backend.origin
   for (const width of [390, 1440]) {
     const where = `/login at ${width}px`
+    const email = `ada-${width}@example.com`
+    const slug = `ada${width}studio`
     await cdp.open(origin + '/login', { width, height: 900 })
     await until(where, `document.activeElement?.id === 'email'`)
     await layout(where)
@@ -243,11 +279,11 @@ async function checkSignIn() {
     await cdp.evaluate(submit('email-form'))
     await until(where, `/couldn’t send the email/.test(${text('email-error')})`)
 
-    await cdp.evaluate(typeInto('email', 'Ada@Example.com'))
+    await cdp.evaluate(typeInto('email', email.replace('ada', 'Ada')))
     await cdp.evaluate(submit('email-form'))
     await until(where, visible('code'))
     await until(where, `document.activeElement?.id === 'code'`)
-    if (await cdp.evaluate(text('sent-to')) !== 'ada@example.com') fail(where, 'the code step does not name the address')
+    if (await cdp.evaluate(text('sent-to')) !== email) fail(where, 'the code step does not name the address')
     if (!(await cdp.evaluate(`document.getElementById('resend').disabled && /Resend code in \\d+s/.test(${text('resend')})`))) fail(where, 'Resend is not locked after sending')
     const input = await cdp.evaluate(`(() => { const el = document.getElementById('code'); return [el.inputMode, el.autocomplete] })()`)
     if (input[0] !== 'numeric' || input[1] !== 'one-time-code') fail(where, `the code input is ${input.join(', ')}`)
@@ -260,46 +296,75 @@ async function checkSignIn() {
     await cdp.evaluate(typeInto('code', '999999'))
     await until(where, `/Too many wrong codes/.test(${text('code-error')})`)
     await cdp.evaluate(typeInto('code', ' 123-456 '))
-    await until(where, `location.pathname === '/app'`)
-    await until(`/app at ${width}px`, APP_READY, 20000)
-    if (await cdp.evaluate(`document.querySelectorAll('.rail-ws').length`) !== 1) fail(`/app at ${width}px`, 'the workspace is not drawn')
 
-    await cdp.open(origin + '/login', { width, height: 900 })
-    await until(where, `location.pathname === '/app'`)
-    await until(`/app at ${width}px`, APP_READY, 20000)
+    const step = `${where} workspace step`
+    await until(step, visible('workspace'))
+    await until(step, `document.activeElement?.id === 'workspace-name'`)
+    await layout(step)
+    await axe(step)
+    await cdp.evaluate(submit('workspace-form'))
+    if (!/Enter a name/.test(await cdp.evaluate(text('workspace-error')))) fail(step, 'an empty workspace name is not named')
+    await cdp.evaluate(typeInto('workspace-name', 'Taken Co'))
+    if (await cdp.evaluate(text('workspace-address')) !== 'takenco') fail(step, `the preview shows ${await cdp.evaluate(text('workspace-address'))}`)
+    await cdp.evaluate(submit('workspace-form'))
+    await until(step, `!document.getElementById('slug-field').hidden && document.getElementById('workspace-slug').value === 'takenco2'`)
+    if (!/takenco is taken/.test(await cdp.evaluate(text('workspace-error')))) fail(step, 'a taken address is not named')
+    await layout(step + ' with the address')
+    await axe(step + ' with the address')
+    await cdp.evaluate(typeInto('workspace-name', `Ađa ${width} Studio`))
+    await cdp.evaluate(typeInto('workspace-slug', slug))
+    await cdp.evaluate(submit('workspace-form'))
+    await until(step, `location.pathname === '/${slug}'`)
+    await until(`/${slug} at ${width}px`, appAt(slug), 20000)
+    if (await cdp.evaluate(`document.querySelectorAll('.rail-ws').length`) !== 1) fail(`/${slug} at ${width}px`, 'the workspace is not drawn')
 
-    await cdp.open(origin + '/app/#/projects', { width, height: 900 })
-    await until(`/app/#/projects at ${width}px`, APP_READY, 20000)
+    for (const [path, expected] of [
+      ['/login', `/${slug}#/`],
+      ['/', `/${slug}#/`],
+      ['/app/#/projects', `/${slug}#/projects`],
+      ['/app/projects/launch-plan', `/${slug}/projects/launch-plan#/`],
+      ['/someone-else/projects#/projects', `/${slug}/projects#/projects`],
+    ]) {
+      await cdp.open(origin + path, { width, height: 900 })
+      await until(`${path} signed in at ${width}px`, appAt(slug), 20000)
+      const at = await here()
+      if (!at.startsWith(expected.replace(/#\/$/, ''))) fail(`${path} signed in at ${width}px`, `landed on ${at}, expected ${expected}`)
+      if (expected.includes('#/projects') && !at.endsWith('#/projects')) fail(`${path} signed in at ${width}px`, `lost the hash: ${at}`)
+    }
+
+    await cdp.open(origin + `/${slug}#/projects`, { width, height: 900 })
+    await until(`/${slug}#/projects at ${width}px`, appAt(slug), 20000)
     await cdp.evaluate('(location.reload(), true)')
     await new Promise(ok => setTimeout(ok, 300))
-    await until(`/app/#/projects reloaded at ${width}px`, APP_READY, 20000)
-    if (await cdp.evaluate('location.pathname + location.hash') !== '/app/#/projects') fail(`/app/#/projects at ${width}px`, `a reload moved to ${await cdp.evaluate('location.pathname + location.hash')}`)
+    await until(`/${slug}#/projects reloaded at ${width}px`, appAt(slug), 20000)
+    if (await here() !== `/${slug}#/projects`) fail(`/${slug}#/projects at ${width}px`, `a reload moved to ${await here()}`)
 
-    await cdp.open(origin + '/app/projects/launch-plan', { width, height: 900 })
-    await until(`/app/projects/launch-plan at ${width}px`, APP_READY, 20000)
-    if (await cdp.evaluate(`document.title`) !== 'Legan') fail('/app/projects/launch-plan', 'did not load the app')
-
-    const signOutsBefore = backend.signOuts.length
-    await cdp.evaluate(`(document.querySelector('.rail-ws').click(), true)`)
-    await until(where, `[...document.querySelectorAll('[role=menuitem]')].some(item => item.textContent.trim() === 'Log out')`)
-    await cdp.evaluate(`([...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.trim() === 'Log out').click(), true)`)
-    await until(where, `location.pathname === '/login'`, 10000)
-    if (backend.signOuts.length !== signOutsBefore + 1) fail(where, 'Log out in the app did not end the session on the server')
+    await logOut(where)
 
     await cdp.evaluate(`(sessionStorage.removeItem('legan-rendered'), true)`)
-    await cdp.open(origin + '/app/#/projects', { width, height: 900 })
-    await until(`signed-out /app at ${width}px`, `location.pathname === '/login'`, 10000)
+    await cdp.open(origin + `/${slug}/projects?tab=all#/projects`, { width, height: 900 })
+    await until(`signed-out /${slug} at ${width}px`, `location.pathname === '/login'`, 10000)
     const flashed = await cdp.evaluate(`sessionStorage.getItem('legan-rendered')`)
-    if (flashed) fail(`signed-out /app at ${width}px`, `the app drew itself at ${flashed} before going to /login`)
+    if (flashed) fail(`signed-out /${slug} at ${width}px`, `the app drew itself at ${flashed} before going to /login`)
+    if (await cdp.evaluate('location.search') !== '?next=' + encodeURIComponent(`/${slug}/projects?tab=all#/projects`)) fail(`signed-out /${slug} at ${width}px`, `the sign-in page does not remember the address: ${await here()}`)
+    await until(where, `document.activeElement?.id === 'email'`)
+    await signInWithCode(where + ' returning', email)
+    await until(where + ' returning', appAt(slug), 20000)
+    if (await here() !== `/${slug}/projects?tab=all#/projects`) fail(where + ' returning', `a returning account landed on ${await here()} instead of where it was`)
+    if (await cdp.evaluate(visible('workspace')).catch(() => false)) fail(where + ' returning', 'a returning account saw the workspace step')
+    await logOut(where + ' returning')
     for (const error of pageErrors()) fail(where, error)
   }
 
   await cdp.open(origin + '/', { width: 390, height: 900 })
   await cdp.open(origin + '/login#token=good-token', { width: 390, height: 900 })
-  await until('/login#token', `location.pathname === '/app'`)
-  const steps = await cdp.evaluate(`[history.length, location.hash]`)
-  if (steps[1]) fail('/login#token', 'the token stays in the address')
-  await cdp.evaluate(`fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(() => true)`)
+  await until('/login#token', visible('workspace'))
+  if (await cdp.evaluate('location.hash')) fail('/login#token', 'the token stays in the address')
+  await cdp.open(origin + '/', { width: 390, height: 900 })
+  if (await cdp.evaluate('location.pathname') !== '/login') fail('/ signed in without a workspace', `stayed on ${await cdp.evaluate('location.pathname')}`)
+  await until('/login without a workspace', visible('workspace'))
+  const out = await cdp.evaluate(`fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(r => r.status, e => String(e) + ' ' + location.href)`)
+  if (out !== 204) fail('sign out without a workspace', String(out))
 
   await cdp.open(origin + '/', { width: 390, height: 900 })
   await cdp.open(origin + '/login#token=used-token', { width: 390, height: 900 })
@@ -313,13 +378,13 @@ async function checkSignIn() {
   await cdp.evaluate(submit('email-form'))
   await until('/login without a backend', `/can’t be reached/.test(${text('email-error')})`)
   await cdp.evaluate(`(sessionStorage.removeItem('legan-rendered'), true)`)
-  await cdp.open(origin + '/app/#/projects', { width: 390, height: 900 })
-  await until('/app without a backend', `/can’t be reached/.test(document.body.innerText)`, 15000)
-  if (await cdp.evaluate('location.pathname') !== '/app/') fail('/app without a backend', 'left the app page')
-  if (await cdp.evaluate(`document.querySelectorAll('.rail-ws').length`)) fail('/app without a backend', 'drew the workspace')
+  await cdp.open(origin + '/ada390studio#/projects', { width: 390, height: 900 })
+  await until('/<workspace> without a backend', `/can’t be reached/.test(document.body.innerText)`, 15000)
+  if (await cdp.evaluate('location.pathname') !== '/ada390studio') fail('/<workspace> without a backend', 'left the app page')
+  if (await cdp.evaluate(`document.querySelectorAll('.rail-ws').length`)) fail('/<workspace> without a backend', 'drew the workspace')
   backendOrigin = backend.origin
   await cdp.evaluate(`([...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Try again').click(), true)`)
-  await until('/app retry with the backend back', `location.pathname === '/login'`, 15000)
+  await until('/<workspace> retry with the backend back', `location.pathname === '/login'`, 15000)
   backendOrigin = ''
   for (const error of pageErrors()) fail('without a backend', error)
 }
@@ -328,8 +393,8 @@ async function checkApi() {
   const res = await fetch(origin + '/api/health')
   const body = await res.json().catch(() => null)
   if (res.status !== 503 || body?.error?.code !== 'backend_unavailable') fail('/api/health', `answered ${res.status} ${JSON.stringify(body)}`)
-  const missing = await fetch(origin + '/no-such-page')
-  if (missing.status !== 404) fail('/no-such-page', `answered ${missing.status}`)
+  const missing = await fetch(origin + '/pricing')
+  if (missing.status !== 404) fail('/pricing', `answered ${missing.status}`)
 }
 
 async function axe(where) {
@@ -384,7 +449,7 @@ async function launch() {
     addEventListener('securitypolicyviolation', e => console.error('content security policy blocked', e.violatedDirective, e.blockedURI || 'inline', e.sourceFile || ''))
     new MutationObserver(() => {
       const root = document.getElementById('root')
-      if (root && root.childElementCount && location.pathname.startsWith('/app')) sessionStorage.setItem('legan-rendered', location.pathname + location.hash)
+      if (root && root.childElementCount && location.pathname !== '/login') sessionStorage.setItem('legan-rendered', location.pathname + location.hash)
     }).observe(document, { childList: true, subtree: true })
   ` })
 

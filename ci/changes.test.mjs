@@ -45,6 +45,13 @@ test('each row selects its lanes', () => {
   ]) assertSelects([path], want)
 })
 
+test('the workspace address rule the Worker shares with identity also runs the site lane', () => {
+  for (const path of ['server/src/modules/identity/address.json', 'server/src/modules/identity/address.ts']) {
+    assertSelects([path], { lanes: ['server', 'site', 'image'], stories: null })
+  }
+  assertSelects(['server/src/modules/identity/index.ts'], { lanes: ['server', 'image'], stories: null })
+})
+
 test('a change only under server/, runner/, .railway/ or site/ runs only its own lanes, its package files included', () => {
   for (const path of ['server/package.json', 'server/package-lock.json', 'server/src/modules/runs/pack.yml', 'server/src/modules/runs/pack_todo.yml', 'server/AGENTS.md']) {
     assertSelects([path], server)

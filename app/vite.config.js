@@ -7,9 +7,9 @@ const server = { port: 5173, strictPort: true, proxy: { '/api': env.LEGAN_API ||
 
 const product = {
   plugins: [react()],
-  base: '/app/',
+  base: '/assets/app/',
   define: { 'import.meta.env.VITE_LEGAN_REMOTE': JSON.stringify('1') },
-  build: { outDir: 'dist/product', assetsDir: 'assets', assetsInlineLimit: 0, chunkSizeWarningLimit: 100000, sourcemap: false },
+  build: { outDir: 'dist/product', assetsDir: '', assetsInlineLimit: 0, chunkSizeWarningLimit: 100000, sourcemap: false },
   server,
 }
 
