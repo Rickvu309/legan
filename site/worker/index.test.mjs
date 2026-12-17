@@ -237,7 +237,7 @@ test('/<workspace> and anything under it serve the app page with no backend call
 })
 
 test('reserved words, files and odd first segments are never a workspace', async () => {
-  for (const path of ['/pricing', '/about/team', '/admin', '/legan', '/www', '/status', '/fonts/Inter.woff2', '/favicon.svg', '/og.png', '/landing.js', '/robots.txt', '/sitemap.xml', '/.well-known/security.txt', '/_next/x', '/ab', '/' + 'x'.repeat(33), '/-acme', '/Acme', '/login.js', '/loginx/../x', '/404']) {
+  for (const path of ['/pricing', '/about/team', '/admin', '/legan', '/www', '/status', '/fonts/Inter.woff2', '/favicon.svg', '/og.png', '/landing.1x2y3z45.js', '/documentWord.1x2y3z45.js', '/canopy.webp', '/light.webp', '/shade.webp', '/robots.txt', '/sitemap.xml', '/.well-known/security.txt', '/_next/x', '/ab', '/' + 'x'.repeat(33), '/-acme', '/Acme', '/login.js', '/loginx/../x', '/404']) {
     assets.seen = []
     const res = await worker.fetch(new Request('https://legan.app' + path), env(API))
     assert.notDeepEqual(assets.seen, ['/assets/app/'], path)
