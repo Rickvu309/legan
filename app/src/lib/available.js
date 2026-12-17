@@ -9,6 +9,7 @@ const NO_SERVER = {
   billing: ['/settings/billing'],
   usage: [],
   sessions: [],
+  agentAccess: ['/settings/agents/legan'],
 }
 
 export const available = feature => !remoteMode() || !(feature in NO_SERVER)

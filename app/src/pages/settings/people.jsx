@@ -71,7 +71,9 @@ export function Members() {
   }
   const manage = available('members')
   const personMenu = p => p.id === 'legan'
-    ? [{ id: 'setup', label: 'Open agent setup', icon: 'agent', onSelect: () => navigate('/settings/agents/legan') }]
+    ? [available('agentAccess')
+      ? { id: 'setup', label: 'Open agent setup', icon: 'agent', onSelect: () => navigate('/settings/agents/legan') }
+      : { id: 'profile', label: 'Open profile', icon: 'agent', onSelect: () => navigate('/agent') }]
     : [
         { id: 'access', label: 'View access', icon: 'user', onSelect: () => navigate('/settings/members/' + p.id) },
         manage && { id: 'role', label: 'Change role', icon: 'edit', submenu: ['Admin', 'Member'].map(r => ({ id: r, label: r, checked: p.role === r, onSelect: () => changeRole(p, r) })) },
@@ -80,10 +82,10 @@ export function Members() {
         manage && { id: 'remove', label: 'Remove from workspace', icon: 'trash', danger: true, disabled: p.id === me().id, onSelect: () => removeMember(p) },
       ].filter(Boolean)
 
-  const memberPath = p => p.id === 'legan' ? '/settings/agents/legan' : '/settings/members/' + p.id
+  const memberPath = p => p.id === 'legan' ? (available('agentAccess') ? '/settings/agents/legan' : '/agent') : '/settings/members/' + p.id
   const agentRow = {
     id: 'legan', name: agent.name, username: agent.handle, role: 'Agent', lastSeen: 'Today',
-    teamCount: agentTeams.filter(id => teams.some(t => t.id === id && !t.archived)).length,
+    teamCount: available('agentAccess') ? agentTeams.filter(id => teams.some(t => t.id === id && !t.archived)).length : teams.filter(t => !t.archived).length,
   }
   return (
     <Page wide title="Members">
