@@ -118,21 +118,25 @@ export const runs: Module<RunsHandle> = {
     computers.onPoll(poll => store.onPoll(poll))
 
     let sweeps = 0
-    const sweep = async () => {
+    const sweepOnce = async () => {
       const lost = await store.sweepLeases()
       const shown = await store.sweepCounters()
       const reasons = sweeps++ % REASONS_EVERY === 0 ? await store.sweepReasons() : 0
       return { lost, shown, reasons }
     }
-    let sweeping = false
+    let sweeping: Promise<unknown> = Promise.resolve()
+    let pending = 0
+    const sweep = () => {
+      pending++
+      const running = sweeping.then(sweepOnce).finally(() => {
+        pending--
+      })
+      sweeping = running.catch(() => null)
+      return running
+    }
     const timer = setInterval(() => {
-      if (sweeping || platform.shutdown.aborted) return
-      sweeping = true
-      sweep()
-        .catch(error => platform.log.warn('runs.sweep_failed', { error }))
-        .finally(() => {
-          sweeping = false
-        })
+      if (pending || platform.shutdown.aborted) return
+      sweep().catch(error => platform.log.warn('runs.sweep_failed', { error }))
     }, SWEEP_EVERY_MS)
     timer.unref()
     platform.shutdown.addEventListener('abort', () => clearInterval(timer), { once: true })
