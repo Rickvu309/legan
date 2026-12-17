@@ -14,7 +14,7 @@ const axeSource = readFileSync(join(site, 'node_modules/axe-core/axe.min.js'), '
 const WIDTHS = [320, 390, 768, 1440, 1920]
 const APP_READY = `!!document.querySelector('#root .rail-ws') && location.hash.startsWith('#/')`
 const appAt = slug => `${APP_READY} && location.pathname.split('/')[1] === ${JSON.stringify(slug)}`
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain' }
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.png': 'image/png', '.xml': 'application/xml; charset=utf-8' }
 
 const ASSETS = {
   async fetch(input) {

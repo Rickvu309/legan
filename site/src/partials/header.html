@@ -1,10 +1,60 @@
 <a class="skip" href="#main">Skip to content</a>
-<header class="site-header">
-  <div class="wrap site-header__row">
-    <a class="lockup" href="/" aria-label="Legan home">{{mark}}<span class="wordmark" aria-hidden="true">Legan</span></a>
-    <nav class="site-header__actions" aria-label="Account">
-      <a class="link-quiet" href="/login">Log in</a>
-      <a class="button button--small" href="/login" data-primary>Get started</a>
+<header class="d-header-wrap">
+  <div class="d-header" data-header>
+    <a class="d-home" href="/" aria-label="Legan home">
+      <span class="d-home__ink">{{mark}}<span class="wordmark d-home__word" aria-hidden="true">Legan</span></span>
+    </a>
+
+    <div class="d-clock-slot d-clock-slot--wide" data-clock-host="wide">
+      <span class="d-clock-static" data-clock-static>
+        <span class="d-clock-dot" aria-hidden="true"></span>
+        <span>Hà Nội</span>
+        <span class="d-clock-digits">UTC+7</span>
+      </span>
+      <button class="d-clock" type="button" data-clock-btn hidden aria-label="Hà Nội clock, pause clock">
+        <span class="d-clock__ink">
+          <span class="d-clock-dot" aria-hidden="true"></span>
+          <span class="d-clock-place">Hà Nội</span>
+          <span class="d-clock-digits" data-clock-time aria-live="off">21:14</span>
+          <span class="d-clock-glyph" aria-hidden="true">
+            <svg class="d-clock-glyph__pause" viewBox="0 0 12 12" focusable="false"><path d="M3.5 2.5v7M8.5 2.5v7"/></svg>
+            <svg class="d-clock-glyph__play" viewBox="0 0 12 12" focusable="false"><path d="M3.5 2.5 9.5 6l-6 3.5Z"/></svg>
+          </span>
+        </span>
+      </button>
+    </div>
+
+    <nav class="d-index" aria-label="Section index">
+      <ul class="d-index__list" role="list">
+        <li><a class="d-index__link" href="#engagement" data-nav-link="engagement"><span class="d-index__ink">Engagement</span></a></li>
+        <li><a class="d-index__link" href="#protocols" data-nav-link="protocols"><span class="d-index__ink">Protocols</span></a></li>
+        <li><a class="d-index__link" href="#vault" data-nav-link="vault"><span class="d-index__ink">Vault</span></a></li>
+        <li><a class="d-index__link" href="#setup" data-nav-link="setup"><span class="d-index__ink">Setup</span></a></li>
+        <li><a class="d-index__link" href="#questions" data-nav-link="questions"><span class="d-index__ink">Questions</span></a></li>
+      </ul>
     </nav>
+
+    <details class="d-menu" data-index-menu>
+      <summary class="d-menu__summary">
+        <span class="d-menu__summary-ink">Index<svg class="d-menu__caret" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.25 6 7.75l3.5-3.5"/></svg></span>
+      </summary>
+      <div class="d-menu__panel">
+        <nav aria-label="Section index">
+          <ul class="d-menu__list" role="list">
+            <li><a class="d-menu__link" href="#engagement" data-menu-link><span class="d-menu__num">§ 01</span><span>Engagement</span></a></li>
+            <li><a class="d-menu__link" href="#protocols" data-menu-link><span class="d-menu__num">§ 02</span><span>Protocols</span></a></li>
+            <li><a class="d-menu__link" href="#vault" data-menu-link><span class="d-menu__num">§ 03</span><span>Vault</span></a></li>
+            <li><a class="d-menu__link" href="#setup" data-menu-link><span class="d-menu__num">§ 04</span><span>Setup</span></a></li>
+            <li><a class="d-menu__link" href="#questions" data-menu-link><span class="d-menu__num">§ 05</span><span>Questions</span></a></li>
+          </ul>
+        </nav>
+        <div class="d-menu__clock" data-clock-host="menu"></div>
+      </div>
+    </details>
+
+    <div class="d-account">
+      <a class="d-login" href="/login"><span class="d-login__ink">Log in</span></a>
+      <a class="d-cta d-cta--header" href="/login" data-primary><span class="d-cta__ink">Get started</span></a>
+    </div>
   </div>
 </header>

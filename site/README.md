@@ -17,7 +17,7 @@ The landing page and the `legan-web` Cloudflare Worker that serves it.
 
 ## Build
 
-`npm run build` writes `dist/` from `src/`, then builds the app from `../app` with `vite build --mode product` into `dist/assets/app/`, so it needs `npm ci --prefix app` from the repository root first. Every build and every deploy ships an app built from the same checkout. The design system stays the source of truth: the build copies the light tokens from `app/src/design-system/tokens/tokens.css`, `InterVariable.woff2` from `app/src/design-system/fonts/` and the logo paths from `app/src/design-system/foundations/brand.js`. The brand field colors, grain, ring and wave live in `src/styles.css`.
+`npm run build` writes `dist/` from `src/`, then builds the app from `../app` with `vite build --mode product` into `dist/assets/app/`, so it needs `npm ci --prefix app` from the repository root first. Every build and every deploy ships an app built from the same checkout. The design system stays the source of truth: the build copies the light tokens from `app/src/design-system/tokens/tokens.css`, `InterVariable.woff2` from `app/src/design-system/fonts/` and the logo paths from `app/src/design-system/foundations/brand.js`. Shared page and sign-in styles live in `src/base.css`, and the landing dossier styles, display font subset (`Newsreader60.woff2`) and progressive choreography live in `src/landing.css`, `src/fonts/` and `src/landing.js`.
 
 ## Check
 
