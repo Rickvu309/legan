@@ -8,6 +8,7 @@ const NO_SERVER = {
   security: ['/settings/security', '/settings/audit'],
   billing: ['/settings/billing'],
   usage: [],
+  sessions: [],
 }
 
 export const available = feature => !remoteMode() || !(feature in NO_SERVER)

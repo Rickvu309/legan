@@ -13,10 +13,10 @@ export function Agent() {
   const permissions = [
     { icon: 'docRow', title: linked ? 'Read linked items' : 'Read linked items and team files',
       text: linked ? 'Only the issues, files and threads you link.' : 'Includes files from selected teams.', value: settings.enabled ? 'Allowed' : 'Paused' },
-    { icon: 'mail', title: 'Send an email', text: draftsOnly ? 'Sending is off for this workspace.' : 'You approve every send. Lists of 50+ need a second review.',
+    available('reviews') && { icon: 'mail', title: 'Send an email', text: draftsOnly ? 'Sending is off for this workspace.' : 'You approve every send. Lists of 50+ need a second review.',
       value: draftsOnly ? 'Drafts only' : 'Approval required' },
     { icon: 'shield', title: 'Delete messages', text: 'Legan cannot delete mail.', value: 'Blocked' },
-  ]
+  ].filter(Boolean)
   const connection = useStore(s => s.connections?.find(c => c.id === 'gmail'))
   const gmail = connection?.status
   const email = connection?.account || myEmail

@@ -65,7 +65,7 @@ export function CommandMenu({ onClose }) {
             { id: 'none', label: 'No due date' + mark(!issue.due), icon: 'close', onSelect: set(setDue, null, `Due date removed from ${issue.id}`) },
           ] },
         ...(getRoute().path === '/issue/' + issue.id ? [] : [{ id: 'open-ctx', group: g, label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + issue.id) }]),
-        ...(review ? [{ id: 'review', group: g, label: 'Review draft', icon: 'mail', onSelect: () => navigate('/review/' + review.id) }] : []),
+        ...(review && !hiddenPath('/review/' + review.id) ? [{ id: 'review', group: g, label: 'Review draft', icon: 'mail', onSelect: () => navigate('/review/' + review.id) }] : []),
       )
     }
     out.push(

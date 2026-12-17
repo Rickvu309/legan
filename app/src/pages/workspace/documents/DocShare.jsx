@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Avatar, Button, Dialog, Icon, Input, Popover, WorkspaceAvatar, copyWithToast, openDialog, toast } from '../../../design-system'
 import { patch, useStore } from '../../../lib/store.js'
+import { available } from '../../../lib/available.js'
 import { PickButton, docUrl } from '../common.jsx'
 import { documentPlace, moveItems } from './DocumentActions.jsx'
 import { documentRole, documentTeam } from './documentState.js'
@@ -23,7 +24,7 @@ function ShareBody({ id }) {
   const has = p => access.some(a => a.person === p.id)
   const query = q.trim().toLowerCase()
   const matches = query ? people.filter(p => !has(p) && (p.name.toLowerCase().includes(query) || p.email?.toLowerCase().includes(query))) : []
-  const asEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(query) && !people.some(p => p.email?.toLowerCase() === query) && !access.some(a => a.email?.toLowerCase() === query)
+  const asEmail = available('members') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(query) && !people.some(p => p.email?.toLowerCase() === query) && !access.some(a => a.email?.toLowerCase() === query)
   const options = [...matches.map(p => ({ person: p })), ...(asEmail ? [{ email: q.trim() }] : [])]
   const add = o => {
     if (!o) return
@@ -66,7 +67,7 @@ function ShareBody({ id }) {
               {o.person && <small>{o.person.email}</small>}
             </div>
           ))}
-          {!options.length && <div className="ws-sp-none">No one found. Type an email to invite.</div>}
+          {!options.length && <div className="ws-sp-none">{available('members') ? 'No one found. Type an email to invite.' : 'No one found.'}</div>}
         </div>
       ) : (
         <>

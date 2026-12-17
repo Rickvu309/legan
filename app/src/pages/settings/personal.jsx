@@ -4,7 +4,7 @@ import { navigate } from '../../lib/router.js'
 import { remoteMode, saveWorkspace } from '../../lib/remote/index.js'
 import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAvatar, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Popover, usePopover, openDialog, toast } from '../../design-system'
 import { HOME_VIEWS } from '../../shell/sidebarItems.js'
-import { hiddenPath } from '../../lib/available.js'
+import { available, hiddenPath } from '../../lib/available.js'
 import { openCustomize } from '../org/Sidebar.jsx'
 import { Page, TextField, setIn, initialsOf } from './kit.jsx'
 
@@ -68,7 +68,7 @@ export function Account() {
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection title="Sessions" description="Devices signed in to your account.">
+      {available('sessions') && <SettingsSection title="Sessions" description="Devices signed in to your account.">
         <SettingsCard>
           {sessions.map(s => (
             <SettingsRow key={s.id} label={`${s.device} in ${s.place}`} description={s.note} control={s.current
@@ -76,7 +76,7 @@ export function Account() {
               : <Button onClick={() => { update(st => ({ sessions: st.sessions.filter(x => x.id !== s.id) })); toast('Signed out of ' + s.device) }}>Sign out</Button>} />
           ))}
         </SettingsCard>
-      </SettingsSection>
+      </SettingsSection>}
     </Page>
   )
 }
