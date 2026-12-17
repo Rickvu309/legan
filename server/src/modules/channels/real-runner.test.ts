@@ -89,6 +89,6 @@ test('a signed email through the real routes reaches the real runner and the thr
   assert.equal(reply?.headers?.['In-Reply-To'], '<CAF1a2b3c4d5@mail.khachhang.vn>')
   assert.match(reply?.text ?? '', /^Đã rà soát hợp đồng\. Kết quả trong ket-qua\.md\./)
   assert.equal(reply?.attachments?.[0]?.filename, 'ket-qua.md')
-  assert.equal(Buffer.from(reply?.attachments?.[0]?.content ?? []).toString(), 'Inputs: Hợp đồng thuê nhà.docx\nTitle in prompt: yes\n')
+  assert.equal(Buffer.from(reply?.attachments?.[0]?.content ?? []).toString(), 'Inputs: Hợp đồng thuê nhà.docx, Hợp đồng thuê nhà.docx.txt\nTitle in prompt: yes\n')
   assert.ok(!runner.output().includes('Vui lòng'))
 })
