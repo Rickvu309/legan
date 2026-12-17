@@ -120,3 +120,17 @@ test('a very long table stays one native table on its slide', async () => {
   assert.equal(count(slide, /<a:tr /), 1001)
   assert.equal([...parts.keys()].filter(p => /^ppt\/slides\/slide\d+\.xml$/.test(p)).length, 1)
 })
+
+const chart = (unit: string) => ({ label: 'Doanh thu', unit, series: [{ label: 'T1', value: 131 }, { label: 'T3', value: 172 }] })
+
+test('a chart without a takeaway draws no empty panel, and a word unit is set apart from the number', async () => {
+  const { parts } = await exported('Quý 1', [
+    { id: 'a', layout: 'chart', title: 'Tháng 3 cao nhất', body: '', notes: '', source: '', chart: chart('triệu đồng') },
+    { id: 'b', layout: 'chart', title: 'Tăng trưởng', body: 'Tăng đều', notes: '', source: '', chart: chart('%') },
+  ])
+  assert.ok(!texts(part(parts, 'ppt/slides/slide1.xml')).includes('KEY TAKEAWAY'))
+  assert.ok(texts(part(parts, 'ppt/slides/slide2.xml')).includes('KEY TAKEAWAY'))
+  const code = (n: number) => /<c:numFmt formatCode="([^"]*)"/.exec(part(parts, chartOf(parts, n) ?? ''))?.[1]
+  assert.equal(code(1), '#,##0&quot; triệu đồng&quot;')
+  assert.equal(code(2), '#,##0&quot;%&quot;')
+})
