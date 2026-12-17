@@ -52,7 +52,7 @@ const landingScriptName = output.find(file => file.isEntry).fileName
 const landingScriptUrl = '/' + landingScriptName
 
 const baseStyles = readFileSync(join(src, 'base.css'), 'utf8')
-const landingStyles = readFileSync(join(src, 'landing.css'), 'utf8')
+const landingStyles = ['landing.css', 'motion.css'].map(name => readFileSync(join(src, name), 'utf8')).join('\n')
 
 const buildCss = (fontUrl, extra = '') =>
   `${tokens}\n${baseStyles}\n${extra}`
