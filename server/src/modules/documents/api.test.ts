@@ -624,6 +624,7 @@ test('a request typed in Work with no work item turns report.md into a document 
   assert.match(head, /save it as report\.md in this folder: Legan turns report\.md into a document the person can open and edit in Legan\./)
   assert.match(head, /save them as deck\.json in this folder: Legan turns deck\.json into a slide deck the person can open and edit in Legan\./)
   assert.doesNotMatch(spec.prompt, /the work item’s/)
+  assert.match(head, /\nIn your reply, call the result the document or the slides, never report\.md or deck\.json: the person sees it in Legan, not as a file\.\n/)
   await runner.finish(spec, { 'report.md': '# Thị trường văn phòng\n\nGiá thuê tăng.\n', 'notes.txt': 'x' })
 
   const id = `doc-${first.id}`
@@ -640,7 +641,10 @@ test('a request typed in Work with no work item turns report.md into a document 
   assert.deepEqual(next.inputs.map(i => i.path), ['report.md'])
   const markdown = await runner.input(next, 'report.md')
   assert.equal(markdown, 'Giá thuê tăng.\n')
-  assert.match(next.prompt.split('---')[0] ?? '', /This request is about the document “Thị trường văn phòng”, and it is the file report\.md in this folder\./)
+  const nextHead = next.prompt.split('---')[0] ?? ''
+  assert.match(nextHead, /This request is about the document “Thị trường văn phòng”, and it is the file report\.md in this folder\./)
+  assert.match(nextHead, /\nIts title “Thị trường văn phòng” is kept apart: report\.md holds only the body, so do not add the title as a heading and do not mention that it is not there\.\n/)
+  assert.match(nextHead, /\nIn your reply, call it the document, never report\.md: the person sees it in Legan as a document they can open and edit, not as a file\.\n/)
   await runner.finish(next, { 'report.md': `${markdown}\n## Chi phí\n\n20 triệu một tháng.\n` })
   assert.deepEqual((await s.versions(browser, id)).map(v => [v.n, v.reason, v.run]), [[2, 'agent', second.id], [1, 'agent', first.id]])
   assert.equal((await s.doc(browser.accountId, id)).rev, 2)
@@ -715,6 +719,8 @@ test('a request in Work that saves deck.json makes a deck linked to the conversa
   const next = await startWork(s, browser, { sessionId: 'ses-deck', documentId: id, message: 'Thêm slide cuối' })
   const spec = await runner.claim()
   assert.deepEqual(spec.inputs.map(i => i.path), ['deck.json'])
+  assert.match(spec.prompt, /\nIn your reply, call it the slides, never deck\.json: the person sees it in Legan as a deck they can open and edit, not as a file\.\n/)
+  assert.doesNotMatch(spec.prompt, /is kept apart/)
   const slides = JSON.parse(await runner.input(spec, 'deck.json')) as { slides: unknown[] }
   await runner.finish(spec, { 'deck.json': JSON.stringify({ slides: [...slides.slides, { layout: 'section', title: 'Cảm ơn' }] }) })
   assert.deepEqual((await s.versions(browser, id)).map(v => [v.n, v.reason, v.run]), [[2, 'agent', next.id], [1, 'agent', run.id]])
