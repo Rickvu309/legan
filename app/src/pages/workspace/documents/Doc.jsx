@@ -16,10 +16,10 @@ import { canEditDocument, deleteSnapshot, documentLocationChange, documentRole, 
 import { saveWord } from './documentWord.js'
 import { DeckBody, DeckHistory, DeckSaveState, Presenter, openSaveVersion } from './DeckDoc.jsx'
 import { isDeck, isDirty, versionsOf } from './deckModel.js'
-import { updatedDay } from './documentDates.js'
+import { daysSince, editStamp, editedWhen, timeNow, todayLong, updatedDay } from './documentDates.js'
 import { templateOf } from './documentWork.js'
 import { AskLeganButton, TemplateFields, exportTemplated } from './TemplateDoc.jsx'
-import { PickButton, dayOf, docUrl, longDate, nowTime, TODAY_SHORT } from '../common.jsx'
+import { PickButton, docUrl } from '../common.jsx'
 
 export function commitRevision(id) {
   const d = getState().documents.find(x => x.id === id)
@@ -29,7 +29,7 @@ export function commitRevision(id) {
   const state = getState()
   if (!canEditDocument(d, state.session.me)) return
   const previous = state.settings.features?.documents?.history === false ? [] : d.revisions
-  patch('documents', id, { revision: n, revisions: [{ n, who: state.session.me, date: longDate(TODAY_SHORT), time: d.saved || nowTime(), body: cloneBlocks(d.body) }, ...previous] })
+  patch('documents', id, { revision: n, revisions: [{ n, who: state.session.me, date: todayLong(), time: d.saved || timeNow(), body: cloneBlocks(d.body) }, ...previous] })
 }
 const bodyKey = bl => JSON.stringify(bl.map(({ id, ...rest }) => rest))
 
@@ -42,11 +42,10 @@ onRoute(() => {
 })
 
 function updatedAgo(doc) {
-  if (doc.touched) {
-    const minutes = Math.floor((Date.now() - doc.touched) / 60000)
-    return minutes < 1 ? 'just now' : minutes < 60 ? minutes + 'min ago' : Math.floor(minutes / 60) + 'h ago'
-  }
-  const days = dayOf(TODAY_SHORT) - dayOf(updatedDay(doc))
+  const at = editStamp(doc)
+  const minutes = at && Math.floor((Date.now() - at) / 60000)
+  if (at && minutes < 24 * 60) return minutes < 1 ? 'just now' : minutes < 60 ? minutes + 'min ago' : Math.floor(minutes / 60) + 'h ago'
+  const days = daysSince(updatedDay(doc), at)
   return days <= 0 ? 'today' : days === 1 ? 'yesterday' : days < 7 ? days + ' days ago' : days < 14 ? '1 week ago'
     : days < 30 ? Math.floor(days / 7) + ' weeks ago' : days < 60 ? '1 month ago' : Math.floor(days / 30) + ' months ago'
 }
@@ -67,7 +66,7 @@ function DocMeta({ doc, readOnly, issue, onHistory }) {
   const last = doc.revisions?.[0]
   const editorId = doc.touched ? doc.editor || doc.owner : last?.who || doc.owner
   const editor = people.find(p => p.id === editorId)
-  const editedAt = doc.touched ? `${TODAY_SHORT}, ${doc.saved || nowTime()}` : last ? last.date.replace(/, \d{4}$/, '') + (last.time ? ', ' + last.time : '') : updatedDay(doc)
+  const editedAt = doc.touched ? `${updatedDay(doc)}, ${doc.saved || timeNow()}` : last ? last.date.replace(/, \d{4}$/, '') + (last.time ? ', ' + last.time : '') : editedWhen(doc)
   const when = updatedAgo(doc)
   return (
     <>
@@ -168,7 +167,7 @@ export function DocPage({ params, query, documentId }) {
   const ensure = (t, body) => {
     if (idRef.current) return idRef.current
     const nid = documentId
-    insert('documents', { id: nid, title: t.trim() || 'Untitled', owner: getState().session.me, pinned: false, revision: 1, ...scope, body, revisions: [{ n: 1, who: getState().session.me, date: longDate(TODAY_SHORT), time: nowTime(), body: cloneBlocks(body) }], ...touch() }, true)
+    insert('documents', { id: nid, title: t.trim() || 'Untitled', owner: getState().session.me, pinned: false, revision: 1, ...scope, body, revisions: [{ n: 1, who: getState().session.me, date: todayLong(), time: timeNow(), body: cloneBlocks(body) }], ...touch() }, true)
     idRef.current = nid
     setNewId(nid)
     return nid
