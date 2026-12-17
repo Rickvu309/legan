@@ -3,7 +3,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  box-shadow: 0 1px 0 var(--hairline), 0 8px 22px -8px rgb(13 16 22 / 8%);
+  box-shadow: 0 1px 0 rgb(9 35 21 / 9%), 0 6px 20px -12px rgb(13 16 22 / 8%);
   opacity: 0;
 }
 .site-header.raised::after { opacity: 1; }
@@ -16,7 +16,7 @@
   left: calc(25% - 8px);
   translate: -50% 0;
   width: calc(50% + 16px);
-  height: 2px;
+  height: 1px;
   border-radius: 2px;
   background: linear-gradient(var(--accent) 0 0) center / 26px 100% no-repeat;
   opacity: 0;
@@ -135,22 +135,23 @@ button.confirmed > svg:first-child { opacity: 0; }
 
   .glint {
     position: absolute;
+    z-index: 1;
     inset: 0;
     pointer-events: none;
   }
   .glint::before {
     content: "";
     position: absolute;
-    inset: -1% 37.5% 93%;
+    inset: -1% 40% 93%;
     transform-origin: 50% 637.5%;
-    background: conic-gradient(from -14deg at 50% 637.5%, transparent, #d9ffec 7deg, #fff 12deg 16deg, #fcffc1c9 21deg, transparent 28deg);
-    mask: radial-gradient(ellipse 200% 625% at 50% 637.5%, transparent 93%, #ffffff75 95%, #fff 98% 100%, #eaffbf5c 100.2%, transparent 101.9%);
+    background: conic-gradient(from -11deg at 50% 637.5%, transparent, #d9ffec 6deg, #fff 10deg 13deg, #fcffc1c9 17deg, transparent 22deg);
+    mask: radial-gradient(ellipse 250% 625% at 50% 637.5%, transparent 95%, #ffffff48 96.95%, #fff 97.35%, #d2f9ee61 98.5%, #fff 99.9%, #eaffbf5c 100.2%, transparent 101.9%);
     animation: glimmer 12s var(--ease-cubic-in-out) infinite;
   }
 
   .sunlight {
     position: absolute;
-    inset: 45% 81% 14% -2%;
+    inset: 58% 83% 15% -1%;
     background:
       radial-gradient(ellipse 46% 29% at 48% 65%, #e4ffa1, transparent),
       radial-gradient(ellipse 37% 26% at 57% 35%, #dbffe6b0, transparent),
@@ -188,6 +189,7 @@ button.confirmed > svg:first-child { opacity: 0; }
     animation: echo 4.8s var(--ease-cubic-out) infinite;
   }
   .beacon::after { animation-delay: .55s; animation-fill-mode: backwards; }
+  .orbit { animation: spin 18s linear infinite; }
   .closing__mark { animation: breathe 4.8s ease-in-out infinite; }
 
   .wire { clip-path: inset(-44px 0); }
@@ -197,7 +199,7 @@ button.confirmed > svg:first-child { opacity: 0; }
   .connection__path .mark { animation: receive 4s 1.4s ease-in-out infinite; }
   .connection__path .icon { animation: receive 4s 3.5s ease-in-out infinite; }
 
-  .field:not(.in-view) :is(.wire > span, .connection__path svg, .sunlight, .sea__water svg, .field__streaks, .closing__mark),
+  .field:not(.in-view) :is(.wire > span, .connection__path svg, .sunlight, .sea__water svg, .field__streaks, .orbit, .closing__mark),
   .field:not(.in-view) :is(.glint, .beacon, .field__streaks)::before,
   .field:not(.in-view) .beacon::after { animation-play-state: paused; }
 
@@ -223,6 +225,15 @@ button.confirmed > svg:first-child { opacity: 0; }
     }
     .stage--library[data-mouse] .stack::before { transform: rotate(-2deg) translateY(3px); }
     .stage--library[data-mouse] .stack::after { transform: rotate(-1deg); }
+    .button--light { overflow: hidden; }
+    .button--light::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(110deg, transparent 19%, #d1e3ca69 43%, #fff8 50%, transparent 75%);
+      transform: translateX(-100%);
+    }
+    .button--light[data-mouse]::before { transform: translateX(100%); transition: transform 650ms var(--ease-cubic-out); }
     .button--light .button__disc { overflow: hidden; }
     .button--light[data-mouse] svg { animation: arrow var(--duration-drawer) var(--ease-out); }
     .button--light:not([data-mouse]) .button__disc { transform: none; }
@@ -287,7 +298,7 @@ button.confirmed > svg:first-child { opacity: 0; }
 }
 @keyframes wind {
   0% { transform: translate(-12%, 2%) scale(1.05); opacity: .1; }
-  45% { transform: translate(12%, -8%) rotate(-8deg); opacity: .34; }
+  45% { transform: translate(12%, -8%) scale(1.07); opacity: .34; }
   100% { transform: translate(5%, 3%) scale(1.15); opacity: .16; }
 }
 @keyframes tide {

@@ -94,7 +94,7 @@ for (const page of ['index.html', 'login.html', '404.html']) {
 }
 
 for (const script of ['auth.js', 'login.js', 'address.js']) copyFileSync(join(src, script), join(dist, script))
-for (const asset of ['robots.txt', 'sitemap.xml', 'og.png', 'canopy.webp', 'light.webp', 'shade.webp']) {
+for (const asset of ['robots.txt', 'sitemap.xml', 'og.png', 'canopy.webp', 'light.webp', 'shade.webp', 'limestone.webp', 'fern.webp', 'timber.webp']) {
   copyFileSync(join(src, asset), join(dist, asset))
 }
 
