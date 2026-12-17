@@ -1,7 +1,7 @@
 import { getState, uid, update } from '../../../lib/store.js'
-import { coverTitle, newDeckDoc, restoredTo, slideFrom, slidesKey, withVersion } from './deckSlides.js'
+import { coverTitle, newDeckDoc, restoredTo, slideFrom, slidesKey, versionsOf, withVersion } from './deckSlides.js'
 
-export { LAYOUTS, changeLayout, coverTitle, isDirty, layoutLabel, slidesKey } from './deckSlides.js'
+export { LAYOUTS, changeLayout, coverTitle, isDirty, layoutLabel, slidesKey, versionsOf } from './deckSlides.js'
 
 export const makeSlide = (fields = {}) => slideFrom(fields, uid('slide'))
 export const cloneSlides = slides => slides.map(s => ({ ...structuredClone(s), id: uid('slide') }))
@@ -42,7 +42,7 @@ export function setSlides(id, slides) {
 
 export function saveVersion(id, note, by = getState().session.me) {
   writeDeck(id, d => withVersion(d, { note, by, at: nowIso() }))
-  return getDeck(id).versions[0].n
+  return versionsOf(getDeck(id))[0].n
 }
 
 export function restoreVersion(id, n) {
@@ -50,7 +50,7 @@ export function restoreVersion(id, n) {
   const next = deck && restoredTo(deck, n, { by: getState().session.me, at: nowIso() })
   if (!next) return null
   writeDeck(id, next)
-  return { next: next.versions[0].n, previous: deck.slides }
+  return { next: versionsOf(next)[0].n, previous: deck.slides }
 }
 
 export function createDeck({ title, template, place = {}, at = nowIso() }) {

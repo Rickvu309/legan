@@ -7,7 +7,7 @@ import { AgentButton } from '../../../shell/AgentButton.jsx'
 import { pageLink } from '../../../lib/pageLink.js'
 import { DocumentPinPicker, PinWell } from '../documents/DocumentPins.jsx'
 import { canEditDocument, documentRole, documentsForTab, canLinkFromHome } from '../documents/documentState.js'
-import { recentlyEdited } from '../documents/documentDates.js'
+import { recentlyEdited, updatedDay } from '../documents/documentDates.js'
 import { NoDocuments, RecentDocuments, useDocumentView, useHomeDocuments } from '../documents/HomeDocuments.jsx'
 import { homeResources } from './Resources.jsx'
 import { HomeSection } from './Section.jsx'
@@ -22,7 +22,7 @@ function Pin({ doc, me }) {
   const preview = readable && doc.body?.find(block => block.type === 'p' && block.text)?.text
   return (
     <DocumentCard href={'#/document/' + doc.id} title={doc.title} icon="docRow"
-      subtitle={readable ? 'Updated ' + doc.updated : undefined}
+      subtitle={readable ? 'Updated ' + updatedDay(doc) : undefined}
       badge={readable ? null : { icon: 'shield', label: 'Restricted' }}
       preview={preview || undefined} />
   )
