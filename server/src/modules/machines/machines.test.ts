@@ -389,15 +389,19 @@ test('the account’s workspace shows each computer, written only when what the 
 test('the pairing answer carries the command to copy, with the code inside, pointed at this site', async () => {
   const { app, platform } = await setup()
   const browser = await testSignIn(app, platform)
-  const made = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string; expiresAt: string; commands: { unix: string } }
+  const made = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string; expiresAt: string; commands: { unix: string; windows: string } }
   assert.match(made.code, CODE)
   assert.ok(made.expiresAt)
   assert.equal(made.commands.unix, `curl -fsSL ${platform.config.siteOrigin}/install.sh | LEGAN_SERVER=${platform.config.siteOrigin} LEGAN_CODE=${made.code} bash`)
+  assert.equal(made.commands.windows, `$env:LEGAN_SERVER='${platform.config.siteOrigin}'; $env:LEGAN_CODE='${made.code}'; irm ${platform.config.siteOrigin}/install.ps1 | iex`)
 })
 
 test('the real site gets the short command with no server in it', async () => {
   const { installCommands } = await import('./install.ts')
-  assert.deepEqual(installCommands('https://legan.app', 'ABCD2345'), { unix: 'curl -fsSL https://legan.app/install.sh | LEGAN_CODE=ABCD2345 bash' })
+  assert.deepEqual(installCommands('https://legan.app', 'ABCD2345'), {
+    unix: 'curl -fsSL https://legan.app/install.sh | LEGAN_CODE=ABCD2345 bash',
+    windows: "$env:LEGAN_CODE='ABCD2345'; irm https://legan.app/install.ps1 | iex",
+  })
 })
 
 test('a computer shows its runner version, and is behind when it is older than the newest or never said', async () => {

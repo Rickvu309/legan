@@ -258,7 +258,7 @@ test('/<workspace> and anything under it serve the app page with no backend call
 })
 
 test('reserved words, files and odd first segments are never a workspace', async () => {
-  for (const path of ['/install', '/runner', '/runner/0.2.0', '/install.sh', '/runner/manifest.json', '/pricing', '/about/team', '/admin', '/legan', '/www', '/status', '/fonts/Inter.woff2', '/favicon.svg', '/og.png', '/landing.1x2y3z45.js', '/documentWord.1x2y3z45.js', '/canopy.webp', '/light.webp', '/shade.webp', '/limestone.webp', '/fern.webp', '/timber.webp', '/robots.txt', '/sitemap.xml', '/.well-known/security.txt', '/_next/x', '/ab', '/' + 'x'.repeat(33), '/-acme', '/Acme', '/login.js', '/loginx/../x', '/404']) {
+  for (const path of ['/install', '/runner', '/runner/0.2.0', '/install.sh', '/install.ps1', '/runner/manifest.json', '/pricing', '/about/team', '/admin', '/legan', '/www', '/status', '/fonts/Inter.woff2', '/favicon.svg', '/og.png', '/landing.1x2y3z45.js', '/documentWord.1x2y3z45.js', '/canopy.webp', '/light.webp', '/shade.webp', '/limestone.webp', '/fern.webp', '/timber.webp', '/robots.txt', '/sitemap.xml', '/.well-known/security.txt', '/_next/x', '/ab', '/' + 'x'.repeat(33), '/-acme', '/Acme', '/login.js', '/loginx/../x', '/404']) {
     assets.seen = []
     const res = await worker.fetch(new Request('https://legan.app' + path), env(API))
     assert.notDeepEqual(assets.seen, ['/assets/app/'], path)
@@ -306,7 +306,7 @@ test('the Worker module exports only its handler, because the runtime reads ever
 })
 
 test('the install script and the runner manifest are served as text that is always checked again', async () => {
-  for (const [path, type] of [['/install.sh', 'text/plain; charset=utf-8'], ['/runner/manifest.json', 'application/json; charset=utf-8']]) {
+  for (const [path, type] of [['/install.sh', 'text/plain; charset=utf-8'], ['/install.ps1', 'text/plain; charset=utf-8'], ['/runner/manifest.json', 'application/json; charset=utf-8']]) {
     assets.seen = []
     const res = await worker.fetch(new Request('https://legan.app' + path), env(API))
     assert.equal(res.status, 200, path)
@@ -331,7 +331,7 @@ test('runner files live under their version and are cached for a year', async ()
 test('anything else under /runner, a missing runner file, or a write is a plain 404 and never the app', async () => {
   assets.missing.add('/runner/9.9.9/cli.mjs')
   try {
-    for (const [method, path] of [['GET', '/runner'], ['GET', '/runner/'], ['GET', '/runner/latest/cli.mjs'], ['GET', '/runner/0.2.0/cli.js'], ['GET', '/runner/0.2.0/sub/cli.mjs'], ['GET', '/runner/9.9.9/cli.mjs'], ['POST', '/install.sh']]) {
+    for (const [method, path] of [['GET', '/runner'], ['GET', '/runner/'], ['GET', '/runner/latest/cli.mjs'], ['GET', '/runner/0.2.0/cli.js'], ['GET', '/runner/0.2.0/sub/cli.mjs'], ['GET', '/runner/9.9.9/cli.mjs'], ['POST', '/install.sh'], ['POST', '/install.ps1']]) {
       assets.seen = []
       const res = await worker.fetch(new Request('https://legan.app' + path, { method }), env(API))
       assert.equal(res.status, 404, `${method} ${path}`)
