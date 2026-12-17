@@ -1,4 +1,5 @@
 import { api, busy, show, UNREACHABLE } from '/auth.js'
+import { safeNext, slugFromName, slugShaped } from '/address.js'
 
 const $ = id => document.getElementById(id)
 const emailForm = $('email-form')
@@ -11,6 +12,14 @@ const codeError = $('code-error')
 const codeSubmit = $('code-submit')
 const codeStatus = $('code-status')
 const resend = $('resend')
+const workspaceForm = $('workspace-form')
+const workspaceName = $('workspace-name')
+const workspacePreview = $('workspace-preview')
+const workspaceAddress = $('workspace-address')
+const slugField = $('slug-field')
+const slugInput = $('workspace-slug')
+const workspaceError = $('workspace-error')
+const workspaceSubmit = $('workspace-submit')
 
 let address = ''
 let unlockAt = 0
@@ -74,8 +83,36 @@ function toEmailStep(message = '') {
   emailInput.focus()
 }
 
-async function signedIn() {
-  location.replace('/app')
+let accountEmail = ''
+
+function enter(answer) {
+  if (answer?.workspace?.slug) {
+    location.replace(safeNext(new URLSearchParams(location.search).get('next'), location.origin) ?? '/' + answer.workspace.slug)
+    return
+  }
+  toWorkspaceStep(answer?.account?.email || address)
+}
+
+function preview() {
+  workspaceAddress.textContent = slugFromName(workspaceName.value, accountEmail)
+}
+
+function toWorkspaceStep(email) {
+  clearInterval(timer)
+  accountEmail = email
+  workspaceName.value = ''
+  slugField.hidden = true
+  workspacePreview.hidden = false
+  setError(workspaceError, workspaceName, '')
+  preview()
+  show('workspace')
+  workspaceName.focus()
+}
+
+function editAddress(slug) {
+  slugField.hidden = false
+  workspacePreview.hidden = true
+  slugInput.value = slug
 }
 
 emailForm.addEventListener('submit', async event => {
@@ -123,7 +160,11 @@ codeForm.addEventListener('submit', async event => {
   busy(codeSubmit, true)
   codeInput.readOnly = true
   const result = await api('POST', '/api/auth/verify', { email: address, code })
-  if (result.ok) return signedIn()
+  if (result.ok) {
+    busy(codeSubmit, false)
+    codeInput.readOnly = false
+    return enter(result.data)
+  }
   busy(codeSubmit, false)
   codeInput.readOnly = false
   setError(codeError, codeInput, verifyMessage(result))
@@ -151,19 +192,66 @@ resend.addEventListener('click', async () => {
 
 $('change-email').addEventListener('click', () => toEmailStep())
 
+workspaceName.addEventListener('input', () => {
+  if (workspaceError.textContent && slugField.hidden) setError(workspaceError, workspaceName, '')
+  preview()
+})
+
+slugInput.addEventListener('input', () => {
+  const clean = slugInput.value.toLowerCase().replace(/\s+/g, '-')
+  if (slugInput.value !== clean) slugInput.value = clean
+  if (workspaceError.textContent) setError(workspaceError, slugInput, '')
+})
+
+workspaceForm.addEventListener('submit', async event => {
+  event.preventDefault()
+  if (workspaceSubmit.disabled) return
+  const name = workspaceName.value.trim()
+  if (!name) {
+    setError(workspaceError, workspaceName, 'Enter a name for your workspace.')
+    workspaceName.focus()
+    return
+  }
+  const editing = !slugField.hidden
+  const slug = slugInput.value.trim()
+  if (editing && !slugShaped(slug)) {
+    setError(workspaceError, slugInput, 'Use 3 to 32 lowercase letters, numbers or hyphens, starting and ending with a letter or number.')
+    slugInput.focus()
+    return
+  }
+  busy(workspaceSubmit, true)
+  const result = await api('POST', '/api/auth/workspace', editing ? { name, slug } : { name })
+  busy(workspaceSubmit, false)
+  if (result.ok) return enter(result.data)
+  if (['slug_taken', 'slug_reserved', 'slug_invalid'].includes(result.code)) {
+    editAddress(result.suggestion || (editing ? slug : workspaceAddress.textContent))
+    setError(workspaceError, slugInput, result.message || 'Choose another address.')
+    slugInput.focus()
+    slugInput.select()
+    return
+  }
+  if (result.code === 'workspace_exists') {
+    const session = await api('GET', '/api/auth/session')
+    if (session.ok) return enter(session.data)
+  }
+  if (result.status === 401) return toEmailStep('Your sign-in expired. Enter your email to get a new code.')
+  setError(workspaceError, editing ? slugInput : workspaceName, result.code === 'invalid_request' ? 'Use a name of 64 characters or fewer.' : UNREACHABLE)
+})
+
 async function boot() {
   const token = new URLSearchParams(location.hash.slice(1)).get('token')
   if (location.hash) history.replaceState(null, '', location.pathname + location.search)
   if (token) {
     show('link')
     const result = await api('POST', '/api/auth/verify', { token })
-    if (result.ok) return signedIn()
-    if ((await api('GET', '/api/auth/session')).ok) return signedIn()
+    if (result.ok) return enter(result.data)
+    const session = await api('GET', '/api/auth/session')
+    if (session.ok) return enter(session.data)
     toEmailStep(result.code === 'auth_code_invalid' ? 'That sign-in link is used or has expired. Enter your email to get a new one.' : UNREACHABLE)
     return
   }
   const session = await api('GET', '/api/auth/session')
-  if (session.ok) return signedIn()
+  if (session.ok) return enter(session.data)
 }
 
 boot()

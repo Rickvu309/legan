@@ -43,6 +43,25 @@
     </div>
   </section>
 
+  <section class="auth__step" data-step="workspace" aria-labelledby="workspace-title" hidden>
+    <h1 class="auth__title" id="workspace-title" tabindex="-1">Create your workspace</h1>
+    <p class="auth__lead">Your projects, documents and runs live here.</p>
+    <form class="auth__form" id="workspace-form" novalidate>
+      <label class="auth__label" for="workspace-name">Workspace name</label>
+      <input class="auth__input auth__input--start" id="workspace-name" name="workspace" type="text" autocomplete="organization" maxlength="64" placeholder="Company or practice" aria-describedby="workspace-preview workspace-error" required>
+      <p class="auth__hint" id="workspace-preview">legan.app/<span id="workspace-address"></span></p>
+      <div class="auth__field" id="slug-field" hidden>
+        <label class="auth__label" for="workspace-slug">Workspace address</label>
+        <div class="auth__prefixed">
+          <span class="auth__prefix" aria-hidden="true">legan.app/</span>
+          <input class="auth__input auth__input--start" id="workspace-slug" name="slug" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32" aria-describedby="workspace-error">
+        </div>
+      </div>
+      <button class="auth__button auth__button--primary" id="workspace-submit" type="submit" data-busy-label="Creating…">Create workspace</button>
+      <p class="auth__error" id="workspace-error" role="alert"></p>
+    </form>
+  </section>
+
   <section class="auth__step" data-step="link" aria-labelledby="link-title" hidden>
     <h1 class="auth__title" id="link-title" tabindex="-1">Signing you in…</h1>
     <p class="auth__lead" role="status">Checking the link from your email.</p>

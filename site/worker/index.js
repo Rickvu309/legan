@@ -1,7 +1,15 @@
+import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
+import { safeNext, slugShaped } from '../src/address.js'
 import { handleEmail } from './email.js'
 import { APP_HEADERS } from './headers.js'
 
 const CANONICAL_HOST = 'legan.app'
+const SESSION_COOKIE = '__Host-legan_session'
+const LOOKUP_TIMEOUT_MS = 1500
+const APP_ASSETS = '/assets/app/'
+const RESERVED = new Set(rules.reserved)
+const PRIVATE_PAGE = { 'cache-control': 'private, no-cache', vary: 'cookie' }
+const PRIVATE_REDIRECT = { 'cache-control': 'private, no-store', vary: 'cookie' }
 
 export default {
   async fetch(request, env) {
@@ -14,12 +22,15 @@ export default {
 
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return proxy(request, env, url)
 
-    if (isApp(url.pathname)) return app(env, url)
+    if (url.pathname.startsWith(APP_ASSETS)) return appAsset(env, url)
 
-    if (url.pathname === '/login' || url.pathname === '/login/') {
-      const page = await env.ASSETS.fetch(new URL('/login', url))
-      return withHeaders(page, { 'cache-control': 'no-store' })
-    }
+    if (url.pathname === '/') return landing(request, env, url)
+
+    if (url.pathname === '/login' || url.pathname === '/login/') return login(request, env, url)
+
+    if (url.pathname === '/app' || url.pathname.startsWith('/app/')) return oldAppAddress(request, env, url)
+
+    if (isWorkspace(url.pathname.split('/')[1])) return shell(env, url)
 
     return env.ASSETS.fetch(request)
   },
@@ -29,7 +40,58 @@ export default {
   },
 }
 
-const isApp = path => path === '/app' || path.startsWith('/app/')
+const isWorkspace = segment => slugShaped(segment) && !RESERVED.has(segment)
+
+function hasSession(request) {
+  return (request.headers.get('cookie') || '').split(';').some(part => part.trim().startsWith(SESSION_COOKIE + '='))
+}
+
+async function lookup(request, env, url) {
+  if (!hasSession(request)) return null
+  const origin = (env.BACKEND_ORIGIN || '').trim()
+  if (!origin) return null
+  const headers = new Headers({ accept: 'application/json', cookie: request.headers.get('cookie') })
+  if (env.EDGE_SECRET) headers.set('x-legan-edge', env.EDGE_SECRET)
+  const clientIp = request.headers.get('cf-connecting-ip')
+  if (clientIp) headers.set('x-legan-client-ip', clientIp)
+  headers.set('x-forwarded-host', url.host)
+  headers.set('x-forwarded-proto', url.protocol.replace(':', ''))
+  try {
+    const res = await fetch(new URL('/api/auth/session', origin), { headers, redirect: 'manual', signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) })
+    if (res.status !== 200) return null
+    const body = await res.json()
+    if (!body?.account) return null
+    if (body.workspace === null) return { workspace: null }
+    return slugShaped(body.workspace?.slug) ? { workspace: body.workspace } : null
+  } catch {
+    return null
+  }
+}
+
+function redirect(url, path) {
+  return new Response(null, { status: 302, headers: { location: new URL(path, url).toString(), ...PRIVATE_REDIRECT } })
+}
+
+async function landing(request, env, url) {
+  const session = await lookup(request, env, url)
+  if (session?.workspace) return redirect(url, '/' + session.workspace.slug)
+  if (session) return redirect(url, '/login')
+  return withHeaders(await env.ASSETS.fetch(new URL('/', url)), PRIVATE_PAGE)
+}
+
+async function login(request, env, url) {
+  const session = await lookup(request, env, url)
+  if (session?.workspace) return redirect(url, safeNext(url.searchParams.get('next'), url.origin) ?? '/' + session.workspace.slug)
+  return withHeaders(await env.ASSETS.fetch(new URL('/login', url)), { ...PRIVATE_PAGE, 'cache-control': 'private, no-store' })
+}
+
+async function oldAppAddress(request, env, url) {
+  if (/\/[^/]+\.[a-z0-9]+$/i.test(url.pathname)) return notFound()
+  const session = await lookup(request, env, url)
+  if (session?.workspace) return redirect(url, '/' + session.workspace.slug + url.pathname.slice('/app'.length).replace(/^\/$/, '') + url.search)
+  if (session) return redirect(url, '/login')
+  return shell(env, url)
+}
 
 function withHeaders(response, extra) {
   const headers = new Headers(response.headers)
@@ -37,18 +99,22 @@ function withHeaders(response, extra) {
   return new Response(response.body, { status: response.status, headers })
 }
 
-async function app(env, url) {
-  const file = /\/[^/]+\.[a-z0-9]+$/i.test(url.pathname)
-  if (!file) {
-    const page = await env.ASSETS.fetch(new URL('/app/', url))
-    return withHeaders(page, { ...APP_HEADERS, 'cache-control': 'no-store' })
-  }
+async function shell(env, url) {
+  const page = await env.ASSETS.fetch(new URL(APP_ASSETS, url))
+  if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
+  return withHeaders(page, { ...APP_HEADERS, 'cache-control': 'no-store' })
+}
+
+const notFound = () =>
+  new Response('Not found', { status: 404, headers: { ...APP_HEADERS, 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' } })
+
+async function appAsset(env, url) {
+  const name = url.pathname.slice(APP_ASSETS.length)
+  if (!/^[\w.-]+\.[a-z0-9]+$/i.test(name) || name.endsWith('.html')) return notFound()
   const asset = await env.ASSETS.fetch(new URL(url.pathname, url))
-  if (!asset.ok) {
-    return new Response('Not found', { status: 404, headers: { ...APP_HEADERS, 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' } })
-  }
-  const immutable = url.pathname.startsWith('/app/assets/')
-  return withHeaders(asset, { ...APP_HEADERS, 'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'public, max-age=3600' })
+  if (!asset.ok) return notFound()
+  const hashed = /-[\w-]{8,}\.[a-z0-9]+$/i.test(name)
+  return withHeaders(asset, { ...APP_HEADERS, 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=3600' })
 }
 
 async function proxy(request, env, url) {

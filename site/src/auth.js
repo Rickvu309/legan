@@ -15,7 +15,7 @@ export async function api(method, path, body) {
   const data = response.status === 204 ? null : await response.json().catch(() => null)
   if (response.ok) return { ok: true, status: response.status, data }
   const retryAfter = Number(response.headers.get('retry-after')) || 0
-  return { ok: false, status: response.status, code: data?.error?.code || 'unknown', retryAfter }
+  return { ok: false, status: response.status, code: data?.error?.code || 'unknown', retryAfter, message: data?.error?.message || '', suggestion: data?.error?.suggestion || null }
 }
 
 export function show(step) {

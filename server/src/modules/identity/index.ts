@@ -2,9 +2,12 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 import type { Context, Hono } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { z } from 'zod'
-import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type Platform } from '../../platform/index.ts'
+import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type Platform, type Queryable } from '../../platform/index.ts'
+import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
 
-export type Account = { id: AccountId; email: string }
+export type Workspace = { slug: string; name: string }
+
+export type Account = { id: AccountId; email: string; workspace: Workspace | null }
 
 export type TestPlatform = Pick<Platform, 'config'> & { mail: { sent: readonly MailMessage[] } }
 
@@ -41,6 +44,34 @@ const email = z
   .pipe(z.email().max(254))
 
 const startBody = z.object({ email })
+const workspaceName = z
+  .string()
+  .max(1000)
+  .transform(value => value.normalize('NFC').replace(/\s+/g, ' ').trim())
+  .pipe(z.string().min(1).max(64))
+const slugText = z
+  .string()
+  .max(200)
+  .transform(value => value.trim().toLowerCase())
+const createWorkspaceBody = z.object({ name: workspaceName, slug: slugText.optional() })
+const changeWorkspaceBody = z
+  .object({ name: workspaceName.optional(), slug: slugText.optional() })
+  .refine(body => body.name !== undefined || body.slug !== undefined, 'Send a name, a slug or both.')
+
+type SlugRefusal = { status: 400 | 409; code: SlugProblem | 'slug_taken'; slug: string; suggestion: string | null }
+type WorkspaceRefusal = { status: 409; code: 'workspace_exists' | 'workspace_missing' }
+
+const slugMessages: Record<SlugRefusal['code'], (slug: string) => string> = {
+  slug_invalid: () => 'Use 3 to 32 lowercase letters, numbers or hyphens, starting and ending with a letter or number.',
+  slug_reserved: slug => `legan.app/${slug} is reserved.`,
+  slug_taken: slug => `legan.app/${slug} is taken.`,
+}
+
+const workspaceMessages: Record<WorkspaceRefusal['code'], string> = {
+  workspace_exists: 'This account already has a workspace. Change it in Settings.',
+  workspace_missing: 'Create your workspace first.',
+}
+
 const verifyBody = z.union([z.object({ token: z.string().min(1).max(200) }), z.object({ email, code: z.string().max(32) })])
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest()
@@ -94,6 +125,8 @@ function signInMail(to: string, code: string, link: string) {
   return { to, subject: 'Sign in to Legan', text, html }
 }
 
+const sessionBody = (account: Account) => ({ account: { id: account.id, email: account.email }, workspace: account.workspace })
+
 function setSessionCookie(c: Context<Env>, token: string) {
   setCookie(c, COOKIE, token, { prefix: 'host', httpOnly: true, secure: true, sameSite: 'Lax', path: '/', maxAge: SESSION_TTL / 1000 })
 }
@@ -102,6 +135,42 @@ function readSessionToken(c: Context<Env>): string | null {
   const token = getCookie(c, COOKIE, 'host')
   return token && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null
 }
+async function lockWorkspace(tx: Queryable, accountId: AccountId): Promise<Workspace | null> {
+  await tx.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`identity:workspace:${accountId}`])
+  return (await tx.query<Workspace>(`select slug, name from identity_workspaces where account_id = $1`, [accountId])).rows[0] ?? null
+}
+
+async function firstFree(tx: Queryable, accountId: AccountId, base: string, from: number): Promise<string> {
+  const candidates = Array.from({ length: 50 }, (_, i) => (from + i === 1 ? base : numbered(base, from + i))).filter(slug => !RESERVED.has(slug))
+  const owners = (await tx.query<{ slug: string; account_id: string }>(`select slug, account_id from identity_slugs where slug = any($1)`, [candidates])).rows
+  const taken = new Set(owners.filter(row => row.account_id !== accountId).map(row => row.slug))
+  return candidates.find(slug => !taken.has(slug)) ?? numbered(base, randomInt(1000, 10_000))
+}
+
+async function claimSlug(tx: Queryable, accountId: AccountId, slug: string, now: Date): Promise<SlugRefusal | null> {
+  const problem = checkSlug(slug)
+  if (problem === 'slug_reserved') return { status: 400, code: problem, slug, suggestion: await firstFree(tx, accountId, slug, 2) }
+  if (problem) {
+    const base = slugFromText(slug)
+    return { status: 400, code: problem, slug, suggestion: base && !checkSlug(base) ? await firstFree(tx, accountId, base, 1) : null }
+  }
+  const inserted = await tx.query(`insert into identity_slugs (slug, account_id, created_at) values ($1, $2, $3) on conflict (slug) do nothing returning slug`, [slug, accountId, now])
+  if (inserted.rows.length) return null
+  const owner = (await tx.query<{ account_id: string }>(`select account_id from identity_slugs where slug = $1`, [slug])).rows[0]
+  if (owner?.account_id === accountId) return null
+  return { status: 409, code: 'slug_taken', slug, suggestion: await firstFree(tx, accountId, slug, 2) }
+}
+
+function refuse(c: Context<Env>, refusal: SlugRefusal | WorkspaceRefusal) {
+  if (refusal.code === 'workspace_exists' || refusal.code === 'workspace_missing') {
+    const body: ErrorBody = { error: { code: refusal.code, message: workspaceMessages[refusal.code] } }
+    return c.json(body, refusal.status)
+  }
+  const { code, slug, suggestion } = refusal as SlugRefusal
+  const message = slugMessages[code](slug) + (suggestion ? ` Try legan.app/${suggestion}.` : '')
+  return c.json({ error: { code, message, suggestion } }, refusal.status)
+}
+
 export async function testSignIn(app: Hono<Env>, testPlatform: TestPlatform, address?: string): Promise<TestSignIn> {
   const to = address ?? `test-${randomBytes(6).toString('hex')}@legan.test`
   const headers = { origin: testPlatform.config.siteOrigin, 'content-type': 'application/json' }
@@ -212,7 +281,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     }
     setSessionCookie(c, outcome.token)
     log.info('identity.signed_in', { accountId: outcome.account.id, signInId: outcome.signInId, method: 'token' in body ? 'link' : 'code' })
-    return c.json({ account: { id: outcome.account.id, email: outcome.account.email } })
+    return c.json(sessionBody((await accountById(outcome.account.id)) ?? { ...outcome.account, workspace: null }))
   }
 
   async function requireAccount(c: Context<Env>): Promise<AccountId> {
@@ -230,10 +299,62 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
   }
 
   async function session(c: Context<Env>) {
-    const accountId = await requireAccount(c)
-    const account = (await db.query<Account>(`select id, email from identity_accounts where id = $1`, [accountId])).rows[0]
+    const account = await accountById(await requireAccount(c))
     if (!account) throw unauthenticated()
-    return c.json({ account: { id: account.id, email: account.email } })
+    return c.json(sessionBody(account))
+  }
+
+  async function createWorkspace(c: Context<Env>) {
+    const accountId = await requireAccount(c)
+    const body = createWorkspaceBody.parse(await c.req.json())
+    const now = clock.now()
+    type Created = { workspace: Workspace; created: boolean } | { refusal: SlugRefusal | WorkspaceRefusal }
+    const outcome = await db.tx(async (tx): Promise<Created> => {
+      const existing = await lockWorkspace(tx, accountId)
+      if (existing) {
+        const repeat = existing.name === body.name && (body.slug === undefined || body.slug === existing.slug)
+        return repeat ? { workspace: existing, created: false } : { refusal: { status: 409, code: 'workspace_exists' } }
+      }
+      const address = (await tx.query<{ email: string }>(`select email from identity_accounts where id = $1`, [accountId])).rows[0]?.email ?? ''
+      const slug = body.slug ?? slugFromName(body.name, address)
+      const refusal = await claimSlug(tx, accountId, slug, now)
+      if (refusal) return { refusal }
+      await tx.query(`insert into identity_workspaces (account_id, slug, name, created_at, updated_at) values ($1, $2, $3, $4, $4)`, [accountId, slug, body.name, now])
+      return { workspace: { slug, name: body.name }, created: true }
+    })
+    if ('refusal' in outcome) {
+      log.info('identity.workspace_refused', { accountId, reason: outcome.refusal.code })
+      return refuse(c, outcome.refusal)
+    }
+    if (outcome.created) log.info('identity.workspace_created', { accountId })
+    const account = await accountById(accountId)
+    if (!account) throw unauthenticated()
+    return c.json(sessionBody(account), outcome.created ? 201 : 200)
+  }
+
+  async function changeWorkspace(c: Context<Env>) {
+    const accountId = await requireAccount(c)
+    const body = changeWorkspaceBody.parse(await c.req.json())
+    const now = clock.now()
+    const refusal = await db.tx(async (tx): Promise<SlugRefusal | WorkspaceRefusal | null> => {
+      const existing = await lockWorkspace(tx, accountId)
+      if (!existing) return { status: 409, code: 'workspace_missing' }
+      const slug = body.slug ?? existing.slug
+      if (slug !== existing.slug) {
+        const refused = await claimSlug(tx, accountId, slug, now)
+        if (refused) return refused
+      }
+      await tx.query(`update identity_workspaces set slug = $2, name = $3, updated_at = $4 where account_id = $1`, [accountId, slug, body.name ?? existing.name, now])
+      return null
+    })
+    if (refusal) {
+      log.info('identity.workspace_refused', { accountId, reason: refusal.code })
+      return refuse(c, refusal)
+    }
+    log.info('identity.workspace_changed', { accountId, slug: body.slug !== undefined, name: body.name !== undefined })
+    const account = await accountById(accountId)
+    if (!account) throw unauthenticated()
+    return c.json(sessionBody(account))
   }
 
   async function signOut(c: Context<Env>) {
@@ -243,14 +364,19 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     return c.body(null, 204)
   }
 
+  type AccountRow = { id: AccountId; email: string; slug: string | null; name: string | null }
+  const accountSelect = `select a.id, a.email, w.slug, w.name from identity_accounts a left join identity_workspaces w on w.account_id = a.id`
+  const toAccount = (row: AccountRow | undefined): Account | null =>
+    row ? { id: row.id, email: row.email, workspace: row.slug !== null && row.name !== null ? { slug: row.slug, name: row.name } : null } : null
+
   async function accountById(accountId: AccountId): Promise<Account | null> {
-    return (await db.query<Account>(`select id, email from identity_accounts where id = $1`, [accountId])).rows[0] ?? null
+    return toAccount((await db.query<AccountRow>(`${accountSelect} where a.id = $1`, [accountId])).rows[0])
   }
 
   async function accountWithEmail(address: string): Promise<Account | null> {
     const parsed = email.safeParse(address)
     if (!parsed.success) return null
-    return (await db.query<Account>(`select id, email from identity_accounts where email = $1`, [parsed.data])).rows[0] ?? null
+    return toAccount((await db.query<AccountRow>(`${accountSelect} where a.email = $1`, [parsed.data])).rows[0])
   }
 
   return {
@@ -263,6 +389,8 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       app.post('/auth/verify', c => verify(c))
       app.post('/auth/sign-out', c => signOut(c))
       app.get('/auth/session', c => session(c))
+      app.post('/auth/workspace', c => createWorkspace(c))
+      app.patch('/auth/workspace', c => changeWorkspace(c))
     },
   }
 }

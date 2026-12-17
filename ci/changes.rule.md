@@ -2,6 +2,7 @@
 
 `ci/changes.mjs` checks each changed path against an ordered list of rows. The first row that matches decides that path. A change runs the union of its paths' lanes. Everything means all nine lanes with every story.
 
+- `server/src/modules/identity/address.json` and `address.ts` run the server, site and image lanes. The site's Worker and sign-in page read the same reserved words and address rule, and the site tests compare both sides.
 - A change under `server/`, its own `package.json`, lockfile, Dockerfile and Markdown included, runs the server and image lanes.
 - A change under `runner/`, its own `package.json`, lockfile and Markdown included, runs the server lane.
 - A change under `.railway/`, its own `package.json` and lockfile included, runs the image lane.
