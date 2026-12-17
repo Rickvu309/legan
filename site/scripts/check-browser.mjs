@@ -97,9 +97,20 @@ async function checkLanding(width) {
   if (result.h1 !== 1) fail(where, `expected one h1, found ${result.h1}`)
   if (width === 390 || width === 1440) {
     await axe(where)
+    if (width === 1440) await checkAutoplay(where)
     await checkDemos(where)
   }
   for (const error of cdp.takeErrors()) fail(where, error)
+}
+
+async function checkAutoplay(where) {
+  await cdp.evaluate("document.querySelector('.stage--inbox').scrollIntoView({ block: 'center', behavior: 'instant' })")
+  const selected = id => `document.getElementById('${id}').getAttribute('aria-selected') === 'true'`
+  await until(where, selected('v1'))
+  await cdp.evaluate("document.getElementById('v1').focus({ preventScroll: true })")
+  await until(where, selected('email'))
+  if (!await cdp.evaluate(selected('v1'))) fail(where, 'Drafts changed while a version had keyboard focus')
+  if (await cdp.evaluate("document.querySelector('.task').hasAttribute('aria-busy')")) fail(where, 'an offscreen run started')
 }
 
 async function checkDemos(where) {
@@ -129,6 +140,7 @@ async function checkDemos(where) {
     click('.edit')
     if (!get('#summary').isContentEditable) errors.push('cannot edit the selected draft')
     click('.edit')
+    click('.export')
     click('#codex')
     click('.answers button:first-child')
     if (!get('#proposal').textContent.includes('budget included')) errors.push('budget missing from the proposal')
@@ -145,6 +157,7 @@ async function checkDemos(where) {
     return errors
   })()`)
   for (const error of errors) fail(where, error)
+  await until(where, `document.querySelector('.export [role="status"]').textContent === 'Exported'`, 10000)
   await until(where, `document.querySelector('.proposal:not([hidden]) small')?.textContent === 'Budget included'`)
   const linked = await cdp.evaluate(`(() => {
     document.querySelector('.proposal').click()
@@ -500,6 +513,7 @@ async function launch() {
     ws.send(JSON.stringify({ id, method, params }))
   })
   await send('Page.enable')
+  await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: userDataDir })
   await send('Runtime.enable')
   await send('Log.enable')
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `

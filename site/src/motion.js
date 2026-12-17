@@ -36,21 +36,79 @@ export function crossfade(previous, next, direction = 1) {
   play(next, [{ opacity: 0, transform: `translateX(${direction * 14}px)` }, { opacity: 1, transform: 'none' }], 260, 45)
 }
 
-const entrances = new Map()
-const observer = new IntersectionObserver(entries => {
-  for (const { target, isIntersecting, intersectionRatio } of entries) {
-    if (!isIntersecting || !entrances.has(target)) continue
-    const { action, threshold } = entrances.get(target)
-    if (intersectionRatio < threshold) continue
-    observer.unobserve(target)
-    if (!reducedMotion.matches && !target.matches(':focus-within')) action()
-    entrances.delete(target)
-  }
-}, { threshold: [0, .35] })
+export function showcase(stage, frames, settle) {
+  const live = stage.querySelectorAll('[role="status"], [aria-live]')
+  let visible = false
+  let hovered = false
+  let manual = false
+  let next = 0
+  let timer
+  let deadline = 0
 
-export function onceVisible(element, action, threshold = .35) {
-  entrances.set(element, { action, threshold })
-  observer.observe(element)
+  function enabled() {
+    return visible && !manual && !hovered && !document.hidden && !reducedMotion.matches && !stage.matches(':focus-within')
+  }
+
+  function advance() {
+    if (!enabled()) return update()
+    const [action, duration] = frames[next]
+    action()
+    next = (next + 1) % frames.length
+    deadline = performance.now() + duration
+    timer = setTimeout(advance, duration)
+  }
+
+  function update() {
+    if (enabled()) {
+      if (timer !== undefined) return
+      for (const region of live) region.setAttribute('aria-live', 'off')
+      if (!deadline) advance()
+      else timer = setTimeout(advance, Math.max(1200, deadline - performance.now()))
+    } else if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+      settle?.()
+      for (const [element, animation] of active) {
+        if (stage.contains(element)) animation.finish()
+      }
+      for (const region of live) region.setAttribute('aria-live', 'polite')
+    }
+  }
+
+  function takeOver() {
+    manual = true
+    observer.disconnect()
+    update()
+    listeners.abort()
+  }
+
+  const observer = new IntersectionObserver(entries => {
+    visible = entries.at(-1).isIntersecting
+    update()
+  }, { rootMargin: '-76px 0px 0px' })
+  const listeners = new AbortController()
+  const options = { signal: listeners.signal }
+  const capture = { ...options, capture: true }
+  observer.observe(stage)
+  document.addEventListener('visibilitychange', update, options)
+  reducedMotion.addEventListener('change', update, options)
+  stage.addEventListener('pointerenter', event => {
+    if (!mouse.matches || event.pointerType !== 'mouse') return
+    hovered = true
+    update()
+  }, options)
+  stage.addEventListener('pointerleave', () => {
+    hovered = false
+    update()
+  }, options)
+  stage.addEventListener('focusin', update, options)
+  stage.addEventListener('focusout', () => queueMicrotask(update), options)
+  stage.addEventListener('click', takeOver, capture)
+  stage.addEventListener('input', takeOver, capture)
+  stage.addEventListener('keydown', event => {
+    if (['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) takeOver()
+  }, capture)
+  return takeOver
 }
 
 const fields = new IntersectionObserver(entries => {
@@ -58,12 +116,16 @@ const fields = new IntersectionObserver(entries => {
 })
 document.querySelectorAll('.field').forEach(field => fields.observe(field))
 
-for (const section of document.querySelectorAll('.features h2, .editor, .files, .private__intro, .closing__inner h2')) {
-  onceVisible(section, () => arrive(section, 0, 24, 520), 0)
-}
-document.querySelectorAll('.private__detail > div').forEach((item, index) => {
-  onceVisible(item, () => arrive(item, [0, 55, 95][index], 16, 420), 0)
+const entrances = new IntersectionObserver(entries => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting) continue
+    entrances.unobserve(target)
+    if (!reducedMotion.matches && !target.matches(':focus-within')) arrive(target, 0, 24, 520)
+  }
 })
+for (const section of document.querySelectorAll('.features h2, .editor, .files, .private__intro, .closing__inner h2')) {
+  entrances.observe(section)
+}
 
 const header = document.querySelector('.site-header')
 const links = [...header.querySelectorAll('nav a')]
@@ -127,6 +189,4 @@ track(document.querySelector('.stage--library'), (x, y) => {
 reducedMotion.addEventListener('change', () => {
   if (!reducedMotion.matches) return
   for (const element of active.keys()) stop(element)
-  observer.disconnect()
-  entrances.clear()
 })
