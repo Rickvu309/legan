@@ -7,26 +7,25 @@ import {
 import { navigate, hrefTo } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
-import { TODAY_SHORT, dayOf, docUrl, dv, projectOrTeam, sortBy } from '../common.jsx'
+import { docUrl, projectOrTeam, sortBy } from '../common.jsx'
 import { DocumentPinPicker, PinWell } from './DocumentPins.jsx'
 import { activityTime, documentRole, documentTeam, documentsForTab, recentDeletions } from './documentState.js'
 import { useDocumentActions } from './DocumentActions.jsx'
 import { restoreDocument } from './Doc.jsx'
 import { useNewDocumentItems } from './NewDocumentMenu.jsx'
 import { DocumentFilters, filterProps, flip, useDocumentFields, useDocumentView } from './HomeDocuments.jsx'
-import { ago, createdOn, dateGroup, dates, updatedDay } from './documentDates.js'
+import { ago, createStamp, createdOn, createdSort, dateGroup, dates, daysSince, editStamp, lastEdit, todayShort, updatedDay } from './documentDates.js'
 import { filterDocuments, withParents } from './documentFilters.js'
 
 registerIcons({
   building: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="1.6" width="8.8" height="10.8" rx="1.6"/><path d="M5.2 4.4h.01M8.8 4.4h.01M5.2 7h.01M8.8 7h.01M5.8 12.4V10h2.4v2.4"/></g></svg>',
 })
 
-const monthOf = s => Math.floor(dv(s) / 100)
-const recentGroup = d => updatedDay(d) === TODAY_SHORT || activityTime(d) ? 'Today' : monthOf(updatedDay(d)) === monthOf(TODAY_SHORT) ? 'This month' : 'Earlier'
+const recentGroup = d => activityTime(d) ? 'Today' : dateGroup(d)
 const daysAgo = n => (n <= 0 ? 'today' : n === 1 ? '1 day ago' : n < 7 ? n + ' days ago' : n < 14 ? '1 week ago' : n < 30 ? Math.floor(n / 7) + ' weeks ago' : n < 60 ? '1 month ago' : Math.floor(n / 30) + ' months ago')
-const updatedAgo = d => 'Updated ' + daysAgo(dayOf(TODAY_SHORT) - dayOf(updatedDay(d)))
+const updatedAgo = d => 'Updated ' + daysAgo(daysSince(updatedDay(d), editStamp(d)))
 const viewedLast = d => (d.viewed || 0) > (d.touched || 0)
-const lastActivity = d => (viewedLast(d) ? 'Viewed ' : 'Edited ') + ago(updatedDay(d), activityTime(d)).replace('Today', 'today')
+const lastActivity = d => (viewedLast(d) ? 'Viewed ' : 'Edited ') + ago(updatedDay(d), activityTime(d) || editStamp(d)).replace('Today', 'today')
 const whereOf = (d, projects, teams) => projectOrTeam(d, projects, teams) || (d.visibility === 'Workspace' ? 'Workspace' : 'Private')
 const locationOf = (d, projects) => documentTeam(d, projects) || (d.visibility === 'Workspace' && !d.draft ? 'workspace' : 'private')
 
@@ -120,10 +119,10 @@ export function Documents({ query, path }) {
     name: d => d.title.toLowerCase(),
     where: d => (tab === 'library' ? d.visibility || '' : whereOf(d, projects, teams)).toLowerCase(),
     owner: d => (people.find(p => p.id === d.owner)?.name || '').toLowerCase(),
-    activity: d => activityTime(d) || d.touched || dv(updatedDay(d)),
-    updated: d => d.touched || dv(updatedDay(d)),
-    edited: d => d.touched || dv(updatedDay(d)),
-    created: d => dv(createdOn(d)),
+    activity: d => activityTime(d) || lastEdit(d),
+    updated: lastEdit,
+    edited: lastEdit,
+    created: createdSort,
   }
   const groupKey = {
     date: tab === 'recent' ? recentGroup : dateGroup,
@@ -327,8 +326,8 @@ export function Documents({ query, path }) {
       return <span role="cell" key="where" className="wx-w">{!lib && <Icon name={icon} size={d.team && !d.project ? 14 : 16} className={d.project ? 'ws-pj' : ''} />}<span>{lib ? d.visibility : whereOf(d, projects, teams)}</span></span>
     },
     activity: d => <span role="cell" key="activity" className="wx-d">{lastActivity(d)}</span>,
-    updated: d => <span role="cell" key="updated" className="wx-d">{ago(updatedDay(d), d.touched)}</span>,
-    created: d => <span role="cell" key="created" className="wx-d wx-cr">{ago(createdOn(d))}</span>,
+    updated: d => <span role="cell" key="updated" className="wx-d">{ago(updatedDay(d), editStamp(d))}</span>,
+    created: d => <span role="cell" key="created" className="wx-d wx-cr">{ago(createdOn(d), createStamp(d))}</span>,
     owner: d => {
       const owner = people.find(p => p.id === d.owner)
       return <span role="cell" key="owner" className="wx-o"><Avatar person={owner} size={16} /><span>{owner?.name}</span></span>
@@ -436,7 +435,7 @@ export function DeletedDocuments() {
               <span className="ws-deleted-name" title={entry.doc.title}>{entry.doc.title}</span>
               {place && <span className="ws-deleted-place"><span aria-hidden="true">›</span><Icon name={place.icon} size={16} /><span>{place.label}</span></span>}
               <Button kind="ghost" size="sm" aria-label={'Restore ' + entry.doc.title} onClick={() => restore(entry, i)}>Restore</Button>
-              <span className="ws-deleted-date">{Date.now() - entry.time < 864e5 ? TODAY_SHORT : updatedDay(entry.doc)}</span>
+              <span className="ws-deleted-date">{Date.now() - entry.time < 864e5 ? todayShort() : updatedDay(entry.doc)}</span>
             </li>
           )
         })}

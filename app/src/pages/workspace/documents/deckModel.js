@@ -1,4 +1,6 @@
+import { remoteMode } from '../../../lib/mode.js'
 import { getState, uid, update } from '../../../lib/store.js'
+import { whenText } from './calendar.js'
 import { coverTitle, newDeckDoc, restoredTo, slideFrom, slidesKey, versionsOf, withVersion } from './deckSlides.js'
 
 export { LAYOUTS, changeLayout, coverTitle, isDirty, layoutLabel, slidesKey, versionsOf } from './deckSlides.js'
@@ -7,6 +9,7 @@ export const makeSlide = (fields = {}) => slideFrom(fields, uid('slide'))
 export const cloneSlides = slides => slides.map(s => ({ ...structuredClone(s), id: uid('slide') }))
 
 export function nowIso() {
+  if (remoteMode()) return new Date().toISOString()
   const d = new Date()
   const pad = n => String(n).padStart(2, '0')
   return `2026-12-16T${pad(d.getHours())}:${pad(d.getMinutes())}:00`
@@ -19,11 +22,11 @@ export function formatTime(iso) {
 }
 export function formatWhen(iso) {
   if (!iso) return ''
+  if (remoteMode()) return Date.parse(iso) ? whenText(Date.parse(iso), Date.now()) : ''
   if (iso.startsWith('2026-12-16')) return 'Today, ' + formatTime(iso)
   if (iso.startsWith('2026-12-15')) return 'Yesterday, ' + formatTime(iso)
   return `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${Number(iso.slice(8, 10))}`
 }
-export const formatDay = iso => iso.startsWith('2026-12-16') ? 'Today' : iso.startsWith('2026-12-15') ? 'Yesterday' : `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${Number(iso.slice(8, 10))}`
 
 export const deckProject = (deck, state) => state.projects.find(p => p.id === deck.project) ?? null
 

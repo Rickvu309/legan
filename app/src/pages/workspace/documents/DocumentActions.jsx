@@ -3,7 +3,8 @@ import { Avatar, Button, Dialog, Input, Menu, copyWithToast, openDialog, registe
 import { navigate } from '../../../lib/router.js'
 import { getState, insert, patch, uid, useStore } from '../../../lib/store.js'
 import { availableTeam } from '../../../lib/teamState.js'
-import { TODAY_SHORT, docUrl, longDate, nowTime, slug } from '../common.jsx'
+import { docUrl, slug } from '../common.jsx'
+import { timeNow, todayLong, todayShort } from './documentDates.js'
 import { deleteDocument } from './Doc.jsx'
 import { openShareDialog } from './DocShare.jsx'
 import { duplicateDeck, isDeck } from './deckModel.js'
@@ -23,12 +24,12 @@ registerIcons({
 })
 
 export const cloneBlocks = bl => bl.map(b => ({ ...b, id: uid('b'), ...(b.rows ? { rows: b.rows.map(r => [...r]) } : {}) }))
-export const touch = () => ({ updated: TODAY_SHORT, group: 'week', touched: Date.now(), saved: nowTime(), editor: getState().session.me })
+export const touch = () => ({ updated: todayShort(), group: 'week', touched: Date.now(), saved: timeNow(), editor: getState().session.me })
 export const documentIds = () => {
   const { documents, deletedDocuments } = getState()
   return [...documents.map(d => d.id), ...deletedDocuments.map(entry => entry.doc.id)]
 }
-const firstRevision = (me, body) => [{ n: 1, who: me, date: longDate(TODAY_SHORT), time: nowTime(), body: cloneBlocks(body) }]
+const firstRevision = (me, body) => [{ n: 1, who: me, date: todayLong(), time: timeNow(), body: cloneBlocks(body) }]
 
 export function addDocumentPage(parentId) {
   const { documents, session: { me } } = getState()
@@ -147,7 +148,7 @@ function RenameDialog({ doc, close }) {
   const [title, setTitle] = useState(doc.title)
   const save = () => {
     if (!title.trim()) return
-    patch('documents', doc.id, { title: title.trim(), updated: TODAY_SHORT, touched: Date.now() })
+    patch('documents', doc.id, { title: title.trim(), updated: todayShort(), touched: Date.now() })
     toast('Document renamed')
     close()
   }

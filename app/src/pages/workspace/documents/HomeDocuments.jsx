@@ -3,9 +3,9 @@ import { Avatar, Button, ContextMenu, DataTable, DisplayPopover, EmptyChord, Emp
 import { navigate, hrefTo } from '../../../lib/router.js'
 import { useDisplayPeople } from '../../../lib/presentation.js'
 import { update, useStore } from '../../../lib/store.js'
-import { sortBy, dv } from '../common.jsx'
+import { sortBy } from '../common.jsx'
 import { filterDocuments, toggleDocumentFilter } from './documentFilters.js'
-import { ago, createdGroup, createdOn, dateGroup, dates, lastEdit, recentlyEdited, updatedDay } from './documentDates.js'
+import { ago, createStamp, createdGroup, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, recentlyEdited, updatedDay } from './documentDates.js'
 import { documentTeam } from './documentState.js'
 import { useDocumentActions } from './DocumentActions.jsx'
 
@@ -40,8 +40,8 @@ export function RecentDocuments({ documents, team }) {
           return (
             <ContextMenu key={doc.id} as="tr" items={() => itemsFor(doc)}>
               <td><a className="home-doc-name" data-doc={doc.id} href={hrefTo('/document/' + doc.id)}><Icon name="docRow" /><span>{doc.title}</span></a></td>
-              <td>{ago(created(doc))}</td>
-              <td>{ago(updatedDay(doc), doc.touched)}</td>
+              <td>{ago(created(doc), createStamp(doc))}</td>
+              <td>{ago(updatedDay(doc), editStamp(doc))}</td>
               <td>{owner && <span className="home-author"><span aria-hidden="true"><Avatar person={owner} size={16} /></span><span>{owner.name}</span></span>}</td>
             </ContextMenu>
           )
@@ -215,7 +215,7 @@ export function useHomeDocuments(documents, team, active) {
   ]
   const shared = filterProps(fields, filters, set)
   const rows = sortBy(filterDocuments(documents, filters, fields), sort, {
-    name: d => d.title, updated: lastEdit, created: d => dv(created(d)),
+    name: d => d.title, updated: lastEdit, created: createdSort,
     owner: d => owner(d)?.name || '', project: d => project(d)?.name || '',
   }).map(doc => ({ ...doc, name: doc.title }))
   const by = fields.find(f => f.id === group)
