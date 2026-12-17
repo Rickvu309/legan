@@ -1,6 +1,6 @@
 import { Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, IconButton, Menu, Panel, StatusIcon, useHotkey, usePopover } from '../../design-system'
 import { useDisplayPeople, useTime } from '../../lib/presentation.js'
-import { navigate } from '../../lib/router.js'
+import { navigate, hrefTo } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { Health, useProjects } from '../workspace/common.jsx'
@@ -55,15 +55,15 @@ function TeamWork({ team }) {
   const projects = useProjects().filter(p => p.team === team.id)
   const due = issues.filter(i => i.team === team.id && i.due && !['done', 'canceled'].includes(i.status) && !i.parent)
     .sort((a, b) => (a.dueSort ?? Infinity) - (b.dueSort ?? Infinity)).slice(0, 3)
-  const base = '#/team/' + team.id
+  const base = '/team/' + team.id
   return <>
     <HomeSection title="Coming up" actions={<>
-      <Button kind="ghost" href={base + '/issues'}>All issues</Button>
+      <Button kind="ghost" href={hrefTo(base + '/issues')}>All issues</Button>
       <IconButton icon="plus" size="sm" label={'New issue in ' + team.name} onClick={() => actions.newIssue({ team: team.id })} />
     </>}>
       {due.length ? <ul className="home-work">
         {due.map(i => (
-          <li key={i.id}><a href={'#/issue/' + i.id}>
+          <li key={i.id}><a href={hrefTo('/issue/' + i.id)}>
             <StatusIcon status={i.status} /><span>{i.title}</span>
             <span className="home-date">Due {i.due}</span>
             {i.assignee && <Avatar id={i.assignee} size={16} />}
@@ -72,12 +72,12 @@ function TeamWork({ team }) {
       </ul> : <p className="home-hint">No upcoming deadlines.</p>}
     </HomeSection>
     <HomeSection title="Projects" actions={<>
-      <Button kind="ghost" href={base + '/projects'}>All projects</Button>
+      <Button kind="ghost" href={hrefTo(base + '/projects')}>All projects</Button>
       <IconButton icon="plus" size="sm" label="New project" onClick={() => actions.newProject({ team: team.id })} />
     </>}>
       {projects.length ? <ul className="home-work">
         {projects.slice(0, 5).map(p => (
-          <li key={p.id}><a href={'#/project/' + p.id}>
+          <li key={p.id}><a href={hrefTo('/project/' + p.id)}>
             <Icon name="project" /><span>{p.name}</span><Health value={p.health} gap={6} />
             <span className="home-date">{p.progress}%</span>
           </a></li>
@@ -91,7 +91,7 @@ function TeamWork({ team }) {
           const Entry = a.to ? 'a' : 'div'
           return (
             <li key={a.id}>
-              <Entry href={a.to && '#' + a.to}>
+              <Entry href={a.to && hrefTo(a.to)}>
                 <Avatar id={a.who} size={20} />
                 <span>{who?.name || 'Legan'} {a.text}
                   <span className="home-summary">{[a.sub, a.sub2, a.ref].filter(Boolean).join(', ')}</span>
@@ -112,7 +112,7 @@ function TeamAutomations({ team, canCreate }) {
     <div className="home-content">
       {list.length ? <ul className="home-work">
         {list.map(a => (
-          <li key={a.id}><a href={'#/automation/' + a.id}>
+          <li key={a.id}><a href={hrefTo('/automation/' + a.id)}>
             <Icon name="orgAuto" />
             <span>{a.name}{a.paused && <span className="opaused">Paused</span>}<span className="home-summary">{a.trigger}</span></span>
             <span className="home-date">{a.lastRun}</span>
@@ -135,7 +135,7 @@ export function TeamHome({ params, path, query }) {
   if (!team) return (
     <Panel title={<Crumbs items={[{ label: 'Teams', to: '/teams' }, { label: 'Not found' }]} />}>
       <EmptyState title="Team not found" text="It may have been deleted.">
-        <Button kind="primary" href="#/teams">Back to Teams</Button>
+        <Button kind="primary" href={hrefTo('/teams')}>Back to Teams</Button>
       </EmptyState>
     </Panel>
   )

@@ -1,6 +1,6 @@
 import { Avatar, Button, IconButton, Menu, Textarea, usePopover } from '../../design-system'
 import { useDisplayPeople } from '../../lib/presentation.js'
-import { navigate } from '../../lib/router.js'
+import { navigate, hrefTo } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
 import { Health, dv } from './common.jsx'
 import { HomePage } from './home/HomePage.jsx'
@@ -21,11 +21,11 @@ function ProjectUpdates() {
     .sort((a, b) => dv(b.post.date) - dv(a.post.date)).slice(0, 5)
   if (!feed.length) return null
   return (
-    <HomeSection title="Project updates" actions={<Button kind="ghost" href="#/projects">All projects</Button>}>
+    <HomeSection title="Project updates" actions={<Button kind="ghost" href={hrefTo('/projects')}>All projects</Button>}>
       <ul className="home-updates">
         {feed.map(({ project, post }) => (
           <li key={post.id}>
-            <a href={'#/project/' + project.id + '?tab=activity'}>
+            <a href={hrefTo('/project/' + project.id + '?tab=activity')}>
               <strong>{project.name}</strong>
               <Health value={post.health} gap={6} />
               <span className="home-author"><Avatar id={post.who} size={16} /><span>{people.find(p => p.id === post.who)?.name}</span></span>

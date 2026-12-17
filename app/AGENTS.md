@@ -43,7 +43,7 @@ changed for the session, and each screen looks like its design.
 - `src/data/seed.js`: shared data (workspace, people, teams, labels, projects, initiatives, issues, activity, documents) and `fresh()`.
   Put your page's own data in `src/pages/<page>/data.js`: `export const data = state => ({ myKey: … })` and, for the empty workspace, `export function fresh(state) { return { myKey: [] } }`.
   You may change shared records at runtime (for example a review approval sets an issue to Done) with `patch`.
-- `src/lib/router.js`: hash routes. `navigate('/issue/MKT-1')`, `useRoute()` gives `{ path, query }`, links are `<a href="#/…">`.
+- `src/lib/router.js`: routes. `navigate('/issue/MKT-1')`, `useRoute()` gives `{ path, query }`, links are `<a href={hrefTo('/issue/MKT-1')}>` (`#/…` locally and in Storybook, `/<workspace>/…` in the product). Never build `'#/' + …` yourself; copy links come from `pageLink(path)`.
 - `src/shell/Shell.jsx`: `Rail`, `HomeSidebar` (app-specific, read the store); rail CSS in `src/shell/shell.css`.
 - `src/shell/actions.js`: cross-page entry points one page implements and others call (`actions.newIssue?.()`).
   Put your area's styles in your own CSS file imported by your area.

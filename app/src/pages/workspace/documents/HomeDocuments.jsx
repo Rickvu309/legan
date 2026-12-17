@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { Avatar, Button, ContextMenu, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system'
-import { navigate } from '../../../lib/router.js'
+import { navigate, hrefTo } from '../../../lib/router.js'
 import { useDisplayPeople } from '../../../lib/presentation.js'
 import { update, useStore } from '../../../lib/store.js'
 import { sortBy, dv } from '../common.jsx'
@@ -39,7 +39,7 @@ export function RecentDocuments({ documents, team }) {
           const owner = people.find(p => p.id === doc.owner)
           return (
             <ContextMenu key={doc.id} as="tr" items={() => itemsFor(doc)}>
-              <td><a className="home-doc-name" data-doc={doc.id} href={'#/document/' + doc.id}><Icon name="docRow" /><span>{doc.title}</span></a></td>
+              <td><a className="home-doc-name" data-doc={doc.id} href={hrefTo('/document/' + doc.id)}><Icon name="docRow" /><span>{doc.title}</span></a></td>
               <td>{ago(created(doc))}</td>
               <td>{ago(updatedDay(doc), doc.touched)}</td>
               <td>{owner && <span className="home-author"><span aria-hidden="true"><Avatar person={owner} size={16} /></span><span>{owner.name}</span></span>}</td>
@@ -190,13 +190,13 @@ export function useHomeDocuments(documents, team, active) {
   const columns = [
     {
       key: 'name', label: 'Name', sortable: true,
-      render: doc => <a className="home-doc-name" data-doc={doc.id} href={'#/document/' + doc.id}>
+      render: doc => <a className="home-doc-name" data-doc={doc.id} href={hrefTo('/document/' + doc.id)}>
         <Icon name="docRow" /><span title={doc.title}>{doc.title}</span>
       </a>,
     },
     ...(team ? [{
       key: 'project', label: 'Project', width: 128, sortable: true,
-      render: d => project(d) ? <a href={'#/project/' + d.project}>{project(d).name}</a> : null,
+      render: d => project(d) ? <a href={hrefTo('/project/' + d.project)}>{project(d).name}</a> : null,
     }] : []),
     { key: 'created', label: 'Created', width: 104, sortable: true, render: created },
     { key: 'updated', label: 'Last edited', width: 120, sortable: true },
@@ -205,7 +205,7 @@ export function useHomeDocuments(documents, team, active) {
       render: doc => {
         const person = owner(doc)
         return person ? (
-          <a className="home-author" href={'#/person/' + doc.owner}>
+          <a className="home-author" href={hrefTo('/person/' + doc.owner)}>
             <span aria-hidden="true"><Avatar person={person} size={16} /></span>
             <span>{person.name}</span>
           </a>

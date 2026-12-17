@@ -4,7 +4,7 @@ import {
   copyWithToast, Avatar, Button, Checkbox, Collapse, DisplayPopover, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, FilterMenu,
   Icon, IconButton, Menu, Collection, ColumnHeader, Panel, Popover, SelectionBar, registerIcons, toast, useHotkey, usePopover,
 } from '../../../design-system'
-import { navigate } from '../../../lib/router.js'
+import { navigate, hrefTo } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { TODAY_SHORT, dayOf, docUrl, dv, projectOrTeam, sortBy } from '../common.jsx'
@@ -50,7 +50,7 @@ const initialView = tab => ({ sort: LISTS[tab].sort, group: LISTS[tab].group, hi
 
 function DocCard({ doc, onContextMenu, onKeyDown }) {
   return (
-    <DocumentCard data-doc={doc.id} icon="docRow" title={doc.title} subtitle={updatedAgo(doc)} href={'#/document/' + doc.id}
+    <DocumentCard data-doc={doc.id} icon="docRow" title={doc.title} subtitle={updatedAgo(doc)} href={hrefTo('/document/' + doc.id)}
       onContextMenu={onContextMenu} onKeyDown={onKeyDown} />
   )
 }
@@ -373,9 +373,11 @@ export function Documents({ query, path }) {
                     </span>
                     <span role="cell" className="wx-n">
                       <span className="wx-ico"><Icon name={icon} size={16} /></span>
-                      <a href={'#/document/' + d.id} onClick={e => {
+                      <a href={hrefTo('/document/' + d.id)} onClick={e => {
                         e.stopPropagation()
-                        if (e.metaKey || e.ctrlKey || e.shiftKey) { e.preventDefault(); select(e, d.id) }
+                        e.preventDefault()
+                        if (e.metaKey || e.ctrlKey || e.shiftKey) select(e, d.id)
+                        else open(d)
                       }}>{d.title}</a>
                     </span>
                     {columns.map(c => cell[c](d))}

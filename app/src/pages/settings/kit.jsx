@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { DataTable, SettingsPage, SettingsRow, IconButton, Icon, Button, Menu, Dialog, PrefixInput, usePopover, openDialog, toast } from '../../design-system'
 import { update, getState } from '../../lib/store.js'
+import { hrefTo } from '../../lib/router.js'
 
 export const NOW_LABEL = 'Jan 15, 2027'
 
@@ -31,7 +32,7 @@ export function Page({ title, sub, icon, crumbs, wide, actions, children }) {
   return (
     <SettingsPage className={'s-page' + (wide ? ' wide' : '')} wide={wide} title={title || undefined} description={sub ?? undefined}
       icon={icon} actions={actions} above={crumbs && (
-        <a className="s-backlink" href={'#' + crumbs.to}><Icon name="sBack" />{crumbs.label}</a>
+        <a className="s-backlink" href={hrefTo(crumbs.to)}><Icon name="sBack" />{crumbs.label}</a>
       )}>
       {children}
     </SettingsPage>
@@ -59,26 +60,42 @@ export function MenuRow({ label, help, value, items, icon, width = 200, compact,
 export function TextField({ value, onCommit, validate, normalize, prefix, label, placeholder, width }) {
   const [v, setV] = useState(value)
   const [err, setErr] = useState('')
-  useEffect(() => { setV(value); setErr('') }, [value])
+  const [suggestion, setSuggestion] = useState(null)
+  const refused = useRef(null)
+  const latest = useRef(0)
+  const clear = () => { setErr(''); setSuggestion(null); refused.current = null }
+  useEffect(() => { setV(value); setErr(''); setSuggestion(null); refused.current = null }, [value])
   const cancel = useRef(false)
+  const save = async next => {
+    const msg = validate?.(next)
+    if (msg) { setErr(msg); return }
+    clear()
+    const turn = ++latest.current
+    const refusal = await onCommit(next)
+    if (!refusal || turn !== latest.current) return
+    refused.current = next
+    setErr(refusal.message)
+    setSuggestion(refusal.suggestion ?? null)
+  }
   const commit = () => {
     if (cancel.current) {
       cancel.current = false
       setV(value)
-      setErr('')
+      clear()
       return
     }
     const next = normalize ? normalize(v) : v
-    if (next === value) { setV(value); setErr(''); return }
-    const msg = validate?.(next)
-    if (msg) { setErr(msg); return }
-    setErr('')
-    onCommit(next)
+    if (next === value) { setV(value); clear(); return }
+    if (next !== refused.current) save(next)
   }
+  const takeSuggestion = () => { setV(suggestion); save(suggestion) }
+  const error = err && suggestion
+    ? <>{err} <Button kind="ghost" size="sm" onMouseDown={e => e.preventDefault()} onClick={takeSuggestion}>Use {suggestion}</Button></>
+    : err
   return (
     <div className="s-fieldbox" style={width ? { width } : undefined}>
-      <PrefixInput value={v} prefix={prefix} aria-label={label} placeholder={placeholder} error={err || undefined} spellCheck={false}
-        onChange={x => { setV(x); if (err) setErr('') }} onBlur={commit}
+      <PrefixInput value={v} prefix={prefix} aria-label={label} placeholder={placeholder} error={error || undefined} spellCheck={false}
+        onChange={x => { setV(x); if (err) clear() }} onBlur={commit}
         onKeyDown={e => {
           if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() }
           else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel.current = true; e.currentTarget.blur() }

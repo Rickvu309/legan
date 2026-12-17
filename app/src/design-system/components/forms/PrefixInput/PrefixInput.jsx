@@ -13,6 +13,7 @@ export const PrefixInput = forwardRef(function PrefixInput({
   const local = useRef(null)
   const autoId = useId()
   const errId = autoId + '-err'
+  const message = error === true ? null : error || null
   const set = (v, e) => { if (!controlled) setInner(v); onChange?.(v, e) }
   const setRef = el => { local.current = el; if (typeof ref === 'function') ref(el); else if (ref) ref.current = el }
   const clear = e => { set('', e); onClear?.(); local.current?.focus() }
@@ -25,7 +26,7 @@ export const PrefixInput = forwardRef(function PrefixInput({
         <Input bare
           ref={setRef} id={id} className="pinput-field" value={current} placeholder={placeholder} disabled={disabled}
           aria-label={ariaLabel} aria-invalid={error ? true : invalid}
-          aria-describedby={[describedBy, typeof error === 'string' && errId].filter(Boolean).join(' ') || undefined}
+          aria-describedby={[describedBy, message && errId].filter(Boolean).join(' ') || undefined}
           onChange={e => set(e.target.value, e)}
           onKeyDown={e => {
             onKeyDown?.(e)
@@ -38,7 +39,7 @@ export const PrefixInput = forwardRef(function PrefixInput({
           <button type="button" className="pinput-clear" aria-label="Clear" onClick={clear}><Icon name="close" size={10} /></button>
         )}
       </div>
-      {typeof error === 'string' && <span role="alert" id={errId} className="pinput-error">{error}</span>}
+      {message && <span role="alert" id={errId} className="pinput-error">{message}</span>}
     </div>
   )
 })

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useStore, update, patch, changeWorkspace } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
+import { remoteMode, saveWorkspace } from '../../lib/remote/index.js'
 import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAvatar, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Popover, usePopover, openDialog, toast } from '../../design-system'
 import { HOME_VIEWS } from '../../shell/sidebarItems.js'
 import { openCustomize } from '../org/Sidebar.jsx'
@@ -167,6 +168,27 @@ export function Appearance() {
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const ZONES = ['Ho Chi Minh City (GMT+7)', 'Bangkok (GMT+7)', 'Singapore (GMT+8)', 'Tokyo (GMT+9)', 'Sydney (GMT+11)', 'London (GMT+0)', 'Berlin (GMT+1)', 'New York (GMT-5)', 'Los Angeles (GMT-8)']
 
+async function saveOnServer(changes) {
+  const out = await saveWorkspace(changes)
+  return out.ok ? null : { message: out.message || 'Couldn’t save the workspace. Try again.', suggestion: out.suggestion }
+}
+
+async function renameWorkspace(name) {
+  if (remoteMode()) {
+    const refusal = await saveOnServer({ name })
+    if (refusal) return refusal
+  } else update(s => ({ workspace: { ...s.workspace, name, initials: initialsOf(name) } }))
+  toast('Workspace renamed')
+}
+
+async function moveWorkspace(slug) {
+  if (remoteMode()) {
+    const refusal = await saveOnServer({ slug })
+    if (refusal) return refusal
+  } else update(s => ({ workspace: { ...s.workspace, slug } }))
+  toast('Workspace URL updated')
+}
+
 export function Workspace({ openDelete }) {
   const ws = useStore(s => s.workspace)
   const w = useStore(s => s.settings.workspace)
@@ -181,12 +203,12 @@ export function Workspace({ openDelete }) {
           <SettingsRow label="Logo" description="Recommended size is 256x256px" control={<WorkspaceAvatar size={32} label={ws.initials} />} />
           <SettingsRow label="Name" control={
             <TextField value={ws.name} label="Workspace name" normalize={v => v.trim()} validate={v => !v ? 'Enter a workspace name' : ''}
-              onCommit={v => { update(s => ({ workspace: { ...s.workspace, name: v, initials: initialsOf(v) } })); toast('Workspace renamed') }} />
+              onCommit={renameWorkspace} />
           } />
           <SettingsRow label="URL" control={
             <TextField value={ws.slug} label="Workspace URL" prefix="legan.app/" normalize={v => v.trim().toLowerCase()}
               validate={v => !/^[a-z0-9-]{3,}$/.test(v) ? 'Use 3 or more lowercase letters, numbers or hyphens' : ''}
-              onCommit={v => { update(s => ({ workspace: { ...s.workspace, slug: v } })); toast('Workspace URL updated') }} />
+              onCommit={moveWorkspace} />
           } />
         </SettingsCard>
       </SettingsSection>

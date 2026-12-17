@@ -1,6 +1,6 @@
 import { copyWithToast, Button, Icon, IconButton, LeganLogo, Menu, toast, usePopover, Crumbs, Panel } from '../../design-system'
 import { pageLink } from '../../lib/pageLink.js'
-import { navigate } from '../../lib/router.js'
+import { navigate, hrefTo } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
 
 export function Agent() {
@@ -43,7 +43,7 @@ export function Agent() {
         <h2>Permissions</h2>
         <div className="as-perms">
           {permissions.map(p => (
-            <a key={p.title} className="as-perm" href="#/settings/agents/legan">
+            <a key={p.title} className="as-perm" href={hrefTo('/settings/agents/legan')}>
               <Icon name={p.icon} />
               <div><div className="as-perm-title">{p.title}</div><div className="as-perm-text">{p.text}</div></div>
               <span className="as-perm-value">{p.value}</span>

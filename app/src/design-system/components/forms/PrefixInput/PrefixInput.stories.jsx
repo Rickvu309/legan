@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { expect, fn, userEvent, within } from 'storybook/test'
 import { PrefixInput } from './PrefixInput.jsx'
+import { Button } from '../../actions/Button/Button.jsx'
 import { icons } from '../../../icons/icons.js'
 
 export default {
@@ -18,7 +19,7 @@ export default {
     placeholder: { control: 'text' },
     clearable: { control: 'boolean', description: 'Shows a clear button while there is text; Escape also clears' },
     disabled: { control: 'boolean' },
-    error: { control: 'text', description: 'true marks the field; a string is also shown under it' },
+    error: { control: 'text', description: 'true marks the field; a string or element is also shown under it, so a refusal can offer its fix in one click' },
     bare: { control: 'boolean', description: 'No field edge, for filters sitting in a toolbar' },
     size: { control: 'inline-radio', options: ['sm', 'md', 'lg'], description: 'Control size' },
     className: { control: 'text' },
@@ -76,6 +77,24 @@ export const ErrorState = {
     const field = within(canvasElement).getByRole('textbox', { name: 'Workspace URL' })
     await expect(field).toHaveAttribute('aria-invalid', 'true')
     await expect(field).toHaveAccessibleDescription('Use only letters, numbers and dashes')
+  },
+}
+
+export const ErrorWithSuggestion = {
+  render: function Render(args) {
+    const [slug, setSlug] = useState('acme')
+    const taken = slug === 'acme'
+    const refusal = <>legan.app/acme is taken. Try legan.app/acme2. <Button kind="ghost" size="sm" onClick={() => setSlug('acme2')}>Use acme2</Button></>
+    return <PrefixInput {...args} value={slug} onChange={(v, e) => { setSlug(v); args.onChange(v, e) }} error={taken ? refusal : undefined} />
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const field = c.getByRole('textbox', { name: 'Workspace URL' })
+    await expect(field).toHaveAttribute('aria-invalid', 'true')
+    await expect(field).toHaveAccessibleDescription('legan.app/acme is taken. Try legan.app/acme2. Use acme2')
+    await userEvent.click(c.getByRole('button', { name: 'Use acme2' }))
+    await expect(field).toHaveValue('acme2')
+    await expect(c.queryByRole('alert')).toBeNull()
   },
 }
 

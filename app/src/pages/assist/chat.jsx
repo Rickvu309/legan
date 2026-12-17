@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Button, Collapse, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip } from '../../design-system'
 import { getState, uid, useStore } from '../../lib/store.js'
 import { remoteMode } from '../../lib/mode.js'
-import { navigate } from '../../lib/router.js'
+import { navigate, hrefTo } from '../../lib/router.js'
 import { answer } from './match.js'
 import { clock } from './runs.js'
 import { startWork } from './sessions.js'
@@ -29,7 +29,7 @@ export function copyChatItem(run) {
 
 export function Cite({ c }) {
   return (
-    <a className="as-cite" href={'#' + c.to}>
+    <a className="as-cite" href={hrefTo(c.to)}>
       <Icon name={CITE_ICON[c.kind] || 'docLink'} />{c.label}
     </a>
   )

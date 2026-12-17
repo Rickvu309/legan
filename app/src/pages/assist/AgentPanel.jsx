@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Input, Button, Dialog, Icon, IconButton, LeganLogo, Menu, openDialog, toast, usePopover } from '../../design-system'
 import { getState, remove, uid, update, useStore } from '../../lib/store.js'
-import { getRoute, match, navigate } from '../../lib/router.js'
+import { getRoute, match, navigate, hrefTo } from '../../lib/router.js'
 import { agentDocument, canAssign } from './access.js'
 import { canAgentRead } from '../../lib/issueFields.js'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.jsx'
@@ -206,7 +206,7 @@ function PanelBody({ st }) {
           </Button>
         ) : <span className="ap-title">{title}</span>}
         {started && <IconButton ref={chatMenu.ref} icon="more" label="Chat options" aria-haspopup="menu" aria-expanded={chatMenu.open} onClick={chatMenu.toggle} />}
-        <a className="ap-open" href={'#' + workPath} onClick={openInWork}>Open in Work<Icon name="arrowRight" /></a>
+        <a className="ap-open" href={hrefTo(workPath)} onClick={openInWork}>Open in Work<Icon name="arrowRight" /></a>
         <IconButton className={box.showClose ? '' : 'ap-close'} icon="close" label="Close agent" onClick={closeAgentPanel} />
       </header>
       {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={280} items={historyItems} />}

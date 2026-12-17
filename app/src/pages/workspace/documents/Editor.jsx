@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, Textarea, copyWithToast } from '../../../design-system'
+import { hrefTo, navigate } from '../../../lib/router.js'
 import { uid, useStore } from '../../../lib/store.js'
 import {
   ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, htmlToBlocks, inlineRule, linkAt, markdownToBlocks,
@@ -211,7 +212,7 @@ function LinkBlock({ b, onRemove, readOnly }) {
     const i = issues.find(x => x.id === b.ref)
     return (
       <div data-block={b.id} className="ws-linkblock ed-node">
-        <a href={'#/issue/' + b.ref}><Icon name="issue" />{i && <StatusIcon status={i.status} />}<span className="wx-id">{b.ref}</span><span>{i?.title || 'Issue'}</span></a>
+        <a href={hrefTo('/issue/' + b.ref)}><Icon name="issue" />{i && <StatusIcon status={i.status} />}<span className="wx-id">{b.ref}</span><span>{i?.title || 'Issue'}</span></a>
         {!readOnly && <button aria-label="Remove link" onClick={onRemove}><Icon name="close" /></button>}
       </div>
     )
@@ -219,7 +220,7 @@ function LinkBlock({ b, onRemove, readOnly }) {
   const d = documents.find(x => x.id === b.ref)
   return (
     <div data-block={b.id} className="ws-linkblock ed-node">
-      <a href={'#/document/' + b.ref}><Icon name="docRow" /><span>{d?.title || 'Document'}</span></a>
+      <a href={hrefTo('/document/' + b.ref)}><Icon name="docRow" /><span>{d?.title || 'Document'}</span></a>
       {!readOnly && <button aria-label="Remove link" onClick={onRemove}><Icon name="close" /></button>}
     </div>
   )
@@ -505,7 +506,8 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
     e.preventDefault()
     const href = safeHref(a.getAttribute('href'))
     if (!href) return
-    if (href.startsWith('#')) location.hash = href
+    if (href.startsWith('#/')) navigate(href.slice(1))
+    else if (href.startsWith('#')) location.hash = href
     else window.open(href, '_blank', 'noopener,noreferrer')
   }
 
