@@ -1,0 +1,161 @@
+import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { once } from 'node:events'
+import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { createServer as createNetServer } from 'node:net'
+import { createRequire } from 'node:module'
+import { join, resolve } from 'node:path'
+
+const root = resolve(import.meta.dirname, '../..')
+const serverDir = join(root, 'server')
+
+export function freePort() {
+  return new Promise((ok, fail) => {
+    const probe = createNetServer()
+    probe.once('error', fail)
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address()
+      probe.close(() => ok(port))
+    })
+  })
+}
+
+export async function startPostgres(work) {
+  const require = createRequire(join(serverDir, 'package.json'))
+  const { default: EmbeddedPostgres } = await import(require.resolve('embedded-postgres'))
+  const port = await freePort()
+  const pg = new EmbeddedPostgres({ databaseDir: join(work, 'pg'), port, user: 'legan', password: 'legan', persistent: false, onLog: () => {}, onError: () => {} })
+  await pg.initialise()
+  await pg.start()
+  await pg.createDatabase('legan')
+  return { url: `postgres://legan:legan@127.0.0.1:${port}/legan`, stop: () => pg.stop() }
+}
+
+export async function startTelegram() {
+  const calls = []
+  let messageId = 50_000
+  const server = createServer(async (req, res) => {
+    const parts = []
+    for await (const part of req) parts.push(part)
+    const raw = Buffer.concat(parts)
+    const path = req.url ?? ''
+    if (path.startsWith('/file/')) {
+      res.writeHead(200, { 'content-type': 'application/octet-stream' })
+      res.end(Buffer.from('telegram file bytes'))
+      return
+    }
+    const method = path.split('/').at(-1) ?? ''
+    const type = req.headers['content-type'] ?? ''
+    let body = {}
+    if (type.includes('json')) body = JSON.parse(raw.toString('utf8'))
+    else {
+      const text = raw.toString('latin1')
+      body = {
+        chat_id: Number(/name="chat_id"\r\n\r\n(-?\d+)/.exec(text)?.[1]),
+        filename: Buffer.from(/filename="([^"]*)"/.exec(text)?.[1] ?? '', 'latin1').toString('utf8'),
+        bytes: raw.byteLength,
+        reply_to: Number(/name="reply_parameters"\r\n\r\n\{"message_id":(\d+)/.exec(text)?.[1]) || null,
+      }
+    }
+    const result = method === 'getFile' ? { file_id: body.file_id, file_path: 'documents/file_1.txt', file_size: 19 } : { message_id: ++messageId, chat: { id: body.chat_id } }
+    calls.push({ method, body, result, at: Date.now() })
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ ok: true, result }))
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    calls,
+    stop: () => {
+      server.closeAllConnections()
+      server.close()
+    },
+  }
+}
+
+export const SECRETS = {
+  email: randomBytes(24).toString('hex'),
+  botToken: `7${randomBytes(4).readUInt32BE() % 1_000_000_000}:${randomBytes(18).toString('base64url')}`,
+  webhook: randomBytes(24).toString('hex'),
+  botName: 'LeganAcceptanceBot',
+}
+
+export function serverProcess({ work, databaseUrl, port, origin, telegramUrl }) {
+  const mailLog = join(work, 'mail.jsonl')
+  const filesDir = join(work, 'files')
+  mkdirSync(filesDir, { recursive: true })
+  const log = createWriteStream(join(work, 'server.log'), { flags: 'a' })
+  const env = {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    DATABASE_URL: databaseUrl,
+    SITE_ORIGIN: origin,
+    PORT: String(port),
+    HOST: '127.0.0.1',
+    FILES_DIR: filesDir,
+    LOG_LEVEL: 'info',
+    RESEND_API_KEY: 're_acceptance_local',
+    MAIL_FROM: 'Legan <sign-in@legan.app>',
+    CHANNELS_EMAIL_SECRET: SECRETS.email,
+    TELEGRAM_BOT_TOKEN: SECRETS.botToken,
+    TELEGRAM_WEBHOOK_SECRET: SECRETS.webhook,
+    TELEGRAM_BOT_NAME: SECRETS.botName,
+    TASK_EMAIL_DOMAIN: 'in.legan.app',
+    TASK_EMAIL_FROM: 'Legan <task@in.legan.app>',
+    LEGAN_VERSION: 'acceptance',
+    ACCEPTANCE_MAIL_LOG: mailLog,
+    ACCEPTANCE_TELEGRAM_URL: telegramUrl,
+  }
+  let child = null
+  const url = `http://127.0.0.1:${port}`
+  const healthy = async (ms = 60_000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 200))) {
+      try {
+        const res = await fetch(`${url}/api/health`)
+        if (res.ok) return true
+      } catch {}
+      if (child?.exitCode !== null && child?.exitCode !== undefined) throw new Error(`the server exited with ${child.exitCode}; see server.log in the work folder`)
+    }
+    throw new Error('the server did not answer /api/health')
+  }
+  return {
+    url,
+    mailLog,
+    async start() {
+      child = spawn(process.execPath, ['--import', join(import.meta.dirname, 'capture.mjs'), 'src/main.ts'], { cwd: serverDir, env, stdio: ['ignore', 'pipe', 'pipe'] })
+      child.stdout.pipe(log, { end: false })
+      child.stderr.pipe(log, { end: false })
+      await healthy()
+      return child.pid
+    },
+    async stop(signal = 'SIGTERM') {
+      if (!child || child.exitCode !== null) return null
+      const exited = once(child, 'exit')
+      child.kill(signal)
+      const [code] = await exited
+      return code
+    },
+    pid: () => child?.pid ?? null,
+  }
+}
+
+export function mailbox(file) {
+  const all = () => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : [])
+  return {
+    all,
+    to: address => all().filter(m => JSON.stringify(m.body.to ?? '').toLowerCase().includes(address.toLowerCase())),
+  }
+}
+
+export function agentCommand(work, realClaude) {
+  const path = join(work, 'claude')
+  writeFileSync(path, `#!/bin/sh\nexec "${process.execPath}" "${join(import.meta.dirname, 'agent.mjs')}" "$@"\n`)
+  chmodSync(path, 0o755)
+  return { path, calls: join(work, 'agent-calls.jsonl'), realClaude }
+}
+
+export function agentCalls(file) {
+  return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : []
+}

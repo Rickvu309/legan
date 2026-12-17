@@ -1,0 +1,144 @@
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const calls = process.env.ACCEPTANCE_AGENT_CALLS
+const realClaude = process.env.ACCEPTANCE_REAL_CLAUDE || ''
+const slowMs = Number(process.env.ACCEPTANCE_SLOW_MS || 8000)
+const args = process.argv.slice(2)
+const model = args.includes('--model') ? args[args.indexOf('--model') + 1] : null
+const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null
+
+if (args.includes('--version')) {
+  if (realClaude) {
+    const child = spawn(realClaude, ['--version'], { stdio: 'inherit' })
+    child.on('close', code => process.exit(code ?? 1))
+  } else {
+    console.log('2.1.0 (Claude Code)')
+  }
+} else {
+  let prompt = ''
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', d => (prompt += d)).on('end', () => main(prompt))
+}
+
+function folderFiles(dir, prefix = '') {
+  const out = []
+  for (const name of readdirSync(dir)) {
+    if (name.startsWith('.')) continue
+    const path = join(dir, name)
+    if (statSync(path).isDirectory()) out.push(...folderFiles(path, `${prefix}${name}/`))
+    else out.push({ path: prefix + name, bytes: statSync(path).size })
+  }
+  return out
+}
+
+function log(entry) {
+  if (calls) appendFileSync(calls, JSON.stringify({ pid: process.pid, cwd: process.cwd(), at: new Date().toISOString(), model, resume, ...entry }) + '\n')
+}
+
+function main(prompt) {
+  const marker = /\[stand-in:([a-z-]+)\]/.exec(prompt)?.[1] ?? null
+  const facts = {
+    marker,
+    real: !marker,
+    promptChars: prompt.length,
+    filesAtStart: folderFiles(process.cwd()),
+    mentionsReportMd: prompt.includes('report.md'),
+    mentionsDeckJson: prompt.includes('deck.json'),
+    mentionsQuestion: prompt.includes('LEGAN_QUESTION:'),
+  }
+  if (!marker) {
+    if (!realClaude) {
+      log({ ...facts, outcome: 'no-agent' })
+      out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'No real agent in stand-in mode.' })
+      return
+    }
+    log(facts)
+    const child = spawn(realClaude, args, { stdio: ['pipe', 'inherit', 'inherit'] })
+    child.stdin.end(prompt)
+    for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => child.kill(signal))
+    child.on('close', code => {
+      log({ ended: true, code, filesAtEnd: folderFiles(process.cwd()) })
+      process.exit(code ?? 1)
+    })
+    return
+  }
+  log(facts)
+  standIn(marker, prompt)
+}
+
+const out = message => console.log(JSON.stringify(message))
+const session = resume ?? randomUUID()
+const say = text => out({ type: 'assistant', message: { model: 'stand-in', content: [{ type: 'text', text }] } })
+const finish = text => {
+  out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0, duration_ms: 10 })
+  log({ ended: true, code: 0, filesAtEnd: folderFiles(process.cwd()) })
+}
+const write = (id, path, content) => {
+  out({ type: 'assistant', message: { model: 'stand-in', content: [{ type: 'tool_use', id, name: 'Write', input: { file_path: join(process.cwd(), path), content } }] } })
+  writeFileSync(path, content)
+  out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id }] } })
+}
+
+function seenBefore(marker) {
+  if (!calls || !existsSync(calls)) return 0
+  return readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(c => c.marker === marker && c.cwd === process.cwd() && c.pid !== process.pid && !c.ended).length
+}
+
+function standIn(marker, prompt) {
+  out({ type: 'system', subtype: 'init', session_id: session, model: 'stand-in' })
+  process.on('SIGTERM', () => process.exit(143))
+  if (marker === 'wait' || (marker === 'wait-once' && seenBefore(marker) === 0)) {
+    say('Working on it.')
+    setInterval(() => {}, 1000)
+    return
+  }
+  if (marker === 'ask') {
+    finish('I need one thing first.\nLEGAN_QUESTION: Which month should the report focus on?')
+    return
+  }
+  if (marker === 'slow') {
+    say('Started a long piece of work.')
+    let ticks = 0
+    const timer = setInterval(() => {
+      ticks++
+      say(`Still working, step ${ticks}.`)
+      if (ticks * 1000 < slowMs) return
+      clearInterval(timer)
+      write('w1', 'result.md', `# Result\n\nFinished after ${ticks} steps.\n`)
+      finish(`Finished after ${ticks} steps.`)
+    }, 1000)
+    return
+  }
+  if (marker === 'edit-report') {
+    say('Reading report.md.')
+    setTimeout(() => {
+      const before = existsSync('report.md') ? readFileSync('report.md', 'utf8') : ''
+      write('e1', 'report.md', `${before.trimEnd()}\n\n## Added by the stand-in agent\n\nThis paragraph was written while the person was editing.\n`)
+      finish('Added a section to report.md.')
+    }, Number(process.env.ACCEPTANCE_EDIT_MS || 5000))
+    return
+  }
+  if (marker === 'report') {
+    const inputs = folderFiles(process.cwd()).filter(f => f.path.startsWith('inputs/'))
+    write('r1', 'report.md', `# Summary\n\nThe request came with ${inputs.length} file${inputs.length === 1 ? '' : 's'}.\n\n${inputs.map(f => `- ${f.path.slice(7)}: ${f.bytes} bytes`).join('\n') || '- none'}\n`)
+    finish('Wrote report.md.')
+    return
+  }
+  if (marker === 'deck') {
+    write('d1', 'deck.json', JSON.stringify({ slides: [{ layout: 'title', title: 'Stand-in deck', body: 'Made by the stand-in agent' }, { layout: 'action', title: 'One point', body: 'A second slide' }] }, null, 2))
+    finish('Wrote deck.json.')
+    return
+  }
+  if (marker === 'deck-edit') {
+    const deck = JSON.parse(readFileSync('deck.json', 'utf8'))
+    deck.slides.push({ layout: 'action', title: 'Next steps', body: 'Added by the stand-in agent' })
+    write('d2', 'deck.json', JSON.stringify(deck, null, 2))
+    finish('Added a slide to deck.json.')
+    return
+  }
+  const last = prompt.trim().split('\n').at(-1) ?? ''
+  finish(`Noted (${last.length} characters).`)
+}

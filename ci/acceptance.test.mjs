@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { parseCli, readCookie } from './acceptance.mjs'
+
+test('local mode is the default, with haiku and a real agent', () => {
+  assert.deepEqual(parseCli([]), { mode: 'local', out: null, model: 'haiku', standIn: false, quick: false, claude: null })
+  assert.deepEqual(parseCli(['--stand-in', '--quick', '--out', 'x', '--model', 'sonnet']), { mode: 'local', out: 'x', model: 'sonnet', standIn: true, quick: true, claude: null })
+})
+
+test('live mode needs an https origin and a cookie file', () => {
+  assert.deepEqual(parseCli(['--site', 'https://legan.app', '--cookie-file', 'c.txt']), {
+    mode: 'live', site: 'https://legan.app', cookieFile: 'c.txt', secondCookieFile: null, out: null, model: 'haiku', standIn: false, quick: false, claude: null,
+  })
+  assert.equal(parseCli(['--site', 'https://legan.app/', '--cookie-file', 'c', '--second-cookie-file', 'd']).secondCookieFile, 'd')
+  assert.match(parseCli(['--site', 'https://legan.app']).error, /--cookie-file/)
+  assert.match(parseCli(['--site', 'http://legan.app', '--cookie-file', 'c']).error, /https/)
+  assert.match(parseCli(['--site', 'https://legan.app/app', '--cookie-file', 'c']).error, /origin only/)
+  assert.match(parseCli(['--site', 'not a url', '--cookie-file', 'c']).error, /not a URL/)
+  assert.match(parseCli(['--site', 'https://legan.app', '--cookie-file', 'c', '--quick']).error, /local mode/)
+  assert.equal(parseCli(['--site', 'http://localhost:8788', '--cookie-file', 'c']).site, 'http://localhost:8788')
+})
+
+test('mistakes are named, not ignored', () => {
+  assert.match(parseCli(['--cookie-file', 'c']).error, /go with --site/)
+  assert.match(parseCli(['--sight', 'https://legan.app']).error, /sight/)
+  assert.match(parseCli(['--model', 'haiku; rm -rf']).error, /not a model name/)
+  assert.match(parseCli(['extra']).error, /extra/)
+  assert.deepEqual(parseCli(['--help']), { help: true })
+})
+
+test('the cookie file may hold the cookie pair, a Cookie header or the bare token', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acceptance-cookie-'))
+  const file = (name, text) => {
+    writeFileSync(join(dir, name), text)
+    return join(dir, name)
+  }
+  assert.equal(readCookie(file('a', '__Host-legan_session=abc123\n')), '__Host-legan_session=abc123')
+  assert.equal(readCookie(file('b', 'Cookie: theme=dark; __Host-legan_session=abc123; other=1')), '__Host-legan_session=abc123')
+  assert.equal(readCookie(file('c', '# signed in by the lead\nabc123')), '__Host-legan_session=abc123')
+  assert.throws(() => readCookie(file('d', '  \n')), /empty/)
+})
