@@ -1,6 +1,6 @@
 import {
-  AlignmentType, BorderStyle, Document, Footer, Header, HeadingLevel, LineRuleType,
-  Packer, PageNumber, Paragraph, TabStopType, Table, TableCell, TableLayoutType,
+  AlignmentType, BorderStyle, Document, ExternalHyperlink, Footer, Header, HeadingLevel, LineRuleType,
+  Packer, PageNumber, Paragraph, ShadingType, TabStopType, Table, TableCell, TableLayoutType,
   TableRow, TextRun, WidthType,
 } from 'docx'
 import { paper, column, types } from './documentPages.js'
@@ -8,22 +8,39 @@ import { paper, column, types } from './documentPages.js'
 const twips = pt => Math.round(pt * 20)
 const margin = twips(paper.margin)
 const right = { type: TabStopType.RIGHT, position: twips(column) }
-const run = (text, style) => new TextRun({
-  text, font: paper.font, size: style.size * 2, bold: !!style.bold, color: style.color || '202124',
+const mono = 'Courier New'
+const run = (text, style, marks = {}) => new TextRun({
+  text, font: marks.code ? mono : style.font || paper.font, size: Math.round(style.size * (marks.code ? 1.8 : 2)),
+  bold: !!(style.bold || marks.b), italics: !!marks.i, strike: !!marks.s, color: style.color || '202124',
+  ...(marks.u || marks.href ? { underline: {} } : {}),
 })
 
+const headings = { title: HeadingLevel.TITLE, h1: HeadingLevel.HEADING_1, h: HeadingLevel.HEADING_2, h3: HeadingLevel.HEADING_3 }
+const box = color => Object.fromEntries(['top', 'bottom', 'left', 'right'].map(k => [k, { style: BorderStyle.SINGLE, size: 4, color, space: 4 }]))
+const looks = {
+  quote: { border: { left: { style: BorderStyle.SINGLE, size: 12, color: 'CDCFD2', space: 8 } } },
+  callout: { border: box('E4E6E9'), shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F3F4F5' } },
+  code: { border: box('E4E6E9'), shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F3F4F5' } },
+}
+
 function paragraph(b) {
-  const style = types[b.type]
-  const heading = b.type === 'title' ? HeadingLevel.TITLE : b.type === 'h' ? HeadingLevel.HEADING_1 : undefined
-  const indent = twips(style.indent || 0)
+  const style = { ...types[b.type], bold: types[b.type].bold || b.header }
+  const heading = headings[b.type]
+  const left = twips(style.indent || 0), right = twips(style.right || 0)
+  const children = b.mark ? [run(b.mark + '\t', style)] : []
+  for (const r of b.runs || [{ text: b.text || '' }]) r.text.split('\n').forEach((line, i) => {
+    if (i) children.push(new TextRun({ break: 1 }))
+    if (!line) return
+    const words = run(line, style, r)
+    children.push(/^(https?:|mailto:)/i.test(r.href || '') ? new ExternalHyperlink({ link: r.href, children: [words] }) : words)
+  })
   return new Paragraph({
     heading, keepNext: !!heading, widowControl: true,
     spacing: { before: twips(style.before), after: twips(style.after), line: twips(style.line), lineRule: LineRuleType.EXACT },
-    ...(indent ? { indent: { left: indent, hanging: indent }, tabStops: [{ type: TabStopType.LEFT, position: indent }] } : {}),
-    children: (b.text || '').split('\n').flatMap((line, i) => [
-      ...(i ? [new TextRun({ break: 1 })] : []),
-      run((!i && b.mark ? b.mark + '\t' : '') + line, { ...style, bold: style.bold || b.header }),
-    ]),
+    ...(b.mark ? { indent: { left, hanging: left }, tabStops: [{ type: TabStopType.LEFT, position: left }] }
+      : left || right ? { indent: { left, right } } : {}),
+    ...looks[b.type],
+    children,
   })
 }
 

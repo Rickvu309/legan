@@ -59,7 +59,7 @@ export const CompactFooterBar = {
         {visible && <Row title="Review the launch brief" />}
         <Banner {...args} actionLabel={visible ? 'Hide issue' : args.actionLabel}
           onAction={() => { setVisible(!visible); args.onAction() }}>
-          {visible ? 'All issues visible' : '1 issue hidden by display options'}
+          {visible ? 'All issues visible' : <><b>1 issue</b> hidden by display options</>}
         </Banner>
       </>
     )

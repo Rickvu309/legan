@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { issueDefaults } from '../src/pages/issue/creation.js'
 import { detachIssue } from '../src/pages/issue/lifecycle.js'
-import { canAgentRead, issueIdSource, reviewIndex } from '../src/pages/issue/fields.js'
+import { canAgentRead, issueIdSource, reviewIndex } from '../src/lib/issueFields.js'
 import { documentRole, canEditDocument, documentsForTab, documentScope, deleteSnapshot, recentDeletions, restoreSnapshot } from '../src/pages/workspace/documents/documentState.js'
 import { projectsWithProgress } from '../src/pages/workspace/projectProgress.js'
 import { draftDiff, diffBodies } from '../src/pages/reviews/revisions.js'
@@ -82,16 +82,17 @@ test('saved views combine alternatives within fields and require every field', (
   assert.deepEqual(match('review:waiting'), ['MKT-7'])
 })
 
-test('issue review filters follow the real review and run instead of the issue status', () => {
+test('issue review filters follow the real review and agent session instead of the issue status', () => {
   const pending = { issue: 'MKT-7', status: 'ready', creator: 'ln', owner: 'ln', reviewers: [{ person: 'me', requested: true }] }
   const draft = { ...pending, issue: 'CL-1', status: 'needs-input', owner: 'me', rev: 1, revisions: [{ n: 1, by: 'legan' }] }
-  const running = [{ issue: 'CL-2', status: 'running' }]
+  const running = [{ issue: 'CL-2', runs: [{ state: 'done' }, { state: 'running' }] }, { issue: 'CL-3', runs: [{ state: 'done' }] }]
   const index = reviewIndex([pending, draft], running, 'me')
   assert.deepEqual([...index.get('MKT-7').states], ['ready', 'waiting'])
   assert.equal(index.get('MKT-7').by, 'ln')
   assert.deepEqual([...index.get('CL-1').states], ['input', 'waiting'])
   assert.equal(index.get('CL-1').by, 'legan')
   assert.deepEqual([...index.get('CL-2').states], ['drafting'])
+  assert.equal(index.get('CL-3'), undefined)
   assert.deepEqual([...reviewIndex([{ ...pending, status: 'approved' }], [], 'me').get('MKT-7').states], ['approved'])
   assert.deepEqual(ids(matchingRows([...issues, { id: 'old', dueSort: 6 }, { id: 'next', dueSort: 18 }], ['due:week'], 'me')), ['MKT-7', 'MKT-9'])
 })
@@ -116,7 +117,7 @@ test('deletion reserves the issue number, clears related queues and limits Undo 
   const s = {
     ...state, session: { ...session, workspace: 'a' }, issues: [issue, child],
     activity: { [issue.id]: ['changed'] }, inbox: [{ issue: issue.id, read: false }],
-    runs: [{ issue: issue.id }], reviews: [{ issue: issue.id }], favorites: [{ kind: 'issue', id: issue.id }],
+    runs: [{ issue: issue.id }], agentSessions: [{ id: 'ses-1', issue: issue.id }], reviews: [{ issue: issue.id }], favorites: [{ kind: 'issue', id: issue.id }],
   }
   const { changes, restore } = detachIssue(s, issue)
   const next = { ...s, ...changes }
@@ -124,6 +125,7 @@ test('deletion reserves the issue number, clears related queues and limits Undo 
   assert.equal(next.issues[0].parent, null)
   assert.equal(next.inboxUnread, 0)
   assert.deepEqual(next.runs, [])
+  assert.deepEqual(next.agentSessions, [])
   assert.deepEqual(next.reviews, [])
   assert.equal(issueIdSource(next)('mkt'), 'MKT-11')
   assert.equal(restore({ ...next, session: { workspace: 'b' } }), null)
@@ -131,6 +133,7 @@ test('deletion reserves the issue number, clears related queues and limits Undo 
   assert.deepEqual(ids(restored.issues), ['MKT-10', 'MKT-7', 'MKT-11'])
   assert.equal(restored.issues[1].parent, issue.id)
   assert.deepEqual(restored.reviews, s.reviews)
+  assert.deepEqual(restored.agentSessions, s.agentSessions)
   assert.equal(restored.inboxUnread, 1)
   assert.equal(restore({ ...next, ...restored }), null)
 })

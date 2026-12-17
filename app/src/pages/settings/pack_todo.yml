@@ -1,19 +1,23 @@
-app/src/pages/issue:
-  app/src/pages/issue/fields.js:
+app/src/pages/issues-list:
+  app/src/pages/issues-list/triageActions.js:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/settings/importRows.js
+      - app/src/pages/settings/channels.js
 app/src/pages/org:
-  app/src/pages/org/teamState.js:
+  app/src/pages/org/Members.jsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/settings/importing.jsx
-      - app/src/pages/settings/overview.jsx
       - app/src/pages/settings/people.jsx
+  app/src/pages/org/Sidebar.jsx:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/settings/personal.jsx
 app/src/pages/reviews:
   app/src/pages/reviews/model.js:
     violations:
@@ -21,3 +25,10 @@ app/src/pages/reviews:
       - privacy
     files:
       - app/src/pages/settings/connections.jsx
+app/src/pages/workspace:
+  app/src/pages/workspace/common.jsx:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/settings/features.jsx

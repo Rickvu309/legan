@@ -1,26 +1,24 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { copyWithToast, Input, Textarea, Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, LabelChip, Menu, openDialog, toast, usePopover, Panel, Crumbs, SegmentedControl, WorkspaceAvatar } from '../../../design-system'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { copyWithToast, Textarea, Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, Menu, Popover, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
-import { getState, patch, insert, uid, update, useStore } from '../../../lib/store.js'
+import { getState, patch, insert, update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
-import { availableTeam } from '../../org/teamState.js'
+import { availableTeam } from '../../../lib/teamState.js'
 import { NoAccess } from '../../org/NoAccess.jsx'
-import { Editor, newBlock, toSections } from './Editor.jsx'
+import { Editor, newBlock } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
 import { documentContent } from './documentPages.js'
-import { toggleDocumentPin, toggleHomePin, toggleTeamPin } from './DocumentPins.jsx'
-import { canEditDocument, canLinkFromHome, deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, restoreSnapshot } from './documentState.js'
+import { addDocumentPage, cloneBlocks, documentPlace, moveItems, setDocumentOwner, touch, useDocumentActions } from './DocumentActions.jsx'
+import { DocHistory } from './DocHistory.jsx'
+import { SharePopover } from './DocShare.jsx'
+import { canEditDocument, deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, restoreSnapshot } from './documentState.js'
 import { saveWord } from './documentWord.js'
-import { PickButton, WsDialog, docUrl, longDate, nowTime, slug, TODAY_SHORT } from '../common.jsx'
-
-const documentIds = () => {
-  const { documents, deletedDocuments } = getState()
-  return [...documents.map(d => d.id), ...deletedDocuments.map(entry => entry.doc.id)]
-}
-const cloneBlocks = bl => bl.map(b => ({ ...b, id: uid('b'), ...(b.rows ? { rows: b.rows.map(r => [...r]) } : {}) }))
-const bodyKey = bl => JSON.stringify(bl.map(({ id, ...rest }) => rest))
-const touch = () => ({ updated: TODAY_SHORT, group: 'week', touched: Date.now(), saved: nowTime() })
+import { DeckBody, DeckHistory, DeckSaveState, Presenter, openSaveVersion } from './DeckDoc.jsx'
+import { isDeck, isDirty } from './deckModel.js'
+import { templateOf } from './documentWork.js'
+import { AskLeganButton, TemplateFields, exportTemplated } from './TemplateDoc.jsx'
+import { PickButton, dayOf, docUrl, longDate, nowTime, TODAY_SHORT } from '../common.jsx'
 
 export function commitRevision(id) {
   const d = getState().documents.find(x => x.id === id)
@@ -30,158 +28,86 @@ export function commitRevision(id) {
   const state = getState()
   if (!canEditDocument(d, state.session.me)) return
   const previous = state.settings.features?.documents?.history === false ? [] : d.revisions
-  patch('documents', id, { revision: n, revisions: [{ n, who: state.session.me, date: longDate(TODAY_SHORT), body: cloneBlocks(d.body) }, ...previous] })
+  patch('documents', id, { revision: n, revisions: [{ n, who: state.session.me, date: longDate(TODAY_SHORT), time: d.saved || nowTime(), body: cloneBlocks(d.body) }, ...previous] })
+}
+const bodyKey = bl => JSON.stringify(bl.map(({ id, ...rest }) => rest))
+
+let cameFrom = null
+if (typeof window !== 'undefined') addEventListener('hashchange', e => {
+  const from = new URL(e.oldURL).hash.slice(1) || '/'
+  if (location.hash.startsWith('#/document/') && !from.startsWith('/document/')) cameFrom = from
+})
+
+function updatedAgo(doc) {
+  if (doc.touched) {
+    const minutes = Math.floor((Date.now() - doc.touched) / 60000)
+    return minutes < 1 ? 'just now' : minutes < 60 ? minutes + 'min ago' : Math.floor(minutes / 60) + 'h ago'
+  }
+  const days = dayOf(TODAY_SHORT) - dayOf(doc.updated)
+  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : days < 7 ? days + ' days ago' : days < 14 ? '1 week ago'
+    : days < 30 ? Math.floor(days / 7) + ' weeks ago' : days < 60 ? '1 month ago' : Math.floor(days / 30) + ' months ago'
 }
 
-const accessOf = (d, me) => d.access || [{ person: d.owner, role: 'Owner' }, ...(d.owner !== me ? [{ person: me, role: 'Can edit' }] : [])]
+function useMinuteClock() {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => tick(n => n + 1), 30000)
+    return () => clearInterval(timer)
+  }, [])
+}
 
-function ShareDialog({ id, close }) {
-  const doc = useStore(s => s.documents.find(d => d.id === id))
+function DocMeta({ doc, readOnly, issue, onHistory }) {
+  const pop = usePopover()
   const people = useStore(s => s.people)
-  const me = useStore(s => s.session.me)
-  const wsName = useStore(s => s.workspace.name)
-  const [q, setQ] = useState('')
-  const [active, setActive] = useState(0)
-  if (!doc) return null
-  const access = accessOf(doc, me)
-  const setAccess = next => patch('documents', id, { access: next, draft: false })
-  const has = p => access.some(a => a.person === p.id)
-  const matches = q.trim() ? people.filter(p => !has(p) && (p.name.toLowerCase().includes(q.trim().toLowerCase()) || p.email?.toLowerCase().includes(q.trim().toLowerCase()))) : []
-  const email = q.trim().toLowerCase()
-  const asEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !people.some(p => p.email?.toLowerCase() === email) && !access.some(a => a.email?.toLowerCase() === email)
-  const options = [...matches.map(p => ({ person: p })), ...(asEmail ? [{ email: q.trim() }] : [])]
-  const add = o => {
-    if (!o) return
-    setAccess([...access, o.person ? { person: o.person.id, role: 'Can edit' } : { email: o.email, role: 'Can view' }])
-    toast(`Shared with ${o.person ? o.person.name : o.email}`)
-    setQ('')
-    setActive(0)
-  }
-  const restricted = doc.visibility !== 'Workspace'
-  const setLink = restrictedNext => patch('documents', id, { visibility: restrictedNext ? 'Restricted' : 'Workspace', access, draft: false })
-  const roleItems = a => [
-    { id: 'edit', label: 'Can edit', checked: a.role === 'Can edit', onSelect: () => setAccess(access.map(x => (x === a ? { ...x, role: 'Can edit' } : x))) },
-    { id: 'view', label: 'Can view', checked: a.role === 'Can view', onSelect: () => setAccess(access.map(x => (x === a ? { ...x, role: 'Can view' } : x))) },
-    { separator: true },
-    { id: 'rm', label: 'Remove access', danger: true, onSelect: () => setAccess(access.filter(x => x !== a)) },
-  ]
+  useMinuteClock()
+  const owner = people.find(p => p.id === doc.owner)
+  const last = doc.revisions?.[0]
+  const editorId = doc.touched ? doc.editor || doc.owner : last?.who || doc.owner
+  const editor = people.find(p => p.id === editorId)
+  const editedAt = doc.touched ? `${TODAY_SHORT}, ${doc.saved || nowTime()}` : last ? last.date.replace(/, \d{4}$/, '') + (last.time ? ', ' + last.time : '') : doc.updated
+  const when = updatedAgo(doc)
   return (
-    <WsDialog title={`Share ${doc.title}`} onClose={close} top={222}>
-      <div className="ws-share">
-        <div className="ws-share-add">
-          <Input bare className="ws-share-input" autoFocus placeholder="Add a person by name or email" value={q} aria-label="Add a person by name or email"
-            onChange={e => { setQ(e.target.value); setActive(0) }}
-            onKeyDown={e => {
-              if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(options.length - 1, a + 1)) }
-              else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(0, a - 1)) }
-              else if (e.key === 'Enter') { e.preventDefault(); add(options[active]) }
-              else if (e.key === 'Escape' && q) { e.stopPropagation(); setQ('') }
-            }} />
-          {q.trim() && (
-            <div className="ws-share-sugg" role="listbox" aria-label="Share with">
-              {options.map((o, i) => (
-                <div key={o.person?.id || o.email} role="option" aria-selected={i === active} className={'ws-share-opt' + (i === active ? ' active' : '')} onMouseEnter={() => setActive(i)} onMouseDown={e => { e.preventDefault(); add(o) }}>
-                  <Avatar person={o.person || { initials: '@' }} size={20} />
-                  <span>{o.person ? o.person.name : `Invite ${o.email}`}</span>
-                  {o.person && <small>{o.person.email}</small>}
-                </div>
-              ))}
-              {!options.length && <div className="ws-share-none">No one found. Type an email to invite.</div>}
+    <>
+      {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
+      <button ref={pop.ref} type="button" className="ws-doc-meta" aria-haspopup="dialog" aria-expanded={pop.open} onClick={pop.toggle}>
+        <span className="ws-doc-meta-face" aria-hidden="true">{doc.draft ? <Icon name="shield" /> : <Avatar person={editor} size={14} />}</span>
+        <span className="sr-only">Document metadata; </span>
+        <span>{doc.draft ? `Private draft, updated ${when}` : `Updated ${when}`}</span>
+        <span className="sr-only">; Owned by {owner?.name || 'a former member'}</span>
+      </button>
+      {pop.open && (
+        <Popover anchor={pop.anchor} onClose={pop.close} className="ws-metapop" label="Document metadata">
+          <div className="ws-mp-row">
+            <span className="ws-mp-k">Owned by</span>
+            {readOnly
+              ? <span className="ws-mp-v"><Avatar person={owner} size={14} /><b>{owner?.name}</b></span>
+              : <PickButton className="ws-mp-v" items={ownerItems(doc)} search placeholder="Change owner…" width={220} label="Owned by:">
+                <Avatar person={owner} size={14} /><b>{owner?.name}</b><Icon name="chevronDown" />
+              </PickButton>}
+          </div>
+          <div className="ws-mp-row">
+            <span className="ws-mp-k">Last edit by</span>
+            {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
+            <button type="button" className="ws-mp-v" disabled={!onHistory} onClick={() => { pop.close(); onHistory() }}
+              aria-label={`Last edit by ${editor?.name || 'a former member'}, ${editedAt}.${onHistory ? ' Open document history' : ''}`}>
+              <Avatar person={editor} size={14} /><b>{editor?.name || 'Former member'}</b><small>{editedAt}</small>
+            </button>
+          </div>
+          {issue && (
+            <div className="ws-mp-row">
+              <span className="ws-mp-k">Linked issue</span>
+              <a className="ws-mp-v" href={'#/issue/' + issue.id} onClick={pop.close}><StatusIcon status={issue.status} /><b>{issue.id}</b><small>{issue.title}</small></a>
             </div>
           )}
-        </div>
-        <div className="ws-share-h">People with access</div>
-        <div className="ws-share-list">
-          {access.map(a => {
-            const person = people.find(p => p.id === a.person)
-            return (
-              <div className="ws-share-row" key={a.person || a.email}>
-                <Avatar person={person || { name: a.email || 'Former member', initials: a.email?.[0].toUpperCase() || '?' }} size={24} />
-                <span className="wx-n">{person?.name || a.email || 'Former member'}</span>
-                {a.role === 'Owner' ? <span className="wx-role wx-static">Owner</span> : <PickButton className="wx-role" items={roleItems(a)} width={176} align="end" label={`Access for ${person?.name || a.email}`}>{a.role}<Icon name="caretDown" /></PickButton>}
-              </div>
-            )
-          })}
-        </div>
-        <PickButton className="ws-share-link" width={280}
-          items={[
-            { id: 'r', label: 'Restricted', icon: 'shield', checked: restricted, onSelect: () => setLink(true) },
-            { id: 'w', label: `Anyone in ${wsName}`, icon: 'members', checked: !restricted, onSelect: () => setLink(false) },
-          ]}>
-          <Icon name={restricted ? 'shield' : 'members'} />
-          <span><b>{restricted ? 'Restricted' : `Anyone in ${wsName}`}</b><small>{restricted ? 'Only the people above can open this link.' : `Anyone in ${wsName} can open this link.`}</small></span>
-        </PickButton>
-      </div>
-      <div className="ws-dfoot">
-        <Button kind="ghost" onClick={close}>Done</Button>
-        <Button kind="primary" onClick={() => copyWithToast(docUrl(id), 'Link copied')}>Copy link</Button>
-      </div>
-    </WsDialog>
+        </Popover>
+      )}
+    </>
   )
 }
 
-export const openShareDialog = id => openDialog(close => <ShareDialog id={id} close={close} />)
-
-function Diff({ doc, rev, prev }) {
-  const show = doc.historyShow
-  const cur = toSections(rev.body)
-  const old = prev ? toSections(prev.body) : null
-  const titles = [...cur.map(s => s.title), ...(old ? old.filter(s => !cur.some(c => c.title === s.title)).map(s => s.title) : [])].filter(t => !show || show.includes(t))
-  return titles.map(t => {
-    const a = cur.find(s => s.title === t), b = old?.find(s => s.title === t)
-    const removed = b ? b.lines.filter(l => !a?.lines.includes(l)) : []
-    const added = a ? (b ? a.lines.filter(l => !b.lines.includes(l)) : old ? a.lines : []) : []
-    const same = a && !removed.length && !added.length
-    return (
-      <section key={t || 'intro'} className="ws-hsec">
-        {t && <h3>{t}</h3>}
-        {removed.map((l, i) => <div key={'r' + i} className="ws-diff wx-del"><span>−</span>{l}</div>)}
-        {added.map((l, i) => <div key={'a' + i} className="ws-diff wx-add"><span>+</span>{l}</div>)}
-        {same && a.lines.map((l, i) => <p key={i}>{l}</p>)}
-      </section>
-    )
-  })
-}
-
-function History({ doc, readOnly }) {
-  const people = useStore(s => s.people)
-  const me = useStore(s => s.session.me)
-  const [sel, setSel] = useState(doc.revisions[0].n)
-  const revs = doc.revisions
-  const rev = revs.find(r => r.n === sel) || revs[0]
-  const prev = revs.find(r => r.n === rev.n - 1) || revs[revs.findIndex(r => r.n === rev.n) + 1]
-  const current = revs[0].n
-  const restore = () => {
-    const n = current + 1
-    patch('documents', doc.id, { revision: n, body: cloneBlocks(rev.body), revisions: [{ n, who: me, date: longDate(TODAY_SHORT), body: cloneBlocks(rev.body) }, ...revs], restoredAt: Date.now(), ...touch() })
-    setSel(n)
-    toast(`Restored revision ${rev.n} as revision ${n}`, { action: 'Open', onAction: () => navigate('/document/' + doc.id) })
-  }
-  return (
-    <div className="ws-history">
-      <h1>Version history</h1>
-      <div className="ws-history-body">
-        <div className="ws-revs" role="listbox" aria-label="Revisions">
-          {revs.map(r => (
-            <button key={r.n} role="option" aria-selected={r.n === sel} className={'ws-rev' + (r.n === sel ? ' selected' : '')} onClick={() => setSel(r.n)}>
-              <b>Revision {r.n}{r.n === current ? ' (current)' : ''}</b>
-              <span><Avatar id={r.who} size={18} />{r.date}</span>
-            </button>
-          ))}
-        </div>
-        <div className="ws-compare">
-          <h2>{doc.title}</h2>
-          <p className="wx-sub">{prev ? `Comparing revision ${prev.n} with revision ${rev.n}` : 'First revision'}</p>
-          <Diff doc={doc} rev={rev} prev={prev} />
-          <div className="ws-compare-actions">
-            {!readOnly && rev.n !== current && <Button kind="primary" onClick={restore}>Restore this version</Button>}
-            <Button kind="secondary" onClick={() => navigate('/document/' + doc.id)}>Open current version</Button>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
+const ownerItems = doc => getState().people.map(p => ({
+  id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: doc.owner === p.id, onSelect: () => setDocumentOwner(doc, p.id),
+}))
 
 function ScopeChip({ icon, label, items, readOnly, className = '' }) {
   if (readOnly) return <span className="ws-chip"><Icon name={icon} />{label}</span>
@@ -201,9 +127,7 @@ export function DocPage({ params, query, documentId }) {
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams).filter(availableTeam)
   const issues = useStore(s => s.issues)
-  const pins = useStore(s => s.pins)
   const me = useStore(s => s.session.me)
-  const people = useStore(s => s.people)
   const workspace = useStore(s => s.workspace)
   const preferences = useStore(s => s.settings.features?.documents)
   const scope = documentScope(query, teams, preferences?.access)
@@ -213,15 +137,20 @@ export function DocPage({ params, query, documentId }) {
   const idRef = useRef(id)
   idRef.current = id
   const titleRef = useRef(title)
+  const titleField = useRef(null)
   const pending = useRef(null)
   const timer = useRef(0)
   const first = useRef(null)
   const more = usePopover()
+  const share = usePopover()
   const docRoot = useRef(null)
   const position = useRef(null)
-  const exporter = usePopover()
   const controls = useRef(null)
   const [print, setPrint] = useState(false)
+  const [slide, setSlide] = useState(null)
+  const [presenting, setPresenting] = useState(false)
+  const [flagged, setFlagged] = useState(false)
+  const templates = useStore(s => s.documentTemplates)
   const view = query.view === 'layout' ? 'layout' : 'reading'
   useLayoutEffect(() => {
     if (view === 'reading' && docRoot.current) restorePosition(docRoot.current, position)
@@ -236,7 +165,7 @@ export function DocPage({ params, query, documentId }) {
   const ensure = (t, body) => {
     if (idRef.current) return idRef.current
     const nid = documentId
-    insert('documents', { id: nid, title: t.trim() || 'Untitled', owner: getState().session.me, pinned: false, revision: 1, ...scope, body, revisions: [{ n: 1, who: getState().session.me, date: longDate(TODAY_SHORT), body: cloneBlocks(body) }], ...touch() }, true)
+    insert('documents', { id: nid, title: t.trim() || 'Untitled', owner: getState().session.me, pinned: false, revision: 1, ...scope, body, revisions: [{ n: 1, who: getState().session.me, date: longDate(TODAY_SHORT), time: nowTime(), body: cloneBlocks(body) }], ...touch() }, true)
     idRef.current = nid
     setNewId(nid)
     return nid
@@ -257,7 +186,7 @@ export function DocPage({ params, query, documentId }) {
   const onTitle = v => {
     setTitle(v)
     titleRef.current = v
-    if (idRef.current) patch('documents', idRef.current, { title: v.trim() || 'Untitled', ...touch() })
+    if (idRef.current) patch('documents', idRef.current, { title: v.trim() || 'Untitled', ...(isDeck(doc) && { autoTitle: false }), ...touch() })
     else if (v.trim()) { ensure(v, pending.current || [newBlock()]); }
   }
 
@@ -267,75 +196,81 @@ export function DocPage({ params, query, documentId }) {
     else navigate('/workbench')
   }
 
+  const deck = isDeck(doc)
+  const history = preferences?.history !== false && query.v === 'history' && doc
+  const team = doc ? teams.find(t => t.id === documentTeam(doc, projects)) : initialTeam
+  const workspaceDoc = doc ? doc.visibility === 'Workspace' && !doc.draft : query.scope === 'workspace'
+  const documentsPath = team ? '/team/' + team.id + '/documents' : workspaceDoc ? '/workspace?tab=documents' : '/documents'
+  const canHistory = preferences?.history !== false && !!doc?.revisions?.length && !deck
+  const openHistory = () => { flush(); commitRevision(id); navigate(`/document/${id}?v=history`, { replace: true }) }
+  const closeHistory = () => navigate('/document/' + id, { replace: true })
+  const actionItems = useDocumentActions(() => ({ doc: getState().documents.find(d => d.id === idRef.current), anchor: more.ref.current }), undefined, {
+    flush,
+    place: changes => ensureAndPatch(changes),
+    addPage: () => addPage(),
+    rename: () => { titleField.current?.focus(); titleField.current?.select() },
+    share: () => share.show(),
+    history: canHistory ? openHistory : undefined,
+    delete: () => del(),
+    download: deck ? undefined : [
+      { id: 'word', label: 'Download as Word', icon: 'docRow', onSelect: () => download() },
+      { id: 'pdf', label: 'Download as PDF', icon: 'docPrint', onSelect: () => { setView('layout'); setPrint(true) } },
+    ],
+  })
+  useHotkey('escape', () => navigate(cameFrom || documentsPath), { enabled: !!doc && !history && !presenting })
+
   if (!isNew && !doc) {
     return <Panel title={<Crumbs items={[{ label: 'Documents', to: '/documents' }, { label: 'Not found' }]} />}><EmptyState title="Document not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate('/documents')}>Back to documents</Button></EmptyState></Panel>
   }
 
   if (doc && !role) return <NoAccess docId={doc.id} docTitle={doc.title} owner={doc.owner} team={teams.find(t => t.id === doc.team)?.name} />
 
-  const history = preferences?.history !== false && query.v === 'history' && doc
-  const owner = doc && doc.owner
-  const ownerName = people.find(p => p.id === owner)?.name || ''
   const readOnly = role === 'Can view'
   const project = doc && projects.find(p => p.id === doc.project)
-  const team = doc ? teams.find(t => t.id === documentTeam(doc, projects)) : initialTeam
-  const workspaceDoc = doc ? doc.visibility === 'Workspace' && !doc.draft : query.scope === 'workspace'
-  const documentsPath = team ? '/team/' + team.id + '/documents' : workspaceDoc ? '/workspace?tab=documents' : '/documents'
   const issue = doc?.issue && issues.find(i => i.id === doc.issue)
   const parent = doc?.parent && documents.find(d => d.id === doc.parent && documentRole(d, me))
+  const template = templateOf(doc, { documentTemplates: templates })
+  const docIcon = deck ? 'dkDeck' : 'docRow'
   const name = (doc?.title || title).trim() || 'New document'
-  const docLabel = <span className="ws-crumb"><Icon name="docRow" /><span className="ws-crumb-title" title={name}>{name}</span></span>
+  const place = doc ? documentPlace(doc, { projects, teams, workspace })
+    : team ? { kind: 'team', label: team.name, icon: team.id === 'fin' ? 'finance' : team.icon || 'teamClient', to: '/team/' + team.id } : { kind: 'workspace' }
+  const placeCrumb = place.kind === 'project' || place.kind === 'team'
+    ? { label: <span className="ws-crumb"><Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} />{place.label}</span>, to: place.to }
+    : { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} />{workspace.name}</span>, to: '/workspace' }
+  const docLabel = <span className="ws-crumb"><Icon name={docIcon} size={16} /><span className="ws-crumb-title" title={name}>{name}</span></span>
+  const deckHistory = history && deck
   const crumbs = [
-    team ? { label: team.name, to: '/team/' + team.id } :
-      { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} />{workspace.name}</span>, to: '/workspace' },
-    { label: 'Documents', to: documentsPath },
-    ...(parent ? [{ label: <span className="ws-crumb"><Icon name="docRow" />{parent.title}</span>, to: '/document/' + parent.id }] : []),
-    history ? { label: docLabel, to: '/document/' + doc.id } : { label: docLabel },
-    ...(history ? [{ label: 'Version history' }] : []),
+    placeCrumb,
+    ...(parent ? [{ label: <span className="ws-crumb"><Icon name="docRow" size={16} />{parent.title}</span>, to: '/document/' + parent.id }] : []),
+    deckHistory ? { label: docLabel, to: '/document/' + doc.id } : { label: docLabel },
+    ...(deckHistory ? [{ label: 'Version history' }] : []),
   ]
-  const addPage = () => {
+  function addPage() {
     flush()
-    const parentId = ensure(titleRef.current, pending.current || [newBlock()])
-    const nid = slug('untitled', documentIds())
-    const body = [newBlock()]
-    const src = getState().documents.find(d => d.id === parentId)
-    insert('documents', { id: nid, title: 'Untitled', owner: me, pinned: false, revision: 1, visibility: src?.visibility || 'Restricted', parent: parentId, team: src?.team, project: src?.project, draft: true, body, revisions: [{ n: 1, who: me, date: longDate(TODAY_SHORT), body: cloneBlocks(body) }], ...touch() }, true)
-    navigate('/document/' + nid)
+    addDocumentPage(ensure(titleRef.current, pending.current || [newBlock()]))
   }
   const children = id ? documents.filter(d => d.parent === id && documentRole(d, me)) : []
-  const pinnedHome = pins.includes(id)
-  const del = () => {
+  function del() {
     flush()
     deleteDocument(id)
     navigate(documentsPath)
   }
 
-  const moreItems = doc ? [
-    { id: 'pin', label: doc.pinned ? 'Unpin from Documents' : 'Pin to Documents', onSelect: () => toggleDocumentPin(id) },
-    ...(team && canLinkFromHome(doc) ? [{ id: 'team-home', label: (doc.pinnedToTeam === team.id ? 'Remove from ' : 'Pin to ') + team.name + ' home',
-      onSelect: () => toggleTeamPin(id, team.id) }] : []),
-    { id: 'home', label: pinnedHome ? 'Remove from workspace home' : 'Add to workspace home', onSelect: () => toggleHomePin(id) },
-    { id: 'copy', label: 'Copy link', onSelect: () => copyWithToast(docUrl(id), 'Link copied') },
-    { id: 'dup', label: 'Duplicate', onSelect: () => {
-      flush()
-      const latest = getState().documents.find(d => d.id === id)
-      const nid = slug(doc.title + ' copy', documentIds())
-      insert('documents', { id: nid, title: doc.title + ' copy', pinned: false, owner: me, revision: 1, visibility: 'Restricted', draft: true, body: cloneBlocks(latest.body), revisions: [{ n: 1, who: me, date: longDate(TODAY_SHORT), body: cloneBlocks(latest.body) }], ...touch() }, true)
-      toast('Document duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
-    } },
+  const moreItems = doc ? actionItems.itemsFor(doc) : [
+    { id: 'move', label: 'Move to', icon: 'docMove', submenu: moveItems({ id: null, ...scope, team: initialTeam?.id }, ensureAndPatch), submenuWidth: 264, submenuSearch: true },
     { separator: true },
-    { id: 'del', label: 'Delete document', danger: true, onSelect: del },
-  ].filter(item => (item.id !== 'home' || canLinkFromHome(doc) || pinnedHome) &&
-    (!readOnly || ['pin', 'team-home', 'copy', 'dup'].includes(item.id))) : [{ id: 'ask', label: 'Ask Legan to draft', onSelect: askLegan }]
+    { id: 'ask', label: 'Ask Legan to draft', icon: 'vessel', onSelect: askLegan },
+  ]
 
-  const setView = v => {
+  function setView(v) {
     if (v === view) return
     flush()
     position.current = rememberPosition(docRoot.current)
     navigate(`/document/${isNew ? 'new' : id}${v === 'layout' ? '?view=layout' : ''}`, { replace: true })
   }
-  const download = async () => {
+  async function download() {
     flush()
+    if (template) return exportTemplated(id, { onFill: () => setFlagged(true) })
     const state = getState()
     try {
       await saveWord(documentContent(state.documents.find(d => d.id === id), state))
@@ -346,15 +281,17 @@ export function DocPage({ params, query, documentId }) {
   const titleNode = (
     <Crumbs items={crumbs} after={
       <span className="ws-crumb-acts">
-        <IconButton icon="star" size="sm" label={doc?.starred ? 'Remove from favorites' : 'Add to favorites'} pressed={!!doc?.starred} disabled={!doc} onClick={() => patch('documents', id, { starred: !doc.starred })} />
-        <IconButton ref={more.ref} icon="more" size="sm" label="More" pressed={more.open} onClick={more.toggle} />
-        {more.open && <Menu anchor={more.anchor} onClose={more.close} items={moreItems} width={216} />}
+        <IconButton icon="star" label={doc?.starred ? 'Remove from favorites' : 'Favorite document'} keys="⌥ F" pressed={!!doc?.starred} disabled={!doc} onClick={() => patch('documents', id, { starred: !doc.starred })} />
+        <IconButton ref={more.ref} icon="more" label="Document options" aria-expanded={more.open} onClick={more.toggle} />
+        {more.open && <Menu anchor={more.anchor} onClose={more.close} items={moreItems} width={224} />}
+        {actionItems.reminder}
       </span>
     } />
   )
   const actionsRight = (
     <>
-      {doc && !readOnly && <Button kind="ghost" icon="building" className="ws-share-btn" onClick={() => openShareDialog(id)}>Share</Button>}
+      {doc && !readOnly && <Button ref={share.ref} kind="ghost" icon="building" className="ws-share-btn" aria-haspopup="dialog" aria-expanded={share.open} onClick={share.toggle}>Share</Button>}
+      {share.open && doc && <SharePopover id={id} anchor={share.anchor} onClose={share.close} />}
       <IconButton icon="link" label="Copy link" disabled={!doc} onClick={() => copyWithToast(docUrl(id), 'Link copied')} />
       <IconButton icon="bell" label={doc?.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} disabled={!doc}
         onClick={() => { patch('documents', id, { unsubscribed: !doc.unsubscribed }); toast(doc.unsubscribed ? 'Subscribed' : 'Unsubscribed') }} />
@@ -363,24 +300,27 @@ export function DocPage({ params, query, documentId }) {
   const toolbar = (
     <>
       <div className="spacer" />
-      {doc && !history && (
+      {deck && !history && (
         <>
-          {view === 'layout' && <div className="dl-slot" ref={controls} />}
-          <SegmentedControl label="View" options={[{ id: 'reading', label: 'Reading' }, { id: 'layout', label: 'Layout' }]} value={view} onChange={setView} className="ws-doc-view" />
-          {preferences?.export !== false && <IconButton ref={exporter.ref} icon="wsDownload" kind="secondary" label="Export" aria-expanded={exporter.open} onClick={exporter.toggle} />}
-          {exporter.open && <Menu anchor={exporter.anchor} onClose={exporter.close} width={222} align="end" items={[
-            { id: 'word', label: 'Download Word (.docx)', icon: 'docRow', onSelect: download },
-            { id: 'pdf', label: 'Print or save PDF', icon: 'wsPrint', onSelect: () => { setView('layout'); setPrint(true) } },
-          ]} />}
-          {preferences?.history !== false && <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => { flush(); commitRevision(id); navigate(`/document/${id}?v=history`) }} />}
+          <DeckSaveState doc={doc} />
+          {!readOnly && <Button kind="ghost" size="sm" disabled={!isDirty(doc)} onClick={() => openSaveVersion(id)}>Save version</Button>}
+          <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => navigate(`/document/${id}?v=history`)} />
+          <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>
         </>
       )}
-      <AgentButton className="ws-agent" onOpen={askLegan} />
+      {doc && !deck && (
+        <>
+          {view === 'layout' && <div className="dl-slot" ref={controls} />}
+          <IconButton icon="docLayout" kind="secondary" className="ws-doc-view" label={view === 'layout' ? 'Back to reading view' : 'Print layout'}
+            pressed={view === 'layout'} data-id={view === 'layout' ? 'reading' : 'layout'} onClick={() => setView(view === 'layout' ? 'reading' : 'layout')} />
+        </>
+      )}
+      {(deck || template) && !readOnly ? <AskLeganButton doc={doc} /> : <AgentButton className="ws-agent" onOpen={askLegan} />}
     </>
   )
 
-  if (history) {
-    return <Panel title={titleNode} actions={actionsRight} toolbar={toolbar}><History key={doc.revision} doc={doc} readOnly={readOnly} /></Panel>
+  if (deckHistory) {
+    return <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar}><DeckHistory key={doc.versions[0]?.n} doc={doc} readOnly={readOnly} /></Panel>
   }
 
   const projectItems = [
@@ -396,62 +336,73 @@ export function DocPage({ params, query, documentId }) {
     ...teams.map(t => ({ id: t.id, label: t.name, icon: t.icon, checked: team?.id === t.id, onSelect: () => ensureAndPatch({ team: t.id, project: project?.team === t.id ? project.id : undefined, draft: false, visibility: t.name }) })),
   ]
 
-  if (view === 'layout' && doc) {
+  if (deck) {
+    const chips = (
+      <div className="ws-doc-chips">
+        <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />
+        {(team || !readOnly) && <ScopeChip readOnly={readOnly} icon={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} label={team?.name || 'Add team'} items={teamItems} className={team ? '' : 'noval'} />}
+        {issue && <a className="ws-chip" href={'#/issue/' + issue.id}><StatusIcon status={issue.status} />{issue.id}</a>}
+      </div>
+    )
     return (
-      <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName="ws-layout-body">
-        <DocLayout doc={doc} controls={controls} root={docRoot} position={position} print={print} onPrinted={() => setPrint(false)} />
+      <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName="dk-doc-body">
+        <DeckBody doc={doc} readOnly={readOnly} selected={slide} onSelect={setSlide} head={
+          <div className="dk-head">
+            <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="dk-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly}
+              onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
+            {chips}
+          </div>
+        } />
+        {presenting && <Presenter slides={doc.slides} start={Math.max(0, doc.slides.findIndex(s => s.id === slide))} onClose={() => setPresenting(false)} />}
       </Panel>
     )
   }
 
+  const historyDialog = history && <DocHistory key={doc.revision} doc={doc} readOnly={readOnly} onClose={closeHistory} />
+
+  if (view === 'layout' && doc) {
+    return (
+      <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName="ws-layout-body">
+        <DocLayout doc={doc} controls={controls} root={docRoot} position={position} print={print} onPrinted={() => setPrint(false)} />
+        {historyDialog}
+      </Panel>
+    )
+  }
+
+  const leaveField = e => {
+    if (e.key !== 'Escape' || e.defaultPrevented || !(e.target.isContentEditable || e.target.matches('textarea, input'))) return
+    e.preventDefault()
+    e.target.blur()
+  }
   return (
     <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar}>
-      {doc && <DocRail title={doc.title} key={doc.id} blocks={doc.body || []} root={docRoot} />}
-      <div className="ws-doc" ref={docRoot}>
+      {doc && <DocRail key={doc.id} blocks={doc.body || []} root={docRoot} />}
+      <div className="ws-doc" ref={docRoot} onKeyDown={leaveField}>
         <div className="ws-doc-col">
-          <div className="ws-doc-icon"><Icon name="docRow" /></div>
+          <span className="ws-doc-icon" aria-hidden="true"><Icon name="docRow" size={24} /></span>
           <div className="ws-doc-titlerow">
-          <Textarea bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly} autoFocus={isNew && !doc}
-            onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); first.current?.querySelector('[contenteditable]')?.focus() } }} />
-            {!readOnly && <Button kind="ghost" size="sm" icon="plus" className="ws-addpage" onClick={addPage}>Add page</Button>}
+            <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly} autoFocus={isNew && !doc}
+              onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); first.current?.querySelector('[contenteditable]')?.focus() } }} />
+            {!readOnly && <Button kind="ghost" icon="plus" className="ws-addpage" onClick={addPage}>Add page</Button>}
           </div>
-          <div className="ws-doc-meta type-caption">
-            {!doc ? (
-              <span>{initialTeam?.name || (scope.visibility === 'Workspace' ? workspace.name : 'Private draft')}</span>
-            ) : doc.draft ? (
-              <><Icon name="shield" /><span>Private draft</span><span>Saved {doc?.saved || nowTime()}</span></>
-            ) : (
-              <><Avatar id={owner} size={18} /><span>{ownerName}</span><span>Revision {doc.revision}</span><span>Edited {longDate(doc.updated)}</span></>
-            )}
+          <div className="ws-doc-metarow">
+            {doc ? <DocMeta doc={doc} readOnly={readOnly} issue={issue} onHistory={canHistory ? openHistory : undefined} />
+              : <span className="ws-doc-meta wx-static"><Icon name={place.kind === 'team' ? place.icon : scope.visibility === 'Workspace' ? 'building' : 'shield'} />
+                {initialTeam?.name || (scope.visibility === 'Workspace' ? workspace.name : 'Private draft')}</span>}
           </div>
           {!!children.length && (
             <div className="ws-doc-pages" role="group" aria-label="Pages">
               {children.map(d => <a key={d.id} className="ws-doc-page" href={'#/document/' + d.id}><Icon name="docRow" />{d.title}</a>)}
             </div>
           )}
-          <div className="ws-doc-chips">
-            <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />
-            {(team || !readOnly) && <ScopeChip readOnly={readOnly} icon={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} label={team?.name || 'Add team'} items={teamItems} className={team ? '' : 'noval'} />}
-          </div>
+          {template && <div className="ws-doc-chips"><span className="ws-chip ws-tchip" title={template.standard}><Icon name="libTemplate" />{template.name}</span></div>}
+          {template && <TemplateFields doc={doc} template={template} readOnly={readOnly} flagged={flagged} />}
           <div className="ws-doc-body" ref={first}>
             <Editor key={documentId + ':' + (doc?.restoredAt || 0)} initial={doc?.body || []} onChange={onBody} onAskLegan={askLegan} readOnly={readOnly} />
           </div>
-          {issue && (
-            <div className="ws-doc-linked">
-              <div className="ws-doc-linked-h">Linked issue</div>
-              <a className="ws-li" href={'#/issue/' + issue.id}>
-                <Icon name="priorityNone" />
-                <span className="wx-id">{issue.id}</span>
-                <StatusIcon status={issue.status} />
-                <span className="wx-t">{issue.title}</span>
-                <span className="wx-l">{issue.labels?.[0] && <LabelChip id={issue.labels[0]} />}</span>
-                <Avatar id={issue.assignee} size={18} />
-                <span className="wx-d">{issue.due}</span>
-              </a>
-            </div>
-          )}
         </div>
       </div>
+      {historyDialog}
     </Panel>
   )
 }

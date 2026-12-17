@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { DataTable, Button, IconButton, Icon, Avatar, PrefixInput, Select, Menu, Field, Input, FormDialog, Text, openDialog, toast, usePopover, Panel } from '../../design-system'
+import { DataTable, Button, EmptyState, IconButton, Icon, Avatar, PrefixInput, Select, Menu, Field, Input, FormDialog, Text, openDialog, toast, usePopover, Panel } from '../../design-system'
 import { getRoute, navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid } from '../../lib/store.js'
 import { useMe, firstName, downloadCsv } from './common.jsx'
-import { availableTeam, teamVisibility as visibility } from './teamState.js'
+import { availableTeam, teamVisibility as visibility } from '../../lib/teamState.js'
 
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'team'
 const autoKey = name => (name.trim().split(/\s+/)[0] || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()
@@ -96,10 +96,26 @@ export function Teams() {
           <Button size="md" onClick={exportCsv}>Export CSV</Button>
           <Button size="md" kind="primary" onClick={openNewTeam}>Create team</Button>
         </div>
-        <DataTable stackOnNarrow label="Teams" className="org-table" minWidth={842} columns={columns} sort={sort} onSort={setSort}
-          groups={[{ id: member, label: MEMBERSHIP.find(m => m.value === member).label, rows: shown,
-            open: !closed, onToggle: () => setClosed(c => !c) }]}
-          onRowClick={team => navigate('/team/' + team.id)} empty="No teams match." />
+        {shown.length ? (
+          <DataTable stackOnNarrow label="Teams" className="org-table" minWidth={842} columns={columns} sort={sort} onSort={setSort}
+            groups={[{ id: member, label: MEMBERSHIP.find(m => m.value === member).label, rows: shown,
+              open: !closed, onToggle: () => setClosed(c => !c) }]}
+            onRowClick={team => navigate('/team/' + team.id)} />
+        ) : q.trim() ? (
+          <EmptyState title={`No teams match “${q.trim()}”`}><Button onClick={() => setQ('')}>Clear filter</Button></EmptyState>
+        ) : member === 'not' ? (
+          <EmptyState title="You’re in every team" text="Teams you haven’t joined show up here.">
+            <Button onClick={() => setMember('any')}>Show all teams</Button>
+          </EmptyState>
+        ) : member === 'joined' ? (
+          <EmptyState title="You haven’t joined a team" text="Join a team to see its issues and projects in your sidebar.">
+            <Button onClick={() => setMember('any')}>Show all teams</Button>
+          </EmptyState>
+        ) : (
+          <EmptyState title="No teams yet" text="A team holds its own issues, projects and documents. Create one for each group that works together.">
+            <Button kind="primary" onClick={openNewTeam}>Create team</Button>
+          </EmptyState>
+        )}
       </div>
     </Panel>
   )
@@ -131,7 +147,7 @@ function NewTeam({ close }) {
     let id = slug(name), n = 2
     while (teams.some(t => t.id === id)) id = slug(name) + '-' + n++
     const members = [...new Set([me.id, leadId])]
-    insert('teams', { id, name: name.trim(), key, icon: 'teamClient', description: desc.trim(), lead: leadId, members, joined: true, pinned: true, access, created: 'Today' })
+    insert('teams', { id, name: name.trim(), key, icon: 'teamClient', color: TEAM_COLORS[teams.length % TEAM_COLORS.length], description: desc.trim(), lead: leadId, members, joined: true, pinned: true, access, created: 'Today' })
     update(s => ({
       people: s.people.map(p => members.includes(p.id) ? { ...p, teams: [...new Set([...p.teams, id])] } : p),
       teamActivity: { ...s.teamActivity, [id]: [] },
@@ -172,4 +188,6 @@ function NewTeam({ close }) {
     </FormDialog>
   )
 }
+const TEAM_COLORS = ['#26B5CE', '#F2994A', '#4CB782', '#8B7FE0', '#EB5757', '#E88BD6']
+
 export const openNewTeam = () => openDialog(c => <NewTeam close={c} />)

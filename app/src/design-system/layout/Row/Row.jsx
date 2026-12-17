@@ -4,18 +4,18 @@ import { Checkbox } from '../../components/forms/Checkbox/Checkbox.jsx'
 import './Row.css'
 
 export const Row = forwardRef(function Row({
-  title, href, leading, trailing, onOpen, onSelect, selectLabel, selected, selecting, focused,
+  title, href, leading, trailing, onOpen, onSelect, selectLabel, selected, selecting, focused, faded,
   depth = 0, last, style, className, ...props
 }, ref) {
-  const classes = ['row', selected && 'selected', selecting && 'selecting', focused && 'focused',
+  const classes = ['row', selected && 'selected', selecting && 'selecting', focused && 'focused', faded && 'faded',
     depth > 0 && 'row-child', last && 'last', className]
   const open = event => {
     if (isSurfaceClick(event)) onOpen?.(event)
   }
   return (
-    <div {...props} ref={ref} className={classes.filter(Boolean).join(' ')} onClick={open}
+    <div {...props} ref={ref} className={classes.filter(Boolean).join(' ')} onClick={open} inert={faded || undefined}
       style={{ '--row-depth': depth, ...style }} data-selected={selected || undefined}>
-      {onSelect && (
+      {onSelect && !faded && (
         <Checkbox className="row-check" label={selectLabel || 'Select ' + title} checked={selected} onChange={onSelect} />
       )}
       {leading}

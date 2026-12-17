@@ -8,7 +8,7 @@ export const CalendarStart = {
   ...page('/settings/preferences'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: /^First day of the week:/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /^First day of the week:/ }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Saturday' }))
     navigate('/issues')
     await c.findByRole('checkbox', { name: 'Select MKT-1' })
@@ -29,6 +29,7 @@ export const DocumentDefaults = {
     await userEvent.click(c.getByRole('switch', { name: 'Allow export' }))
     await userEvent.click(c.getByRole('button', { name: 'Open documents' }))
     await userEvent.click(await c.findByRole('button', { name: 'New document' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^New document/ }))
     const title = await c.findByRole('textbox', { name: 'Title' })
     await userEvent.type(title, 'New project briefing')
     await expect(title).toHaveValue('New project briefing')
@@ -47,13 +48,12 @@ export const WorkAndInitiatives = {
     await userEvent.click(await c.findByRole('switch', { name: 'Enable initiatives' }))
     navigate('/settings/work')
     await userEvent.click(await c.findByRole('switch', { name: 'Enable Work' }))
-    await userEvent.click(c.getByRole('switch', { name: 'Show sources beside runs' }))
     navigate('/issues')
     await c.findByRole('checkbox', { name: 'Select MKT-1' })
     await expect(c.queryByRole('link', { name: 'Initiatives' })).toBeNull()
     await expect(c.queryByRole('link', { name: 'Work' })).toBeNull()
-    navigate('/workbench/run-mkt1')
-    await waitFor(() => expect(c.getByRole('button', { name: 'Expand artifact sidebar' })).toHaveAttribute('aria-expanded', 'false'))
+    navigate('/workbench/email')
+    await waitFor(() => expect(c.getByRole('button', { name: 'Session details' })).toHaveAttribute('aria-expanded', 'false'))
   },
 }
 
@@ -62,7 +62,7 @@ export const DisplayPreferences = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const select = async (name, choice) => {
-      await userEvent.click(await c.findByRole('button', { name }))
+      await userEvent.click(await screen.findByRole('button', { name }))
       await userEvent.click(await screen.findByRole('menuitemradio', { name: choice }))
     }
     await select(/^Display names:/, 'First name')
@@ -73,9 +73,10 @@ export const DisplayPreferences = {
     await expect(c.getByRole('button', { name: 'Due date: Jan 15, 09:00 ICT' })).toBeVisible()
     await expect(c.getByRole('link', { name: 'Hộp thư' })).toBeVisible()
     await userEvent.click(c.getByRole('link', { name: 'Hộp thư' }))
-    await userEvent.click(await c.findByRole('button', { name: 'Lọc' }))
-    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Chưa đọc' }))
+    await expect(await c.findByRole('button', { name: 'Lọc' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Chỉ hiện mục chưa đọc' }))
     await expect(c.getByRole('option', { name: /FIN-32/ })).toBeVisible()
+    await waitFor(() => expect(c.queryByRole('option', { name: /MKT-1/ })).toBeNull())
   },
 }
 
@@ -83,7 +84,7 @@ export const CollapsedReviewSources = {
   ...page('/settings/preferences'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('switch', { name: 'Show sources beside drafts' }))
+    await userEvent.click(await screen.findByRole('switch', { name: 'Show sources beside drafts' }))
     navigate('/review/MKT-1')
     const show = await c.findByRole('button', { name: 'Show sources' })
     await expect(c.queryByRole('link', { name: /Q1 launch brief/ })).toBeNull()
@@ -98,11 +99,12 @@ export const ProjectHealth = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('switch', { name: 'Project health' }))
     await userEvent.click(c.getByRole('button', { name: 'Open projects' }))
-    await c.findByRole('button', { name: 'Progress' })
-    await expect(c.queryByRole('button', { name: 'Health' })).toBeNull()
+    await c.findByRole('columnheader', { name: 'Status' })
+    await expect(c.queryByRole('columnheader', { name: 'Health' })).toBeNull()
     await userEvent.click(c.getByRole('button', { name: 'Filter' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^Status/ }))
     await screen.findByRole('menuitemcheckbox', { name: 'Planned' })
-    await expect(screen.queryByRole('menuitemcheckbox', { name: 'At risk' })).toBeNull()
+    await expect(screen.queryByRole('menuitem', { name: /^Health/ })).toBeNull()
     await userEvent.keyboard('{Escape}')
   },
 }

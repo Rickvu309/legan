@@ -1,3 +1,31 @@
+import { demoComputer, emptyComputer } from '../../lib/agent/computer.js'
+
+const demoChannels = () => ({
+  email: {
+    status: 'connected',
+    team: 'cl',
+    address: 'quan@in.legan.app',
+    allowedSenders: ['quan@minhcorp.vn', 'quan.vu@gmail.com'],
+    connectedAt: '2026-12-01T09:00:00+07:00',
+    lastMessageAt: '2026-12-16T09:40:00+07:00',
+    error: null,
+  },
+  telegram: {
+    status: 'connected',
+    team: 'cl',
+    username: 'quanvu',
+    displayName: 'Quân Vũ',
+    linkedAt: '2026-12-02T20:14:00+07:00',
+    lastMessageAt: '2026-12-16T09:12:00+07:00',
+    code: null,
+    error: null,
+  },
+})
+const noChannels = () => ({
+  email: { status: 'not_connected', team: null, address: null, allowedSenders: [], connectedAt: null, lastMessageAt: null, error: null },
+  telegram: { status: 'not_connected', team: null, username: null, displayName: null, linkedAt: null, lastMessageAt: null, code: null, error: null },
+})
+
 const SEED_LABEL_META = {
   email: { description: 'Outbound messages that need approval', issues: 24, applied: 'Today', created: 'Oct 12', order: 1 },
   brief: { description: 'Source documents for a draft', issues: 17, applied: 'Jan 12', created: 'Oct 12', order: 2 },
@@ -56,12 +84,13 @@ export const data = state => {
     settings: {
       username: { mv: 'quan' },
       notifications: { draftReady: true, agentInput: true, connectionLost: true, emailSent: false, assigned: true, mentions: true, digest: 'Daily' },
-      preferences: { home: 'My issues', names: 'Full name', weekStart: 'Monday', theme: 'System', language: 'English', timeFormat: '12-hour', sourcesBeside: true },
+      preferences: { home: 'My issues', names: 'Full name', weekStart: 'Monday', theme: 'System', language: 'English', timeFormat: '12-hour', sourcesBeside: true, pointerCursors: false },
       workspace: { fiscalMonth: 'January', timeZone: 'Ho Chi Minh City (GMT+7)', region: 'Singapore' },
       security: { emailCode: true, google: true, domains: ['minhcorp.vn'], invite: 'Admins', session: '30 days' },
       agent: { enabled: true, assigners: 'Team members', feedback: false, approver: 'Issue owner', teams: ['mkt', 'cl', 'fin'], sources: 'Linked only', sendThrough: 'Gmail', draftsUsed: 86 },
       billing: { plan: 'Team', paymentMethod: 'Visa ending 4821', billingEmail: 'quan@minhcorp.vn', renews: 'Feb 1, 2027' },
     },
+    computer: demoComputer(), channels: demoChannels(), channelMessages: [],
     sessions: [
       { id: 's1', device: 'MacBook Pro', place: 'Ho Chi Minh City', note: 'Current session', current: true },
       { id: 's2', device: 'iPhone', place: 'Ho Chi Minh City', note: 'Last active Jan 14, 2027', current: false },
@@ -108,7 +137,8 @@ export function fresh(state, info = {}) {
       ...base.settings,
       username: local ? { mv: local.toLowerCase() } : base.settings.username,
       security: { ...base.settings.security, domains: !domain || PUBLIC_MAIL.includes(domain.toLowerCase()) ? [] : [domain.toLowerCase()] },
-      agent: { ...base.settings.agent, teams: ['cl'], draftsUsed: 0 },
+      agent: { ...base.settings.agent, teams: state.teams.map(t => t.id), draftsUsed: 0 },
+      preferences: { ...base.settings.preferences, home: 'Team issues' },
       billing: { ...base.settings.billing, plan: 'Free', renews: '', paymentMethod: 'No card on file', billingEmail: info.email || base.settings.billing.billingEmail },
     },
     people: state.people.map(p => ({ ...p, joined: 'Today' })),
@@ -120,5 +150,6 @@ export function fresh(state, info = {}) {
     importJob: null,
     importDraft: null,
     sessions: [base.sessions[0]],
+    computer: emptyComputer(), channels: noChannels(), channelMessages: [],
   }
 }

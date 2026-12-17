@@ -17,7 +17,7 @@ export default {
   id: 'overlays-popover',
   component: Popover,
   args: { align: 'start', side: 'bottom' },
-  argTypes: { align: { control: 'inline-radio', options: ['start', 'center', 'end'] }, side: { control: 'inline-radio', options: ['bottom', 'top', 'right'] } },
+  argTypes: { align: { control: 'inline-radio', options: ['start', 'center', 'end'] }, side: { control: 'inline-radio', options: ['bottom', 'top', 'right', 'left'] } },
   render: args => <Demo {...args} />,
   decorators: [Story => <div style={{ minHeight: 220, padding: 80 }}><Story /></div>],
 }
@@ -40,5 +40,22 @@ export const Centered = {
     })
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(trigger).toHaveFocus())
+  },
+}
+
+export const Left = {
+  args: { side: 'left' },
+  decorators: [Story => <div style={{ display: 'flex', justifyContent: 'flex-end' }}><Story /></div>],
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole('button', { name: 'Open popover' })
+    await userEvent.click(trigger)
+    const popover = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Open popover' })
+    await waitFor(() => {
+      const button = trigger.getBoundingClientRect()
+      const panel = popover.getBoundingClientRect()
+      expect(Math.abs(button.left - 4 - panel.right)).toBeLessThan(1)
+      expect(Math.abs(button.top - 6 - panel.top)).toBeLessThan(1)
+    })
+    await userEvent.keyboard('{Escape}')
   },
 }

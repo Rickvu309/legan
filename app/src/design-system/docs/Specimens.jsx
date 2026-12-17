@@ -35,7 +35,7 @@ export const COLORS = [
     ['--accent-tint', 'Highlight'], ['--selection-bg', 'Selected text'], ['--destructive', 'Delete'], ['--destructive-hover', 'Delete hover'],
   ]],
   ['Status', [
-    ['--status', 'Inactive'], ['--status-todo', 'Todo'], ['--status-backlog', 'Backlog'], ['--skipped', 'Skipped'],
+    ['--status', 'Inactive'], ['--status-todo', 'Todo'], ['--status-backlog', 'Backlog'], ['--status-triage', 'Triage'], ['--urgent', 'Urgent'], ['--skipped', 'Skipped'],
     ['--review', 'In review'], ['--pending', 'Pending'], ['--error', 'Error'], ['--idle', 'Away'],
   ]],
   ['Feedback and labels', [

@@ -3,14 +3,16 @@ import { Rail } from '../../layout/Rail/Rail.jsx'
 import { SidebarContext } from '../../layout/Sidebar/Sidebar.jsx'
 import './Frame.css'
 
+const sizeOf = width => width < 760 ? 'compact' : width < 900 ? 'narrow' : 'wide'
+
 export function Frame({ navigation, sidebar, children, className = '', ...props }) {
   const frame = useRef(null)
   const [control, setControl] = useState(null)
-  const [compact, setCompact] = useState(false)
+  const [size, setSize] = useState('wide')
   const hasRail = !!navigation
-  const context = useMemo(() => ({ compact, hasRail, control, setControl }), [compact, hasRail, control])
+  const context = useMemo(() => ({ size, hasRail, control, setControl }), [size, hasRail, control])
   useLayoutEffect(() => {
-    const measure = () => setCompact(frame.current.clientWidth < 760)
+    const measure = () => setSize(sizeOf(frame.current.clientWidth))
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(frame.current)
@@ -18,7 +20,7 @@ export function Frame({ navigation, sidebar, children, className = '', ...props 
   }, [])
   return (
     <SidebarContext.Provider value={context}>
-      <div ref={frame} className={'app ' + className} {...props}>
+      <div ref={frame} className={'app' + (size === 'wide' ? '' : ' is-narrow') + (className ? ' ' + className : '')} {...props}>
         {navigation && <Rail {...navigation} />}
         {sidebar}
         {children}

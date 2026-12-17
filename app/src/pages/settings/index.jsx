@@ -1,16 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import './icons.js'
 import './settings.css'
-import { Input, Sidebar, Frame, Panel, Icon, EmptyState, Button, useHotkey } from '../../design-system'
+import { ROWS } from './search.js'
+import { Input, Sidebar, Frame, Panel, Icon, IconButton, Dialog, EmptyState, Button, useHotkey, usePopover } from '../../design-system'
+import { HelpMenu } from '../../shell/HelpMenu.jsx'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { Overview } from './overview.jsx'
-import { Account, Notifications, Preferences, Workspace } from './personal.jsx'
-import { Members, MemberAccess, Teams } from './people.jsx'
+import { Account, Appearance, Notifications, Preferences, Workspace } from './personal.jsx'
+import { Members, MemberAccess, Teams, TeamSettings, openCreateTeam } from './people.jsx'
 import { Labels } from './labels.jsx'
 import { Templates, EditTemplate } from './templates.jsx'
 import { Connections, Gmail } from './connections.jsx'
 import { Agents, AgentSetup } from './agents.jsx'
+import { Computer } from './thisComputer.jsx'
+import { Email, Telegram } from './channelPages.jsx'
 import { ImportPage, MapColumns, ImportResults } from './importing.jsx'
 export { ImportWorker as Host } from './importing.jsx'
 import { Billing, PlanDetails } from './billing.jsx'
@@ -29,11 +33,6 @@ export const backToApp = () => navigate(lastApp || '/issues')
 
 const NAV = [
   { items: [{ id: 'overview', label: 'Overview', icon: 'sOverview', to: '/settings', words: 'home summary' }] },
-  { group: 'Account', items: [
-    { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account', words: 'account profile avatar email name username sessions sign out' },
-    { id: 'preferences', label: 'Preferences', icon: 'sPrefs', to: '/settings/preferences', words: 'theme language time format first day week display names home view sources' },
-    { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications', words: 'digest email desktop alerts mentions' },
-  ] },
   { group: 'Issues', items: [
     { id: 'labels', label: 'Labels', icon: 'sLabels', to: '/settings/labels', words: 'issue labels tags colors groups' },
     { id: 'templates', label: 'Templates', icon: 'teamOps', to: '/settings/templates', words: 'issue draft templates' },
@@ -53,6 +52,8 @@ const NAV = [
   { group: 'Integrations', items: [
     { id: 'connections', label: 'All integrations', icon: 'sConn', to: '/settings/connections', words: 'connections drive calendar outlook zoom dropbox' },
     { id: 'gmail', label: 'Gmail', icon: 'sGmail', to: '/settings/connections/gmail', words: 'mail mailbox reconnect disconnect' },
+    { id: 'email', label: 'Email', icon: 'mail', to: '/settings/connections/email', words: 'requests forward triage allowed senders test message' },
+    { id: 'telegram', label: 'Telegram', icon: 'telegram', to: '/settings/connections/telegram', words: 'requests chat bot code triage test message' },
   ] },
   { group: 'Administration', items: [
     { id: 'general', label: 'General', icon: 'sGeneral', to: '/settings/workspace', words: 'workspace name url logo time zone fiscal region delete' },
@@ -64,14 +65,30 @@ const NAV = [
   ] },
 ]
 
+const PERSONAL = [
+  { group: 'Preferences', items: [
+    { id: 'preferences', label: 'General', icon: 'sPrefs', to: '/settings/preferences', words: 'default home view display names first day week language time format review sources' },
+    { id: 'appearance', label: 'Appearance', icon: 'sAppearance', to: '/settings/appearance', words: 'interface theme dark light system sidebar customize' },
+    { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications', words: 'digest email desktop alerts mentions drafts agents' },
+  ] },
+  { group: 'Code', items: [
+    { id: 'computer', label: 'This computer', icon: 'sComputer', to: '/settings/agents/computer', words: 'local agents claude code codex worker model sandbox device' },
+  ] },
+  { group: 'Account', items: [
+    { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account', words: 'account profile avatar email name username sessions sign out' },
+  ] },
+]
+const PERSONAL_ITEMS = PERSONAL.flatMap(g => g.items)
+
 const TEAM_ICON = { mkt: 'teamMarketing', cl: 'teamClient', fin: 'finance', ops: 'teamOps' }
 
 function activeNav(section, id) {
   if (!section) return 'overview'
   if (section === 'workspace') return 'general'
   if (section === 'audit') return 'security'
-  if (section === 'connections') return id === 'gmail' ? 'gmail' : 'connections'
+  if (section === 'connections') return ['gmail', 'email', 'telegram'].includes(id) ? id : 'connections'
   if (section === 'projects') return id === 'updates' ? 'project-updates' : 'project-statuses'
+  if (section === 'teams' && id) return 'team-' + id
   return section
 }
 
@@ -82,61 +99,141 @@ function parentOf(section, id) {
   return null
 }
 
+const filterGroups = (groups, t) => !t ? groups : groups
+  .map(g => ({ ...g, items: g.items.flatMap(i => {
+    const hits = (ROWS[i.id] || []).filter(r => r.toLowerCase().includes(t))
+    return hits.length || (i.label + ' ' + (i.words || '')).toLowerCase().includes(t) ? [{ ...i, hits }] : []
+  }) }))
+  .filter(g => g.items.length)
+
+function NavSearch({ value, onChange, onEnter, inModal }) {
+  const input = useRef(null)
+  return (
+    <label className="s-search">
+      <Icon name="search16" />
+      <Input bare ref={input} value={value} placeholder="Search…" aria-label="Search settings" spellCheck={false}
+        onChange={e => onChange(e.target.value)}
+        onKeyDown={e => {
+          if (e.key === 'Escape') {
+            if (!value && inModal) return
+            e.preventDefault(); e.stopPropagation()
+            if (value) onChange(''); else input.current.blur()
+          } else if (e.key === 'Enter' && onEnter()) { onChange(''); input.current.blur() }
+        }} />
+      {value && <button type="button" className="clear" aria-label="Clear search" onClick={() => { onChange(''); input.current.focus() }}><Icon name="close" size={12} /></button>}
+    </label>
+  )
+}
+
+function NavGroups({ groups, current, query, onPick }) {
+  return (
+    <>
+      {groups.map(g => (
+        <div key={g.group || 'top'} className="s-navgroup">
+          {g.group && <div className="s-group">{g.group}</div>}
+          {g.items.map(i => (
+            <Fragment key={i.id}>
+              {i.onSelect ? (
+                // oxlint-disable-next-line outtrue/no-rebuilt-primitives
+                <button type="button" className="s-item" onClick={() => { onPick(); i.onSelect() }}>
+                  <span className="s-ico"><Icon name={i.icon} /></span>{i.label}
+                </button>
+              ) : (
+                <a href={'#' + i.to} className="s-item" aria-current={!query && current === i.id ? 'page' : undefined} onClick={onPick}>
+                  <span className="s-ico" style={i.color ? { color: i.color } : undefined}><Icon name={i.icon} /></span>{i.label}
+                </a>
+              )}
+              {i.hits?.map(h => <a key={h} href={'#' + i.to} className="s-item s-hit" onClick={onPick}><span className="s-hit-text">{h}</span></a>)}
+            </Fragment>
+          ))}
+        </div>
+      ))}
+      {groups.length === 0 && <div className="s-none">No results for “{query}”</div>}
+    </>
+  )
+}
+
 function SettingsSidebar({ section, id }) {
   const teams = useStore(s => s.teams)
   const [q, setQ] = useState('')
-  const input = useRef(null)
+  const nav = useRef(null)
+  const help = usePopover()
   const cur = activeNav(section, id)
   const t = q.trim().toLowerCase()
-  const teamItems = useMemo(() => teams.filter(x => x.joined !== false && !x.archived).map(x => ({ id: 'team-' + x.id, label: x.name, icon: TEAM_ICON[x.id] || 'teamClient', to: '/team/' + x.id, words: 'team' })), [teams])
-  const groups = useMemo(() => {
-    const all = [...NAV, { group: 'Your teams', items: teamItems }]
-    if (!t) return all
-    return all.map(g => ({ ...g, items: g.items.filter(i => (i.label + ' ' + (i.words || '')).toLowerCase().includes(t)) })).filter(g => g.items.length)
-  }, [t, teamItems])
-  const first = groups[0]?.items[0]
+  const teamItems = useMemo(() => [
+    ...teams.filter(x => x.joined !== false && !x.archived).map(x => ({ id: 'team-' + x.id, label: x.name, icon: x.icon || TEAM_ICON[x.id] || 'teamClient', color: x.color, to: '/settings/teams/' + x.id, words: 'team' })),
+    { id: 'create-team', label: 'Create a team', icon: 'plus', onSelect: openCreateTeam, words: 'new team' },
+  ], [teams])
+  const groups = useMemo(() => filterGroups([...NAV, { group: 'Your teams', items: teamItems }], t), [t, teamItems])
+  useLayoutEffect(() => {
+    const list = nav.current, item = list?.querySelector('[aria-current=page]')
+    if (!item) return
+    const top = item.offsetTop - list.offsetTop
+    if (top < list.scrollTop || top + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top - (list.clientHeight - item.offsetHeight) / 2
+  }, [cur])
   return (
-    <Sidebar id="settings" className="s-side" label="Settings">
-      <a href="#/issues" className="s-back" onClick={e => { e.preventDefault(); backToApp() }}><Icon name="back" />Back to app</a>
-      <label className="s-search">
-        <Icon name="search16" />
-        <Input bare ref={input} value={q} placeholder="Search…" aria-label="Search settings" spellCheck={false}
-          onChange={e => setQ(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (q) setQ(''); else input.current.blur() }
-            else if (e.key === 'Enter' && first) { navigate(first.to); setQ(''); input.current.blur() }
-          }} />
-        {q && <button type="button" className="clear" aria-label="Clear search" onClick={() => { setQ(''); input.current.focus() }}><Icon name="close" size={12} /></button>}
-      </label>
-      <nav className="s-nav" aria-label="Settings sections" style={t ? { marginTop: 22 } : undefined}>
-        {groups.map((g, gi) => (
-          <div key={g.group || 'top'}>
-            {g.group && <div className="s-group">{g.group}</div>}
-            {g.items.map(i => (
-              <a key={i.id} href={'#' + i.to} className="s-item" aria-current={cur === i.id ? 'page' : undefined} onClick={() => setQ('')}>
-                <span className="s-ico"><Icon name={i.icon} /></span>{i.label}
-              </a>
-            ))}
-          </div>
-        ))}
-        {groups.length === 0 && <div className="s-none">No results for “{q}”</div>}
+    <Sidebar id="settings" navigation className="s-side" label="Settings">
+      <a href="#/issues" className="s-back" onClick={e => { e.preventDefault(); backToApp() }}><Icon name="sBack" />Back to app</a>
+      <NavSearch value={q} onChange={setQ} onEnter={() => { const first = groups[0]?.items[0]; if (first) first.onSelect ? first.onSelect() : navigate(first.to); return !!first }} />
+      <nav ref={nav} className={'s-nav' + (t ? ' is-search' : '')} aria-label="Settings sections">
+        <NavGroups groups={groups} current={cur} query={q} onPick={() => setQ('')} />
       </nav>
+      <IconButton ref={help.ref} icon="help" size="sm" className="s-help" label="Help and changelog" align="start"
+        aria-haspopup="menu" aria-expanded={help.open} onClick={help.toggle} />
+      {help.open && <HelpMenu anchor={help.anchor} onClose={help.close} />}
     </Sidebar>
   )
+}
+
+function PersonalSettings({ path, under }) {
+  const item = PERSONAL_ITEMS.find(i => i.to === path) || PERSONAL_ITEMS[0]
+  const [q, setQ] = useState('')
+  const [drawer, setDrawer] = useState(false)
+  const body = useRef(null)
+  const close = () => navigate(under)
+  const groups = filterGroups(PERSONAL, q.trim().toLowerCase())
+  useEffect(() => { body.current?.scrollTo(0, 0); setDrawer(false) }, [path])
+  return (
+    <Dialog onClose={close} width={1020} label="Settings" className="ps" top="max(16px, calc((100dvh - 632px) / 3))" initialFocus={body}>
+      <div className="ps-bar">
+        <IconButton icon="sidebar" size="sm" label="Show settings navigation" aria-expanded={drawer} onClick={() => setDrawer(v => !v)} />
+        {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
+        <button type="button" className="ps-up" onClick={() => setDrawer(true)}><Icon name="sBack" />Preferences</button>
+      </div>
+      <div className={'ps-nav' + (drawer ? ' is-open' : '')}>
+        <NavSearch value={q} onChange={setQ} inModal onEnter={() => { const first = groups[0]?.items[0]; if (first) navigate(first.to); return !!first }} />
+        <nav className={'s-nav' + (q ? ' is-search' : '')} aria-label="Personal settings">
+          <NavGroups groups={groups} current={item.id} query={q} onPick={() => setQ('')} />
+        </nav>
+      </div>
+      {drawer && <div className="ps-drawer-scrim" onMouseDown={() => setDrawer(false)} />}
+      <div ref={body} className="ps-body" tabIndex={-1}>
+        <PersonalPage key={item.id} id={item.id} />
+      </div>
+      <IconButton className="ps-close" icon="close" size="sm" label="Close settings" onClick={close} />
+    </Dialog>
+  )
+}
+
+function PersonalPage({ id }) {
+  switch (id) {
+    case 'appearance': return <Appearance />
+    case 'notifications': return <Notifications />
+    case 'computer': return <Computer />
+    case 'account': return <Account />
+    default: return <Preferences />
+  }
 }
 
 function Body({ section, id, query }) {
   switch (section) {
     case undefined: return <Overview />
-    case 'account': return <Account />
-    case 'notifications': return <Notifications />
-    case 'preferences': return <Preferences />
     case 'workspace': return <Workspace openDelete={id === 'delete'} />
     case 'members': return id ? <MemberAccess id={id} /> : <Members />
-    case 'teams': return <Teams />
+    case 'teams': return id ? <TeamSettings id={id} /> : <Teams />
     case 'labels': return <Labels />
     case 'templates': return id ? <EditTemplate id={id} type={query.type} /> : <Templates />
-    case 'connections': return id === 'gmail' ? <Gmail /> : <Connections />
+    case 'connections': return id === 'gmail' ? <Gmail /> : id === 'email' ? <Email /> : id === 'telegram' ? <Telegram /> : <Connections />
     case 'agents': return id === 'legan' ? <AgentSetup /> : <Agents />
     case 'import': return id === 'map' ? <MapColumns /> : id === 'results' ? <ImportResults /> : <ImportPage />
     case 'billing': return id === 'plan' ? <PlanDetails /> : <Billing />
@@ -159,14 +256,12 @@ function Settings({ params, query, path }) {
   const { section, id } = params
   const panel = useRef(null)
   useEffect(() => { panel.current?.scrollTo(0, 0) }, [path])
-  useHotkey('escape', () => {
-    const up = parentOf(section, id)
-    if (up) navigate(up)
-    else backToApp()
-  })
+  const up = parentOf(section, id)
+  useHotkey('escape', () => navigate(up), { enabled: !!up })
   return (
     <Frame className="s-app" sidebar={<SettingsSidebar section={section} id={id} />}>
-      <Panel bodyClassName="s-panel" bodyRef={panel}>
+      <Panel className="s-main" bodyClassName="s-panel" bodyRef={panel}
+        title={<a className="s-up" href="#/settings"><Icon name="sBack" />Settings</a>}>
         <Body key={path + '?' + new URLSearchParams(query).toString()} section={section} id={id} query={query} />
       </Panel>
     </Frame>
@@ -174,6 +269,11 @@ function Settings({ params, query, path }) {
 }
 
 export const routes = [
+  { path: '/settings/preferences', area: 'settings', layout: 'modal', Component: PersonalSettings },
+  { path: '/settings/appearance', area: 'settings', layout: 'modal', Component: PersonalSettings },
+  { path: '/settings/notifications', area: 'settings', layout: 'modal', Component: PersonalSettings },
+  { path: '/settings/agents/computer', area: 'settings', layout: 'modal', Component: PersonalSettings },
+  { path: '/settings/account', area: 'settings', layout: 'modal', Component: PersonalSettings },
   { path: '/settings', area: 'settings', layout: 'bare', Component: Settings },
   { path: '/settings/:section', area: 'settings', layout: 'bare', Component: Settings },
   { path: '/settings/:section/:id', area: 'settings', layout: 'bare', Component: Settings },

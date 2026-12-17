@@ -4,7 +4,8 @@ import { FormDialog } from '../../templates/FormDialog/FormDialog.jsx'
 import { Field } from '../../components/forms/Field/Field.jsx'
 import { Input } from '../../components/forms/Input/Input.jsx'
 import { expect, fn, screen, userEvent, within } from 'storybook/test'
-import { SettingsSection, SettingsCard, SettingsRow } from './SettingsList.jsx'
+import { SettingsPage, SettingsSection, SettingsCard, SettingsRow } from './SettingsList.jsx'
+import { Icon } from '../../icons/Icon.jsx'
 import { PrefixInput } from '../../components/forms/PrefixInput/PrefixInput.jsx'
 import { Select } from '../../components/forms/Select/Select.jsx'
 import { Toggle } from '../../components/forms/Toggle/Toggle.jsx'
@@ -20,8 +21,8 @@ export default {
   title: 'Organisms/Layout/Settings list',
   id: 'layout-settingslist',
   component: SettingsRow,
-  subcomponents: { SettingsSection, SettingsCard },
-  parameters: { docs: { description: { component: 'Linear\'s settings pages: a titled SettingsSection holds Raised SettingsCards; each SettingsRow puts a label and description on the left and its control on the right, split by Separators.' } } },
+  subcomponents: { SettingsPage, SettingsSection, SettingsCard },
+  parameters: { docs: { description: { component: 'Linear\'s settings pages, measured from live linear.app. SettingsPage is the 640px column with a 24px title, its text 16px in from the card edge; icon turns the header into an integration or device header. Each SettingsSection holds SettingsCards (radius 10, a 1px ring and a soft lift) of 64 to 66px SettingsRows: label and description on the left, the control on the right. A row can lead with a 32px icon tile, and a section heading can carry actions on its right. Use size sm for the 13px headings of Workspace General. Switches in a row take the large size; selects use the field variant aligned to the end. Use a flush card when a whole row opens something.' } } },
   args: { label: 'Name', description: '', locked: false, disabled: false, danger: false },
   argTypes: {
     label: { control: 'text', description: 'Row title' },
@@ -42,8 +43,7 @@ function Workspace({ onRename, label, description, locked, disabled, danger, htm
   const [slug, setSlug] = useState('quanvm')
   const [month, setMonth] = useState('January')
   return (
-    <Page>
-      <h1 style={{ fontSize: 24, fontWeight: 500, color: 'var(--heading)', margin: '0 15px 32px' }}>Workspace</h1>
+    <SettingsPage title="Workspace">
       <SettingsSection>
         <SettingsCard>
           <SettingsRow label="Logo" description="256 × 256 px" control={<WorkspaceAvatar size={32} label="QU" />} />
@@ -67,7 +67,7 @@ function Workspace({ onRename, label, description, locked, disabled, danger, htm
           <SettingsRow label="Default home view" locked />
         </SettingsCard>
       </SettingsSection>
-    </Page>
+    </SettingsPage>
   )
 }
 
@@ -184,5 +184,107 @@ export const DangerZone = {
     await expect(args.onDelete).toHaveBeenCalledTimes(1)
     await userEvent.click(c.getByRole('button', { name: 'Cancel deletion' }))
     await expect(c.getByRole('button', { name: 'Delete workspace…' })).toBeVisible()
+  },
+}
+
+const opts = list => list.map(v => ({ value: v, label: v }))
+
+export const PageWithDescription = {
+  render: function Preferences() {
+    const [home, setHome] = useState('My issues')
+    const [emoji, setEmoji] = useState(true)
+    const [theme, setTheme] = useState('System')
+    return (
+      <SettingsPage title="Preferences" description="Personal settings. They don’t affect other members.">
+        <SettingsSection title="General">
+          <SettingsCard>
+            <SettingsRow label="Default home view" description="Where you land when you open Legan."
+              control={<Select value={home} onChange={setHome} options={opts(['My issues', 'Inbox', 'Work'])} ariaLabel="Default home view" />} />
+            <SettingsRow label="Convert text emoticons into emojis" description="Strings like :) turn into emoji as you type."
+              control={<Toggle checked={emoji} onChange={setEmoji} label="Convert text emoticons into emojis" />} />
+          </SettingsCard>
+        </SettingsSection>
+        <SettingsSection title="Interface and theme">
+          <SettingsCard>
+            <SettingsRow label="App sidebar" description="Choose which items show in the sidebar." control={<Button kind="ghost">Customize</Button>} />
+          </SettingsCard>
+          <SettingsCard>
+            <SettingsRow label="Interface theme" description="Match your system or pick a theme."
+              control={<Select value={theme} onChange={setTheme} options={opts(['System', 'Light', 'Dark'])} ariaLabel="Interface theme" />} />
+          </SettingsCard>
+        </SettingsSection>
+      </SettingsPage>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getByRole('heading', { level: 1, name: 'Preferences' })).toBeVisible()
+    const toggle = c.getByRole('switch', { name: 'Convert text emoticons into emojis' })
+    await expect(toggle.getBoundingClientRect().height).toBe(20)
+    await userEvent.click(toggle)
+    await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  },
+}
+
+export const PageWithIcon = {
+  args: { onOpen: fn(), onDisconnect: fn() },
+  argTypes: { onOpen: { table: { disable: true } }, onDisconnect: { table: { disable: true } } },
+  render: ({ onOpen, onDisconnect }) => (
+    <SettingsPage icon={<Icon name="mail" />} title="Email" description="Connected as team@minhcorp.vn"
+      actions={<Button>Send test email</Button>}>
+      <SettingsSection title="Intake" description="Messages sent to this address become issues for review.">
+        <SettingsCard flush>
+          <SettingsRow label="Team" description="New issues land here." onClick={onOpen}>Marketing<Icon name="chevronRight" /></SettingsRow>
+          <SettingsRow label="Senders" description="Who can create issues by email." onClick={onOpen}>Anyone in the workspace<Icon name="chevronRight" /></SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection title="Connection">
+        <SettingsCard>
+          <SettingsRow label="Disconnect Email" description="Existing issues stay. New mail is ignored."
+            control={<Button kind="danger" onClick={onDisconnect}>Disconnect</Button>} />
+        </SettingsCard>
+      </SettingsSection>
+    </SettingsPage>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: /Team/ }))
+    await expect(args.onOpen).toHaveBeenCalledTimes(1)
+    await userEvent.click(c.getByRole('button', { name: 'Disconnect' }))
+    await expect(args.onDisconnect).toHaveBeenCalledTimes(1)
+  },
+}
+
+export const IconRowsAndActions = {
+  args: { onOpen: fn(), onViewAll: fn() },
+  argTypes: { onOpen: { table: { disable: true } }, onViewAll: { table: { disable: true } } },
+  render: ({ onOpen, onViewAll }) => (
+    <Page>
+      <SettingsSection title="Agents and connections" actions={<Button size="sm" kind="ghost" onClick={onViewAll}>View all</Button>}>
+        <SettingsCard flush>
+          <SettingsRow icon="bot" label="Legan" description="Reads linked items. Prepares private drafts." onClick={onOpen}>
+            <span className="setlist-value">Enabled</span><Icon name="chevronRight" />
+          </SettingsRow>
+          <SettingsRow icon="mail" label="Email" description="Requests from approved senders become issues." onClick={onOpen}>
+            <span className="setlist-value">2 senders</span><Icon name="chevronRight" />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection size="sm" title="Danger zone">
+        <SettingsCard>
+          <SettingsRow label="Delete workspace" description="Permanently removes issues and documents." control={<Button kind="danger">Delete workspace</Button>} />
+        </SettingsCard>
+      </SettingsSection>
+    </Page>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const row = c.getByRole('button', { name: /^Legan/ })
+    const label = within(row).getByText('Legan', { exact: true })
+    await expect(label.getBoundingClientRect().left - row.getBoundingClientRect().left).toBeGreaterThanOrEqual(44)
+    await userEvent.click(row)
+    await expect(args.onOpen).toHaveBeenCalledTimes(1)
+    await userEvent.click(c.getByRole('button', { name: 'View all' }))
+    await expect(args.onViewAll).toHaveBeenCalledTimes(1)
   },
 }

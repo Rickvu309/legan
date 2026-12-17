@@ -6,7 +6,7 @@ import './Composer.css'
 
 export function Composer({
   variant = 'prompt', value, defaultValue = '', onChange, onSubmit, placeholder,
-  modes, mode, onModeChange, footerLeft, footerRight, submitLabel = 'Send',
+  modes, mode, onModeChange, modeTools, leading, footerLeft, footerRight, submitLabel = 'Send',
   disabled = false, submitting = false, rows, className = '',
 }) {
   const controlled = value !== undefined
@@ -15,7 +15,8 @@ export function Composer({
   const [ownMode, setOwnMode] = useState(mode ?? modes?.[0]?.id)
   const currentMode = mode ?? ownMode
   const area = useRef(null)
-  const minRows = rows ?? (variant === 'comment' ? 1 : 2)
+  const inline = variant === 'comment' || variant === 'reply'
+  const minRows = rows ?? (inline ? 1 : 2)
 
   const set = v => { if (!controlled) setOwn(v); onChange?.(v) }
   const canSend = !disabled && !submitting && text.trim().length > 0
@@ -25,23 +26,33 @@ export function Composer({
     if (!controlled) setOwn('')
   }
   const pickMode = id => { if (mode === undefined) setOwnMode(id); onModeChange?.(id) }
+  const left = footerLeft && <div className="composer-left">{footerLeft}</div>
 
   return (
     <div className={`composer ${variant} ${className}`} data-disabled={disabled || undefined}>
       {modes?.length > 0 && (
-        <SegmentedControl options={modes} value={currentMode} onChange={pickMode} label="Mode"
-          variant="pills" className="composer-modes" disabled={disabled} />
+        <div className="composer-modes-row">
+          <SegmentedControl options={modes} value={currentMode} onChange={pickMode} label="Mode"
+            variant="pills" className="composer-modes" disabled={disabled} />
+          {modeTools && <><span className="composer-modes-divider" aria-hidden="true" />{modeTools}</>}
+        </div>
       )}
       <div className="composer-card" onMouseDown={e => { if (e.target === e.currentTarget) { e.preventDefault(); area.current?.focus() } }}>
+        {leading && inline && <span className="composer-lead">{leading}</span>}
         <Textarea bare autoSize ref={area} className="composer-input" rows={minRows} value={text} placeholder={placeholder}
           aria-label={placeholder || 'Message'} disabled={disabled}
           onChange={e => set(e.target.value)}
-          onKeyDown={e => { if (!e.nativeEvent.isComposing && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit() } }} />
+          onKeyDown={e => {
+            if (e.nativeEvent.isComposing) return
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit() }
+            else if (e.key === 'Escape' && inline) e.currentTarget.blur()
+          }} />
+        {inline && left}
         <div className="composer-foot">
-          {footerLeft && <div className="composer-left">{footerLeft}</div>}
+          {!inline && left}
           <div className="composer-right">
             {footerRight}
-            <IconButton icon="send" label={submitLabel} keys="⌘ ↵" kind="secondary" size={variant === 'comment' ? 'sm' : 'md'}
+            <IconButton icon="send" label={submitLabel} keys="⌘ ↵" kind="secondary" size={inline ? 'sm' : 'md'}
               className="composer-send" disabled={!canSend} aria-busy={submitting || undefined} onClick={submit} />
           </div>
         </div>

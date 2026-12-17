@@ -2,8 +2,8 @@ import { getState, update, patch, insert, uid } from '../../lib/store.js'
 import { logAudit } from '../../lib/audit.js'
 import { LABEL_COLORS, STATUSES, PRIORITIES } from '../../design-system'
 
-import { dueFields, issueIdSource } from './fields.js'
-export { dueFields, dueISO, MONTHS } from './fields.js'
+import { dueFields, issueIdSource } from '../../lib/issueFields.js'
+export { dueFields, dueISO, MONTHS } from '../../lib/issueFields.js'
 
 export const clock = () => new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 export const me = () => getState().session.me

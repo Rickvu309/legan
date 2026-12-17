@@ -4,8 +4,11 @@ import './org.css'
 import { actions } from '../../shell/actions.js'
 import { useStore } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { homeMenu, moreMenu, teamMenu } from './Sidebar.jsx'
-import { showShortcuts, NotFound } from './Misc.jsx'
+import { homeMenu, moreMenu, teamMenu, teamItems, toggleTeamFavorite } from './Sidebar.jsx'
+import { showShortcuts, showHelp, openPicker, NotFound } from './Misc.jsx'
+import { logOut } from '../workspace/WorkspaceMenu.jsx'
+import { getRoute } from '../../lib/router.js'
+import { getState } from '../../lib/store.js'
 import { Views, ViewPage } from './Views.jsx'
 import { Automations, AutomationPage, AutomationForm } from './Automations.jsx'
 import { Members, Person, Invitation } from './Members.jsx'
@@ -15,12 +18,41 @@ import { TeamHome } from './TeamHome.jsx'
 actions.homeMenu = homeMenu
 actions.moreMenu = moreMenu
 actions.teamMenu = teamMenu
+actions.teamItems = teamItems
+actions.toggleTeamFavorite = toggleTeamFavorite
 actions.shortcuts = showShortcuts
+actions.help = showHelp
 actions.NotFound = NotFound
 
+const sidebarTeams = () => getState().teams.filter(t => t.pinned && t.joined && !t.archived).sort((a, b) => a.name.localeCompare(b.name))
+
+function currentTeam() {
+  const { teams } = getState()
+  const [, area, id] = getRoute().path.split('/')
+  const key = area === 'issue' && id?.split('-')[0]
+  const mine = teams.filter(t => t.joined && !t.archived)
+  return mine.find(t => (area === 'team' && t.id === id) || (key && t.key === key)) || sidebarTeams()[0] || mine[0]
+}
+const toTeam = path => { const team = currentTeam(); navigate(team ? '/team/' + team.id + path : '/teams') }
+
 export function Host() {
-  useHotkey('?', showShortcuts)
+  useHotkey('?', showHelp)
+  useHotkey('mod+/', showShortcuts, { allowInInput: true })
   useHotkey('g m', () => navigate('/issues'))
+  useHotkey('g n', () => navigate('/initiatives'))
+  useHotkey('g p', () => navigate('/projects'))
+  useHotkey('g u', () => navigate('/views'))
+  useHotkey('g l', () => navigate('/automations'))
+  useHotkey('g t', () => toTeam('/triage'))
+  useHotkey('g a', () => toTeam('/issues?tab=active'))
+  useHotkey('g b', () => toTeam('/issues?tab=backlog'))
+  useHotkey('g e', () => toTeam('/issues?tab=all'))
+  useHotkey(['o f', 'o t', 'o p', 'o d', 'o v', 'o u'], e => openPicker(e.key.toLowerCase()))
+  useHotkey('alt+shift+q', logOut)
+  useHotkey(Array.from({ length: 9 }, (_, i) => 'mod+shift+' + (i + 1)), e => {
+    const team = sidebarTeams()[Number(e.code.slice(-1)) - 1]
+    if (team) navigate('/team/' + team.id)
+  })
   return null
 }
 
@@ -34,7 +66,7 @@ function AutomationRoute(props) {
   if (settings?.enabled === false || (!create && path === '/automation/new')) {
     return (
       <Panel title="Automations">
-        <EmptyState icon="orgAuto" title={settings?.enabled === false ? 'Automations are off for this workspace' : 'Only admins can create automations'}>
+        <EmptyState title={settings?.enabled === false ? 'Automations are off for this workspace' : 'Only admins can create automations'}>
           {admin && <Button onClick={() => navigate('/settings/automations')}>Manage automations</Button>}
         </EmptyState>
       </Panel>

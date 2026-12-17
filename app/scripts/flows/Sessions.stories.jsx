@@ -13,11 +13,11 @@ export const HomeAfterLogin = {
   ...page('/settings/preferences'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Default home view: My issues' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Default home view: My issues' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Inbox' }))
     navigate('/workspace')
     await userEvent.click(await c.findByRole('button', { name: /Workspace menu for Minh Corp/ }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Log out' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^Log out/ }))
     await signIn(c)
     await expect(await c.findByRole('button', { name: 'Inbox options' })).toBeVisible()
   },
@@ -73,6 +73,7 @@ export const DeleteWorkspace = {
     await userEvent.type(name, ' Corp{Enter}')
     await signIn(c)
     await c.findByRole('button', { name: /Workspace menu for Personal/ })
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/team/per/issues'))
     await userEvent.keyboard('ow')
     const list = within(await screen.findByRole('listbox', { name: 'Workspaces' }))
     await expect(list.queryByRole('option', { name: /Minh Corp/ })).toBeNull()

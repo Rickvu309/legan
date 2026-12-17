@@ -1,7 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { HealthBadge, Avatar, Button, Icon, Menu, toast, usePopover } from '../../design-system'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { HealthBadge, Avatar, Button, Icon, IconButton, Menu, SegmentedControl, Textarea, toast, usePopover } from '../../design-system'
+import { useTime } from '../../lib/presentation.js'
+import { actions } from '../../shell/actions.js'
+import { getRoute, navigate } from '../../lib/router.js'
 import { patch, uid, update, useStore } from '../../lib/store.js'
-import { HEALTH, Health, PickButton, TODAY_SHORT, nowTime } from './common.jsx'
+import { HEALTH, Health, PickButton, TODAY_SHORT, dv, nowTime, pctOf } from './common.jsx'
 
 export function addActivity(coll, id, text, who) {
   update(s => {
@@ -10,7 +13,7 @@ export function addActivity(coll, id, text, who) {
   })
 }
 
-function BulletEditor({ lines, onChange, autoFocus }) {
+function BulletEditor({ lines, onChange, autoFocus, placeholder }) {
   const refs = useRef({})
   const focusReq = useRef(autoFocus ? { id: lines[lines.length - 1].id, pos: 'end' } : null)
   useLayoutEffect(() => {
@@ -54,7 +57,7 @@ function BulletEditor({ lines, onChange, autoFocus }) {
   return (
     <ul className="ws-bullets">
       {lines.map((l, i) => (
-        <Line key={l.id} l={l} reg={el => { refs.current[l.id] = el }} onInput={t => set(l.id, t)} onKey={e => onKey(e, l, i)} ph={i === 0 ? 'What changed since the last update?' : ''} />
+        <Line key={l.id} l={l} reg={el => { refs.current[l.id] = el }} onInput={t => set(l.id, t)} onKey={e => onKey(e, l, i)} ph={i === 0 ? placeholder : ''} />
       ))}
     </ul>
   )
@@ -103,16 +106,19 @@ function AddLink({ target, kind, links, onAdd }) {
   ].filter((it, i, a) => !(it.header && (!a[i + 1] || a[i + 1].header)))
   return (
     <>
-      <button ref={p.ref} className="ws-lchip wx-add" onClick={p.toggle} aria-label="Add a link"><Icon name="plus" />Link</button>
+      <IconButton ref={p.ref} icon="link" size="sm" label="Link an issue or document" pressed={p.open} onClick={p.toggle} />
       {p.open && (items.length ? <Menu anchor={p.anchor} onClose={p.close} items={items} width={300} search placeholder="Link an issue or document…" /> : <Menu anchor={p.anchor} onClose={p.close} items={[{ id: 'n', label: 'Nothing left to link', disabled: true }]} width={220} />)}
     </>
   )
 }
 
 function HealthPill({ value, onChange }) {
+  const id = HEALTH.find(h => h.id === value)?.health || 'on-track'
   return (
-    <PickButton className="ws-hpill" width={160} items={HEALTH.map(h => ({ id: h.id, label: h.id, iconNode: <HealthBadge health={h.health} dotSize={8} showLabel={false} />, checked: value === h.id, onSelect: () => onChange(h.id) }))} align="end" label="Health">
-      <Health value={value} gap={6} /><Icon name="caretDown" />
+    <PickButton className={'ws-hpill is-' + id} width={160} label="Health" items={HEALTH.map(h => ({
+      id: h.id, label: h.id, iconNode: <HealthBadge health={h.health} showLabel={false} />, checked: value === h.id, onSelect: () => onChange(h.id),
+    }))}>
+      <HealthBadge health={id} />
     </PickButton>
   )
 }
@@ -133,53 +139,113 @@ function Posted({ u, people }) {
   )
 }
 
-export function UpdatesTab({ kind, target, record }) {
+function Comment({ c, people }) {
+  const who = people.find(p => p.id === c.who)
+  const time = useTime()
+  return (
+    <article className="ws-upd wx-comment">
+      <header><Avatar person={who} id={c.who} size={20} /><b>{who?.name}</b><span className="wx-when">{time(c.time)}</span></header>
+      <div className="ws-upd-plain">{c.text.split('\n').map((l, i) => <p key={i}>{l}</p>)}</div>
+    </article>
+  )
+}
+
+function Event({ a, people }) {
+  const time = useTime()
+  const who = people.find(p => p.id === a.who)
+  const name = [who?.name, who?.first].find(n => n && a.text.startsWith(n + ' '))
+  return (
+    <div className="ws-event">
+      <Avatar person={who} id={a.who} size={16} />
+      <span>{name ? <><b>{name}</b>{a.text.slice(name.length)}</> : a.text}<span className="wx-when">{time(a.time)}</span></span>
+    </div>
+  )
+}
+
+const MINUTES = t => {
+  const m = /(\d+):(\d+)\s*(AM|PM)/i.exec(t || '')
+  return m ? (+m[1] % 12) * 60 + +m[2] + (m[3].toUpperCase() === 'PM' ? 720 : 0) : 0
+}
+const when = (date, time) => {
+  const today = /^Today/.test(date || '')
+  return dv(today ? TODAY_SHORT : date) * 1440 + MINUTES(time || date)
+}
+
+export function UpdatesTab({ kind, target, record, compose }) {
   const updates = useStore(s => s.updates)
   const people = useStore(s => s.people)
   const me = useStore(s => s.session.me)
   const draft = useStore(s => s.drafts?.[target])
+  const coll = kind === 'project' ? 'projects' : 'initiatives'
   const list = updates.filter(u => u.kind === kind && u.target === target)
-  const [c, setC] = useState(() => (draft ? { health: draft.health, by: draft.by, author: draft.author, lines: draft.lines.map(t => ({ id: uid('l'), text: t })), links: draft.links } : null))
-  const open = c
-  const close = () => { setC(null); if (draft) update(s => { const d = { ...s.drafts }; delete d[target]; return { drafts: d } }) }
-  const notify = kind === 'project' ? `Notifies ${record.members?.length || 1} project members` : `Notifies ${people.length} ${people.length === 1 ? 'person' : 'people'}`
+  const blank = () => ({ health: record.health || 'On track', by: null, lines: [{ id: uid('l'), text: '' }], links: [] })
+  const [mode, setMode] = useState(draft || compose === 'update' ? 'update' : 'comment')
+  const [u, setU] = useState(() => (draft ? { health: draft.health, by: draft.by, author: draft.author, lines: draft.lines.map(t => ({ id: uid('l'), text: t })), links: draft.links } : blank()))
+  const [comment, setComment] = useState('')
+  const commentRef = useRef(null)
+  useEffect(() => {
+    if (!compose) return
+    if (compose === 'comment') commentRef.current?.focus()
+    navigate(getRoute().path + '?tab=' + (kind === 'project' ? 'activity' : 'updates'), { replace: true })
+  }, [compose, kind])
+  const discard = () => { setU(blank()); if (draft) update(s => { const d = { ...s.drafts }; delete d[target]; return { drafts: d } }) }
+  const author = u.author || me
+  const pct = kind === 'project' ? pctOf(record.counts) : null
+  const prev = list[0]
   const post = () => {
-    const lines = open.lines.map(l => l.text.trim()).filter(Boolean)
+    const lines = u.lines.map(l => l.text.trim()).filter(Boolean)
     if (!lines.length) { toast('Write something first'); return }
-    update(s => ({ updates: [{ id: uid('u'), kind, target, who: open.author || me, date: TODAY_SHORT, time: nowTime(), health: open.health, style: 'bullets', lines, summary: lines[0], links: open.links }, ...s.updates] }))
-    patch(kind === 'project' ? 'projects' : 'initiatives', target, { health: open.health })
-    addActivity(kind === 'project' ? 'projects' : 'initiatives', target, `${people.find(p => p.id === (open.author || me))?.first || 'Someone'} posted ${kind === 'project' ? 'a project' : 'an initiative'} update`, open.author || me)
-    close()
+    update(s => ({ updates: [{ id: uid('u'), kind, target, who: author, date: TODAY_SHORT, time: nowTime(), health: u.health, style: 'bullets', lines, summary: lines[0], links: u.links, ...(pct != null ? { pct } : {}) }, ...s.updates] }))
+    patch(coll, target, { health: u.health })
+    addActivity(coll, target, `${people.find(p => p.id === author)?.first || 'Someone'} posted ${kind === 'project' ? 'a project' : 'an initiative'} update`, author)
+    discard()
     toast('Update posted')
   }
-  const author = people.find(p => p.id === (open?.author || me))
-  const [first, ...rest] = list
+  const send = () => {
+    const text = comment.trim()
+    if (!text) return
+    patch(coll, target, cur => ({ comments: [{ id: uid('c'), who: me, text, time: 'Today, ' + nowTime() }, ...(cur.comments || [])] }))
+    setComment('')
+  }
+  const writeWithLegan = () => actions.askLegan?.(`Draft a ${kind} update for ${record.name}`, { type: kind, id: target })
+
+  const events = (record.activity || []).filter(a => !(list.length && / posted an? (project|initiative) update$/.test(a.text)))
+  const timeline = [
+    ...list.map((x, i) => ({ key: 'u' + x.id, at: when(x.date, x.time), i, node: <Posted u={x} people={people} /> })),
+    ...(record.comments || []).map((c, i) => ({ key: 'c' + c.id, at: when(c.time), i, node: <Comment c={c} people={people} /> })),
+    ...events.map((a, i) => ({ key: 'a' + a.id, at: when(a.time), i, node: <Event a={a} people={people} /> })),
+  ].sort((a, b) => b.at - a.at || a.i - b.i)
+
   return (
     <div className="ws-updates">
-      {!open && <Button className="ws-newupd" kind="secondary" icon="plus" onClick={() => setC({ health: record.health, by: null, lines: [{ id: uid('l'), text: '' }], links: [] })}>New update</Button>}
-      {open && (
-        <article className="ws-upd wx-composer">
-          <header>
-            <Avatar person={author} size={20} /><b>{author?.name}</b>
-            {open.by === 'legan' && <span className="wx-by"><Icon name="vessel" size={18} />Drafted by Legan</span>}
-            <HealthPill value={open.health} onChange={h => setC({ ...open, health: h })} />
-          </header>
-          <BulletEditor lines={open.lines} autoFocus onChange={lines => setC({ ...open, lines })} />
-          <div className="ws-upd-chips">
-            {open.links.map(l => <LinkChip key={l.type + l.id} link={l} onRemove={() => setC({ ...open, links: open.links.filter(x => x !== l) })} />)}
-            <AddLink target={target} kind={kind} links={open.links} onAdd={l => setC({ ...open, links: [...open.links, l] })} />
-          </div>
-          <footer>
-            <span>{notify}</span>
-            <Button kind="ghost" onClick={close}>Cancel</Button>
-            <Button kind="primary" onClick={post}>Post update</Button>
-          </footer>
-        </article>
-      )}
-      {!open && first && <Posted u={first} people={people} />}
-      {!open && !first && <div className="ws-nomatch wx-wide">No updates yet. Choose New update to post the first one.</div>}
-      {(open ? list : rest).length > 0 && <h3 className="ws-earlier">Earlier</h3>}
-      {(open ? list : rest).map(u => <Posted key={u.id} u={u} people={people} />)}
+      <section className={'ws-composer wx-' + mode} aria-label={mode === 'comment' ? 'New comment' : 'New update'}>
+        <header>
+          <SegmentedControl variant="pills" className="ws-cmode" label="Write" value={mode} onChange={setMode}
+            options={[{ id: 'comment', label: 'Comment' }, { id: 'update', label: 'Update' }]} />
+          {mode === 'update' && <HealthPill value={u.health} onChange={h => setU({ ...u, health: h })} />}
+          {mode === 'update' && u.by === 'legan' && <span className="wx-by"><Icon name="vessel" size={16} />Drafted by Legan</span>}
+        </header>
+        {mode === 'comment' ? (
+          <Textarea ref={commentRef} bare autoSize rows={2} className="ws-composer-text" placeholder="Leave a comment…" aria-label="Comment" value={comment}
+            onChange={e => setComment(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send() } }} />
+        ) : (
+          <>
+            <BulletEditor key={u.lines[0].id} lines={u.lines} autoFocus={!!compose || !!draft} placeholder={`Write ${kind === 'project' ? 'a project' : 'an initiative'} update…`} onChange={lines => setU({ ...u, lines })} />
+            {pct != null && <div className="ws-since"><span>Progress since {prev?.date || record.start || 'the start'}</span><b>{prev?.pct ?? 0}% → {pct}%</b></div>}
+            {u.links.length > 0 && <div className="ws-upd-chips">{u.links.map(l => <LinkChip key={l.type + l.id} link={l} onRemove={() => setU({ ...u, links: u.links.filter(x => x !== l) })} />)}</div>}
+          </>
+        )}
+        <footer>
+          {mode === 'update' && <Button size="sm" className="ws-writewith" icon="agent" onClick={writeWithLegan}>Write with Legan</Button>}
+          <span className="spacer" />
+          {mode === 'update' && draft && <IconButton icon="trash" size="sm" label="Discard draft" onClick={discard} />}
+          {mode === 'update' && <AddLink target={target} kind={kind} links={u.links} onAdd={l => setU({ ...u, links: [...u.links, l] })} />}
+          {mode === 'comment'
+            ? <Button size="sm" onClick={send}>Comment</Button>
+            : <Button size="sm" onClick={post}>Post update</Button>}
+        </footer>
+      </section>
+      <div className="ws-timeline">{timeline.map(x => <div key={x.key} className="ws-titem">{x.node}</div>)}</div>
     </div>
   )
 }

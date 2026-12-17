@@ -70,7 +70,68 @@ export const WideIdentifier = {
   },
 }
 export const Selected = { args: { selected: true } }
+export const SharedIdColumn = {
+  render: () => {
+    const rows = [['MKT-1', 'Draft the Q1 launch email', 'in-review'], ['MKT-82', 'Review the launch FAQ', 'in-progress'], ['CL-104', 'Send the meeting summary', 'todo']]
+    return (
+      <div role="list" aria-label="Issues" style={IssueRow.keyColumn(rows.map(r => r[0]))}>
+        {rows.map(([id, title, status]) => <IssueRow key={id} role="listitem" id={id} title={title} status={status} priority="none" onProperty={fn()} />)}
+      </div>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    const c = within(canvasElement)
+    const statuses = c.getAllByRole('button', { name: /^Status/ }).map(b => b.getBoundingClientRect().x)
+    await expect(new Set(statuses).size).toBe(1)
+  },
+}
+export const Narrow = {
+  decorators: [Story => <div style={{ width: '100%', maxWidth: 660 }}><Story /></div>],
+  render: () => {
+    const labels = [{ name: 'Email', color: 'var(--email)' }, { name: 'Launch', color: 'var(--pending)' }, { name: 'Review', color: 'var(--review)' }]
+    return (
+      <div role="list" aria-label="Issues" style={IssueRow.keyColumn(['MKT-1', 'MKT-92'])}>
+        <IssueRow role="listitem" id="MKT-1" title="Draft the Q1 launch email for every audience" priority="high" status="in-review"
+          progress={{ done: 1, total: 3 }} labels={labels} assignee="mv" due="Jan 15" onProperty={fn()} />
+        <IssueRow role="listitem" depth={1} last id="MKT-92" title="Confirm the 248 recipients" priority="medium" status="todo"
+          labels={labels.slice(0, 1)} assignee="mv" due="Jan 14" onProperty={fn()} />
+      </div>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    for (const item of within(canvasElement).getAllByRole('listitem')) {
+      const row = within(item)
+      await expect(row.getByRole('button', { name: /^Labels/ })).toBeVisible()
+      await expect(row.getByRole('button', { name: /^Priority/ })).toBeVisible()
+      await expect(row.getByRole('button', { name: /^Due date/ }).getBoundingClientRect().right).toBeLessThanOrEqual(item.getBoundingClientRect().right)
+    }
+  },
+}
 export const SubIssue = { args: { depth: 1, last: true, id: 'MKT-92', title: 'Confirm the recipients', status: 'todo', progress: null, draft: false } }
+export const FadedParent = {
+  render: () => (
+    <div role="list" aria-label="In Progress" style={IssueRow.keyColumn(['MKT-1', 'MKT-92'])}>
+      <IssueRow role="listitem" faded id="MKT-1" title="Draft the Q1 launch email" priority="high" status="in-review" onSelect={fn()} onOpen={fn()} />
+      <IssueRow role="listitem" depth={1} last id="MKT-92" title="Confirm the 248 recipients" priority="medium" status="in-progress" onSelect={fn()} onOpen={fn()} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.queryByRole('checkbox', { name: 'Select MKT-1' })).toBeNull()
+    await expect(c.getByRole('checkbox', { name: 'Select MKT-92' })).toBeInTheDocument()
+  },
+}
+export const WithParent = {
+  decorators: [Story => <div style={{ width: '100%', maxWidth: 520 }}><Story /></div>],
+  args: { id: 'MKT-93', title: 'Get final approval', parentTitle: 'Draft the Q1 launch email for every audience', status: 'todo', progress: null, draft: false },
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    const title = within(canvasElement).getByText('Get final approval')
+    await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth)
+  },
+}
 export const ReadOnly = {
   render: args => <IssueRow {...args} onSelect={undefined} onProperty={undefined} onOpen={undefined}
     assignee="mv" due="Jan 15" labels={[{ name: 'Email', color: 'var(--email)' }]} />,

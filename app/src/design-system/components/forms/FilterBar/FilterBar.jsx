@@ -10,6 +10,7 @@ const NEXT_OPERATOR = { 'is': 'is not', 'is not': 'is', 'includes': 'does not in
 
 export function FilterMenu({ availableFilters = [], onAdd, actions = [], onText, ...menu }) {
   const options = availableFilters.map(def => {
+    if (def.separator) return def
     const add = option => onAdd?.({
       id: `${def.id}:${option ? option.value : def.defaultValue}`,
       field: def.label,
@@ -19,15 +20,16 @@ export function FilterMenu({ availableFilters = [], onAdd, actions = [], onText,
       valueNode: option?.iconNode,
     }, def, option)
     return def.options?.length
-      ? { id: def.id, label: def.label, icon: def.icon, submenuSearch: def.search ?? def.options.length > 6, submenuWidth: 200,
-          submenu: def.options.map(o => ({ id: String(o.value), label: o.label, icon: o.icon, iconNode: o.iconNode, checked: o.checked, onSelect: () => add(o) })) }
+      ? { id: def.id, label: def.label, icon: def.icon, submenuSearch: def.search ?? true, submenuWidth: 230,
+          submenuProps: { placeholder: 'Filter…', checkboxes: true },
+          submenu: def.options.map(o => ({ id: String(o.value), label: o.label, icon: o.icon, iconNode: o.iconNode, checked: !!o.checked, trail: o.trail, onSelect: () => add(o) })) }
       : { id: def.id, label: def.label, icon: def.icon, disabled: def.options?.length === 0, onSelect: () => add(null) }
   })
   const items = [...actions.flatMap(action => [action, { separator: true }]), ...options]
   const emptyItem = onText && (text => ({
     id: 'text', label: `Text contains “${text}”`, icon: 'search', onSelect: () => onText(text),
   }))
-  return <Menu search placeholder="Filter…" width={200} {...menu} items={items} emptyItem={emptyItem} />
+  return <Menu search placeholder="Filter…" width={200} autoHighlight={false} {...menu} items={items} emptyItem={emptyItem} />
 }
 
 export function FilterBar({ filters = [], availableFilters = [], onAdd, onText, onEdit, onRemove, onToggleOperator, onClear, className = '' }) {

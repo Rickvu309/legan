@@ -5,7 +5,7 @@ export function seed() {
     session: { signedIn: false, me: 'mv', workspace: 'minhcorp', newAccount: false },
 
     workspace: {
-      id: 'minhcorp', name: 'Minh Corp', initials: 'MC', slug: 'minhcorp',
+      id: 'minhcorp', name: 'Minh Corp', initials: 'MC', slug: 'minhcorp', color: '#E0785A',
       description: 'Advisory and client services for Vietnamese businesses.',
     },
 
@@ -18,10 +18,10 @@ export function seed() {
     agent: { id: 'legan', name: 'Legan', handle: 'legan', title: 'Agent (drafts only)', joined: 'Oct 2026', teams: ['mkt', 'cl', 'fin'] },
 
     teams: [
-      { id: 'mkt', name: 'Marketing', key: 'MKT', icon: 'teamMarketing', description: 'Launches, campaigns and customer email', lead: 'ln', members: ['ln', 'mv', 'hp'], joined: true, pinned: true, created: 'Oct 12' },
-      { id: 'cl', name: 'Client work', key: 'CL', icon: 'teamClient', description: 'Meetings, summaries and client follow-ups', lead: 'tn', members: ['tn', 'mv', 'ln'], joined: true, pinned: true, created: 'Oct 18' },
-      { id: 'fin', name: 'Finance', key: 'FIN', icon: 'teamClient', description: 'Invoices, reminders and budgets', lead: 'hp', members: ['hp', 'mv'], joined: true, pinned: false, created: 'Nov 4' },
-      { id: 'ops', name: 'Operations', key: 'OPS', icon: 'teamClient', description: 'Vendors, office and internal policies', lead: 'tn', members: ['mv', 'tn'], joined: true, pinned: false, created: 'Nov 15' },
+      { id: 'mkt', name: 'Marketing', key: 'MKT', icon: 'teamMarketing', color: '#F2994A', description: 'Launches, campaigns and customer email', lead: 'ln', members: ['ln', 'mv', 'hp'], joined: true, pinned: true, created: 'Oct 12' },
+      { id: 'cl', name: 'Client work', key: 'CL', icon: 'teamClient', color: '#26B5CE', description: 'Meetings, summaries and client follow-ups', lead: 'tn', members: ['tn', 'mv', 'ln'], joined: true, pinned: true, created: 'Oct 18' },
+      { id: 'fin', name: 'Finance', key: 'FIN', icon: 'teamClient', color: '#4CB782', description: 'Invoices, reminders and budgets', lead: 'hp', members: ['hp', 'mv'], joined: true, pinned: false, created: 'Nov 4' },
+      { id: 'ops', name: 'Operations', key: 'OPS', icon: 'teamClient', color: '#8B7FE0', description: 'Vendors, office and internal policies', lead: 'tn', members: ['mv', 'tn'], joined: true, pinned: false, created: 'Nov 15' },
     ],
 
     labels: [
@@ -91,13 +91,18 @@ export function seed() {
   }
 }
 
+export const teamKey = name => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'D').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'TEA'
+
 export function fresh(state, { name, workspace, email }) {
   const initials = n => { const w = n.split(/\s+/).filter(Boolean); return ((w[0]?.[0] || '') + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() || 'ME' }
-  const me = { ...state.people[0], teams: ['cl'], role: 'Admin', name: name || state.people[0].name, first: name && name !== state.people[0].name ? name.trim().split(/\s+/)[0] : state.people[0].first, initials: initials(name || state.people[0].name), email: email || state.people[0].email }
+  const teamName = workspace?.trim() || state.workspace.name
+  const key = teamKey(teamName)
+  const team = key.toLowerCase()
+  const me = { ...state.people[0], teams: [team], role: 'Admin', name: name || state.people[0].name, first: name && name !== state.people[0].name ? name.trim().split(/\s+/)[0] : state.people[0].first, initials: initials(name || state.people[0].name), email: email || state.people[0].email }
   return {
     workspace: { ...state.workspace, name: workspace || state.workspace.name, initials: initials(workspace || state.workspace.name), slug: (workspace || '').toLowerCase().replace(/[^a-z0-9]+/g, '') || state.workspace.slug, description: '' },
-    people: [me], agent: { ...state.agent, teams: ['cl'] },
-    teams: [{ id: 'cl', name: 'Client work', key: 'CL', icon: 'teamClient', description: '', lead: 'mv', members: ['mv'], joined: true, pinned: true }],
+    people: [me], agent: { ...state.agent, teams: [team] },
+    teams: [{ id: team, name: teamName, key, icon: 'teamClient', color: '#26B5CE', description: '', lead: 'mv', members: ['mv'], joined: true, pinned: true, created: 'Today' }],
     projects: [], initiatives: [], issues: [], activity: {}, documents: [], favorites: [], savedViews: [],
   }
 }

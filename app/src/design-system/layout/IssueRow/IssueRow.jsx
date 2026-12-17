@@ -11,8 +11,8 @@ import { Text } from '../../components/primitives/Text/Text.jsx'
 import './IssueRow.css'
 
 export const IssueRow = forwardRef(function IssueRow({
-  id, title, showId = true, priority, status, progress, draft, labels = [], project,
-  reviewers, assignee, due, onProperty, className = '', ...row
+  id, title, parentTitle, showId = true, priority, status, progress, draft, labels = [], project,
+  reviewers, assignee, due, note, onProperty, className = '', ...row
 }, ref) {
   const person = usePerson(assignee)
   const owner = typeof assignee === 'object' ? assignee : person
@@ -25,16 +25,16 @@ export const IssueRow = forwardRef(function IssueRow({
       </button>
     )
   }
-  const leading = <>
+  const leading = <span className="issue-lead">
     {priority !== undefined && property('priority', 'Priority', priorityLabel(priority), 'list-cell list-priority halo sq',
       <PriorityIcon priority={priority} />)}
     {showId && <Text variant="id" tone="muted" className="id issue-key">{id}</Text>}
     {status !== undefined && property('status', 'Status', statusLabel(status), 'list-cell list-status halo',
       <StatusIcon status={status} />)}
-  </>
+  </span>
   const trailing = (
     <Inline as="span" gap={1} className="issue-meta">
-      {progress && <ProgressRing {...progress} size="sm" pill />}
+      {progress && <ProgressRing {...progress} pill />}
       {draft && <Chip icon="draftDoc">Draft</Chip>}
       {labels.length > 0 && property('labels', 'Labels', labels.map(l => l.name).join(', '), 'issue-tags',
         labels.map(l => <Chip key={l.id ?? l.name} dot={l.color}>{l.name}</Chip>))}
@@ -45,8 +45,24 @@ export const IssueRow = forwardRef(function IssueRow({
           : <span className="issue-unassigned"><Icon name="user" size={11} /></span>)}
       {due !== undefined && property('due', 'Due date', due || 'No due date', 'list-cell issue-due',
         <span className="date">{due}</span>)}
+      {note && <span className="issue-note">{note}</span>}
     </Inline>
   )
-  return <Row ref={ref} data-id={id} className={'issue-row ' + className} title={title} selectLabel={'Select ' + id}
+  const heading = parentTitle ? <>
+    <span className="issue-title">{title}</span>
+    <span className="issue-parent"><Icon name="chevronRight" size={12} /><span>{parentTitle}</span></span>
+  </> : title
+  return <Row ref={ref} data-id={id} className={'issue-row ' + className} title={heading} selectLabel={'Select ' + id}
     leading={leading} trailing={trailing} {...row} />
 })
+
+IssueRow.keyColumn = function keyColumn(ids) {
+  const longest = new Map()
+  for (const id of ids) {
+    const key = String(id).replace(/["\\]/g, '')
+    const team = key.split('-')[0]
+    if ((longest.get(team)?.length ?? -1) < key.length) longest.set(team, key)
+  }
+  if (!longest.size) return undefined
+  return { '--issue-key-width': '0px', '--issue-key-sizer': `"${[...longest.values()].join('\\A ')}"` }
+}

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { pageLink } from '../pageLink.js'
-import { copyWithToast, DataTable, Chip, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
+import { pageLink } from '../../lib/pageLink.js'
+import { copyWithToast, DataTable, Chip, EmptyState, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
-import { canInvite, availableTeam } from './teamState.js'
+import { canInvite, availableTeam } from '../../lib/teamState.js'
 import { getState, useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
-import { OrgEmpty, firstName, useMe, useAutoFocus, downloadCsv } from './common.jsx'
+import { firstName, useMe, useAutoFocus, downloadCsv } from './common.jsx'
 
 const ROLES = ['Admin', 'Member', 'Guest']
 const emailRe = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/
@@ -124,8 +124,18 @@ export function Members({ query = {} }) {
           <Button size="md" onClick={exportCsv}>Export CSV</Button>
           {allowInvites && <Button size="md" kind="primary" onClick={() => openInvite()}>Invite</Button>}
         </div>
-        <DataTable stackOnNarrow label="Members" className="org-table org-people" minWidth={930} columns={columns}
-          groups={sections} sort={sort} onSort={setSort} onRowClick={item => navigate(item.href)} empty="No people match." />
+        {sections.some(section => section.rows.length) ? (
+          <DataTable stackOnNarrow label="Members" className="org-table org-people" minWidth={930} columns={columns}
+            groups={sections} sort={sort} onSort={setSort} onRowClick={item => navigate(item.href)} />
+        ) : role === 'Pending' && !t ? (
+          <EmptyState title="No pending invitations" text="People you invite show up here until they accept.">
+            {allowInvites && <Button kind="primary" onClick={() => openInvite()}>Invite people</Button>}
+          </EmptyState>
+        ) : (
+          <EmptyState title={t ? `No people match “${q.trim()}”` : 'No people match this filter'}>
+            <Button onClick={() => { setQ(''); setRole('all') }}>Clear filters</Button>
+          </EmptyState>
+        )}
       </div>
     </Panel>
   )
@@ -164,9 +174,9 @@ export function Person({ params }) {
   if (!p) {
     return (
       <Panel title={<Crumbs items={[{ label: 'Members', to: '/members' }, { label: 'Not found' }]} />}>
-        <OrgEmpty plain icon="members" title="Person not found" text="They may have left the workspace.">
+        <EmptyState title="Person not found" text="They may have left the workspace.">
           <Button kind="primary" onClick={() => navigate('/members')}>Back to Members</Button>
-        </OrgEmpty>
+        </EmptyState>
       </Panel>
     )
   }
@@ -397,9 +407,9 @@ export function Invitation({ params }) {
   if (!inv) {
     return (
       <Panel title={crumbs}>
-        <OrgEmpty plain icon="members" title="Invitation not found" text="It was revoked or accepted.">
+        <EmptyState title="Invitation not found" text="It was revoked or accepted.">
           <Button kind="primary" onClick={() => navigate('/members')}>View members</Button>
-        </OrgEmpty>
+        </EmptyState>
       </Panel>
     )
   }

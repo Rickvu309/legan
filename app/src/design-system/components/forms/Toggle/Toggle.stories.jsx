@@ -7,9 +7,9 @@ export default {
   id: 'components-forms-toggle',
   component: Toggle,
   args: { checked: true, label: 'Notifications', size: 'md', disabled: false, onChange: fn() },
-  parameters: { docs: { description: { component: 'Switch a setting on or off immediately. Use the larger size for settings rows.' } } },
+  parameters: { docs: { description: { component: 'Switch a setting on or off immediately. Inside a SettingsRow a default switch takes the large size.' } } },
   argTypes: {
-    size: { control: 'radio', options: ['md', 'lg'] },
+    size: { control: 'radio', options: ['sm', 'md', 'lg'], description: 'sm 22×14 for dense panels, md 28×16, lg 30×20 for settings rows.' },
     label: { control: 'text', description: 'Name the setting independently of its current value.' },
     checked: { control: 'boolean' },
     disabled: { control: 'boolean' },
@@ -24,6 +24,7 @@ export default {
 export const Playground = {}
 export const On = {}
 export const Off = { args: { checked: false } }
+export const Small = { args: { size: 'sm' } }
 export const Large = { args: { size: 'lg' } }
 export const Disabled = { args: { disabled: true } }
 export const Flip = {

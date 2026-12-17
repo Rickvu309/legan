@@ -43,7 +43,7 @@
     "detail": {
       "issue": { "mainLeft": 361, "mainWidth": 610, "mainPaddingLeft": 24, "titleTop": 112, "inspectorLeft": 1014, "inspectorWidth": 363, "inspectorSectionGap": 33, "inspectorHeadingToFirstRow": 26, "propertyRow": { "height": 28, "pitch": 32, "radius": 9999, "paddingLeft": 6, "paddingRight": 10, "iconSize": 14, "iconToLabel": 14 }, "subIssueRow": { "height": 36 }, "activityLine": { "fontSize": 12, "lineHeight": 16.8, "pitch": 29 } },
       "project": { "mainWidth": 800, "centered": true, "iconButton": 36, "titleTop": 208, "propertyChip": { "height": 28, "gap": 8, "rowGap": 6 } },
-      "document": { "mainWidth": 800, "demoReadingWidth": 840, "centered": true, "titleTop": 161 },
+      "document": { "mainWidth": 800, "demoReadingWidth": 800, "centered": true, "titleTop": 161 },
       "initiative": { "titleTop": 208 }
     },
     "overlays": {

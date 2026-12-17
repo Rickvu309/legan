@@ -40,7 +40,6 @@
   .dtable-td:has(.dtable-more) { padding-right: var(--space-9); }
   .dtable .dtable-td .dtable-more { display: inline-flex; opacity: 1; }
 }
-
 .dtable.stackable { container: data-table / inline-size; --table-label-width: clamp(78px, 30%, 108px); }
 @container data-table (max-width: 680px) {
   .stackable .dtable-table { display: block; min-width: 0; }

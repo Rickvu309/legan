@@ -2,7 +2,7 @@ import { useTime } from '../../lib/presentation.js'
 import { useMemo, useState } from 'react'
 import { useStore, getState } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { IconButton, Input, Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, Icon, Avatar, LeganLogo, Dialog, openDialog, toast } from '../../design-system'
+import { IconButton, Input, Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, EmptyState, Icon, Avatar, LeganLogo, Dialog, openDialog, toast } from '../../design-system'
 import { Page, Go, Val, MenuRow, MetaGap, setIn, logAudit, download, csvCell, nameOf, me } from './kit.jsx'
 import { SOURCES } from './agents.jsx'
 
@@ -120,6 +120,9 @@ export function AuditLog({ query }) {
 
   return (
     <Page title="Audit log" sub={<>{ws.name}<MetaGap />Jan 15, 2027<MetaGap />All times in ICT</>}>
+      {log.length === 0 ? (
+        <EmptyState title="No events yet" text="Sign-ins, invitations, role changes and agent sends in this workspace are recorded here." />
+      ) : <>
       <div className="s-audit-tools">
         <label className="s-searchbox">
           <Icon name="search16" />
@@ -130,21 +133,27 @@ export function AuditLog({ query }) {
         <div className="grow" />
         <Button onClick={exportCsv}>Export CSV</Button>
       </div>
-      <div className="s-audit">
-        <div className="s-audit-head"><div>Time</div><div>Actor</div><div>Event</div></div>
-        {rows.map(e => (
-          <div key={e.id} className="s-audit-row">
-            <div className="tm">{stamp(e)}</div>
-            <div><Actor id={e.actor} /></div>
-            <div>{e.event}</div>
-          </div>
-        ))}
-        {rows.length === 0 && <div className="s-empty">No events match your search</div>}
-      </div>
-      <div className="s-audit-foot">
-        <span>{rows.length} event{rows.length === 1 ? '' : 's'}{singleTitle && <><MetaGap />{singleTitle}</>}</span>
-        {review && <Button onClick={() => navigate('/review/' + review.id)}>{review.status === 'sent' ? 'View receipt' : 'View review'}</Button>}
-      </div>
+      {rows.length === 0 ? (
+        <EmptyState title="No events match">
+          <Button onClick={() => { setQ(''); setActor('all') }}>Clear filters</Button>
+        </EmptyState>
+      ) : <>
+        <div className="s-audit">
+          <div className="s-audit-head"><div>Time</div><div>Actor</div><div>Event</div></div>
+          {rows.map(e => (
+            <div key={e.id} className="s-audit-row">
+              <div className="tm">{stamp(e)}</div>
+              <div><Actor id={e.actor} /></div>
+              <div>{e.event}</div>
+            </div>
+          ))}
+        </div>
+        <div className="s-audit-foot">
+          <span>{rows.length} event{rows.length === 1 ? '' : 's'}{singleTitle && <><MetaGap />{singleTitle}</>}</span>
+          {review && <Button onClick={() => navigate('/review/' + review.id)}>{review.status === 'sent' ? 'View receipt' : 'View review'}</Button>}
+        </div>
+      </>}
+      </>}
     </Page>
   )
 }

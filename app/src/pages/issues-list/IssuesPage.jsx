@@ -1,38 +1,44 @@
 import { useDisplayPeople } from '../../lib/presentation.js'
-import { availableTeam } from '../org/teamState.js'
+import { availableTeam } from '../../lib/teamState.js'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon } from '../../design-system'
-import { navigate } from '../../lib/router.js'
-import { useStore, update } from '../../lib/store.js'
+import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon, IssueRow, toDate, STATUSES, PRIORITIES } from '../../design-system'
+import { getRoute, navigate } from '../../lib/router.js'
+import { useStore, update, getState } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import './icons.js'
 import './issues-list.css'
 import {
-  useReviewIndex, groupDefaults, moveToGroup, defaultPrefs, setPrefs, setFilters, applyFilters, myIssuesFor, teamIssuesFor, visibleIssues, nest, groupIssues, valueLabel,
-  FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS,
+  useReviewIndex, groupDefaults, moveToGroup, defaultPrefs, setPrefs, setFilters, applyFilters, myIssuesFor, teamIssuesFor, visibleIssues, listedIssues, treeRows, groupIssues, valueLabel,
+  lastActivity, activityGroups, FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS,
 } from './model.js'
 import { PROP_MENUS } from '../issue/menus.jsx'
+import { detachIssue } from '../issue/lifecycle.js'
+import { dueISO } from '../issue/lib.js'
+import { TODAY } from '../../data/seed.js'
+import { openFromList } from '../issue/issueNav.js'
 import { DisplayMenu } from './DisplayMenu.jsx'
 import { Insights, Details } from './SidePanels.jsx'
 import { Board } from './Board.jsx'
-import { IssueListRow, RowMenu, ActivityFeed, SaveViewDialog, noAnchor } from './Parts.jsx'
+import { IssueListRow, RowMenu, SaveViewDialog, HiddenByDisplay, noAnchor } from './Parts.jsx'
 
 const EMPTY = []
 const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: 'Subscribed' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
-const BOARD_TABS = [{ id: 'all', label: 'All issues' }, { id: 'active', label: 'Active board' }]
+const FIRST_ISSUE = ['Create your first issue', 'An issue is a piece of work you track, like a memo to draft or a contract to review. Do it yourself or delegate it to Legan.']
 const EMPTY_COPY = {
-  assigned: ['Assigned issues', 'Issues assigned to you show up here. Add a task or client request and Legan drafts the first step.'],
-  created: ['Created issues', 'Issues you create show up here, whoever works on them.'],
-  subscribed: ['Subscribed issues', 'Issues you follow show up here. Subscribe to an issue to keep up with its changes.'],
-  activity: ['Activity', 'Changes and comments on your issues show up here.'],
-  active: ['Active issues', 'Issues in Todo, In Progress or In Review appear here.'],
-  backlog: ['Backlog', 'Issues you have yet to plan appear here.'],
-  all: ['Issues', 'Issues track the work your team does for clients. There are no issues in this team yet.'],
+  assigned: ['Nothing assigned to you', 'Issues assigned to you show up here. Create one, or pick one up from a team.'],
+  created: ['You haven’t created any issues', 'Issues you create show up here, whoever works on them.'],
+  subscribed: ['No subscribed issues', 'Subscribe to an issue to follow its changes here. You’re subscribed to issues you create.'],
+  activity: ['No activity yet', 'Changes and comments on issues you’re part of show up here.'],
+  active: ['Active issues', 'Active issues are the work in flight or up next: Todo, In Progress and In Review.',
+    'Move an issue out of Backlog when the team is ready to start it.', 'What counts as an active issue, and how do issues become active?'],
+  backlog: ['Backlog issues', 'The backlog holds issues the team hasn’t planned yet.',
+    'Keep ideas and requests here, then move them to Todo when the team plans to work on them.', 'How should our team use the backlog?'],
+  all: ['No issues in this team yet', 'Issues track the work this team does for clients.'],
+  newTeam: FIRST_ISSUE,
 }
-const BULK = [['status', 'Status', 'issue', 'S'], ['assignee', 'Assign', 'person', 'A'], ['priority', 'Priority', 'ilPriority', 'P'], ['labels', 'Labels', 'ilLabels', 'L'], ['due', 'Due date', 'calendar', '⇧ D'], ['project', 'Project', 'project', '⇧ P']]
-const PLURAL = { owner: 'owners', prepared: 'people', creator: 'creators', review: 'states', labels: 'labels', project: 'projects', due: 'dates' }
+const PLURAL = { status: 'statuses', priority: 'priorities', owner: 'owners', prepared: 'people', creator: 'creators', review: 'states', labels: 'labels', project: 'projects', due: 'dates' }
 
 function GroupGlyph({ g }) {
   if (g.person) return <Avatar id={g.person} size={16} />
@@ -59,10 +65,11 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const prefs = useMemo(() => ({ ...defaultPrefs(scope), ...savedView?.prefs, ...list?.prefs?.[scope] }), [list, scope, savedView])
   const filters = list?.filters?.[scope] || savedView?.spec || EMPTY
   const view = query.view === 'board' || query.view === 'list' ? query.view : prefs.view
-  const board = view === 'board'
-  const tabIds = (mode === 'my' ? MY_TABS : board ? BOARD_TABS : TEAM_TABS).map(t => t.id)
+  const tabIds = (mode === 'my' ? MY_TABS : TEAM_TABS).map(t => t.id)
   const requestedTab = query.tab || savedView?.tab
-  const tab = tabIds.includes(requestedTab) ? requestedTab : mode === 'my' ? 'assigned' : board ? 'active' : 'all'
+  const tab = tabIds.includes(requestedTab) ? requestedTab : mode === 'my' ? 'assigned' : 'all'
+  const activityTab = tab === 'activity'
+  const board = view === 'board' && !activityTab
 
   const go = useCallback((next, opts) => {
     const q = { ...(query.tab ? { tab: query.tab } : {}), ...(query.view ? { view: query.view } : {}), ...next }
@@ -76,15 +83,22 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
 
   const base = useMemo(() => mode === 'my' ? myIssuesFor(tab, issues) : teamIssuesFor(tab, issues, teamId), [mode, tab, issues, teamId])
   const shown = useMemo(() => visibleIssues(base, { filters, prefs, tab, team: mode === 'team', index }), [base, filters, prefs, tab, mode, index])
-  const { top, children } = useMemo(() => nest(shown, prefs.subIssues && !board), [shown, prefs.subIssues, board])
-  const boardTop = prefs.subIssues ? shown : top
-  const hiddenCount = board ? applyFilters(base, filters, index).length - boardTop.length : 0
+  const latest = useMemo(() => activityTab ? lastActivity(shown, activity, toDate(TODAY)) : null, [activityTab, shown, activity])
+  const ordered = useMemo(() => latest ? latest.map(a => a.issue) : shown, [latest, shown])
+  const notes = useMemo(() => latest && new Map(latest.map(a => [a.issue.id, a])), [latest])
+  const listed = useMemo(() => listedIssues(ordered, prefs.subIssues), [ordered, prefs.subIssues])
+  const matching = useMemo(() => applyFilters(base, filters, index), [base, filters, index])
+  const hiddenCount = activityTab ? 0 : matching.length - listed.length
+  const nested = prefs.nested ?? 'matching'
+  const unlisted = useMemo(() => {
+    if (nested !== 'all' || !prefs.subIssues) return EMPTY
+    const ids = new Set(listed.map(i => i.id))
+    return base.filter(i => i.parent && !ids.has(i.id))
+  }, [nested, prefs.subIssues, listed, base])
 
-  const grouping = board && prefs.grouping === 'none' ? 'status' : prefs.grouping
-  const groups = useMemo(() => {
-    if (tab === 'activity') return []
-    return board ? groupIssues(boardTop, grouping, ctx, { board: true }) : groupIssues(top, grouping, ctx)
-  }, [tab, board, boardTop, top, grouping, ctx])
+  const grouping = activityTab ? 'activity' : board && prefs.grouping === 'none' ? 'status' : prefs.grouping
+  const groups = useMemo(() => notes ? activityGroups(listed, notes, toDate(TODAY)) : groupIssues(listed, grouping, ctx, { board }),
+    [notes, board, listed, grouping, ctx])
   const boardOrder = useMemo(() => {
     if (!board) return EMPTY
     const hide = prefs.boardHide || EMPTY, show = prefs.boardShow || EMPTY
@@ -101,20 +115,14 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const model = useMemo(() => {
     const visible = []
     function rowsFor(items, hidden) {
-      const rows = []
-      function add(issue, depth, last) {
-        rows.push({ issue, depth, last })
-        if (!hidden) visible.push(issue)
-        const kids = children[issue.id] || []
-        kids.forEach((kid, index) => add(kid, depth + 1, index === kids.length - 1))
-      }
-      items.forEach(issue => add(issue, 0, false))
+      const rows = treeRows(items, { listed, all: issues, nested, extra: unlisted })
+      if (!hidden) for (const row of rows) if (!row.faded) visible.push(row.issue)
       return rows
     }
     const sections = groups.map(g => {
-      const key = prefs.grouping + ':' + g.key
+      const key = grouping + ':' + g.key
       const closed = g.label != null && !!prefs.collapsed[key]
-      const split = prefs.subGrouping !== 'none' && prefs.subGrouping !== prefs.grouping
+      const split = !activityTab && prefs.subGrouping !== 'none' && prefs.subGrouping !== grouping
       const subgroups = split && groupIssues(g.items, prefs.subGrouping, ctx).map(sub => {
         const subKey = key + '/' + sub.key
         const subClosed = !!prefs.collapsed[subKey]
@@ -123,7 +131,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       return { g, key, closed, subgroups, rows: split ? [] : rowsFor(g.items, closed) }
     })
     return { sections, visible }
-  }, [groups, prefs.grouping, prefs.subGrouping, prefs.collapsed, children, ctx])
+  }, [groups, grouping, activityTab, prefs.subGrouping, prefs.collapsed, listed, issues, nested, unlisted, ctx])
   const flat = board ? boardOrder : model.visible
   const flatIds = useMemo(() => flat.map(i => i.id), [flat])
   const selIds = useMemo(() => flatIds.filter(id => sel.has(id)), [flatIds, sel])
@@ -168,7 +176,30 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     toast(all ? 'Removed from favorites' : 'Added to favorites')
   }
 
+  const deleteIssues = ids => {
+    const restores = []
+    for (const id of ids) {
+      const state = getState()
+      const issue = state.issues.find(i => i.id === id)
+      if (!issue) continue
+      const { changes, restore } = detachIssue(state, issue)
+      update(changes)
+      restores.push(restore)
+    }
+    if (!restores.length) return
+    setSel(new Set())
+    toast(restores.length === 1 ? `${ids[0]} deleted` : `${restores.length} issues deleted`, {
+      action: 'Undo', duration: 6000,
+      onAction: () => [...restores].reverse().forEach(restore => { const back = restore(getState()); if (back) update(back) }),
+    })
+  }
+  const copyIssue = id => {
+    const i = issues.find(x => x.id === id)
+    if (i) actions.newIssue?.({ team: i.team, title: i.title, description: i.description || '', status: i.status, priority: i.priority || 'none', assignee: i.assignee ?? null, labels: i.labels || [], project: i.project ?? null, due: dueISO(i), parent: i.parent ?? null })
+  }
+
   const [pop, setPop] = useState(null)
+  const showOptions = () => setPop('display')
   const [panel, setPanel] = useState(null)
   const filterBtn = useRef(null), displayBtn = useRef(null)
   useEffect(() => { setPanel(null) }, [scope])
@@ -201,6 +232,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       drafting: <StatusIcon status="in-progress" />, input: dot('var(--warning-text)'), approved: <StatusIcon status="done" />,
     }
     const options = {
+      status: STATUSES.map(x => ({ value: x.id, label: x.label, iconNode: <StatusIcon status={x.id} /> })),
+      priority: PRIORITIES.map(x => ({ value: x.id, label: x.label, icon: x.icon })),
       owner: [...people, { value: 'none', label: 'Unassigned', icon: 'user' }],
       prepared: [person('legan', 'Legan'), ...people],
       creator: [...people, person('legan', 'Legan')],
@@ -209,24 +242,38 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       project: [...ctx.projects.map(p => ({ value: p.id, label: p.name, icon: 'project' })), { value: 'none', label: 'No project', icon: 'project' }],
       due: DUE_OPTIONS.map(d => ({ value: d.id, label: d.label, icon: 'calendar' })),
     }
+    const counted = (field, value) => {
+      const n = applyFilters(base, [{ field, values: [value] }], index).length
+      return n ? `${n} ${n === 1 ? 'issue' : 'issues'}` : undefined
+    }
     return FILTER_FIELDS.map(field => {
+      if (field.separator) return field
       const checked = filters.find(f => f.field === field.id)?.values || []
       return {
-        ...field, search: ['owner', 'prepared', 'creator', 'project', 'labels'].includes(field.id),
-        options: options[field.id].map(option => ({ ...option, checked: checked.includes(option.value) })),
+        ...field,
+        options: options[field.id].map(option => ({ ...option, checked: checked.includes(option.value), trail: counted(field.id, option.value) })),
       }
     })
-  }, [ctx, filters])
+  }, [ctx, filters, base, index])
 
+  const overTools = button => {
+    const tools = button?.closest('.collection-tools')
+    if (!tools) return button
+    const row = tools.getBoundingClientRect(), top = button.getBoundingClientRect().top - 8
+    return { left: row.left, right: row.right + 7, top, bottom: top, width: row.width + 7, height: 0, contains: node => tools.contains(node) }
+  }
   const saveView = () => openDialog(close => (
-    <SaveViewDialog close={close} teamId={teamId} teamName={team?.name} filters={filters} count={shown.length ? top.length : 0} state={ctx} prefs={{ ...prefs, view }} tab={tab} />
+    <SaveViewDialog close={close} teamId={teamId} teamName={team?.name} filters={filters} count={listed.length} state={ctx} prefs={{ ...prefs, view }} tab={tab} />
   ))
 
   const newIssue = extra => actions.newIssue?.(extra)
   const addInGroup = g => newIssue(groupDefaults(grouping, g))
   const collapse = key => setPrefs(scope, p => ({ collapsed: { ...p.collapsed, [key]: !p.collapsed[key] } }))
   const moveTo = (id, g) => moveToGroup(id, grouping, g.key)
-  const open = id => navigate('/issue/' + id)
+  const open = id => openFromList(id, {
+    ids: flatIds, to: getRoute().raw,
+    crumbs: savedView ? [{ label: 'Views', to: '/views' }, { label: savedView.name }] : mode === 'my' ? [{ label: 'Issues' }] : [{ label: team.name, icon: team.icon || 'teamClient', to: '/team/' + teamId }, { label: 'Issues' }],
+  })
   const onRowClick = (e, issue) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey) { e.preventDefault(); select(e, issue); return }
     open(issue.id)
@@ -241,48 +288,63 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     rowEls.current[next]?.scrollIntoView({ block: 'nearest' })
   }
   const targetId = () => focusId ?? hoverRef.current
+  const extend = dir => {
+    const at = flatIds.indexOf(targetId() ?? '')
+    if (at < 0) return move(dir)
+    const cur = flatIds[at]
+    if (!sel.has(cur) || !flatIds.includes(anchorRef.current)) {
+      anchorRef.current = cur
+      setFocusId(cur)
+      setSel(s => new Set([...s, cur]))
+      return
+    }
+    const to = Math.min(flatIds.length - 1, Math.max(0, at + dir))
+    const from = flatIds.indexOf(anchorRef.current)
+    const span = (x, y) => flatIds.slice(Math.min(x, y), Math.max(x, y) + 1)
+    setSel(s => {
+      const next = new Set(s)
+      for (const id of span(from, at)) next.delete(id)
+      for (const id of span(from, to)) next.add(id)
+      return next
+    })
+    setFocusId(flatIds[to])
+    rowEls.current[flatIds[to]]?.scrollIntoView({ block: 'nearest' })
+  }
   const keyMenu = kind => () => {
     const ids = selIds.length ? selIds : targetId() ? [targetId()] : []
     if (!ids.length) return
     const el = rowEls.current[ids[0]]
     if (el) setMenu({ kind, anchor: el.querySelector('.title') || el, ids })
   }
-  const live = tab !== 'activity'
-  useHotkey('j|arrowdown', () => move(1), { enabled: live })
-  useHotkey('k|arrowup', () => move(-1), { enabled: live })
-  useHotkey('enter', () => { const id = focusId; if (id) open(id) }, { enabled: live && !!focusId })
-  useHotkey('x', () => { const id = targetId(); if (id) { toggleSel(id); anchorRef.current = id; setFocusId(id) } }, { enabled: live })
-  useHotkey('escape', () => { if (sel.size) setSel(new Set()); else setFocusId(null) }, { enabled: live })
-  useHotkey('mod+a', () => setSel(new Set(flatIds)), { enabled: live })
-  useHotkey('s', keyMenu('status'), { enabled: live })
-  useHotkey('a', keyMenu('assignee'), { enabled: live })
-  useHotkey('l', keyMenu('labels'), { enabled: live })
-  useHotkey('shift+d', keyMenu('due'), { enabled: live })
-  useHotkey('p', keyMenu('priority'), { enabled: live })
-  useHotkey('shift+p', keyMenu('project'), { enabled: live })
+  const actionsBtn = useRef(null)
+  const openActions = () => setMenu(m => m?.bar ? null : { kind: 'row', bar: true, anchor: actionsBtn.current, ids: selIds, side: 'top', align: 'center' })
+  useHotkey('j|arrowdown', () => move(1))
+  useHotkey('k|arrowup', () => move(-1))
+  useHotkey('enter', () => { const id = focusId; if (id) open(id) }, { enabled: !!focusId })
+  useHotkey('x', () => { const id = targetId(); if (id) { toggleSel(id); anchorRef.current = id; setFocusId(id) } })
+  useHotkey('escape', () => { if (sel.size) setSel(new Set()); else setFocusId(null) })
+  useHotkey('mod+a', () => setSel(new Set(flatIds)))
+  useHotkey('s', keyMenu('status'))
+  useHotkey('a', keyMenu('assignee'))
+  useHotkey('l', keyMenu('labels'))
+  useHotkey('shift+d', keyMenu('due'))
+  useHotkey('p', keyMenu('priority'))
+  useHotkey('shift+p', keyMenu('project'))
   useHotkey('alt+v', saveView)
   useHotkey('f', () => setPop('filter'))
-  useHotkey('alt+f', () => { const id = targetId(); if (id && live) toggleFav(selIds.length ? selIds : [id]) })
+  useHotkey('alt+f', () => { const id = targetId(); if (id) toggleFav(selIds.length ? selIds : [id]) })
+  useHotkey('mod+k', openActions, { enabled: selIds.length > 0 })
+  useHotkey('shift+j|shift+arrowdown', () => extend(1))
+  useHotkey('shift+k|shift+arrowup', () => extend(-1))
+  useHotkey('mod+backspace', () => { const id = targetId(); if (id || selIds.length) deleteIssues(selIds.length ? selIds : [id]) })
   useEffect(() => {
     if (focusId && !flatIds.includes(focusId)) setFocusId(null)
   }, [flatIds, focusId])
 
-  const entries = useMemo(() => {
-    if (tab !== 'activity') return EMPTY
-    const out = []
-    for (const issue of shown) {
-      for (const a of activity?.[issue.id] || []) {
-        const who = a.who, name = who === 'legan' ? 'Legan' : people.find(p => p.id === who)?.name || who
-        out.push({ key: issue.id + a.id, who, name, kind: a.kind, text: a.text, time: a.time, issue })
-        for (const r of a.replies || []) out.push({ key: issue.id + r.id, who: r.who, name: r.who === 'legan' ? 'Legan' : people.find(p => p.id === r.who)?.name || r.who, kind: 'comment', text: r.text, time: r.time, issue })
-      }
-    }
-    return out.reverse()
-  }, [tab, shown, activity, people])
-
-  const tabs = mode === 'my' ? MY_TABS : board ? BOARD_TABS : TEAM_TABS
-  const count = tab === 'activity' ? entries.length : top.length
-  const emptyKey = EMPTY_COPY[tab] ? tab : 'all'
+  const tabs = mode === 'my' ? MY_TABS : TEAM_TABS
+  const count = listed.length
+  const teamIsNew = mode === 'team' && !issues.some(i => i.team === teamId)
+  const emptyKey = teamIsNew ? 'newTeam' : EMPTY_COPY[tab] ? tab : 'all'
   const noMatch = filters.length > 0 && shown.length === 0
   const fav = teamId && favorites.some(f => f.kind === 'team-issues' && f.id === teamId)
   const toggleTeamFav = () => {
@@ -292,12 +354,14 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
 
   const renderList = ({ rows, g }) => rows.length > 0 && (
     <div role="list" aria-label={g.label || 'Issues'}>
-      {rows.map(({ issue, depth, last }) => (
-        <IssueListRow key={issue.id} issue={issue} depth={depth} last={last} props={prefs.props}
+      {rows.map(({ issue, depth, last, faded, parentTitle }) => (
+        <IssueListRow key={faded ? issue.id + ':context' : issue.id} issue={issue} depth={depth} last={last} faded={faded} parentTitle={parentTitle} props={prefs.props}
+          note={notes?.get(issue.id)?.note}
+          menuOpen={!faded && menu?.kind === 'row' && menu.ids.includes(issue.id)}
           selected={sel.has(issue.id)} focused={focusId === issue.id} selecting={sel.size > 0}
           onClick={onRowClick} onCheck={select} onProp={openProp} onContext={onContext}
           onHover={id => { hoverRef.current = id }}
-          rowRef={el => { if (el) rowEls.current[issue.id] = el; else delete rowEls.current[issue.id] }} />
+          rowRef={faded ? undefined : el => { if (el) rowEls.current[issue.id] = el; else delete rowEls.current[issue.id] }} />
       ))}
     </div>
   )
@@ -315,41 +379,45 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     if (g.label == null) return <Fragment key={key}>{content}</Fragment>
     return (
       <Fragment key={key}>
-        <GroupHead label={g.label} count={g.count} glyph={<GroupGlyph g={g} />} open={!closed}
-          onToggle={() => collapse(key)} onAdd={() => addInGroup(g)} addLabel="Add issue…" />
+        <GroupHead label={g.label} count={g.count} glyph={<GroupGlyph g={g} />} tint={g.tint} open={!closed}
+          onToggle={() => collapse(key)} onAdd={activityTab ? undefined : () => addInGroup(g)} addLabel="Add issue…" />
         <Collapse open={!closed}>{content}</Collapse>
       </Fragment>
     )
   }
 
   const body = (() => {
-    if (tab === 'activity') {
-      return entries.length ? <ActivityFeed entries={entries} /> : noMatch ? noMatchEmpty() : emptyState()
-    }
     if (shown.length === 0) return noMatch ? noMatchEmpty() : emptyState()
     if (board) {
       return (
         <Board groups={groups} grouping={grouping} props={prefs.props}
           cols={{ show: prefs.boardShow || EMPTY, hide: prefs.boardHide || EMPTY }} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
-          hiddenCount={hiddenCount} onShowOptions={() => setPop('display')} onOpen={onCardClick} onContext={onContext} onProp={openProp} onAdd={addInGroup} onMove={moveTo}
+          hiddenCount={hiddenCount} onShowOptions={showOptions} onOpen={onCardClick} onContext={onContext} onProp={openProp} onAdd={addInGroup} onMove={moveTo}
           focusId={focusId} sel={sel} onHover={id => { hoverRef.current = id }}
           cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
       )
     }
-    const idChars = Math.max(...flat.map(i => i.id.length), 5)
-    return <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={{ '--issue-key-width': idChars + 'ch' }}>{model.sections.map(renderSection)}</div>
+    return (
+      <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={IssueRow.keyColumn(flat.map(i => i.id))}>
+        {model.sections.map(renderSection)}
+        <HiddenByDisplay count={hiddenCount} onShow={showOptions} />
+      </div>
+    )
   })()
   function emptyState() {
-    const [title, text] = EMPTY_COPY[emptyKey]
+    const [title, text, second, question] = issues.length ? EMPTY_COPY[emptyKey] : FIRST_ISSUE
     return (
-      <EmptyState illustration="issues" variant="feature" title={title} text={text}>
+      <EmptyState illustration="issues" variant="feature" title={title} text={text} secondaryText={second}
+        after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />}>
         <Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>
+        {question && <Button onClick={() => actions.askLegan?.(question)}>Learn more</Button>}
       </EmptyState>
     )
   }
   function noMatchEmpty() {
     return (
-      <EmptyState icon="filter" title="No matching issues" text="Nothing fits these filters.">
+      <EmptyState variant="compact" illustration="filter" title="No matching issues"
+        after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />}>
         <Button onClick={clearFilters}>Clear filters</Button>
       </EmptyState>
     )
@@ -361,9 +429,9 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
 
   const tools = (
     <>
-      <IconButton ref={filterBtn} icon="filter" label="Filter" keys="F" kind="secondary" pressed={pop === 'filter'} onClick={() => setPop(p => p === 'filter' ? null : 'filter')} />
-      <IconButton ref={displayBtn} icon="display" label="Display options" kind="secondary" pressed={pop === 'display'} onClick={() => setPop(p => p === 'display' ? null : 'display')} />
-      <IconButton icon="insights" label="Insights" kind="secondary" pressed={panel === 'insights'} onClick={() => setPanel(p => p === 'insights' ? null : 'insights')} />
+      <IconButton ref={filterBtn} icon="filter" label="Filter" keys="F" kind="secondary" aria-haspopup="menu" aria-expanded={pop === 'filter'} onClick={() => setPop(p => p === 'filter' ? null : 'filter')} />
+      <IconButton ref={displayBtn} icon="display" label="Display options" kind="secondary" aria-haspopup="dialog" aria-expanded={pop === 'display'} onClick={() => setPop(p => p === 'display' ? null : 'display')} />
+      {!activityTab && <IconButton icon="insights" label="Insights" kind="secondary" pressed={panel === 'insights'} onClick={() => setPanel(p => p === 'insights' ? null : 'insights')} />}
       <IconButton icon="details" label="Details" kind="secondary" pressed={panel === 'details'} onClick={() => setPanel(p => p === 'details' ? null : 'details')} />
       {mode === 'team' && <AgentButton className="il-agent" onOpen={() => actions.askLegan?.('', { team: teamId })} />}
     </>
@@ -381,16 +449,15 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
         onRemove={field => setFilters(scope, cur => cur.filter(f => f.field !== field))}
         onToggleOperator={(field, op) => setFilters(scope, cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f))} />
       <span className="spacer" />
-      <span className="il-strip-count">{count} {count === 1 ? 'issue' : 'issues'}</span>
+      {count > 0 && <span className="il-strip-count">{count} {count === 1 ? 'issue' : 'issues'}</span>}
       <Button onClick={saveView}>{savedView ? 'Save as new view' : 'Save view'}</Button>
     </div>
   )
   const selection = (
-    <SelectionBar count={selIds.length} onClear={() => setSel(new Set())} actions={BULK.map(([id, label, icon, shortcut]) => ({
-      id, label, icon, shortcut, onClick: e => setMenu({ kind: id, anchor: e.currentTarget, ids: selIds }),
-    }))} />
+    <SelectionBar count={selIds.length} onClear={() => setSel(new Set())} onActions={openActions} actionsRef={actionsBtn}
+      actionsOpen={menu?.kind === 'row' && menu.bar} />
   )
-  const inspector = panel === 'insights'
+  const inspector = panel === 'insights' && !activityTab
     ? <Insights issues={shown} state={ctx} onClose={() => setPanel(null)} />
     : panel === 'details' && <Details issues={shown} state={ctx} filters={filters} onToggle={toggleFilter} />
 
@@ -400,7 +467,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       filters={filterStrip} footer={selection} inspector={inspector} contained={board}
       onMouseLeave={() => { hoverRef.current = null }}>
       {body}
-      {pop === 'filter' && <FilterMenu anchor={filterBtn.current} onClose={() => setPop(null)} align="end" width={207}
+      {pop === 'filter' && <FilterMenu anchor={overTools(filterBtn.current)} onClose={() => setPop(null)} align="end" width={194}
         placeholder="Add filter…" searchShortcut="F" availableFilters={availableFilters} onAdd={chooseFilter}
         onText={filterText} actions={[
           { id: 'ask', label: 'Ask Legan to filter', icon: 'sparkle', onSelect: () => actions.askLegan?.('Filter these issues', { kind: 'filter' }) },
@@ -409,7 +476,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       {pop === 'display' && <DisplayMenu anchor={displayBtn.current} onClose={() => setPop(null)} prefs={{ ...prefs, view }} set={setPrefsHere} defaults={defaultPrefs(scope)} />}
 
       {menu && (menu.kind === 'row'
-        ? <RowMenu anchor={menu.anchor} ids={menu.ids} align={menu.align} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)}
+        ? <RowMenu anchor={menu.anchor} ids={menu.ids} align={menu.align} side={menu.side} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)}
+            onCopyIssue={copyIssue} onDelete={deleteIssues}
             openProp={kind => setMenu({ kind, anchor: menu.anchor, ids: menu.ids })} onClose={() => setMenu(m => m?.kind === 'row' ? null : m)} />
         : (() => { const M = PROP_MENUS[menu.kind]; return <M key={menu.kind} anchor={menu.anchor} ids={menu.ids} onClose={closeMenu} /> })())}
     </Collection>

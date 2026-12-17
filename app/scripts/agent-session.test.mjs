@@ -1,0 +1,274 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { addActivity, addRun, applyEvent, createSession, firstLine, isUnread, nextPrompt, projectBrief, responseOf, sessionFor, sessionState, sourcesBrief, statusLine, thread } from '../src/lib/agent/agentSession.js'
+import { createRunner } from '../src/pages/assist/agentRunner.js'
+
+const NOW = '2026-12-16T09:00:00.000Z'
+const REQUEST = 'MKT-24: Viết bản ghi nhớ\n\nLưu vào memo.md'
+const memo = () => createSession({ id: 'ses-1', issue: 'MKT-24', title: 'Viết bản ghi nhớ', now: NOW })
+const fold = (session, runId, events) => events.reduce((s, e) => applyEvent(s, runId, e, NOW), session)
+const types = session => session.activities.map(a => a.type)
+
+test('a run moves from waiting to running to done, as actions, thoughts and a response', () => {
+  let session = addRun(memo(), 'r1', { now: NOW })
+  assert.equal(sessionState(session), 'pending')
+  session = fold(session, 'r1', [
+    { type: 'started', sessionId: 's-1' },
+    { type: 'text', text: 'Tôi sẽ soạn memo.md.' },
+    { type: 'step', id: 't1', tool: 'Write', label: 'Wrote memo.md', detail: '12 lines' },
+  ])
+  assert.equal(sessionState(session), 'active')
+  session = fold(session, 'r1', [
+    { type: 'stepDone', id: 't1', ok: true },
+    { type: 'text', text: 'Đã lưu memo.md.' },
+    { type: 'done', text: 'Đã lưu memo.md.', costUsd: 0.02, durationMs: 9000 },
+  ])
+  const [run] = session.runs
+  assert.equal(run.state, 'done')
+  assert.equal(sessionState(session), 'complete')
+  assert.equal(session.sessionId, 's-1')
+  assert.deepEqual(types(session), ['thought', 'action', 'response'])
+  assert.deepEqual(session.activities[1].action, { tool: 'Write', label: 'Wrote memo.md', detail: '12 lines', state: 'done' })
+  assert.deepEqual([run.costUsd, run.durationMs, run.endedAt], [0.02, 9000, NOW])
+  assert.equal(responseOf(session, 'r1').body, 'Đã lưu memo.md.')
+})
+
+test('the plan follows the latest plan event', () => {
+  const session = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [
+    { type: 'started', sessionId: 's' },
+    { type: 'plan', items: [{ text: 'Đọc', state: 'completed' }, { text: 'Viết', state: 'inProgress' }] },
+    { type: 'plan', items: [{ text: 'Đọc', state: 'completed' }, { text: 'Viết', state: 'completed' }] },
+  ])
+  assert.deepEqual(session.plan.map(p => p.state), ['completed', 'completed'])
+  assert.equal(types(session).length, 0)
+})
+
+test('illegal transitions are ignored', () => {
+  const queued = addRun(memo(), 'r1', { now: NOW })
+  assert.equal(applyEvent(queued, 'r1', { type: 'done', text: 'x' }).runs[0].state, 'queued')
+  assert.equal(applyEvent(queued, 'r1', { type: 'step', id: 'a', tool: 'Read', label: 'Read a' }).activities.length, 0)
+  const stopped = fold(queued, 'r1', [{ type: 'stopped' }])
+  assert.equal(stopped.runs[0].state, 'stopped')
+  for (const event of [{ type: 'started', sessionId: 's' }, { type: 'done', text: 'late' }, { type: 'failed', error: 'late' }, { type: 'text', text: 'late' }]) {
+    assert.deepEqual(applyEvent(stopped, 'r1', event), stopped)
+  }
+  assert.deepEqual(applyEvent(stopped, 'unknown-run', { type: 'started' }), stopped)
+})
+
+test('a failure is an error activity, a stop is a response, and both cut off open actions', () => {
+  const failed = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [{ type: 'failed', error: 'No conversation found' }])
+  assert.deepEqual([failed.runs[0].state, sessionState(failed)], ['failed', 'error'])
+  assert.deepEqual(failed.activities.map(a => [a.type, a.body]), [['error', 'No conversation found']])
+  assert.equal(responseOf(failed, 'r1'), undefined)
+  const cut = fold(addRun(memo(), 'r2', { now: NOW }), 'r2', [
+    { type: 'started', sessionId: 's' }, { type: 'step', id: 'a', tool: 'Read', label: 'Read a' }, { type: 'stopped' },
+  ])
+  assert.deepEqual(cut.activities.map(a => a.action?.state ?? a.signal), ['failed', 'stop'])
+  assert.equal(sessionState(cut), 'stopped')
+  assert.equal(responseOf(cut, 'r2'), undefined)
+})
+
+test('the state follows the last activity: a question awaits input, and work with no live run is stale', () => {
+  const asked = addActivity(memo(), { id: 'q', at: NOW, type: 'elicitation', body: 'Connect this computer' })
+  assert.equal(sessionState(asked), 'awaitingInput')
+  assert.equal(sessionState(addActivity(asked, { id: 'p', at: NOW, type: 'prompt', body: 'Đã kết nối' })), 'pending')
+  const working = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [{ type: 'started', sessionId: 's' }, { type: 'text', text: 'Đang đọc.' }])
+  assert.equal(sessionState({ ...working, runs: working.runs.map(r => ({ ...r, state: 'done' })) }), 'stale')
+})
+
+test('a follow-up is the person\'s prompt for a new run, and the thread keeps activities in order', () => {
+  let session = addActivity(memo(), { id: 'q', at: NOW, type: 'elicitation', body: 'Connect this computer' })
+  session = fold(addRun(session, 'r1', { now: NOW }), 'r1', [{ type: 'started', sessionId: 's-1' }, { type: 'done', text: 'Xong.' }])
+  session = addRun(session, 'r2', { ask: 'Thêm khuyến nghị', now: NOW })
+  assert.equal(sessionState(session), 'pending')
+  assert.deepEqual(thread(session).map(({ run, activities }) => [run?.id ?? null, activities.map(a => a.type)]), [
+    [null, ['elicitation']], ['r1', ['response']], ['r2', ['prompt']],
+  ])
+  const quiet = addRun(memo(), 'r1', { now: NOW })
+  assert.deepEqual(thread(quiet).map(s => [s.run.id, s.activities.length]), [['r1', 0]])
+})
+
+test('resume sends only the new message; without a session Legan gets the request again', () => {
+  const started = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [{ type: 'started', sessionId: 's-1' }, { type: 'done', text: 'Xong.' }])
+  assert.equal(nextPrompt(memo(), undefined, 'claude', REQUEST), REQUEST)
+  assert.equal(nextPrompt(started, 'Thêm khuyến nghị', 'claude', REQUEST), 'Thêm khuyến nghị')
+  assert.equal(nextPrompt(memo(), 'Thêm khuyến nghị', 'claude', REQUEST), REQUEST + '\n\nThêm khuyến nghị')
+  const asked = addRun(started, 'r2', { ask: 'Rút gọn', now: NOW })
+  assert.equal(nextPrompt(asked, undefined, 'claude', REQUEST), 'Rút gọn')
+})
+
+test('each agent resumes its own session, and running with another agent switches the session to it', () => {
+  let session = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [{ type: 'started', sessionId: 'claude-1' }, { type: 'done', text: 'Xong.' }])
+  assert.equal(sessionFor(session, 'codex'), null)
+  assert.equal(nextPrompt(session, 'Rút gọn', 'codex', REQUEST), REQUEST + '\n\nRút gọn')
+  session = fold(addRun(session, 'r2', { ask: 'Rút gọn', agent: 'codex', now: NOW }), 'r2', [{ type: 'started', sessionId: 'codex-1' }])
+  assert.deepEqual([session.agent, session.runs[1].agent, session.sessionId], ['codex', 'codex', 'codex-1'])
+  assert.deepEqual([sessionFor(session, 'claude'), sessionFor(session, 'codex')], ['claude-1', 'codex-1'])
+})
+
+test('an action can be renamed when it ends, and a sandbox failure keeps its reason', () => {
+  const session = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [
+    { type: 'started', sessionId: 's' },
+    { type: 'step', id: 'w', tool: 'web_search', label: 'Searched the web', detail: '' },
+    { type: 'stepDone', id: 'w', ok: true, label: 'Searched the web for “giá thuê”', detail: '' },
+    { type: 'failed', error: 'Codex couldn’t write files.', reason: 'sandbox' },
+  ])
+  assert.deepEqual(session.activities.map(a => a.action?.label ?? a.reason), ['Searched the web for “giá thuê”', 'sandbox'])
+  assert.deepEqual([session.runs[0].state, session.runs[0].reason], ['failed', 'sandbox'])
+})
+
+function fakeTransport() {
+  const calls = [], listeners = new Map(), stopped = []
+  return {
+    calls, stopped,
+    emit: (runId, event) => listeners.get(runId)(event),
+    async start(args) { calls.push(args); return 'run-' + calls.length },
+    subscribe(runId, onEvent) { listeners.set(runId, onEvent); return () => {} },
+    async stop(runId) { stopped.push(runId) },
+  }
+}
+const store = (sessions, options = {}) => {
+  const box = { sessions, settled: [] }
+  box.runner = createRunner({ read: () => box.sessions, write: fn => { box.sessions = fn(box.sessions) }, settled: (id, runId) => box.settled.push(runId), ...options })
+  return box
+}
+
+test('the runner resumes the session for a follow-up, refuses a second live run and reports each end once', async () => {
+  const transport = fakeTransport()
+  const box = store([memo()], { transport, request: () => REQUEST })
+  const first = await box.runner.start('ses-1')
+  assert.equal(await box.runner.start('ses-1'), null)
+  transport.emit(first, { type: 'started', sessionId: 'session-42' })
+  transport.emit(first, { type: 'done', text: 'Xong.' })
+  transport.emit(first, { type: 'failed', error: 'late' })
+  assert.deepEqual(box.settled, [first])
+  await box.runner.start('ses-1', { ask: 'Thêm khuyến nghị' })
+  transport.emit('run-2', { type: 'started', sessionId: 'session-42' })
+  await box.runner.stop('ses-1')
+  assert.deepEqual(transport.stopped, ['run-2'])
+  transport.emit('run-2', { type: 'stopped' })
+  await box.runner.start('ses-1', { agent: 'codex' })
+  assert.deepEqual(transport.calls, [
+    { taskId: 'MKT-24', agent: 'claude', prompt: REQUEST, sessionId: null },
+    { taskId: 'MKT-24', agent: 'claude', prompt: 'Thêm khuyến nghị', sessionId: 'session-42' },
+    { taskId: 'MKT-24', agent: 'codex', prompt: REQUEST + '\n\nThêm khuyến nghị', sessionId: null },
+  ])
+  assert.deepEqual(box.sessions[0].runs.map(r => [r.state, r.agent]), [['done', 'claude'], ['stopped', 'claude'], ['queued', 'codex']])
+  assert.deepEqual(box.settled, [first, 'run-2'])
+})
+
+test('the runner sends the model chosen for the run\'s agent, and none without a choice', async () => {
+  const transport = fakeTransport()
+  const box = store([memo()], { transport, model: agent => ({ claude: 'haiku' })[agent] })
+  const first = await box.runner.start('ses-1')
+  assert.equal(transport.calls[0].model, 'haiku')
+  assert.equal(box.sessions[0].runs[0].model, 'haiku')
+  transport.emit(first, { type: 'started', sessionId: 's-1', model: 'claude-haiku-5-5' })
+  transport.emit(first, { type: 'done', text: 'Xong.' })
+  assert.equal(box.sessions[0].runs[0].model, 'claude-haiku-5-5')
+  const second = await box.runner.start('ses-1', { agent: 'codex' })
+  assert.ok(!('model' in transport.calls[1]))
+  transport.emit(second, { type: 'stopped' })
+  await box.runner.start('ses-1', { agent: 'claude', model: undefined })
+  assert.ok(!('model' in transport.calls[2]))
+  transport.emit('run-3', { type: 'stopped' })
+  await box.runner.start('ses-1', { agent: 'claude', model: 'sonnet' })
+  assert.equal(transport.calls[3].model, 'sonnet')
+  assert.equal(box.sessions[0].runs[1].model, undefined)
+})
+
+test('a run the engine refuses shows its error in the session', async () => {
+  const transport = { ...fakeTransport(), start: async () => { throw new Error('Legan is already working on this task.') } }
+  const box = store([memo()], { transport })
+  await box.runner.start('ses-1')
+  assert.deepEqual([box.sessions[0].runs[0].state, box.sessions[0].activities[0].body, sessionState(box.sessions[0])], ['failed', 'Legan is already working on this task.', 'error'])
+  assert.equal(box.settled.length, 1)
+})
+
+test('the run folder is the issue id; a session without an issue uses its own folder', async () => {
+  const transport = fakeTransport()
+  const box = store([createSession({ id: 'ses-9', title: 'Tóm tắt rủi ro', folder: 'work-m4x1', now: NOW }), createSession({ id: 'ses-2', now: NOW })], { transport })
+  await box.runner.start('ses-9', { ask: 'Tóm tắt rủi ro' })
+  await box.runner.start('ses-2', { ask: 'x' })
+  assert.deepEqual(transport.calls.map(c => c.taskId), ['work-m4x1', 'ses-2'])
+})
+
+test('an issue in a project brings the project and the text of the documents Legan may use', async () => {
+  const brief = projectBrief({ id: 'abc', name: 'Thẩm định ABC', client: 'Quỹ Sao Việt', description: 'Mua 65% cổ phần.', files: [
+    { name: 'BCTC 2025.pdf', usedByLegan: true, excerpt: ['Doanh thu 1.284 tỷ.'] },
+    { name: 'Nháp.docx', usedByLegan: false, excerpt: ['Không dùng'] },
+  ] })
+  assert.match(brief, /^Project: Thẩm định ABC \(client: Quỹ Sao Việt\)\nMua 65% cổ phần\./)
+  assert.match(brief, /\n- BCTC 2025\.pdf\n  Doanh thu 1\.284 tỷ\.$/)
+  assert.doesNotMatch(brief, /Nháp|Không dùng/)
+  assert.equal(projectBrief(undefined), '')
+  const transport = fakeTransport()
+  const box = store([memo()], { transport, request: () => REQUEST + '\n\n' + brief })
+  const first = await box.runner.start('ses-1')
+  transport.emit(first, { type: 'started', sessionId: 's-1' })
+  transport.emit(first, { type: 'done', text: 'Xong.' })
+  await box.runner.start('ses-1', { ask: 'Rút gọn' })
+  assert.deepEqual(transport.calls.map(c => c.prompt), [`${REQUEST}\n\n${brief}`, 'Rút gọn'])
+})
+
+test('sources picked in the composer go with the request, and the message keeps its files and connection', async () => {
+  const brief = sourcesBrief({
+    documents: [{ title: 'Brand voice guide', lines: ['# Voice', 'Plain, warm and direct.'] }],
+    issues: [{ id: 'FIN-32', title: 'Follow up on invoice 1042', description: 'Lotus Hotels\nDue Jan 20' }],
+  })
+  assert.equal(brief, [
+    'Documents to use. Their text is below; they are not in this folder.',
+    '- Brand voice guide\n  # Voice\n  Plain, warm and direct.',
+    'Issues to use:',
+    '- FIN-32: Follow up on invoice 1042\n  Lotus Hotels\n  Due Jan 20',
+  ].join('\n'))
+  assert.equal(sourcesBrief({}), '')
+  const work = createSession({ id: 'ses-2', title: 'Summarize this', sources: ['brand-voice'], now: NOW })
+  assert.deepEqual(work.sources, ['brand-voice'])
+  assert.equal('sources' in memo(), false)
+  const transport = fakeTransport()
+  const box = store([work], { transport, request: () => brief })
+  await box.runner.start('ses-2', { ask: 'Summarize this', attach: { files: ['plan.txt'], connection: 'gdrive' } })
+  assert.equal(transport.calls[0].prompt, brief + '\n\nSummarize this')
+  const [prompt] = box.sessions[0].activities
+  assert.deepEqual([prompt.type, prompt.body, prompt.files, prompt.connection], ['prompt', 'Summarize this', ['plan.txt'], 'gdrive'])
+  const bare = addRun(memo(), 'r1', { ask: 'Rút gọn', attach: { files: [] }, now: NOW }).activities[0]
+  assert.equal('files' in bare || 'connection' in bare, false)
+})
+
+test('the status line follows the live step, then says how the session ended', () => {
+  let session = addRun(memo(), 'r1', { now: NOW })
+  assert.equal(statusLine(session), 'Starting…')
+  session = fold(session, 'r1', [{ type: 'started', sessionId: 's-1' }])
+  assert.equal(statusLine(session), 'Working…')
+  session = fold(session, 'r1', [{ type: 'step', id: 't1', tool: 'Read', label: 'Read brief.md' }])
+  assert.equal(statusLine(session), 'Read brief.md')
+  session = fold(session, 'r1', [{ type: 'done', text: '## **Memo** is ready\n\nDetails follow.' }])
+  assert.equal(statusLine(session), 'Memo is ready')
+  const stopped = fold(addRun(session, 'r2', { now: NOW }), 'r2', [{ type: 'stopped' }])
+  assert.equal(statusLine(stopped), 'Stopped')
+  const asked = addActivity(session, { id: 'q', at: NOW, type: 'elicitation', body: 'Keep Jan 15?\nOr move it.' })
+  assert.equal(statusLine(asked), 'Keep Jan 15?')
+  assert.equal(firstLine('\n- [Brief](doc:1) has `3` notes'), 'Brief has 3 notes')
+})
+
+test('a session is unread when Legan said something after the person last looked', () => {
+  const later = '2026-12-16T09:05:00.000Z'
+  let session = fold(addRun(memo(), 'r1', { ask: 'Viết memo', now: NOW }), 'r1', [{ type: 'started', sessionId: 's-1' }])
+  assert.equal(isUnread(session), false, 'the person’s own message and a live run are not news')
+  session = applyEvent(session, 'r1', { type: 'done', text: 'Xong.' }, later)
+  assert.equal(isUnread(session), true)
+  assert.equal(isUnread({ ...session, seenAt: later }), false)
+  assert.equal(isUnread({ ...session, seenAt: NOW }), true)
+})
+
+test('stopping a run this page never followed stops it here, as after a reload', async () => {
+  const transport = fakeTransport()
+  const running = fold(addRun(memo(), 'old-run', { now: NOW }), 'old-run', [{ type: 'started', sessionId: 's-1' }])
+  const box = store([running], { transport })
+  await box.runner.stop('ses-1')
+  assert.deepEqual(transport.stopped, ['old-run'])
+  assert.equal(box.sessions[0].runs[0].state, 'stopped')
+  assert.equal(sessionState(box.sessions[0]), 'stopped')
+  assert.deepEqual(box.settled, ['old-run'])
+})

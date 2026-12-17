@@ -9,7 +9,14 @@ export function setFeaturePages(pages) {
 }
 
 export const HOME_VIEWS = {
-  'My issues': '/issues', Home: '/workspace', Inbox: '/inbox', Work: '/workbench', Reviews: '/reviews',
+  'My issues': '/issues', 'Team issues': '/team/:team/issues', Home: '/workspace', Inbox: '/inbox', Work: '/workbench', Reviews: '/reviews',
+}
+
+export function homePath(state) {
+  const path = HOME_VIEWS[state.settings.preferences.home] || '/issues'
+  if (!path.includes(':team')) return path
+  const team = state.teams.find(t => t.joined && !t.archived)
+  return team ? path.replace(':team', team.id) : '/issues'
 }
 
 export const sidebarItems = features => SIDEBAR_ITEMS.filter(item => features?.[item.key]?.enabled !== false)

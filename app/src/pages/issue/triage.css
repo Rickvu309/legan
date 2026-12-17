@@ -1,0 +1,13 @@
+.tri-actions { display: flex; align-items: center; gap: var(--space-1); }
+.tri-actions .btn { padding-inline: var(--space-2) var(--space-2-5); }
+@container issue-detail (max-width: 480px) {
+  .tri-actions .btn { width: var(--control-md); padding-inline: 0; justify-content: center; }
+  .tri-label { display: none; }
+}
+
+.tri-source { display: flex; align-items: center; gap: var(--space-1-5); margin-top: var(--space-2); font-size: var(--text-xs); color: var(--caption); line-height: 16px; }
+.tri-source > .ico { flex: none; color: var(--muted); }
+.tri-from { color: var(--body); }
+
+.tri-decline p { margin: 0 0 var(--space-3); }
+.tri-decline textarea { width: 100%; }

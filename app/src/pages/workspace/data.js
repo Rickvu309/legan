@@ -1,3 +1,6 @@
+import { deckTemplates } from './documents/deckTemplates.js'
+import { docGuidelines, docTemplates } from './documents/documentTemplates.js'
+
 const b = (id, type, text, extra) => ({ id, type, text, ...extra })
 const h = (id, text) => b(id, 'h', text)
 const p = (id, text) => b(id, 'p', text)
@@ -154,6 +157,7 @@ export const data = state => {
     projects, initiatives, library, updates, drafts,
     pins: ['q1-brief', 'client-handbook', 'invoice-policy'],
     homeDocumentViews: {}, workspaceSnapshots: {},
+    ...templateData(),
     workspaces: [
       { id: 'minhcorp', name: 'Minh Corp', initials: 'MC', note: 'Admin, 4 people' },
       { id: 'personal', name: 'Personal', initials: 'MV', note: 'Only you' },
@@ -161,8 +165,11 @@ export const data = state => {
   }
 }
 
+const templateData = () => ({ documentTemplates: docTemplates, documentGuidelines: docGuidelines, deckTemplates: deckTemplates(), projectUploads: [] })
+
 export function fresh(state) {
   const { id, name, initials } = state.workspace
   return { library: [], updates: [], drafts: {}, pins: [], deletedDocuments: [], homeDocumentViews: {}, workspaceSnapshots: {},
+    ...templateData(),
     workspaces: [{ id, name, initials }, ...state.workspaces.filter(w => w.id !== id && w.id === 'personal')] }
 }

@@ -23,7 +23,7 @@ export function Crumbs({ items, after }) {
   return (
     <div className="crumb">
       {items.map((it, i) => (
-        <span key={i} className="crumb-item">
+        <span key={i} className={'crumb-item' + (i < items.length - 1 ? ' crumb-parent' : '')}>
           {i > 0 && <span className="sep" aria-hidden="true">›</span>}
           {it.to ? <a className="crumb-label" href={'#' + it.to}>{it.label}</a>
             : <span className="crumb-label" aria-current={i === items.length - 1 ? 'page' : undefined}>{it.label}</span>}

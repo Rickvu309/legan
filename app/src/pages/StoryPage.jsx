@@ -4,15 +4,16 @@ import { resetAuth } from '../auth/Auth.jsx'
 import { App } from '../App.jsx'
 import { reset, startFresh, update } from '../lib/store.js'
 import { navigate } from '../lib/router.js'
-import { initialPage } from './pageLink.js'
+import { initialPage } from '../lib/pageLink.js'
 
-function Page({ path, fresh, signedOut }) {
+function Page({ path, fresh, signedOut, setup }) {
   useState(() => {
     resetAuth()
     reset()
     if (fresh) startFresh({ name: 'Linh Tran', workspace: 'Tran Advisory', email: 'linh@tranadvisory.vn' })
     update(s => ({ session: { ...s.session, signedIn: !signedOut } }))
-    navigate(initialPage(path), { replace: true })
+    const to = setup?.()
+    navigate(initialPage(typeof to === 'string' ? to : path), { replace: true })
   })
   useLayoutEffect(() => {
     const base = document.querySelector('base[target="_parent"]')

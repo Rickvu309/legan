@@ -8,17 +8,12 @@
 .ocol { container: org-detail / inline-size; width: min(720px, 100% - var(--space-8)); margin: 0 auto; padding-block: 54px var(--space-10); overflow-wrap: anywhere; }
 .ocol > div { flex-wrap: wrap; row-gap: var(--space-2); }
 .oview-detail .panel-tools .chip { min-height: var(--control-md); max-width: 100%; height: auto; white-space: normal; padding-block: var(--space-1); overflow-wrap: anywhere; }
-.ocol h1 { font-size: 24px; font-weight: 600; line-height: 29px; color: var(--heading); letter-spacing: -.01em; }
+.ocol h1 { font-size: 24px; font-weight: 500; line-height: 29px; color: var(--heading); letter-spacing: -.01em; }
 .ocol .sub { font-size: 13px; font-weight: 400; color: var(--muted); margin-top: 15px; line-height: 16px; }
-.ocard { background: var(--raised); border-radius: 12px; box-shadow: inset 0 0 0 .7px var(--separator); }
-.orows > div { display: flex; align-items: center; justify-content: space-between; min-height: 68px; padding: 0 18px; border-top: .5px solid var(--rule); }
-.orows > div:first-child { border-top: 0; }
-.orows .t { font-size: 13px; font-weight: 500; color: var(--heading); }
-.orows .d { font-size: 12px; font-weight: 500; color: var(--muted); margin-top: 7px; }
+.ocard { background: var(--raised); border-radius: 7px; box-shadow: inset 0 0 0 1px var(--hairline); }
 .olabel { font-size: 13px; font-weight: 500; color: var(--heading); display: block; margin-bottom: 8px; }
 .ohint { font-size: 12px; font-weight: 500; color: var(--muted); }
 .operr { font-size: 12px; font-weight: 500; color: var(--error); margin-top: 6px; }
-
 .orun-head { display: grid; grid-template-columns: 224px 150px 171px 1fr; align-items: center; height: 34px; padding: 0 15px; background: var(--shell); border-radius: 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .orun { display: grid; grid-template-columns: 224px 150px 171px 1fr; align-items: center; height: 58px; padding: 0 15px; border-bottom: .5px solid var(--rule); font-size: 13px; font-weight: 500; color: var(--muted); }
 .orun .when { display: flex; align-items: center; gap: 11px; }
@@ -30,16 +25,13 @@
   .orun > :nth-child(even) { text-align: right; }
   .orun .when, .orun .res { flex-wrap: wrap; gap: var(--space-1-5); }
   .orun .when b { width: auto; }
-  .orows > div { flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3); }
 }
 @container org-detail (max-width: 368px) {
-  .orows > div { flex-direction: column; align-items: flex-start; }
   .orun .when { grid-column: 1 / -1; }
   .orun .res { grid-column: 1; grid-row: 2; }
   .orun > :last-child { grid-column: 2; grid-row: 2; }
   .orun > :nth-child(2) { grid-column: 1 / -1; text-align: left; }
 }
-
 .oauto { container: automations / inline-size; padding: 0 8px 40px; }
 .oauto-explore { display: flex; align-items: center; justify-content: space-between; height: 54px; padding: 12px 36px 0; }
 .oauto-explore .h { font-size: 13px; font-weight: 600; color: var(--heading); }
@@ -57,10 +49,8 @@
 .oauto-name .ico { margin-top: var(--space-0-5); color: var(--muted); }
 .oauto-name .d { display: block; font-weight: var(--weight-regular); color: var(--muted); margin-top: var(--space-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .opaused { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; margin-left: 8px; border-radius: 9px; background: var(--warning-tint); color: var(--warning-text); font-size: 11px; font-weight: 500; vertical-align: 1px; }
-
 .otest-meta { display: grid; grid-template-columns: 82px 1fr; row-gap: 28px; align-items: center; font-size: 13px; font-weight: 500; }
 .otest-meta .k { color: var(--muted); }
-
 .operson { container: person-detail / inline-size; display: grid; grid-template-columns: minmax(0, 1fr) min(100%, clamp(272px, 35%, 402px)); height: 100%; overflow-wrap: anywhere; }
 .operson-main { padding: 52px 60px 60px 70px; overflow: auto; }
 .operson-actions { display: flex; flex-wrap: wrap; gap: var(--space-5); margin-top: var(--space-6); }
@@ -75,7 +65,6 @@
 .operson aside { border-left: .5px solid var(--rule); padding: 51px 20px 0; }
 .ofact { display: grid; grid-template-columns: 112px 1fr; align-items: center; height: 40px; font-size: 13px; font-weight: 500; color: var(--heading); }
 .ofact .k { color: var(--muted); }
-
 .oinvite .dialog-title { font-size: 18px; }
 .oinvite .dialog-foot { padding-top: var(--space-4); border-top: .5px solid var(--rule); }
 .oinvite-note { display: flex; gap: var(--space-2-5); align-items: center; padding-top: var(--space-4); margin-top: var(--space-6); border-top: .5px solid var(--rule); color: var(--muted); font: var(--type-caption); }
@@ -101,7 +90,6 @@
 .oteamopt.off { color: var(--caption); }
 .oteamopt .ico { color: var(--muted); }
 .oteamopt .tag { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; color: var(--caption); font-size: 12px; }
-
 .ocenter { display: flex; flex-direction: column; justify-content: flex-start; height: 100%; padding-top: 239px; }
 
 .oicon-btn-star[aria-pressed=true] { color: var(--favorite); }
@@ -118,7 +106,6 @@
 .org-access:hover { background: var(--hover-control); }
 .org-access[aria-pressed=true]:hover { background: color-mix(in srgb, var(--selected), var(--ink) 5%); }
 .org-access > .ico { color: var(--muted); }
-
 .omembers { container: people / inline-size; padding: 14px 8px 40px; }
 .otools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 48px 0 48px; }
 .otools-search { width: min(300px, 100%); }
@@ -136,8 +123,16 @@
 .org-table .who .ojoined { margin-left: var(--space-1); }
 .org-people .dtable-td { height: 50px; }
 .org-views { margin-top: 0; padding-inline: var(--panel-gutter); }
-.org-views :is(.dtable-th, .dtable-td):first-child { padding-left: var(--space-9); }
-.org-views .dtable-th { height: var(--control-md); }
+.org-views :is(.dtable-th, .dtable-td):first-child { padding-left: 10px; }
+.org-views .dtable-th { height: var(--control-md); font-weight: 450; }
+.org-views .dtable-td { height: 64px; }
+.oview-name { display: flex; align-items: flex-start; gap: 11px; min-width: 0; }
+.oview-name > .ico { flex: none; margin-top: 4px; color: var(--muted); }
+.oview-text { display: flex; flex-direction: column; min-width: 0; }
+.oview-text b { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 24px; color: var(--heading); }
+.oview-text > span { font-size: var(--text-sm); font-weight: 450; line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oview-star { color: var(--favorite); }
+.org-views .dtable-td:last-child { color: var(--heading); }
 .org-automations .dtable-td { height: 58px; font-weight: var(--weight-regular); }
 .org-automations :is(.dtable-th, .dtable-td):first-child { padding-left: 38px; }
 .org-automations :is(.dtable-th, .dtable-td):last-child { padding-right: 26px; }
@@ -146,7 +141,6 @@
 .omem-seen { display: flex; align-items: center; gap: 8px; color: var(--heading); }
 
 .ocol .auto-instructions { min-height: 87px; padding: var(--space-5); font-size: var(--text-md); line-height: 22px; border-radius: var(--r-card); }
-
 
 @container people (max-width: 600px) {
   .otools { padding-inline: var(--space-2); }

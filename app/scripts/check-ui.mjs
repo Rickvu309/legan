@@ -134,8 +134,8 @@ const probe = `(() => {
         const before = surface(t)
         chain.forEach(n => n.classList.add('__h')); const after = surface(t); const around = surface(t.parentElement); chain.forEach(n => n.classList.remove('__h'))
         const d = lum(before) - lum(after)
-        // a selected or current item may keep its color on hover, but must never get lighter
-        const current = t.closest('[aria-current=page], [aria-selected=true], [aria-pressed=true], .selected, .on') === t
+        // a selected or current item may keep its color on hover, but must never get lighter; a chosen radio is selected too
+        const current = t.closest('[aria-current=page], [aria-selected=true], [aria-pressed=true], [role=radio][aria-checked=true], .selected, .on') === t
         // a tiny control inside a row that is itself hoverable (a nav link, a head) changes color only; the row carries the hover
         const own = () => { const v = parse(getComputedStyle(t).backgroundColor); return v && v.a > 0 ? v : null }
         const host = t.parentElement && t.parentElement.closest('button, a, [role=button]')
@@ -255,9 +255,11 @@ try {
     await inspectRoute(route, 390)
     const problems = await browser.eval(`(() => {
       const issues = []
-      const visible = document.querySelectorAll('.s-head-actions button, .s-fieldbox input, .dtable .dtable-more, .dtable-sort')
-      const table = document.querySelector('.dtable-table')
-      if (location.hash.endsWith('/account') ? !document.querySelector('.s-fieldbox input') : !table) issues.push('missing form or table')
+      // Personal settings open as a modal over the last page, so look inside the modal, not at the page under it.
+      const root = document.querySelector('[role=dialog][aria-modal=true]') || document
+      const visible = root.querySelectorAll('.setlist-page-actions button, .s-fieldbox input, .dtable .dtable-more, .dtable-sort')
+      const table = root.querySelector('.dtable-table')
+      if (location.hash.endsWith('/account') ? !root.querySelector('.s-fieldbox input') : !table) issues.push('missing form or table')
       if (table && table.scrollWidth > table.parentElement.clientWidth + 1) issues.push('table overflows its container')
       for (const control of visible) {
         const rect = control.getBoundingClientRect()

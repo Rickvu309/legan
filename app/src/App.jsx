@@ -1,5 +1,5 @@
-import { HOME_VIEWS } from './shell/sidebarItems.js'
-import { useEffect } from 'react'
+import { homePath } from './shell/sidebarItems.js'
+import { useEffect, useMemo, useRef } from 'react'
 import { useRoute, match, navigate } from './lib/router.js'
 import { useDisplayPeople } from './lib/presentation.js'
 import { useStore } from './lib/store.js'
@@ -32,15 +32,27 @@ function NotFound() {
 
 export function App() {
   const { signedIn, workspace } = useStore(s => s.session)
-  const home = useStore(s => HOME_VIEWS[s.settings.preferences.home] || '/issues')
+  const home = useStore(homePath)
   const people = useDisplayPeople()
   const agent = useStore(s => s.agent)
   const labels = useStore(s => s.labels)
   const themePref = useStore(s => s.settings?.preferences?.theme)
   const theme = themePref === 'Dark' ? 'dark' : themePref === 'Light' ? 'light' : undefined
-  const { path, query } = useRoute()
+  const pointerCursors = useStore(s => !!s.settings?.preferences?.pointerCursors)
+  useEffect(() => { document.documentElement.toggleAttribute('data-pointer-cursors', pointerCursors) }, [pointerCursors])
+  const { path, query, raw } = useRoute()
   const isAuth = path.startsWith('/auth') || path === '/login' || path === '/signup'
   const isSystem = path === '/design-system'
+  const hit = resolve(path)
+  const modal = hit?.route.layout === 'modal'
+  const lastPage = useRef(null)
+  useEffect(() => { if (signedIn && !modal && !isAuth && !isSystem && path !== '/') lastPage.current = raw }, [signedIn, modal, isAuth, isSystem, path, raw])
+  const under = modal ? lastPage.current || home : null
+  const underlay = useMemo(() => {
+    if (!under) return null
+    const [p, q = ''] = under.split('?')
+    return { path: p, query: Object.fromEntries(new URLSearchParams(q)), hit: resolve(p) }
+  }, [under])
 
   useEffect(() => {
     if (isSystem) return
@@ -58,11 +70,12 @@ export function App() {
   if (!signedIn) return wrap(<Auth />)
   if (isAuth || path === '/') return wrap(null)
 
-  const hit = resolve(path)
-  const Component = hit?.route.Component || actions.NotFound || NotFound
-  const layout = hit?.route.layout || 'home'
-  const area = hit?.route.area || 'home'
-  const page = <Component params={hit?.params || {}} query={query} path={path} />
+  const Modal = modal && hit.route.Component
+  const view = underlay || { path, query, hit }
+  const Component = view.hit?.route.Component || actions.NotFound || NotFound
+  const layout = view.hit?.route.layout || 'home'
+  const area = view.hit?.route.area || 'home'
+  const page = <Component params={view.hit?.params || {}} query={view.query} path={view.path} />
   return wrap(
     <>
       {hosts.map((Host, i) => <Host key={i} />)}
@@ -71,6 +84,7 @@ export function App() {
           {page}
         </WorkspaceFrame>
       )}
+      {Modal && <Modal params={hit.params} query={query} path={path} under={under} />}
     </>
   )
 }

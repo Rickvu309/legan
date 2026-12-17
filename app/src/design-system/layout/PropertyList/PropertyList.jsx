@@ -11,7 +11,6 @@ export function PropertySection({ title, action, children, className = '' }) {
       {(title || action) && (
         <header className="proplist-head">
           <span className="proplist-title">{title}</span>
-          <span className="spacer" />
           {action}
         </header>
       )}

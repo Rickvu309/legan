@@ -27,7 +27,7 @@ export function AvatarStack({ ids, people: list, size = 18 }) {
 }
 
 export function WorkspaceAvatar({ size = 24, label = 'MC' }) {
-  return <span className="avatar ws" style={{ width: size, height: size, fontSize: Math.round(size * 0.42), borderRadius: Math.round(size / 4) }}>{label}</span>
+  return <span className="avatar ws" style={{ width: size, height: size, fontSize: Math.round(size * 0.45), borderRadius: Math.round(size / 3) }}>{label}</span>
 }
 
 export function usePerson(id) {

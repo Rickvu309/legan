@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
-  Avatar, Banner, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, Icon, Menu, PriorityIcon, priorityLabel, ProgressRing, StatusIcon, statusLabel,
+  Avatar, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, Icon, Menu, PriorityIcon, priorityLabel, ProgressRing, StatusIcon, statusLabel,
 } from '../../design-system'
 import { useStore } from '../../lib/store.js'
+import { HiddenByDisplay } from './Parts.jsx'
 
 function GroupGlyph({ g }) {
   if (g.person) return <Avatar id={g.person} size={16} />
@@ -113,9 +114,7 @@ export function Board({ groups, grouping, props, cols, onCols, hiddenCount, onSh
         )}
       </BoardRow>
       {hiddenTotal > 0 && (
-        <Banner compact className="il-board-foot" actionLabel="Show options" onAction={onShowOptions}>
-          <b>{hiddenTotal} {hiddenTotal === 1 ? 'issue' : 'issues'}</b> hidden by display options
-        </Banner>
+        <HiddenByDisplay className="il-board-foot" count={hiddenTotal} onShow={onShowOptions} />
       )}
       {menu && <Menu label={menu.g.label + ' column options'} anchor={menu.anchor} align="end" onClose={() => setMenu(null)} items={[{ id: 'hide', label: 'Hide column', onSelect: () => hide(menu.g) }, { id: 'add', label: 'Add issue…', onSelect: () => onAdd(menu.g) }]} />}
     </div>

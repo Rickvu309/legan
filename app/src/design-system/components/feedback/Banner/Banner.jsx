@@ -2,7 +2,7 @@ import { Icon } from '../../../icons/Icon.jsx'
 import { IconButton } from '../../actions/IconButton/IconButton.jsx'
 import './Banner.css'
 
-const TONE_ICONS = { neutral: 'details', accent: 'sparkle', pending: 'clock', error: 'close', review: 'checkCircle' }
+const TONE_ICONS = { neutral: 'info', accent: 'sparkle', pending: 'clock', error: 'alert', review: 'checkCircle' }
 
 export function Banner({ tone = 'neutral', icon, children, actionLabel, onAction, onDismiss, dismissLabel = 'Dismiss', compact = false, className = '', ...rest }) {
   const name = icon === undefined ? (compact ? null : TONE_ICONS[tone]) : icon

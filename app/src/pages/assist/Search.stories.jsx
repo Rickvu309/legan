@@ -9,3 +9,5 @@ export default {
 
 export const Search = page('/search')
 export const SearchResults = { ...page('/search?q=launch'), name: 'Search results' }
+export const SearchReviews = { ...page('/search?q=launch&type=reviews'), name: 'Search reviews' }
+export const SearchEmpty = { ...page('/search', { fresh: true }), name: 'Search empty' }

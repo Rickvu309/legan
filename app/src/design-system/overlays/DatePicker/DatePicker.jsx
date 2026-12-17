@@ -44,9 +44,10 @@ export function parseDate(text, today = startOfDay(new Date()), start = 0) {
   if (/^end of (the )?week$|^eow$/.test(t)) return addDays(today, 6 - weekOffset(today, start))
   if (t === 'next week') return nextWeekday(today, start)
   if (t === 'next month') return new Date(today.getFullYear(), today.getMonth() + 1, 1)
-  let m = /^(?:in )?(\d+|a|an|one) ?(d|days?|w|wks?|weeks?|m|mos?|months?)(?: from now)?$/.exec(t)
+  let m = /^(?:in )?(\d+|a|an|one) ?(h|hrs?|hours?|d|days?|w|wks?|weeks?|m|mos?|months?)(?: from now)?$/.exec(t)
   if (m) {
     const n = /^\d+$/.test(m[1]) ? +m[1] : 1
+    if (m[2][0] === 'h') return addDays(today, Math.max(1, Math.ceil(n / 24)))
     if (m[2][0] === 'd') return addDays(today, n)
     if (m[2][0] === 'w') return addDays(today, n * 7)
     return moveMonth(today, n)

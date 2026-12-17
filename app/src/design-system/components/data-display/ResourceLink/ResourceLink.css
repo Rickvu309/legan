@@ -15,3 +15,5 @@ a.reslink-main:active, button.reslink-main:active { background: var(--press); }
 .reslink:hover .reslink-remove, .reslink-remove:focus-visible { opacity: 1; }
 .reslink-remove:hover { background: var(--hover-control); color: var(--heading); }
 @media (hover: none) { .reslink-remove { opacity: 1; } }
+.reslink.is-plain { height: var(--control-lg); background: none; box-shadow: none; font-size: var(--text-sm); }
+.reslink.is-plain .reslink-main { flex: 1 1 auto; padding: 0 var(--space-2); }

@@ -1,0 +1,145 @@
+import { getState, update } from '../store.js'
+
+export const demoComputer = () => ({
+  status: 'online',
+  name: 'Quân’s MacBook Pro',
+  os: 'macOS 15.2',
+  worker: '0.4.2',
+  agent: 'claude',
+  agents: { claude: { version: '2.1.4', state: 'ready' }, codex: { version: '0.71.0', state: 'ready' } },
+  enabled: { claude: true, codex: true },
+  models: { claude: 'opus', codex: 'gpt-5-codex' },
+})
+
+export const unchecked = () => ({ claude: { version: null, state: 'unknown' }, codex: { version: null, state: 'unknown' } })
+
+export const emptyComputer = () => ({
+  status: 'not_connected', name: null, os: null, worker: null,
+  agent: 'claude', agents: unchecked(), enabled: { claude: true, codex: true }, models: {},
+})
+
+export const AGENTS = {
+  claude: {
+    label: 'Claude Code', version: '2.1.4', min: '2.0', install: 'npm install -g @anthropic-ai/claude-code', command: 'claude',
+    models: [
+      { value: 'opus', label: 'Claude Opus', description: 'Best for drafting and review' },
+      { value: 'sonnet', label: 'Claude Sonnet', description: 'Faster, uses less of your plan' },
+      { value: 'haiku', label: 'Claude Haiku', description: 'Quick lookups and summaries' },
+    ],
+  },
+  codex: {
+    label: 'Codex', version: '0.71.0', min: '0.60', install: 'npm install -g @openai/codex', command: 'codex',
+    models: [
+      { value: 'gpt-5-codex', label: 'GPT-5 Codex', description: 'Best for drafting and review' },
+      { value: 'gpt-5-codex-mini', label: 'GPT-5 Codex mini', description: 'Faster, uses less of your plan' },
+    ],
+  },
+}
+export const AGENT_IDS = ['claude', 'codex']
+export const agentOf = (c, id) => c.agents?.[id] ?? { version: null, state: 'unknown' }
+export function modelOf(c, id) {
+  const value = c.models?.[id] ?? agentOf(c, id).model
+  return AGENTS[id].models.find(m => m.value === value)
+    ?? { value: value ?? 'default', label: value ?? `${AGENTS[id].label} default`, description: 'Used until you pick one' }
+}
+
+export const AGENT_STATE = {
+  ready: { label: 'Ready', tone: 'review' },
+  missing: { label: 'Not found', tone: 'error' },
+  outdated: { label: 'Update needed', tone: 'pending' },
+  sandbox: { label: 'Can’t write files', tone: 'error' },
+  unknown: { label: 'Not checked', tone: 'neutral' },
+}
+
+export const agentIssues = c => c.status === 'online' ? AGENT_IDS.filter(id => agentOf(c, id).state !== 'ready') : []
+export const computerStatus = c => c.status === 'online' && agentOf(c, c.agent).state !== 'ready' ? 'error' : c.status
+
+const BWRAP_PROFILE = `sudo tee /etc/apparmor.d/bwrap > /dev/null <<'EOF'
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+}
+EOF
+sudo systemctl reload apparmor`
+
+export function agentIssue(c, id) {
+  const a = AGENTS[id]
+  const st = agentOf(c, id)
+  const check = { title: 'Check again', text: `Legan tests ${a.label} again. Sessions can use it once it works.` }
+  if (st.state === 'missing') return {
+    title: `${a.label} not found`,
+    text: `The Legan worker is running, but it can’t find ${a.label} on this computer.`,
+    steps: [
+      { title: `Install ${a.label}`, text: 'Run this in Terminal.', command: a.install },
+      { title: 'Sign in once', text: `Run ${a.command} and follow the steps. Legan uses your own plan.` },
+      check,
+    ],
+  }
+  if (st.state === 'outdated') return {
+    title: `${a.label} ${st.version} is too old`,
+    text: `Legan needs ${a.label} ${a.min} or newer.`,
+    steps: [{ title: `Update ${a.label}`, text: 'Run this in Terminal.', command: a.install + '@latest' }, check],
+  }
+  if (st.state === 'sandbox') return {
+    title: `${a.label} can’t write files on this computer`,
+    text: `${a.label} saves files from inside a bubblewrap sandbox, and the sandbox can’t start here: bubblewrap isn’t installed, and Ubuntu restricts the user namespaces it needs. Legan never runs ${a.label} without its sandbox.`,
+    steps: [
+      { title: 'Install bubblewrap', text: `${a.label} uses this small tool to build its sandbox.`, command: 'sudo apt install bubblewrap' },
+      { title: 'Allow bubblewrap in AppArmor', text: 'Ubuntu’s AppArmor stops apps from creating user namespaces. This lets bubblewrap do it and nothing else.', command: BWRAP_PROFILE },
+      check,
+    ],
+  }
+  return null
+}
+
+export const setComputer = changes => update(s => ({ computer: { ...s.computer, ...changes } }))
+export const computerOf = () => getState().computer
+
+const readyAgents = () => Object.fromEntries(AGENT_IDS.map(id => [id, { version: AGENTS[id].version, state: 'ready' }]))
+const keep = c => ({ agent: c.agent, models: c.models, enabled: c.enabled, local: c.local })
+
+export const isEnabled = (c, id) => c.enabled?.[id] !== false
+export const setEnabled = (id, on) => {
+  const c = computerOf()
+  const enabled = { ...c.enabled, [id]: on }
+  const agent = !on && c.agent === id ? AGENT_IDS.find(o => o !== id && enabled[o] !== false) ?? c.agent : c.agent
+  setComputer({ enabled, agent })
+}
+export function switchTo(id, other) {
+  setComputer({ agent: other, enabled: { ...computerOf().enabled, [id]: false, [other]: true } })
+}
+
+export function agentChoice(c, requested) {
+  const usable = id => id && AGENTS[id] && isEnabled(c, id) && agentOf(c, id).state === 'ready'
+  const agent = [requested, c.agent, ...AGENT_IDS].find(usable)
+  if (!agent) return null
+  const model = c.models?.[agent]
+  return { agent, model: AGENTS[agent].models.some(m => m.value === model) ? model : undefined }
+}
+
+export const setDefaultAgent = agent => setComputer({ agent })
+export const setModel = (id, value) => setComputer({ models: { ...computerOf().models, [id]: value } })
+
+export function checkAgent(id) {
+  const c = computerOf()
+  setComputer({ agents: { ...c.agents, [id]: { version: AGENTS[id].version, state: 'ready' } } })
+}
+
+export function demoState(state) {
+  const c = computerOf()
+  const base = demoComputer()
+  const named = c.name ? {} : { name: base.name, os: base.os, worker: base.worker }
+  const online = { ...named, status: 'online' }
+  const ready = readyAgents()
+  switch (state) {
+    case 'not_connected': return setComputer({ ...emptyComputer(), ...keep(c) })
+    case 'online': return setComputer({ ...online, agents: ready })
+    case 'cli_missing': return setComputer({ ...online, agents: { claude: { version: null, state: 'missing' }, codex: { version: null, state: 'missing' } } })
+    case 'version_old': return setComputer({ ...online, agents: { ...ready, claude: { version: '1.0.88', state: 'outdated' } } })
+    case 'codex_sandbox': return setComputer({
+      ...online, name: 'Quân’s ThinkPad', os: 'Ubuntu 24.04', worker: base.worker,
+      agents: { ...ready, codex: { version: AGENTS.codex.version, state: 'sandbox' } },
+    })
+  }
+}

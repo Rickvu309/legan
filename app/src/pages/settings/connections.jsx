@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { useStore, update } from '../../lib/store.js'
 import { reconnectGmail as connectMailbox } from '../reviews/model.js'
 import { navigate } from '../../lib/router.js'
-import { Input, SettingsSection, SettingsCard, SettingsRow, Button, Icon, LeganLogo, Dialog, Menu, usePopover, openDialog, toast } from '../../design-system'
+import { Input, SettingsSection, SettingsCard, SettingsRow, Button, EmptyState, Icon, LeganLogo, Dialog, Menu, usePopover, openDialog, toast } from '../../design-system'
 import { Page, Go, Val, MetaGap, logAudit, me } from './kit.jsx'
+import { channelCard, goChannel } from './channelPages.jsx'
 
 const ICONS = { gmail: 'mail', drive: 'docRow', calendar: 'calendar' }
 
@@ -55,18 +56,23 @@ export function Connections() {
   const match = c => !t || (c.name + ' ' + c.description).toLowerCase().includes(t)
   const gmail = conns.find(c => c.id === 'gmail')
   const attention = gmail?.status === 'needs-signin' && match(gmail)
+  const channels = useStore(s => s.channels)
+  const teams = useStore(s => s.teams)
+  const cards = Object.keys(channels).map(kind => channelCard(kind, channels[kind], teams)).filter(c => match({ name: c.label, description: c.description }))
   const enabled = conns.filter(c => c.status === 'connected' && match(c))
   const available = conns.filter(c => c.status === 'available' && match(c))
+  const channelsOn = cards.filter(c => c.connected)
+  const channelsOff = cards.filter(c => !c.connected)
 
   return (
-    <Page title="Connections" sub="Services Legan can read from or send through. A person approves every send.">
+    <Page title="Integrations" sub="Services Legan can read from or send through. A person approves every send.">
       <label className="s-bigsearch">
         <Icon name="search16" />
         <Input bare value={q} onChange={e => setQ(e.target.value)} placeholder="Search connections" aria-label="Search connections" spellCheck={false} />
       </label>
 
       {attention && (
-        <SettingsSection className="s-section" title="Needs attention" style={{ marginTop: 28.6 }}>
+        <SettingsSection className="s-section" title="Needs attention">
           <SettingsCard flush>
             <div className="s-alert">
               <Icon name="mail" />
@@ -80,17 +86,29 @@ export function Connections() {
         </SettingsSection>
       )}
 
-      {enabled.length > 0 && (
-        <SettingsSection className="s-section" title="Enabled">
-          <div className="s-pair" style={{ gridTemplateColumns: 'repeat(2, 1fr)', gap: 12 }}>
+      {enabled.length + channelsOn.length > 0 && (
+        <section className="s-enabled" aria-label="Enabled">
+          <div className="s-caption">Enabled</div>
+          <div className="s-conn-grid">
             {enabled.map(c => <EnabledCard key={c.id} c={c} />)}
+            {channelsOn.map(c => (
+              <a key={c.kind} className="s-conn" href={'#' + c.route}>
+                <span className="ico-box"><Icon name={c.icon} /></span>
+                <div><div className="a">{c.label}</div><div className="b">{c.description}</div></div>
+              </a>
+            ))}
           </div>
-        </SettingsSection>
+        </section>
       )}
 
-      {available.length > 0 && (
-        <SettingsSection className="s-section" title="Available" style={{ marginTop: 42.6 }}>
+      {available.length + channelsOff.length > 0 && (
+        <SettingsSection className="s-section" title="Available">
           <SettingsCard flush>
+            {channelsOff.map(c => (
+              <SettingsRow key={c.kind} label={c.label} description={c.description} onClick={() => goChannel(c.kind)}>
+                <Val>Set up</Val><Go />
+              </SettingsRow>
+            ))}
             {available.map(c => (
               <SettingsRow key={c.id} label={c.name} description={c.description} onClick={() => connect(c)}>
                 <Val>Connect</Val><Go />
@@ -100,7 +118,9 @@ export function Connections() {
         </SettingsSection>
       )}
 
-      {!attention && enabled.length === 0 && available.length === 0 && <div className="s-empty">No connections match “{q}”</div>}
+      {!attention && enabled.length + available.length + cards.length === 0 && (
+        <EmptyState title={`No connections match “${q.trim()}”`}><Button onClick={() => setQ('')}>Clear search</Button></EmptyState>
+      )}
     </Page>
   )
 }
@@ -134,14 +154,8 @@ export function Gmail() {
     : <><span className="s-live off" />Not connected</>
 
   return (
-    <Page crumbs={{ to: '/settings/connections', icon: 'connection', label: 'Connections', current: 'Gmail' }}>
-      <div className="s-brand" style={{ paddingLeft: 15 }}>
-        <span className="s-icon-box"><Icon name="mail" /></span>
-        <div style={{ marginTop: 1.5 }}>
-          <h1>Gmail</h1>
-          <p>{status}</p>
-        </div>
-      </div>
+    <Page crumbs={{ to: '/settings/connections', icon: 'connection', label: 'Integrations', current: 'Gmail' }}
+      icon={<Icon name="mail" size={24} />} title="Gmail" sub={status}>
 
       {connected && g.draftRestored && draft && (
         <SettingsSection className="s-section">

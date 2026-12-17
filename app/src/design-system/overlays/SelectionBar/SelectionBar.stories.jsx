@@ -111,3 +111,30 @@ export const Interactive = {
     await expect(c.getByRole('toolbar')).toHaveTextContent('1 selected')
   },
 }
+
+export const ActionsMenu = {
+  args: { count: 2 },
+  render: function ActionsMenu(args) {
+    const [anchor, setAnchor] = useState(null)
+    return (
+      <>
+        <SelectionBar {...args} onActions={button => setAnchor(open => open ? null : button)} actionsOpen={!!anchor} />
+        {anchor && <Menu anchor={anchor} side="top" align="center" width={188} onClose={() => setAnchor(null)} items={[
+          { id: 'status', label: 'Status', icon: 'issue', shortcut: 'S', onSelect: () => args.onAction('status') },
+          { id: 'priority', label: 'Priority', icon: 'priorityHigh', shortcut: 'P', onSelect: () => args.onAction('priority') },
+          { separator: true },
+          { id: 'delete', label: 'Delete', icon: 'trash', shortcut: '⌘ ⌫', onSelect: () => args.onAction('delete') },
+        ]} />}
+      </>
+    )
+  },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const actions = c.getByRole('button', { name: 'Actions' })
+    await userEvent.click(actions)
+    await expect(actions).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Priority/ }))
+    await expect(args.onAction).toHaveBeenCalledWith('priority')
+    await waitFor(() => expect(actions).toHaveAttribute('aria-expanded', 'false'))
+  },
+}

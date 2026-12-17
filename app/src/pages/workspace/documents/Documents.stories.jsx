@@ -1,4 +1,7 @@
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getState, update } from '../../../lib/store.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
+import { addCongVan, addDeck } from './storySetups.js'
 
 export default {
   title: 'Pages/Documents',
@@ -12,3 +15,128 @@ export const MyDocuments = { ...page('/documents?tab=mine'), name: 'My documents
 export const SharedWithMe = { ...page('/documents?tab=shared'), name: 'Shared with me' }
 export const Library = page('/library')
 export const DocumentDetail = { ...page('/document/q1-brief'), name: 'Document detail' }
+export const DocumentShare = {
+  ...page('/document/q1-brief'), name: 'Document share',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const share = await c.findByRole('button', { name: 'Share' })
+    await userEvent.click(share)
+    const d = within(await screen.findByRole('dialog', { name: 'Share' }))
+    await expect(d.getByRole('combobox', { name: 'Add people' })).toHaveFocus()
+    await waitFor(() => expect(d.getByText('Lan Nguyen')).toBeVisible())
+    await expect(d.getByRole('button', { name: /^Move document, currently in Q1 launch/ })).toHaveTextContent('Q1 launch')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Share' })).toBeNull())
+    await expect(share).toHaveFocus()
+  },
+}
+export const DocumentHistory = {
+  ...page('/document/q1-brief'), name: 'Document history',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Document options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Show document history' }))
+    const d = within(await screen.findByRole('dialog', { name: 'History for Q1 launch brief' }))
+    await expect(d.getByRole('option', { name: /Current/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(d.getByRole('button', { name: 'Restore version' })).toBeDisabled()
+    await userEvent.click(d.getByRole('option', { name: /Jan 11/ }))
+    await expect(d.getByRole('toolbar', { name: 'History' })).toHaveTextContent('1 of 3')
+    await expect(d.getByRole('button', { name: 'Restore version' })).toBeEnabled()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for Q1 launch brief' })).toBeNull())
+    await expect(c.getByRole('textbox', { name: 'Title' })).toBeVisible()
+  },
+}
+
+function addRichText() {
+  const me = getState().session.me
+  let n = 0
+  const b = (type, text, extra) => ({ id: 'rich-' + ++n, type, text, ...extra })
+  const body = [
+    b('callout', 'In one paragraph. Every agent works on its own branch and opens a PR that merges itself into main when checks pass.', { html: '<b>In one paragraph.</b> Every agent works on its own branch and opens a PR that merges itself into <code>main</code> when checks pass.' }),
+    b('h', 'Why we need this'),
+    b('p', 'Today every agent pushes straight to main. Read the brief first.', { html: 'Today every agent pushes straight to <code>main</code>. Read <a href="https://linear.app">the brief</a> first.' }),
+    b('code', 'agent A --push--> main <--push-- agent B\n          nobody checks anything'),
+    b('li', 'One bad push breaks main for everyone.', { html: 'One bad push breaks <code>main</code> for everyone.' }),
+    b('li', 'Nobody knows which push broke it.'),
+    b('h', 'The plan', { level: 3 }),
+    b('ol', 'One result to wait for. The PR shows one check called ci.', { html: '<b>One result to wait for.</b> The PR shows one check called <code>ci</code>.' }),
+    b('ol', 'Run only what a PR needs.'),
+    b('p', 'Marks: bold, italic, underline, strikethrough and inline code.', { html: 'Marks: <b>bold</b>, <i>italic</i>, <u>underline</u>, <s>strikethrough</s> and <code>inline code</code>.' }),
+    b('quote', 'A quote keeps the text style and adds a rule on the left.'),
+    b('check', 'Merge queue on', { done: true }),
+    b('check', 'Flaky test report', { done: false }),
+    b('table', '', { rows: [['Check', 'What it catches', 'Time'], ['check:tokens', 'A token that does not exist', '<1s'], ['test:stories', 'A story that fails to render', '515s']] }),
+  ]
+  update(s => ({ documents: [{
+    id: 'rich-text', title: 'Merge on green', owner: me, pinned: false, body, team: 'mkt', visibility: 'Marketing',
+    revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body }], updated: 'Jan 15', group: 'week', touched: Date.now(),
+  }, ...s.documents] }))
+}
+export const RichTextDocument = {
+  ...page('/document/rich-text', { setup: addRichText }), name: 'Rich text document',
+  play: async ({ canvasElement }) => {
+    const words = await waitFor(() => {
+      const el = [...canvasElement.querySelectorAll('.ws-editor [data-block]')].find(e => e.textContent.startsWith('Today every agent'))
+      if (!el) throw new Error('paragraph not rendered')
+      return el
+    })
+    await expect(words.querySelector('code')).toHaveTextContent('main')
+    await expect(words.querySelector('a')).toHaveAttribute('href', 'https://linear.app')
+    await expect(canvasElement.querySelector('.ed-callout b')).toHaveTextContent('In one paragraph.')
+    await expect(canvasElement.querySelector('.wx-h3')).toHaveTextContent('The plan')
+    await expect(canvasElement.querySelectorAll('.ed-code-gutter > div')).toHaveLength(2)
+    words.focus()
+    const node = words.firstChild, start = node.data.indexOf('agent')
+    const range = document.createRange()
+    range.setStart(node, start)
+    range.setEnd(node, start + 5)
+    getSelection().removeAllRanges()
+    getSelection().addRange(range)
+    await userEvent.keyboard('{Control>}b{/Control}')
+    await waitFor(() => expect(words.querySelector('b')).toHaveTextContent('agent'))
+  },
+}
+export const RichTextLayout = {
+  ...page('/document/rich-text?view=layout', { setup: addRichText }), name: 'Rich text document, layout',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.dl-page b')).toHaveTextContent('In one paragraph.'))
+    await expect(canvasElement.querySelector('.dl-page .dl-code')).toHaveTextContent('nobody checks anything')
+    await expect(canvasElement.querySelector('.dl-page .dl-h3')).toHaveTextContent('The plan')
+  },
+}
+
+export const TemplatedDocument = {
+  ...page('/document/cong-van-gia-han', { setup: addCongVan }), name: 'Templated document',
+}
+export const TemplatedDocumentMissingFields = {
+  ...page('/document/cong-van-gia-han', { setup: () => addCongVan({ missing: true }) }), name: 'Templated document, missing fields',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Document options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as Word' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Some required fields are empty' }))
+    await expect(d.getByRole('list')).toHaveTextContent('NumberTo')
+    await userEvent.click(d.getByRole('button', { name: 'Fill in fields' }))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Number' })).toHaveFocus())
+    await expect(c.getByRole('textbox', { name: 'Number' })).toHaveAttribute('aria-invalid', 'true')
+  },
+}
+export const DeckDocument = {
+  ...page('/document/market-entry-deck', { setup: addDeck }), name: 'Deck',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
+    await userEvent.click(c.getByRole('button', { name: 'Layout: Action title' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Two columns' }))
+    await c.findByRole('button', { name: 'Layout: Two columns' })
+    await expect(c.getByText('Edited since version 2')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Save version' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Save version' }))
+    await userEvent.type(d.getByRole('textbox', { name: 'What changed' }), 'Two columns for the answer')
+    await userEvent.click(d.getByRole('button', { name: 'Save version' }))
+    await c.findByText('Version 3 saved')
+  },
+}
+export const DeckVersions = { ...page('/document/market-entry-deck?v=history', { setup: addDeck }), name: 'Deck version history' }

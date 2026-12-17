@@ -17,12 +17,12 @@ export function ActivityTimeline({ title = 'Activity', actions, children, footer
   )
 }
 
-export function ActivityItem({ actor, actorName, icon, action, time, children, reactions, actions, className = '' }) {
+export function ActivityItem({ actor, actorName, icon, action, time, children, reactions, actions, footer, className = '' }) {
   const person = usePerson(actor)
   const name = actorName ?? person?.name
   const lead = icon
     ? <span className="actfeed-glyph">{typeof icon === 'string' ? <Icon name={icon} /> : icon}</span>
-    : actor && <span className="actfeed-glyph"><Avatar id={actor} size={children ? 20 : 16} /></span>
+    : actor && <span className="actfeed-glyph"><Avatar id={actor} size={children ? 18 : 14} /></span>
   if (children == null) {
     return (
       <Text as="li" variant="caption" tone="muted" className={'actfeed-event ' + className}>
@@ -47,6 +47,7 @@ export function ActivityItem({ actor, actorName, icon, action, time, children, r
         </header>
         <div className="actfeed-body">{children}</div>
         {reactions && <div className="actfeed-reactions">{reactions}</div>}
+        {footer && <div className="actfeed-card-foot">{footer}</div>}
       </article>
     </li>
   )
