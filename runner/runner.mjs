@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -7,10 +6,17 @@ import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, invalidRun, probeAgents, questionOf, quiet } from './agents.mjs'
 import { changedFiles, inside, sha256, validFolder } from './files.mjs'
 import { alive } from './home.mjs'
+import { WINDOWS, endTree, killTree, launch } from './launch.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 
 const TERMINAL = new Set(['done', 'failed'])
 const BATCH = 100
+
+async function commandLineOf(pid) {
+  if (!WINDOWS) return (await quiet('ps', ['-o', 'args=', '-p', String(pid)])).stdout
+  const query = `(Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}').CommandLine`
+  return (await quiet('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query])).stdout
+}
 
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
@@ -143,6 +149,7 @@ export function createRunner({
     const problem = invalidRun(run)
     if (problem) return dispatch(run, { type: 'fail', error: problem })
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
+    if (agents.some(a => a.id === run.agent && a.problem === 'sandbox')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here.` })
     const busy = [...runs.values()].some(r => r !== run && r.folder === run.folder && UNSETTLED.has(r.state) && r.state !== 'settling')
     if (busy) return dispatch(run, { type: 'fail', error: 'Another run is still working in this session’s folder.', reason: 'folder_busy' })
     dispatch(run, { type: 'prepare' })
@@ -181,8 +188,10 @@ export function createRunner({
   function spawnAgent(run) {
     const { name, args, parser, defaultModel } = AGENTS[run.agent]
     const model = run.model ?? defaultModel
-    const command = commands[run.agent]
-    const child = spawn(command, args({ model, sessionId: run.resumeSessionId }), { cwd: run.cwd, stdio: ['pipe', 'pipe', 'pipe'] })
+    const { windowsSandbox } = agents.find(a => a.id === run.agent) ?? {}
+    const launched = launch(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox }), { cwd: run.cwd, stdio: ['pipe', 'pipe', 'pipe'] })
+    if (!launched) return dispatch(run, { type: 'fail', error: `Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.` })
+    const { child, identity: command } = launched
     Object.assign(run, { child, pid: child.pid, command })
     if (!child.pid) {
       child.once('error', error => dispatch(run, { type: 'fail', error: `Couldn't start ${name}: ${error.message}` }))
@@ -239,18 +248,15 @@ export function createRunner({
   }
 
   function kill(run) {
-    const { child } = run
-    if (!child || child.exitCode !== null || child.signalCode !== null) return
-    child.kill('SIGTERM')
-    setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL') }, killGraceMs).unref()
+    endTree(run.child, killGraceMs)
   }
 
   async function killOrphan(pid, command) {
-    if (!pid || !command || !alive(pid) || process.platform === 'win32') return
-    const { stdout } = await quiet('ps', ['-o', 'args=', '-p', String(pid)])
-    if (!stdout.includes(basename(command))) return
+    if (!pid || !command || !alive(pid)) return
+    if (!(await commandLineOf(pid)).includes(basename(command))) return
     log(`Ending agent process ${pid}, left from before the runner restarted.`)
-    try { process.kill(pid, 'SIGTERM') } catch {}
+    if (WINDOWS) await killTree(pid)
+    else try { process.kill(pid, 'SIGTERM') } catch {}
     for (const end = Date.now() + killGraceMs; Date.now() < end && alive(pid);) await sleep(50)
     if (alive(pid)) try { process.kill(pid, 'SIGKILL') } catch {}
     for (const end = Date.now() + 2000; Date.now() < end && alive(pid);) await sleep(50)
@@ -300,7 +306,7 @@ export function createRunner({
       let answer
       try {
         const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
-        answer = await api.poll({ agents, running, version }, lifetime.signal)
+        answer = await api.poll({ agents: agents.map(({ windowsSandbox: _sandbox, ...agent }) => agent), running, version }, lifetime.signal)
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()

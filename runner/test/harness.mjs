@@ -16,7 +16,7 @@ export async function setup(t, { backend: options = {}, ...runnerOptions } = {})
   t.after(async () => {
     await Promise.all(runners.map(r => r.close()))
     await backend.close()
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
   })
   const config = await pair(backend, home)
   return {
