@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useStore, update } from '../../lib/store.js'
 import { reconnectGmail as connectMailbox } from '../reviews/model.js'
-import { navigate } from '../../lib/router.js'
+import { navigate, hrefTo } from '../../lib/router.js'
 import { Input, SettingsSection, SettingsCard, SettingsRow, Button, EmptyState, Icon, LeganLogo, Dialog, Menu, usePopover, openDialog, toast } from '../../design-system'
 import { Page, Go, Val, MetaGap, logAudit, me } from './kit.jsx'
 import { channelCard, goChannel } from './channelPages.jsx'
@@ -38,7 +38,7 @@ function EnabledCard({ c }) {
       <div><div className="a">{c.name}</div><div className="b">{c.id === 'gmail' ? 'Approval required to send' : c.description}</div></div>
     </>
   )
-  if (c.id === 'gmail') return <a className="s-conn" href="#/settings/connections/gmail">{body}</a>
+  if (c.id === 'gmail') return <a className="s-conn" href={hrefTo('/settings/connections/gmail')}>{body}</a>
   return (
     <>
       <button ref={p.ref} type="button" className="s-conn" aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>{body}</button>
@@ -92,7 +92,7 @@ export function Connections() {
           <div className="s-conn-grid">
             {enabled.map(c => <EnabledCard key={c.id} c={c} />)}
             {channelsOn.map(c => (
-              <a key={c.kind} className="s-conn" href={'#' + c.route}>
+              <a key={c.kind} className="s-conn" href={hrefTo(c.route)}>
                 <span className="ico-box"><Icon name={c.icon} /></span>
                 <div><div className="a">{c.label}</div><div className="b">{c.description}</div></div>
               </a>

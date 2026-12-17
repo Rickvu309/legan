@@ -1,5 +1,6 @@
 import { copyWithToast, openDialog } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
+import { pageLink } from '../../../lib/pageLink.js'
 import { getState } from '../../../lib/store.js'
 import { canAssign } from '../access.js'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
@@ -36,7 +37,7 @@ export function workItemMenu(item, { header = false, archived = false } = {}) {
   const live = kind === 'session' ? isLive(latestRun(record)) : !!record.busy
   const answer = kind === 'session' ? record.activities.findLast(a => a.type === 'response' && !a.signal)?.body : record.messages?.findLast(m => m.role !== 'user')?.text
   const projects = s.projects.filter(p => canAssign(s, p.team))
-  const link = location.origin + location.pathname + location.search + '#/workbench/' + item.id
+  const link = pageLink('/workbench/' + item.id)
   if (archived) {
     return [
       { id: 'open', label: 'Open', icon: 'arrowRight', onSelect: () => navigate('/workbench/' + item.id) },

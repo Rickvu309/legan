@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Collapse, Sidebar, Icon, IconButton, Frame, Kbd, LeganLogo, Menu, Text, Tooltip, usePopover, useHotkey } from '../design-system'
-import { navigate, useRoute } from '../lib/router.js'
+import { hrefTo, navigate, useRoute } from '../lib/router.js'
 import { useNavigationLabel } from '../lib/presentation.js'
 import { useStore } from '../lib/store.js'
 import './home.css'
@@ -37,12 +37,12 @@ export function WorkspaceFrame({ area, children, sidebar }) {
     current: area,
     workspace: { ...ws, ref: wsMenu.ref, expanded: wsMenu.open, onClick: wsMenu.toggle },
     items: rail.map(item => ({
-      ...item, label: label(item.label), href: '#' + item.to,
+      ...item, label: label(item.label), href: hrefTo(item.to),
       unread: (item.id === 'inbox' && unread > 0) || (item.id === 'reviews' && pendingReviews > 0),
       ...(item.id === 'inbox' && { keys: undefined, tooltip: unread ? `${unread} unread notification${unread === 1 ? '' : 's'}` : label('No notifications') }),
     })),
     footer: [
-      { id: 'agent', label: label('Legan agent'), glyph: <LeganLogo size={18} />, href: '#/agent' },
+      { id: 'agent', label: label('Legan agent'), glyph: <LeganLogo size={18} />, href: hrefTo('/agent') },
       { id: 'help', label: label('Help and changelog'), glyph: <Icon name="help" />, ref: help.ref, expanded: help.open, onClick: help.toggle },
     ],
   }
@@ -56,7 +56,7 @@ export function WorkspaceFrame({ area, children, sidebar }) {
 }
 
 function NavItem({ to, icon, size, children, current, is, name, tip, keys }) {
-  const link = <a href={'#' + to} className="nav-item" aria-label={name} aria-current={(current ?? is(to)) ? 'page' : undefined}><Icon name={icon} size={size} />{children}</a>
+  const link = <a href={hrefTo(to)} className="nav-item" aria-label={name} aria-current={(current ?? is(to)) ? 'page' : undefined}><Icon name={icon} size={size} />{children}</a>
   return tip ? <Tooltip label={tip} keys={keys} side="right">{link}</Tooltip> : link
 }
 
@@ -94,7 +94,7 @@ function Favorites() {
     </button>
     <Collapse open={open}>
       {entries.map(([path, icon, label, color]) => (
-        <a key={path} className="nav-item" href={'#/' + path}>
+        <a key={path} className="nav-item" href={hrefTo('/' + path)}>
           <Icon name={icon} className={color ? 'team-ico' : ''} style={color ? { '--team': color } : undefined} />
           <Text tone="inherit" truncate title={label}>{label}</Text>
         </a>

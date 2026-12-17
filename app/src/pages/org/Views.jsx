@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { pageLink } from '../../lib/pageLink.js'
 import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Kbd, Menu, Field, Input, FormDialog, Select, Tabs, Inline, Chip, Text, openDialog, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system'
-import { navigate } from '../../lib/router.js'
+import { navigate, hrefTo } from '../../lib/router.js'
 import { useStore, update, insert, uid } from '../../lib/store.js'
 import { IssuesPage } from '../issues-list/IssuesPage.jsx'
 import { useReviewIndex, filterLabel } from '../issues-list/model.js'
@@ -213,10 +213,10 @@ export function ViewPage({ params, query }) {
     ? [...new Set(rows.map(owner))].map(id => ({ id, items: rows.filter(r => owner(r) === id) }))
     : [{ id: 'all', items: rows }]
   const row = i => view.kind === 'projects' ? (
-    <Row key={i.id} href={'#/project/' + i.id} title={i.name} leading={<Icon name="projects" />}
+    <Row key={i.id} href={hrefTo('/project/' + i.id)} title={i.name} leading={<Icon name="projects" />}
       trailing={<>{i.lead && <Avatar id={i.lead} size={18} />}<span className="date">{i.target}</span></>} />
   ) : (
-    <IssueRow key={i.id} id={i.id} href={'#/issue/' + i.id} title={i.title}
+    <IssueRow key={i.id} id={i.id} href={hrefTo('/issue/' + i.id)} title={i.title}
       status={i.status} priority={i.priority} assignee={i.assignee} due={i.due} />
   )
   return (

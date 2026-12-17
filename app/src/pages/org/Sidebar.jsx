@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { IconButton, Menu, Dialog, Field, Input, FormDialog, openDialog, toast, Button, Icon, Toggle, Checkbox, Text, copyText } from '../../design-system'
 import { useStore, update, uid, getState, patch } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
+import { pageLink } from '../../lib/pageLink.js'
 import { openNewTeam, setMembership } from './Teams.jsx'
 import { sidebarItems } from '../../shell/sidebarItems.js'
 
@@ -128,7 +129,7 @@ export function teamItems(team) {
   const copy = (text, what) => copyText(text).then(ok => toast(ok ? what + ' copied' : 'Couldn’t copy ' + what.toLowerCase()))
   return [
     { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
-      { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copy(location.href.split('#')[0] + '#/team/' + team.id, 'Link') },
+      { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copy(pageLink('/team/' + team.id), 'Link') },
       { id: 'key', label: 'Copy team key', icon: 'copy', onSelect: () => copy(team.key, 'Team key') },
     ] },
     { separator: true },

@@ -1,7 +1,7 @@
 import { privateTeam } from '../../lib/teamState.js'
 import { useStore } from '../../lib/store.js'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, LeganLogo } from '../../design-system'
-import { navigate } from '../../lib/router.js'
+import { navigate, hrefTo } from '../../lib/router.js'
 import { Page, Go, Val } from './kit.jsx'
 import { PLANS } from './billing.jsx'
 import { reconnectGmail } from './connections.jsx'
@@ -41,17 +41,17 @@ export function Overview() {
 
       <SettingsSection className="s-section s-ov" title="Workspace">
         <div className="s-stats">
-          <a className="s-stat" href="#/settings/members">
+          <a className="s-stat" href={hrefTo('/settings/members')}>
             <div className="k"><Icon name="members" />Members</div>
             <div className="n">{people.length}</div>
             <div className="d">{admins} admin{admins === 1 ? '' : 's'}, {open} seat{open === 1 ? '' : 's'} open</div>
           </a>
-          <a className="s-stat" href="#/settings/teams">
+          <a className="s-stat" href={hrefTo('/settings/teams')}>
             <div className="k"><Icon name="teams" />Teams</div>
             <div className="n">{teams.filter(t => !t.archived).length}</div>
             <div className="d">{privateTeams} private team{privateTeams === 1 ? '' : 's'}</div>
           </a>
-          <a className="s-stat" href="#/settings/billing">
+          <a className="s-stat" href={hrefTo('/settings/billing')}>
             <div className="k"><Icon name="cPlan" />Plan</div>
             <div className="n">{settings.billing.plan}</div>
             <div className="d">{settings.billing.renews ? `Renews ${settings.billing.renews}` : 'No renewal'}</div>
@@ -62,11 +62,11 @@ export function Overview() {
       <SettingsSection className="s-section s-ov" title="Agents and connections"
         actions={<Button size="sm" kind="ghost" className="s-headbtn" onClick={() => navigate('/settings/connections')}>View all</Button>}>
         <SettingsCard flush>
-          <SettingsRow href="#/settings/agents/legan" icon={<LeganLogo size={16} />} label="Legan" description="Reads linked items. Prepares private drafts. Never sends without approval.">
+          <SettingsRow href={hrefTo('/settings/agents/legan')} icon={<LeganLogo size={16} />} label="Legan" description="Reads linked items. Prepares private drafts. Never sends without approval.">
             <Val>{agentOn ? 'Enabled' : 'Paused'}</Val><Go />
           </SettingsRow>
-          {drive && <SettingsRow href="#/settings/connections" icon="docRow" label="Google Drive" description={drive.description}><Val>{drive.status === 'connected' ? 'Connected' : 'Not connected'}</Val><Go /></SettingsRow>}
-          {cal && <SettingsRow href="#/settings/connections" icon="calendar" label="Google Calendar" description={cal.description}><Val>{cal.status === 'connected' ? 'Connected' : 'Not connected'}</Val><Go /></SettingsRow>}
+          {drive && <SettingsRow href={hrefTo('/settings/connections')} icon="docRow" label="Google Drive" description={drive.description}><Val>{drive.status === 'connected' ? 'Connected' : 'Not connected'}</Val><Go /></SettingsRow>}
+          {cal && <SettingsRow href={hrefTo('/settings/connections')} icon="calendar" label="Google Calendar" description={cal.description}><Val>{cal.status === 'connected' ? 'Connected' : 'Not connected'}</Val><Go /></SettingsRow>}
         </SettingsCard>
       </SettingsSection>
     </Page>

@@ -12,7 +12,7 @@ const site = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(site, 'dist')
 const axeSource = readFileSync(join(site, 'node_modules/axe-core/axe.min.js'), 'utf8')
 const WIDTHS = [320, 390, 768, 1440, 1920]
-const APP_READY = `!!document.querySelector('#root .rail-ws') && location.hash.startsWith('#/')`
+const APP_READY = `!!document.querySelector('#root .rail-ws') && !location.hash`
 const appAt = slug => `${APP_READY} && location.pathname.split('/')[1] === ${JSON.stringify(slug)}`
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.png': 'image/png', '.webp': 'image/webp', '.xml': 'application/xml; charset=utf-8' }
 
@@ -415,43 +415,48 @@ async function checkSignIn() {
     await cdp.evaluate(typeInto('workspace-name', `Ađa ${width} Studio`))
     await cdp.evaluate(typeInto('workspace-slug', slug))
     await cdp.evaluate(submit('workspace-name'))
-    await until(step, `location.pathname === '/${slug}'`)
+    await until(step, `location.pathname.split('/')[1] === '${slug}'`)
     await until(`/${slug} at ${width}px`, appAt(slug), 20000)
     if (await cdp.evaluate(`document.querySelectorAll('.rail-ws').length`) !== 1) fail(`/${slug} at ${width}px`, 'the workspace is not drawn')
 
     for (const [path, expected] of [
-      ['/login', `/${slug}#/`],
-      ['/', `/${slug}#/`],
-      ['/app/#/projects', `/${slug}#/projects`],
-      ['/app/projects/launch-plan', `/${slug}/projects/launch-plan#/`],
-      ['/someone-else/projects#/projects', `/${slug}/projects#/projects`],
+      ['/login', `/${slug}/`],
+      ['/', `/${slug}/`],
+      ['/app/#/projects', `/${slug}/projects`],
+      ['/app/projects/launch-plan', `/${slug}/projects/launch-plan`],
+      ['/someone-else/projects#/projects', `/${slug}/projects`],
+      [`/${slug}#/projects?tab=all`, `/${slug}/projects?tab=all`],
     ]) {
       await cdp.open(origin + path, { width, height: 900 })
       await until(`${path} signed in at ${width}px`, appAt(slug), 20000)
       const at = await here()
-      if (!at.startsWith(expected.replace(/#\/$/, ''))) fail(`${path} signed in at ${width}px`, `landed on ${at}, expected ${expected}`)
-      if (expected.includes('#/projects') && !at.endsWith('#/projects')) fail(`${path} signed in at ${width}px`, `lost the hash: ${at}`)
+      if (expected.endsWith('/') ? !at.startsWith(expected) : at !== expected) fail(`${path} signed in at ${width}px`, `landed on ${at}, expected ${expected}`)
     }
 
-    await cdp.open(origin + `/${slug}#/projects`, { width, height: 900 })
-    await until(`/${slug}#/projects at ${width}px`, appAt(slug), 20000)
+    await cdp.open(origin + `/${slug}/projects`, { width, height: 900 })
+    await until(`/${slug}/projects at ${width}px`, appAt(slug), 20000)
     await cdp.evaluate('(location.reload(), true)')
     await new Promise(ok => setTimeout(ok, 300))
-    await until(`/${slug}#/projects reloaded at ${width}px`, appAt(slug), 20000)
-    if (await here() !== `/${slug}#/projects`) fail(`/${slug}#/projects at ${width}px`, `a reload moved to ${await here()}`)
+    await until(`/${slug}/projects reloaded at ${width}px`, appAt(slug), 20000)
+    if (await here() !== `/${slug}/projects`) fail(`/${slug}/projects at ${width}px`, `a reload moved to ${await here()}`)
+    const inApp = `/${slug}/projects link at ${width}px`
+    await cdp.evaluate(`(window.stayed = true, document.querySelector('.rail a.rail-item[href="/${slug}/inbox"]').click(), true)`)
+    await until(inApp, `location.pathname === '/${slug}/inbox' && window.stayed === true`)
+    await cdp.evaluate('(history.back(), true)')
+    await until(inApp + ' back', `location.pathname === '/${slug}/projects' && window.stayed === true && !!document.querySelector('#root .rail-ws')`)
 
     await logOut(where)
 
     await cdp.evaluate(`(sessionStorage.removeItem('legan-rendered'), true)`)
-    await cdp.open(origin + `/${slug}/projects?tab=all#/projects`, { width, height: 900 })
+    await cdp.open(origin + `/${slug}/projects?tab=all`, { width, height: 900 })
     await until(`signed-out /${slug} at ${width}px`, `location.pathname === '/login'`, 10000)
     const flashed = await cdp.evaluate(`sessionStorage.getItem('legan-rendered')`)
     if (flashed) fail(`signed-out /${slug} at ${width}px`, `the app drew itself at ${flashed} before going to /login`)
-    if (await cdp.evaluate('location.search') !== '?next=' + encodeURIComponent(`/${slug}/projects?tab=all#/projects`)) fail(`signed-out /${slug} at ${width}px`, `the sign-in page does not remember the address: ${await here()}`)
+    if (await cdp.evaluate('location.search') !== '?next=' + encodeURIComponent(`/${slug}/projects?tab=all`)) fail(`signed-out /${slug} at ${width}px`, `the sign-in page does not remember the address: ${await here()}`)
     await until(where, `document.activeElement?.id === 'email'`)
     await signInWithCode(where + ' returning', email)
     await until(where + ' returning', appAt(slug), 20000)
-    if (await here() !== `/${slug}/projects?tab=all#/projects`) fail(where + ' returning', `a returning account landed on ${await here()} instead of where it was`)
+    if (await here() !== `/${slug}/projects?tab=all`) fail(where + ' returning', `a returning account landed on ${await here()} instead of where it was`)
     if (await cdp.evaluate(visible('workspace')).catch(() => false)) fail(where + ' returning', 'a returning account saw the workspace step')
     await logOut(where + ' returning')
     for (const error of pageErrors()) fail(where, error)
@@ -544,7 +549,7 @@ async function checkKeyboard() {
   await cdp.type('kbstudio')
   await cdp.key('Enter')
   await until(where, appAt('kbstudio'), 20000)
-  if (!(await here()).startsWith('/kbstudio/projects#')) fail(where, `landed on ${await here()} instead of the next address`)
+  if ((await here()) !== '/kbstudio/projects') fail(where, `landed on ${await here()} instead of the next address`)
   await logOut(where)
   for (const error of pageErrors()) fail(where, error)
 }

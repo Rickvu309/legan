@@ -1,6 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 
-const EMPTY = { people: [], agent: null, labels: [], theme: undefined }
+const EMPTY = { people: [], agent: null, labels: [], theme: undefined, routeHref: to => '#' + to }
 const DesignSystemContext = createContext(EMPTY)
 const media = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)')
 const systemTheme = () => media?.matches ? 'dark' : 'light'
@@ -19,7 +19,7 @@ function syncTheme() {
   else delete document.documentElement.dataset.theme
 }
 
-export function DesignSystemProvider({ people, agent, labels, theme, children }) {
+export function DesignSystemProvider({ people, agent, labels, theme, routeHref, children }) {
   const parent = useContext(DesignSystemContext)
   const preference = theme ?? parent.theme ?? 'system'
   const system = useSyncExternalStore(preference === 'system' ? subscribe : noop, systemTheme, light)
@@ -37,8 +37,8 @@ export function DesignSystemProvider({ people, agent, labels, theme, children })
 
   const value = useMemo(() => ({
     people: people ?? parent.people, agent: agent === undefined ? parent.agent : agent,
-    labels: labels ?? parent.labels, theme: resolved,
-  }), [people, agent, labels, resolved, parent])
+    labels: labels ?? parent.labels, theme: resolved, routeHref: routeHref ?? parent.routeHref,
+  }), [people, agent, labels, resolved, routeHref, parent])
   return <DesignSystemContext.Provider value={value}>{children}</DesignSystemContext.Provider>
 }
 

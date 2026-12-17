@@ -1,6 +1,6 @@
 import { homePath } from './shell/sidebarItems.js'
 import { useEffect, useMemo, useRef } from 'react'
-import { useRoute, match, navigate } from './lib/router.js'
+import { useRoute, match, navigate, hrefTo } from './lib/router.js'
 import { useDisplayPeople } from './lib/presentation.js'
 import { useStore } from './lib/store.js'
 import { DesignSystemProvider, OverlayHost, EmptyState, Button, Panel } from './design-system'
@@ -61,7 +61,7 @@ export function App() {
   }, [signedIn, isAuth, isSystem, path, home])
 
   const wrap = node => (
-    <DesignSystemProvider people={people} agent={agent} labels={labels} theme={theme}>
+    <DesignSystemProvider people={people} agent={agent} labels={labels} theme={theme} routeHref={hrefTo}>
       <OverlayHost key={signedIn ? workspace : 'signed-out'}>{node}</OverlayHost>
     </DesignSystemProvider>
   )

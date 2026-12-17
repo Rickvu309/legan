@@ -1,5 +1,6 @@
 import { startStore } from './lib/store.js'
-import { remoteMode, startRemote } from './lib/remote/index.js'
+import { currentWorkspace, remoteMode, startRemote } from './lib/remote/index.js'
+import { routeByPath } from './lib/router.js'
 import { setFeaturePages } from './shell/sidebarItems.js'
 import { toast } from './design-system'
 
@@ -9,7 +10,10 @@ startStore(Object.values(import.meta.glob('./pages/*/data.js', { eager: true }))
 const signOutFailed = () => toast('Couldn’t sign out. Check your connection, then try again.')
 
 export const ready = remoteMode()
-  ? startRemote({ onSignOutFailed: signOutFailed }).catch(error => {
+  ? startRemote({ onSignOutFailed: signOutFailed }).then(started => {
+    if (started.state === 'signed-in') routeByPath(() => currentWorkspace().slug)
+    return started
+  }).catch(error => {
     console.warn('remote.start_failed', { error: String(error) })
     return { state: 'unavailable', status: 0 }
   })

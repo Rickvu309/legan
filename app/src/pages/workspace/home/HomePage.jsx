@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, Collection, DocumentCard, DocumentCardGrid, EmptyChord, Icon, IconButton, Menu, Text, WorkspaceAvatar, copyWithToast, registerIcons, usePopover } from '../../../design-system'
-import { navigate } from '../../../lib/router.js'
+import { navigate, hrefTo } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
@@ -21,7 +21,7 @@ function Pin({ doc, me }) {
   const readable = documentRole(doc, me)
   const preview = readable && doc.body?.find(block => block.type === 'p' && block.text)?.text
   return (
-    <DocumentCard href={'#/document/' + doc.id} title={doc.title} icon="docRow"
+    <DocumentCard href={hrefTo('/document/' + doc.id)} title={doc.title} icon="docRow"
       subtitle={readable ? 'Updated ' + updatedDay(doc) : undefined}
       badge={readable ? null : { icon: 'shield', label: 'Restricted' }}
       preview={preview || undefined} />
@@ -152,7 +152,7 @@ export function HomePage({ team, tab, options, description, details, automations
           {resources.groups}
           {docs.length > 0 && !home.recentHidden && (
             <HomeSection title="Recently updated" actions={<>
-              <Button kind="ghost" href={'#' + routes.documents}>View all</Button>
+              <Button kind="ghost" href={hrefTo(routes.documents)}>View all</Button>
               <IconButton icon="plus" label="New document" onClick={create} />
               <SectionMenu onHide={() => setHome({ recentHidden: true })} />
             </>}>

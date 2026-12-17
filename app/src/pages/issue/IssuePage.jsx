@@ -9,7 +9,7 @@ import {
 } from '../../design-system'
 import { detachIssue } from './lifecycle.js'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.js'
-import { navigate, useRoute } from '../../lib/router.js'
+import { navigate, useRoute, hrefTo } from '../../lib/router.js'
 import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
 import { canAssign } from '../assist/access.js'
@@ -317,7 +317,7 @@ function IssueView({ issue, headerActions, as }) {
                       <button className="iss-sub-st halo" aria-label={`${c.id} is ${statusLabel(c.status)}. Toggle done`} onClick={() => setStatus([c.id], c.status === 'done' ? 'todo' : 'done')}>
                         <StatusIcon status={c.status} />
                       </button>
-                      <a href={'#/issue/' + c.id} className="iss-sub-title">{c.title}</a>
+                      <a href={hrefTo('/issue/' + c.id)} className="iss-sub-title">{c.title}</a>
                       {c.assignee && <Avatar id={c.assignee} size={18} />}
                     </div>
                   ))}
@@ -534,7 +534,7 @@ function Event({ a }) {
   const status = statusOfEvent(a.text)
   return (
     <ActivityItem actor={gmail ? undefined : a.who} actorName={gmail ? 'Gmail' : personName(a.who)} icon={gmail ? 'isGoogleG' : status ? <StatusIcon status={status} size={14} /> : undefined} time={time(a.time)}
-      action={<>{a.text}{a.link && <a className="ev-link" href={'#' + a.link.to}>{a.link.label}</a>}</>} />
+      action={<>{a.text}{a.link && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}</>} />
   )
 }
 
@@ -599,7 +599,7 @@ function Comment({ c, issueId, onReply, session: thread }) {
               {r.draft && (
                 <div className="rp-draft">
                   <Icon name="mail" />
-                  <a href={'#/review/' + issueId}>{r.draft.name}, revision {r.draft.revision}</a><a href={'#/review/' + issueId + '?compare=1'}>Compare edits</a>
+                  <a href={hrefTo('/review/' + issueId)}>{r.draft.name}, revision {r.draft.revision}</a><a href={hrefTo('/review/' + issueId + '?compare=1')}>Compare edits</a>
                 </div>
               )}
             </div>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Icon, IconButton, Kbd, Tabs, Menu, usePopover, useHotkey, Sidebar } from '../../design-system'
-import { navigate } from '../../lib/router.js'
+import { navigate, hrefTo } from '../../lib/router.js'
 import { actions } from '../../shell/actions.js'
 import { useReviews, useAs, useUi, buildQueue, tabCount, iconOf, trailOf, ageLabel, setUi } from './model.js'
 
@@ -74,7 +74,7 @@ export function Queue({ current, tab }) {
               {open && g.items.map(r => {
                 const trail = trailOf(r, g.key)
                 return (
-                  <a key={r.id} id={'rv-' + r.id} href={'#/review/' + r.id} className={'rv-row' + (cursor === r.id && cursor !== current ? ' cursor' : '')} aria-current={current === r.id ? 'page' : undefined}>
+                  <a key={r.id} id={'rv-' + r.id} href={hrefTo('/review/' + r.id)} className={'rv-row' + (cursor === r.id && cursor !== current ? ' cursor' : '')} aria-current={current === r.id ? 'page' : undefined}>
                     <span className="lead"><Icon name={iconOf(r, g.key, as)} /></span>
                     <span className="name">{r.title}</span>
                     {trail && <span className="trail"><Icon name={trail} /></span>}
