@@ -149,7 +149,7 @@ function Agents({ c }) {
   )
 }
 
-function Permissions() {
+export function Permissions() {
   return (
     <SettingsSection className="s-section" title="What Legan may do">
       <SettingsCard flush>
