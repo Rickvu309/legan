@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
 import * as server from '../../server/src/modules/identity/address.ts'
-import { SLUG_MAX, SLUG_MIN, safeNext, slugFromName, slugShaped } from '../src/address.js'
+import { SLUG_MAX, SLUG_MIN, safeNext, slugFromName, slugShaped } from '../../app/src/lib/address.js'
 
 const site = join(dirname(fileURLToPath(import.meta.url)), '..')
 

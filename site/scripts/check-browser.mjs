@@ -314,13 +314,19 @@ function visible(step) {
   return `!!document.querySelector('[data-step="${step}"]:not([hidden])')`
 }
 function text(id) {
-  return `document.getElementById('${id}').textContent`
+  return `(document.getElementById('${id}')?.textContent ?? '')`
 }
 function typeInto(id, value) {
-  return `(() => { const el = document.getElementById('${id}'); el.focus(); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new InputEvent('input', { bubbles: true })); return true })()`
+  return `(() => {
+    const el = document.getElementById('${id}')
+    el.focus()
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(value)})
+    el.dispatchEvent(new InputEvent('input', { bubbles: true }))
+    return true
+  })()`
 }
 function submit(id) {
-  return `(document.getElementById('${id}').requestSubmit(), true)`
+  return `(document.getElementById('${id}').form.requestSubmit(), true)`
 }
 function pageErrors() {
   return cdp.takeErrors().filter(error => !/Failed to load resource: the server responded with a status of (4\d\d|5\d\d)/.test(error))
@@ -334,7 +340,7 @@ async function layout(where) {
 
 async function signInWithCode(where, email) {
   await cdp.evaluate(typeInto('email', email))
-  await cdp.evaluate(submit('email-form'))
+  await cdp.evaluate(submit('email'))
   await until(where, visible('code'))
   await cdp.evaluate(typeInto('code', '123456'))
 }
@@ -364,21 +370,21 @@ async function checkSignIn() {
     await layout(where)
     await axe(where)
 
-    await cdp.evaluate(submit('email-form'))
-    if (!/Enter your email/.test(await cdp.evaluate(text('email-error')))) fail(where, 'an empty email is not named')
+    await cdp.evaluate(submit('email'))
+    await until(where, `/Enter your email/.test(${text('email-error')}) && document.getElementById('email').getAttribute('aria-invalid') === 'true' && document.getElementById('email-error').getAttribute('role') === 'alert'`)
     await cdp.evaluate(typeInto('email', 'limited@example.com'))
-    await cdp.evaluate(submit('email-form'))
+    await cdp.evaluate(submit('email'))
     await until(where, `/Try again in 42 seconds/.test(${text('email-error')})`)
     await cdp.evaluate(typeInto('email', 'down@example.com'))
-    await cdp.evaluate(submit('email-form'))
+    await cdp.evaluate(submit('email'))
     await until(where, `/couldn’t send the email/.test(${text('email-error')})`)
 
     await cdp.evaluate(typeInto('email', email.replace('ada', 'Ada')))
-    await cdp.evaluate(submit('email-form'))
+    await cdp.evaluate(submit('email'))
     await until(where, visible('code'))
     await until(where, `document.activeElement?.id === 'code'`)
-    if (await cdp.evaluate(text('sent-to')) !== email) fail(where, 'the code step does not name the address')
-    if (!(await cdp.evaluate(`document.getElementById('resend').disabled && /Resend code in \\d+s/.test(${text('resend')})`))) fail(where, 'Resend is not locked after sending')
+    if (await cdp.evaluate(`document.querySelector('.auth-address').textContent`) !== email) fail(where, 'the code step does not name the address')
+    await until(where, `document.getElementById('resend').disabled && /Resend code in \\d+s/.test(${text('resend')})`)
     const input = await cdp.evaluate(`(() => { const el = document.getElementById('code'); return [el.inputMode, el.autocomplete] })()`)
     if (input[0] !== 'numeric' || input[1] !== 'one-time-code') fail(where, `the code input is ${input.join(', ')}`)
     await layout(where + ' code step')
@@ -396,18 +402,19 @@ async function checkSignIn() {
     await until(step, `document.activeElement?.id === 'workspace-name'`)
     await layout(step)
     await axe(step)
-    await cdp.evaluate(submit('workspace-form'))
-    if (!/Enter a name/.test(await cdp.evaluate(text('workspace-error')))) fail(step, 'an empty workspace name is not named')
+    await cdp.evaluate(submit('workspace-name'))
+    await until(step, `/Enter a name/.test(${text('workspace-name-error')})`)
     await cdp.evaluate(typeInto('workspace-name', 'Taken Co'))
-    if (await cdp.evaluate(text('workspace-address')) !== 'takenco') fail(step, `the preview shows ${await cdp.evaluate(text('workspace-address'))}`)
-    await cdp.evaluate(submit('workspace-form'))
-    await until(step, `!document.getElementById('slug-field').hidden && document.getElementById('workspace-slug').value === 'takenco2'`)
-    if (!/takenco is taken/.test(await cdp.evaluate(text('workspace-error')))) fail(step, 'a taken address is not named')
+    await until(step, `${text('workspace-name-hint')} === 'legan.app/takenco'`)
+    await cdp.evaluate(submit('workspace-name'))
+    await until(step, `document.getElementById('workspace-slug')?.value === 'takenco2' && document.activeElement?.id === 'workspace-slug'`)
+    if (!/takenco is taken/.test(await cdp.evaluate(text('workspace-slug-error')))) fail(step, 'a taken address is not named')
+    if (await cdp.evaluate(`document.getElementById('workspace-slug').getAttribute('aria-invalid')`) !== 'true') fail(step, 'a taken address does not mark the field invalid')
     await layout(step + ' with the address')
     await axe(step + ' with the address')
     await cdp.evaluate(typeInto('workspace-name', `Ađa ${width} Studio`))
     await cdp.evaluate(typeInto('workspace-slug', slug))
-    await cdp.evaluate(submit('workspace-form'))
+    await cdp.evaluate(submit('workspace-name'))
     await until(step, `location.pathname === '/${slug}'`)
     await until(`/${slug} at ${width}px`, appAt(slug), 20000)
     if (await cdp.evaluate(`document.querySelectorAll('.rail-ws').length`) !== 1) fail(`/${slug} at ${width}px`, 'the workspace is not drawn')
@@ -450,6 +457,9 @@ async function checkSignIn() {
     for (const error of pageErrors()) fail(where, error)
   }
 
+  await checkKeyboard()
+  await checkTheme()
+
   await cdp.open(origin + '/', { width: 390, height: 900 })
   await cdp.open(origin + '/login#token=good-token', { width: 390, height: 900 })
   await until('/login#token', visible('workspace'))
@@ -469,7 +479,7 @@ async function checkSignIn() {
   backendOrigin = ''
   await cdp.open(origin + '/login', { width: 390, height: 900 })
   await cdp.evaluate(typeInto('email', 'ada@example.com'))
-  await cdp.evaluate(submit('email-form'))
+  await cdp.evaluate(submit('email'))
   await until('/login without a backend', `/can’t be reached/.test(${text('email-error')})`)
   await cdp.evaluate(`(sessionStorage.removeItem('legan-rendered'), true)`)
   await cdp.open(origin + '/ada390studio#/projects', { width: 390, height: 900 })
@@ -483,6 +493,72 @@ async function checkSignIn() {
   for (const error of pageErrors()) fail('without a backend', error)
 }
 
+async function focused() {
+  return cdp.evaluate(`(() => { const el = document.activeElement; return el?.id || el?.getAttribute('aria-label') || el?.textContent.trim() || el?.tagName })()`)
+}
+
+async function expectFocus(where, expected) {
+  const end = Date.now() + 5000
+  let at = await focused()
+  while (at !== expected && Date.now() < end) {
+    await new Promise(ok => setTimeout(ok, 50))
+    at = await focused()
+  }
+  if (at !== expected) fail(where, `focus is on ${at}, expected ${expected}`)
+}
+
+async function checkKeyboard() {
+  const where = '/login by keyboard only'
+  await cdp.open(origin + '/login?next=%2Fkbstudio%2Fprojects', { width: 390, height: 900 })
+  await expectFocus(where, 'email')
+  await cdp.key('Tab')
+  await expectFocus(where, 'Continue with email')
+  await cdp.key('Tab', { shift: true })
+  await cdp.key('Tab', { shift: true })
+  await expectFocus(where, 'Legan home')
+  await cdp.key('Tab')
+  await expectFocus(where, 'email')
+  await cdp.type('kb@example.com')
+  await cdp.key('Enter')
+  await until(where, visible('code'))
+  await expectFocus(where, 'code')
+  await cdp.key('Tab')
+  await expectFocus(where, 'Continue')
+  await cdp.key('Tab')
+  await expectFocus(where, 'change-email')
+  await cdp.key('Enter')
+  await until(where, visible('email'))
+  await expectFocus(where, 'email')
+  if (await cdp.evaluate(`document.getElementById('email').value`) !== 'kb@example.com') fail(where, 'Use a different email lost what was typed')
+  await cdp.key('Enter')
+  await until(where, visible('code'))
+  await expectFocus(where, 'code')
+  await cdp.type('123456')
+  await until(where, visible('workspace'))
+  await expectFocus(where, 'workspace-name')
+  await cdp.type('Taken Co')
+  await cdp.key('Enter')
+  await until(where, `document.getElementById('workspace-slug')?.value === 'takenco2'`)
+  await expectFocus(where, 'workspace-slug')
+  if (!(await cdp.evaluate(`(() => { const el = document.getElementById('workspace-slug'); return el.selectionStart === 0 && el.selectionEnd === el.value.length })()`))) fail(where, 'the suggested address is not selected, so typing does not replace it')
+  await cdp.type('kbstudio')
+  await cdp.key('Enter')
+  await until(where, appAt('kbstudio'), 20000)
+  if (!(await here()).startsWith('/kbstudio/projects#')) fail(where, `landed on ${await here()} instead of the next address`)
+  await logOut(where)
+  for (const error of pageErrors()) fail(where, error)
+}
+
+async function checkTheme() {
+  for (const scheme of ['light', 'dark']) {
+    const where = `/login with a ${scheme} system theme`
+    await cdp.open(origin + '/login', { width: 390, height: 900 }, [{ name: 'prefers-color-scheme', value: scheme }])
+    await until(where, `document.documentElement.dataset.theme === '${scheme}'`)
+    await axe(where)
+  }
+  await cdp.open(origin + '/login', { width: 390, height: 900 }, [{ name: 'prefers-color-scheme', value: 'light' }])
+}
+
 async function checkApi() {
   const res = await fetch(origin + '/api/health')
   const body = await res.json().catch(() => null)
@@ -492,6 +568,7 @@ async function checkApi() {
 }
 
 async function axe(where) {
+  await cdp.evaluate(`Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().endTime < 2000).map(a => a.finished.catch(() => null))).then(() => true)`)
   await cdp.evaluate(axeSource)
   const violations = await cdp.evaluate(`axe.run(document, { resultTypes: ['violations'] })
     .then(r => r.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')
@@ -555,6 +632,15 @@ async function launch() {
       const loaded = new Promise(ok => waiters.push(ok))
       await send('Page.navigate', { url })
       await loaded
+    },
+    async key(key, { shift = false } = {}) {
+      const codes = { Tab: 9, Enter: 13 }
+      const base = { key, code: key, windowsVirtualKeyCode: codes[key], nativeVirtualKeyCode: codes[key], modifiers: shift ? 8 : 0 }
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(key === 'Enter' ? { text: '\r' } : {}) })
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
+    },
+    async type(text) {
+      for (const char of text) await send('Input.dispatchKeyEvent', { type: 'char', text: char })
     },
     async evaluate(expression) {
       const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
