@@ -2,6 +2,7 @@ import type { Hono } from 'hono'
 import type { Clock } from './clock.ts'
 import type { Config } from './config.ts'
 import type { Db } from './db.ts'
+import type { Every } from './every.ts'
 import type { FileStore } from './files.ts'
 import type { RequestId } from './ids.ts'
 import type { Log } from './log.ts'
@@ -17,6 +18,7 @@ export type Platform = {
   files: FileStore
   mail: Mail
   shutdown: AbortSignal
+  every: Every
 }
 
 export type Env = { Variables: { requestId: RequestId; log: Log } }

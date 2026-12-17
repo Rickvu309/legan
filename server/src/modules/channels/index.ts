@@ -193,8 +193,6 @@ function startWorker(platform: Platform, processNext: () => Promise<boolean>) {
       running = false
     }
   }
-  const timer = setInterval(() => void tick(), POLL_MS)
-  timer.unref()
-  platform.shutdown.addEventListener('abort', () => clearInterval(timer), { once: true })
+  platform.every(POLL_MS, () => void tick())
   setImmediate(() => void tick())
 }

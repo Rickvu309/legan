@@ -5,6 +5,7 @@ import { serve } from '@hono/node-server'
 import { systemClock } from './clock.ts'
 import { loadConfig } from './config.ts'
 import { createDb } from './db.ts'
+import { intervals } from './every.ts'
 import { diskFileStore, s3FileStore } from './files.ts'
 import { createApp } from './http.ts'
 import { createLog } from './log.ts'
@@ -34,6 +35,7 @@ export async function runServer(modules: readonly Module[], env: Record<string, 
     files: config.s3 ? s3FileStore(config.s3) : diskFileStore(config.filesDir),
     mail,
     shutdown: shutdown.signal,
+    every: intervals(shutdown.signal),
   }
 
   log.info('server.migrated', { applied: await migrate(db, modules) })
