@@ -14,6 +14,7 @@ import {
   SESSIONS_COLLECTION,
   type Agent,
   type IncomingEvent,
+  type PromptRules,
   type RunEvent,
   type RunSettled,
   type RunState,
@@ -24,7 +25,7 @@ import { createWake } from './wake.ts'
 
 export { buildPrompt, QUESTION_PREFIX, type PromptInput } from './prompt.ts'
 export { ACTIVITY_COLLECTION, LEASE_MS, RUNS_COLLECTION, SESSIONS_COLLECTION, SETTLED_TOPICS, SHOW_EVERY_MS } from './store.ts'
-export type { Agent, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
+export type { Agent, PromptRules, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
 
 export type AnswerInput = { text: string; requestId?: string | null }
 export type RerunInput = { requestId?: string | null; agent?: Agent; model?: string | null }
@@ -37,6 +38,7 @@ export type RunsHandle = {
   get(accountId: AccountId, runId: RunId): Promise<RunView | null>
   events(accountId: AccountId, runId: RunId, after?: number): Promise<{ events: RunEvent[]; lastSeq: number; more: boolean } | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number }>
+  promptRules(provider: PromptRules): void
 }
 
 export const SWEEP_EVERY_MS = 1000
@@ -111,7 +113,8 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { serverOwned: true })
     records.policy(SESSIONS_COLLECTION, { serverOwnedFields: SESSION_SERVER_FIELDS })
     const wake = createWake(platform.db, platform.log)
-    const store = createStore(platform, records, computers, stored, wake)
+    const rules: { provider: PromptRules | null } = { provider: null }
+    const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
 
     let sweeps = 0
@@ -214,6 +217,10 @@ export const runs: Module<RunsHandle> = {
       get: (accountId, runId) => store.find(accountId, runId),
       events: (accountId, runId, after = 0) => store.eventPage(accountId, runId, after),
       sweep,
+      promptRules(provider) {
+        if (rules.provider) throw new Error('runs already has a prompt rules provider')
+        rules.provider = provider
+      },
     }
 
     return {

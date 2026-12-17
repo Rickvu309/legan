@@ -13,6 +13,7 @@ export type PromptInput = {
   files: string[]
   message: string
   resuming: boolean
+  instructions?: string | null
 }
 
 const RULES = [
@@ -56,7 +57,7 @@ function sourcesPart({ documents, issues }: PromptSources): string | null {
 }
 
 export function buildPrompt(input: PromptInput): string {
-  const head = [...RULES, filesLine(input.files, input.resuming)].filter(Boolean).join('\n')
+  const head = [...RULES, input.resuming ? null : input.instructions?.trim(), filesLine(input.files, input.resuming)].filter(Boolean).join('\n')
   const request = input.resuming
     ? [input.message.trim()]
     : [

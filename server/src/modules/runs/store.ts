@@ -328,6 +328,8 @@ async function byRequest(tx: Tx, accountId: AccountId, requestId: string | null)
   return one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and request_id = $2`, [accountId, requestId])
 }
 
+export type PromptRules = (accountId: AccountId, run: { issueId: string | null; documentId: string | null }) => Promise<string | null>
+
 export type QueueInput = {
   sessionId: string
   requestId: string | null
@@ -368,7 +370,7 @@ function textLine(line: TextLine): string {
   return where ? `[${where}] ${line.text}` : line.text
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { provider: PromptRules | null }): Store {
   const { db, clock } = platform
   const logFor = (row: Pick<RunRow, 'id' | 'account_id' | 'claimed_by'>): Log =>
     platform.log.child({ runId: row.id, accountId: row.account_id, ...(row.claimed_by && { machineId: row.claimed_by }) })
@@ -512,6 +514,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const given = new Set(input.inputs.map(f => f.path))
     const inputs = await withText(accountId, [...input.inputs, ...context.projectFiles.filter(f => !given.has(f.path))])
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
+    const instructions = rules.provider ? await rules.provider(accountId, { issueId: input.issueId, documentId: input.documentId }) : null
     return db.tx(async tx => {
       await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:' || $1 || ':' || $2, 0))`, [accountId, input.sessionId])
       const repeat = await byRequest(tx, accountId, input.requestId)
@@ -534,6 +537,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         files: (resume ? explicit : inputs).map(f => f.path),
         message: input.message,
         resuming: resume !== null,
+        instructions,
       })
       const now = clock.now()
       const id = newId('run', now.getTime())
