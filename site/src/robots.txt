@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://legan.app/sitemap.xml
