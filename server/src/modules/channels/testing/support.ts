@@ -41,7 +41,7 @@ export type Setup = {
   rejected: Set<string>
 }
 
-export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean }
+export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; database?: string }
 
 const noMigrations = new URL('../../../platform/fixtures/no-migrations/', import.meta.url)
 
@@ -116,6 +116,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
   }
   const { app, platform } = await testApp([identity, workspace, files, machines, runs, documents, channels, probe], {
     start: new Date('2026-12-16T10:00:00.000Z'),
+    ...(options.database ? { database: options.database } : {}),
     channels: {
       emailSecret: email ? new Secret(EMAIL_SECRET) : null,
       tokenKey: telegram ? new Secret(new Uint8Array(TOKEN_KEY)) : null,

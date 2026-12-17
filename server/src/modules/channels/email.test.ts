@@ -247,3 +247,27 @@ test('logs carry no addresses, subjects, bodies or secrets', async t => {
   for (const secret of ['khachhang', 'hợp đồng', 'Rà soát', 'Legan,', 'email-secret']) assert.equal(text.includes(secret), false, secret)
   assert.ok(s.platform.logs.some(line => line['event'] === 'channels.email_received'))
 })
+
+const AUTH = 'Authentication-Results: mx.cloudflare.net;\r\n dkim=pass header.d=khachhang.vn header.s=s1;\r\n spf=pass smtp.mailfrom=an@khachhang.vn;\r\n dmarc=pass header.from=khachhang.vn\r\n'
+
+function plain(id: string, subject: string, body: string, extra = '') {
+  return `${AUTH}From: An <an@khachhang.vn>\r\nTo: task@in.legan.app\r\nSubject: ${subject}\r\nMessage-ID: <${id}@mail.khachhang.vn>\r\n${extra}MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${body}\r\n`
+}
+
+test('an email with no body, no subject and no attachment is ignored as empty and never becomes work; a subject alone is enough', async t => {
+  const s = await setup(t)
+  await withSender(s)
+  await expectStatus(await sendEmail(s, plain('empty1', '', '')), 202, 'ignored', 'empty')
+  await expectStatus(await sendEmail(s, plain('empty2', ' ', '  \r\n ')), 202, 'ignored', 'empty')
+  assert.equal(await s.handle.claimNextInbound(), null)
+  await expectStatus(await sendEmail(s, plain('subject1', 'Báo cáo tuần', '')), 202, 'accepted', null)
+  assert.equal((await s.handle.claimNextInbound())?.kind, 'new')
+})
+
+test('a reply with no body to a work item is ignored as empty, so it answers no run', async t => {
+  const s = await setup(t)
+  const owner = await withSender(s)
+  await s.handle.recordSent(owner, { channel: 'email', workItemId: 'ISS-1', emailMessageId: '<out.1@in.legan.app>' })
+  await expectStatus(await sendEmail(s, plain('blank1', 'Re: Báo cáo', '', 'In-Reply-To: <out.1@in.legan.app>\r\n')), 202, 'ignored', 'empty')
+  assert.equal(await s.handle.claimNextInbound(), null)
+})

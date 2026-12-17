@@ -16,7 +16,9 @@ export type TelegramPayload = {
 
 export const SAY_TOPIC = 'channels.telegram.say'
 
-export type Say = { accountId: AccountId; botId: number; chatId: number; what: 'linked' | 'unlinked' | 'private' }
+export type Say = { accountId: AccountId; botId: number; chatId: number; what: 'linked' | 'unlinked' | 'private' | 'armed' }
+
+export const ARMED_MS: number = 30 * 60_000
 
 type Effect = (tx: Tx) => Promise<boolean>
 
@@ -54,6 +56,25 @@ async function decide(tx: Tx, platform: Platform, hook: Hook, update: TelegramUp
 
   if (message.kind === 'other' || message.kind === 'start') return { decision: { status: 'ignored', reason: 'empty', accountId, kind: message.kind, continuesItemId: null } }
 
+  const now = platform.clock.now()
+  const cutoff = new Date(now.getTime() - ARMED_MS)
+  if (message.kind === 'new' && !message.text) {
+    return {
+      decision: { status: 'ignored', reason: 'armed', accountId, kind: 'new', continuesItemId: null },
+      effect: async t => {
+        const fresh = await t.query(
+          'update channels_telegram_bots set new_armed_at = $3 where account_id = $1 and bot_id = $2 and (new_armed_at is null or new_armed_at <= $4)',
+          [accountId, hook.botId, now, cutoff],
+        )
+        if (!fresh.rowCount) {
+          await t.query('update channels_telegram_bots set new_armed_at = $3 where account_id = $1 and bot_id = $2', [accountId, hook.botId, now])
+          return true
+        }
+        return say('armed', `armed:${update.update_id}`)(t)
+      },
+    }
+  }
+
   const repliedTo = message.kind === 'reply' || message.kind === 'document' ? message.repliedMessageId : null
   let continuesItemId: string | null = null
   if (repliedTo !== null) {
@@ -63,8 +84,19 @@ async function decide(tx: Tx, platform: Platform, hook: Hook, update: TelegramUp
     )
     continuesItemId = sent.rows[0]?.work_item_id ?? null
   }
-  const kind = message.kind === 'reply' && !continuesItemId ? 'text' : message.kind
-  return { decision: { status: 'accepted', reason: null, accountId, kind, continuesItemId } }
+  const state = await tx.query<{ new_armed_at: Date | null }>('select new_armed_at from channels_telegram_bots where account_id = $1 and bot_id = $2 for update', [accountId, hook.botId])
+  const armedAt = state.rows[0]?.new_armed_at ?? null
+  const armed = continuesItemId === null && armedAt !== null && armedAt > cutoff
+  const kind = armed ? 'new' : message.kind === 'reply' && !continuesItemId ? 'text' : message.kind
+  const decision: Decision = { status: 'accepted', reason: null, accountId, kind, continuesItemId }
+  if (!armed) return { decision }
+  return {
+    decision,
+    effect: async t => {
+      await t.query('update channels_telegram_bots set new_armed_at = null where account_id = $1 and bot_id = $2', [accountId, hook.botId])
+      return true
+    },
+  }
 }
 
 export class RaceLost extends Error {}

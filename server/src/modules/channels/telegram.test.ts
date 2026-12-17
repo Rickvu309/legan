@@ -47,7 +47,8 @@ test('connecting checks the token with getMe, points its webhook at a private ad
   const s = await setup(t)
   const accountId = account()
   const bot = await s.handle.connectTelegram(accountId, `  ${BOT_TOKEN}\n`)
-  assert.deepEqual(s.telegramCalls.map(c => [c.token, c.method]), [[BOT_TOKEN, 'getMe'], [BOT_TOKEN, 'setWebhook']])
+  assert.deepEqual(s.telegramCalls.map(c => [c.token, c.method]), [[BOT_TOKEN, 'getMe'], [BOT_TOKEN, 'setWebhook'], [BOT_TOKEN, 'setMyCommands']])
+  assert.deepEqual(s.telegramCalls[2]?.body['commands'], [{ command: 'new', description: 'Start a new task' }])
   const set = s.telegramCalls[1]?.body ?? {}
   assert.match(String(set['url']), new RegExp(`^${TEST_SITE_ORIGIN.replaceAll('.', '\\.')}/api/channels/telegram/hook/[A-Za-z0-9_-]{32}$`))
   assert.match(String(set['secret_token']), /^[A-Za-z0-9_-]{43}$/)
@@ -303,4 +304,102 @@ test('updates that are not messages are ignored, and an unreadable body is answe
   const res = await postUpdate(s, { nothing: true })
   assert.equal(res.status, 200)
   assert.deepEqual(await res.json(), { ok: true })
+})
+
+const ARMED = 'Send your request in the next message and Legan starts a new task.'
+const armedReplies = (s: Setup) => sends(s).filter(c => c.body['text'] === ARMED)
+
+async function linkedOwner(s: Setup) {
+  const accountId = account()
+  await linkBot(s, accountId, an)
+  await s.platform.outbox.drain()
+  return accountId
+}
+
+test('a failed setMyCommands does not fail the connect, and disconnect leaves the commands alone', async t => {
+  const s = await setup(t)
+  s.telegramAnswer.next = call => (call.method === 'setMyCommands' ? { status: 500, body: { ok: false, error_code: 500, description: 'Internal' } } : null) as never
+  const accountId = account()
+  const bot = await s.handle.connectTelegram(accountId, BOT_TOKEN)
+  assert.equal(bot.username, BOT_NAME)
+  assert.ok(s.platform.logs.some(l => l['event'] === 'channels.telegram_commands_failed'))
+  await s.handle.disconnectTelegram(accountId)
+  assert.equal(s.telegramCalls.filter(c => c.method === 'deleteMyCommands' || c.method === 'setMyCommands').length, 1)
+})
+
+test('a bare /new creates nothing, answers once, and the next text starts new work; a duplicate delivery answers nothing more', async t => {
+  const s = await setup(t)
+  await linkedOwner(s)
+  const bare = privateMessage(an, { text: '/new' })
+  await expectStatus(await postUpdate(s, bare), 'ignored', 'armed')
+  await expectStatus(await postUpdate(s, bare), 'ignored', 'armed', true)
+  await s.platform.outbox.drain()
+  assert.equal(await s.handle.claimNextInbound(), null)
+  assert.equal(armedReplies(s).length, 1)
+  assert.equal(armedReplies(s)[0]?.body['chat_id'], an.id)
+  await expectStatus(await postUpdate(s, privateMessage(an, { text: 'Soạn tóm tắt hợp đồng' })), 'accepted', null)
+  await expectStatus(await postUpdate(s, privateMessage(an, { text: 'thêm một ý' })), 'accepted', null)
+  const kinds = [(await s.handle.claimNextInbound())?.kind, (await s.handle.claimNextInbound())?.kind]
+  assert.deepEqual(kinds, ['new', 'text'], 'only the first message after /new is new')
+})
+
+test('a bare /new then a document makes the document new work', async t => {
+  const s = await setup(t)
+  await linkedOwner(s)
+  await postUpdate(s, privateMessage(an, { text: `/new@${BOT_NAME}` }))
+  await expectStatus(await postUpdate(s, privateMessage(an, { document: { file_id: 'F1', file_unique_id: 'U1', file_name: 'a.docx', file_size: 10 } })), 'accepted', null)
+  const claim = await s.handle.claimNextInbound()
+  assert.equal(claim?.kind, 'new')
+  assert.equal(claim?.telegram?.message?.kind, 'document')
+})
+
+test('a bare /new twice answers once, and again only after the first has expired', async t => {
+  const s = await setup(t)
+  await linkedOwner(s)
+  await postUpdate(s, privateMessage(an, { text: '/new' }))
+  await postUpdate(s, privateMessage(an, { text: '/new' }))
+  await postUpdate(s, privateMessage(an, { text: '/new  ' }))
+  await s.platform.outbox.drain()
+  assert.equal(armedReplies(s).length, 1)
+  s.platform.clock.advance(30 * 60_000 + 1)
+  await postUpdate(s, privateMessage(an, { text: '/new' }))
+  await s.platform.outbox.drain()
+  assert.equal(armedReplies(s).length, 2)
+})
+
+test('a reply to an older Legan message after a bare /new continues that item and leaves /new waiting', async t => {
+  const s = await setup(t)
+  const accountId = await linkedOwner(s)
+  await s.handle.recordSent(accountId, { channel: 'telegram', workItemId: 'ISS-7', botId: Number(BOT_TOKEN.split(':')[0]), chatId: an.id, telegramMessageId: 9500 })
+  await postUpdate(s, privateMessage(an, { text: '/new' }))
+  await postUpdate(s, privateMessage(an, { text: 'sửa lại đoạn 2', reply_to_message: { message_id: 9500 } }))
+  await postUpdate(s, privateMessage(an, { text: 'việc mới đây' }))
+  const first = await s.handle.claimNextInbound()
+  const second = await s.handle.claimNextInbound()
+  assert.deepEqual([first?.kind, first?.continuesItemId], ['reply', 'ISS-7'])
+  assert.equal(second?.kind, 'new')
+})
+
+test('a bare /new expires after 30 minutes, and then a message continues as usual', async t => {
+  const s = await setup(t)
+  await linkedOwner(s)
+  await postUpdate(s, privateMessage(an, { text: '/new' }))
+  s.platform.clock.advance(30 * 60_000 + 1)
+  await postUpdate(s, privateMessage(an, { text: 'muộn rồi' }))
+  assert.equal((await s.handle.claimNextInbound())?.kind, 'text')
+})
+
+test('a bare /new survives a server restart: the next message on a new server starts new work', async t => {
+  const first = await setup(t)
+  await linkedOwner(first)
+  await postUpdate(first, privateMessage(an, { text: '/new' }))
+  const hook = webhookOf(first)
+  const database = /@[^/]*\/([^?]+)/.exec(first.platform.config.databaseUrl.reveal())?.[1] ?? ''
+  await first.platform.close()
+  const second = await setup(t, { database })
+  await expectStatus(await postTo(second, hook, privateMessage(an, { text: 'sau khi khởi động lại' })), 'accepted', null)
+  const claim = await second.handle.claimNextInbound()
+  assert.equal(claim?.kind, 'new')
+  assert.equal(claim?.telegram?.message?.kind === 'text' && claim.telegram.message.text, 'sau khi khởi động lại')
+  assert.equal(await second.handle.claimNextInbound(), null)
 })

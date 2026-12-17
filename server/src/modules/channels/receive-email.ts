@@ -72,6 +72,9 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
     )
     continuesItemId = sent.rows[0]?.work_item_id ?? null
   }
+  const text = parsed.text.trim()
+  const content = Boolean(text) || parsed.hasHtml || parsed.attachmentCount > 0 || (continuesItemId === null && Boolean(parsed.subject.trim()))
+  if (!content) return { decision: { status: 'ignored', reason: 'empty', accountId, kind: continuesItemId ? 'reply' : 'new', continuesItemId: null } }
   return { decision: { status: 'accepted', reason: null, accountId, kind: continuesItemId ? 'reply' : 'new', continuesItemId } }
 }
 
