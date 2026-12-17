@@ -1,5 +1,7 @@
+import { useEffect } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState } from '../../../lib/store.js'
+import { getState, update } from '../../../lib/store.js'
+import { getRoute } from '../../../lib/router.js'
 import { demoState } from '../../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { stopWork } from '../sessions.js'
@@ -61,13 +63,44 @@ export const WorkHomeDestinations = {
     const c = await home(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'More destinations' }))
     const menu = within(await screen.findByRole('menu'))
-    await waitFor(() => expect(menu.getByText('Code runs with')).toBeVisible())
-    await expect(menu.getByText('Local')).toBeVisible()
-    await expect(menu.getByRole('menuitemradio', { name: 'Claude Code' })).toHaveAttribute('aria-checked', 'true')
-    await expect(menu.getByRole('menuitem', { name: 'This computer settings…' })).toBeVisible()
-    await userEvent.click(menu.getByRole('menuitemradio', { name: 'Codex' }))
+    await waitFor(() => expect(menu.getByText('Computers')).toBeVisible())
+    await expect(menu.queryByText('Code runs with')).toBeNull()
+    await expect(menu.getByRole('menuitem', { name: 'Add computer…' })).toBeVisible()
+    await userEvent.click(menu.getByRole('menuitemradio', { name: 'Quân’s MacBook Pro' }))
     await expect(c.getByRole('radio', { name: 'Code' })).toBeChecked()
-    await expect(c.getByRole('button', { name: 'Model: GPT-5 Codex' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Quân’s MacBook Pro' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(c.getByRole('button', { name: 'Model: Claude Opus' })).toBeVisible()
+  },
+}
+
+const seen = '2027-01-15T09:12:00.000Z'
+const ready = [
+  { id: 'claude', name: 'Claude Code', version: '2.1.4', model: 'sonnet' },
+  { id: 'codex', name: 'Codex', version: '0.71.0', model: null },
+]
+const STUDIO = { id: 'mach_studio', name: 'Studio Mac', os: 'macOS 15.2', status: 'online', lastSeenAt: seen, agents: ready, runnerVersion: '0.2.0', updateAvailable: false }
+const THINKPAD = { id: 'mach_thinkpad', name: 'ThinkPad', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: seen, agents: ready, runnerVersion: '0.2.0', updateAvailable: false }
+const UBUNTU = {
+  id: 'mach_ubuntu', name: 'ubuntu-2404-110', os: 'Ubuntu 24.04', status: 'online', lastSeenAt: seen, runnerVersion: '0.2.0', updateAvailable: false,
+  agents: [ready[0], { id: 'codex', name: 'Codex', version: '0.71.0', model: null, problem: 'signed_out' }],
+}
+
+export const WorkHomeComputers = {
+  ...page('/workbench', { setup: () => update({ computers: [STUDIO, THINKPAD] }) }),
+  name: 'Work home, two computers',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await expect(c.getByRole('button', { name: 'Studio Mac' })).toHaveAttribute('aria-pressed', 'false')
+    await userEvent.click(c.getByRole('button', { name: 'More destinations' }))
+    const menu = within(await screen.findByRole('menu'))
+    await expect(menu.getByRole('menuitemradio', { name: 'Studio Mac' })).toHaveAttribute('aria-checked', 'true')
+    const offline = menu.getByRole('menuitemradio', { name: /^ThinkPad/ })
+    await expect(offline).toHaveTextContent('Offline')
+    await expect(offline).toHaveAttribute('aria-checked', 'false')
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}')
+    await expect(c.getByRole('button', { name: 'ThinkPad' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(c.getByRole('radio', { name: 'Code' })).toBeChecked()
+    await expect(getState().computer.machine).toBe('mach_thinkpad')
   },
 }
 
@@ -76,8 +109,86 @@ export const WorkHomeNoComputer = {
   name: 'Work home, no computer',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    await userEvent.click(c.getByRole('button', { name: 'No computer' }))
+    await userEvent.click(c.getByRole('button', { name: 'More destinations' }))
+    const menu = within(await screen.findByRole('menu'))
+    await expect(menu.queryByText('Computers')).toBeNull()
+    await expect(menu.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Add computer…'])
+    await userEvent.keyboard('{Escape}')
+    const chip = c.getByRole('button', { name: 'No computer' })
+    await expect(chip).not.toHaveAttribute('aria-pressed')
+    await userEvent.click(chip)
+    await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
+  },
+}
+
+export const WorkHomeNoComputerSend = {
+  ...page('/workbench', { setup: () => demoState('not_connected') }),
+  name: 'Work home, no computer, send',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     await userEvent.type(c.getByRole('textbox', { name: 'What should Legan work on?' }), 'Draft the launch FAQ{Enter}')
     await expect(await c.findByRole('button', { name: 'Connect this computer' }, { timeout: 5000 })).toBeVisible()
+  },
+}
+
+const realFetch = globalThis.fetch
+let codes = 0
+const pairingFetch = (url, init) => {
+  if (!String(url).endsWith('/api/machines/pairing')) return realFetch(url, init)
+  codes += 1
+  const code = `ABCD234${codes % 10}`
+  const answer = { code, expiresAt: new Date(Date.now() + 600_000).toISOString(), commands: { unix: `curl -fsSL https://legan.app/install.sh | LEGAN_CODE=${code} bash` } }
+  return Promise.resolve(new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } }))
+}
+function WithPairing({ Story }) {
+  useEffect(() => {
+    const before = globalThis.fetch
+    globalThis.fetch = pairingFetch
+    return () => { globalThis.fetch = before }
+  }, [])
+  return <Story />
+}
+const withPairing = [Story => <WithPairing Story={Story} />]
+
+const openAddComputer = async canvasElement => {
+  const c = await home(canvasElement)
+  await userEvent.click(c.getByRole('button', { name: 'More destinations' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Add computer…' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Add computer' }))
+  await waitFor(() => expect(dialog.getByText(/Copy this command, paste it into Terminal on that computer, and press Enter\./)).toBeVisible())
+  await expect(await dialog.findByText(/LEGAN_CODE=ABCD234\d bash/)).toBeVisible()
+  return { c, dialog }
+}
+
+export const WorkHomeAddComputer = {
+  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  name: 'Work home, add computer',
+  decorators: withPairing,
+  play: async ({ canvasElement }) => {
+    const { dialog } = await openAddComputer(canvasElement)
+    await expect(dialog.getByRole('button', { name: 'Copy code' })).toBeVisible()
+    await expect(dialog.getByText('This command works once and expires in 10 minutes.')).toBeVisible()
+    await userEvent.click(dialog.getByRole('radio', { name: 'Windows' }))
+    await expect(dialog.getByText('Windows is coming soon')).toBeVisible()
+    await expect(dialog.queryByRole('button', { name: 'Copy code' })).toBeNull()
+    await userEvent.click(dialog.getByRole('radio', { name: 'macOS and Linux' }))
+    await expect(dialog.getByText(/curl -fsSL https:\/\/legan\.app\/install\.sh/)).toBeVisible()
+  },
+}
+
+export const WorkHomeComputerConnected = {
+  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  name: 'Work home, computer connected',
+  decorators: withPairing,
+  play: async ({ canvasElement }) => {
+    const { c, dialog } = await openAddComputer(canvasElement)
+    update(state => ({ computers: [...state.computers, UBUNTU] }))
+    await expect(await dialog.findByText('“ubuntu-2404-110” is connected.')).toBeVisible()
+    await expect(dialog.getByText('Claude Code is ready')).toBeVisible()
+    await expect(dialog.getByText(/Codex is not signed in\. On that computer, run:/)).toHaveTextContent('Codex is not signed in. On that computer, run: codex login')
+    await expect(getState().computer.machine).toBe('mach_ubuntu')
+    await expect(c.getByRole('button', { name: 'ubuntu-2404-110', hidden: true })).toBeInTheDocument()
+    await expect(dialog.getByRole('button', { name: 'Done' })).toHaveFocus()
   },
 }

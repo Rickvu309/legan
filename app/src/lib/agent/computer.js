@@ -1,4 +1,5 @@
 import { getState, update } from '../store.js'
+import { remoteMode } from '../mode.js'
 
 export const demoComputer = () => ({
   status: 'online',
@@ -20,7 +21,7 @@ export const emptyComputer = () => ({
 
 export const AGENTS = {
   claude: {
-    label: 'Claude Code', version: '2.1.4', min: '2.0', install: 'npm install -g @anthropic-ai/claude-code', command: 'claude',
+    label: 'Claude Code', version: '2.1.4', min: '2.0', install: 'npm install -g @anthropic-ai/claude-code', command: 'claude', signIn: 'claude',
     models: [
       { value: 'opus', label: 'Claude Opus', description: 'Best for drafting and review' },
       { value: 'sonnet', label: 'Claude Sonnet', description: 'Faster, uses less of your plan' },
@@ -28,7 +29,7 @@ export const AGENTS = {
     ],
   },
   codex: {
-    label: 'Codex', version: '0.71.0', min: '0.60', install: 'npm install -g @openai/codex', command: 'codex',
+    label: 'Codex', version: '0.71.0', min: '0.60', install: 'npm install -g @openai/codex', command: 'codex', signIn: 'codex login',
     models: [
       { value: 'gpt-5-codex', label: 'GPT-5 Codex', description: 'Best for drafting and review' },
       { value: 'gpt-5-codex-mini', label: 'GPT-5 Codex mini', description: 'Faster, uses less of your plan' },
@@ -48,8 +49,20 @@ export const AGENT_STATE = {
   missing: { label: 'Not found', tone: 'error' },
   outdated: { label: 'Update needed', tone: 'pending' },
   sandbox: { label: 'Can’t write files', tone: 'error' },
+  signed_out: { label: 'Not signed in', tone: 'error' },
   unknown: { label: 'Not checked', tone: 'neutral' },
 }
+
+export function computersOf(state) {
+  if (state.computers || remoteMode()) return { synced: true, list: state.computers ?? [] }
+  const c = state.computer
+  return { synced: false, list: c?.name ? [{ id: 'this', name: c.name, os: c.os, status: c.status === 'online' ? 'online' : 'offline' }] : [] }
+}
+export const chosenComputer = (c, list) => list.find(x => x.id === c?.machine) ?? list.find(x => x.status === 'online') ?? list[0] ?? null
+export const recordAgents = record => Object.fromEntries(AGENT_IDS.map(id => {
+  const a = record?.agents?.find(x => x.id === id)
+  return [id, a ? { version: a.version, state: a.problem ?? 'ready', model: a.model ?? null } : { version: null, state: 'missing' }]
+}))
 
 export const agentIssues = c => c.status === 'online' ? AGENT_IDS.filter(id => agentOf(c, id).state !== 'ready') : []
 export const computerStatus = c => c.status === 'online' && agentOf(c, c.agent).state !== 'ready' ? 'error' : c.status
