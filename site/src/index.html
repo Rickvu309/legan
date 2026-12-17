@@ -27,21 +27,26 @@
 {{> header}}
 <main id="main">
   <section class="field field--hero" aria-labelledby="hero-title">
-    <div class="canopy" aria-hidden="true"></div>
+    <div class="grove" aria-hidden="true">
+      <div class="canopy"></div>
+    </div>
+    <div class="sunlight" aria-hidden="true"></div>
     <ul class="hero__labels" role="list">
       <li><span class="eyebrow">Legan AI</span>More room to think</li>
       <li><span class="eyebrow">Private AI agent</span>For professionals</li>
       <li><span class="eyebrow">2026</span>Vietnam</li>
     </ul>
     <div class="ring" aria-hidden="true">
+      <div class="rim"><div class="glint"></div></div>
       <div class="sea">
         <div class="sea__water">
-          <svg viewBox="0 0 1000 130" preserveAspectRatio="none" focusable="false"><path d="M0 130V102C70 92 128 62 205 34 270 11 330 2 392 4c86 3 160 34 250 62 70 22 128 34 206 35 52 1 104 1 152 1v28z"/></svg>
+          <svg viewBox="0 0 1000 130" preserveAspectRatio="none" focusable="false"><path id="crest" d="M0 130V102C70 92 128 62 205 34 270 11 330 2 392 4c86 3 160 34 250 62 70 22 128 34 206 35 52 1 104 1 152 1v28z"/></svg>
+          <svg class="swell" viewBox="0 0 1000 130" preserveAspectRatio="none" focusable="false"><use href="#crest"/></svg>
         </div>
       </div>
     </div>
     <div class="hero__copy">
-      <h1 id="hero-title">Leave the legwork <span>to Legan.</span></h1>
+      <h1 id="hero-title"><span>Leave the legwork</span> <span>to Legan.</span></h1>
       <p>Legan is a private AI agent that turns your files into briefs, reports and decks on your own computer.</p>
       <a class="button button--light" href="/login" data-primary>Get started<span class="button__disc" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h12M9 3l5 5-5 5"/></svg></span></a>
     </div>
@@ -72,7 +77,7 @@
       <div class="connection">
         <div class="connection__path" aria-hidden="true">
           <span><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M2 19h20"/></svg></span>
-          <span class="wire"></span>
+          <span class="wire"><span class="outbound"></span><span class="response"></span></span>
           {{mark}}
         </div>
         <div class="connection__labels"><span>Studio MacBook</span><span>legan.app</span></div>
@@ -81,7 +86,14 @@
         <div>
           <h3>Pair once</h3>
           <p>Get a one-time, 8-character code in Legan. Use it in your terminal within 10 minutes, then start the runner.</p>
-          <code>node runner pair &lt;code&gt; --server https://legan.app --name "Studio MacBook"</code>
+          <div class="command">
+            <code>node runner pair &lt;code&gt; <span>--server</span> https://legan.app <span>--name</span> "Studio MacBook"</code>
+            <button type="button" aria-label="Copy pairing command" title="Copy pairing command">
+              <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M12 4V3.8A1.8 1.8 0 0 0 10.2 2h-6A2.2 2.2 0 0 0 2 4.2v6A1.8 1.8 0 0 0 3.8 12H4"/></svg>
+              <svg class="icon confirmation" viewBox="0 0 20 20" aria-hidden="true"><path pathLength="1" d="m3 10 5 5 9-10"/></svg>
+            </button>
+            <span role="status"></span>
+          </div>
         </div>
         <div>
           <h3>Only outbound connections</h3>
@@ -100,7 +112,7 @@
     <div class="closing__inner">
       <span class="closing__wordmark" aria-hidden="true">Legan</span>
       <p>More room to think.</p>
-      {{mark:closing__mark}}
+      <span class="beacon" aria-hidden="true">{{mark:closing__mark}}</span>
       <h2 id="closing-title" class="display-2">Less admin. More ambition.</h2>
       <a class="button button--light" href="/login" data-primary>Get started<span class="button__disc" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h12M9 3l5 5-5 5"/></svg></span></a>
       <p class="eyebrow">A private AI agent for professionals</p>
