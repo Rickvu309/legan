@@ -42,7 +42,7 @@ function TokenEditor({ initial, onChange, apiRef, label }) {
   useEffect(() => {
     ref.current.innerHTML = toHtml(initial)
     document.execCommand('defaultParagraphSeparator', false, 'p')
-  }, []) // eslint-disable-line
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const remember = () => {
     const sel = getSelection()
     if (sel.rangeCount && ref.current.contains(sel.anchorNode)) range.current = sel.getRangeAt(0).cloneRange()

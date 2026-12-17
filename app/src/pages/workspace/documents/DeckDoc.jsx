@@ -115,7 +115,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, head }) {
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
   const slide = slides[index]
   const layout = usePopover()
-  useEffect(() => { if (slide && slide.id !== selected) onSelect(slide.id) }, [slide?.id, selected]) // eslint-disable-line
+  useEffect(() => { if (slide && slide.id !== selected) onSelect(slide.id) }, [slide?.id, selected]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const write = next => setSlides(doc.id, next)
   const editSlide = (id, changes) => write(getDeck(doc.id).slides.map(s => s.id === id ? { ...s, ...changes } : s))

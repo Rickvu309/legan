@@ -36,7 +36,6 @@ export default defineConfig(withBaseline({
     'outtrue/text-wrap': 'off',
     'outtrue/no-template-classname': 'off',
     'outtrue/index-in-sync': 'off',
-    'outtrue/no-comments': 'error',
   },
   overrides: [
     { files: ['scripts/**', 'worker/**', '*.config.js', '.storybook/**'], env: { node: true } },

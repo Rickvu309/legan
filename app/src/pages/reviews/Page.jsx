@@ -11,7 +11,7 @@ function useTab(current) {
   const reviews = M.useReviews(), as = M.useAs(), ui = M.useUi()
   const r = reviews.find(x => x.id === current)
   const natural = r ? M.tabOf(r, as) : null
-  useEffect(() => { if (natural) M.setUi({ tab: natural }) }, [current, as]) // eslint-disable-line
+  useEffect(() => { if (natural) M.setUi({ tab: natural }) }, [current, as]) // eslint-disable-line react-hooks/exhaustive-deps
   return ui.tab ?? natural ?? 'review'
 }
 

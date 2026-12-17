@@ -1,0 +1,51 @@
+<section aria-labelledby="drafts-title" class="feature drafts">
+  <div class="stage stage--drafts">
+    <div class="window editor">
+      <div class="toolbar" role="group" aria-label="Document tools">
+        <button class="edit" aria-pressed="false">
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17l.7-3.8 10-10a2 2 0 0 1 3 3l-10 10L3 17ZM12 5l3 3"/></svg>
+          <span>Edit</span>
+        </button>
+        <button class="highlight" aria-pressed="true">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><path d="m6 12 6-9 5 4-7.5 7.6L6 12ZM6 12l-2 2 3 2 2-2M3 18h12"/></svg>
+          Highlights
+        </button>
+        <button class="export">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2v10m-4-4 4 4 4-4M3 12v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>
+          <svg class="icon confirmation" viewBox="0 0 20 20" aria-hidden="true"><path pathLength="1" d="m3 10 5 5 9-10"/></svg>
+          <span>Export DOCX</span><span role="status"></span>
+        </button>
+      </div>
+      <div class="report">
+        <h4>Lotus Hotels, Q4 board report</h4>
+        <div role="tabpanel" aria-labelledby="v1" id="original" hidden tabindex="0">
+          <p>In November, hotel occupancy was higher than we had expected.</p>
+          <p>Revenue per available room was also up over the same period last year.</p>
+          <p>We should consider keeping room rates unchanged for the holiday.</p>
+        </div>
+        <div role="tabpanel" aria-labelledby="v2" id="revision" hidden tabindex="0">
+          <p>November occupancy <mark>reached 78% across all properties</mark>, ahead of plan.</p>
+          <p>Revenue per available room <mark>rose 11% year on year</mark>, driven by the two resorts in Da&nbsp;Nang.</p>
+          <p>We recommend holding rates through Tết.</p>
+        </div>
+        <div role="tabpanel" aria-labelledby="v3" id="summary" tabindex="0">
+          <p>November occupancy <mark>hit 78% against a 72% target.</mark></p>
+          <p>Revenue per available room rose 11% year on year, led by the two Da&nbsp;Nang resorts.</p>
+          <p><mark>Hold rates through Tết. Review in March.</mark></p>
+        </div>
+      </div>
+      <div class="history">
+        <div class="agent">{{mark}}<span role="status">Tightened the summary</span></div>
+        <div class="segments" role="tablist" aria-label="Draft version">
+          <button role="tab" id="v1" aria-controls="original" aria-selected="false" tabindex="-1">v1</button>
+          <button role="tab" id="v2" aria-controls="revision" aria-selected="false" tabindex="-1">v2</button>
+          <button role="tab" id="v3" aria-controls="summary" aria-selected="true">v3</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="caption">
+    <h3 id="drafts-title"><span aria-hidden="true">02</span>Drafts</h3>
+    <p>See what Legan changed, compare versions and make the final edits. Export your report to Word when you’re ready.</p>
+  </div>
+</section>

@@ -328,7 +328,8 @@ async function byRequest(tx: Tx, accountId: AccountId, requestId: string | null)
   return one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and request_id = $2`, [accountId, requestId])
 }
 
-export type PromptRules = (accountId: AccountId, run: { issueId: string | null; documentId: string | null }) => Promise<string | null>
+export type PromptRulesRun = { runId: RunId; sessionId: string; requestId: string | null; issueId: string | null; documentId: string | null }
+export type PromptRules = (accountId: AccountId, run: PromptRulesRun) => Promise<{ instructions: string; inputs?: RunFile[] } | null>
 
 export type QueueInput = {
   sessionId: string
@@ -511,10 +512,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       throw new HttpError(404, 'machine_not_found', 'That computer is not connected to your account. Pick another one.')
     }
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId: input.projectId, sourceIds: input.sources })
-    const given = new Set(input.inputs.map(f => f.path))
-    const inputs = await withText(accountId, [...input.inputs, ...context.projectFiles.filter(f => !given.has(f.path))])
+    const id = newId('run', clock.now().getTime())
+    const added = rules.provider ? await rules.provider(accountId, { runId: id, sessionId: input.sessionId, requestId: input.requestId, issueId: input.issueId, documentId: input.documentId }) : null
+    const asked = [...input.inputs, ...(added?.inputs ?? []).filter(f => !input.inputs.some(i => i.path === f.path))]
+    const given = new Set(asked.map(f => f.path))
+    const inputs = await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path))])
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
-    const instructions = rules.provider ? await rules.provider(accountId, { issueId: input.issueId, documentId: input.documentId }) : null
+    const instructions = added?.instructions ?? null
     return db.tx(async tx => {
       await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:' || $1 || ':' || $2, 0))`, [accountId, input.sessionId])
       const repeat = await byRequest(tx, accountId, input.requestId)
@@ -540,7 +544,6 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         instructions,
       })
       const now = clock.now()
-      const id = newId('run', now.getTime())
       const inserted = await one(
         tx,
         `insert into runs_runs (id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs,

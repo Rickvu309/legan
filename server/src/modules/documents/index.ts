@@ -39,6 +39,7 @@ const saveBody = z.object({
   title: z.string().max(500).optional(),
   body: z.unknown().optional(),
   slides: z.unknown().optional(),
+  newVersion: z.boolean().optional(),
 })
 const restoreBody = z.object({ requestId })
 const askBody = z.object({

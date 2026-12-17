@@ -1,7 +1,7 @@
 import { buffer } from 'node:stream/consumers'
 import { type AccountId, type MachineId, type OutboxMessage, type Platform, type RunId, type Tx } from '../../platform/index.ts'
 import type { FilesHandle } from '../files/index.ts'
-import type { Agent, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
+import type { Agent, PromptRules, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
 import { WORKSPACE_LIMITS, type WorkspaceHandle } from '../workspace/index.ts'
 import { ConvertError, readReport, writeReport } from './convert.ts'
 import { deckFromJson, deckToJson } from './deckJson.ts'
@@ -85,6 +85,14 @@ type Outcome =
 const quote = (title: string) => `“${title}”`
 const noun = (kind: DocumentKind) => (kind === 'deck' ? 'deck' : 'document')
 
+function existingRules(kind: DocumentKind, title: string): string {
+  const name = FILE_FOR[kind]
+  return [
+    `This work item already has the ${noun(kind)} ${quote(title)}, and it is the file ${name} in this folder. If the person asks for a change to it, or for a new or updated ${noun(kind)}, edit ${name} in place: Legan turns it into the next version of ${quote(title)}. If they ask for something else, leave ${name} as it is.`,
+    agentInstructions(kind),
+  ].join('\n')
+}
+
 function rootFile(run: RunView, name: string) {
   return run.files.find(f => f.path === name) ?? null
 }
@@ -92,6 +100,14 @@ function rootFile(run: RunView, name: string) {
 function attachOf(run: RunView, name: string) {
   const file = rootFile(run, name)
   return file ? [{ fileId: file.fileId, path: file.path, name }] : []
+}
+
+const folded = (text: string) => text.trim().toLocaleLowerCase()
+
+function withoutTitle(content: VersionContent, title: string): VersionContent {
+  if (!('body' in content)) return content
+  const [lead, ...rest] = content.body
+  return lead?.type === 'h' && lead.level === 1 && folded(lead.text) === folded(title) ? { body: rest } : content
 }
 
 function firstTitle(content: VersionContent): string {
@@ -102,7 +118,7 @@ function firstTitle(content: VersionContent): string {
 
 export type AgentWork = {
   ask(accountId: AccountId, documentId: string, input: AskInput): Promise<RunView>
-  promptRules(accountId: AccountId, run: { issueId: string | null; documentId: string | null }): Promise<string | null>
+  promptRules: PromptRules
   onSettled(message: OutboxMessage<RunSettled>): Promise<void>
 }
 
@@ -266,15 +282,16 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       if (!read.ok) result = await invalid(tx, accountId, run, kind, null, null, read.problems)
       else {
         const title = firstTitle(read.content) || (typeof issueData?.['title'] === 'string' ? issueData['title'].trim() : '') || (kind === 'deck' ? 'Untitled deck' : 'Untitled')
+        const content = withoutTitle(read.content, title)
         const owner = (typeof issueData?.['assignee'] === 'string' && issueData['assignee']) || (typeof issueData?.['creator'] === 'string' && issueData['creator']) || null
         const place = { issue: issueId, project: issueData?.['project'] ?? null, team: issueData?.['team'] ?? null }
         const at = clock.now().toISOString()
         const data = kind === 'deck'
-          ? { kind: 'deck', title, autoTitle: false, owner, pinned: false, body: [], ...read.content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
-          : { title, owner, pinned: false, ...read.content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
+          ? { kind: 'deck', title, autoTitle: false, owner, pinned: false, body: [], ...content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
+          : { title, owner, pinned: false, ...content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
         const [created] = await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:create`, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'put', baseRev: 0, data }], { tx })
         if (created?.status !== 'applied') throw new Error(`The ${noun(kind)} for run ${run.id} was not created: ${created?.status}`)
-        const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content: read.content })
+        const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content })
         await remembersBase(tx, accountId, run, documentId, kind, created.record.rev, file.fileId)
         if (issue && issueData) {
           await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:link`, collection: ISSUES_COLLECTION, id: issueId, op: 'patch', data: { document: documentId } }], { tx })
@@ -301,7 +318,16 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (run.documentId || !run.issueId) return null
     const issue = await records.get(accountId, ISSUES_COLLECTION, run.issueId)
     const linked = typeof issue?.data?.['document'] === 'string' ? docState(await records.get(accountId, DOCUMENTS_COLLECTION, issue.data['document'])) : null
-    return linked ? null : NEW_RESULT_RULES
+    if (!linked) return { instructions: NEW_RESULT_RULES }
+    const name = FILE_FOR[linked.kind]
+    const text = 'slides' in linked.content ? deckToJson({ slides: linked.content.slides }) : await writeReport(linked.content.body)
+    const file = await stored.put(accountId, { name, body: new TextEncoder().encode(text), source: 'export', idempotencyKey: `documents:issue:${run.requestId ?? run.runId}` })
+    await db.query(
+      `insert into documents_runs (account_id, run_id, session_id, document_id, kind, base_rev, file_id, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict do nothing`,
+      [accountId, run.runId, run.sessionId, linked.id, linked.kind, linked.rev, file.id, clock.now()],
+    )
+    return { instructions: existingRules(linked.kind, linked.title), inputs: [{ fileId: file.id, path: name }] }
   }
 
   return { ask, onSettled, promptRules }

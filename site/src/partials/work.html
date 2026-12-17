@@ -1,0 +1,57 @@
+<section aria-labelledby="work-title" class="feature work">
+  <div class="caption">
+    <h3 id="work-title"><span aria-hidden="true">03</span>Work</h3>
+    <p class="statement">You make the call.</p>
+    <p>Follow each step as Legan reads your files and drafts a proposal. When a decision comes up, answer it right here.</p>
+  </div>
+  <div class="stage stage--work">
+    <div class="window task">
+      <div class="task__heading">
+        <code>MC-013</code>
+        <h4>Proposal for Minh Corp</h4>
+        <button class="replay" type="button" aria-label="Replay run" title="Replay run">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><path d="M3 3v5h5M3.5 8a6.8 6.8 0 1 1 .4 5"/></svg>
+        </button>
+      </div>
+      <div class="machine">
+        <span><svg class="icon" aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="10" rx="1.5"/><path d="M1 16h18"/></svg>Studio MacBook</span>
+        <div class="segments" role="tablist" aria-label="Local agent">
+          <button role="tab" id="claude" aria-selected="true" aria-controls="trace">Claude Code</button>
+          <button role="tab" id="codex" aria-selected="false" tabindex="-1" aria-controls="trace">Codex</button>
+        </div>
+      </div>
+      <div id="trace" role="tabpanel" aria-labelledby="claude">
+        <ol class="steps" role="list">
+          <li><svg class="step" aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5"/><path pathLength="1" d="m5.6 10 3 3 5.8-6"/></svg>Read <span>Workshop notes, 14 Jan.pdf</span></li>
+          <li><svg class="step" aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5"/><path pathLength="1" d="m5.6 10 3 3 5.8-6"/></svg>Read <span>Fee schedule.xlsx</span></li>
+          <li><svg class="step" aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5"/><path pathLength="1" d="m5.6 10 3 3 5.8-6"/></svg>Read <span>Minh Corp brief.docx</span></li>
+        </ol>
+        <div class="decision">
+          <div class="agent">{{mark}}Legan asks</div>
+          <p>Should I include the phase two budget?</p>
+          <div class="answers">
+            <button aria-pressed="false">
+              <svg class="icon confirmation" viewBox="0 0 20 20" aria-hidden="true"><path pathLength="1" d="m3 10 5 5 9-10"/></svg>
+              <span>Include it</span>
+            </button>
+            <button aria-pressed="false">
+              <svg class="icon confirmation" viewBox="0 0 20 20" aria-hidden="true"><path pathLength="1" d="m3 10 5 5 9-10"/></svg>
+              <span>Leave it out</span>
+            </button>
+          </div>
+        </div>
+        <div class="result">
+          <div class="run-state">
+            <span class="output" role="status">Waiting for your decision</span>
+            <span class="elapsed" aria-hidden="true"></span>
+          </div>
+          <a href="#library" class="proposal" hidden>
+            <span class="file-icon"></span>
+            <span>Proposal for Minh Corp.docx<small>Budget included</small></span>
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15 15 5M6 5h9v9"/></svg>
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

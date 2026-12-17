@@ -74,7 +74,7 @@ export function Inbox({ params }) {
     if (document.activeElement?.matches('.in-row')) row?.focus({ preventScroll: true })
     row?.scrollIntoView({ block: 'nearest' })
     if (!selected.read) updateInbox(l => l.map(n => n.id === selected.id ? { ...n, read: true } : n))
-  }, [selected?.id]) // eslint-disable-line
+  }, [selected?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = n => navigate(n ? '/inbox/' + n.id : '/inbox', { replace: true })
   const move = d => {

@@ -23,7 +23,7 @@ export function ChatPage({ run }) {
   const started = useRef(false)
   useEffect(() => {
     if (!started.current && run.messages.length === 0) { started.current = true; conv.send(run.prompt, run) }
-  }, []) // eslint-disable-line
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { document.title = run.title; return () => { document.title = 'Legan' } }, [run.title])
   useEffect(() => { if (run.markedUnread) markUnread(run.id, false) }, [run.id]) // eslint-disable-line react-hooks/exhaustive-deps
 

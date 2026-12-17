@@ -1,0 +1,59 @@
+<section aria-labelledby="library-title" id="library" class="feature library">
+  <div class="stage stage--library">
+    <div class="window files">
+      <div role="tablist" class="segments" aria-label="Client">
+        <button role="tab" id="minh" aria-selected="true" aria-controls="minh-files">Minh Corp</button>
+        <button role="tab" id="lotus" aria-selected="false" tabindex="-1" aria-controls="lotus-files">Lotus Hotels</button>
+      </div>
+      <div role="tabpanel" id="minh-files" aria-labelledby="minh">
+        <button class="file" aria-pressed="true" aria-controls="brief"><span class="file-icon"></span>Workshop brief.docx</button>
+        <button class="file" aria-pressed="false" aria-controls="notes"><span class="file-icon pdf"></span>Workshop notes, 14 Jan.pdf</button>
+        <button class="file" aria-pressed="false" aria-controls="proposal"><span class="file-icon"></span>Minh Corp proposal.docx</button>
+      </div>
+      <div role="tabpanel" id="lotus-files" aria-labelledby="lotus" hidden>
+        <button class="file" aria-pressed="true" aria-controls="deck"><span class="file-icon slides"></span>Q4 board deck.pptx</button>
+        <button class="file" aria-pressed="false" aria-controls="report"><span class="file-icon"></span>Q4 board report.docx</button>
+        <button class="file" aria-pressed="false" aria-controls="rates"><span class="file-icon pdf"></span>Occupancy, November.pdf</button>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="preview" aria-live="polite">
+        <div id="brief">
+          <small>Minh Corp · 14 January</small>
+          <b>Workshop brief</b>
+          <p>Start with a two-week pilot. Confirm the budget owner before phase two.</p>
+        </div>
+        <div id="notes" hidden>
+          <small>Minh Corp · Source PDF</small>
+          <b>Workshop notes</b>
+          <p>14 January · Hà Nội<br>Team agreed to test the new process with one branch first.</p>
+        </div>
+        <div id="proposal" hidden>
+          <small>Minh Corp · Proposal</small>
+          <b>Project scope</b>
+          <p>Phase one covers a two-week pilot. Phase two awaits a budget decision.</p>
+        </div>
+        <div id="deck" hidden>
+          <small>Lotus Hotels · Board deck</small>
+          <b>Q4 performance</b>
+          <p>November occupancy beat our target by six percentage points.</p>
+        </div>
+        <div id="report" hidden>
+          <small>Lotus Hotels · Q4</small>
+          <b>Board report</b>
+          <p>November occupancy hit 78% against a 72% target.</p>
+        </div>
+        <div id="rates" hidden>
+          <small>Lotus Hotels · Source PDF</small>
+          <b>November occupancy</b>
+          <p>All properties · 78%<br>Da Nang resorts · 84%<br>Hà Nội hotels · 75%</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="caption">
+    <h3 id="library-title"><span aria-hidden="true">04</span>Library</h3>
+    <p class="statement">One place for each client.</p>
+    <p>Switch between a brief, the notes it came from and the proposal that followed.</p>
+  </div>
+</section>

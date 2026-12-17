@@ -203,10 +203,12 @@ function signedEmail(server, raw, { from, to }) {
   })
 }
 
-function telegramUpdate(server, update) {
-  return fetch(`${server}/api/channels/telegram/webhook`, {
+function telegramUpdate(server, telegram, update) {
+  const hook = telegram.webhooks.get(SECRETS.botToken)
+  if (!hook) throw new Error('the bot has no webhook set')
+  return fetch(`${server}${new URL(hook.url).pathname}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': SECRETS.webhook },
+    headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': hook.secret },
     body: JSON.stringify(update),
   })
 }
@@ -538,6 +540,10 @@ async function main() {
         return
       }
       S.doc = docId
+      const lead = doc.data.body[0]
+      const folded = t => String(t ?? '').trim().toLocaleLowerCase()
+      ctx.fact('first block', lead ? { type: lead.type, level: lead.level ?? null, sameAsTitle: folded(lead.text) === folded(doc.data.title) } : 'none')
+      ctx.check('the body does not open with a level 1 heading that repeats the title', !(lead?.type === 'h' && lead.level === 1 && folded(lead.text) === folded(doc.data.title)))
       const text = doc.data.body.map(b => (b.rows ? b.rows.flat().join(' ') : b.text ?? '')).join('\n')
       const report = run.files.find(f => f.path === 'report.md')
       if (report) writeFileSync(join(outDir, 'report-by-agent.md'), new Uint8Array(await (await A.fetch(A.api.files.downloadUrl(report.fileId))).arrayBuffer()))
@@ -649,6 +655,27 @@ async function main() {
       if (local) render('report.docx', ctx)
     })
 
+    await step('d6', 'A new request on the work item, in a new session, updates its document', { needs: ['a2', 'd1'] }, async ctx => {
+      const session = `ses-acc-again-${randomBytes(3).toString('hex')}`
+      const before = await A.record('documents', S.doc)
+      const run = await A.api.runs.start({ requestId: newRequestId(), sessionId: session, issueId: S.reportIssue, message: '[stand-in:edit-report] Add a short section to the report.', agent: 'claude', model: options.model })
+      startedRuns.push(run.id)
+      ctx.did(`api().runs.start on work item ${S.reportIssue} in a new session, not from the document; a stand-in agent adds a section to report.md`)
+      ctx.fact('run inputs', run.inputs.map(i => i.path))
+      ctx.check('the run is handed the document as report.md', run.inputs.some(i => i.path === 'report.md'))
+      const done = await followUntil(A, run.id, TERMINAL, 60_000)
+      ctx.check('the stand-in run is done', done.run.state === 'done')
+      const act = await until(async () => (await A.records('activity')).find(r => r.id === `act-${run.id}-document`), 'the documents activity', 20_000).catch(() => null)
+      const versions = await A.api.documents.versions(S.doc)
+      const v = versions.find(x => x.run === run.id)
+      const after = await A.record('documents', S.doc)
+      ctx.fact('agent version', v ? { n: v.n, reason: v.reason, applied: v.applied } : 'none')
+      ctx.check('the result is a new applied agent version of the same document', v?.reason === 'agent' && v.applied === true && after.rev > before.rev)
+      ctx.check('the person’s blocks are all still there', before.data.body.every(b => after.data.body.some(x => x.id === b.id)))
+      ctx.check('the work item comment says Legan updated the document', /updated/.test(act?.data?.text ?? '') && act?.data?.document === S.doc)
+      S.docRev = after.rev
+    })
+
     await step('e1', 'Ask Legan for a deck that presents the result', { needs: ['a2', 'd1'], skip: options.quick && 'skipped by --quick' }, async ctx => {
       S.deckIssue = `${S.key}-2`
       await A.mutate([{ op: 'put', collection: 'issues', id: S.deckIssue, data: { id: S.deckIssue, title: 'Present the Q1 review to the owner', status: 'todo', priority: 'none', project: S.project, team: 'acc', creator: 'me' } }])
@@ -722,10 +749,14 @@ async function main() {
       const deck = await A.record('documents', S.deck)
       const before = await A.api.documents.versions(S.deck)
       const slides = deck.data.slides.map((s, i) => (i === 0 ? { ...s, notes: 'Open with the March number.' } : s))
-      const saved = await A.api.documents.save(S.deck, { requestId: newRequestId(), baseRev: deck.rev, slides })
+      const saved = await A.api.documents.save(S.deck, { requestId: newRequestId(), baseRev: deck.rev, slides, newVersion: true })
+      const again = await A.api.documents.save(S.deck, { requestId: newRequestId(), baseRev: saved.rev, slides, newVersion: true })
+      const auto = await A.api.documents.save(S.deck, { requestId: newRequestId(), baseRev: again.rev, slides: slides.map((s, i) => (i === 0 ? { ...s, notes: 'Open with the March number, then the target.' } : s)) })
       const after = await A.api.documents.versions(S.deck)
-      ctx.fact('versions', { before: before.length, after: after.length, latest: `${after[0].n} ${after[0].reason}` })
-      ctx.check('the save gives a saved version', saved.status === 'saved' && saved.version.reason === 'saved')
+      ctx.did('Save version twice within a minute (newVersion: true), then an ordinary save')
+      ctx.fact('versions', { before: before.length, after: after.length, clicked: [saved.version.n, again.version.n], ordinary: auto.version.n })
+      ctx.check('each Save version gives its own saved version', saved.status === 'saved' && saved.version.reason === 'saved' && again.version.n === saved.version.n + 1)
+      ctx.check('the ordinary save after it adds a version instead of changing the one the person saved', auto.version.n === again.version.n + 1)
       const content = await A.api.documents.version(S.deck, saved.version.n)
       ctx.check('the version holds the saved slides', content.slides?.[0]?.notes === 'Open with the March number.')
       S.deckVersion = saved.version.n
@@ -741,9 +772,9 @@ async function main() {
 
     await step('f1', 'Channel settings: email and Telegram are on', { needs: ['a1'] }, async ctx => {
       const state = await A.api.channels.state()
-      ctx.fact('channels', { email: state.email.available, telegram: state.telegram.available, senders: state.email.senders?.map(x => x.status), botName: state.telegram.botName ?? null })
+      ctx.fact('channels', { email: state.email.available, telegram: state.telegram.available, senders: state.email.senders?.map(x => x.status), bot: state.telegram.bot?.username ?? null })
       ctx.check('email is available', state.email.available === true)
-      ctx.check('Telegram is available', state.telegram.available === true)
+      ctx.check('Telegram is available, with no bot connected yet', state.telegram.available === true && state.telegram.bot === null)
       ctx.check('the sign-in address is an allowed sender from the start', state.email.senders?.some(x => x.address === S.email.toLowerCase() && x.status === 'allowed'))
       S.channels = state
     })
@@ -823,28 +854,33 @@ async function main() {
       ctx.check('the result returns by email on the same thread', reply.body.subject.startsWith('Re: ') && (reply.body.headers?.References ?? '').includes(sent.headers['Message-ID']))
     })
 
-    await step('f5', 'Telegram: link, a new request makes a work item, the result returns on Telegram', { needs: ['a2', 'f1'], skip: inbound }, async ctx => {
-      const { url } = await A.api.channels.linkTelegram()
-      const code = new URL(url).searchParams.get('start')
-      ctx.check('the link opens the bot with a start code', url.startsWith(`https://t.me/${SECRETS.botName}?start=`) && Boolean(code))
+    await step('f5', 'Telegram: connect the person’s own bot, link the chat, a new request makes a work item, the result returns on Telegram', { needs: ['a2', 'f1'], skip: inbound }, async ctx => {
+      const bot = await A.api.channels.connectTelegram(SECRETS.botToken)
+      const url = bot.startUrl ?? ''
+      const code = new URL(url || 'https://t.me/x').searchParams.get('start')
+      ctx.did('POST /api/channels/telegram/bot with the bot token, as the settings screen sends it')
+      const pointed = telegram.calls.find(c => c.method === 'setWebhook')
+      ctx.fact('connect', { username: bot.username, linked: bot.linked, webhook: pointed ? new URL(pointed.body.url).pathname.replace(/[^/]+$/, '<hook>') : null, allowed: pointed?.body.allowed_updates })
+      ctx.check('getMe then setWebhook to a per-bot address on the site', telegram.calls.some(c => c.method === 'getMe') && pointed?.body.url.startsWith(`${origin}/api/channels/telegram/hook/`))
+      ctx.check('the Start link opens the person’s bot with a start code', url.startsWith(`https://t.me/${SECRETS.botName}?start=`) && Boolean(code))
       S.tgUser = 700_000_000 + Math.floor(Math.random() * 1_000_000)
       let update = 880_000 + Math.floor(Math.random() * 10_000)
       S.tgNext = () => ++update
       const msg = (text, extra = {}) => ({ update_id: S.tgNext(), message: { message_id: update, date: Math.floor(Date.now() / 1000), from: { id: S.tgUser, is_bot: false, first_name: 'Owner', username: 'acc_owner' }, chat: { id: S.tgUser, type: 'private' }, text, ...extra } })
       S.tgMsg = msg
-      const linked = await telegramUpdate(site, msg(`/start ${code}`))
+      const linked = await telegramUpdate(site, telegram, msg(`/start ${code}`))
       ctx.check('the /start update is taken', linked.status === 200)
       const state = await until(async () => {
         const s = await A.api.channels.state()
-        return s.telegram?.linked ? s : null
+        return s.telegram?.bot?.linked ? s : null
       }, 'Telegram to show linked', 15_000).catch(() => null)
-      ctx.fact('telegram state', state ? { linked: true, username: state.telegram.linked.username } : 'not linked')
+      ctx.fact('telegram state', state ? { linked: true, username: state.telegram.bot.linked.username, startUrl: state.telegram.bot.startUrl } : 'not linked')
       ctx.check('channel state shows Telegram linked', Boolean(state))
       const callsBefore = telegram.calls.length
       const issuesBefore = (await A.records('issues')).map(r => r.id)
       const request = msg('[stand-in:report] Please draft a short note for the staff about the March promotion results.')
       S.tgRequest = request
-      const res = await telegramUpdate(site, request)
+      const res = await telegramUpdate(site, telegram, request)
       ctx.check('the request update is taken', res.status === 200)
       const issue = await until(async () => (await A.records('issues')).find(r => r.data.source?.kind === 'telegram' && !issuesBefore.includes(r.id)), 'the work item from Telegram', 30_000)
       S.tgIssue = issue.id
@@ -865,7 +901,7 @@ async function main() {
     await step('f6', 'Telegram: the same update again creates nothing', { needs: ['f5'] }, async ctx => {
       const issues = (await A.records('issues')).length
       const runs = (await A.records('agentRuns')).length
-      const res = await telegramUpdate(site, S.tgRequest)
+      const res = await telegramUpdate(site, telegram, S.tgRequest)
       const body = await res.json()
       await sleep(3000)
       ctx.fact('repeat', { status: res.status, duplicate: body.duplicate })
@@ -876,7 +912,7 @@ async function main() {
     await step('f7', 'Telegram: a reply continues the same work item', { needs: ['f5'] }, async ctx => {
       const callsBefore = telegram.calls.length
       const issues = (await A.records('issues')).length
-      const res = await telegramUpdate(site, S.tgMsg('[stand-in:answer] Make it two sentences shorter.', { reply_to_message: { message_id: S.tgResultMessage, date: Math.floor(Date.now() / 1000), chat: { id: S.tgUser, type: 'private' }, from: { id: 7, is_bot: true, first_name: 'Legan' } } }))
+      const res = await telegramUpdate(site, telegram, S.tgMsg('[stand-in:answer] Make it two sentences shorter.', { reply_to_message: { message_id: S.tgResultMessage, date: Math.floor(Date.now() / 1000), chat: { id: S.tgUser, type: 'private' }, from: { id: 7, is_bot: true, first_name: 'Legan' } } }))
       ctx.check('taken', res.status === 200)
       const run = await until(async () => (await A.records('agentRuns')).find(r => r.data.issue === S.tgIssue && r.id !== S.tgRun), 'the follow-up run', 30_000)
       startedRuns.push(run.id)

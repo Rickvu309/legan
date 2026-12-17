@@ -41,6 +41,10 @@ const schema = z.object({
     .string()
     .optional()
     .transform(value => (value ? new Secret(value) : null)),
+  TASK_RESEND_API_KEY: z
+    .string()
+    .optional()
+    .transform(value => (value ? new Secret(value) : null)),
   MAIL_FROM: z
     .string()
     .optional()
@@ -50,21 +54,12 @@ const schema = z.object({
     .optional()
     .refine(value => !value || value.length >= 32, 'must be at least 32 characters')
     .transform(value => (value ? new Secret(value) : null)),
-  TELEGRAM_BOT_TOKEN: z
+  CHANNELS_TOKEN_KEY: z
     .string()
     .optional()
-    .refine(value => !value || /^\d+:[A-Za-z0-9_-]+$/.test(value), 'must look like 123456:ABC-def')
-    .transform(value => (value ? new Secret(value) : null)),
-  TELEGRAM_WEBHOOK_SECRET: z
-    .string()
-    .optional()
-    .refine(value => !value || /^[A-Za-z0-9_-]{32,256}$/.test(value), 'must be 32 to 256 characters of A-Z a-z 0-9 _ -')
-    .transform(value => (value ? new Secret(value) : null)),
-  TELEGRAM_BOT_NAME: z
-    .string()
-    .optional()
-    .refine(value => !value || /^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(value), 'must be the bot username without @')
-    .transform(value => value || null),
+    .transform(value => value?.trim() || null)
+    .refine(value => !value || (/^[A-Za-z0-9+/]+={0,2}$/.test(value) && Buffer.from(value, 'base64').byteLength === 32), 'must be 32 random bytes in base64, from openssl rand -base64 32')
+    .transform(value => (value ? new Secret(new Uint8Array(Buffer.from(value, 'base64'))) : null)),
   TASK_EMAIL_DOMAIN: z
     .string()
     .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'must be a lowercase domain')
@@ -98,6 +93,7 @@ const schema = z.object({
   .refine(e => Boolean(e.RESEND_API_KEY) === Boolean(e.MAIL_FROM), { path: ['MAIL_FROM'], message: 'set RESEND_API_KEY and MAIL_FROM together, or neither' })
   .refine(e => !e.TASK_EMAIL_FROM || Boolean(e.RESEND_API_KEY), { path: ['TASK_EMAIL_FROM'], message: 'needs RESEND_API_KEY and MAIL_FROM' })
   .refine(e => !e.TASK_EMAIL_FROM || senderDomain(e.TASK_EMAIL_FROM) === e.TASK_EMAIL_DOMAIN, { path: ['TASK_EMAIL_FROM'], message: 'must be an address on TASK_EMAIL_DOMAIN, like Legan <task@in.legan.app>' })
+  .refine(e => !e.TASK_RESEND_API_KEY || Boolean(e.TASK_EMAIL_FROM), { path: ['TASK_RESEND_API_KEY'], message: 'needs TASK_EMAIL_FROM, the sender it sends replies to task email from' })
 
   .superRefine((e, ctx) => {
     const s3 = { S3_ENDPOINT: e.S3_ENDPOINT, S3_BUCKET: e.S3_BUCKET, S3_ACCESS_KEY_ID: e.S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY: e.S3_SECRET_ACCESS_KEY }
@@ -105,16 +101,14 @@ const schema = z.object({
     if (missing.length && missing.length < 4) ctx.addIssue({ code: 'custom', path: [missing[0] ?? 'S3_ENDPOINT'], message: `set all of S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or none; missing ${missing.join(', ')}` })
   })
 
-function senderDomain(from: string): string | null {
+export function senderDomain(from: string): string | null {
   const address = /<([^<>\s]+)>\s*$/.exec(from)?.[1] ?? from
   return /^[^\s@<>]+@([a-z0-9.-]+)$/i.exec(address)?.[1]?.toLowerCase() ?? null
 }
 
 export type ChannelsConfig = {
   emailSecret: Secret<string> | null
-  telegramBotToken: Secret<string> | null
-  telegramWebhookSecret: Secret<string> | null
-  telegramBotName: string | null
+  tokenKey: Secret<Uint8Array> | null
   taskEmailDomain: string
   taskEmailFrom: string | null
   telegramApiUrl: string
@@ -138,6 +132,7 @@ export type Config = {
   logLevel: 'debug' | 'info' | 'warn' | 'error'
   edgeSecret: Secret<string> | null
   resendApiKey: Secret<string> | null
+  taskResendApiKey: Secret<string> | null
   mailFrom: string | null
   channels: ChannelsConfig
   s3: S3Config | null
@@ -160,12 +155,11 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     logLevel: e.LOG_LEVEL,
     edgeSecret: e.EDGE_SECRET,
     resendApiKey: e.RESEND_API_KEY,
+    taskResendApiKey: e.TASK_RESEND_API_KEY,
     mailFrom: e.MAIL_FROM,
     channels: {
       emailSecret: e.CHANNELS_EMAIL_SECRET,
-      telegramBotToken: e.TELEGRAM_BOT_TOKEN,
-      telegramWebhookSecret: e.TELEGRAM_WEBHOOK_SECRET,
-      telegramBotName: e.TELEGRAM_BOT_NAME,
+      tokenKey: e.CHANNELS_TOKEN_KEY,
       taskEmailDomain: e.TASK_EMAIL_DOMAIN,
       taskEmailFrom: e.TASK_EMAIL_FROM,
       telegramApiUrl: 'https://api.telegram.org',

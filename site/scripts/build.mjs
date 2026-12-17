@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,52 +17,99 @@ const roots = tokensCss.match(/:root\s*\{[^}]*\}/g)
 if (!roots || roots.length < 2) throw new Error('tokens.css no longer starts with two :root blocks')
 const tokens = roots.slice(0, 2).join('\n')
 
-const fontBytes = readFileSync(join(system, 'fonts/InterVariable.woff2'))
-const fontName = `InterVariable.${createHash('sha256').update(fontBytes).digest('hex').slice(0, 10)}.woff2`
-const fontUrl = '/fonts/' + fontName
+const hashOf = bytes => createHash('sha256').update(bytes).digest('hex').slice(0, 10)
 
-const styles = readFileSync(join(src, 'styles.css'), 'utf8').replaceAll('{{font}}', fontUrl)
-const css = `${tokens}\n${styles}`.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n\s*\n/g, '\n')
+const appInterBytes = readFileSync(join(system, 'fonts/InterVariable.woff2'))
+const appInterName = `InterVariable.${hashOf(appInterBytes)}.woff2`
+const appInterUrl = '/fonts/' + appInterName
+
+const landingInterPath = join(src, 'fonts/InterVariable-landing.woff2')
+const landingInterBytes = existsSync(landingInterPath) ? readFileSync(landingInterPath) : appInterBytes
+const landingInterName = `InterVariable.${hashOf(landingInterBytes)}.woff2`
+const landingInterUrl = '/fonts/' + landingInterName
+
+rmSync(dist, { recursive: true, force: true })
+mkdirSync(join(dist, 'fonts'), { recursive: true })
+
+const vite = join(appDir, 'node_modules/.bin/vite')
+if (!existsSync(vite)) throw new Error('The app is not installed. Run npm ci --prefix app from the repository root, then build again.')
+const requireApp = createRequire(join(appDir, 'package.json'))
+const { build } = requireApp('vite')
+const { output } = await build({
+  configFile: false,
+  publicDir: false,
+  logLevel: 'warn',
+  build: {
+    outDir: dist,
+    emptyOutDir: false,
+    rollupOptions: {
+      input: join(src, 'landing.js'),
+      output: { entryFileNames: 'landing.[hash].js', chunkFileNames: '[name].[hash].js' },
+    },
+  },
+})
+const landingScriptName = output.find(file => file.isEntry).fileName
+const landingScriptUrl = '/' + landingScriptName
+
+const baseStyles = readFileSync(join(src, 'base.css'), 'utf8')
+const landingStyles = ['landing.css', 'motion.css'].map(name => readFileSync(join(src, name), 'utf8')).join('\n')
+
+const buildCss = (fontUrl, extra = '') =>
+  `${tokens}\n${baseStyles}\n${extra}`
+    .replaceAll('{{font}}', fontUrl)
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\n\s*\n/g, '\n')
+
+const pageCss = buildCss(appInterUrl)
+const landingCss = buildCss(landingInterUrl, landingStyles)
 
 const mark = (cls = 'mark') =>
   `<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="${vesselRing}"/><path fill="currentColor" d="${vesselBody}"/></svg>`
 
-const fill = html => {
+const fill = (html, { css, fontUrl }) => {
   const out = html
     .replaceAll('{{css}}', css)
     .replaceAll('{{font}}', fontUrl)
+    .replaceAll('{{scriptLanding}}', landingScriptUrl)
     .replace(/\{\{mark(?::([\w-]+))?\}\}/g, (_, cls) => mark(cls))
   const left = out.match(/\{\{[^}]*\}\}/)
   if (left) throw new Error('Unfilled placeholder ' + left[0])
   return out
 }
 
-rmSync(dist, { recursive: true, force: true })
-mkdirSync(join(dist, 'fonts'), { recursive: true })
-copyFileSync(join(system, 'fonts/InterVariable.woff2'), join(dist, 'fonts', fontName))
+writeFileSync(join(dist, 'fonts', appInterName), appInterBytes)
+writeFileSync(join(dist, 'fonts', landingInterName), landingInterBytes)
 copyFileSync(join(system, 'fonts/Inter-OFL.txt'), join(dist, 'fonts/Inter-OFL.txt'))
 
-const partials = { header: readFileSync(join(src, 'partials/header.html'), 'utf8'), footer: readFileSync(join(src, 'partials/footer.html'), 'utf8') }
 for (const page of ['index.html', 'login.html', '404.html']) {
-  const html = readFileSync(join(src, page), 'utf8').replace(/\{\{> (\w+)\}\}/g, (_, name) => partials[name])
-  writeFileSync(join(dist, page), fill(html))
+  const raw = readFileSync(join(src, page), 'utf8').replace(/\{\{> (\w+)\}\}/g, (_, name) =>
+    readFileSync(join(src, 'partials', name + '.html'), 'utf8'),
+  )
+  const isLanding = page === 'index.html'
+  const out = fill(raw, {
+    css: isLanding ? landingCss : pageCss,
+    fontUrl: isLanding ? landingInterUrl : appInterUrl,
+  })
+  writeFileSync(join(dist, page), out)
 }
 
 for (const script of ['auth.js', 'login.js', 'address.js']) copyFileSync(join(src, script), join(dist, script))
+for (const asset of ['robots.txt', 'sitemap.xml', 'og.png', 'canopy.webp', 'light.webp', 'shade.webp', 'limestone.webp', 'fern.webp', 'timber.webp']) {
+  copyFileSync(join(src, asset), join(dist, asset))
+}
 
 const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#0E4A2E" fill-rule="evenodd" d="${vesselRing}"/><path fill="#0E4A2E" d="${vesselBody}"/></svg>`
 writeFileSync(join(dist, 'favicon.svg'), favicon)
 
 writeFileSync(join(dist, '_headers'), `/fonts/*
   Cache-Control: public, max-age=31536000, immutable
+${output.map(file => '/' + file.fileName + '\n  Cache-Control: public, max-age=31536000, immutable').join('\n')}
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 `)
 
-const vite = join(appDir, 'node_modules/.bin/vite')
-if (!existsSync(vite)) throw new Error('The app is not installed. Run npm ci --prefix app from the repository root, then build again.')
 const appOut = join(dist, 'assets/app')
 const app = spawnSync(vite, ['build', '--mode', 'product', '--outDir', appOut, '--emptyOutDir', '--logLevel', 'warn'], { cwd: appDir, stdio: 'inherit' })
 if (app.status !== 0) throw new Error(`The app build failed with ${app.status ?? app.signal}`)

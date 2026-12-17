@@ -1,9 +1,3 @@
-// Runs the CI lanes locally, the same commands CI runs.
-//   node ci/run.mjs changed           the lanes your diff against origin/main needs (ci/changes.rule.md)
-//   node ci/run.mjs changed --json    prints {"lanes":[...],"stories":"all"|"pages"|null} and runs nothing
-//   node ci/run.mjs storybook         builds Storybook into app/storybook-static and runs no lane
-//   node ci/run.mjs stories:pages --shard 2/4 --no-build    one shard of a lane, on an existing build
-// stories means stories:all. --no-build reuses app/storybook-static for stories, a11y and parity.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
@@ -62,7 +56,8 @@ if (json) {
 }
 const STORYBOOK = ['stories', 'a11y', 'parity']
 const build = mode === 'storybook' || (!noBuild && lanes.some(l => STORYBOOK.includes(l)))
-const order = ['static', 'ui', 'cli', 'server', 'site', 'image', 'storybook', 'stories', 'a11y', 'parity'].filter(name => name === 'storybook' ? build : lanes.includes(name))
+const runs = new Set([...lanes, build && 'storybook', (mode === 'changed' || mode === 'all') && 'comments'])
+const order = ['comments', 'static', 'ui', 'cli', 'server', 'site', 'image', 'storybook', 'stories', 'a11y', 'parity'].filter(name => runs.has(name))
 const label = lane => lane === 'stories' ? `stories:${stories}${shard ? ` ${shard}` : ''}` : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
@@ -90,6 +85,7 @@ if (noBuild && lanes.some(l => STORYBOOK.includes(l)) && !existsSync(join(app, '
 const inApp = cmd => ({ cmd, cwd: app })
 const atRoot = cmd => ({ cmd, cwd: root })
 const STEPS = {
+  comments: [atRoot('node ci/comments.mjs')],
   static: [
     inApp('npm run -s check:tokens'), inApp('npm run -s check:icons'), inApp('npm run -s check:harness'),
     inApp('npm run -s check:boundaries'), inApp('npm run -s lint'),

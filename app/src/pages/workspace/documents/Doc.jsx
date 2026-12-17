@@ -160,7 +160,7 @@ export function DocPage({ params, query, documentId }) {
     if (isNew && newId) navigate('/document/' + newId, { replace: true })
   }, [isNew, newId])
   useEffect(() => { titleRef.current = title }, [title])
-  useEffect(() => { if (!isNew && role) patch('documents', params.id, { viewed: Date.now() }) }, [params.id, role]) // eslint-disable-line
+  useEffect(() => { if (!isNew && role) patch('documents', params.id, { viewed: Date.now() }) }, [params.id, role]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const ensure = (t, body) => {
     if (idRef.current) return idRef.current
@@ -181,7 +181,7 @@ export function DocPage({ params, query, documentId }) {
     patch('documents', nid, { body, ...touch() })
   }
   const onBody = body => { pending.current = body; clearTimeout(timer.current); timer.current = setTimeout(flush, 350) }
-  useEffect(() => () => { flush(); if (idRef.current) commitRevision(idRef.current) }, []) // eslint-disable-line
+  useEffect(() => () => { flush(); if (idRef.current) commitRevision(idRef.current) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const onTitle = v => {
     setTitle(v)

@@ -150,7 +150,7 @@ export function Documents({ query, path }) {
   useEffect(() => {
     if (focusId && !ids.includes(focusId)) setFocusId(null)
     setSelected(s => (s.size && [...s].some(id => !ids.includes(id)) ? new Set([...s].filter(id => ids.includes(id))) : s))
-  }, [idKey]) // eslint-disable-line
+  }, [idKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = d => navigate('/document/' + d.id)
   const newDoc = () => navigate('/document/new')

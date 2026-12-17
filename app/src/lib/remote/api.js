@@ -159,9 +159,9 @@ export function createApi({
       removeSender: async address => {
         await request('DELETE', `/channels/email/senders/${segment(address)}`)
       },
-      linkTelegram: () => request('POST', '/channels/telegram/link'),
-      unlinkTelegram: async () => {
-        await request('DELETE', '/channels/telegram/link')
+      connectTelegram: async token => (await request('POST', '/channels/telegram/bot', { json: { token } })).bot,
+      disconnectTelegram: async () => {
+        await request('DELETE', '/channels/telegram/bot')
       },
     },
   }

@@ -71,14 +71,13 @@ Set each other variable the same way, with `printf %s "$VALUE" | railway variabl
 
 | Variable | Where the value comes from | Secret |
 | --- | --- | --- |
-| `RESEND_API_KEY` | Resend dashboard, API Keys, Create API key with Sending access for the `legan.app` domain. Set it with `MAIL_FROM` or neither: one without the other stops the server at start. Without both, sign-in answers `mail_failed` | yes |
+| `RESEND_API_KEY` | Resend dashboard, API Keys, Create API key, Permission Sending access, Domain `legan.app` only. It sends sign-in mail and every other mail not sent from `TASK_EMAIL_DOMAIN`. Set it with `MAIL_FROM` or neither: one without the other stops the server at start. Without both, sign-in answers `mail_failed` | yes |
+| `TASK_RESEND_API_KEY` | Resend dashboard, API Keys, Create API key, Permission Sending access, Domain `in.legan.app` only. It sends replies to task email, the mail from `TASK_EMAIL_FROM`, and nothing else. It needs `TASK_EMAIL_FROM`: one without it stops the server at start. Unset, replies use `RESEND_API_KEY`, which Resend refuses with 403 when that key is limited to `legan.app` | yes |
 | `MAIL_FROM` | The sender on the Resend-verified domain, for example `Legan <sign-in@legan.app>` | no |
 | `CHANNELS_EMAIL_SECRET` | `openssl rand -hex 32`, kept in the shell like `EDGE_SECRET`. The same value goes on the `legan-web` Worker in step 1.5, which signs task email from `in.legan.app` with it | yes |
-| `TELEGRAM_BOT_TOKEN` | Telegram @BotFather, `/newbot` or `/token`. Format `123456:ABC-def` | yes |
-| `TELEGRAM_WEBHOOK_SECRET` | `openssl rand -hex 32` (32 to 256 characters of `A-Z a-z 0-9 _ -`) | yes |
-| `TELEGRAM_BOT_NAME` | The bot username without `@` | no |
+| `CHANNELS_TOKEN_KEY` | `openssl rand -base64 32`, kept in the shell like `EDGE_SECRET` and saved in the password manager. It seals the Telegram bot tokens people connect (AES-256-GCM), so a database backup holds them only sealed. Unset, Telegram is not available: settings show it off and connecting a bot answers `channel_unavailable`. Anything but 32 bytes of base64 stops the server at start. A lost or changed key cannot be recovered: every person connects their bot again | yes |
 | `TASK_EMAIL_DOMAIN` | Leave unset. It defaults to `in.legan.app` | no |
-| `TASK_EMAIL_FROM` | The sender of replies to task email, an address on `TASK_EMAIL_DOMAIN` that Resend has verified, for example `Legan <task@in.legan.app>`. It needs `RESEND_API_KEY` and `MAIL_FROM`; an address on another domain stops the server at start. Without it, task email still becomes work but gets no email reply | no |
+| `TASK_EMAIL_FROM` | The sender of replies to task email, an address on `TASK_EMAIL_DOMAIN` that Resend has verified, for example `Legan <task@in.legan.app>`. It needs `RESEND_API_KEY` and `MAIL_FROM`, and its replies go out with `TASK_RESEND_API_KEY`; an address on another domain stops the server at start. Without it, task email still becomes work but gets no email reply | no |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` | Leave all unset while files live on the volume: with none set the server uses the disk store at `FILES_DIR`. Setting some but not all stops the server at start. See section 7 | yes |
 
 `.railway/railway.ts` lists every one of these names under `variables.ignore`, so `railway config apply` never changes or deletes them. When a module adds a variable to `config.ts`, add its name to that list in the same PR.
@@ -324,3 +323,4 @@ The `image` lane proves the image, the migrations, the edge secret, the volume o
 | Date (UTC) | Who | Dump | sha256 | Result |
 | --- | --- | --- | --- | --- |
 | 2026-12-16 | Lead agent | `legan-20261216T220405Z.dump` (55,875 bytes) | `2c8dd95d5a5b4dd6fd507868c0589bbfcc4c79b61338b1615cf80d396b03b420` | `drill ok: the backup restored into legan_restore_drill with 10 applied migrations, and legan_restore_drill was dropped`. The database held no account data yet: 29 tables matched, 28 of them at 0 rows. Run the drill again once real data exists. |
+| 2026-12-17 | Lead agent | `legan-20261217T033941Z.dump` (133,232 bytes) | `f46f723528e419e0035313ba406027d43a5914b48de7ec2ad4695222ed7ea420` | `drill ok: the backup restored into legan_restore_drill with 12 applied migrations, and legan_restore_drill was dropped`. First drill with real data, taken right after the live acceptance run: 31 tables matched, among them 2 accounts, 2 workspaces, 121 workspace records, 12 runs with 69 events, 14 files and 15 document versions. |

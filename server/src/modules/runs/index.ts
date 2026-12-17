@@ -15,6 +15,7 @@ import {
   type Agent,
   type IncomingEvent,
   type PromptRules,
+  type PromptRulesRun,
   type RunEvent,
   type RunSettled,
   type RunState,
@@ -25,7 +26,7 @@ import { createWake } from './wake.ts'
 
 export { buildPrompt, QUESTION_PREFIX, type PromptInput } from './prompt.ts'
 export { ACTIVITY_COLLECTION, LEASE_MS, RUNS_COLLECTION, SESSIONS_COLLECTION, SETTLED_TOPICS, SHOW_EVERY_MS } from './store.ts'
-export type { Agent, PromptRules, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
+export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
 
 export type AnswerInput = { text: string; requestId?: string | null }
 export type RerunInput = { requestId?: string | null; agent?: Agent; model?: string | null }
@@ -118,24 +119,26 @@ export const runs: Module<RunsHandle> = {
     computers.onPoll(poll => store.onPoll(poll))
 
     let sweeps = 0
-    const sweep = async () => {
+    const sweepOnce = async () => {
       const lost = await store.sweepLeases()
       const shown = await store.sweepCounters()
       const reasons = sweeps++ % REASONS_EVERY === 0 ? await store.sweepReasons() : 0
       return { lost, shown, reasons }
     }
-    let sweeping = false
-    const timer = setInterval(() => {
-      if (sweeping || platform.shutdown.aborted) return
-      sweeping = true
-      sweep()
-        .catch(error => platform.log.warn('runs.sweep_failed', { error }))
-        .finally(() => {
-          sweeping = false
-        })
-    }, SWEEP_EVERY_MS)
-    timer.unref()
-    platform.shutdown.addEventListener('abort', () => clearInterval(timer), { once: true })
+    let sweeping: Promise<unknown> = Promise.resolve()
+    let pending = 0
+    const sweep = () => {
+      pending++
+      const running = sweeping.then(sweepOnce).finally(() => {
+        pending--
+      })
+      sweeping = running.catch(() => null)
+      return running
+    }
+    platform.every(SWEEP_EVERY_MS, () => {
+      if (pending || platform.shutdown.aborted) return
+      sweep().catch(error => platform.log.warn('runs.sweep_failed', { error }))
+    })
 
     const start = async (accountId: AccountId, input: StartInput): Promise<RunView> => {
       const message = (input.message ?? '').trim()

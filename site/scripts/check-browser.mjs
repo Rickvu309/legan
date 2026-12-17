@@ -14,7 +14,7 @@ const axeSource = readFileSync(join(site, 'node_modules/axe-core/axe.min.js'), '
 const WIDTHS = [320, 390, 768, 1440, 1920]
 const APP_READY = `!!document.querySelector('#root .rail-ws') && location.hash.startsWith('#/')`
 const appAt = slug => `${APP_READY} && location.pathname.split('/')[1] === ${JSON.stringify(slug)}`
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain' }
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.png': 'image/png', '.webp': 'image/webp', '.xml': 'application/xml; charset=utf-8' }
 
 const ASSETS = {
   async fetch(input) {
@@ -95,8 +95,63 @@ async function checkLanding(width) {
   if (!result.primary.length || result.primary.some(p => p !== '/login')) fail(where, `primary action leads to ${result.primary.join(', ') || 'nothing'}`)
   for (const [label, path] of result.actions) if (path !== '/login') fail(where, `${label} leads to ${path}`)
   if (result.h1 !== 1) fail(where, `expected one h1, found ${result.h1}`)
-  if (width === 390 || width === 1440) await axe(where)
+  if (width === 390 || width === 1440) {
+    await axe(where)
+    await checkDemos(where)
+  }
   for (const error of cdp.takeErrors()) fail(where, error)
+}
+
+async function checkDemos(where) {
+  const errors = await cdp.evaluate(`(() => {
+    const errors = []
+    const get = selector => document.querySelector(selector)
+    const click = selector => get(selector).click()
+    for (const group of document.querySelectorAll('[role="tablist"]')) {
+      const tabs = [...group.querySelectorAll('[role="tab"]')]
+      tabs[0].focus()
+      for (const [key, expected] of [['End', tabs.at(-1)], ['ArrowRight', tabs[0]], ['ArrowLeft', tabs.at(-1)], ['Home', tabs[0]]]) {
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+        const panel = document.getElementById(expected.getAttribute('aria-controls'))
+        if (document.activeElement !== expected || expected.getAttribute('aria-selected') !== 'true' || !panel.checkVisibility() || panel.getAttribute('aria-labelledby') !== expected.id) {
+          errors.push(key + ' did not activate ' + expected.id)
+        }
+      }
+    }
+    click('#email')
+    if (!get('#messages').innerText.includes('task@in.legan.app')) errors.push('email did not change the thread')
+    click('#v2')
+    click('.highlight')
+    if (get('.highlight').getAttribute('aria-pressed') !== 'false') errors.push('cannot hide edits')
+    click('.highlight')
+    click('#v3')
+    if (get('#summary').inert || get('#summary').hidden) errors.push('latest draft stayed inactive')
+    click('.edit')
+    if (!get('#summary').isContentEditable) errors.push('cannot edit the selected draft')
+    click('.edit')
+    click('#codex')
+    click('.answers button:first-child')
+    if (!get('#proposal').textContent.includes('budget included')) errors.push('budget missing from the proposal')
+    click('.answers button:last-child')
+    if (!get('#proposal').textContent.includes('separately')) errors.push('budget decision did not change the proposal')
+    if (get('.answers button:last-child').getAttribute('aria-pressed') !== 'true') errors.push('decision was not selected')
+    click('.replay')
+    if (get('.answers [aria-pressed="true"]') || !get('.proposal').hidden) errors.push('replay kept the previous result')
+    click('.answers button:first-child')
+    click('#lotus')
+    if (!get('#deck').checkVisibility({ visibilityProperty: true })) errors.push('Lotus deck is missing')
+    click('[aria-controls="rates"]')
+    if (!get('#rates').checkVisibility({ visibilityProperty: true })) errors.push('source preview is missing')
+    return errors
+  })()`)
+  for (const error of errors) fail(where, error)
+  await until(where, `document.querySelector('.proposal:not([hidden]) small')?.textContent === 'Budget included'`)
+  const linked = await cdp.evaluate(`(() => {
+    document.querySelector('.proposal').click()
+    const file = document.querySelector('[aria-controls="proposal"]')
+    return document.activeElement === file && file.getAttribute('aria-pressed') === 'true' && !document.getElementById('proposal').hidden
+  })()`)
+  if (!linked) fail(where, 'the generated proposal did not open its file in Library')
 }
 
 async function checkReducedMotion() {
@@ -106,6 +161,8 @@ async function checkReducedMotion() {
     .filter(a => a.timeline instanceof DocumentTimeline && a.playState === 'running')
     .map(a => a.animationName || a.constructor.name)`)
   if (running.length) fail(where, `animations still run: ${running.join(', ')}`)
+  await checkDemos(where)
+  if (await cdp.evaluate('document.getAnimations().some(a => a.playState === "running")')) fail(where, 'demo interaction started an animation')
   for (const error of cdp.takeErrors()) fail(where, error)
 }
 

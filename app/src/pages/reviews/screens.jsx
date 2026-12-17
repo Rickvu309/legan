@@ -187,7 +187,7 @@ export function Draft({ r }) {
 
 function Area({ value, onChange, focus, onKeyDown, label }) {
   const ref = useRef(null)
-  useEffect(() => { if (focus) { ref.current.focus(); ref.current.setSelectionRange(value.length, value.length) } }, []) // eslint-disable-line
+  useEffect(() => { if (focus) { ref.current.focus(); ref.current.setSelectionRange(value.length, value.length) } }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return <Textarea bare autoSize ref={ref} rows={1} aria-label={label} value={value} spellCheck={false} onChange={e => onChange(e.target.value)} onKeyDown={onKeyDown} />
 }
 
@@ -418,7 +418,7 @@ export function Recipients({ r }) {
       if (tab === 'excluded' && !ex) return false
       return !t || c.name.toLowerCase().includes(t) || c.address.toLowerCase().includes(t)
     })
-  }, [tab, q, extra.length]) // eslint-disable-line
+  }, [tab, q, extra.length]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setPage(0), [tab, q])
   const size = 8, start = page * size, shown = rows.slice(start, start + size)
   const pills = [['all', `All ${s.total}`], ['included', `Included ${s.included}`], ['excluded', `Excluded ${s.unsub}`]]

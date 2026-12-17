@@ -36,6 +36,7 @@ export type NewVersion = {
   rev: number | null
   title: string
   content: VersionContent
+  kept?: boolean
 }
 
 type VersionRow = {
@@ -49,12 +50,13 @@ type VersionRow = {
   doc_rev: string | null
   title: string
   bytes: number
+  kept: boolean
   opened_at: Date
   at: Date
   content?: VersionContent
 }
 
-const SUMMARY = 'document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, bytes, opened_at, at'
+const SUMMARY = 'document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, bytes, kept, opened_at, at'
 
 const NOT_APPLIED: ReadonlySet<VersionReason> = new Set(['conflict', 'agent_not_applied'])
 
@@ -79,7 +81,7 @@ export const versionRecordId = (documentId: string, n: number): string =>
   `ver_${createHash('sha256').update(documentId).digest('hex').slice(0, 24)}_${n}`
 
 export type Versions = {
-  latest(q: Queryable, accountId: AccountId, documentId: string, options?: { applied?: boolean }): Promise<(VersionSummary & { openedAt: Date }) | null>
+  latest(q: Queryable, accountId: AccountId, documentId: string, options?: { applied?: boolean }): Promise<(VersionSummary & { openedAt: Date; kept: boolean }) | null>
   add(tx: Tx, accountId: AccountId, documentId: string, version: NewVersion): Promise<VersionSummary>
   replace(tx: Tx, accountId: AccountId, documentId: string, n: number, version: NewVersion): Promise<VersionSummary>
   list(q: Queryable, accountId: AccountId, documentId: string): Promise<VersionSummary[]>
@@ -101,15 +103,15 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
   const write = async (tx: Tx, accountId: AccountId, documentId: string, n: number | null, version: NewVersion) => {
     const content = JSON.stringify(version.content)
     const at = now()
-    const params = [accountId, documentId, version.kind, version.reason, version.by, version.run ?? null, version.restoredFrom ?? null, version.rev, version.title, content, Buffer.byteLength(content), at]
+    const params = [accountId, documentId, version.kind, version.reason, version.by, version.run ?? null, version.restoredFrom ?? null, version.rev, version.title, content, Buffer.byteLength(content), at, version.kept ?? false]
     const { rows } = n === null
       ? await tx.query<VersionRow & Row>(
-        `insert into documents_versions (account_id, document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, content, bytes, opened_at, at)
-         values ($1, $2, coalesce((select max(n) from documents_versions where account_id = $1 and document_id = $2), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
+        `insert into documents_versions (account_id, document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, content, bytes, opened_at, at, kept)
+         values ($1, $2, coalesce((select max(n) from documents_versions where account_id = $1 and document_id = $2), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13)
          returning ${SUMMARY}`, params)
       : await tx.query<VersionRow & Row>(
-        `update documents_versions set kind = $3, reason = $4, by = $5, run_id = $6, restored_from = $7, doc_rev = $8, title = $9, content = $10, bytes = $11, at = $12
-         where account_id = $1 and document_id = $2 and n = $13
+        `update documents_versions set kind = $3, reason = $4, by = $5, run_id = $6, restored_from = $7, doc_rev = $8, title = $9, content = $10, bytes = $11, at = $12, kept = $13
+         where account_id = $1 and document_id = $2 and n = $14
          returning ${SUMMARY}`, [...params, n])
     const row = rows[0]
     if (!row) throw new Error('A document version was not written.')
@@ -125,7 +127,7 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
         `select ${SUMMARY} from documents_versions where account_id = $1 and document_id = $2 ${applied} order by n desc limit 1`,
         [accountId, documentId],
       )
-      return rows[0] ? { ...summary(rows[0]), openedAt: rows[0].opened_at } : null
+      return rows[0] ? { ...summary(rows[0]), openedAt: rows[0].opened_at, kept: rows[0].kept } : null
     },
     add: (tx, accountId, documentId, version) => write(tx, accountId, documentId, null, version),
     replace: (tx, accountId, documentId, n, version) => write(tx, accountId, documentId, n, version),

@@ -67,7 +67,3 @@ export function classify(m: TelegramMessage, botName: string | null): Classified
   if (replied !== null) return { kind: 'reply', text, repliedMessageId: replied }
   return { kind: 'text', text }
 }
-
-export function botId(token: string): string {
-  return token.slice(0, token.indexOf(':'))
-}
