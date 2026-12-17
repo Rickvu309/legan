@@ -6,7 +6,9 @@ import { WsDialog } from './common.jsx'
 import { useNewDocumentItems } from './documents/NewDocumentMenu.jsx'
 import { createBlankDocument, openNew } from './documents/documentWork.js'
 import { documentRole } from './documents/documentState.js'
-import { ACCEPT, EMPTY_FILE, KINDS, TOO_LARGE, deleteFiles, dismissUpload, formatDate, formatSize, resumeUploads, setUsedByLegan, uploadFiles } from './projectFiles.js'
+import { remoteMode } from '../../lib/mode.js'
+import { api } from '../../lib/remote/index.js'
+import { ACCEPT, EMPTY_FILE, KINDS, TOO_LARGE, UNSUPPORTED, deleteFiles, dismissUpload, formatDate, formatSize, resumeUploads, setUsedByLegan, uploadFiles } from './projectFiles.js'
 
 const TYPES = 'DOCX, PDF, XLSX, PPTX, text, Markdown or images'
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files')
@@ -14,7 +16,32 @@ const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files')
 function uploadError(u) {
   if (u.error === TOO_LARGE) return `${formatSize(u.size)} is larger than 50 MB`
   if (u.error === EMPTY_FILE) return 'This file is empty'
-  return `Unsupported type. Use ${TYPES}`
+  if (u.error === UNSUPPORTED) return `Unsupported type. Use ${TYPES}`
+  return u.error
+}
+
+const NO_TEXT = {
+  none: 'This file has no text to read, so Legan sees only its name.',
+  unsupported: 'Legan can’t read this kind of file, so it sees only its name.',
+  failed: 'Legan couldn’t read the text in this file, so it sees only its name.',
+}
+
+function useFileLines(f) {
+  const stored = remoteMode() && f?.fileId
+  const [read, setRead] = useState(null)
+  useEffect(() => {
+    if (!stored) return undefined
+    const controller = new AbortController()
+    api().files.text(f.fileId, { signal: controller.signal }).then(
+      t => setRead({ status: t.status, lines: (t.lines || []).map(l => l.text) }),
+      error => error?.name !== 'AbortError' && setRead({ status: 'error', lines: [] }),
+    )
+    return () => controller.abort()
+  }, [stored, f?.fileId])
+  if (!stored) return { lines: f?.excerpt || [], note: 'No text could be read from this file, so Legan sees only its name.' }
+  if (!read) return { lines: [], note: 'Reading the text…' }
+  if (read.status === 'error') return { lines: [], note: 'Couldn’t load the text. Close this and open it again.' }
+  return { lines: read.lines, note: NO_TEXT[read.status] ?? NO_TEXT.none }
 }
 
 export function ProjectResources({ p, who, set }) {
@@ -117,9 +144,10 @@ function FilePreview({ projectId, fileId, close }) {
   const project = useStore(s => s.projects.find(x => x.id === projectId))
   const f = project?.files?.find(x => x.id === fileId)
   const people = useStore(s => s.people)
+  const meId = useStore(s => s.session.me)
+  const { lines, note } = useFileLines(f)
   if (!f) return null
-  const by = f.addedBy === 'me' ? 'You' : f.addedBy === 'legan' ? 'Legan' : people.find(x => x.id === f.addedBy)?.name || ''
-  const lines = f.excerpt || []
+  const by = f.addedBy === 'me' || f.addedBy === meId ? 'You' : f.addedBy === 'legan' ? 'Legan' : people.find(x => x.id === f.addedBy)?.name || ''
   return (
     <WsDialog title={f.name} onClose={close} width={620}>
       <div className="ws-file">
@@ -138,7 +166,7 @@ function FilePreview({ projectId, fileId, close }) {
         <div className="ws-file-h">Text Legan reads</div>
         {lines.length
           ? <div className="ws-file-text" tabIndex={0} aria-label="Extracted text">{lines.slice(0, 200).map((l, i) => <p key={i}>{l}</p>)}</div>
-          : <div className="ws-file-none">No text could be read from this file, so Legan sees only its name.</div>}
+          : <div className="ws-file-none">{note}</div>}
       </div>
       <div className="ws-dfoot">
         <Button kind="ghost" className="ws-file-del" icon="trash" onClick={() => { close(); deleteFiles(projectId, [f.id]) }}>Delete file</Button>
