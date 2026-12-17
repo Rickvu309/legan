@@ -3,7 +3,7 @@ import { Button } from '../../actions/Button/Button.jsx'
 import { copyText } from '../../../foundations/clipboard.js'
 import './CodeBlock.css'
 
-export function CodeBlock({ code = '', language, lineNumbers = false, copyable = true, filename, className = '' }) {
+export function CodeBlock({ code = '', language, lineNumbers = false, copyable = true, showCopy = false, filename, className = '' }) {
   const [status, setStatus] = useState('Copy')
   const copied = status === 'Copied'
   const timer = useRef()
@@ -19,7 +19,7 @@ export function CodeBlock({ code = '', language, lineNumbers = false, copyable =
 
   const head = filename || language
   return (
-    <figure className={`cblock${head ? ' has-head' : ''} ${className}`}>
+    <figure className={`cblock${head ? ' has-head' : ''}${showCopy ? ' copy-shown' : ''} ${className}`}>
       {head && (
         <figcaption className="cblock-head">
           {filename && <span className="cblock-file">{filename}</span>}

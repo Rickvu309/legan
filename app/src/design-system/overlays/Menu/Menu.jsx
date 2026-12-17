@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Input } from '../../components/forms/Input/Input.jsx'
 import { Keys, shortcutSteps } from '../../components/data-display/Kbd/Kbd.jsx'
 import { Icon } from '../../icons/Icon.jsx'
+import { ToggleMark } from '../../components/forms/Toggle/Toggle.jsx'
 import { Popover } from '../Popover/Popover.jsx'
 import './Menu.css'
 
@@ -169,7 +170,7 @@ export function Menu({
             <span className="menu-item-label">{it.label}</span>
             <span className="trail">
               {it.trail}
-              {it.checked && !checkboxes && <Icon name="check" size={16} className="menu-check" />}
+              {it.switch ? <ToggleMark on={it.checked} /> : it.checked && !checkboxes && <Icon name="check" size={16} className="menu-check" />}
               {it.shortcut && <Keys keys={it.shortcut} kind="plain" />}
               {it.submenu && <Icon name="caretRight" />}
             </span>

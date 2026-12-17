@@ -11,10 +11,6 @@
 .as-hero-composer .composer-modes-divider { margin: 0 4px; }
 .as-hero-composer .composer-modes { gap: 3px; }
 .as-hero-composer .composer-modes .segment { height: 24px; padding: 0 8px; }
-.as-device.btn { min-width: 0; max-width: 220px; padding: 0 8px; }
-.as-device[aria-pressed=true] { color: var(--body); background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
-.as-device[aria-pressed=true]:hover { background: var(--hover-raised); color: var(--heading); }
-.as-device-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .as-hero-composer .composer-card { min-height: 110px; padding: 12px; gap: 6px; border: 1px solid var(--rule); border-radius: 15px; background: var(--panel); box-shadow: var(--shadow-control); }
 .as-hero-composer .composer-card:focus-within { box-shadow: var(--shadow-control); }
 .as-hero-composer .composer-input { min-height: 50px; padding: 2px 18px 2px 6px; font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; color: var(--body); caret-color: var(--accent); }

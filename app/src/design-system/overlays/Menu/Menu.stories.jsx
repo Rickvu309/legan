@@ -48,13 +48,13 @@ export default {
     search: { control: 'boolean', description: 'Filter items as you type.' },
     autoHighlight: { control: 'boolean', if: { arg: 'search' }, description: 'Highlight the first result before you type.', table: { type: { summary: 'boolean' } } },
     placeholder: { control: 'text', if: { arg: 'search' } },
-    width: { control: { type: 'range', min: 184, max: 400, step: 4 } },
+    width: { control: { type: 'range', min: 184, max: 400, step: 4 }, description: 'Width in pixels. Pass null to fit the widest row, as Linear’s destination menu does.' },
     onSelect: { table: { disable: true } },
     inline: { control: false, table: { type: { summary: 'boolean' } }, description: 'Render in place without moving focus.' },
     create: { control: false, table: { type: { summary: '{ label, onCreate, keepOpen?, header? }' } } },
     searchShortcut: { control: 'text', if: { arg: 'search' }, description: 'Key hint beside the search field.' },
     checkboxes: { control: false, table: { type: { summary: 'boolean' } }, description: 'Show a leading box on checkable rows, for menus that pick several values.' },
-    items: { control: false, table: { type: { summary: 'MenuItem[]' } }, description: 'Actions, dividers, headings and submenus.' },
+    items: { control: false, table: { type: { summary: 'MenuItem[]' } }, description: 'Actions, dividers, headings and submenus. A checkable item with `switch` shows a switch instead of a check.' },
     anchor: { control: false, table: { type: { summary: 'Element' } } },
     onClose: { control: false },
   },
@@ -209,5 +209,39 @@ export const CreateOption = {
     await expect(field).toHaveFocus()
     await userEvent.keyboard('{Escape}')
     await expect(trigger).toHaveFocus()
+  },
+}
+
+const COMPUTERS = [{ id: 'studio', name: 'Studio Mac' }, { id: 'thinkpad', name: 'ThinkPad', offline: true }]
+
+function ComputerPicker({ onSelect }) {
+  const p = usePopover()
+  const [chosen, setChosen] = useState('studio')
+  return (
+    <Stack align="center">
+      <Button ref={p.ref} icon="server" aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>{COMPUTERS.find(c => c.id === chosen).name}</Button>
+      {p.open && <Menu anchor={p.anchor} onClose={p.close} width={null} label="Computers" items={[
+        { header: 'Computers' },
+        ...COMPUTERS.map(c => ({
+          id: c.id, label: c.name, icon: 'server', radio: true, switch: true, checked: c.id === chosen, trail: c.offline ? 'Offline' : undefined,
+          onSelect: () => { setChosen(c.id); onSelect(c.id) },
+        })),
+        { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: () => onSelect('add') },
+      ]} />}
+    </Stack>
+  )
+}
+
+export const Switches = {
+  render: args => <ComputerPicker {...args} />,
+  parameters: { docs: { description: { story: 'A row with `switch` shows a switch instead of a check, as in Linear’s destination menu. Add `radio` when only one row can be on.' } } },
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Studio Mac' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Computers' }))
+    await expect(menu.getByRole('menuitemradio', { name: 'Studio Mac' })).toHaveAttribute('aria-checked', 'true')
+    await expect(menu.getByRole('menuitemradio', { name: /^ThinkPad/ })).toHaveTextContent('Offline')
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}')
+    await expect(args.onSelect).toHaveBeenCalledWith('thinkpad')
+    await expect(within(canvasElement).getByRole('button', { name: 'ThinkPad' })).toBeVisible()
   },
 }
