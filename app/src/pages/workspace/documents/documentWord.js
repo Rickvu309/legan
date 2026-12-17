@@ -4,6 +4,7 @@ import {
   TableRow, TextRun, WidthType,
 } from 'docx'
 import { paper, column, types } from './documentPages.js'
+import { fileTitle, saveFile } from './saveFile.js'
 
 const twips = pt => Math.round(pt * 20)
 const margin = twips(paper.margin)
@@ -84,10 +85,5 @@ export async function saveWord(content) {
       children: content.blocks.map(b => b.type === 'table' ? table(b) : paragraph(b)),
     }],
   })
-  const url = URL.createObjectURL(await Packer.toBlob(doc))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = content.title.replace(/[\\/:*?"<>|]/g, '-').slice(0, 120) + '.docx'
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 30000)
+  saveFile(await Packer.toBlob(doc), fileTitle(content.title) + '.docx')
 }

@@ -41,6 +41,16 @@ function needsRequestId(input) {
 
 const segment = value => encodeURIComponent(String(value))
 
+export function fileNameOf(disposition) {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition ?? '')?.[1]
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded.trim())
+    } catch {}
+  }
+  return /filename="([^"]*)"/i.exec(disposition ?? '')?.[1] || null
+}
+
 export function createApi({
   fetch = globalThis.fetch?.bind(globalThis),
   XMLHttpRequest = globalThis.XMLHttpRequest,
@@ -81,6 +91,18 @@ export function createApi({
     const body = res.status === 204 ? null : await res.json().catch(() => null)
     if (!res.ok) throw refuse(res.status, body)
     return body
+  }
+
+  async function download(path, { signal } = {}) {
+    let res
+    try {
+      res = await fetch(base + path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal })
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error
+      throw unreachable()
+    }
+    if (!res.ok) throw refuse(res.status, await res.json().catch(() => null))
+    return { blob: await res.blob(), name: fileNameOf(res.headers.get('content-disposition')) }
   }
 
   function upload(file, { idempotencyKey = newRequestId('upload'), onProgress, signal, name } = {}) {
@@ -153,6 +175,7 @@ export function createApi({
       restore: async (documentId, n, input) => request('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/restore`, { json: needsRequestId(input) }),
       ask: async (documentId, input) => (await request('POST', `/documents/${segment(documentId)}/ask`, { json: needsRequestId(input) })).run,
       exportUrl: documentId => `${base}/documents/${segment(documentId)}/export`,
+      export: (documentId, options) => download(`/documents/${segment(documentId)}/export`, options),
     },
     channels: {
       state: options => request('GET', '/channels', options),
