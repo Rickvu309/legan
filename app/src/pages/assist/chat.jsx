@@ -5,7 +5,7 @@ import { remoteMode } from '../../lib/mode.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { answer } from './match.js'
 import { clock } from './runs.js'
-import { startWork } from './sessions.js'
+import { canStartWork, startWork } from './sessions.js'
 import { useSources } from './Sources.jsx'
 import { pageLink } from '../../lib/pageLink.js'
 
@@ -312,6 +312,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
 }
 
 export function startTask(prompt, issue, context) {
+  if (!canStartWork()) return false
   const id = startWork({ issue, prompt, project: issue ? null : context?.project, parent: context?.id ?? null })
   if (!id) {
     toast('Legan doesn’t have access here')

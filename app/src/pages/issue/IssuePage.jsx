@@ -13,7 +13,7 @@ import { navigate, useRoute, hrefTo } from '../../lib/router.js'
 import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
 import { canAssign } from '../assist/access.js'
-import { COMPUTER_LINK, sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
+import { COMPUTER_LINK, canStartWork, sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
 import { AGENTS, AGENT_IDS, modelOf, setDefaultAgent } from '../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState } from '../assist/SessionView.jsx'
@@ -173,6 +173,7 @@ function IssueView({ issue, headerActions, as }) {
   const run = kind => {
     const about = `${id}: ${issue.title}`
     if (kind === 'build' || kind === 'work') {
+      if (!canStartWork()) return
       const started = startWork({ issue: id })
       if (!started) return toast('Legan doesn’t have access here')
       if (kind === 'work') return navigate('/workbench/' + started)
@@ -429,7 +430,7 @@ function Activity({ issue, feed: saved, subscribed, onSub }) {
     const ask = t.replace(/@legan\b/gi, '').replace(/\s+/g, ' ').trim() || t
     const session = sessionOfIssue(getState(), id)
     if (session && isLive(latestRun(session))) return toast('Legan is still working. Ask again when it finishes, or stop it.')
-    if (!startWork({ issue: id, prompt: ask })) toast('Legan doesn’t have access here')
+    if (canStartWork() && !startWork({ issue: id, prompt: ask })) toast('Legan doesn’t have access here')
   }
   const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
   const threads = threadSessions(feed)

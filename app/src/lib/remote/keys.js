@@ -27,6 +27,7 @@ export const SYNCED = {
   teamActivity: 'map',
   computer: 'value',
   computers: 'records',
+  agentRuns: 'records',
   channels: 'value',
   channelMessages: 'records',
   reviews: 'records',
