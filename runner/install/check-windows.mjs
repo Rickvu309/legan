@@ -1,0 +1,270 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { parseArgs } from 'node:util'
+import { fakeBackend } from '../test/fake-backend.mjs'
+import { fakeClaude } from '../test/fake-agents.mjs'
+import { buildInstall } from './build.mjs'
+import { eventually, run, runnerPid, serveFiles } from './check.mjs'
+
+const TASK = 'Legan runner'
+const system32 = name => join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', name)
+const POWERSHELL = system32('WindowsPowerShell\\v1.0\\powershell.exe')
+const sleep = ms => new Promise(ok => setTimeout(ok, ms))
+const bump = version => version.replace(/\d+$/, n => String(Number(n) + 1))
+const show = text => { if (text.trim()) console.log(`    | ${text.trim().replaceAll('\n', '\n    | ')}`) }
+
+export const elevated = () => spawnSync(system32('net.exe'), ['session'], { stdio: 'ignore' }).status === 0
+
+export function taskState() {
+  const out = spawnSync(system32('schtasks.exe'), ['/Query', '/TN', TASK, '/FO', 'CSV', '/NH'], { encoding: 'utf8' })
+  if (out.status !== 0) return 'absent'
+  return /"Running"/.test(out.stdout) ? 'running' : 'ready'
+}
+
+function taskXml() {
+  return spawnSync(system32('schtasks.exe'), ['/Query', '/TN', TASK, '/XML'], { encoding: 'utf8' }).stdout
+}
+
+function grantees(path) {
+  const { stdout } = spawnSync(system32('icacls.exe'), [path], { encoding: 'utf8' })
+  return [...stdout.replace(path, '').matchAll(/^\s*([^:\r\n]+):\(/gm)].map(m => m[1].trim().toLowerCase())
+}
+
+function processes() {
+  const query = "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress"
+  const out = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', query], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000, maxBuffer: 2 ** 26 })
+  return JSON.parse(out.stdout || '[]')
+}
+
+let serial = 0
+export async function asUser(work, { command, env = {}, timeoutMs = 300000 }) {
+  const id = ++serial
+  const out = join(work, `user-${id}.out`)
+  const done = join(work, `user-${id}.done`)
+  const wrapper = join(work, `user-${id}.cmd`)
+  const lines = ['@echo off', ...Object.entries(env).map(([key, value]) => `set "${key}=${value}"`), `${command} > "${out}" 2>&1`, `(echo %ERRORLEVEL%)> "${done}"`]
+  writeFileSync(wrapper, lines.join('\r\n') + '\r\n')
+  const runas = spawnSync(system32('runas.exe'), ['/trustlevel:0x20000', `"${system32('cmd.exe')} /d /c ${wrapper}"`], { encoding: 'utf8', windowsVerbatimArguments: true })
+  try {
+    try {
+      await eventually(() => existsSync(done) && readFileSync(done, 'utf8').trim() !== '', `the command run as a standard user (${id})`, timeoutMs)
+    } catch (error) {
+      console.log(`    runas answered ${runas.status}: ${(runas.stdout + runas.stderr).trim()}`)
+      if (existsSync(out)) show(readFileSync(out, 'utf8'))
+      throw error
+    }
+    const output = readFileSync(out, 'utf8')
+    show(output)
+    return { status: Number(readFileSync(done, 'utf8').trim()), output }
+  } finally {
+    rmSync(wrapper, { force: true })
+  }
+}
+
+const piped = (url, shell = POWERSHELL) => `"${shell}" -NoProfile -NonInteractive -ExecutionPolicy Restricted -Command "try { irm '${url}' | iex } catch { Write-Host $_; exit 9 }; exit $LASTEXITCODE"`
+
+async function main() {
+  const { values } = parseArgs({ options: { keep: { type: 'boolean' } } })
+  if (process.platform !== 'win32') throw new Error('This check runs on Windows. On macOS and Linux, run runner/install/check.mjs.')
+  const home = homedir()
+  const legan = join(home, '.legan')
+  if (existsSync(legan)) throw new Error(`${legan} already exists. Run this on a computer without Legan on it.`)
+  const work = mkdtempSync(join(tmpdir(), 'legan-install-check-'))
+  const bin = join(home, '.local', 'bin')
+  mkdirSync(bin, { recursive: true })
+  fakeClaude(bin)
+  const pwsh = spawnSync('where.exe', ['pwsh'], { encoding: 'utf8' }).stdout.split(/\r?\n/)[0].trim()
+
+  const first = buildInstall(join(work, 'dist-1')).version
+  const second = buildInstall(join(work, 'dist-2'), { version: bump(first) }).version
+  const third = buildInstall(join(work, 'dist-3'), { version: bump(second) }).version
+  const files = await serveFiles()
+  files.use(join(work, 'dist-1'))
+  const backend = await fakeBackend({ holdMs: 1000 })
+  const env = { LEGAN_SERVER: backend.url, LEGAN_DOWNLOADS: files.url }
+  const install = ({ code, path = 'install.ps1', shell } = {}) => asUser(work, { command: piped(`${files.url}/${path}`, shell), env: { ...env, ...(code && { LEGAN_CODE: code }) } })
+  const launcher = join(legan, 'bin', 'legan.cmd')
+  const results = []
+  const step = async (name, body) => {
+    const started = Date.now()
+    console.log(`\n▶ ${name}`)
+    await body()
+    const secs = ((Date.now() - started) / 1000).toFixed(1)
+    results.push(`ok  ${name} (${secs}s)`)
+    console.log(`✔ ${name} (${secs}s)`)
+  }
+  let machineId
+
+  try {
+    await step('a download cut off halfway runs nothing', async () => {
+      const { status } = await install({ code: backend.pairingCode(), path: 'truncated/install.ps1' })
+      assert.notEqual(status, 0)
+      assert.equal(existsSync(legan), false, 'nothing was written to ~/.legan')
+      assert.equal(backend.machines.size, 0)
+    })
+
+    if (elevated()) {
+      await step('run as administrator, it refuses and says why', async () => {
+        const { status, output } = await run(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', `try { irm '${files.url}/install.ps1' | iex } catch { exit 9 }; exit $LASTEXITCODE`], { ...process.env, ...env, LEGAN_CODE: backend.pairingCode() })
+        assert.equal(status, 1)
+        assert.match(output, /Legan runs as you, not as the administrator/)
+        assert.equal(existsSync(legan), false)
+        assert.equal(backend.machines.size, 0)
+      })
+    } else {
+      console.log('\nThis session is not elevated, so the administrator refusal is not checked here.')
+    }
+
+    await step('a command with no code and nothing installed says to copy the whole command', async () => {
+      const { status, output } = await install()
+      assert.equal(status, 1)
+      assert.match(output, /missing its connection code\. Copy the whole command from Legan/)
+    })
+
+    await step('install: one irm | iex in Windows PowerShell 5.1, under the Restricted execution policy, downloads, links and starts the hidden task', async () => {
+      const code = backend.pairingCode()
+      const started = Date.now()
+      const { status, output } = await install({ code })
+      console.log(`    install took ${((Date.now() - started) / 1000).toFixed(1)}s`)
+      assert.equal(status, 0, output)
+      assert.match(output, /Connected to Legan as .+\./)
+      assert.match(output, /Claude Code: ready \(version 2\.1\.347\)\./)
+      assert.match(output, new RegExp(`runner ${first.replaceAll('.', '\\.')} is running in the background\\. It starts by itself when you log in`))
+      assert.ok(!output.includes(code), 'the code is never printed')
+      const config = JSON.parse(readFileSync(join(legan, 'runner.json'), 'utf8'))
+      assert.ok(!output.includes(config.token), 'the device token is never printed')
+      const me = process.env.USERNAME.toLowerCase()
+      for (const path of [legan, join(legan, 'runner.json')]) assert.deepEqual(grantees(path).map(g => g.split('\\').at(-1)), [me], `${path} is readable only by ${me}`)
+      machineId = config.machineId
+      await backend.until(() => backend.machines.get(machineId)?.polls > 0, 30000, 'the service to poll')
+      assert.equal(backend.machines.get(machineId).version, first)
+      const xml = taskXml()
+      assert.match(xml, /<LogonTrigger>/)
+      assert.doesNotMatch(xml, /HighestAvailable/, 'the task never asks for administrator rights')
+      assert.match(xml, /<ExecutionTimeLimit>PT0S<\/ExecutionTimeLimit>/)
+      assert.match(xml, /conhost\.exe<\/Command>\s*<Arguments>--headless /)
+      assert.equal(taskState(), 'running')
+      const all = processes()
+      const runner = all.find(p => p.ProcessId === runnerPid(legan))
+      const chain = []
+      for (let p = runner; p; p = all.find(q => q.ProcessId === p.ParentProcessId && q !== p)) chain.push(p)
+      console.log(`    runner process chain: ${chain.map(p => p.Name).join(' < ')}`)
+      assert.ok(chain.some(p => p.Name === 'conhost.exe' && /--headless/.test(p.CommandLine ?? '')), 'the runner lives under a headless console, so no window opens')
+      const log = readFileSync(join(legan, 'runner.log'), 'utf8')
+      assert.ok(!log.includes(config.token) && !log.includes(code), 'the log holds no code or token')
+    })
+
+    await step('the task takes a run and finishes it with the agent it found in .local\\bin', async () => {
+      const run = backend.queueRun({ prompt: 'Write the note.', folder: 'install-check' })
+      await backend.settled(run.id, 30000)
+      assert.equal(run.status, 'done', JSON.stringify(backend.events(run.id)))
+      assert.ok(existsSync(join(legan, 'tasks', 'install-check', 'note.md')))
+    })
+
+    await step('a killed runner is brought back', async () => {
+      const pid = runnerPid(legan)
+      assert.ok(pid, 'the runner holds its lock')
+      process.kill(pid)
+      await eventually(() => { const next = runnerPid(legan); return next && next !== pid }, 'a new runner process', 45000)
+      const polls = backend.machines.get(machineId).polls
+      await backend.until(() => backend.machines.get(machineId).polls > polls, 30000, 'polls from the new process')
+    })
+
+    await step('a used code says to copy a fresh command, and the existing link keeps working', async () => {
+      const used = backend.pairingCode()
+      const elsewhere = await fetch(`${backend.url}/api/runner/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: used, name: 'Elsewhere', os: 'Windows' }) })
+      assert.equal(elsewhere.status, 200)
+      const { status, output } = await install({ code: used })
+      assert.equal(status, 1)
+      assert.match(output, /This command has expired or was used already\. Copy a fresh command from Legan/)
+      assert.equal(JSON.parse(readFileSync(join(legan, 'runner.json'), 'utf8')).machineId, machineId)
+      await eventually(() => runnerPid(legan), 'the old service to run again')
+      const polls = backend.machines.get(machineId).polls
+      await backend.until(() => backend.machines.get(machineId).polls > polls, 30000, 'polls after the failed relink')
+    })
+
+    await step(`running the command again without a code${pwsh ? ', in PowerShell 7,' : ''} updates the runner and keeps the link`, async () => {
+      files.use(join(work, 'dist-2'))
+      const machines = backend.machines.size
+      const { status, output } = await install({ shell: pwsh || POWERSHELL })
+      assert.equal(status, 0, output)
+      assert.match(output, new RegExp(`runner ${second.replaceAll('.', '\\.')} is running`))
+      assert.equal(backend.machines.size, machines, 'no new computer was linked')
+      assert.equal(realpathSync(join(legan, 'runner', 'current')), realpathSync(join(legan, 'runner', second)))
+      assert.deepEqual(readdirSync(join(legan, 'runner')).sort(), [second, 'current'].sort())
+      await backend.until(() => backend.machines.get(machineId).version === second, 30000, 'the new version to poll')
+    })
+
+    await step('a running runner updates itself, but only once no work is running', async () => {
+      files.use(join(work, 'dist-3'))
+      const pid = runnerPid(legan)
+      process.kill(pid)
+      await eventually(() => { const next = runnerPid(legan); return next && next !== pid }, 'a new runner process', 45000)
+      const busy = backend.queueRun({ prompt: '[wait] keep working', folder: 'update-wait' })
+      await backend.until(() => backend.events(busy.id).some(e => e.type === 'started'), 30000, 'the run to start')
+      await eventually(() => readFileSync(join(legan, 'runner.log'), 'utf8').includes(`Downloaded Legan runner ${third}`), 'the update to download', 60000)
+      await sleep(6000)
+      assert.equal(backend.machines.get(machineId).version, second, 'the update waits for the run')
+      assert.equal(busy.status, 'running')
+      backend.askStop(busy.id)
+      await backend.settled(busy.id, 30000)
+      assert.equal(busy.status, 'stopped')
+      await backend.until(() => backend.machines.get(machineId).version === third, 90000, 'the runner to update itself')
+      assert.equal(realpathSync(join(legan, 'runner', 'current')), realpathSync(join(legan, 'runner', third)))
+      assert.match(readFileSync(join(legan, 'runner.log'), 'utf8'), new RegExp(`Switching to Legan runner ${third.replaceAll('.', '\\.')}`))
+    })
+
+    await step('running it again with a new code links again and retires the old link', async () => {
+      const { status, output } = await install({ code: backend.pairingCode() })
+      assert.equal(status, 0, output)
+      const next = JSON.parse(readFileSync(join(legan, 'runner.json'), 'utf8')).machineId
+      assert.notEqual(next, machineId)
+      assert.equal(backend.machines.get(machineId).revoked, true)
+      machineId = next
+      await backend.until(() => backend.machines.get(machineId).polls > 0, 30000, 'the relinked service to poll')
+    })
+
+    await step('disconnecting in Legan stops it for good, even when the task starts again as at the next logon', async () => {
+      backend.revoke()
+      await eventually(() => !runnerPid(legan) && existsSync(join(legan, 'disconnected')), 'the runner to stop', 30000)
+      await eventually(() => taskState() !== 'running', 'the task to end', 30000)
+      const polls = backend.machines.get(machineId).polls
+      spawnSync(system32('schtasks.exe'), ['/Run', '/TN', TASK], { stdio: 'ignore' })
+      await sleep(15000)
+      assert.equal(runnerPid(legan), null, 'nothing started it again')
+      assert.equal(backend.machines.get(machineId).polls, polls)
+      assert.equal(readFileSync(join(legan, 'runner.log'), 'utf8').match(/was disconnected in Legan, so the runner has stopped and will not start again by itself/g)?.length, 2)
+    })
+
+    await step('uninstall removes the task and the runner, leaves no process behind, and keeps the task folders', async () => {
+      const result = await asUser(work, { command: `call "${launcher}" uninstall` })
+      assert.equal(result.status, 0, result.output)
+      assert.match(result.output, /Legan is removed from this computer/)
+      assert.match(result.output, /Your task folders are still in .*tasks/)
+      assert.doesNotMatch(result.output, /cannot find the batch file|batch file cannot be found|cannot find the path/i)
+      await eventually(() => readdirSync(legan).join() === 'tasks', 'only the task folders to be left', 15000)
+      assert.equal(taskState(), 'absent')
+      const left = processes().filter(p => (p.CommandLine ?? '').toLowerCase().includes(legan.toLowerCase()))
+      assert.deepEqual(left.map(p => `${p.Name} ${p.ProcessId}`), [], 'no Legan process is left')
+    })
+
+    console.log(`\n${results.join('\n')}\nAll ${results.length} install checks passed on ${process.platform}-${process.arch}.`)
+  } catch (error) {
+    for (const name of ['runner.log', 'runner-errors.log']) {
+      const file = join(legan, name)
+      if (existsSync(file)) console.log(`\n--- last lines of ${file}\n${readFileSync(file, 'utf8').trim().split('\n').slice(-40).join('\n')}`)
+    }
+    throw error
+  } finally {
+    if (existsSync(launcher)) await asUser(work, { command: `call "${launcher}" uninstall` }).catch(() => {})
+    for (const name of ['claude.cmd', 'claude.js']) rmSync(join(bin, name), { force: true })
+    await backend.close()
+    await files.close()
+    if (!values.keep) rmSync(work, { recursive: true, force: true })
+  }
+}
+
+if (import.meta.main) await main()

@@ -2,11 +2,14 @@ export const LATEST_RUNNER_VERSION = '0.2.0'
 
 const DEFAULT_SITE = 'https://legan.app'
 
-export type InstallCommands = { unix: string }
+export type InstallCommands = { unix: string; windows: string }
 
 export function installCommands(siteOrigin: string, code: string): InstallCommands {
-  const server = siteOrigin === DEFAULT_SITE ? '' : `LEGAN_SERVER=${siteOrigin} `
-  return { unix: `curl -fsSL ${siteOrigin}/install.sh | ${server}LEGAN_CODE=${code} bash` }
+  const own = siteOrigin === DEFAULT_SITE
+  return {
+    unix: `curl -fsSL ${siteOrigin}/install.sh | ${own ? '' : `LEGAN_SERVER=${siteOrigin} `}LEGAN_CODE=${code} bash`,
+    windows: `${own ? '' : `$env:LEGAN_SERVER='${siteOrigin}'; `}$env:LEGAN_CODE='${code}'; irm ${siteOrigin}/install.ps1 | iex`,
+  }
 }
 
 const parts = (version: string): number[] | null => {

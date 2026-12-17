@@ -97,7 +97,7 @@ const STEPS = {
   site: [atRoot('npm --prefix site run check')],
   image: [atRoot('npm --prefix .railway run -s typecheck'), atRoot('node ci/image.mjs')],
   install: [atRoot('node runner/install/check.mjs')],
-  windows: [atRoot('npm --prefix runner test')],
+  windows: [atRoot('npm --prefix runner test'), atRoot('node runner/install/check-windows.mjs')],
   storybook: [inApp('LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
   stories: [inApp(`node scripts/check-stories.mjs storybook-static --narrow${stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
   a11y: [inApp('npm run -s check:a11y')],
