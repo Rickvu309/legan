@@ -55,7 +55,7 @@ export function createStreamParser({ cwd }) {
 export function taskPaths(cwd) {
   const folder = cwd.endsWith(sep) ? cwd.slice(0, -1) : cwd
   return {
-    clean: text => text.split(folder + sep).join('').split(folder).join('the task folder'),
+    clean: text => text.split(folder + sep).join('').split(folder + '/').join('').split(folder).join('the task folder'),
     file: path => {
       if (!path) return 'a file'
       const rel = isAbsolute(path) ? relative(folder, path) : path

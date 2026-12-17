@@ -1,6 +1,6 @@
 const BROWSER_LANES = ['static', 'ui', 'stories', 'a11y', 'parity', 'cli']
 export const LANES = [...BROWSER_LANES, 'server', 'site', 'image']
-export const OPT_IN_LANES = ['install']
+export const OPT_IN_LANES = ['install', 'windows']
 const ALL_LANES = [...LANES, ...OPT_IN_LANES]
 export const PAGES_STORIES = '^(pages|checks)-|--docs$'
 
@@ -14,7 +14,7 @@ const ROWS = [
     selects: { lanes: ['server', 'site', 'image'], stories: null },
   },
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'image'], stories: null } },
-  { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'site', 'install'], stories: null } },
+  { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'site', 'install', 'windows'], stories: null } },
   { name: 'ci workflow', match: p => p === '.github/workflows/ci.yml', selects: { lanes: ALL_LANES, stories: 'all' } },
   { name: 'railway', match: p => p.startsWith('.railway/'), selects: { lanes: ['image'], stories: null } },
   { name: 'site', match: p => p.startsWith('site/'), selects: { lanes: ['site'], stories: null } },

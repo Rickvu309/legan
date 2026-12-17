@@ -2,12 +2,24 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const FIXTURE_CWD = '/home/user/.legan/tasks/task-fixture'
+const WINDOWS = process.platform === 'win32'
+
+export function fakeAgent(dir, name, script) {
+  if (!WINDOWS) {
+    const bin = join(dir, name)
+    writeFileSync(bin, `#!${process.execPath}\n${script}`)
+    chmodSync(bin, 0o755)
+    return bin
+  }
+  writeFileSync(join(dir, `${name}.js`), script)
+  const shim = join(dir, `${name}.cmd`)
+  writeFileSync(shim, `@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\nSET "_prog=node"\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${name}.js" %*\r\n`)
+  return shim
+}
 export const fixture = name => readFileSync(new URL(`../fixtures/${name}.jsonl`, import.meta.url), 'utf8')
 
 export function fakeClaude(dir) {
-  const bin = join(dir, 'claude')
-  writeFileSync(bin, `#!${process.execPath}
-const fs = require('node:fs')
+  return fakeAgent(dir, 'claude', `const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 if (process.argv[2] === 'auth') { console.log(JSON.stringify({ loggedIn: !process.env.LEGAN_FAKE_SIGNED_OUT })); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
 fs.appendFileSync(${JSON.stringify(join(dir, 'claude.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid }) + '\\n')
@@ -21,6 +33,11 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   fs.writeFileSync('.prompt', prompt)
   if (prompt.includes('[wait]')) {
     if (prompt.includes('[ignore-term]')) process.on('SIGTERM', () => {})
+    if (prompt.includes('[grandchild]')) {
+      const grandchild = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+      fs.writeFileSync('grandchild.pid', String(grandchild.pid))
+      process.on('SIGTERM', () => { grandchild.kill(); process.exit(143) })
+    }
     init(); say('Working on it.'); setInterval(() => {}, 1000); return
   }
   if (prompt.includes('[ask]')) {
@@ -34,25 +51,27 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     init(); say('Wrote summary.md.'); result('Wrote summary.md from inputs/brief.md.'); return
   }
   fs.writeFileSync('note.md', '# Ghi chú\\n')
-  process.stdout.write(${JSON.stringify(fixture('write-and-read'))}.split(${JSON.stringify(FIXTURE_CWD)}).join(process.cwd()))
+  process.stdout.write(${JSON.stringify(fixture('write-and-read'))}.split(${JSON.stringify(FIXTURE_CWD)}).join(JSON.stringify(process.cwd()).slice(1, -1)))
 })
 `)
-  chmodSync(bin, 0o755)
-  return bin
 }
 
 export function fakeCodex(dir) {
-  const bin = join(dir, 'codex')
-  writeFileSync(bin, `#!${process.execPath}
-const fs = require('node:fs')
+  return fakeAgent(dir, 'codex', `const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('codex-cli 0.177.3'); process.exit(0) }
 if (process.argv[2] === 'login') { console.log(process.env.LEGAN_FAKE_SIGNED_OUT ? 'Not logged in' : 'Logged in using ChatGPT'); process.exit(process.env.LEGAN_FAKE_SIGNED_OUT ? 1 : 0) }
-if (process.argv.includes('sandbox')) process.exit(0)
+if (process.argv.includes('sandbox')) {
+  if (process.env.LEGAN_FAKE_NO_SANDBOX) { console.error('bwrap: setting up uid map: Permission denied'); process.exit(1) }
+  const path = require('node:path')
+  const target = /^echo \\w+> "(.+)"$/.exec(process.argv.at(-1))?.[1]
+  if (!target) process.exit(0)
+  if (!path.resolve(target).startsWith(process.cwd() + path.sep)) { console.error('Access is denied.'); process.exit(1) }
+  fs.writeFileSync(target, 'legan')
+  process.exit(0)
+}
 fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid }) + '\\n')
 process.stdin.resume().on('end', () => process.stdout.write(${JSON.stringify(fixture('codex-answer'))}))
 `)
-  chmodSync(bin, 0o755)
-  return bin
 }
 
 export const calls = (dir, agent = 'claude') => {

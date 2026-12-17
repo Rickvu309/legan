@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -29,7 +29,7 @@ function layout(t) {
   const home = legan(join(dir, 'home'))
   mkdirSync(join(home.home, 'runner/0.0.1'), { recursive: true })
   writeFileSync(join(home.home, 'runner/0.0.1/cli.mjs'), '')
-  symlinkSync(join(home.home, 'runner/0.0.1'), join(home.home, 'runner/current'))
+  symlinkSync(join(home.home, 'runner/0.0.1'), join(home.home, 'runner/current'), 'junction')
   return { dir, home }
 }
 
@@ -51,7 +51,8 @@ test('a newer runner is downloaded, checked against the manifest, and switched t
   assert.equal(staged.state, 'staged')
   assert.equal(JSON.parse(readFileSync(join(staged.dir, 'package.json'), 'utf8')).version, '9.0.0')
   switchTo(home, staged.dir)
-  assert.equal(readlinkSync(join(home.home, 'runner/current')), staged.dir)
+  assert.equal(realpathSync(join(home.home, 'runner/current')), realpathSync(staged.dir))
+  assert.equal(JSON.parse(readFileSync(join(home.home, 'runner/current/package.json'), 'utf8')).version, '9.0.0')
 })
 
 test('a file that does not match its checksum stops the update and leaves the running version alone', async t => {
@@ -60,7 +61,7 @@ test('a file that does not match its checksum stops the update and leaves the ru
   buildInstall(dist, { version: '9.0.0' })
   const origin = await serve(t, dist, true)
   await assert.rejects(stageUpdate({ home, origin, version: '0.0.1' }), /did not match the runner manifest/)
-  assert.equal(readlinkSync(join(home.home, 'runner/current')), join(home.home, 'runner/0.0.1'))
+  assert.equal(realpathSync(join(home.home, 'runner/current')), realpathSync(join(home.home, 'runner/0.0.1')))
   assert.throws(() => readFileSync(join(home.home, 'runner/9.0.0/cli.mjs')))
 })
 

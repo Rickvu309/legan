@@ -5,8 +5,11 @@ import { isAbsolute, join, normalize, relative, sep } from 'node:path'
 const FOLDER = /^[a-z0-9][a-z0-9._-]{0,127}$/i
 export const validFolder = folder => typeof folder === 'string' && FOLDER.test(folder) && !folder.includes('..')
 
-export function inside(base, path) {
+const WINDOWS_UNSAFE = /:|(^|[\\/])(con|prn|aux|nul|com\d|lpt\d)(\.[^\\/]*)?($|[\\/])/i
+
+export function inside(base, path, platform = process.platform) {
   if (typeof path !== 'string' || !path || isAbsolute(path) || path.includes('\0')) return null
+  if (platform === 'win32' && WINDOWS_UNSAFE.test(path)) return null
   const rel = normalize(path)
   if (rel.startsWith('..') || isAbsolute(rel) || rel === '.') return null
   const full = join(base, rel)

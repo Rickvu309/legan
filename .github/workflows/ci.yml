@@ -245,6 +245,18 @@ jobs:
         env:
           LEGAN_CHECK_SUDO: '1'
 
+  windows:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'windows')
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - run: node ci/run.mjs windows
+
   comments:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -260,7 +272,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [changes, comments, static, ui, storybook, stories, a11y, parity, cli, server, site, image, install]
+    needs: [changes, comments, static, ui, storybook, stories, a11y, parity, cli, server, site, image, install, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
