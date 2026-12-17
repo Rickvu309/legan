@@ -1,0 +1,80 @@
+export const UNREACHABLE = 'Legan can’t be reached right now. Check your connection and try again.'
+
+export const TELEGRAM_STEPS = [
+  'In Telegram, open @BotFather and send /newbot. Pick a name and a username ending in "bot". BotFather sends you a token.',
+  'Paste the token here and press Connect.',
+  'Press Start in Telegram, which opens the link, then press Start in the chat. From then on, send work to your bot. Only you can use it.',
+]
+
+export function failureOf(error) {
+  if (!error) return null
+  if (error.signedOut) return { kind: 'signed_out', message: '' }
+  if (error.network) return { kind: 'unreachable', message: UNREACHABLE }
+  return { kind: 'refused', code: error.code ?? null, message: error.message || 'Legan couldn’t do that. Try again.' }
+}
+
+export function emailView(state) {
+  const email = state?.email
+  if (!email?.available) return { available: false }
+  return { available: true, address: email.address, senders: email.senders ?? [] }
+}
+
+export function telegramView(state) {
+  const telegram = state?.telegram
+  if (!telegram?.available) return { available: false, step: null }
+  const bot = telegram.bot ?? null
+  if (!bot) return { available: true, step: 'token', bot: null }
+  if (bot.linked) return { available: true, step: 'linked', bot, linked: bot.linked }
+  return { available: true, step: 'start', bot, startUrl: bot.startUrl ?? null }
+}
+
+export const linkedLabel = linked => (linked?.username ? `Linked to @${linked.username}` : 'Linked to your Telegram account')
+
+export function senderRows(senders, learned = {}, now = Date.now()) {
+  return senders.map(sender => {
+    if (sender.status !== 'pending') return { address: sender.address, status: 'allowed' }
+    const known = learned[sender.address]
+    const verifyAddress = sender.verifyAddress ?? known?.verifyAddress ?? null
+    const expiresAt = sender.verifyExpiresAt ?? known?.verifyExpiresAt ?? null
+    const expired = expiresAt ? Date.parse(expiresAt) <= now : false
+    return { address: sender.address, status: expired ? 'expired' : 'pending', verifyAddress: expired ? null : verifyAddress, expiresAt }
+  })
+}
+
+export function withSender(state, sender) {
+  const email = state?.email
+  if (!email?.available) return state
+  const rest = email.senders.filter(s => s.address !== sender.address)
+  const at = email.senders.findIndex(s => s.address === sender.address)
+  const senders = at < 0 ? [...rest, sender] : [...rest.slice(0, at), sender, ...rest.slice(at)]
+  return { ...state, email: { ...email, senders } }
+}
+
+export function withoutSender(state, address) {
+  const email = state?.email
+  if (!email?.available) return state
+  return { ...state, email: { ...email, senders: email.senders.filter(s => s.address !== address) } }
+}
+
+export function withBot(state, bot) {
+  if (!state?.telegram?.available) return state
+  return { ...state, telegram: { available: true, bot } }
+}
+
+export function channelCards(state) {
+  const email = emailView(state)
+  const telegram = telegramView(state)
+  return {
+    email: {
+      connected: email.available,
+      description: email.available ? `Send requests to ${email.address}. They land in Triage.` : 'Not available on this Legan server yet.',
+    },
+    telegram: {
+      connected: telegram.step === 'linked',
+      description: !telegram.available ? 'Not available on this Legan server yet.'
+        : telegram.step === 'linked' ? `${linkedLabel(telegram.linked)} through @${telegram.bot.username}`
+        : telegram.step === 'start' ? `@${telegram.bot.username} is waiting for you to press Start`
+        : 'Connect your own bot and send it work. Only you can use it.',
+    },
+  }
+}

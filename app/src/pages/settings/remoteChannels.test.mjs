@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { ApiError } from '../../lib/remote/index.js'
+import { UNREACHABLE, channelCards, emailView, failureOf, linkedLabel, senderRows, telegramView, withBot, withSender, withoutSender } from './remoteChannels.js'
+
+const bot = { username: 'an_legan_bot', connectedAt: '2026-12-17T08:00:00.000Z', linked: null, startUrl: 'https://t.me/an_legan_bot?start=abc' }
+const state = {
+  email: { available: true, address: 'task@in.legan.app', senders: [{ address: 'an@example.com', status: 'allowed' }] },
+  telegram: { available: true, bot: null },
+}
+
+test('a channel without its settings is a state, not an error', () => {
+  assert.deepEqual(emailView({ email: { available: false }, telegram: { available: false } }), { available: false })
+  assert.deepEqual(telegramView({ email: { available: false }, telegram: { available: false } }), { available: false, step: null })
+  const cards = channelCards({ email: { available: false }, telegram: { available: false } })
+  assert.equal(cards.email.connected, false)
+  assert.equal(cards.telegram.description, 'Not available on this Legan server yet.')
+})
+
+test('telegram moves from token to start to linked, and the start link only exists before linking', () => {
+  assert.equal(telegramView(state).step, 'token')
+  const waiting = telegramView(withBot(state, bot))
+  assert.equal(waiting.step, 'start')
+  assert.equal(waiting.startUrl, bot.startUrl)
+  const linked = telegramView(withBot(state, { ...bot, startUrl: null, linked: { username: 'an', linkedAt: '2026-12-17T08:05:00.000Z' } }))
+  assert.equal(linked.step, 'linked')
+  assert.equal(linkedLabel(linked.linked), 'Linked to @an')
+  assert.equal(linkedLabel({ username: null, linkedAt: 'x' }), 'Linked to your Telegram account')
+  assert.equal(channelCards(withBot(state, { ...bot, linked: { username: 'an' } })).telegram.connected, true)
+  assert.equal(withBot({ ...state, telegram: { available: false } }, bot).telegram.available, false)
+})
+
+test('a pending sender shows the address to send from, known from the add or the answer, until it expires', () => {
+  const now = Date.parse('2026-12-17T09:00:00.000Z')
+  const senders = [
+    { address: 'an@example.com', status: 'allowed' },
+    { address: 'bo@example.com', status: 'pending', verifyExpiresAt: '2026-12-18T08:00:00.000Z' },
+    { address: 'cu@example.com', status: 'pending', verifyAddress: 'task+v-abc@in.legan.app', verifyExpiresAt: '2026-12-18T08:00:00.000Z' },
+    { address: 'di@example.com', status: 'pending', verifyExpiresAt: '2026-12-17T08:00:00.000Z' },
+  ]
+  const learned = { 'bo@example.com': { verifyAddress: 'task+v-xyz@in.legan.app', verifyExpiresAt: '2026-12-18T08:00:00.000Z' } }
+  assert.deepEqual(senderRows(senders, learned, now).map(r => [r.address, r.status, r.verifyAddress ?? null]), [
+    ['an@example.com', 'allowed', null],
+    ['bo@example.com', 'pending', 'task+v-xyz@in.legan.app'],
+    ['cu@example.com', 'pending', 'task+v-abc@in.legan.app'],
+    ['di@example.com', 'expired', null],
+  ])
+  assert.equal(senderRows([senders[1]], {}, now)[0].verifyAddress, null)
+})
+
+test('adding keeps the order and replaces a sender added again, removing drops it', () => {
+  const added = withSender(state, { address: 'bo@example.com', status: 'pending', verifyAddress: 'task+v-1@in.legan.app' })
+  assert.deepEqual(added.email.senders.map(s => s.address), ['an@example.com', 'bo@example.com'])
+  const again = withSender(added, { address: 'bo@example.com', status: 'pending', verifyAddress: 'task+v-2@in.legan.app' })
+  assert.deepEqual(again.email.senders.map(s => s.verifyAddress ?? null), [null, 'task+v-2@in.legan.app'])
+  assert.deepEqual(withoutSender(again, 'an@example.com').email.senders.map(s => s.address), ['bo@example.com'])
+  assert.deepEqual(withSender({ email: { available: false } }, { address: 'x@y.z' }), { email: { available: false } })
+})
+
+test('a network failure reads as unreachable, a refusal shows its message as sent, and a 401 is left to the client', () => {
+  assert.deepEqual(failureOf(new ApiError({ code: 'network', status: 0 })), { kind: 'unreachable', message: UNREACHABLE })
+  const taken = failureOf(new ApiError({ code: 'bot_taken', status: 409, message: 'This bot is connected to another Legan account.' }))
+  assert.deepEqual(taken, { kind: 'refused', code: 'bot_taken', message: 'This bot is connected to another Legan account.' })
+  assert.equal(failureOf(new ApiError({ code: 'unauthenticated', status: 401 })).kind, 'signed_out')
+  assert.equal(failureOf(null), null)
+})

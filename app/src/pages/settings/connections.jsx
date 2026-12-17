@@ -4,7 +4,7 @@ import { reconnectGmail as connectMailbox } from '../reviews/model.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { Input, SettingsSection, SettingsCard, SettingsRow, Button, EmptyState, Icon, LeganLogo, Dialog, Menu, usePopover, openDialog, toast } from '../../design-system'
 import { Page, Go, Val, MetaGap, logAudit, me } from './kit.jsx'
-import { channelCard, goChannel } from './channelPages.jsx'
+import { goChannel, useChannelCards } from './channelPages.jsx'
 
 const ICONS = { gmail: 'mail', drive: 'docRow', calendar: 'calendar' }
 
@@ -56,9 +56,7 @@ export function Connections() {
   const match = c => !t || (c.name + ' ' + c.description).toLowerCase().includes(t)
   const gmail = conns.find(c => c.id === 'gmail')
   const attention = gmail?.status === 'needs-signin' && match(gmail)
-  const channels = useStore(s => s.channels)
-  const teams = useStore(s => s.teams)
-  const cards = Object.keys(channels).map(kind => channelCard(kind, channels[kind], teams)).filter(c => match({ name: c.label, description: c.description }))
+  const cards = useChannelCards().filter(c => match({ name: c.label, description: c.description }))
   const enabled = conns.filter(c => c.status === 'connected' && match(c))
   const available = conns.filter(c => c.status === 'available' && match(c))
   const channelsOn = cards.filter(c => c.connected)

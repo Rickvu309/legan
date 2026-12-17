@@ -1,4 +1,4 @@
-import { STRICT, SYNCED } from './keys.js'
+import { MIRRORS, STRICT, SYNCED } from './keys.js'
 import { assemble, changes, keyOf, project, rk } from './records.js'
 
 const BATCH = 100
@@ -235,7 +235,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const fresh = defaults()
     for (const key of Object.keys(SYNCED)) {
       if (!(key in fresh)) continue
-      for (const [k, entry] of project(key, fresh[key])) {
+      const kept = MIRRORS[key] && byKey.has(key) ? valueOf(key) : undefined
+      for (const [k, entry] of project(key, kept ?? fresh[key])) {
         if (server.has(k) || pending.some(e => e.rk === k)) continue
         enqueue(key, { op: 'put', collection: entry.collection, id: entry.id, data: JSON.parse(JSON.stringify(entry.data)) }, { quiet: true, baseRev: 0 })
       }
