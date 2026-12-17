@@ -12,7 +12,7 @@ import { type MachineId, type Module } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
-import { machines, type MachinesHandle } from './index.ts'
+import { LATEST_RUNNER_VERSION, machines, type MachinesHandle } from './index.ts'
 
 const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
 
@@ -87,9 +87,11 @@ test('the real runner pairs with the real backend, shows online with its agents,
 
   const status = cli(['status'])
   assert.equal(await status.exited, 0, status.output())
-  assert.match(status.output(), /Claude Code 2\.1\.0: usable/)
+  assert.match(status.output(), /Connected to Legan as “CI computer”\./)
+  assert.match(status.output(), /Claude Code: ready \(version 2\.1\.0\)\./)
   assert.match(status.output(), /Codex: not installed/)
-  assert.match(status.output(), /Link: works\. This computer is “CI computer”/)
+  assert.equal(computer?.runnerVersion, LATEST_RUNNER_VERSION)
+  assert.equal(computer?.updateAvailable, false)
 
   const removed = await app.request(`/api/machines/${config.machineId}`, { method: 'DELETE', headers: browser.headers })
   assert.equal(removed.status, 204)
@@ -102,5 +104,5 @@ test('the real runner pairs with the real backend, shows online with its agents,
 
   const after = cli(['status'])
   assert.equal(await after.exited, 2, after.output())
-  assert.match(after.output(), /Link: revoked/)
+  assert.match(after.output(), /Disconnected: Legan no longer accepts this computer/)
 })

@@ -9,7 +9,7 @@ import { PAGES_STORIES, changes } from './changes.mjs'
 const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli', 'server', 'site', 'image'], stories: 'all' }
 const app = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli', 'site'], stories: 'pages' }
 const server = { lanes: ['server', 'image'], stories: null }
-const runner = { lanes: ['server'], stories: null }
+const runner = { lanes: ['server', 'site', 'install'], stories: null }
 const image = { lanes: ['image'], stories: null }
 const site = { lanes: ['site'], stories: null }
 const cli = { lanes: ['cli'], stories: null }
@@ -61,8 +61,19 @@ test('a change only under server/, runner/, .railway/ or site/ runs only its own
   for (const path of ['site/package.json', 'site/package-lock.json', 'site/README.md']) assertSelects([path], site)
   assertSelects(['server/src/main.ts', 'site/src/worker.ts'], { lanes: ['server', 'site', 'image'], stories: null })
   assertSelects(['server/src/main.ts', 'cli/check.js'], { lanes: ['cli', 'server', 'image'], stories: null })
-  assertSelects(['runner/src/poll.ts', '.railway/railway.ts'], { lanes: ['server', 'image'], stories: null })
+  assertSelects(['runner/src/poll.ts', '.railway/railway.ts'], { lanes: ['server', 'site', 'image', 'install'], stories: null })
   assert.ok(assertSelects(['server/src/main.ts', 'app/package.json'], everything).includes('app/package.json'))
+})
+
+test('the install lane runs real installs on macOS and Linux, so only the runner and the CI workflow select it', () => {
+  assertSelects(['runner/install/install.sh'], runner)
+  assertSelects(['.github/workflows/ci.yml'], { lanes: [...everything.lanes, 'install'], stories: 'all' })
+  assertSelects(['.github/workflows/ci.yml', 'app/src/App.jsx'], { lanes: [...everything.lanes, 'install'], stories: 'all' })
+  assert.ok(!everything.lanes.includes('install'))
+  assertSelects(['.github/workflows/red-main.yml'], everything)
+  const { lanes, reason } = changes(['ci/run.mjs', 'runner/cli.mjs'])
+  assert.deepEqual(lanes, [...everything.lanes, 'install'])
+  assert.match(reason, /ci\/run\.mjs matches the ci row/)
 })
 
 test('an earlier row wins over a later one', () => {
@@ -73,7 +84,7 @@ test('an earlier row wins over a later one', () => {
 })
 
 test('anything the map cannot place runs everything and says why', () => {
-  for (const path of ['app/index.html', 'app/scripts/check-ui.mjs', 'app/src/auth/SignIn.jsx', '.github/workflows/ci.yml']) {
+  for (const path of ['app/index.html', 'app/scripts/check-ui.mjs', 'app/src/auth/SignIn.jsx', '.github/workflows/red-main.yml']) {
     assert.ok(assertSelects([path], everything).includes(path), path)
   }
   assert.ok(assertSelects(['cli/check.js', 'app/index.html'], everything).includes('app/index.html'))
