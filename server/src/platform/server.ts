@@ -35,7 +35,7 @@ export async function runServer(modules: readonly Module[], env: Record<string, 
     files: config.s3 ? s3FileStore(config.s3) : diskFileStore(config.filesDir),
     mail,
     shutdown: shutdown.signal,
-    every: intervals(shutdown.signal),
+    every: intervals(shutdown.signal, log),
   }
 
   log.info('server.migrated', { applied: await migrate(db, modules) })
