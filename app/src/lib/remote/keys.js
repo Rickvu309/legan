@@ -45,7 +45,6 @@ export const SYNCED = {
   documentTemplates: 'records',
   documentGuidelines: 'records',
   deckTemplates: 'records',
-  projectUploads: 'records',
   deletedDocuments: 'records',
   library: 'records',
   updates: 'records',
