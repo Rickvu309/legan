@@ -92,15 +92,23 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Store
     await tx.query('insert into documents_requests (account_id, key, response, created_at) values ($1, $2, $3, $4)', [accountId, key, JSON.stringify(response), clock.now()])
   }
 
-  const keepCurrent = async (tx: Tx, accountId: AccountId, doc: DocState) => {
+  const keepCurrent = async (tx: Tx, accountId: AccountId, doc: DocState): Promise<{ n: number; kept: boolean; summary: VersionSummary }> => {
     const current = await versions.latest(tx, accountId, doc.id, { applied: true })
-    if (current?.rev === doc.rev) return
+    if (current && (current.rev === doc.rev || (await versions.matches(tx, accountId, doc.id, current.n, { title: doc.title, content: doc.content })))) {
+      const { openedAt: _openedAt, kept, ...summary } = current
+      return { n: current.n, kept, summary }
+    }
     const by = str(doc.data['updatedBy']) || null
-    await versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'saved', by, rev: doc.rev, title: doc.title, content: doc.content })
+    const summary = await versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'saved', by, rev: doc.rev, title: doc.title, content: doc.content })
+    return { n: summary.n, kept: false, summary }
   }
 
   const commit: Store['commit'] = async (tx, accountId, doc, next, how) => {
-    await keepCurrent(tx, accountId, doc)
+    const current = await keepCurrent(tx, accountId, doc)
+    if (how.reason === 'saved' && (await versions.matches(tx, accountId, doc.id, current.n, { title: how.title ?? doc.title, content: next }))) {
+      if (how.kept && !current.kept) await versions.keep(tx, accountId, doc.id, current.n)
+      return { status: 'applied', rev: doc.rev, version: current.summary }
+    }
     const latest = await versions.latest(tx, accountId, doc.id)
     const at = clock.now()
     const [result] = await records.mutate(accountId, how.origin, [{
@@ -122,7 +130,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Store
     const title = how.title ?? doc.title
     const kept = how.kept ?? false
     const version = { kind: doc.kind, reason: how.reason, by: how.by, run: how.run ?? null, restoredFrom: how.restoredFrom ?? null, rev, title, content: next, kept }
-    const grouped = latest !== null && !kept && !latest.kept && how.reason === 'saved' && latest.reason === 'saved' && latest.by === how.by && latest.rev === doc.rev
+    const grouped = latest !== null && !kept && !latest.kept && how.reason === 'saved' && latest.reason === 'saved' && latest.by === how.by && latest.n === current.n
       && at.getTime() - latest.openedAt.getTime() < SAVED_GROUP_MS
     const written = grouped ? await versions.replace(tx, accountId, doc.id, latest.n, version) : await versions.add(tx, accountId, doc.id, version)
     return { status: 'applied', rev, version: written }

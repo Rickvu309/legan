@@ -178,7 +178,7 @@ test('two tabs save from the same base: the first wins, the second is kept as a 
   assert.equal(wrongKind.status, 400)
 })
 
-test('Save version always adds a version, and later saves never fold into it', async () => {
+test('Save version adds a version when something changed since the last one, answers the last one when nothing did, and later saves never fold into it', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
   await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
@@ -186,8 +186,8 @@ test('Save version always adds a version, and later saves never fold into it', a
 
   await s.save(browser, 'doc-1', { requestId: 'auto-1', baseRev: 1, body: TAB_A })
   s.platform.clock.advance(60_000)
-  const clicked = await s.save(browser, 'doc-1', { requestId: 'click-1', baseRev: 2, body: TAB_A, newVersion: true })
-  assert.deepEqual([clicked.status, clicked.version.n], ['saved', 3])
+  const clicked = await s.save(browser, 'doc-1', { requestId: 'click-1', baseRev: 2, body: [...TAB_A, p('b8', 'Chốt.')], newVersion: true })
+  assert.deepEqual([clicked.status, clicked.version.n, clicked.rev], ['saved', 3, 3])
   s.platform.clock.advance(60_000)
   const later = await s.save(browser, 'doc-1', { requestId: 'auto-2', baseRev: 3, body: TAB_B })
   assert.equal(later.version.n, 4)
@@ -195,14 +195,63 @@ test('Save version always adds a version, and later saves never fold into it', a
   const grouped = await s.save(browser, 'doc-1', { requestId: 'auto-3', baseRev: 4, body: [...TAB_B, p('b9', 'Thêm.')] })
   assert.equal(grouped.version.n, 4)
   assert.deepEqual((await s.versions(browser, 'doc-1')).map(v => [v.n, v.rev]), [[4, 5], [3, 3], [2, 2], [1, 1]])
-  assert.deepEqual((await s.version(browser, 'doc-1', 3)).body, TAB_A)
+
+  const same = await s.save(browser, 'doc-1', { requestId: 'click-2', baseRev: 5, body: [...TAB_B, p('b9', 'Thêm.')], newVersion: true })
+  const twice = await s.save(browser, 'doc-1', { requestId: 'click-3', baseRev: 5, body: [...TAB_B, p('b9', 'Thêm.')], newVersion: true })
+  assert.deepEqual([same.status, same.rev, same.version.n, twice.version.n], ['saved', 5, 4, 4])
+  assert.deepEqual(await s.save(browser, 'doc-1', { requestId: 'click-2', baseRev: 5, body: [...TAB_B, p('b9', 'Thêm.')], newVersion: true }), same)
+  s.platform.clock.advance(60_000)
+  const changedLater = await s.save(browser, 'doc-1', { requestId: 'auto-4', baseRev: 5, body: [p('z', 'Khác hẳn.')] })
+  assert.equal(changedLater.version.n, 5)
+  assert.deepEqual((await s.version(browser, 'doc-1', 4)).body, [...TAB_B, p('b9', 'Thêm.')])
+  assert.equal((await s.versions(browser, 'doc-1')).length, 5)
 
   const slides = [{ ...SLIDES[0], title: 'Kế hoạch quý 2' }]
   await s.save(browser, 'deck-1', { requestId: 'deck-auto', baseRev: 1, slides })
   const first = await s.save(browser, 'deck-1', { requestId: 'deck-click-1', baseRev: 2, slides, newVersion: true })
-  const second = await s.save(browser, 'deck-1', { requestId: 'deck-click-2', baseRev: 3, slides, newVersion: true })
-  assert.deepEqual([first.version.n, second.version.n], [3, 4])
-  assert.equal((await s.call(browser, 'POST', '/api/documents/deck-1/save', { requestId: 'deck-bad', baseRev: 4, slides, newVersion: 'yes' })).status, 400)
+  const second = await s.save(browser, 'deck-1', { requestId: 'deck-click-2', baseRev: 2, slides, newVersion: true })
+  assert.deepEqual([first.version.n, second.version.n, second.rev], [2, 2, 2])
+  assert.equal((await s.versions(browser, 'deck-1')).length, 2)
+  assert.equal((await s.call(browser, 'POST', '/api/documents/deck-1/save', { requestId: 'deck-bad', baseRev: 2, slides, newVersion: 'yes' })).status, 400)
+})
+
+test('opening a document or touching it without changing content or title keeps no copy; a title change or a content change does', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+  const saved = await s.save(browser, 'doc-1', { requestId: 's1', baseRev: 1, body: TAB_A, newVersion: true })
+  assert.deepEqual((await s.versions(browser, 'doc-1')).map(v => [v.n, v.reason]), [[2, 'saved'], [1, 'saved']])
+
+  const stamp = async (id: string, data: Record<string, unknown>) => {
+    const [result] = await s.sync(browser, [{ mutationId: id, collection: 'documents', id: 'doc-1', op: 'patch', data }])
+    assert.equal(result?.status, 'applied')
+    return (await s.doc(browser.accountId, 'doc-1')).rev
+  }
+  await stamp('open-1', { viewed: { [browser.accountId]: s.platform.clock.now().toISOString() } })
+  const rev = await stamp('touch-1', { touched: s.platform.clock.now().toISOString() })
+  assert.ok(rev > saved.rev)
+  s.platform.clock.advance(20 * 60_000)
+  const opened = await s.save(browser, 'doc-1', { requestId: 's2', baseRev: rev, body: TAB_A, newVersion: true })
+  assert.deepEqual([opened.status, opened.version.n, opened.rev], ['saved', 2, rev])
+  const autosave = await s.save(browser, 'doc-1', { requestId: 's3', baseRev: rev, body: TAB_A })
+  assert.equal(autosave.version.n, 2)
+  assert.equal((await s.versions(browser, 'doc-1')).length, 2)
+
+  const renamed = await s.save(browser, 'doc-1', { requestId: 's4', baseRev: rev, title: 'Báo cáo quý 1', body: TAB_A, newVersion: true })
+  assert.deepEqual([renamed.version.n, renamed.version.title], [3, 'Báo cáo quý 1'])
+  const syncedRev = await stamp('rename-2', { title: 'Báo cáo cuối' })
+  const afterRename = await s.save(browser, 'doc-1', { requestId: 's5', baseRev: syncedRev, body: TAB_A, newVersion: true })
+  assert.deepEqual([afterRename.version.n, afterRename.version.title], [4, 'Báo cáo cuối'])
+  assert.deepEqual((await s.versions(browser, 'doc-1')).map(v => [v.n, v.title]), [[4, 'Báo cáo cuối'], [3, 'Báo cáo quý 1'], [2, 'Báo cáo'], [1, 'Báo cáo']])
+
+  const viewedRev = await stamp('open-2', { viewed: { [browser.accountId]: s.platform.clock.now().toISOString() } })
+  const changed = await s.save(browser, 'doc-1', { requestId: 's6', baseRev: viewedRev, body: TAB_B, newVersion: true })
+  assert.deepEqual([changed.version.n, changed.rev > viewedRev], [5, true])
+  assert.deepEqual((await s.versions(browser, 'doc-1')).map(v => v.reason), ['saved', 'saved', 'saved', 'saved', 'saved'])
+
+  const stale = await s.save(browser, 'doc-1', { requestId: 's7', baseRev: viewedRev, body: TAB_B })
+  assert.deepEqual([stale.status, stale.version.n, stale.version.reason, stale.version.applied], ['conflict', 6, 'conflict', false])
+  assert.deepEqual((await s.version(browser, 'doc-1', 6)).body, TAB_B)
 })
 
 test('saves by one person within ten minutes update one version, later saves add one, and a restore keeps what it replaced', async () => {
