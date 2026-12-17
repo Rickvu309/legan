@@ -6,15 +6,26 @@ import { basename, extname, join } from 'node:path'
 const require = createRequire(join(import.meta.dirname, '../app/package.json'))
 const { parseSync } = require('oxc-parser')
 const postcss = require('postcss')
+const tokenize = require('postcss/lib/tokenize')
 
 const lineAt = (src, offset) => src.slice(0, offset).split('\n').length
-const linesStarting = prefix => (file, src) => src.split('\n').flatMap((text, i) => prefix.test(text) ? [{ line: i + 1, text }] : [])
-const parsed = (file, src) => parseSync(file, src).comments.map(c => ({ line: lineAt(src, c.start), text: src.slice(c.start, c.end) }))
+const parsed = (file, src) => parseSync(file, src).comments
+  .filter(c => !(c.start === 0 && src.startsWith('#!')))
+  .map(c => ({ line: lineAt(src, c.start), text: src.slice(c.start, c.end) }))
 const css = (file, src) => {
+  const tokens = tokenize(new postcss.Input(src, { from: file }))
   const found = []
-  postcss.parse(src, { from: file }).walkComments(c => found.push({ line: c.source.start.line, text: c.toString() }))
+  while (!tokens.endOfFile()) {
+    const [type, text, start] = tokens.nextToken()
+    if (type === 'comment') found.push({ line: lineAt(src, start), text })
+  }
   return found
 }
+const lexed = pattern => (file, src) => [...src.matchAll(pattern)]
+  .filter(([text]) => /^(--|\/\/|\/\*)/.test(text))
+  .map(m => ({ line: lineAt(src, m.index), text: m[0] }))
+const sql = lexed(/'(?:[^']|'')*'|"(?:[^"]|"")*"|\$(\w*)\$[\s\S]*?\$\1\$|--[^\n]*|\/\*[\s\S]*?\*\//g)
+const jsonc = lexed(/"(?:[^"\\\n]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g)
 const markup = (file, src) => [...src.matchAll(/<!--[\s\S]*?-->/g)].map(m => ({ line: lineAt(src, m.index), text: m[0] }))
 const hashFrom = text => {
   let quote = null
@@ -26,7 +37,7 @@ const hashFrom = text => {
   }
 }
 const hash = (file, src) => src.split('\n').flatMap((line, i) => {
-  const text = hashFrom(line)
+  const text = i === 0 && line.startsWith('#!') ? undefined : hashFrom(line)
   return text === undefined ? [] : [{ line: i + 1, text }]
 })
 
@@ -34,21 +45,22 @@ const FINDERS = {
   js: parsed, jsx: parsed, mjs: parsed, cjs: parsed, ts: parsed, tsx: parsed,
   css,
   yml: hash, yaml: hash, sh: hash, py: hash, Dockerfile: hash,
-  sql: linesStarting(/^\s*--/),
+  sql,
   html: markup, svg: markup,
-  jsonc: linesStarting(/^\s*\/\//),
+  jsonc,
 }
 
-const RULE = '[@\\w/-]+'
-const DIRECTIVE = new RegExp(`^(//|/\\*)\\s*(eslint|oxlint)-(disable|enable)(-line|-next-line)?\\s+${RULE}(\\s*,\\s*${RULE})*\\s*(\\*/)?$`)
-const allowed = ({ line, text }) => (line === 1 && text.startsWith('#!')) || DIRECTIVE.test(text)
+const RULE = '(@[\\w-]+/)?[a-z][\\w-]*(/[\\w-]+)?'
+const DIRECTIVE = new RegExp(`^(//|/\\*)\\s*(eslint|oxlint)-(disable(-line|-next-line)?|enable)\\s+${RULE}(\\s*,\\s*${RULE})*\\s*(\\*/)?$`)
+const allowed = ({ text }) => DIRECTIVE.test(text)
 
 const kind = file => basename(file) === 'Dockerfile' ? 'Dockerfile' : extname(file).slice(1)
+const finder = file => Object.hasOwn(FINDERS, kind(file)) && FINDERS[kind(file)]
 const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
 const listed = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' }).split('\0')
-const files = [...new Set(listed)].filter(file => FINDERS[kind(file)] && existsSync(join(root, file)))
+const files = [...new Set(listed)].filter(file => finder(file) && existsSync(join(root, file)))
 
-const found = files.flatMap(file => FINDERS[kind(file)](file, readFileSync(join(root, file), 'utf8'))
+const found = files.flatMap(file => finder(file)(file, readFileSync(join(root, file), 'utf8'))
   .filter(comment => !allowed(comment))
   .map(({ line, text }) => `${file}:${line}  ${text.replace(/\s+/g, ' ').trim().slice(0, 100)}`))
 
