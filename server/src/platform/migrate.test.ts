@@ -70,3 +70,11 @@ test('a badly named migration file is refused before anything runs', async t => 
   await assert.rejects(migrate(platform.db, [{ name: 'things', migrations: folder }]), /not named NNN_name\.sql: create_things\.sql/)
   assert.equal((await platform.db.query("select to_regclass('platform_migrations') as t")).rows[0]?.['t'], null)
 })
+
+test('a test app whose migration fails gives back its database, so the test process can exit', async t => {
+  const folder = migrationsFolder({ '001_broken.sql': 'this is not sql;' })
+  t.after(() => rmSync(new URL(folder), { recursive: true, force: true }))
+  const child = new URL('./testing/failed-test-app.ts', import.meta.url).pathname
+  const { stdout } = await run(process.execPath, [child, folder.href], { timeout: 30_000 })
+  assert.equal(stdout.trim(), 'refused')
+})

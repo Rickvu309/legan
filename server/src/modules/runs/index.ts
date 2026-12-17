@@ -135,12 +135,10 @@ export const runs: Module<RunsHandle> = {
       sweeping = running.catch(() => null)
       return running
     }
-    const timer = setInterval(() => {
+    platform.every(SWEEP_EVERY_MS, () => {
       if (pending || platform.shutdown.aborted) return
       sweep().catch(error => platform.log.warn('runs.sweep_failed', { error }))
-    }, SWEEP_EVERY_MS)
-    timer.unref()
-    platform.shutdown.addEventListener('abort', () => clearInterval(timer), { once: true })
+    })
 
     const start = async (accountId: AccountId, input: StartInput): Promise<RunView> => {
       const message = (input.message ?? '').trim()

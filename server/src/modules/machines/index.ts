@@ -83,11 +83,9 @@ export const machines: Module<MachinesHandle> = {
     records.policy(COLLECTION, { serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
     const mirror = createMirror(platform, records, OFFLINE_AFTER_MS)
     const store = createStore(platform, mirror)
-    const sweeping = setInterval(() => {
+    platform.every(SWEEP_EVERY_MS, () => {
       mirror.sweep().catch(error => platform.log.warn('machines.sweep_failed', { error }))
-    }, SWEEP_EVERY_MS)
-    sweeping.unref()
-    platform.shutdown.addEventListener('abort', () => clearInterval(sweeping), { once: true })
+    })
     const held = new Map<MachineId, Set<AbortController>>()
     let handler: PollHandler | null = null
     let listening: Promise<unknown> | null = null
