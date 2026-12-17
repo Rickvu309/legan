@@ -210,7 +210,9 @@ function followUpRemote(session, text) {
     send(session.id, () => api().runs.answer(run.id, { requestId: newRequestId(), text }))
     return true
   }
-  const computer = workComputer()
+  const s = getState()
+  const ranOn = run && s.agentRuns?.find(r => r.id === run.id)?.machine
+  const computer = computersOf(s).list.find(c => c.id === ranOn && c.status === 'online') ?? workComputer(s)
   if ((!text && !session.issue && !session.document) || computer?.status !== 'online') return false
   queue(session.id, {
     requestId: newRequestId(), sessionId: session.id, issueId: session.issue ?? null, documentId: session.document ?? null,

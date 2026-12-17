@@ -46,6 +46,8 @@ export function SessionPage({ session }) {
   const side = requested ?? false
   const run = latestRun(session)
   const live = isLive(run)
+  const queuedReason = useStore(s => run?.state === 'queued' ? s.agentRuns?.find(r => r.id === run.id)?.queuedReason : null)
+  const note = run?.state === 'stopping' ? 'Stopping…' : queuedReason
   const follow = useFollow([session.activities.length, session.activities.at(-1), run?.state])
   useLayoutEffect(() => {
     const measure = () => setCompact(root.current.clientWidth < 804)
@@ -94,6 +96,7 @@ export function SessionPage({ session }) {
           <div className="as-sess-col as-ses-col">
             {stamp && <div className="as-stamp">{stamp}</div>}
             <SessionActivities session={session} />
+            {note && <p className="ses-note" role="status">{note}</p>}
             <SessionFiles session={session} />
           </div>
         </div>
