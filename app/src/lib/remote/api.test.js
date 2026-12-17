@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ApiError, FILE_REFUSALS, createApi, newRequestId } from './api.js'
+import { ApiError, FILE_REFUSALS, createApi, fileNameOf, newRequestId } from './api.js'
 import { followRun } from './follow.js'
 
 const json = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => (body === undefined ? Promise.reject(new SyntaxError('empty')) : body) })
@@ -296,4 +296,27 @@ test('a save asked to outlive the page goes out with keepalive, and a normal sav
   await api.documents.save('d', { requestId: newRequestId(), baseRev: 1, body: [] }, { keepalive: true })
   await api.documents.save('d', { requestId: newRequestId(), baseRev: 2, body: [] })
   assert.deepEqual(inits.map(i => i.keepalive === true), [true, false])
+})
+
+test('export downloads the document file under the name the server gives it, and a refusal is a typed error', async () => {
+  const bytes = new Uint8Array([80, 75, 3, 4])
+  const file = (status, headers, body) => ({ status, ok: status >= 200 && status < 300, headers: new Headers(headers), blob: async () => new Blob([bytes]), json: async () => body })
+  const disposition = `attachment; filename="Bao cao thue van phong.docx"; filename*=UTF-8''B%C3%A1o%20c%C3%A1o%20thu%C3%AA%20v%C4%83n%20ph%C3%B2ng.docx`
+  const { calls, fetch } = recorder(url => url === '/api/documents/doc%201/export'
+    ? file(200, { 'content-disposition': disposition })
+    : file(404, {}, { error: { code: 'not_found', message: 'Not found.' } }))
+  const api = createApi({ fetch, onSignedOut: () => assert.fail('not signed out') })
+
+  const got = await api.documents.export('doc 1')
+  assert.equal(got.name, 'Báo cáo thuê văn phòng.docx')
+  assert.deepEqual(new Uint8Array(await got.blob.arrayBuffer()), bytes)
+  assert.deepEqual(calls.map(c => [c.method, c.url, c.credentials]), [['GET', '/api/documents/doc%201/export', 'same-origin']])
+
+  await assert.rejects(api.documents.export('gone'), e => e instanceof ApiError && e.code === 'not_found' && e.status === 404)
+  const offline = createApi({ fetch: async () => { throw new TypeError('Failed to fetch') } })
+  await assert.rejects(offline.documents.export('doc 1'), e => e instanceof ApiError && e.network)
+
+  assert.equal(fileNameOf('attachment; filename="Deck.pptx"'), 'Deck.pptx')
+  assert.equal(fileNameOf(`attachment; filename="x.docx"; filename*=UTF-8''%E0%A4%A`), 'x.docx')
+  assert.equal(fileNameOf(null), null)
 })

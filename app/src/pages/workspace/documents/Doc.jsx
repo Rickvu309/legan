@@ -14,10 +14,11 @@ import { DocHistory } from './DocHistory.jsx'
 import { SharePopover } from './DocShare.jsx'
 import { canEditDocument, deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, restoreSnapshot } from './documentState.js'
 import { saveWord } from './documentWord.js'
+import { fileTitle, saveFile } from './saveFile.js'
 import { DeckBody, DeckHistory, DeckSaveControls, Presenter } from './DeckDoc.jsx'
 import { isDeck, versionsOf } from './deckModel.js'
 import { remoteMode } from '../../../lib/mode.js'
-import { flushDocument, onDocumentSave, same } from '../../../lib/remote/index.js'
+import { api, flushDocument, onDocumentSave, remote, same } from '../../../lib/remote/index.js'
 import { refusalText } from './versionHistory.js'
 import { editorIdOf, ownerIdOf, personOf } from './documentPeople.js'
 import { daysSince, editStamp, editedWhen, timeNow, todayLong, updatedDay } from './documentDates.js'
@@ -257,10 +258,12 @@ export function DocPage({ params, query, documentId }) {
     share: () => share.show(),
     history: canHistory ? openHistory : undefined,
     delete: () => del(),
-    download: deck ? undefined : [
+    download: !deck ? [
       { id: 'word', label: 'Download as Word', icon: 'docRow', onSelect: () => download() },
       { id: 'pdf', label: 'Download as PDF', icon: 'docPrint', onSelect: () => { setView('layout'); setPrint(true) } },
-    ],
+    ] : remoteMode() ? [
+      { id: 'powerpoint', label: 'Download as PowerPoint', icon: 'dkDeck', onSelect: () => download() },
+    ] : undefined,
   })
   useHotkey('escape', () => navigate(cameFrom || documentsPath), { enabled: !!doc && !history && !presenting })
 
@@ -318,9 +321,13 @@ export function DocPage({ params, query, documentId }) {
     if (template) return exportTemplated(id, { onFill: () => setFlagged(true) })
     const state = getState()
     try {
-      await saveWord(documentContent(state.documents.find(d => d.id === id), state))
-    } catch {
-      toast('Could not download this document. Try again.', { tone: 'error' })
+      if (!remoteMode()) return await saveWord(documentContent(state.documents.find(d => d.id === id), state))
+      await flushDocument(id)
+      await Promise.race([remote()?.idle(), new Promise(resolve => setTimeout(resolve, 5000))])
+      const file = await api().documents.export(id)
+      saveFile(file.blob, file.name || fileTitle(getState().documents.find(d => d.id === id)?.title) + (deck ? '.pptx' : '.docx'))
+    } catch (error) {
+      toast(error?.network ? error.message : `Could not download this ${deck ? 'deck' : 'document'}. Try again.`, { tone: 'error' })
     }
   }
   const titleNode = (
