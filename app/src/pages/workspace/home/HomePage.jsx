@@ -1,17 +1,21 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, Collection, DocumentCard, DocumentCardGrid, Icon, IconButton, Text, WorkspaceAvatar, copyWithToast, usePopover } from '../../../design-system'
+import { Button, Collection, DocumentCard, DocumentCardGrid, EmptyChord, Icon, IconButton, Menu, Text, WorkspaceAvatar, copyWithToast, registerIcons, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
-import { pageLink } from '../../pageLink.js'
-import { DocumentPinPicker } from '../documents/DocumentPins.jsx'
+import { pageLink } from '../../../lib/pageLink.js'
+import { DocumentPinPicker, PinWell } from '../documents/DocumentPins.jsx'
 import { canEditDocument, documentRole, documentsForTab, canLinkFromHome } from '../documents/documentState.js'
 import { recentlyEdited } from '../documents/documentDates.js'
-import { FirstDocument, RecentDocuments, useHomeDocuments } from '../documents/HomeDocuments.jsx'
+import { NoDocuments, RecentDocuments, useDocumentView, useHomeDocuments } from '../documents/HomeDocuments.jsx'
 import { homeResources } from './Resources.jsx'
 import { HomeSection } from './Section.jsx'
 import './HomePage.css'
+
+registerIcons({
+  homeHide: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.6 3.1A5.6 5.6 0 0 1 7 3c2.9 0 4.8 2.5 5.4 3.6a.8.8 0 0 1 0 .8 8.4 8.4 0 0 1-1.3 1.7M3.8 4.2A8.2 8.2 0 0 0 1.6 6.6a.8.8 0 0 0 0 .8C2.2 8.5 4.1 11 7 11c1.1 0 2.1-.3 2.9-.9"/><path d="M5.8 5.9a1.7 1.7 0 0 0 2.4 2.4M2 2l10 10"/></g></svg>',
+})
 
 function Pin({ doc, me }) {
   const readable = documentRole(doc, me)
@@ -24,7 +28,7 @@ function Pin({ doc, me }) {
   )
 }
 
-function Pins({ team, documents, me, create }) {
+function Pins({ team, documents, me, create, dismissed, onDismiss }) {
   const pins = useStore(s => s.pins)
   const all = useStore(s => s.documents)
   const edit = usePopover()
@@ -32,36 +36,52 @@ function Pins({ team, documents, me, create }) {
     : pins.map(id => all.find(d => d.id === id && canLinkFromHome(d))).filter(Boolean)
   const [startedEmpty, setStartedEmpty] = useState(false)
   const choosing = edit.open ? startedEmpty : !pinned.length
-  const suggestions = recentlyEdited(documents).filter(d => team || canEditDocument(d, me)).slice(0, 3)
-  const recent = () => {
-    const ids = suggestions.map(d => d.id)
-    if (team) update(s => ({ documents: s.documents.map(d => ids.includes(d.id) ? { ...d, pinnedToTeam: team.id } : d) }))
-    else update({ pins: ids })
+  if (choosing && dismissed && !edit.open) return null
+  const suggestions = recentlyEdited(documents).filter(d => canEditDocument(d, me)).slice(0, 3)
+  const recent = () => update({ pins: suggestions.map(d => d.id) })
+  const blank = !documents.length && !pinned.length && !edit.open
+  const audience = team ? 'your team' : 'everyone'
+  const closeEdit = () => {
+    edit.close()
+    requestAnimationFrame(() => { if (document.activeElement === document.body) edit.ref.current?.focus({ preventScroll: true }) })
   }
-  if (!documents.length && !pinned.length && !edit.open) return (
-    <div className="home-well"><FirstDocument team={team} create={create} /></div>
+  const choose = <>
+    <Button ref={edit.ref} kind={choosing ? 'secondary' : 'ghost'} aria-haspopup="menu"
+      aria-expanded={edit.open} onClick={() => { setStartedEmpty(!pinned.length); edit.toggle() }}>
+      {choosing ? 'Choose documents' : 'Edit pins'}
+    </Button>
+    {edit.open && <DocumentPinPicker home align={choosing ? 'center' : 'end'} team={team} candidates={team ? documents : undefined}
+      anchor={edit.anchor} onClose={closeEdit} />}
+  </>
+  if (choosing) return (
+    <PinWell className="home-pin-well" onDismiss={onDismiss}
+      text={blank ? `Create a document, then pin the ones ${audience} uses most` : `Keep the documents ${audience} uses most at the top`}>
+      {blank ? <Button kind="secondary" onClick={create}>Create document<EmptyChord kind="" keys={['N', 'D']} /></Button> : <>
+        {!team && suggestions.length > 0 && <Button onClick={recent} title={suggestions.map(d => d.title).join(', ')}>Pin most recent</Button>}
+        {choose}
+      </>}
+    </PinWell>
   )
   return (
-    <div className={'home-well' + (choosing ? '' : ' has-pins')}>
-      <div className={choosing ? 'home-choose' : 'home-pins-head'}>
-        {choosing && <Icon name="pinnedDocument" />}
+    <div className="home-well">
+      <div className="home-pins-head">
         <h2>Pinned documents</h2>
-        {choosing && <p>Keep the documents {team ? 'your team' : 'everyone'} uses most at the top.</p>}
-        <div className="home-pin-actions">
-          {choosing && suggestions.length > 0 && <Button onClick={recent} title={suggestions.map(d => d.title).join(', ')}>Pin most recent</Button>}
-          <Button ref={edit.ref} kind={choosing ? 'secondary' : 'ghost'} aria-haspopup="menu"
-            aria-expanded={edit.open} onClick={() => { setStartedEmpty(!pinned.length); edit.toggle() }}>
-            {choosing ? 'Choose documents' : 'Edit pins'}
-          </Button>
-          {edit.open && <DocumentPinPicker home align={choosing ? 'center' : 'end'} team={team} candidates={team ? documents : undefined}
-            anchor={edit.anchor} onClose={edit.close} />}
-        </div>
+        <div className="home-pin-actions">{choose}</div>
       </div>
-      {!choosing && <DocumentCardGrid plain label="Pinned documents" className="home-pins">
+      <DocumentCardGrid plain label="Pinned documents" className="home-pins">
         {pinned.map(doc => <Pin key={doc.id} doc={doc} me={me} />)}
-      </DocumentCardGrid>}
+      </DocumentCardGrid>
     </div>
   )
+}
+
+function SectionMenu({ onHide }) {
+  const menu = usePopover()
+  return <>
+    <IconButton ref={menu.ref} icon="more" label="Open menu" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
+    {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" width={180}
+      items={[{ id: 'hide', label: 'Hide section', icon: 'homeHide', onSelect: onHide }]} />}
+  </>
 }
 
 const homeTabs = [{ id: 'overview', label: 'Overview' }, { id: 'documents', label: 'Documents' }]
@@ -96,7 +116,12 @@ export function HomePage({ team, tab, options, description, details, automations
     automations: base + '?tab=automations',
   }
   const create = () => actions.newDocument()
-  const resources = homeResources({ workspace, team, documents: docs, create })
+  const [home, setHome] = useDocumentView(team ? 'home:team:' + team.id : 'home:workspace', { pinsDismissed: false, recentHidden: false })
+  const restore = [
+    ...(home.pinsDismissed ? [{ id: 'show-pins', icon: 'pinnedDocument', label: 'Show pinned documents', onSelect: () => setHome({ pinsDismissed: false }) }] : []),
+    ...(home.recentHidden && docs.length ? [{ id: 'show-recent', icon: 'docRow', label: 'Show recently updated', onSelect: () => setHome({ recentHidden: false }) }] : []),
+  ]
+  const resources = homeResources({ workspace, team, documents: docs, create, restore })
   const mark = size => team ? <Icon name={team.icon} size={size} /> : <WorkspaceAvatar label={workspace.initials} size={size} />
   const title = <>
     {mark(16)}<Text tone="inherit" truncate title={name}>{name}</Text>
@@ -121,21 +146,22 @@ export function HomePage({ team, tab, options, description, details, automations
             <span className="home-mark" aria-hidden="true">{mark(24)}</span>
             <Text as="h1" variant="title" tone="heading">{name}</Text>
             {description}
-            <div className="home-details">{details}</div>
+            {details && <div className="home-details">{details}</div>}
           </header>
-          <Pins team={team} documents={docs} me={me} create={create} />
+          <Pins team={team} documents={docs} me={me} create={create} dismissed={home.pinsDismissed} onDismiss={() => setHome({ pinsDismissed: true })} />
           {resources.groups}
-          {docs.length > 0 && (
+          {docs.length > 0 && !home.recentHidden && (
             <HomeSection title="Recently updated" actions={<>
               <Button kind="ghost" href={'#' + routes.documents}>View all</Button>
-              <IconButton icon="plus" size="sm" label="New document" onClick={create} />
+              <IconButton icon="plus" label="New document" onClick={create} />
+              <SectionMenu onHide={() => setHome({ recentHidden: true })} />
             </>}>
-              <RecentDocuments documents={docs} />
+              <RecentDocuments documents={docs} team={team} />
             </HomeSection>
           )}
           {children}
         </div>
-      ) : documents ? (docs.length ? list : <FirstDocument team={team} create={create} />) : automations}
+      ) : documents ? (docs.length ? list : <NoDocuments team={team} create={create} />) : automations}
     </Collection>
   )
 }

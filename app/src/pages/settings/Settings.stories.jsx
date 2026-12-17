@@ -1,4 +1,6 @@
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
+import { demoState } from '../../lib/agent/computer.js'
 
 export default {
   title: 'Pages/Settings',
@@ -7,11 +9,150 @@ export default {
   parameters: pageParameters,
 }
 
+const settingsDialog = async () => {
+  const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+  await waitFor(() => expect(dialog).toBeVisible())
+  return within(dialog)
+}
+export const SettingsPersonal = {
+  ...page('/settings/preferences'),
+  name: 'Personal settings',
+  play: async ({ canvasElement }) => {
+    const dialog = await settingsDialog()
+    const nav = within(dialog.getByRole('navigation', { name: 'Personal settings' }))
+    await expect(nav.getByRole('link', { name: 'General' })).toHaveAttribute('aria-current', 'page')
+    await expect(nav.getByText('Code')).toBeVisible()
+    await userEvent.click(nav.getByRole('link', { name: 'Appearance' }))
+    await expect(await dialog.findByRole('heading', { level: 1, name: 'Appearance' })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull())
+    await expect(canvasElement.ownerDocument.location.hash).not.toContain('/settings')
+  },
+}
+export const SettingsAppearance = {
+  ...page('/settings/appearance'),
+  name: 'Appearance',
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.ownerDocument.documentElement
+    const pointer = (await settingsDialog()).getByRole('switch', { name: 'Use pointer cursors' })
+    await expect(root).not.toHaveAttribute('data-pointer-cursors')
+    await userEvent.click(pointer)
+    await waitFor(() => expect(root).toHaveAttribute('data-pointer-cursors'))
+    await userEvent.click(pointer)
+    await waitFor(() => expect(root).not.toHaveAttribute('data-pointer-cursors'))
+  },
+}
 export const SettingsAccount = { ...page('/settings/account'), name: 'Account' }
 export const Settings = { ...page('/settings/workspace'), name: 'Workspace' }
 export const SettingsMembers = { ...page('/settings/members'), name: 'Members' }
+export const SettingsProjectStatuses = {
+  ...page('/settings/project-statuses'),
+  name: 'Project statuses',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const started = within(await c.findByRole('group', { name: 'In progress' }))
+    await expect(started.getByText('Paused')).toBeVisible()
+    await expect(started.getByText(/^\d+ projects?$/)).toBeVisible()
+  },
+}
+export const SettingsSearch = {
+  ...page('/settings/members'),
+  name: 'Search settings',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Search settings' }), 'email')
+    const nav = within(c.getByRole('navigation', { name: 'Settings sections' }))
+    await expect(nav.getByRole('link', { name: 'Security' })).toBeVisible()
+    await expect(nav.getByRole('link', { name: 'Allowed email domains' })).toBeVisible()
+    await userEvent.click(nav.getByRole('link', { name: 'Billing email' }))
+    await expect(await c.findByRole('heading', { level: 1, name: 'Billing' })).toBeVisible()
+    await expect(c.getByRole('textbox', { name: 'Search settings' })).toHaveValue('')
+  },
+}
 export const SettingsTeams = { ...page('/settings/teams'), name: 'Teams' }
+export const SettingsTeam = {
+  ...page('/settings/teams/mkt'),
+  name: 'Team',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('heading', { level: 1, name: 'Marketing' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Visibility: Workspace' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Private' }))
+    await expect(await c.findByText('Only its members can see this team')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: /^General/ }))
+    const rename = await screen.findByRole('dialog', { name: 'Rename team' })
+    await waitFor(() => expect(rename).toBeVisible())
+  },
+}
 export const SettingsLabels = { ...page('/settings/labels'), name: 'Labels' }
 export const SettingsTemplates = { ...page('/settings/templates'), name: 'Templates' }
+export const SettingsDocumentTemplate = { ...page('/settings/templates/cong-van'), name: 'Document template' }
 export const SettingsImport = { ...page('/settings/import'), name: 'Import' }
 export const SettingsBilling = { ...page('/settings/billing'), name: 'Billing' }
+export const SettingsTemplatesEmpty = { ...page('/settings/templates', { fresh: true }), name: 'No templates' }
+export const SettingsAuditEmpty = { ...page('/settings/audit', { fresh: true }), name: 'Empty audit log' }
+
+export const SettingsThisComputer = { ...page('/settings/agents/computer'), name: 'This computer' }
+export const SettingsComputerCodexSandbox = {
+  ...page('/settings/agents/computer', { setup: () => demoState('codex_sandbox') }),
+  name: 'This computer, Codex can’t write files',
+  play: async () => {
+    const c = await settingsDialog()
+    await c.findByRole('group', { name: 'Codex can’t write files on this computer' })
+    await expect(c.getByText(/bubblewrap isn’t installed/)).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Use Claude Code instead' }))
+    await expect(c.getByRole('switch', { name: 'Codex enabled' })).toHaveAttribute('aria-checked', 'false')
+    await expect(c.getByRole('button', { name: 'Default agent: Claude Code' })).toBeVisible()
+  },
+}
+export const SettingsComputerNoWorker = { ...page('/settings/agents/computer', { fresh: true }), name: 'This computer, no worker' }
+
+export const SettingsEmail = { ...page('/settings/connections/email'), name: 'Email' }
+export const SettingsEmailConnect = {
+  ...page('/settings/connections/email', { fresh: true }),
+  name: 'Email, connect and add a sender',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Connect' }))
+    const senders = within(await c.findByRole('region', { name: 'Allowed senders' }))
+    const addSender = async () => {
+      await userEvent.click(senders.getByRole('button', { name: 'Add' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Add a sender' })
+      await waitFor(() => expect(dialog).toBeVisible())
+      return within(dialog).getByRole('textbox', { name: 'Sender email' })
+    }
+    await userEvent.type(await addSender(), 'lan@minhcorp.vn{Enter}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
+    await expect(senders.getByText('lan@minhcorp.vn')).toBeVisible()
+    const again = await addSender()
+    await userEvent.type(again, 'lan@minhcorp.vn{Enter}')
+    await expect(again).toHaveAccessibleDescription('This address is already allowed.')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
+    await userEvent.click(senders.getByRole('button', { name: 'Actions for lan@minhcorp.vn' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove sender' }))
+    await waitFor(() => expect(senders.queryByText('lan@minhcorp.vn')).toBeNull())
+  },
+}
+export const SettingsTelegram = { ...page('/settings/connections/telegram'), name: 'Telegram' }
+export const SettingsTelegramLink = {
+  ...page('/settings/connections/telegram', { fresh: true }),
+  name: 'Telegram, link with a code',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Link account' }))
+    await expect(c.getByText(/use 482915/)).toBeVisible()
+    await expect(canvasElement.querySelector('a[href*="t.me"]')).toBeNull()
+    const code = c.getByRole('textbox', { name: 'Code' })
+    await userEvent.type(code, '111111{Enter}')
+    await expect(code).toHaveAccessibleDescription(/does not match/)
+    await userEvent.clear(code)
+    await userEvent.type(code, '482915{Enter}')
+    await c.findByText(/Linked to @/)
+    await c.findByRole('button', { name: 'Send test message' })
+  },
+}
+
+export const SettingsPreferences = { ...page('/settings/preferences'), name: 'Preferences' }
+export const SettingsNotifications = { ...page('/settings/notifications'), name: 'Notifications' }
+export const SettingsGmail = { ...page('/settings/connections/gmail'), name: 'Gmail' }

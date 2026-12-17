@@ -1,77 +1,200 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Checkbox, Input, Icon, StatusIcon, Menu } from '../../../design-system'
+import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, Textarea, copyWithToast } from '../../../design-system'
 import { uid, useStore } from '../../../lib/store.js'
+import {
+  ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, htmlToBlocks, inlineRule, linkAt, markdownToBlocks,
+  marksAt, normalizeHref, parseInline, safeHref, setMark, sliceRuns, textOf, toHtml, withRuns, withText,
+} from './richText.js'
+import './editorIcons.js'
+import './Editor.css'
 
 export const newBlock = (type = 'p', text = '', extra) => ({ id: uid('b'), type, text, ...extra })
-const TEXTUAL = ['p', 'h', 'li', 'check']
+const TEXTUAL = ['p', 'h', 'li', 'ol', 'check', 'quote', 'callout', 'code']
+const levelOf = b => b.level || 2
 
 const SLASH = [
-  { id: 'heading', label: 'Heading', icon: 'iHeading' },
-  { id: 'checklist', label: 'Checklist', icon: 'checkSel' },
+  { id: 'h1', label: 'Heading 1', icon: 'edH1', to: { type: 'h', level: 1 } },
+  { id: 'h2', label: 'Heading 2', icon: 'edH2', to: { type: 'h' } },
+  { id: 'h3', label: 'Heading 3', icon: 'edH3', to: { type: 'h', level: 3 } },
+  { id: 'li', label: 'Bulleted list', icon: 'edBullets', to: { type: 'li' } },
+  { id: 'ol', label: 'Numbered list', icon: 'edNumbers', to: { type: 'ol' } },
+  { id: 'checklist', label: 'Checklist', icon: 'checkSel', to: { type: 'check' } },
+  { id: 'quote', label: 'Quote', icon: 'edQuote', to: { type: 'quote' } },
+  { id: 'code', label: 'Code block', icon: 'edCode', to: { type: 'code' } },
+  { id: 'callout', label: 'Callout', icon: 'edCallout', to: { type: 'callout' } },
   { id: 'table', label: 'Table', icon: 'iTable' },
   { id: 'issue', label: 'Link an issue', icon: 'issue' },
   { id: 'doc', label: 'Link a document', icon: 'docRow' },
   { id: 'legan', label: 'Ask Legan to draft', icon: 'vessel' },
 ]
 
-function caretOffset(el) {
-  const sel = getSelection()
-  if (!sel.rangeCount || !el.contains(sel.anchorNode)) return { at: 0, end: 0, collapsed: true }
-  const r = sel.getRangeAt(0)
-  const pre = r.cloneRange()
-  pre.selectNodeContents(el)
-  pre.setEnd(r.startContainer, r.startOffset)
-  const at = pre.toString().length
-  return { at, end: el.textContent.length, collapsed: sel.isCollapsed }
+const BLOCK_RULES = [
+  [/^# $/, { type: 'h', level: 1 }], [/^## $/, { type: 'h' }], [/^#{3,6} $/, { type: 'h', level: 3 }],
+  [/^[-*+] $/, { type: 'li' }], [/^\d+[.)] $/, { type: 'ol' }], [/^\[ ?\] $/, { type: 'check' }], [/^\[[xX]\] $/, { type: 'check', done: true }],
+  [/^> $/, { type: 'quote' }], [/^```$/, { type: 'code' }],
+]
+
+function blockShortcut(e) {
+  const mod = e.metaKey || e.ctrlKey
+  if (mod && e.altKey && !e.shiftKey) {
+    const n = /^Digit([0-3])$/.exec(e.code)?.[1]
+    if (n) return n === '0' ? { type: 'p' } : { type: 'h', level: Number(n) }
+  }
+  if (mod && e.shiftKey && !e.altKey) return { Digit7: { type: 'check' }, Digit8: { type: 'li' }, Digit9: { type: 'ol' }, Backslash: { type: 'code' } }[e.code]
+  if (e.altKey && e.shiftKey && !mod && e.code === 'Period') return { type: 'quote' }
+  return null
 }
 
-function placeCaret(el, pos) {
+function retype(b, { type, level, done }) {
+  const { level: _level, done: _done, ...rest } = b
+  const next = { ...rest, type }
+  if (type === 'h' && level && level !== 2) next.level = level
+  if (type === 'check') next.done = !!done
+  if (type === 'code') delete next.html
+  return next
+}
+
+const visible = s => s.replaceAll(ZWSP, '').length
+function textNodes(el) {
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  const out = []
+  while (walk.nextNode()) out.push(walk.currentNode)
+  return out
+}
+function offsetIn(el, node, offset) {
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  range.setEnd(node, offset)
+  return visible(range.toString())
+}
+function selectionIn(el) {
+  const sel = getSelection()
+  if (!el || !sel.rangeCount || !el.contains(sel.anchorNode)) return null
+  const r = sel.getRangeAt(0)
+  const start = offsetIn(el, r.startContainer, r.startOffset), end = offsetIn(el, r.endContainer, r.endOffset)
+  return { start, end, collapsed: start === end }
+}
+function pointAt(el, offset) {
+  const nodes = textNodes(el)
+  let left = offset
+  for (const n of nodes) {
+    const count = visible(n.data)
+    if (left <= count) {
+      let i = 0, seen = 0
+      while (i < n.data.length && seen < left) { if (n.data[i] !== ZWSP) seen++; i++ }
+      return [n, i]
+    }
+    left -= count
+  }
+  const last = nodes[nodes.length - 1]
+  return last ? [last, last.data.length] : [el, el.childNodes.length]
+}
+function rangeOf(el, start, end) {
+  const range = document.createRange()
+  range.setStart(...pointAt(el, start))
+  range.setEnd(...pointAt(el, end))
+  return range
+}
+function select(el, start, end = start) {
+  if (!el) return
   el.focus()
   const sel = getSelection()
-  const range = document.createRange()
-  const node = el.firstChild
-  if (!node || pos === 'end' || pos === undefined) { range.selectNodeContents(el); range.collapse(pos !== 'start' && pos !== 0) }
-  else if (pos === 'start') { range.selectNodeContents(el); range.collapse(true) }
-  else { range.setStart(node, Math.min(pos, node.textContent.length)); range.collapse(true) }
   sel.removeAllRanges()
-  sel.addRange(range)
+  sel.addRange(rangeOf(el, start, end))
+}
+function placeCaret(el, pos) {
+  if (!el) return
+  const length = visible(el.textContent)
+  select(el, pos === 'start' ? 0 : typeof pos === 'number' ? Math.min(pos, length) : length)
+}
+function caretAfterPlaceholder(el) {
+  for (const n of textNodes(el)) {
+    const i = n.data.indexOf(ZWSP)
+    if (i < 0) continue
+    el.focus()
+    const range = document.createRange()
+    range.setStart(n, i + 1)
+    const sel = getSelection()
+    sel.removeAllRanges()
+    sel.addRange(range)
+    return
+  }
+}
+const placeholderAt = (runs, at, marks) => toHtml(concatRuns(sliceRuns(runs, 0, at), [{ ...marks, text: ZWSP }], sliceRuns(runs, at)))
+function typingMarks(el, runs, at) {
+  const shown = parseInline(el.innerHTML, { keepZwsp: true })
+  const z = textOf(shown).indexOf(ZWSP)
+  return z >= 0 && visible(textOf(shown).slice(0, z)) === at ? marksAt(shown, z + 1) : marksAt(runs, at)
+}
+const codeDom = text => text + (text.endsWith('\n') ? '\n' : '')
+const codeText = el => el.textContent.replace(/\n$/, '')
+function dropPlaceholder(el) {
+  for (const n of textNodes(el)) {
+    const i = n.data.indexOf(ZWSP)
+    if (i >= 0 && n.data.length > 1) n.deleteData(i, 1)
+  }
+}
+const TIDY = new Set(['B', 'I', 'U', 'S', 'CODE', 'A'])
+const tidy = el => !el.textContent.includes(' ') && [...el.querySelectorAll('*')].every(n =>
+  TIDY.has(n.tagName) && n.attributes.length === (n.tagName === 'A' ? 1 : 0) && (n.tagName !== 'A' || n.hasAttribute('href')))
+
+function Editable({ b, className, ph, label, reg, readOnly, on, plain }) {
+  const ref = useRef(null)
+  const html = plain ? null : blockHtml(b)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    if (plain) { if (el.textContent !== codeDom(b.text || '')) el.textContent = codeDom(b.text || ''); return }
+    if (toHtml(parseInline(el.innerHTML)) !== html) el.innerHTML = html
+  }, [html, plain, b.text])
+  return (
+    <div ref={el => { ref.current = el; reg(b.id, el) }} className={'ws-b ' + className} data-ph={ph} data-block={b.id}
+      contentEditable={readOnly ? 'false' : plain ? 'plaintext-only' : 'true'} suppressContentEditableWarning role="textbox"
+      aria-multiline={plain ? 'true' : 'false'} aria-label={label} aria-readonly={readOnly || undefined} spellCheck={plain ? false : undefined}
+      onInput={readOnly ? undefined : e => on.input(b, e.currentTarget, e.nativeEvent)}
+      onKeyDown={readOnly ? undefined : e => on.key(e, b, e.currentTarget)}
+      onPaste={readOnly ? undefined : e => on.paste(e, b)}
+      onBlur={readOnly ? undefined : e => on.blur(b, e.currentTarget)} />
+  )
 }
 
-function TextBlock({ b, ph, reg, onInput, onKey, onPaste, onToggle, readOnly }) {
-  const ref = useRef(null)
-  useLayoutEffect(() => { const el = ref.current; if (el && el.textContent !== b.text) el.textContent = b.text }, [b.text, b.type])
-  const body = (
-    <div ref={el => { ref.current = el; reg(b.id, el) }} className={'ws-b ' + (b.type === 'h' ? 'wx-h type-editor-heading' : 'type-reading ' + b.type) + (b.done ? ' wx-done' : '')} data-ph={ph} data-block={b.id} aria-readonly={readOnly}
-      contentEditable={readOnly ? 'false' : 'plaintext-only'} suppressContentEditableWarning role="textbox" aria-multiline="false" aria-label={b.type === 'h' ? 'Heading' : 'Text'}
-      onInput={readOnly ? undefined : e => onInput(b, e.currentTarget)} onKeyDown={readOnly ? undefined : e => onKey(e, b, e.currentTarget)} onPaste={readOnly ? undefined : e => onPaste(e, b)} />
-  )
-  if (b.type === 'check') {
-    return (
-      <div className="ws-check">
-        <Checkbox disabled={readOnly} checked={b.done} label="Done" onChange={() => onToggle(b)} />
-        {body}
+function CodeBlock({ b, reg, readOnly, on, onRemove }) {
+  const lines = (b.text || '').split('\n').length
+  return (
+    <div className="ed-code ed-node">
+      <div className="ed-code-bar">
+        <span className="ed-code-lang">Plaintext</span>
+        <IconButton icon="copy" label="Copy code" size="sm" onClick={() => copyWithToast(b.text || '', 'Code copied')} />
+        {!readOnly && <><i className="ed-code-sep" /><IconButton icon="trash" label="Remove code block" size="sm" onClick={onRemove} /></>}
       </div>
-    )
-  }
-  if (b.type === 'li') return <div className="ws-li-row"><span className="wx-dot" />{body}</div>
-  return body
+      <div className="ed-code-body">
+        <div className="ed-code-gutter" aria-hidden="true">{Array.from({ length: lines }, (_, i) => <div key={i}>{i + 1}</div>)}</div>
+        <Editable b={b} plain className="wx-code" label="Code" reg={reg} readOnly={readOnly} on={on} />
+      </div>
+    </div>
+  )
 }
 
 function TableBlock({ b, onChange, onRemove, readOnly }) {
   const set = (r, c, v) => onChange({ ...b, rows: b.rows.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)) })
   return (
-    <div data-block={b.id} className="ws-table-wrap">
-      <table className="ws-table">
-        <tbody>
-          {b.rows.map((row, r) => (
-            <tr key={r}>{row.map((cell, c) => (
-              <td key={c} className={r === 0 ? 'wx-head' : ''}><Input bare value={cell} readOnly={readOnly} aria-label={`Row ${r + 1}, column ${c + 1}`} placeholder={r === 0 ? 'Column' : ''} onChange={e => set(r, c, e.target.value)} /></td>
-            ))}</tr>
-          ))}
-        </tbody>
-      </table>
+    <div data-block={b.id} className="ed-table-wrap ed-node">
+      <div className="ed-table-scroll">
+        <table className="ed-table">
+          <tbody>
+            {b.rows.map((row, r) => (
+              <tr key={r}>{row.map((cell, c) => (
+                <td key={c} className={r === 0 ? 'wx-head' : undefined}>
+                  <Textarea bare autoSize rows={1} value={cell} readOnly={readOnly} aria-label={`Row ${r + 1}, column ${c + 1}`}
+                    placeholder={r === 0 && !readOnly ? 'Column' : ''} onChange={e => set(r, c, e.target.value)} />
+                </td>
+              ))}</tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {!readOnly && (
-        <div className="ws-table-tools">
+        <div className="ed-table-tools">
           <button onClick={() => onChange({ ...b, rows: [...b.rows, b.rows[0].map(() => '')] })}>Add row</button>
           <button onClick={() => onChange({ ...b, rows: b.rows.map(r => [...r, '']) })}>Add column</button>
           <button onClick={onRemove}>Remove table</button>
@@ -87,7 +210,7 @@ function LinkBlock({ b, onRemove, readOnly }) {
   if (b.type === 'issue') {
     const i = issues.find(x => x.id === b.ref)
     return (
-      <div data-block={b.id} className="ws-linkblock">
+      <div data-block={b.id} className="ws-linkblock ed-node">
         <a href={'#/issue/' + b.ref}><Icon name="issue" />{i && <StatusIcon status={i.status} />}<span className="wx-id">{b.ref}</span><span>{i?.title || 'Issue'}</span></a>
         {!readOnly && <button aria-label="Remove link" onClick={onRemove}><Icon name="close" /></button>}
       </div>
@@ -95,10 +218,32 @@ function LinkBlock({ b, onRemove, readOnly }) {
   }
   const d = documents.find(x => x.id === b.ref)
   return (
-    <div data-block={b.id} className="ws-linkblock">
+    <div data-block={b.id} className="ws-linkblock ed-node">
       <a href={'#/document/' + b.ref}><Icon name="docRow" /><span>{d?.title || 'Document'}</span></a>
       {!readOnly && <button aria-label="Remove link" onClick={onRemove}><Icon name="close" /></button>}
     </div>
+  )
+}
+
+function LinkField({ at, onApply, onClose }) {
+  const [value, setValue] = useState(at.href)
+  const [invalid, setInvalid] = useState(false)
+  const submit = e => {
+    e.preventDefault()
+    if (!value.trim()) return onApply(null)
+    const href = normalizeHref(value)
+    if (href) onApply(href)
+    else setInvalid(true)
+  }
+  return (
+    <Popover anchor={at.rect} onClose={onClose} label="Link" className="ed-link" width={320}>
+      <form onSubmit={submit}>
+        <Input autoFocus bare value={value} aria-invalid={invalid || undefined} aria-label="Link" placeholder="Paste or type a link…"
+          onChange={e => { setValue(e.target.value); setInvalid(false) }} />
+        {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
+        {at.href && <button type="button" onClick={() => onApply(null)}>Remove</button>}
+      </form>
+    </Popover>
   )
 }
 
@@ -106,54 +251,105 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
   const [blocks, setBlocks] = useState(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState(null)
   const [picker, setPicker] = useState(null)
+  const [link, setLink] = useState(null)
   const refs = useRef({})
   const focusReq = useRef(null)
-  const wrap = useRef(null)
+  const lastRule = useRef(null)
+  const slashList = useRef(null)
   const issues = useStore(s => s.issues)
   const documents = useStore(s => s.documents)
 
   const commit = next => { setBlocks(next); onChange?.(next) }
   const reg = (id, el) => { refs.current[id] = el }
-  const focus = (id, pos) => { focusReq.current = { id, pos } }
+  const focus = (id, pos, extra) => { focusReq.current = { id, pos, ...extra } }
   useLayoutEffect(() => {
     const f = focusReq.current
     if (!f) return
     focusReq.current = null
     const el = refs.current[f.id]
-    if (el) placeCaret(el, f.pos)
+    if (!el) return
+    if (f.pending != null) { el.innerHTML = f.pending; caretAfterPlaceholder(el) }
+    else if (f.end != null) select(el, f.pos, f.end)
+    else placeCaret(el, f.pos)
   })
 
   const idx = id => blocks.findIndex(b => b.id === id)
   const replace = (id, nb) => commit(blocks.map(b => (b.id === id ? nb : b)))
-  const insertAfter = (id, ...nbs) => { const i = idx(id); commit([...blocks.slice(0, i + 1), ...nbs, ...blocks.slice(i + 1)]) }
   const remove = id => { const next = blocks.filter(b => b.id !== id); commit(next.length ? next : [newBlock()]) }
 
   const slashItems = slash ? SLASH.filter(s => s.label.toLowerCase().includes(slash.q.toLowerCase())) : []
   const slashActive = slash ? Math.min(slash.i ?? (slash.q ? 0 : SLASH.length - 1), Math.max(0, slashItems.length - 1)) : 0
+  useLayoutEffect(() => {
+    const list = slashList.current, item = list?.querySelector('.active')
+    if (!item) return
+    if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop - 4
+    else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight + 4
+  }, [slash, slashActive])
 
   const pick = (item, b) => {
     setSlash(null)
     if (!item) return
-    if (item.id === 'heading') { replace(b.id, { ...b, type: 'h', text: '' }); focus(b.id, 'start') }
-    else if (item.id === 'checklist') { replace(b.id, { ...b, type: 'check', text: '', done: false }); focus(b.id, 'start') }
+    if (item.to) { replace(b.id, retype(withText(b, ''), item.to)); focus(b.id, 'start') }
     else if (item.id === 'table') {
       const t = { id: b.id, type: 'table', rows: [['', '', ''], ['', '', ''], ['', '', '']] }
       const after = newBlock()
       commit(blocks.flatMap(x => (x.id === b.id ? [t, after] : [x])))
       focus(after.id, 'start')
-    } else if (item.id === 'legan') { replace(b.id, { ...b, text: '' }); focus(b.id, 'start'); onAskLegan?.() }
-    else { replace(b.id, { ...b, text: '' }); setPicker({ id: b.id, kind: item.id }) }
+    } else if (item.id === 'legan') { replace(b.id, withText(b, '')); focus(b.id, 'start'); onAskLegan?.() }
+    else { replace(b.id, withText(b, '')); setPicker({ id: b.id, kind: item.id }) }
   }
 
-  const onInput = (b, el) => {
-    let text = el.textContent
-    let next = { ...b, text }
-    if (b.type === 'p') {
-      if (text.startsWith('# ')) { next = { ...b, type: 'h', text: text.slice(2) }; focus(b.id, 'start') }
-      else if (/^[-*] /.test(text)) { next = { ...b, type: 'li', text: text.slice(2) }; focus(b.id, 'start') }
-      else if (text.startsWith('[] ')) { next = { ...b, type: 'check', text: text.slice(3), done: false }; focus(b.id, 'start') }
+  const convert = (b, to) => {
+    const same = b.type === to.type && (to.type !== 'h' || levelOf(b) === (to.level || 2))
+    const sel = selectionIn(refs.current[b.id])
+    replace(b.id, retype(b, same ? { type: 'p' } : to))
+    focus(b.id, sel ? sel.start : 'end')
+  }
+
+  const toggleMark = (b, el, sel, key) => {
+    const runs = blockRuns(b)
+    if (sel.collapsed) {
+      const marks = typingMarks(el, runs, sel.start)
+      if (marks[key]) delete marks[key]
+      else marks[key] = 1
+      el.innerHTML = placeholderAt(runs, sel.start, marks)
+      caretAfterPlaceholder(el)
+      return
     }
-    if (next.type === 'p' && text.startsWith('/') && !text.includes(' ')) setSlash({ id: b.id, q: text.slice(1) })
+    replace(b.id, withRuns(b, setMark(runs, sel.start, sel.end, key, !hasMark(runs, sel.start, sel.end, key))))
+    focus(b.id, sel.start, { end: sel.end })
+  }
+
+  const onInput = (b, el, native) => {
+    if (b.type === 'code') { setSlash(null); replace(b.id, { ...b, text: codeText(el) }); return }
+    dropPlaceholder(el)
+    const sel = selectionIn(el)
+    if (!tidy(el)) {
+      el.innerHTML = toHtml(parseInline(el.innerHTML, { keepZwsp: true }))
+      if (sel) select(el, sel.start, sel.end)
+    }
+    const runs = parseInline(el.innerHTML)
+    let next = withRuns(b, runs)
+    const caret = sel?.collapsed ? sel.start : null
+    if (caret != null && native?.inputType === 'insertText' && /^[*_~`]$/.test(native.data || '')) {
+      const hit = inlineRule(runs, caret)
+      if (hit) {
+        lastRule.current = { id: b.id, before: next, caret, after: hit.caret }
+        next = withRuns(b, hit.runs)
+        const marks = marksAt(hit.runs, hit.caret)
+        delete marks[hit.key]
+        focus(b.id, hit.caret, { pending: placeholderAt(hit.runs, hit.caret, marks) })
+      }
+    }
+    if (b.type === 'p' && caret != null) {
+      const rule = BLOCK_RULES.find(([re]) => re.test(textOf(sliceRuns(runs, 0, caret))))
+      if (rule) {
+        const rest = sliceRuns(runs, caret)
+        next = rule[1].type === 'code' ? retype({ ...b, text: textOf(rest) }, rule[1]) : withRuns(retype(b, rule[1]), rest)
+        focus(b.id, 'start')
+      }
+    }
+    if (next.type === 'p' && /^\/(?!\s)[^\n]{0,24}$/.test(next.text)) setSlash({ id: b.id, q: next.text.slice(1) })
     else setSlash(null)
     commit(blocks.map(x => (x.id === b.id ? next : x)))
   }
@@ -166,53 +362,151 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
         setSlash({ ...slash, i: (slashActive + (e.key === 'ArrowDown' ? 1 : n - 1)) % n })
         return
       }
-      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(slashItems[slashActive], b); return }
+      if ((e.key === 'Enter' || e.key === 'Tab') && slashItems.length) { e.preventDefault(); pick(slashItems[slashActive], b); return }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSlash(null); return }
     }
-    if ((e.metaKey || e.ctrlKey) && ['b', 'i', 'u'].includes(e.key.toLowerCase())) { e.preventDefault(); return }
+    const rule = lastRule.current
+    if (!['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) lastRule.current = null
+    const mod = e.metaKey || e.ctrlKey
+    const code = b.type === 'code'
     const i = idx(b.id)
-    const c = caretOffset(el)
-    if (e.key === 'Enter' && !e.shiftKey) {
+    const length = (b.text || '').length
+    const sel = selectionIn(el) || { start: length, end: length, collapsed: true }
+
+    if (mod && !e.altKey) {
+      const key = e.key.toLowerCase()
+      const mark = e.shiftKey ? (key === 'x' ? 's' : null) : { b: 'b', i: 'i', u: 'u', e: 'code' }[key]
+      if (mark) { e.preventDefault(); if (!code) toggleMark(b, el, sel, mark); return }
+      if (key === 'k' && !e.shiftKey && !code) {
+        const around = linkAt(blockRuns(b), sel.start, sel.end)
+        if (sel.collapsed && !around) return
+        e.preventDefault()
+        const [start, end] = sel.collapsed ? around : [sel.start, sel.end]
+        setLink({ id: b.id, start, end, href: around?.[2] || '', rect: rangeOf(el, start, end).getBoundingClientRect() })
+        return
+      }
+    }
+    const to = blockShortcut(e)
+    if (to) { e.preventDefault(); convert(b, to); return }
+    if (mod && e.key === 'Enter' && b.type === 'check') { e.preventDefault(); replace(b.id, { ...b, done: !b.done }); return }
+
+    if (e.key === 'Tab' && code && !mod) { e.preventDefault(); document.execCommand('insertText', false, '  '); return }
+    if (e.key === 'Enter') {
       e.preventDefault()
-      if (b.type === 'li' && !b.text) { replace(b.id, { ...b, type: 'p' }); focus(b.id, 'start'); return }
-      if (b.type === 'check' && !b.text) { replace(b.id, { ...b, type: 'p', done: false }); focus(b.id, 'start'); return }
-      const before = b.text.slice(0, c.at), after = b.text.slice(c.at)
+      if (code) {
+        const text = b.text || ''
+        const exit = e.shiftKey || mod || (sel.collapsed && sel.start === text.length && text.endsWith('\n\n'))
+        if (!exit) { document.execCommand('insertLineBreak'); return }
+        const nb = newBlock()
+        commit([...blocks.slice(0, i), { ...b, text: e.shiftKey || mod ? text : text.slice(0, -2) }, nb, ...blocks.slice(i + 1)])
+        focus(nb.id, 'start')
+        return
+      }
+      if (mod) return
+      if (!b.text && ['li', 'ol', 'check', 'quote', 'callout'].includes(b.type)) { replace(b.id, retype(b, { type: 'p' })); focus(b.id, 'start'); return }
       const nextType = b.type === 'h' ? 'p' : b.type
-      const nb = newBlock(nextType, after, nextType === 'check' ? { done: false } : undefined)
-      commit([...blocks.slice(0, i), { ...b, text: before }, nb, ...blocks.slice(i + 1)])
+      const fresh = newBlock(nextType, '', nextType === 'check' ? { done: false } : undefined)
+      if (sel.collapsed && sel.start === 0 && b.text) {
+        commit([...blocks.slice(0, i), b.type === 'h' ? newBlock() : fresh, ...blocks.slice(i)])
+        focus(b.id, 'start')
+        return
+      }
+      const runs = blockRuns(b)
+      const nb = withRuns(fresh, sliceRuns(runs, sel.end))
+      commit([...blocks.slice(0, i), withRuns(b, sliceRuns(runs, 0, sel.start)), nb, ...blocks.slice(i + 1)])
       focus(nb.id, 'start')
-    } else if (e.key === 'Backspace' && c.collapsed && c.at === 0) {
-      if (b.type !== 'p') { e.preventDefault(); replace(b.id, { ...b, type: 'p', done: undefined }); focus(b.id, 'start'); return }
+      return
+    }
+    if (e.key === 'Backspace' && sel.collapsed && rule?.id === b.id && sel.start === rule.after) {
+      e.preventDefault()
+      replace(b.id, rule.before)
+      focus(b.id, rule.caret)
+      return
+    }
+    if (e.key === 'Backspace' && sel.collapsed && sel.start === 0) {
+      if (b.type !== 'p') { e.preventDefault(); replace(b.id, retype(b, { type: 'p' })); focus(b.id, 'start'); return }
       if (i > 0) {
         const prev = blocks[i - 1]
         e.preventDefault()
         if (TEXTUAL.includes(prev.type)) {
-          const joined = { ...prev, text: prev.text + b.text }
+          const at = (prev.text || '').length
+          const joined = prev.type === 'code' ? { ...prev, text: prev.text + b.text } : withRuns(prev, concatRuns(blockRuns(prev), blockRuns(b)))
           commit([...blocks.slice(0, i - 1), joined, ...blocks.slice(i + 1)])
-          focus(prev.id, prev.text.length || 'start')
-        } else if (!b.text) { remove(b.id) }
+          focus(prev.id, at || 'start')
+        } else if (!b.text) remove(b.id)
       }
-    } else if (e.key === 'ArrowUp' && c.at === 0 && i > 0) {
+      return
+    }
+    if (e.key === 'ArrowUp' && sel.collapsed && sel.start === 0 && i > 0) {
       for (let j = i - 1; j >= 0; j--) if (TEXTUAL.includes(blocks[j].type)) { e.preventDefault(); placeCaret(refs.current[blocks[j].id], 'end'); break }
-    } else if (e.key === 'ArrowDown' && c.at === c.end && i < blocks.length - 1) {
+    } else if (e.key === 'ArrowDown' && sel.collapsed && sel.start === length && i < blocks.length - 1) {
       for (let j = i + 1; j < blocks.length; j++) if (TEXTUAL.includes(blocks[j].type)) { e.preventDefault(); placeCaret(refs.current[blocks[j].id], 'start'); break }
     }
   }
 
   const onPaste = (e, b) => {
     e.preventDefault()
-    const text = e.clipboardData.getData('text/plain').replace(/\r/g, '')
-    if (!text.includes('\n')) { document.execCommand('insertText', false, text); return }
-    const [first, ...rest] = text.split('\n').filter((l, i) => i === 0 || l.trim())
     const el = refs.current[b.id]
-    const c = caretOffset(el)
-    const merged = b.text.slice(0, c.at) + first
-    const tail = b.text.slice(c.at)
-    const added = rest.map(t => newBlock('p', t))
-    if (added.length) added[added.length - 1] = { ...added[added.length - 1], text: added[added.length - 1].text + tail }
+    const plain = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
+    if (b.type === 'code') {
+      plain.split('\n').forEach((line, i) => { if (i) document.execCommand('insertLineBreak'); if (line) document.execCommand('insertText', false, line) })
+      return
+    }
+    const length = (b.text || '').length
+    const sel = selectionIn(el) || { start: length, end: length, collapsed: true }
+    const runs = blockRuns(b)
+    const url = plain.trim()
+    if (!sel.collapsed && /^(https?:\/\/|mailto:)\S+$/i.test(url) && safeHref(url)) {
+      replace(b.id, withRuns(b, setMark(runs, sel.start, sel.end, 'href', url)))
+      focus(b.id, sel.end)
+      return
+    }
+    const html = e.clipboardData.getData('text/html')
+    let pasted = html ? htmlToBlocks(html) : []
+    if (!pasted.length) {
+      if (!plain) return
+      if (!plain.includes('\n') && !hasMarkdown(plain)) { document.execCommand('insertText', false, plain); return }
+      pasted = markdownToBlocks(plain)
+      if (!pasted.length) return
+    }
+    const left = sliceRuns(runs, 0, sel.start), right = sliceRuns(runs, sel.end)
+    const made = pasted.map(p => {
+      if (p.type === 'table') return { id: uid('b'), type: 'table', rows: p.rows }
+      if (p.type === 'code') return newBlock('code', p.text)
+      return withRuns(retype(newBlock('p'), p), p.runs)
+    })
+    const out = pasted[0].type === 'p' ? [withRuns(b, concatRuns(left, pasted[0].runs)), ...made.slice(1)]
+      : b.type === 'p' && !textOf(left) ? made : [withRuns(b, left), ...made]
+    let last = out[out.length - 1]
+    if (!TEXTUAL.includes(last.type) || last.type === 'code') { last = newBlock(); out.push(last) }
+    const caretAt = last.text.length
+    out[out.length - 1] = withRuns(last, concatRuns(blockRuns(last), right))
     const i = idx(b.id)
-    commit([...blocks.slice(0, i), { ...b, text: merged }, ...added, ...blocks.slice(i + 1)])
-    if (added.length) focus(added[added.length - 1].id, 'end')
+    commit([...blocks.slice(0, i), ...out, ...blocks.slice(i + 1)])
+    focus(last.id, caretAt)
+  }
+
+  const onBlur = (b, el) => {
+    if (b.type !== 'code' && el.textContent.includes(ZWSP)) el.innerHTML = blockHtml(b)
+  }
+
+  const applyLink = href => {
+    const at = link
+    setLink(null)
+    const b = blocks.find(x => x.id === at.id)
+    if (!b) return
+    replace(b.id, withRuns(b, setMark(blockRuns(b), at.start, at.end, 'href', href)))
+    focus(b.id, at.end)
+  }
+
+  const onClick = e => {
+    const a = e.target.closest?.('.ws-b a[href]')
+    if (!a || (!readOnly && !e.metaKey && !e.ctrlKey)) return
+    e.preventDefault()
+    const href = safeHref(a.getAttribute('href'))
+    if (!href) return
+    if (href.startsWith('#')) location.hash = href
+    else window.open(href, '_blank', 'noopener,noreferrer')
   }
 
   const slashTop = () => {
@@ -220,28 +514,54 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
     return el ? el.offsetTop + el.offsetHeight + 8 : 0
   }
 
+  let count = 0
+  const numbers = blocks.map(b => (b.type === 'ol' ? ++count : (count = 0)))
   const firstEmpty = blocks.length === 1 && blocks[0].type === 'p' && !blocks[0].text
+  const on = { input: onInput, key: onKey, paste: onPaste, blur: onBlur }
+
+  const render = (b, i) => {
+    const common = { b, reg, readOnly, on }
+    switch (b.type) {
+      case 'table': return <TableBlock key={b.id} b={b} readOnly={readOnly} onChange={nb => replace(b.id, nb)} onRemove={() => remove(b.id)} />
+      case 'issue': case 'doc': return <LinkBlock key={b.id} b={b} readOnly={readOnly} onRemove={() => remove(b.id)} />
+      case 'code': return <CodeBlock key={b.id} {...common} onRemove={() => remove(b.id)} />
+      case 'h': return <Editable key={b.id} {...common} label="Heading" ph="Heading"
+        className={`wx-h wx-h${levelOf(b)} ed-head` + (levelOf(b) === 2 ? ' type-editor-heading' : '')} />
+      case 'li': return <div key={b.id} className="ws-li-row li ed-list"><Editable {...common} label="Text" className="type-reading li" /></div>
+      case 'ol': return (
+        <div key={b.id} className="ws-li-row ol ed-list">
+          <span className="wx-num" aria-hidden="true">{numbers[i]}. </span><Editable {...common} label="Text" className="type-reading ol" />
+        </div>
+      )
+      case 'check': return (
+        <div key={b.id} className="ws-check ed-list">
+          <Checkbox disabled={readOnly} checked={b.done} label="Done" onChange={() => replace(b.id, { ...b, done: !b.done })} />
+          <Editable {...common} label="Text" ph="To do" className={'type-reading check' + (b.done ? ' wx-done' : '')} />
+        </div>
+      )
+      case 'quote': return <div key={b.id} className="ed-quote ed-text"><Editable {...common} label="Quote" className="type-reading wx-quote" /></div>
+      case 'callout': return (
+        <div key={b.id} className="ed-callout ed-node">
+          <span className="ed-callout-icon" aria-hidden="true"><Icon name="edCallout" size={16} /></span>
+          <Editable {...common} label="Callout" className="type-reading wx-callout" />
+        </div>
+      )
+      default: return <Editable key={b.id} {...common} label="Text" ph={firstEmpty && i === 0 ? placeholder : ''} className="type-reading p ed-text" />
+    }
+  }
 
   return (
-    <div className="ws-editor" ref={wrap}>
-      {blocks.map((b, i) => {
-        if (b.type === 'table') return <TableBlock key={b.id} b={b} readOnly={readOnly} onChange={nb => replace(b.id, nb)} onRemove={() => remove(b.id)} />
-        if (b.type === 'issue' || b.type === 'doc') return <LinkBlock key={b.id} b={b} readOnly={readOnly} onRemove={() => remove(b.id)} />
-        return (
-          <TextBlock key={b.id} b={b} reg={reg} readOnly={readOnly} onInput={onInput} onKey={onKey} onPaste={onPaste}
-            onToggle={x => replace(x.id, { ...x, done: !x.done })}
-            ph={b.type === 'h' ? 'Heading' : firstEmpty && i === 0 ? placeholder : b.type === 'check' ? 'To do' : ''} />
-        )
-      })}
+    <div className="ws-editor" onClick={onClick}>
+      {blocks.map(render)}
       {!readOnly && <div className="ws-editor-tail" onMouseDown={e => { e.preventDefault(); const last = [...blocks].reverse().find(x => TEXTUAL.includes(x.type)); if (last && last === blocks[blocks.length - 1] && !last.text) placeCaret(refs.current[last.id], 'end'); else { const nb = newBlock(); commit([...blocks, nb]); focus(nb.id, 'start') } }} />}
       {slash && slashItems.length > 0 && (
         <div className="ws-slash" style={{ top: slashTop() }} role="listbox" aria-label="Insert">
           <div className="ws-slash-head">Insert</div>
-          <div className="ws-slash-list">
+          <div className="ws-slash-list" ref={slashList}>
             {slashItems.map((s, k) => (
               <div key={s.id} role="option" aria-selected={k === slashActive} className={'ws-slash-item' + (k === slashActive ? ' active' : '')}
                 onMouseDown={e => { e.preventDefault(); pick(s, blocks.find(x => x.id === slash.id)) }} onMouseEnter={() => setSlash(sl => ({ ...sl, i: k }))}>
-                <Icon name={s.icon} size={s.icon === 'vessel' ? 18 : undefined} />{s.label}
+                <Icon name={s.icon} size={s.icon === 'vessel' ? 18 : s.icon.startsWith('ed') ? 14 : undefined} />{s.label}
               </div>
             ))}
           </div>
@@ -254,6 +574,7 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
             ? issues.map(i => ({ id: i.id, label: i.id + '  ' + i.title, iconNode: <StatusIcon status={i.status} />, onSelect: () => { const b = blocks.find(x => x.id === picker.id); const after = newBlock(); commit(blocks.flatMap(x => (x.id === b.id ? [{ id: b.id, type: 'issue', ref: i.id }, after] : [x]))); setPicker(null); focus(after.id, 'start') } }))
             : documents.map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => { const b = blocks.find(x => x.id === picker.id); const after = newBlock(); commit(blocks.flatMap(x => (x.id === b.id ? [{ id: b.id, type: 'doc', ref: d.id }, after] : [x]))); setPicker(null); focus(after.id, 'start') } }))} />
       )}
+      {link && <LinkField at={link} onApply={applyLink} onClose={() => { const at = link; setLink(null); focus(at.id, at.start, { end: at.end }) }} />}
     </div>
   )
 }

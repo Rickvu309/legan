@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { DataTable, SettingsRow, IconButton, Icon, Button, Menu, Dialog, PrefixInput, usePopover, openDialog, toast } from '../../design-system'
+import { DataTable, SettingsPage, SettingsRow, IconButton, Icon, Button, Menu, Dialog, PrefixInput, usePopover, openDialog, toast } from '../../design-system'
 import { update, getState } from '../../lib/store.js'
 
 export const NOW_LABEL = 'Jan 15, 2027'
@@ -27,21 +27,14 @@ export function download(name, text, type = 'text/csv') {
 }
 export const csvCell = v => `"${String(v ?? '').replace(/"/g, '""')}"`
 
-export function Page({ title, sub, crumbs, wide, actions, children }) {
+export function Page({ title, sub, icon, crumbs, wide, actions, children }) {
   return (
-    <div className={'s-page' + (wide ? ' wide' : '')}>
-      {crumbs && (
-        <nav className="s-crumbs" aria-label="Breadcrumb">
-          <a href={'#' + crumbs.to}><span className="cico"><Icon name={crumbs.icon} /></span>{crumbs.label}</a>
-          <Icon name="chevronRight" />
-          <span className="cur">{crumbs.current}</span>
-        </nav>
-      )}
-      {title && <h1 className="s-title">{title}</h1>}
-      {sub != null && <div className="s-sub">{sub}</div>}
-      {actions && <div className="s-head-actions">{actions}</div>}
+    <SettingsPage className={'s-page' + (wide ? ' wide' : '')} wide={wide} title={title || undefined} description={sub ?? undefined}
+      icon={icon} actions={actions} above={crumbs && (
+        <a className="s-backlink" href={'#' + crumbs.to}><Icon name="sBack" />{crumbs.label}</a>
+      )}>
       {children}
-    </div>
+    </SettingsPage>
   )
 }
 
@@ -50,11 +43,11 @@ export const MetaGap = () => <span className="s-meta-gap" aria-hidden="true"> </
 export const Go = () => <Icon name="sChev" />
 export const Val = ({ children, strong }) => <span className={'s-val' + (strong ? ' strong' : '')}>{children}</span>
 
-export function MenuRow({ label, help, value, items, width = 200, compact, chevron = true, search, placeholder }) {
+export function MenuRow({ label, help, value, items, icon, width = 200, compact, chevron = true, search, placeholder }) {
   const p = usePopover()
   return (
     <>
-      <SettingsRow ref={p.ref} label={label} description={help} compact={compact}
+      <SettingsRow ref={p.ref} icon={icon} label={label} description={help} compact={compact}
         aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>
         <Val>{value}</Val>{chevron && <Go />}
       </SettingsRow>
@@ -63,7 +56,7 @@ export function MenuRow({ label, help, value, items, width = 200, compact, chevr
   )
 }
 
-export function TextField({ value, onCommit, validate, normalize, prefix, label, placeholder }) {
+export function TextField({ value, onCommit, validate, normalize, prefix, label, placeholder, width }) {
   const [v, setV] = useState(value)
   const [err, setErr] = useState('')
   useEffect(() => { setV(value); setErr('') }, [value])
@@ -83,7 +76,7 @@ export function TextField({ value, onCommit, validate, normalize, prefix, label,
     onCommit(next)
   }
   return (
-    <div className="s-fieldbox">
+    <div className="s-fieldbox" style={width ? { width } : undefined}>
       <PrefixInput value={v} prefix={prefix} aria-label={label} placeholder={placeholder} error={err || undefined} spellCheck={false}
         onChange={x => { setV(x); if (err) setErr('') }} onBlur={commit}
         onKeyDown={e => {

@@ -1,4 +1,6 @@
 .composer { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; }
+.composer-modes-row { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.composer-modes-divider { flex: none; width: 1px; height: 24px; margin: 0 var(--space-0-5); background: var(--separator); }
 .composer-card { display: flex; flex-direction: column; gap: var(--space-2-5); padding: 14px var(--space-3) var(--space-2-5) var(--space-4); border-radius: var(--r-panel); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); cursor: text; transition: box-shadow .16s var(--ease-out); }
 .composer-card:focus-within { box-shadow: var(--shadow-menu); }
 .composer-input { display: block; width: 100%; resize: none; max-height: 12lh; overflow-y: auto; font-size: var(--text-md); line-height: 20px; color: var(--heading); background: none; }
@@ -12,9 +14,15 @@
 .composer-send:disabled { opacity: .45; pointer-events: none; }
 .composer-send[aria-busy=true] .ico { animation: composer-busy 1s var(--ease-in-out) infinite alternate; }
 @keyframes composer-busy { to { opacity: .3; transform: translateY(-2px); } }
-
-.composer.comment .composer-card { padding: var(--space-3) var(--space-2-5) var(--space-2) var(--space-4); gap: var(--space-1-5); }
-.composer.comment .composer-input { font-size: var(--text-sm); }
-.composer.comment .composer-foot { min-height: 24px; }
+.composer:is(.comment, .reply) .composer-card { flex-flow: row wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); padding: 11px var(--space-3) 11px var(--space-4); }
+.composer:is(.comment, .reply) .composer-lead { display: inline-flex; align-items: center; align-self: flex-start; height: var(--control-sm); }
+.composer:is(.comment, .reply) .composer-input { flex: 1 1 0; min-width: 0; font: var(--type-reading); line-height: 24px; }
+.composer:is(.comment, .reply) .composer-foot { min-height: 0; }
+.composer:is(.comment, .reply) .composer-right { flex-wrap: nowrap; }
+.composer:is(.comment, .reply) .composer-left { order: 1; flex-basis: 100%; margin-left: 0; }
+.composer.reply .composer-card { padding-inline: var(--space-4) var(--space-3); border-radius: 0; background: none; box-shadow: none; }
+.composer.reply .composer-card:focus-within { box-shadow: none; }
+.composer.comment .composer-card, .composer.comment .composer-card:focus-within { border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--separator), var(--shadow-control); }
 
 .composer[data-disabled] .composer-card { background: var(--panel); cursor: default; }
+.composer.reply[data-disabled] .composer-card { background: none; }

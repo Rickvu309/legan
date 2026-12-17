@@ -7,10 +7,11 @@ export function SegmentedControl({ options, value, onChange, label, variant = 't
   const box = useRef(null)
   const [thumb, setThumb] = useState(null)
   const group = choices(options, value, onChange, true)
+  const sliding = variant === 'pills'
 
   useLayoutEffect(() => {
     const root = box.current
-    const active = root.querySelector('[aria-checked=true]')
+    const active = sliding && root.querySelector('[aria-checked=true]')
     if (!active) { setThumb(null); return }
     const measure = () => {
       const x = active.offsetLeft, width = active.offsetWidth, height = active.offsetHeight
@@ -22,10 +23,10 @@ export function SegmentedControl({ options, value, onChange, label, variant = 't
     observer.observe(root)
     for (const button of root.querySelectorAll('button')) observer.observe(button, { box: 'border-box' })
     return () => observer.disconnect()
-  }, [value, options.length, variant])
+  }, [value, options.length, sliding])
 
   return (
-    <div ref={box} role="radiogroup" aria-label={label} className={`segmented ${variant === 'pills' ? 'segmented-pills' : ''} ${className}`}
+    <div ref={box} role="radiogroup" aria-label={label} className={`segmented ${sliding ? 'segmented-pills' : ''} ${className}`}
       onKeyDown={group.onKeyDown}>
       {thumb && <span aria-hidden="true" className={'segment-thumb' + (thumb.animate ? ' moving' : '')}
         style={{ transform: `translateX(${thumb.x}px)`, width: thumb.width, height: thumb.height }} />}

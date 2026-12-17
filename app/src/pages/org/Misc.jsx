@@ -1,29 +1,76 @@
-import { ShortcutSheet, openDialog, Button, EmptyState, Panel, Crumbs } from '../../design-system'
+import { ShortcutSheet, CommandMenu, openDialog, Avatar, Button, EmptyState, Panel, Crumbs, Icon, LeganLogo } from '../../design-system'
+import { actions } from '../../shell/actions.js'
+import { WHATS_NEW, openContact } from '../../shell/HelpMenu.jsx'
+import { favoriteEntries } from '../../shell/Shell.jsx'
 import { navigate } from '../../lib/router.js'
-import { useStore } from '../../lib/store.js'
+import { getState, useStore } from '../../lib/store.js'
+import { documentRole } from '../workspace/documents/documentState.js'
 
 const GROUPS = [
-  { title: 'Navigate', items: [
-    ['Command menu', ['⌘', 'K']], ['Search', ['/']], ['Go to Inbox', ['G', 'then', 'I']],
-    ['Go to workspace home', ['G', 'then', 'H']], ['Go to My issues', ['G', 'then', 'M']], ['Go to Reviews', ['G', 'then', 'R']], ['Show shortcuts', ['?']],
+  { title: 'General', items: [
+    ['Open command menu', '⌘ K'], ['Open search', '/'], ['Open help menu', '?'], ['View keyboard shortcuts', '⌘ /'],
+    ['Back', 'Esc'], ['Switch workspace', 'O then W'], ['Log out', '⌥ ⇧ Q'],
+    ['Open favorite', 'O then F'], ['Open team', 'O then T'], ['Open project', 'O then P'],
+    ['Open document', 'O then D'], ['Open view', 'O then V'], ['Open person', 'O then U'],
+  ] },
+  { title: 'Navigation', items: [
+    ['Toggle left sidebar', '['], ['Go to rail item', '1-9'], ['Go to team in sidebar', '⌘ ⇧ 1-9'], ['Go to inbox', 'G then I'], ['Go to Work', 'G then W'],
+    ['Go to reviews', 'G then R'], ['Go to issues', 'G then M'], ['Go to home', 'G then H'], ['Go to triage', 'G then T'],
+    ['Go to active issues', 'G then A'], ['Go to backlog', 'G then B'], ['Go to all issues', 'G then E'],
+    ['Go to projects', 'G then P'], ['Go to initiatives', 'G then N'], ['Go to views', 'G then U'], ['Go to Automations', 'G then L'],
+    ['Go to preferences', 'G then S'], ['Go to workspace settings', 'G then K'],
   ] },
   { title: 'Issues', items: [
-    ['New issue', ['C']], ['Change status', ['S']], ['Assign owner', ['A']],
-    ['Set due date', ['⇧', 'D']], ['Move to project', ['⇧', 'P']], ['Filter', ['F']], ['Select row', ['X']],
+    ['New issue', 'C'], ['Change status', 'S'], ['Assign owner', 'A'],
+    ['Set due date', '⇧ D'], ['Move to project', '⇧ P'], ['Filter', 'F'], ['Select row', 'X'],
+  ] },
+  { title: 'Projects', items: [['New project', 'N then P']] },
+  { title: 'Documents', items: [['New document', 'N then D']] },
+  { title: 'Tasks', items: [
+    ['New task, from the Tasks list', 'C'], ['Send a message to Legan', '↵'], ['New line in a message', '⇧ ↵'],
   ] },
   { title: 'Reviews', items: [
-    ['Open review', ['↵']], ['Edit draft', ['E']], ['Ask for changes', ['R']],
-    ['Ask Legan', ['J']], ['Next review', ['↓']], ['Previous review', ['↑']],
+    ['Open review', '↵'], ['Edit draft', 'E'], ['Ask for changes', 'R'],
+    ['Ask Legan', 'J'], ['Next review', '↓'], ['Previous review', '↑'],
   ] },
 ].map(group => ({ ...group, items: group.items.map(([label, keys]) => ({ label, keys })) }))
 
-let shortcutsOpen = false
+let closeShortcuts = null
 export function showShortcuts() {
-  if (shortcutsOpen) return
-  shortcutsOpen = true
+  if (closeShortcuts) { closeShortcuts(); return }
+  openDialog(close => {
+    closeShortcuts = () => { closeShortcuts = null; close() }
+    return <ShortcutSheet open groups={GROUPS} footer="No shortcut sends mail. Choose Approve and send." onClose={closeShortcuts} />
+  })
+}
+
+export function showHelp() {
   openDialog(close => (
-    <ShortcutSheet open groups={GROUPS} footer="No shortcut sends mail. Choose Approve and send."
-      onClose={() => { shortcutsOpen = false; close() }} />
+    <CommandMenu open onClose={close} context="Help" placeholder="Help" emptyText="No results found" items={[
+      { id: 'docs', label: 'Docs', iconNode: <Icon name="book" />, onSelect: () => window.open('https://legan.app', '_blank', 'noopener') },
+      { id: 'contact', label: 'Contact us…', iconNode: <Icon name="chat" />, onSelect: () => setTimeout(openContact, 0) },
+      { id: 'shortcuts', label: 'Keyboard shortcuts', iconNode: <Icon name="keyboard" />, shortcut: '⌘ /', onSelect: () => setTimeout(showShortcuts, 0) },
+      { id: 'ask', label: 'Ask Legan…', iconNode: <LeganLogo size={16} />, onSelect: () => setTimeout(() => actions.askLegan?.(), 0) },
+      ...WHATS_NEW.map(entry => ({ id: entry.id, label: entry.label, icon: 'calendar', group: 'What’s new', onSelect: () => navigate(entry.to) })),
+    ]} />
+  ))
+}
+
+const PICKERS = {
+  f: ['Favorites', s => favoriteEntries(s).map(([path, icon, label, color]) => ({ to: '/' + path, label,
+    iconNode: <Icon name={icon} className={color ? 'team-ico' : ''} style={color ? { '--team': color } : undefined} /> }))],
+  t: ['Teams', s => s.teams.filter(t => t.joined && !t.archived).map(t => ({ to: '/team/' + t.id, label: t.name,
+    iconNode: <Icon name={t.icon} className="team-ico" style={t.color ? { '--team': t.color } : undefined} /> }))],
+  p: ['Projects', s => s.projects.map(p => ({ to: '/project/' + p.id, label: p.name, icon: 'project' }))],
+  d: ['Documents', s => s.documents.filter(d => documentRole(d, s.session.me)).map(d => ({ to: '/document/' + d.id, label: d.title, icon: 'docRow' }))],
+  v: ['Views', s => [...(s.savedViews || []), ...(s.orgViews || [])].map(v => ({ to: '/view/' + v.id, label: v.name, icon: 'views' }))],
+  u: ['People', s => s.people.map(p => ({ to: '/person/' + p.id, label: p.name, iconNode: <Avatar person={p} size={16} /> }))],
+}
+export function openPicker(kind) {
+  const [title, list] = PICKERS[kind]
+  openDialog(close => (
+    <CommandMenu open onClose={close} context={title} placeholder={'Search ' + title.toLowerCase() + '…'} emptyText="No results found"
+      items={list(getState()).map(({ to, ...item }) => ({ ...item, id: to, onSelect: () => navigate(to) }))} />
   ))
 }
 
@@ -40,7 +87,7 @@ export function NotFound({ path = '' }) {
     : [{ label: 'Home', to: '/workspace' }, { label: ref }]
   return (
     <Panel title={<Crumbs items={crumbs} />}>
-      <EmptyState icon="search" title={m ? 'Issue not found' : 'Page not found'} text={`Check the link for ${ref} or search ${workspace.name}.`}>
+      <EmptyState title={m ? 'Issue not found' : 'Page not found'} text={`Check the link for ${ref} or search ${workspace.name}.`}>
         <Button kind="primary" onClick={() => navigate('/search')}>Search issues</Button>
         <Button onClick={() => navigate('/issues')}>Go to My issues</Button>
       </EmptyState>

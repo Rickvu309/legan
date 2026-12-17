@@ -1,4 +1,4 @@
-import { availableTeam } from '../org/teamState.js'
+import { availableTeam } from '../../lib/teamState.js'
 
 export function issueDefaults(state, { path, query }, options = {}) {
   const [, section, id, child] = path.split('/')

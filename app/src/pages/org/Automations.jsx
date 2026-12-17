@@ -1,11 +1,11 @@
 import { canAssign } from '../assist/access.js'
 import { useMemo, useState } from 'react'
-import { DataTable, Field, Select, Input, Textarea, Button, IconButton, Icon, Avatar, Collection, Checkbox, StatusIcon, PrefixInput, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
+import { DataTable, Field, Select, Input, Textarea, Button, IconButton, Icon, Avatar, Collection, Checkbox, EmptyState, StatusIcon, PrefixInput, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs, SettingsCard, SettingsRow } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid, getState } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { automationSources, sourcesLabel, sample, runAutomation, runStatus } from './automationModel.js'
-import { OrgEmpty, Who, useMe, nowLabel, firstName, useAutoFocus } from './common.jsx'
+import { Who, useMe, nowLabel, firstName, useAutoFocus } from './common.jsx'
 
 const FREQ = {
   Weekly: { trigger: 'Every Mon, 8:00 AM', schedule: 'Every Monday at 8:00 AM ICT', next: 'Jan 18 at 8:00 AM ICT', long: 'Monday, Jan 18 at 8:00 AM ICT' },
@@ -161,14 +161,28 @@ export function Automations({ canCreate }) {
         </div>
 
         </>}
-        {automations.length === 0 && canCreate ? (
-          <OrgEmpty icon="orgAuto" title="No automations yet" text="Start from a template above. Every run ends as a draft for review.">
-            <Button kind="primary" onClick={newAuto}>New automation</Button>
-            <Button onClick={() => actions.askLegan?.('Set up an automation for me')}>Ask Legan</Button>
-          </OrgEmpty>
+        {automations.length === 0 ? (
+          canCreate ? (
+            <EmptyState title="No automations yet" text="Start from a template above or from scratch. Each run ends as a draft, and a person approves it before anything is sent.">
+              <Button kind="primary" onClick={newAuto}>New automation</Button>
+              <Button onClick={() => actions.askLegan?.('Set up an automation for me')}>Ask Legan</Button>
+            </EmptyState>
+          ) : (
+            <EmptyState title="No automations yet" text="Admins set up automations for this workspace. Ones you own or review appear here." />
+          )
+        ) : shown.length === 0 ? (
+          q.trim() || status !== 'any' ? (
+            <EmptyState title={q.trim() ? `No automations match “${q.trim()}”` : 'No automations match this filter'}>
+              <Button onClick={() => { setQ(''); setStatus('any') }}>Clear filters</Button>
+            </EmptyState>
+          ) : (
+            <EmptyState title="No automations of yours" text="Automations you own or review appear under My automations.">
+              <Button onClick={() => setTab('all')}>Show all automations</Button>
+            </EmptyState>
+          )
         ) : (
           <DataTable stackOnNarrow label="Automations" className="org-table org-automations" minWidth={840}
-            columns={automationColumns} empty="No automations match."
+            columns={automationColumns}
             onRowClick={a => navigate('/automation/' + a.id)} rowActions={automationActions}
             groups={groups.map(g => ({
               id: g.id, rows: g.items, label: g.label, glyph: g.icon && <Icon name={g.icon} />,
@@ -249,9 +263,9 @@ export function AutomationPage({ params }) {
   if (!a) {
     return (
       <Panel title={<Crumbs items={[{ label: 'Automations', to: '/automations' }, { label: 'Not found' }]} />}>
-        <OrgEmpty plain icon="orgAuto" title="Automation not found" text="It may have been deleted.">
+        <EmptyState title="Automation not found" text="It may have been deleted.">
           <Button kind="primary" onClick={() => navigate('/automations')}>Back to Automations</Button>
-        </OrgEmpty>
+        </EmptyState>
       </Panel>
     )
   }
@@ -433,23 +447,18 @@ export function AutomationForm({ query }) {
             onChange={e => { set({ name: e.target.value }); setErrors(x => ({ ...x, name: null })) }} />
         </Field>
 
-        <div className="ocard orows" style={{ marginTop: 24 }}>
-          <div>
-            <span><div className="t">Trigger</div><div className="d">{FREQ[form.frequency].schedule}</div></span>
-            <Select variant="field" ariaLabel="Trigger" value={form.frequency} options={Object.keys(FREQ)}
-              style={{ width: 144 }} onChange={frequency => set({ frequency })} />
-          </div>
-          <div>
-            <span><div className="t">Sources</div><div className="d">{sourcesLabel(form.sources, options)}</div></span>
-            <Button onClick={() => openDialog(c => <SourcesDialog options={options} value={form.sources} close={c} onSave={v => set({ sources: v })} />)} style={{ width: 144, height: 28 }}>Edit sources</Button>
-          </div>
-          <div>
-            <span><div className="t">Reviewer</div><div className="d">Only {firstName(reviewer)} can send the digest.</div></span>
-            <Select variant="field" ariaLabel="Reviewer" value={form.reviewer} style={{ width: 144 }}
-              onChange={reviewer => set({ reviewer })}
+        <SettingsCard style={{ marginTop: 24 }}>
+          <SettingsRow label="Trigger" description={FREQ[form.frequency].schedule} control={
+            <Select ariaLabel="Trigger" value={form.frequency} options={Object.keys(FREQ)} onChange={frequency => set({ frequency })} />
+          } />
+          <SettingsRow label="Sources" description={sourcesLabel(form.sources, options)} control={
+            <Button onClick={() => openDialog(c => <SourcesDialog options={options} value={form.sources} close={c} onSave={v => set({ sources: v })} />)}>Edit sources</Button>
+          } />
+          <SettingsRow label="Reviewer" description={`Only ${firstName(reviewer)} can send the digest.`} control={
+            <Select ariaLabel="Reviewer" value={form.reviewer} onChange={reviewer => set({ reviewer })}
               options={people.map(p => ({ value: p.id, label: p.name, iconNode: <Avatar person={p} size={18} /> }))} />
-          </div>
-        </div>
+          } />
+        </SettingsCard>
 
         <Field label="Instructions" style={{ marginTop: 26 }} error={errors.instructions}>
           <Textarea bordered rows={2} className="auto-instructions" value={form.instructions}

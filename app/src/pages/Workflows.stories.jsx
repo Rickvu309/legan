@@ -14,6 +14,7 @@ export const PinDocuments = {
     const c = within(canvasElement)
     for (const title of ['Weekly review (template)', 'Demo']) {
       await userEvent.click(await c.findByRole('button', { name: 'New document' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: /^New document/ }))
       await userEvent.type(await c.findByRole('textbox', { name: 'Title' }), title)
       await userEvent.click(c.getAllByRole('link', { name: 'Documents' }).at(-1))
       await c.findByRole('link', { name: title })
@@ -70,9 +71,8 @@ export const CreateTeam = {
 export const EditProfile = {
   name: 'Edit profile',
   ...page('/settings/account'),
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    const name = await c.findByRole('textbox', { name: 'Full name' })
+  play: async () => {
+    const name = await screen.findByRole('textbox', { name: 'Full name' })
     const before = name.value
     await userEvent.clear(name)
     await userEvent.type(name, 'Cancel this{Escape}')
@@ -87,12 +87,11 @@ export const EditProfile = {
 
 export const ChangeTheme = {
   name: 'Change theme',
-  ...page('/settings/preferences'),
+  ...page('/settings/appearance'),
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
     const root = canvasElement.ownerDocument.documentElement
     const initial = root.dataset.theme
-    const trigger = await c.findByRole('button', { name: 'Interface theme: System' })
+    const trigger = await screen.findByRole('button', { name: 'Interface theme: System' })
     const choose = async name => {
       await userEvent.click(trigger)
       await userEvent.click(await screen.findByRole('menuitemradio', { name }))
@@ -135,7 +134,7 @@ export const FilterIssues = {
     const email = () => c.queryByRole('checkbox', { name: 'Select MKT-1' })
     await userEvent.click(trigger)
     await userEvent.type(await screen.findByRole('textbox', { name: 'Add filter…' }), 'labels{Enter}')
-    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Email' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^Email/ }))
     await expect(trigger).toHaveFocus()
     const label = within(c.getByRole('group', { name: 'Labels filter' }))
     await expect(email()).toBeInTheDocument()
@@ -144,7 +143,7 @@ export const FilterIssues = {
     await waitFor(() => expect(email()).toBeNull())
     await userEvent.click(c.getByRole('button', { name: 'Add filter' }))
     await userEvent.type(await screen.findByRole('textbox', { name: 'Filter…' }), 'labels{Enter}')
-    await expect(await screen.findByRole('menuitemcheckbox', { name: 'Email' })).toBeChecked()
+    await expect(await screen.findByRole('menuitemcheckbox', { name: /^Email/ })).toBeChecked()
     await userEvent.keyboard('{Escape}{Escape}')
     await userEvent.click(c.getByRole('button', { name: 'Clear all' }))
     await waitFor(() => expect(email()).toBeInTheDocument())
@@ -234,7 +233,7 @@ export const ManageLabelGroup = {
 
 async function planIssue(canvasElement) {
   const c = within(canvasElement)
-  await userEvent.click(await c.findByRole('button', { name: 'More agent runs' }))
+  await userEvent.click(await c.findByRole('button', { name: 'Choose build agent' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Plan the steps' }))
   const drawer = within(await c.findByRole('complementary', { name: 'Legan agent' }))
   await expect(await drawer.findByRole('button', { name: 'MKT-1 Plan the steps' })).toBeVisible()

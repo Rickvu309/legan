@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { addActivity, addRun, applyEvent, createSession } from '../../lib/agent/agentSession.js'
+import { workList } from './workList.js'
+
+const NOW = '2026-12-16T09:00:00.000Z'
+const LATER = '2026-12-16T10:00:00.000Z'
+const at = minutes => new Date(Date.parse(NOW) + minutes * 60000).toISOString()
+const projects = [{ id: 'q1', name: 'Q1 launch' }]
+const base = (id, fields = {}) => ({ ...createSession({ id, title: id, now: NOW }), ...fields })
+const running = (id, fields) => applyEvent(addRun(base(id, fields), id + '-r', { now: NOW }), id + '-r', { type: 'started' }, NOW)
+const finished = (id, fields) => applyEvent(running(id, fields), id + '-r', { type: 'done', text: 'Done it.' }, NOW)
+const asking = (id, fields) => addActivity(base(id, fields), { id: id + '-q', at: NOW, type: 'elicitation', body: 'Which date?' })
+const ids = items => items.map(i => i.id)
+
+test('open sessions group under their project, the rest follow, and only work marked done waits in Done', () => {
+  const list = workList({
+    projects,
+    sessions: [running('a', { project: 'q1' }), asking('b', { document: 'doc-1' }), finished('c', { project: 'q1' }), finished('d', { doneAt: LATER })],
+    chats: [{ id: 'chat', title: 'Ask', project: 'q1', live: '2 items left' }],
+  })
+  assert.deepEqual(list.groups.map(g => [g.name, ids(g.items)]), [['Q1 launch', ['a', 'c', 'chat']]])
+  assert.deepEqual(ids(list.loose), ['b'])
+  assert.deepEqual(ids(list.done), ['d'])
+  const [a, c, chat] = list.groups[0].items
+  assert.equal(a.status, 'running')
+  assert.equal(a.icon, 'server')
+  assert.equal(c.unread, true)
+  assert.equal(chat.icon, null)
+  assert.equal(list.loose[0].status, 'needs-review')
+  assert.equal(list.loose[0].icon, 'documents')
+  assert.equal(list.loose[0].subtitle, 'Which date?')
+  assert.equal(list.live, 1)
+})
+
+test('a session started from another nests under it; without its parent it stays at the top', () => {
+  const list = workList({ projects, sessions: [asking('parent'), asking('child', { parent: 'parent' }), asking('orphan', { parent: 'gone' })] })
+  assert.deepEqual(ids(list.loose), ['parent', 'orphan'])
+  assert.deepEqual(ids(list.loose[0].children), ['child'])
+})
+
+test('collapse running work moves live sessions into Running; filters narrow every section', () => {
+  const sessions = [running('a', { project: 'q1' }), asking('b'), finished('c', { doneAt: LATER })]
+  const list = workList({ projects, sessions, collapseRunning: true })
+  assert.deepEqual(ids(list.running), ['a'])
+  assert.deepEqual(list.groups, [])
+  assert.deepEqual(ids(workList({ projects, sessions, query: 'B' }).loose), ['b'])
+  assert.equal(workList({ projects, sessions, chats: [{ id: 'chat', title: 'Ask' }], show: 'chat' }).total, 1)
+})
+
+test('without grouping, open work lists in order with no project headers', () => {
+  const list = workList({ projects, grouping: 'none', sessions: [running('a', { project: 'q1' }), asking('b')] })
+  assert.deepEqual(list.groups, [])
+  assert.deepEqual(ids(list.loose), ['a', 'b'])
+})
+
+test('the latest activity comes first, pinned work above it; Created orders by when work began', () => {
+  const sessions = [asking('old', { createdAt: at(-90) }), base('new', { createdAt: at(-5) }), base('pin', { createdAt: at(-60), pinned: true })]
+  const chats = [{ id: 'chat', title: 'Ask', createdAt: at(-120), updatedAt: at(1) }]
+  assert.deepEqual(ids(workList({ projects, sessions, chats }).loose), ['pin', 'chat', 'old', 'new'])
+  assert.deepEqual(ids(workList({ projects, sessions, chats, ordering: 'created' }).loose), ['pin', 'new', 'old', 'chat'])
+})
+
+test('a reply after Mark as done reopens the work', () => {
+  const done = finished('a', { doneAt: LATER })
+  assert.deepEqual(ids(workList({ sessions: [done] }).done), ['a'])
+  const replied = addActivity(done, { id: 'p2', at: at(120), type: 'prompt', body: 'One more thing' })
+  assert.deepEqual(ids(workList({ sessions: [replied] }).loose), ['a'])
+  const chat = { id: 'chat', title: 'Ask', doneAt: LATER, askedAt: at(120) }
+  assert.deepEqual(ids(workList({ chats: [chat] }).loose), ['chat'])
+})
+
+test('snoozed work leaves the list until it needs the person or its time comes', () => {
+  const sessions = [running('live', { snooze: 'attention' }), finished('ended', { snooze: 'attention' }), asking('later', { snooze: at(60) }), asking('past', { snooze: at(-1) })]
+  assert.deepEqual(ids(workList({ sessions, now: NOW }).loose).sort(), ['ended', 'past'])
+})
+
+test('a done child keeps its open parent above it, faded, in Done', () => {
+  const sessions = [asking('parent'), finished('child', { parent: 'parent', doneAt: LATER }), asking('open', { parent: 'parent' })]
+  const list = workList({ sessions })
+  assert.deepEqual(ids(list.loose), ['parent'])
+  assert.deepEqual(ids(list.loose[0].children), ['open'])
+  assert.equal(list.done[0].id, 'parent')
+  assert.equal(list.done[0].faded, true)
+  assert.deepEqual(ids(list.done[0].children), ['child'])
+})
+
+test('archived work, and done work past the auto-archive time, show only in the archive', () => {
+  const sessions = [finished('kept', { doneAt: at(-60) }), finished('old', { doneAt: at(-2 * 24 * 60) }), asking('gone', { archivedAt: NOW })]
+  const list = workList({ sessions, autoArchive: '1d', now: NOW })
+  assert.deepEqual(ids(list.done), ['kept'])
+  assert.deepEqual(ids(list.loose), [])
+  assert.deepEqual(ids(workList({ sessions, autoArchive: '1d', archive: true, now: NOW }).loose).sort(), ['gone', 'old'])
+})
+
+test('a session on an issue carries the issue status', () => {
+  const list = workList({ sessions: [asking('a', { issue: 'MKT-1' })], issues: [{ id: 'MKT-1', status: 'in-progress' }] })
+  assert.equal(list.loose[0].issueStatus, 'in-progress')
+})
+
+test('itemFor describes one session or chat as its row does', async () => {
+  const { itemFor } = await import('./workList.js')
+  const state = { agentSessions: [finished('a', { doneAt: LATER })], runs: [{ id: 'chat', title: 'Ask', markedUnread: true }], issues: [] }
+  assert.equal(itemFor(state, 'a').done, true)
+  assert.equal(itemFor(state, 'chat').unread, true)
+  assert.equal(itemFor(state, 'nope'), null)
+})

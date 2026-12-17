@@ -1,7 +1,7 @@
 import { cloneElement, isValidElement, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useAnchorPosition } from '../Popover/Popover.jsx'
-import { useInstant } from '../modality.js'
+import { isViaKey, useInstant } from '../modality.js'
 import './HoverCard.css'
 
 export function HoverCard({
@@ -49,7 +49,7 @@ export function HoverCard({
     <>
       <span style={{ display: 'contents' }}
         onPointerEnter={event => show(event.currentTarget.firstElementChild, openDelay)}
-        onFocus={event => show(event.target, 0)} onPointerLeave={hide} onBlur={hide}>
+        onFocus={event => isViaKey() && show(event.currentTarget.firstElementChild, 0)} onPointerLeave={hide} onBlur={hide}>
         {open ? cloneElement(trigger, { 'aria-describedby': [trigger.props['aria-describedby'], id].filter(Boolean).join(' ') }) : trigger}
       </span>
       {open && createPortal(

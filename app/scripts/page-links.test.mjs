@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { initialPage, pageLink } from '../src/pages/pageLink.js'
+import { initialPage, pageLink } from '../src/lib/pageLink.js'
 
 const workflow = 'https://design.legan.app/iframe?id=pages-workflows--plan-issue&viewMode=story#/issue/MKT-1'
 

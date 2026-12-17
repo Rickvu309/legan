@@ -1,4 +1,4 @@
-import { TODAY_DAY, WEEK_END } from '../issue/fields.js'
+import { TODAY_DAY, WEEK_END } from '../../lib/issueFields.js'
 
 export function viewChoices(kind, teams, projects) {
   const options = kind === 'projects'

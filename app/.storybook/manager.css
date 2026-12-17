@@ -28,7 +28,6 @@ body [role=toolbar] button[aria-haspopup=listbox]:is(:hover,[aria-expanded=true]
 body input[type=search], body input[placeholder="Find components"] {
   font-weight: 450; font-size: 13px; color: var(--heading); letter-spacing: normal;
 }
-
 @media (min-height: 480px) {
   #storybook-sidebar-region [data-radix-scroll-area-viewport] { scroll-padding-block-start: 122px !important; }
   #storybook-sidebar-region :has(> .sidebar-header),

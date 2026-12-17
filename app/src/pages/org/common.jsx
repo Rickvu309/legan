@@ -1,11 +1,7 @@
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { useEffect, useRef } from 'react'
-import { Input, Icon, Avatar, LeganLogo, Button, EmptyState } from '../../design-system'
+import { Input, Icon, Avatar, LeganLogo, Button } from '../../design-system'
 import { useStore } from '../../lib/store.js'
-
-export function OrgEmpty({ icon, title, text, children }) {
-  return <EmptyState icon={icon} title={title} text={text}>{children}</EmptyState>
-}
 
 export function Who({ id, size = 18, gap = 8, inset = 0 }) {
   const people = useDisplayPeople()

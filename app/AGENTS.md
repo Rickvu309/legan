@@ -123,7 +123,7 @@ Before you push, run `node ci/run.mjs changed` from the repository root. It runs
 | A new global class name must not reuse an existing one (`.ghost` and `.side` already mean something); search `src/` before adding one | Judgment |
 | An icon-only round control keeps its icon centered; scope parent rules with `>` so they don't reach icons inside child buttons | `check:ui` centered (fails on the old `.list-head .ico { margin-right: 10px }`) |
 | Monochrome icons darken to `--heading` on hover and to `--ink` while pressed; filled buttons (`.primary`, `.danger`, or add `on-fill`) keep white icons | The `:is(button, a, …):hover .ico` rules in `src/design-system/` |
-| A tooltip waits 1s before it appears; once one is open, neighbours open at once | `Tooltip` in `src/design-system/overlays/Tooltip/Tooltip.jsx` |
+| A tooltip waits 0.5s before it appears, as in Linear; once one is open, neighbours open at once | `Tooltip` in `src/design-system/overlays/Tooltip/Tooltip.jsx` |
 | Every design-system part has a `<Name>.stories.jsx` beside it (Playground plus one story per state, `play` tests for anything interactive) | `npm run test:stories` renders all stories and fails on errors or failing `play` tests |
 | A small control (24px or less) inside a hoverable row or link, like a caret or twisty, changes color on hover; only the row gets a hover background | `check:ui` nested-hover (fails on the old `.nav-twisty:hover { background: var(--hover-control) }`) |
 | Sidebars that hold navigation use `<Sidebar id label>`: they resize, hide when dragged past the minimum or with `[`, peek from the panel header toggle while hidden, and remember width and hidden state | The `Sidebar` component in `src/design-system/layout/Sidebar/` |

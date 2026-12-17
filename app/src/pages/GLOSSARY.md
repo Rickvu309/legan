@@ -64,8 +64,12 @@ _Avoid_: Tool trace, log line
 The repository or workspace target a Work run acts on.
 _Avoid_: Sandbox, container
 
+**Task**:
+"Công việc" in Vietnamese. A task is an Issue: a person does it or delegates it to Legan, and Legan's work on it is an agent session on that Issue.
+_Avoid_: Job, to-do, a separate Tasks area
+
 **Local worker**:
-A process on a person's machine that runs Work tasks against local files.
+A process on a person's computer that runs Legan's agent sessions with Claude Code or Codex against local files, one folder per Issue.
 _Avoid_: Daemon, runner
 
 **Change**:

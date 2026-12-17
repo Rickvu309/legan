@@ -31,11 +31,11 @@ const GROUPS = [
   ] },
 ]
 
-function Modal({ onClose, ...args }) {
+function Opener({ onClose, ...args }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button onClick={() => setOpen(true)}>Keyboard shortcuts</Button>
+      <Button onClick={() => setOpen(o => !o)}>Keyboard shortcuts</Button>
       <ShortcutSheet {...args} open={open} onClose={() => { setOpen(false); onClose() }} />
     </>
   )
@@ -48,14 +48,14 @@ export default {
   args: { open: true, inline: true, title: 'Keyboard shortcuts', searchable: true, groups: GROUPS, onClose: fn() },
   argTypes: {
     open: { description: 'Shows the sheet. The search clears each time it opens.' },
-    inline: { description: 'Renders in place without the scrim, for docs and previews.' },
+    inline: { description: 'Renders in place, for docs and previews. Otherwise it docks to the right edge of the window.' },
     title: { control: 'text', description: 'Heading and accessible name.' },
     searchable: { description: 'Adds a field that filters by shortcut name, key or group title.' },
     groups: { control: 'object', description: '[{ title, items: [{ label, keys }] }]. `keys` is a string like "⌘ K" or "G then I", or an array of keys.' },
-    onClose: { description: 'Called on Esc, the close button or a click on the scrim.' },
+    onClose: { description: 'Called on Esc or the close button. Esc goes to a menu or dialog open in front of it first.' },
     className: { table: { disable: true } },
   },
-  parameters: { layout: 'padded', docs: { description: { component: 'Linear\'s keyboard shortcuts reference: shortcuts grouped by area in two columns (one on narrow screens), searchable, with sequences shown as "G then I". Esc closes it.' } } },
+  parameters: { layout: 'padded', docs: { description: { component: 'Linear\'s keyboard shortcuts panel (Ctrl /): a 360px panel docked to the right edge with no scrim, so the app stays usable beside it. Shortcuts are grouped by area in one column, searchable, with sequences shown as "G then I". The search has focus when it opens; Esc closes it and returns focus to where it was.' } } },
 }
 
 export const Playground = {}
@@ -77,15 +77,19 @@ export const SearchFilter = {
   },
 }
 
-export const DialogMode = {
+export const PanelMode = {
   args: { inline: false },
-  render: args => <Modal {...args} />,
+  render: args => <Opener {...args} />,
   play: async ({ canvasElement, args }) => {
-    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Keyboard shortcuts' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
-    await expect(within(dialog).getByText('Go to inbox')).toBeInTheDocument()
+    const opener = within(canvasElement).getByRole('button', { name: 'Keyboard shortcuts' })
+    await userEvent.click(opener)
+    const panel = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
+    await expect(panel).not.toHaveAttribute('aria-modal')
+    await waitFor(() => expect(within(panel).getByRole('searchbox', { name: 'Search shortcuts' })).toHaveFocus())
+    await expect(within(panel).getByText('Go to inbox')).toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument())
     await expect(args.onClose).toHaveBeenCalled()
+    await expect(opener).toHaveFocus()
   },
 }

@@ -27,7 +27,7 @@ export default {
   args: { label: 'Filter', keys: 'F', side: 'bottom' },
   argTypes: { side: { control: 'inline-radio', options: ['bottom', 'top', 'right'] } },
   render: args => <FilterButton {...args} />,
-  parameters: { docs: { description: { component: 'Waits 1s, then neighbours open at once. Hidden after a click until the pointer leaves.' } } },
+  parameters: { docs: { description: { component: 'Waits 0.5s, then neighbours open at once. Hidden after a click until the pointer leaves.' } } },
   decorators: [Story => <div style={{ paddingBlock: 48 }}><Story /></div>],
 }
 

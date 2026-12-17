@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react'
-import { pageLink } from '../pageLink.js'
-import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Menu, Field, Input, FormDialog, Select, Tabs, Inline, Chip, Text, openDialog, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system'
+import { pageLink } from '../../lib/pageLink.js'
+import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Kbd, Menu, Field, Input, FormDialog, Select, Tabs, Inline, Chip, Text, openDialog, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { useStore, update, insert, uid } from '../../lib/store.js'
 import { IssuesPage } from '../issues-list/IssuesPage.jsx'
 import { useReviewIndex, filterLabel } from '../issues-list/model.js'
 import { viewChoices, matchingRows } from './viewRules.js'
-import { OrgEmpty, Who, useMe } from './common.jsx'
+import { Who, useMe } from './common.jsx'
+import { actions } from '../../shell/actions.js'
+import { AgentButton } from '../../shell/AgentButton.jsx'
 
 const DAY = { Jan: 0, Feb: 31, Mar: 59, Apr: 90, May: 120, Jun: 151, Jul: 181, Aug: 212, Sep: 243, Oct: 273, Nov: 304, Dec: 334 }
 function dayOf(s) {
@@ -61,19 +63,18 @@ const viewActions = view => [
 ]
 
 const viewColumns = [
-  { key: 'name', label: 'Name', width: 346, render: view => (
-    <Inline as="span" gap={2.5}>
-      <Icon name="orgLayers" style={{ color: 'var(--muted)' }} />{view.name}
-      {view.favorite && <Icon name="star" style={{ color: 'var(--favorite)' }} />}
-    </Inline>
+  { key: 'name', label: 'Name', render: view => (
+    <span className="oview-name">
+      <Icon name="orgLayers" size={16} />
+      <span className="oview-text">
+        <b>{view.name}{view.favorite && <Icon name="star" className="oview-star" />}</b>
+        <span>{view.description || view.filters.join(', ')}</span>
+      </span>
+    </span>
   ) },
-  { key: 'filters', label: 'Filters', render: view => (
-    <Inline as="span" className="oview-filters" gap={1.5}>{view.filters.map(filter => <Chip key={filter}>{filter}</Chip>)}</Inline>
-  ) },
-  { key: 'owner', label: 'Owner', width: 152, render: view => <Who id={view.owner} inset={2} /> },
-  { key: 'shared', label: 'Shared with', width: 138 },
-  { key: 'updated', label: 'Updated', width: 96 },
+  { key: 'owner', label: 'Owner', width: 200, render: view => <Who id={view.owner} gap={8} /> },
 ]
+const ALT = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt'
 
 function NewView({ close, kind }) {
   const me = useMe()
@@ -124,7 +125,6 @@ export function Views({ query }) {
   const kind = query.tab === 'projects' ? 'projects' : 'issues'
   const [mine, setMine] = useState(false)
   const [order, setOrder] = useState('updated')
-  const filter = usePopover()
   const display = usePopover()
   useHotkey('alt+v', () => newView(kind))
 
@@ -138,14 +138,13 @@ export function Views({ query }) {
   const tabs = [{ id: 'issues', label: 'Issues' }, { id: 'projects', label: 'Projects' }]
   const tools = (
     <>
-      <IconButton ref={filter.ref} icon="filter" label="Filter" kind="secondary" pressed={filter.open || mine} onClick={filter.toggle} />
-      <IconButton ref={display.ref} icon="display" label="Display" kind="secondary" pressed={display.open} onClick={display.toggle} />
-      {filter.open && <Menu anchor={filter.anchor} onClose={filter.close} align="end" items={[
-        { header: 'Owner' },
-        { id: 'any', label: 'Anyone', checked: !mine, onSelect: () => setMine(false) },
-        { id: 'me', label: 'Me', checked: mine, onSelect: () => setMine(true) },
-      ]} />}
-      {display.open && <Menu anchor={display.anchor} onClose={display.close} align="end" items={[
+      <IconButton ref={display.ref} icon="display" label="Display options" kind="secondary" pressed={display.open || mine} onClick={display.toggle} />
+      <AgentButton onOpen={() => actions.askLegan?.('Help me set up a view', { kind: 'view' })} />
+      {display.open && <Menu anchor={display.anchor} onClose={display.close} align="end" width={220} items={[
+        { header: 'Show' },
+        { id: 'any', label: 'All views', checked: !mine, onSelect: () => setMine(false) },
+        { id: 'me', label: 'Views I created', checked: mine, onSelect: () => setMine(true) },
+        { separator: true },
         { header: 'Order by' },
         { id: 'updated', label: 'Updated', checked: order === 'updated', onSelect: () => setOrder('updated') },
         { id: 'name', label: 'Name', checked: order === 'name', onSelect: () => setOrder('name') },
@@ -156,16 +155,16 @@ export function Views({ query }) {
   return (
     <Collection title="Views" tabs={tabs} value={kind} onChange={tab => navigate(viewsPath(tab))} create={{ label: 'New view', onClick: () => newView(kind) }} tools={tools}>
       {shown.length === 0 && mine && views.some(v => v.kind === kind) ? (
-        <OrgEmpty icon="orgLayers" title="No views of yours" text="Switch the owner filter to see every view.">
-          <Button kind="primary" onClick={() => setMine(false)}>Show all views</Button>
-        </OrgEmpty>
+        <EmptyState title={kind === 'projects' ? 'No project views of yours' : 'No issue views of yours'}>
+          <Button onClick={() => setMine(false)}>Show all views</Button>
+        </EmptyState>
       ) : shown.length === 0 ? (
-        <EmptyState illustration="views" variant="feature" title="Views"
-          text={kind === 'projects' ? 'Save a filtered list of projects.' : 'Save the issues you check often.'}>
-          <Button kind="primary" onClick={() => newView(kind)}>Create new view</Button>
+        <EmptyState illustration="views" variant="feature" title={kind === 'projects' ? 'No project views yet' : 'No issue views yet'}
+          text={kind === 'projects' ? 'Save a set of filters to get back to the projects you follow in one click.' : 'Save a set of filters to get back to the issues you check often in one click.'}>
+          <Button kind="primary" onClick={() => newView(kind)}>Create new view<span className="empty-chord"><Kbd kind="on-accent">{ALT}</Kbd><Kbd kind="on-accent">V</Kbd></span></Button>
         </EmptyState>
       ) : (
-        <DataTable stackOnNarrow label="Saved views" className="org-table org-views" minWidth={940} columns={viewColumns}
+        <DataTable label="Saved views" className="org-table org-views" columns={viewColumns}
           rows={shown} rowKey={view => view.src + view.id} onRowClick={open} rowActions={viewActions} />
       )}
     </Collection>
@@ -191,9 +190,9 @@ export function ViewPage({ params, query }) {
   if (!view) {
     return (
       <Panel title={<Crumbs items={[{ label: 'Views', to: '/views' }, { label: 'Not found' }]} />}>
-        <OrgEmpty plain icon="orgLayers" title="View not found" text="It may have been deleted.">
+        <EmptyState title="View not found" text="It may have been deleted.">
           <Button kind="primary" onClick={() => navigate('/views')}>Back to Views</Button>
-        </OrgEmpty>
+        </EmptyState>
       </Panel>
     )
   }
@@ -226,7 +225,8 @@ export function ViewPage({ params, query }) {
       actions={actions}
       toolbar={<>{view.filters.map(f => <Chip key={f}>{f}</Chip>)}<span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12, lineHeight: '28px' }}>Shared with {view.shared}</span></>}>
       {rows.length === 0 ? (
-        <OrgEmpty plain icon="orgLayers" title="Nothing matches" text={view.kind === 'projects' ? 'No projects match these filters.' : 'No issues match these filters right now.'} />
+        <EmptyState title={view.kind === 'projects' ? 'No projects match this view' : 'No issues match this view'}
+          text={view.kind === 'projects' ? 'Projects that fit its filters show up here as they change.' : 'Issues that fit its filters show up here as they change.'} />
       ) : groups.map(g => {
         if (!grouped) return g.items.map(row)
         const key = view.id + ':' + g.id

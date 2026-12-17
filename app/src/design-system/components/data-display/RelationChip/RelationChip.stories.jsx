@@ -4,17 +4,17 @@ import { Button, Inline, Popover, Stack, StatusIcon, Text, statusLabel, usePopov
 import { RelationChip, RELATION_TYPES } from './RelationChip.jsx'
 
 const issues = [
-  { type: 'parent', issueId: 'MKT-1', title: 'Prepare the Q1 launch', progress: { done: 1, total: 3 } },
-  { type: 'blocks', issueId: 'MKT-18', title: 'Schedule the announcement' },
-  { type: 'blocked-by', issueId: 'MKT-17', title: 'Approve the pricing copy' },
-  { type: 'related', issueId: 'MKT-12', title: 'Audit email templates' },
-  { type: 'duplicate', issueId: 'MKT-9', title: 'Draft the launch email' },
+  { type: 'parent', issueId: 'MKT-1', title: 'Prepare the Q1 launch', status: 'in-progress', progress: { done: 1, total: 3 } },
+  { type: 'blocks', issueId: 'MKT-18', title: 'Schedule the announcement', status: 'todo' },
+  { type: 'blocked-by', issueId: 'MKT-17', title: 'Approve the pricing copy', status: 'in-progress' },
+  { type: 'related', issueId: 'MKT-12', title: 'Audit email templates', status: 'in-review' },
+  { type: 'duplicate', issueId: 'MKT-9', title: 'Draft the launch email', status: 'canceled' },
 ]
 
 function LinkedIssue({ onClick, onRemove, ...issue }) {
   const preview = usePopover()
   const [linked, setLinked] = useState(true)
-  const status = issue.type === 'duplicate' ? 'canceled' : issue.type === 'blocks' ? 'todo' : 'in-progress'
+  const { status } = issue
   if (!linked) return <Button icon="link" onClick={() => setLinked(true)}>Restore relation</Button>
   return <>
     <RelationChip {...issue} ref={preview.ref} aria-haspopup="dialog" aria-expanded={preview.open}
@@ -40,6 +40,7 @@ export default {
     type: { description: 'How the linked issue relates to this one', control: 'select', options: Object.keys(RELATION_TYPES) },
     issueId: { description: 'Identifier of the linked issue', control: 'text' },
     title: { description: 'Title of the linked issue', control: 'text' },
+    status: { description: 'Status of the linked issue, shown before its id', control: 'select', options: ['triage', 'backlog', 'todo', 'in-progress', 'in-review', 'done', 'canceled'] },
     progress: { description: 'Completed and total sub-issues', control: 'object' },
     onClick: { description: 'Opens the linked issue' },
     onRemove: { description: 'Shows a remove button that unlinks the relation' },
@@ -61,7 +62,7 @@ export const Removable = {
   args: { ...issues[2], progress: undefined, onRemove: fn() },
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
-    const trigger = c.getByRole('button', { name: 'Blocked by MKT-17 Approve the pricing copy' })
+    const trigger = c.getByRole('button', { name: 'MKT-17 Approve the pricing copy', description: 'Blocked by' })
     await userEvent.click(trigger)
     await expect(args.onClick).toHaveBeenCalledWith('MKT-17')
     await expect(await screen.findByRole('dialog', { name: 'MKT-17' })).toHaveTextContent('In Progress')

@@ -107,7 +107,7 @@ function IssuesPanel({ title = 'Issues', initialOpen = null, onCreate, onOpen })
           ))}
         </div>
       ) : (
-        <EmptyState icon="filter" title="No matching issues" text="Change the view or clear the priority filter.">
+        <EmptyState title="No matching issues" text="Change the view or clear the priority filter.">
           {priorities.length > 0 && <Button onClick={() => setPriorities([])}>Clear filter</Button>}
         </EmptyState>
       )}

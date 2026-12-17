@@ -9,6 +9,7 @@ export default {
   args: { tone: 'neutral', title: 'Drafts only', children: 'A reviewer must approve the email before it goes out.' },
   argTypes: {
     tone: { control: 'inline-radio', options: TONES, description: 'Use neutral for general notes.' },
+    size: { control: 'inline-radio', options: ['md', 'sm'], description: 'Use sm on settings pages, where body text is 13px.' },
     icon: { control: 'text', description: "An icon name. Leave it out for the tone's default; null shows none." },
     title: { control: 'text', description: 'A short bold first line.' },
     children: { control: 'text', description: 'The note itself.' },
@@ -36,3 +37,5 @@ export const Tones = {
 }
 
 export const CompactNote = { args: { tone: 'neutral', title: undefined, children: 'Replies go to marketing@minhcorp.vn.' } }
+
+export const SettingsSize = { args: { tone: 'pending', size: 'sm', icon: 'alertCircle', title: 'Codex can’t write files on this computer', children: 'Codex runs each session in a sandbox, and bubblewrap isn’t installed.' } }

@@ -12,12 +12,13 @@ export const PauseAndResume = {
     await expect(c.getByRole('button', { name: 'Test with a brief' })).toBeDisabled()
     navigate('/issue/MKT-1')
     await c.findByRole('button', { name: 'Add to favorites' })
-    await expect(c.queryByRole('button', { name: 'Build' })).toBeNull()
+    await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
     navigate('/workbench')
     await expect(await c.findByText('Legan is paused')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Manage permissions' }))
     await userEvent.click(await c.findByRole('switch', { name: 'Enable Legan' }))
     await userEvent.click(c.getByRole('button', { name: 'Test with a brief' }))
+    await userEvent.click(await c.findByRole('radio', { name: 'Code' }))
     await expect(await c.findByRole('button', { name: 'Start coding' })).toBeVisible()
   },
 }
@@ -35,7 +36,7 @@ export const RestrictTeam = {
     await expect(screen.queryByRole('menuitemcheckbox', { name: /^MKT-/ })).toBeNull()
     await expect(screen.queryByRole('menuitemcheckbox', { name: 'Q1 launch brief' })).toBeNull()
     await userEvent.keyboard('{Escape}')
-    navigate('/workbench/run-mkt1')
+    navigate('/workbench/email')
     await expect(await c.findByText('Legan doesn’t have access to this team')).toBeVisible()
   },
 }

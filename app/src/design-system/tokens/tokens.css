@@ -20,7 +20,6 @@
   --weight-normal: 450;
   --weight-medium: 500;
   --weight-semibold: 600;
-
   --type-title: var(--weight-semibold) var(--text-2xl)/1.333333 var(--font-sans);
   --type-reading: var(--weight-normal) var(--text-lg)/var(--leading-relaxed) var(--font-sans);
   --type-section: var(--weight-semibold) var(--text-lg)/1.533333 var(--font-sans);
@@ -57,7 +56,7 @@
   --r-card: 10px;
   --r-panel: 12px;
   --r-menu: 12px;
-  --r-dialog: 21px;
+  --r-dialog: 12px;
   --r-pill: 9999px;
 
   --z-base: 1;
@@ -69,7 +68,6 @@
   --z-dropdown: var(--z-popover);
   --z-toast: 80;
   --z-tooltip: 90;
-
   --ease-out: cubic-bezier(.23, 1, .32, 1);
   --ease-quad-out: cubic-bezier(.25, .46, .45, .94);
   --ease-cubic-out: cubic-bezier(.215, .61, .355, 1);
@@ -80,6 +78,7 @@
   --ease-in-out: cubic-bezier(.77, 0, .175, 1);
   --ease-drawer: cubic-bezier(.32, .72, 0, 1);
   --ease-spring-gentle: cubic-bezier(.43, .07, .59, .94);
+  --ease-spring: linear(0, 0.0453, 0.1489, 0.276, 0.4056, 0.5258, 0.6309, 0.7191, 0.7908, 0.8474, 0.8911, 0.9241, 0.9485, 0.9662, 0.9786, 0.9873, 0.9931, 0.9968, 0.9991, 1.0005, 1);
 
   --speed-highlight-in: 0s;
   --speed-highlight-out: 150ms;
@@ -89,7 +88,7 @@
   --duration-medium: 200ms;
   --duration-slow: 250ms;
   --duration-drawer: 320ms;
-
+  --duration-spring: 350ms;
   --paper: #FFFFFF;
   --paper-ink: #202124;
   --paper-caption: #62666D;
@@ -99,7 +98,6 @@
   --viewer-scrim: rgba(17, 19, 24, .56);
   --shadow-paper: 0 10px 40px rgba(0, 0, 0, .3);
 }
-
 :root {
   color-scheme: light;
   --accent: #288164;
@@ -107,8 +105,9 @@
   --accent-text: var(--accent-hover);
   --on-signal: #0D1016;
   --on-bright: #000000;
-  --selected: var(--pressed);
+  --selected: #E0EBE8;
   --selected-edge: var(--control-off);
+  --selected-line: #ABBEB6;
   --accent-tint: #ECF2EF;
   --on-accent: #FFFFFF;
   --on-fill: #FFFFFF;
@@ -127,6 +126,8 @@
   --status: #95A2B3;
   --status-todo: #A6A6A6;
   --status-backlog: #A2A6AC;
+  --status-triage: #FF7336;
+  --urgent: var(--status-triage);
   --skipped: #FF7235;
   --chart-mid: #7FB8A4;
   --chart-low: #B7D3C8;
@@ -157,8 +158,7 @@
   --control-off: #7D7E83;
   --tree-line: #D4D4D7;
   --scrim: rgba(13, 16, 22, .24);
-  --selection-bg: rgba(40, 129, 100, .2);
-
+  --selection-bg: rgba(91, 92, 94, .2);
   --hover-row: rgba(13, 16, 22, .04);
   --hover-control: rgba(13, 16, 22, .07);
   --press: rgba(13, 16, 22, .1);
@@ -166,9 +166,12 @@
   --current: #E1E1E2;
   --hover-raised: #F0F0F1;
   --row-highlight: #F2F2F3;
+  --row-focus: var(--group-surface);
+  --row-focus-edge: #CDCED4;
 
   --shadow-control: 0 3px 6px -2px rgba(0, 0, 0, .02), 0 1px 1px rgba(0, 0, 0, .04);
   --shadow-menu: 0 0 0 1px var(--rule), 0 6px 18px rgba(0, 0, 0, .02), 0 3px 9px rgba(0, 0, 0, .04), 0 1px 1px rgba(0, 0, 0, .04);
+  --shadow-bar: 0 6px 18px rgba(0, 0, 0, .02), 0 3px 9px rgba(0, 0, 0, .04), 0 1px 1px rgba(0, 0, 0, .04);
   --shadow-command: 0 0 0 1px var(--rule), 0 9px 48px rgba(0, 0, 0, .08), 0 6px 24px rgba(0, 0, 0, .10), 0 1px 1px rgba(0, 0, 0, .04);
   --shadow-dialog: 0 0 0 .5px rgba(0, 0, 0, .1), 0 16px 48px -8px rgba(0, 0, 0, .18), 0 4px 12px rgba(0, 0, 0, .06);
 }
@@ -180,8 +183,9 @@
   --accent-text: #54BC92;
   --on-signal: #0D1016;
   --on-bright: #000000;
-  --selected: var(--pressed);
+  --selected: #162420;
   --selected-edge: var(--control-off);
+  --selected-line: #375246;
   --accent-tint: #132822;
   --on-accent: #061811;
   --on-fill: #FFFFFF;
@@ -200,6 +204,8 @@
   --status: #8A96A8;
   --status-todo: #9DA4AE;
   --status-backlog: #98A1AA;
+  --status-triage: #FC7840;
+  --urgent: var(--status-triage);
   --skipped: #FF925D;
   --chart-mid: #2B8165;
   --chart-low: #255641;
@@ -230,7 +236,7 @@
   --control-off: #747880;
   --tree-line: #303033;
   --scrim: rgba(0, 0, 0, .55);
-  --selection-bg: rgba(54, 166, 127, .28);
+  --selection-bg: rgba(200, 201, 204, .22);
 
   --hover-row: rgba(255, 255, 255, .045);
   --hover-control: rgba(255, 255, 255, .08);
@@ -239,13 +245,15 @@
   --current: #232325;
   --hover-raised: #252527;
   --row-highlight: #19191B;
+  --row-focus: var(--group-surface);
+  --row-focus-edge: #363639;
 
   --shadow-control: 0 1px 2px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .03);
   --shadow-menu: 0 0 0 .5px rgba(255, 255, 255, .1), 0 8px 28px -4px rgba(0, 0, 0, .55), 0 2px 6px rgba(0, 0, 0, .35);
+  --shadow-bar: var(--shadow-menu);
   --shadow-command: var(--shadow-dialog);
   --shadow-dialog: 0 0 0 .5px rgba(255, 255, 255, .1), 0 24px 64px -12px rgba(0, 0, 0, .7), 0 6px 16px rgba(0, 0, 0, .4);
 }
-
 :root {
   --control-sm: var(--space-6);
   --control-md: var(--space-7);
@@ -256,6 +264,7 @@
   --panel-header-height: var(--space-11);
   --toolbar-height: var(--space-11);
   --group-height: var(--space-9);
+  --group-glyph-gap: 9px;
   --row-height: var(--space-11);
   --row-indent: var(--space-6);
   --issue-key-width: 7ch;

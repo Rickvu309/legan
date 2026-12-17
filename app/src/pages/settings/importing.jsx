@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore, update, getState } from '../../lib/store.js'
-import { availableTeam } from '../org/teamState.js'
+import { availableTeam } from '../../lib/teamState.js'
 import { parseCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.js'
 import { navigate } from '../../lib/router.js'
 import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, EmptyState, Dialog, openDialog, toast } from '../../design-system'
@@ -111,7 +111,7 @@ export function ImportPage() {
         </SettingsSection>
       )}
 
-      <SettingsSection className="s-section" title="Import from" style={job ? { marginTop: 32.5 } : undefined}>
+      <SettingsSection className="s-section" title="Import from">
         <SettingsCard flush>
           <SettingsRow label="CSV file" description="Issues with title, owner, team and due date."><Button style={{ width: 100 }} disabled={running} onClick={() => fileRef.current?.click()}>Choose file</Button></SettingsRow>
           <SettingsRow label="Google Sheets" description="Pick a sheet and match columns."><Button style={{ width: 100 }} disabled={running} onClick={sheets}>Connect</Button></SettingsRow>

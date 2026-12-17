@@ -71,16 +71,15 @@ export default {
     text: 'Issues in Todo or In Progress show up here. This team has none right now.',
   },
   argTypes: {
-    illustration: { control: 'select', options: [undefined, ...Object.keys(EMPTY_ILLUSTRATIONS)], description: 'A drawing name, or any node. Replaces the icon tile.' },
-    variant: { control: 'inline-radio', options: ['feature', 'compact'], description: 'feature: title, body and actions. compact: drawing and one caption, centered.' },
-    icon: { description: 'Icon for the tile, when there is no illustration.' },
-    title: { description: 'Two to four words. In compact, the caption.' },
+    illustration: { control: 'select', options: [undefined, ...Object.keys(EMPTY_ILLUSTRATIONS)], description: 'A drawing name, or any node. Without one the block is text only.', table: { type: { summary: 'string | ReactNode' } } },
+    variant: { control: 'inline-radio', options: ['feature', 'compact', 'inline'], description: 'feature: drawing, title, body and actions, for a full page. compact: a caption centered in its pane, with or without a drawing. inline: one quiet muted line inside a section, never a drawing.' },
+    title: { description: 'Two to four words. In compact and inline, the caption.' },
     text: { description: 'What fills the page and how. One or two sentences.' },
     secondaryText: { control: false, description: 'A second paragraph, like a shortcut tip with inline keys.' },
-    children: { control: false, description: 'Actions: one primary, at most one secondary. Each one must do something.' },
+    children: { control: false, description: 'Actions: one primary, at most one secondary. Each one must do something. In inline, small secondary buttons after the line.' },
     after: { control: false, description: 'Content below the actions, like recent searches.' },
   },
-  parameters: { layout: 'fullscreen', docs: { description: { component: 'One empty state for every page. Feature: drawing, title, body and actions. Compact: drawing and a caption. Without an illustration it keeps the icon tile. In these stories each action creates a record, and its shortcut does the same.' } } },
+  parameters: { layout: 'fullscreen', docs: { description: { component: 'One empty state for every page. Size it to the space: feature (drawing, title, body, actions) for a full page; compact (a centered caption, drawing optional) for a pane or side panel; inline (one muted line, no drawing) for a section inside a page, a menu or a popover. Without an illustration or variant it is text only, as Linear\'s not-found pages are; Linear never draws an icon tile. In these stories each action creates a record, and its shortcut does the same.' } } },
   decorators: [frame()],
 }
 
@@ -135,8 +134,70 @@ export const Views = {
 }
 
 export const ReviewsCompact = { args: { illustration: 'reviews', variant: 'compact', title: 'Nothing to review', text: undefined } }
+export const ReviewsCount = { args: { illustration: 'reviewStack', variant: 'compact', title: '3 reviews', text: undefined } }
 
-export const InboxCompact = { args: { illustration: 'inbox', variant: 'compact', title: 'All caught up', text: 'New notifications show up here' } }
+export const InboxCompact = { args: { illustration: 'inbox', variant: 'compact', title: 'No notification selected', text: undefined } }
+
+export const SearchCompact = { args: { illustration: 'search', variant: 'compact', title: 'Search', text: 'Find issues, projects, initiatives, documents, and reviews' } }
+
+export const CompactTextOnly = {
+  name: 'Compact, text only',
+  args: { illustration: undefined, variant: 'compact', title: 'No review selected', text: 'Pick a review from the list to read it here' },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getByText('No review selected')).toBeInTheDocument()
+    await expect(c.queryByRole('img')).toBeNull()
+  },
+}
+
+function Section({ heading, empty, action, created }) {
+  const [rows, setRows] = useState([])
+  return (
+    <section aria-label={heading} style={{ alignSelf: 'start', width: '100%', maxWidth: 560, margin: '0 auto', padding: 'var(--space-8) var(--space-4)' }}>
+      <h3 style={{ margin: '0 0 var(--space-1)', fontSize: 'var(--text-sm)', fontWeight: 'var(--weight-medium)', color: 'var(--heading)' }}>{heading}</h3>
+      {rows.length ? (
+        <ul aria-label={heading + ' rows'} style={{ margin: 0, padding: 'var(--space-2) 0', listStyle: 'none' }}>
+          {rows.map((r, i) => <li key={i} style={{ fontSize: 'var(--text-sm)', lineHeight: '24px', color: 'var(--heading)' }}>{r}</li>)}
+        </ul>
+      ) : (
+        <EmptyState variant="inline" {...empty}>
+          {action && <Button size="sm" onClick={() => setRows([created])}>{action}</Button>}
+        </EmptyState>
+      )}
+    </section>
+  )
+}
+
+export const InlineSection = {
+  name: 'Inline in a section',
+  args: { illustration: undefined, variant: 'inline', title: 'No sub-issues', text: undefined },
+  render: args => <Section heading="Sub-issues" empty={args} action="Add sub-issue" created="Confirm the recipients" />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.queryByRole('img')).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Add sub-issue' }))
+    await expect(c.getByRole('listitem')).toHaveTextContent('Confirm the recipients')
+  },
+}
+
+export const InlineNoResults = {
+  name: 'Inline, filtered to nothing',
+  args: { illustration: undefined, variant: 'inline', title: 'No issues match these filters', text: 'Filters: Assignee is Lan, Status is Done' },
+  render: args => <Section heading="Issues" empty={args} action="Clear filters" created="Draft the Q1 launch email" />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Clear filters' }))
+    await expect(c.getByRole('listitem')).toHaveTextContent('Draft the Q1 launch email')
+  },
+}
+
+export const InlineNarrow = {
+  name: 'Inline at 320px',
+  args: { illustration: undefined, variant: 'inline', title: 'No documents link to “Northwind Holdings quarterly compliance review” yet', text: undefined },
+  decorators: [frame(320)],
+  render: args => <Section heading="Documents" empty={args} action="Link a document" created="Compliance checklist" />,
+  play: async ({ canvasElement }) => expectFits(canvasElement),
+}
 
 export const WorkEmpty = {
   args: {
@@ -165,9 +226,9 @@ export const Documents = {
   render: args => <Fill {...args} actions={[{ label: 'Create new document', chord: ['N', 'D'], created: 'Untitled document' }]} />,
 }
 
-export const IconTileLegacy = {
-  name: 'Icon tile in a page section',
-  args: { illustration: undefined, variant: undefined, icon: 'issues', title: 'No issues yet', text: 'Add a task or client request. Legan drafts the first step.' },
+export const TextOnly = {
+  name: 'Text only in a page section',
+  args: { illustration: undefined, variant: undefined, title: 'No issues yet', text: 'Add a task or client request. Legan drafts the first step.' },
   render: args => <Fill {...args} actions={[...issueActions, { label: 'Ask Legan', created: 'Draft from Legan' }]} />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -205,9 +266,9 @@ export const CompactNarrow = {
 export const AllIllustrations = {
   parameters: { layout: 'padded' },
   render: () => (
-    <ul aria-label="Empty state drawings" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))', gap: 'var(--space-3)', maxWidth: 744, margin: 0, padding: 0, listStyle: 'none' }}>
+    <ul aria-label="Empty state drawings" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(204px, 1fr))', gap: 'var(--space-3)', maxWidth: 744, margin: 0, padding: 0, listStyle: 'none' }}>
       {Object.entries(EMPTY_ILLUSTRATIONS).map(([name, art]) => (
-        <li key={name} style={{ display: 'grid', gridTemplateRows: '160px auto', borderRadius: 'var(--r-card)', background: 'var(--panel)', boxShadow: 'inset 0 0 0 .7px var(--rule)' }}>
+        <li key={name} style={{ display: 'grid', gridTemplateRows: '176px auto', borderRadius: 'var(--r-card)', background: 'var(--panel)', boxShadow: 'inset 0 0 0 .7px var(--rule)' }}>
           <div style={{ display: 'grid', placeItems: 'center' }}><EmptyIllustration name={name} /></div>
           <div style={{ display: 'flex', justifyContent: 'space-between', padding: 'var(--space-2) var(--space-3) var(--space-3)', fontSize: 'var(--text-xs)', lineHeight: '16px' }}>
             <span style={{ color: 'var(--body)' }}>{name}</span>

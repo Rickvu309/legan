@@ -11,12 +11,13 @@ export function Host() {
   const me = useStore(s => s.session.me)
   const as = useStore(s => s.reviewsAs)
   useEffect(() => {
-    if (as !== me && path !== '/reviews' && !path.startsWith('/review/')) setAs(me)
+    if (as !== me && !path.startsWith('/review')) setAs(me)
   }, [path, me, as])
   return null
 }
 
 export const routes = [
   { path: '/reviews', area: 'reviews', layout: 'rail', Component: ReviewsHome },
+  { path: '/reviews/created', area: 'reviews', layout: 'rail', Component: ReviewsHome },
   { path: '/review/:id', area: 'reviews', layout: 'rail', Component: ReviewPage },
 ]

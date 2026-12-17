@@ -236,7 +236,7 @@ async function checkNarrowPreview(id, inventory) {
         for (const el of [sample, ...sample.querySelectorAll('pre, .segmented')]) {
           if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) return 'Clipped preview for ' + link.textContent
         }
-        const segment = sample.querySelector('.segment[aria-checked="true"]')?.getBoundingClientRect()
+        const segment = sample.querySelector('.segmented-pills .segment[aria-checked="true"]')?.getBoundingClientRect()
         if (segment) {
           const thumb = sample.querySelector('.segment-thumb')?.getBoundingClientRect()
           if (!thumb || Math.abs(thumb.left - segment.left) > 1 || Math.abs(thumb.width - segment.width) > 1) {

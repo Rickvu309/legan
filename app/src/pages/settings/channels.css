@@ -1,0 +1,9 @@
+.s-fieldbox.ch-add { width: auto; max-width: 100%; display: flex; align-items: flex-start; gap: var(--space-2); }
+.ch-add > :first-child { flex: 0 1 220px; min-width: 0; }
+.ch-actions { display: inline-flex; align-items: center; gap: var(--space-2); }
+.ch-code { padding: var(--space-4) var(--space-4) var(--space-1); }
+@container settings-card (max-width: 400px) {
+  .s-fieldbox.ch-add { width: 100%; }
+  .ch-add > :has(.pinput) { flex: 1; min-width: 0; }
+  .ch-add .pinput { width: 100%; }
+}

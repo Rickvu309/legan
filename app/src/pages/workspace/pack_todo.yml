@@ -1,14 +1,59 @@
-app/src:
-  app/src/pages/pageLink.js:
+app/src/pages/issue:
+  app/src/pages/issue/lib.js:
     violations:
       - dependency
-      - layer
       - privacy
     files:
-      - app/src/pages/workspace/Detail.jsx
-      - app/src/pages/workspace/common.jsx
-      - app/src/pages/workspace/documents/Documents.jsx
-      - app/src/pages/workspace/home/HomePage.jsx
+      - app/src/pages/workspace/documents/documentWork.js
+  app/src/pages/issue/menus.jsx:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/workspace/ProjectIssues.jsx
+app/src/pages/issues-list:
+  app/src/pages/issues-list/Board.jsx:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/workspace/ProjectIssues.jsx
+  app/src/pages/issues-list/DisplayMenu.jsx:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/workspace/ProjectIssues.jsx
+  app/src/pages/issues-list/Parts.jsx:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/workspace/ProjectIssues.jsx
+  app/src/pages/issues-list/SidePanels.jsx:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/workspace/ProjectPage.jsx
+  app/src/pages/issues-list/icons.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/workspace/ProjectIssues.jsx
+  app/src/pages/issues-list/issues-list.css:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/workspace/ProjectIssues.jsx
+  app/src/pages/issues-list/model.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/workspace/ProjectIssues.jsx
 app/src/pages/org:
   app/src/pages/org/NoAccess.jsx:
     violations:
@@ -21,14 +66,4 @@ app/src/pages/org:
       - dependency
       - privacy
     files:
-      - app/src/pages/workspace/index.jsx
-  app/src/pages/org/teamState.js:
-    violations:
-      - dependency
-      - privacy
-    files:
-      - app/src/pages/workspace/Detail.jsx
-      - app/src/pages/workspace/Home.jsx
-      - app/src/pages/workspace/Projects.jsx
-      - app/src/pages/workspace/documents/Doc.jsx
       - app/src/pages/workspace/index.jsx

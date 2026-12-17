@@ -1,3 +1,34 @@
 import './Kbd.css'
 
 export const Kbd = ({ children, kind = '', ...props }) => <kbd className={'kbd ' + kind} {...props}>{children}</kbd>
+
+const MODIFIERS = new Set(['⌘', '⇧', '⌥', '⌃', 'Cmd', 'Ctrl', 'Alt', 'Shift', 'Option', 'Meta'])
+
+export function shortcutSteps(keys) {
+  if (Array.isArray(keys)) return [keys]
+  const steps = []
+  let chord = []
+  for (const token of String(keys).trim().split(/\s+/).filter(Boolean)) {
+    if (/^then$/i.test(token)) {
+      if (chord.length) steps.push(chord)
+      chord = []
+      continue
+    }
+    const pending = chord.length > 0 && !MODIFIERS.has(chord.at(-1))
+    if (pending) { steps.push(chord); chord = [] }
+    chord.push(token)
+  }
+  if (chord.length) steps.push(chord)
+  return steps
+}
+
+export function Keys({ keys, kind, className = '' }) {
+  return (
+    <span className={'keys ' + className}>
+      {shortcutSteps(keys).map((chord, i) => [
+        i > 0 && <span key={'t' + i} className="keys-then">then</span>,
+        ...chord.map((k, j) => <Kbd key={i + '-' + j} kind={kind}>{k}</Kbd>),
+      ])}
+    </span>
+  )
+}

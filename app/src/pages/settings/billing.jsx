@@ -167,9 +167,9 @@ export function Billing() {
       </SettingsSection>
       <SettingsSection className="s-section" title="Invoices">
         <SettingsCard flush>
-          {invoices.length === 0 && <div className="s-empty" style={{ padding: '28px 16px' }}>No invoices yet</div>}
+          {invoices.length === 0 && <div className="s-empty">No invoices yet. They appear here after your first paid month.</div>}
           {invoices.map(inv => (
-            <div key={inv.id} className="s-invoice" style={{ borderTop: inv === invoices[0] ? 0 : '.5px solid var(--separator)' }}>
+            <div key={inv.id} className="s-invoice" style={{ borderTop: inv === invoices[0] ? 0 : '1px solid var(--hairline)' }}>
               <div className="dt">{inv.date}</div>
               <div className="amt">{money(inv.amount)}</div>
               <div className="paid"><Icon name="statusDone" />{inv.status}</div>
@@ -188,12 +188,12 @@ export function PlanDetails() {
   const open = Math.max(0, plan.seats - people)
   return (
     <Page title={`${b.plan} plan`} sub={<>{ws.name}<MetaGap />Monthly billing<MetaGap />USD</>}>
-      <SettingsCard flush style={{ marginTop: 33 }}>
+      <SettingsCard flush>
         <SettingsRow label="Members" description={`${people} active seat${people === 1 ? '' : 's'} at $${plan.price} per member`}><Val strong>{money(next)}</Val></SettingsRow>
         <SettingsRow label="Open seat" description={open ? `$${plan.seats * plan.price}/month total once the ${['', 'first', 'second', 'third', 'fourth', 'fifth'][plan.seats] ?? plan.seats + 'th'} member accepts.` : 'All seats are in use.'}><Val strong>{money(0)}</Val></SettingsRow>
         <SettingsRow label="Next invoice" description={b.renews || 'None scheduled'}><Val strong>{money(next)}</Val></SettingsRow>
       </SettingsCard>
-      <SettingsSection className="s-section" title="Usage this month" style={{ marginTop: 24.6, gap: 8.6 }}>
+      <SettingsSection className="s-section" title="Usage this month">
         <SettingsCard flush className="s-usage">
           <div className="l"><span>Member seats</span><span>{people} of {plan.seats}</span></div>
           <Bar full value={(people / plan.seats) * 100} />

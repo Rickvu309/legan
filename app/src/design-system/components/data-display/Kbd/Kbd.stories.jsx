@@ -1,4 +1,5 @@
-import { Kbd } from './Kbd.jsx'
+import { expect, within } from 'storybook/test'
+import { Kbd, Keys } from './Kbd.jsx'
 import { Inline } from '../../primitives/Stack/Stack.jsx'
 
 export default {
@@ -24,4 +25,15 @@ export const Shortcuts = {
     <Inline gap={1}><Kbd>G</Kbd><Kbd>I</Kbd></Inline>
     <Kbd kind="plain">Esc</Kbd>
   </Inline>,
+}
+export const Sequence = {
+  render: () => <Inline gap={5} wrap>
+    <Keys keys="G then I" />
+    <Keys keys="O W" />
+    <Keys keys="⌘ K" />
+    <Keys keys="⌥ ⇧ Q" kind="plain" />
+  </Inline>,
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getAllByText('then')).toHaveLength(2)
+  },
 }

@@ -3,7 +3,7 @@ import { Input, Button, Dialog, Icon, IconButton, LeganLogo, Menu, openDialog, t
 import { getState, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from './access.js'
-import { canAgentRead } from '../issue/fields.js'
+import { canAgentRead } from '../../lib/issueFields.js'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.jsx'
 import { newRun, patchRun } from './runs.js'
 import { MODELS } from './data.js'
@@ -21,7 +21,7 @@ export function contextIssue(context, strict) {
   const n = inbox && s.inbox.find(x => x.id === inbox.id)
   if (n) return n.issue
   const run = match('/workbench/:id', path)
-  const r = run && s.runs.find(x => x.id === run.id)
+  const r = run && (s.runs.find(x => x.id === run.id) || s.agentSessions.find(x => x.id === run.id))
   if (r?.issue) return r.issue
   return strict ? null : s.issues.find(i => i.drafts?.length)?.id || null
 }
@@ -66,12 +66,12 @@ export function AgentPanel({ path }) {
 
 const agentTrigger = () => [...document.querySelectorAll('.as-agent-trigger')].find(el => el.getClientRects().length)
 
-export function RenameChat({ title, onSave, close }) {
+export function RenameChat({ title, onSave, close, heading = 'Rename chat' }) {
   const [v, setV] = useState(title)
   const save = () => { if (!v.trim()) return; onSave(v.trim()); close() }
   return (
-    <Dialog title="Rename chat" onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!v.trim()} onClick={save}>Save</Button></>}>
-      <div className="dialog-body"><Input autoFocus value={v} onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); save() } }} aria-label="Chat name" /></div>
+    <Dialog title={heading} onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!v.trim()} onClick={save}>Save</Button></>}>
+      <div className="dialog-body"><Input autoFocus value={v} onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); save() } }} aria-label={heading === 'Rename chat' ? 'Chat name' : 'Session name'} /></div>
     </Dialog>
   )
 }
@@ -127,7 +127,7 @@ function PanelBody({ st }) {
   const conv = useConversation(messages, next => {
     if (!chatId.current) {
       const prompt = next[0].text
-      chatId.current = newRun({ prompt, kind: 'chat', title: st.title || prompt, ...context, model })
+      chatId.current = newRun({ prompt, title: st.title || prompt, ...context, model })
     }
     patchRun(chatId.current, { messages: next })
   }, (live, busy) => patchRun(chatId.current, { live, busy }))

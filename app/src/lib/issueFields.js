@@ -3,7 +3,7 @@ export const canAgentRead = issue => !issue.importedPrivate || !!issue.project
 export const TODAY_DAY = 13
 export const WEEK_END = 17
 
-export function reviewIndex(reviews, runs, me) {
+export function reviewIndex(reviews, sessions, me) {
   const index = new Map()
   const entry = id => {
     if (!index.has(id)) index.set(id, { states: new Set(), by: null })
@@ -25,8 +25,8 @@ export function reviewIndex(reviews, runs, me) {
     if (input && owner) record.states.add('input')
     if ((pending && ready) || (owner && (input || (ready && review.status !== 'waiting')))) record.states.add('waiting')
   }
-  for (const run of runs) {
-    if (run.issue && run.status === 'running') entry(run.issue).states.add('drafting')
+  for (const session of sessions) {
+    if (session.issue && ['queued', 'running'].includes(session.runs.at(-1)?.state)) entry(session.issue).states.add('drafting')
   }
   return index
 }

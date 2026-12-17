@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useStore, update, patch, insert, uid } from '../../lib/store.js'
-import { teamVisibility, privateTeam, canInvite } from '../org/teamState.js'
+import { teamVisibility, privateTeam, canInvite } from '../../lib/teamState.js'
 import { navigate } from '../../lib/router.js'
 import { copyWithToast, Input, Button, Icon, Avatar, Badge, EmptyState, LeganLogo, PrefixInput, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
-import { Page, SettingsTable, confirmDialog, logAudit, download, csvCell, me } from './kit.jsx'
+import { Page, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.jsx'
+import { openInvite } from '../org/Members.jsx'
+import { inTriage, triageTeam } from '../../lib/triage.js'
 
 const JOINED = { mv: 'Oct 2026', ln: 'Oct 2026', hp: 'Nov 2026', tn: 'Dec 2026', legan: 'Oct 2026' }
 const TEAM_ICON = { mkt: 'teamMarketing', cl: 'teamClient', fin: 'finance', ops: 'teamOps' }
@@ -84,13 +86,17 @@ export function Members() {
     <Page wide title="Members">
       <div className="s-tools">
         <Search value={q} onChange={setQ} placeholder="Search by name or email" />
-        <Select value={role} options={opts(['All', 'Admins', 'Members', 'Agents'])} onChange={setRole} ariaLabel="Filter by role" width={160} />
+        <Select variant="field" value={role} options={opts(['All', 'Admins', 'Members', 'Agents'])} onChange={setRole} ariaLabel="Filter by role" width={160} />
         <div className="grow" />
         <Button onClick={exportCsv}>Export CSV</Button>
-        {allowInvites && <Button kind="primary" onClick={() => navigate('/members?invite=1')}>Invite</Button>}
+        {allowInvites && <Button kind="primary" onClick={() => openInvite()}>Invite</Button>}
       </div>
 
-      <SettingsTable label="Members" className="s-members" rowActions={personMenu}
+      {!list.length && !showAgent ? (
+        <EmptyState title={q.trim() ? `No members match “${q.trim()}”` : 'No members match this filter'}>
+          <Button onClick={() => { setQ(''); setRole('All') }}>Clear filters</Button>
+        </EmptyState>
+      ) : <SettingsTable label="Members" className="s-members" rowActions={personMenu}
         onRowClick={p => navigate(memberPath(p))}
         groups={[
           { id: 'active', label: 'Active', rows: list },
@@ -104,12 +110,11 @@ export function Members() {
             </a>
           ) },
           { key: 'email', label: 'Email', width: 225 },
-          { key: 'role', label: 'Role', width: 112, render: p => p.role === 'Admin' ? <Badge tone="accent">Admin</Badge> : p.role },
+          { key: 'role', label: 'Role', width: 112, render: p => p.role === 'Admin' ? <Badge tone="accent" className="s-role">Admin</Badge> : p.role },
           { key: 'teams', label: 'Teams', width: 85, render: p => plural(p.teamCount ?? teamCount(p.id), 'team') },
           { key: 'joined', label: 'Joined', width: 90, render: p => p.joined ?? JOINED[p.id] ?? 'Jan 2027' },
           { key: 'lastSeen', label: 'Last seen', render: p => p.online ? <span><span className="s-online" />Online</span> : p.lastSeen },
-        ]}
-        empty={`No members match “${q}”`} />
+        ]} />}
       <div className="s-note">{people.length} of {seats} seats used</div>
     </Page>
   )
@@ -149,7 +154,7 @@ export function MemberAccess({ id }) {
       <SettingsSection>
         <SettingsCard>
           <SettingsRow label="Workspace role" description={role === 'Admin' ? 'Can manage members, billing and security.' : 'Can work in joined teams and review assigned drafts.'} control={
-            <Select value={role} options={opts(['Admin', 'Member'])} onChange={setRole} ariaLabel="Workspace role" width={160} />
+            <Select variant="field" align="end" value={role} options={opts(['Admin', 'Member'])} onChange={setRole} ariaLabel="Workspace role" width={160} />
           } />
         </SettingsCard>
       </SettingsSection>
@@ -268,29 +273,84 @@ export function Teams() {
     <Page wide title="Teams">
       <div className="s-tools">
         <Search value={q} onChange={setQ} placeholder="Filter by name…" />
-        <Select value={view} options={opts(['Active', 'Archived', 'All'])} onChange={setView} ariaLabel="Show teams" width={160} />
+        <Select variant="field" value={view} options={opts(['Active', 'Archived', 'All'])} onChange={setView} ariaLabel="Show teams" width={160} />
         <div className="grow" />
         <Button onClick={exportCsv}>Export CSV</Button>
         <Button kind="primary" onClick={() => openDialog(close => <TeamDialog close={close} />)}>Create team</Button>
       </div>
-      <SettingsTable label="Teams" rowActions={menu} onRowClick={t => navigate('/team/' + t.id)}
+      {groups.every(([, list]) => !list.length) ? (
+        q.trim() ? (
+          <EmptyState title={`No teams match “${q.trim()}”`}><Button onClick={() => setQ('')}>Clear filter</Button></EmptyState>
+        ) : view === 'Archived' ? (
+          <EmptyState title="No archived teams" text="An archived team leaves the sidebar and the team list. Restore it from here at any time.">
+            <Button onClick={() => setView('Active')}>Show active teams</Button>
+          </EmptyState>
+        ) : (
+          <EmptyState title={archived.length ? 'No active teams' : 'No teams yet'}
+            text={archived.length ? 'Restore an archived team or create a new one for a group that works together.' : 'A team holds its own issues, projects and documents. Create one for each group that works together.'}>
+            <Button kind="primary" onClick={() => openDialog(close => <TeamDialog close={close} />)}>Create team</Button>
+            {archived.length > 0 && <Button onClick={() => setView('Archived')}>Show archived teams</Button>}
+          </EmptyState>
+        )
+      ) : <SettingsTable label="Teams" rowActions={menu} onRowClick={t => navigate('/settings/teams/' + t.id)}
         sort={{ key: 'name', dir: dir === 1 ? 'asc' : 'desc' }} onSort={sort => setDir(sort.dir === 'asc' ? 1 : -1)}
         groups={groups.map(([label, rows]) => ({ id: label, label, rows }))}
         columns={[
           { key: 'name', label: 'Name', width: 344, sortable: true, render: t => (
-            <a className="s-cell-title" href={'#/team/' + t.id}>
+            <a className="s-cell-title" href={'#/settings/teams/' + t.id}>
               <Icon name={TEAM_ICON[t.id] || 'teamClient'} /><span>{t.name}</span>
               <span className="s-team-key">{t.key}</span>
             </a>
           ) },
-          { key: 'description', label: 'Description', width: 286 },
+          { key: 'description', label: 'Description', width: 286, render: t => <span className="s-cell-desc">{t.description}</span> },
           { key: 'visibility', label: 'Visibility', width: 120, render: t => metaOf(t, issues).visibility },
           { key: 'members', label: 'Members', width: 92, render: t => t.members.length },
           { key: 'issues', label: 'Issues', width: 82, render: t => metaOf(t, issues).issues },
           { key: 'created', label: 'Created', render: t => metaOf(t, issues).created },
-        ]}
-        empty={q ? `No teams match “${q}”` : 'No teams in this view'} />
+        ]} />}
       <div className="s-note">Private teams are visible only to their members. Agents read a team’s items only when linked to the work.</div>
+    </Page>
+  )
+}
+
+export const openCreateTeam = () => openDialog(close => <TeamDialog close={close} />)
+
+export function TeamSettings({ id }) {
+  const team = useStore(s => s.teams.find(t => t.id === id))
+  const teams = useStore(s => s.teams)
+  const issues = useStore(s => s.issues)
+  const projects = useStore(s => s.projects)
+  const channels = useStore(s => s.channels)
+  const crumbs = { to: '/settings/teams', label: 'Teams' }
+  if (!team) return <Page crumbs={crumbs}><EmptyState title="Team not found" description="It may have been deleted." /></Page>
+  const vis = teamVisibility(team)
+  const intake = kind => channels[kind]?.status === 'connected' && triageTeam(channels[kind], teams)?.id === team.id ? 'Lands here' : 'Off'
+  const setVis = v => { patch('teams', team.id, { access: v === 'Private' ? 'invite' : 'open' }); toast(`${team.name} is now ${v.toLowerCase()}`) }
+  return (
+    <Page crumbs={crumbs} icon={<span style={{ display: 'contents', color: team.color }}><Icon name={team.icon} size={24} /></span>}
+      title={team.name} sub={vis === 'Private' ? 'Only its members can see this team' : 'Accessible to all workspace members'}>
+      <SettingsSection className="s-section">
+        <SettingsCard flush>
+          <SettingsRow icon="sGeneral" label="General" description="Name and identifier" onClick={() => openDialog(close => <TeamDialog close={close} team={team} />)}><Val>{team.key}</Val><Go /></SettingsRow>
+          <SettingsRow icon="people" label="Members" description="Who is on this team" href={'#/team/' + team.id}><Val>{plural(team.members.length, 'member')}</Val><Go /></SettingsRow>
+          <SettingsRow icon="sSecurity" label="Visibility" description="Private teams are hidden from everyone else"
+            control={<Select variant="field" align="end" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" />} />
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection className="s-section" title="Issues">
+        <SettingsCard flush>
+          <SettingsRow icon="triage" label="Triage" description="Accept or decline new requests" href={'#/team/' + team.id + '/triage'}><Val>{plural(inTriage(issues, team.id).length, 'request')}</Val><Go /></SettingsRow>
+          <SettingsRow icon="mail" label="Email intake" description="Requests sent to the forwarding address" href="#/settings/connections/email"><Val>{intake('email')}</Val><Go /></SettingsRow>
+          <SettingsRow icon="telegram" label="Telegram intake" description="Requests from the linked Telegram account" href="#/settings/connections/telegram"><Val>{intake('telegram')}</Val><Go /></SettingsRow>
+          <SettingsRow icon="sLabels" label="Labels" description="Shared by every team in the workspace" href="#/settings/labels"><Go /></SettingsRow>
+          <SettingsRow icon="teamOps" label="Templates" description="Start issues and documents from a template" href="#/settings/templates"><Go /></SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection className="s-section" title="Projects">
+        <SettingsCard flush>
+          <SettingsRow icon="projects" label="Projects" description="Projects this team leads" href={'#/team/' + team.id + '/projects'}><Val>{plural(projects.filter(p => p.team === team.id).length, 'project')}</Val><Go /></SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
     </Page>
   )
 }

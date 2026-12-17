@@ -45,6 +45,7 @@ export default {
     subtitle: { control: 'text', description: 'Muted meta after the title: source, branch or state.' },
     icon: { control: 'text', description: 'Icon name from icons.js, or a node for a brand mark.' },
     tone: { control: 'inline-radio', options: ['neutral', 'accent', 'review', 'pending', 'error'], description: 'Status dot color. neutral hides the dot.' },
+    variant: { control: 'inline-radio', options: ['pill', 'plain'], description: 'pill for links on an issue; plain for a borderless row in a project’s Resources grid.' },
     href: { control: 'text', description: 'Opens the resource in a new tab.' },
     onClick: { description: 'Makes the pill a button.' },
     onRemove: { control: false, description: 'Adds a remove button, shown on hover.' },
@@ -85,5 +86,29 @@ export const Removable = {
     await expect(c.queryByRole('button', remove)).toBeNull()
     await userEvent.click(c.getByRole('button', { name: 'Undo removal' }))
     await expect(c.getByRole('button', remove)).toBeInTheDocument()
+  },
+}
+
+const PROJECT_DOCS = [
+  { id: 'brief', title: 'Q1 launch brief', icon: 'docRow' },
+  { id: 'notes', title: 'Customer list notes', icon: 'docRow' },
+  { id: 'pr', title: 'PR #3545', icon: 'connection' },
+]
+
+export const Plain = {
+  args: { onRemove: fn() },
+  render: ({ onClick, onRemove }) => (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', maxWidth: 560 }}>
+      {PROJECT_DOCS.map(d => <ResourceLink key={d.id} variant="plain" {...d} onClick={() => onClick(d.id)} onRemove={() => onRemove(d.id)} />)}
+    </div>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const brief = c.getByRole('button', { name: 'Q1 launch brief' })
+    await expect(brief.closest('.reslink').getBoundingClientRect().width).toBeGreaterThan(200)
+    await userEvent.click(brief)
+    await expect(args.onClick).toHaveBeenCalledWith('brief')
+    await userEvent.click(c.getByRole('button', { name: 'Remove Customer list notes' }))
+    await expect(args.onRemove).toHaveBeenCalledWith('notes')
   },
 }

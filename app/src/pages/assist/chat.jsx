@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { copyWithToast, Input, Icon, IconButton, RunStep, toast, Tooltip } from '../../design-system'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Button, Collapse, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip } from '../../design-system'
 import { getState, uid, useStore } from '../../lib/store.js'
 import { remoteMode } from '../../lib/mode.js'
 import { navigate } from '../../lib/router.js'
 import { answer } from './match.js'
-import { clock, newRun } from './runs.js'
+import { clock } from './runs.js'
+import { startWork } from './sessions.js'
 import { useSources } from './Sources.jsx'
-import { pageLink } from '../pageLink.js'
+import { pageLink } from '../../lib/pageLink.js'
 
 const CITE_ICON = { issue: 'issues', project: 'project', doc: 'docLink' }
 
@@ -111,22 +112,58 @@ export function useConversation(messages, commit, onStatus) {
   return { stream, send, stop, busy: !!stream }
 }
 
+export const Shimmer = ({ children, className = '' }) => <p className={'as-shimmer ' + className} role="status">{children}</p>
 
-export const Shimmer = ({ children }) => <p className="as-shimmer" role="status">{children}</p>
+export function duration(seconds) {
+  const unit = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+  if (seconds < 60) return unit(seconds, 'second')
+  const minutes = Math.round(seconds / 60)
+  return minutes < 60 ? unit(minutes, 'minute') : unit(Math.round(seconds / 3600), 'hour')
+}
 
-export function WorkedFor({ seconds, steps, stopped }) {
+export function stampOf(at, now = new Date()) {
+  const d = new Date(at)
+  if (Number.isNaN(d.getTime())) return null
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000)
+  if (days === 0) return `Today ${time}`
+  if (days === 1) return `Yesterday ${time}`
+  if (days > 1 && days < 7) return `${d.toLocaleDateString('en-US', { weekday: 'long' })} ${time}`
+  const year = d.getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' } : {}
+  return `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...year })}, ${time}`
+}
+
+function Fold({ head, className = '', children }) {
   const [open, setOpen] = useState(false)
+  const [shown, setShown] = useState(false)
+  const toggle = () => { setShown(true); setOpen(o => !o) }
   return (
-    <div className="as-worked">
-      <button type="button" className="as-worked-head" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-        {stopped ? 'Stopped after' : 'Worked for'} {seconds} {seconds === 1 ? 'second' : 'seconds'}<Icon name="caretRight" className={open ? 'open' : ''} />
+    <div className={'as-fold ' + className}>
+      <button type="button" className="as-fold-head" aria-expanded={open} onClick={toggle}>
+        {head}<Icon name="caretRight" className={open ? 'open' : ''} />
       </button>
-      {open && (
-        <div className="as-worked-steps">
-          {steps.map((s, i) => <RunStep key={i} title={s.title} detail={s.detail} status={s.status || 'done'} />)}
-        </div>
-      )}
+      <Collapse open={open}>{shown && <div className="as-fold-body">{children}</div>}</Collapse>
     </div>
+  )
+}
+
+export function WorkedFor({ seconds, stopped, children, className = '' }) {
+  return <Fold className={'as-worked ' + className} head={`${stopped ? 'Stopped after' : 'Worked for'} ${duration(seconds)}`}>{children}</Fold>
+}
+
+export function ToolsFold({ steps, className = '' }) {
+  return (
+    <Fold className={'as-tools-fold ' + className} head={steps.length === 1 ? 'Used 1 tool' : `Used ${steps.length} tools`}>
+      <ul className="as-tools">
+        {steps.map((s, i) => (
+          <li key={s.id ?? i} className={'as-tool' + (s.status === 'error' ? ' is-failed' : '')}>
+            <span className="as-tool-name">{s.title}</span>
+            {s.detail && <code className="as-tool-detail">{s.detail}</code>}
+            {s.status === 'error' && <span className="as-tool-state">Failed</span>}
+          </li>
+        ))}
+      </ul>
+    </Fold>
   )
 }
 
@@ -149,13 +186,54 @@ export function PromptBubble({ text, files = [], connection }) {
   )
 }
 
-export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, started }) {
+const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+export function useFollow(deps) {
+  const ref = useRef(null)
+  const stick = useRef(true)
+  const [away, setAway] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+    const onScroll = () => {
+      const gap = el.scrollHeight - el.scrollTop - el.clientHeight
+      stick.current = gap < 48
+      setAway(gap > 80)
+    }
+    const observer = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight })
+    observer.observe(el)
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => { observer.disconnect(); el.removeEventListener('scroll', onScroll) }
+  }, [])
+  useLayoutEffect(() => {
+    if (stick.current && ref.current) ref.current.scrollTop = ref.current.scrollHeight
+  }, deps) // eslint-disable-line react-hooks/exhaustive-deps
+  const toEnd = useCallback(() => {
+    const el = ref.current
+    if (!el) return
+    stick.current = true
+    el.scrollTo({ top: el.scrollHeight, behavior: reduced() ? 'auto' : 'smooth' })
+  }, [])
+  return { ref, away, toEnd }
+}
+
+export function LatestPill({ follow }) {
+  return (
+    <div className="as-latest" data-show={follow.away || undefined} inert={!follow.away || undefined}>
+      <Button icon="asDown" onClick={follow.toEnd}>Latest</Button>
+    </div>
+  )
+}
+
+export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, started, stamp, follow = true }) {
   const end = useRef(null)
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [messages.length, stream?.text, stream?.label])
+  useEffect(() => { if (follow) end.current?.scrollIntoView({ block: 'end' }) }, [follow, messages.length, stream?.text, stream?.label])
   const first = messages.find(m => m.time)?.time || started
+  const head = stamp || (first && `Today ${first}`)
   return (
     <div className="as-thread">
-      {first && <div className="as-stamp">Today {first}</div>}
+      {head && <div className="as-stamp">{head}</div>}
       {messages.map((m, i) => m.role === 'user'
         ? (
           <div key={m.id} className="as-msg user">
@@ -167,14 +245,16 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
           </div>
         ) : (
           <div key={m.id} className="as-msg agent">
-            {(m.worked || m.elapsed) && m.steps?.length > 0 && <WorkedFor seconds={m.worked || m.elapsed} steps={m.steps} stopped={m.stopped} />}
+            {(m.worked || m.elapsed) && m.steps?.length > 0 && (
+              <WorkedFor seconds={m.worked || m.elapsed} stopped={m.stopped}><ToolsFold steps={m.steps} /></WorkedFor>
+            )}
             <div className="as-prose"><p>{m.text}</p></div>
             {m.cites?.length > 0 && <div className="as-cites">{m.cites.map(c => <Cite key={c.kind + c.id} c={c} />)}</div>}
             {m.task && <button type="button" className="as-suggest" onClick={() => onTask?.(m.task, m.cites?.find(c => c.kind === 'issue')?.id)}>Start this task</button>}
             <MsgActions items={[
               { icon: 'copy', label: 'Copy message', onClick: () => copyWithToast(m.text) },
               onBranch && { icon: 'asBranch', label: 'Branch chat from here', onClick: () => onBranch(i) },
-              onReply && { icon: 'asReply', label: 'Reply', onClick: () => onReply(m) },
+              onReply && { icon: 'reply', label: 'Reply', onClick: () => onReply(m) },
             ]} />
           </div>
         ))}
@@ -190,27 +270,49 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
   )
 }
 
-export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder = 'Reply…', inputRef, sources, onSourcesChange }) {
-  const { tools, selected } = useSources(sources, onSourcesChange)
+export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder = 'Reply…', inputRef, sources = [], onSourcesChange, model }) {
+  const picker = useSources(sources, onSourcesChange ?? (() => {}))
+  const { tools, selected } = onSourcesChange ? picker : {}
   const ready = value.trim().length > 0
+  const field = useRef(null)
+  const setField = useCallback(node => {
+    field.current = node
+    if (typeof inputRef === 'function') inputRef(node)
+    else if (inputRef) inputRef.current = node
+  }, [inputRef])
+  const focus = e => {
+    if (e.target !== e.currentTarget && !e.target.classList.contains('as-reply-foot')) return
+    e.preventDefault()
+    field.current?.focus()
+  }
   return (
     <>
       {selected}
-      <div className="as-reply-pill">
-        <Input bare ref={inputRef} value={value} placeholder={placeholder} aria-label={placeholder.replace('…', '')}
+      <div className={'as-reply' + (busy ? ' busy' : '')} onMouseDown={focus}>
+        <Textarea bare autoSize rows={1} ref={setField} value={value} placeholder={placeholder} aria-label={placeholder.replace('…', '')}
           onChange={e => onChange(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy) onSend() } }} />
-        {tools}
-        {busy
-          ? <Tooltip label="Stop responding"><button key="stop" type="button" className="as-circle send pop" aria-label="Stop responding" onClick={onStop}><Icon name="asStop" /></button></Tooltip>
-          : <Tooltip label="Send" keys="↵"><button key="send" type="button" className={'as-circle send pop' + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready} onClick={onSend}><Icon name="asUp" /></button></Tooltip>}
+          onKeyDown={e => {
+            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+            e.preventDefault()
+            if (!busy) onSend()
+          }} />
+        <div className="as-reply-foot">
+          {model && (
+            <Select variant="ghost" ariaLabel="Model" placeholder={model.placeholder ?? 'Model'} className="as-reply-model" value={model.value} options={model.options}
+              onChange={model.onChange} align="end" width={220} />
+          )}
+          {tools}
+          {busy
+            ? <Tooltip label="Stop responding"><button key="stop" type="button" className="as-circle send pop" aria-label="Stop responding" onClick={onStop}><Icon name="asStop" /></button></Tooltip>
+            : <Tooltip label="Send" keys="↵"><button key="send" type="button" className={'as-circle send pop' + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready} onClick={onSend}><Icon name="asUp" /></button></Tooltip>}
+        </div>
       </div>
     </>
   )
 }
 
 export function startTask(prompt, issue, context) {
-  const id = newRun({ ...context, kind: 'action', prompt, issue })
+  const id = startWork({ issue, prompt, project: issue ? null : context?.project, parent: context?.id ?? null })
   if (!id) {
     toast('Legan doesn’t have access here')
     return false

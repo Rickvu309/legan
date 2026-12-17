@@ -82,7 +82,6 @@
 .is-list .overview-links { gap: var(--space-0-5) var(--space-2); }
 .is-list .overview-entry a { padding: var(--space-2); }
 .is-list .overview-entry a:is(:hover, :focus-visible) { color: var(--heading); background: var(--hover-row); }
-
 .overview-pages.is-list > section {
   display: grid; grid-template-columns: 18% minmax(0, 1fr); align-items: start;
   gap: var(--space-3); padding-block: var(--space-3); margin: 0;

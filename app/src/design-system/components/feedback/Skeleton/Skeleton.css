@@ -14,7 +14,6 @@
 .skel-card { display: flex; flex-direction: column; gap: var(--space-2-5); padding: var(--space-3); border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
 .skel-card-line { display: flex; align-items: center; gap: var(--space-2); }
 .skel-card-spacer { flex: 1; }
-
 .skel-row:nth-child(3n + 2) .skel, .skel-card:nth-child(3n + 2) .skel { animation-delay: .15s; }
 .skel-row:nth-child(3n + 3) .skel, .skel-card:nth-child(3n + 3) .skel { animation-delay: .3s; }
 

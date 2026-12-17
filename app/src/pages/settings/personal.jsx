@@ -3,6 +3,7 @@ import { useStore, update, patch, changeWorkspace } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
 import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAvatar, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Popover, usePopover, openDialog, toast } from '../../design-system'
 import { HOME_VIEWS } from '../../shell/sidebarItems.js'
+import { openCustomize } from '../org/Sidebar.jsx'
 import { Page, TextField, setIn, initialsOf } from './kit.jsx'
 
 function useMe() {
@@ -30,12 +31,15 @@ export function Account() {
   }
 
   return (
-    <Page title="Profile" sub={`Manage how you appear in ${ws.name}.`}>
+    <Page title="Profile">
       <SettingsSection>
         <SettingsCard>
-          <SettingsRow label="Profile picture" description="Shown next to your name." control={<>
-            <Avatar person={me} size={24} />
-            <Button ref={pop.ref} onClick={pop.toggle} aria-expanded={pop.open}>Change</Button>
+          <SettingsRow label="Profile picture" control={<>
+            {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
+            <button ref={pop.ref} type="button" className="s-avatar-btn" onClick={pop.toggle} aria-expanded={pop.open}>
+              <span className="s-avatar-face" aria-hidden="true"><Avatar person={me} size={32} /></span>
+              <span className="sr-only">Change avatar color</span>
+            </button>
             {pop.open && (
               <Popover anchor={pop.anchor} onClose={pop.close} align="end" width={216}>
                 <div className="menu-label">Avatar color</div>
@@ -44,12 +48,12 @@ export function Account() {
               </Popover>
             )}
           </>} />
-          <SettingsRow label="Email" description="Used to sign in and receive approvals." control={me.email} />
+          <SettingsRow label="Email" control={<span className="s-strongval">{me.email}</span>} />
           <SettingsRow label="Full name" control={
-            <TextField value={me.name} label="Full name" onCommit={rename} normalize={v => v.trim()} validate={v => !v ? 'Enter your name' : ''} />
+            <TextField width={180} value={me.name} label="Full name" onCommit={rename} normalize={v => v.trim()} validate={v => !v ? 'Enter your name' : ''} />
           } />
-          <SettingsRow label="Username" description="One word, like your first name or nickname." control={
-            <TextField value={uname} label="Username" normalize={v => v.trim().toLowerCase()}
+          <SettingsRow label="Username" description="One word, like a nickname or first name" control={
+            <TextField width={180} value={uname} label="Username" normalize={v => v.trim().toLowerCase()}
               validate={v => !/^[a-z0-9._-]{2,}$/.test(v) ? 'Use at least 2 letters or numbers' : ''}
               onCommit={v => { patch('people', me.id, { username: v }); toast('Username updated') }} />
           } />
@@ -80,8 +84,8 @@ export function Notifications() {
   const set = (k, v) => setIn('notifications', { [k]: v })
   const T = (k, label, help) => <SettingsRow key={k} label={label} description={help} control={<Toggle checked={n[k]} onChange={v => set(k, v)} label={label} />} />
   return (
-    <Page title="Notifications" sub="Choose what reaches you on desktop and by email.">
-      <SettingsSection title="Drafts and agents">
+    <Page title="Notifications">
+      <SettingsSection title="Drafts and agents" description="Choose what reaches you when an agent needs you">
         <SettingsCard>
           {T('draftReady', 'Draft ready for review', 'A draft is waiting for your approval.')}
           {T('agentInput', 'Agent needs input', 'An agent stopped to ask you a question.')}
@@ -98,7 +102,7 @@ export function Notifications() {
       <SettingsSection title="Email">
         <SettingsCard>
           <SettingsRow label="Digest" description="Unread updates in one email." control={
-            <Select value={n.digest} options={opts(['Off', 'Daily', 'Weekly'])} onChange={v => set('digest', v)} ariaLabel="Digest" width={160} />
+            <Select variant="field" align="end" value={n.digest} options={opts(['Off', 'Daily', 'Weekly'])} onChange={v => set('digest', v)} ariaLabel="Digest" width={160} />
           } />
         </SettingsCard>
       </SettingsSection>
@@ -106,32 +110,53 @@ export function Notifications() {
   )
 }
 
+const Pick = props => <Select variant="field" align="end" width={200} {...props} />
+
 export function Preferences() {
   const p = useStore(s => s.settings.preferences)
   const set = (k, v) => setIn('preferences', { [k]: v })
   const S = (k, label, options, help) => (
-    <SettingsRow key={k} label={label} description={help} control={<Select value={p[k]} options={opts(options)} onChange={v => set(k, v)} ariaLabel={label} width={180} />} />
+    <SettingsRow key={k} label={label} description={help} control={<Pick value={p[k]} options={opts(options)} onChange={v => set(k, v)} ariaLabel={label} />} />
   )
   return (
-    <Page title="Preferences" sub="Personal settings. They don’t affect other members.">
-      <SettingsSection title="General">
+    <Page title="General">
+      <SettingsSection>
         <SettingsCard>
-          {S('home', 'Default home view', Object.keys(HOME_VIEWS), 'Where you land when you open Legan.')}
-          {S('names', 'Display names', ['Full name', 'First name'], 'How people are named across the app.')}
-          {S('weekStart', 'First day of the week', ['Monday', 'Sunday', 'Saturday'], 'Used in date pickers and calendars.')}
-        </SettingsCard>
-      </SettingsSection>
-      <SettingsSection title="Interface and theme">
-        <SettingsCard>
-          {S('theme', 'Interface theme', ['System', 'Light', 'Dark'], 'Match your system or pick a theme.')}
-          {S('language', 'Language', ['English', 'Tiếng Việt'], 'Main navigation and Inbox controls.')}
-          {S('timeFormat', 'Time format', ['12-hour', '24-hour'], 'Issue activity, due dates and audit entries.')}
+          {S('home', 'Default home view', Object.keys(HOME_VIEWS), 'Select which view to display when launching Legan')}
+          {S('names', 'Display names', ['Full name', 'First name'], 'Select how names are displayed in the Legan interface')}
+          {S('weekStart', 'First day of the week', ['Monday', 'Sunday', 'Saturday'], 'Used for date pickers')}
+          {S('timeFormat', 'Time format', ['12-hour', '24-hour'], 'Used for issue activity, due dates and audit entries')}
+          {S('language', 'Language', ['English', 'Tiếng Việt'], 'Used for main navigation and Inbox controls')}
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Review">
         <SettingsCard>
-          <SettingsRow label="Show sources beside drafts" description="Keep linked items open while you review." control={
+          <SettingsRow label="Show sources beside drafts" description="Keep linked items open while you review" control={
             <Toggle checked={p.sourcesBeside} onChange={v => set('sourcesBeside', v)} label="Show sources beside drafts" />
+          } />
+        </SettingsCard>
+      </SettingsSection>
+    </Page>
+  )
+}
+
+const ThemeChip = ({ theme }) => <span className={'s-theme-chip is-' + theme.toLowerCase()} data-theme={theme === 'Dark' ? 'dark' : undefined} aria-hidden="true"><i /></span>
+const THEMES = ['System', 'Light', 'Dark'].map(value => ({ value, label: value, iconNode: <ThemeChip theme={value} /> }))
+
+export function Appearance() {
+  const { theme, pointerCursors } = useStore(s => s.settings.preferences)
+  return (
+    <Page title="Appearance">
+      <SettingsSection title="Interface and theme">
+        <SettingsCard>
+          <SettingsRow label="App sidebar" description="Customize sidebar item visibility and ordering"
+            control={<Button kind="ghost" size="lg" onClick={openCustomize}>Customize</Button>} />
+          <SettingsRow label="Use pointer cursors" description="Change the cursor to a pointer when hovering over any interactive elements"
+            control={<Toggle checked={!!pointerCursors} onChange={v => setIn('preferences', { pointerCursors: v })} label="Use pointer cursors" />} />
+        </SettingsCard>
+        <SettingsCard>
+          <SettingsRow label="Interface theme" description="Select or customize your interface color scheme" control={
+            <Pick value={theme} options={THEMES} onChange={v => setIn('preferences', { theme: v })} ariaLabel="Interface theme" />
           } />
         </SettingsCard>
       </SettingsSection>
@@ -166,19 +191,19 @@ export function Workspace({ openDelete }) {
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection title="Time & region">
+      <SettingsSection size="sm" title="Time & region">
         <SettingsCard>
           <SettingsRow label="First month of the fiscal year" description="Used when grouping projects and issues quarterly, half-yearly, and yearly" control={
-            <Select value={w.fiscalMonth} options={opts(MONTHS)} onChange={v => set('fiscalMonth', v)} ariaLabel="First month of the fiscal year" width={180} />
+            <Pick value={w.fiscalMonth} options={opts(MONTHS)} onChange={v => set('fiscalMonth', v)} ariaLabel="First month of the fiscal year" width={180} />
           } />
           <SettingsRow label="Time zone" description="Default for due dates and reminders." control={
-            <Select value={w.timeZone} options={opts(ZONES)} onChange={v => set('timeZone', v)} ariaLabel="Time zone" search searchPlaceholder="Search time zones" width={240} />
+            <Pick value={w.timeZone} options={opts(ZONES)} onChange={v => set('timeZone', v)} ariaLabel="Time zone" search searchPlaceholder="Search time zones" width={240} />
           } />
           <SettingsRow label="Region" description="Set when a workspace is created and cannot be changed." control={w.region} />
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection title="Member onboarding">
+      <SettingsSection size="sm" title="Member onboarding">
         <SettingsCard>
           <SettingsRow label="Welcome message" locked />
           <SettingsRow label="Announcements" locked />
@@ -186,7 +211,7 @@ export function Workspace({ openDelete }) {
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection title="Danger zone">
+      <SettingsSection size="sm" title="Danger zone">
         <SettingsCard>
           <SettingsRow label="Delete workspace" description="Permanently removes issues, documents, drafts and connections." control={
             <Button kind="danger" onClick={openDeleteDialog}>Delete workspace</Button>

@@ -1,6 +1,7 @@
-import { privateTeam } from '../org/teamState.js'
+import { privateTeam } from '../../lib/teamState.js'
 import { useStore } from '../../lib/store.js'
-import { SettingsSection, SettingsCard, SettingsRow, Button, Icon } from '../../design-system'
+import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, LeganLogo } from '../../design-system'
+import { navigate } from '../../lib/router.js'
 import { Page, Go, Val } from './kit.jsx'
 import { PLANS } from './billing.jsx'
 import { reconnectGmail } from './connections.jsx'
@@ -22,9 +23,9 @@ export function Overview() {
   const attention = gmail?.status === 'needs-signin'
 
   return (
-    <Page title="Settings" sub={`Manage ${ws.name}, your account and what agents can do.`}>
+    <Page title="Overview" sub={`Manage ${ws.name}, your account and what agents can do.`}>
       {attention && (
-        <SettingsSection className="s-section" title="Needs attention">
+        <SettingsSection className="s-section s-ov" title="Needs attention">
           <SettingsCard flush>
             <div className="s-alert">
               <Icon name="mail" />
@@ -38,7 +39,7 @@ export function Overview() {
         </SettingsSection>
       )}
 
-      <SettingsSection className="s-section" title="Workspace" style={attention ? { marginTop: 44.6 } : undefined}>
+      <SettingsSection className="s-section s-ov" title="Workspace">
         <div className="s-stats">
           <a className="s-stat" href="#/settings/members">
             <div className="k"><Icon name="members" />Members</div>
@@ -58,13 +59,14 @@ export function Overview() {
         </div>
       </SettingsSection>
 
-      <SettingsSection className="s-section" title="Agents and connections" style={{ marginTop: 36.6 }}>
+      <SettingsSection className="s-section s-ov" title="Agents and connections"
+        actions={<Button size="sm" kind="ghost" className="s-headbtn" onClick={() => navigate('/settings/connections')}>View all</Button>}>
         <SettingsCard flush>
-          <SettingsRow href="#/settings/agents/legan" label="Legan" description="Reads linked items. Prepares private drafts. Never sends without approval.">
+          <SettingsRow href="#/settings/agents/legan" icon={<LeganLogo size={16} />} label="Legan" description="Reads linked items. Prepares private drafts. Never sends without approval.">
             <Val>{agentOn ? 'Enabled' : 'Paused'}</Val><Go />
           </SettingsRow>
-          {drive && <SettingsRow href="#/settings/connections" label="Google Drive" description={drive.description}><Val>{drive.status === 'connected' ? 'Connected' : 'Not connected'}</Val><Go /></SettingsRow>}
-          {cal && <SettingsRow href="#/settings/connections" label="Google Calendar" description={cal.description}><Val>{cal.status === 'connected' ? 'Connected' : 'Not connected'}</Val><Go /></SettingsRow>}
+          {drive && <SettingsRow href="#/settings/connections" icon="docRow" label="Google Drive" description={drive.description}><Val>{drive.status === 'connected' ? 'Connected' : 'Not connected'}</Val><Go /></SettingsRow>}
+          {cal && <SettingsRow href="#/settings/connections" icon="calendar" label="Google Calendar" description={cal.description}><Val>{cal.status === 'connected' ? 'Connected' : 'Not connected'}</Val><Go /></SettingsRow>}
         </SettingsCard>
       </SettingsSection>
     </Page>

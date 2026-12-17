@@ -3,17 +3,17 @@ import './ResourceLink.css'
 
 const TONE_LABEL = { neutral: '', accent: 'Open', review: 'In review', pending: 'Pending', error: 'Failed' }
 
-export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral', href, onClick, onRemove, className = '', ...props }) {
+export function ResourceLink({ title, subtitle, icon = 'link', tone = 'neutral', variant = 'pill', href, onClick, onRemove, className = '', ...props }) {
   const body = (
     <>
       <span className="reslink-icon">{typeof icon === 'string' ? <Icon name={icon} /> : icon}</span>
       <span className="reslink-title">{title}</span>
-      {subtitle && <span className="reslink-sub">{subtitle}</span>}
+      {subtitle && <>{' '}<span className="reslink-sub">{subtitle}</span></>}
       {tone !== 'neutral' && <span className={`reslink-dot is-${tone}`} role="img" aria-label={TONE_LABEL[tone] || tone} />}
     </>
   )
   return (
-    <span className={`reslink${onRemove ? ' has-remove' : ''}${className ? ' ' + className : ''}`}>
+    <span className={`reslink${variant === 'plain' ? ' is-plain' : ''}${onRemove ? ' has-remove' : ''}${className ? ' ' + className : ''}`}>
       {href
         ? <a className="reslink-main" {...props} href={href} target="_blank" rel="noreferrer" onClick={onClick}>{body}</a>
         : onClick

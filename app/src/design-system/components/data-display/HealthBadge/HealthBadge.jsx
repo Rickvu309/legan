@@ -10,16 +10,16 @@ export const healthLabel = id => HEALTH_STATES.find(h => h.id === id)?.label ?? 
 
 function HealthIcon({ health }) {
   if (health === 'no-updates') return (
-    <svg className="hbadge-icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-      <circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" strokeWidth="1.2" strokeDasharray="1.6 1.6" />
+    <svg className="hbadge-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="7.5" fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="2.36 2.36" strokeLinecap="round" />
     </svg>
   )
   return (
-    <svg className="hbadge-icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-      <circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      {health === 'on-track' && <path d="M4.5 7.2 6.2 8.8 9.5 5.4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />}
-      {health === 'at-risk' && <><path d="M7 4v3.4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /><circle cx="7" cy="9.8" r=".9" fill="currentColor" /></>}
-      {health === 'off-track' && <path d="M5 5l4 4M9 5 5 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />}
+    <svg className="hbadge-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      {health === 'on-track' && <path d="M5.15 8.25 7.1 10.05l3.75-3.9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />}
+      {health === 'at-risk' && <><path d="M8 4.6v3.85" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /><circle cx="8" cy="11.2" r="1" fill="currentColor" /></>}
+      {health === 'off-track' && <path d="m5.7 5.7 4.6 4.6m0-4.6-4.6 4.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />}
     </svg>
   )
 }

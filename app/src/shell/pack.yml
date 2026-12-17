@@ -1,7 +1,7 @@
 metadata:
   purpose: The rail, Home sidebar and the cross-page actions one area implements and others call.
 layer: platform
-public: [AgentButton.jsx, Shell.jsx, actions.js, sidebarItems.js]
+public: [AgentButton.jsx, HelpMenu.jsx, Shell.jsx, actions.js, sidebarItems.js]
 dependencies:
   - app/src/design-system#runtime
   - app/src/lib

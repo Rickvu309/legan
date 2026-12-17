@@ -1,4 +1,4 @@
-.pinput { position: relative; display: flex; align-items: center; gap: 0; width: 100%; height: var(--control-lg); padding: 0 var(--space-2-5); border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 1px var(--field); font-size: var(--text-sm); color: var(--heading); cursor: text; transition: box-shadow .12s; }
+.pinput { position: relative; display: flex; align-items: center; gap: 0; width: 100%; height: var(--control-lg); padding: 0 var(--space-3); border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 1px var(--field); font-size: var(--text-sm); font-weight: var(--weight-regular); color: var(--heading); cursor: text; transition: box-shadow var(--duration-base) var(--ease-quad-out); }
 .pinput.sm { height: var(--control-sm); padding: 0 var(--space-2); font-size: var(--text-xs); border-radius: var(--r-md); }
 .pinput.lg { height: var(--control-touch); padding: 0 var(--space-3); font-size: var(--text-md); }
 .pinput:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }

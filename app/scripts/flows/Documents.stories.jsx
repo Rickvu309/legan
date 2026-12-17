@@ -78,6 +78,7 @@ export const RecoverPrivateDocument = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'New document' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^New document/ }))
     await userEvent.type(await c.findByRole('textbox', { name: 'Title' }), 'Workshop notes')
     await userEvent.click(c.getAllByRole('link', { name: 'Documents' }).at(-1))
     const row = await c.findByRole('link', { name: 'Workshop notes' })
@@ -88,11 +89,33 @@ export const RecoverPrivateDocument = {
     await userEvent.click(c.getByRole('button', { name: 'Documents menu' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'View recently deleted documents' }))
     await userEvent.click(await c.findByRole('button', { name: 'Restore Workshop notes' }))
-    await expect(await c.findByText('Deleted private documents appear here')).toBeVisible()
+    const empty = await c.findByText('Private documents you delete stay here for 30 days.')
+    await expect(empty).toBeVisible()
     await expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
-    await expect(c.getByRole('button', { name: 'Back to documents' })).toHaveFocus()
-    await userEvent.click(c.getByRole('button', { name: 'Back to documents' }))
+    await expect(empty).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
     await userEvent.click(await c.findByRole('link', { name: 'Workshop notes' }))
     await expect(await c.findByRole('textbox', { name: 'Title' })).toHaveValue('Workshop notes')
+  },
+}
+
+export const ListKeyboardAndFilters = {
+  ...page('/documents'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const docs = within(await c.findByRole('table', { name: 'Documents' }))
+    await userEvent.keyboard('jjx')
+    const picked = docs.getAllByRole('row').filter(row => row.getAttribute('aria-selected') === 'true')
+    await expect(picked).toHaveLength(1)
+    await expect(picked[0]).toHaveClass('focused')
+    await expect(await screen.findByRole('toolbar', { name: 'Bulk actions' })).toHaveTextContent('1 selected')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Bulk actions' })).toBeNull())
+    await userEvent.keyboard('f')
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Team' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Client work' }))
+    await userEvent.keyboard('{Escape}{Escape}')
+    await expect(await docs.findByRole('link', { name: 'Client onboarding checklist' })).toBeVisible()
+    await expect(docs.queryByRole('link', { name: 'Brand voice guide' })).toBeNull()
   },
 }

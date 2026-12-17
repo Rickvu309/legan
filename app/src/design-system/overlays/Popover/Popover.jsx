@@ -5,12 +5,14 @@ import { useExit } from '../exit.js'
 import { useLayer, returnTarget } from '../layers.js'
 import './Popover.css'
 
-export function place(anchor, box, { align = 'start', side = 'bottom', gap = 4 } = {}) {
+export function place(anchor, box, { align = 'start', side = 'bottom', gap = 4, offset = 6 } = {}) {
   const vw = innerWidth, vh = innerHeight
   let x, y
-  if (side === 'right') {
-    x = anchor.right + gap; y = anchor.top - 6
-    if (x + box.width > vw - 8) x = anchor.left - gap - box.width
+  const beside = side === 'right' || side === 'left'
+  if (beside) {
+    const right = anchor.right + gap, left = anchor.left - gap - box.width
+    x = side === 'right' ? (right + box.width > vw - 8 ? left : right) : (left < 8 ? right : left)
+    y = anchor.top - offset
   } else {
     x = align === 'center' ? (anchor.left + anchor.right - box.width) / 2
       : align === 'end' ? anchor.right - box.width : anchor.left
@@ -22,19 +24,19 @@ export function place(anchor, box, { align = 'start', side = 'bottom', gap = 4 }
   }
   x = Math.max(8, Math.min(x, vw - box.width - 8))
   y = Math.max(8, Math.min(y, vh - box.height - 8))
-  const ox = Math.min(Math.max(0, (side === 'right' ? (x > anchor.left ? anchor.right : anchor.left) : (anchor.left + anchor.right) / 2) - x), box.width)
-  const oy = Math.min(Math.max(0, (side === 'right' ? (anchor.top + anchor.bottom) / 2 : (y > anchor.top ? anchor.bottom : anchor.top)) - y), box.height)
+  const ox = Math.min(Math.max(0, (beside ? (x > anchor.left ? anchor.right : anchor.left) : (anchor.left + anchor.right) / 2) - x), box.width)
+  const oy = Math.min(Math.max(0, (beside ? (anchor.top + anchor.bottom) / 2 : (y > anchor.top ? anchor.bottom : anchor.top)) - y), box.height)
   return { left: x, top: y, '--origin': `${Math.round(ox)}px ${Math.round(oy)}px` }
 }
 
-export function useAnchorPosition(ref, anchor, { align, side, gap }) {
+export function useAnchorPosition(ref, anchor, { align, side, gap, offset }) {
   const [pos, setPos] = useState({ left: -9999, top: -9999 })
   useLayoutEffect(() => {
     const box = ref.current
     if (!box || !anchor) return
     const update = () => {
       const rect = anchor.getBoundingClientRect?.() ?? anchor
-      setPos(place(rect, { width: box.offsetWidth, height: box.offsetHeight }, { align, side, gap }))
+      setPos(place(rect, { width: box.offsetWidth, height: box.offsetHeight }, { align, side, gap, offset }))
     }
     update()
     const resize = new ResizeObserver(update)
@@ -48,18 +50,18 @@ export function useAnchorPosition(ref, anchor, { align, side, gap }) {
       window.removeEventListener('resize', update)
       document.removeEventListener('scroll', scroll, true)
     }
-  }, [ref, anchor, align, side, gap])
+  }, [ref, anchor, align, side, gap, offset])
   return pos
 }
 
 export function Popover({
-  anchor, onClose, align, side, gap, width, className = '', children, style, role = 'dialog', label,
+  anchor, onClose, align, side, gap, offset, width, className = '', children, style, role = 'dialog', label,
 }) {
   const ref = useExit([[null, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.97)' }]]], 120)
   const instant = useInstant()
   const [trigger] = useState(() => anchor?.tabIndex >= 0 ? anchor : returnTarget())
   useLayer(ref, { onDismiss: onClose, trigger })
-  const pos = useAnchorPosition(ref, anchor, { align, side, gap })
+  const pos = useAnchorPosition(ref, anchor, { align, side, gap, offset })
   useEffect(() => {
     const down = e => {
       if (!ref.current || ref.current.contains(e.target) || anchor?.contains?.(e.target)) return
