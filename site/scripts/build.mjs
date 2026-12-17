@@ -47,7 +47,7 @@ for (const page of ['index.html', 'login.html', '404.html']) {
   writeFileSync(join(dist, page), fill(html))
 }
 
-for (const script of ['auth.js', 'login.js']) copyFileSync(join(src, script), join(dist, script))
+for (const script of ['auth.js', 'login.js', 'address.js']) copyFileSync(join(src, script), join(dist, script))
 
 const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#0E4A2E" fill-rule="evenodd" d="${vesselRing}"/><path fill="#0E4A2E" d="${vesselBody}"/></svg>`
 writeFileSync(join(dist, 'favicon.svg'), favicon)
@@ -62,8 +62,9 @@ writeFileSync(join(dist, '_headers'), `/fonts/*
 
 const vite = join(appDir, 'node_modules/.bin/vite')
 if (!existsSync(vite)) throw new Error('The app is not installed. Run npm ci --prefix app from the repository root, then build again.')
-const app = spawnSync(vite, ['build', '--mode', 'product', '--outDir', join(dist, 'app'), '--emptyOutDir', '--logLevel', 'warn'], { cwd: appDir, stdio: 'inherit' })
+const appOut = join(dist, 'assets/app')
+const app = spawnSync(vite, ['build', '--mode', 'product', '--outDir', appOut, '--emptyOutDir', '--logLevel', 'warn'], { cwd: appDir, stdio: 'inherit' })
 if (app.status !== 0) throw new Error(`The app build failed with ${app.status ?? app.signal}`)
-if (!existsSync(join(dist, 'app/index.html'))) throw new Error('The app build wrote no index.html')
+if (!existsSync(join(appOut, 'index.html'))) throw new Error('The app build wrote no index.html')
 
 console.log('Built', dist)
