@@ -3,6 +3,7 @@ import './icons.js'
 import './org.css'
 import { actions } from '../../shell/actions.js'
 import { useStore } from '../../lib/store.js'
+import { available } from '../../lib/available.js'
 import { navigate } from '../../lib/router.js'
 import { homeMenu, moreMenu, teamMenu, teamItems, toggleTeamFavorite } from './Sidebar.jsx'
 import { showShortcuts, showHelp, openPicker, NotFound } from './Misc.jsx'
@@ -42,7 +43,7 @@ export function Host() {
   useHotkey('g n', () => navigate('/initiatives'))
   useHotkey('g p', () => navigate('/projects'))
   useHotkey('g u', () => navigate('/views'))
-  useHotkey('g l', () => navigate('/automations'))
+  useHotkey('g l', () => navigate('/automations'), { enabled: available('automations') })
   useHotkey('g t', () => toTeam('/triage'))
   useHotkey('g a', () => toTeam('/issues?tab=active'))
   useHotkey('g b', () => toTeam('/issues?tab=backlog'))

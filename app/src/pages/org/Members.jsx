@@ -3,6 +3,7 @@ import { pageLink } from '../../lib/pageLink.js'
 import { copyWithToast, DataTable, Chip, EmptyState, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { canInvite, availableTeam } from '../../lib/teamState.js'
+import { available } from '../../lib/available.js'
 import { getState, useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { firstName, useMe, useAutoFocus, downloadCsv } from './common.jsx'
@@ -103,7 +104,7 @@ export function Members({ query = {} }) {
     ) },
     { key: 'email', label: 'Email', width: 268 },
     { key: 'role', label: 'Role', width: 140, render: item => item.person
-      ? <MemberRole person={item.person} editable={me.role === 'Admin'} renderMenu={roleMenu} />
+      ? <MemberRole person={item.person} editable={me.role === 'Admin' && available('members')} renderMenu={roleMenu} />
       : <span className="muted">{item.role}</span> },
     { key: 'teams', label: 'Teams', width: 82, render: item => teamCount(item.teams?.length) },
     { key: 'joined', label: 'Joined', width: 82 },

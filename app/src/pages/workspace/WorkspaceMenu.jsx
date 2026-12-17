@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Input, Button, Icon, Menu, WorkspaceAvatar, openDialog, toast } from '../../design-system'
 import { navigate } from '../../lib/router.js'
+import { available } from '../../lib/available.js'
 import { useNavigationLabel } from '../../lib/presentation.js'
 import { changeWorkspace, update, useStore } from '../../lib/store.js'
 import { MetaGap, WsDialog } from './common.jsx'
@@ -77,7 +78,7 @@ function WorkspaceMenu({ popover }) {
     { id: 'pref', label: 'Preferences…', shortcut: 'G then S', onSelect: () => navigate('/settings/preferences') },
     { separator: true },
     { id: 'ws', label: 'Workspace settings', shortcut: 'G then K', onSelect: () => navigate('/settings/workspace') },
-    { id: 'members', label: 'Invite and manage members', onSelect: () => navigate('/settings/members') },
+    { id: 'members', label: available('members') ? 'Invite and manage members' : 'Members', onSelect: () => navigate('/settings/members') },
     { separator: true },
     {
       id: 'switch', label: 'Switch workspace', shortcut: 'O then W', submenuWidth: 220,

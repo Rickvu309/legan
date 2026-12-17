@@ -1,4 +1,5 @@
 import workspace from './workspaceItems.json'
+import { hiddenPath } from '../lib/available.js'
 
 export let featurePages
 export let SIDEBAR_ITEMS
@@ -13,10 +14,11 @@ export const HOME_VIEWS = {
 }
 
 export function homePath(state) {
-  const path = HOME_VIEWS[state.settings.preferences.home] || '/issues'
+  const chosen = HOME_VIEWS[state.settings.preferences.home]
+  const path = chosen && !hiddenPath(chosen) ? chosen : '/issues'
   if (!path.includes(':team')) return path
   const team = state.teams.find(t => t.joined && !t.archived)
   return team ? path.replace(':team', team.id) : '/issues'
 }
 
-export const sidebarItems = features => SIDEBAR_ITEMS.filter(item => features?.[item.key]?.enabled !== false)
+export const sidebarItems = features => SIDEBAR_ITEMS.filter(item => features?.[item.key]?.enabled !== false && !hiddenPath(item.to))

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useStore, update, patch, insert, uid } from '../../lib/store.js'
+import { available } from '../../lib/available.js'
 import { teamVisibility, privateTeam, canInvite } from '../../lib/teamState.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { copyWithToast, Input, Button, Icon, Avatar, Badge, EmptyState, LeganLogo, PrefixInput, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
@@ -67,15 +68,16 @@ export function Members() {
     download('members.csv', rows.map(r => r.map(csvCell).join(',')).join('\n'))
     toast('Exported members.csv')
   }
+  const manage = available('members')
   const personMenu = p => p.id === 'legan'
     ? [{ id: 'setup', label: 'Open agent setup', icon: 'agent', onSelect: () => navigate('/settings/agents/legan') }]
     : [
         { id: 'access', label: 'View access', icon: 'user', onSelect: () => navigate('/settings/members/' + p.id) },
-        { id: 'role', label: 'Change role', icon: 'edit', submenu: ['Admin', 'Member'].map(r => ({ id: r, label: r, checked: p.role === r, onSelect: () => changeRole(p, r) })) },
+        manage && { id: 'role', label: 'Change role', icon: 'edit', submenu: ['Admin', 'Member'].map(r => ({ id: r, label: r, checked: p.role === r, onSelect: () => changeRole(p, r) })) },
         { id: 'copy', label: 'Copy email', icon: 'copy', onSelect: () => copyWithToast(p.email, 'Email copied') },
-        { separator: true },
-        { id: 'remove', label: 'Remove from workspace', icon: 'trash', danger: true, disabled: p.id === me().id, onSelect: () => removeMember(p) },
-      ]
+        manage && { separator: true },
+        manage && { id: 'remove', label: 'Remove from workspace', icon: 'trash', danger: true, disabled: p.id === me().id, onSelect: () => removeMember(p) },
+      ].filter(Boolean)
 
   const memberPath = p => p.id === 'legan' ? '/settings/agents/legan' : '/settings/members/' + p.id
   const agentRow = {
@@ -115,7 +117,7 @@ export function Members() {
           { key: 'joined', label: 'Joined', width: 90, render: p => p.joined ?? JOINED[p.id] ?? 'Jan 2027' },
           { key: 'lastSeen', label: 'Last seen', render: p => p.online ? <span><span className="s-online" />Online</span> : p.lastSeen },
         ]} />}
-      <div className="s-note">{people.length} of {seats} seats used</div>
+      {available('billing') && <div className="s-note">{people.length} of {seats} seats used</div>}
     </Page>
   )
 }
@@ -153,8 +155,9 @@ export function MemberAccess({ id }) {
       </div>
       <SettingsSection>
         <SettingsCard>
-          <SettingsRow label="Workspace role" description={role === 'Admin' ? 'Can manage members, billing and security.' : 'Can work in joined teams and review assigned drafts.'} control={
-            <Select variant="field" align="end" value={role} options={opts(['Admin', 'Member'])} onChange={setRole} ariaLabel="Workspace role" width={160} />
+          <SettingsRow label="Workspace role" description={role === 'Admin' ? 'Can manage members, billing and security.' : 'Can work in joined teams and review assigned drafts.'} control={available('members')
+            ? <Select variant="field" align="end" value={role} options={opts(['Admin', 'Member'])} onChange={setRole} ariaLabel="Workspace role" width={160} />
+            : <Val>{role}</Val>
           } />
         </SettingsCard>
       </SettingsSection>
