@@ -263,7 +263,7 @@ async function main() {
     for (const name of ['claude.cmd', 'claude.js']) rmSync(join(bin, name), { force: true })
     await backend.close()
     await files.close()
-    if (!values.keep) rmSync(work, { recursive: true, force: true })
+    if (!values.keep) try { rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) } catch (error) { console.log(`Couldn't remove ${work}: ${error.message}`) }
   }
 }
 
