@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.js'
 import { getRoute } from '../../../lib/router.js'
@@ -138,7 +138,7 @@ const pairingFetch = (url, init) => {
   if (!String(url).endsWith('/api/machines/pairing')) return realFetch(url, init)
   codes += 1
   const code = `ABCD234${codes % 10}`
-  const answer = { code, expiresAt: new Date(Date.now() + 600_000).toISOString(), commands: { unix: `curl -fsSL https://legan.app/install.sh | LEGAN_CODE=${code} bash` } }
+  const answer = { code, expiresAt: new Date(Date.now() + 600_000).toISOString(), commands: { unix: `curl -fsSL https://legan.app/install.sh | LEGAN_CODE=${code} bash`, windows: `$env:LEGAN_CODE='${code}'; irm https://legan.app/install.ps1 | iex` } }
   return Promise.resolve(new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } }))
 }
 function WithPairing({ Story }) {
@@ -150,16 +150,27 @@ function WithPairing({ Story }) {
   return <Story />
 }
 const withPairing = [Story => <WithPairing Story={Story} />]
+function OnWindows({ Story }) {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    Object.defineProperty(navigator, 'platform', { value: 'Win32', configurable: true })
+    Object.defineProperty(navigator, 'userAgentData', { value: { platform: 'Windows' }, configurable: true })
+    setReady(true)
+    return () => { delete navigator.platform; delete navigator.userAgentData }
+  }, [])
+  return ready && <Story />
+}
 
-const openAddComputer = async canvasElement => {
+const openAddComputer = async (canvasElement, shell = 'Terminal', command = /LEGAN_CODE=ABCD234\d bash/) => {
   const c = await home(canvasElement)
   await userEvent.click(c.getByRole('button', { name: 'More destinations' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Add computer…' }))
   const dialog = within(await screen.findByRole('dialog', { name: 'Add computer' }))
-  await waitFor(() => expect(dialog.getByText(/Copy this command, paste it into Terminal on that computer, and press Enter\./)).toBeVisible())
-  await expect(await dialog.findByText(/LEGAN_CODE=ABCD234\d bash/)).toBeVisible()
+  await waitFor(() => expect(dialog.getByText(`Copy this command, paste it into ${shell} on that computer, and press Enter.`, { exact: false })).toBeVisible())
+  await expect(await dialog.findByText(command)).toBeVisible()
   return { c, dialog }
 }
+const WINDOWS_COMMAND = /\$env:LEGAN_CODE='ABCD234\d'; irm https:\/\/legan\.app\/install\.ps1 \| iex/
 
 export const WorkHomeAddComputer = {
   ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
@@ -169,11 +180,27 @@ export const WorkHomeAddComputer = {
     const { dialog } = await openAddComputer(canvasElement)
     await expect(dialog.getByRole('button', { name: 'Copy code' })).toBeVisible()
     await expect(dialog.getByText('This command works once and expires in 10 minutes.')).toBeVisible()
+    await expect(dialog.getByRole('radio', { name: 'macOS or Linux' })).toBeChecked()
+    await expect(dialog.queryByText(/not as administrator/)).toBeNull()
     await userEvent.click(dialog.getByRole('radio', { name: 'Windows' }))
-    await expect(dialog.getByText('Windows is coming soon')).toBeVisible()
-    await expect(dialog.queryByRole('button', { name: 'Copy code' })).toBeNull()
-    await userEvent.click(dialog.getByRole('radio', { name: 'macOS and Linux' }))
+    await expect(dialog.getByText(WINDOWS_COMMAND)).toBeVisible()
+    await expect(dialog.getByText('Copy this command, paste it into PowerShell on that computer, and press Enter.', { exact: false })).toBeVisible()
+    await expect(dialog.getByText('Open PowerShell normally, not as administrator. This command works once and expires in 10 minutes.')).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Copy code' })).toBeVisible()
+    await userEvent.click(dialog.getByRole('radio', { name: 'macOS or Linux' }))
     await expect(dialog.getByText(/curl -fsSL https:\/\/legan\.app\/install\.sh/)).toBeVisible()
+  },
+}
+
+export const WorkHomeAddComputerOnWindows = {
+  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  name: 'Work home, add computer on Windows',
+  decorators: [...withPairing, Story => <OnWindows Story={Story} />],
+  play: async ({ canvasElement }) => {
+    const { dialog } = await openAddComputer(canvasElement, 'PowerShell', WINDOWS_COMMAND)
+    await expect(dialog.getByRole('radio', { name: 'Windows' })).toBeChecked()
+    await expect(dialog.getByText('Open PowerShell normally, not as administrator. This command works once and expires in 10 minutes.')).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Copy code' })).toBeVisible()
   },
 }
 

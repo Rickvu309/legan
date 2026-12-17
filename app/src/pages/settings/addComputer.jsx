@@ -4,7 +4,12 @@ import { useStore } from '../../lib/store.js'
 import { AGENTS, AGENT_IDS, setComputer } from '../../lib/agent/computer.js'
 import { api } from '../../lib/remote/index.js'
 
-const SYSTEMS = [{ id: 'unix', label: 'macOS and Linux' }, { id: 'windows', label: 'Windows' }]
+const SYSTEMS = [
+  { id: 'unix', label: 'macOS or Linux', shell: 'Terminal', note: '' },
+  { id: 'windows', label: 'Windows', shell: 'PowerShell', note: 'Open PowerShell normally, not as administrator. ' },
+]
+const BY_ID = Object.fromEntries(SYSTEMS.map(s => [s.id, s]))
+const ownSystem = () => /^win/i.test(navigator.userAgentData?.platform || navigator.platform || '') ? 'windows' : 'unix'
 const NONE = []
 const SHORTEST_WAIT = 60_000
 
@@ -29,8 +34,7 @@ function usePairing() {
 
 function Command({ system, pairing, error, retry }) {
   const command = pairing?.commands[system]
-  if (command) return <CodeBlock code={command} filename="Terminal" showCopy />
-  if (pairing) return <Callout>{SYSTEMS.find(s => s.id === system).label} is coming soon</Callout>
+  if (command) return <CodeBlock code={command} filename={BY_ID[system].shell} showCopy />
   if (error) return (
     <Callout tone="error" title="Couldn’t get a command">
       <Stack gap={2} align="start">{error.message && error.message !== error.code ? error.message : 'Legan couldn’t make a command right now.'}<Button size="sm" onClick={retry}>Try again</Button></Stack>
@@ -40,16 +44,17 @@ function Command({ system, pairing, error, retry }) {
 }
 
 function Pair() {
-  const [system, setSystem] = useState('unix')
+  const [system, setSystem] = useState(ownSystem)
   const pairing = usePairing()
+  const { shell, note } = BY_ID[system]
   return (
     <Stack gap={4}>
       <Text as="p" variant="reading">
-        Connect a computer so Legan can do work on it with your Claude Code or Codex. Copy this command, paste it into Terminal on that computer, and press Enter.
+        Connect a computer so Legan can do work on it with your Claude Code or Codex. Copy this command, paste it into {shell} on that computer, and press Enter.
       </Text>
       <SegmentedControl label="System" options={SYSTEMS} value={system} onChange={setSystem} />
       <Command system={system} {...pairing} />
-      <Text as="p" variant="caption" tone="muted">This command works once and expires in 10 minutes.</Text>
+      <Text as="p" variant="caption" tone="muted">{note}This command works once and expires in 10 minutes.</Text>
     </Stack>
   )
 }
