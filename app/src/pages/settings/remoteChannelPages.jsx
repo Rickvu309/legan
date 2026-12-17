@@ -73,6 +73,11 @@ function Unavailable({ label }) {
   )
 }
 
+export function ChannelsStatus() {
+  const current = useChannels()
+  return current.state ? null : <Body current={current} />
+}
+
 function Body({ current, children }) {
   if (current.state) return children
   if (current.failure) return <LoadFailed failure={current.failure} />

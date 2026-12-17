@@ -4,6 +4,7 @@ import { navigate } from '../../lib/router.js'
 import { remoteMode, saveWorkspace } from '../../lib/remote/index.js'
 import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAvatar, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Popover, usePopover, openDialog, toast } from '../../design-system'
 import { HOME_VIEWS } from '../../shell/sidebarItems.js'
+import { hiddenPath } from '../../lib/available.js'
 import { openCustomize } from '../org/Sidebar.jsx'
 import { Page, TextField, setIn, initialsOf } from './kit.jsx'
 
@@ -123,7 +124,7 @@ export function Preferences() {
     <Page title="General">
       <SettingsSection>
         <SettingsCard>
-          {S('home', 'Default home view', Object.keys(HOME_VIEWS), 'Select which view to display when launching Legan')}
+          {S('home', 'Default home view', Object.keys(HOME_VIEWS).filter(view => !hiddenPath(HOME_VIEWS[view])), 'Select which view to display when launching Legan')}
           {S('names', 'Display names', ['Full name', 'First name'], 'Select how names are displayed in the Legan interface')}
           {S('weekStart', 'First day of the week', ['Monday', 'Sunday', 'Saturday'], 'Used for date pickers')}
           {S('timeFormat', 'Time format', ['12-hour', '24-hour'], 'Used for issue activity, due dates and audit entries')}

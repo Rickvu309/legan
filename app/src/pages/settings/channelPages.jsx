@@ -9,7 +9,7 @@ import {
 } from './channels.js'
 import { triageTeam } from '../../lib/triage.js'
 import { remoteMode } from '../../lib/mode.js'
-import { RemoteEmail, RemoteTelegram, useRemoteChannelCards } from './remoteChannelPages.jsx'
+import { ChannelsStatus as RemoteChannelsStatus, RemoteEmail, RemoteTelegram, useRemoteChannelCards } from './remoteChannelPages.jsx'
 import './channels.css'
 
 const CRUMB = { to: '/settings/connections', icon: 'connection', label: 'Integrations' }
@@ -240,5 +240,6 @@ function useDemoChannelCards() {
 export const Email = remoteMode() ? RemoteEmail : DemoEmail
 export const Telegram = remoteMode() ? RemoteTelegram : DemoTelegram
 export const useChannelCards = remoteMode() ? useRemoteChannelCards : useDemoChannelCards
+export const ChannelsStatus = remoteMode() ? RemoteChannelsStatus : () => null
 
 export const goChannel = kind => navigate(CHANNELS[kind].route)

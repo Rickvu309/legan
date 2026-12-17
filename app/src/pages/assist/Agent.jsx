@@ -2,6 +2,7 @@ import { copyWithToast, Button, Icon, IconButton, LeganLogo, Menu, toast, usePop
 import { pageLink } from '../../lib/pageLink.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
+import { available } from '../../lib/available.js'
 
 export function Agent() {
   const starred = useStore(s => s.agentStarred)
@@ -50,10 +51,10 @@ export function Agent() {
             </a>
           ))}
         </div>
-        <div className="as-gmail">
+        {available('integrations') && <div className="as-gmail">
           <span>Gmail, {gmail === 'connected' ? `Connected as ${email}` : gmail === 'needs-signin' ? `Sign-in needed for ${email}` : 'Not connected'}</span>
           <Button onClick={() => navigate('/settings/connections/gmail')}>{gmail === 'connected' ? 'Manage Gmail' : gmail === 'needs-signin' ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>
-        </div>
+        </div>}
         <div className="as-profile-actions">
           <Button kind="primary" onClick={() => navigate('/workbench')}>Open Work</Button>
           <Button onClick={() => navigate('/settings/agents/legan')}>Manage permissions</Button>
