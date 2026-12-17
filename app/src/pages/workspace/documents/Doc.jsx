@@ -14,14 +14,26 @@ import { DocHistory } from './DocHistory.jsx'
 import { SharePopover } from './DocShare.jsx'
 import { canEditDocument, deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, restoreSnapshot } from './documentState.js'
 import { saveWord } from './documentWord.js'
-import { DeckBody, DeckHistory, DeckSaveState, Presenter, openSaveVersion } from './DeckDoc.jsx'
-import { isDeck, isDirty, versionsOf } from './deckModel.js'
+import { DeckBody, DeckHistory, DeckSaveControls, Presenter } from './DeckDoc.jsx'
+import { isDeck, versionsOf } from './deckModel.js'
+import { remoteMode } from '../../../lib/mode.js'
+import { flushDocument, onDocumentSave, same } from '../../../lib/remote/index.js'
+import { refusalText } from './versionHistory.js'
+import { editorIdOf, ownerIdOf, personOf } from './documentPeople.js'
 import { daysSince, editStamp, editedWhen, timeNow, todayLong, updatedDay } from './documentDates.js'
 import { templateOf } from './documentWork.js'
 import { AskLeganButton, TemplateFields, exportTemplated } from './TemplateDoc.jsx'
 import { PickButton, docUrl } from '../common.jsx'
 
+onDocumentSave(e => {
+  if (e.newVersion) return
+  const options = { tone: 'error', replaceKey: 'doc-save-' + e.id }
+  if (e.status === 'conflict') toast(`Your edits were kept as version ${e.version.n}`, { ...options, action: 'Open history', onAction: () => navigate(`/document/${e.id}?v=history`) })
+  else if (e.status === 'error') toast(refusalText(e.error, 'save'), options)
+})
+
 export function commitRevision(id) {
+  if (remoteMode()) return
   const d = getState().documents.find(x => x.id === id)
   if (!d?.revisions?.length) return
   if (bodyKey(d.body) === bodyKey(d.revisions[0].body)) return
@@ -61,11 +73,11 @@ function useMinuteClock() {
 function DocMeta({ doc, readOnly, issue, onHistory }) {
   const pop = usePopover()
   const people = useStore(s => s.people)
+  const me = useStore(s => s.session.me)
   useMinuteClock()
-  const owner = people.find(p => p.id === doc.owner)
   const last = doc.revisions?.[0]
-  const editorId = doc.touched ? doc.editor || doc.owner : last?.who || doc.owner
-  const editor = people.find(p => p.id === editorId)
+  const { person: owner, name: ownerName } = personOf(ownerIdOf(doc), people, me)
+  const { person: editor, name: editorName } = personOf(editorIdOf(doc), people, me)
   const editedAt = doc.touched ? `${updatedDay(doc)}, ${doc.saved || timeNow()}` : last ? last.date.replace(/, \d{4}$/, '') + (last.time ? ', ' + last.time : '') : editedWhen(doc)
   const when = updatedAgo(doc)
   return (
@@ -75,24 +87,24 @@ function DocMeta({ doc, readOnly, issue, onHistory }) {
         <span className="ws-doc-meta-face" aria-hidden="true">{doc.draft ? <Icon name="shield" /> : <Avatar person={editor} size={14} />}</span>
         <span className="sr-only">Document metadata; </span>
         <span>{doc.draft ? `Private draft, updated ${when}` : `Updated ${when}`}</span>
-        <span className="sr-only">; Owned by {owner?.name || 'a former member'}</span>
+        <span className="sr-only">; Owned by {ownerName}</span>
       </button>
       {pop.open && (
         <Popover anchor={pop.anchor} onClose={pop.close} className="ws-metapop" label="Document metadata">
           <div className="ws-mp-row">
             <span className="ws-mp-k">Owned by</span>
             {readOnly
-              ? <span className="ws-mp-v"><Avatar person={owner} size={14} /><b>{owner?.name}</b></span>
+              ? <span className="ws-mp-v"><Avatar person={owner} size={14} /><b>{owner ? ownerName : capital(ownerName)}</b></span>
               : <PickButton className="ws-mp-v" items={ownerItems(doc)} search placeholder="Change owner…" width={220} label="Owned by:">
-                <Avatar person={owner} size={14} /><b>{owner?.name}</b><Icon name="chevronDown" />
+                <Avatar person={owner} size={14} /><b>{owner ? ownerName : capital(ownerName)}</b><Icon name="chevronDown" />
               </PickButton>}
           </div>
           <div className="ws-mp-row">
             <span className="ws-mp-k">Last edit by</span>
             {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
             <button type="button" className="ws-mp-v" disabled={!onHistory} onClick={() => { pop.close(); onHistory() }}
-              aria-label={`Last edit by ${editor?.name || 'a former member'}, ${editedAt}.${onHistory ? ' Open document history' : ''}`}>
-              <Avatar person={editor} size={14} /><b>{editor?.name || 'Former member'}</b><small>{editedAt}</small>
+              aria-label={`Last edit by ${editorName}, ${editedAt}.${onHistory ? ' Open document history' : ''}`}>
+              <Avatar person={editor} size={14} /><b>{editor ? editorName : capital(editorName)}</b><small>{editedAt}</small>
             </button>
           </div>
           {issue && (
@@ -106,6 +118,8 @@ function DocMeta({ doc, readOnly, issue, onHistory }) {
     </>
   )
 }
+
+const capital = text => text.charAt(0).toUpperCase() + text.slice(1)
 
 const ownerItems = doc => getState().people.map(p => ({
   id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: doc.owner === p.id, onSelect: () => setDocumentOwner(doc, p.id),
@@ -167,7 +181,8 @@ export function DocPage({ params, query, documentId }) {
   const ensure = (t, body) => {
     if (idRef.current) return idRef.current
     const nid = documentId
-    insert('documents', { id: nid, title: t.trim() || 'Untitled', owner: getState().session.me, pinned: false, revision: 1, ...scope, body, revisions: [{ n: 1, who: getState().session.me, date: todayLong(), time: timeNow(), body: cloneBlocks(body) }], ...touch() }, true)
+    const history = remoteMode() ? {} : { revision: 1, revisions: [{ n: 1, who: getState().session.me, date: todayLong(), time: timeNow(), body: cloneBlocks(body) }] }
+    insert('documents', { id: nid, title: t.trim() || 'Untitled', owner: getState().session.me, pinned: false, ...scope, body, ...history, ...touch() }, true)
     idRef.current = nid
     setNewId(nid)
     return nid
@@ -182,8 +197,31 @@ export function DocPage({ params, query, documentId }) {
     const nid = ensure(titleRef.current, body)
     patch('documents', nid, { body, ...touch() })
   }
-  const onBody = body => { pending.current = body; clearTimeout(timer.current); timer.current = setTimeout(flush, 350) }
-  useEffect(() => () => { flush(); if (idRef.current) commitRevision(idRef.current) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = useRef(null)
+  const [replaced, setReplaced] = useState(0)
+  const onBody = body => { pending.current = body; shown.current = body; clearTimeout(timer.current); timer.current = setTimeout(flush, 350) }
+  useEffect(() => () => {
+    flush()
+    if (!idRef.current) return
+    if (remoteMode()) void flushDocument(idRef.current).catch(() => {})
+    else commitRevision(idRef.current)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!remoteMode()) return undefined
+    const hidden = () => { if (document.visibilityState === 'hidden') flush() }
+    document.addEventListener('visibilitychange', hidden, { capture: true })
+    addEventListener('pagehide', flush, { capture: true })
+    return () => {
+      document.removeEventListener('visibilitychange', hidden, { capture: true })
+      removeEventListener('pagehide', flush, { capture: true })
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!remoteMode() || !doc || pending.current) return
+    if (shown.current === null || same(shown.current, doc.body)) { shown.current = doc.body; return }
+    shown.current = doc.body
+    setReplaced(n => n + 1)
+  }, [doc?.body]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const onTitle = v => {
     setTitle(v)
@@ -203,8 +241,13 @@ export function DocPage({ params, query, documentId }) {
   const team = doc ? teams.find(t => t.id === documentTeam(doc, projects)) : initialTeam
   const workspaceDoc = doc ? doc.visibility === 'Workspace' && !doc.draft : query.scope === 'workspace'
   const documentsPath = team ? '/team/' + team.id + '/documents' : workspaceDoc ? '/workspace?tab=documents' : '/documents'
-  const canHistory = preferences?.history !== false && !!doc?.revisions?.length && !deck
-  const openHistory = () => { flush(); commitRevision(id); navigate(`/document/${id}?v=history`, { replace: true }) }
+  const canHistory = preferences?.history !== false && !deck && (remoteMode() ? !!doc : !!doc?.revisions?.length)
+  const openHistory = () => {
+    flush()
+    if (remoteMode()) void flushDocument(id).catch(() => {})
+    else commitRevision(id)
+    navigate(`/document/${id}?v=history`, { replace: true })
+  }
   const closeHistory = () => navigate('/document/' + id, { replace: true })
   const actionItems = useDocumentActions(() => ({ doc: getState().documents.find(d => d.id === idRef.current), anchor: more.ref.current }), undefined, {
     flush,
@@ -304,8 +347,7 @@ export function DocPage({ params, query, documentId }) {
       <div className="spacer" />
       {deck && !history && (
         <>
-          <DeckSaveState doc={doc} />
-          {!readOnly && <Button kind="ghost" size="sm" disabled={!isDirty(doc)} onClick={() => openSaveVersion(id)}>Save version</Button>}
+          <DeckSaveControls doc={doc} readOnly={readOnly} />
           <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => navigate(`/document/${id}?v=history`)} />
           <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>
         </>
@@ -360,7 +402,7 @@ export function DocPage({ params, query, documentId }) {
     )
   }
 
-  const historyDialog = history && !!doc.revisions?.length && <DocHistory key={doc.revision} doc={doc} readOnly={readOnly} onClose={closeHistory} />
+  const historyDialog = history && (remoteMode() || !!doc.revisions?.length) && <DocHistory key={doc.revision} doc={doc} readOnly={readOnly} onClose={closeHistory} />
 
   if (view === 'layout' && doc) {
     return (
@@ -400,7 +442,7 @@ export function DocPage({ params, query, documentId }) {
           {template && <div className="ws-doc-chips"><span className="ws-chip ws-tchip" title={template.standard}><Icon name="libTemplate" />{template.name}</span></div>}
           {template && <TemplateFields doc={doc} template={template} readOnly={readOnly} flagged={flagged} />}
           <div className="ws-doc-body" ref={first}>
-            <Editor key={documentId + ':' + (doc?.restoredAt || 0)} initial={doc?.body || []} onChange={onBody} onAskLegan={askLegan} readOnly={readOnly} />
+            <Editor key={documentId + ':' + (doc?.restoredAt || 0) + ':' + replaced} initial={doc?.body || []} onChange={onBody} onAskLegan={askLegan} readOnly={readOnly} />
           </div>
         </div>
       </div>

@@ -289,3 +289,11 @@ test('an event number that moves during a fetch is caught up in the same pass', 
   await follower.idle()
   assert.deepEqual(seqs(follower.events()), [1, 2, 3, 4, 5])
 })
+
+test('a save asked to outlive the page goes out with keepalive, and a normal save does not', async () => {
+  const inits = []
+  const api = createApi({ fetch: async (url, init) => (inits.push(init), json(200, { status: 'saved', rev: 2, version: { n: 1 } })) })
+  await api.documents.save('d', { requestId: newRequestId(), baseRev: 1, body: [] }, { keepalive: true })
+  await api.documents.save('d', { requestId: newRequestId(), baseRev: 2, body: [] })
+  assert.deepEqual(inits.map(i => i.keepalive === true), [true, false])
+})
