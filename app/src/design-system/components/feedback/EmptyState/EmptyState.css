@@ -1,33 +1,21 @@
-/* the side padding shrinks to a 16px gutter in a narrow panel, and no part has a min-width wider than its container */
-/* Linear centers the block in the pane under the toolbar, with no extra weight at the bottom */
 .empty { display: flex; align-items: center; justify-content: center; height: 100%; min-width: 0; padding: var(--space-10) clamp(var(--space-4), 6%, var(--space-10)); }
 .empty-col { display: flex; flex-direction: column; align-items: flex-start; width: fit-content; min-width: min(240px, 100%); max-width: min(400px, 100%); }
-/* class names, not bare h2 and p, so content in the actions or `after` keeps its own type */
 :is(.empty-title, .empty-text, .empty-caption) { max-width: 100%; overflow-wrap: anywhere; }
 .empty-title { font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 23px; color: var(--body); }
 .empty-text { margin-top: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-normal); line-height: 18.2px; color: var(--muted); }
 .empty-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); max-width: 100%; margin-top: var(--space-5); }
-/* a label longer than the column wraps inside its button instead of pushing past the edge */
 .empty-acts > .btn { max-width: 100%; height: auto; min-height: var(--control-md); white-space: normal; text-align: start; }
 .empty-after { align-self: stretch; min-width: min(320px, 100%); margin-top: var(--space-7); }
-
-/* feature: Linear's Active issues, Initiatives and Views. Measured from linear.app: 340px text column,
-   24px drawing to title, 15/23 title, 8px to a 13/18.2 body (both shared with the text-only block), 16px between paragraphs, 24px to the buttons */
 .empty-art { display: flex; line-height: 0; }
 .empty-feature .empty-col { width: 340px; min-width: 0; max-width: 100%; }
-/* Linear's feature drawings all stand 80px tall, so the title sits at the same height on every page */
 .empty-feature .empty-art { height: 80px; align-items: flex-end; margin-bottom: var(--space-6); }
 .empty-feature .empty-text { text-wrap: pretty; }
 .empty-feature .empty-second { margin-top: var(--space-4); }
 .empty-feature .empty-text .kbd { height: 19px; margin: 0 1px; font-size: var(--text-xs); vertical-align: 1px; }
 .empty-feature .empty-text .ico { vertical-align: -2px; }
 .empty-feature .empty-acts { margin-top: var(--space-6); }
-/* Linear keeps the primary and secondary buttons on one row, even past the 340px text column. They wrap only when the
-   pane itself is too narrow: the row may reach from the centered column's left edge to the pane's right edge. */
 .empty.empty-feature { container-type: inline-size; }
 .empty-feature .empty-acts { width: max-content; max-width: min(100cqw, 50cqw + 170px); }
-
-/* compact: drawing and one caption, centered in its pane on both axes, as Linear's Reviews and Inbox detail are */
 .empty-compact { padding-bottom: var(--space-10); }
 .empty-compact-col { display: flex; flex-direction: column; align-items: center; max-width: min(340px, 100%); text-align: center; text-wrap: balance; }
 .empty-compact .empty-art { margin-bottom: var(--space-8); }
@@ -36,23 +24,15 @@
 .empty-compact .empty-acts { justify-content: center; }
 .empty-compact .empty-art { max-width: 100%; }
 .empty-compact .empty-illus { max-width: 100%; }
-
-/* compact without a drawing: text only, so a side panel or popover gets a short centered caption, not a poster */
 .empty-text-only { padding: var(--space-6) var(--space-4); }
 .empty-text-only .empty-acts { margin-top: var(--space-3); }
-
-/* inline: one quiet line where a section's rows would go. The section supplies the side padding */
 .empty-inline { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); min-width: 0; padding-block: var(--space-2); }
 .empty-inline .empty-caption { margin: 0; font-size: var(--text-sm); font-weight: var(--weight-regular); line-height: 18px; color: var(--muted); }
 .empty-inline .empty-caption-second { flex-basis: 100%; order: 2; color: var(--caption); }
 .empty-inline-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-
-/* "N then I" on a primary button */
 .empty-chord { display: inline-flex; align-items: center; gap: var(--space-1); }
 .empty-chord-step { display: inline-flex; align-items: center; gap: var(--space-1); }
 .empty-chord-then { font-size: var(--text-2xs); font-weight: var(--weight-normal); line-height: normal; }
-
-/* illustration tones: Linear's four grays (lch 19.6, 39.2, 64.6, 84.4) on a panel fill */
 .empty-illus { --empty-illus-1: var(--body); --empty-illus-3: color-mix(in srgb, var(--muted) 45%, var(--field)); --empty-illus-4: var(--field); display: block; flex: none; overflow: visible; color: var(--muted); }
 .empty-illus-f { fill: var(--panel); }
 .empty-illus-s1 { stroke: var(--empty-illus-1); }

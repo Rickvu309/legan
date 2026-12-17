@@ -1,8 +1,5 @@
-/* Small helpers. */
 .spacer { flex: 1; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
-
-/* hover halo for tiny icon controls (status, priority): a round pad 4px larger than the icon, painted under it */
 .halo { position: relative; isolation: isolate; }
 .halo::before { content: ""; position: absolute; inset: -4px; z-index: -1; border-radius: 50%; transition: background .12s ease; }
 .halo:hover::before, .halo[aria-expanded=true]::before { background: var(--hover-control); }

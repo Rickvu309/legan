@@ -1,4 +1,3 @@
-/* CodeBlock: Linear's --code-block rhythm. 12px padding, 16px sides, .875em mono at 1.4em, faint line numbers. */
 .cblock { position: relative; margin: 0; border-radius: var(--r-item); background: var(--panel); box-shadow: inset 0 0 0 .5px var(--hairline); color: var(--body); overflow: hidden; }
 .cblock-head { display: flex; align-items: center; gap: var(--space-2); height: 32px; padding: 0 var(--space-4); border-bottom: .5px solid var(--hairline); font-size: var(--text-xs); line-height: 16px; }
 .cblock-file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading); }

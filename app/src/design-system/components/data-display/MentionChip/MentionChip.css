@@ -1,4 +1,3 @@
-/* MentionChip: Linear's --mention-chip-radius .35em on a soft shade, .2em start padding, inline so it wraps with prose. */
 .mchip { display: inline-block; max-width: 100%; padding: 0 .35em 0 .2em; border-radius: .35em; vertical-align: baseline;
   line-height: 1.45; font: inherit; font-weight: var(--weight-medium); color: var(--heading); background: var(--row-highlight); box-shadow: inset 0 0 0 .5px var(--hairline);
   overflow-wrap: anywhere; cursor: default; transition: background .12s, transform .16s var(--ease-out); }
@@ -6,7 +5,6 @@ button.mchip { cursor: pointer; }
 button.mchip:hover, button.mchip[aria-expanded=true] { background: var(--current); }
 button.mchip:active { transform: scale(.97); }
 .mchip-lead { display: inline-flex; align-items: center; margin-right: .3em; vertical-align: middle; color: var(--muted); }
-/* center the 14px avatar or 12px icon on the x-height, not on its own initials' baseline */
 .mchip-lead > * { display: flex; }
 .mchip-lead .avatar { font-size: 7px; }
 .mchip-at { margin-right: .1em; color: var(--caption); font-weight: var(--weight-medium); }

@@ -1,4 +1,3 @@
-/* A consulting slide on a fixed paper surface. 1cqw is 1% of the slide width, so every size scales with the frame. */
 .dk-slide { container-type: inline-size; width: 100%; aspect-ratio: 16 / 9; background: var(--paper); color: var(--paper-ink); position: relative; overflow: hidden; font-family: var(--font-sans); font-feature-settings: var(--features-prose); }
 .dk-slide-page { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 4.6cqw 5.2cqw 2.6cqw; }
 .dk-slide p, .dk-slide h2, .dk-slide h3, .dk-slide ul, .dk-slide figure { margin: 0; }
@@ -19,22 +18,16 @@
 .dk-slide-foot { margin-top: auto; display: flex; align-items: flex-end; gap: 3cqw; padding-top: 1.6cqw; font-size: 1.05cqw; line-height: 1.35; color: var(--paper-caption); flex: none; }
 .dk-slide-source { flex: 1; min-width: 0; color: var(--paper-caption); }
 .dk-slide-num { font-feature-settings: var(--features-id); }
-
-/* Title */
 .dk-slide-cover { flex: 1; display: flex; flex-direction: column; justify-content: center; padding-left: 4cqw; position: relative; }
 .dk-slide-band { position: absolute; left: -5.2cqw; top: -4.6cqw; bottom: -2.6cqw; width: 1.6cqw; background: var(--accent); }
 .dk-slide .dk-slide-cover-title { font-size: 4.2cqw; line-height: 1.15; max-width: 78%; letter-spacing: -.02em; }
 .dk-slide-subtitle { margin-top: 2.6cqw; font-size: 1.75cqw; line-height: 1.5; color: var(--paper-caption); white-space: pre-line; }
 .dk-slide-subtitle p:first-child, .dk-slide-cover .dk-slide-subtitle:not(textarea)::first-line { color: var(--paper-ink); font-weight: var(--weight-semibold); }
-
-/* Section */
 .dk-slide[data-layout=section] { background: var(--paper-header); }
 .dk-slide-section { flex: 1; display: flex; flex-direction: column; justify-content: center; }
 .dk-slide-section-no { font-size: 7cqw; line-height: 1; font-weight: var(--weight-semibold); color: var(--accent-text); letter-spacing: -.03em; margin-bottom: 2cqw; font-feature-settings: var(--features-id); }
 .dk-slide .dk-slide-section-title { font-size: 3.6cqw; line-height: 1.2; }
 .dk-slide-section .dk-slide-subtitle { margin-top: 1.6cqw; }
-
-/* Chart */
 .dk-slide-chartrow { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 28%; gap: 4cqw; }
 .dk-chart { display: flex; flex-direction: column; min-height: 0; }
 .dk-chart-label { font-size: 1.2cqw; color: var(--paper-caption); margin-bottom: 1.6cqw; }
@@ -48,13 +41,9 @@
 .dk-slide-takeaway { align-self: center; border-left: .4cqw solid var(--accent); padding: .6cqw 0 .6cqw 2cqw; }
 .dk-slide-kicker { display: block; font-size: 1.1cqw; font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); margin-bottom: 1cqw; }
 .dk-slide-takeaway-text { font-size: 1.75cqw; line-height: 1.4; font-weight: var(--weight-medium); }
-
-/* Two columns */
 .dk-slide-columns { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4.5cqw; }
 .dk-slide-colhead { font-size: 1.9cqw; font-weight: var(--weight-semibold); color: var(--accent); padding-bottom: 1cqw; margin-bottom: 1.8cqw; border-bottom: .3cqw solid var(--accent); }
 input.dk-slide-colhead { border-radius: 0; }
-
-/* Table */
 .dk-slide-table { width: 100%; border-collapse: collapse; font-size: 1.6cqw; line-height: 1.35; }
 .dk-slide-table th { text-align: left; font-weight: var(--weight-semibold); font-size: 1.3cqw; color: var(--paper-caption); padding: 0 1.2cqw 1cqw; border-bottom: max(1px, .15cqw) solid var(--paper-ink); }
 .dk-slide-table td { padding: 1.25cqw 1.2cqw; border-bottom: max(1px, .1cqw) solid var(--paper-rule); }

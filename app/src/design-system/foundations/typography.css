@@ -1,5 +1,3 @@
-/* Text and editable fields share the same roles. The font shorthand resets
-   variations and features, so set those axes after applying each font. */
 .type-title {
   font: var(--type-title);
   font-variation-settings: var(--optical-title);

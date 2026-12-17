@@ -1,11 +1,9 @@
-/* Issue activity: heading, a thin timeline of events, and Raised comment cards (ActivityTimeline.jsx) */
 .actfeed { display: flex; flex-direction: column; min-width: 0; }
 .actfeed-head { display: flex; align-items: center; gap: var(--space-2); height: 40px; }
 .actfeed-title { margin: 0; }
 .actfeed-actions { display: flex; align-items: center; gap: var(--space-1); }
 
 .actfeed-list { position: relative; display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: var(--space-1) 0; list-style: none; }
-/* the timeline line runs behind the avatars; comment cards and avatar rings cover it */
 .actfeed-list::before { content: ""; position: absolute; left: 17px; top: 16px; bottom: 16px; border-left: 1px solid var(--separator); pointer-events: none; }
 
 .actfeed-event { position: relative; display: flex; align-items: center; gap: var(--space-2-5); min-height: 25px; padding: var(--space-1) var(--space-2-5); }
@@ -15,8 +13,6 @@
 .actfeed-event .actfeed-actor, .actfeed-event .actfeed-time { color: inherit; }
 .actfeed-event .actfeed-time { margin-inline-start: var(--space-2); }
 .actfeed-time { font-size: var(--text-xs); color: var(--caption); white-space: nowrap; }
-
-/* Linear: cards and the comment box stand 8px out of the column, so a card's avatar sits on the timeline line. */
 .actfeed-comment { position: relative; padding: var(--space-1) 0; margin-inline: calc(-1 * var(--space-2)); }
 .actfeed-card { display: flex; flex-direction: column; gap: var(--space-1-5); padding: var(--space-4); border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 1px var(--separator), var(--shadow-control); }
 .actfeed-card-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
@@ -24,8 +20,6 @@
 .actfeed-card-head .actfeed-time { font-size: var(--text-sm); }
 .actfeed-action { color: var(--muted); }
 .actfeed-card-actions { display: flex; align-items: center; gap: var(--space-1); }
-
-/* Linear reads comments at the description's size: 15px, 24px lines. */
 .actfeed-body { font: var(--type-reading); color: var(--body); overflow-wrap: anywhere; }
 .actfeed-body > * { margin: 0; }
 .actfeed-body > * + * { margin-top: var(--space-2); }

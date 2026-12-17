@@ -1,5 +1,3 @@
-/* SplitButton: two .btn halves sharing one pill. The pill owns the ring and lift, so the seam shows only the short divider,
-   never two touching rings. The chevron half is square (24, 28 or 40), like Linear's "Create issue | ⌄". */
 .split-btn { display: inline-flex; align-items: stretch; flex: none; border-radius: var(--r-pill); }
 .split-btn.secondary { box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
 .split-btn:is(.primary, .danger) { box-shadow: var(--shadow-control); }
@@ -10,16 +8,13 @@
 .split-btn > .btn.split-btn-menu { position: relative; width: var(--control-md); padding: 0; border-radius: 0 9999px 9999px 0; }
 .split-btn.sm > .btn.split-btn-menu { width: var(--control-sm); }
 .split-btn.lg > .btn.split-btn-menu { width: var(--control-touch); }
-/* the divider sits on the seam, over the main half's clear border, tinted from the label so it reads in both themes */
 .split-btn .split-btn-menu::before { content: ""; position: absolute; left: -1px; top: 25%; bottom: 25%; width: 1px; background: color-mix(in srgb, currentColor 18%, transparent); }
 .split-btn.primary .split-btn-menu::before, .split-btn.danger .split-btn-menu::before { background: color-mix(in srgb, currentColor 28%, transparent); }
 .split-btn .split-btn-menu[aria-expanded=true].secondary { background: var(--pressed); }
 .split-btn .split-btn-menu[aria-expanded=true].primary { background: var(--accent-hover); }
 .split-btn .split-btn-menu[aria-expanded=true].danger { background: var(--destructive-hover); }
-/* the chevron sits a pixel toward the divider, so it reads centered in the rounded end */
 .split-btn .split-btn-menu .ico { margin-left: -1px; transition: transform var(--duration-base) var(--ease-out); }
 .split-btn .split-btn-menu[aria-expanded=true] .ico { transform: rotate(180deg); }
-/* halves press on their own; keep the pill from looking torn */
 .split-btn .split-btn-main:active, .split-btn .split-btn-menu:active { transform: none; }
 .split-btn[aria-disabled=true] { opacity: .45; }
 .split-btn[aria-disabled=true] .btn:disabled { opacity: 1; }

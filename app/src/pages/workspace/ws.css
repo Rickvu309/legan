@@ -1,24 +1,15 @@
-/* Workspace area: documents, initiatives and projects */
-
 .ws-health { color: var(--body); }
 .ws-ring { flex: none; color: var(--muted); }
 .ws-nomatch { padding: 28px 20px; color: var(--caption); font-size: 13px; font-weight: 400; text-align: center; }
 .ws-nomatch.wx-wide { text-align: left; padding-left: 0; }
 .panel-title .icon-btn { margin-left: 2px; }
 .panel-head .btn.ghost { margin-right: 0; }
-
-/* tool popovers */
 .ws-info { padding: 8px 14px 10px; font-size: 13px; }
 .ws-info-title { font-weight: 600; margin-bottom: 8px; }
 .ws-info-row { display: flex; justify-content: space-between; height: 24px; align-items: center; color: var(--muted); font-weight: 500; }
 .ws-info-row b { color: var(--heading); font-weight: 500; }
 .ws-info-note { color: var(--caption); font-size: 12px; font-weight: 400; margin-top: 6px; line-height: 17px; }
 .ws-agent { padding: 0 10px 0 8px; gap: 6px; }
-
-/* empty art */
-
-/* ---------- documents list ---------- */
-/* Rows span the panel like Linear's. The focus and selection highlight sits 8px in from each side. */
 .ws-docs { container: documents-list / inline-size; padding: 0 var(--space-4) var(--space-6) 0; min-height: 100%; }
 .ws-docs > .ws-dgrid { margin-inline: var(--space-4); }
 .ws-doc-filters { padding: var(--space-1) var(--space-3) var(--space-2); }
@@ -72,8 +63,6 @@
   .ws-docs :is(.wx-w, .wx-cr, .wx-h-where, .wx-h-created) { display: none; }
 }
 .ws-libnote { display: flex; align-items: center; gap: 13px; margin: 30px 0 0 15px; font-size: 13px; font-weight: 400; color: var(--muted); }
-
-/* Linear's empty pinned-documents card: a dashed outline around a faint fill */
 .ws-pin-well {
   position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center;
   min-height: 284px; padding: var(--space-6) var(--space-10); text-align: center;
@@ -99,8 +88,6 @@
 .ws-pin-picker .menu-list .menu-label { padding-block: var(--space-2); line-height: 14px; font-weight: var(--weight-medium); color: var(--muted); }
 .ws-pin-picker .menu-item { gap: 9px; }
 .ws-pin-picker .menu-item .trail { order: -1; display: flex; flex: 0 0 14px; margin: 0; color: var(--heading); }
-
-/* Recently deleted: one line per document, where it lived and when, Restore on hover */
 @media (max-width: 380px) {
   .ws-deleted-title span { display: none; }
 }
@@ -117,11 +104,8 @@
 @media (hover: hover) {
   .ws-deleted li:not(:hover, :focus-within) > .btn { opacity: 0; }
 }
-
-/* ---------- document page ---------- */
 .ws-doc { display: flex; justify-content: center; padding: 0 24px 120px; }
 .ws-doc-col { width: min(100%, 800px); min-width: 0; padding-top: 21px; position: relative; }
-/* Linear's 32px icon tile with a 24px glyph, its glyph on the column edge */
 .ws-doc-icon { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin-left: -4px; color: var(--heading); }
 .ws-doc-title { display: block; width: 100%; margin-top: 12px; height: 1lh; color: var(--heading); }
 .ws-doc-title::placeholder { color: var(--caption); }
@@ -144,8 +128,6 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-chip:hover { background: var(--hover-raised); color: var(--heading); }
 .ws-chip.noval { color: var(--caption); }
 .ws-doc-body { margin-top: 33px; }
-
-/* share popover: Linear's 402px popover under Share */
 .ws-dhead { display: flex; align-items: flex-start; justify-content: space-between; padding: 24px 24px 0; }
 .ws-dlg-title { font-size: 18px; font-weight: 600; line-height: 21px; color: var(--heading); letter-spacing: -.01em; }
 .ws-dhead .icon-btn { margin: -2px -4px 0 0; }
@@ -178,8 +160,6 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-sp-move > .ico:last-child { width: 10px; }
 .ws-sp-move:hover, .ws-sp-move[aria-expanded=true] { background: var(--hover-raised); color: var(--heading); }
 .ws-sp-copy { flex: none; color: var(--muted); }
-
-/* version history: decks keep their page; documents open Linear's 1020x722 dialog */
 .ws-history { padding: 67px 79px 80px 76px; }
 .ws-history h1 { font-size: 24px; font-weight: 600; line-height: 29px; padding-bottom: 35px; border-bottom: .5px solid var(--rule); margin: 0 -2px 0 0; letter-spacing: -.015em; }
 .ws-history-body { display: flex; margin-top: 36px; }
@@ -193,7 +173,6 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-compare h2 { font-size: 22px; font-weight: 600; line-height: 26px; margin-top: 8px; letter-spacing: -.015em; }
 .ws-compare .wx-sub { margin-top: 16px; font-size: 13px; font-weight: 400; color: var(--muted); }
 .ws-compare-actions { display: flex; gap: 8px; margin-top: 26px; }
-/* a narrow document panel stacks the list of versions over the one it shows */
 @container (max-width: 720px) {
   .ws-history { padding: var(--space-8) var(--space-4) var(--space-10); }
   .ws-history-body { flex-direction: column; gap: var(--space-6); margin-top: var(--space-6); }
@@ -255,10 +234,6 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
   .ws-vh-rail { width: 180px; }
   .ws-vh-bar label { display: none; }
 }
-
-/* ---------- workspace menu and switcher ---------- */
-/* Linear's account menu: at least 229 wide and fitted to its longest row, 5px right of and below the
-   workspace button, with 11px shortcuts */
 .popover.ws-menu { min-width: 229px; margin: 1px 0 0 5px; }
 .ws-menu .menu-list :is(.kbd, .keys-then) { font-size: var(--text-2xs); }
 .ws-sw { padding: 31px 0 0; }
@@ -275,8 +250,6 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-sw-row b { display: block; font-size: 14px; font-weight: 600; color: var(--heading); line-height: 17px; }
 .ws-sw-row small { display: block; margin-top: 8px; font-size: 13px; font-weight: 400; color: var(--muted); line-height: 16px; }
 .btn.ws-btn-off { background: var(--shell); color: var(--caption); box-shadow: none; opacity: 1; }
-
-/* ---------- initiatives and projects tables ---------- */
 .ws-table { padding: 0 8px 40px; }
 .ws-thead2, .ws-trow { display: grid; align-items: center; }
 .ws-table.wx-ini { container: initiatives / inline-size; }
@@ -328,8 +301,6 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
   .ws-trow .wx-count-label { display: inline; }
   .ws-kids::before { left: 18px; }
 }
-
-/* ---------- detail pages ---------- */
 .ws-detail-panel { container: workspace-detail / inline-size; }
 @container workspace-detail (min-width: 760px) {
   .ws-detail-panel[data-drawer] .panel-body { margin-right: 408px; }
@@ -339,7 +310,6 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
   .ws-detail-panel .tab { font-size: var(--text-2xs); padding-inline: var(--space-1-5); }
   .ws-detail-panel .panel-head { gap: var(--space-1); padding-left: var(--space-2); }
 }
-/* a narrow header names only the page, so its star and menu stay clear of the link and bell */
 @container workspace-detail (max-width: 480px) {
   .ws-detail-panel .crumb > .crumb-parent, .ws-detail-panel .crumb .sep { display: none; }
 }
@@ -393,7 +363,6 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-wide { max-width: 760px; padding: 10px 32px 60px 70px; }
 
 .ws-sidehead { font-size: 12px; font-weight: 500; color: var(--muted); height: 15px; margin-bottom: 8px; }
-/* an empty section is one quiet line under its heading */
 .ws-side-note { font-size: var(--text-xs); line-height: 16px; color: var(--caption); }
 .ws-section-note { margin-top: var(--space-2); font-size: var(--text-sm); line-height: 18px; color: var(--caption); }
 .ws-prop { display: grid; grid-template-columns: 97px 1fr; align-items: center; height: 28px; margin-bottom: 6px; font-size: 13px; font-weight: 500; }
@@ -439,8 +408,6 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-msrow.wx-adding input { font-size: 13px; font-weight: 500; }
 .ws-issues { padding: 0 16px 40px; }
 .ws-issues.wx-empty { height: 100%; padding-bottom: 0; }
-
-/* ---------- activity: composer and timeline ---------- */
 .ws-updates { width: min(808px, 100% - 48px); margin: 0 auto; padding: 44px 0 80px; }
 .ws-composer { display: flex; flex-direction: column; border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 1px var(--separator), var(--shadow-control); }
 .ws-composer > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 12px 0; }
@@ -453,7 +420,6 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-composer .ws-bullets li { min-height: 24px; padding-left: 16px; font-size: 15px; font-weight: 450; }
 .ws-composer .ws-bullets li div { line-height: 24px; padding: 0; }
 .ws-composer .ws-bullets li div:empty::before { color: var(--caption); opacity: .75; }
-/* A single empty line reads as Linear's placeholder, without a bullet. */
 .ws-composer .ws-bullets li:only-child:has(> div:empty) { padding-left: 0; }
 .ws-composer .ws-bullets li:only-child:has(> div:empty)::before { display: none; }
 .ws-since { display: flex; align-items: center; gap: 14px; margin: 16px 16px 0 18px; padding: 2px 0 2px 14px; border-left: 2px solid var(--rule); font-size: 13px; font-weight: 450; line-height: 20px; color: var(--muted); }
@@ -488,14 +454,11 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-bullets li div:empty::before { content: attr(data-ph); color: var(--caption); }
 .ws-upd-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .ws-upd-chips .ws-lchip a { padding: 0 8px; }
-
-/* ---------- dialogs: forms ---------- */
 .ws-ferr { margin-top: 6px; font-size: 12px; color: var(--error); }
 .ws-fchecks { border: 0; padding: 0; margin: 0; min-width: 0; }
 .ws-fchecks legend { padding: 0 0 var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .ws-fchecks label { display: flex; align-items: center; gap: 15px; height: 38px; padding-left: 2px; font-size: 13px; font-weight: 500; color: var(--body); cursor: default; }
 .ws-fchecks .checkbox { width: 16px; height: 16px; }
-/* New project: Linear's composer at 920 x 792 with a team crumb, one row of chips, a tall description and a Milestones card. */
 .dialog.ws-newproj { height: min(792px, 100dvh - 108px); max-height: none; border-radius: 21px; box-shadow: 0 0 0 1px var(--separator), var(--shadow-command); }
 .ws-np-head { display: flex; flex: none; align-items: center; gap: 6px; padding: 21px 21px 0; }
 .ws-np-head .spacer { flex: 1; }
@@ -554,17 +517,12 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
   .ws-pm-date, .ws-pm em { margin-right: 0; width: auto; }
   .ws-pm button:not(.ws-pick) { margin-left: 0; flex: none; opacity: 1; }
   .ws-pm .ico { margin-inline: 0; }
-  /* The dialog keeps its "New project" name; the header keeps the team, Legan and close. */
   .ws-np-sep, .ws-np-title { display: none; }
   .ws-np-head { padding-inline: 14px 12px; }
   .ws-np-agent-text { display: none; }
   .ws-np-agent.btn.sm { width: 24px; padding: 0; justify-content: center; }
   .ws-newproj .ws-pform { padding-inline: 20px; }
 }
-
-/* ---------- Linear 2026 alignment: Projects, Project detail, Initiatives, Documents ---------- */
-
-/* Projects table (DataTable) */
 .ws-dtable { padding-top: 4px; }
 .ws-lname { display: inline-flex; align-items: center; gap: 12px; min-width: 0; max-width: 100%; }
 .ws-lname b { font-weight: 500; color: var(--heading); overflow: hidden; text-overflow: ellipsis; }
@@ -572,12 +530,8 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-lpri { display: inline-flex; color: var(--muted); }
 .ws-lmuted { color: var(--muted); }
 .ws-lstatus { display: inline-flex; align-items: center; gap: 8px; }
-
-/* Linear's project status hexagons. Backlog's orange sits between the triage and pending tones. */
 :root { --ws-project-backlog: color-mix(in srgb, var(--status-triage) 60%, var(--pending)); }
 .ws-pstatus { display: block; flex: none; }
-
-/* Projects list: Linear's 32px header and 48px rows, no hover fill, labels at Linear's column starts */
 .ws-ptable-wrap { min-height: 100%; }
 .ws-ptable { padding-top: 0; }
 .ws-ptable .dtable-th { height: 32px; padding-right: 0; font-weight: 450; color: var(--muted); }
@@ -611,18 +565,12 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-bcard-date { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--muted); }
 .ws-bcard-foot { display: flex; width: 100%; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--body); }
 .ws-bcard-foot .avatar { margin-left: auto; }
-
-/* Linear's status menu: a "Change status…" search with the P then S chord, and 1 to 5 on the right */
 .ws-statusmenu .menu-search > .kbd:has(.ws-chord) { padding: 0; border: 0; background: none; }
 .ws-chord .kbd { min-width: 18px; height: 18px; }
-
-/* Breadcrumb with icons and the star and more beside it */
 .ws-crumb { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-crumb > .ico, .ws-crumb > .avatar { flex: none; }
 .ws-detail-panel .ws-crumb { color: var(--body); }
 .ws-crumb-acts { display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; flex: none; }
-
-/* Project overview: main column and raised inspector */
 .ws-pdetail:not(.wx-full) { gap: var(--space-4); padding-right: var(--space-3); }
 .ws-pdetail > .ws-pissues-tab { flex: 1; min-width: 0; }
 .ws-pdetail > .ws-updates { flex: 1; min-width: 0; max-width: calc(808px + 48px); padding-inline: 24px; }
@@ -634,7 +582,6 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ws-ptile2:hover, .ws-ptile2[aria-expanded=true] { background: color-mix(in srgb, var(--tile) 20%, transparent); }
 
 .ws-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: var(--space-5) 0 0 -9px; }
-/* Linear's raised property chips: a hairline and a soft drop, no hover fill, and empty values muted. */
 .ws-pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 9px; border-radius: var(--r-pill); background: var(--raised); box-shadow: 0 0 0 1px var(--hairline), var(--shadow-control); font-size: 12px; font-weight: 500; color: var(--body); white-space: nowrap; }
 .ws-pill > .ico { flex: none; color: var(--muted); }
 .ws-pill > .ws-pstatus { flex: none; }
@@ -655,12 +602,9 @@ button.ws-psec-title:hover { color: var(--heading); }
 .ws-psec:hover .ws-psec-add, .ws-psec-add:focus-visible, .ws-psec-add[aria-expanded=true] { opacity: 1; }
 .ws-psec-add:hover, .ws-psec-add[aria-expanded=true] { background: var(--hover-control); color: var(--heading); }
 .ws-reslist { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 4px; }
-/* Linked documents sit in two columns of plain rows, like Linear's project Resources; the rows overhang by their padding so icons align with the heading. */
 .ws-resdocs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); align-self: stretch; margin-inline: calc(-1 * var(--space-2)); }
 .ws-res-empty { height: 28px; font-size: 13px; color: var(--caption); }
 .ws-res-empty:hover { color: var(--heading); }
-
-/* The update card is 16px wider than the column on each side, as in Linear. */
 .ws-pupdate { margin: 28px -16px 0; }
 .ws-firstupd { display: flex; align-items: center; justify-content: center; height: 66px; padding: 16px; border-radius: var(--r-card); box-shadow: inset 0 0 0 1px var(--rule); }
 .ws-firstupd button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 10px; border-radius: var(--r-pill); font-size: 13px; font-weight: 500; color: var(--muted); transition: background .12s ease; }
@@ -680,7 +624,6 @@ button.ws-psec-title:hover { color: var(--heading); }
   .ws-side, .ws-insp { width: 100%; padding: var(--space-4); border-left: none; }
   .ws-detail-panel .ws-iprojects .ws-ptable-wrap { margin-inline: 0; }
 }
-/* Linear keeps the 800px column's side inset until the panel is phone-narrow. */
 @container workspace-detail (max-width: 600px) {
   .ws-pmain { padding: var(--space-8) var(--space-5); }
 }
@@ -763,14 +706,10 @@ input.ws-mname { font-weight: 400; }
 .ws-pgroup { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 4px; font-size: 13px; color: var(--heading); }
 .ws-pgroup > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-pgroup > .ico { color: var(--muted); }
-
-
-/* Documents: pinned cards and document header */
 .ws-dgrid { margin: 8px 12px 28px; }
 .ws-share-btn { color: var(--body); }
 .ws-doc-titlerow { display: flex; align-items: flex-start; gap: 16px; }
 .ws-doc-titlerow .ws-doc-title { flex: 1; min-width: 0; }
-/* Centered on the title's first line: its 14px top margin plus half of 32px minus the 24px button. */
 .ws-addpage { flex: none; margin-top: 18px; color: var(--body); }
 .ws-doc-pages { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 12px; }
 .ws-doc-page { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; margin-left: -8px; border-radius: var(--r-item); font-size: 14px; font-weight: 500; color: var(--heading); }
@@ -785,8 +724,6 @@ input.ws-mname { font-weight: 400; }
 .ws-icard .ws-act { padding: 0 4px; }
 .ws-iprojects .ws-psec-head { justify-content: space-between; }
 .ws-iprojects .ws-ptable-wrap { margin: 4px -37px 0; overflow-x: auto; overscroll-behavior-x: contain; }
-
-/* The fields of a document made from a template */
 .ws-tfields { display: grid; grid-template-columns: 132px minmax(0, 1fr); column-gap: var(--space-3); row-gap: 2px; margin-top: var(--space-5); padding: var(--space-2) 0; border-top: .5px solid var(--rule); }
 .ws-tfield { display: contents; }
 .ws-tfield label { font-size: var(--text-sm); color: var(--muted); padding-top: 6px; line-height: 20px; }
@@ -801,8 +738,6 @@ input.ws-mname { font-weight: 400; }
 .ws-missing { padding: var(--space-3) var(--space-6) var(--space-4); font-size: var(--text-sm); color: var(--body); }
 .ws-missing p { margin: 0 0 var(--space-2); }
 .ws-missing ul { margin: 0; padding-left: var(--space-5); color: var(--heading); }
-
-/* Ask Legan to work on a deck or a templated document */
 .ws-ask { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
 .ws-ask-h { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
 .ws-ask-suggest { display: flex; flex-wrap: wrap; gap: var(--space-1); }
@@ -812,8 +747,6 @@ input.ws-mname { font-weight: 400; }
 .ws-ask-issue { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); color: var(--muted); min-width: 0; }
 .ws-ask-issue a { color: var(--heading); font-feature-settings: var(--features-id); }
 .ws-ask-issue a:hover { text-decoration: underline; }
-
-/* Project resources: linked documents and decks, uploaded files, uploads in progress and the drop target */
 .ws-presources { position: relative; border-radius: var(--r-card); }
 .ws-presources.wx-drop { box-shadow: 0 0 0 8px var(--accent-tint); background: var(--accent-tint); }
 .ws-res-ctx { display: contents; }
@@ -826,8 +759,6 @@ input.ws-mname { font-weight: 400; }
 .ws-upload-bar { flex: 1 1 80px; height: 4px; border-radius: 2px; background: var(--group-surface); overflow: hidden; }
 .ws-upload-bar i { display: block; height: 100%; background: var(--accent); transition: width .15s linear; }
 .ws-dropzone { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: var(--space-2); border-radius: var(--r-card); border: 1.5px dashed var(--accent); background: color-mix(in srgb, var(--panel) 85%, transparent); color: var(--accent-text); font-size: var(--text-sm); font-weight: var(--weight-medium); pointer-events: none; }
-
-/* File preview */
 .ws-file { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-6) var(--space-5); min-height: 0; overflow: auto; }
 .ws-file-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); color: var(--muted); }
 .ws-file-meta span { display: inline-flex; align-items: center; gap: var(--space-1-5); }

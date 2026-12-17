@@ -1,12 +1,8 @@
-/* track: Linear's List | Board. Each option is its own pill with the Button ring; resting ones lift off the surface and the
-   chosen one is pressed in, like the view tabs. Colors cross-fade instead of a thumb sliding through the gap. */
 .segmented { position: relative; display: inline-flex; align-items: center; gap: var(--space-2); flex: none; }
 .segment { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1-5); height: var(--control-md); padding: 0 var(--space-2-5); border: 1px solid transparent; border-radius: var(--r-pill); font-size: var(--text-xs); font-weight: var(--weight-medium); line-height: normal; color: var(--muted); background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out), box-shadow var(--duration-base) var(--ease-quad-out); }
 .segment:hover { color: var(--heading); background: var(--hover-raised); transition-duration: var(--speed-highlight-in); }
 .segment[aria-checked=true] { color: var(--heading); background: var(--pressed); box-shadow: 0 0 0 .5px var(--hairline); }
 .segment:disabled { pointer-events: none; opacity: .45; }
-
-/* pills: Linear's Issue | Chat | Code. Flat labels; a white pill slides under the chosen one */
 .segmented-pills { gap: var(--space-0-5); padding: 0 0 0 var(--space-0-5); align-self: flex-start; }
 .segment-thumb { position: absolute; top: 0; left: 0; border-radius: var(--r-pill); background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); pointer-events: none; z-index: 0; }
 .segment-thumb.moving { transition: transform var(--duration-medium) var(--ease-out), width var(--duration-medium) var(--ease-out); }

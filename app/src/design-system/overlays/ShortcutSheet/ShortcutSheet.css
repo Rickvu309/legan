@@ -1,6 +1,3 @@
-/* Linear's Ctrl / panel, measured live at 1440x900: 360 wide, 12px from the top, right and bottom edges, r 12, a 1px edge
-   and the menu shadow, no scrim. 20px sides; a 15/600 title, a 44px pill search, then one column of groups with
-   13/500 headings and 35px rows of 13/500 muted labels and 12/450 key caps. */
 .shsheet { display: flex; flex-direction: column; background: var(--raised); border-radius: var(--r-panel); box-shadow: var(--shadow-menu); }
 .shsheet-panel { position: fixed; z-index: var(--z-modal); top: var(--space-3); right: var(--space-3); bottom: var(--space-3); width: min(360px, calc(100vw - 24px)); outline: none; animation: shsheet-in .2s var(--ease-out); }
 @keyframes shsheet-in { from { opacity: 0; transform: translateX(8px); } }

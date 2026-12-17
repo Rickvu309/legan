@@ -1,7 +1,3 @@
-/* Settings pages, measured from live linear.app at 1440 by 900. A SettingsPage holds titled SettingsSections.
-   Each section holds cards of 64 to 66px rows: label and description on the left, control on the right.
-   The title, description and section headings sit 16px in from the card edge, on the line of the row text.
-   No rule under the header: the first section starts 32px below it. */
 .setlist-page { position: relative; width: 640px; max-width: 100%; margin: 0 auto; padding: 64px 0; }
 .setlist-page.is-wide { width: 100%; max-width: none; padding-inline: 57px; }
 .setlist-page-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3) var(--space-4); padding-inline: var(--space-4); }
@@ -10,8 +6,6 @@
 .setlist-page-title { font-size: var(--text-2xl); font-weight: var(--weight-medium); line-height: var(--space-8); letter-spacing: -.01em; color: var(--heading); overflow-wrap: anywhere; }
 .setlist-page-desc { margin-top: var(--space-1-5); font-size: var(--text-sm); font-weight: var(--weight-normal); line-height: 20px; color: var(--muted); text-wrap: pretty; }
 .setlist-page-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-0-5); }
-/* An integration or device page, measured on Linear's: a 48px logo tile on the card edge, 12px lower than a
-   plain title, with the 18px title and a 15px description 16px to its right, and the first card 36px below. */
 .setlist-page-icon { flex: none; display: flex; align-items: center; justify-content: center; width: var(--space-12); height: var(--space-12); border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); color: var(--muted); }
 .setlist-page-head.has-icon { flex-wrap: nowrap; gap: var(--space-4); margin-top: var(--space-3); padding-inline: 0; }
 .setlist-page-head.has-icon .setlist-page-title { font-size: 18px; line-height: 21px; letter-spacing: normal; }
@@ -28,7 +22,6 @@
 .setlist-title { font-size: var(--text-lg); font-weight: var(--weight-medium); line-height: 23px; color: var(--heading); }
 .setlist-desc { font-size: var(--text-sm); font-weight: var(--weight-normal); line-height: 22px; color: var(--muted); text-wrap: pretty; }
 .setlist-section.is-sm .setlist-title { font-size: var(--text-sm); line-height: 23px; color: var(--body); }
-/* Linear's card: white, radius 10, a 1px ring that takes no layout space, and the control lift */
 .setlist-card { background: var(--raised); border-radius: 10px; box-shadow: 0 0 0 1px var(--hairline), var(--shadow-control); padding: 0 var(--space-4); }
 .setlist-row { display: flex; align-items: center; gap: var(--space-4); min-height: 64px; padding: var(--space-4) 0; cursor: default; }
 .setlist-row + .setlist-row { box-shadow: 0 -1px 0 var(--hairline); }
@@ -37,24 +30,17 @@
 .setlist-label { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); line-height: 16px; }
 .setlist-note { text-wrap: pretty; margin-top: 3px; font-size: var(--text-xs); font-weight: var(--weight-normal); color: var(--muted); line-height: 15px; }
 .setlist-note a { text-decoration: underline; text-underline-offset: 2px; color: var(--heading); font-weight: var(--weight-medium); }
-/* Switches in a row use the large size, 30 by 20, unless a page asks for sm. */
 .setlist-control { --toggle-width: 30px; --toggle-height: var(--space-5); --toggle-knob: 14px; --toggle-inset: 3px; flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; }
-/* Linear's settings select: 30px, radius 8, 13px book text, sized to its label */
 .setlist-control .sel.field { height: 30px; min-width: 0; padding-right: 10px; }
-/* Linear's caret: an 8px chevron in a 10px box, 11px from the edge */
 .setlist-control .sel.field .sel-caret { margin-inline: -2px; }
-/* Linear's settings select keeps its look while its menu is open */
 .setlist-control .sel.field[aria-expanded=true]:not([aria-invalid=true]) { border-color: transparent; }
 .setlist-control .sel.field .sel-caret svg { transform: scale(1.17); }
 .setlist-value { font-size: var(--text-sm); font-weight: var(--weight-normal); color: var(--muted); padding-right: var(--space-0-5); }
 .setlist-locked { font-size: var(--text-sm); color: var(--caption); padding-right: var(--space-3); }
 .setlist-row.is-disabled .setlist-label { color: var(--caption); font-weight: var(--weight-regular); }
 .setlist-row.is-disabled .setlist-note { color: var(--caption); }
-/* Destructive actions in a row read as red text, like Linear's "Leave workspace", and fill only on hover. */
 .setlist-control .btn.danger { background: none; color: var(--error-text); }
 .setlist-control .btn.danger:hover { background: var(--hover-control); }
-
-/* Flush cards let a whole row be the action. Like Linear, a row doesn't fill on hover; separators stay inset. */
 .setlist-card.is-flush { padding: 0; overflow: hidden; }
 .setlist-card.is-flush > .setlist-row { position: relative; padding: var(--space-4); box-shadow: none; }
 .setlist-card.is-flush > .setlist-row + .setlist-row::before { content: ""; position: absolute; inset: 0 var(--space-4) auto; height: 1px; background: var(--hairline); }

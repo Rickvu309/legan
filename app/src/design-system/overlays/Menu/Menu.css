@@ -1,6 +1,4 @@
-/* Linear: 7px from the menu's outer edge to the first row, 1px of it the border (here a ring outside the box) */
 .menu-inline, .popover.menu-popup { padding: var(--space-1-5) 0; }
-/* Linear's flyouts float higher than the menu they open from */
 .popover.menu-flyout { box-shadow: var(--shadow-command); }
 .menu-inline {
   max-width: 100%; background: var(--raised); border-radius: var(--r-menu);
@@ -17,26 +15,21 @@
 .menu-item[aria-disabled=true] { opacity: .45; }
 .menu-sep { height: .5px; background: var(--separator); margin: var(--space-1-5) 0; }
 .menu-label { padding: var(--space-2) 14px; font-size: var(--text-xs); color: var(--caption); }
-/* Linear's check sits before the shortcut, 16px, in the row's text color */
 .menu-item .trail .ico.menu-check { color: var(--body); }
 .menu-item.active .trail .ico.menu-check { color: var(--heading); }
-/* Multi-select rows: a leading box that shows on the highlighted row and stays filled once checked */
 .menu-checkbox { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--control-off); opacity: 0; }
 .menu-item.active .menu-checkbox, .menu-checkbox[data-on] { opacity: 1; }
 .menu-checkbox[data-on] { background: var(--accent); box-shadow: none; }
 .menu-item .menu-checkbox[data-on] .ico { color: var(--on-accent); }
 .menu-item .trail:empty { display: none; }
 .menu-item .ico { min-width: 14px; }
-/* Linear's leading icon slot is 16px at +15 and labels start at +39, whether the icon is 14px or 16px */
 .menu-item > .ico { min-width: 16px; margin-left: 1px; }
 .menu-list { outline: none; }
-/* Linear's search key hint: 18px boxes, 11/400, 3px apart */
 .menu-search .keys { gap: 3px; }
 .menu-search .kbd {
   height: 18px; min-width: 18px; padding: var(--space-0-5); font-size: var(--text-2xs); font-weight: var(--weight-regular);
   border: 1px solid var(--separator); background: transparent; box-shadow: none;
 }
-/* Linear's menu rows show shortcuts as plain text: 11/500 keys, 3px apart, in the muted color */
 .menu-list .keys { gap: 3px; }
 .menu-list .kbd { height: auto; min-width: 0; padding: 0; background: none; box-shadow: none; font-size: var(--text-2xs); font-weight: var(--weight-medium); color: var(--muted); font-feature-settings: "cv08", "zero"; font-variant-numeric: tabular-nums; }
 .menu-list .keys-then { padding: 0; }

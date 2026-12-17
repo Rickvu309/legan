@@ -1,7 +1,5 @@
-/* Reading */
 .ws-doc-panel { container-type: inline-size; }
 .ws-doc-panel .panel-head { gap: 5px; }
-/* Linear's crumb: 16px icons, 24px hover targets with 8px around the separator, 28px star and more */
 .ws-doc-panel .crumb, .ws-doc-panel .crumb-item { gap: 3px; }
 .ws-doc-panel .crumb-label { display: inline-flex; align-items: center; height: 24px; padding: 0 5px 0 4px; border-radius: var(--r-item); color: var(--body); }
 .ws-doc-panel .crumb > .crumb-item:first-child { margin-left: -4px; }
@@ -15,12 +13,9 @@
 .ws-doc-panel .ws-doc { padding-inline: 52px; }
 .ws-doc-panel .ws-doc-title { resize: none; min-height: 1lh; overflow-wrap: anywhere; }
 .ws-doc-panel .ws-addpage { margin-top: 14px; }
-/* The body starts 33px under the metadata pill for a heading and 38px for text, as in Linear */
 .ws-doc-panel .ws-editor > :not(.wx-h):first-child { margin-top: 5px; }
 .ws-doc-panel .ws-doc-chips { flex-wrap: wrap; }
 .ws-doc-panel .ws-chip { max-width: 100%; overflow: hidden; }
-
-/* Outline: 8px ticks on a 12px pitch for headings only; hovering lays a 240px list over them */
 .dr-anchor { position: sticky; top: 0; height: 0; z-index: 2; }
 .dr-rail { position: absolute; top: min(72px, 9vh); left: 0; }
 .dr-trigger { display: flex; flex-direction: column; max-height: 65vh; padding: 4px 24px 4px 5px; border-radius: 0; }
@@ -38,7 +33,6 @@
 @container (max-width: 560px) {
   .ws-doc-panel .panel-head { flex-wrap: wrap; height: auto; padding: 7px 10px; }
   .ws-doc-panel .panel-title { flex: 1; }
-  /* keep only the nearest parent, so Version history still fits beside the document's name */
   .ws-doc-panel .crumb > .crumb-parent:nth-last-child(n+4) { display: none; }
   .ws-doc-panel .panel-head .spacer { flex-basis: 100%; height: 0; }
   .ws-doc-panel .ws-doc-col { padding-top: 32px; }
@@ -52,8 +46,6 @@
   .ws-doc-panel .panel-tools { padding-inline: var(--space-1); gap: var(--space-0-5); }
   .ws-doc-panel .panel-tools .ws-agent { margin: 0; padding-inline: var(--space-1-5); }
 }
-
-/* Layout. Only the sheet scales. Neither the text probe nor the toolbar scales. */
 .ws-layout-body { background: var(--shell); overflow-anchor: none; }
 .dl-probe { position: fixed; visibility: hidden; top: 0; left: 0; pointer-events: none; }
 .dl { display: flex; flex-direction: column; align-items: center; gap: 20px; width: max-content; min-width: 100%; padding: 20px; }
@@ -65,7 +57,6 @@
 .dl-header > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dl-footer { bottom: 32pt; text-align: right; }
 .dl-marker { display: inline-block; width: 18pt; margin-left: -18pt; }
-/* Print blocks: a rule beside quotes, a tinted box behind callouts and code, and the editor's marks in the words. */
 .dl-quote { box-shadow: inset 2pt 0 var(--paper-rule); }
 .dl-callout, .dl-code { background: var(--paper-header); border-radius: 4pt; }
 .dl-page code, .dl-probe code { font-family: 'Courier New', monospace; font-size: .9em; }

@@ -1,4 +1,3 @@
-/* Linear's selection pill: 44 tall, floating bottom-center while rows are Selected. */
 .selbar { position: fixed; left: 50%; bottom: var(--space-6); z-index: var(--z-selection); transform: translateX(-50%); display: flex; align-items: center; height: var(--space-11); padding: 0 var(--space-2); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--shadow-bar); animation: selbar-rise .2s var(--ease-out); max-width: calc(100% - var(--space-8)); }
 .selbar.is-inline { max-width: 100%; height: auto; min-height: var(--space-11); flex-wrap: wrap; padding-block: var(--space-1); position: relative; left: auto; bottom: auto; transform: none; display: inline-flex; animation: rise .2s var(--ease-out); box-shadow: var(--shadow-menu); }
 @keyframes selbar-rise { from { opacity: 0; transform: translate(-50%, 8px); } }

@@ -1,4 +1,3 @@
-/* Composer: Linear's Workbench prompt and issue comment box */
 .composer { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; }
 .composer-modes-row { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .composer-modes-divider { flex: none; width: 1px; height: 24px; margin: 0 var(--space-0-5); background: var(--separator); }
@@ -15,9 +14,6 @@
 .composer-send:disabled { opacity: .45; pointer-events: none; }
 .composer-send[aria-busy=true] .ico { animation: composer-busy 1s var(--ease-in-out) infinite alternate; }
 @keyframes composer-busy { to { opacity: .3; transform: translateY(-2px); } }
-
-/* comment: Linear's one-line box under an issue's activity. The text grows and the actions stay on its last line;
-   attachments wrap onto a row of their own. reply: the same line, flush in the foot of a comment card. */
 .composer:is(.comment, .reply) .composer-card { flex-flow: row wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); padding: 11px var(--space-3) 11px var(--space-4); }
 .composer:is(.comment, .reply) .composer-lead { display: inline-flex; align-items: center; align-self: flex-start; height: var(--control-sm); }
 .composer:is(.comment, .reply) .composer-input { flex: 1 1 0; min-width: 0; font: var(--type-reading); line-height: 24px; }
@@ -26,7 +22,6 @@
 .composer:is(.comment, .reply) .composer-left { order: 1; flex-basis: 100%; margin-left: 0; }
 .composer.reply .composer-card { padding-inline: var(--space-4) var(--space-3); border-radius: 0; background: none; box-shadow: none; }
 .composer.reply .composer-card:focus-within { box-shadow: none; }
-/* Linear's comment box matches the comment cards: radius 10, a 1px border, and no change on focus. */
 .composer.comment .composer-card, .composer.comment .composer-card:focus-within { border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--separator), var(--shadow-control); }
 
 .composer[data-disabled] .composer-card { background: var(--panel); cursor: default; }

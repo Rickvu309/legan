@@ -1,13 +1,9 @@
-/* Size comes from --toggle-width, --toggle-height, --toggle-knob and --toggle-inset. md uses the fallbacks, so a
-   container such as a SettingsRow control can change the default size. sm and lg set their own: sm is Linear's
-   Display options switch (22 by 14), lg its settings switch (30 by 20). */
 .toggle { width: var(--toggle-width, 28px); height: var(--toggle-height, 16px); border-radius: var(--r-pill); background: var(--control-off); position: relative; flex: none; transition: background var(--duration-base) var(--ease-out); }
 .toggle::after { content: ""; position: absolute; top: var(--toggle-inset, 2px); left: var(--toggle-inset, 2px); width: var(--toggle-knob, 12px); height: var(--toggle-knob, 12px); border-radius: 50%; background: var(--on-fill); box-shadow: var(--shadow-knob); transition: transform var(--duration-medium) var(--ease-out); }
 .toggle[aria-checked=true] { background: var(--accent); }
 .toggle[aria-checked=true]::after { transform: translateX(calc(var(--toggle-width, 28px) - var(--toggle-knob, 12px) - 2 * var(--toggle-inset, 2px))); }
 [data-input=key] .toggle::after { transition: none; }
 .toggle.sm { --toggle-width: 22px; --toggle-height: 14px; --toggle-knob: 10px; --toggle-inset: 2px; }
-/* the small switch keeps a 24px target (WCAG 2.5.8) without growing its drawing */
 .toggle.sm::before { content: ""; position: absolute; inset: -5px -1px; }
 .toggle.lg { --toggle-width: 30px; --toggle-height: var(--space-5); --toggle-knob: 14px; --toggle-inset: 3px; }
 .toggle:disabled { opacity: .5; cursor: default; }

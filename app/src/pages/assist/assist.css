@@ -1,21 +1,10 @@
-/* Assist area: Inbox, Work (Linear's Workbench), the Agent drawer, Search and the agent profile.
-   Linear is the reference; Legan Green (--accent) replaces Linear's indigo. */
-
 .grow { flex: 1; min-width: 0; }
 kbd { font-family: inherit; }
-
-/* ---------- Motion (Linear's keyframes) ---------- */
-/* a new message or block: fade up 6px */
 @keyframes as-enter { from { opacity: 0; transform: translateY(6px); } }
-/* Send and Stop swap with a small pop */
 @keyframes as-pop { from { opacity: 0; transform: scale(.8); filter: blur(2px); } }
-/* "Thinking…" waits half its time before it shows, so fast replies never flash it */
 @keyframes as-reveal { 0%, 50% { opacity: 0; } 100% { opacity: 1; } }
-/* the highlight band that crosses the live status text */
 @keyframes as-sweep { 0% { background-position: 100% 0; } 75%, 100% { background-position: 0 0; } }
 @keyframes as-blink { 50% { opacity: .2; } }
-
-/* ---------- Inbox list ---------- */
 .as-list { display: flex; flex-direction: column; gap: 4px; padding-top: 2px; }
 .as-row-main { flex: 1; min-width: 0; }
 .as-row-title { font-size: 13px; font-weight: 500; line-height: 16px; color: var(--heading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -42,33 +31,25 @@ kbd { font-family: inherit; }
   .in-issue .panel-head, .in-issue .crumb, .in-tools { gap: var(--space-0-5); }
   .in-issue .iss-crumb-id { margin-right: 0; }
 }
-/* an empty sidebar list: a quiet line where the first row would be, and a way back when a filter hid everything */
 .as-list-empty, .as-side-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: 32px 0; color: var(--caption); font-size: 13px; font-weight: 400; text-align: center; }
 .side.in-side .side-head { gap: 4px; }
-/* Linear sets Show unreads only 6px off the filter, display and create group */
 .side.in-side .side-head .in-unread { margin-right: 2px; }
-/* Linear's empty inbox: "No notifications", 13/500 caption, in the middle of the list pane */
 .as-list.empty { flex: 1; padding-bottom: 0; }
 .in-list-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: 32px var(--space-2) 0; font-size: 13px; font-weight: 500; line-height: 16px; color: var(--caption); text-align: center; }
-/* group headers of the priority inbox and of unreads grouped by type: Linear's 28px sidebar group row */
 .in-group + .in-group { margin-top: var(--space-2); }
 .in-group-head { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px 0 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .in-group-head .count { font-weight: 450; color: var(--caption); }
 .in-group { display: flex; flex-direction: column; gap: 4px; }
-/* active filters as pills under the header; the header's Filter button adds more, so the bar keeps only the pills (and Clear all once there are two) */
 .in-filters { margin: 0 0 var(--space-2); }
 .in-filters .fbar-add, .in-filters:not(:has(.fbar-pill + .fbar-pill)) .fbar-clear { display: none; }
 .in-filters .fbar-pill { max-width: 100%; }
-/* Create new…: two shortcut lines, key first, as Linear shows them */
 .in-create-tip { display: flex; flex-direction: column; gap: 8px; padding: 2px 0; font-size: 12px; line-height: 18px; }
 .in-create-tip > span { display: flex; align-items: center; gap: 6px; }
 .in-create-tip .kbd { margin: 0; }
 .popover.in-display, .popover.as-s-display { padding: 0; }
 .in-detail-empty .empty-compact .empty-art { margin-bottom: var(--space-6); }
 .in-back { display: none; }
-/* Linear below 1100px: the list or the notification, one at a time, with a way back */
 @media (max-width: 1099px) {
-  /* the list takes the card the notification used, with Linear's bordered header */
   .side.in-side:not(.side-peek):not(.side-hidden):not(.in-picked) { flex: 1; width: auto !important; margin: var(--panel-gutter) var(--panel-gutter) var(--panel-gutter) 0; background: var(--panel); border-radius: var(--r-panel); box-shadow: inset 0 0 0 .7px var(--rule); }
   .side.in-side:not(.side-peek):not(.in-picked) .side-head { height: var(--panel-header-height); margin: 0 calc(-1 * var(--space-3)) var(--space-1-5); padding: 0 var(--panel-gutter) 0 var(--panel-title-inset); border-bottom: .5px solid var(--rule); }
   .side.in-side:not(.side-peek) .side-inner { width: auto !important; }
@@ -76,7 +57,6 @@ kbd { font-family: inherit; }
   .side.in-side:not(.side-peek) + .side-resize { display: none; }
   .side.in-side:not(.side-peek):not(.side-hidden):not(.in-picked) ~ .in-detail-empty { display: none; }
   .in-back { display: inline-flex; }
-  /* the panel's sidebar toggle would open the same list as a drawer; Back already leads there */
   .in-issue .side-toggle { display: none; }
 }
 
@@ -85,8 +65,6 @@ kbd { font-family: inherit; }
 .as-sources:not(:has(.reslink)) { display: none; }
 .as-sources + .as-reply { margin-top: var(--space-1); }
 .popover.as-attach { max-height: 340px; }
-
-/* ---------- Thread (Work and the Agent drawer) ---------- */
 .as-thread { display: flex; flex-direction: column; gap: 16px; padding-bottom: 24px; }
 .as-stamp { padding: 6px 0; text-align: center; font-size: 13px; line-height: 19px; font-weight: 500; color: var(--caption); font-variant-numeric: tabular-nums; }
 .as-msg { animation: as-enter var(--duration-slow) var(--ease-quart-out); }
@@ -99,25 +77,21 @@ kbd { font-family: inherit; }
 .as-prose p + p { margin-top: 16px; }
 .as-prose b { font-weight: 600; color: var(--heading); }
 .as-note { display: flex; flex-direction: column; gap: 16px; }
-/* message actions show on hover, like Linear: Copy and Edit for you, Copy, Branch and Reply for Legan */
 .as-msg-acts { display: flex; gap: 2px; opacity: 0; transition: opacity var(--duration-base); }
 .as-msg:hover .as-msg-acts, .as-msg-acts:focus-within { opacity: 1; }
 .as-msg-acts .icon-btn { color: var(--muted); }
 @media (hover: none) { .as-msg-acts { opacity: 1; } }
 .as-shimmer { width: fit-content; font-size: 15px; line-height: 24px; font-weight: 450; color: transparent; background: linear-gradient(90deg, var(--caption) 40%, var(--heading) 50%, var(--caption) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: as-reveal 300ms linear, as-sweep 2.4s steps(54) infinite; }
 .as-caret { display: inline-block; width: 2px; height: 15px; margin-left: 1px; background: var(--accent); vertical-align: -2px; animation: as-blink .8s infinite; }
-/* folds: "Worked for 11 minutes ▸" and "Used 3 tools ▸", muted lines that open in place */
 .as-fold { width: 100%; }
 .as-fold-head { display: inline-flex; align-items: center; gap: 6px; margin: 0 -8px; padding: 0 8px; border-radius: 4px; font-size: 15px; line-height: 24px; font-weight: 450; color: var(--muted); transition: background var(--duration-base), color var(--duration-base); }
 .as-fold-head:hover { background: var(--hover-control); color: var(--heading); }
 .as-fold-head .ico { width: 8px; transition: transform var(--duration-medium) var(--ease-out); }
 .as-fold-head .ico.open { transform: rotate(90deg); }
 .as-fold-body { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
-/* the tools: a bordered box of one-line rows, the step then what it touched in mono */
 .as-fold .as-tools { display: flex; flex-direction: column; gap: 6px; width: min(640px, 100%); max-height: 480px; margin: 0; padding: 12px; overflow: auto; list-style: none; border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 1px var(--separator), var(--shadow-control); }
 .as-tools .as-tool { display: flex; margin: 0; align-items: baseline; gap: 8px; min-width: 0; font-size: 13px; line-height: 18px; font-weight: 450; color: var(--body); white-space: nowrap; }
 .as-tool-name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
-/* the comment's code chip doesn't apply here: the detail is plain mono, as in Linear's rows */
 .as-tools .as-tool-detail { min-width: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; border-radius: 0; background: none; font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
 .as-tool-state { flex: none; margin-left: auto; font-size: 12px; color: var(--error-text); }
 .as-tool.is-failed .as-tool-name { color: var(--error-text); }
@@ -128,9 +102,6 @@ kbd { font-family: inherit; }
 .as-suggest { height: 30px; padding: 0 10px; border-radius: 9999px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--hairline), var(--shadow-control); font-size: 13px; font-weight: 450; color: var(--body); transition: background var(--duration-base), transform .16s var(--ease-out); }
 .as-suggest:hover { background: var(--hover-raised); color: var(--heading); }
 .as-suggest:active { transform: scale(.97); }
-
-/* reply card, as Linear's: the text on top, then the model, tools and send at the right of a 28px row.
-   Send turns Legan Green once there is text and becomes Stop while Legan works. */
 .as-reply { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 8px 10px; border-radius: 20px; background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); cursor: text; transition: box-shadow var(--duration-base); }
 .as-reply:focus-within { box-shadow: inset 0 0 0 .5px var(--field), var(--shadow-control); }
 .as-reply textarea { display: block; width: calc(100% + 12px); max-height: min(240px, 40vh); min-height: 28px; margin: 0 -6px; padding: 2px 12px; resize: none; overflow-y: auto; font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; color: var(--body); caret-color: var(--accent); }
@@ -138,9 +109,7 @@ kbd { font-family: inherit; }
 .as-reply textarea:focus-visible { outline: none; }
 .as-reply-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 28px; cursor: text; }
 .as-reply-foot > * { cursor: default; }
-/* the model, as Linear shows it before the tools: 12px medium in body ink */
 .as-reply .as-reply-model { flex: none; padding: 0 6px; color: var(--body); }
-/* Latest: centered above the reply while the person reads further up */
 .as-latest { position: absolute; left: 50%; bottom: calc(100% + 2px); z-index: 1; opacity: 0; transform: translate(-50%, 4px); pointer-events: none; transition: opacity var(--duration-base) var(--ease-out), transform var(--duration-medium) var(--ease-out); }
 .as-latest[data-show] { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 .as-latest .btn { border-radius: 15px; }
@@ -150,9 +119,6 @@ kbd { font-family: inherit; }
 .as-circle.send.ready { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .as-circle.send.ready:hover { background: var(--accent-hover); }
 .as-circle.pop { animation: as-pop var(--duration-medium) var(--ease-out); }
-
-/* ---------- Agent drawer ---------- */
-/* Linear's drawer: 388px, white, 10px radius; it appears in place with no slide */
 .ap { position: fixed; z-index: calc(var(--z-modal) - 1); bottom: min(16px, 4vh); right: min(var(--ap-inset), max(8px, 100vw - 396px)); width: min(388px, 100vw - 16px); display: flex; flex-direction: column; background: var(--raised); border-radius: var(--r-card); box-shadow: inset 0 0 0 1px var(--separator), var(--shadow-control); overflow: hidden; }
 .ap:focus { outline: none; }
 .ap-head { display: flex; align-items: center; gap: 8px; height: 44px; flex: none; padding: 0 10px 0 18px; border-bottom: 1px solid var(--separator); }
@@ -174,10 +140,7 @@ kbd { font-family: inherit; }
 .ap-body .as-bubble { max-width: 85%; }
 .ap-foot { flex: none; padding: 0 16px 16px; }
 .ap-model { margin-right: 2px; font-size: 12px; color: var(--caption); }
-/* while the drawer is open, the page's Agent button reads as pressed */
 .btn.as-agent-trigger[aria-expanded=true] { background: var(--pressed); color: var(--heading); box-shadow: inset 0 0 0 .5px var(--hairline); }
-
-/* ---------- Agent profile (4.4) ---------- */
 .as-profile { container: agent-profile / inline-size; width: min(526px, 100% - var(--space-8)); margin: 0 auto; padding-block: min(100px, 12vh) var(--space-8); overflow-wrap: anywhere; }
 .as-profile-head { display: flex; align-items: center; gap: 18px; }
 .as-profile-mark { display: inline-flex; }
@@ -200,8 +163,6 @@ kbd { font-family: inherit; }
 }
 .as-gmail i { font-style: normal; margin: 0 8px; }
 .as-profile-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
-
-/* ---------- Search (6.1 to 6.3): measured from linear.app/search at 1440 ---------- */
 .as-search { container: search / inline-size; margin-left: 0; }
 .as-search .panel-head > .spacer { flex: none; }
 .as-search .panel-title { flex: 1; gap: 9px; }
@@ -209,23 +170,18 @@ kbd { font-family: inherit; }
 .as-search .panel-title input { flex: 1; min-width: 0; font-size: 13px; font-weight: 450; color: var(--body); caret-color: var(--accent); }
 .as-search .panel-title input::placeholder { color: var(--muted); }
 .as-search .panel-title input:focus-visible { outline: none; }
-/* type chips: a 1px border box with 10px sides, so "All" is 37 wide, and 8px apart */
 .as-search .panel-tools > .tabs .tab { padding: 0 10px; border: 1px solid transparent; box-shadow: inset 0 0 0 1px var(--hairline); }
 .as-search .panel-tools > .tabs .tab + .tab { margin-left: 2px; }
 .as-s-body { min-height: 100%; padding-bottom: var(--space-5); display: flex; flex-direction: column; }
 .as-s-body > .empty { flex: 1; }
-/* centered in the card below the chips, as Linear's sits */
 .as-s-body > .empty-compact { padding-bottom: var(--space-6); }
 .as-s-body .empty-compact-col { max-width: min(400px, 100%); }
 .as-s-body .empty-compact .empty-art { margin-bottom: var(--space-6); }
 .as-s-body .empty-compact .empty-caption { color: var(--heading); }
 .as-s-body .empty-compact .empty-caption + .empty-caption { margin-top: var(--space-2); font-weight: 450; color: var(--muted); }
-/* no results: one line where the first row would sit */
 .as-s-body > .empty-inline { padding: var(--space-3) 19px 0; }
 .as-s-filters { padding: var(--space-2) 19px 0; }
 .as-s-filters .fbar-add { display: none; }
-
-/* results: one flat 40px row per record, the type in a first column on All */
 .as-s-row { display: flex; align-items: center; height: 40px; margin: 0 9px; padding: 0 23px 0 10px; border-radius: 8px; font-size: 12px; font-weight: 450; color: var(--muted); cursor: default; }
 .as-s-row.active, .as-s-recent.active { background: var(--shell); }
 .as-s-kind { flex: none; width: 77px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -238,13 +194,9 @@ kbd { font-family: inherit; }
 .as-s-team { display: flex; align-items: center; gap: 8px; flex: none; width: 105px; white-space: nowrap; overflow: hidden; }
 .as-s-team-name { overflow: hidden; text-overflow: ellipsis; }
 .as-s-time { flex: none; width: 44px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-
-/* loading: Linear's 16px squares and bars on the 40px pitch */
 .as-s-skel { display: flex; align-items: center; gap: 8px; height: 40px; margin: 0 9px; padding: 0 23px 0 10px; }
 .as-s-skel .skel { background: var(--field); }
 .as-s-skel .as-s-skel-end { margin-left: auto; background: var(--rule); }
-
-/* before a search: Linear's recent searches, then a Clear History row */
 .as-s-head { display: flex; align-items: center; height: 36px; padding: 0 19px; font-size: 13px; font-weight: 450; color: var(--muted); }
 .as-s-recent { display: flex; align-items: center; height: 32px; margin: 0 9px; padding: 4px 10px; border-radius: 8px; font-size: 13px; font-weight: 450; color: var(--heading); cursor: default; }
 .as-s-recent .ico { flex: none; color: var(--muted); }

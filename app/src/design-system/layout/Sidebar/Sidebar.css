@@ -1,31 +1,19 @@
-/* Resizable navigation sidebar. */
 .side { width: 244px; flex: none; display: flex; flex-direction: column; padding: 0 var(--space-3); overflow: auto; }
 .side.wide { width: 480px; }
-/* Linear's header stays put while the list scrolls, and rows fade out under it */
 .side-head { display: flex; align-items: center; height: 60px; padding: 0 0 0 var(--space-2); gap: var(--space-2); flex: none; position: sticky; top: 0; z-index: 1; background: var(--side-bg, var(--shell)); }
 .side-head::after { content: ""; position: absolute; inset: 100% 0 auto; height: var(--space-2); background: linear-gradient(var(--side-bg, var(--shell)), transparent); pointer-events: none; }
 .side-title { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); flex: 1; min-width: 0; }
-/* Linear: 220x28 rows 1px apart, r 8, padding 0 9 0 8 */
 .nav-item { display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-md); padding: 0 9px 0 var(--space-2); border-radius: var(--r-item); color: var(--muted); font-size: var(--text-sm); margin-bottom: 1px; width: 100%; white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .nav-item:hover { background: var(--hover-row); color: var(--heading); transition-duration: var(--speed-highlight-in); }
 .nav-item[aria-current=page] { background: var(--current); color: var(--heading); }
 .nav-item .ico { color: var(--muted); width: 14px !important; }
-/* Linear darkens the icon with the label on the current and hovered row */
 .nav-item:is(:hover, [aria-current=page]) .ico { color: var(--heading); }
-/* Linear: a count reads like the label, 13/500 in the row's color */
 .nav-item .count { margin-left: auto; color: var(--muted); font-size: var(--text-sm); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
-/* Linear: a 215x28 box 5px in from the rows, padding 0 4, r 8, 17px below the row above (16 + the row's 1px margin) */
 .side-section { display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-md); padding: 0 var(--space-1); margin: var(--space-4) 0 var(--space-0-5) 5px; font-size: var(--text-xs); color: var(--muted); border-radius: var(--r-item); width: calc(100% - 5px); transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
-/* Linear: hovering a section header only darkens its label and caret; it never fills */
 .side-section:hover { color: var(--heading); transition-duration: var(--speed-highlight-in); }
 .side-section .ico { color: var(--caption); transition: color .12s ease, transform .22s var(--ease-out); }
 .side-section:hover .ico, .side-section:focus-visible .ico { color: var(--heading); }
-
-/* Resize handle on the sidebar's right edge: an 8px hit area with a resize cursor */
 .side-resize { position: relative; width: 8px; margin: 0 -4px; flex: none; z-index: 2; cursor: col-resize; touch-action: none; outline: none; }
-/* Like Linear, hovering the edge fades in a faint line after a beat. Inside it, a dark band follows the pointer up and down
-   (--y is the pointer's height in the handle) and fades out over most of the line's length. The line starts where the panel's
-   12px corner ends (8px margin + 12px radius), and its ends fade, so nothing shows beside the curve. */
 .side-resize::after {
   --c: calc(var(--y, 50%) - 20px);
   --band: color-mix(in srgb, var(--ink) 95%, transparent);
@@ -42,28 +30,19 @@
 }
 .side-resize.dragging::after, [data-focus=key] .side-resize:focus-visible::after { opacity: 1; transition-delay: .1s; }
 @media (any-hover: hover) and (any-pointer: fine) { .side-resize:hover::after { opacity: 1; transition-delay: .1s; } }
-/* Dragged past a limit, the edge stops while the pointer moves on, so the line fades until the pointer is back on the edge */
 .side-resize.dragging.off::after { opacity: 0; transition-delay: 0s; }
 body:has(.side-resize.dragging) { cursor: col-resize; user-select: none; }
-
-/* Hiding and showing, like Linear: the whole column slides left under the rail on a spring (its margin goes to minus its width),
-   and the panel's edge follows it. Width changes that aren't a held drag (arrow keys, double-click) ride the same spring. */
 .side { transition: margin-left var(--duration-spring) var(--ease-spring), width var(--duration-spring) var(--ease-spring); }
 .side-inner { flex: none; display: flex; flex-direction: column; width: 100%; min-height: 100%; }
 .side:not(.side-peek) { overflow: hidden auto; scrollbar-gutter: stable; }
 .side-hidden { overflow: hidden; }
 [data-input=key] .side { transition: none; }
-/* Peek: while hidden, hovering the header toggle floats the sidebar over a dimmed page */
 .side-toggle { position: relative; z-index: calc(var(--z-peek) + 1); margin-left: -6px; }
-/* A desktop hover previews the sidebar. The compact toggle opens on press. */
 .side-toggle:not(.compact):hover, .side-toggle:not(.compact):active { background: none; }
-/* Linear's 28px "Menu" button sits 8px into the full-bleed panel, 14px before the title, and the drawer covers it */
 .side-toggle.compact { margin: 0 6px 0 0; z-index: auto; }
 .side-peek-scrim { position: fixed; inset: 0 0 0 var(--rail-width); z-index: var(--z-peek); background: var(--scrim); animation: fade .2s ease; }
-/* the border sits on the outer box, which never scrolls, so content can't paint over it; the inner box scrolls */
 .side-peek { --side-bg: var(--panel); max-width: 100%; position: absolute; left: 0; top: 41px; bottom: 0; overflow: hidden; padding: 0; background: var(--panel); border: .5px solid var(--key-edge); border-left: 0; border-bottom: 0; border-radius: 0 var(--r-panel) 0 0; box-shadow: var(--shadow-float); transition: none; animation: peek .24s var(--ease-drawer); }
 @keyframes peek { from { opacity: 0; transform: translateX(-12px); } }
 .side-peek-body { height: 100%; overflow: auto; padding: 0 var(--space-3); display: flex; flex-direction: column; }
-/* Linear below 900px: the drawer runs the full height beside the rail, with rounded outer corners and the sidebar's scrollbar gutter */
 .side-peek[aria-modal=true] { top: 0; bottom: 0; border-radius: 0 var(--r-panel) var(--r-panel) 0; border-top: 0; }
 .side-peek[aria-modal=true] .side-peek-body { scrollbar-gutter: stable; }

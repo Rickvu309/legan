@@ -1,6 +1,4 @@
-/* Scales → roles → component decisions. Both themes expose the same roles. */
 :root {
-  /* ---- Tier 1: Primitive Scales ---- */
   --font-sans: "Inter Variable", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 
@@ -22,8 +20,6 @@
   --weight-normal: 450;
   --weight-medium: 500;
   --weight-semibold: 600;
-
-  /* The same metrics apply to editable controls and their reading views. */
   --type-title: var(--weight-semibold) var(--text-2xl)/1.333333 var(--font-sans);
   --type-reading: var(--weight-normal) var(--text-lg)/var(--leading-relaxed) var(--font-sans);
   --type-section: var(--weight-semibold) var(--text-lg)/1.533333 var(--font-sans);
@@ -60,7 +56,7 @@
   --r-card: 10px;
   --r-panel: 12px;
   --r-menu: 12px;
-  --r-dialog: 12px; /* Linear "Add link to workspace" dialog, measured from the 2x demo screenshot */
+  --r-dialog: 12px;
   --r-pill: 9999px;
 
   --z-base: 1;
@@ -72,8 +68,6 @@
   --z-dropdown: var(--z-popover);
   --z-toast: 80;
   --z-tooltip: 90;
-
-  /* Motion curves & durations (Linear 2026 empirical scale) */
   --ease-out: cubic-bezier(.23, 1, .32, 1);
   --ease-quad-out: cubic-bezier(.25, .46, .45, .94);
   --ease-cubic-out: cubic-bezier(.215, .61, .355, 1);
@@ -84,7 +78,6 @@
   --ease-in-out: cubic-bezier(.77, 0, .175, 1);
   --ease-drawer: cubic-bezier(.32, .72, 0, 1);
   --ease-spring-gentle: cubic-bezier(.43, .07, .59, .94);
-  /* Linear's sidebar spring (damping .9), fitted to its measured slide: 99% there by 290ms. Sampled for linear() over 350ms */
   --ease-spring: linear(0, 0.0453, 0.1489, 0.276, 0.4056, 0.5258, 0.6309, 0.7191, 0.7908, 0.8474, 0.8911, 0.9241, 0.9485, 0.9662, 0.9786, 0.9873, 0.9931, 0.9968, 0.9991, 1.0005, 1);
 
   --speed-highlight-in: 0s;
@@ -96,8 +89,6 @@
   --duration-slow: 250ms;
   --duration-drawer: 320ms;
   --duration-spring: 350ms;
-
-  /* Paper and viewer colors remain fixed when the workspace theme changes. */
   --paper: #FFFFFF;
   --paper-ink: #202124;
   --paper-caption: #62666D;
@@ -107,8 +98,6 @@
   --viewer-scrim: rgba(17, 19, 24, .56);
   --shadow-paper: 0 10px 40px rgba(0, 0, 0, .3);
 }
-
-/* Semantic roles are paired by name across the two color schemes. */
 :root {
   color-scheme: light;
   --accent: #288164;
@@ -116,10 +105,8 @@
   --accent-text: var(--accent-hover);
   --on-signal: #0D1016;
   --on-bright: #000000;
-  /* Selected rows and cards: Legan Green over the panel (12%), like Linear's accent-tinted selection */
   --selected: #E0EBE8;
   --selected-edge: var(--control-off);
-  /* Soft lines inside a selection: tree lines and the keyboard cursor's edge on a selected row */
   --selected-line: #ABBEB6;
   --accent-tint: #ECF2EF;
   --on-accent: #FFFFFF;
@@ -172,8 +159,6 @@
   --tree-line: #D4D4D7;
   --scrim: rgba(13, 16, 22, .24);
   --selection-bg: rgba(91, 92, 94, .2);
-
-  /* Hover & selection overlays: translucent, so they always contrast with any surface */
   --hover-row: rgba(13, 16, 22, .04);
   --hover-control: rgba(13, 16, 22, .07);
   --press: rgba(13, 16, 22, .1);
@@ -181,13 +166,11 @@
   --current: #E1E1E2;
   --hover-raised: #F0F0F1;
   --row-highlight: #F2F2F3;
-  /* The row under the keyboard cursor (j/k): Linear's group-head grey with a 1px edge */
   --row-focus: var(--group-surface);
   --row-focus-edge: #CDCED4;
 
   --shadow-control: 0 3px 6px -2px rgba(0, 0, 0, .02), 0 1px 1px rgba(0, 0, 0, .04);
   --shadow-menu: 0 0 0 1px var(--rule), 0 6px 18px rgba(0, 0, 0, .02), 0 3px 9px rgba(0, 0, 0, .04), 0 1px 1px rgba(0, 0, 0, .04);
-  /* Linear's selection pill: the menu shadow without its ring */
   --shadow-bar: 0 6px 18px rgba(0, 0, 0, .02), 0 3px 9px rgba(0, 0, 0, .04), 0 1px 1px rgba(0, 0, 0, .04);
   --shadow-command: 0 0 0 1px var(--rule), 0 9px 48px rgba(0, 0, 0, .08), 0 6px 24px rgba(0, 0, 0, .10), 0 1px 1px rgba(0, 0, 0, .04);
   --shadow-dialog: 0 0 0 .5px rgba(0, 0, 0, .1), 0 16px 48px -8px rgba(0, 0, 0, .18), 0 4px 12px rgba(0, 0, 0, .06);
@@ -271,8 +254,6 @@
   --shadow-command: var(--shadow-dialog);
   --shadow-dialog: 0 0 0 .5px rgba(255, 255, 255, .1), 0 24px 64px -12px rgba(0, 0, 0, .7), 0 6px 16px rgba(0, 0, 0, .4);
 }
-
-/* Repeated dimensions follow the same scale across controls, layouts and specimens. */
 :root {
   --control-sm: var(--space-6);
   --control-md: var(--space-7);
@@ -283,7 +264,6 @@
   --panel-header-height: var(--space-11);
   --toolbar-height: var(--space-11);
   --group-height: var(--space-9);
-  /* Linear's group head: caret box, glyph and label sit 9px apart */
   --group-glyph-gap: 9px;
   --row-height: var(--space-11);
   --row-indent: var(--space-6);

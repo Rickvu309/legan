@@ -1,8 +1,5 @@
 .issue-row { container: issue-row / inline-size; gap: 0; user-select: none; }
-/* Read-only rows do not need to reserve room for a checkbox on small lists. */
 .issue-row:not(.row-child):not(:has(.row-check)) { padding-inline-start: clamp(var(--space-3), 4%, var(--space-9)); }
-/* Use the rendered glyphs when a wide team key exceeds the shared column.
-   Reserve at least 70% of a narrow row for the controls and title. */
 .issue-row .issue-key {
   width: max-content;
   min-width: min(var(--issue-key-width) + 3px, 30cqi);
@@ -12,14 +9,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Linear's ID column is the widest ID in the list plus 3px. A list names its longest IDs in --issue-key-sizer
-   (IssueRow.keyColumn); this hidden, zero-height copy under the ID gives every row that width. */
 .issue-row .issue-key::after { content: var(--issue-key-sizer, none); display: block; height: 0; padding-right: 3px; overflow: hidden; visibility: hidden; white-space: pre; }
 .issue-lead { display: flex; align-items: center; flex: none; min-width: 0; }
 .issue-row.row-child { padding-left: var(--space-9); }
 .issue-row.row-child > .issue-lead { margin-inline-start: calc(var(--row-depth) * var(--row-indent)); }
 .issue-meta { margin-left: var(--space-3); flex: none; }
-/* Linear's "Title › Parent": the parent is muted and truncates before the title does */
 .issue-row > .title:has(> .issue-parent) { display: flex; align-items: center; gap: var(--space-0-5); }
 .issue-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .issue-parent { flex: 0 1000 auto; min-width: 0; display: inline-flex; align-items: center; gap: var(--space-0-5); color: var(--muted); }
@@ -33,10 +27,6 @@ button.issue-owner:hover { box-shadow: 0 0 0 3px var(--hover-control); }
 .issue-due { width: var(--space-10); margin-left: var(--space-6); justify-content: flex-end; height: var(--space-5); }
 button.issue-due:hover .date { color: var(--heading); }
 .issue-note { margin-left: var(--space-6); font: var(--type-caption); color: var(--muted); white-space: nowrap; }
-
-/* Keep the title and selection available as the list loses width to a sidebar or inspector.
-   Like Linear, a narrow row first truncates the title, then the label and project chips too (the title gives up
-   three times as fast); avatars, dates and progress keep their size. Chips are hidden only below 560px. */
 @container issue-row (max-width: 780px) {
   .issue-row > .title { flex: 1 3 auto; }
   .issue-meta { flex: 0 1 auto; min-width: 0; }

@@ -1,16 +1,9 @@
-/* Triage: Linear's split view. The list keeps a 400px column under its own header, and the open issue fills the
-   rest of the panel from top to bottom, behind a one-pixel Rule. The panel body steps aside so its two panes are
-   the grid's cells. */
 .tri-page { container: triage / inline-size; display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 .tri-page > .panel-head { grid-column: 1; grid-row: 1; min-width: 0; }
 .tri-page > .tri-body { display: contents; }
 .tri-title { display: inline-flex; align-items: center; gap: var(--space-1-5); }
-
-/* Linear reserves the scrollbar's width, so rows keep their size when the list scrolls */
 .tri-list-pane { grid-column: 1; grid-row: 2; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding-block: var(--space-2); }
 .tri-filters { margin: 0 var(--panel-gutter) var(--space-2); }
-
-/* Two lines: the title with the ID, then the source and sender with the age. 10px above and below, 14px at the sides. */
 .row.tri-row { height: auto; gap: var(--space-1-5); padding: var(--space-2-5) 14px; }
 .tri-row > .title { display: flex; flex-direction: column; gap: var(--space-1-5); text-align: start; }
 .tri-row-title { overflow: hidden; text-overflow: ellipsis; line-height: var(--space-4); font-weight: var(--weight-medium); }
@@ -21,28 +14,19 @@
 .tri-row-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1-5); }
 .row.tri-row .tri-row-side > .id { width: auto; line-height: var(--space-4); }
 .row.tri-row .date { width: auto; height: var(--space-4); line-height: var(--space-4); }
-/* The open issue's row, like Linear's: a Pressed fill that stays */
 .row.tri-row.is-current { background: var(--pressed); }
 .row.tri-row.is-current:hover { background: color-mix(in srgb, var(--pressed), var(--ink) 3%); }
-
-/* The right pane: the open issue, or a caption and an action in its middle */
 .tri-detail { grid-column: 2; grid-row: 1 / -1; min-width: 0; min-height: 0; display: flex; border-left: 1px solid var(--rule); }
 .tri-detail > * { flex: 1; min-width: 0; }
 .tri-detail > .panel { margin: 0; box-shadow: none; background: transparent; }
-/* The team is in the list's header already, so the issue's header starts at its ID, as in Linear */
 .tri-detail .crumb > .crumb-item:first-child, .tri-detail .crumb .sep { display: none; }
 .tri-detail .empty-compact .empty-art { margin-bottom: var(--space-5); }
 .tri-detail .empty-compact .empty-caption { color: var(--body); }
-/* Linear's small Create button, not the 28px floor empty states give their buttons */
 .tri-detail .empty-acts > .btn.sm { min-height: var(--control-sm); }
 .tri-back { display: none; }
-
-/* No requests yet: one header and the first-run invitation across the whole panel */
 .tri-page[data-empty] > .panel-head { grid-column: 1 / -1; }
 .tri-page[data-empty] .tri-list-pane { display: none; }
 .tri-page[data-empty] .tri-detail { grid-column: 1 / -1; grid-row: 2; border-left: 0; }
-
-/* A narrow panel shows one pane at a time: the list, or the open issue with a way back */
 @container triage (max-width: 720px) {
   .tri-page > .panel-head, .tri-list-pane { grid-column: 1 / -1; }
   .tri-detail { display: none; }

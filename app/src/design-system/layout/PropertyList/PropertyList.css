@@ -1,8 +1,5 @@
-/* Issue inspector: sections of property rows (PropertyList.jsx) */
-/* Linear: 33px from a section's last row to the next heading's text (27px gap plus the heading's 6px inset). */
 .proplist { display: flex; flex-direction: column; gap: 27px; width: 100%; min-width: 0; }
 .proplist-section { display: flex; flex-direction: column; min-width: 0; }
-/* The section's action sits right after its title, as Linear's "Build +". */
 .proplist-head { display: flex; align-items: center; gap: var(--space-1); height: 28px; padding: 0 var(--space-2); font-size: var(--text-sm); }
 .proplist-title { font-weight: var(--weight-medium); color: var(--muted); }
 .proplist-rows { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-1) 0 0 var(--space-0-5); }

@@ -1,4 +1,3 @@
-/* Reading pages, component docs and the overview share the same type and gutters. */
 .sbdocs.sbdocs-wrapper:has(:is(.guide, .reference, .comp-overview)) {
   padding: clamp(24px, 4.5vw, 56px) clamp(16px, 5vw, 64px) var(--space-12);
   background: var(--raised);

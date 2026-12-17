@@ -1,5 +1,4 @@
 .collection .panel-head { container: collection-head / inline-size; }
-/* Linear drops the "New issue" label in windows 1024px and narrower (it keeps it at 1030), and in any cramped header */
 @media (max-width: 1024px) {
   .collection .collection-create { flex: none; width: var(--control-md); padding: 0; }
   .collection-create > span:not(.ico) { display: none; }
@@ -12,20 +11,15 @@
 }
 .collection .panel-tools { container: collection-tools / inline-size; }
 .collection-tools { flex: none; max-width: 100%; margin-left: auto; }
-/* Linear's list tools draw their icons in body ink (lch 19.6), darker than the muted icons elsewhere */
 .collection-tools .icon-btn.secondary:not(:hover, [aria-pressed=true], [aria-expanded=true]) { color: var(--body); }
-/* An open side panel keeps its button white and ringed, as Linear does; only the icon darkens */
 .collection-tools .icon-btn.secondary[aria-pressed=true]:not(:hover) { background: var(--raised); }
 @container collection-tools (max-width: 315px) {
   .collection .panel-tools > .tabs .tab { padding-inline: var(--space-1-5); font-size: var(--text-2xs); }
 }
 .collection .collection-body { display: flex; overflow: hidden; }
 .collection-main { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
-/* Linear centers the selection pill on the list, 16px above the panel's bottom edge */
 .collection-main > .selbar:not(.is-inline) { position: absolute; bottom: var(--space-4); }
 .collection-results { flex: 1; min-height: 0; overflow: auto; }
-/* Linear keeps room for the scrollbar whether or not the list scrolls, so trailing dates and buttons never shift */
 .collection-results:not(.is-contained) { scrollbar-gutter: stable; }
 .collection-results.is-contained { overflow: hidden; display: flex; flex-direction: column; }
-/* Linear centers an empty view in the pane under the toolbar, with no extra room below */
 .collection-results > .empty { height: 100%; }
