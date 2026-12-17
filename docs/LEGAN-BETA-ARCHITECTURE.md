@@ -408,7 +408,7 @@ All requests carry the device token. Bodies are JSON unless noted.
 
 What the runner may rely on: an event batch with `events: []` renews the lease, and the runner sends one every 20 seconds; `question` ends the run as `waiting_input` with no `done` after it; result file ids come in `done.files`; `failed.reason` may be `runner_restarted`, `folder_busy`, `agent_missing` or `sandbox`; stop wins over upload; any 4xx other than 401 and 409 on an event post means the run is gone for this runner.
 
-How the runner gets onto a computer, runs as a service and stops for good once revoked is in `runner/README.md`. The site serves `/install.sh` and `/runner/manifest.json` with `cache-control: public, max-age=0, must-revalidate`, and the runner files at `/runner/<x.y.z>/<file>` for a year, immutable. `install` and `runner` are reserved workspace addresses.
+How the runner gets onto a computer, runs as a service and stops for good once revoked is in `runner/README.md`. The site serves `/install.sh` and `/runner/manifest.json` with `cache-control: public, max-age=0, must-revalidate`, and the runner files at `/runner/<x.y.z>/<file>` for a year, immutable. `install` and `runner` are reserved workspace addresses. An installed runner reads the manifest when its service starts and every six hours, and moves itself to a newer version once no run is in flight.
 
 The agent asks the user a question by ending its turn with a line that starts `LEGAN_QUESTION:`. The runner turns that into a `question` event and ends the run as `waiting_input`. The answer starts a new run that resumes the same agent session.
 
