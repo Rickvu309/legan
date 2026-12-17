@@ -144,8 +144,15 @@ function updateWhenIdle(home, config, runner, log, done) {
   }
   const first = setTimeout(check, FIRST_UPDATE_CHECK_MS)
   const every = setInterval(check, UPDATE_EVERY_MS)
+  let waitingFor = ''
   const idle = setInterval(() => {
-    if (!staged || runner.runs.size) return
+    if (!staged) return
+    const working = [...runner.runs.values()].filter(run => run.state !== 'settling').map(run => `${run.id} (${run.state})`).join(', ')
+    if (working) {
+      if (working !== waitingFor) log(`The update waits for ${working}.`)
+      waitingFor = working
+      return
+    }
     for (const timer of [every, idle]) clearInterval(timer)
     clearTimeout(first)
     switchTo(home, staged.dir)

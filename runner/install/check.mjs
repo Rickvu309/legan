@@ -214,6 +214,7 @@ async function main() {
       await sleep(6000)
       assert.equal(backend.machines.get(machineId).version, second, 'the update waits for the run')
       assert.equal(busy.status, 'running')
+      assert.match(readFileSync(join(legan, 'runner.log'), 'utf8'), new RegExp(`The update waits for ${busy.id} \\(running\\)`))
       backend.askStop(busy.id)
       await backend.settled(busy.id, 30000)
       assert.equal(busy.status, 'stopped')
