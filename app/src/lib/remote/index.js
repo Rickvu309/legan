@@ -151,6 +151,9 @@ export async function startRemote({
   }
   client = started
   saver = createSaver({ client: started, api: api(), emit: event => { for (const fn of saveListeners) fn(event) } })
+  const hidden = () => void saver.hide()
+  globalThis.document?.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hidden() })
+  globalThis.addEventListener?.('pagehide', hidden)
   return { state: 'signed-in', client }
 }
 

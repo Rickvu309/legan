@@ -152,3 +152,54 @@ test('saves of one document run one after another, so the second starts from the
   await Promise.all([a, b])
   assert.deepEqual(order, [7, 8])
 })
+
+test('hiding the page sends waiting edits at once with keepalive, and the next save of the same content reuses its requestId', async () => {
+  const client = fakeClient({ k: structuredClone(deck), d: structuredClone(doc) })
+  const calls = []
+  const timers = fakeTimers()
+  let n = 0
+  let answer = null
+  const api = { documents: { save: (id, input, options) => (calls.push([id, input.requestId, input.baseRev, options?.keepalive ?? false]), new Promise(resolve => { answer = resolve })) } }
+  const saver = createSaver({ client, api, ...timers, requestId: () => `req-${++n}` })
+
+  client.edit('k', { slides: ['s2'] })
+  saver.hide()
+  assert.deepEqual(calls, [['k', 'req-1', 4, true]], 'sent before any await')
+  assert.equal(timers.size, 0, 'the pending timer is gone')
+
+  saver.hide()
+  assert.deepEqual(calls[1], ['k', 'req-1', 4, true], 'hiding again resends the same request')
+  answer({ status: 'saved', rev: 5, version: { n: 2 } })
+  await new Promise(resolve => setTimeout(resolve, 0))
+})
+
+test('a save after an unanswered keepalive save of the same content uses the same requestId, and new content gets a new one', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  const calls = []
+  let n = 0
+  const api = { documents: { save: async (id, input, options) => {
+    calls.push([input.requestId, options?.keepalive ?? false])
+    if (options?.keepalive) throw Object.assign(new Error('offline'), { code: 'network' })
+    return { status: 'saved', rev: 8, version: { n: 1 } }
+  } } }
+  const saver = createSaver({ client, api, ...fakeTimers(), retries: [], requestId: () => `req-${++n}` })
+  client.edit('d', { body: ['b2'] })
+  await saver.hide()
+  await saver.flush('d')
+  assert.deepEqual(calls, [['req-1', true], ['req-1', false]])
+
+  client.edit('d', { body: ['b3'] })
+  await saver.flush('d')
+  assert.equal(calls.at(-1)[0], 'req-2')
+})
+
+test('content too big for keepalive falls back to a normal save', async () => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  const calls = []
+  const api = { documents: { save: async (id, input, options) => (calls.push(options?.keepalive ?? false), { status: 'saved', rev: 8, version: { n: 1 } }) } }
+  const saver = createSaver({ client, api, ...fakeTimers(), keepaliveBytes: 50 })
+  client.edit('d', { body: ['x'.repeat(200)] })
+  await saver.hide()
+  assert.deepEqual(calls, [false])
+  assert.equal(client.held('documents', 'd'), null)
+})

@@ -207,6 +207,16 @@ export function DocPage({ params, query, documentId }) {
     else commitRevision(idRef.current)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    if (!remoteMode()) return undefined
+    const hidden = () => { if (document.visibilityState === 'hidden') flush() }
+    document.addEventListener('visibilitychange', hidden, { capture: true })
+    addEventListener('pagehide', flush, { capture: true })
+    return () => {
+      document.removeEventListener('visibilitychange', hidden, { capture: true })
+      removeEventListener('pagehide', flush, { capture: true })
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
     if (!remoteMode() || !doc || pending.current) return
     if (shown.current === null || same(shown.current, doc.body)) { shown.current = doc.body; return }
     shown.current = doc.body
