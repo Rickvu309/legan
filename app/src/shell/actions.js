@@ -10,6 +10,7 @@ export const actions = {
   shortcuts: null,
   NotFound: null,
   startWork: null,
+  canStartWork: null,
   askLegan: null,
   addComputer: null,
 }

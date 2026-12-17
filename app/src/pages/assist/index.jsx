@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { startWork } from './sessions.js'
+import { canStartWork, startWork } from './sessions.js'
 import { actions } from '../../shell/actions.js'
 import { match, navigate, useRoute } from '../../lib/router.js'
 import { useHotkey } from '../../design-system'
@@ -26,10 +26,12 @@ export function Host() {
   const { path } = useRoute()
   useEffect(() => {
     actions.startWork = startWork
+    actions.canStartWork = canStartWork
     actions.askLegan = openAgentPanel
     actions.commandMenu = () => setCmd(true)
     return () => {
       actions.startWork = null
+      actions.canStartWork = null
       actions.askLegan = null
       actions.commandMenu = null
     }

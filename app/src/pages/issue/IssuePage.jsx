@@ -19,13 +19,17 @@ import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState } from '../assist/SessionView.jsx'
 import { Markdown } from '../assist/Markdown.jsx'
 import { canAgentRead } from '../../lib/issueFields.js'
+import { feedTime, placeByTime } from '../../lib/feed.js'
+import { SOURCES } from '../../lib/triage.js'
+import { remoteMode } from '../../lib/mode.js'
+import { api } from '../../lib/remote/index.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import './icons.js'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
 import { FilePreview } from './FilePreview.jsx'
 import { IssueSource, TriageActions } from './TriageActions.jsx'
-import { clock, personName, setStatus, nextIssueId, isSubscribed, logActivity } from './lib.js'
+import { stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity } from './lib.js'
 
 export function IssuePage({ params, actions: headerActions, as }) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
@@ -150,7 +154,7 @@ function IssueView({ issue, headerActions, as }) {
   const dupIssue = () => {
     const nid = nextIssueId(issue.team)
     insert('issues', { ...issue, id: nid, title: issue.title + ' (copy)', status: 'backlog', creator: meId, parent: issue.parent ?? null, drafts: [], reviewers: [], draft: false, links: issue.links || [] }, true)
-    update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), kind: 'event', who: meId, text: `duplicated ${id}`, time: clock() }] } }))
+    update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() }] } }))
     toast(`${nid} created`, { action: 'View', onAction: () => navigate('/issue/' + nid) })
     navigate('/issue/' + nid)
   }
@@ -413,9 +417,19 @@ const pickNames = (e, set) => {
 const withCreated = (issue, feed) => !issue.creator || feed.some(a => a.kind === 'event' && /^(created|duplicated)\b/.test(a.text)) ? feed
   : [{ id: 'created', kind: 'event', who: issue.creator, text: 'created the issue', time: issue.created }, ...feed]
 
+function withSessions(feed, sessions) {
+  const known = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
+  return sessions.filter(x => !known.has(x.id)).reduce((list, x) => placeByTime(list, {
+    id: 'session-' + x.id, kind: 'session', who: 'legan', session: x.id, at: x.createdAt ?? x.runs?.[0]?.startedAt ?? null,
+  }), feed)
+}
+
+const NO_SESSIONS = []
+
 function Activity({ issue, feed: saved, subscribed, onSub }) {
   const id = issue.id
-  const feed = withCreated(issue, saved)
+  const allSessions = useStore(s => s.agentSessions) ?? NO_SESSIONS
+  const feed = useMemo(() => withSessions(withCreated(issue, saved), allSessions.filter(x => x.issue === id)), [issue, saved, allSessions, id])
   const meId = useStore(s => s.session.me)
   const [text, setText] = useState('')
   const [attach, setAttach] = useState([])
@@ -424,7 +438,7 @@ function Activity({ issue, feed: saved, subscribed, onSub }) {
   const post = body => {
     const t = (body ?? text).trim()
     if (!t && !attach.length) return
-    saveFeed(id, f => [...f, { id: uid('act'), kind: 'comment', who: meId, text: t, time: clock(), replies: [], attach }])
+    saveFeed(id, f => [...f, { id: uid('act'), kind: 'comment', who: meId, text: t, ...stamp(), replies: [], attach }])
     setText(''); setAttach([])
     if (!/@legan\b/i.test(t)) return
     const ask = t.replace(/@legan\b/gi, '').replace(/\s+/g, ' ').trim() || t
@@ -434,7 +448,7 @@ function Activity({ issue, feed: saved, subscribed, onSub }) {
   }
   const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
   const threads = threadSessions(feed)
-  const reply = (cid, body, names) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, time: clock(), attach: names }] } : a))
+  const reply = (cid, body, names) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, ...stamp(), attach: names }] } : a))
   const watchers = [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter(Boolean))].filter(w => w !== meId || subscribed)
 
   return (
@@ -464,7 +478,7 @@ function threadSessions(feed) {
   for (const a of feed) {
     if (a.kind === 'comment') asking = a.who !== 'legan' && /@legan\b/i.test(a.text) ? a : null
     else if (a.kind === 'session' && asking && !started.has(a.session)) {
-      of[asking.id] = { id: a.session, time: a.time }
+      of[asking.id] = { id: a.session, time: a.time, at: a.at }
       started.add(a.session)
       asking = null
     }
@@ -475,7 +489,7 @@ function threadSessions(feed) {
 function SessionEntry({ a }) {
   const time = useTime()
   const session = useStore(s => sessionById(s, a.session))
-  return session ? <SessionCard session={session} time={time(a.time)} /> : null
+  return session ? <SessionCard session={session} time={time(feedTime(a))} /> : null
 }
 
 const EMOJI = ['👍', '👎', '❤️', '🎉', '😄', '👀']
@@ -511,14 +525,23 @@ function Reactions({ reactions, onToggle }) {
   return <><ReactionChips reactions={reactions} onToggle={onToggle} /><ReactionButton onPick={onToggle} /></>
 }
 
+const fileHref = f => typeof f === 'object' && f?.fileId && remoteMode() ? api().files.downloadUrl(f.fileId) : null
+const fileName = f => typeof f === 'string' ? f : f?.name ?? f?.path ?? 'file'
+
 function Files({ names, onRemove }) {
   return (
     <div className="cm-files">
-      {names.map(n => (
-        <span key={n} className="ni-file"><Icon name="attach" />{n}
-          {onRemove && <button aria-label={'Remove ' + n} onClick={() => onRemove(n)}><Icon name="close" /></button>}
-        </span>
-      ))}
+      {names.map(f => {
+        const n = fileName(f)
+        const href = fileHref(f)
+        return href
+          ? <a key={f.fileId} className="ni-file" href={href} download={n}><Icon name="attach" />{n}</a>
+          : (
+            <span key={n} className="ni-file"><Icon name="attach" />{n}
+              {onRemove && <button aria-label={'Remove ' + n} onClick={() => onRemove(n)}><Icon name="close" /></button>}
+            </span>
+          )
+      })}
     </div>
   )
 }
@@ -534,9 +557,15 @@ function Event({ a }) {
   const gmail = a.who === 'gmail'
   const status = statusOfEvent(a.text)
   return (
-    <ActivityItem actor={gmail ? undefined : a.who} actorName={gmail ? 'Gmail' : personName(a.who)} icon={gmail ? 'isGoogleG' : status ? <StatusIcon status={status} size={14} /> : undefined} time={time(a.time)}
+    <ActivityItem actor={gmail ? undefined : a.who} actorName={gmail ? 'Gmail' : personName(a.who)} icon={gmail ? 'isGoogleG' : status ? <StatusIcon status={status} size={14} /> : undefined} time={time(feedTime(a))}
       action={<>{a.text}{a.link && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}</>} />
   )
+}
+
+function sentBy(c) {
+  const src = !c.who && c.source && SOURCES[c.source.kind]
+  if (!src) return null
+  return { sender: c.source.name || c.source.from || src.label, icon: src.icon, action: c.source.kind === 'telegram' ? 'on Telegram' : 'by email' }
 }
 
 function Comment({ c, issueId, onReply, session: thread }) {
@@ -551,6 +580,7 @@ function Comment({ c, issueId, onReply, session: thread }) {
   const react = e => change(a => ({ ...a, reactions: toggleReaction(a.reactions, e, meId) }))
   const saveEdit = () => { const t = editing.trim(); if (t && t !== c.text) change(a => ({ ...a, text: t, edited: true })); setEditing(null) }
   const mine = c.who === meId
+  const sent = sentBy(c)
   const tools = (
     <span className="cm-tools">
       <ReactionButton size="sm" onPick={react} />
@@ -582,7 +612,7 @@ function Comment({ c, issueId, onReply, session: thread }) {
     </>
   )
   return (
-    <ActivityItem actor={c.who} actorName={personName(c.who)} time={time(c.time)} className="iss-cm" actions={tools}
+    <ActivityItem actor={c.who} actorName={sent ? sent.sender : personName(c.who)} icon={sent?.icon} action={sent?.action} time={time(feedTime(c))} className="iss-cm" actions={tools}
       reactions={Object.values(c.reactions || {}).some(w => w.length) && <ReactionChips reactions={c.reactions} onToggle={react} />}
       footer={session ? <SessionReply session={session} placeholder="Leave a reply…" /> : reply}>
       {editing != null
@@ -594,7 +624,7 @@ function Comment({ c, issueId, onReply, session: thread }) {
         <div className="cm-replies">
           {replies.map(r => (
             <div key={r.id} className="rp">
-              <div className="cm-head"><Avatar id={r.who} size={18} /><b>{personName(r.who)}</b><span>{time(r.time)}</span></div>
+              <div className="cm-head"><Avatar id={r.who} size={18} /><b>{personName(r.who)}</b><span>{time(feedTime(r))}</span></div>
               <div className="cm-body">{r.text}</div>
               {r.attach?.length > 0 && <Files names={r.attach} />}
               {r.draft && (
@@ -607,7 +637,7 @@ function Comment({ c, issueId, onReply, session: thread }) {
           ))}
           {session && (
             <div className="rp ses-threaded">
-              <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{time(thread.time)}</span>
+              <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{time(feedTime(thread))}</span>
                 <span className="cm-head-end"><SessionMenu session={session} /></span></div>
               <SessionBody session={session} skipFirstPrompt />
             </div>

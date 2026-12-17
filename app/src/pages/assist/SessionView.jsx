@@ -88,7 +88,7 @@ export function SessionActivities({ session, skipFirstPrompt = false }) {
                   <RunWork items={work} run={run} />
                 </WorkedFor>
               )}
-            {ended.map(a => <Activity key={a.id} a={a} className={fresh(a.id)} />)}
+            {ended.map(a => <Activity key={a.id} a={a} answered={a !== session.activities.at(-1)} className={fresh(a.id)} />)}
           </div>
         )
       })}
@@ -123,7 +123,7 @@ function RunWork({ items, run, live = false, fresh = () => '' }) {
   )
 }
 
-function Activity({ a, className = '' }) {
+function Activity({ a, answered = false, className = '' }) {
   switch (a.type) {
     case 'prompt': return <div className={'ses-prompt ' + className}><PromptBubble text={a.body} files={a.files} connection={a.connection} /></div>
     case 'thought': return <div className={'ses-thought ' + className}><Markdown text={a.body} breaks /></div>
@@ -137,12 +137,14 @@ function Activity({ a, className = '' }) {
         {a.retry && <Button size="sm" onClick={a.retry}>Try again</Button>}
       </Callout>
     )
-    case 'elicitation': return (
-      <Callout tone="pending" icon="agent" title="Legan needs your input" className={'ses-callout ' + className}>
-        <p>{a.body}</p>
-        {a.link && <Button size="sm" kind="primary" onClick={() => navigate(a.link.to)}>{a.link.label}</Button>}
-      </Callout>
-    )
+    case 'elicitation': return answered
+      ? <div className={'ses-response ' + className}><Markdown text={a.body} breaks /></div>
+      : (
+        <Callout tone="pending" icon="agent" title="Legan needs your input" className={'ses-callout ' + className}>
+          <p>{a.body}</p>
+          {a.link && <Button size="sm" kind="primary" onClick={() => navigate(a.link.to)}>{a.link.label}</Button>}
+        </Callout>
+      )
     default: return null
   }
 }
@@ -271,6 +273,7 @@ export function SessionBody({ session, skipFirstPrompt = false }) {
     <div className="ses-body" data-session={session.id}>
       <SessionPlan plan={session.plan} />
       <SessionActivities session={session} skipFirstPrompt={skipFirstPrompt} />
+      <SessionDocument session={session} />
       <SessionFiles session={session} />
     </div>
   )

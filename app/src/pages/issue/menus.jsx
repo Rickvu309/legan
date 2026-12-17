@@ -4,7 +4,7 @@ import { Avatar, DatePopover, Icon, LeganLogo, Menu, PriorityIcon, StatusIcon, S
 import { useStore, getState } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
 import { agentIssue } from '../assist/access.js'
-import { undelegate } from '../assist/sessions.js'
+import { canStartWork, undelegate } from '../assist/sessions.js'
 import { TODAY } from '../../data/seed.js'
 import './icons.js'
 import './issue.css'
@@ -49,7 +49,8 @@ export function useAssigneeMenu({ ids = [], value, onPick, delegate, onDelegate 
   const delegated = c ? !!delegate : sel.length > 0 && sel.every(i => i.delegate === 'legan')
   const toggleLegan = () => {
     if (c) return onDelegate(!delegated)
-    ids.forEach(id => (delegated ? undelegate(id) : actions.startWork?.({ issue: id })))
+    if (delegated) return ids.forEach(undelegate)
+    if (canStartWork()) ids.forEach(id => actions.startWork?.({ issue: id }))
   }
   const person = p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, radio: true, checked: isOn(c, value, sel, i => i.assignee, p.id), onSelect: () => (c ? onPick(p.id) : setAssignee(ids, p.id)) })
   const rows = [
