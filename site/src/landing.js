@@ -37,33 +37,24 @@ function tabs(selector, onChange) {
   return select
 }
 
-const thread = document.querySelector('.thread')
-
-function sendBrief() {
+const selectChannel = tabs('.thread .segments', (_, panel, previous, direction) => {
+  crossfade(previous, panel, direction)
   if (reducedMotion.matches) return
-  arrive(thread.querySelector('.request'), 0, 14)
-  arrive(thread.querySelector('.via'), 60, 6)
-  const typing = thread.querySelector('.typing')
-  play(typing, [{ opacity: 0 }, { opacity: 1, offset: .24 }, { opacity: 1, offset: .85 }, { opacity: 0 }], 640, 130, 'linear')
-  typing.querySelectorAll('i').forEach((dot, index) => {
-    play(dot, ['0', '-4px', '0', '-4px', '0'].map(y => ({ transform: 'translateY(' + y + ')' })), 470, 175 + index * 55, 'linear')
-  })
-  arrive(thread.querySelector('.agent span'), 680, 4)
-  arrive(thread.querySelector('.reply > p'), 680, 9)
-  arrive(thread.querySelector('.attachment'), 795, 15)
-}
-
-const selectChannel = tabs('.thread .segments', (tab, panel) => {
-  const email = tab.id === 'email'
-  panel.querySelector('.via').textContent = email ? 'To task@in.legan.app · 09:14' : 'Sent by Telegram · 09:14'
-  panel.querySelector('.request p span:first-child').hidden = email
-  panel.querySelector('.request p span:last-child').hidden = !email
-  sendBrief()
+  arrive(panel.querySelector('.request'), 80, 14)
+  const typing = panel.querySelector('.typing')
+  if (typing) {
+    const flash = [0, 1, 1, 1, 1, 0]
+    play(typing, flash.map(opacity => ({ opacity })), 760, 220)
+    play(typing.previousElementSibling, flash.map(value => ({ opacity: 1 - value })), 760, 220)
+    arrive(panel.querySelector('.ticks'), 250, 3, 180)
+  }
+  arrive(panel.querySelector('.reply'), 900, 12)
+  arrive(panel.querySelector('.open-brief, .mail-doc'), 1040, 7)
 })
 
-showcase(thread.closest('.stage'), [
-  [() => selectChannel(document.getElementById('telegram')), 3320],
-  [() => selectChannel(document.getElementById('email')), 3320],
+showcase(document.querySelector('.stage--inbox'), [
+  [() => selectChannel(document.getElementById('telegram')), 3800],
+  [() => selectChannel(document.getElementById('email')), 3800],
 ])
 
 const editor = document.querySelector('.editor')
@@ -154,91 +145,91 @@ download.addEventListener('click', async () => {
 })
 
 const task = document.querySelector('.task')
-const steps = [...task.querySelectorAll('.steps li')]
-const choices = task.querySelectorAll('.answers button')
-const output = task.querySelector('.output')
-const elapsed = task.querySelector('.elapsed')
-const result = task.querySelector('.proposal')
-const proposal = document.querySelector('#proposal p')
-let generated
-let clock
+const live = task.querySelector('.as-live')
+const done = task.querySelector('.as-done')
+const worked = task.querySelector('.as-worked')
+const historySteps = panelFor(worked)
+const steps = live.querySelector('.run-steps')
+const guideSteps = steps.cloneNode(true)
+historySteps.append(steps.cloneNode(true))
+task.querySelector('#art-guide h4').after(guideSteps)
 
-function finishRun() {
-  clearInterval(clock)
-  clock = undefined
-  task.removeAttribute('aria-busy')
-  for (const step of steps) step.classList.remove('reading', 'queued')
-  const answered = task.querySelector('.answers [aria-pressed="true"]')
-  result.hidden = !answered
-  output.textContent = answered ? 'Proposal ready' : 'Waiting for your decision'
+const selectArtifact = tabs('.as-art-tabs .segments', (_, panel, previous, direction) => {
+  crossfade(previous, panel, direction)
+})
+
+function disclose(open) {
+  worked.setAttribute('aria-expanded', open)
+  historySteps.hidden = !open
+  task.querySelector('.as-answer').hidden = open
 }
 
-function run(writing) {
-  clearInterval(clock)
-  if (reducedMotion.matches) {
-    elapsed.textContent = ''
-    finishRun()
-    return
-  }
-  task.setAttribute('aria-busy', 'true')
-  result.hidden = true
-  const start = performance.now()
-  const deadlines = [510, 920, 1530]
-  const duration = writing ? 660 : deadlines.at(-1)
-  let current = -1
+worked.addEventListener('click', () => {
+  disclose(historySteps.hidden)
+  arrive(historySteps.hidden ? task.querySelector('.as-answer') : historySteps, 0, 6, 220)
+})
 
-  function tick() {
-    const time = performance.now() - start
-    elapsed.textContent = (Math.min(duration, time) / 1000).toFixed(1) + 's'
-    if (time >= duration) {
-      finishRun()
-      return
-    }
-    const active = writing ? steps.length : deadlines.findIndex(end => time < end)
-    if (current === active) return
-    current = active
-    steps.forEach((step, index) => {
-      step.classList.toggle('reading', index === active)
-      step.classList.toggle('queued', index > active)
+function setRunState(running) {
+  live.hidden = !running
+  done.hidden = running
+  const review = task.querySelector('.review-draft')
+  if (running) {
+    task.setAttribute('aria-busy', 'true')
+    review.setAttribute('aria-disabled', 'true')
+  } else {
+    task.removeAttribute('aria-busy')
+    review.removeAttribute('aria-disabled')
+  }
+  task.querySelector('.draft-status').textContent = running ? 'Writing' : 'Proposed'
+  task.querySelector('.checks span').textContent = running ? 'Running' : 'Passed'
+}
+
+function markSteps(active) {
+  for (const list of [steps, guideSteps]) {
+    Array.from(list.children).forEach((step, index) => {
+      const label = index < active ? 'Done' : index === active ? 'Running' : 'Pending'
+      step.querySelector('.wsess-step-mark').setAttribute('aria-label', label)
     })
-    output.textContent = writing ? 'Writing proposal…' : 'Reading file ' + (active + 1) + ' of ' + steps.length
   }
+}
 
-  tick()
-  clock = setInterval(tick, 90)
+let runTimer
+function finishRun() {
+  clearTimeout(runTimer)
+  markSteps(steps.children.length)
+  setRunState(false)
 }
 
 function replay() {
-  for (const choice of choices) choice.setAttribute('aria-pressed', 'false')
-  run(false)
+  clearTimeout(runTimer)
+  disclose(false)
+  selectArtifact(document.getElementById('overview'))
+  if (reducedMotion.matches) return finishRun()
+  setRunState(true)
+  arrive(live, 0, 8)
+  const durations = [900, 1000, 1300]
+  function tick(index) {
+    if (index === durations.length || reducedMotion.matches) {
+      finishRun()
+      arrive(done, 0, 9)
+      arrive(task.querySelector('.as-widget'), 110, 9)
+      return
+    }
+    markSteps(index)
+    runTimer = setTimeout(() => tick(index + 1), durations[index])
+  }
+  tick(0)
 }
 
-const selectRunner = tabs('.machine .segments', replay)
 task.querySelector('.replay').addEventListener('click', replay)
 reducedMotion.addEventListener('change', () => {
-  if (reducedMotion.matches && clock) finishRun()
+  if (reducedMotion.matches && !live.hidden) finishRun()
 })
-
-function decide(index, automatic = false) {
-  const button = choices[index]
-  choices.forEach(choice => choice.setAttribute('aria-pressed', button === choice))
-  result.querySelector('small').textContent = index === 0 ? 'Budget included' : 'Budget omitted'
-  generated = index === 0
-    ? 'Two-week pilot. Phase two budget included as listed in the fee schedule.'
-    : 'Phase one covers a two-week pilot. We’ll quote phase two separately.'
-  if (!automatic) proposal.textContent = generated
-  run(true)
-}
-choices.forEach((button, index) => button.addEventListener('click', () => decide(index)))
 
 showcase(task.closest('.stage'), [
-  [() => selectRunner(document.getElementById('claude')), 2850],
-  [() => decide(0, true), 3650],
-  [() => selectRunner(document.getElementById('codex')), 2850],
-  [() => decide(0, true), 3650],
-], () => {
-  if (clock) finishRun()
-})
+  [replay, 6400],
+  [() => selectArtifact(document.getElementById('diff')), 3200],
+], finishRun)
 
 const preview = document.querySelector('.preview')
 function showFile(file) {
@@ -276,13 +267,14 @@ function openFile(file) {
 const browseLibrary = showcase(preview.closest('.stage'), files.map(file => [() => openFile(file), 2500]))
 
 let destination
-function linkToFile(link, id) {
-  document.querySelector(link).addEventListener('click', event => {
+for (const link of document.querySelectorAll('[data-file]')) {
+  link.addEventListener('click', event => {
+    if (link.hasAttribute('aria-disabled')) return event.preventDefault()
+    const id = link.dataset.file
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
     const file = document.querySelector(`[aria-controls="${id}"]`)
     browseLibrary()
-    if (id === 'proposal') proposal.textContent = generated
     openFile(file)
     if (location.hash !== '#library') history.pushState(null, '', '#library')
     document.getElementById('library').scrollIntoView()
@@ -299,6 +291,3 @@ function linkToFile(link, id) {
     destination.observe(file)
   })
 }
-
-linkToFile('.attachment', 'brief')
-linkToFile('.proposal', 'proposal')
