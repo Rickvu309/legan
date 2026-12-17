@@ -168,14 +168,14 @@ test('a signed-in account with no workspace yet is sent to /login, which shows i
   assets.seen = []
   const login = await worker.fetch(signedIn('/login'), env(API))
   assert.equal(login.status, 200)
-  assert.deepEqual(assets.seen, ['/login'])
+  assert.deepEqual(assets.seen, ['/assets/app/login'])
 })
 
 test('a backend that is down, slow, refusing or odd never breaks / or /login', async () => {
   for (const answer of [new TypeError('fetch failed'), 503, 500, 401, 'hang', { nope: true }, { account: { id: 'a' }, workspace: { slug: '../evil' } }]) {
     backendSays(answer)
     const started = Date.now()
-    for (const [path, page] of [['/', 'asset /'], ['/login', 'asset /login']]) {
+    for (const [path, page] of [['/', 'asset /'], ['/login', 'asset /assets/app/login']]) {
       const res = await worker.fetch(signedIn(path), env(API))
       assert.equal(res.status, 200, `${path} with ${String(answer)}`)
       assert.equal(await res.text(), page)
@@ -192,6 +192,27 @@ test('the sign-in page is never cached', async () => {
   assert.equal(res.headers.get('cache-control'), 'private, no-store')
   assert.equal(res.headers.get('vary'), 'cookie')
   assert.equal(upstream.length, 0)
+})
+
+test('the sign-in page is the app build\'s login page with the app\'s security headers, no referrer and no index', async () => {
+  const res = await worker.fetch(new Request('https://legan.app/login?next=%2Facme'), env(API))
+  assert.equal(await res.text(), 'asset /assets/app/login')
+  assert.equal(res.headers.get('content-security-policy'), APP_CSP)
+  assert.equal(res.headers.get('x-frame-options'), 'DENY')
+  assert.equal(res.headers.get('cross-origin-opener-policy'), 'same-origin')
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(res.headers.get('referrer-policy'), 'no-referrer')
+  assert.equal(res.headers.get('x-robots-tag'), 'noindex')
+  const direct = await worker.fetch(new Request('https://legan.app/assets/app/login.html'), env(API))
+  assert.equal(direct.status, 404)
+})
+
+test('a missing sign-in page is not cached either', async () => {
+  assets.missing.add('/assets/app/login')
+  const res = await worker.fetch(new Request('https://legan.app/login'), env(API))
+  assets.missing.clear()
+  assert.equal(res.status, 404)
+  assert.equal(res.headers.get('cache-control'), 'no-store')
 })
 
 test('/app addresses go to the workspace address and keep the rest of the path and the query', async () => {

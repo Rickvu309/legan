@@ -279,8 +279,10 @@ const parity = `(() => {
   for (const b of blue) out.brand.push('Linear blue on ' + b)
   const primaries = [...document.querySelectorAll(B.primarySelector)].filter(visible)
   out.info.primaries = primaries.length
-  for (const p of primaries) { const bg = getComputedStyle(p).backgroundColor; if (!near(bg, B.accent) && !near(bg, B.accentHover)) out.brand.push('primary action ' + name(p) + ' is ' + bg + ', want Legan Green ' + B.accent) }
-  out.info.accentUses = [...document.querySelectorAll('body *')].filter(el => { const cs = getComputedStyle(el); return near(cs.backgroundColor, B.accent) || near(cs.color, B.accent) || near(cs.fill, B.accent) }).length
+  const dark = document.documentElement.dataset.theme === 'dark'
+  const accent = dark ? B.accentDark : B.accent, accentHover = dark ? B.accentHoverDark : B.accentHover
+  for (const p of primaries) { const bg = getComputedStyle(p).backgroundColor; if (!near(bg, accent) && !near(bg, accentHover)) out.brand.push('primary action ' + name(p) + ' is ' + bg + ', want Legan Green ' + accent) }
+  out.info.accentUses = [...document.querySelectorAll('body *')].filter(el => { const cs = getComputedStyle(el); return near(cs.backgroundColor, accent) || near(cs.color, accent) || near(cs.fill, accent) }).length
 
   // visual integrity
   for (const ic of document.querySelectorAll('span.ico')) if (!ic.innerHTML.trim() && visible(ic)) out.integrity.push('missing icon in ' + name(ic.closest('button, a, [role=button], div') || ic))

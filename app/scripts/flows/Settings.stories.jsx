@@ -122,6 +122,6 @@ export const CodeScreenNeedsEmail = {
   ...page('/auth/code', { signedOut: true }),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await waitFor(() => expect(c.getByRole('heading', { name: 'Log in with email' })).toBeVisible())
+    await waitFor(() => expect(c.getByRole('heading', { name: 'Log in to Legan' })).toBeVisible())
   },
 }

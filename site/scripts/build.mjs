@@ -81,7 +81,7 @@ writeFileSync(join(dist, 'fonts', appInterName), appInterBytes)
 writeFileSync(join(dist, 'fonts', landingInterName), landingInterBytes)
 copyFileSync(join(system, 'fonts/Inter-OFL.txt'), join(dist, 'fonts/Inter-OFL.txt'))
 
-for (const page of ['index.html', 'login.html', '404.html']) {
+for (const page of ['index.html', '404.html']) {
   const raw = readFileSync(join(src, page), 'utf8').replace(/\{\{> (\w+)\}\}/g, (_, name) =>
     readFileSync(join(src, 'partials', name + '.html'), 'utf8'),
   )
@@ -93,7 +93,6 @@ for (const page of ['index.html', 'login.html', '404.html']) {
   writeFileSync(join(dist, page), out)
 }
 
-for (const script of ['auth.js', 'login.js', 'address.js']) copyFileSync(join(src, script), join(dist, script))
 for (const asset of ['robots.txt', 'sitemap.xml', 'og.png', 'canopy.webp', 'light.webp', 'shade.webp', 'limestone.webp', 'fern.webp', 'timber.webp']) {
   copyFileSync(join(src, asset), join(dist, asset))
 }
@@ -113,6 +112,6 @@ ${output.map(file => '/' + file.fileName + '\n  Cache-Control: public, max-age=3
 const appOut = join(dist, 'assets/app')
 const app = spawnSync(vite, ['build', '--mode', 'product', '--outDir', appOut, '--emptyOutDir', '--logLevel', 'warn'], { cwd: appDir, stdio: 'inherit' })
 if (app.status !== 0) throw new Error(`The app build failed with ${app.status ?? app.signal}`)
-if (!existsSync(join(appOut, 'index.html'))) throw new Error('The app build wrote no index.html')
+for (const page of ['index.html', 'login.html']) if (!existsSync(join(appOut, page))) throw new Error(`The app build wrote no ${page}`)
 
 console.log('Built', dist)
