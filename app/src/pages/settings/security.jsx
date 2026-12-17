@@ -1,7 +1,7 @@
 import { useTime } from '../../lib/presentation.js'
 import { useMemo, useState } from 'react'
 import { useStore, getState } from '../../lib/store.js'
-import { navigate } from '../../lib/router.js'
+import { navigate, hrefTo } from '../../lib/router.js'
 import { IconButton, Input, Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, EmptyState, Icon, Avatar, LeganLogo, Dialog, openDialog, toast } from '../../design-system'
 import { Page, Go, Val, MenuRow, MetaGap, setIn, logAudit, download, csvCell, nameOf, me } from './kit.jsx'
 import { SOURCES } from './agents.jsx'
@@ -74,7 +74,7 @@ export function Security() {
           <SettingsRow label="Approval before send" description="A person approves every email."><Val strong>Always on</Val></SettingsRow>
           <MenuRow label="Agent read access" help="Only items linked to the work." value={agent.sources} width={220}
             items={SOURCES.map(v => ({ id: v, label: v, checked: agent.sources === v, onSelect: () => setIn('agent', { sources: v }) }))} />
-          <SettingsRow href="#/settings/audit" label="Audit log" description="Every send shows who approved it."><Val>View</Val><Go /></SettingsRow>
+          <SettingsRow href={hrefTo('/settings/audit')} label="Audit log" description="Every send shows who approved it."><Val>View</Val><Go /></SettingsRow>
         </SettingsCard>
       </SettingsSection>
     </Page>

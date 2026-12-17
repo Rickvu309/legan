@@ -1,5 +1,5 @@
 import { useStore } from '../../lib/store.js'
-import { navigate } from '../../lib/router.js'
+import { navigate, hrefTo } from '../../lib/router.js'
 import { Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, LeganLogo } from '../../design-system'
 import { Page, Go, Val, MenuRow, Bar, setIn } from './kit.jsx'
 import { PLANS } from './billing.jsx'
@@ -19,10 +19,10 @@ export function Agents() {
     <Page title={"AI & agents"} sub="Agents prepare private drafts. A person approves every send.">
       <SettingsSection className="s-section" title="Installed agents">
         <SettingsCard flush>
-          <SettingsRow href="#/settings/agents/legan" icon={<LeganLogo size={16} />} label="Legan" description="Emails, summaries and project updates from linked items.">
+          <SettingsRow href={hrefTo('/settings/agents/legan')} icon={<LeganLogo size={16} />} label="Legan" description="Emails, summaries and project updates from linked items.">
             <Val>{a.enabled ? 'Enabled' : 'Paused'}</Val><Go />
           </SettingsRow>
-          <SettingsRow href="#/settings/agents/computer" icon="sComputer" label="This computer" description="Where Legan runs sessions with Claude Code or Codex.">
+          <SettingsRow href={hrefTo('/settings/agents/computer')} icon="sComputer" label="This computer" description="Where Legan runs sessions with Claude Code or Codex.">
             <Val>{computer.name || 'Not connected'}</Val><Go />
           </SettingsRow>
           <MenuRow icon="people" label="Who can assign work" help={ASSIGNERS[a.assigners]} value={a.assigners} width={200}
@@ -41,7 +41,7 @@ export function Agents() {
       </SettingsSection>
       <SettingsSection className="s-section" title="Rules for every agent">
         <SettingsCard flush>
-          <SettingsRow href="#/settings/security" label="Read linked items" description="Only issues, documents and files linked to the work"><Val>{a.sources}</Val></SettingsRow>
+          <SettingsRow href={hrefTo('/settings/security')} label="Read linked items" description="Only issues, documents and files linked to the work"><Val>{a.sources}</Val></SettingsRow>
           <SettingsRow label="Send email" description="For 50+ recipients, a second person checks the list first."><Val>{a.sendThrough === 'Drafts only' ? 'Drafts only' : 'Approval required'}</Val></SettingsRow>
         </SettingsCard>
       </SettingsSection>

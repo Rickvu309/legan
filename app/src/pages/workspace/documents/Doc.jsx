@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { copyWithToast, Textarea, Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, Menu, Popover, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system'
-import { navigate } from '../../../lib/router.js'
+import { getRoute, hrefTo, navigate, onRoute } from '../../../lib/router.js'
 import { getState, patch, insert, update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
@@ -34,9 +34,11 @@ export function commitRevision(id) {
 const bodyKey = bl => JSON.stringify(bl.map(({ id, ...rest }) => rest))
 
 let cameFrom = null
-if (typeof window !== 'undefined') addEventListener('hashchange', e => {
-  const from = new URL(e.oldURL).hash.slice(1) || '/'
-  if (location.hash.startsWith('#/document/') && !from.startsWith('/document/')) cameFrom = from
+let lastRoute = getRoute().raw
+onRoute(() => {
+  const { raw } = getRoute()
+  if (raw.startsWith('/document/') && !lastRoute.startsWith('/document/')) cameFrom = lastRoute
+  lastRoute = raw
 })
 
 function updatedAgo(doc) {
@@ -97,7 +99,7 @@ function DocMeta({ doc, readOnly, issue, onHistory }) {
           {issue && (
             <div className="ws-mp-row">
               <span className="ws-mp-k">Linked issue</span>
-              <a className="ws-mp-v" href={'#/issue/' + issue.id} onClick={pop.close}><StatusIcon status={issue.status} /><b>{issue.id}</b><small>{issue.title}</small></a>
+              <a className="ws-mp-v" href={hrefTo('/issue/' + issue.id)} onClick={pop.close}><StatusIcon status={issue.status} /><b>{issue.id}</b><small>{issue.title}</small></a>
             </div>
           )}
         </Popover>
@@ -342,7 +344,7 @@ export function DocPage({ params, query, documentId }) {
       <div className="ws-doc-chips">
         <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />
         {(team || !readOnly) && <ScopeChip readOnly={readOnly} icon={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} label={team?.name || 'Add team'} items={teamItems} className={team ? '' : 'noval'} />}
-        {issue && <a className="ws-chip" href={'#/issue/' + issue.id}><StatusIcon status={issue.status} />{issue.id}</a>}
+        {issue && <a className="ws-chip" href={hrefTo('/issue/' + issue.id)}><StatusIcon status={issue.status} />{issue.id}</a>}
       </div>
     )
     return (
@@ -393,7 +395,7 @@ export function DocPage({ params, query, documentId }) {
           </div>
           {!!children.length && (
             <div className="ws-doc-pages" role="group" aria-label="Pages">
-              {children.map(d => <a key={d.id} className="ws-doc-page" href={'#/document/' + d.id}><Icon name="docRow" />{d.title}</a>)}
+              {children.map(d => <a key={d.id} className="ws-doc-page" href={hrefTo('/document/' + d.id)}><Icon name="docRow" />{d.title}</a>)}
             </div>
           )}
           {template && <div className="ws-doc-chips"><span className="ws-chip ws-tchip" title={template.standard}><Icon name="libTemplate" />{template.name}</span></div>}

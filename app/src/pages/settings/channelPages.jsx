@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useStore } from '../../lib/store.js'
-import { navigate } from '../../lib/router.js'
+import { navigate, hrefTo } from '../../lib/router.js'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, openDialog, copyWithToast, toast } from '../../design-system'
 import { Page, Val, MenuRow, MetaGap, RowMenu, confirmDialog, logAudit, me } from './kit.jsx'
 import {
@@ -26,11 +26,11 @@ function Requests({ kind, ch, children }) {
         <MenuRow label="Team" help="New requests land in this team’s Triage." value={team?.name || 'No team'} width={220}
           items={open.map(t => ({ id: t.id, label: t.name, checked: team?.id === t.id, onSelect: () => { setChannel(kind, { team: t.id }); toast(`${CHANNELS[kind].label} requests go to ${t.name}`) } }))} />
         <SettingsRow label="Open Triage" description={team ? `Accept or decline requests in ${team.name}.` : 'Join a team to receive requests.'}
-          href={team ? `#/team/${team.id}/triage` : undefined} disabled={!team}>
+          href={team ? hrefTo(`/team/${team.id}/triage`) : undefined} disabled={!team}>
           <Icon name="sChev" />
         </SettingsRow>
         <SettingsRow label="Send a test message"
-          description={sent ? <>Arrived as {sent}. <a href={'#/issue/' + sent}>Open it</a></> : `This demo has no ${kind === 'email' ? 'mail server' : 'Telegram bot'}, so a sample request arrives as if you sent it.`}>
+          description={sent ? <>Arrived as {sent}. <a href={hrefTo('/issue/' + sent)}>Open it</a></> : `This demo has no ${kind === 'email' ? 'mail server' : 'Telegram bot'}, so a sample request arrives as if you sent it.`}>
           <Button onClick={() => setSent(sendTestMessage(kind)?.id ?? null)}>Send test message</Button>
         </SettingsRow>
       </SettingsCard>

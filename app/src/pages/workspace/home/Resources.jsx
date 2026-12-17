@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Button, Field, FormDialog, Icon, IconButton, Input, Menu, openDialog, toast, usePopover } from '../../../design-system'
+import { hrefTo } from '../../../lib/router.js'
 import { patch, uid, update } from '../../../lib/store.js'
 import { HomeSection } from './Section.jsx'
 import { addResource, defaultSection, moveSection, visibleResources, webLink } from './resourceState.js'
@@ -68,7 +69,7 @@ function Resource({ item, section, change }) {
   }
   return (
     <li className="home-resource">
-      <a href={item.url || '#/document/' + item.doc} target={item.url ? '_blank' : undefined} rel={item.url ? 'noreferrer' : undefined}>
+      <a href={item.url || hrefTo('/document/' + item.doc)} target={item.url ? '_blank' : undefined} rel={item.url ? 'noreferrer' : undefined}>
         <Icon name={item.url ? 'link' : 'docRow'} /><span className="home-resource-name" title={item.title}>{item.title}</span>
         {host && item.title !== host && <small>{host}</small>}
       </a>

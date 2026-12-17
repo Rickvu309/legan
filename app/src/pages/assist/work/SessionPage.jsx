@@ -1,6 +1,7 @@
 import { useDisplayPeople } from '../../../lib/presentation.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Avatar, Icon, IconButton, Menu, Panel, PriorityIcon, StatusIcon, WorkSpinner, priorityLabel, statusLabel, useHotkey, usePopover } from '../../../design-system'
+import { hrefTo } from '../../../lib/router.js'
 import { getState, useStore } from '../../../lib/store.js'
 import { LatestPill, ReplyPill, stampOf, useFollow } from '../chat.jsx'
 import { AGENT_NAME, isLive, latestRun } from '../../../lib/agent/agentSession.js'
@@ -17,7 +18,7 @@ function IssueWidget({ issue }) {
   const assignee = people.find(p => p.id === issue.assignee)
   return (
     <div className="as-widget">
-      <a className="as-widget-link" href={'#/issue/' + issue.id}>
+      <a className="as-widget-link" href={hrefTo('/issue/' + issue.id)}>
         <div className="as-widget-id">{issue.id}</div>
         <div className="as-widget-title">{issue.title}</div>
       </a>
@@ -25,7 +26,7 @@ function IssueWidget({ issue }) {
         <span><StatusIcon status={issue.status} />{statusLabel(issue.status)}</span>
         <span><PriorityIcon priority={issue.priority} />{issue.priority === 'none' ? 'No priority' : priorityLabel(issue.priority)}</span>
         {assignee && <span><Avatar person={assignee} size={16} />{assignee.name}</span>}
-        <a className="as-widget-act" href={'#/issue/' + issue.id}>
+        <a className="as-widget-act" href={hrefTo('/issue/' + issue.id)}>
           <Icon name="asAction" />Open
         </a>
       </div>

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { HealthBadge, Avatar, Button, Icon, IconButton, Menu, SegmentedControl, Textarea, toast, usePopover } from '../../design-system'
 import { useTime } from '../../lib/presentation.js'
 import { actions } from '../../shell/actions.js'
-import { getRoute, navigate } from '../../lib/router.js'
+import { getRoute, hrefTo, navigate } from '../../lib/router.js'
 import { patch, uid, update, useStore } from '../../lib/store.js'
 import { HEALTH, Health, PickButton, TODAY_SHORT, dv, nowTime, pctOf } from './common.jsx'
 
@@ -83,7 +83,7 @@ function LinkChip({ link, onRemove }) {
   const label = link.type === 'issue' ? link.id : doc?.title
   return (
     <span className="ws-lchip">
-      <a href={(link.type === 'issue' ? '#/issue/' : '#/document/') + link.id} title={issue?.title}>
+      <a href={hrefTo((link.type === 'issue' ? '/issue/' : '/document/') + link.id)} title={issue?.title}>
         <Icon name={link.type === 'issue' ? 'issueChip' : 'docChip'} />{label}
       </a>
       {onRemove && <button aria-label={'Remove ' + label} onClick={onRemove}><Icon name="close" /></button>}

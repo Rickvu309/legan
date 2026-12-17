@@ -1,3 +1,5 @@
+import { getRoute, hrefTo } from './router.js'
+
 const pages = {
   workspace: 'workspace-home', issues: 'my-issues', issue: 'issue', team: 'team-overview', teams: 'teams',
   project: 'project-detail', projects: 'projects', initiative: 'initiative-detail', initiatives: 'initiatives',
@@ -32,14 +34,13 @@ function storiesFor(path) {
   return [example, story].filter(Boolean).map(name => 'pages--' + name)
 }
 
-export function pageLink(path = location.hash.slice(1), href = location.href) {
+export function pageLink(path = getRoute().raw, href = location.href) {
   const url = new URL(href)
   const [id] = storiesFor(path)
   if (id && url.searchParams.get('id')?.startsWith('pages-')) {
     url.search = new URLSearchParams({ id, viewMode: 'story', embed: 'true', shared: '1' })
   }
-  url.hash = path
-  return url.href
+  return new URL(hrefTo(path), url).href
 }
 
 export function initialPage(fallback, href = location.href) {

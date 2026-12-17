@@ -4,7 +4,7 @@ import './settings.css'
 import { ROWS } from './search.js'
 import { Input, Sidebar, Frame, Panel, Icon, IconButton, Dialog, EmptyState, Button, useHotkey, usePopover } from '../../design-system'
 import { HelpMenu } from '../../shell/HelpMenu.jsx'
-import { navigate } from '../../lib/router.js'
+import { getRoute, hrefTo, navigate, onRoute } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { Overview } from './overview.jsx'
 import { Account, Appearance, Notifications, Preferences, Workspace } from './personal.jsx'
@@ -23,12 +23,12 @@ import { FEATURES, FeaturePage } from './features.jsx'
 
 let lastApp = null
 const trackApp = () => {
-  const p = location.hash.slice(1) || '/'
+  const p = getRoute().raw
   if (p === '/' || /^\/(settings|login|signup|auth)/.test(p)) return
   lastApp = p
 }
 trackApp()
-addEventListener('hashchange', trackApp)
+onRoute(trackApp)
 export const backToApp = () => navigate(lastApp || '/issues')
 
 const NAV = [
@@ -139,11 +139,11 @@ function NavGroups({ groups, current, query, onPick }) {
                   <span className="s-ico"><Icon name={i.icon} /></span>{i.label}
                 </button>
               ) : (
-                <a href={'#' + i.to} className="s-item" aria-current={!query && current === i.id ? 'page' : undefined} onClick={onPick}>
+                <a href={hrefTo(i.to)} className="s-item" aria-current={!query && current === i.id ? 'page' : undefined} onClick={onPick}>
                   <span className="s-ico" style={i.color ? { color: i.color } : undefined}><Icon name={i.icon} /></span>{i.label}
                 </a>
               )}
-              {i.hits?.map(h => <a key={h} href={'#' + i.to} className="s-item s-hit" onClick={onPick}><span className="s-hit-text">{h}</span></a>)}
+              {i.hits?.map(h => <a key={h} href={hrefTo(i.to)} className="s-item s-hit" onClick={onPick}><span className="s-hit-text">{h}</span></a>)}
             </Fragment>
           ))}
         </div>
@@ -173,7 +173,7 @@ function SettingsSidebar({ section, id }) {
   }, [cur])
   return (
     <Sidebar id="settings" navigation className="s-side" label="Settings">
-      <a href="#/issues" className="s-back" onClick={e => { e.preventDefault(); backToApp() }}><Icon name="sBack" />Back to app</a>
+      <a href={hrefTo('/issues')} className="s-back" onClick={e => { e.preventDefault(); backToApp() }}><Icon name="sBack" />Back to app</a>
       <NavSearch value={q} onChange={setQ} onEnter={() => { const first = groups[0]?.items[0]; if (first) first.onSelect ? first.onSelect() : navigate(first.to); return !!first }} />
       <nav ref={nav} className={'s-nav' + (t ? ' is-search' : '')} aria-label="Settings sections">
         <NavGroups groups={groups} current={cur} query={q} onPick={() => setQ('')} />
@@ -261,7 +261,7 @@ function Settings({ params, query, path }) {
   return (
     <Frame className="s-app" sidebar={<SettingsSidebar section={section} id={id} />}>
       <Panel className="s-main" bodyClassName="s-panel" bodyRef={panel}
-        title={<a className="s-up" href="#/settings"><Icon name="sBack" />Settings</a>}>
+        title={<a className="s-up" href={hrefTo('/settings')}><Icon name="sBack" />Settings</a>}>
         <Body key={path + '?' + new URLSearchParams(query).toString()} section={section} id={id} query={query} />
       </Panel>
     </Frame>

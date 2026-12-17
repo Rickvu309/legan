@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Tabs, DataTable, Textarea, Input, Avatar, Button, Icon, Dialog, openDialog, toast, useHotkey } from '../../design-system'
-import { navigate } from '../../lib/router.js'
+import { navigate, hrefTo } from '../../lib/router.js'
 import { canAssign } from '../assist/access.js'
 import { useStore } from '../../lib/store.js'
 import { CONTACTS } from './data.js'
@@ -53,8 +53,8 @@ function Facts({ r }) {
   return (
     <div className="rv-facts">
       {!show && (r.brief || r.audience) && <Button kind="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide sources' : 'Show sources'}</Button>}
-      {open && r.brief && <a className="rv-fact" href={'#' + r.brief.to}><Icon name="docRow" /><span>{r.brief.title}, revision {r.brief.rev}</span></a>}
-      {open && r.audience && <a className="rv-fact" href={`#/review/${r.id}?view=recipients`}><Icon name="members" /><span>{`${r.audience.label}, ${s.included} included, ${s.unsub} excluded`}</span></a>}
+      {open && r.brief && <a className="rv-fact" href={hrefTo(r.brief.to)}><Icon name="docRow" /><span>{r.brief.title}, revision {r.brief.rev}</span></a>}
+      {open && r.audience && <a className="rv-fact" href={hrefTo(`/review/${r.id}?view=recipients`)}><Icon name="members" /><span>{`${r.audience.label}, ${s.included} included, ${s.unsub} excluded`}</span></a>}
     </div>
   )
 }
@@ -729,7 +729,7 @@ function DocCard({ r }) {
   )
 }
 function DocLinks({ r }) {
-  return <div style={{ display: 'flex', gap: 24, marginTop: 22 }}>{r.doc.links.map(l => <a key={l.label} className="rv-fact" href={'#' + l.to}><Icon name={l.icon} /><span>{l.label}</span></a>)}</div>
+  return <div style={{ display: 'flex', gap: 24, marginTop: 22 }}>{r.doc.links.map(l => <a key={l.label} className="rv-fact" href={hrefTo(l.to)}><Icon name={l.icon} /><span>{l.label}</span></a>)}</div>
 }
 
 export function DocReview({ r }) {
@@ -809,7 +809,7 @@ export function Digest({ r, as }) {
       </div>
       <div className="rv-two" style={{ marginTop: 60, gap: 16 }}>
         {d.cards.map(c => (
-          <a key={c.to} href={'#' + c.to} className="rv-card rv-link-card"><Icon name={c.icon} /><span><b>{c.title}</b><span>{c.sub}</span></span><span className="go"><Icon name="rvCaretR" /></span></a>
+          <a key={c.to} href={hrefTo(c.to)} className="rv-card rv-link-card"><Icon name={c.icon} /><span><b>{c.title}</b><span>{c.sub}</span></span><span className="go"><Icon name="rvCaretR" /></span></a>
         ))}
       </div>
       <Foot style={{ marginTop: 87, paddingTop: 35, alignItems: 'center' }}>

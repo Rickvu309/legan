@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useStore, update, patch, insert, uid } from '../../lib/store.js'
 import { teamVisibility, privateTeam, canInvite } from '../../lib/teamState.js'
-import { navigate } from '../../lib/router.js'
+import { navigate, hrefTo } from '../../lib/router.js'
 import { copyWithToast, Input, Button, Icon, Avatar, Badge, EmptyState, LeganLogo, PrefixInput, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
 import { Page, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.jsx'
 import { openInvite } from '../org/Members.jsx'
@@ -104,7 +104,7 @@ export function Members() {
         ]}
         columns={[
           { key: 'name', label: 'Name', width: 400, render: p => (
-            <a className="s-cell-title" href={'#' + memberPath(p)}>
+            <a className="s-cell-title" href={hrefTo(memberPath(p))}>
               {p.id === 'legan' ? <LeganLogo size={24} /> : <Avatar person={p} size={24} />}
               <span>{p.name}<small>{p.username ?? p.email.split('@')[0]}</small></span>
             </a>
@@ -297,7 +297,7 @@ export function Teams() {
         groups={groups.map(([label, rows]) => ({ id: label, label, rows }))}
         columns={[
           { key: 'name', label: 'Name', width: 344, sortable: true, render: t => (
-            <a className="s-cell-title" href={'#/settings/teams/' + t.id}>
+            <a className="s-cell-title" href={hrefTo('/settings/teams/' + t.id)}>
               <Icon name={TEAM_ICON[t.id] || 'teamClient'} /><span>{t.name}</span>
               <span className="s-team-key">{t.key}</span>
             </a>
@@ -332,23 +332,23 @@ export function TeamSettings({ id }) {
       <SettingsSection className="s-section">
         <SettingsCard flush>
           <SettingsRow icon="sGeneral" label="General" description="Name and identifier" onClick={() => openDialog(close => <TeamDialog close={close} team={team} />)}><Val>{team.key}</Val><Go /></SettingsRow>
-          <SettingsRow icon="people" label="Members" description="Who is on this team" href={'#/team/' + team.id}><Val>{plural(team.members.length, 'member')}</Val><Go /></SettingsRow>
+          <SettingsRow icon="people" label="Members" description="Who is on this team" href={hrefTo('/team/' + team.id)}><Val>{plural(team.members.length, 'member')}</Val><Go /></SettingsRow>
           <SettingsRow icon="sSecurity" label="Visibility" description="Private teams are hidden from everyone else"
             control={<Select variant="field" align="end" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" />} />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection className="s-section" title="Issues">
         <SettingsCard flush>
-          <SettingsRow icon="triage" label="Triage" description="Accept or decline new requests" href={'#/team/' + team.id + '/triage'}><Val>{plural(inTriage(issues, team.id).length, 'request')}</Val><Go /></SettingsRow>
-          <SettingsRow icon="mail" label="Email intake" description="Requests sent to the forwarding address" href="#/settings/connections/email"><Val>{intake('email')}</Val><Go /></SettingsRow>
-          <SettingsRow icon="telegram" label="Telegram intake" description="Requests from the linked Telegram account" href="#/settings/connections/telegram"><Val>{intake('telegram')}</Val><Go /></SettingsRow>
-          <SettingsRow icon="sLabels" label="Labels" description="Shared by every team in the workspace" href="#/settings/labels"><Go /></SettingsRow>
-          <SettingsRow icon="teamOps" label="Templates" description="Start issues and documents from a template" href="#/settings/templates"><Go /></SettingsRow>
+          <SettingsRow icon="triage" label="Triage" description="Accept or decline new requests" href={hrefTo('/team/' + team.id + '/triage')}><Val>{plural(inTriage(issues, team.id).length, 'request')}</Val><Go /></SettingsRow>
+          <SettingsRow icon="mail" label="Email intake" description="Requests sent to the forwarding address" href={hrefTo('/settings/connections/email')}><Val>{intake('email')}</Val><Go /></SettingsRow>
+          <SettingsRow icon="telegram" label="Telegram intake" description="Requests from the linked Telegram account" href={hrefTo('/settings/connections/telegram')}><Val>{intake('telegram')}</Val><Go /></SettingsRow>
+          <SettingsRow icon="sLabels" label="Labels" description="Shared by every team in the workspace" href={hrefTo('/settings/labels')}><Go /></SettingsRow>
+          <SettingsRow icon="teamOps" label="Templates" description="Start issues and documents from a template" href={hrefTo('/settings/templates')}><Go /></SettingsRow>
         </SettingsCard>
       </SettingsSection>
       <SettingsSection className="s-section" title="Projects">
         <SettingsCard flush>
-          <SettingsRow icon="projects" label="Projects" description="Projects this team leads" href={'#/team/' + team.id + '/projects'}><Val>{plural(projects.filter(p => p.team === team.id).length, 'project')}</Val><Go /></SettingsRow>
+          <SettingsRow icon="projects" label="Projects" description="Projects this team leads" href={hrefTo('/team/' + team.id + '/projects')}><Val>{plural(projects.filter(p => p.team === team.id).length, 'project')}</Val><Go /></SettingsRow>
         </SettingsCard>
       </SettingsSection>
     </Page>

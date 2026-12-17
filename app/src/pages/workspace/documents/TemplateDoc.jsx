@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Button, Icon, Input, Popover, Textarea, openDialog, toast, usePopover } from '../../../design-system'
+import { hrefTo } from '../../../lib/router.js'
 import { getState, patch, useStore } from '../../../lib/store.js'
 import { WsDialog } from '../common.jsx'
 import { suggestionsFor } from './deckModel.js'
@@ -105,7 +106,7 @@ export function AskLeganButton({ doc }) {
             <div className="ws-ask-foot">
               <span className="ws-ask-issue">
                 <Icon name="issue" />
-                {issue ? <>Runs on <a href={'#/issue/' + issue.id}>{issue.id}</a></> : 'Creates an issue for this work'}
+                {issue ? <>Runs on <a href={hrefTo('/issue/' + issue.id)}>{issue.id}</a></> : 'Creates an issue for this work'}
               </span>
               <Button kind="primary" size="sm" type="submit" kbd="⌘↵" disabled={!prompt.trim()}>Start</Button>
             </div>

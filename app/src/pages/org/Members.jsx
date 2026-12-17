@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { pageLink } from '../../lib/pageLink.js'
 import { copyWithToast, DataTable, Chip, EmptyState, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system'
-import { navigate } from '../../lib/router.js'
+import { navigate, hrefTo } from '../../lib/router.js'
 import { canInvite, availableTeam } from '../../lib/teamState.js'
 import { getState, useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
 import { actions } from '../../shell/actions.js'
@@ -227,7 +227,7 @@ export function Person({ params }) {
                   addLabel="New issue" onAdd={() => actions.newIssue?.({ status: g.id, assignee: p.id })} />
                 <Collapse open={!collapsed[g.id]}>
                   {g.items.map(i => (
-                    <IssueRow key={i.id} id={i.id} href={'#/issue/' + i.id} title={i.title} priority={i.priority || 'none'}
+                    <IssueRow key={i.id} id={i.id} href={hrefTo('/issue/' + i.id)} title={i.title} priority={i.priority || 'none'}
                       status={i.status} labels={labels.filter(l => l.id === i.labels?.[0])} assignee={i.assignee} due={i.due} />
                   ))}
                 </Collapse>
@@ -236,7 +236,7 @@ export function Person({ params }) {
             {tab === 'activity' && (feed.length === 0
               ? <div style={{ fontSize: 13, color: 'var(--muted)', padding: '24px 6px' }}>No recent activity.</div>
               : feed.map(f => (
-                <a key={f.id} href={'#/issue/' + f.issueId} className="oprow" style={{ paddingLeft: 12 }}>
+                <a key={f.id} href={hrefTo('/issue/' + f.issueId)} className="oprow" style={{ paddingLeft: 12 }}>
                   <Avatar id={f.who} size={18} /><span className="title" style={{ width: 'auto', flex: 1 }}>{f.text}</span><span className="id" style={{ width: 'auto' }}>{f.issueId}</span><span className="dt">{f.time}</span>
                 </a>)))}
           </div>
@@ -245,7 +245,7 @@ export function Person({ params }) {
             <div style={{ marginTop: 40 }}>
               <h2 style={{ fontSize: 15, fontWeight: 600, lineHeight: '19px' }}>Reviews for {firstName(p)}</h2>
               {reviews.map(a => (
-                <a key={a.id} href={'#/automation/' + a.id} style={{ display: 'flex', gap: 11, marginTop: 17 }}>
+                <a key={a.id} href={hrefTo('/automation/' + a.id)} style={{ display: 'flex', gap: 11, marginTop: 17 }}>
                   <Icon name="orgAuto" style={{ marginTop: 3, color: 'var(--muted)' }} />
                   <span>
                     <span style={{ display: 'block', fontSize: 13, fontWeight: 500 }}>{a.name}{a.paused && <span className="opaused">Paused</span>}</span>
@@ -268,11 +268,11 @@ export function Person({ params }) {
             </span>
           </div>
           <div className="ofact"><span className="k">Joined</span><span>{info.joined || 'Oct 2026'}</span></div>
-          <div className="ofact"><span className="k">Reports to</span><span>{manager ? <a href={'#/person/' + manager.id}>{manager.name}</a> : 'None'}</span></div>
+          <div className="ofact"><span className="k">Reports to</span><span>{manager ? <a href={hrefTo('/person/' + manager.id)}>{manager.name}</a> : 'None'}</span></div>
           <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 27, marginBottom: 9 }}>Teams</div>
           {mine.length === 0 && <div style={{ fontSize: 13, color: 'var(--muted)' }}>Not in any team.</div>}
           {mine.map(t => (
-            <a key={t.id} href={'#/team/' + t.id} style={{ display: 'grid', gridTemplateColumns: '26px minmax(0, 214px) minmax(max-content, 1fr)', alignItems: 'center', height: 34, fontSize: 13, fontWeight: 500 }}>
+            <a key={t.id} href={hrefTo('/team/' + t.id)} style={{ display: 'grid', gridTemplateColumns: '26px minmax(0, 214px) minmax(max-content, 1fr)', alignItems: 'center', height: 34, fontSize: 13, fontWeight: 500 }}>
               <span style={{ width: 14, display: 'inline-flex', justifyContent: 'center', marginLeft: 3 }}><Icon name={t.icon} style={{ color: 'var(--muted)' }} /></span>
               <span>{t.name}</span><span style={{ fontSize: 12, color: 'var(--muted)' }}>{t.lead === p.id ? 'Lead' : 'Member'}</span>
             </a>

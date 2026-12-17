@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { pageLink } from '../../lib/pageLink.js'
 import { copyWithToast, Avatar, Button, EmptyState, IconButton, Menu, usePopover, toast, Panel } from '../../design-system'
-import { navigate, useRoute } from '../../lib/router.js'
+import { navigate, useRoute, hrefTo } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { Queue } from './Queue.jsx'
 import { ReviewBody } from './screens.jsx'
@@ -64,7 +64,7 @@ function Header({ r, as }) {
     <div className="rv-head-right">
       {as !== me
         ? <button className="rv-as" style={r.kind === 'digest' ? { marginRight: 27 } : undefined} onClick={() => M.setAs(me)} title={`Back to ${M.personName(me)}`}><Avatar id={as} size={20} />{chipLabel}</button>
-        : r.issue && <a className="rv-link" href={'#/issue/' + r.issue}>View issue</a>}
+        : r.issue && <a className="rv-link" href={hrefTo('/issue/' + r.issue)}>View issue</a>}
       <IconButton ref={history.ref} icon="detailsTop" label="Revision history" pressed={history.open} onClick={history.toggle} />
       <IconButton ref={more.ref} icon="more" label="More" pressed={more.open} onClick={more.toggle} />
       {history.open && (
@@ -99,7 +99,7 @@ export function ReviewPage({ params, query }) {
     <>
       <Queue current={r.id} tab={tab} />
       <Panel className="rv-page"
-        title={<span className="rv-crumb"><a href={r.issue ? '#/issue/' + r.issue : '#/review/' + r.id}>{r.id}</a><span className="sep">›</span><span className="t">{r.title}</span></span>}
+        title={<span className="rv-crumb"><a href={hrefTo(r.issue ? '/issue/' + r.issue : '/review/' + r.id)}>{r.id}</a><span className="sep">›</span><span className="t">{r.title}</span></span>}
         actions={<Header r={r} as={as} />}>
         <div className="rv-col" key={r.id + (query.view || '')}><ReviewBody r={r} as={as} query={query} /></div>
       </Panel>

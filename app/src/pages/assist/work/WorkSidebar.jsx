@@ -3,7 +3,7 @@ import {
   DisplayPopover, EmptyIllustration, EmptyState, Icon, IconButton, Input, Menu, Popover, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup,
   WorkSessionTip, WorkSessionTree, statusLabel, useHotkey, usePopover,
 } from '../../../design-system'
-import { navigate } from '../../../lib/router.js'
+import { hrefTo, navigate } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
 import { ago } from '../../../lib/triage.js'
 import { isUnread } from '../../../lib/agent/agentSession.js'
@@ -84,7 +84,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
     badge: i.issueStatus && <StatusIcon status={i.issueStatus} size={14} />,
     badgeLabel: i.issueStatus && 'Issue ' + statusLabel(i.issueStatus),
     time: !hidden.includes('time') && i.time ? short(i.time) : undefined,
-    href: '#/workbench/' + i.id,
+    href: hrefTo('/workbench/' + i.id),
     action: rowAction(i, archived),
     menu: () => workItemMenu(i, { archived }),
     preview: <WorkPreview id={i.id} />,

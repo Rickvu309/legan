@@ -40,7 +40,7 @@ function Issues({ issues, open }) {
 }
 ```
 
-Inside the system, import each implementation directly. Supply data as props or use [DesignSystemProvider](provider/DesignSystemProvider.jsx) for people, labels, the agent and theme. Runtime components have no dependency on the app, story files or documentation.
+Inside the system, import each implementation directly. Supply data as props or use [DesignSystemProvider](provider/DesignSystemProvider.jsx) for people, labels, the agent, theme and `routeHref`, which turns a route such as `/issues` into a link. Runtime components have no dependency on the app, story files or documentation.
 
 Use a slot when a smaller part needs to display a larger one. For example, Collection accepts results as children. The page can render a board or issue rows without introducing a dependency from the template to an individual page.
 

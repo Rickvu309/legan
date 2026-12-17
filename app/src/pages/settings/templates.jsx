@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore, update, insert, remove, uid } from '../../lib/store.js'
-import { navigate } from '../../lib/router.js'
+import { navigate, hrefTo } from '../../lib/router.js'
 import { Input, Button, Icon, Avatar, EmptyState, Menu, usePopover, toast } from '../../design-system'
 import { Page, SettingsTable, confirmDialog, me, nameOf, MetaGap } from './kit.jsx'
 import { DocumentTemplateTable, EditDocumentTemplate } from './documentTemplates.jsx'
@@ -111,7 +111,7 @@ export function Templates() {
         groups={groups.map(([label, id, rows]) => ({ label, id, rows }))}
         columns={[
           { key: 'name', label: 'Name', width: 360, render: t => (
-            <a className="s-cell-title" href={'#/settings/templates/' + t.id}>
+            <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}>
               <Icon name={t.type === 'draft' ? 'file' : 'issue'} /><span>{t.name}</span>
             </a>
           ) },
