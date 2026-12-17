@@ -40,7 +40,27 @@
       <div class="rim"><div class="glint"></div></div>
       <div class="sea">
         <div class="sea__water">
-          <svg viewBox="0 0 1000 130" preserveAspectRatio="none" focusable="false"><path id="crest" d="M0 130V102C70 92 128 62 205 34 270 11 330 2 392 4c86 3 160 34 250 62 70 22 128 34 206 35 52 1 104 1 152 1v28z"/></svg>
+          <svg viewBox="0 0 1000 130" preserveAspectRatio="none" focusable="false">
+            <defs>
+              <linearGradient id="pearl" x2="0" y2="1">
+                <stop stop-color="#fcfff5" stop-opacity=".92"/>
+                <stop offset=".34" stop-color="#edf3ea"/>
+                <stop offset=".92" stop-color="#f7f7f4"/>
+              </linearGradient>
+              <linearGradient id="foam" x2="0" y2="1">
+                <stop offset=".8" stop-color="#ffffef"/>
+                <stop offset="1" stop-color="#ffffef" stop-opacity="0"/>
+              </linearGradient>
+              <linearGradient id="crystal" x2=".72" y2="1">
+                <stop stop-color="#f8ffeb"/>
+                <stop offset=".32" stop-color="#bcf0e2" stop-opacity=".75"/>
+                <stop offset=".54" stop-color="white"/>
+                <stop offset=".75" stop-color="#c2dec2" stop-opacity=".78"/>
+                <stop offset="1" stop-color="#fffff1"/>
+              </linearGradient>
+            </defs>
+            <path id="crest" d="M0 130V102C70 92 128 62 205 34 270 11 330 2 392 4c86 3 160 34 250 62 70 22 128 34 206 35 52 1 104 1 152 1v28z"/>
+          </svg>
           <svg class="swell" viewBox="0 0 1000 130" preserveAspectRatio="none" focusable="false"><use href="#crest"/></svg>
         </div>
       </div>
@@ -57,8 +77,10 @@
   </section>
 
   <section class="features wrap" id="what-legan-can-do" aria-labelledby="features-title">
-    <p class="eyebrow">What Legan can do</p>
-    <h2 class="display-2" id="features-title">Legan is for <span>all the work around the work.</span></h2>
+    <div class="features__intro">
+      <p class="eyebrow">What Legan can do</p>
+      <h2 class="display-2" id="features-title">Legan is for all the work <span>around the work.</span></h2>
+    </div>
     <div class="gallery">
       {{> inbox}}
       {{> drafts}}
@@ -76,11 +98,12 @@
       </div>
       <div class="connection">
         <div class="connection__path" aria-hidden="true">
-          <span><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M2 19h20"/></svg></span>
+          <span class="node"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M2 19h20"/></svg></span>
           <span class="wire"><span class="outbound"></span><span class="response"></span></span>
-          {{mark}}
+          <span class="node">{{mark}}</span>
         </div>
         <div class="connection__labels"><span>Studio MacBook</span><span>legan.app</span></div>
+        <p class="protocol">HTTPS <span>Up to 25s per poll</span> Outbound only</p>
       </div>
       <div class="private__detail">
         <div>
@@ -112,7 +135,7 @@
     <div class="closing__inner">
       <span class="closing__wordmark" aria-hidden="true">Legan</span>
       <p>More room to think.</p>
-      <span class="beacon" aria-hidden="true">{{mark:closing__mark}}</span>
+      <span class="beacon" aria-hidden="true">{{mark:closing__mark}}<span class="orbit"></span></span>
       <h2 id="closing-title" class="display-2">Less admin. More ambition.</h2>
       <a class="button button--light" href="/login" data-primary>Get started<span class="button__disc" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h12M9 3l5 5-5 5"/></svg></span></a>
       <p class="eyebrow">A private AI agent for professionals</p>
