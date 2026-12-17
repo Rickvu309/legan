@@ -366,3 +366,32 @@ async function waitFor(check, ms = 2000) {
     await new Promise(resolve => setTimeout(resolve, 5))
   }
 }
+
+test('the computer choice is also written to settings/computer, the record channel runs read', async () => {
+  assert.deepEqual(changes('computer', { agent: 'claude', models: {}, name: 'Mac' }, { agent: 'codex', models: { codex: 'gpt-5-codex' }, name: 'Mac' }).map(c => [c.op, c.collection, c.id, c.data]), [
+    ['put', 'storeValues', 'computer', { value: { agent: 'codex', models: { codex: 'gpt-5-codex' }, name: 'Mac' } }],
+    ['patch', 'settings', 'computer', { agent: 'codex', models: { codex: 'gpt-5-codex' } }],
+  ])
+  assert.deepEqual(changes('computer', { agent: 'codex', name: 'Mac' }, { agent: 'codex', name: 'Mini' }).map(c => c.collection), ['storeValues'])
+
+  const server = fakeServer()
+  server.mutate([{ mutationId: 'old-1', op: 'put', collection: 'storeValues', id: 'computer', data: { value: { agent: 'codex', models: { codex: 'gpt-5-codex-mini' } } } }])
+  const withDefaults = { ...defaults(), computer: { agent: 'claude', models: {} } }
+  const { client, store } = open(server, fakeStore(base()), { defaults: () => withDefaults })
+  await client.start()
+  await settled(client)
+  assert.deepEqual(server.records.get('settings/computer').data, { agent: 'codex', models: { codex: 'gpt-5-codex-mini' } }, 'an existing choice is kept, not the default')
+
+  store.update(s => ({ computer: { ...s.computer, agent: 'claude', models: { ...s.computer.models, claude: 'sonnet' } } }))
+  await settled(client)
+  assert.deepEqual(server.records.get('settings/computer').data, { agent: 'claude', models: { codex: 'gpt-5-codex-mini', claude: 'sonnet' } })
+  assert.equal(store.getState().computer.agent, 'claude')
+  client.stop()
+
+  const fresh = fakeServer()
+  const second = open(fresh, fakeStore(base()), { defaults: () => withDefaults })
+  await second.client.start()
+  await settled(second.client)
+  assert.deepEqual(fresh.records.get('settings/computer').data, { agent: 'claude', models: {} })
+  second.client.stop()
+})

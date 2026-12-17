@@ -52,6 +52,10 @@ export const SYNCED = {
   pins: 'value',
 }
 
+export const MIRRORS = {
+  computer: { collection: 'settings', id: 'computer', fields: ['agent', 'models'] },
+}
+
 export const STRICT = {
   documents: ['body', 'slides'],
 }
