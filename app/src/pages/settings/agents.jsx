@@ -1,4 +1,5 @@
 import { useStore } from '../../lib/store.js'
+import { available } from '../../lib/available.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, LeganLogo } from '../../design-system'
 import { Page, Go, Val, MenuRow, Bar, setIn } from './kit.jsx'
@@ -35,9 +36,9 @@ export function Agents() {
       </SettingsSection>
       <SettingsSection className="s-section" title="Usage">
         <SettingsCard flush>
-          <SettingsRow label="Drafts this month" description={`${a.draftsUsed} of ${limit} included in the ${plan} plan`}>
+          {available('usage') && <SettingsRow label="Drafts this month" description={`${a.draftsUsed} of ${limit} included in the ${plan} plan`}>
             <Bar value={(a.draftsUsed / limit) * 100} />
-          </SettingsRow>
+          </SettingsRow>}
           <SettingsRow label="Share draft feedback" description="Helps improve suggestions. Never used to train models.">
             <Toggle size="lg" checked={a.feedback} onChange={v => set({ feedback: v })} label="Share draft feedback" />
           </SettingsRow>
@@ -45,7 +46,7 @@ export function Agents() {
       </SettingsSection>
       <SettingsSection className="s-section" title="Rules for every agent">
         <SettingsCard flush>
-          <SettingsRow href={hrefTo('/settings/security')} label="Read linked items" description="Only issues, documents and files linked to the work"><Val>{a.sources}</Val></SettingsRow>
+          <SettingsRow href={available('security') ? hrefTo('/settings/security') : undefined} label="Read linked items" description="Only issues, documents and files linked to the work"><Val>{a.sources}</Val></SettingsRow>
           <SettingsRow label="Send email" description="For 50+ recipients, a second person checks the list first."><Val>{a.sendThrough === 'Drafts only' ? 'Drafts only' : 'Approval required'}</Val></SettingsRow>
         </SettingsCard>
       </SettingsSection>

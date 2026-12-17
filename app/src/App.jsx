@@ -1,4 +1,5 @@
 import { homePath } from './shell/sidebarItems.js'
+import { hiddenPath } from './lib/available.js'
 import { useEffect, useMemo, useRef } from 'react'
 import { useRoute, match, navigate, hrefTo } from './lib/router.js'
 import { useDisplayPeople } from './lib/presentation.js'
@@ -57,7 +58,7 @@ export function App() {
   useEffect(() => {
     if (isSystem) return
     if (!signedIn && !isAuth) navigate('/login', { replace: true })
-    if (signedIn && (isAuth || path === '/')) navigate(home, { replace: true })
+    if (signedIn && (isAuth || path === '/' || hiddenPath(path))) navigate(home, { replace: true })
   }, [signedIn, isAuth, isSystem, path, home])
 
   const wrap = node => (
@@ -68,7 +69,7 @@ export function App() {
 
   if (isSystem) return wrap(<Styleguide />)
   if (!signedIn) return wrap(<Auth />)
-  if (isAuth || path === '/') return wrap(null)
+  if (isAuth || path === '/' || hiddenPath(path)) return wrap(null)
 
   const Modal = modal && hit.route.Component
   const view = underlay || { path, query, hit }

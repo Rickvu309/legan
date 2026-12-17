@@ -2,6 +2,7 @@ import { Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, IconButton, Menu
 import { useDisplayPeople, useTime } from '../../lib/presentation.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
+import { available } from '../../lib/available.js'
 import { actions } from '../../shell/actions.js'
 import { Health, useProjects } from '../workspace/common.jsx'
 import { HomePage } from '../workspace/home/HomePage.jsx'
@@ -140,7 +141,7 @@ export function TeamHome({ params, path, query }) {
     </Panel>
   )
   const canAutomate = settings?.who !== 'Admins only' || me.role === 'Admin'
-  const automations = settings?.enabled !== false && <TeamAutomations team={team} canCreate={canAutomate} />
+  const automations = settings?.enabled !== false && available('automations') && <TeamAutomations team={team} canCreate={canAutomate} />
   const tab = path.endsWith('/documents') || query.tab === 'documents' ? 'documents'
     : automations && query.tab === 'automations' ? 'automations' : 'overview'
   return (

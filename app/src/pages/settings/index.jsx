@@ -7,6 +7,7 @@ import { HelpMenu } from '../../shell/HelpMenu.jsx'
 import { actions } from '../../shell/actions.js'
 import { getRoute, hrefTo, navigate, onRoute } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
+import { available, hiddenPath } from '../../lib/available.js'
 import { Overview } from './overview.jsx'
 import { Account, Appearance, Notifications, Preferences, Workspace } from './personal.jsx'
 import { Members, MemberAccess, Teams, TeamSettings, openCreateTeam } from './people.jsx'
@@ -104,9 +105,12 @@ function parentOf(section, id) {
   return null
 }
 
-const filterGroups = (groups, t) => !t ? groups : groups
+const HIDDEN_ROWS = new Set(available('usage') ? [] : ['Drafts this month'])
+const shownGroups = groups => groups.map(g => ({ ...g, items: g.items.filter(i => !i.to || !hiddenPath(i.to)) })).filter(g => g.items.length)
+
+const filterGroups = (groups, t) => !t ? shownGroups(groups) : shownGroups(groups)
   .map(g => ({ ...g, items: g.items.flatMap(i => {
-    const hits = (ROWS[i.id] || []).filter(r => r.toLowerCase().includes(t))
+    const hits = (ROWS[i.id] || []).filter(r => !HIDDEN_ROWS.has(r) && r.toLowerCase().includes(t))
     return hits.length || (i.label + ' ' + (i.words || '')).toLowerCase().includes(t) ? [{ ...i, hits }] : []
   }) }))
   .filter(g => g.items.length)

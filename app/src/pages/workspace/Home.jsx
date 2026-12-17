@@ -2,6 +2,7 @@ import { Avatar, Button, IconButton, Menu, Textarea, usePopover } from '../../de
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
+import { available } from '../../lib/available.js'
 import { Health, dv } from './common.jsx'
 import { HomePage } from './home/HomePage.jsx'
 import { HomeSection } from './home/Section.jsx'
@@ -49,7 +50,7 @@ export function WorkspaceHome({ query }) {
         aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
       {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} width={232} items={[
         { id: 'settings', label: 'Workspace settings', icon: 'railSettings', onSelect: () => navigate('/settings/workspace') },
-        { id: 'members', label: 'Invite and manage members', icon: 'members', onSelect: () => navigate('/settings/members') },
+        { id: 'members', label: available('members') ? 'Invite and manage members' : 'Members', icon: 'members', onSelect: () => navigate('/settings/members') },
         { id: 'switch', label: 'Switch workspace', onSelect: openSwitchWorkspace },
       ]} />}
     </>

@@ -8,6 +8,7 @@ import { actions } from './actions.js'
 import { HelpMenu } from './HelpMenu.jsx'
 import { featurePages, sidebarItems } from './sidebarItems.js'
 import { inTriage, showsTriage } from '../lib/triage.js'
+import { hiddenPath } from '../lib/available.js'
 
 const RAIL = [
   { id: 'home', icon: 'railHome', label: 'Home', to: '/workspace', keys: 'G H' },
@@ -23,11 +24,11 @@ export function WorkspaceFrame({ area, children, sidebar }) {
   const showWork = useStore(s => s.settings.features?.work?.enabled !== false)
   const pendingReviews = useStore(s => s.reviewsPending ?? 0)
   const unread = useStore(s => s.inboxUnread ?? 0)
-  const rail = RAIL.filter(item => item.id !== 'workbench' || showWork)
+  const rail = RAIL.filter(item => (item.id !== 'workbench' || showWork) && !hiddenPath(item.to))
   useHotkey('g h', () => navigate('/workspace'))
   useHotkey('g i', () => navigate('/inbox'))
   useHotkey('g w', () => navigate('/workbench'))
-  useHotkey('g r', () => navigate('/reviews'))
+  useHotkey('g r', () => navigate('/reviews'), { enabled: !hiddenPath('/reviews') })
   useHotkey('/', () => navigate('/search'))
   useHotkey('b', () => navigate('/workbench'), { enabled: showWork, fallback: true })
   useHotkey(rail.map((_, i) => String(i + 1)), e => navigate(rail[Number(e.key) - 1].to), { fallback: true })

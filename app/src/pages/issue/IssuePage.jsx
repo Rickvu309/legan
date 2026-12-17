@@ -10,6 +10,7 @@ import {
 import { detachIssue } from './lifecycle.js'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.js'
 import { navigate, useRoute, hrefTo } from '../../lib/router.js'
+import { hiddenPath } from '../../lib/available.js'
 import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
 import { canAssign } from '../assist/access.js'
@@ -559,7 +560,7 @@ function Event({ a }) {
   return (
     <ActivityItem actor={gmail || sent ? undefined : a.who} actorName={gmail ? 'Gmail' : sent ? sent.sender : personName(a.who)}
       icon={gmail ? 'isGoogleG' : sent ? sent.icon : status ? <StatusIcon status={status} size={14} /> : undefined} time={time(feedTime(a))}
-      action={<>{a.text}{a.link && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
+      action={<>{a.text}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
         {a.attach?.length > 0 && <span className="ev-files">{a.attach.map(f => <FileChip key={fileKey(f)} f={f} />)}</span>}</>} />
   )
 }

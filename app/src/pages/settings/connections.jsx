@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useStore, update } from '../../lib/store.js'
+import { available } from '../../lib/available.js'
 import { reconnectGmail as connectMailbox } from '../reviews/model.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { Input, SettingsSection, SettingsCard, SettingsRow, Button, EmptyState, Icon, LeganLogo, Dialog, Menu, usePopover, openDialog, toast } from '../../design-system'
 import { Page, Go, Val, MetaGap, logAudit, me } from './kit.jsx'
-import { goChannel, useChannelCards } from './channelPages.jsx'
+import { ChannelsStatus, goChannel, useChannelCards } from './channelPages.jsx'
 
 const ICONS = { gmail: 'mail', drive: 'docRow', calendar: 'calendar' }
 
@@ -49,8 +50,11 @@ function EnabledCard({ c }) {
   )
 }
 
+const NO_CONNECTIONS = []
+
 export function Connections() {
-  const conns = useStore(s => s.connections)
+  const stored = useStore(s => s.connections)
+  const conns = available('integrations') ? stored : NO_CONNECTIONS
   const [q, setQ] = useState('')
   const t = q.trim().toLowerCase()
   const match = c => !t || (c.name + ' ' + c.description).toLowerCase().includes(t)
@@ -58,7 +62,7 @@ export function Connections() {
   const attention = gmail?.status === 'needs-signin' && match(gmail)
   const cards = useChannelCards().filter(c => match({ name: c.label, description: c.description }))
   const enabled = conns.filter(c => c.status === 'connected' && match(c))
-  const available = conns.filter(c => c.status === 'available' && match(c))
+  const toConnect = conns.filter(c => c.status === 'available' && match(c))
   const channelsOn = cards.filter(c => c.connected)
   const channelsOff = cards.filter(c => !c.connected)
 
@@ -99,7 +103,7 @@ export function Connections() {
         </section>
       )}
 
-      {available.length + channelsOff.length > 0 && (
+      {toConnect.length + channelsOff.length > 0 && (
         <SettingsSection className="s-section" title="Available">
           <SettingsCard flush>
             {channelsOff.map(c => (
@@ -107,7 +111,7 @@ export function Connections() {
                 <Val>Set up</Val><Go />
               </SettingsRow>
             ))}
-            {available.map(c => (
+            {toConnect.map(c => (
               <SettingsRow key={c.id} label={c.name} description={c.description} onClick={() => connect(c)}>
                 <Val>Connect</Val><Go />
               </SettingsRow>
@@ -116,7 +120,9 @@ export function Connections() {
         </SettingsSection>
       )}
 
-      {!attention && enabled.length + available.length + cards.length === 0 && (
+      <ChannelsStatus />
+
+      {t && !attention && enabled.length + toConnect.length + cards.length === 0 && (
         <EmptyState title={`No connections match “${q.trim()}”`}><Button onClick={() => setQ('')}>Clear search</Button></EmptyState>
       )}
     </Page>
