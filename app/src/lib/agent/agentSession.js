@@ -7,7 +7,7 @@ export const TERMINAL = new Set(['done', 'failed', 'stopped'])
 export const AGENT_NAME = { claude: 'Claude Code', codex: 'Codex' }
 export const STATE_LABEL = { pending: 'Pending', active: 'Working', awaitingInput: 'Needs input', error: 'Failed', complete: 'Done', stale: 'Stale', stopped: 'Stopped' }
 
-export const isLive = run => run?.state === 'queued' || run?.state === 'running'
+export const isLive = run => run?.state === 'queued' || run?.state === 'running' || run?.state === 'stopping'
 export const latestRun = session => session.runs[session.runs.length - 1]
 export const folderOf = session => session.folder ?? session.issue ?? session.id
 

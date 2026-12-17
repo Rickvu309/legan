@@ -131,9 +131,10 @@ function Activity({ a, className = '' }) {
       ? <p className={'ses-note ' + className}>{a.body}</p>
       : <div className={'ses-response ' + className}><Markdown text={a.body} breaks /></div>
     case 'error': return (
-      <Callout tone="error" title={a.reason === 'sandbox' ? 'Codex can’t write files on this computer' : 'Legan couldn’t finish'} className={'ses-callout ' + className}>
+      <Callout tone="error" title={a.title ?? (a.reason === 'sandbox' ? 'Codex can’t write files on this computer' : 'Legan couldn’t finish')} className={'ses-callout ' + className}>
         <p>{a.body}</p>
         {a.reason === 'sandbox' && <Button size="sm" onClick={() => navigate('/settings/agents/computer')}>Fix in This computer</Button>}
+        {a.retry && <Button size="sm" onClick={a.retry}>Try again</Button>}
       </Callout>
     )
     case 'elicitation': return (
