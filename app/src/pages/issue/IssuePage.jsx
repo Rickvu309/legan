@@ -528,22 +528,21 @@ function Reactions({ reactions, onToggle }) {
 const fileHref = f => typeof f === 'object' && f?.fileId && remoteMode() ? api().files.downloadUrl(f.fileId) : null
 const fileName = f => typeof f === 'string' ? f : f?.name ?? f?.path ?? 'file'
 
-function Files({ names, onRemove }) {
+function FileChip({ f, onRemove }) {
+  const n = fileName(f)
+  const href = fileHref(f)
+  if (href) return <a className="ni-file" href={href} download={n}><Icon name="attach" />{n}</a>
   return (
-    <div className="cm-files">
-      {names.map(f => {
-        const n = fileName(f)
-        const href = fileHref(f)
-        return href
-          ? <a key={f.fileId} className="ni-file" href={href} download={n}><Icon name="attach" />{n}</a>
-          : (
-            <span key={n} className="ni-file"><Icon name="attach" />{n}
-              {onRemove && <button aria-label={'Remove ' + n} onClick={() => onRemove(n)}><Icon name="close" /></button>}
-            </span>
-          )
-      })}
-    </div>
+    <span className="ni-file"><Icon name="attach" />{n}
+      {onRemove && <button aria-label={'Remove ' + n} onClick={() => onRemove(n)}><Icon name="close" /></button>}
+    </span>
   )
+}
+
+const fileKey = f => (typeof f === 'object' && f?.fileId) || fileName(f)
+
+function Files({ names, onRemove }) {
+  return <div className="cm-files">{names.map(f => <FileChip key={fileKey(f)} f={f} onRemove={onRemove} />)}</div>
 }
 
 const statusOfEvent = text => {
@@ -555,10 +554,13 @@ const statusOfEvent = text => {
 function Event({ a }) {
   const time = useTime()
   const gmail = a.who === 'gmail'
+  const sent = sentBy(a)
   const status = statusOfEvent(a.text)
   return (
-    <ActivityItem actor={gmail ? undefined : a.who} actorName={gmail ? 'Gmail' : personName(a.who)} icon={gmail ? 'isGoogleG' : status ? <StatusIcon status={status} size={14} /> : undefined} time={time(feedTime(a))}
-      action={<>{a.text}{a.link && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}</>} />
+    <ActivityItem actor={gmail || sent ? undefined : a.who} actorName={gmail ? 'Gmail' : sent ? sent.sender : personName(a.who)}
+      icon={gmail ? 'isGoogleG' : sent ? sent.icon : status ? <StatusIcon status={status} size={14} /> : undefined} time={time(feedTime(a))}
+      action={<>{a.text}{a.link && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
+        {a.attach?.length > 0 && <span className="ev-files">{a.attach.map(f => <FileChip key={fileKey(f)} f={f} />)}</span>}</>} />
   )
 }
 

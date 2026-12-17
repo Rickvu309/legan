@@ -1,0 +1,136 @@
+import { expect, screen, waitFor, within } from 'storybook/test'
+import { update } from '../../lib/store.js'
+import { assemble } from '../../lib/remote/records.js'
+import { page, pageParameters } from '../StoryPage.jsx'
+
+export default {
+  title: 'Pages/Issue',
+  id: 'pages',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+}
+
+const ID = 'CL-17'
+const MAIL = 'in_story_mail'
+const CHAT = 'in_story_chat'
+const BRIEF = 'run_story_brief'
+const BUDGET = 'run_story_budget'
+const SESSION = 'ch-' + MAIL
+const DOC = 'doc-' + BRIEF
+const TITLE = 'Q1 launch brief for Northwind'
+const at = (h, m, s = 0) => new Date(2026, 11, 15, h, m, s).toISOString()
+const email = { kind: 'email', from: 'ana@northwind.co', name: 'Ana Ruiz' }
+const telegram = { kind: 'telegram', from: '@anaruiz', name: 'Ana Ruiz' }
+const FOLLOW_UP = 'Can you add a budget line? We have $12k for the launch.'
+const step = (run, n, label, detail, when) => ({ id: `${run}:s${n}`, runId: run, at: when, type: 'action', action: { tool: 'Read', label, detail, state: 'done' } })
+
+const briefDone = 'The brief is ready: one page, written to be read on a phone.\n\nIt covers the launch date, the three messages Northwind asked for, and who signs off.'
+const budgetDone = 'Added a **Budget** section with the $12k split across email, social and the launch event.'
+
+function channelRecords(team) {
+  return [
+    {
+      collection: 'issues', id: ID, data: {
+        team, title: TITLE, description: 'Hi Legan,\n\nCan you turn the attached notes into a one-page brief for the Q1 launch? Keep it short, Northwind reads it on the phone.\n\nThanks,\nAna',
+        status: 'triage', priority: 'none', assignee: null, creator: null, labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null,
+        parent: null, subscribed: true, createdAt: at(9, 0), source: { ...email, message: MAIL, at: at(9, 0) },
+      },
+    },
+    {
+      collection: 'activity', id: 'act-' + MAIL, data: {
+        issue: ID, kind: 'event', who: null, text: 'created the issue from an email', at: at(9, 0),
+        attach: [{ fileId: 'file_story_notes', path: 'inputs/launch-notes.pdf', name: 'launch-notes.pdf' }], source: email,
+      },
+    },
+    {
+      collection: 'agentSessions', id: SESSION, data: {
+        issue: ID, document: DOC, project: null, title: TITLE, agent: 'claude', createdAt: at(9, 0, 5), sources: [], plan: null, sessionId: 'story-channel', folder: 'work-' + SESSION,
+        runs: [
+          { id: BRIEF, state: 'done', startedAt: at(9, 0, 5), endedAt: at(9, 6), agent: 'claude', model: 'sonnet' },
+          { id: BUDGET, state: 'done', startedAt: at(9, 20, 5), endedAt: at(9, 24), agent: 'claude', model: 'sonnet' },
+        ],
+        activities: [
+          { id: `${BRIEF}:t1`, runId: BRIEF, at: at(9, 1), type: 'thought', body: 'I’ll read Ana’s notes, then write the brief as report.md.' },
+          step(BRIEF, 1, 'Read launch-notes.pdf', 'inputs', at(9, 1)),
+          step(BRIEF, 2, 'Wrote report.md', '42 lines', at(9, 5)),
+          { id: BRIEF + '-end', runId: BRIEF, at: at(9, 6), type: 'response', body: briefDone },
+          { id: BUDGET + '-ask', runId: BUDGET, at: at(9, 20, 5), type: 'prompt', body: FOLLOW_UP, files: ['budget.xlsx'] },
+          step(BUDGET, 1, 'Read budget.xlsx', 'inputs', at(9, 21)),
+          step(BUDGET, 2, 'Edited report.md', '+9 lines', at(9, 23)),
+          { id: BUDGET + '-end', runId: BUDGET, at: at(9, 24), type: 'response', body: budgetDone },
+        ],
+      },
+    },
+    {
+      collection: 'documents', id: DOC, data: {
+        title: TITLE, owner: null, pinned: false, issue: ID, project: null, team, draft: false, createdBy: 'legan', updatedAt: at(9, 24), updatedBy: 'legan',
+        body: [
+          { type: 'p', id: 'b1', text: 'Northwind launches on January 20. This page is what everyone signs off on.' },
+          { type: 'h', level: 2, id: 'b2', text: 'Budget' },
+          { type: 'p', id: 'b3', text: '$12k: email $4k, social $5k, launch event $3k.' },
+        ],
+      },
+    },
+    { collection: 'activity', id: 'act-' + BRIEF, data: { issue: ID, kind: 'comment', who: 'legan', text: briefDone, at: at(9, 6), replies: [], attach: [], session: SESSION, run: BRIEF } },
+    {
+      collection: 'activity', id: `act-${BRIEF}-document`, data: {
+        issue: ID, kind: 'comment', who: 'legan', text: `Legan made the document “${TITLE}” for this work item.`, at: at(9, 6, 2), replies: [], attach: [], session: SESSION, run: BRIEF, document: DOC, version: 1,
+      },
+    },
+    {
+      collection: 'activity', id: 'act-' + CHAT, data: {
+        issue: ID, kind: 'comment', who: null, text: FOLLOW_UP, at: at(9, 20), replies: [],
+        attach: [{ fileId: 'file_story_budget', path: 'inputs/budget.xlsx', name: 'budget.xlsx' }], source: telegram,
+      },
+    },
+    { collection: 'activity', id: 'act-' + BUDGET, data: { issue: ID, kind: 'comment', who: 'legan', text: budgetDone, at: at(9, 24), replies: [], attach: [], session: SESSION, run: BUDGET } },
+    {
+      collection: 'activity', id: `act-${BUDGET}-document`, data: {
+        issue: ID, kind: 'comment', who: 'legan', text: `Legan updated “${TITLE}”. The earlier text is kept in the document’s history.`, at: at(9, 24, 2), replies: [], attach: [], session: SESSION, run: BUDGET, document: DOC, version: 2,
+      },
+    },
+  ]
+}
+
+function channelRequest() {
+  update(s => {
+    const records = channelRecords(s.teams.find(t => t.id === 'cl')?.id ?? s.teams[0].id)
+    const synced = key => assemble(key, records.filter(r => r.collection === key), undefined)
+    return {
+      issues: [...s.issues, ...synced('issues')],
+      agentSessions: [...synced('agentSessions'), ...s.agentSessions],
+      documents: [...synced('documents'), ...s.documents],
+      activity: { ...s.activity, ...synced('activity') },
+    }
+  })
+  return '/issue/' + ID
+}
+
+const before = (a, b) => expect(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+export const IssueFromChannels = {
+  ...page('/issue', { setup: channelRequest }),
+  name: 'Request from email with a Telegram follow-up',
+  play: async () => {
+    const source = await screen.findByRole('group', { name: 'Source' })
+    await waitFor(() => expect(source).toBeVisible())
+    expect(source).toHaveTextContent('Email from Ana Ruiz (ana@northwind.co)')
+
+    const created = (await screen.findByText('created the issue from an email')).closest('li')
+    expect(within(created).getByText('Ana Ruiz')).toBeInTheDocument()
+    expect(within(created).getByText('launch-notes.pdf')).toBeInTheDocument()
+
+    const docLink = within(await screen.findByRole('region', { name: 'Document' })).getByRole('button', { name: new RegExp(TITLE) })
+    const card = docLink.closest('li.ses-card')
+    expect(within(card).getByText(/The brief is ready/)).toBeInTheDocument()
+    expect(within(card).getByText(/Added a/)).toBeInTheDocument()
+
+    const followUp = screen.getByRole('article', { name: 'Comment by Ana Ruiz' })
+    expect(within(followUp).getByText('on Telegram')).toBeInTheDocument()
+    expect(within(followUp).getByText('budget.xlsx')).toBeInTheDocument()
+
+    before(created, card)
+    before(card, followUp)
+    expect(screen.getAllByRole('article', { name: 'Comment by Legan' })).toHaveLength(1)
+  },
+}
