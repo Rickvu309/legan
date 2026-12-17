@@ -3,7 +3,8 @@ import { MAX_MAIL_ATTACHMENT_BYTES, type AccountId, type FileId, type Platform }
 import type { FilesHandle } from '../files/index.ts'
 import { sha256 } from './crypto.ts'
 import type { Queue } from './queue.ts'
-import { TELEGRAM_UPLOAD_LIMIT, TelegramError, telegramApi, type TelegramApi } from './telegram-api.ts'
+import type { Bots } from './bots.ts'
+import { TELEGRAM_UPLOAD_LIMIT, TelegramError } from './telegram-api.ts'
 import { chunks, replySubject, TELEGRAM_CAPTION_LIMIT } from './text.ts'
 
 export type Thread = {
@@ -28,7 +29,7 @@ const MAX_REFERENCES = 20
 
 export type SendResult = 'sent' | 'skipped' | 'unknown'
 
-export type Sender = { send(key: string, thread: Thread, outgoing: Outgoing): Promise<SendResult>; telegram: TelegramApi | null }
+export type Sender = { send(key: string, thread: Thread, outgoing: Outgoing): Promise<SendResult> }
 
 async function bytesOf(stream: Readable): Promise<Uint8Array> {
   const parts: Buffer[] = []
@@ -38,10 +39,9 @@ async function bytesOf(stream: Readable): Promise<Uint8Array> {
 
 const tooLarge = (names: string[]) => (names.length ? `\n\nToo large to attach here: ${names.join(', ')}. Open the work item in Legan to download ${names.length === 1 ? 'it' : 'them'}.` : '')
 
-export function createSender(platform: Platform, stored: FilesHandle, queue: Queue): Sender {
+export function createSender(platform: Platform, stored: FilesHandle, queue: Queue, bots: Pick<Bots, 'own'>): Sender {
   const { db, clock, log } = platform
   const c = platform.config.channels
-  const telegram = c.telegramBotToken ? telegramApi(c.telegramApiUrl, c.telegramBotToken.reveal()) : null
 
   async function intent<P>(key: string, thread: Thread, payload: P): Promise<{ status: 'new' | 'sending' | 'sent'; payload: P }> {
     const inserted = await db.query(
@@ -123,10 +123,13 @@ export function createSender(platform: Platform, stored: FilesHandle, queue: Que
   }
 
   async function sendTelegram(key: string, thread: Thread, outgoing: Outgoing): Promise<SendResult> {
-    if (!telegram || thread.chatId === null) {
+    const bot = await bots.own(thread.accountId)
+    if (!bot || thread.chatId === null || bot.chatId !== thread.chatId) {
       log.warn('channels.telegram_reply_unconfigured', { workItemId: thread.workItemId })
       return 'skipped'
     }
+    const telegram = bot.api
+    const chatId = thread.chatId
     const { fit, left } = await fitFiles(thread.accountId, outgoing.files, TELEGRAM_UPLOAD_LIMIT, true)
     const parts: TelegramPart[] = [
       ...chunks(outgoing.text + tooLarge(left)).map(text => ({ kind: 'text' as const, text })),
@@ -144,16 +147,16 @@ export function createSender(platform: Platform, stored: FilesHandle, queue: Que
       }
       try {
         let messageId: number
-        if (part.kind === 'text') messageId = await telegram.sendMessage(thread.chatId, part.text, thread.personMessageId)
+        if (part.kind === 'text') messageId = await telegram.sendMessage(chatId, part.text, thread.personMessageId)
         else {
           const opened = await stored.open(thread.accountId, part.fileId)
           if (!opened) {
             await sent(partKey)
             continue
           }
-          messageId = await telegram.sendDocument(thread.chatId, { name: part.name, bytes: await bytesOf(opened.stream) }, part.caption, thread.personMessageId)
+          messageId = await telegram.sendDocument(chatId, { name: part.name, bytes: await bytesOf(opened.stream) }, part.caption, thread.personMessageId)
         }
-        await queue.recordSent(thread.accountId, { channel: 'telegram', workItemId: thread.workItemId, chatId: thread.chatId, telegramMessageId: messageId })
+        await queue.recordSent(thread.accountId, { channel: 'telegram', workItemId: thread.workItemId, botId: bot.botId, chatId, telegramMessageId: messageId })
         await sent(partKey)
       } catch (error) {
         if (!(error instanceof TelegramError) || !error.definite) {
@@ -172,7 +175,6 @@ export function createSender(platform: Platform, stored: FilesHandle, queue: Que
   }
 
   return {
-    telegram,
     send: (key, thread, outgoing) => (thread.channel === 'email' ? sendEmail(key, thread, outgoing) : sendTelegram(key, thread, outgoing)),
   }
 }

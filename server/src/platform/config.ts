@@ -54,21 +54,12 @@ const schema = z.object({
     .optional()
     .refine(value => !value || value.length >= 32, 'must be at least 32 characters')
     .transform(value => (value ? new Secret(value) : null)),
-  TELEGRAM_BOT_TOKEN: z
+  CHANNELS_TOKEN_KEY: z
     .string()
     .optional()
-    .refine(value => !value || /^\d+:[A-Za-z0-9_-]+$/.test(value), 'must look like 123456:ABC-def')
-    .transform(value => (value ? new Secret(value) : null)),
-  TELEGRAM_WEBHOOK_SECRET: z
-    .string()
-    .optional()
-    .refine(value => !value || /^[A-Za-z0-9_-]{32,256}$/.test(value), 'must be 32 to 256 characters of A-Z a-z 0-9 _ -')
-    .transform(value => (value ? new Secret(value) : null)),
-  TELEGRAM_BOT_NAME: z
-    .string()
-    .optional()
-    .refine(value => !value || /^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(value), 'must be the bot username without @')
-    .transform(value => value || null),
+    .transform(value => value?.trim() || null)
+    .refine(value => !value || (/^[A-Za-z0-9+/]+={0,2}$/.test(value) && Buffer.from(value, 'base64').byteLength === 32), 'must be 32 random bytes in base64, from openssl rand -base64 32')
+    .transform(value => (value ? new Secret(new Uint8Array(Buffer.from(value, 'base64'))) : null)),
   TASK_EMAIL_DOMAIN: z
     .string()
     .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'must be a lowercase domain')
@@ -117,9 +108,7 @@ export function senderDomain(from: string): string | null {
 
 export type ChannelsConfig = {
   emailSecret: Secret<string> | null
-  telegramBotToken: Secret<string> | null
-  telegramWebhookSecret: Secret<string> | null
-  telegramBotName: string | null
+  tokenKey: Secret<Uint8Array> | null
   taskEmailDomain: string
   taskEmailFrom: string | null
   telegramApiUrl: string
@@ -170,9 +159,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     mailFrom: e.MAIL_FROM,
     channels: {
       emailSecret: e.CHANNELS_EMAIL_SECRET,
-      telegramBotToken: e.TELEGRAM_BOT_TOKEN,
-      telegramWebhookSecret: e.TELEGRAM_WEBHOOK_SECRET,
-      telegramBotName: e.TELEGRAM_BOT_NAME,
+      tokenKey: e.CHANNELS_TOKEN_KEY,
       taskEmailDomain: e.TASK_EMAIL_DOMAIN,
       taskEmailFrom: e.TASK_EMAIL_FROM,
       telegramApiUrl: 'https://api.telegram.org',

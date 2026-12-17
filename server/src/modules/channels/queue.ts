@@ -24,7 +24,7 @@ export type InboundMessage = {
 export type InboundClaim = InboundMessage & { claimToken: string; attempt: number }
 
 export type SentMessage =
-  | { channel: 'telegram'; workItemId: string; chatId: number; telegramMessageId: number }
+  | { channel: 'telegram'; workItemId: string; botId: number; chatId: number; telegramMessageId: number }
   | { channel: 'email'; workItemId: string; emailMessageId: string }
 
 type ClaimRow = {
@@ -108,13 +108,14 @@ export function createQueue(platform: Platform): Queue {
 
     async recordSent(accountId: AccountId, sent: SentMessage): Promise<void> {
       await db.query(
-        `insert into channels_outbound (id, account_id, work_item_id, channel, chat_id, telegram_message_id, email_message_id, created_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict do nothing`,
+        `insert into channels_outbound (id, account_id, work_item_id, channel, bot_id, chat_id, telegram_message_id, email_message_id, created_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict do nothing`,
         [
           newId('out'),
           accountId,
           sent.workItemId,
           sent.channel,
+          sent.channel === 'telegram' ? sent.botId : null,
           sent.channel === 'telegram' ? sent.chatId : null,
           sent.channel === 'telegram' ? sent.telegramMessageId : null,
           sent.channel === 'email' ? sent.emailMessageId : null,

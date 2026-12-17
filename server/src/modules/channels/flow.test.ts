@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
 import type { RunView } from '../runs/index.ts'
-import { fixture, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
+import { BOT_TOKEN, fixture, linkBot, OTHER_TOKEN, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
 const REPLY = fixture('2-reply.eml')
@@ -22,8 +22,9 @@ async function signedIn(s: Setup) {
 }
 
 async function linkTelegram(s: Setup, accountId: AccountId, user: TelegramUser = an) {
-  const { url } = await s.handle.createTelegramLink(accountId)
-  await postUpdate(s, privateMessage(user, { text: `/start ${new URL(url).searchParams.get('start')}` }))
+  await linkBot(s, accountId, user)
+  await drain(s)
+  s.telegramCalls.length = 0
 }
 
 async function settleAgain(s: Setup, accountId: AccountId, runId: string) {
@@ -221,6 +222,7 @@ test('Telegram: a message makes an item with an acknowledgement, the result come
   assert.deepEqual(after.map(c => c.method), ['sendMessage', 'sendDocument'])
   assert.equal(after[0]?.body['text'], 'Báo cáo xong.')
   assert.match(after[1]?.raw.toString('latin1') ?? '', /filename="bao-cao\.docx"[\s\S]*docx bytes/)
+  assert.ok(s.telegramCalls.every(c => c.token === BOT_TOKEN), 'every reply goes through the account’s own bot')
 
   const botMessage = 9002
   await postUpdate(s, privateMessage(an, { text: 'Thêm phần chi phí', reply_to_message: { message_id: botMessage } }, 502))
@@ -298,6 +300,36 @@ test('Telegram: a part whose send was unclear is never sent again, a rate limit 
   assert.deepEqual(texts().filter(text => text === 'Xong việc 2.').length, 2, 'one refused, one sent')
   await settleAgain(s, accountId, next.id)
   assert.deepEqual(texts().filter(text => text === 'Xong việc 2.').length, 2)
+})
+
+test('Telegram: each account’s replies go through its own bot, and none go once the bot is disconnected', async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  const { accountId: other } = await signIn(s, 'binh@khachhang.vn')
+  const binh: TelegramUser = { id: 7000000002 }
+  await linkTelegram(s, accountId)
+  await linkBot(s, other, binh, OTHER_TOKEN)
+  await drain(s)
+  s.telegramCalls.length = 0
+  const mine = await runner(s, accountId)
+  const theirs = await runner(s, other)
+  await mine.claim()
+  await theirs.claim()
+  await postUpdate(s, privateMessage(an, { text: 'Việc của An' }, 801))
+  await postUpdate(s, privateMessage(binh, { text: 'Việc của Bình' }, 801), OTHER_TOKEN)
+  await s.handle.processNext()
+  await s.handle.processNext()
+  await drain(s)
+  assert.deepEqual(s.telegramCalls.map(c => [c.token, c.body['chat_id']]).toSorted(), [[BOT_TOKEN, an.id], [OTHER_TOKEN, binh.id]].toSorted())
+
+  const [spec] = await mine.claim()
+  assert.ok(spec)
+  assert.equal(await s.handle.disconnectTelegram(accountId), true)
+  s.telegramCalls.length = 0
+  await mine.finish(spec, 'Xong.')
+  await drain(s)
+  assert.deepEqual(s.telegramCalls.filter(c => c.method !== 'deleteWebhook'), [])
+  assert.ok(s.platform.logs.some(l => l['event'] === 'channels.telegram_reply_unconfigured'))
 })
 
 test('the account default agent from its settings record is used', async t => {
