@@ -2,18 +2,22 @@
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
-import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
 import { computerName, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { createRunner } from './runner.mjs'
+import { downloadsOf, installed, stageUpdate, switchTo } from './update.mjs'
 import pkg from './package.json' with { type: 'json' }
 
 export const VERSION = pkg.version
 const LOG_LIMIT = 5 * 1024 * 1024
 const RESTART_AFTER_MS = 5000
+const UPDATE_EXIT = 75
+const FIRST_UPDATE_CHECK_MS = 10_000
+const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000
+const IDLE_CHECK_MS = 2000
 const FRESH_COMMAND = 'Copy a fresh command from Legan (Settings, Computers) and run it again.'
 const DISCONNECTED = 'This computer was disconnected in Legan, so the runner has stopped and will not start again by itself. To connect it again, copy a fresh command from Legan (Settings, Computers) and run it.'
 
@@ -69,10 +73,11 @@ function linked(home, say) {
   return null
 }
 
-async function start(home, log) {
+async function start(home, log, onRunner) {
   const config = linked(home, log)
   if (!config) return 1
   const runner = createRunner({ home, api: createApi(config), commands: commands(), version: VERSION, log })
+  onRunner?.(runner, config)
   const quit = () => { log('Stopping. Runs cut off now are reported as failed when the runner starts again.'); runner.close().then(() => process.exit(130)) }
   process.once('SIGINT', quit)
   process.once('SIGTERM', quit)
@@ -108,11 +113,47 @@ async function service(home) {
   if (existsSync(home.disconnected)) { log(DISCONNECTED); return 0 }
   if (!home.readConfig()?.token) { log(`This computer is not connected to Legan. ${FRESH_COMMAND}`); return 0 }
   log(`Legan runner ${VERSION} starting.`)
-  const code = await start(home, log)
+  let updated = null
+  const code = await start(home, log, (runner, config) => {
+    if (installed(home)) updateWhenIdle(home, config, runner, log, version => { updated = version })
+  })
+  if (updated) return UPDATE_EXIT
   if (code !== 2) return code
   writeFileSync(home.disconnected, `${new Date().toISOString()}\n`, { mode: 0o600 })
   log(DISCONNECTED)
   return 0
+}
+
+function updateWhenIdle(home, config, runner, log, done) {
+  let staged = null
+  let told = false
+  const check = async () => {
+    if (staged) return
+    try {
+      const result = await stageUpdate({ home, origin: downloadsOf(home, config), version: VERSION })
+      if (result.state === 'staged') {
+        staged = result
+        log(`Downloaded Legan runner ${result.version}. It takes over as soon as no work is running.`)
+      } else if (result.state === 'needs-installer' && !told) {
+        told = true
+        log(`Legan runner ${result.version} is out and needs a newer runtime. To update, run the command from Legan (Settings, Computers) again.`)
+      }
+    } catch (error) {
+      log(`Couldn't check for a runner update: ${error.message}`)
+    }
+  }
+  const first = setTimeout(check, FIRST_UPDATE_CHECK_MS)
+  const every = setInterval(check, UPDATE_EVERY_MS)
+  const idle = setInterval(() => {
+    if (!staged || runner.runs.size) return
+    for (const timer of [every, idle]) clearInterval(timer)
+    clearTimeout(first)
+    switchTo(home, staged.dir)
+    log(`Switching to Legan runner ${staged.version}.`)
+    done(staged.version)
+    void runner.close()
+  }, IDLE_CHECK_MS)
+  for (const timer of [first, every, idle]) timer.unref()
 }
 
 async function background(home) {
@@ -127,7 +168,7 @@ async function background(home) {
   process.once('SIGTERM', quit)
   process.once('SIGINT', quit)
   for (;;) {
-    child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'service'], { stdio: 'ignore', env: process.env })
+    child = spawn(process.execPath, [process.argv[1], 'service'], { stdio: 'ignore', env: process.env })
     const [code, signal] = await once(child, 'exit')
     child = null
     if (code === 0) break
