@@ -120,7 +120,12 @@ async function checkDemos(where) {
     }
     click('#email')
     if (!get('#messages').innerText.includes('task@in.legan.app')) errors.push('email did not change the thread')
+    click('#v2')
+    click('.highlight')
+    if (get('.highlight').getAttribute('aria-pressed') !== 'false') errors.push('cannot hide edits')
+    click('.highlight')
     click('#v3')
+    if (get('#summary').inert || get('#summary').hidden) errors.push('latest draft stayed inactive')
     click('.edit')
     if (!get('#summary').isContentEditable) errors.push('cannot edit the selected draft')
     click('.edit')
@@ -129,6 +134,10 @@ async function checkDemos(where) {
     if (!get('#proposal').textContent.includes('budget included')) errors.push('budget missing from the proposal')
     click('.answers button:last-child')
     if (!get('#proposal').textContent.includes('separately')) errors.push('budget decision did not change the proposal')
+    if (get('.answers button:last-child').getAttribute('aria-pressed') !== 'true') errors.push('decision was not selected')
+    click('.replay')
+    if (get('.answers [aria-pressed="true"]') || !get('.proposal').hidden) errors.push('replay kept the previous result')
+    click('.answers button:first-child')
     click('#lotus')
     if (!get('#deck').checkVisibility({ visibilityProperty: true })) errors.push('Lotus deck is missing')
     click('[aria-controls="rates"]')
@@ -136,6 +145,13 @@ async function checkDemos(where) {
     return errors
   })()`)
   for (const error of errors) fail(where, error)
+  await until(where, `document.querySelector('.proposal:not([hidden]) small')?.textContent === 'Budget included'`)
+  const linked = await cdp.evaluate(`(() => {
+    document.querySelector('.proposal').click()
+    const file = document.querySelector('[aria-controls="proposal"]')
+    return document.activeElement === file && file.getAttribute('aria-pressed') === 'true' && !document.getElementById('proposal').hidden
+  })()`)
+  if (!linked) fail(where, 'the generated proposal did not open its file in Library')
 }
 
 async function checkReducedMotion() {
