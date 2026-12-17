@@ -35,6 +35,7 @@ export default defineRailway(() => {
         'api/EDGE_SECRET',
         'api/LEGAN_VERSION',
         'api/RESEND_API_KEY',
+        'api/TASK_RESEND_API_KEY',
         'api/MAIL_FROM',
         'api/S3_*',
         'api/CHANNELS_EMAIL_SECRET',

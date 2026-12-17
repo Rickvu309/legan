@@ -1,4 +1,4 @@
-import type { Secret } from './config.ts'
+import { senderDomain, type Config, type Secret } from './config.ts'
 
 export type MailAttachment = { filename: string; content: Uint8Array; contentType?: string }
 
@@ -35,7 +35,7 @@ export const unconfiguredMail: Mail = {
   },
 }
 
-export type ResendMailOptions = { apiKey: Secret<string>; from: string; url?: string; timeoutMs?: number }
+export type ResendMailOptions = { apiKey: Secret<string>; from: string; domainKeys?: Record<string, Secret<string>>; url?: string; timeoutMs?: number }
 
 export class MailError extends Error {
   readonly status: number | null
@@ -48,15 +48,23 @@ export class MailError extends Error {
   }
 }
 
-export function resendMail({ apiKey, from, url = 'https://api.resend.com/emails', timeoutMs = 10_000 }: ResendMailOptions): Mail {
+export function configuredMail(config: Config, url?: string): Mail {
+  if (!config.resendApiKey || !config.mailFrom) return unconfiguredMail
+  const domainKeys = config.taskResendApiKey ? { [config.channels.taskEmailDomain]: config.taskResendApiKey } : {}
+  return resendMail({ apiKey: config.resendApiKey, from: config.mailFrom, domainKeys, ...(url === undefined ? {} : { url }) })
+}
+
+export function resendMail({ apiKey, from, domainKeys = {}, url = 'https://api.resend.com/emails', timeoutMs = 10_000 }: ResendMailOptions): Mail {
   return {
     async send(message) {
-      const headers: Record<string, string> = { authorization: `Bearer ${apiKey.reveal()}`, 'content-type': 'application/json' }
+      const sender = message.from ?? from
+      const key = Object.entries(domainKeys).find(([domain]) => domain === senderDomain(sender))?.[1] ?? apiKey
+      const headers: Record<string, string> = { authorization: `Bearer ${key.reveal()}`, 'content-type': 'application/json' }
       if (message.idempotencyKey) headers['idempotency-key'] = message.idempotencyKey
       const attachmentBytes = (message.attachments ?? []).reduce((sum, a) => sum + Math.ceil(a.content.byteLength / 3) * 4, 0)
       if (attachmentBytes > MAX_MAIL_ATTACHMENT_BYTES) throw new MailError(null, 'the attachments are over 40 MB after encoding')
       const payload = {
-        from: message.from ?? from,
+        from: sender,
         to: [message.to],
         subject: message.subject,
         text: message.text,

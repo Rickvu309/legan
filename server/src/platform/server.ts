@@ -8,7 +8,7 @@ import { createDb } from './db.ts'
 import { diskFileStore, s3FileStore } from './files.ts'
 import { createApp } from './http.ts'
 import { createLog } from './log.ts'
-import { resendMail, unconfiguredMail } from './mail.ts'
+import { configuredMail, unconfiguredMail } from './mail.ts'
 import { migrate } from './migrate.ts'
 import type { Module, Platform } from './module.ts'
 import { createOutbox } from './outbox.ts'
@@ -23,7 +23,7 @@ export async function runServer(modules: readonly Module[], env: Record<string, 
   const db = createDb(config.databaseUrl, log)
   const outbox = createOutbox({ db, clock: systemClock, log })
   const shutdown = new AbortController()
-  const mail = config.resendApiKey && config.mailFrom ? resendMail({ apiKey: config.resendApiKey, from: config.mailFrom }) : unconfiguredMail
+  const mail = configuredMail(config)
   if (mail === unconfiguredMail) log.warn('mail.unconfigured', { message: 'RESEND_API_KEY and MAIL_FROM are not set, so every email fails and sign-in answers mail_failed.' })
   const platform: Platform = {
     config,
