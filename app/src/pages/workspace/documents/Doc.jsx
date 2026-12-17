@@ -19,6 +19,7 @@ import { isDeck, versionsOf } from './deckModel.js'
 import { remoteMode } from '../../../lib/mode.js'
 import { flushDocument, onDocumentSave, same } from '../../../lib/remote/index.js'
 import { refusalText } from './versionHistory.js'
+import { editorIdOf, ownerIdOf, personOf } from './documentPeople.js'
 import { daysSince, editStamp, editedWhen, timeNow, todayLong, updatedDay } from './documentDates.js'
 import { templateOf } from './documentWork.js'
 import { AskLeganButton, TemplateFields, exportTemplated } from './TemplateDoc.jsx'
@@ -72,11 +73,11 @@ function useMinuteClock() {
 function DocMeta({ doc, readOnly, issue, onHistory }) {
   const pop = usePopover()
   const people = useStore(s => s.people)
+  const me = useStore(s => s.session.me)
   useMinuteClock()
-  const owner = people.find(p => p.id === doc.owner)
   const last = doc.revisions?.[0]
-  const editorId = doc.touched ? doc.editor || doc.owner : last?.who || doc.owner
-  const editor = people.find(p => p.id === editorId)
+  const { person: owner, name: ownerName } = personOf(ownerIdOf(doc), people, me)
+  const { person: editor, name: editorName } = personOf(editorIdOf(doc), people, me)
   const editedAt = doc.touched ? `${updatedDay(doc)}, ${doc.saved || timeNow()}` : last ? last.date.replace(/, \d{4}$/, '') + (last.time ? ', ' + last.time : '') : editedWhen(doc)
   const when = updatedAgo(doc)
   return (
@@ -86,24 +87,24 @@ function DocMeta({ doc, readOnly, issue, onHistory }) {
         <span className="ws-doc-meta-face" aria-hidden="true">{doc.draft ? <Icon name="shield" /> : <Avatar person={editor} size={14} />}</span>
         <span className="sr-only">Document metadata; </span>
         <span>{doc.draft ? `Private draft, updated ${when}` : `Updated ${when}`}</span>
-        <span className="sr-only">; Owned by {owner?.name || 'a former member'}</span>
+        <span className="sr-only">; Owned by {ownerName}</span>
       </button>
       {pop.open && (
         <Popover anchor={pop.anchor} onClose={pop.close} className="ws-metapop" label="Document metadata">
           <div className="ws-mp-row">
             <span className="ws-mp-k">Owned by</span>
             {readOnly
-              ? <span className="ws-mp-v"><Avatar person={owner} size={14} /><b>{owner?.name}</b></span>
+              ? <span className="ws-mp-v"><Avatar person={owner} size={14} /><b>{owner ? ownerName : capital(ownerName)}</b></span>
               : <PickButton className="ws-mp-v" items={ownerItems(doc)} search placeholder="Change owner…" width={220} label="Owned by:">
-                <Avatar person={owner} size={14} /><b>{owner?.name}</b><Icon name="chevronDown" />
+                <Avatar person={owner} size={14} /><b>{owner ? ownerName : capital(ownerName)}</b><Icon name="chevronDown" />
               </PickButton>}
           </div>
           <div className="ws-mp-row">
             <span className="ws-mp-k">Last edit by</span>
             {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
             <button type="button" className="ws-mp-v" disabled={!onHistory} onClick={() => { pop.close(); onHistory() }}
-              aria-label={`Last edit by ${editor?.name || 'a former member'}, ${editedAt}.${onHistory ? ' Open document history' : ''}`}>
-              <Avatar person={editor} size={14} /><b>{editor?.name || 'Former member'}</b><small>{editedAt}</small>
+              aria-label={`Last edit by ${editorName}, ${editedAt}.${onHistory ? ' Open document history' : ''}`}>
+              <Avatar person={editor} size={14} /><b>{editor ? editorName : capital(editorName)}</b><small>{editedAt}</small>
             </button>
           </div>
           {issue && (
@@ -117,6 +118,8 @@ function DocMeta({ doc, readOnly, issue, onHistory }) {
     </>
   )
 }
+
+const capital = text => text.charAt(0).toUpperCase() + text.slice(1)
 
 const ownerItems = doc => getState().people.map(p => ({
   id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: doc.owner === p.id, onSelect: () => setDocumentOwner(doc, p.id),
