@@ -17,6 +17,7 @@ export type RunView = {
   sessionId: string
   issueId: string | null
   documentId: string | null
+  projectId: string | null
   state: RunState
   agent: Agent
   model: string | null
@@ -167,6 +168,7 @@ function view(row: RunRow): RunView {
     sessionId: row.session_id,
     issueId: row.issue_id,
     documentId: row.document_id,
+    projectId: row.project_id,
     state: row.state,
     agent: row.agent,
     model: row.agent_model ?? row.model,
@@ -514,7 +516,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId: input.projectId, sourceIds: input.sources })
     const id = newId('run', clock.now().getTime())
     const added = rules.provider ? await rules.provider(accountId, { runId: id, sessionId: input.sessionId, requestId: input.requestId, issueId: input.issueId, documentId: input.documentId }) : null
-    const asked = [...input.inputs, ...(added?.inputs ?? []).filter(f => !input.inputs.some(i => i.path === f.path))]
+    const fresh = added?.inputs ?? []
+    const asked = [...input.inputs.map(f => fresh.find(a => a.path === f.path) ?? f), ...fresh.filter(f => !input.inputs.some(i => i.path === f.path))]
     const given = new Set(asked.map(f => f.path))
     const inputs = await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path))])
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))

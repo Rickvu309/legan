@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto'
 import { Readable } from 'node:stream'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type RunId } from '../../platform/index.ts'
+import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type RunId, type Tx } from '../../platform/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
@@ -28,6 +29,8 @@ export { buildPrompt, QUESTION_PREFIX, type PromptInput } from './prompt.ts'
 export { ACTIVITY_COLLECTION, LEASE_MS, RUNS_COLLECTION, SESSIONS_COLLECTION, SETTLED_TOPICS, SHOW_EVERY_MS } from './store.ts'
 export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
 
+export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; projectId: string | null }
+
 export type AnswerInput = { text: string; requestId?: string | null }
 export type RerunInput = { requestId?: string | null; agent?: Agent; model?: string | null }
 
@@ -40,6 +43,8 @@ export type RunsHandle = {
   events(accountId: AccountId, runId: RunId, after?: number): Promise<{ events: RunEvent[]; lastSeq: number; more: boolean } | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number }>
   promptRules(provider: PromptRules): void
+  session(accountId: AccountId, sessionId: string): Promise<SessionView | null>
+  linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: { tx?: Tx }): Promise<void>
 }
 
 export const SWEEP_EVERY_MS = 1000
@@ -83,6 +88,8 @@ const eventsBody = z.object({
   leaseToken: z.string().min(1).max(200),
   events: z.array(z.looseObject({ seq: z.number().int().min(1).max(10_000_000), type: z.enum(EVENT_TYPES) })).max(200),
 })
+
+const text = (value: unknown) => (typeof value === 'string' && value ? value : null)
 
 const notFound = () => new HttpError(404, 'not_found', 'Nothing is here.')
 
@@ -212,6 +219,20 @@ export const runs: Module<RunsHandle> = {
       })
     }
 
+    const session = async (accountId: AccountId, sessionId: string): Promise<SessionView | null> => {
+      const record = await records.get(accountId, SESSIONS_COLLECTION, sessionId)
+      if (!record?.data || record.deleted) return null
+      const data = record.data
+      return { id: sessionId, title: text(data['title'])?.trim() ?? '', issueId: text(data['issue']), documentId: text(data['document']), projectId: text(data['project']) }
+    }
+
+    const linkDocument = async (accountId: AccountId, sessionId: string, documentId: string, options: { tx?: Tx } = {}) => {
+      const record = await records.get(accountId, SESSIONS_COLLECTION, sessionId)
+      if (!record?.data || record.deleted || record.data['document'] === documentId) return
+      const key = createHash('sha256').update(`${sessionId}\n${documentId}\n${record.rev}`).digest('hex').slice(0, 40)
+      await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document: documentId } }], options)
+    }
+
     const handle: RunsHandle = {
       start,
       answer,
@@ -220,6 +241,8 @@ export const runs: Module<RunsHandle> = {
       get: (accountId, runId) => store.find(accountId, runId),
       events: (accountId, runId, after = 0) => store.eventPage(accountId, runId, after),
       sweep,
+      session,
+      linkDocument,
       promptRules(provider) {
         if (rules.provider) throw new Error('runs already has a prompt rules provider')
         rules.provider = provider

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { after, test } from 'node:test'
 import JSZip from 'jszip'
-import { type AccountId, type Module, type RunId } from '../../platform/index.ts'
+import { type AccountId, type Module } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
@@ -388,10 +388,6 @@ test('a run on a work item with no document that writes report.md or deck.json m
   assert.equal(updated.rev, 2)
   assert.deepEqual((await s.versions(browser, `doc-${report.id}`)).map(v => [v.n, v.reason, v.run]), [[2, 'agent', follow.id], [1, 'agent', report.id]])
 
-  const plain = await s.runs.start(browser.accountId, { sessionId: 'ses-p', agent: 'claude', message: 'Không có việc' })
-  await runner.finish(await runner.claim(), { 'report.md': '# x\n' })
-  assert.equal(await s.doc(browser.accountId, `doc-${plain.id}`).then(d => d.rev), 0)
-  assert.equal((await s.runs.get(browser.accountId, plain.id as RunId))?.state, 'done')
 })
 
 test('a run on a work item that already has a document, in a new session, edits that document through the same no-overwrite path', async () => {
@@ -555,7 +551,156 @@ test('asking Legan to edit a document or a deck tells the agent to change only w
   await s.newDocument(browser, 'doc-keep', { title: 'Báo cáo', body: BODY })
   await s.newDocument(browser, 'deck-keep', { kind: 'deck', title: 'Slide', slides: [{ id: 's1', layout: 'title', title: 'Mở đầu', body: '', notes: '', source: '' }] })
   await s.ask(browser, 'doc-keep', { message: 'Thêm phần kết luận.' })
-  assert.match((await runner.claim()).prompt, /Thêm phần kết luận\.[\s\S]*Make only the change the person asks for\. Keep every other part as it is, word for word, including text the person wrote/)
+  assert.match((await runner.claim()).prompt, /Make only the change the person asks for\. Keep every other part as it is, word for word, including text the person wrote[\s\S]*---[\s\S]*Thêm phần kết luận\./)
   await s.ask(browser, 'deck-keep', { message: 'Thêm một slide cuối.' })
   assert.match((await runner.claim()).prompt, /Make only the change the person asks for\. Keep every other slide and field as it is, word for word/)
+})
+
+const startWork = (s: Awaited<ReturnType<typeof setup>>, browser: TestSignIn, body: Record<string, unknown>) =>
+  s.ok<{ run: RunView }>(browser, 'POST', '/api/runs', { requestId: `work-${Math.random().toString(36).slice(2, 10)}`, agent: 'claude', issueId: null, documentId: null, ...body }).then(r => r.run)
+const sessionOf = async (s: Awaited<ReturnType<typeof setup>>, accountId: AccountId, id: string) => (await s.records.get(accountId, 'agentSessions', id))?.data ?? {}
+const liveDocuments = async (s: Awaited<ReturnType<typeof setup>>, accountId: AccountId) => (await s.records.list(accountId, 'documents')).filter(r => !r.deleted).map(r => r.id).toSorted()
+
+test('a request typed in Work with no work item turns report.md into a document linked to the conversation, and later requests there edit it as new versions', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [{ mutationId: 'p-1', collection: 'projects', id: 'prj-1', op: 'put', data: { name: 'Quý 1', team: 'mkt' } }])
+
+  const first = await startWork(s, browser, { sessionId: 'ses-work', projectId: 'prj-1', title: 'Báo cáo thị trường', message: 'Viết báo cáo thị trường' })
+  assert.equal(first.projectId, 'prj-1')
+  const spec = await runner.claim()
+  assert.deepEqual(spec.inputs, [])
+  const head = spec.prompt.split('---')[0] ?? ''
+  assert.match(head, /save it as report\.md in this folder: Legan turns report\.md into a document the person can open and edit in Legan\./)
+  assert.match(head, /save them as deck\.json in this folder: Legan turns deck\.json into a slide deck the person can open and edit in Legan\./)
+  assert.doesNotMatch(spec.prompt, /the work item’s/)
+  await runner.finish(spec, { 'report.md': '# Thị trường văn phòng\n\nGiá thuê tăng.\n', 'notes.txt': 'x' })
+
+  const id = `doc-${first.id}`
+  assert.deepEqual(await liveDocuments(s, browser.accountId), [id])
+  const made = await s.doc(browser.accountId, id)
+  assert.deepEqual([made.rev, made.data['title'], made.data['issue'], made.data['project'], made.data['team'], made.data['owner'], made.data['createdBy']], [1, 'Thị trường văn phòng', null, 'prj-1', 'mkt', null, 'legan'])
+  assert.deepEqual((made.data['body'] as Array<{ text: string }>).map(b => b.text), ['Giá thuê tăng.'])
+  assert.equal((await sessionOf(s, browser.accountId, 'ses-work'))['document'], id)
+  assert.deepEqual((await s.versions(browser, id)).map(v => [v.n, v.reason, v.run]), [[1, 'agent', first.id]])
+  assert.equal((await s.activity(browser.accountId)).filter(a => a['run'] === first.id && a['document']).length, 0)
+
+  const second = await startWork(s, browser, { sessionId: 'ses-work', documentId: id, message: 'Thêm phần chi phí' })
+  const next = await runner.claim()
+  assert.deepEqual(next.inputs.map(i => i.path), ['report.md'])
+  const markdown = await runner.input(next, 'report.md')
+  assert.equal(markdown, 'Giá thuê tăng.\n')
+  assert.match(next.prompt.split('---')[0] ?? '', /This request is about the document “Thị trường văn phòng”, and it is the file report\.md in this folder\./)
+  await runner.finish(next, { 'report.md': `${markdown}\n## Chi phí\n\n20 triệu một tháng.\n` })
+  assert.deepEqual((await s.versions(browser, id)).map(v => [v.n, v.reason, v.run]), [[2, 'agent', second.id], [1, 'agent', first.id]])
+  assert.equal((await s.doc(browser.accountId, id)).rev, 2)
+
+  const third = await startWork(s, browser, { sessionId: 'ses-work', message: 'Rút gọn phần chi phí' })
+  const plain = await runner.claim()
+  assert.deepEqual(plain.inputs.map(i => i.path), ['report.md'])
+  assert.match(plain.prompt.split('---')[0] ?? '', /This conversation already has the document “Thị trường văn phòng”, and it is the file report\.md in this folder\./)
+  await runner.finish(plain, { 'report.md': 'Giá thuê tăng.\n\n## Chi phí\n\n20 triệu.\n' })
+  assert.deepEqual((await s.versions(browser, id)).map(v => [v.n, v.reason, v.run]).slice(0, 1), [[3, 'agent', third.id]])
+  assert.deepEqual(await liveDocuments(s, browser.accountId), [id])
+
+  const racing = await startWork(s, browser, { sessionId: 'ses-work', documentId: id, message: 'Viết lại hết' })
+  const raced = await runner.claim()
+  const now = await s.doc(browser.accountId, id)
+  const person = (now.data['body'] as unknown[]).concat([p('mine', 'Tôi vừa sửa.')])
+  assert.equal((await s.save(browser, id, { requestId: 'person-edit', baseRev: now.rev, body: person })).status, 'saved')
+  await runner.finish(raced, { 'report.md': '# Khác\n\nLegan viết lại.\n' })
+  const kept = await s.doc(browser.accountId, id)
+  assert.deepEqual(kept.data['body'], person)
+  const [notApplied] = await s.versions(browser, id)
+  assert.deepEqual([notApplied?.reason, notApplied?.run, notApplied?.applied], ['agent_not_applied', racing.id, false])
+  assert.deepEqual((await s.version(browser, id, notApplied?.n ?? 0)).body?.map(b => ('text' in b ? b.text : '')), ['Khác', 'Legan viết lại.'])
+
+  const count = (await s.versions(browser, id)).length
+  const quiet = await startWork(s, browser, { sessionId: 'ses-work', documentId: id, message: 'Trong file này có gì?' })
+  await runner.finish(await runner.claim(), { 'answer.txt': 'Một báo cáo.' })
+  assert.equal((await s.runs.get(browser.accountId, quiet.id))?.state, 'done')
+  assert.deepEqual([(await s.doc(browser.accountId, id)).rev, (await s.versions(browser, id)).length], [kept.rev, count])
+  assert.deepEqual(await liveDocuments(s, browser.accountId), [id])
+})
+
+test('a request in Work that saves no report.md or deck.json makes no document; a new document takes the conversation title, then Untitled', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const asked = await startWork(s, browser, { sessionId: 'ses-ask', title: 'Hỏi về hợp đồng', message: 'Trong file này có gì?' })
+  await runner.finish(await runner.claim(), {})
+  await startWork(s, browser, { sessionId: 'ses-ask-2', message: 'Tóm tắt giúp tôi' })
+  await runner.finish(await runner.claim(), { 'summary.txt': 'Tóm tắt.' })
+  assert.equal((await s.runs.get(browser.accountId, asked.id))?.state, 'done')
+  assert.deepEqual(await liveDocuments(s, browser.accountId), [])
+  assert.equal((await sessionOf(s, browser.accountId, 'ses-ask'))['document'], null)
+
+  const named = await startWork(s, browser, { sessionId: 'ses-named', title: 'Thư mời khách hàng', message: 'Viết thư mời' })
+  await runner.finish(await runner.claim(), { 'report.md': 'Kính gửi quý khách.\n' })
+  const untitled = await startWork(s, browser, { sessionId: 'ses-untitled', message: 'Viết một đoạn' })
+  await runner.finish(await runner.claim(), { 'report.md': 'Một đoạn.\n' })
+  assert.equal((await s.doc(browser.accountId, `doc-${named.id}`)).data['title'], 'Thư mời khách hàng')
+  assert.equal((await s.doc(browser.accountId, `doc-${untitled.id}`)).data['title'], 'Untitled')
+  assert.equal((await sessionOf(s, browser.accountId, 'ses-untitled'))['document'], `doc-${untitled.id}`)
+})
+
+test('a request in Work that saves deck.json makes a deck linked to the conversation, and delivering the finish twice makes one', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const run = await startWork(s, browser, { sessionId: 'ses-deck', title: 'Slide ra mắt', message: 'Làm slide ra mắt' })
+  await runner.finish(await runner.claim(), { 'deck.json': JSON.stringify({ slides: [{ layout: 'title', title: 'Ra mắt quý 1' }, { layout: 'section', title: 'Kế hoạch' }] }) })
+  const id = `deck-${run.id}`
+  const made = await s.doc(browser.accountId, id)
+  assert.deepEqual([made.data['kind'], made.data['title'], (made.data['slides'] as unknown[]).length, made.data['issue']], ['deck', 'Ra mắt quý 1', 2, null])
+  assert.equal((await sessionOf(s, browser.accountId, 'ses-deck'))['document'], id)
+
+  const before = await s.records.changesSince(browser.accountId, 0)
+  assert.equal(await s.redeliver(browser.accountId, run), 1)
+  assert.equal(await s.redeliver(browser.accountId, run), 1)
+  assert.deepEqual(await s.records.changesSince(browser.accountId, 0), before)
+  assert.deepEqual(await liveDocuments(s, browser.accountId), [id])
+  assert.equal((await s.versions(browser, id)).length, 1)
+
+  const next = await startWork(s, browser, { sessionId: 'ses-deck', documentId: id, message: 'Thêm slide cuối' })
+  const spec = await runner.claim()
+  assert.deepEqual(spec.inputs.map(i => i.path), ['deck.json'])
+  const slides = JSON.parse(await runner.input(spec, 'deck.json')) as { slides: unknown[] }
+  await runner.finish(spec, { 'deck.json': JSON.stringify({ slides: [...slides.slides, { layout: 'section', title: 'Cảm ơn' }] }) })
+  assert.deepEqual((await s.versions(browser, id)).map(v => [v.n, v.reason, v.run]), [[2, 'agent', next.id], [1, 'agent', run.id]])
+})
+
+test('a conversation later tied to a work item keeps one document: a work item with none adopts the conversation’s, and one with a document keeps its own', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [
+    { mutationId: 'i-1', collection: 'issues', id: 'MKT-40', op: 'put', data: { title: 'Báo cáo thị trường', team: 'mkt' } },
+    { mutationId: 'i-2', collection: 'issues', id: 'MKT-41', op: 'put', data: { title: 'Báo cáo thuê', team: 'mkt', document: 'doc-41' } },
+  ])
+  await s.newDocument(browser, 'doc-41', { title: 'Báo cáo thuê', body: BODY, issue: 'MKT-41' })
+
+  const first = await startWork(s, browser, { sessionId: 'ses-tie', message: 'Viết báo cáo' })
+  await runner.finish(await runner.claim(), { 'report.md': '# Báo cáo\n\nBản đầu.\n' })
+  const id = `doc-${first.id}`
+  const tied = await startWork(s, browser, { sessionId: 'ses-tie', issueId: 'MKT-40', message: 'Thêm một dòng' })
+  const spec = await runner.claim()
+  assert.match(spec.prompt.split('---')[0] ?? '', /This conversation already has the document “Báo cáo”/)
+  await runner.finish(spec, { 'report.md': '# Báo cáo\n\nBản đầu.\n\nMột dòng nữa.\n' })
+  assert.equal((await s.records.get(browser.accountId, 'issues', 'MKT-40'))?.data?.['document'], id)
+  assert.deepEqual((await s.versions(browser, id)).map(v => [v.n, v.run]), [[2, tied.id], [1, first.id]])
+  const later = await startWork(s, browser, { sessionId: 'ses-other', issueId: 'MKT-40', message: 'Sửa tiêu đề' })
+  assert.match((await runner.claim().then(async c => { await runner.finish(c, { 'report.md': '# Báo cáo mới\n\nBản đầu.\n\nMột dòng nữa.\n' }); return c })).prompt, /This work item already has the document “Báo cáo”/)
+  assert.equal((await s.versions(browser, id))[0]?.run, later.id)
+  assert.deepEqual(await liveDocuments(s, browser.accountId), ['doc-41', id].toSorted())
+
+  const own = await startWork(s, browser, { sessionId: 'ses-tie', issueId: 'MKT-41', message: 'Thêm phần chi phí' })
+  const onIssue = await runner.claim()
+  assert.match(onIssue.prompt.split('---')[0] ?? '', /This work item already has the document “Báo cáo thuê”/)
+  await runner.finish(onIssue, { 'report.md': `${await runner.input(onIssue, 'report.md')}\nChi phí.\n` })
+  assert.equal((await s.versions(browser, 'doc-41'))[0]?.run, own.id)
+  assert.equal((await s.records.get(browser.accountId, 'issues', 'MKT-41'))?.data?.['document'], 'doc-41')
+  assert.equal((await sessionOf(s, browser.accountId, 'ses-tie'))['document'], 'doc-41')
+  assert.deepEqual(await liveDocuments(s, browser.accountId), ['doc-41', id].toSorted())
 })
