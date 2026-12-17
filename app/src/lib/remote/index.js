@@ -1,4 +1,5 @@
 import { freshState, getState, subscribe, update } from '../store.js'
+import { LOGIN, loginAddress, workspaceAddress } from '../address.js'
 import { createClient } from './client.js'
 import { createApi } from './api.js'
 
@@ -7,10 +8,17 @@ export { SYNCED, STRICT } from './keys.js'
 export { ApiError, FILE_REFUSALS, createApi, newRequestId } from './api.js'
 export { followRun } from './follow.js'
 
-export const LOGIN = '/login'
+export { LOGIN }
 
 let client = null
 let signOutNow = async () => false
+let workspace = null
+let saveNow = async () => ({ ok: false, code: 'signed_out', message: '' })
+
+function initialsOf(name) {
+  const words = name.split(/\s+/).filter(Boolean)
+  return ((words[0]?.[0] || '') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase() || 'ME'
+}
 
 function nameFrom(email) {
   const local = String(email || '').split('@')[0] || 'Me'
@@ -22,6 +30,8 @@ export async function startRemote({
   EventSource = globalThis.EventSource,
   base = '/api',
   leave = path => location.replace(path),
+  here = () => location,
+  replaceAddress = path => history.replaceState(history.state, '', path),
   onSignOutFailed = () => {},
 } = {}) {
   let res
@@ -31,14 +41,57 @@ export async function startRemote({
     return { state: 'unavailable', status: 0 }
   }
   if (res.status === 401) {
-    leave(LOGIN)
+    leave(loginAddress(here()))
     return { state: 'signed-out' }
   }
   if (res.status !== 200) return { state: 'unavailable', status: res.status }
-  const { account } = await res.json()
-  const info = { name: nameFrom(account.email), workspace: 'My workspace', email: account.email }
+  const answer = await res.json()
+  const { account } = answer
+  if (!answer.workspace) {
+    leave(loginAddress(here()))
+    return { state: 'signed-out' }
+  }
+  const moveTo = slug => {
+    const where = here()
+    const target = workspaceAddress(slug, where)
+    if (target !== where.pathname + where.search + where.hash) replaceAddress(target)
+  }
+  moveTo(answer.workspace.slug)
+  const info = { name: nameFrom(account.email), workspace: answer.workspace.name, email: account.email }
   const session = getState().session
-  update({ ...freshState(info), session: { ...session, signedIn: true, newAccount: false } })
+  const start = freshState(info)
+  workspace = { ...start.workspace, name: answer.workspace.name, slug: answer.workspace.slug }
+  update({ ...start, workspace, session: { ...session, signedIn: true, newAccount: false } })
+  subscribe(() => {
+    const shown = getState().workspace
+    if (!shown || (shown.name === workspace.name && shown.slug === workspace.slug)) return
+    update(s => ({ workspace: { ...s.workspace, name: workspace.name, slug: workspace.slug, initials: workspace.initials } }))
+  })
+  saveNow = async changes => {
+    let out
+    try {
+      out = await fetch(`${base}/auth/workspace`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(changes),
+      })
+    } catch {
+      return { ok: false, code: 'network', message: 'Legan can’t be reached right now. Check your connection, then try again.' }
+    }
+    const body = await out.json().catch(() => null)
+    if (!out.ok) {
+      if (out.status === 401) leave(loginAddress(here()))
+      const error = body?.error ?? {}
+      return { ok: false, code: error.code ?? `http_${out.status}`, message: error.message ?? '', suggestion: error.suggestion ?? null }
+    }
+    const next = body.workspace
+    const initials = next.name === workspace.name ? workspace.initials : initialsOf(next.name)
+    workspace = { ...workspace, name: next.name, slug: next.slug, initials }
+    update(s => ({ workspace: { ...s.workspace, name: workspace.name, slug: workspace.slug, initials } }))
+    moveTo(next.slug)
+    return { ok: true, workspace: { slug: next.slug, name: next.name } }
+  }
 
   const started = createClient({
     store: { getState, update, subscribe },
@@ -98,10 +151,14 @@ export async function startRemote({
 
 export const signOut = () => signOutNow()
 
+export const currentWorkspace = () => (workspace ? { slug: workspace.slug, name: workspace.name } : null)
+
+export const saveWorkspace = changes => saveNow(changes)
+
 export const remote = () => client
 
 let shared = null
-export const api = () => (shared ??= createApi({ onSignedOut: () => location.replace(LOGIN) }))
+export const api = () => (shared ??= createApi({ onSignedOut: () => location.replace(loginAddress(location)) }))
 
 export function onConflict(collection, fn) {
   if (!client) return () => {}

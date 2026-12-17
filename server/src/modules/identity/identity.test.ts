@@ -84,7 +84,7 @@ test('a code signs in, creates the account once, and sets a host-only session co
 
   const session = await app.request('/api/auth/session', { headers: { cookie: cookieOf(verified) } })
   assert.equal(session.status, 200)
-  assert.deepEqual(await session.json(), { account })
+  assert.deepEqual(await session.json(), { account, workspace: null })
 
   platform.clock.advance(MINUTE)
   const again = await testSignIn(app, platform, 'ADA@example.com')
@@ -326,8 +326,8 @@ test('account and accountByEmail read an account by id or by its sign-in address
     throw new Error('identity uses no module')
   })
   const { accountId } = await testSignIn(app, platform, 'An@Example.com')
-  assert.deepEqual(await handle.account(accountId), { id: accountId, email: 'an@example.com' })
-  assert.deepEqual(await handle.accountByEmail(' AN@example.com '), { id: accountId, email: 'an@example.com' })
+  assert.deepEqual(await handle.account(accountId), { id: accountId, email: 'an@example.com', workspace: null })
+  assert.deepEqual(await handle.accountByEmail(' AN@example.com '), { id: accountId, email: 'an@example.com', workspace: null })
   assert.equal(await handle.accountByEmail('nobody@example.com'), null)
   assert.equal(await handle.accountByEmail('not an address'), null)
   assert.equal(await handle.account('acct_01JF8Q0000000000000000000Z' as typeof accountId), null)

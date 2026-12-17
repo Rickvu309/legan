@@ -100,22 +100,153 @@ test('www.legan.app redirects to legan.app and keeps the path', async () => {
   assert.equal(res.headers.get('location'), 'https://legan.app/login?next=%2Fapp')
 })
 
-test('/login serves the sign-in page and every /app route serves the app page, never cached', async () => {
-  for (const [path, page] of [['/login', '/login'], ['/login/', '/login'], ['/app', '/app/'], ['/app/', '/app/'], ['/app/projects/1', '/app/'], ['/app/issue/CL-1?tab=a', '/app/']]) {
-    assets.seen = []
-    const res = await worker.fetch(new Request('https://legan.app' + path), env(''))
-    assert.equal(res.status, 200)
-    assert.equal(res.headers.get('cache-control'), 'no-store')
-    assert.deepEqual(assets.seen, [page])
+const COOKIE = '__Host-legan_session=abc123'
+const API = 'https://api.example.test'
+const signedIn = (path, extra = {}) => new Request('https://legan.app' + path, { headers: { cookie: 'theme=dark; ' + COOKIE, ...extra } })
+
+function backendSays(answer) {
+  globalThis.fetch = async (target, init) => {
+    upstream.push({ url: String(target), init })
+    if (answer instanceof Error) throw answer
+    if (answer === 'hang') return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)))
+    if (typeof answer === 'number') return Response.json({ error: { code: 'x' } }, { status: answer })
+    return Response.json(answer)
   }
-  for (const path of ['/application', '/login.js', '/loginx']) {
-    const other = await worker.fetch(new Request('https://legan.app' + path), env(''))
-    assert.equal(await other.text(), 'asset ' + path)
+}
+const ACME = { account: { id: 'acct_1', email: 'lan@acme.vn' }, workspace: { slug: 'acme', name: 'Acme' } }
+const NEW = { account: { id: 'acct_2', email: 'new@acme.vn' }, workspace: null }
+
+test('a signed-out visitor at / gets the landing page with no backend call, private and revalidated', async () => {
+  for (const req of [new Request('https://legan.app/'), new Request('https://legan.app/', { headers: { cookie: 'legan_session=x; other=1' } })]) {
+    const res = await worker.fetch(req, env(API))
+    assert.equal(res.status, 200)
+    assert.equal(await res.text(), 'asset /')
+    assert.equal(res.headers.get('cache-control'), 'private, no-cache')
+    assert.equal(res.headers.get('vary'), 'cookie')
+  }
+  assert.equal(upstream.length, 0)
+})
+
+test('a signed-in visitor at / or /login goes to their workspace, and the redirect is never stored', async () => {
+  backendSays(ACME)
+  for (const path of ['/', '/login', '/login/']) {
+    const res = await worker.fetch(signedIn(path, { 'cf-connecting-ip': '203.0.113.7' }), { ...env(API), EDGE_SECRET: 's3cret' })
+    assert.equal(res.status, 302, path)
+    assert.equal(res.headers.get('location'), 'https://legan.app/acme')
+    assert.equal(res.headers.get('cache-control'), 'private, no-store')
+    assert.equal(res.headers.get('vary'), 'cookie')
+  }
+  const call = upstream[0]
+  assert.equal(call.url, API + '/api/auth/session')
+  assert.equal(call.init.headers.get('cookie'), 'theme=dark; ' + COOKIE)
+  assert.equal(call.init.headers.get('x-legan-edge'), 's3cret')
+  assert.equal(call.init.headers.get('x-legan-client-ip'), '203.0.113.7')
+  assert.equal(call.init.redirect, 'manual')
+})
+
+test('/login sends a signed-in visitor to a safe next address, and ignores one that leaves the site', async () => {
+  backendSays(ACME)
+  const cases = [
+    ['/login?next=%2Facme%2Fprojects%3Ftab%3Da', 'https://legan.app/acme/projects?tab=a'],
+    ['/login?next=%2F%2Fevil.example%2Fx', 'https://legan.app/acme'],
+    ['/login?next=https%3A%2F%2Fevil.example', 'https://legan.app/acme'],
+    ['/login?next=%2Flogin', 'https://legan.app/acme'],
+  ]
+  for (const [path, location] of cases) {
+    const res = await worker.fetch(signedIn(path), env(API))
+    assert.equal(res.headers.get('location'), location, path)
   }
 })
 
-test('/app pages carry the content security policy and refuse framing', async () => {
-  const res = await worker.fetch(new Request('https://legan.app/app/project/launch'), env(''))
+test('a signed-in account with no workspace yet is sent to /login, which shows it the workspace step', async () => {
+  backendSays(NEW)
+  const home = await worker.fetch(signedIn('/'), env(API))
+  assert.equal(home.status, 302)
+  assert.equal(home.headers.get('location'), 'https://legan.app/login')
+  const old = await worker.fetch(signedIn('/app/#/projects'), env(API))
+  assert.equal(old.headers.get('location'), 'https://legan.app/login')
+  assets.seen = []
+  const login = await worker.fetch(signedIn('/login'), env(API))
+  assert.equal(login.status, 200)
+  assert.deepEqual(assets.seen, ['/login'])
+})
+
+test('a backend that is down, slow, refusing or odd never breaks / or /login', async () => {
+  for (const answer of [new TypeError('fetch failed'), 503, 500, 401, 'hang', { nope: true }, { account: { id: 'a' }, workspace: { slug: '../evil' } }]) {
+    backendSays(answer)
+    const started = Date.now()
+    for (const [path, page] of [['/', 'asset /'], ['/login', 'asset /login']]) {
+      const res = await worker.fetch(signedIn(path), env(API))
+      assert.equal(res.status, 200, `${path} with ${String(answer)}`)
+      assert.equal(await res.text(), page)
+    }
+    assert.ok(Date.now() - started < 4000, 'a hanging backend is cut off')
+  }
+  backendSays(ACME)
+  const unset = await worker.fetch(signedIn('/'), env(''))
+  assert.equal(await unset.text(), 'asset /')
+})
+
+test('the sign-in page is never cached', async () => {
+  const res = await worker.fetch(new Request('https://legan.app/login'), env(API))
+  assert.equal(res.headers.get('cache-control'), 'private, no-store')
+  assert.equal(res.headers.get('vary'), 'cookie')
+  assert.equal(upstream.length, 0)
+})
+
+test('/app addresses go to the workspace address and keep the rest of the path and the query', async () => {
+  backendSays(ACME)
+  const cases = [
+    ['/app', 'https://legan.app/acme'],
+    ['/app/', 'https://legan.app/acme'],
+    ['/app/projects/launch-plan', 'https://legan.app/acme/projects/launch-plan'],
+    ['/app/issue/CL-1?tab=a', 'https://legan.app/acme/issue/CL-1?tab=a'],
+  ]
+  for (const [path, location] of cases) {
+    const res = await worker.fetch(signedIn(path), env(API))
+    assert.equal(res.status, 302, path)
+    assert.equal(res.headers.get('location'), location, path)
+    assert.equal(res.headers.get('cache-control'), 'private, no-store')
+  }
+})
+
+test('/app without a session or without a backend serves the app, which sends the visitor on with the hash intact', async () => {
+  for (const [req, backend] of [[new Request('https://legan.app/app/projects'), API], [signedIn('/app/projects'), '']]) {
+    assets.seen = []
+    const res = await worker.fetch(req, env(backend))
+    assert.equal(res.status, 200)
+    assert.equal(res.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(assets.seen, ['/assets/app/'])
+  }
+  const old = await worker.fetch(new Request('https://legan.app/app/assets/index-abc12345.js'), env(API))
+  assert.equal(old.status, 404)
+  assert.equal(old.headers.get('content-type'), 'text/plain; charset=utf-8')
+})
+
+test('/<workspace> and anything under it serve the app page with no backend call, never cached', async () => {
+  for (const path of ['/acme', '/acme/', '/acme/projects/1', '/someone-else/issue/CL-1?tab=a', '/a1-b2', '/' + 'x'.repeat(32)]) {
+    assets.seen = []
+    const res = await worker.fetch(new Request('https://legan.app' + path), env(API))
+    assert.equal(res.status, 200, path)
+    assert.equal(res.headers.get('cache-control'), 'no-store')
+    assert.equal(res.headers.get('content-security-policy'), APP_CSP)
+    assert.equal(res.headers.get('x-frame-options'), 'DENY')
+    assert.deepEqual(assets.seen, ['/assets/app/'], path)
+  }
+  assert.equal(upstream.length, 0)
+})
+
+test('reserved words, files and odd first segments are never a workspace', async () => {
+  for (const path of ['/pricing', '/about/team', '/admin', '/legan', '/www', '/status', '/fonts/Inter.woff2', '/favicon.svg', '/robots.txt', '/sitemap.xml', '/.well-known/security.txt', '/_next/x', '/ab', '/' + 'x'.repeat(33), '/-acme', '/Acme', '/login.js', '/loginx/../x', '/404']) {
+    assets.seen = []
+    const res = await worker.fetch(new Request('https://legan.app' + path), env(API))
+    assert.notDeepEqual(assets.seen, ['/assets/app/'], path)
+    assert.notEqual(res.headers.get('content-security-policy'), APP_CSP, path)
+  }
+})
+
+test('app pages carry the content security policy and refuse framing', async () => {
+  const res = await worker.fetch(new Request('https://legan.app/acme/project/launch'), env(''))
   assert.equal(res.headers.get('content-security-policy'), APP_CSP)
   assert.match(APP_CSP, /frame-ancestors 'none'/)
   assert.match(APP_CSP, /script-src 'self'(;|$)/)
@@ -125,22 +256,25 @@ test('/app pages carry the content security policy and refuse framing', async ()
   assert.equal(res.headers.get('referrer-policy'), 'strict-origin-when-cross-origin')
 })
 
-test('/app hashed assets are cached for a year, other app files for an hour, and a missing one is a 404', async () => {
-  assets.missing = new Set(['/app/assets/gone-123.js'])
+test('app files under /assets/app/ are cached for a year when hashed, an hour otherwise, and a missing one is a plain 404', async () => {
+  assets.missing = new Set(['/assets/app/gone-12345678.js'])
   try {
-    const js = await worker.fetch(new Request('https://legan.app/app/assets/index-abc123.js'), env(''))
+    const js = await worker.fetch(new Request('https://legan.app/assets/app/index-B1igFZ6z.js'), env(''))
     assert.equal(js.status, 200)
     assert.equal(js.headers.get('cache-control'), 'public, max-age=31536000, immutable')
     assert.equal(js.headers.get('x-content-type-options'), 'nosniff')
-    assert.deepEqual(assets.seen, ['/app/assets/index-abc123.js'])
+    assert.deepEqual(assets.seen, ['/assets/app/index-B1igFZ6z.js'])
 
-    const icon = await worker.fetch(new Request('https://legan.app/app/favicon.svg'), env(''))
+    const icon = await worker.fetch(new Request('https://legan.app/assets/app/favicon.svg'), env(''))
     assert.equal(icon.headers.get('cache-control'), 'public, max-age=3600')
 
-    const gone = await worker.fetch(new Request('https://legan.app/app/assets/gone-123.js'), env(''))
-    assert.equal(gone.status, 404)
-    assert.equal(gone.headers.get('cache-control'), 'no-store')
-    assert.notEqual(await gone.text(), 'asset /app/')
+    for (const path of ['/assets/app/gone-12345678.js', '/assets/app/', '/assets/app/index.html', '/assets/app/sub/x.js', '/assets/app/noext']) {
+      const gone = await worker.fetch(new Request('https://legan.app' + path), env(''))
+      assert.equal(gone.status, 404, path)
+      assert.equal(gone.headers.get('cache-control'), 'no-store')
+      assert.equal(gone.headers.get('content-type'), 'text/plain; charset=utf-8')
+      assert.equal(await gone.text(), 'Not found')
+    }
   } finally {
     assets.missing = new Set()
   }

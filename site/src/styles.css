@@ -1008,6 +1008,34 @@ svg { display: block; }
   .auth__button:hover:not(:disabled) { background: #F0F0EC; }
   .auth__button--primary:hover:not(:disabled) { background: var(--pine-hover); }
 }
+.auth__label {
+  margin-bottom: -4px;
+  font-size: .8125rem;
+  font-weight: 520;
+  line-height: 1.4;
+  color: var(--heading);
+  text-align: start;
+}
+.auth__input--start { text-align: start; }
+.auth__hint {
+  margin-top: -4px;
+  font-size: .8125rem;
+  line-height: 1.45;
+  color: var(--muted);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.auth__hint[hidden], .auth__field[hidden] { display: none; }
+.auth__field { display: grid; gap: 12px; }
+.auth__prefixed { position: relative; display: flex; align-items: center; }
+.auth__prefix {
+  position: absolute;
+  inset-inline-start: 16px;
+  font-size: 1rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+.auth__prefixed .auth__input { padding-inline-start: calc(16px + 4.78em); }
 .auth__error {
   font-size: .875rem;
   line-height: 1.45;

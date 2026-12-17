@@ -6,16 +6,18 @@ The landing page and the `legan-web` Cloudflare Worker that serves it.
 
 | Path | Answer |
 | --- | --- |
-| `/` | The landing page from `dist/` |
+| `/` | The landing page from `dist/` for a signed-out visitor (`private, no-cache`, `Vary: cookie`). With the `__Host-legan_session` cookie the Worker asks `/api/auth/session` (1.5 seconds at most) and redirects a signed-in visitor to `/<slug>`, or to `/login` while the workspace is not named yet. With no cookie there is no backend call, and a backend that is down, slow or refusing gives the landing page |
 | `/api/*` | Passed to `BACKEND_ORIGIN` with its method, headers and streaming body, plus `x-legan-edge` from the `EDGE_SECRET` secret and the visitor's address as `x-legan-client-ip`. While `BACKEND_ORIGIN` is empty, a 503 with `{ "error": { "code": "backend_unavailable" } }` |
-| `/login` | The sign-in page: email, then the 6-digit code, or the link from the email (`/login#token=…`, posted to `/api/auth/verify` and removed from the address bar) |
-| `/app`, `/app/*` | The product app from `dist/app/`. Every path without a file extension answers `index.html` with `no-store`, because the app routes by hash. Files under `/app/assets/` are hashed and cached for a year. A signed-out visitor goes to `/login` before anything draws. Every answer carries the headers in `worker/headers.js` |
+| `/login` | The sign-in page (`private, no-store`): email, then the 6-digit code, or the link from the email (`/login#token=…`, posted to `/api/auth/verify` and removed from the address bar). An account with no workspace then sees one step: "Workspace name" with the `legan.app/<slug>` preview, and an editable address when the server refuses the slug. Afterwards it goes to `?next=` (same-site workspace paths only) or `/<slug>`. A signed-in visitor with a workspace is redirected the same way by the Worker |
+| `/<slug>`, `/<slug>/*` | The product app's `index.html` from `dist/assets/app/`, `no-store`, with the headers in `worker/headers.js`. A first segment is a workspace when it is 3 to 32 of `a-z`, `0-9` and `-` and not in `reserved` in `server/src/modules/identity/address.json`. A signed-out visitor goes to `/login?next=<the address>` before anything draws, and an address with another slug becomes the account's own |
+| `/assets/app/*` | The app's files. Hashed names are cached for a year, others for an hour, and a missing file is a plain-text 404 |
+| `/app`, `/app/*` | A 302 to `/<slug>/*` for a signed-in visitor, keeping the rest of the path, the query and (in the browser) the hash. Otherwise the app, which sends the visitor on |
 | `www.legan.app/*` | A 301 to the same path on `legan.app` |
 | Mail to `task@in.legan.app` and `task+…@in.legan.app` | The `email` handler, see Task email |
 
 ## Build
 
-`npm run build` writes `dist/` from `src/`, then builds the app from `../app` with `vite build --mode product` into `dist/app/`, so it needs `npm ci --prefix app` from the repository root first. Every build and every deploy ships an app built from the same checkout. The design system stays the source of truth: the build copies the light tokens from `app/src/design-system/tokens/tokens.css`, `InterVariable.woff2` from `app/src/design-system/fonts/` and the logo paths from `app/src/design-system/foundations/brand.js`. The brand field colors, grain, ring and wave live in `src/styles.css`.
+`npm run build` writes `dist/` from `src/`, then builds the app from `../app` with `vite build --mode product` into `dist/assets/app/`, so it needs `npm ci --prefix app` from the repository root first. Every build and every deploy ships an app built from the same checkout. The design system stays the source of truth: the build copies the light tokens from `app/src/design-system/tokens/tokens.css`, `InterVariable.woff2` from `app/src/design-system/fonts/` and the logo paths from `app/src/design-system/foundations/brand.js`. The brand field colors, grain, ring and wave live in `src/styles.css`.
 
 ## Check
 
@@ -24,7 +26,7 @@ npm ci
 npm run check
 ```
 
-`check` builds the page, runs the Worker routing tests and loads every route through the Worker in the pinned Chromium from `app/scripts/chrome.mjs`. It fails on console errors, horizontal scroll at 320 to 1920 wide, layout shift on load, a missing Inter font, serious axe issues, running animations under reduced motion and a primary action that does not lead to `/login`. It also drives sign-in at 390 and 1440 wide against a stand-in for the four `/api/auth` routes and the three `/api/sync` routes: each error message, the code step, the link in the address, the app at `/app`, a reload of `/app/#/projects`, the path deep link `/app/projects/launch-plan`, Log out from the workspace menu, a signed-out `/app` that goes to `/login` without drawing the app, and the "can't be reached" screen without a backend. Any Content-Security-Policy violation fails it.
+`check` builds the page, runs the Worker routing tests and loads every route through the Worker in the pinned Chromium from `app/scripts/chrome.mjs`. It fails on console errors, horizontal scroll at 320 to 1920 wide, layout shift on load, a missing Inter font, serious axe issues, running animations under reduced motion and a primary action that does not lead to `/login`. It also drives sign-in at 390 and 1440 wide against a stand-in for the four `/api/auth` routes and the three `/api/sync` routes: each error message, the code step, the link in the address, the workspace step with a taken address, the app at `/<slug>`, `/`, `/login`, `/app/#/projects`, `/app/projects/launch-plan` and another slug all landing on the account's own address with the hash kept, a reload of `/<slug>#/projects`, Log out from the workspace menu, a signed-out `/<slug>/…` that goes to `/login?next=…` without drawing the app and comes back there after sign-in, and the "can't be reached" screen without a backend. Any Content-Security-Policy violation fails it.
 
 ## Try sign-in against a real backend
 

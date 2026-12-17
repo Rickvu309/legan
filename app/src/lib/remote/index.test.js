@@ -1,21 +1,28 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-globalThis.location ??= { search: '', hash: '' }
+globalThis.location ??= { pathname: '/linh-law', search: '', hash: '' }
+globalThis.history ??= { state: null, replaceState() {} }
 
 const { getState, startStore, update } = await import('../store.js')
-const { LOGIN, signOut, startRemote } = await import('./index.js')
+const { LOGIN, currentWorkspace, saveWorkspace, signOut, startRemote } = await import('./index.js')
 
 const response = (status, body = {}) => ({ status, ok: status >= 200 && status < 300, json: async () => body })
 
-function backend({ session = 200, signOut: signOutStatus = 204 } = {}) {
+const LINH = { slug: 'linh-law', name: 'Linh Law' }
+
+function backend({ session = 200, signOut: signOutStatus = 204, workspace = LINH, patch } = {}) {
   const calls = []
   const sources = []
   async function fetch(url, init = {}) {
     calls.push({ url, method: init.method || 'GET' })
     if (url.endsWith('/auth/session')) {
       if (session instanceof Error) throw session
-      return response(session, { account: { id: 'acct_1', email: 'linh@example.com' } })
+      return response(session, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace })
+    }
+    if (url.endsWith('/auth/workspace')) {
+      calls[calls.length - 1].body = JSON.parse(init.body)
+      return patch(JSON.parse(init.body))
     }
     if (url.endsWith('/auth/sign-out')) {
       if (signOutStatus instanceof Error) throw signOutStatus
@@ -53,7 +60,7 @@ test('a signed-out visitor goes to the sign-in page and the store is never fille
   const left = []
   const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path) })
   assert.deepEqual(result, { state: 'signed-out' })
-  assert.deepEqual(left, [LOGIN])
+  assert.deepEqual(left, ['/login?next=%2Flinh-law'])
   assert.equal(getState(), before)
   assert.deepEqual(server.calls.map(c => c.url), ['/api/auth/session'])
 })
@@ -109,5 +116,98 @@ test('a failed sign-out keeps the person in the app and says so', async () => {
   assert.equal(told, 1)
   assert.deepEqual(left, [])
   assert.equal(getState().session.signedIn, true)
+  result.client.stop()
+})
+
+function at(path) {
+  const url = new URL(path, 'https://legan.app')
+  const where = { pathname: url.pathname, search: url.search, hash: url.hash }
+  const moves = []
+  const replaceAddress = next => {
+    moves.push(next)
+    const moved = new URL(next, 'https://legan.app')
+    Object.assign(where, { pathname: moved.pathname, search: moved.search, hash: moved.hash })
+  }
+  return { here: () => where, replaceAddress, moves }
+}
+
+test('a signed-out visitor comes back to the same address after sign-in, hash and query included', async () => {
+  for (const [path, next] of [
+    ['/linh-law/projects?tab=a#/projects/launch', '/login?next=%2Flinh-law%2Fprojects%3Ftab%3Da%23%2Fprojects%2Flaunch'],
+    ['/app/#/projects', '/login?next=%2Fapp%2F%23%2Fprojects'],
+    ['/', '/login'],
+  ]) {
+    fresh()
+    const server = backend({ session: 401 })
+    const left = []
+    await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: p => left.push(p), ...at(path) })
+    assert.deepEqual(left, [next])
+  }
+})
+
+test('a signed-in account with no workspace yet goes to the sign-in page, which asks for one', async () => {
+  const before = fresh()
+  const server = backend({ workspace: null })
+  const left = []
+  const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: p => left.push(p), ...at('/someone/projects') })
+  assert.deepEqual(result, { state: 'signed-out' })
+  assert.deepEqual(left, ['/login?next=%2Fsomeone%2Fprojects'])
+  assert.equal(getState(), before)
+})
+
+test('an address with another slug, an old slug or /app becomes the account own address, keeping the rest', async () => {
+  for (const [path, expected] of [
+    ['/someone-else/projects/launch?tab=issues#/projects/launch', '/linh-law/projects/launch?tab=issues#/projects/launch'],
+    ['/old-name#/inbox', '/linh-law#/inbox'],
+    ['/app/#/projects', '/linh-law#/projects'],
+    ['/app/projects/launch-plan', '/linh-law/projects/launch-plan'],
+  ]) {
+    fresh()
+    const server = backend()
+    const browser = at(path)
+    const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => assert.fail('left the app'), ...browser })
+    assert.deepEqual(browser.moves, [expected], path)
+    result.client.stop()
+  }
+  fresh()
+  const server = backend()
+  const browser = at('/linh-law#/projects')
+  const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, ...browser })
+  assert.deepEqual(browser.moves, [], 'the right address is left alone')
+  result.client.stop()
+})
+
+test('the store shows the server workspace name and slug, and a browser write to them is put back', async () => {
+  fresh()
+  const server = backend()
+  const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, ...at('/linh-law') })
+  assert.equal(getState().workspace.name, 'Linh Law')
+  assert.equal(getState().workspace.slug, 'linh-law')
+  assert.deepEqual(currentWorkspace(), LINH)
+  update(s => ({ workspace: { ...s.workspace, slug: 'squatted', name: 'Elsewhere' } }))
+  assert.equal(getState().workspace.slug, 'linh-law')
+  assert.equal(getState().workspace.name, 'Linh Law')
+  update(s => ({ workspace: { ...s.workspace, description: 'Family law' } }))
+  assert.equal(getState().workspace.description, 'Family law', 'other workspace fields stay editable')
+  result.client.stop()
+})
+
+test('saveWorkspace changes the slug on the server, then the store and the address follow', async () => {
+  fresh()
+  let answer = body => response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: { slug: body.slug ?? 'linh-law', name: body.name ?? 'Linh Law' } })
+  const server = backend({ patch: body => answer(body) })
+  const browser = at('/linh-law/projects#/projects')
+  const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, ...browser })
+  assert.deepEqual(await saveWorkspace({ slug: 'linh-family-law', name: 'Linh Family Law' }), { ok: true, workspace: { slug: 'linh-family-law', name: 'Linh Family Law' } })
+  assert.equal(getState().workspace.slug, 'linh-family-law')
+  assert.equal(getState().workspace.name, 'Linh Family Law')
+  assert.equal(getState().workspace.initials, 'LL')
+  assert.deepEqual(browser.moves, ['/linh-family-law/projects#/projects'])
+  assert.deepEqual(server.calls.find(c => c.url === '/api/auth/workspace').body, { slug: 'linh-family-law', name: 'Linh Family Law' })
+
+  answer = () => response(409, { error: { code: 'slug_taken', message: 'legan.app/acme is taken. Try legan.app/acme2.', suggestion: 'acme2' } })
+  assert.deepEqual(await saveWorkspace({ slug: 'acme' }), { ok: false, code: 'slug_taken', message: 'legan.app/acme is taken. Try legan.app/acme2.', suggestion: 'acme2' })
+  assert.equal(getState().workspace.slug, 'linh-family-law')
+  assert.equal(browser.moves.length, 1)
   result.client.stop()
 })

@@ -1,0 +1,221 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Hono } from 'hono'
+import type { AccountId, Env, Module } from '../../platform/index.ts'
+import { testApp } from '../../platform/testing/index.ts'
+import rules from './address.json' with { type: 'json' }
+import { identity, testSignIn, type Account } from './index.ts'
+
+const seen: { account: Account | null; byEmail: Account | null }[] = []
+const reader: Module = {
+  name: 'reader',
+  migrations: new URL('../../platform/fixtures/no-migrations/', import.meta.url),
+  start: (_platform, use) => {
+    const handle = use(identity)
+    return {
+      routes(app) {
+        app.get('/reader/:id', async c => {
+          const account = await handle.account(c.req.param('id') as AccountId)
+          const byEmail = account ? await handle.accountByEmail(account.email) : null
+          seen.push({ account, byEmail })
+          return c.json({ ok: true })
+        })
+      },
+    }
+  },
+}
+
+const { app, platform } = await testApp([identity, reader])
+test.after(() => platform.close())
+
+type Answer = { account: { id: string; email: string }; workspace: { slug: string; name: string } | null }
+type Refusal = { error: { code: string; message: string; suggestion?: string | null } }
+
+let counter = 0
+const signIn = (email = `person-${++counter}-${Date.now()}@legan.test`) => testSignIn(app, platform, email)
+const send = (target: Hono<Env>, method: string, headers: Record<string, string>, body: unknown) =>
+  target.request('/api/auth/workspace', { method, headers, body: JSON.stringify(body) })
+const create = (headers: Record<string, string>, body: unknown) => send(app, 'POST', headers, body)
+const change = (headers: Record<string, string>, body: unknown) => send(app, 'PATCH', headers, body)
+const session = async (headers: Record<string, string>) => (await (await app.request('/api/auth/session', { headers })).json()) as Answer
+
+test('a new account has no workspace until it names one, in both the verify answer and the session', async () => {
+  const email = `fresh-${Date.now()}@legan.test`
+  const started = await app.request('/api/auth/start', { method: 'POST', headers: { origin: platform.config.siteOrigin, 'content-type': 'application/json' }, body: JSON.stringify({ email }) })
+  assert.equal(started.status, 204)
+  const code = platform.mail.sent.findLast(m => m.to === email)?.text.match(/^(\d{6})$/m)?.[1]
+  const verified = await app.request('/api/auth/verify', { method: 'POST', headers: { origin: platform.config.siteOrigin, 'content-type': 'application/json' }, body: JSON.stringify({ email, code }) })
+  const answer = (await verified.json()) as Answer
+  assert.deepEqual(Object.keys(answer), ['account', 'workspace'])
+  assert.equal(answer.workspace, null)
+  assert.equal(answer.account.email, email)
+  const cookie = (verified.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+  const headers = { origin: platform.config.siteOrigin, 'content-type': 'application/json', cookie }
+  assert.deepEqual(await session(headers), { account: answer.account, workspace: null })
+
+  const made = await create(headers, { name: 'Phòng khám Đức Hạnh' })
+  assert.equal(made.status, 201)
+  assert.deepEqual(await made.json(), { account: answer.account, workspace: { slug: 'phongkhamduchanh', name: 'Phòng khám Đức Hạnh' } })
+  assert.deepEqual((await session(headers)).workspace, { slug: 'phongkhamduchanh', name: 'Phòng khám Đức Hạnh' })
+
+  platform.clock.advance(61_000)
+  const again = await testSignIn(app, platform, email)
+  assert.deepEqual((await session(again.headers)).workspace, { slug: 'phongkhamduchanh', name: 'Phòng khám Đức Hạnh' })
+})
+
+test('the slug made from a name follows the shared rule for every vector', async () => {
+  for (const [name, email, expected] of rules.vectors as [string, string, string][]) {
+    if (!name.trim()) continue
+    const person = await signIn(`v${++counter}@${email.split('@')[1]}`)
+    const res = await create(person.headers, { name })
+    const body = (await res.json()) as Answer & Refusal
+    if (rules.reserved.includes(expected)) {
+      assert.equal(res.status, 400, name)
+      assert.equal(body.error.code, 'slug_reserved')
+      assert.equal(body.error.suggestion, expected + '2')
+      continue
+    }
+    if (res.status === 409) {
+      assert.equal(body.error.code, 'slug_taken', name)
+      assert.match(body.error.suggestion ?? '', new RegExp(`^${expected.slice(0, 30)}\\d+$`))
+      continue
+    }
+    assert.equal(res.status, 201, `${name}: ${JSON.stringify(body)}`)
+    assert.equal(body.workspace?.slug, expected, name)
+  }
+})
+
+test('a blank or very long name is refused, and a name falls back to the email domain only when it has no letters', async () => {
+  const person = await signIn(`x${++counter}@saigon-dental.vn`)
+  for (const name of ['', '   ', 'n'.repeat(65)]) {
+    const res = await create(person.headers, { name })
+    assert.equal(res.status, 400)
+    assert.equal(((await res.json()) as Refusal).error.code, 'invalid_request')
+  }
+  const res = await create(person.headers, { name: '株式会社' })
+  assert.equal(res.status, 201)
+  assert.equal(((await res.json()) as Answer).workspace?.slug, 'saigondental')
+})
+
+test('a malformed or reserved slug is refused by name, with a suggestion', async () => {
+  const person = await signIn()
+  const cases: [string, number, string, string | null][] = [
+    ['zq', 400, 'slug_invalid', 'zq-workspace'],
+    ['Has Space', 400, 'slug_invalid', 'hasspace'],
+    ['-qrs', 400, 'slug_invalid', 'qrs'],
+    ['qrs-', 400, 'slug_invalid', 'qrs'],
+    ['q.r.s', 400, 'slug_invalid', 'qrs'],
+    ['x'.repeat(33), 400, 'slug_invalid', 'x'.repeat(32)],
+    ['___', 400, 'slug_invalid', null],
+    ['login', 400, 'slug_reserved', 'login2'],
+    ['API', 400, 'slug_reserved', 'api2'],
+    ['assets', 400, 'slug_reserved', 'assets2'],
+  ]
+  for (const [slug, status, code, suggestion] of cases) {
+    const res = await create(person.headers, { name: 'Anything', slug })
+    const body = (await res.json()) as Refusal
+    assert.equal(res.status, status, slug)
+    assert.equal(body.error.code, code, slug)
+    assert.equal(body.error.suggestion, suggestion, slug)
+    assert.ok(body.error.message.length > 10)
+  }
+  assert.equal((await session(person.headers)).workspace, null)
+})
+
+test('a taken slug is refused with the next free number, never picked silently', async () => {
+  const first = await signIn()
+  assert.equal((await create(first.headers, { name: 'Acme Law' })).status, 201)
+  const second = await signIn()
+  const refused = await create(second.headers, { name: 'Acme  Law' })
+  assert.equal(refused.status, 409)
+  const body = (await refused.json()) as Refusal
+  assert.equal(body.error.code, 'slug_taken')
+  assert.equal(body.error.suggestion, 'acmelaw2')
+  assert.equal(body.error.message, 'legan.app/acmelaw is taken. Try legan.app/acmelaw2.')
+  assert.equal(JSON.stringify(body).includes(first.accountId), false)
+  assert.equal((await session(second.headers)).workspace, null)
+
+  const third = await signIn()
+  assert.equal((await create(second.headers, { name: 'Acme Law', slug: 'acmelaw2' })).status, 201)
+  assert.equal(((await (await create(third.headers, { name: 'Acme Law' })).json()) as Refusal).error.suggestion, 'acmelaw3')
+})
+
+test('two sign-ups racing for one slug end with one workspace and one "taken" answer', async () => {
+  for (let round = 0; round < 5; round++) {
+    const people = await Promise.all([signIn(), signIn(), signIn()])
+    const answers = await Promise.all(people.map(p => create(p.headers, { name: `Race ${round}` })))
+    const statuses = answers.map(a => a.status).toSorted()
+    assert.deepEqual(statuses, [201, 409, 409])
+    const codes = await Promise.all(answers.filter(a => a.status === 409).map(async a => ((await a.json()) as Refusal).error.code))
+    assert.deepEqual(codes, ['slug_taken', 'slug_taken'])
+  }
+})
+
+test('creating twice with the same name answers the same workspace, and a different one is refused', async () => {
+  const person = await signIn()
+  const first = await create(person.headers, { name: 'Twice' })
+  assert.equal(first.status, 201)
+  const again = await create(person.headers, { name: 'Twice' })
+  assert.equal(again.status, 200)
+  assert.deepEqual(await again.json(), await session(person.headers))
+  const other = await create(person.headers, { name: 'Something else' })
+  assert.equal(other.status, 409)
+  assert.equal(((await other.json()) as Refusal).error.code, 'workspace_exists')
+})
+
+test('changing the slug keeps the old one for its owner and never gives it to anyone else', async () => {
+  const owner = await signIn()
+  assert.equal((await change(owner.headers, { name: 'Early' })).status, 409)
+  await create(owner.headers, { name: 'Old Name' })
+
+  const renamed = await change(owner.headers, { name: 'New Name' })
+  assert.equal(renamed.status, 200)
+  assert.deepEqual(((await renamed.json()) as Answer).workspace, { slug: 'oldname', name: 'New Name' })
+
+  const moved = await change(owner.headers, { slug: 'new-name' })
+  assert.equal(moved.status, 200)
+  assert.deepEqual((await session(owner.headers)).workspace, { slug: 'new-name', name: 'New Name' })
+
+  const other = await signIn()
+  const squat = await create(other.headers, { name: 'Old Name' })
+  assert.equal(squat.status, 409)
+  assert.equal(((await squat.json()) as Refusal).error.code, 'slug_taken')
+  await create(other.headers, { name: 'Other', slug: 'other-place' })
+  const squatLater = await change(other.headers, { slug: 'oldname' })
+  assert.equal(squatLater.status, 409)
+  const takeCurrent = await change(other.headers, { slug: 'new-name' })
+  assert.equal(takeCurrent.status, 409)
+  assert.equal(((await change(other.headers, { slug: 'login' })).status), 400)
+  assert.equal(((await change(other.headers, { slug: 'no' })).status), 400)
+  assert.equal(((await change(other.headers, {})).status), 400)
+
+  const back = await change(owner.headers, { slug: 'oldname' })
+  assert.equal(back.status, 200)
+  assert.equal((await session(owner.headers)).workspace?.slug, 'oldname')
+  assert.equal((await change(owner.headers, { slug: 'oldname' })).status, 200)
+})
+
+test('the workspace routes need a session and a browser origin', async () => {
+  const person = await signIn()
+  const { cookie: _cookie, ...anonymous } = person.headers
+  assert.equal((await create(anonymous, { name: 'Nope' })).status, 401)
+  assert.equal((await change(anonymous, { name: 'Nope' })).status, 401)
+  const { origin: _origin, ...foreign } = person.headers
+  assert.equal((await create({ ...foreign, origin: 'https://evil.example' }, { name: 'Nope' })).status, 403)
+  assert.equal((await session(person.headers)).workspace, null)
+})
+
+test('the identity handle gives other modules the account with its own workspace only', async () => {
+  const a = await signIn()
+  const b = await signIn()
+  await create(a.headers, { name: 'Alpha Clinic' })
+  seen.length = 0
+  await app.request(`/api/reader/${a.accountId}`)
+  await app.request(`/api/reader/${b.accountId}`)
+  await app.request(`/api/reader/acct_missing`)
+  assert.deepEqual(seen[0]?.account?.workspace, { slug: 'alphaclinic', name: 'Alpha Clinic' })
+  assert.deepEqual(seen[0]?.byEmail, seen[0]?.account)
+  assert.equal(seen[1]?.account?.workspace, null)
+  assert.equal(seen[2]?.account, null)
+  assert.deepEqual((await session(b.headers)).workspace, null)
+})

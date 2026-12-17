@@ -9,6 +9,11 @@ const nothing = { lanes: [], stories: null }
 
 // The first row that matches a path decides it, so order matters.
 const ROWS = [
+  {
+    name: 'workspace address',
+    match: p => p === 'server/src/modules/identity/address.json' || p === 'server/src/modules/identity/address.ts',
+    selects: { lanes: ['server', 'site', 'image'], stories: null },
+  },
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'image'], stories: null } },
   { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server'], stories: null } },
   { name: 'railway', match: p => p.startsWith('.railway/'), selects: { lanes: ['image'], stories: null } },
