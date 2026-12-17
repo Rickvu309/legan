@@ -86,7 +86,7 @@ export function Members({ query = {} }) {
       ...p, href: '/person/' + p.id, detail: p.email.split('@')[0], joined: joinedOf(p), person: p,
     }))),
     section('app', 'Application', agentMatches ? [{
-      ...agent, href: '/agent', detail: agent.handle, role: 'Application', email: '', joined: agent.joined || 'Oct 2026', lastSeen: 'Today',
+      ...agent, teams: available('agentAccess') ? agent.teams : teams.filter(t => !t.archived).map(t => t.id), href: '/agent', detail: agent.handle, role: 'Application', email: '', joined: agent.joined || 'Oct 2026', lastSeen: 'Today',
     }] : []),
     section('pending', 'Pending', pending.map(invite => ({
       ...invite, href: '/invitation/' + invite.id, name: nameFromEmail(invite.email).first,

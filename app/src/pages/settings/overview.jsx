@@ -64,8 +64,8 @@ export function Overview() {
       <SettingsSection className="s-section s-ov" title="Agents and connections"
         actions={<Button size="sm" kind="ghost" className="s-headbtn" onClick={() => navigate('/settings/connections')}>View all</Button>}>
         <SettingsCard flush>
-          <SettingsRow href={hrefTo('/settings/agents/legan')} icon={<LeganLogo size={16} />} label="Legan" description={available('reviews') ? 'Reads linked items. Prepares private drafts. Never sends without approval.' : 'Reads linked items. Works on your issues, documents and projects.'}>
-            <Val>{agentOn ? 'Enabled' : 'Paused'}</Val><Go />
+          <SettingsRow href={available('agentAccess') ? hrefTo('/settings/agents/legan') : undefined} icon={<LeganLogo size={16} />} label="Legan" description={available('reviews') ? 'Reads linked items. Prepares private drafts. Never sends without approval.' : 'Reads linked items. Works on your issues, documents and projects.'}>
+            {available('agentAccess') && <><Val>{agentOn ? 'Enabled' : 'Paused'}</Val><Go /></>}
           </SettingsRow>
           {linked && drive && <SettingsRow href={hrefTo('/settings/connections')} icon="docRow" label="Google Drive" description={drive.description}><Val>{drive.status === 'connected' ? 'Connected' : 'Not connected'}</Val><Go /></SettingsRow>}
           {linked && cal && <SettingsRow href={hrefTo('/settings/connections')} icon="calendar" label="Google Calendar" description={cal.description}><Val>{cal.status === 'connected' ? 'Connected' : 'Not connected'}</Val><Go /></SettingsRow>}

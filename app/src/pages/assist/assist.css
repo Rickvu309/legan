@@ -149,7 +149,7 @@ kbd { font-family: inherit; }
 .as-profile h2 { margin-top: 37px; font-size: 15px; line-height: 19px; font-weight: 600; color: var(--heading); }
 .as-perms { margin-top: 12px; border-radius: 12px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--separator); overflow: hidden; }
 .as-perm { display: flex; align-items: center; gap: 14px; min-height: 65px; padding: var(--space-2-5) var(--space-4) var(--space-2-5) 18px; position: relative; }
-.as-perm:hover { background: var(--hover-raised); }
+a.as-perm:hover { background: var(--hover-raised); }
 .as-perm + .as-perm::before { content: ""; position: absolute; left: 16px; right: 16px; top: 0; border-top: .5px solid var(--rule); }
 .as-perm > .ico { color: var(--body); width: 14px; }
 .as-perm > div { flex: 1; min-width: 0; }
