@@ -244,6 +244,12 @@ async function main() {
     }
 
     console.log(`\n${results.join('\n')}\nAll ${results.length} install checks passed on ${process.platform}-${process.arch}.`)
+  } catch (error) {
+    for (const name of ['runner.log', 'runner-errors.log']) {
+      const file = join(legan, name)
+      if (existsSync(file)) console.log(`\n--- last lines of ${file}\n${readFileSync(file, 'utf8').trim().split('\n').slice(-40).join('\n')}`)
+    }
+    throw error
   } finally {
     if (existsSync(join(legan, 'bin/legan'))) await run('bash', [join(legan, 'bin/legan'), 'uninstall'], env)
     await backend.close()

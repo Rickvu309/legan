@@ -221,7 +221,7 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 ExecStart=$(legan_unit_exec "$node") $(legan_unit_exec "$cli") service
-WorkingDirectory=$(legan_unit_exec "$LEGAN_HOME")
+WorkingDirectory=$(printf '%s' "$LEGAN_HOME" | sed -e 's/%/%%/g')
 Environment=$(legan_unit_env "PATH=$path")
 Environment=$(legan_unit_env "LEGAN_HOME=$LEGAN_HOME")
 Restart=on-failure
@@ -313,7 +313,7 @@ EOF
 legan_install_runner() {
   local dir="$LEGAN_HOME/runner/$LEGAN_RUNNER_VERSION" files sha name
   if legan_runner_ok "$dir"; then return 0; fi
-  legan_say "Downloading the Legan runner $LEGAN_RUNNER_VERSION…"
+  legan_say "Downloading the Legan runner ${LEGAN_RUNNER_VERSION}…"
   mkdir -p "$LEGAN_TMP/runner"
   files=$(legan_runner_files)
   while read -r sha name; do
