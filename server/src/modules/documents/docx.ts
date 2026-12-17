@@ -151,11 +151,16 @@ function build(document: ExportableDocument): Document {
       properties: { page: { size: { width: PAGE.width, height: PAGE.height }, margin: { top: PAGE.margin, bottom: PAGE.margin, left: PAGE.margin, right: PAGE.margin, header: 720, footer: 720 } } },
       footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT], size: 18, color: '62666D' })] })] }) },
       children: [
-        ...(title ? [new Paragraph({ heading: HeadingLevel.TITLE, children: textRuns(title) })] : []),
+        ...(title && !opensWithTitle(document.body, title) ? [new Paragraph({ heading: HeadingLevel.TITLE, children: textRuns(title) })] : []),
         ...body(document.body),
       ],
     }],
   })
+}
+
+function opensWithTitle(blocks: DocumentBody, title: string): boolean {
+  const first = blocks.find(b => b.type !== 'p' || b.text.trim())
+  return first?.type === 'h' && clean(first.text).trim().toLowerCase() === title.trim().toLowerCase()
 }
 
 export async function exportDocx(document: ExportableDocument, options: ExportOptions = {}): Promise<ExportedFile> {
