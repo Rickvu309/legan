@@ -160,3 +160,11 @@ test('control characters and unsafe link targets never reach the file', async ()
   assert.equal(count(xml, /<w:hyperlink /), 0)
   assert.doesNotMatch(part(parts, 'word/_rels/document.xml.rels'), /javascript/)
 })
+
+test('a body that opens with the title as a heading shows the title once', async () => {
+  const { xml } = await exported('Báo cáo quý 1', [{ id: 'e', type: 'p', text: '' }, { id: 'h', type: 'h', level: 1, text: 'Báo cáo Quý 1' }, { id: 'p', type: 'p', text: 'Nội dung.' }])
+  const ps = paragraphs(xml).filter(p => textOf(p))
+  assert.deepEqual(ps.map(p => [styleOf(p), textOf(p)]), [['Heading1', 'Báo cáo Quý 1'], [null, 'Nội dung.']])
+  const other = await exported('Báo cáo quý 1', [{ id: 'h', type: 'h', level: 1, text: 'Tóm tắt' }])
+  assert.deepEqual(paragraphs(other.xml).filter(p => textOf(p)).map(p => [styleOf(p), textOf(p)]), [['Title', 'Báo cáo quý 1'], ['Heading1', 'Tóm tắt']])
+})

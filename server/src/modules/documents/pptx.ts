@@ -100,18 +100,20 @@ const LAYOUTS: Record<Slide['layout'], (s: PSlide, slide: Slide, ctx: Ctx, pptx:
       barDir: 'col', barGapWidthPct: 60,
       chartColors: chart.series.map(p => (p.label.endsWith('E') ? C.estimate : C.accent)),
       showValue: true, dataLabelPosition: 'outEnd', dataLabelFontFace: FONT, dataLabelFontSize: pt(1.45), dataLabelFontBold: true, dataLabelColor: C.ink,
-      dataLabelFormatCode: `#,##0${unit ? `"${unit}"` : ''}`,
+      dataLabelFormatCode: `#,##0${unit ? `"${/^[%‰°]/.test(unit) ? '' : ' '}${unit}"` : ''}`,
       catAxisLabelFontFace: FONT, catAxisLabelFontSize: pt(1.25), catAxisLabelColor: C.caption, catAxisLineShow: true, catAxisLineColor: C.ink,
       valAxisHidden: true, valGridLine: { style: 'none' }, ...(chart.series.every(p => p.value >= 0) ? { valAxisMinVal: 0 } : {}),
       showLegend: false, lang: LANG,
     })
+    const takeaway = lines(slide.body).join('\n')
+    if (!takeaway) return
     const x = PAD.x + plotW + cq(4)
     const w = W - PAD.x - x
     const midY = (ctx.top + ctx.bottom) / 2
     s.addShape('line', { x, y: midY - 0.75, w: 0, h: 1.5, line: { color: C.accent, width: 3 } })
     s.addText([
       { text: 'KEY TAKEAWAY', options: { fontSize: pt(1.1), bold: true, color: C.accent, charSpacing: 1, breakLine: true } },
-      { text: lines(slide.body).join('\n') || ' ', options: { fontSize: pt(1.75), color: C.ink } },
+      { text: takeaway, options: { fontSize: pt(1.75), color: C.ink } },
     ], { ...base, x: x + cq(2), y: midY - 0.75, w: w - cq(2), h: 1.5, valign: 'middle' })
   },
   twoColumn(s, slide, ctx) {
