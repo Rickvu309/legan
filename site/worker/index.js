@@ -10,10 +10,10 @@ const APP_ASSETS = '/assets/app/'
 const RESERVED = new Set(rules.reserved)
 const PRIVATE_PAGE = { 'cache-control': 'private, no-cache', vary: 'cookie' }
 const PRIVATE_REDIRECT = { 'cache-control': 'private, no-store', vary: 'cookie' }
-const INSTALL_SCRIPTS = new Set(['/install.sh'])
+const INSTALL_SCRIPTS = new Set(['/install.sh', '/install.ps1'])
 const RUNNER = '/runner'
 const RUNNER_FILE = /^\/runner\/\d+\.\d+\.\d+\/[\w-]+\.(mjs|json)$/
-const DOWNLOAD_TYPES = { sh: 'text/plain; charset=utf-8', mjs: 'text/javascript; charset=utf-8', json: 'application/json; charset=utf-8' }
+const DOWNLOAD_TYPES = { sh: 'text/plain; charset=utf-8', ps1: 'text/plain; charset=utf-8', mjs: 'text/javascript; charset=utf-8', json: 'application/json; charset=utf-8' }
 
 export default {
   async fetch(request, env) {

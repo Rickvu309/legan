@@ -23,6 +23,7 @@ const allowedOnly = {
   'tool.mjs': '#!/usr/bin/env node\nexport const a = 1 // eslint-disable-line no-unused-vars\n',
   'deploy.sh': '#!/bin/sh\necho "#kept" "a \\" #kept"\ngit log --format=\'%h #kept\'\n',
   'deploy.yml': 'name: deploy\n',
+  'setup.ps1': "Write-Host '#kept' \"a #kept\"\n$x = @{ a = 1 }\n",
   'notes.constructor': 'not code\n',
 }
 
@@ -38,6 +39,7 @@ test('fails and names every comment in every kind of code file, and nothing a to
     'wrangler.jsonc': '{\n  "url": "https://kept", // trailing note\n  /* block note */ "b": 1\n}\n',
     'hooks.mjs': 'export const c = 3 // eslint-disable-line\nexport const d = 4 // oxlint-disable-line no-unused-vars -- reason\nexport const e = 5 // eslint-disable-line --\nexport const f = 6 // eslint-enable-next-line no-unused-vars\n',
     'start.sh': 'echo ok #! note\n',
+    'install.ps1': "Write-Host ok # ps1 note\n<# block\nnote #>\n$y = 2\n",
   })
   const want = [
     'page.css:2  /* css note */', 'page.css:3  /* value note */',
@@ -49,6 +51,7 @@ test('fails and names every comment in every kind of code file, and nothing a to
     'hooks.mjs:1  // eslint-disable-line', 'hooks.mjs:2  // oxlint-disable-line no-unused-vars -- reason',
     'hooks.mjs:3  // eslint-disable-line --', 'hooks.mjs:4  // eslint-enable-next-line no-unused-vars',
     'start.sh:1  #! note',
+    'install.ps1:1  # ps1 note', 'install.ps1:2  <# block note #>', 'install.ps1:3  #>',
   ]
   assert.equal(status, 1)
   assert.deepEqual(lines.slice(0, -1).sort(), [...want].sort())
@@ -58,5 +61,5 @@ test('fails and names every comment in every kind of code file, and nothing a to
 test('passes a repository whose only comments are tool directives and hashbangs', () => {
   const { status, lines } = check(allowedOnly)
   assert.equal(status, 0)
-  assert.deepEqual(lines, ['No comments in 3 files.'])
+  assert.deepEqual(lines, ['No comments in 4 files.'])
 })

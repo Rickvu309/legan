@@ -9,7 +9,7 @@ import { fakeBackend } from '../test/fake-backend.mjs'
 import { fakeClaude } from '../test/fake-agents.mjs'
 import { buildInstall } from './build.mjs'
 
-const TYPES = { '.sh': 'text/plain; charset=utf-8', '.json': 'application/json', '.mjs': 'text/javascript' }
+const TYPES = { '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8', '.json': 'application/json', '.mjs': 'text/javascript' }
 const sleep = ms => new Promise(ok => setTimeout(ok, ms))
 
 export function serveFiles() {

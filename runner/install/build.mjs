@@ -48,6 +48,13 @@ export function buildInstall(out, { version } = {}) {
     NODE_CASES: Object.entries(node.sha256).filter(([key]) => !key.startsWith('win-')).map(([key, hash]) => `    ${key}) echo ${hash} ;;`).join('\n'),
   })
   writeFileSync(join(out, 'install.sh'), unix)
+  const windows = fill(readFileSync(join(runner, 'install/install.ps1'), 'utf8'), {
+    RUNNER_VERSION: release,
+    NODE_VERSION: node.version,
+    RUNNER_FILES: files.map(f => `${f.sha256}  ${f.path}`).join('\n'),
+    NODE_HASHES: Object.entries(node.sha256).filter(([key]) => key.startsWith('win-')).map(([key, hash]) => `    '${key}' = '${hash}'`).join('\n'),
+  })
+  writeFileSync(join(out, 'install.ps1'), windows)
   return { version: release, manifest }
 }
 

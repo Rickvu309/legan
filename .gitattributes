@@ -1,1 +1,2 @@
 runner/fixtures/** text eol=lf
+runner/install/* text eol=lf

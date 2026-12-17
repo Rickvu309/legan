@@ -159,10 +159,11 @@ The Worker serves the installer and the runner files from `site/dist`, built fro
 ```sh
 npm ci --prefix app && npm ci --prefix site && npm --prefix site run deploy
 curl -fsSI https://legan.app/install.sh | grep -i -E '^(content-type|cache-control)'
+curl -fsSI https://legan.app/install.ps1 | grep -i -E '^(content-type|cache-control)'
 curl -fsSL https://legan.app/runner/manifest.json | jq -r .version
 ```
 
-The first `curl` shows `text/plain; charset=utf-8` and `public, max-age=0, must-revalidate`. The second prints the version in `runner/package.json`. Then deploy the backend as above. Installed runners read the manifest within six hours (or when their service next starts) and move to the new version as soon as no run is in flight. Until then a computer that is behind shows it in Settings, and running its command again (no new code needed) updates it at once. A release that changes `runner/install/node.json` reaches computers only when the person runs the command again; their runner logs that.
+The first two `curl`s show `text/plain; charset=utf-8` and `public, max-age=0, must-revalidate`. The second prints the version in `runner/package.json`. Then deploy the backend as above. Installed runners read the manifest within six hours (or when their service next starts) and move to the new version as soon as no run is in flight. Until then a computer that is behind shows it in Settings, and running its command again (no new code needed) updates it at once. A release that changes `runner/install/node.json` reaches computers only when the person runs the command again; their runner logs that.
 
 ### What a deploy looks like to a connected browser
 

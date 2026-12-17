@@ -41,11 +41,15 @@ const hash = (file, src) => src.split('\n').flatMap((line, i) => {
   const text = i === 0 && line.startsWith('#!') ? undefined : hashFrom(line)
   return text === undefined ? [] : [{ line: i + 1, text }]
 })
+const powershell = (file, src) => [
+  ...hash(file, src),
+  ...[...src.matchAll(/<#[\s\S]*?#>/g)].map(m => ({ line: lineAt(src, m.index), text: m[0] })),
+].filter((found, i, all) => all.findIndex(f => f.line === found.line) === i)
 
 const FINDERS = {
   js: parsed, jsx: parsed, mjs: parsed, cjs: parsed, ts: parsed, tsx: parsed,
   css,
-  yml: hash, yaml: hash, sh: hash, py: hash, Dockerfile: hash,
+  yml: hash, yaml: hash, sh: hash, ps1: powershell, py: hash, Dockerfile: hash,
   sql,
   html: markup, svg: markup,
   jsonc,
