@@ -178,6 +178,33 @@ test('two tabs save from the same base: the first wins, the second is kept as a 
   assert.equal(wrongKind.status, 400)
 })
 
+test('Save version always adds a version, and later saves never fold into it', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+  await s.newDocument(browser, 'deck-1', { kind: 'deck', title: 'Slide', slides: SLIDES })
+
+  await s.save(browser, 'doc-1', { requestId: 'auto-1', baseRev: 1, body: TAB_A })
+  s.platform.clock.advance(60_000)
+  const clicked = await s.save(browser, 'doc-1', { requestId: 'click-1', baseRev: 2, body: TAB_A, newVersion: true })
+  assert.deepEqual([clicked.status, clicked.version.n], ['saved', 3])
+  s.platform.clock.advance(60_000)
+  const later = await s.save(browser, 'doc-1', { requestId: 'auto-2', baseRev: 3, body: TAB_B })
+  assert.equal(later.version.n, 4)
+  s.platform.clock.advance(60_000)
+  const grouped = await s.save(browser, 'doc-1', { requestId: 'auto-3', baseRev: 4, body: [...TAB_B, p('b9', 'Thêm.')] })
+  assert.equal(grouped.version.n, 4)
+  assert.deepEqual((await s.versions(browser, 'doc-1')).map(v => [v.n, v.rev]), [[4, 5], [3, 3], [2, 2], [1, 1]])
+  assert.deepEqual((await s.version(browser, 'doc-1', 3)).body, TAB_A)
+
+  const slides = [{ ...SLIDES[0], title: 'Kế hoạch quý 2' }]
+  await s.save(browser, 'deck-1', { requestId: 'deck-auto', baseRev: 1, slides })
+  const first = await s.save(browser, 'deck-1', { requestId: 'deck-click-1', baseRev: 2, slides, newVersion: true })
+  const second = await s.save(browser, 'deck-1', { requestId: 'deck-click-2', baseRev: 3, slides, newVersion: true })
+  assert.deepEqual([first.version.n, second.version.n], [3, 4])
+  assert.equal((await s.call(browser, 'POST', '/api/documents/deck-1/save', { requestId: 'deck-bad', baseRev: 4, slides, newVersion: 'yes' })).status, 400)
+})
+
 test('saves by one person within ten minutes update one version, later saves add one, and a restore keeps what it replaced', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
@@ -367,6 +394,69 @@ test('a run on a work item with no document that writes report.md or deck.json m
   assert.equal((await s.runs.get(browser.accountId, plain.id as RunId))?.state, 'done')
 })
 
+test('a run on a work item that already has a document, in a new session, edits that document through the same no-overwrite path', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [
+    { mutationId: 'i-1', collection: 'issues', id: 'MKT-20', op: 'put', data: { title: 'Thuê văn phòng', team: 'mkt', document: 'doc-20' } },
+    { mutationId: 'i-2', collection: 'issues', id: 'MKT-21', op: 'put', data: { title: 'Slide', team: 'mkt', document: 'deck-21' } },
+  ])
+  await s.newDocument(browser, 'doc-20', { title: 'Báo cáo', body: BODY, issue: 'MKT-20' })
+  await s.newDocument(browser, 'deck-21', { kind: 'deck', title: 'Kế hoạch', slides: SLIDES, issue: 'MKT-21' })
+
+  const run = await s.runs.start(browser.accountId, { sessionId: 'ses-a', issueId: 'MKT-20', agent: 'claude', message: 'Thêm phần chi phí' })
+  const spec = await runner.claim()
+  assert.deepEqual(spec.inputs.map(i => i.path), ['report.md'])
+  const markdown = await runner.input(spec, 'report.md')
+  assert.equal(markdown, '# Báo cáo thuê văn phòng\n\nĐoạn mở đầu.\n')
+  assert.match(spec.prompt, /This work item already has the document “Báo cáo”, and it is the file report\.md in this folder\./)
+  assert.match(spec.prompt, /Make only the change the person asks for/)
+  assert.ok(spec.prompt.indexOf('already has the document') < spec.prompt.indexOf('---'))
+  await runner.finish(spec, { 'report.md': `${markdown}\nChi phí: 20 triệu.\n` })
+  const applied = await s.doc(browser.accountId, 'doc-20')
+  assert.deepEqual([applied.rev, applied.data['updatedBy']], [2, 'legan'])
+  assert.deepEqual((await s.versions(browser, 'doc-20')).map(v => [v.n, v.reason, v.run]), [[2, 'agent', run.id], [1, 'saved', null]])
+  assert.equal((await s.activity(browser.accountId)).find(a => a['run'] === run.id && a['document'])?.['text'], 'Legan updated “Báo cáo”. The earlier text is kept in the document’s history.')
+
+  const raced = await s.runs.start(browser.accountId, { sessionId: 'ses-b', issueId: 'MKT-20', agent: 'claude', message: 'Viết lại' })
+  const racing = await runner.claim()
+  const person = (applied.data['body'] as unknown[]).concat([p('mine', 'Tôi vừa sửa.')])
+  assert.equal((await s.save(browser, 'doc-20', { requestId: 'person', baseRev: 2, body: person })).status, 'saved')
+  await runner.finish(racing, { 'report.md': '# Khác\n\nLegan viết lại.\n' })
+  const kept = await s.doc(browser.accountId, 'doc-20')
+  assert.deepEqual([kept.rev, kept.data['body']], [3, person])
+  assert.deepEqual((await s.versions(browser, 'doc-20')).slice(0, 2).map(v => [v.reason, v.run, v.applied]), [['agent_not_applied', raced.id, false], ['saved', null, true]])
+
+  await s.runs.start(browser.accountId, { sessionId: 'ses-c', issueId: 'MKT-21', agent: 'claude', message: 'Thêm slide' })
+  const deckRun = await runner.claim()
+  assert.deepEqual(deckRun.inputs.map(i => i.path), ['deck.json'])
+  assert.match(deckRun.prompt, /already has the deck “Kế hoạch”, and it is the file deck\.json/)
+  await runner.finish(deckRun, { 'deck.json': JSON.stringify({ slides: [...SLIDES, { layout: 'section', title: 'Phần mới' }] }) })
+  assert.equal(((await s.doc(browser.accountId, 'deck-21')).data['slides'] as unknown[]).length, 2)
+})
+
+test('a new document drops a first heading that only repeats its title; another first heading stays', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [
+    { mutationId: 'i-1', collection: 'issues', id: 'MKT-30', op: 'put', data: { title: 'Báo cáo', team: 'mkt' } },
+    { mutationId: 'i-2', collection: 'issues', id: 'MKT-31', op: 'put', data: { title: 'Báo cáo', team: 'mkt' } },
+  ])
+  const titled = await s.runs.start(browser.accountId, { sessionId: 'ses-t', issueId: 'MKT-30', agent: 'claude', message: 'Viết' })
+  await runner.finish(await runner.claim(), { 'report.md': '#   Báo cáo Quý 1  \n\nNội dung.\n\n# Phần hai\n' })
+  const made = await s.doc(browser.accountId, `doc-${titled.id}`)
+  assert.equal(made.data['title'], 'Báo cáo Quý 1')
+  assert.deepEqual((made.data['body'] as Array<{ type: string; text: string }>).map(b => [b.type, b.text]), [['p', 'Nội dung.'], ['h', 'Phần hai']])
+  assert.deepEqual((await s.version(browser, `doc-${titled.id}`, 1)).body, made.data['body'])
+
+  const other = await s.runs.start(browser.accountId, { sessionId: 'ses-o', issueId: 'MKT-31', agent: 'claude', message: 'Viết' })
+  await runner.finish(await runner.claim(), { 'report.md': '## Tóm tắt\n\nNội dung.\n' })
+  const kept = await s.doc(browser.accountId, `doc-${other.id}`)
+  assert.deepEqual((kept.data['body'] as Array<{ type: string; text: string }>).map(b => [b.type, b.text]), [['h', 'Tóm tắt'], ['p', 'Nội dung.']])
+})
+
 test('export returns DOCX and PPTX with an encoded Vietnamese file name, the platform date, and linked items by their titles', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
@@ -438,7 +528,10 @@ test('a run on a work item with no document tells the agent to write report.md o
   await runner.finish(fresh, { 'report.md': '# Báo cáo quý\n\nNội dung.\n' })
 
   await s.runs.start(browser.accountId, { sessionId: 'ses-new', issueId: 'MKT-8', agent: 'claude', message: 'Thêm một dòng' })
-  assert.doesNotMatch((await runner.claim()).prompt, /report\.md/)
+  const next = await runner.claim()
+  assert.doesNotMatch(next.prompt, rules)
+  assert.deepEqual(next.inputs.map(i => i.path), ['report.md'])
+  await runner.finish(next, {})
 
   for (const start of [
     () => s.runs.start(browser.accountId, { sessionId: 'ses-linked', issueId: 'MKT-9', agent: 'claude', message: 'Sửa' }),

@@ -17,7 +17,7 @@ export type DocState = {
   content: VersionContent
 }
 
-export type SaveInput = { requestId: string; baseRev: number; title?: string | undefined; body?: unknown; slides?: unknown }
+export type SaveInput = { requestId: string; baseRev: number; title?: string | undefined; body?: unknown; slides?: unknown; newVersion?: boolean | undefined }
 
 export type SaveResult =
   | { status: 'saved'; rev: number; version: VersionSummary }
@@ -71,7 +71,7 @@ export type Store = {
   locked<T>(accountId: AccountId, lockKey: string, fn: (tx: Tx) => Promise<T>): Promise<T>
   remembered<T>(q: Queryable, accountId: AccountId, key: string): Promise<T | null>
   remember(tx: Tx, accountId: AccountId, key: string, response: unknown): Promise<void>
-  commit(tx: Tx, accountId: AccountId, doc: DocState, next: VersionContent, how: { origin: Origin; by: string; reason: VersionReason; run?: string | null; restoredFrom?: number | null; title?: string | undefined }): Promise<Commit>
+  commit(tx: Tx, accountId: AccountId, doc: DocState, next: VersionContent, how: { origin: Origin; by: string; reason: VersionReason; run?: string | null; restoredFrom?: number | null; title?: string | undefined; kept?: boolean }): Promise<Commit>
   save(accountId: AccountId, documentId: string, by: string, input: SaveInput): Promise<SaveResult>
   restore(accountId: AccountId, documentId: string, n: number, by: string, requestId: string): Promise<RestoreResult>
 }
@@ -120,8 +120,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Store
     }
     const rev = result.record.rev
     const title = how.title ?? doc.title
-    const version = { kind: doc.kind, reason: how.reason, by: how.by, run: how.run ?? null, restoredFrom: how.restoredFrom ?? null, rev, title, content: next }
-    const grouped = latest !== null && how.reason === 'saved' && latest.reason === 'saved' && latest.by === how.by && latest.rev === doc.rev
+    const kept = how.kept ?? false
+    const version = { kind: doc.kind, reason: how.reason, by: how.by, run: how.run ?? null, restoredFrom: how.restoredFrom ?? null, rev, title, content: next, kept }
+    const grouped = latest !== null && !kept && !latest.kept && how.reason === 'saved' && latest.reason === 'saved' && latest.by === how.by && latest.rev === doc.rev
       && at.getTime() - latest.openedAt.getTime() < SAVED_GROUP_MS
     const written = grouped ? await versions.replace(tx, accountId, doc.id, latest.n, version) : await versions.add(tx, accountId, doc.id, version)
     return { status: 'applied', rev, version: written }
@@ -148,7 +149,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Store
       let result: SaveResult
       if (input.baseRev !== doc.rev) result = await stale(doc.rev)
       else {
-        const done = await commit(tx, accountId, doc, checked.content, { origin: 'browser', by, reason: 'saved', title })
+        const done = await commit(tx, accountId, doc, checked.content, { origin: 'browser', by, reason: 'saved', title, kept: input.newVersion === true })
         result = done.status === 'applied' ? { status: 'saved', rev: done.rev, version: done.version } : await stale(done.rev)
       }
       await remember(tx, accountId, key, result)

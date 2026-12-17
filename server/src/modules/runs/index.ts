@@ -15,6 +15,7 @@ import {
   type Agent,
   type IncomingEvent,
   type PromptRules,
+  type PromptRulesRun,
   type RunEvent,
   type RunSettled,
   type RunState,
@@ -25,7 +26,7 @@ import { createWake } from './wake.ts'
 
 export { buildPrompt, QUESTION_PREFIX, type PromptInput } from './prompt.ts'
 export { ACTIVITY_COLLECTION, LEASE_MS, RUNS_COLLECTION, SESSIONS_COLLECTION, SETTLED_TOPICS, SHOW_EVERY_MS } from './store.ts'
-export type { Agent, PromptRules, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
+export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
 
 export type AnswerInput = { text: string; requestId?: string | null }
 export type RerunInput = { requestId?: string | null; agent?: Agent; model?: string | null }
