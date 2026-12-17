@@ -71,14 +71,15 @@ Set each other variable the same way, with `printf %s "$VALUE" | railway variabl
 
 | Variable | Where the value comes from | Secret |
 | --- | --- | --- |
-| `RESEND_API_KEY` | Resend dashboard, API Keys, Create API key with Sending access for the `legan.app` domain. Set it with `MAIL_FROM` or neither: one without the other stops the server at start. Without both, sign-in answers `mail_failed` | yes |
+| `RESEND_API_KEY` | Resend dashboard, API Keys, Create API key, Permission Sending access, Domain `legan.app` only. It sends sign-in mail and every other mail not sent from `TASK_EMAIL_DOMAIN`. Set it with `MAIL_FROM` or neither: one without the other stops the server at start. Without both, sign-in answers `mail_failed` | yes |
+| `TASK_RESEND_API_KEY` | Resend dashboard, API Keys, Create API key, Permission Sending access, Domain `in.legan.app` only. It sends replies to task email, the mail from `TASK_EMAIL_FROM`, and nothing else. It needs `TASK_EMAIL_FROM`: one without it stops the server at start. Unset, replies use `RESEND_API_KEY`, which Resend refuses with 403 when that key is limited to `legan.app` | yes |
 | `MAIL_FROM` | The sender on the Resend-verified domain, for example `Legan <sign-in@legan.app>` | no |
 | `CHANNELS_EMAIL_SECRET` | `openssl rand -hex 32`, kept in the shell like `EDGE_SECRET`. The same value goes on the `legan-web` Worker in step 1.5, which signs task email from `in.legan.app` with it | yes |
 | `TELEGRAM_BOT_TOKEN` | Telegram @BotFather, `/newbot` or `/token`. Format `123456:ABC-def` | yes |
 | `TELEGRAM_WEBHOOK_SECRET` | `openssl rand -hex 32` (32 to 256 characters of `A-Z a-z 0-9 _ -`) | yes |
 | `TELEGRAM_BOT_NAME` | The bot username without `@` | no |
 | `TASK_EMAIL_DOMAIN` | Leave unset. It defaults to `in.legan.app` | no |
-| `TASK_EMAIL_FROM` | The sender of replies to task email, an address on `TASK_EMAIL_DOMAIN` that Resend has verified, for example `Legan <task@in.legan.app>`. It needs `RESEND_API_KEY` and `MAIL_FROM`; an address on another domain stops the server at start. Without it, task email still becomes work but gets no email reply | no |
+| `TASK_EMAIL_FROM` | The sender of replies to task email, an address on `TASK_EMAIL_DOMAIN` that Resend has verified, for example `Legan <task@in.legan.app>`. It needs `RESEND_API_KEY` and `MAIL_FROM`, and its replies go out with `TASK_RESEND_API_KEY`; an address on another domain stops the server at start. Without it, task email still becomes work but gets no email reply | no |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` | Leave all unset while files live on the volume: with none set the server uses the disk store at `FILES_DIR`. Setting some but not all stops the server at start. See section 7 | yes |
 
 `.railway/railway.ts` lists every one of these names under `variables.ignore`, so `railway config apply` never changes or deletes them. When a module adds a variable to `config.ts`, add its name to that list in the same PR.

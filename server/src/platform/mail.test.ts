@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
-import { loadConfig, MailError, resendMail, Secret } from './index.ts'
+import { configuredMail, loadConfig, MailError, resendMail, Secret, unconfiguredMail } from './index.ts'
 
 type Seen = { method: string; path: string; headers: IncomingHttpHeaders; body: Record<string, unknown> }
 
@@ -117,4 +117,57 @@ test('attachments over 40 MB after base64 are refused before anything is sent', 
   const big = new Uint8Array(31 * 1024 * 1024)
   await assert.rejects(resendMail({ apiKey: new Secret('re_test_key'), from: 'a@legan.app', url }).send({ to: 'b@example.com', subject: 's', text: 't', attachments: [{ filename: 'big.bin', content: big }] }), /40 MB/)
   assert.equal(seen.length, 0)
+})
+
+const live = { DATABASE_URL: 'postgres://x', SITE_ORIGIN: 'https://legan.app', RESEND_API_KEY: 're_sign_in', MAIL_FROM: 'Legan <sign-in@legan.app>', TASK_EMAIL_FROM: 'Legan <task@in.legan.app>' }
+const reply = { to: 'an@example.com', from: 'Legan <task@in.legan.app>', subject: 'Re: Báo cáo', text: 't', idempotencyKey: 'channels:reply:run_1' }
+const signIn = { to: 'ada@example.com', subject: 'Sign in to Legan', text: 'code', idempotencyKey: 'signin_01' }
+
+test('with TASK_RESEND_API_KEY set, replies to task email use it and sign-in mail keeps RESEND_API_KEY', async t => {
+  const { seen, url } = await listener(t, json(200, { id: 'x' }))
+  const mail = configuredMail(loadConfig({ ...live, TASK_RESEND_API_KEY: 're_task' }), url)
+  await mail.send(signIn)
+  await mail.send(reply)
+  await mail.send({ ...signIn, from: 'Legan <sign-in@legan.app>' })
+  assert.deepEqual(
+    seen.map(r => [r.body['from'], r.headers.authorization]),
+    [
+      ['Legan <sign-in@legan.app>', 'Bearer re_sign_in'],
+      ['Legan <task@in.legan.app>', 'Bearer re_task'],
+      ['Legan <sign-in@legan.app>', 'Bearer re_sign_in'],
+    ],
+  )
+})
+
+test('without TASK_RESEND_API_KEY, replies to task email fall back to RESEND_API_KEY', async t => {
+  const { seen, url } = await listener(t, json(200, { id: 'x' }))
+  const mail = configuredMail(loadConfig(live), url)
+  await mail.send(reply)
+  await mail.send(signIn)
+  assert.deepEqual(seen.map(r => r.headers.authorization), ['Bearer re_sign_in', 'Bearer re_sign_in'])
+})
+
+test('a refusal under the task key names neither key', async t => {
+  const { url } = await listener(t, json(403, { statusCode: 403, name: 'validation_error', message: 'The in.legan.app domain is not verified.' }))
+  const mail = configuredMail(loadConfig({ ...live, TASK_RESEND_API_KEY: 're_task' }), url)
+  await assert.rejects(mail.send(reply), (error: unknown) => {
+    assert.ok(error instanceof MailError)
+    assert.equal(error.status, 403)
+    assert.ok(!/re_task|re_sign_in/.test(`${error.message} ${error.stack}`))
+    return true
+  })
+})
+
+test('config refuses TASK_RESEND_API_KEY without TASK_EMAIL_FROM and keeps it secret', () => {
+  const { TASK_EMAIL_FROM: _, ...withoutTaskFrom } = live
+  assert.throws(
+    () => loadConfig({ ...withoutTaskFrom, TASK_RESEND_API_KEY: 're_task' }),
+    (error: unknown) => error instanceof Error && /TASK_RESEND_API_KEY: needs TASK_EMAIL_FROM/.test(error.message) && !error.message.includes('re_task'),
+  )
+  const config = loadConfig({ ...live, TASK_RESEND_API_KEY: 're_task' })
+  assert.equal(config.taskResendApiKey?.reveal(), 're_task')
+  assert.equal(String(config.taskResendApiKey), '[secret]')
+  assert.ok(!JSON.stringify(config).includes('re_task'))
+  assert.equal(loadConfig(live).taskResendApiKey, null)
+  assert.equal(configuredMail(loadConfig({ DATABASE_URL: 'postgres://x', SITE_ORIGIN: 'https://legan.app' })), unconfiguredMail)
 })
