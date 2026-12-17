@@ -417,3 +417,40 @@ test('a report.md under the size cap that would not fit in a document is refused
   const said = (await s.activity(browser.accountId)).find(a => a['run'] === run.id && a['document'] === 'doc-1')
   assert.match(String(said?.['text']), /- report\.md: holds more than a document can keep; make it shorter or split it into two\n/)
 })
+
+test('a run on a work item with no document tells the agent to write report.md or deck.json in the shapes Legan reads; other runs do not', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [
+    { mutationId: 'i-1', collection: 'issues', id: 'MKT-8', op: 'put', data: { title: 'Viết báo cáo quý', team: 'mkt' } },
+    { mutationId: 'i-2', collection: 'issues', id: 'MKT-9', op: 'put', data: { title: 'Sửa báo cáo', team: 'mkt', document: 'doc-9' } },
+  ])
+  await s.newDocument(browser, 'doc-9', { title: 'Báo cáo', body: [{ type: 'p', id: 'p1', text: 'Nội dung.' }], issue: 'MKT-9' })
+  const rules = /save it as report\.md in this folder: Legan turns report\.md into the work item’s document\. If they ask for slides, save them as deck\.json/
+
+  await s.runs.start(browser.accountId, { sessionId: 'ses-new', issueId: 'MKT-8', agent: 'claude', message: 'Viết báo cáo' })
+  const fresh = await runner.claim()
+  assert.match(fresh.prompt, rules)
+  assert.match(fresh.prompt, /A "chart" slide needs "chart"/)
+  assert.match(fresh.prompt, /Headings with #, ## and ### only/)
+  assert.ok(fresh.prompt.indexOf('report.md') < fresh.prompt.indexOf('---'), 'the rules are in the head, before the request')
+  await runner.finish(fresh, { 'report.md': '# Báo cáo quý\n\nNội dung.\n' })
+
+  await s.runs.start(browser.accountId, { sessionId: 'ses-new', issueId: 'MKT-8', agent: 'claude', message: 'Thêm một dòng' })
+  assert.doesNotMatch((await runner.claim()).prompt, /report\.md/)
+
+  for (const start of [
+    () => s.runs.start(browser.accountId, { sessionId: 'ses-linked', issueId: 'MKT-9', agent: 'claude', message: 'Sửa' }),
+    () => s.runs.start(browser.accountId, { sessionId: 'ses-plain', agent: 'claude', message: 'Chỉ trả lời' }),
+  ]) {
+    await start()
+    const spec = await runner.claim()
+    assert.doesNotMatch(spec.prompt, rules)
+    await runner.finish(spec, {})
+  }
+  await s.ask(browser, 'doc-9')
+  const asked = await runner.claim()
+  assert.doesNotMatch(asked.prompt, rules)
+  assert.equal(asked.prompt.split('The document is the file report.md').length, 2)
+})

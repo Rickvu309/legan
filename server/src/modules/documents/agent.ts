@@ -17,26 +17,44 @@ const CONTENT_BUDGET = WORKSPACE_LIMITS.recordBytes - 100_000
 
 export const FILE_FOR: Readonly<Record<DocumentKind, string>> = { document: 'report.md', deck: 'deck.json' }
 
-const REPORT_RULES = [
-  'The document is the file report.md in this folder. Edit that file in place and save it as Markdown. When you finish, Legan reads report.md back and it becomes the whole document, so keep every part that should stay.',
-  'Write it this way:',
+const REPORT_FORMAT = [
   '- Headings with #, ## and ### only. Paragraphs separated by a blank line.',
   '- Lists with - or 1. on one level only. Tasks with - [ ] and - [x]. Quotes with >. A callout is a quote that starts with [!NOTE] on its own line.',
   '- Tables in GitHub form, with a header row. Code in ``` fences.',
   '- **bold**, *italic*, ~~struck~~, <u>underlined</u>, `code` and [links](https://example.com). Use <br> for a line break inside a paragraph.',
   '- A paragraph that holds only [REF](legan:issue/REF) or [REF](legan:doc/REF) links a work item or a document. Keep these as they are.',
+]
+
+const REPORT_RULES = [
+  'The document is the file report.md in this folder. Edit that file in place and save it as Markdown. When you finish, Legan reads report.md back and it becomes the whole document, so keep every part that should stay.',
+  'Write it this way:',
+  ...REPORT_FORMAT,
   '- Images and horizontal rules are dropped. Write no other copy of the document; only report.md is read.',
 ].join('\n')
 
-const DECK_RULES = [
-  'The slide deck is the file deck.json in this folder. Edit that file in place and keep it valid JSON. When you finish, Legan reads deck.json back and it becomes the whole deck, so keep every slide that should stay.',
+const DECK_FORMAT = [
   'The file is { "slides": [ ... ] }. Each slide has "layout" and may have "id", "title", "body", "notes" (speaker notes) and "source".',
   '- "layout" is one of "title", "action", "chart", "twoColumn", "table", "section".',
   '- A "chart" slide needs "chart": { "label": "Revenue", "unit": "bn VND", "series": [{ "label": "Q1", "value": 12 }] } with at least one point.',
   '- A "twoColumn" slide needs "columns": [{ "heading": "...", "text": "..." }, { "heading": "...", "text": "..." }], exactly two.',
   '- A "table" slide needs "table": { "columns": ["Heading", ...], "rows": [["cell", ...]] }, each row as wide as the headings.',
+]
+
+const DECK_RULES = [
+  'The slide deck is the file deck.json in this folder. Edit that file in place and keep it valid JSON. When you finish, Legan reads deck.json back and it becomes the whole deck, so keep every slide that should stay.',
+  ...DECK_FORMAT,
   `- Keep the "id" of a slide you change or move. Leave "id" out for a new slide. At most ${LIMITS.slides} slides.`,
   '- Write no other copy of the deck; only deck.json is read.',
+].join('\n')
+
+const NEW_RESULT_RULES: string = [
+  'If the person asks for a written document, such as a report, memo, plan or letter, save it as report.md in this folder: Legan turns report.md into the work item’s document. If they ask for slides, save them as deck.json in this folder: Legan turns deck.json into the work item’s slide deck. Save at most one of the two. Any other file you save is sent as it is.',
+  'Write report.md as Markdown, this way:',
+  ...REPORT_FORMAT,
+  '- Images and horizontal rules are dropped.',
+  'Write deck.json as valid JSON, this way:',
+  ...DECK_FORMAT,
+  `- At most ${LIMITS.slides} slides.`,
 ].join('\n')
 
 export function agentInstructions(kind: DocumentKind): string {
@@ -82,6 +100,7 @@ function firstTitle(content: VersionContent): string {
 
 export type AgentWork = {
   ask(accountId: AccountId, documentId: string, input: AskInput): Promise<RunView>
+  promptRules(accountId: AccountId, run: { issueId: string | null; documentId: string | null }): Promise<string | null>
   onSettled(message: OutboxMessage<RunSettled>): Promise<void>
 }
 
@@ -276,5 +295,12 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     log.info('documents.run_result', { runId, outcome: result.outcome, ...('document' in result && result.document ? { documentId: result.document } : {}) })
   }
 
-  return { ask, onSettled }
+  const promptRules: AgentWork['promptRules'] = async (accountId, run) => {
+    if (run.documentId || !run.issueId) return null
+    const issue = await records.get(accountId, ISSUES_COLLECTION, run.issueId)
+    const linked = typeof issue?.data?.['document'] === 'string' ? docState(await records.get(accountId, DOCUMENTS_COLLECTION, issue.data['document'])) : null
+    return linked ? null : NEW_RESULT_RULES
+  }
+
+  return { ask, onSettled, promptRules }
 }
