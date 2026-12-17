@@ -180,7 +180,7 @@ export function pendingSession(id, { input, at, error }) {
 
 export const clearPending = id => setPending(id, () => null)
 
-function startRemote({ issue, ask, project, document, agent, model, sources }) {
+function startRemote({ issue, ask, project, document, agent, model, sources, files }) {
   const s = getState()
   const computer = workComputer(s)
   if (computer?.status !== 'online') return null
@@ -196,6 +196,7 @@ function startRemote({ issue, ask, project, document, agent, model, sources }) {
     requestId: newRequestId(), sessionId: id, issueId: issue?.id ?? null, documentId: document ?? null,
     projectId: issue ? issue.project ?? null : project ?? null, title, message: ask ?? null,
     agent: agent ?? s.computer?.agent ?? 'claude', model: model ?? null, machineId: computer.id, sources,
+    ...(files.length > 0 && { files }),
   }
   setPending(id, () => ({ input, at: now(), error: null }))
   if (issue) delegate(issue, id)
@@ -228,7 +229,7 @@ export function startWork({ issue: issueId = null, prompt, project = null, docum
   const team = issue?.team ?? s.projects.find(p => p.id === project)?.team
   if (!canAssign(s, team)) return null
   const ask = prompt?.trim() || undefined
-  if (remoteMode()) return issue || ask ? startRemote({ issue, ask, project, document, agent, model, sources }) : null
+  if (remoteMode()) return issue || ask ? startRemote({ issue, ask, project, document, agent, model, sources, files }) : null
   let session = issue && sessionOfIssue(s, issue.id)
   if (!session) {
     if (!issue && !ask) return null

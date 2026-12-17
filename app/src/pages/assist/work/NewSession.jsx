@@ -8,6 +8,7 @@ import { newRun, patchRun } from '../runs.js'
 import { MODELS } from '../data.js'
 import { canAssign } from '../access.js'
 import { useSources } from '../Sources.jsx'
+import { WorkFiles, useWorkFiles } from '../workFiles.jsx'
 import { COMPUTER_LINK, canStartWork, setSessionModel, startWork } from '../sessions.js'
 import { AGENTS, AGENT_IDS, AGENT_STATE, agentOf, chosenComputer, computersOf, isEnabled, modelOf, recordAgents, setComputer } from '../../../lib/agent/computer.js'
 import { useLocalComputer } from '../../../lib/agent/computerLive.js'
@@ -35,7 +36,9 @@ export function NewSession() {
   const [model, setModel] = useState(null)
   const [project, setProject] = useState(initial?.project || null)
   const [sources, setSources] = useState(initial?.sources || [])
-  const { tools, selected } = useSources(sources, setSources)
+  const remote = remoteMode()
+  const uploads = useWorkFiles()
+  const { tools, selected } = useSources(sources, setSources, { onFiles: remote ? uploads.add : undefined })
   const more = usePopover()
   const models = usePopover()
   useEffect(() => { if (initial) update({ workDraft: null }) }, [initial])
@@ -55,14 +58,15 @@ export function NewSession() {
   const pick = c => { if (synced) setComputer({ machine: c.id }); setMode('action') }
   const addComputer = () => synced && actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK)
 
-  const remote = remoteMode()
   const send = () => {
     const t = text.trim()
     if (!t) return
     if (remote) {
+      if (uploads.uploading) return toast('Wait for the files to finish uploading.', { tone: 'error' })
       if (!canStartWork()) return
-      const id = startWork({ prompt: t, issue: initial?.issue, project, agent: runsWith, model: offered ? runs.value : null, sources })
+      const id = startWork({ prompt: t, issue: initial?.issue, project, agent: runsWith, model: offered ? runs.value : null, sources, files: uploads.refs })
       if (!id) return toast('Legan doesn’t have access here')
+      uploads.clear()
       return navigate('/workbench/' + id)
     }
     const p = projects.find(x => x.id === project)
@@ -130,6 +134,7 @@ export function NewSession() {
           </>}
           footerRight={tools} />
         {selected}
+        <WorkFiles files={uploads.files} onRemove={uploads.remove} />
       </div>
     </Panel>
   )
