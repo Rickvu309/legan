@@ -94,7 +94,7 @@ const STEPS = {
   ui: [inApp('npm run -s check:ui')],
   cli: [atRoot('npm --prefix cli test'), atRoot('npm --prefix cli run test:stories')],
   server: [atRoot('npm --prefix server run -s check'), ...(hasRunner ? [atRoot('npm --prefix runner test')] : [])],
-  site: [atRoot('npm --prefix site run check')],
+  site: [atRoot('node runner/install/release-check.mjs'), atRoot('npm --prefix site run check')],
   image: [atRoot('npm --prefix .railway run -s typecheck'), atRoot('node ci/image.mjs')],
   install: [atRoot('node runner/install/check.mjs')],
   windows: [atRoot('npm --prefix runner test'), atRoot('node runner/install/check-windows.mjs')],

@@ -5,8 +5,10 @@ import { join } from 'node:path'
 const runner = join(import.meta.dirname, '..')
 const LEFT_OUT = new Set(['live-check.mjs'])
 
+export const shipped = name => name === 'package.json' || (name.endsWith('.mjs') && !LEFT_OUT.has(name))
+
 export const runnerFiles = () => [
-  ...readdirSync(runner).filter(name => name.endsWith('.mjs') && !LEFT_OUT.has(name)).sort(),
+  ...readdirSync(runner).filter(name => name.endsWith('.mjs') && shipped(name)).sort(),
   'package.json',
 ]
 
