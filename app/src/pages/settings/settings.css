@@ -297,7 +297,7 @@
 .s-hit-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .s-item.s-hit:has(+ .s-item:not(.s-hit)) { margin-bottom: var(--space-2); }
 .setlist-card.s-statuses { padding: var(--space-4) 0 var(--space-1); }
-.s-strow { display: flex; align-items: center; gap: 10px; min-height: 56px; margin: 0 var(--space-3); padding: 0 var(--space-4); }
+.s-strow { display: flex; align-items: center; gap: 10px; min-height: 56px; }
 .s-strow + .s-strow { border-top: 1px solid var(--separator); }
 .s-sttile { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: color-mix(in srgb, var(--tint) 20%, transparent); }
 .s-sttext { flex: 1; min-width: 0; }
