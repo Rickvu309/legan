@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { heavySlot, slotHandOff } from '../../../app/scripts/heavy-slot.mjs'
 import { processesUnder } from './homes.mjs'
 import { evidenceDir, ownsPid, readState, repo, runsHere, scratchDir, statePath } from './runs.mjs'
 
@@ -13,12 +14,13 @@ export function proof(run, line) {
 }
 
 export async function stackUp({ port, build = true, claude = null, ref = null, limitMs = ref ? 900_000 : 240_000 } = {}) {
+  await heavySlot(`node ci/verify.mjs stack up${ref ? ' --ref' : ''}`, { stack: true })
   const run = `v-${randomBytes(3).toString('hex')}`
   const work = scratchDir(run)
   mkdirSync(work, { recursive: true })
   mkdirSync(evidenceDir(run), { recursive: true })
   const log = openSync(join(work, 'stack.log'), 'a')
-  const child = spawn(process.execPath, [join(import.meta.dirname, 'supervisor.mjs'), run, JSON.stringify({ port, build, claude, ref })], { detached: true, stdio: ['ignore', log, log], cwd: repo })
+  const child = spawn(process.execPath, [join(import.meta.dirname, 'supervisor.mjs'), run, JSON.stringify({ port, build, claude, ref })], { detached: true, stdio: ['ignore', log, log], cwd: repo, env: { ...process.env, ...slotHandOff() } })
   child.unref()
   const started = Date.now()
   for (;;) {

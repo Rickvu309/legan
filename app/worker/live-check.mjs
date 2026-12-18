@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readlinkSync, rmSync, writeFileSync
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { heavySlot } from '../scripts/heavy-slot.mjs'
 
 const options = { port: { type: 'string', default: '5173' }, out: { type: 'string', default: '/tmp/legan-session-shots' } }
 const { values } = parseArgs({ options })
@@ -19,6 +20,7 @@ function findChrome() {
 }
 
 async function browser() {
+  await heavySlot('node app/worker/live-check.mjs')
   const profile = `/tmp/legan-live-check-${process.pid}`
   const chrome = spawn(findChrome(), ['--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--hide-scrollbars', '--window-size=1440,900', '--user-data-dir=' + profile, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
   const ws = await new Promise((ok, no) => {
