@@ -269,6 +269,6 @@ export const ChatTitleStaysClickable = {
   play: async ({ canvasElement }) => {
     const dialog = await compose(canvasElement, 'Chat')
     await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Summarize this' })).toBeVisible())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Chat history: Summarize this' })).toBeVisible())
   },
 }
