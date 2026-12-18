@@ -195,3 +195,35 @@ export const WorkRunningFoldCount = {
     await expect(within(running).getByRole('button', { name: new RegExp('^Running ?, ' + real + '$') })).toBe(head)
   },
 }
+
+const MANY = Array.from({ length: 30 }, (_, i) => 'older-' + i)
+export const WorkNewChatInView = {
+  ...page('/workbench/email', {
+    setup: () => update(s => {
+      const email = s.agentSessions.find(x => x.id === 'email')
+      const old = new Date(Date.parse(email.createdAt) - 86400000).toISOString()
+      return { agentSessions: [...s.agentSessions, ...MANY.map((id, i) => ({ ...email, id, title: 'Older chat ' + (i + 1), project: null, parent: null, doneAt: null, createdAt: old, activities: [], runs: [] }))] }
+    }),
+  }),
+  name: 'Work, a new chat started with the list scrolled down shows its row',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    await nav.findByRole('link', { name: /^Older chat 30\b/ })
+    const list = canvasElement.querySelector('.as-sessions')
+    await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight)
+    list.scrollTop = list.scrollHeight
+    await waitFor(() => expect(list.scrollTop).toBeGreaterThan(0))
+    const id = startWork({ prompt: 'Count the weekly stock', project: 'q1-launch' })
+    navigate('/workbench/' + id)
+    const row = (await nav.findByRole('link', { name: /^Count the weekly stock/ })).closest('.wsess-item')
+    await waitFor(() => {
+      const box = row.getBoundingClientRect(), view = list.getBoundingClientRect()
+      expect(box.top).toBeGreaterThanOrEqual(view.top - 1)
+      expect(box.bottom).toBeLessThanOrEqual(view.bottom + 1)
+    })
+    navigate('/workbench/email')
+    await waitFor(() => expect(within(canvasElement).getByText('Revision 2 is ready for Lan’s review.')).toBeVisible())
+    const moving = canvasElement.ownerDocument.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
+    await Promise.all(moving.map(a => a.finished.catch(() => {})))
+  },
+}
