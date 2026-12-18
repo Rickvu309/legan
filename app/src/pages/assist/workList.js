@@ -1,10 +1,7 @@
 import { firstLine, isLive, isUnread, latestRun, sessionState, statusLine } from '../../lib/agent/agentSession.js'
 import { waitingOf } from './waiting.js'
 
-const MARK = {
-  pending: 'idle', active: 'running', awaitingInput: 'needs-review', complete: 'done', error: 'failed', stopped: 'stopped', stale: 'idle',
-  lost: 'waiting', stopping: 'stopping',
-}
+const MARK = { pending: 'idle', active: 'running', awaitingInput: 'needs-review', complete: 'done', error: 'failed', stopped: 'stopped', stale: 'idle' }
 const SPAN = { '12h': 12 * 3600e3, '1d': 24 * 3600e3, '1w': 7 * 24 * 3600e3 }
 
 const after = (a, b) => !!a && (!b || a > b)
@@ -190,5 +187,3 @@ export function visibleIds(list, { closedGroups = [], runningOpen = false, doneO
   if (doneOpen) walk(list.done)
   return ids
 }
-
-export const countRows = items => items.reduce((n, i) => n + (i.faded ? 0 : 1) + countRows(i.children), 0)

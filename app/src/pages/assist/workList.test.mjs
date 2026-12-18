@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession } from '../../lib/agent/agentSession.js'
-import { countRows, holdOrder, projectHints, visibleIds, workList } from './workList.js'
+import { holdOrder, projectHints, visibleIds, workList } from './workList.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
 const LATER = '2026-12-16T10:00:00.000Z'
@@ -186,9 +186,7 @@ test('a start that is still sending has one row under the id its session will ha
   assert.equal(both.loose[0].pending, undefined)
 })
 
-test('a stopped run marks its row stopped, not done; fold counts leave out faded parents', () => {
+test('a stopped run marks its row stopped, not done', () => {
   const stopped = applyEvent(running('s'), 's-r', { type: 'stopped' }, NOW)
   assert.equal(workList({ sessions: [stopped] }).loose[0].status, 'stopped')
-  const list = workList({ sessions: [asking('parent'), finished('child', { parent: 'parent', doneAt: LATER }), finished('other', { doneAt: LATER })] })
-  assert.equal(countRows(list.done), 2)
 })

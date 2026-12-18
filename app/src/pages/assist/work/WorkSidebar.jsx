@@ -9,7 +9,7 @@ import { ago } from '../../../lib/triage.js'
 import { isUnread } from '../../../lib/agent/agentSession.js'
 import { available } from '../../../lib/available.js'
 import { COMPUTER_LINK, markSeen } from '../sessions.js'
-import { countRows, holdOrder, projectLabel, visibleIds, workList } from '../workList.js'
+import { holdOrder, projectLabel, visibleIds, workList } from '../workList.js'
 import { useListNavigation } from '../useListNavigation.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markCompletedIssuesDone, markDone, markDoneWithUndo, snooze, unarchive } from './triage.js'
@@ -225,10 +225,10 @@ export function WorkSidebar({ runs: chats, selectedId }) {
         </Collapse>
       )}
       {list.running.length > 0 && (
-        <WorkSessionFold label="Running" count={countRows(list.running)} open={runningOpen} onToggle={() => setRunningOpen(o => !o)}>{tree(list.running)}</WorkSessionFold>
+        <WorkSessionFold label="Running" open={runningOpen} onToggle={() => setRunningOpen(o => !o)}>{tree(list.running)}</WorkSessionFold>
       )}
       {list.done.length > 0 && (
-        <WorkSessionFold label="Done" count={countRows(list.done)} open={doneShown} onToggle={() => { setVisit({ id: selectedId, done: false }); setView({ doneOpen: !doneShown }) }}
+        <WorkSessionFold label="Done" open={doneShown} onToggle={() => { setVisit({ id: selectedId, done: false }); setView({ doneOpen: !doneShown }) }}
           size={view.doneSize ?? DONE_SIZE} onResize={px => setView({ doneSize: px })}>
           {tree(list.done)}
         </WorkSessionFold>
