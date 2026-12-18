@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Input, Button, Dialog, Icon, IconButton, LeganLogo, Menu, openDialog, toast, usePopover } from '../../design-system'
+import { ActionMenu, Input, Button, Dialog, Icon, IconButton, LeganLogo, Menu, openDialog, toast, usePopover } from '../../design-system'
 import { getState, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate, hrefTo } from '../../lib/router.js'
 import { agentDocument, canAssign } from './access.js'
@@ -132,7 +132,6 @@ function PanelBody({ st }) {
     patchRun(chatId.current, { messages: next })
   }, (live, busy) => patchRun(chatId.current, { live, busy }))
   const input = useRef(null)
-  const chatMenu = usePopover()
   const historyMenu = usePopover()
   const started = !!chat
   const title = chat?.title || 'New chat'
@@ -205,12 +204,11 @@ function PanelBody({ st }) {
             <span className="ap-title">{title}</span><Icon name="chevronDown" />
           </Button>
         ) : <span className="ap-title">{title}</span>}
-        {started && <IconButton ref={chatMenu.ref} icon="more" label="Chat options" aria-haspopup="menu" aria-expanded={chatMenu.open} onClick={chatMenu.toggle} />}
+        {started && <ActionMenu label="Chat options" size="md" align="start" width={229} items={chatItems} />}
         <a className="ap-open" href={hrefTo(workPath)} onClick={openInWork}>Open in Work<Icon name="arrowRight" /></a>
         <IconButton className={box.showClose ? '' : 'ap-close'} icon="close" label="Close agent" onClick={closeAgentPanel} />
       </header>
       {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={280} items={historyItems} />}
-      {chatMenu.open && <Menu anchor={chatMenu.anchor} onClose={chatMenu.close} align="start" width={229} items={chatItems} />}
       <div className="ap-body">
         {started && <Thread messages={messages} stream={conv.stream} onTask={(t, i) => { if (startTask(t, i, chat)) closeAgentPanel() }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
       </div>

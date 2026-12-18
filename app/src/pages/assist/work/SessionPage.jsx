@@ -1,6 +1,6 @@
 import { useDisplayPeople } from '../../../lib/presentation.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Avatar, Icon, IconButton, Menu, Panel, PriorityIcon, StatusIcon, WorkSpinner, priorityLabel, statusLabel, useHotkey, usePopover } from '../../../design-system'
+import { ActionMenu, Avatar, Icon, IconButton, Panel, PriorityIcon, StatusIcon, WorkSpinner, priorityLabel, statusLabel, useHotkey } from '../../../design-system'
 import { hrefTo } from '../../../lib/router.js'
 import { getState, useStore } from '../../../lib/store.js'
 import { LatestPill, ReplyPill, stampOf, useFollow } from '../chat.jsx'
@@ -41,7 +41,6 @@ export function SessionPage({ session }) {
   const [compact, setCompact] = useState(false)
   const [requested, setRequested] = useState(null)
   const [text, setText] = useState('')
-  const more = usePopover()
   const computer = useStore(s => s.computer) ?? {}
   const side = requested ?? false
   const run = latestRun(session)
@@ -84,14 +83,14 @@ export function SessionPage({ session }) {
     <span className="as-sess-title">
       <span className="as-sess-mark">{live ? <WorkSpinner /> : <Icon name={session.document ? 'documents' : 'server'} />}</span>
       <span className="as-sess-name">{session.title}</span>
-      <IconButton ref={more.ref} icon="more" label="Session options" aria-haspopup="menu" pressed={more.open} onClick={more.toggle} />
+      <ActionMenu label="Session options" size="md" align="start" width={220}
+        items={() => workItemMenu(itemFor(getState(), session.id) ?? { id: session.id }, { header: true })} />
     </span>
   )
   return (
     <div ref={root} className="as-session">
       <Panel hidden={compact && side} className={'as-sess' + (side ? ' split' : '')} title={title} bodyClassName="as-sess-body"
         actions={<IconButton ref={toggle} icon="asSideRight" label="Session details" aria-expanded={side} pressed={side} onClick={() => setRequested(!side)} />}>
-        {more.open && <Menu anchor={more.anchor} onClose={more.close} width={220} items={workItemMenu(itemFor(getState(), session.id) ?? { id: session.id }, { header: true })} />}
         <div ref={follow.ref} className="as-sess-scroll">
           <div className="as-sess-col as-ses-col">
             {stamp && <div className="as-stamp">{stamp}</div>}

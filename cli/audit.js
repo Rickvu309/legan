@@ -543,6 +543,7 @@ export async function audit(app, targets = [], options = {}) {
         }
       }
 
+      let actionMenuDepth = 0
       const visit = (node, inJsxExpr = false) => {
         if (!node || typeof node !== 'object') return
 
@@ -588,7 +589,7 @@ export async function audit(app, targets = [], options = {}) {
                 && attrValue(attrs, 'form') === undefined && attrValue(attrs, 'type') !== 'submit'
             })
             if (!fields && buttons.length === 2 && buttons.some(isCancel) && confirms) {
-              add(file, opening.loc.start.line, 'warning', 'craft/hand-rolled-confirm', 'Hand-rolled confirmation: Dialog with a Cancel button and a confirm button.', 'Use confirmDialog({ title, body, confirm, danger, onConfirm }) from ../../design-system. It handles Enter, Escape, focus and async pending.')
+              add(file, opening.loc.start.line, 'error', 'craft/hand-rolled-confirm', 'Hand-rolled confirmation: Dialog with a Cancel button and a confirm button.', 'Use confirmDialog({ title, body, confirm, danger, onConfirm }) from ../../design-system. It handles Enter, Escape, focus and async pending.')
             }
           }
         }
@@ -644,9 +645,9 @@ export async function audit(app, targets = [], options = {}) {
             usesDataTableEmpty = true
           }
 
-          if (!isDs && !isStory && dsComponent === 'IconButton' && staticLiteral(getAttr('icon')?.value) === 'more'
+          if (!isDs && !isStory && !actionMenuDepth && dsComponent === 'IconButton' && staticLiteral(getAttr('icon')?.value) === 'more'
             && (getAttr('aria-haspopup') || getAttr('aria-expanded'))) {
-            add(file, line, 'warning', 'craft/hand-rolled-menu', 'Hand-rolled more menu: IconButton icon="more" wired to a popover by hand.', 'Use <ActionMenu items={...} label="..."> from ../../design-system. It sets the ARIA state, returns focus and stops row clicks.')
+            add(file, line, 'error', 'craft/hand-rolled-menu', 'Hand-rolled more menu: IconButton icon="more" wired to a popover by hand.', 'Use <ActionMenu items={...} label="..."> from ../../design-system. It sets the ARIA state, returns focus and stops row clicks.')
           }
           if (Object.hasOwn(PROP_TRAPS, dsComponent)) {
             const traps = PROP_TRAPS[dsComponent]
@@ -682,11 +683,15 @@ export async function audit(app, targets = [], options = {}) {
         }
 
         const nextInJsx = inJsxExpr || node.type === 'JSXExpressionContainer'
+        const tag = node.type === 'JSXElement' && jsxName(node.openingElement.name)
+        const opensActionMenu = !!tag && (dsImports.get(tag) || tag) === 'ActionMenu'
+        if (opensActionMenu) actionMenuDepth++
         for (const [k, child] of Object.entries(node)) {
           if (k === 'loc' || k === 'start' || k === 'end') continue
           if (Array.isArray(child)) child.forEach(item => visit(item, nextInJsx))
           else if (child && typeof child.type === 'string') visit(child, nextInJsx)
         }
+        if (opensActionMenu) actionMenuDepth--
       }
 
       visit(program, false)

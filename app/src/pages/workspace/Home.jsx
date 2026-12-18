@@ -1,4 +1,4 @@
-import { Avatar, Button, IconButton, Menu, Textarea, usePopover } from '../../design-system'
+import { ActionMenu, Avatar, Button, Textarea } from '../../design-system'
 import { useDisplayPeople } from '../../lib/presentation.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { update, useStore } from '../../lib/store.js'
@@ -43,17 +43,12 @@ function ProjectUpdates() {
 export function WorkspaceHome({ query }) {
   const ws = useStore(s => s.workspace)
   const admin = useStore(s => s.people.find(p => p.id === s.session.me)?.role === 'Admin')
-  const menu = usePopover()
   const options = (
-    <>
-      <IconButton ref={menu.ref} icon="more" label="Workspace options" size="sm"
-        aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
-      {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} width={232} items={[
+    <ActionMenu label="Workspace options" align="start" width={232} items={() => [
         { id: 'settings', label: 'Workspace settings', icon: 'railSettings', onSelect: () => navigate('/settings/workspace') },
         { id: 'members', label: available('members') ? 'Invite and manage members' : 'Members', icon: 'members', onSelect: () => navigate('/settings/members') },
-        { id: 'switch', label: 'Switch workspace', onSelect: openSwitchWorkspace },
-      ]} />}
-    </>
+      { id: 'switch', label: 'Switch workspace', onSelect: openSwitchWorkspace },
+    ]} />
   )
   const description = admin
     ? <Textarea bare autoSize rows={1} className="home-description" value={ws.description || ''} placeholder="Add a description…"

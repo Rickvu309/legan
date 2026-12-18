@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Icon, IconButton, Menu, Panel, WorkSpinner, toast, useHotkey, usePopover } from '../../../design-system'
+import { ActionMenu, Icon, Panel, WorkSpinner, toast, useHotkey } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { getState } from '../../../lib/store.js'
 import { LatestPill, ReplyPill, Thread, stampOf, startTask, useConversation, useFollow } from '../chat.jsx'
@@ -14,7 +14,6 @@ export function ChatPage({ run }) {
   const text = run.draft || ''
   const setText = draft => patchRun(run.id, { draft })
   const input = useRef(null)
-  const more = usePopover()
 
   const commit = msgs => patchRun(run.id, { messages: msgs })
   const status = (live, busy) => patchRun(run.id, { live, busy })
@@ -48,13 +47,13 @@ export function ChatPage({ run }) {
     <span className="as-sess-title">
       <span className="as-sess-mark">{conv.busy ? <WorkSpinner /> : <Icon name="asChat" />}</span>
       <span className="as-sess-name">{run.title}</span>
-      <IconButton ref={more.ref} icon="more" label="Chat options" aria-haspopup="menu" pressed={more.open} onClick={more.toggle} />
+      <ActionMenu label="Chat options" size="md" align="start" width={220}
+        items={() => workItemMenu(itemFor(getState(), run.id) ?? { id: run.id }, { header: true })} />
     </span>
   )
   return (
     <div className="as-session">
       <Panel className="as-sess" title={title} bodyClassName="as-sess-body">
-        {more.open && <Menu anchor={more.anchor} onClose={more.close} width={220} items={workItemMenu(itemFor(getState(), run.id) ?? { id: run.id }, { header: true })} />}
         <div ref={follow.ref} className="as-sess-scroll">
           <div className="as-sess-col">
             <Thread follow={false} messages={run.messages} stream={conv.stream} started={run.startedAt} stamp={run.createdAt && stampOf(run.createdAt)} onTask={(prompt, issue) => startTask(prompt, issue, run)} onEdit={m => focusReply(m.text)} onReply={() => focusReply()} onBranch={branch} />
