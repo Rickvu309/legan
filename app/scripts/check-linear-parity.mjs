@@ -3,11 +3,11 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
-import { findChrome } from './chrome.mjs'
+import { defaultTabs, findChrome } from './chrome.mjs'
 import { browserError, waitForPreview } from './story-probe.mjs'
 
 const { values: { shard: shardArg, concurrency: concurrencyArg }, positionals } = parseArgs({
-  options: { shard: { type: 'string' }, concurrency: { type: 'string', default: '4' } },
+  options: { shard: { type: 'string' }, concurrency: { type: 'string', default: defaultTabs } },
   allowPositionals: true,
 })
 const shard = shardArg?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number)

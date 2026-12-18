@@ -3,10 +3,10 @@ import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { findChrome } from './chrome.mjs'
+import { defaultTabs, findChrome } from './chrome.mjs'
 
 const { values: { concurrency: concurrencyArg }, positionals } = parseArgs({
-  options: { concurrency: { type: 'string', default: '4' } },
+  options: { concurrency: { type: 'string', default: defaultTabs } },
   allowPositionals: true,
 })
 if (!/^[1-9]\d*$/.test(concurrencyArg)) throw new Error('Expected --concurrency N with N >= 1, got ' + concurrencyArg)

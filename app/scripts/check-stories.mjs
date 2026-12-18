@@ -5,14 +5,14 @@ import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { parseArgs } from 'node:util'
-import { findChrome } from './chrome.mjs'
+import { defaultTabs, findChrome } from './chrome.mjs'
 import { browserError, waitForPreview } from './story-probe.mjs'
 
 const { values: { only, theme, a11y, capture, narrow, browse, shard: shardArg, list, concurrency: concurrencyArg }, positionals } = parseArgs({
   options: {
     a11y: { type: 'boolean' }, only: { type: 'string' }, theme: { type: 'string', default: 'light' },
     capture: { type: 'string' }, narrow: { type: 'boolean' }, browse: { type: 'boolean' },
-    shard: { type: 'string' }, list: { type: 'boolean' }, concurrency: { type: 'string', default: '4' },
+    shard: { type: 'string' }, list: { type: 'boolean' }, concurrency: { type: 'string', default: defaultTabs },
   },
   allowPositionals: true,
 })
