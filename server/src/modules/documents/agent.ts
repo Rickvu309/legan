@@ -377,7 +377,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const title = firstTitle(read.content) || named || (kind === 'deck' ? 'Untitled deck' : 'Untitled')
         const content = withoutTitle(read.content, title)
         const owner = issue?.assignee || issue?.creator || null
-        const place = { issue: issue?.id ?? null, project: projectId, team, ...scope }
+        const place = { issue: issue?.id ?? null, project: projectId, team, ...(scope.visibility === 'Only you' && !owner ? {} : scope) }
         const at = clock.now().toISOString()
         const data = kind === 'deck'
           ? { kind: 'deck', title, autoTitle: false, owner, pinned: false, body: [], ...content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }

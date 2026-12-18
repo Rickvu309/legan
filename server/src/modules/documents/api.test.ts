@@ -455,6 +455,7 @@ test('a document Legan makes gets the visibility a person’s new document would
     { mutationId: 'p-1', collection: 'projects', id: 'prj-1', op: 'put', data: { name: 'Quý 1', team: 'mkt' } },
     { mutationId: 'p-2', collection: 'projects', id: 'prj-2', op: 'put', data: { name: 'Không nhóm' } },
     { mutationId: 'i-1', collection: 'issues', id: 'MKT-30', op: 'put', data: { title: 'Báo cáo', team: 'mkt' } },
+    { mutationId: 'i-2', collection: 'issues', id: 'ME-1', op: 'put', data: { title: 'Ghi chú riêng', assignee: 'mv' } },
   ])
   const made = async (body: Record<string, unknown>) => {
     const run = await startWork(s, browser, { sessionId: `ses-vis-${Math.random().toString(36).slice(2, 8)}`, title: 'Báo cáo', message: 'Viết báo cáo', ...body })
@@ -463,10 +464,12 @@ test('a document Legan makes gets the visibility a person’s new document would
   }
   const setAccess = (access: string) => s.sync(browser, [{ mutationId: `set-${access}`, collection: 'storeValues', id: 'settings', op: 'put', data: { value: { features: { documents: { access } } } } }])
 
-  assert.deepEqual([(await made({}))['visibility'], (await made({}))['draft']], ['Only you', false])
+  assert.deepEqual([(await made({}))['visibility'], (await made({}))['draft']], [undefined, false])
   assert.equal((await made({ projectId: 'prj-1' }))['visibility'], 'Marketing')
   assert.equal((await made({ projectId: 'prj-2' }))['visibility'], 'Restricted')
   assert.equal((await made({ issueId: 'MKT-30' }))['visibility'], 'Marketing')
+  const mine = await made({ issueId: 'ME-1' })
+  assert.deepEqual([mine['visibility'], mine['owner']], ['Only you', 'mv'])
   await setAccess('Workspace')
   assert.equal((await made({}))['visibility'], 'Workspace')
   await setAccess('Team')
