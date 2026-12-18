@@ -33,8 +33,6 @@ css/highlight-in-zero | src/design-system/layout/DiffView/DiffView.css | :hover 
 css/highlight-in-zero | src/design-system/layout/DiffView/DiffView.css | transition: background .12s
 css/highlight-in-zero | src/design-system/layout/PropertyList/PropertyList.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/design-system/layout/PropertyList/PropertyList.css | transition: background .12s ease
-css/highlight-in-zero | src/design-system/layout/WorkSession/WorkSession.css | :hover without var(--speed-highlight-in)
-css/highlight-in-zero | src/design-system/layout/WorkSession/WorkSession.css | transition: background .12s
 css/highlight-in-zero | src/design-system/overlays/DisplayPopover/DisplayPopover.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/design-system/overlays/DisplayPopover/DisplayPopover.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/design-system/overlays/DisplayPopover/DisplayPopover.css | transition: background .12s, color .12s
@@ -85,11 +83,6 @@ css/motion-explicit-easing | src/design-system/layout/Sidebar/Sidebar.css | tran
 css/motion-explicit-easing | src/design-system/layout/Sidebar/Sidebar.css | transition: opacity .25s
 css/motion-explicit-easing | src/design-system/layout/Timeline/Timeline.css | transition: background .12s
 css/motion-explicit-easing | src/design-system/layout/Timeline/Timeline.css | transition: opacity .12s
-css/motion-explicit-easing | src/design-system/layout/WorkSession/WorkSession.css | transition: background .12s
-css/motion-explicit-easing | src/design-system/layout/WorkSession/WorkSession.css | transition: opacity var(--duration-base)
-css/motion-explicit-easing | src/design-system/layout/WorkSession/WorkSession.css | transition: opacity var(--speed-highlight-out)
-css/motion-explicit-easing | src/design-system/layout/WorkSession/WorkSession.css | transition: opacity var(--speed-highlight-out)
-css/motion-explicit-easing | src/design-system/layout/WorkSession/WorkSession.css | transition: opacity var(--speed-highlight-out)
 css/motion-explicit-easing | src/design-system/overlays/DatePicker/DatePicker.css | transition: background .12s, color .12s
 css/motion-explicit-easing | src/design-system/overlays/DisplayPopover/DisplayPopover.css | transition: background .12s, color .12s
 css/motion-explicit-easing | src/design-system/overlays/DisplayPopover/DisplayPopover.css | transition: background .12s, color .12s, box-shadow .12s, transform .16s var(--ease-out)
@@ -144,7 +137,6 @@ css/motion-token-only | src/design-system/layout/Sidebar/Sidebar.css | transitio
 css/motion-token-only | src/design-system/layout/Timeline/Timeline.css | transition: background .12s
 css/motion-token-only | src/design-system/layout/Timeline/Timeline.css | transition: opacity .12s
 css/motion-token-only | src/design-system/layout/Timeline/Timeline.css | transition: transform .16s var(--ease-out)
-css/motion-token-only | src/design-system/layout/WorkSession/WorkSession.css | transition: background .12s
 css/motion-token-only | src/design-system/overlays/CommandMenu/CommandMenu.css | animation: zoom .18s var(--ease-out)
 css/motion-token-only | src/design-system/overlays/ContextMenu/ContextMenu.css | animation-duration: .12s
 css/motion-token-only | src/design-system/overlays/DatePicker/DatePicker.css | transition: background .12s, color .12s

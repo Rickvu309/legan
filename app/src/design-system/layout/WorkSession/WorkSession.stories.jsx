@@ -647,3 +647,21 @@ export const GroupFolds = {
     await waitFor(() => expect(c.getByText('Check the recipients')).toBeVisible())
   },
 }
+
+export const SyncPaused = {
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
+      <WorkSessionItem title="Q1 launch email" subtitle="Drafting the audience list" status="running" />
+      <div data-sync="paused">
+        <WorkSessionItem title="Invoice reminders" subtitle="Waiting for the connection" status="running" />
+      </div>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const spinnerOf = name => lead(c.getByRole('button', { name }).closest('.wsess-item')).firstChild
+    await expect(spinnerOf(/^Q1 launch email/).getAnimations({ subtree: true }).length).toBeGreaterThan(0)
+    await expect(spinnerOf(/^Invoice reminders/).getAnimations({ subtree: true })).toEqual([])
+  },
+}
