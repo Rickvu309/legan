@@ -466,3 +466,23 @@ export const EmptyStatesOneLine = {
     }
   },
 }
+export const InitiativeDescriptionFits = {
+  ...page('/initiative/q1-growth'),
+  name: 'Initiative description, no empty lines below',
+  play: async ({ canvasElement }) => {
+    const box = await waitFor(() => {
+      const found = canvasElement.querySelector('.ws-pdesc2')
+      expect(found?.textContent.trim()).toBeTruthy()
+      return found
+    })
+    const range = canvasElement.ownerDocument.createRange()
+    range.selectNodeContents(box)
+    const text = range.getBoundingClientRect()
+    await expect(box.getBoundingClientRect().bottom - text.bottom).toBeLessThanOrEqual(8)
+    const section = box.closest('section')
+    const before = section.getBoundingClientRect().top - canvasElement.querySelector('.ws-pupdate').getBoundingClientRect().bottom
+    range.selectNodeContents([...box.querySelectorAll('.ws-b')].at(-1))
+    const after = section.nextElementSibling.getBoundingClientRect().top - range.getBoundingClientRect().bottom
+    await expect(Math.abs(after - before)).toBeLessThanOrEqual(12)
+  },
+}

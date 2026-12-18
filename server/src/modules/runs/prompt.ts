@@ -13,6 +13,7 @@ export type PromptInput = {
   files: string[]
   message: string
   resuming: boolean
+  retry?: boolean
   instructions?: string | null
 }
 
@@ -21,6 +22,8 @@ const RULES = [
   'Write your final answer for the person in the language of their request. Do not mention this folder’s path.',
   `If you need information you cannot find in these files or on the web, do not guess. End your turn with one line that starts with ${QUESTION_PREFIX} followed by your question, and stop. The person’s answer comes back in this conversation.`,
 ]
+
+const RETRY = 'An earlier attempt at this request did not finish. Files it saved may already be in this folder: check them, keep what is right and finish the work, rather than starting over.'
 
 const indent = (text: string) => text.trim().replace(/\n/g, '\n  ')
 
@@ -57,8 +60,8 @@ function sourcesPart({ documents, issues }: PromptSources): string | null {
 }
 
 export function buildPrompt(input: PromptInput): string {
-  const head = [...RULES, input.instructions?.trim(), filesLine(input.files, input.resuming)].filter(Boolean).join('\n')
-  const request = input.resuming
+  const head = [...RULES, input.instructions?.trim(), filesLine(input.files, input.resuming && !input.retry), input.retry && RETRY].filter(Boolean).join('\n')
+  const request = input.resuming && !input.retry
     ? [input.message.trim()]
     : [
         input.issue && `${input.issue.id}: ${input.issue.title}`,

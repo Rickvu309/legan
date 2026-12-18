@@ -428,6 +428,42 @@ export const SessionReplyNotSent = replyStory('Session reply not sent', async ({
   await expect(c.queryByText('Not sent.')).toBeNull()
 })
 
+const briefCard = canvasElement => within(canvasElement).findByRole('button', { name: /^Q1 launch brief/ })
+
+export const SessionCardAboveReply = replyStory('Session card stays in its run above a reply', async ({ canvasElement }) => {
+  const card = await briefCard(canvasElement)
+  const own = card.closest('.ses-seg')
+  await expect(own).toHaveTextContent('Tighten the Q1 launch brief to one page.')
+  const { bubble } = await typeReply(canvasElement)
+  const above = () => expect(card.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  await expect(card.isConnected).toBe(true)
+  await expect(card.closest('.ses-seg')).toBe(own)
+  await above()
+  const { requestId } = replies.calls[0]
+  replies.settle.ok({ run: { id: 'run-story-reply', requestId, state: 'queued' } })
+  update(s => ({
+    agentSessions: s.agentSessions.map(x => x.id === 'brief' ? {
+      ...x,
+      runs: [...x.runs.map(r => ({ ...r, state: 'done' })), { id: 'run-story-reply', requestId, state: 'queued', startedAt: ago(0), agent: 'claude', model: 'sonnet' }],
+      activities: [...x.activities, { id: 'run-story-reply-ask', requestId, runId: 'run-story-reply', at: ago(0), type: 'prompt', body: REPLY }],
+    } : x),
+  }))
+  await waitFor(() => expect(within(bubble.closest('.ses-seg')).getByRole('status')).toHaveTextContent(/^Sent$/))
+  await expect(card.isConnected).toBe(true)
+  await expect(card.closest('.ses-seg')).toBe(own)
+  await above()
+})
+
+export const SessionCardWithoutVersion = {
+  ...page('/workbench', { setup: () => '/workbench/brief' }),
+  name: 'Session card with no version says what the run did',
+  play: async ({ canvasElement }) => {
+    const card = await briefCard(canvasElement)
+    const parts = [...card.querySelector('.ses-doc-line').children].map(x => x.textContent)
+    await expect(parts).toEqual(['Document', 'Read'])
+  },
+}
+
 const stillReply = (name, call) => ({
   ...page('/workbench', {
     setup: () => {
@@ -779,6 +815,25 @@ export const SessionWithDocument = docStory('Session with its document', {}, asy
   await expect(getRoute().path).toBe('/workbench/story-theme')
 }, { query: '?pane=doc-run-1' })
 
+export const SessionCardsInTheirRun = docStory('Session cards stay in their run and span the column', { docs: ['doc-run-1', 'deck-run-1'] }, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const updated = await c.findByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })
+  const second = updated.closest('.ses-seg')
+  await expect(second).toHaveTextContent('Use the word Appearance for the section')
+  const answer = within(second).getByText(/^The section is called/).closest('.ses-response')
+  await expect(updated.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  const deck = c.getByRole('button', { name: /^Launch review deck/ })
+  for (const [card, kind] of [[updated, 'Document'], [deck, 'Deck']]) {
+    const line = card.querySelector('.ses-doc-line')
+    await expect(line.firstElementChild).toHaveTextContent(kind)
+    const marks = [...line.children].map(part => getComputedStyle(part, '::before'))
+    await expect(marks[0].content).toBe('none')
+    for (const mark of marks.slice(1)) await expect([mark.width, mark.content]).toEqual(['1px', '""'])
+    const column = card.closest('.ses-work').getBoundingClientRect().width
+    await expect(Math.abs(card.getBoundingClientRect().width - column)).toBeLessThan(1)
+  }
+})
+
 export const SessionPaneDetailsOnly = {
   ...page('/workbench', { setup: () => codeSession() + '?pane=details' }),
   name: 'Session pane with no document',
@@ -939,7 +994,8 @@ export const SessionPaneLongTitles = docStory('Session pane, long titles', { doc
   const tab = p.getByRole('tab', { name: /^Quarterly review/ })
   await expect(tab.getBoundingClientRect().width).toBeLessThanOrEqual(200)
   const card = within(canvasElement).getAllByRole('button', { name: /^Quarterly review/ }).at(-1)
-  await expect(card.getBoundingClientRect().width).toBeLessThanOrEqual(448)
+  await expect(card.getBoundingClientRect().width).toBeLessThanOrEqual(card.closest('.ses-work').getBoundingClientRect().width + 0.5)
+  await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth)
   const details = p.getByRole('tab', { name: 'Details' })
   await expect(details.scrollWidth).toBeLessThanOrEqual(details.clientWidth)
 }, { query: '?pane=doc-run-long' })
