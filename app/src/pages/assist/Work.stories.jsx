@@ -221,5 +221,9 @@ export const WorkNewChatInView = {
       expect(box.top).toBeGreaterThanOrEqual(view.top - 1)
       expect(box.bottom).toBeLessThanOrEqual(view.bottom + 1)
     })
+    navigate('/workbench/email')
+    await waitFor(() => expect(within(canvasElement).getByText('Revision 2 is ready for Lan’s review.')).toBeVisible())
+    const moving = canvasElement.ownerDocument.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
+    await Promise.all(moving.map(a => a.finished.catch(() => {})))
   },
 }
