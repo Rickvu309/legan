@@ -159,6 +159,8 @@ const titleGaps = async titles => {
   const lefts = titles.map(t => t.getBoundingClientRect().left)
   for (const [i, title] of titles.entries()) {
     const key = within(title.closest('[role=listitem], [role=menuitemradio]')).getByText(ANY_LENGTH[i][0])
+    await expect(key).toBeVisible()
+    await expect(key.getBoundingClientRect().width).toBeGreaterThan(0)
     await expect(lefts[i] - key.getBoundingClientRect().right).toBeGreaterThanOrEqual(8)
   }
   await expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThan(0.5)
@@ -169,8 +171,8 @@ export const IdsOfAnyLength = {
   render: () => {
     const column = IssueRow.keyColumn(ANY_LENGTH.map(r => r[0]))
     return (
-      <div style={{ display: 'grid', gap: 24, maxWidth: 320 }}>
-        <div role="list" aria-label="Issues" style={column}>
+      <div style={{ display: 'grid', gap: 24, justifyItems: 'start', width: '100%', maxWidth: 640 }}>
+        <div role="list" aria-label="Issues" style={{ ...column, justifySelf: 'stretch' }}>
           {ANY_LENGTH.map(([id, title]) => <IssueRow key={id} role="listitem" id={id} title={title} status="todo" />)}
         </div>
         <Menu inline label="Issue" width={300} onClose={fn()} items={ANY_LENGTH.map(([id, title]) => ({
