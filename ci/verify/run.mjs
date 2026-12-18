@@ -197,15 +197,16 @@ export async function run(argv, io) {
       step(`5 s after lost: state ${record.state}`)
     }
     const events = await allEvents(api, id)
+    const worker = runners.find(r => r.machineId && r.machineId === record?.machineId) ?? runner
     const summaryOf = {
       id, sessionId, state: record?.state ?? 'unknown', reason: record?.reason ?? null, lostWhile: record?.lostWhile ?? null,
-      files: (record?.files ?? []).map(f => f.path), expect, wantFiles: values.file, runner: runner?.id ?? null,
-      agentStarts: runner ? agentStarts(runner.home, sessionId) : null, ...facts,
+      files: (record?.files ?? []).map(f => f.path), expect, wantFiles: values.file, runner: worker?.id ?? null,
+      agentStarts: worker ? agentStarts(worker.home, sessionId) : null, ...facts,
     }
     saveHistory(dir, events, summaryOf)
     const checks = checkHistory(events, summaryOf)
     writeFileSync(join(dir, 'checks.json'), JSON.stringify(checks, null, 2) + '\n')
-    await evidence.finish(checks.map(c => ({ step: c.name, ok: c.ok, ms: 0, ...(c.detail ? { error: c.detail } : {}) })))
+    await evidence.finish(checks.map(c => ({ step: c.name, ok: c.ok, ms: 0, ...(c.detail ? { error: c.detail } : {}) })), { runner: worker })
     if (!t.live) proof(t.run, `- run ${id}${values.nemesis ? ` with nemesis ${values.nemesis}` : ''}: ${checks.every(c => c.ok) ? 'passed' : 'failed'} (${summaryOf.state}, ${events.length} events), ${dir}`)
     return report(io, values, checks, { run: id, state: summaryOf.state, events: events.length, history: join(dir, 'history.jsonl') })
   } catch (error) {

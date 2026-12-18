@@ -16,7 +16,7 @@ Downloads go to the run's scratch folder, `downloads/<NN-drive>`, and `stack dow
 ```js
 import { startEvidence } from '../core/evidence.mjs'
 const evidence = await startEvidence(dir, { run, site, live, base, account, kind })
-const { verdict } = await evidence.finish(results, { planned, network })
+const { verdict } = await evidence.finish(results, { planned, network, runner })
 ```
 
 - `dir` is the folder, such as `~/tmp/legan-verify/<run>/NN-drive`. For a run on the base commit, write a second folder at `dir/before` with `base` set. The proof shows the two side by side.
@@ -26,6 +26,7 @@ const { verdict } = await evidence.finish(results, { planned, network })
 - `results` is one entry per step that ran, either the shape drive writes to `steps.json` (`step`, `ok`, `ms`, `error`, `near`, `out.shot`, `shot`, `at`, `calls`) or `{ name, status, ms, message, shots }`.
 - `planned` is every step that was asked for. Steps that did not run are recorded as skipped, so every step ends passed, failed or skipped.
 - `network` is optional, `{ method, path, status, ms }` per call. Without it the writer takes each step's `calls`.
+- `runner` is the throwaway runner record that took the work, when one did. The agent counts as a stand-in unless that runner was started with `--stand-in real`. `run` passes the runner that claimed the run.
 - `kind` is the command that wrote the folder, `drive` by default. `fakes` overrides the stand-ins the writer works out.
 
 ## What is in the folder
@@ -34,7 +35,7 @@ const { verdict } = await evidence.finish(results, { planned, network })
 | --- | --- |
 | `meta.json` | `format` (`legan-evidence/1`), `kind`, `run`, `where` (`local` or `live`), `site`, `tree` (commit, branch, dirty), `base` (ref and commit) or null, `served.before` and `served.after` (site commit, backend version, health status), `account` (alias and workspace slug), `fakes`, `started`, `finished`, `machine` (Node, platform, load, cores) |
 | `report.json` | [CTRF](https://ctrf.io) 0.3.0: one test per step with `name`, `status`, `duration`, `message` when it failed or did not run, the step's pictures as `attachments`, and `baseline` naming the `before` report |
-| `proof.md` | The page a person reads in a minute: the verdict first (the compare verdict when there is a `compare.json`), then the steps, the pictures, and where it ran |
+| `proof.md` | The page a person reads in a minute: the verdict first (the compare verdict when there is a `compare.json`), then the steps, the pictures, and where it ran. On the live site the first line names what the site and the backend served, and the checkout only as the driver |
 | `compare.json` | Written by `drive --base`: the verdict, the steps the change fixed or broke, and one row per step on each side |
 | `network.jsonl` | One API call per line: method, path with ids masked, status, and time when known. No body, header, cookie or query string |
 | `NN-name.png` and `NN-name.aria.txt` | A picture and the ARIA snapshot taken with it |
