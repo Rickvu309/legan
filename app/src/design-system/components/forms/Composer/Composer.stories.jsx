@@ -76,7 +76,9 @@ export default {
     defaultValue: { control: 'text', description: 'Starting text when uncontrolled.' },
     onChange: { description: 'Called with the new text on every keystroke.' },
     onSubmit: { description: 'Called with (text, { mode }) on the send button or ⌘↵ / Ctrl+↵, and with (text, { mode, background: true }) on ⌘⇧↵ when backgroundLabel is set.' },
-    placeholder: { control: 'text' },
+    placeholder: { control: 'text', description: 'A short hint that goes away on the first keystroke. It names the box only when `label` is unset.' },
+    label: { control: 'text', description: 'The box\'s accessible name. Keep it fixed per host, such as Message Legan or Reply, so it does not change with the placeholder or state.' },
+    'aria-describedby': { control: false, table: { type: { summary: 'string' } }, description: 'Id of a line that says the current state, such as who is working. Screen readers read it after the name.' },
     modes: { control: false, table: { type: { summary: '{ id, label, icon? }[]' } } },
     mode: { control: 'text', description: 'Controlled mode id; defaults to the first mode.' },
     onModeChange: { description: 'Called with the picked mode id.' },
@@ -259,5 +261,23 @@ export const EnterSends = {
     await userEvent.tab()
     await expect(c.getByRole('button', { name: 'Start chat' })).toHaveFocus()
     await expect(await screen.findByRole('tooltip')).toHaveTextContent('Start chat↵Start without opening⌘⇧↵')
+  },
+}
+
+export const FixedName = {
+  name: 'Fixed name and state line',
+  args: { placeholder: 'Ask Legan…', label: 'Message Legan', 'aria-describedby': 'composer-state' },
+  render: args => (
+    <Stack gap={2}>
+      <Text id="composer-state" size="sm" tone="muted">Legan is working on MKT-84</Text>
+      <Composer {...args} />
+    </Stack>
+  ),
+  play: async ({ canvasElement }) => {
+    const box = within(canvasElement).getByRole('textbox', { name: 'Message Legan' })
+    await expect(box).toHaveAttribute('placeholder', 'Ask Legan…')
+    await expect(box).toHaveAccessibleDescription('Legan is working on MKT-84')
+    await userEvent.type(box, 'Draft the brief')
+    await expect(within(canvasElement).getByRole('textbox', { name: 'Message Legan' })).toBe(box)
   },
 }

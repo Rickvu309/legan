@@ -7,6 +7,7 @@ import './Composer.css'
 
 export function Composer({
   variant = 'prompt', value, defaultValue = '', onChange, onSubmit, placeholder,
+  label, 'aria-describedby': describedBy,
   modes, mode, onModeChange, modeTools, leading, footerLeft, footerRight, submitLabel = 'Send', enterSends = false, backgroundLabel,
   disabled = false, submitting = false, allowEmpty = false, rows, className = '',
 }) {
@@ -48,7 +49,7 @@ export function Composer({
       <div className="composer-card" onMouseDown={e => { if (e.target === e.currentTarget) { e.preventDefault(); area.current?.focus() } }}>
         {leading && inline && <span className="composer-lead">{leading}</span>}
         <Textarea bare autoSize ref={area} className="composer-input" rows={minRows} value={text} placeholder={placeholder}
-          aria-label={placeholder || 'Message'} disabled={disabled}
+          aria-label={label || placeholder || 'Message'} aria-describedby={describedBy} disabled={disabled}
           onChange={e => set(e.target.value)}
           onKeyDown={e => {
             if (e.nativeEvent.isComposing) return
