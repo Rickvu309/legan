@@ -99,7 +99,8 @@
 .wsess-fold-head { display: flex; align-items: center; gap: var(--space-1-5); width: 100%; height: 28px; margin: 1px 0; padding: 0 var(--space-2); border-radius: var(--r-item); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--body); transition: background var(--speed-highlight-out) var(--ease-quad-out); }
 .wsess-fold-head:hover { background: var(--hover-row); transition-duration: var(--speed-highlight-in); }
 .wsess-fold-head .wsess-caret { color: var(--wsess-faint); margin-left: -1px; }
-.wsess-fold-body { max-height: 40vh; overflow: auto; margin-top: var(--space-1); scrollbar-width: none; }
+.wsess-fold-count { font-size: var(--text-sm); font-weight: var(--weight-normal); color: var(--caption); font-variant-numeric: tabular-nums; }
+.wsess-fold-body { --scroll-fade-end: var(--space-4); max-height: 40vh; overflow: auto; margin-top: var(--space-1); scrollbar-width: none; }
 .wsess-step { border-radius: var(--r-item); }
 .wsess-step-head { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 32px; padding: var(--space-1-5) var(--space-2); border-radius: var(--r-item); text-align: left; font-size: var(--text-sm); line-height: 18px; }
 button.wsess-step-head { transition: background .12s; }

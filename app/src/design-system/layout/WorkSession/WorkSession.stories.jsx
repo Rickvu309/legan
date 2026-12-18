@@ -482,3 +482,25 @@ export const LongGroupName = {
     await expect(label.parentElement.lastElementChild.getBoundingClientRect().right).toBeLessThan(button.getBoundingClientRect().left)
   },
 }
+
+const DONE = Array.from({ length: 20 }, (_, i) => ({ id: 'done-' + i, title: 'Finished task ' + (i + 1), subtitle: 'Done', status: 'done' }))
+
+export const DoneFoldWithCount = {
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ width: 244, padding: '0 12px', background: 'var(--shell)' }}>
+      <WorkSessionFold label="Done" count={DONE.length} open onToggle={fn()} size={216}>
+        <WorkSessionTree items={DONE} />
+      </WorkSessionFold>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const head = c.getByRole('button', { name: /^Done ?, 20$/ })
+    await expect(within(head).getByText('20')).toBeVisible()
+    const body = c.getByRole('button', { name: /^Finished task 1\b(?!\d)/ }).closest('.wsess-fold-body')
+    await expect(body.scrollHeight).toBeGreaterThan(body.clientHeight)
+    await waitFor(() => expect(getComputedStyle(body, '::after').opacity).toBe('1'))
+    await expect(getComputedStyle(body, '::before').opacity).toBe('0')
+  },
+}
