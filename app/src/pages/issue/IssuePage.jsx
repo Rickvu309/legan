@@ -13,7 +13,7 @@ import { navigate, useRoute, hrefTo } from '../../lib/router.js'
 import { available, hiddenPath } from '../../lib/available.js'
 import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
-import { canAssign } from '../assist/access.js'
+import { agentDocument, canAssign } from '../assist/access.js'
 import { COMPUTER_LINK, canStartWork, sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
 import { useRunTarget } from './runTarget.js'
 import { AGENTS, modelShortName } from '../../lib/agent/computer.js'
@@ -30,6 +30,7 @@ import './icons.js'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
 import { FilePreview } from './FilePreview.jsx'
+import { FileRow, openFilePreview } from '../../lib/files/FileView.jsx'
 import { IssueSource, TriageActions } from './TriageActions.jsx'
 import { stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.js'
 
@@ -145,9 +146,18 @@ function IssueView({ issue, headerActions, as }) {
 
   const attachRef = useRef(null)
   const descUploads = useUploads({ onReady: f => {
-    patch('issues', id, x => ({ files: [...(x.files || []), { fileId: f.fileId, name: f.name }] }))
+    patch('issues', id, x => ({ files: [...(x.files || []), { fileId: f.fileId, name: f.name, size: f.size, text: f.text, lineCount: f.lineCount, truncated: f.truncated }] }))
     logActivity(id, `attached ${f.name}`)
   } })
+  const removeFile = file => {
+    const at = (issue.files || []).findIndex(f => f.fileId === file.fileId)
+    const without = x => (x.files || []).filter(f => f.fileId !== file.fileId)
+    patch('issues', id, x => ({ files: without(x) }))
+    toast(`${file.name} removed`, {
+      action: 'Undo', duration: 6000,
+      onAction: () => patch('issues', id, x => ({ files: without(x).toSpliced(Math.max(0, at), 0, file) })),
+    })
+  }
   const attachFiles = list => {
     if (!available('localFiles')) return descUploads.add([...(list || [])])
     const names = [...(list || [])].map(f => f.name).filter(n => !(issue.links || []).includes(n))
@@ -206,7 +216,7 @@ function IssueView({ issue, headerActions, as }) {
     if (kind === 'build') {
       if (!canStartWork()) return
       const files = (issue.files || []).map(f => ({ fileId: f.fileId }))
-      if (!startWork({ issue: id, agent: buildAgent, model: buildModel, files })) return toast('Legan doesn’t have access here')
+      if (!startWork({ issue: id, agent: buildAgent, model: buildModel, files, sources: workSources(getState(), id) })) return toast('Legan doesn’t have access here')
       return requestAnimationFrame(() => document.querySelector('.ses-card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
     }
     if (kind === 'plan') return askAgent(`Plan the steps for ${about}`, `${id} Plan the steps`)
@@ -314,11 +324,15 @@ function IssueView({ issue, headerActions, as }) {
             onChange={e => setDesc(e.target.value)}
             onBlur={() => { if (desc !== (issue.description || '')) patch('issues', id, { description: desc.trim() }) }} />
 
-          {((issue.links || []).length > 0 || (issue.files || []).length > 0 || descUploads.files.length > 0) && (
+          {((issue.links || []).length > 0 || descUploads.files.length > 0) && (
             <div className="iss-links">
               {(issue.links || []).map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name="docLink" />{l}</Chip>)}
-              {(issue.files || []).map(f => <Chip key={f.fileId} as="a" href={api().files.downloadUrl(f.fileId)} download={f.name}><Icon name="attach" />{f.name}</Chip>)}
               {descUploads.files.map(f => <FileChip key={f.key} f={f} onRemove={descUploads.remove} />)}
+            </div>
+          )}
+          {(issue.files || []).length > 0 && (
+            <div className="iss-files" role="list" aria-label="Files">
+              {issue.files.map(f => <div key={f.fileId} role="listitem" className="iss-file"><FileRow file={f} variant="plain" onOpen={() => openFilePreview(f)} onRemove={() => removeFile(f)} removeLabel="Remove from work item" /></div>)}
             </div>
           )}
           <div className="iss-desc-tools">
@@ -428,6 +442,14 @@ function fileFromDoc(name, documents, teams, projects) {
   }
 }
 
+function workSources(state, issueId) {
+  const issue = state.issues.find(i => i.id === issueId)
+  if (!issue) return []
+  const project = issue.project ? state.projects.find(p => p.id === issue.project) : null
+  const ofWork = d => d.issue === issue.id || (!!project && (d.project === project.id || (project.resources ?? []).includes(d.id)))
+  return state.documents.filter(d => ofWork(d) && agentDocument(state, d)).map(d => d.id)
+}
+
 const saveFeed = (id, fn) => update(s => ({ activity: { ...s.activity, [id]: fn(s.activity[id] || []) } }))
 const pickNames = (e, set) => {
   const names = [...(e.target.files || [])].map(f => f.name)
@@ -463,7 +485,7 @@ function BuildModel({ runTarget, agent, value, onPick }) {
   ]
   return (
     <>
-      <Button ref={menu.ref} kind="ghost" size="sm" icon="sparkle" className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
+      <Button ref={menu.ref} kind="ghost" size="sm" icon="asModel" className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
         aria-label={`Build model: ${name}`} onClick={menu.toggle}>
         <span className="iss-model-name">{!ready ? name : offered ? modelShortName(model.value) : AGENTS[agent].label}</span>
         <Icon name="chevronDown" className="iss-model-caret" />
@@ -493,7 +515,7 @@ function Activity({ issue, feed: saved, subscribed, onSub }) {
     const ask = t.replace(/@legan\b/gi, '').replace(/\s+/g, ' ').trim() || t
     const session = sessionOfIssue(getState(), id)
     if (session && isLive(latestRun(session))) return toast('Legan is still working. Ask again when it finishes, or stop it.')
-    if (canStartWork() && !startWork({ issue: id, prompt: ask })) toast('Legan doesn’t have access here')
+    if (canStartWork() && !startWork({ issue: id, prompt: ask, sources: workSources(getState(), id) })) toast('Legan doesn’t have access here')
   }
   const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
   const threads = threadSessions(feed)

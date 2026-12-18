@@ -1,6 +1,7 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { navigate } from '../../src/lib/router.js'
 import { page } from '../../src/pages/StoryPage.jsx'
+import { update } from '../../src/lib/store.js'
 
 export default { title: 'Checks/Workspace', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
 
@@ -76,15 +77,18 @@ export const AccessRequest = {
 }
 
 export const GroupedView = {
-  ...page('/views'),
+  ...page('/team/mkt/issues', { setup: () => update({ issuesList: {
+    filters: { 'team:mkt': [{ field: 'project', values: ['q1-launch'] }] },
+    prefs: { 'team:mkt': { grouping: 'assignee' } },
+  } }) }),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'New view' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Save view' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'New view' }))
+    await userEvent.clear(dialog.getByRole('textbox', { name: /Name/ }))
     await userEvent.type(dialog.getByRole('textbox', { name: /Name/ }), 'Launch owners')
-    await userEvent.click(dialog.getByRole('button', { name: 'Project is Q1 launch' }))
-    await userEvent.click(dialog.getByRole('button', { name: 'Grouped by owner' }))
     await userEvent.click(dialog.getByRole('button', { name: 'Save view' }))
+    navigate('/views')
     await userEvent.click(await c.findByText('Launch owners'))
     const group = await c.findByRole('button', { name: /Lan Nguyen 4/ })
     await userEvent.click(group)

@@ -62,7 +62,7 @@ export const NewIssueMoreActions = {
     await userEvent.keyboard('Plan the webinar')
     await userEvent.click(dialog.getByRole('button', { name: 'More actions' }))
     const items = (await screen.findAllByRole('menuitem')).map(item => item.textContent.replace(/\s+/g, ''))
-    await expect(items).toEqual(['Setduedate⇧D', 'Addlink…⌃⌥L', 'Addsub-issue⌃⇧O'])
+    await expect(items).toEqual(['SetduedateShiftD', 'Addlink…CtrlAltL', 'Addsub-issueCtrlShiftO'])
     await userEvent.click(screen.getByRole('menuitem', { name: /Add sub-issue/ }))
     const sub = dialog.getByRole('textbox', { name: 'Sub-issue 1 title' })
     await waitFor(() => expect(sub).toHaveFocus())
@@ -126,5 +126,23 @@ export const NewIssueKeepsDraft = {
     await closed()
     dialog = await compose(canvasElement)
     await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveValue('')
+  },
+}
+
+const ICON_ONLY = ['More actions', 'Attach file', 'More create options']
+const chipWords = foot => within(foot).getAllByRole('button')
+  .filter(b => !ICON_ONLY.includes(b.getAttribute('aria-label')))
+  .map(b => b.textContent.trim())
+
+export const NewIssueChipWords = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, every chip says what it is',
+  play: async ({ canvasElement }) => {
+    const dialog = await compose(canvasElement)
+    const more = dialog.getAllByRole('button', { name: 'More actions' })
+    await expect(more).toHaveLength(1)
+    const words = chipWords(more[0].closest('.ni-chips'))
+    await expect(words.slice(1, 6)).toEqual(['Backlog', 'Priority', 'Assignee', 'Project', 'Labels'])
+    await expect(words.every(Boolean)).toBe(true)
   },
 }

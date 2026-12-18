@@ -54,7 +54,7 @@ export function fileNameOf(disposition) {
 }
 
 export function createApi({
-  fetch = globalThis.fetch?.bind(globalThis),
+  fetch = (...args) => globalThis.fetch(...args),
   XMLHttpRequest = globalThis.XMLHttpRequest,
   base = '/api',
   onSignedOut = () => location.replace('/login'),
@@ -182,6 +182,8 @@ export function createApi({
     channels: {
       state: options => request('GET', '/channels', options),
       addSender: async address => (await request('POST', '/channels/email/senders', { json: { address } })).sender,
+      held: async options => (await request('GET', '/channels/email/held', options)).held,
+      allowHeld: async id => (await request('POST', `/channels/email/held/${segment(id)}/allow`)).sender,
       removeSender: async address => {
         await request('DELETE', `/channels/email/senders/${segment(address)}`)
       },

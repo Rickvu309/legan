@@ -1,8 +1,8 @@
 .as-hero { display: flex; flex-direction: column; align-items: center; padding: max(var(--space-10), calc(50vh - 185px)) clamp(var(--space-3), 4vw, var(--space-6)) var(--space-10); }
-.as-hero-col { position: relative; flex: none; width: 700px; max-width: 100%; min-width: 0; container: work-prompt / inline-size; }
+.as-hero-col { position: relative; flex: none; width: 740px; max-width: 100%; min-width: 0; container: work-prompt / inline-size; }
 @container work-prompt (max-width: 264px) {
   .as-hero-composer .composer-left { flex-direction: column; align-items: stretch; }
-  .as-hero-composer .sel .sel-caret { margin-left: auto; }
+  .as-hero-composer .as-model-caret { margin-left: auto; }
 }
 .as-watermark { position: absolute; left: 50%; top: 0; width: min(336px, 100%); transform: translate(-50%, calc(-64% - 20px)); opacity: .05; filter: grayscale(1); pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, currentColor 20%, transparent 64%); mask-image: linear-gradient(to bottom, currentColor 20%, transparent 64%); }
 .as-watermark svg { display: block; width: 100%; height: auto; }
@@ -11,55 +11,52 @@
 .as-hero-composer .composer-modes-divider { margin: 0 4px; }
 .as-hero-composer .composer-modes { gap: 3px; }
 .as-hero-composer .composer-modes .segment { height: 24px; padding: 0 8px; }
-.as-hero-composer .composer-card { min-height: 110px; padding: 12px; gap: 6px; border: 1px solid var(--rule); border-radius: 15px; background: var(--panel); box-shadow: var(--shadow-control); }
+.as-hero-composer { --as-card-h: 142px; }
+.as-hero-composer .composer-card { min-height: var(--as-card-h); padding: 12px; gap: 6px; border: 1px solid var(--rule); border-radius: 15px; background: var(--panel); box-shadow: var(--shadow-control); }
 .as-hero-composer .composer-card:focus-within { border-color: var(--field); box-shadow: var(--shadow-menu); }
 .as-hero-composer .composer-card { transition: box-shadow var(--duration-base) var(--ease-out), border-color var(--duration-base) var(--ease-out); }
 [data-input=key] .as-hero-composer .composer-card { transition-duration: 0s; }
 .as-hero-composer .composer-input { min-height: 50px; padding: 2px 18px 2px 6px; font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; color: var(--body); caret-color: var(--accent); }
 .as-hero-composer .composer-left { margin-left: 0; gap: 2px; }
-.as-hero-composer .composer-left .sel { padding: 0 6px; }
 .as-hero-composer .composer-right { gap: 6px; }
 .as-model.btn { min-width: 88px; max-width: 100%; padding: 0 6px; justify-content: flex-start; }
 .as-model-spin { display: inline-flex; flex: none; }
 .as-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--body); }
-.as-model-more { margin-left: -2px; color: var(--caption); }
 .as-model-caret { margin-left: -1px; }
 .as-model:hover .as-model-name, .as-model[aria-expanded=true] .as-model-name { color: var(--heading); }
 .as-model[aria-expanded=true] { background: var(--hover-control); color: var(--heading); }
 
 .as-hero-composer .composer-send { background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); }
 .as-hero-composer .composer-send:disabled { opacity: 1; color: var(--body); }
-.as-hero-composer .composer-send:not(:disabled) { background: var(--accent); color: var(--on-accent); box-shadow: none; }
-.as-hero-composer .composer-send:not(:disabled):hover { background: var(--accent-hover); }
-.as-hero-col .as-sources { margin-top: var(--space-1-5); }
-.as-hero-reason { display: flex; align-items: center; gap: var(--space-1); padding-inline: var(--space-3); font: var(--type-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
-.as-hero-reason:not(:empty) { min-height: 18px; margin-top: var(--space-1-5); }
+.as-hero-composer .composer-send[aria-disabled=true] { opacity: 1; color: var(--caption); }
+.as-hero-composer .composer-send:not(:disabled, [aria-disabled=true]) { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.as-hero-composer .composer-send:not(:disabled, [aria-disabled=true]):hover { background: var(--accent-hover); }
+.as-hero-composer .composer-card .as-sources { margin-inline: 2px; padding-inline: 0; --scroll-fade-bg: var(--panel); }
 
-.as-issue { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; border-radius: var(--r-pill); }
-.as-issue-pick.btn { min-width: 0; max-width: 100%; padding: 0 6px; }
-.as-issue-text { display: inline-flex; gap: var(--space-1-5); min-width: 0; overflow: hidden; }
-.as-issue-key { flex: none; color: var(--muted); font-feature-settings: var(--features-id); letter-spacing: var(--tracking-id); }
-.as-issue-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--body); }
-.as-issue.is-set { background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
-.as-issue.is-set .as-issue-pick { max-width: 440px; padding-right: 2px; }
-.as-issue.is-set .as-issue-pick:is(:hover, :active, [aria-expanded=true]) { background: transparent; }
-.as-issue.is-set:has(.as-issue-pick:hover, .as-issue-pick[aria-expanded=true]) { background: var(--hover-raised); }
-.as-issue.is-set:has(.as-issue-pick:active) { background: var(--press); }
-.as-issue.is-set .as-issue-pick:hover .as-issue-name, .as-issue-pick[aria-expanded=true] .as-issue-name { color: var(--heading); }
-.as-issue-pick[aria-expanded=true] { background: var(--hover-control); color: var(--heading); }
-[data-focus=key] .as-issue.is-set:has(.as-issue-pick:focus-visible) { outline: 1px solid var(--accent); }
-[data-focus=key] .as-issue.is-set .as-issue-pick:focus-visible { outline: none; }
-.as-issue-clear.icon-btn { flex: none; color: var(--caption); }
-.as-issue-clear.icon-btn:hover { color: var(--heading); }
-.as-issue-menu .as-issue-name { color: inherit; }
-.as-issue-project { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.as-issue-tip-project { color: var(--muted); }
+.as-hero-composer .composer-modes-row > .as-computer.btn { gap: 6px; border-radius: var(--r-pill); box-shadow: inset 0 0 0 1px var(--separator); }
+.as-hero-composer .composer-card > .composer-foot { margin-top: auto; }
+.as-computer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.as-computer-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--status-backlog); }
+.as-computer-dot[data-state=checking] { background: var(--pending); animation: as-computer-pulse 1s var(--ease-in-out) infinite alternate; }
+@keyframes as-computer-pulse { to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .as-computer-dot[data-state=checking] { animation: none; } }
+.as-hero-composer .composer-modes-row > .as-computer.btn:is(.is-add, [aria-expanded=true]) { color: var(--heading); background: var(--raised); box-shadow: inset 0 0 0 1px var(--accent); }
+.as-hero-composer .composer-modes-row > .as-computer.btn.is-add:hover { background: var(--hover-raised); }
+.as-hero-composer .composer-modes-row > .as-computer.is-add .ico { color: var(--accent-text); }
+
+.as-issue-card.ni-body { min-height: var(--as-card-h); padding-bottom: 12px; border: 1px solid var(--rule); border-radius: 15px; background: var(--panel); box-shadow: var(--shadow-control); transition: box-shadow var(--duration-base) var(--ease-out), border-color var(--duration-base) var(--ease-out); }
+.as-issue-card.ni-body:focus-within { border-color: var(--field); box-shadow: var(--shadow-menu); }
+[data-input=key] .as-issue-card.ni-body { transition-duration: 0s; }
+.as-issue-card .ni-fields { padding: 14px 18px 0; }
+.as-issue-card .ni-desc { min-height: 24px; }
+.as-issue-card .ni-foot { padding-inline: 12px; }
+.as-issue-card .ni-no-team { padding: 16px 18px 0; font: var(--type-caption); color: var(--muted); }
+
 .as-hero-composer .composer-left { flex: 1 1 0; }
 @container work-prompt (min-width: 520px) {
   .as-hero-composer .composer-left { flex-wrap: nowrap; }
   .as-hero-composer .composer-left > * { flex: none; }
-  .as-hero-composer .composer-left > .sel { flex: 0 1 auto; min-width: 88px; }
-  .as-hero-composer .composer-left > .as-issue.is-set { flex: 0 1 auto; min-width: 112px; }
+  .as-hero-composer .composer-left > .as-model { flex: 0 1 auto; }
 }
 @container work-prompt (max-width: 519px) {
   .as-hero-composer .composer-foot { align-items: flex-end; }

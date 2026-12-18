@@ -43,6 +43,9 @@ export const SettingsAppearance = {
   play: async ({ canvasElement }) => {
     const root = canvasElement.ownerDocument.documentElement
     const { c } = await oneSurface(canvasElement)
+    const customize = c.getByRole('button', { name: 'Customize' })
+    await expect(customize).toHaveClass('btn', 'secondary', 'md')
+    await expect(getComputedStyle(customize).boxShadow).not.toBe('none')
     const pointer = c.getByRole('switch', { name: 'Use pointer cursors' })
     await expect(root).not.toHaveAttribute('data-pointer-cursors')
     await userEvent.click(pointer)
@@ -59,9 +62,16 @@ export const SettingsProjectStatuses = {
   name: 'Project statuses',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const started = within(await c.findByRole('group', { name: 'In progress' }))
-    await expect(started.getByText('Paused')).toBeVisible()
-    await expect(started.getByText(/^\d+ projects?$/)).toBeVisible()
+    const card = await waitFor(() => { const el = canvasElement.querySelector('.s-statuses'); expect(el).not.toBeNull(); return el })
+    await expect(within(card).queryAllByRole('group')).toHaveLength(0)
+    await expect(card.querySelector('.s-stbar')).toBeNull()
+    const rows = [...card.querySelectorAll('.s-strow')]
+    await expect(rows.map(r => r.querySelector('.a').textContent)).toEqual(['Planned', 'In Progress', 'Paused', 'Completed', 'Canceled'])
+    await expect(rows[2].querySelector('.b')).toHaveTextContent('Counts as in progress')
+    const health = [...canvasElement.querySelectorAll('.setlist-label')].find(el => el.textContent.trim() === 'Project health')
+    const edge = health.getBoundingClientRect().left
+    for (const row of rows) await expect(Math.abs(row.querySelector('.s-sttile').getBoundingClientRect().left - edge)).toBeLessThanOrEqual(1)
+    await expect(c.queryByRole('button', { name: 'Open projects' })).toBeNull()
   },
 }
 export const SettingsSearch = {
@@ -107,6 +117,19 @@ export const SettingsTeam = {
   },
 }
 export const SettingsLabels = { ...page('/settings/labels'), name: 'Labels' }
+export const SettingsNewLabelGroup = {
+  ...page('/settings/labels'),
+  name: 'New label group',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'New group' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New group' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    const d = within(dialog)
+    await expect(d.getByRole('textbox', { name: /Group name/ })).not.toHaveAccessibleDescription()
+    await expect(d.queryByText(/edit dialog/)).toBeNull()
+  },
+}
 export const SettingsTemplates = { ...page('/settings/templates'), name: 'Templates' }
 export const SettingsDocumentTemplate = { ...page('/settings/templates/cong-van'), name: 'Document template' }
 export const SettingsImport = { ...page('/settings/import'), name: 'Import' }
@@ -206,7 +229,8 @@ export const SettingsTelegramLink = {
     await expect(code).toHaveAccessibleDescription(/does not match/)
     await userEvent.clear(code)
     await userEvent.type(code, '482915{Enter}')
-    await c.findByText(/Linked to @/)
+    await c.findByText('Connected')
+    await expect(c.getAllByText(/@\w/)).toHaveLength(1)
     await c.findByRole('button', { name: 'Send test message' })
   },
 }
@@ -214,6 +238,37 @@ export const SettingsTelegramLink = {
 export const SettingsPreferences = { ...page('/settings/preferences'), name: 'Preferences' }
 export const SettingsNotifications = { ...page('/settings/notifications'), name: 'Notifications' }
 export const SettingsGmail = { ...page('/settings/connections/gmail'), name: 'Gmail' }
+export const SettingsIntegrationsOneStyle = {
+  ...page('/settings/connections'),
+  name: 'Integrations, one style',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const enabled = await c.findByRole('region', { name: 'Enabled' })
+    const ready = c.getByRole('region', { name: 'Available' })
+    const head = region => region.querySelector('h2')
+    await expect(head(enabled)).not.toBeNull()
+    await expect(head(enabled).className).toBe(head(ready).className)
+    const rows = region => [...region.querySelectorAll('.setlist-card > *')]
+    await expect(rows(enabled).length).toBeGreaterThan(0)
+    await expect(new Set([...rows(enabled), ...rows(ready)].map(r => r.closest('.setlist-card').className)).size).toBe(1)
+    for (const row of [...rows(enabled), ...rows(ready)]) {
+      await expect(row.querySelector('.setlist-icon'), row.textContent).not.toBeNull()
+      const text = row.querySelector('.setlist-note')
+      await expect(text.scrollWidth, row.textContent).toBeLessThanOrEqual(text.clientWidth + 1)
+    }
+    for (const row of rows(enabled)) {
+      await expect(within(row).getAllByRole('button', { name: /^Actions for / }), row.textContent).toHaveLength(1)
+      await expect(row.matches('a, [role="link"]') || row.querySelector('a'), row.textContent).toBeFalsy()
+    }
+    const marks = rows(ready).map(row => row.querySelector('.setlist-icon').innerHTML)
+    await expect(new Set(marks).size).toBe(marks.length)
+    const attention = c.getByRole('region', { name: 'Needs attention' })
+    const alert = rows(attention)[0]
+    const edge = el => el.getBoundingClientRect().left
+    await expect(alert.querySelector('.setlist-icon')).not.toBeNull()
+    await expect(Math.abs(edge(alert.querySelector('.setlist-icon')) - edge(rows(enabled)[0].querySelector('.setlist-icon')))).toBeLessThanOrEqual(1)
+  },
+}
 
 export const SettingsLabelIsTitle = {
   ...page('/settings'),
@@ -317,5 +372,102 @@ export const SettingsOneMembersTable = {
     navigate('/settings/members')
     await c.findByRole('heading', { level: 1, name: 'Members' })
     await expect(await read()).toEqual(sidebar)
+  },
+}
+
+export const SettingsTemplateKinds = {
+  ...page('/settings/templates'),
+  name: 'Templates, one kind at a time',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const kinds = within(await c.findByRole('radiogroup', { name: 'Template kind' }))
+    await expect(c.getAllByRole('table')).toHaveLength(1)
+    await userEvent.click(kinds.getByRole('radio', { name: 'Document' }))
+    await expect(c.getAllByRole('table')).toHaveLength(1)
+    await expect(c.getByRole('columnheader', { name: 'Standard' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'New template' }))
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Document template' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+  },
+}
+export const SettingsTemplateKindsEmpty = {
+  ...page('/settings/templates', { fresh: true }),
+  name: 'Templates, none of a kind',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('radiogroup', { name: 'Template kind' })
+    await expect(c.getAllByRole('button', { name: /template/i })).toHaveLength(1)
+  },
+}
+
+const looseText = root => [...root.childNodes].flatMap(n => n.nodeType === 3 ? [n] : n.nodeType === 1 && !n.matches('.setlist-page-head, .setlist-head, .setlist-card, .dtable, table, input, .empty-state, .s-tools, h1, h2') ? [n] : []).filter(n => n.textContent.trim())
+
+export const SettingsFactsInPlace = {
+  ...page('/settings/teams'),
+  name: 'Facts sit in a row or the header',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('heading', { level: 1, name: 'Teams' })
+    const teamsPage = canvasElement.querySelector('.s-page')
+    await expect(looseText(teamsPage).map(n => n.textContent)).toEqual([])
+    await expect(c.getByText(/Agents read a team’s items/).closest('.setlist-page-head')).not.toBeNull()
+    navigate('/settings/import')
+    await userEvent.upload(await c.findByLabelText('Choose a CSV file'), new File(['Title,Team\nWrite a brief,MKT'], 'brief.csv', { type: 'text/csv' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Start import' }))
+    const last = await c.findByRole('region', { name: 'Last import' })
+    await expect(looseText(last).map(n => n.textContent)).toEqual([])
+    await expect(within(last).queryByText(/Agents can’t read/)).toBeNull()
+  },
+}
+
+export const SettingsSubPageBackLink = {
+  ...page('/settings/workspace'),
+  name: 'Every sub-page has one back link',
+  play: async ({ canvasElement }) => {
+    const { people, teams } = getState()
+    const spot = el => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)] }
+    let first, prev
+    for (const [path, label, to] of [
+      [`/settings/members/${people[0].id}`, 'Members', '/settings/members'],
+      ['/settings/members/nobody', 'Members', '/settings/members'],
+      [`/settings/teams/${teams[0].id}`, 'Teams', '/settings/teams'],
+      ['/settings/templates/new?type=issue', 'Templates', '/settings/templates'],
+      ['/settings/templates/new?type=document', 'Templates', '/settings/templates?kind=document'],
+      ['/settings/templates/missing', 'Templates', '/settings/templates'],
+      ['/settings/connections/gmail', 'Integrations', '/settings/connections'],
+      ['/settings/import/results', 'Import', '/settings/import'],
+    ]) {
+      navigate(path)
+      const back = await waitFor(() => {
+        const links = [...canvasElement.querySelectorAll('.s-panel a')].filter(a => a.closest('.s-page') && a.textContent.trim() === label)
+        expect(links, path).toHaveLength(1)
+        expect(links[0]).not.toBe(prev)
+        return links[0]
+      })
+      prev = back
+      await expect(back.getAttribute('href').endsWith(to), path).toBe(true)
+      await expect(within(back.closest('.s-page')).queryByRole('button', { name: /^(Back to|Go to)/ }), path).toBeNull()
+      first ??= spot(back)
+      await expect(spot(back), path).toEqual(first)
+      const title = back.closest('.s-page').querySelector('h1')
+      const edge = back.closest('.s-page').querySelector('.setlist-page-head')?.firstElementChild
+      if (title && edge) {
+        await expect(Math.abs(back.getBoundingClientRect().left - edge.getBoundingClientRect().left), `${path}: crumb on the title's edge`).toBeLessThanOrEqual(1)
+        await expect(back.getBoundingClientRect().bottom, `${path}: crumb above the title`).toBeLessThanOrEqual(edge.getBoundingClientRect().top)
+        for (const field of back.closest('.s-page').querySelectorAll('.s-form > .grp > :is(input, .input, .pinput)')) await expect(Math.abs(field.getBoundingClientRect().left - edge.getBoundingClientRect().left), `${path}: field on the title's edge`).toBeLessThanOrEqual(1)
+      }
+    }
+  },
+}
+
+export const SettingsChannelSaysOnce = {
+  ...page('/settings/connections/email', { fresh: true }),
+  name: 'Email says each thing once',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Connect' }))
+    const address = (await c.findByRole('button', { name: 'Copy address' })).closest('.setlist-row').querySelector('.s-val').textContent
+    await expect(c.getAllByText(address)).toHaveLength(1)
+    await expect(canvasElement.querySelectorAll('.setlist-card a.setlist-row')).toHaveLength(0)
   },
 }

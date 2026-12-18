@@ -31,6 +31,10 @@
 .ni-chip.on { color: var(--heading); }
 .ni-chip.solo { width: var(--control-sm); padding: 0; justify-content: center; }
 .ni-split { margin-left: 8px; }
+.ni-foot:has(> .ni-chips) { align-items: flex-end; }
+.ni-chips { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: inherit; min-width: 0; }
+.ni-chip-tail { display: inline-flex; align-items: center; gap: inherit; white-space: nowrap; }
+.ni-chip-label { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .ni-submit { display: inline-flex; flex: none; align-items: center; gap: inherit; margin-left: auto; }
 .ni-foot :is(.ni-chip, .ni-drop), .ni-files .ni-file {
   max-width: 100%; min-height: var(--control-sm); height: auto; white-space: normal; overflow-wrap: anywhere;
@@ -119,6 +123,10 @@
 .iss-desc::placeholder { color: var(--caption); }
 .iss-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 24px; }
 .iss-links .chip { font-size: 12px; padding: 0 8px; gap: 6px; }
+.iss-files { display: flex; flex-direction: column; margin-top: var(--space-6); }
+.iss-links + .iss-files { margin-top: var(--space-2); }
+.iss-file { display: flex; min-width: 0; }
+.iss-file .file-row { flex: 1 1 auto; }
 .iss-add { display: inline-flex; align-items: center; gap: var(--space-1); height: 28px; margin-top: 26px; padding: 0 var(--space-1-5) 0 var(--space-0-5); border-radius: var(--r-item); font-size: 12px; font-weight: 500; color: var(--muted); transition: color .12s, background .12s; }
 .iss-add:hover { color: var(--heading); background: var(--hover-row); }
 .iss-sub-head { display: flex; align-items: center; justify-content: space-between; height: 28px; margin-top: 26px; }

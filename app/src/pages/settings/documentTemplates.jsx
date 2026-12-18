@@ -6,7 +6,8 @@ import { Page, SettingsTable, confirmDialog } from './kit.jsx'
 
 const pageOf = t => `${t.format.paper}, ${t.format.font} ${t.format.size} pt`
 const fieldCount = t => t.fields?.length ? `${t.fields.length} ${t.fields.length === 1 ? 'field' : 'fields'}` : 'No fields'
-const back = () => navigate('/settings/templates')
+const CRUMBS = { to: '/settings/templates?kind=document', label: 'Templates' }
+const back = () => navigate(CRUMBS.to)
 
 export function DocumentTemplateTable() {
   const templates = useStore(s => s.documentTemplates)
@@ -27,9 +28,9 @@ export function DocumentTemplateTable() {
     { id: 'del', label: 'Delete template', icon: 'trash', danger: true, onSelect: () => del(t) },
   ]
   return (
-    <SettingsTable label="Document templates" className="s-templates s-doc-templates" rowActions={menu}
+    <SettingsTable label="Document templates" className="s-templates" rowActions={menu}
       onRowClick={t => navigate('/settings/templates/' + t.id)}
-      groups={[{ label: 'Document templates', id: 'document', rows: templates, keepEmpty: true }]}
+      rows={templates}
       columns={[
         { key: 'name', label: 'Name', render: t => (
           <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}><Icon name="template" /><span>{t.name}</span></a>
@@ -37,8 +38,7 @@ export function DocumentTemplateTable() {
         { key: 'standard', label: 'Standard', width: 176, render: t => <Clip text={t.standard || 'House style'} /> },
         { key: 'page', label: 'Page', width: 190, render: t => <Clip text={pageOf(t)} /> },
         { key: 'fields', label: 'Fields', width: 104, render: fieldCount },
-      ]}
-      empty="No document templates. Create one for letters and memos your team sends often." />
+      ]} />
   )
 }
 
@@ -68,7 +68,7 @@ export function EditDocumentTemplate({ id }) {
   const [outline, setOutline] = useState(() => outlineText(base.blocks || []))
   const [err, setErr] = useState('')
   if (!existing && !isNew) {
-    return <div style={{ height: '100%' }}><EmptyState title="Template not found" text="It may have been deleted."><Button kind="primary" onClick={back}>Back to templates</Button></EmptyState></div>
+    return <Page crumbs={CRUMBS}><EmptyState title="Template not found" text="It may have been deleted." /></Page>
   }
   const num = v => Math.max(0, Number(String(v).replace(',', '.')) || 0)
   const setMargin = (k, v) => setFormat(f => ({ ...f, margins: { ...f.margins, [k]: num(v) } }))
@@ -86,7 +86,7 @@ export function EditDocumentTemplate({ id }) {
     back()
   }
   return (
-    <Page title={isNew ? 'New document template' : 'Edit document template'} sub="Documents made from it start with these fields and this outline, and export to Word on this page.">
+    <Page crumbs={CRUMBS} title={isNew ? 'New document template' : 'Edit document template'} sub="Documents made from it start with these fields and this outline, and export to Word on this page.">
       <div className="s-form s-dtpl">
         <div className="grp">
           <label className="s-fl" htmlFor="dt-name">Name</label>

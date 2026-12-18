@@ -304,6 +304,26 @@ test('a lease expires to lost, comes back on a report from the same lease, and a
   assert.equal((await s.runs.get(accountId, spec.id))?.state, 'running')
 })
 
+test('a run its computer’s runner restarted under says which computer restarted, in Legan’s words, from an old runner’s sentence or a bare code', async () => {
+  const s = await setup()
+  const expected = '“Quan laptop” restarted while Legan was working, so this did not finish.'
+  for (const event of [
+    { seq: 1, type: 'failed', reason: 'runner_restarted', error: 'The runner on this computer restarted while this run was working, so the run did not finish. Run it again.' },
+    { seq: 1, type: 'failed', error: 'The runner on this computer restarted while this run was working, so the run did not finish. Run it again.' },
+    { seq: 1, type: 'failed', reason: 'runner_restarted', error: 'The computer restarted while Legan was working, so this did not finish.' },
+    { seq: 1, type: 'failed', reason: 'runner_restarted' },
+  ]) {
+    const { accountId, token, spec } = await claimedRun(s)
+    assert.equal((await s.report(token, spec.id, spec.leaseToken, [event])).status, 200)
+    const run = await s.runs.get(accountId, spec.id)
+    assert.deepEqual([run?.state, run?.error, run?.reason], ['failed', expected, 'runner_restarted'], JSON.stringify(event))
+    assert.equal((await s.runs.events(accountId, spec.id, 0))?.events.at(-1)?.['error'], expected)
+  }
+  const { accountId, token, spec } = await claimedRun(s)
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'failed', reason: 'agent_crashed', error: 'Claude Code exited.' }])
+  assert.equal((await s.runs.get(accountId, spec.id))?.error, 'Claude Code exited.')
+})
+
 test('a lost run is never rerun by the server, and once the person runs it again its late report is refused', async () => {
   const s = await setup()
   const { accountId, token, spec } = await claimedRun(s)
@@ -317,6 +337,42 @@ test('a lost run is never rerun by the server, and once the person runs it again
   assert.equal(late.status, 409)
   assert.equal((await s.runs.get(accountId, again.id))?.text, null)
   assert.equal((await s.runs.get(accountId, spec.id))?.state, 'lost')
+})
+
+test('run again after a lost computer restates the work item, the request and its sources in a fresh agent session, and says the earlier files may be in the folder', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  await s.records.mutate(accountId, 'browser', [
+    { mutationId: 'i1', collection: 'issues', id: 'MKT-7', op: 'put', data: { title: 'Danh sách kiểm tra quý 1', description: 'Lập danh sách kiểm tra từ các tệp quý 1.' } },
+    { mutationId: 'd1', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Ghi chú khách hàng', body: [{ id: 'b', type: 'p', text: 'Khách cần bản tóm tắt.' }] } },
+  ])
+  const first = await s.start(accountId, { sessionId: 'ses-again', issueId: 'MKT-7', sources: ['doc-1'], message: 'Viết checklist.md' })
+  const [spec] = await s.claim(token)
+  if (!spec) throw new Error('nothing claimed')
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: 'b5a0c2d4-0000-4000-8000-000000000007' }])
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  assert.equal((await s.runs.get(accountId, first.id))?.state, 'lost')
+
+  const again = await s.runs.rerun(accountId, first.id, { requestId: 'again-lost' })
+  const [rerun] = await s.claim(token)
+  assert.equal(rerun?.id, again.id)
+  assert.equal(rerun?.resumeSessionId, undefined)
+  const request = rerun?.prompt.split('---')[1] ?? ''
+  for (const part of ['MKT-7: Danh sách kiểm tra quý 1', 'Lập danh sách kiểm tra từ các tệp quý 1.', 'Ghi chú khách hàng', 'Khách cần bản tóm tắt.', 'Viết checklist.md']) assert.ok(request.includes(part), part)
+  assert.match(rerun?.prompt ?? '', /An earlier attempt at this request did not finish\. Files it saved may already be in this folder/)
+
+  await s.report(token, rerun?.id ?? '', rerun?.leaseToken ?? '', [{ seq: 1, type: 'started', sessionId: 'b5a0c2d4-0000-4000-8000-000000000008' }])
+  await s.runs.stop(accountId, again.id)
+  await s.report(token, rerun?.id ?? '', rerun?.leaseToken ?? '', [{ seq: 2, type: 'stopped' }])
+  assert.equal((await s.runs.get(accountId, again.id))?.state, 'stopped')
+  const third = await s.runs.rerun(accountId, again.id, { requestId: 'again-stopped' })
+  const [resumed] = await s.claim(token)
+  assert.equal(resumed?.id, third.id)
+  assert.equal(resumed?.resumeSessionId, 'b5a0c2d4-0000-4000-8000-000000000008')
+  assert.ok((resumed?.prompt.split('---')[1] ?? '').includes('MKT-7: Danh sách kiểm tra quý 1'))
+  assert.ok((resumed?.prompt.split('---')[1] ?? '').includes('Ghi chú khách hàng'))
 })
 
 test('run again, an answer and a follow-up go to another computer of the same account when the one asked for was removed, never to another account’s', async () => {
@@ -627,6 +683,85 @@ test('a Word, PowerPoint, Excel or PDF input comes with the text Legan read from
   const [second] = await s.claim(token, [spec.id])
   assert.equal(second?.id, again.id)
   assert.equal(second?.inputs.find(i => i.path === 'inputs/report.docx.txt')?.fileId, spec.inputs.find(i => i.path === 'inputs/report.docx.txt')?.fileId)
+})
+
+test('each run view carries the sources that run was started with, not the conversation’s', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  await s.records.mutate(accountId, 'browser', [
+    { mutationId: 'd1', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Ghi chú khách hàng', body: [] } },
+    { mutationId: 'd2', collection: 'documents', id: 'doc-2', op: 'put', data: { title: 'Bảng giá', body: [] } },
+  ])
+  const first = await s.start(accountId, { sessionId: 'ses-src', sources: ['doc-1', 'MKT-1'] })
+  await s.runs.stop(accountId, first.id)
+  const second = await s.start(accountId, { sessionId: 'ses-src', sources: ['doc-2'] })
+  await s.runs.stop(accountId, second.id)
+  const plain = await s.start(accountId, { sessionId: 'ses-src' })
+  assert.deepEqual([first.sources, second.sources, plain.sources], [['doc-1', 'MKT-1'], ['doc-2'], []])
+  assert.deepEqual((await s.runs.get(accountId, first.id))?.sources, ['doc-1', 'MKT-1'])
+  assert.deepEqual((await s.runs.get(accountId, second.id))?.sources, ['doc-2'])
+})
+
+test('each input records whether Legan could read its text when the run was sent, and the runner gets only file ids and paths', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const docx = await s.files.put(accountId, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
+  const broken = await s.files.put(accountId, { name: 'broken.docx', body: fixture('report.docx').subarray(0, 5000), source: 'upload' })
+  const strange = await s.files.put(accountId, { name: 'old.doc', body: new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, ...new Uint8Array(504)]), source: 'upload' })
+  const run = await s.start(accountId, { sessionId: 'ses-read', inputs: [{ fileId: docx.id, path: 'inputs/report.docx' }, { fileId: broken.id, path: 'inputs/broken.docx' }, { fileId: strange.id, path: 'inputs/old.doc' }] })
+  const expected = [
+    ['inputs/report.docx', (await s.files.meta(accountId, docx.id))?.text.status],
+    ['inputs/broken.docx', (await s.files.meta(accountId, broken.id))?.text.status],
+    ['inputs/old.doc', (await s.files.meta(accountId, strange.id))?.text.status],
+    ['inputs/report.docx.txt', undefined],
+  ]
+  assert.deepEqual(expected.map(([, status]) => status), ['ok', 'failed', 'unsupported', undefined])
+  assert.deepEqual(run.inputs.map(i => [i.path, i.text]), expected)
+  assert.deepEqual((await s.runs.get(accountId, run.id))?.inputs.map(i => [i.path, i.text]), expected)
+  const [spec] = await s.claim(token)
+  assert.deepEqual(spec?.inputs.map(i => Object.keys(i).toSorted()), expected.map(() => ['fileId', 'path']))
+})
+
+const shape = (record: Record<string, unknown> | null | undefined) => [record?.['sources'], record?.['inputs']]
+
+test('the synced run record carries the sources and inputs its run view has, through a rerun and an answer', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'd1', collection: 'documents', id: 'doc-sync', op: 'put', data: { title: 'Ghi chú', body: [] } }])
+  const note = await s.files.put(accountId, { name: 'note.md', body: new TextEncoder().encode('# Ghi chú'), source: 'upload' })
+  const first = await s.start(accountId, { sessionId: 'ses-sync', sources: ['doc-sync', 'MKT-1'], inputs: [{ fileId: note.id, path: 'inputs/note.md' }] })
+  const view = async (id: RunId) => {
+    const run = await s.runs.get(accountId, id)
+    return [run?.sources, run?.inputs.map(({ fileId, path, text }) => ({ fileId, path, ...(text && { text }) }))]
+  }
+  assert.deepEqual(shape(await s.record(accountId, 'agentRuns', first.id)), [['doc-sync', 'MKT-1'], [{ fileId: note.id, path: 'inputs/note.md', text: 'ok' }]])
+  assert.deepEqual(shape(await s.record(accountId, 'agentRuns', first.id)), await view(first.id))
+  const [spec] = await s.claim(token)
+  await s.report(token, first.id, spec?.leaseToken ?? '', [{ seq: 1, type: 'started', sessionId: 'b5a0c2d4-0000-4000-8000-000000000021' }, { seq: 2, type: 'question', text: 'Năm nào?' }])
+  assert.deepEqual(shape(await s.record(accountId, 'agentRuns', first.id)), await view(first.id))
+  const answer = await s.runs.answer(accountId, first.id, { text: '2025', requestId: 'sync-answer' })
+  assert.deepEqual(shape(await s.record(accountId, 'agentRuns', answer.id)), [[], []])
+  await s.runs.stop(accountId, answer.id)
+  const stopped = await s.start(accountId, { sessionId: 'ses-sync-again', sources: ['doc-sync', 'MKT-1'] })
+  await s.runs.stop(accountId, stopped.id)
+  const again = await s.runs.rerun(accountId, stopped.id, { requestId: 'sync-again' })
+  assert.deepEqual((await s.record(accountId, 'agentRuns', again.id))?.['sources'], ['doc-sync', 'MKT-1'])
+  assert.deepEqual(shape(await s.record(accountId, 'agentRuns', again.id)), await view(again.id))
+})
+
+test('a run with so many inputs that they would crowd its synced record leaves them out of it, and the record still syncs', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const note = await s.files.put(accountId, { name: 'note.md', body: new TextEncoder().encode('# Ghi chú'), source: 'upload' })
+  const inputs = Array.from({ length: 600 }, (_, i) => ({ fileId: note.id, path: `inputs/${'tài liệu '.repeat(8)}${i}.md` }))
+  const run = await s.start(accountId, { sessionId: 'ses-many', sources: ['MKT-2'], inputs })
+  const record = await s.record(accountId, 'agentRuns', run.id)
+  assert.equal(record?.['state'], 'queued')
+  assert.deepEqual(record?.['sources'], ['MKT-2'])
+  assert.equal('inputs' in (record ?? {}), false)
+  assert.equal((await s.runs.get(accountId, run.id))?.inputs.length, 600)
 })
 
 test('the prompt rules provider learns the run id before the run is saved, and the files it adds reach the agent', async () => {

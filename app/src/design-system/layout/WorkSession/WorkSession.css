@@ -58,20 +58,25 @@
 .wsess-caret { transition: transform var(--duration-shift) var(--ease-out); }
 [data-input=key] .wsess-caret { transition: none; }
 .wsess-caret.open { transform: rotate(90deg); }
-.wsess-dot { width: 8px; height: 8px; border-radius: 50%; }
+.wsess-item-lead { --wsess-mark: 10px; }
+.wsess-dot { width: var(--wsess-mark); height: var(--wsess-mark); border-radius: 50%; }
 .wsess-dot.is-input { background: var(--pending); }
 .wsess-dot.is-failed { background: var(--error); }
-.wsess-dot.is-waiting { background: transparent; box-shadow: inset 0 0 0 1.5px var(--pending); }
+.wsess-dot.is-waiting { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .wsess-done { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--wsess-faint); }
 .wsess-done .ico { max-width: 14px; max-height: 14px; }
 .wsess-dot.is-unread { width: 6px; height: 6px; background: var(--accent); }
 .wsess-spinner { display: block; overflow: visible; color: var(--muted); }
-.wsess-spinner circle { fill: currentColor; opacity: .35; animation: wsess-wave 1.2s ease-in-out infinite; animation-delay: calc(var(--wave) * 120ms - 1.2s); }
-.wsess-spinner.is-static circle { animation: none; opacity: calc(1 - var(--wave) * .12); }
-[data-sync=paused] .wsess-spinner circle { animation: none; }
-@keyframes wsess-wave { 0%, 100% { opacity: .3; } 40% { opacity: 1; } }
+.wsess-item-lead .wsess-spinner { flex: none; width: calc((var(--wsess-mark) - 1.5px) * 16 / 12); height: calc((var(--wsess-mark) - 1.5px) * 16 / 12); }
+.wsess-item-lead :is(.wsess-spinner-track, .wsess-spinner-arc) { stroke-width: 2.12; }
+.wsess-spinner-track, .wsess-spinner-arc { fill: none; stroke: currentColor; stroke-width: 1.75; }
+.wsess-spinner-track { opacity: .2; }
+.wsess-spinner-arc { stroke-linecap: round; stroke-dasharray: 25 75; stroke-dashoffset: 25; animation: wsess-turn .75s linear infinite; }
+@keyframes wsess-turn { from { stroke-dashoffset: 25; } to { stroke-dashoffset: -75; } }
+.wsess-spinner.is-static .wsess-spinner-arc { animation: none; }
+[data-sync=paused] .wsess-spinner-arc { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .wsess-spinner circle { animation: none; opacity: calc(1 - var(--wave) * .12); }
+  .wsess-spinner-arc { animation: none; }
   .wsess-item-sub.fresh { animation: none; }
 }
 .wsess-guides { position: absolute; inset: 0; pointer-events: none; }

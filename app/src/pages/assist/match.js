@@ -3,6 +3,7 @@ import { projectsWithProgress } from '../workspace/projectProgress.js'
 import { documentRole, documentTeam } from '../workspace/documents/documentState.js'
 import { statusLabel } from '../../design-system'
 import { available, hiddenPath } from '../../lib/available.js'
+import { sessionDocumentIds } from './sessionDocuments.js'
 export const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
 export const tokens = q => norm(q).split(/[^a-z0-9-]+/).filter(Boolean)
 
@@ -63,6 +64,9 @@ export function ageText(min) {
 const newest = list => list.filter(v => v != null).reduce((a, b) => Math.min(a, b), Infinity)
 const known = v => (v === Infinity ? null : v)
 
+const written = b => typeof b?.text === 'string' && b.text.trim()
+const firstLine = body => (body?.find(b => b.type === 'p' && written(b)) ?? body?.find(written))?.text.trim()
+
 function entries(state) {
   const out = []
   const issueAge = new Map(state.issues.map(i => [i.id, minutesSince(i.updated ?? i.created)]))
@@ -84,12 +88,16 @@ function entries(state) {
       hay: [r.id, r.name, r.title, r.email?.subject, r.doc?.name, issue?.title],
     })
   }
+  const madeIn = new Map()
+  for (const s of state.agentSessions ?? []) for (const id of sessionDocumentIds(s)) if (!madeIn.has(id)) madeIn.set(id, s)
   for (const d of state.documents) {
     if (!documentRole(d, state.session.me)) continue
     const project = state.projects.find(p => p.id === d.project)
     const team = documentTeam(d, state.projects)
+    const issue = d.issue ? state.issues.find(i => i.id === d.issue) : null
+    const place = madeIn.get(d.id)?.title || (issue && `${issue.id} ${issue.title}`) || project?.name
     out.push({
-      type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team, context: project?.name,
+      type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team, context: place || firstLine(d.body), excerpt: !place,
       lead: d.owner, creator: d.owner, updated: minutesSince(d.updated, d.touched || d.updatedAt), created: null,
       hay: [d.title, teamName(state, team), project?.name],
     })

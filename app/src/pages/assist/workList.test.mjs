@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession } from '../../lib/agent/agentSession.js'
-import { chatCount, holdOrder, projectLabel, projectNames, sessionName, visibleIds, workList } from './workList.js'
+import { MARK, chatCount, holdOrder, projectLabel, projectNames, sessionName, visibleIds, workList } from './workList.js'
 import { withQuote } from './quote.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
@@ -312,4 +312,27 @@ test('work started with a quoted part is named by the message, not the quote hea
   assert.deepEqual(pending.loose.map(i => i.title), ['Make this shorter'])
   const chats = workList({ sessions: [], chats: [{ id: 'run-q', kind: 'chat', title: 'Make this shorter', messages: [{ id: 'm1', role: 'user', text: asked }], createdAt: NOW }], show: 'chat' })
   assert.deepEqual([...chats.loose, ...Object.values(chats.groups ?? {}).flat()].map(i => i.subtitle).filter(Boolean), ['Make this shorter'])
+})
+
+test('a run that lost its computer gets its own mark, and one interrupted without Stop takes the stopped mark, each named by its state label', () => {
+  const run = (id, fields, activities) => ({ ...base(id), runs: [{ id: id + '-r', state: 'done', startedAt: NOW, agent: 'claude', ...fields }], activities })
+  const said = { id: 'x', runId: 'x-r', at: NOW, type: 'response', body: 'Part of it.', signal: 'stop' }
+  const sessions = [
+    run('lost', { state: 'lost' }, []),
+    run('cut', { interrupted: true }, [{ ...said, runId: 'cut-r' }]),
+    run('halted', {}, [{ ...said, runId: 'halted-r' }]),
+    asking('ask'),
+  ]
+  const rows = Object.fromEntries(workList({ sessions }).loose.map(i => [i.id, [i.status, i.statusLabel, i.subtitle]]))
+  assert.deepEqual(rows.lost, ['lost', 'Lost contact', 'Lost contact'])
+  assert.deepEqual(rows.cut.slice(0, 2), ['stopped', 'Stopped before finishing'])
+  assert.deepEqual(rows.halted.slice(0, 2), ['stopped', 'Stopped'])
+  assert.deepEqual(rows.ask.slice(0, 2), ['needs-review', 'Needs input'])
+  assert.equal(MARK.stale, 'idle')
+})
+
+test('a session row carries its session state, so the sidebar can tell a failed run from a finished one', () => {
+  const failed = applyEvent(running('f'), 'f-r', { type: 'failed', error: 'No.' }, NOW)
+  const rows = Object.fromEntries(workList({ sessions: [failed, finished('d'), asking('a')] }).loose.map(i => [i.id, i.state]))
+  assert.deepEqual(rows, { f: 'error', d: 'complete', a: 'awaitingInput' })
 })

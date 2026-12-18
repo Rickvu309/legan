@@ -26,9 +26,14 @@ export const useOverlay = () => useContext(Ctx)
 const cleared = new Set()
 const clearToasts = () => {
   const root = document.documentElement.style
-  if (!cleared.size) return root.removeProperty('--toast-bottom')
-  const height = Math.max(...[...cleared].map(node => window.innerHeight - node.getBoundingClientRect().top))
-  root.setProperty('--toast-bottom', Math.max(0, Math.round(height)) + 'px')
+  if (!cleared.size) {
+    for (const name of ['--toast-bottom', '--toast-right', '--toast-room']) root.removeProperty(name)
+    return
+  }
+  const [tallest] = [...cleared].map(node => node.getBoundingClientRect()).sort((a, b) => a.top - b.top)
+  root.setProperty('--toast-bottom', Math.max(0, Math.round(window.innerHeight - tallest.top)) + 'px')
+  root.setProperty('--toast-right', Math.max(0, Math.round(window.innerWidth - tallest.right)) + 'px')
+  root.setProperty('--toast-room', Math.round(tallest.width) + 'px')
 }
 
 export function useToastClearance(ref) {
@@ -67,10 +72,8 @@ function Host({ children }) {
     toast: (message, { action, onAction, replaceKey, tone = 'success', duration = action || tone === 'error' ? 8000 : 4000 } = {}) => {
       const id = ++nextId.current
       const trigger = returnTarget()
-      setToasts(items => {
-        const keep = replaceKey == null ? items : items.filter(item => item.replaceKey !== replaceKey)
-        return [...keep, { id, message, action, onAction, replaceKey, tone, duration, trigger }]
-      })
+      const replaces = item => (replaceKey != null && item.replaceKey === replaceKey) || (item.replaceKey == null && !item.action && item.tone === tone)
+      setToasts(items => [...items.filter(item => !replaces(item)), { id, message, action, onAction, replaceKey, tone, duration, trigger }])
     },
   }), [])
   const [hover, setHover] = useState(false)

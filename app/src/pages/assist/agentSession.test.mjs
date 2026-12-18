@@ -287,8 +287,6 @@ const serverRunStates = () => {
   return [...source.match(/RUN_STATES = \[([^\]]+)\]/)[1].matchAll(/'([a-z_]+)'/g)].map(m => m[1])
 }
 
-const ROW_MARK_LATER = new Set(['lost'])
-
 test('every run state the server can send has a label, a doing phrase and a row mark', () => {
   const states = serverRunStates()
   assert.ok(states.includes('stopping'))
@@ -299,7 +297,7 @@ test('every run state the server can send has a label, a doing phrase and a row 
     const shown = sessionState(session)
     assert.ok(STATE_LABEL[shown], `${state} → ${shown} has a label`)
     assert.ok(DOING[shown], `${state} → ${shown} has a doing phrase`)
-    if (!ROW_MARK_LATER.has(shown)) assert.ok(MARK[shown], `${state} → ${shown} has a row mark`)
+    assert.ok(MARK[shown], `${state} → ${shown} has a row mark`)
   }
 })
 

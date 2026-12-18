@@ -12,6 +12,8 @@ export const SOURCE_KIND: RegExp = /^[a-z][a-z0-9-]{1,30}$/
 
 export type MessageSource = { kind: string; from: string; name: string | null }
 
+export type Delivery = { channel: string; what: 'result' | 'question' | 'stopped' | 'failed'; outcome: 'sent' | 'not_sent' | 'unknown'; reason: 'not_connected' | 'refused' | 'lost_contact' | null }
+
 function checkSource(source: MessageSource | undefined): void {
   if (source && !SOURCE_KIND.test(source.kind)) throw new WorkspaceError('invalid_source', 'A source kind is a channel id: a lower-case slug of 2 to 31 letters, digits and dashes.')
 }
@@ -26,6 +28,8 @@ export type ActivityEntry = {
   replies?: []
   session?: string
   run?: string
+  unsent?: true
+  delivery?: Delivery
   source?: MessageSource
   document?: string
   version?: number

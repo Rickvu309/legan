@@ -8,6 +8,45 @@ export const TELEGRAM_STEPS = [
   'Press Start in Telegram, which opens the link, then press Start in the chat. From then on, send work to your bot. Only you can use it.',
 ]
 
+export const BOTFATHER_URL = 'https://t.me/BotFather'
+
+export const telegramSteps = bot => [
+  { label: '1. Make a bot', description: TELEGRAM_STEPS[0], href: BOTFATHER_URL, done: Boolean(bot) },
+  { label: '2. Connect it', description: bot ? `Connected as @${bot.username}.` : TELEGRAM_STEPS[1], done: Boolean(bot) },
+  { label: '3. Start the chat', description: TELEGRAM_STEPS[2], done: Boolean(bot?.linked) },
+]
+
+export const TELEGRAM_RULE = 'Reply to a Legan message to add to that task. Any other message adds to your newest task while Legan works on it or waits for your answer, and otherwise starts a new task. Begin with /new to always start a new task.'
+
+const HELD_REASON = {
+  unknown_sender: 'Sender is not on your allowed list',
+  dmarc: 'Could not confirm it came from that address',
+  too_large: 'Too large to read',
+  malformed: 'Could not be read',
+}
+
+const SENDER_STATUS = { allowed: 'Allowed', pending: 'Waiting for confirmation' }
+
+export function heldRows(held, senders = []) {
+  const known = new Map(senders.map(sender => [sender.address.toLowerCase(), sender.status]))
+  return held.map(mail => {
+    const address = mail.from?.address ?? null
+    const status = address ? known.get(address.toLowerCase()) : undefined
+    const stranger = mail.reason === 'unknown_sender' && Boolean(address)
+    return {
+      id: mail.id,
+      at: mail.at,
+      address,
+      sender: mail.from?.name || address || 'Unknown sender',
+      subject: mail.subject || 'No subject',
+      subjectMissing: !mail.subject,
+      reason: HELD_REASON[mail.reason] ?? 'Not accepted',
+      canAllow: stranger && !status,
+      senderStatus: stranger && status ? SENDER_STATUS[status] ?? 'Waiting for confirmation' : null,
+    }
+  })
+}
+
 export function failureOf(error) {
   if (!error) return null
   if (error.signedOut) return { kind: 'signed_out', message: '' }

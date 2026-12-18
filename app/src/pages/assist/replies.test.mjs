@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import { getState, update } from '../../lib/store.js'
 import { saveDraft } from '../../lib/drafts.js'
-import { keyOf, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, withReply } from './replies.js'
+import { discardReply, keyOf, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, unsentReply, withReply } from './replies.js'
 
 const ID = 'ses_reply'
 const KEY = replyDraftKey(ID)
@@ -29,12 +29,13 @@ test('a reply the server rejects keeps its text in the bubble, not the draft, an
   assert.equal(replyInFlight(session(), reply()), false)
 })
 
-test('the draft stays while the call is in flight', async () => {
+test('the box empties at send, and the reply keeps its text while the call is in flight', async () => {
   reset('Keep Jan 15')
   let resolve
   const done = sendReply(ID, { requestId: 'req_2', text: 'Keep Jan 15' }, () => new Promise(ok => { resolve = ok }))
   await new Promise(ok => setTimeout(ok, 5))
-  assert.equal(draft(), 'Keep Jan 15')
+  assert.equal(draft(), undefined)
+  assert.equal(reply().text, 'Keep Jan 15')
   assert.equal(reply().state, 'sending')
   assert.equal(replyInFlight(session(), reply()), true)
   resolve({ run: { id: 'run_2' } })
@@ -166,4 +167,39 @@ test('every runs call goes through send or sendReply, which clear only after it 
   }
   const pages = readdirSync(here, { recursive: true }).filter(f => /\.jsx?$/.test(f) && !/\.(stories|test)\./.test(f) && f !== 'sessions.js')
   for (const file of pages) assert.doesNotMatch(source(file), /api\(\)\.runs\./, `${file} calls the runs API outside sessions.js`)
+})
+
+const failing = error => () => Promise.reject(error)
+
+test('a failed reply says why: offline for a network error, a problem otherwise', async () => {
+  reset('Keep Jan 15')
+  await sendReply(ID, { requestId: 'req_r1', text: 'Keep Jan 15' }, failing(Object.assign(new Error('down'), { network: true })))
+  assert.equal(reply().reason, 'offline')
+  reset('Keep Jan 15')
+  await sendReply(ID, { requestId: 'req_r2', text: 'Keep Jan 15' }, failing(Object.assign(new Error('boom'), { status: 500 })))
+  assert.equal(reply().reason, 'problem')
+})
+
+test('a failed reply outlives the store and comes back as a failed reply with its text', async () => {
+  reset('Move it to Jan 19')
+  await sendReply(ID, { requestId: 'req_k1', text: 'Move it to Jan 19' }, failing(new Error('down')))
+  update({ pendingReplies: {} })
+  const saved = unsentReply(ID)
+  assert.equal(saved.requestId, 'req_k1')
+  assert.equal(saved.text, 'Move it to Jan 19')
+  assert.equal(saved.state, 'failed')
+  assert.equal(draft(), undefined)
+})
+
+test('a sent reply leaves no saved copy, and Discard drops a failed one everywhere', async () => {
+  reset('Keep Jan 15')
+  await sendReply(ID, { requestId: 'req_k2', text: 'Keep Jan 15' }, async () => ({}))
+  assert.equal(unsentReply(ID), null)
+  reset('Keep Jan 15')
+  await sendReply(ID, { requestId: 'req_k3', text: 'Keep Jan 15' }, failing(new Error('down')))
+  discardReply(ID)
+  assert.equal(reply(), undefined)
+  assert.equal(unsentReply(ID), null)
+  assert.equal(draft(), undefined)
+  assert.equal(retryReply(ID), null)
 })

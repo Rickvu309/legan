@@ -37,9 +37,12 @@ function useMinute() {
   return now
 }
 
+const UNFINISHED = new Set(['error', 'lost', 'interrupted'])
+
 function rowAction(item, archived) {
   if (archived) return { icon: 'asArchive', label: 'Unarchive', onClick: () => unarchive(item.id) }
   if (item.done) return { icon: 'checkCircle', label: 'Mark as not done', onClick: () => markDone(item.id, false) }
+  if (UNFINISHED.has(item.state)) return undefined
   if (item.live) return { icon: 'clock', label: 'Snooze until it needs you', onClick: () => snooze(item.id, 'attention', 'Snoozed until it needs you') }
   return { icon: 'check', label: 'Mark as done', onClick: () => markDoneWithUndo(item.id) }
 }
@@ -144,6 +147,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   const row = i => ({
     ...i,
     status: i.done ? 'done' : i.status,
+    statusLabel: i.done ? null : i.statusLabel,
     subtitle: hidden.includes('summary') ? undefined : i.subtitle,
     icon: hidden.includes('where') ? null : i.icon,
     iconLabel: ICON_LABEL[i.icon],

@@ -36,7 +36,7 @@ function NewInitiative({ close }) {
   return (
     <FormDialog title="New initiative" onClose={close} width={580} top={216}
       onSubmit={create} submitLabel="Create initiative">
-      <Field label="Name" error={error && 'Enter a name for the initiative.'}>
+      <Field label="Name" required error={error && 'Enter a name for the initiative.'}>
         <Input autoFocus value={name} placeholder="Initiative name" onChange={e => { setName(e.target.value); setError(false) }} />
       </Field>
       <Field label="Owner">

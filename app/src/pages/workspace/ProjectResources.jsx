@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Icon, IconButton, Menu, ResourceLink, Toggle, openDialog, usePopover } from '../../design-system'
+import { Icon, IconButton, Menu, ResourceLink, Toggle, Tooltip, openDialog, usePopover } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { getState, useStore } from '../../lib/store.js'
 import { createBlankDocument, openNew, documentRole } from './documents/index.js'
 import { useNewDocumentItems } from './documents/pages.js'
 import { EMPTY_FILE, TOO_LARGE, UNSUPPORTED, deleteFiles, dismissUpload, formatDate, resumeUploads, setUsedByLegan, uploadFiles } from './projectFiles.js'
-import { ACCEPT, KINDS, formatSize } from '../../lib/files/files.js'
+import { ACCEPT, KINDS, fileNote, formatSize } from '../../lib/files/files.js'
 import { FilePreview, FileRow } from '../../lib/files/FileView.jsx'
+import './ProjectResources.css'
 
 const TYPES = 'DOCX, PDF, XLSX, PPTX, text, Markdown or images'
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files')
@@ -14,7 +15,7 @@ const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files')
 function uploadError(u) {
   if (u.error === TOO_LARGE) return `${formatSize(u.size)} is larger than 50 MB`
   if (u.error === EMPTY_FILE) return 'This file is empty'
-  if (u.error === UNSUPPORTED) return `Unsupported type. Use ${TYPES}`
+  if (u.error === UNSUPPORTED) return /\.\w+$/.test(u.name) ? `Can’t use ${u.name.match(/\.\w+$/)[0].toLowerCase()} files` : 'Can’t use this kind of file'
   return u.error
 }
 
@@ -74,31 +75,32 @@ export function ProjectResources({ p, who, set }) {
       </div>
       {open && (
         <div className="ws-reslist">
-          {resources.length > 0 && <div className="ws-resdocs">
+          {!empty && <div className="ws-resdocs">
             {resources.map(d => (
               <ResourceLink key={d.id} variant="plain" className="ws-res" icon={d.kind === 'deck' ? 'deck' : 'docRow'} title={d.title} onClick={() => navigate('/document/' + d.id)}
                 onRemove={() => set({ resources: p.resources.filter(x => x !== d.id) }, `${who} removed ${d.title}`)} />
             ))}
+            {[...files].sort((a, b) => !!fileNote(a) - !!fileNote(b)).map(f => (
+              <FileRow key={f.id} variant="plain" className="ws-res ws-res-file" file={f} used={!!f.usedByLegan} onOpen={() => openFile(p.id, f.id)} onRemove={() => deleteFiles(p.id, [f.id])}
+                items={[{ id: 'legan', label: 'Used by Legan', icon: 'agent', checked: !!f.usedByLegan, onSelect: () => setUsedByLegan(p.id, [f.id], !f.usedByLegan) }]} />
+            ))}
+            {uploads.map(u => (
+              <div key={u.id} className={'ws-upload' + (u.error ? ' wx-error' : '')} role={u.error ? 'alert' : undefined}>
+                <Icon name={u.error ? 'alertCircle' : KINDS[u.kind]?.icon || 'file'} />
+                <span className="ws-upload-name" title={u.name}>{u.name}</span>
+                {u.error
+                  ? u.error === UNSUPPORTED
+                    ? <Tooltip label={`Use ${TYPES}`}><span className="ws-upload-msg" tabIndex={0}>{uploadError(u)}</span></Tooltip>
+                    : <span className="ws-upload-msg">{uploadError(u)}</span>
+                  : u.progress >= 1
+                  ? <span className="ws-upload-reading" role="status">Reading the text…</span>
+                  : <span className="ws-upload-bar" role="progressbar" aria-label={'Uploading ' + u.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(u.progress * 100)}><i style={{ width: u.progress * 100 + '%' }} /></span>}
+                <IconButton icon="close" size="sm" label={(u.error ? 'Dismiss ' : 'Cancel upload of ') + u.name} onClick={() => dismissUpload(u.id)} />
+              </div>
+            ))}
           </div>}
-          {files.map(f => (
-            <FileRow key={f.id} className="ws-res ws-res-file" file={f} used={!!f.usedByLegan} onOpen={() => openFile(p.id, f.id)} onRemove={() => deleteFiles(p.id, [f.id])}
-              items={[{ id: 'legan', label: 'Used by Legan', icon: 'agent', checked: !!f.usedByLegan, onSelect: () => setUsedByLegan(p.id, [f.id], !f.usedByLegan) }]} />
-          ))}
-          {uploads.map(u => (
-            <div key={u.id} className={'ws-upload' + (u.error ? ' wx-error' : '')} role={u.error ? 'alert' : undefined}>
-              <Icon name={u.error ? 'alertCircle' : KINDS[u.kind]?.icon || 'file'} />
-              <span className="ws-upload-name" title={u.name}>{u.name}</span>
-              {u.error
-                ? <span className="ws-upload-msg" title={uploadError(u)}>{uploadError(u)}</span>
-                : u.progress >= 1
-                ? <span className="ws-upload-reading" role="status">Reading the text…</span>
-                : <span className="ws-upload-bar" role="progressbar" aria-label={'Uploading ' + u.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(u.progress * 100)}><i style={{ width: u.progress * 100 + '%' }} /></span>}
-              <IconButton icon="close" size="sm" label={(u.error ? 'Dismiss ' : 'Cancel upload of ') + u.name} onClick={() => dismissUpload(u.id)} />
-            </div>
-          ))}
           {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
           {empty && <button type="button" className="ws-res-empty" onClick={add.toggle}>Add a document, deck or file…</button>}
-          {!empty && <span className="ws-res-hint">Drop files here to add them for Legan</span>}
         </div>
       )}
       {dragging && <div className="ws-dropzone" aria-hidden="true"><Icon name="wsUpload" />Drop files to add them to {p.name}</div>}

@@ -1,0 +1,309 @@
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getRoute } from '../../../lib/router.js'
+import { getState, update } from '../../../lib/store.js'
+import { page, pageParameters } from '../../StoryPage.jsx'
+
+export default {
+  title: 'Pages/Document history',
+  id: 'pages-document-history',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+}
+
+const ID = 'history-notes'
+const TITLE = 'Riverside kiosk field notes'
+const LONG_NAME = 'Nguyễn Hoàng Phương Thảo Bảo Ngọc Minh Châu'
+const LINES = ['Morning sales held at 410 cups a day.', 'The new oat milk option is one order in five.', 'Card payments passed cash at 58 percent.']
+
+const body = n => [
+  { id: 'h-1', type: 'h', text: 'Where the kiosk stands' },
+  ...LINES.slice(0, 1 + (n % 3)).map((text, i) => ({ id: 'p-' + i, type: 'p', text: i === 0 ? `${text} Count ${n}.` : text })),
+]
+
+function addHistory(revisions) {
+  const me = getState().session.me
+  const list = revisions.map(r => ({ who: me, body: body(r.n), ...r }))
+  update(s => ({
+    people: [...s.people, { id: 'long', name: LONG_NAME, initials: 'NC', color: '#68628B', teams: ['mkt'] }],
+    documents: [{
+      id: ID, title: TITLE, owner: me, pinned: false, body: (list.find(r => r.applied !== false) ?? list[0]).body, team: 'mkt', visibility: 'Marketing',
+      revision: list[0].n, revisions: list, updated: 'Jan 15', group: 'week', touched: Date.now(),
+    }, ...s.documents],
+  }))
+}
+
+const manyVersions = () => Array.from({ length: 40 }, (_, i) => {
+  const n = 40 - i
+  if (n === 40) return { n, date: 'Jan 15, 2027', time: '8:12 PM', reason: 'conflict', applied: false }
+  if (n === 39) return { n, date: 'Jan 15, 2027', time: '8:12 PM', reason: 'restore', restoredFrom: 36 }
+  if (n === 38) return { n, who: 'legan', date: 'Jan 15, 2027', time: '8:09 PM', reason: 'agent_not_applied', applied: false }
+  if (n === 37) return { n, who: 'legan', date: 'Jan 15, 2027', time: '8:09 PM' }
+  if (n === 36) return { n, date: 'Jan 15, 2027', time: '8:09 PM' }
+  if (n === 35) return { n, who: 'long', date: 'Jan 14, 2027', time: '4:30 PM' }
+  return { n, who: n % 4 === 0 ? 'legan' : n % 3 === 0 ? 'ln' : undefined, date: `Jan ${Math.max(1, Math.ceil(n / 3))}, 2027`, time: '10:00 AM' }
+})
+
+const dialog = () => screen.findByRole('dialog', { name: 'History for ' + TITLE })
+const title = row => row.querySelector('.ws-vh-when b').textContent
+const option = (d, n) => d.getAllByRole('option').find(row => title(row) === `Version ${n}`)
+const named = text => name => name.replace(/\s+,/g, ',').replace(/\s+/g, ' ').trim() === text
+const cut = el => el.scrollWidth > el.clientWidth + 1
+
+export const OneVersion = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory([{ n: 1, date: 'Jan 15, 2027', time: '9:40 AM' }]) }),
+  name: 'One version',
+  play: async () => {
+    const d = within(await dialog())
+    await expect(d.getAllByRole('option')).toHaveLength(1)
+    await expect(option(d, 1)).toHaveTextContent('9:40 AM')
+    await expect(option(d, 1)).toHaveTextContent('Current')
+    await expect(option(d, 1)).toHaveTextContent('You')
+    await expect(d.getByRole('button', { name: 'Restore version' })).toBeDisabled()
+  },
+}
+
+export const ManyVersions = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory(manyVersions()) }),
+  name: 'Many versions',
+  play: async () => {
+    const d = within(await dialog())
+    const rows = d.getAllByRole('option')
+    await expect(rows).toHaveLength(40)
+    await expect(rows.map(title)).toEqual(Array.from({ length: 40 }, (_, i) => `Version ${40 - i}`))
+    await expect(option(d, 36)).toHaveTextContent('You')
+    await expect(option(d, 36)).not.toHaveTextContent(getState().people.find(p => p.id === getState().session.me).name)
+    await expect(option(d, 37)).toHaveTextContent('Legan')
+    await expect(option(d, 35)).toHaveTextContent(LONG_NAME)
+    for (const el of d.getByRole('listbox', { name: 'Versions' }).querySelectorAll('.ws-vh-who, .ws-vh-note, .ws-vh-who > span:last-child')) await expect(cut(el)).toBe(false)
+  },
+}
+
+export const NotApplied = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
+  name: 'A version that was not applied',
+  play: async () => {
+    const d = within(await dialog())
+    await expect(option(d, 39)).toHaveAttribute('aria-selected', 'true')
+    await expect(option(d, 40)).toHaveTextContent('Not applied, edited elsewhere')
+    await expect(option(d, 38)).toHaveTextContent('Not applied, edited while Legan worked')
+    await expect(option(d, 39)).toHaveTextContent('Current')
+    await expect(option(d, 40)).not.toHaveTextContent('Current')
+  },
+}
+
+export const RestoredRow = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory([{ n: 2, date: 'Jan 15, 2027', time: '9:40 AM' }, { n: 1, date: 'Jan 15, 2027', time: '9:10 AM' }]) }),
+  name: 'A restored version',
+  play: async () => {
+    let d = within(await dialog())
+    await userEvent.click(option(d, 1))
+    await userEvent.click(d.getByRole('button', { name: 'Restore version' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + TITLE })).toBeNull())
+    await userEvent.click(await screen.findByRole('button', { name: 'Document options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Version history' }))
+    d = within(await dialog())
+    await expect(option(d, 3)).toHaveTextContent('Restored version 1')
+    await expect(option(d, 3)).toHaveTextContent('Current')
+  },
+}
+
+const LEGAN_LINE = 'Legan added a summary of the January trial.'
+const TAB_LINE = 'Delivery moves to the January 20 window.'
+
+function addCompare() {
+  const me = getState().session.me
+  const goal = { id: 'c-h', type: 'h', text: 'Where the kiosk stands' }
+  const first = [goal, { id: 'c-1', type: 'p', text: 'Send the email.' }]
+  const middle = [goal, { id: 'c-1', type: 'p', text: 'Send the launch email.' }, { id: 'c-2', type: 'p', text: LEGAN_LINE }]
+  const now = [...middle, { id: 'c-3', type: 'p', text: TAB_LINE }]
+  update(s => ({
+    documents: [{
+      id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Marketing', revision: 3,
+      revisions: [
+        { n: 3, who: me, date: 'Jan 15, 2027', time: '8:14 PM', body: now },
+        { n: 2, who: 'legan', date: 'Jan 15, 2027', time: '8:10 PM', body: middle },
+        { n: 1, who: me, date: 'Jan 15, 2027', time: '8:06 PM', body: first },
+      ],
+      updated: 'Jan 15', group: 'week', touched: Date.now(),
+    }, ...s.documents],
+  }))
+}
+
+const marked = kind => [...document.querySelectorAll(`.ws-vh-b.is-${kind}`)].map(el => el.textContent)
+
+export const CompareWithCurrent = {
+  ...page(`/document/${ID}?v=history`, { setup: addCompare }),
+  name: 'Compare with current',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByText('What version 3 changed from version 2.')).toBeVisible())
+    await expect(d.queryByRole('radiogroup', { name: 'Compare with' })).toBeNull()
+    await userEvent.click(option(d, 1))
+    const all = 'Restoring version 1 takes out 2 blocks you have now and rewrites 1 block.'
+    await waitFor(() => expect(d.getByText(all)).toBeVisible())
+    await expect(d.queryByRole('radiogroup', { name: 'Compare with' })).toBeNull()
+    await expect(d.getByText('Compared with the current text')).toBeVisible()
+    await expect(marked('removed')).toEqual([LEGAN_LINE, TAB_LINE])
+    await userEvent.click(option(d, 2))
+    const switcher = d.getByRole('radiogroup', { name: 'Compare with' })
+    await expect(d.getByText('Compare with')).toBeVisible()
+    await userEvent.click(within(switcher).getByRole('radio', { name: 'Version 1' }))
+    await waitFor(() => expect(d.getByText('What version 2 changed from version 1.')).toBeVisible())
+    await expect(marked('added')).toEqual([LEGAN_LINE])
+    await userEvent.click(within(switcher).getByRole('radio', { name: 'Current text' }))
+    const says = 'Restoring version 2 takes out 1 block you have now.'
+    await waitFor(() => expect(d.getByText(says)).toBeVisible())
+    await expect(d.getByRole('button', { name: 'Restore version' })).toHaveAccessibleDescription(says)
+    await expect(marked('removed')).toEqual([TAB_LINE])
+  },
+}
+
+function addTwoWays() {
+  const me = getState().session.me
+  const goal = { id: 'c-h', type: 'h', text: 'Where the kiosk stands' }
+  const now = [goal, { id: 'c-1', type: 'p', text: 'Send the launch email.' }]
+  const legan = [...now, { id: 'c-2', type: 'p', text: LEGAN_LINE }]
+  const tab = [...legan, { id: 'c-3', type: 'p', text: TAB_LINE }]
+  update(s => ({
+    documents: [{
+      id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Marketing', revision: 4,
+      revisions: [
+        { n: 4, who: me, date: 'Jan 15, 2027', time: '8:16 PM', reason: 'conflict', applied: false, body: tab },
+        { n: 3, who: 'legan', date: 'Jan 15, 2027', time: '8:12 PM', reason: 'agent_not_applied', applied: false, body: legan },
+        { n: 2, who: me, date: 'Jan 15, 2027', time: '8:10 PM', body: now },
+        { n: 1, who: me, date: 'Jan 15, 2027', time: '8:06 PM', body: [goal] },
+      ],
+      updated: 'Jan 15', group: 'week', touched: Date.now(),
+    }, ...s.documents],
+  }))
+}
+
+export const CompareTwoWays = {
+  ...page(`/document/${ID}?v=history&n=4`, { setup: addTwoWays }),
+  name: 'Compare with current or the version before',
+  play: async () => {
+    const d = within(await dialog())
+    const says = 'Restoring version 4 brings back 2 blocks.'
+    await waitFor(() => expect(d.getByText(says)).toBeVisible())
+    const switcher = d.getByRole('radiogroup', { name: 'Compare with' })
+    await expect(d.getByText('Compare with')).toBeVisible()
+    await expect(within(switcher).getByRole('radio', { name: 'Current text' })).toHaveAttribute('aria-checked', 'true')
+    await expect(marked('added')).toEqual([LEGAN_LINE, TAB_LINE])
+    const middle = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 }
+    await expect(Math.abs(middle(d.getByText(says)) - middle(switcher))).toBeLessThanOrEqual(1)
+    await userEvent.click(within(switcher).getByRole('radio', { name: 'Version 3' }))
+    await waitFor(() => expect(d.getByText('What version 4 changed from version 3.')).toBeVisible())
+    await expect(marked('added')).toEqual([TAB_LINE])
+    await userEvent.click(within(switcher).getByRole('radio', { name: 'Current text' }))
+    await waitFor(() => expect(d.getByText(says)).toBeVisible())
+  },
+}
+
+export const NotAppliedCompare = {
+  ...page(`/document/${ID}?v=history&n=40`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
+  name: 'A not-applied version over the current one',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByText('Restoring version 40 brings back 1 block and rewrites 1 block.')).toBeVisible())
+    await expect(d.queryByRole('radiogroup', { name: 'Compare with' })).toBeNull()
+    await expect(d.getByText('Compared with the current text')).toBeVisible()
+  },
+}
+
+export const VersionInAddress = {
+  ...page(`/document/${ID}?v=history&n=36`, { setup: () => addHistory(manyVersions()) }),
+  name: 'A version opened from its address',
+  play: async () => {
+    const d = within(await dialog())
+    await expect(option(d, 36)).toHaveAttribute('aria-selected', 'true')
+    await userEvent.click(option(d, 35))
+    await waitFor(() => expect(getRoute().query).toEqual({ v: 'history', n: '35' }))
+    await expect(option(d, 35)).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{ArrowDown}')
+    await waitFor(() => expect(getRoute().query.n).toBe('34'))
+    await expect(d.queryByRole('status')).toBeNull()
+  },
+}
+
+export const VersionGone = {
+  ...page(`/document/${ID}?v=history&n=99`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
+  name: 'A link to a version that is gone',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByRole('status')).toHaveTextContent('There is no version 99. Showing the current one.'))
+    await expect(option(d, 39)).toHaveAttribute('aria-selected', 'true')
+    await userEvent.click(option(d, 40))
+    await waitFor(() => expect(d.queryByText(/There is no version/)).toBeNull())
+  },
+}
+
+export const Keyboard = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
+  name: 'Keyboard and screen reader',
+  play: async () => {
+    const d = within(await dialog())
+    const current = d.getByRole('option', { name: named('Version 39, Jan 15 8:12 PM, Current, You, Restored version 36') })
+    await waitFor(() => expect(current).toHaveFocus())
+    await expect(current).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{ArrowDown}')
+    const legan = d.getByRole('option', { name: named('Version 38, Jan 15 8:09 PM, Legan, Not applied, edited while Legan worked') })
+    await waitFor(() => expect(legan).toHaveFocus())
+    await expect(legan).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{ArrowUp}{ArrowUp}')
+    await waitFor(() => expect(d.getByRole('option', { name: named('Version 40, Jan 15 8:12 PM, You, Not applied, edited elsewhere') })).toHaveFocus())
+    await expect(d.getByRole('option', { name: named('Version 35, Jan 14 4:30 PM, ' + LONG_NAME) })).toBeInTheDocument()
+  },
+}
+
+const OLD_TAB_LINE = 'Typed in a tab that was offline.'
+
+function addKept() {
+  addCompare()
+  update(s => ({
+    documents: s.documents.map(d => d.id !== ID ? d : {
+      ...d, revision: 4,
+      revisions: [{ n: 4, who: getState().session.me, date: 'Jan 15, 2027', time: '8:12 PM', reason: 'conflict', applied: false, body: [...d.body, { id: 'c-4', type: 'p', text: OLD_TAB_LINE }] }, ...d.revisions],
+    }),
+    keptEdits: { [ID]: 4 },
+  }))
+}
+
+const keptNote = c => c.findByText(/Your last edits weren’t applied because this document changed elsewhere/)
+
+export const OldTabNote = {
+  ...page(`/document/${ID}`, { setup: addKept }),
+  name: 'Old tab edits kept, not applied',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const note = await keptNote(c)
+    await expect(note).toHaveTextContent('They’re kept as version 4.')
+    const left = el => Math.round(el.getBoundingClientRect().left)
+    const title = c.getByRole('textbox', { name: 'Title' })
+    await expect(Math.abs(left(canvasElement.querySelector('.ws-kept .banner-icon')) - left(title))).toBeLessThanOrEqual(1)
+    if (window.innerWidth >= 1440) await expect(canvasElement.querySelector('.ws-kept .banner-text').getBoundingClientRect().height).toBeLessThanOrEqual(18)
+    await expect(c.queryByText(OLD_TAB_LINE)).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Compare' }))
+    const d = within(await dialog())
+    await expect(option(d, 4)).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => expect(d.getByText('Compared with the current text')).toBeVisible())
+    await waitFor(() => expect(d.getByText('Restoring version 4 brings back 1 block.')).toBeVisible())
+    await expect(document.querySelector('.ws-vh-b.is-added')).toHaveTextContent(OLD_TAB_LINE)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + TITLE })).toBeNull())
+    await expect(c.queryByText(/changed elsewhere/)).toBeNull()
+  },
+}
+
+export const OldTabNoteDismissed = {
+  ...page(`/document/${ID}`, { setup: addKept }),
+  name: 'Old tab note, dismissed',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await keptNote(c)
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    await expect(c.getByText(/changed elsewhere/)).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Dismiss note' }))
+    await waitFor(() => expect(c.queryByText(/changed elsewhere/)).toBeNull())
+    await expect(getState().keptEdits).toEqual({})
+  },
+}

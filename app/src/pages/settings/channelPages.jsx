@@ -12,7 +12,7 @@ import { available } from '../../lib/available.js'
 import { ChannelsStatus as RemoteChannelsStatus, RemoteEmail, RemoteTelegram, useRemoteChannelCards } from './remoteChannelPages.jsx'
 import './channels.css'
 
-const CRUMB = { to: '/settings/connections', icon: 'connection', label: 'Integrations' }
+const CRUMB = { to: '/settings/connections', label: 'Integrations' }
 
 const brand = kind => ({ icon: <Icon name={CHANNELS[kind].icon} size={24} />, title: CHANNELS[kind].label })
 
@@ -27,10 +27,6 @@ function Requests({ kind, ch, children }) {
         {children}
         <MenuRow label="Team" help="New requests land in this team’s Triage." value={team?.name || 'No team'} width={220}
           items={open.map(t => ({ id: t.id, label: t.name, checked: team?.id === t.id, onSelect: () => { setChannel(kind, { team: t.id }); toast(`${CHANNELS[kind].label} requests go to ${t.name}`) } }))} />
-        <SettingsRow label="Open Triage" description={team ? `Accept or decline requests in ${team.name}.` : 'Join a team to receive requests.'}
-          href={team ? hrefTo(`/team/${team.id}/triage`) : undefined} disabled={!team}>
-          <Icon name="sChev" />
-        </SettingsRow>
         <SettingsRow label="Send a test message"
           description={sent ? <>Arrived as {sent}. <a href={hrefTo('/issue/' + sent)}>Open it</a></> : `This demo has no ${CHANNELS[kind].demoMissing}, so a sample request arrives as if you sent it.`}>
           <Button onClick={() => setSent(sendTestMessage(kind)?.id ?? null)}>Send test message</Button>
@@ -99,10 +95,10 @@ function DemoEmail() {
   const ch = useStore(s => s.channels.email)
   const connected = ch.status === 'connected'
   const status = connected
-    ? <><span className="s-live" />Connected<MetaGap />{ch.address}</>
+    ? <><span className="s-live" />Connected</>
     : <><span className="s-live off" />Not connected</>
   return (
-    <Page crumbs={{ ...CRUMB, current: 'Email' }} {...brand('email')} sub={status}>
+    <Page crumbs={CRUMB} {...brand('email')} sub={status}>
       {!connected && (
         <SettingsSection className="s-section">
           <SettingsCard flush>
@@ -188,11 +184,11 @@ function DemoTelegram() {
   const ch = useStore(s => s.channels.telegram)
   const connected = ch.status === 'connected'
   const status = connected
-    ? <><span className="s-live" />Linked to @{ch.username}</>
+    ? <><span className="s-live" />Connected</>
     : ch.status === 'connecting' ? <><span className="s-live off" />Waiting for code</>
     : <><span className="s-live off" />Not connected</>
   return (
-    <Page crumbs={{ ...CRUMB, current: 'Telegram' }} {...brand('telegram')} sub={status}>
+    <Page crumbs={CRUMB} {...brand('telegram')} sub={status}>
       {ch.status === 'not_connected' && (
         <SettingsSection className="s-section">
           <SettingsCard flush>

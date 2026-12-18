@@ -157,7 +157,7 @@ test('a crash between claim and finish creates one item, one comment, one file a
   assert.equal(attach.length, 1)
 })
 
-test('held, unknown and automatic mail never gets a work item or any message back', async t => {
+test('held, unknown and automatic mail never gets a work item, and only the real stranger gets the one short reply', async t => {
   const s = await setup(t)
   const accountId = await signedIn(s)
   await sendEmail(s, NEW.replace('dmarc=pass header.from=khachhang.vn policy.dmarc=reject', 'dmarc=fail header.from=khachhang.vn'))
@@ -166,7 +166,7 @@ test('held, unknown and automatic mail never gets a work item or any message bac
   assert.equal(await s.handle.processNext(), false)
   await drain(s)
   assert.equal((await issues(s, accountId)).length, 0)
-  assert.equal(s.platform.mail.sent.length, 0)
+  assert.deepEqual(s.platform.mail.sent.map(m => m.to), ['stranger@khachhang.vn'])
 })
 
 test('with no computer online the email reply says so in plain words, and the run waits', async t => {
@@ -180,7 +180,7 @@ test('with no computer online the email reply says so in plain words, and the ru
   assert.match(s.platform.mail.sent[0]?.text ?? '', /^Legan saved your request as work item ISS-1 .*\. No computer is connected to Legan yet, so it starts by itself/)
 })
 
-test('a message while the item is busy is kept on the item, starts nothing, and the result reply says so', async t => {
+test('a message while the item is busy is kept on the item as unsent, starts nothing, gets the same short receipt by email, and the result reply says so', async t => {
   const s = await setup(t)
   const accountId = await signedIn(s)
   const computer = await runner(s, accountId)
@@ -195,9 +195,10 @@ test('a message while the item is busy is kept on the item, starts nothing, and 
   assert.equal((await agentRuns(s, accountId)).length, 1)
   const kept = (await activity(s, accountId, 'ISS-1')).filter(a => a.data?.['kind'] === 'comment')
   assert.equal(kept.length, 1)
-  assert.deepEqual([kept[0]?.data?.['session'], kept[0]?.data?.['run']], [undefined, undefined])
+  assert.deepEqual([kept[0]?.data?.['session'], kept[0]?.data?.['run'], kept[0]?.data?.['unsent']], [undefined, undefined, true])
   await drain(s)
-  assert.equal(s.platform.mail.sent.length, 0)
+  assert.deepEqual(s.platform.mail.sent.map(m => m.text), ['Legan is still working on ISS-1 (Rà soát hợp đồng thuê nhà trước thứ Sáu). Your message is saved on it. When the current work finishes, reply again and Legan will act on it.'])
+  assert.equal(s.platform.mail.sent[0]?.headers?.['In-Reply-To'], '<CAF9z8y7x6@mail.khachhang.vn>', 'the receipt answers the follow-up itself')
   await computer.finish(spec, 'Xong.')
   await drain(s)
   assert.match(s.platform.mail.sent.at(-1)?.text ?? '', /A message you sent before this was done is saved/)

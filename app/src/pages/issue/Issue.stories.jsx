@@ -4,6 +4,21 @@ import { getRoute, navigate } from '../../lib/router.js'
 import { emptyComputer } from '../../lib/agent/computer.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 import { page, pageParameters } from '../StoryPage.jsx'
+import { icons, toast } from '../../design-system'
+import { fileNote, fileSubtitle } from '../../lib/files/files.js'
+
+const drawing = el => el.getElementsByTagName('svg')[0].innerHTML
+const ring = el => el.getElementsByTagName('circle')[0]?.outerHTML
+const registered = name => {
+  const box = document.createElement('div')
+  box.innerHTML = icons[name] ?? '<svg></svg>'
+  return box.firstChild.innerHTML
+}
+
+const box = el => el.getBoundingClientRect()
+const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+const replyBox = panel => panel.getElementsByClassName('ap-foot')[0]
+const toastCard = text => text.closest('.toast')
 
 export default {
   title: 'Pages/Issue',
@@ -151,6 +166,7 @@ export const BuildModelPicker = {
     const chip = await screen.findByRole('button', { name: 'Build model: Claude Opus' })
     expect(chip).toHaveAttribute('aria-haspopup', 'menu')
     expect(chip).toHaveTextContent('Opus')
+    expect(drawing(chip)).toBe(registered('asModel'))
     const models = await openMenuOf('Build model: Claude Opus')
     expect(models.getByRole('menuitemradio', { name: 'Claude Opus' })).toHaveAttribute('aria-checked', 'true')
     const defaults = { agent: getState().computer.agent, models: getState().computer.models }
@@ -262,6 +278,9 @@ export const TriageButtons = {
       expect(button).not.toHaveClass('ghost')
       expect(button).toHaveClass('secondary')
     }
+    const decline = triage.getByRole('button', { name: 'Decline' })
+    expect(ring(decline)).toBeDefined()
+    expect(ring(decline)).toBe(ring(triage.getByRole('button', { name: 'Accept' })))
   },
 }
 
@@ -279,3 +298,130 @@ export const IssueNotFound = {
   },
 }
 export const IssueNotFoundDark = { ...page('/issue/ZZZ-999'), name: 'Issue not found, dark', globals: { theme: 'dark' } }
+
+const WORK_DOCS = { team: 'mkt', draft: false, owner: null, pinned: false, createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan', body: [] }
+const withWorkDocs = () => update(s => ({ computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] }], documents: [
+  { ...WORK_DOCS, id: 'summary-report', title: 'Summary report', project: 'q1-launch', issue: null },
+  { ...WORK_DOCS, id: 'deck-notes', title: 'Deck notes', project: null, issue: 'MKT-87' },
+  { ...WORK_DOCS, id: 'webinar-plan', title: 'Webinar plan', project: 'q1-webinar', issue: null },
+  ...s.documents,
+] }))
+const startedSources = issueId => {
+  const s = getState()
+  const session = s.agentSessions.find(x => x.issue === issueId)
+  const pending = Object.values(s.pendingWork ?? {}).find(p => p?.input?.issueId === issueId)
+  if (session) return session.sources ?? []
+  return pending?.input?.sources ?? null
+}
+const expectWorkSources = async issueId => {
+  await waitFor(() => expect(startedSources(issueId)).not.toBeNull())
+  const sources = startedSources(issueId)
+  expect(sources).toEqual(expect.arrayContaining(['summary-report', 'deck-notes', 'q1-brief']))
+  expect(sources).not.toContain('webinar-plan')
+}
+
+export const BuildSendsWorkDocuments = {
+  ...page('/issue/MKT-87', { setup: withWorkDocs }),
+  name: 'Build sends the work item and project documents',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Build' }))
+    await expectWorkSources('MKT-87')
+  },
+}
+
+export const ReplySendsWorkDocuments = {
+  ...page('/issue/MKT-87', { setup: withWorkDocs }),
+  name: 'Asking Legan in Activity sends the work item and project documents',
+  play: async () => {
+    const box = await screen.findByRole('textbox', { name: /comment|reply/i })
+    await userEvent.type(box, '@legan make the deck from the report')
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    await expectWorkSources('MKT-87')
+  },
+}
+export const ToastClearsAgentPanel = {
+  ...page('/issue/MKT-1'),
+  name: 'A toast clears the agent panel',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Agent' }))
+    const panel = await screen.findByRole('complementary', { name: 'Agent' })
+    toast('VER-1 created', { action: 'View' })
+    const shown = toastCard(await screen.findByText('VER-1 created'))
+    await waitFor(() => expect(shown.getAnimations().filter(a => a.playState === 'running')).toEqual([]))
+    const reply = box(replyBox(panel))
+    const note = box(shown)
+    expect(overlaps(note, reply)).toBe(false)
+    const card = box(panel)
+    expect(note.left).toBeGreaterThanOrEqual(card.left)
+    expect(note.right).toBeLessThanOrEqual(card.right - 15.5)
+    expect(note.top).toBeGreaterThanOrEqual(0)
+    expect(note.bottom).toBeLessThanOrEqual(window.innerHeight)
+  },
+}
+
+const panelWithToast = () => {
+  update({ agentPanel: { key: 'toast-story', path: '/issue/MKT-1', issue: 'MKT-1' } })
+  setTimeout(() => toast('VER-1 created', { action: 'View', duration: 600000 }), 400)
+  return '/issue/MKT-1'
+}
+
+export const ToastInsideAgentPanel = { ...page('/issue/MKT-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel' }
+export const ToastInsideAgentPanelDark = { ...page('/issue/MKT-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel, dark', globals: { theme: 'dark' } }
+
+const ISSUE_FILES = [
+  { fileId: 'file_story_notes', name: 'meeting-notes.txt', size: 2048, text: 'ok', lineCount: 40, truncated: false },
+  { fileId: 'file_story_broken', name: 'broken.docx', size: 18432, text: 'failed', lineCount: 0, truncated: false },
+  { fileId: 'file_story_big', name: 'customer-export.csv', size: 9437184, text: 'ok', lineCount: 20000, truncated: true },
+  { fileId: 'file_story_scan', name: 'signed-contract.pdf', size: 524288, text: 'none', lineCount: 0, truncated: false },
+  { fileId: 'file_story_long', name: 'Q1 launch budget with every line item for Northwind and the webinar, final version.xlsx', size: 40960, text: 'ok', lineCount: 120, truncated: false },
+]
+const withIssueFiles = files => () => update(s => ({ issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, files } : i) }))
+const fileRow = name => screen.findByRole('button', { name: new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '( |$)') })
+
+export const IssueFiles = {
+  ...page('/issue/MKT-1', { setup: withIssueFiles(ISSUE_FILES) }),
+  name: 'Files on a work item',
+  play: async () => {
+    for (const file of ISSUE_FILES) {
+      const row = await fileRow(file.name)
+      const note = fileNote(file)
+      if (note) await expect(row).toHaveAccessibleName(new RegExp(note.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+      else await expect(row).not.toHaveAccessibleName(/Legan|read/)
+    }
+    await userEvent.click(await fileRow('broken.docx'))
+    const dialog = await screen.findByRole('dialog', { name: 'broken.docx' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    expect(within(dialog).getByText('Text Legan reads')).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+    const list = screen.getByRole('list', { name: 'Files' })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows).toHaveLength(ISSUE_FILES.length)
+    expect(new Set(rows.map(r => Math.round(r.getBoundingClientRect().width))).size).toBe(1)
+    for (const row of rows) {
+      const sub = row.querySelector('.reslink-sub')
+      const dot = sub.querySelector('.file-row-dot')
+      if (dot) expect(sub.textContent.indexOf(dot.nextSibling?.textContent ?? '')).toBeGreaterThan(0)
+    }
+    await userEvent.pointer({ keys: '[MouseRight]', target: await fileRow('broken.docx') })
+    const remove = await screen.findByRole('menuitem', { name: 'Remove from work item' })
+    await waitFor(() => expect(remove).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: 'Remove broken.docx' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^broken\.docx,/ })).toBeNull())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(await fileRow('broken.docx')).toBeInTheDocument()
+  },
+}
+
+export const IssueFilesDark = { ...page('/issue/MKT-1', { setup: withIssueFiles(ISSUE_FILES) }), name: 'Files on a work item, dark', globals: { theme: 'dark' } }
+
+export const IssueOneFile = {
+  ...page('/issue/MKT-1', { setup: withIssueFiles(ISSUE_FILES.slice(1, 2)) }),
+  name: 'One unreadable file on a work item',
+  play: async () => {
+    const row = await fileRow('broken.docx')
+    expect(row.hasAttribute('aria-label')).toBe(false)
+    await expect(row).toHaveAccessibleName(`broken.docx ${fileSubtitle(ISSUE_FILES[1])}`)
+  },
+}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { expect, fn, userEvent, within, screen } from 'storybook/test'
+import { expect, fn, userEvent, waitFor, within, screen } from 'storybook/test'
 import { copyWithToast } from '../OverlayHost/OverlayHost.jsx'
 import { Inline, Stack } from '../../components/primitives/Stack/Stack.jsx'
 import { Text } from '../../components/primitives/Text/Text.jsx'
@@ -387,5 +387,33 @@ export const LabelsFitInline = {
     const menu = within(canvasElement).getByRole('menu', { name: 'Workspace' })
     await expect(menu.closest('.menu-inline').offsetWidth).toBeGreaterThanOrEqual(229)
     await expect(cut(menu)).toEqual([])
+  },
+}
+
+function WorkspacePicker({ onSelect }) {
+  const p = usePopover()
+  return (
+    <Stack gap={3}>
+      <Button ref={p.ref} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>Find an action</Button>
+      {p.open && <Menu anchor={p.anchor} onClose={p.close} width={184} label="Actions" search placeholder="Find an action…" items={workspaceItems(onSelect)} />}
+    </Stack>
+  )
+}
+
+export const FilterKeepsWidth = {
+  name: 'Filtering keeps the width',
+  parameters: { controls: { disable: true }, docs: { description: { story: 'The menu takes its width once, when it opens, so typing a filter never moves its edge.' } } },
+  render: args => <WorkspacePicker onSelect={args.onSelect} />,
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Find an action' }))
+    const menu = await screen.findByRole('menu', { name: 'Actions' })
+    const card = menu.closest('.popover')
+    const opened = card.offsetWidth
+    await expect(opened).toBeGreaterThan(229)
+    await userEvent.type(screen.getByPlaceholderText('Find an action…'), 'move')
+    await waitFor(() => expect(within(menu).getAllByRole('menuitem')).toHaveLength(1))
+    await expect(card.offsetWidth).toBe(opened)
+    await userEvent.keyboard('{Enter}')
+    await expect(args.onSelect).toHaveBeenCalledWith('move')
   },
 }
