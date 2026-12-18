@@ -12,7 +12,9 @@
 .as-hero-composer .composer-modes { gap: 3px; }
 .as-hero-composer .composer-modes .segment { height: 24px; padding: 0 8px; }
 .as-hero-composer .composer-card { min-height: 110px; padding: 12px; gap: 6px; border: 1px solid var(--rule); border-radius: 15px; background: var(--panel); box-shadow: var(--shadow-control); }
-.as-hero-composer .composer-card:focus-within { box-shadow: var(--shadow-control); }
+.as-hero-composer .composer-card:focus-within { border-color: var(--field); box-shadow: var(--shadow-menu); }
+.as-hero-composer .composer-card { transition: box-shadow var(--duration-base) var(--ease-out), border-color var(--duration-base) var(--ease-out); }
+[data-input=key] .as-hero-composer .composer-card { transition-duration: 0s; }
 .as-hero-composer .composer-input { min-height: 50px; padding: 2px 18px 2px 6px; font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; color: var(--body); caret-color: var(--accent); }
 .as-hero-composer .composer-left { margin-left: 0; gap: 2px; }
 .as-hero-composer .composer-left .sel { padding: 0 6px; }
