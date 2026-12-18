@@ -24,9 +24,8 @@ function ProjectUpdates() {
     .sort((a, b) => whenSort(b.post.date) - whenSort(a.post.date)).slice(0, 5)
   if (!feed.length) return (
     <HomeSection title="Project updates">
-      <EmptyState variant="inline" title="Updates posted on projects show here">
-        <Button kind="secondary" onClick={() => actions.newProject?.()}>New project<EmptyChord kind="" keys={['N', 'P']} /></Button>
-      </EmptyState>
+      <EmptyState variant="inline" title="Updates posted on projects show here"
+        action={<Button kind="secondary" onClick={() => actions.newProject?.()}>New project<EmptyChord kind="" keys={['N', 'P']} /></Button>} />
     </HomeSection>
   )
   return (
