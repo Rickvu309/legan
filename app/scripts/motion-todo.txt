@@ -47,11 +47,9 @@ css/highlight-in-zero | src/design-system/overlays/SelectionBar/SelectionBar.css
 css/highlight-in-zero | src/pages/assist/assist.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/pages/assist/assist.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/pages/assist/assist.css | :hover without var(--speed-highlight-in)
-css/highlight-in-zero | src/pages/assist/assist.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/pages/assist/assist.css | transition: background var(--duration-base)
 css/highlight-in-zero | src/pages/assist/assist.css | transition: background var(--duration-base), color var(--duration-base)
 css/highlight-in-zero | src/pages/assist/assist.css | transition: background var(--duration-base), color var(--duration-base)
-css/highlight-in-zero | src/pages/assist/assist.css | transition: background var(--duration-base), transform .16s var(--ease-out)
 css/highlight-in-zero | src/pages/assist/work/session-page.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/pages/assist/work/session-page.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/pages/assist/work/session-page.css | transition: background var(--duration-base)
@@ -101,7 +99,6 @@ css/motion-explicit-easing | src/design-system/overlays/SelectionBar/SelectionBa
 css/motion-explicit-easing | src/pages/assist/assist.css | transition: background var(--duration-base)
 css/motion-explicit-easing | src/pages/assist/assist.css | transition: background var(--duration-base), color var(--duration-base)
 css/motion-explicit-easing | src/pages/assist/assist.css | transition: background var(--duration-base), color var(--duration-base)
-css/motion-explicit-easing | src/pages/assist/assist.css | transition: background var(--duration-base), transform .16s var(--ease-out)
 css/motion-explicit-easing | src/pages/assist/assist.css | transition: opacity var(--duration-base)
 css/motion-explicit-easing | src/pages/assist/work/session-page.css | transition: background var(--duration-base)
 css/motion-explicit-easing | src/pages/assist/work/session-page.css | transition: background var(--duration-base)
@@ -166,7 +163,6 @@ css/motion-token-only | src/design-system/overlays/ShortcutSheet/ShortcutSheet.c
 css/motion-token-only | src/design-system/overlays/Tooltip/Tooltip.css | animation: tip .125s var(--ease-out)
 css/motion-token-only | src/pages/assist/assist.css | animation: as-reveal 300ms linear
 css/motion-token-only | src/pages/assist/assist.css | animation: as-reveal 300ms linear, shimmer-sweep 2.4s steps(54) infinite
-css/motion-token-only | src/pages/assist/assist.css | transition: background var(--duration-base), transform .16s var(--ease-out)
 css/motion-token-only | src/pages/issue/issue.css | animation: fade .15s ease
 css/motion-token-only | src/pages/issue/issue.css | transition: background .12s
 css/motion-token-only | src/pages/issue/issue.css | transition: color .12s

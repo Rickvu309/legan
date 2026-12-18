@@ -748,3 +748,26 @@ export const WorkHomeDropState = {
     col.dataset.drop = 'true'
   },
 }
+
+const listOf = value => value.split(/,\s*(?![^(]*\))/)
+
+export const WorkChatSuggestMotion = {
+  name: 'Work chat, Start this task motion',
+  render: () => <div style={{ padding: 40 }} />,
+  play: async ({ canvasElement }) => {
+    const button = document.createElement('button')
+    button.className = 'as-suggest'
+    button.textContent = 'Start this task'
+    canvasElement.firstElementChild.append(button)
+    const style = getComputedStyle(button)
+    await expect(style.transitionProperty).toBe('background, color, transform')
+    const probe = document.createElement('span')
+    probe.style.transition = 'opacity var(--speed-highlight-out) var(--ease-quad-out)'
+    canvasElement.append(probe)
+    const easing = getComputedStyle(probe).transitionTimingFunction
+    const out = getComputedStyle(probe).transitionDuration
+    probe.remove()
+    await expect(listOf(style.transitionTimingFunction).slice(0, 2)).toEqual([easing, easing])
+    await expect(listOf(style.transitionDuration).slice(0, 2)).toEqual([out, out])
+  },
+}
