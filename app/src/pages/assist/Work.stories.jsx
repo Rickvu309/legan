@@ -322,3 +322,27 @@ export const WorkOpenGroupNoDoubleShift = {
     await expect(shifted.map(c => c.el.textContent.slice(0, 30))).toEqual([])
   },
 }
+
+export const WorkFindInPlace = {
+  ...page('/workbench/email'),
+  name: 'Work, Find chat opens in place of the magnifier',
+  play: async ({ canvasElement }) => {
+    await sidebar(canvasElement)
+    const head = within(canvasElement.querySelector('.as-work-head'))
+    const magnifier = head.getByRole('button', { name: /^Find chat/ })
+    const right = magnifier.getBoundingClientRect().right
+    await userEvent.click(magnifier)
+    const field = head.getByRole('textbox', { name: 'Find chat' })
+    await expect(field).toHaveFocus()
+    await expect(head.getByText('Work')).toBeVisible()
+    await expect(head.getByRole('button', { name: 'Display options' })).toBeVisible()
+    await expect(head.queryByRole('button', { name: /^Find chat/ })).toBeNull()
+    const box = field.closest('.as-find')
+    await expect(Math.abs(box.getBoundingClientRect().right - right)).toBeLessThanOrEqual(1)
+    await userEvent.type(field, 'brief')
+    await userEvent.click(within(box).getByRole('button', { name: /^Close find/ }))
+    await expect(head.queryByRole('textbox', { name: 'Find chat' })).toBeNull()
+    await expect(head.getByRole('button', { name: /^Find chat/ })).toBeVisible()
+    await expect(head.getByRole('button', { name: 'Work options' })).toBeVisible()
+  },
+}
