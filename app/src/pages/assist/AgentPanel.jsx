@@ -8,6 +8,11 @@ import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './c
 import { newRun, patchRun } from './runs.js'
 import { MODELS } from './data.js'
 import { saveDraft } from './drafts.js'
+import { canStartWork, followUp, startWork, stopWork } from './sessions.js'
+import { SessionActivities, SessionDocument, SessionFiles, SessionMenu, useSessionOrPending } from './SessionView.jsx'
+import { sessionName } from './workList.js'
+import { isLive, latestRun } from '../../lib/agent/agentSession.js'
+import { available } from '../../lib/available.js'
 
 export function contextIssue(context, strict) {
   const s = getState()
@@ -125,6 +130,10 @@ function PanelBody({ st }) {
   const box = useDrawerPosition()
   const defaultModel = useStore(s => s.agentModel)
   const model = chat?.model || defaultModel || MODELS[0]
+  const remote = !available('localRunner')
+  const [sessionId, setSessionId] = useState(null)
+  const session = useSessionOrPending(sessionId)
+  const live = !!session && isLive(latestRun(session))
   const conv = useConversation(messages, next => {
     if (!chatId.current) {
       const prompt = next[0].text
@@ -134,14 +143,15 @@ function PanelBody({ st }) {
   }, (live, busy) => patchRun(chatId.current, { live, busy }))
   const input = useRef(null)
   const historyMenu = usePopover()
-  const started = !!chat
-  const title = chat?.title || 'New chat'
-  const workPath = chat ? '/workbench/' + chat.id : '/workbench'
+  const started = !!chat || !!session
+  const title = session ? sessionName(session, issue) : chat?.title || 'New chat'
+  const shown = session ?? chat
+  const workPath = shown ? '/workbench/' + shown.id : '/workbench'
   const rename = () => openDialog(close => <RenameChat title={title} onSave={title => patchRun(chat.id, { title })} close={close} />)
   const del = () => { remove('runs', chat.id); closeAgentPanel(); toast('Chat deleted') }
   const openInWork = e => {
     e.preventDefault()
-    if (!chat) {
+    if (!shown) {
       update({ workDraft: context })
       if (text.trim()) saveDraft('work', text)
     }
@@ -164,7 +174,7 @@ function PanelBody({ st }) {
     { id: 'delete', label: 'Delete', icon: 'trash', shortcut: '⌘ ⌫', danger: true, onSelect: del },
   ]
   const onCardKey = e => {
-    if (!started || e.defaultPrevented || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
+    if (!chat || e.defaultPrevented || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
     if (e.shiftKey && e.key.toLowerCase() === 'r') { e.preventDefault(); rename() }
     else if ((e.metaKey || e.ctrlKey) && e.key === 'Backspace') { e.preventDefault(); del() }
   }
@@ -173,7 +183,8 @@ function PanelBody({ st }) {
   useEffect(() => {
     if (st.prompt && !sent.current) {
       sent.current = true
-      conv.send(st.prompt, context)
+      if (remote) setText(st.prompt)
+      else conv.send(st.prompt, context)
     }
   }, [st.prompt, conv.send])
   useLayoutEffect(() => {
@@ -191,9 +202,22 @@ function PanelBody({ st }) {
     }
   }, [])
 
+  const startSession = q => {
+    if (session) {
+      if (followUp(session.id, q)) setText('')
+      return
+    }
+    if (!canStartWork()) return
+    const id = startWork({ prompt: q, project: context.project ?? null, sources: [...new Set([context.issue, ...sources].filter(Boolean))] })
+    if (!id) return toast('Legan doesn’t have access here')
+    setText('')
+    setSessionId(id)
+  }
   const send = () => {
     const q = text.trim()
-    if (!q || conv.busy) return
+    if (!q) return
+    if (remote) return startSession(q)
+    if (conv.busy) return
     setText('')
     conv.send(q, context)
   }
@@ -208,17 +232,26 @@ function PanelBody({ st }) {
             <span className="ap-title">{title}</span><Icon name="chevronDown" />
           </Button>
         ) : <span className="ap-title">{title}</span>}
-        {started && <ActionMenu label="Chat options" size="md" align="start" width={229} items={chatItems} />}
+        {session ? <SessionMenu session={session} /> : chat && <ActionMenu label="Chat options" size="md" align="start" width={229} items={chatItems} />}
         <a className="ap-open" href={hrefTo(workPath)} onClick={openInWork}>Open in Work<Icon name="arrowRight" /></a>
         <IconButton className={box.showClose ? '' : 'ap-close'} icon="close" label="Close agent" onClick={closeAgentPanel} />
       </header>
       {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={280} items={historyItems} />}
       <div className="ap-body">
-        {started && <Thread messages={messages} stream={conv.stream} onTask={(t, i) => { if (startTask(t, i, chat)) closeAgentPanel() }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
+        {session && (
+          <div className="ap-session">
+            <SessionActivities session={session} />
+            <SessionDocument session={session} />
+            <SessionFiles session={session} />
+          </div>
+        )}
+        {chat && <Thread messages={messages} stream={conv.stream} onTask={(t, i) => { if (startTask(t, i, chat)) closeAgentPanel() }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
       </div>
       <div className="ap-foot">
-        <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send} onStop={conv.stop} busy={conv.busy} placeholder="Ask Legan…"
-          sources={sources} onSourcesChange={setSources} />
+        <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
+          onStop={session ? () => stopWork(session.id) : conv.stop} busy={session ? live : conv.busy}
+          placeholder={session ? 'Reply to Legan…' : 'Ask Legan…'}
+          sources={session ? undefined : sources} onSourcesChange={session ? undefined : setSources} />
       </div>
     </aside>
   )

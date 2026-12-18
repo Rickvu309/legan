@@ -19,6 +19,16 @@ see Wrote report.md
 shot run-done
 server agentRuns has "state":"done"
 server documents has Summary
+go /workspace
+click button Agent
+find complementary Legan agent
+value textbox Ask Legan !=
+fill textbox Ask Legan = [stand-in:answer] Ask from the agent panel about stock counts
+press Enter
+find textbox Reply to Legan
+server agentSessions has Ask from the agent panel about stock counts
+see Noted (
+shot panel-answer of complementary Legan agent
 go /documents
 click link Summary
 url /document/
