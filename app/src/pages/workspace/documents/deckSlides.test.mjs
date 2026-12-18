@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deckTemplates } from './deckTemplates.js'
-import { changeLayout, isDirty, newDeckDoc, numericColumns, restoredTo, slidesKey, withCell, withColumn, withHeading, withSlide, withVersion } from './deckSlides.js'
+import { changeLayout, chartNumbers, isDirty, newDeckDoc, numericColumns, restoredTo, slidesKey, withCell, withColumn, withHeading, withSlide, withVersion } from './deckSlides.js'
 
 let n = 0
 const newId = () => 'slide-' + ++n
@@ -75,4 +75,18 @@ test('column and table edits write one column, cell or heading', () => {
   assert.deepEqual(withHeading(table, 1, 'Target'), { columns: ['Metric', 'Target'], rows: table.rows })
   assert.deepEqual(table.rows[1], ['EBITDA', ''])
   assert.deepEqual(numericColumns(table), [false, true])
+})
+
+test('a chart writes its numbers the way its own slide writes numbers', () => {
+  const chart = { label: 'Revenue', unit: 'M VND', series: [] }
+  assert.equal(chartNumbers({ title: 'Revenue reached 431.1M VND', chart })(131.2), '131.2')
+  assert.equal(chartNumbers({ title: 'Cups a day', body: 'March passed 1,100 cups a day', chart })(1240), '1,240')
+  assert.equal(chartNumbers({ title: 'Doanh thu đạt 431,1 triệu', chart })(131.2), '131,2')
+  assert.equal(chartNumbers({ title: 'Đạt 1.240 điểm bán', chart })(1240), '1.240')
+  assert.equal(chartNumbers({ title: 'Plan', table: { columns: ['Metric', 'Actual'], rows: [['Price', '131.20']] } })(131.2), '131.2')
+})
+
+test('a chart whose slide writes no separated numbers keeps the Vietnamese format', () => {
+  assert.equal(chartNumbers({ title: 'Daily cups grew every month', body: 'Opened in 2026, 38% of sales', chart: { label: 'Cups', unit: '', series: [] } })(1240.5), '1.240,5')
+  assert.equal(chartNumbers({ title: 'Pi is 3.14159' })(1.5), '1,5')
 })
