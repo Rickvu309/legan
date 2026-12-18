@@ -48,7 +48,7 @@ export function Search({ query }) {
 
   const hits = useMemo(() => q ? searchAll(state, q, { type, done: view.done, filters, order }) : [],
     [state.issues, state.reviews, state.session.me, state.projects, state.initiatives, state.documents, state.people, state.teams, q, type, view.done, filters, order])
-  const rows = q ? hits : recents.length ? [...recents.map(term => ({ type: 'recent', id: term, title: term })), { type: 'clear', id: 'clear', title: 'Clear History' }] : []
+  const rows = q ? hits : recents.length ? [...recents.map(term => ({ type: 'recent', id: term, title: term })), { type: 'clear', id: 'clear', title: 'Clear history' }] : []
   const expanded = !loading && rows.length > 0
   const missed = q && !loading && !hits.length && {
     all: type !== 'all',
@@ -111,7 +111,7 @@ export function Search({ query }) {
     <Collection className="as-search" label="Search in" tabs={TYPES} value={type} onChange={id => set(q, id)}
       resultsRef={list} title={<>
         <Icon name="asSearch14" />
-        <Input bare ref={input} value={text} placeholder="Search issues, projects, and documents…" aria-label="Search"
+        <Input bare ref={input} value={text} placeholder="Search…" aria-label="Search"
           role="combobox" aria-expanded={expanded} aria-autocomplete="list" aria-controls={expanded ? resultsId : undefined}
           aria-activedescendant={expanded && rows[active] ? resultsId + '-' + active : undefined}
           onChange={e => { setText(e.target.value); if (!e.target.value.trim() && q) set('') }} onKeyDown={onKey} />
@@ -129,7 +129,7 @@ export function Search({ query }) {
       )}>
       {filterMenu.open && (
         <Menu anchor={filterMenu.anchor} onClose={filterMenu.close} align="end" width={184}
-          search placeholder="Add Filter…" searchShortcut="F" items={filterItems} />
+          search placeholder="Add filter…" searchShortcut="F" items={filterItems} />
       )}
       {displayMenu.open && (
         <Popover anchor={displayMenu.anchor} onClose={displayMenu.close} align="end" width={302} className="as-s-display" label="Display options">
@@ -179,13 +179,13 @@ export function Search({ query }) {
           const team = teams.find(t => t.id === item.team)
           return (
             <div key={item.type + item.id} {...pick} className={'as-s-row' + (sel ? ' active' : '')}>
-              {type === 'all' && <span className="as-s-kind">{TYPES.find(t => t.id === item.type).kind}</span>}
+              <span className="as-s-kind">{TYPES.find(t => t.id === item.type).kind}</span>
               <span className="as-s-icon" title={item.state}>{item.type === 'issues' ? <StatusIcon status={item.status} /> : <Icon name={ICON[item.type]} />}</span>
               <span className="as-s-title">
                 <span className="as-s-name"><Hl text={item.title} q={q} /></span>
-                {item.context && <span className="as-s-ctx"><Icon name="chevronRight" />{item.context}</span>}
+                {(item.context || item.ref) && <span className="as-s-ctx"><Icon name="chevronRight" />{item.context || item.ref}</span>}
               </span>
-              <span className="as-s-team">{item.ref ? item.ref : team && <><Icon name={teamIcon(team)} /><span className="as-s-team-name">{team.name}</span></>}</span>
+              <span className="as-s-team">{team && <><Icon name={teamIcon(team)} /><span className="as-s-team-name">{team.name}</span></>}</span>
               <span className="as-s-time">{ageText(item.updated)}</span>
             </div>
           )
