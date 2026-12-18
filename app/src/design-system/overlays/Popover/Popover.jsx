@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom'
 import { useInstant } from '../modality.js'
 import { useExit } from '../exit.js'
+import { DURATION } from '../../foundations/motion.js'
 import { useLayer, returnTarget } from '../layers.js'
 import './Popover.css'
 
@@ -57,7 +58,7 @@ export function useAnchorPosition(ref, anchor, { align, side, gap, offset }) {
 export function Popover({
   anchor, onClose, align, side, gap, offset, width, className = '', children, style, role = 'dialog', label,
 }) {
-  const ref = useExit([[null, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.97)' }]]], 120)
+  const ref = useExit([[null, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.97)' }]]], DURATION.fast)
   const instant = useInstant()
   const [trigger] = useState(() => anchor?.tabIndex >= 0 ? anchor : returnTarget())
   useLayer(ref, { onDismiss: onClose, trigger })
