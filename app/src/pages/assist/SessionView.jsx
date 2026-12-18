@@ -11,6 +11,7 @@ import { COMPUTERS_LABEL } from '../../lib/agent/computer.js'
 import { COMPUTER_LINK, followUp, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { waitingOf } from './waiting.js'
 import { useDraft } from './drafts.js'
+import { keyOf, replyDraftKey, retryReply, usePendingReply, useReplySending, withReply } from './replies.js'
 import { runDocuments, useSessionDocuments } from './sessionDocuments.js'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
 import { Markdown } from './Markdown.jsx'
@@ -87,7 +88,8 @@ const PLAN_STATUS = { pending: 'todo', inProgress: 'in-progress', completed: 'do
 const ENDED = new Set(['response', 'error', 'elicitation'])
 export function SessionActivities({ session: stored, skipFirstPrompt = false, showRequest = false, openDocument = null, onOpenDocument = id => navigate('/document/' + id) }) {
   const session = useLiveSession(stored)
-  const segments = thread(session)
+  const reply = usePendingReply(session)
+  const segments = withReply(thread(session), reply)
   const made = useRunDocuments(session)
   const last = latestRun(session)
   const live = isLive(last)
@@ -95,29 +97,30 @@ export function SessionActivities({ session: stored, skipFirstPrompt = false, sh
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
   const request = useRequest(session, showRequest)
   const known = useRef(null)
-  known.current ??= { activities: new Set(session.activities.map(a => a.id)), ended: new Set(session.runs.filter(r => !isLive(r)).map(r => r.id)) }
-  const fresh = id => known.current.activities.has(id) ? '' : 'ses-new'
+  known.current ??= { activities: new Set(session.activities.map(keyOf)), ended: new Set(session.runs.filter(r => !isLive(r)).map(r => r.id)) }
+  const fresh = key => known.current.activities.has(key) ? '' : 'ses-new'
   const openRun = openDocument && segments.findLast(({ run }) => run && made.byRun.get(run.id)?.some(item => item.id === openDocument))?.run.id
+  const retry = () => retryReply(session.id)
   return (
     <div className="ses-thread">
       {request && <Request {...request} />}
-      {segments.map(({ run, activities }, i) => {
-        if (!run) return <div key={'loose' + i} className="ses-seg">{activities.map(a => <Activity key={a.id} a={a} className={fresh(a.id)} />)}</div>
+      {segments.map(({ key, run, activities }, i) => {
+        if (!run && !key) return <div key={'loose' + i} className="ses-seg">{activities.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} />)}</div>
         const prompts = activities.filter(a => a.type === 'prompt' && a !== first)
         const work = activities.filter(a => a.type === 'thought' || a.type === 'action')
         const ended = activities.filter(a => ENDED.has(a.type))
         return (
-          <div key={run.id} className="ses-seg">
-            {prompts.map(a => <Activity key={a.id} a={a} className={fresh(a.id)} />)}
+          <div key={key ?? keyOf(run)} className="ses-seg">
+            {prompts.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} />)}
             {live && run === last
               ? <RunWork items={work} run={run} live fresh={fresh} waiting={waiting} onStop={() => stopWork(session.id)} />
-              : work.length > 0 && (
+              : run && work.length > 0 && (
                 <WorkedFor seconds={runSeconds(run)} stopped={run.state === 'stopped'} className={known.current.ended.has(run.id) ? '' : 'ses-new'}>
                   <RunWork items={work} run={run} />
                 </WorkedFor>
               )}
-            {made.byRun.get(run.id)?.map(item => <DocumentTurn key={item.id} item={item} open={run.id === openRun && item.id === openDocument} onOpen={onOpenDocument} />)}
-            {ended.map(a => <Activity key={a.id} a={a} answered={a !== session.activities.at(-1)} className={fresh(a.id)} />)}
+            {run && made.byRun.get(run.id)?.map(item => <DocumentTurn key={item.id} item={item} open={run.id === openRun && item.id === openDocument} onOpen={onOpenDocument} />)}
+            {ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={fresh(keyOf(a))} />)}
           </div>
         )
       })}
@@ -193,9 +196,25 @@ function RunWork({ items, run, live = false, fresh = () => '', waiting = null, o
   )
 }
 
-function Activity({ a, answered = false, className = '' }) {
+const REPLY_STATUS = { sending: 'Sending…', sent: 'Sending…', failed: 'Not sent' }
+
+function ReplyStatus({ state, onRetry }) {
+  return (
+    <div className={'ses-reply-status' + (state === 'failed' ? ' is-failed' : '')}>
+      <span role="status">{REPLY_STATUS[state] ?? ''}</span>
+      {state === 'failed' && <Button size="sm" variant="ghost" onClick={onRetry}>Try again</Button>}
+    </div>
+  )
+}
+
+function Activity({ a, answered = false, className = '', onRetry }) {
   switch (a.type) {
-    case 'prompt': return <div className={'ses-prompt ' + className}><PromptBubble text={a.body} files={a.files} connection={a.connection} /></div>
+    case 'prompt': return (
+      <div className={'ses-prompt ' + className}>
+        <PromptBubble text={a.body} files={a.files} connection={a.connection} />
+        {a.reply && <ReplyStatus state={a.reply} onRetry={onRetry} />}
+      </div>
+    )
     case 'thought': return <div className={'ses-thought ' + className}><Markdown text={a.body} breaks /></div>
     case 'response': return a.signal === 'stop'
       ? <p className={'ses-note ' + className}>{a.body}</p>
@@ -339,16 +358,17 @@ export async function openSessionFile(session, name) {
 }
 
 export function SessionReply({ session, placeholder = 'Reply to Legan…' }) {
-  const [text, setText] = useDraft(`session:${session.id}`)
+  const [text, setText] = useDraft(replyDraftKey(session.id))
   const me = useStore(s => s.session.me)
   const run = latestRun(session)
   const live = isLive(run)
   const waiting = useWaiting(session)
+  const sending = useReplySending(session)
   const send = body => {
-    if (followUp(session.id, body ?? text)) setText('')
+    followUp(session.id, body ?? text)
   }
   return (
-    <Composer variant="reply" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply"
+    <Composer variant="reply" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending}
       leading={<Avatar id={me} size={18} />}
       placeholder={waiting ? `Legan is ${lowerFirst(waiting.label)}…` : run?.state === 'queued' ? 'Legan is starting…' : live ? 'Legan is working…' : placeholder} disabled={live}
       footerRight={live && <Button size="sm" icon="asStop" onClick={() => stopWork(session.id)}>Stop</Button>} />

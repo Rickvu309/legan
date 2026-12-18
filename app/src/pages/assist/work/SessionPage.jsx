@@ -17,6 +17,7 @@ import { markUnread } from './triage.js'
 import { useDraft } from '../drafts.js'
 import { sendOrigin, takeSendOrigin } from './NewSession.jsx'
 import { updateInbox } from '../runs.js'
+import { replyDraftKey, useReplySending } from '../replies.js'
 import './session-page.css'
 
 const NO_COMPUTER = {}
@@ -134,7 +135,8 @@ export function SessionPage({ session }) {
   const column = useRef(null)
   const arrived = useArrivalFromHome(column, reply)
   const foot = useRef(null)
-  const [text, setText] = useDraft(`session:${session.id}`)
+  const [text, setText] = useDraft(replyDraftKey(session.id))
+  const sending = useReplySending(session)
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
   const { target, agentIds } = useMemo(() => workTarget(computer, listed), [computer, listed])
@@ -159,9 +161,7 @@ export function SessionPage({ session }) {
   useHotkey('escape', () => (pane.expanded ? pane.setExpanded(false) : closePane()), { enabled: pane.open })
   useHotkey('shift+r', () => openRename(session.id))
   const send = () => {
-    if (!followUp(session.id, text, { documentId: pane.document ?? undefined })) return
-    setText('')
-    follow.toEnd()
+    if (followUp(session.id, text, { documentId: pane.document ?? undefined })) follow.toEnd()
   }
   const agent = run?.agent ?? session.agent ?? [computer.agent].find(id => agentIds.includes(id)) ?? agentIds[0] ?? AGENT_IDS[0]
   const options = AGENTS[agent].models
@@ -200,7 +200,7 @@ export function SessionPage({ session }) {
         </div>
         <div ref={foot} className={'as-sess-col foot' + (arrived ? ' fade-in' : '')}>
           <LatestPill follow={follow} />
-          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopWork(session.id)} busy={live} model={model} inputRef={reply} />
+          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopWork(session.id)} busy={live} sending={sending} model={model} inputRef={reply} />
         </div>
       </Panel>
     </SplitView>

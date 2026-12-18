@@ -5,6 +5,7 @@ import { newRun, patchRun } from './runs.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { toast } from '../../design-system'
 import { addServerDocuments } from '../workspace/documents/storySetups.js'
+import { scriptRuns } from './replies.js'
 
 export default {
   title: 'Pages/Work session',
@@ -85,6 +86,86 @@ export const SessionFollowUp = { ...page('/workbench', { setup: () => codeSessio
 export const SessionRunning = { ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }), name: 'Session running' }
 export const SessionStopped = { ...page('/workbench', { setup: () => codeSession({ runs: 2, stopped: true }) }), name: 'Session stopped' }
 export const SessionNeedsInput = { ...page('/workbench/brief'), name: 'Session needs input' }
+
+const REPLY = 'Move the send to Jan 19 with the webinar.'
+
+function replyServer() {
+  const server = { calls: [], settle: null }
+  server.runs = {
+    answer: (runId, input) => {
+      server.calls.push({ runId, ...input })
+      return new Promise((ok, fail) => { server.settle = { ok, fail } })
+    },
+  }
+  return server
+}
+
+let replies = null
+
+function hostedQuestion() {
+  scriptRuns(replies.runs)
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'brief' ? { ...x, runs: x.runs.map(r => ({ ...r, state: 'waiting_input' })) } : x) }))
+  return '/workbench/brief'
+}
+
+const replyStory = (name, play) => ({
+  ...page('/workbench', { setup: hostedQuestion }),
+  name,
+  beforeEach: () => {
+    replies = replyServer()
+    return () => scriptRuns(null)
+  },
+  play,
+})
+
+async function sendReply(canvasElement) {
+  const c = within(canvasElement)
+  const box = await c.findByRole('textbox', { name: 'Reply' })
+  await userEvent.type(box, REPLY)
+  await userEvent.keyboard('{Enter}')
+  const bubble = (await c.findByText(REPLY, { selector: '.as-bubble' })).closest('.ses-prompt')
+  await waitFor(() => expect(within(bubble).getByRole('status')).toHaveTextContent('Sending…'))
+  await expect(c.getByRole('button', { name: 'Send' })).toHaveAttribute('aria-disabled', 'true')
+  await expect(box).toHaveValue(REPLY)
+  await expect(box).toBeEnabled()
+  await userEvent.keyboard('{Enter}')
+  await expect(replies.calls).toHaveLength(1)
+  return { c, box, bubble }
+}
+
+export const SessionReplyNotSent = replyStory('Session reply not sent', async ({ canvasElement }) => {
+  const { c, box, bubble } = await sendReply(canvasElement)
+  replies.settle.fail(Object.assign(new Error('Legan can’t be reached.'), { network: true }))
+  await waitFor(() => expect(within(bubble).getByRole('status')).toHaveTextContent('Not sent'))
+  await expect(box).toHaveValue(REPLY)
+  await expect(getState().composerDrafts['session:brief']).toBe(REPLY)
+  await expect(c.getByRole('button', { name: 'Send' })).not.toHaveAttribute('aria-disabled')
+  await userEvent.click(within(bubble).getByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(replies.calls).toHaveLength(2))
+  await expect(replies.calls[1].requestId).toBe(replies.calls[0].requestId)
+  await waitFor(() => expect(within(bubble).getByRole('status')).toHaveTextContent('Sending…'))
+})
+
+export const SessionReplySent = replyStory('Session reply reaches the server', async ({ canvasElement }) => {
+  const { box, bubble } = await sendReply(canvasElement)
+  const { requestId } = replies.calls[0]
+  await Promise.all(bubble.getAnimations({ subtree: true }).map(a => a.finished))
+  replies.settle.ok({ run: { id: 'run-story-reply', requestId, state: 'queued' } })
+  await waitFor(() => expect(box).toHaveValue(''))
+  await expect(bubble.isConnected).toBe(true)
+  update(s => ({
+    agentSessions: s.agentSessions.map(x => x.id === 'brief' ? {
+      ...x,
+      runs: [...x.runs.map(r => ({ ...r, state: 'done' })), { id: 'run-story-reply', requestId, state: 'queued', startedAt: ago(0), agent: 'claude', model: 'sonnet' }],
+      activities: [...x.activities, { id: 'run-story-reply-ask', requestId, runId: 'run-story-reply', at: ago(0), type: 'prompt', body: REPLY }],
+    } : x),
+  }))
+  await waitFor(() => expect(within(bubble).queryByRole('status')).toBeNull())
+  await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+  await expect(bubble.isConnected).toBe(true)
+  await expect(canvasElement.querySelectorAll('.ses-prompt').length).toBe(2)
+  await expect(bubble.getAnimations({ subtree: true })).toEqual([])
+})
 const waitingCallout = async (c, title) => (await c.findByText(title, { selector: '.callout-title' })).closest('.callout')
 
 export const SessionWaiting = {
