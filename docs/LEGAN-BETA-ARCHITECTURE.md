@@ -82,7 +82,7 @@ Every synced record collection the server writes has exactly one owning module t
 
 | Owner | Collections | Others use |
 | --- | --- | --- |
-| workspace | `issues`, `activity` | `createIssue`, `setIssueDocument`, `addActivity`, `linkActivity` |
+| workspace | `issues`, `activity`, `inbox` | `createIssue`, `setIssueDocument`, `addActivity`, `linkActivity`, `notify` |
 | machines | `computers` (server-owned) | |
 | runs | `agentRuns` (server-owned), `agentSessions` (`runs`, `activities`, `plan`, `sessionId` and `folder` are server-owned) | `runs.linkDocument`, `runs.session` |
 | documents | `documents` (`body` and `slides` are strict), `documentVersions` (server-owned) | `documents.exportFor`, `documents.agentOutcome` |
@@ -192,7 +192,7 @@ export function testSignIn(app: Hono<Env>, platform: TestPlatform, email?: strin
 
 ### workspace (block B03)
 
-Stores the replicated records: every collection the browser store keeps. On the server, workspace owns the person's work items, `issues` and `activity`. The modules that own other collections are listed in [Who owns the data](#who-owns-the-data).
+Stores the replicated records: every collection the browser store keeps. On the server, workspace owns the person's work items, `issues` and `activity`, and the Inbox rows Legan writes, `inbox`. The modules that own other collections are listed in [Who owns the data](#who-owns-the-data).
 
 ```sql
 workspace_records   (account_id, collection, id, data jsonb, rev bigint, deleted bool, primary key (account_id, collection, id))
@@ -217,6 +217,7 @@ addActivity(accountId, origin: `server:${string}`, { mutationId, id, entry: Acti
 linkActivity(accountId, origin, { mutationId, id, session, run }, options?): Promise<MutationResult>
 createIssue(accountId, origin, { mutationId, id, issue: NewIssue }, options?): Promise<MutationResult>
 setIssueDocument(accountId, origin, { mutationId, id, document }, options?): Promise<MutationResult>
+notify(accountId, origin, { mutationId, id, notice: { outcome, session, issue, run, at } }, options?): Promise<MutationResult | null>
 issue(accountId, id): Promise<Issue | null>
 listenerCount(): number
 ```
@@ -326,6 +327,7 @@ Tables: `runs_runs`, `runs_events`, `runs_artifacts`, `runs_sessions`.
   - `agentRuns`, one record per run, id the run id, the whole collection server-owned: `{ session, issue, document, state, agent, model, machine, requestedMachine, queuedReason, queuedCause, stopRequested, lostWhile, agentSessionId, question, text, error, reason, files: [{ fileId, path }], costUsd, durationMs, events, createdAt, claimedAt, endedAt }`. `events` is the last stored seq. It moves on every state change and otherwise at most once a second; the browser fetches `GET /api/runs/:id/events?after=<seq>` when it moves.
   - `agentSessions`, id the session id. The server owns `runs`, `activities`, `plan`, `sessionId` and `folder`; the browser owns the rest (`title`, `seenAt`, `model`, …). A start creates the record when it does not exist. `document` is the conversation's document: set by the start that names one, and by `linkDocument` when documents makes or edits a document for a run in the session. The browser may still change it. `runs` is `[{ id, state, startedAt, endedAt?, agent, model?, sessionId?, error?, reason?, costUsd?, durationMs? }]`. `activities` follow the shapes in `app/src/pages/assist/agentSession.js`: the person's message is a `prompt`; when a run is lost or settles its events are folded into `action`, `thought`, and one ending `response`, `elicitation` or `error` (a stop is a `response` with `signal: 'stop'`).
   - `activity`, id `act-<runId>`: `{ issue, kind: 'comment', who: 'legan', text, at, replies: [], attach: [{ fileId, path, name }], session, run }`, for a `done` run with an issue.
+  - `inbox`, id the session id, written through `workspace.notify` in the same transaction, for `done`, `failed` and `waiting_input` (not `stopped`): `{ issue, session, run, who: 'legan', kind: 'agent', outcome, line, at, read: false, archived: false, snoozed: null }`. One row per conversation: a later run of the session replaces the row, so it comes back unread with the newest line. `notify` writes nothing when Settings › Notifications turns the matching switch off (`draftReady` for `done`, `agentInput` for `failed` and `waiting_input`, read from `storeValues/settings`). The browser owns `read`, `archived` and `snoozed` between runs. Runs that settled before this existed get no row.
 - Browser routes, signed in, another account's run answers 404: `POST /api/runs { requestId, sessionId, issueId?, documentId?, projectId?, title?, message?, agent, model?, machineId?, sources?, files?: [{ fileId }] }` → `{ run }`; `GET /api/runs/:id` → `{ run }`; `GET /api/runs/:id/events?after=<seq>` → `{ events, lastSeq, more }` (500 a page); `POST /api/runs/:id/stop` → `{ run }`; `POST /api/runs/:id/answer { requestId, text }` → `{ run }` (the new run); `POST /api/runs/:id/rerun { requestId, agent?, model? }` → `{ run }` (the new run).
 - For other modules:
 
