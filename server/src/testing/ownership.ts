@@ -16,11 +16,13 @@ const NAME = '([a-z_][a-z0-9_]*)'
 const CREATED = new RegExp(`\\bcreate\\s+(?:or\\s+replace\\s+)?(?:unique\\s+)?(table|index|sequence|view|materialized\\s+view|type|function|trigger)\\s+(?:concurrently\\s+)?(?:if\\s+not\\s+exists\\s+)?${NAME}`, 'g')
 const DROPPED = new RegExp(`\\bdrop\\s+table\\s+(?:if\\s+exists\\s+)?${NAME}`, 'g')
 const CONSTRAINT = new RegExp(`\\bconstraint\\s+(?:if\\s+exists\\s+)?${NAME}`, 'g')
-const NAMED = new RegExp(`\\b(?:table|from|join|into|(?<!\\b(?:for|key|do)\\s+)update|references)\\s+(?:only\\s+)?(?:if\\s+(?:not\\s+)?exists\\s+)?${NAME}`, 'g')
+const NAMED = new RegExp(`\\b(?:table|from|join|into|update|references|using|of|lock)\\s+(?:only\\s+)?(?:if\\s+(?:not\\s+)?exists\\s+)?${NAME}`, 'g')
 const INDEXED = new RegExp(`\\bindex\\b[^;]*?\\bon\\s+(?:only\\s+)?${NAME}`, 'g')
 const SNAKE = /\b[a-z][a-z0-9]*_[a-z0-9_]+\b/g
 
-const sqlOf = (text: string) => text.replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/'(?:[^']|'')*'/g, "''").toLowerCase()
+const withoutComments = (text: string) => text.replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ').toLowerCase()
+
+const sqlOf = (text: string) => withoutComments(text).replace(/'(?:[^']|'')*'/g, "''")
 
 const lineOf = (text: string, index: number) => text.slice(0, index).split('\n').length
 
@@ -31,13 +33,16 @@ const isTest = (file: string) => file.endsWith('.test.ts') || file.includes('/te
 export function tableProblems(packs: readonly PackData[]): string[] {
   const problems: string[] = []
   const created = new Map<string, Set<string>>()
+  const objects = new Map<string, Set<string>>()
   for (const pack of packs) {
     const ever = new Set<string>()
     const live = new Set<string>()
+    const made = new Set<string>()
     const sqls = [...pack.migrations, ...pack.sources.filter(s => !isTest(s.file))]
     for (const migration of sqls) {
       const sql = sqlOf(migration.text)
       for (const m of matches(CREATED, sql)) {
+        made.add(m.name)
         if (m.kind === 'table') {
           ever.add(m.name)
           live.add(m.name)
@@ -56,32 +61,30 @@ export function tableProblems(packs: readonly PackData[]): string[] {
       if (!live.has(table)) problems.push(`${pack.name}/pack.yml lists ${table} under owns_tables but no migration of ${pack.name} creates it`)
     }
     created.set(pack.name, ever)
+    objects.set(pack.name, made)
   }
   const ownerOf = new Map<string, string>()
   for (const [name, tables] of created) for (const table of tables) ownerOf.set(table, name)
   const prefixOwner = new Map(packs.map(p => [p.prefix, p.name]))
   for (const pack of packs) {
-    const own = created.get(pack.name) ?? new Set<string>()
-    for (const migration of pack.migrations) {
-      const sql = sqlOf(migration.text)
-      for (const m of [...matches(NAMED, sql), ...matches(INDEXED, sql)]) {
-        if (!own.has(m.name)) problems.push(`${migration.file}:${m.line} names ${m.name}, which is not a table of ${pack.name}; a migration touches only its own module's tables`)
-      }
-    }
-    for (const source of pack.sources) {
+    const own = new Set([...(created.get(pack.name) ?? []), ...(objects.get(pack.name) ?? [])])
+    const texts = [...pack.migrations.map(m => ({ ...m, text: sqlOf(m.text), raw: withoutComments(m.text), test: false })), ...pack.sources.map(s => ({ ...s, raw: s.text, test: isTest(s.file) }))]
+    for (const { file, text, raw, test } of texts) {
       const flagged = new Set<number>()
-      for (const m of matches(SNAKE, source.text)) {
-        const owner = ownerOf.get(m.name)
-        if (owner && owner !== pack.name && !flagged.has(m.line)) {
-          flagged.add(m.line)
-          problems.push(`${source.file}:${m.line} names ${m.name}, a table of ${owner}; call ${owner}'s public functions instead`)
-        }
+      const flag = (line: number, problem: string) => {
+        if (flagged.has(line)) return
+        flagged.add(line)
+        problems.push(`${file}:${line} ${problem}`)
       }
-      for (const m of matches(NAMED, source.text)) {
-        const owner = prefixOwner.get(m.name.split('_')[0] ?? '')
-        if (!owner || ownerOf.has(m.name) || flagged.has(m.line)) continue
-        if (owner !== pack.name) problems.push(`${source.file}:${m.line} names ${m.name}, which carries the prefix of ${owner}; call ${owner}'s public functions instead`)
-        else if (!isTest(source.file)) problems.push(`${source.file}:${m.line} names ${m.name}, which no migration of ${pack.name} creates`)
+      for (const m of matches(SNAKE, raw)) {
+        const owner = ownerOf.get(m.name)
+        if (owner && owner !== pack.name) flag(m.line, `names ${m.name}, a table of ${owner}; call ${owner}'s public functions instead`)
+      }
+      for (const m of [...matches(NAMED, text), ...matches(INDEXED, text)]) {
+        const owner = m.name.includes('_') ? prefixOwner.get(m.name.split('_')[0] ?? '') : undefined
+        if (!owner || ownerOf.has(m.name)) continue
+        if (owner !== pack.name) flag(m.line, `names ${m.name}, which carries the prefix of ${owner}; call ${owner}'s public functions instead`)
+        else if (!test && !own.has(m.name)) flag(m.line, `names ${m.name}, which no migration of ${pack.name} creates`)
       }
     }
   }
