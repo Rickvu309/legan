@@ -57,7 +57,7 @@ export const WorkspaceIsolation = {
     await expect(c.queryByRole('link', { name: 'Personal plans' })).toBeNull()
     await switchTo(c, 'Personal')
     navigate('/documents?tab=mine')
-    await expect(await c.findByRole('link', { name: 'Personal plans' })).toBeVisible()
+    await waitFor(() => expect(c.getByRole('link', { name: 'Personal plans' })).toBeVisible())
   },
 }
 
