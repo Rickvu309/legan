@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { JOBS, envName, verdict } from './verdict.mjs'
+
+const env = (results, lanes = ['server']) => ({
+  LANES: JSON.stringify({ lanes, stories: null }),
+  ...Object.fromEntries(JOBS.map(job => [envName(job), results[job] ?? 'skipped'])),
+})
+
+test('the ci check passes when every selected lane passed', () => {
+  assert.equal(verdict(env({ changes: 'success', comments: 'success', server: 'success' })).error, null)
+})
+
+test('the ci check names failed and cancelled jobs and the command that reads them', () => {
+  assert.equal(
+    verdict(env({ changes: 'success', comments: 'failure', server: 'cancelled' })).error,
+    'Failed: comments, server. Read the failing lines with: node ci/dev.mjs land --status',
+  )
+})
+
+test('the ci check fails a selected lane that was skipped, and a failed change map', () => {
+  assert.equal(verdict(env({ changes: 'success', comments: 'success' })).error, 'Lane server was selected but ended as skipped.')
+  assert.equal(verdict(env({ changes: 'failure' })).error, 'The change map failed, so no lane ran.')
+  assert.match(verdict({ ...env({ changes: 'success' }), LANES: 'oops' }).error, /no valid lane list: 'oops'/)
+})
+
+test('the ci check fails closed when a job result is not passed to it', () => {
+  const partial = env({ changes: 'success', comments: 'success', server: 'success' })
+  delete partial.RESULT_WINDOWS
+  assert.match(verdict(partial).error, /gets no result for windows\. Add RESULT_WINDOWS/)
+})
+
+test('the workflow passes every job the ci check needs as its own result line', () => {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8')
+  const job = workflow.slice(workflow.indexOf('\n  ci:\n'))
+  const needs = job.match(/needs: \[(.+)\]/)[1].split(', ')
+  assert.deepEqual([...needs].sort(), [...JOBS].sort())
+  for (const name of JOBS) assert.ok(job.includes(`${envName(name)}: \${{ needs.${name}.result }}`), name)
+  assert.match(job, /run: node ci\/verdict\.mjs/)
+})

@@ -20,7 +20,7 @@ Run these commands from `server/`. Tests start a real Postgres through `embedded
 
 ## Add to a module
 
-Work inside `src/modules/<name>/` only. You never edit `modules.ts`, `main.ts` or the platform to add a route or a table.
+Work inside `src/modules/<name>/` only. You never edit `modules.ts`, `main.ts` or the platform to add a route or a table. A new module is the one exception: list it in `src/modules.ts` after the modules it uses, in `src/pack.yml` `dependencies`, and as a `server-<name>` layer in the root `packwerk.yml`, above the layers of the modules it uses.
 
 - Routes: return `routes(app)` from `start`. The `app` is already mounted under `/api`, so `app.post('/auth/start', ...)` serves `POST /api/auth/start`. Parse every body and query with zod. Throw `new HttpError(status, 'snake_code', 'A sentence for people.')` for a refusal. Never use 502 or 504: Cloudflare replaces those from an origin with its own HTML page, so the browser never sees the code. Use 503. `HttpError` throws on both.
 - Tables: run `node ci/dev.mjs new migration <module> <name>` from the repository root after `git fetch`. It writes `migrations/NNN_<name>.sql` numbered after every merged migration of that module, and refuses while your branch holds one that sorts before a merged one. Prefix each table with the module name (`runs_events`), and list it under `owns_tables` in the module's `pack.yml`. Never edit a migration that has merged. Add a new file numbered after the last one. Drop or rename a table or column only after a release that no longer reads it, and mark the decision with a `Destructive-migration: <path>` line in a commit message. `node ci/checks.mjs` enforces all three.
