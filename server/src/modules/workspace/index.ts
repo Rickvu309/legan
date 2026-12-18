@@ -9,7 +9,7 @@ import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECO
 
 export { WorkspaceError } from './mutate.ts'
 export { LIMITS as WORKSPACE_LIMITS } from './limits.ts'
-export { ACTIVITY_COLLECTION, type ActivityEntry, type Issue } from './work.ts'
+export { ACTIVITY_COLLECTION, type ActivityEntry, type Issue, type RunOutcome } from './work.ts'
 
 type ServerOrigin = `server:${string}`
 
