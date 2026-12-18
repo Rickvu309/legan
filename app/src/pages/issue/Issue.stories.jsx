@@ -279,3 +279,45 @@ export const IssueNotFound = {
   },
 }
 export const IssueNotFoundDark = { ...page('/issue/ZZZ-999'), name: 'Issue not found, dark', globals: { theme: 'dark' } }
+
+const WORK_DOCS = { team: 'mkt', draft: false, owner: null, pinned: false, createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan', body: [] }
+const withWorkDocs = () => update(s => ({ computers: [{ id: 'mach-story', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.4', model: 'sonnet' }] }], documents: [
+  { ...WORK_DOCS, id: 'summary-report', title: 'Summary report', project: 'q1-launch', issue: null },
+  { ...WORK_DOCS, id: 'deck-notes', title: 'Deck notes', project: null, issue: 'MKT-87' },
+  { ...WORK_DOCS, id: 'webinar-plan', title: 'Webinar plan', project: 'q1-webinar', issue: null },
+  ...s.documents,
+] }))
+const startedSources = issueId => {
+  const s = getState()
+  const session = s.agentSessions.find(x => x.issue === issueId)
+  const pending = Object.values(s.pendingWork ?? {}).find(p => p?.input?.issueId === issueId)
+  if (session) return session.sources ?? []
+  return pending?.input?.sources ?? null
+}
+const expectWorkSources = async issueId => {
+  await waitFor(() => expect(startedSources(issueId)).not.toBeNull())
+  const sources = startedSources(issueId)
+  expect(sources).toEqual(expect.arrayContaining(['summary-report', 'deck-notes', 'q1-brief']))
+  expect(sources).not.toContain('webinar-plan')
+}
+
+export const BuildSendsWorkDocuments = {
+  ...page('/issue/MKT-87', { setup: withWorkDocs }),
+  name: 'Build sends the work item and project documents',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Build' }))
+    await expectWorkSources('MKT-87')
+  },
+}
+
+export const ReplySendsWorkDocuments = {
+  ...page('/issue/MKT-87', { setup: withWorkDocs }),
+  name: 'Asking Legan in Activity sends the work item and project documents',
+  play: async () => {
+    const box = await screen.findByRole('textbox', { name: /comment|reply/i })
+    await userEvent.type(box, '@legan make the deck from the report')
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    await expectWorkSources('MKT-87')
+  },
+}

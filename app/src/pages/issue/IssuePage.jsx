@@ -13,7 +13,7 @@ import { navigate, useRoute, hrefTo } from '../../lib/router.js'
 import { available, hiddenPath } from '../../lib/available.js'
 import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
-import { canAssign } from '../assist/access.js'
+import { agentDocument, canAssign } from '../assist/access.js'
 import { COMPUTER_LINK, canStartWork, sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
 import { useRunTarget } from './runTarget.js'
 import { AGENTS, modelShortName } from '../../lib/agent/computer.js'
@@ -206,7 +206,7 @@ function IssueView({ issue, headerActions, as }) {
     if (kind === 'build') {
       if (!canStartWork()) return
       const files = (issue.files || []).map(f => ({ fileId: f.fileId }))
-      if (!startWork({ issue: id, agent: buildAgent, model: buildModel, files })) return toast('Legan doesn’t have access here')
+      if (!startWork({ issue: id, agent: buildAgent, model: buildModel, files, sources: workSources(getState(), id) })) return toast('Legan doesn’t have access here')
       return requestAnimationFrame(() => document.querySelector('.ses-card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
     }
     if (kind === 'plan') return askAgent(`Plan the steps for ${about}`, `${id} Plan the steps`)
@@ -428,6 +428,14 @@ function fileFromDoc(name, documents, teams, projects) {
   }
 }
 
+function workSources(state, issueId) {
+  const issue = state.issues.find(i => i.id === issueId)
+  if (!issue) return []
+  const project = issue.project ? state.projects.find(p => p.id === issue.project) : null
+  const ofWork = d => d.issue === issue.id || (!!project && (d.project === project.id || (project.resources ?? []).includes(d.id)))
+  return state.documents.filter(d => ofWork(d) && agentDocument(state, d)).map(d => d.id)
+}
+
 const saveFeed = (id, fn) => update(s => ({ activity: { ...s.activity, [id]: fn(s.activity[id] || []) } }))
 const pickNames = (e, set) => {
   const names = [...(e.target.files || [])].map(f => f.name)
@@ -493,7 +501,7 @@ function Activity({ issue, feed: saved, subscribed, onSub }) {
     const ask = t.replace(/@legan\b/gi, '').replace(/\s+/g, ' ').trim() || t
     const session = sessionOfIssue(getState(), id)
     if (session && isLive(latestRun(session))) return toast('Legan is still working. Ask again when it finishes, or stop it.')
-    if (canStartWork() && !startWork({ issue: id, prompt: ask })) toast('Legan doesn’t have access here')
+    if (canStartWork() && !startWork({ issue: id, prompt: ask, sources: workSources(getState(), id) })) toast('Legan doesn’t have access here')
   }
   const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
   const threads = threadSessions(feed)
