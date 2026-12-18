@@ -359,12 +359,13 @@ export const PointAskSameName = {
     const panel = within(await screen.findByRole('complementary', { name: 'Agent' }))
     await chipShows(panel, 'Selected text')
     const asking = panel.getByRole('group', { name: 'Asking about' })
-    const sources = panel.getByRole('group', { name: 'Chat sources' })
-    await expect(sources).toHaveTextContent('Sales by month')
+    const onScreen = panel.getByRole('group', { name: 'Context' })
+    await expect(panel.queryByRole('group', { name: 'Chat sources' })).toBeNull()
+    await expect(onScreen).toHaveTextContent('Sales by month')
     await expect(asking).not.toHaveTextContent('Sales by month')
     const chip = group => group.querySelector('.reslink').getBoundingClientRect()
-    await expect(Math.abs(chip(asking).top - chip(sources).top)).toBeLessThan(1)
-    await expect(chip(asking).right).toBeLessThanOrEqual(chip(sources).left)
+    await expect(Math.abs(chip(asking).top - chip(onScreen).top)).toBeLessThan(1)
+    await expect(chip(onScreen).right).toBeLessThanOrEqual(chip(asking).left)
     await settled()
   },
 }

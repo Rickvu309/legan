@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ActionMenu, Input, Button, Dialog, Icon, IconButton, Menu, Tooltip, openDialog, toast, usePopover, useToastClearance } from '../../design-system'
+import { ActionMenu, Input, Button, Dialog, Icon, IconButton, Menu, ResourceLink, Tooltip, openDialog, toast, usePopover, useToastClearance } from '../../design-system'
 import { getState, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
 import { agentDocument, canAssign } from './access.js'
@@ -16,6 +16,7 @@ import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { available } from '../../lib/available.js'
 import { QuoteChip, removeQuoteOnBackspace } from './QuotedText.jsx'
 import { askedText, withQuote } from './quote.js'
+import { panelWork, suggestionsFor } from './panelContext.js'
 
 export function contextIssue(context, strict) {
   const s = getState()
@@ -63,7 +64,7 @@ export function openAgentPanel(prompt, context) {
     session,
     prompt: available('localRunner') || !unread(context) ? prompt : undefined, send: context?.type === 'compose',
     title: context?.title, issue, project, team, document: doc ? doc.id : undefined,
-    sources: doc ? [doc.id] : context?.sources || [],
+    sources: doc ? [] : context?.sources || [],
     files: context?.files, connection: context?.connection, quote: context?.quote ?? null, quoteKey: context?.quote ? uid('quote') : undefined,
   })
   return true
@@ -125,6 +126,7 @@ function useDrawerPosition() {
 
 function PanelBody({ st }) {
   const issue = useStore(s => s.issues.find(i => i.id === st.issue)) || null
+  const onScreen = useStore(s => st.document && s.documents.find(d => d.id === st.document)) || null
   const runs = useStore(s => s.runs)
   const chatId = useRef(st.chatId)
   const chat = runs.find(r => r.id === chatId.current)
@@ -135,9 +137,15 @@ function PanelBody({ st }) {
   const sources = chat?.sources || draft.sources
   const setText = text => chat ? patchRun(chat.id, { draft: text }) : sessionId ? setReply(text) : setDraft(d => ({ ...d, text }))
   const setSources = sources => chat ? patchRun(chat.id, { sources }) : setDraft(d => ({ ...d, sources }))
+  const [dropped, setDropped] = useState(false)
+  const pageProject = useStore(s => !st.issue && !st.document && st.project ? s.projects.find(p => p.id === st.project) : null) || null
+  const item = dropped ? null
+    : onScreen ? { id: onScreen.id, title: onScreen.title?.trim() || 'Untitled', icon: onScreen.kind === 'deck' ? 'deck' : 'docLink' }
+    : issue ? { id: issue.id, title: issue.id + ' ' + issue.title, icon: 'issues' }
+    : pageProject ? { id: pageProject.id, title: pageProject.name, icon: 'project' } : null
   const context = {
-    sources, issue: issue?.id, team: chat?.team || st.team || issue?.team,
-    project: chat?.project || st.project || issue?.project,
+    sources: onScreen && !dropped ? [onScreen.id, ...sources] : sources, issue: dropped ? undefined : issue?.id, team: chat?.team || st.team || issue?.team,
+    project: chat?.project || (dropped ? undefined : st.project || issue?.project),
     files: chat?.files || st.files, connection: chat?.connection || st.connection,
   }
   const messages = chat?.messages || []
@@ -242,11 +250,21 @@ function PanelBody({ st }) {
       return
     }
     if (!canStartWork()) return
-    const id = startWork({ prompt: withQuote(asked, q), project: context.project ?? null, document: st.document ?? null, sources: [...new Set([context.issue, ...sources].filter(id => id && id !== st.document))], files: (context.files ?? []).filter(f => f?.fileId) })
+    const id = startWork(panelWork({ prompt: withQuote(asked, q), issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, sources, files: context.files }))
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
     if (asked) setQuote(null)
     setSessionId(id)
+  }
+  const suggestions = dropped ? [] : suggestionsFor({ issue: context.issue, document: st.document, documentKind: onScreen?.kind === 'deck' ? 'deck' : onScreen?.template ? 'template' : 'document', project: context.project })
+  const suggest = prompt => {
+    setText(prompt)
+    requestAnimationFrame(() => {
+      const field = input.current
+      if (!field) return
+      field.focus({ preventScroll: true })
+      field.setSelectionRange(prompt.length, prompt.length)
+    })
   }
   const send = () => {
     const q = text.trim()
@@ -273,6 +291,14 @@ function PanelBody({ st }) {
       </header>
       {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={280} items={historyItems} />}
       <div className="ap-body">
+        {!started && suggestions.length > 0 && (
+          <div className="ap-start" role="group" aria-label="Suggestions">
+            {suggestions.map(s => (
+              <Button key={s.label} kind="ghost" icon={s.icon} className="ap-suggestion" onClick={() => suggest(s.prompt)}>{s.label}</Button>
+            ))}
+          </div>
+        )}
+        {!started && suggestions.length === 0 && <p className="ap-hint">Ask about anything in this workspace.</p>}
         {session && (
           <div className="ap-session">
             <SessionActivities session={session} />
@@ -282,6 +308,11 @@ function PanelBody({ st }) {
         {chat && <Thread messages={messages} stream={conv.stream} onTask={(t, i) => { if (startTask(t, i, chat)) closeAgentPanel() }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
       </div>
       <div ref={foot} className="ap-foot" onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
+        {!started && item && (
+          <div className="as-sources" role="group" aria-label="Context">
+            <ResourceLink key={item.id} title={item.title} icon={item.icon} onRemove={() => { setDropped(true); input.current?.focus({ preventScroll: true }) }} />
+          </div>
+        )}
         <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
         <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
           onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
