@@ -229,7 +229,8 @@ export const SettingsTelegramLink = {
     await expect(code).toHaveAccessibleDescription(/does not match/)
     await userEvent.clear(code)
     await userEvent.type(code, '482915{Enter}')
-    await c.findByText(/Linked to @/)
+    await c.findByText('Connected')
+    await expect(c.getAllByText(/@\w/)).toHaveLength(1)
     await c.findByRole('button', { name: 'Send test message' })
   },
 }
