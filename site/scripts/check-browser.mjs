@@ -17,6 +17,7 @@ const appAt = slug => `${APP_READY} && location.pathname.split('/')[1] === ${JSO
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.png': 'image/png', '.webp': 'image/webp', '.xml': 'application/xml; charset=utf-8' }
 
 let missing = () => false
+let unreachable = () => false
 const served = []
 const ASSETS = {
   async fetch(input) {
@@ -36,6 +37,7 @@ const ASSETS = {
 
 let backendOrigin = ''
 const server = createServer(async (req, res) => {
+  if (unreachable(new URL(req.url, 'http://x').pathname)) return req.socket.destroy()
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks)
@@ -587,11 +589,13 @@ async function checkTheme() {
 }
 
 async function checkDeploySkew() {
-  const signIn = `!!document.getElementById('email') && performance.getEntriesByType('navigation')[0].type`
-  const stuck = `document.querySelector('#root .empty-title')?.textContent === 'Legan didn’t finish loading' && document.activeElement?.textContent === 'Reload'`
+  const signIn = `!!document.getElementById('email')`
+  const panel = kind => `(document.querySelector('#root [data-recover="${kind}"]')?.textContent ?? '')`
+  const reloadFocused = `document.activeElement?.textContent === 'Reload'`
   const pages = () => served.filter(path => path === '/assets/app/login').length
+  const quiet = () => { missing = () => false; unreachable = () => false }
   const fresh = async () => {
-    missing = () => false
+    quiet()
     await cdp.open(origin + '/login', { width: 1440, height: 900 })
     await cdp.evaluate('sessionStorage.clear(), true')
     cdp.takeErrors()
@@ -603,27 +607,44 @@ async function checkDeploySkew() {
   await cdp.open(origin + '/login', { width: 1440, height: 900 })
   const entry = await cdp.evaluate(`document.querySelector('script[type=module]').getAttribute('src')`)
   try {
-    let where = 'a deploy whose new script is missing for one second'
+    let where = 'a deploy whose new script is missing for eight seconds'
     let before = await fresh()
-    const until1s = Date.now() + 1000
-    missing = path => path === entry && Date.now() < until1s
+    const back = Date.now() + 8000
+    missing = path => path === entry && Date.now() < back
     await cdp.open(origin + '/login', { width: 1440, height: 900 })
-    if (await until(where, `${signIn} === 'reload'`, 8000) && pages() - before !== 2) fail(where, `loaded the page ${pages() - before} times instead of twice`)
+    if (!/^Updating Legan…/.test(await cdp.evaluate(panel('updating')))) fail(where, 'did not say it is updating while it waits')
+    if (await until(where, `${signIn} && performance.getEntriesByType('navigation')[0].type === 'reload'`, 25000)) {
+      const loads = pages() - before
+      if (loads < 3 || loads > 7) fail(where, `loaded the page ${loads} times, not a few spaced reloads`)
+    }
 
     where = 'a deploy whose new script stays missing'
     before = await fresh()
     missing = path => path === entry
     await cdp.open(origin + '/login', { width: 1440, height: 900 })
-    await until(where, stuck, 8000)
-    await new Promise(ok => setTimeout(ok, 2500))
-    if (pages() - before !== 2) fail(where, `loaded the page ${pages() - before} times instead of once and one reload`)
+    if (await until(where, `${panel('stuck')}.startsWith('Legan didn’t finish updating') && ${reloadFocused}`, 45000)) {
+      const given = pages() - before
+      await new Promise(ok => setTimeout(ok, 4000))
+      if (pages() - before !== given) fail(where, 'kept reloading after it gave up')
+      if (given !== 8) fail(where, `loaded the page ${given} times instead of once and seven spaced reloads`)
+      if (/connection/i.test(await cdp.evaluate(panel('stuck')))) fail(where, 'blames the connection for a missing file')
+    }
+
+    where = 'a page that loses the network'
+    before = await fresh()
+    unreachable = path => path === entry || path === '/version.json'
+    await cdp.open(origin + '/login', { width: 1440, height: 900 })
+    if (await until(where, `${panel('offline')}.startsWith('Legan can’t be reached') && ${reloadFocused}`, 10000)) {
+      await new Promise(ok => setTimeout(ok, 2500))
+      if (pages() - before !== 1) fail(where, `loaded the page ${pages() - before} times instead of once`)
+    }
 
     where = 'an open page whose lazy chunk is gone after a deploy'
     before = await fresh()
     await cdp.evaluate(`(import('/assets/app/gone-12345678.js'), true)`)
-    if (await until(where, `${signIn} === 'reload'`, 8000) && pages() - before !== 1) fail(where, `loaded the page ${pages() - before} times instead of one reload`)
+    if (await until(where, `${signIn} && performance.getEntriesByType('navigation')[0].type === 'reload'`, 8000) && pages() - before !== 1) fail(where, `loaded the page ${pages() - before} times instead of one reload`)
   } finally {
-    missing = () => false
+    quiet()
     cdp.takeErrors()
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: false })
   }
