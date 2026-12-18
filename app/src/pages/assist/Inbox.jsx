@@ -56,6 +56,8 @@ export function Inbox({ params }) {
   const now = useWakeClock(inbox)
   const sleeping = n => isSnoozed(n, now)
   const kept = useMemo(() => inbox.filter(n => !n.archived), [inbox])
+  const canPrioritize = useMemo(() => inbox.some(n => n.kind === 'mention' || n.kind === 'assigned'), [inbox])
+  const prioritized = canPrioritize && !!view.priorityInbox
   const groups = useMemo(() => {
     const issueFor = n => issueById.get(n.issue)
     let list = kept.filter(n => (!isSnoozed(n, now) || view.showSnoozed) && (!view.unreadOnly || !n.read || n.id === params.id))
@@ -63,7 +65,7 @@ export function Inbox({ params }) {
     if (view.order === 'old') list = [...list].reverse()
     if (view.order === 'priority') list = [...list].sort((a, b) => (RANK[issueFor(a)?.priority] ?? 4) - (RANK[issueFor(b)?.priority] ?? 4))
     if (view.unreadFirst) list = [...list].sort((a, b) => Number(a.read) - Number(b.read))
-    if (view.priorityInbox) {
+    if (prioritized) {
       return [
         { id: 'priority', label: t('Priority'), items: list.filter(n => important(n, issueFor(n))) },
         { id: 'other', label: t('Other'), items: list.filter(n => !important(n, issueFor(n))) },
@@ -76,7 +78,7 @@ export function Inbox({ params }) {
       ].filter(g => g.items.length)
     }
     return list.length ? [{ id: 'all', label: null, items: list }] : []
-  }, [kept, issueById, projectById, view, filters, params.id, t, now])
+  }, [kept, issueById, projectById, view, filters, params.id, t, now, prioritized])
   const visible = useMemo(() => groups.flatMap(g => g.items), [groups])
   const windowed = visible.length > VirtualList.threshold
   const keepRows = useMemo(() => [visible[0]?.id, ctx?.n.id].filter(Boolean), [visible, ctx])
@@ -145,7 +147,7 @@ export function Inbox({ params }) {
   const markAllRead = () => { updateInbox(l => l.map(n => ({ ...n, read: true }))); toast('All marked as read') }
   const archiveRead = () => { updateInbox(l => l.map(n => n.read ? { ...n, archived: true } : n)); toast('Read notifications archived') }
   const subscribed = issue && isSubscribed(issue)
-  const toggleSub = () => { patch('issues', issue.id, { subscribed: !subscribed }); toast(subscribed ? 'Unsubscribed' : 'Subscribed') }
+  const toggleSub = () => { patch('issues', issue.id, { subscribed: !subscribed }); toast(subscribed ? 'Unfollowed' : 'Following') }
 
   const inboxIssues = kept.map(issueOf).filter(Boolean)
   const used = (ids, list) => list.filter(x => ids.includes(x.id))
@@ -199,14 +201,16 @@ export function Inbox({ params }) {
         {displayMenu.open && (
           <Popover anchor={displayMenu.anchor} onClose={displayMenu.close} align="start" width={302} className="in-display" label={t('Display options')}>
             <div className="dpop">
-              <div className="dpop-section">
-                <ToggleRow label={t('Enable priority inbox')} checked={!!view.priorityInbox} onChange={v => setView({ priorityInbox: v })} />
-              </div>
+              {canPrioritize && (
+                <div className="dpop-section">
+                  <ToggleRow label={t('Enable priority inbox')} checked={!!view.priorityInbox} onChange={v => setView({ priorityInbox: v })} />
+                </div>
+              )}
               <div className="dpop-section">
                 <div className="dpop-row">
                   <span className="dpop-row-label">{t('Group unreads by')}</span>
-                  <Select size="sm" value={view.priorityInbox ? 'priority' : view.grouping ?? 'none'} disabled={!!view.priorityInbox} ariaLabel={t('Group unreads by')}
-                    options={view.priorityInbox ? [{ value: 'priority', label: t('Priority inbox') }] : [{ value: 'none', label: t('No grouping') }, { value: 'type', label: t('Notification type') }]}
+                  <Select size="sm" value={prioritized ? 'priority' : view.grouping ?? 'none'} disabled={prioritized} ariaLabel={t('Group unreads by')}
+                    options={prioritized ? [{ value: 'priority', label: t('Priority inbox') }] : [{ value: 'none', label: t('No grouping') }, { value: 'type', label: t('Notification type') }]}
                     onChange={v => setView({ grouping: v })} />
                 </div>
                 <div className="dpop-row">
@@ -258,7 +262,7 @@ export function Inbox({ params }) {
         <div className="in-issue">
           <IssuePage params={{ id: selected.issue }} actions={<div className="in-tools">
             <IconButton className="in-back" icon="arrowLeft" label={t('Back to inbox')} onClick={() => go(null)} />
-            <IconButton icon="bell" label={t(subscribed ? 'Unsubscribe' : 'Subscribe')} pressed={subscribed} onClick={toggleSub} />
+            <IconButton icon="bell" label={t(subscribed ? 'Unfollow' : 'Follow')} pressed={subscribed} onClick={toggleSub} />
             <IconButton ref={snoozeMenu.ref} icon="clock" label={t('Snooze')} keys="H" pressed={snoozeMenu.open} onClick={snoozeMenu.toggle} />
             <IconButton icon={selected.read ? 'asArchive' : 'check'} label={t(selected.read ? 'Mark as done' : 'Mark as read')} keys={selected.read ? 'E' : 'U'} onClick={() => (selected.read ? archive() : toggleRead())} />
           </div>} />

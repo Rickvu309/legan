@@ -1,0 +1,48 @@
+sign-in
+go /inbox
+drawn
+click button Display options
+see-no Enable priority inbox
+click button Ordering: Newest
+click menuitemradio Oldest
+click switch Show unread first
+press Escape
+server storeValues has "unreadFirst":true
+reload
+drawn
+click button Display options
+find button Ordering: Oldest
+shot inbox-display of dialog Display options
+press Escape
+go /search
+drawn
+click button Display options
+click switch Include completed
+click button Ordering: Most relevant
+click menuitemradio ~updated
+press Escape
+server storeValues has "done":false
+click combobox Search
+type stock counts
+press Enter
+server storeValues has "stock counts"
+go /search
+drawn
+reload
+drawn
+see stock counts
+click button Display options
+find button ~updated
+shot search-display
+press Escape
+go /workspace
+drawn
+click button Dismiss
+see-no Pinned documents
+server homeDocumentViews has "pinsDismissed":true
+reload
+drawn
+see-no Pinned documents
+click button Add to workspace home
+find menuitem Show pinned documents
+shot home-restore
