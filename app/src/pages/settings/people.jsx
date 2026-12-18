@@ -7,6 +7,7 @@ import { copyWithToast, Input, Button, Icon, Avatar, Badge, EmptyState, LeganLog
 import { Page, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.jsx'
 import { openInvite } from '../org/Members.jsx'
 import { inTriage } from '../../lib/triage.js'
+import { stamped, whenText } from '../../lib/when.js'
 import { useFeedingChannels } from './remoteChannelPages.jsx'
 
 const TEAM_ICON = { mkt: 'teamMarketing', cl: 'teamClient', fin: 'finance', ops: 'teamOps' }
@@ -27,7 +28,7 @@ export function Members() {
   const teams = useStore(s => s.teams)
   const agent = useStore(s => s.agent)
   const orgPeople = useStore(s => s.orgPeople)
-  const joinedOf = p => p.joined ?? (p.id === 'legan' ? agent.joined : orgPeople?.[p.id]?.joined) ?? 'Jan 2027'
+  const joinedOf = p => p.joined ?? (p.id === 'legan' ? agent.joined : orgPeople?.[p.id]?.joined) ?? (available('demoCalendar') ? 'Jan 2027' : '')
   const agentTeams = useStore(s => s.settings.agent.teams)
   const plan = useStore(s => s.settings.billing.plan)
   const [q, setQ] = useState('')
@@ -189,7 +190,7 @@ export function MemberAccess({ id }) {
 const metaOf = (t, issues) => ({
   visibility: teamVisibility(t),
   issues: issues.filter(i => i.team === t.id).length,
-  created: t.created ?? 'Today',
+  created: whenText(t.created ?? (available('demoCalendar') ? 'Today' : ''), { day: true }),
 })
 
 function TeamDialog({ close, team }) {
@@ -213,7 +214,7 @@ function TeamDialog({ close, team }) {
     if (teams.some(t => t.key === k)) return setErr(`The key ${k} is already used`)
     const m = me()
     const id = uid('team')
-    insert('teams', { id, name: nm, key: k, icon: 'teamClient', description: '', lead: m.id, members: [m.id], joined: true, pinned: true, access: vis === 'Private' ? 'invite' : 'open', created: 'Today' })
+    insert('teams', { id, name: nm, key: k, icon: 'teamClient', description: '', lead: m.id, members: [m.id], joined: true, pinned: true, access: vis === 'Private' ? 'invite' : 'open', created: stamped('Today') })
     update(s => ({ people: s.people.map(p => p.id === m.id ? { ...p, teams: [...(p.teams || []), id] } : p) }))
     logAudit(m.id, `Created the team ${nm}`)
     toast(`${nm} created`); close()
