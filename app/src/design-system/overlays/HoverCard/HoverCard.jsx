@@ -23,6 +23,7 @@ export function HoverCard({
   const id = useId()
   const card = useRef(null)
   const timer = useRef(null)
+  const pressed = useRef(false)
   const instant = useInstant()
   const open = !!anchor && !disabled && !!content
   const pos = useAnchorPosition(card, open ? anchor : null, { side, align, gap })
@@ -51,7 +52,7 @@ export function HoverCard({
     current = close
     return () => {
       if (current === close) current = null
-      closedAt = performance.now()
+      if (!pressed.current) closedAt = performance.now()
     }
   }, [open])
   useEffect(() => {
@@ -71,7 +72,8 @@ export function HoverCard({
   return (
     <>
       <span style={{ display: 'contents' }}
-        onPointerEnter={event => show(event.currentTarget.firstElementChild, openDelay)}
+        onPointerEnter={event => { pressed.current = false; show(event.currentTarget.firstElementChild, openDelay) }}
+        onPointerDown={() => { pressed.current = true; clear(); setAnchor(null) }}
         onFocus={event => isViaKey() && lastKey === 'Tab' && show(event.currentTarget.firstElementChild, 0)} onPointerLeave={hide} onBlur={hide}>
         {open ? cloneElement(trigger, { 'aria-describedby': [trigger.props['aria-describedby'], id].filter(Boolean).join(' ') }) : trigger}
       </span>

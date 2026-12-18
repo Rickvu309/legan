@@ -129,3 +129,30 @@ export const KeysMoveWithoutCards = {
     await expect(body.getByRole('tooltip')).toHaveTextContent('Review the launch FAQ')
   },
 }
+
+export const PressCloses = {
+  name: 'Pressing the trigger closes it',
+  parameters: { controls: { disable: true } },
+  render: () => <List />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const body = within(document.body)
+    const [first, second] = ROWS.map(r => c.getByRole('link', { name: r.id }))
+    await userEvent.hover(first)
+    await new Promise(ok => setTimeout(ok, 700))
+    await expect(body.getByRole('tooltip')).toHaveTextContent('Draft the Q1 launch email')
+    await userEvent.pointer({ keys: '[MouseLeft>]', target: first })
+    await frame()
+    await expect(body.queryByRole('tooltip')).not.toBeInTheDocument()
+    await userEvent.pointer({ keys: '[/MouseLeft]', target: first })
+    await new Promise(ok => setTimeout(ok, 700))
+    await expect(body.queryByRole('tooltip')).not.toBeInTheDocument()
+    await userEvent.unhover(first)
+    await userEvent.hover(second)
+    await new Promise(ok => setTimeout(ok, 300))
+    await expect(body.queryByRole('tooltip')).not.toBeInTheDocument()
+    await new Promise(ok => setTimeout(ok, 400))
+    await expect(body.getByRole('tooltip')).toHaveTextContent('Review the launch FAQ')
+    await userEvent.unhover(second)
+  },
+}
