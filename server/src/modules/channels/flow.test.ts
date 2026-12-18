@@ -177,7 +177,7 @@ test('with no computer online the email reply says so in plain words, and the ru
   await drain(s)
   assert.equal((await agentRuns(s, accountId))[0]?.state, 'queued')
   assert.equal(s.platform.mail.sent.length, 1)
-  assert.match(s.platform.mail.sent[0]?.text ?? '', /Legan saved your request as ISS-1 .*\n\nIt has not started yet: No computer is connected yet/)
+  assert.match(s.platform.mail.sent[0]?.text ?? '', /^Legan saved your request as work item ISS-1 .*\. No computer is connected to Legan yet, so it starts by itself/)
 })
 
 test('a message while the item is busy is kept on the item, starts nothing, and the result reply says so', async t => {
@@ -200,7 +200,7 @@ test('a message while the item is busy is kept on the item, starts nothing, and 
   assert.equal(s.platform.mail.sent.length, 0)
   await computer.finish(spec, 'Xong.')
   await drain(s)
-  assert.match(s.platform.mail.sent.at(-1)?.text ?? '', /A message you sent while Legan was working is saved/)
+  assert.match(s.platform.mail.sent.at(-1)?.text ?? '', /A message you sent before this was done is saved/)
 })
 
 test('Telegram: a message makes an item with an acknowledgement, the result comes back with its file, and a reply continues it', async t => {
