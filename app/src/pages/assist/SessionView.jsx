@@ -15,6 +15,7 @@ import { REPLY_REASON, discardReply, keyOf, replyDraftKey, retryReply, unsentRep
 import { runDocuments, unversionedDocuments, useSessionDocuments } from './sessionDocuments.js'
 import { requestReview, useRunChangeCount } from '../workspace/documents/index.js'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
+import { SentWith } from './SentWith.jsx'
 import { Markdown } from './Markdown.jsx'
 import { useLiveSession } from '../../lib/remote/index.js'
 import './icons.js'
@@ -141,7 +142,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         return (
           <div key={key ?? keyOf(run)} className="ses-seg">
             {again && <p className="ses-rerun">Ran again at {timeOf(again)}{machineOf(run) ? ` on ${machineOf(run)}` : ''}</p>}
-            {prompts.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} />)}
+            {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} sent={run && n === prompts.length - 1 ? { session, run } : null} />)}
             {!run
               ? activities[0].reply !== 'failed' && <RunWork items={[]} live reply={activities[0].reply} />
               : running
@@ -309,13 +310,14 @@ function RunWork({ items = [], run = null, live = false, stated = false, fresh =
   )
 }
 
-function Activity({ a, answered = false, className = '', onRetry, onDiscard }) {
+function Activity({ a, answered = false, className = '', onRetry, onDiscard, sent = null }) {
   switch (a.type) {
     case 'prompt': return (
       <div className={'ses-prompt ' + className}>
         <PromptBubble text={a.body} files={a.files} connection={a.connection} mark={a.reply === 'failed' && <Icon name="alertCircle" size={16} className="ses-prompt-alert" />} />
+        {sent && <SentWith session={sent.session} run={sent.run} />}
         {a.reply && (
-          <div className="ses-prompt-note" aria-live="polite">
+          <div className="ses-prompt-row ses-prompt-note" aria-live="polite">
             {a.reply === 'failed' && (
               <>
                 <span>{a.note || a.reason ? `Not sent. ${a.note ?? REPLY_REASON[a.reason]}` : 'Not sent.'}</span>
