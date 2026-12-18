@@ -35,7 +35,7 @@ function LeadMark({ status, unread, faded, icon }) {
     <span className="wsess-item-lead">
       {spins ? <WorkSpinner key="spinner" label={null} className={((kind === 'stopping' ? 'is-static' : '') + enter).trim()} />
         : kind ? <span key={kind} className={'wsess-dot is-' + kind + enter} />
-          : icon && <span className="wsess-item-kind"><Icon name={icon} /></span>}
+          : icon && !faded && <span className="wsess-item-kind"><Icon name={icon} /></span>}
     </span>
   )
 }

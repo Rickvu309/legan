@@ -686,6 +686,7 @@ const WIDE = [
   { id: 'run', title: 'Check the 248 active recipients against the unsubscribes', subtitle: 'Reading recipients.csv', status: 'running', icon: 'documents', iconLabel: 'Works on a document', action: { icon: 'clock', label: 'Snooze', onClick: () => {} } },
   { id: 'idle', title: 'Draft the Q1 launch email for the 248 active customers', subtitle: 'Revision 2 is ready', status: 'idle', icon: 'server', iconLabel: 'Runs on this computer', action: { icon: 'check', label: 'Mark as done', onClick: () => {} } },
   { id: 'pin', title: 'Weekly revenue digest for the finance team', subtitle: 'Runs every Monday', status: 'idle', pinned: true, icon: 'server', iconLabel: 'Runs on this computer' },
+  { id: 'ghost', title: 'Parent shown for context', status: 'idle', faded: true, icon: 'documents' },
 ]
 
 export const TitlesUseTheRow = {
@@ -710,5 +711,6 @@ export const TitlesUseTheRow = {
     await expect(lineOf('run').firstElementChild.firstElementChild).not.toHaveClass('wsess-item-kind')
     await expect(c.getByRole('button', { name: /^Check the 248.*Works on a document/ })).toBeVisible()
     await expect(lineOf('pin').lastElementChild.firstElementChild).toHaveClass('wsess-item-pin')
+    await expect(lineOf('ghost').firstElementChild.children).toHaveLength(0)
   },
 }
