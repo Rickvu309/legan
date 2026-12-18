@@ -275,9 +275,28 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: node ci/title.mjs "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .title)"
 
+  pr-body:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - run: node ci/pr-body.mjs --pr "$PR"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+
   ci:
     if: always()
-    needs: [changes, comments, title, static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, image, install, windows]
+    needs: [changes, comments, title, pr-body, static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, image, install, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
