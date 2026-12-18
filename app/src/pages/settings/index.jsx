@@ -19,6 +19,7 @@ import { ComputerSettings } from './computers.jsx'
 import { COMPUTERS_LABEL } from '../../lib/agent/computer.js'
 import { openAddComputer } from './addComputer.jsx'
 import { Email, Telegram } from './channelPages.jsx'
+import { FeedingChannels } from './remoteChannelPages.jsx'
 import { ImportPage, MapColumns, ImportResults } from './importing.jsx'
 export { ImportWorker as Host } from './importing.jsx'
 import { Billing, PlanDetails } from './billing.jsx'
@@ -26,6 +27,7 @@ import { Security, AuditLog } from './security.jsx'
 import { FEATURES, FeaturePage } from './features.jsx'
 
 actions.addComputer = openAddComputer
+actions.FeedingChannels = FeedingChannels
 
 let lastApp = null
 const trackApp = () => {
