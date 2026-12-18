@@ -1,11 +1,20 @@
 import { execFileSync } from 'node:child_process'
 import { backendDeployments, pastOf, servedCommits } from './history.mjs'
+import { judgeServerFiles } from './image.mjs'
 import { MINUTE, readLive, runProgram } from './platform.mjs'
 import { MIGRATION } from './schema.mjs'
 
 export const AREAS = ['server', 'runner', 'site', 'app']
 const SITE_INPUTS = [/^site\//, /^app\//, /^runner\//, /^server\/src\/modules\/identity\/address\.json$/]
-const BACKEND_INPUTS = [/^server\//]
+const SITE = { relevant: (git, files) => ({ relevant: files.some(file => SITE_INPUTS.some(input => input.test(file))) }), quiet: 'no change it serves' }
+const BACKEND = {
+  relevant: (git, files, target) => {
+    const judged = judgeServerFiles(files, serverIgnore(git, target))
+    return { relevant: judged.runtime.length > 0, judged }
+  },
+  quiet: 'no change to what the backend image runs',
+  backend: true,
+}
 const FULL_COMMIT = /^[0-9a-f]{40}$/
 
 export const gitIn = root => (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -27,7 +36,15 @@ export function repositoryRoot(cwd) {
   }
 }
 
-function range(git, live, main, inputs) {
+function serverIgnore(git, commit) {
+  try {
+    return git('show', `${commit}:server/.dockerignore`)
+  } catch {
+    return ''
+  }
+}
+
+function range(git, live, main, kind) {
   if (!live.commit) return { known: false, behind: null, needs: true, reason: live.problem }
   if (!FULL_COMMIT.test(live.commit) || !succeeds(() => git('cat-file', '-e', `${live.commit}^{commit}`))) {
     return { known: false, behind: null, needs: true, reason: `${live.commit} is not a commit this checkout knows` }
@@ -42,16 +59,17 @@ function range(git, live, main, inputs) {
   const files = git('diff', '--name-only', '--no-renames', live.commit, main).split('\n').filter(Boolean)
   const added = git('diff', '--name-only', '--no-renames', '--diff-filter=A', live.commit, main).split('\n').filter(Boolean)
   const touched = AREAS.filter(area => files.some(file => file.startsWith(area + '/')))
-  const relevant = files.some(file => inputs.some(input => input.test(file)))
+  const { relevant, judged } = kind.relevant(git, files, main)
   const dirty = live.dirty === true
   return {
     known: true,
     behind,
     touched,
     runnerChanged: files.some(file => file.startsWith('runner/')),
-    migrations: inputs === BACKEND_INPUTS ? added.filter(file => MIGRATION.test(file)) : [],
+    migrations: kind.backend ? added.filter(file => MIGRATION.test(file)) : [],
+    ...(judged ? { judged } : {}),
     needs: relevant || dirty,
-    reason: dirty ? 'it was built from a checkout with uncommitted changes' : relevant ? null : behind ? 'no change it serves' : null,
+    reason: dirty ? 'it was built from a checkout with uncommitted changes' : relevant ? null : behind ? kind.quiet : null,
   }
 }
 
@@ -83,8 +101,8 @@ export async function newestGreen(root, env) {
 export function partsAt(root, live, target) {
   const git = gitIn(root)
   return {
-    site: { ...live.site, ...range(git, live.site, target, SITE_INPUTS) },
-    backend: { ...live.backend, ...range(git, live.backend, target, BACKEND_INPUTS) },
+    site: { ...live.site, ...range(git, live.site, target, SITE) },
+    backend: { ...live.backend, ...range(git, live.backend, target, BACKEND) },
   }
 }
 
