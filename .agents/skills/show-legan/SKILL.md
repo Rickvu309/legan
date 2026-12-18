@@ -13,7 +13,7 @@ Every Show output is one page: the answer to the person's question at the top, a
 | --- | --- | --- |
 | "What will you do?" "Which option?" | `decide` | `options`; mark the one you pick `"chosen": true` |
 | "How does this work?" | `explain` | `steps` in time order (`"loop": true` when the last feeds the first), or `parts` |
-| "Is it done and right?" | `assure` | `reasons`, each resting on evidence from a run of `verify-legan`; a PR opens with this kind |
+| "Is it done and right?" | `assure` | `reasons`, each resting on evidence: a CI run first (the `journeys` lane uploads its evidence), a local `verify-legan` run when CI cannot show it; a PR opens with this kind |
 
 Start from the question the person asked, in their words. "Can a new account connect a computer?" stays that question; never swap it for the title of what you built. The answer replies to it directly: "Yes", "Partly" or "No", then why.
 

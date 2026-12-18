@@ -94,7 +94,7 @@ fs.appendFileSync(${JSON.stringify(log)}, args.join(' ') + '\\n')
 if (args[0] === 'ci') fs.mkdirSync(path.join(process.cwd(), args[2], 'node_modules'), { recursive: true })
 `)
   chmodSync(join(bin, 'npm'), 0o755)
-  const env = { ...process.env, PATH: bin + delimiter + process.env.PATH, LEGAN_HEAVY_DIR: join(scratch, 'slots') }
+  const env = { ...process.env, PATH: bin + delimiter + process.env.PATH, LEGAN_HEAVY_DIR: join(scratch, 'slots'), LEGAN_LOCAL: 'the test runs a fake server lane' }
   const run = (...args) => spawnSync(process.execPath, ['ci/run.mjs', 'server', ...args], { cwd: dir, env, encoding: 'utf8' })
   const calls = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []
 
