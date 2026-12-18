@@ -4,7 +4,7 @@ import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection,
 import { navigate, hrefTo } from '../../lib/router.js'
 import { useStore, update, insert, uid } from '../../lib/store.js'
 import { IssuesPage } from '../issues-list/IssuesPage.jsx'
-import { useReviewIndex, filterLabel } from '../issues-list/model.js'
+import { useReviewIndex, filterLabel, listedView } from '../issues-list/model.js'
 import { viewChoices, matchingRows } from './viewRules.js'
 import { Who, useMe } from './common.jsx'
 import { actions } from '../../shell/actions.js'
@@ -180,6 +180,7 @@ export function ViewPage({ params, query }) {
     const list = view.kind === 'projects' ? projects : issues
     return matchingRows(list, view.rules, me.id, issue => index.get(issue.id)?.states.has('waiting'))
   }, [view, issues, projects, me, index])
+  const listView = useMemo(() => listedView(view, me.id), [view, me.id])
 
   if (!view) {
     return (
@@ -198,8 +199,8 @@ export function ViewPage({ params, query }) {
       { id: 'del', label: 'Delete view', icon: 'trash', danger: true, onSelect: () => { removeView(view); navigate(viewsPath(view.kind)) } },
     ]} />}
   </>
-  if (view.spec) return <IssuesPage key={view.id} mode={view.team ? 'team' : 'my'} params={{ id: view.team }}
-    query={query} savedView={view} viewActions={actions} />
+  if (listView) return <IssuesPage key={view.id} mode={listView.team ? 'team' : view.rules ? 'workspace' : 'my'} params={{ id: listView.team }}
+    query={query} savedView={listView} viewActions={actions} />
 
   const grouped = view.rules.includes('group:owner')
   const owner = row => (view.kind === 'projects' ? row.lead : row.assignee) || 'none'

@@ -87,7 +87,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   }, [scope, go, query.view])
 
   const base = useMemo(() => mode === 'my' ? myIssuesFor(tab, issues) : teamIssuesFor(tab, issues, teamId), [mode, tab, issues, teamId])
-  const shown = useMemo(() => visibleIssues(base, { filters, prefs, tab, team: mode === 'team', index }), [base, filters, prefs, tab, mode, index])
+  const shown = useMemo(() => visibleIssues(base, { filters, prefs, tab, team: mode !== 'my', index }), [base, filters, prefs, tab, mode, index])
   const latest = useMemo(() => activityTab ? lastActivity(shown, activity, toDate(todayISO())) : null, [activityTab, shown, activity])
   const ordered = useMemo(() => latest ? latest.map(a => a.issue) : shown, [latest, shown])
   const notes = useMemo(() => latest && new Map(latest.map(a => [a.issue.id, a])), [latest])
@@ -278,16 +278,17 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     return { left: row.left, right: row.right + 7, top, bottom: top, width: row.width + 7, height: 0, contains: node => tools.contains(node) }
   }
   const edited = useMemo(() => !!savedView && viewChanges(savedView, defaultPrefs(scope), list).any, [savedView, scope, list])
+  const viewStore = savedView?.src ?? 'savedViews'
   const swapOverride = (next, record) => update(s => ({
     issuesList: withOverride(s.issuesList, scope, next),
-    ...(record ? { savedViews: s.savedViews.map(v => v.id === savedView.id ? record(v) : v) } : {}),
+    ...(record ? { [viewStore]: s[viewStore].map(v => v.id === savedView.id ? record(v) : v) } : {}),
   }))
   const saveToView = () => {
     const kept = overrideOf(getState().issuesList, scope)
-    const before = getState().savedViews.find(v => v.id === savedView.id)
+    const before = getState()[viewStore].find(v => v.id === savedView.id)
     if (!before) return
     const spec = keptFilters(filters)
-    swapOverride({}, v => ({ ...v, spec, filters: filterSentences(spec, ctx), prefs, count: listed.length, updated: stamped('Jan 13') }))
+    swapOverride({}, v => ({ ...v, spec, team: savedView.team ?? null, filters: filterSentences(spec, ctx), prefs, count: listed.length, updated: stamped('Jan 13') }))
     toast('View saved', { action: 'Undo', onAction: () => swapOverride(kept, () => before) })
   }
   const resetView = () => {
@@ -477,9 +478,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   function noMatchEmpty() {
     return (
       <EmptyState variant="compact" illustration="filter" title="No matching issues"
-        after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />}>
-        <Button onClick={clearFilters}>Clear filters</Button>
-      </EmptyState>
+        after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />} />
     )
   }
 

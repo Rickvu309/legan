@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { reviewIndex, todayDay, weekEnd } from '../../lib/issueFields.js'
+import { reviewIndex, todayDay, todayISO, weekEnd } from '../../lib/issueFields.js'
 import { STATUSES, PRIORITIES, formatDate } from '../../design-system'
 import { update, useStore } from '../../lib/store.js'
 import { isSubscribed, setStatus, setPriority, setAssignee, setProject } from '../issue/lib.js'
@@ -45,6 +45,7 @@ export const REVIEW_STATES = [
 export const DUE_OPTIONS = [
   { id: 'overdue', label: 'Overdue' },
   { id: 'week', label: 'Due this week' },
+  { id: 'month', label: 'Due this month' },
   { id: 'later', label: 'Later' },
   { id: 'none', label: 'No due date' },
 ]
@@ -78,7 +79,18 @@ export function defaultPrefs(scope) {
   }
 }
 
-const saved = (state, scope) => scope.startsWith('view:') && state.savedViews.find(v => v.id === scope.slice(5))
+export function listedView(view, me) {
+  if (!view || view.kind === 'projects') return null
+  if (view.spec) return view
+  const { spec, team, prefs } = rulesView(view.rules || [], me)
+  return { ...view, spec, team, prefs: { ...prefs, ...view.prefs } }
+}
+function saved(state, scope) {
+  if (!scope.startsWith('view:')) return null
+  const id = scope.slice(5)
+  const view = state.savedViews.find(v => v.id === id) || state.orgViews?.find(v => v.id === id)
+  return listedView(view, state.session?.me)
+}
 export const prefsOf = (state, scope) => ({ ...defaultPrefs(scope), ...saved(state, scope)?.prefs, ...state.issuesList?.prefs?.[scope] })
 export const filtersOf = (state, scope) => state.issuesList?.filters?.[scope] || saved(state, scope)?.spec || []
 
@@ -126,7 +138,11 @@ export function useReviewIndex() {
   return useMemo(() => reviewIndex(reviews, sessions, me), [reviews, sessions, me])
 }
 
-export const dueBounds = () => ({ today: todayDay(), weekEnd: weekEnd() })
+export function dueBounds() {
+  const today = todayDay()
+  const monthStart = today - Number(todayISO().slice(8, 10)) + 1
+  return { today, weekEnd: weekEnd(), monthStart, monthEnd: monthStart + 30 }
+}
 export function dueBucket(i, bounds = dueBounds()) {
   if (i.dueSort == null) return 'none'
   if (i.dueSort < bounds.today) return isClosed(i) ? 'earlier' : 'overdue'
@@ -145,7 +161,7 @@ function valuesMatch(f, i, review, bounds) {
     case 'review': return v.some(r => review?.states.has(r))
     case 'labels': return (i.labels || []).some(l => v.includes(l))
     case 'project': return v.includes(i.project ?? 'none')
-    case 'due': { const b = dueBucket(i, bounds); return v.includes(b === 'earlier' ? 'overdue' : b) }
+    case 'due': { const b = dueBucket(i, bounds); return v.includes(b === 'earlier' ? 'overdue' : b) || (v.includes('month') && i.dueSort != null && i.dueSort >= bounds.monthStart && i.dueSort <= bounds.monthEnd) }
     case 'text': return v.every(t => (i.id + ' ' + i.title).toLowerCase().includes(String(t).toLowerCase()))
     default: return true
   }
@@ -316,7 +332,7 @@ export function myIssuesFor(tab, issues) {
   }
 }
 export function teamIssuesFor(tab, issues, teamId) {
-  const t = issues.filter(i => i.team === teamId && i.status !== 'triage')
+  const t = issues.filter(i => (teamId == null || i.team === teamId) && i.status !== 'triage')
   if (tab === 'backlog') return t.filter(i => i.status === 'backlog')
   if (tab === 'active') return t.filter(i => ['todo', 'in-progress', 'in-review'].includes(i.status))
   return t
@@ -404,4 +420,29 @@ export function moveToGroup(id, grouping, key) {
   const set = { status: setStatus, priority: setPriority, assignee: setAssignee, project: setProject }[grouping]
   if (!set) return
   set([id], ['assignee', 'project'].includes(grouping) && key === 'none' ? null : key)
+}
+
+const DUE_RULES = { week: 'week', overdue: 'overdue', month: 'month', january: 'month', before: 'month' }
+
+function rulesView(rules, me) {
+  const spec = []
+  const prefs = {}
+  let team = null
+  const add = (field, value, not = false) => {
+    const kept = spec.find(f => f.field === field && !!f.not === not)
+    if (kept) kept.values.push(value)
+    else spec.push(not ? { field, values: [value], not } : { field, values: [value] })
+  }
+  for (const rule of rules) {
+    const at = rule.indexOf(':')
+    const field = rule.slice(0, at), value = rule.slice(at + 1)
+    if (field === 'group') prefs.grouping = 'assignee'
+    else if (field === 'team') team ??= value
+    else if (field === 'assignee') add('owner', value === 'me' ? me : value)
+    else if (field === 'status' && value === 'open') { add('status', 'done', true); add('status', 'canceled', true) }
+    else if (field === 'status') add('status', value)
+    else if (field === 'due') add('due', DUE_RULES[value] ?? value)
+    else if (field === 'review' || field === 'project') add(field, value)
+  }
+  return { spec, team, prefs }
 }

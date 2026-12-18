@@ -5,6 +5,7 @@ import { page, pageParameters } from '../StoryPage.jsx'
 import { receiveMessage } from './triageActions.js'
 import { getState } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
+import { setFilters } from './model.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 
 export default {
@@ -347,3 +348,29 @@ export const SavedViewReset = {
   },
 }
 
+
+export const SavedViewFrame = {
+  ...page('/views'),
+  name: 'Saved views use the list frame',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const views = getState().orgViews.filter(v => v.kind === 'issues')
+    await expect(views.length).toBeGreaterThan(0)
+    for (const view of views) {
+      canvasElement.querySelector('.collection-tools')?.setAttribute('data-checked', '')
+      navigate('/view/' + view.id)
+      const tools = await waitFor(() => {
+        const found = canvasElement.querySelector('.collection-tools:not([data-checked])')
+        expect(found).not.toBeNull()
+        return within(found)
+      })
+      await expect(tools.getByRole('button', { name: /^Filter/ })).toBeVisible()
+      await expect(tools.getByRole('button', { name: 'Display options' })).toBeVisible()
+      await expect(c.getByRole('button', { name: 'Clear all' })).toBeVisible()
+    }
+    const last = views.at(-1)
+    setFilters('view:' + last.id, cur => [...cur, { field: 'text', values: ['no issue has this'] }])
+    await c.findByText('No matching issues')
+    await expect(c.queryAllByRole('button', { name: /^Clear/ })).toHaveLength(1)
+  },
+}
