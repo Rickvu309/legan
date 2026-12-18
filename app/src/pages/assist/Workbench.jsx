@@ -4,7 +4,7 @@ import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { available } from '../../lib/available.js'
 import { canAssign } from './access.js'
-import { canStartWork, clearPending, pendingOf, pendingSession, sessionById, startWork } from './sessions.js'
+import { canStartWork, caughtUp, clearPending, pendingOf, pendingSession, sessionById, startWork } from './sessions.js'
 import { WorkSidebar } from './work/WorkSidebar.jsx'
 import { NewSession } from './work/NewSession.jsx'
 import { SessionPage } from './work/SessionPage.jsx'
@@ -13,8 +13,9 @@ import { ChatPage } from './work/ChatPage.jsx'
 export function Workbench({ params, query }) {
   const runs = useStore(s => s.runs)
   const enabled = useStore(canAssign)
-  const session = useStore(s => params.id ? sessionById(s, params.id) : null)
+  const stored = useStore(s => params.id ? sessionById(s, params.id) : null)
   const pending = useStore(s => params.id ? pendingOf(s, params.id) : null)
+  const session = stored && caughtUp(stored, pending) ? stored : null
   useEffect(() => { if (session && pending) clearPending(session.id) }, [session, pending])
   const run = params.id ? runs.find(r => r.id === params.id) : null
   const teamAccess = useStore(s => {
