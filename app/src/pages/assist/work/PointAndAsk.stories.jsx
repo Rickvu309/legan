@@ -344,7 +344,7 @@ export const PointAskRemoveChip = workStory('Point and ask, removing the referen
 })
 
 const sameName = () => {
-  askSession()
+  askSession({ docs: ['doc-run-1'] })
   update(s => ({ documents: s.documents.map(d => d.id === 'doc-ask-1' ? { ...d, title: 'Sales by month' } : d) }))
   return '/document/doc-ask-1'
 }
