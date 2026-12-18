@@ -604,7 +604,16 @@ export const MarksDifferAtAGlance = {
     await expect(waiting.boxShadow).not.toContain(colourOf('--pending'))
     const lost = markOf(/^Renewal notice/)
     await expect(lost).toHaveClass('wsess-lost')
-    await expect(getComputedStyle(lost).color).toBe(colourOf('--pending'))
+    const ring = lost.firstElementChild
+    await expect(getComputedStyle(ring).stroke).toBe(colourOf('--pending'))
+    const scale = svg => svg.getBoundingClientRect().width / 16
+    const outer = {
+      running: spinner.firstElementChild.getBoundingClientRect().width + 1.75 * scale(spinner),
+      input: markOf(/^Tighten the Q1 launch brief/).getBoundingClientRect().width,
+      waiting: markOf(/^Invoice reminders/).getBoundingClientRect().width,
+      lost: ring.getBoundingClientRect().width + 1.5 * scale(lost),
+    }
+    for (const size of Object.values(outer)) await expect(Math.abs(size - 10)).toBeLessThan(0.25)
     await expect(c.getByRole('button', { name: /^Renewal notice/ })).toHaveAccessibleName(/, Lost contact$/)
     await expect(markOf(/^Vendor list cleanup/)).toHaveClass('wsess-item-kind')
   },

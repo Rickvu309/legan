@@ -58,16 +58,18 @@
 .wsess-caret { transition: transform var(--duration-shift) var(--ease-out); }
 [data-input=key] .wsess-caret { transition: none; }
 .wsess-caret.open { transform: rotate(90deg); }
-.wsess-dot { width: 8px; height: 8px; border-radius: 50%; }
+.wsess-item-lead { --wsess-mark: 10px; }
+.wsess-dot { width: var(--wsess-mark); height: var(--wsess-mark); border-radius: 50%; }
 .wsess-dot.is-input { background: var(--pending); }
 .wsess-dot.is-failed { background: var(--error); }
 .wsess-dot.is-waiting { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .wsess-done { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--wsess-faint); }
 .wsess-done .ico { max-width: 14px; max-height: 14px; }
-.wsess-lost { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--pending); }
-.wsess-lost .ico { max-width: 12px; max-height: 12px; }
+.wsess-lost { display: block; width: 16px; height: 16px; color: var(--pending); }
+.wsess-lost circle { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 4.2 2.48; transform: rotate(-45deg); transform-origin: 8px 8px; }
 .wsess-dot.is-unread { width: 6px; height: 6px; background: var(--accent); }
 .wsess-spinner { display: block; overflow: visible; color: var(--muted); }
+.wsess-item-lead .wsess-spinner { width: calc(var(--wsess-mark) * 16 / 13.75); height: calc(var(--wsess-mark) * 16 / 13.75); }
 .wsess-spinner-track, .wsess-spinner-arc { fill: none; stroke: currentColor; stroke-width: 1.75; }
 .wsess-spinner-track { opacity: .2; }
 .wsess-spinner-arc { stroke-linecap: round; transform-origin: 8px 8px; animation: wsess-spin .75s linear infinite; }
