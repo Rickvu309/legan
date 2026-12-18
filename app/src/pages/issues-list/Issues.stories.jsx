@@ -481,7 +481,8 @@ export const InitiativeDescriptionFits = {
     await expect(box.getBoundingClientRect().bottom - text.bottom).toBeLessThanOrEqual(8)
     const section = box.closest('section')
     const before = section.getBoundingClientRect().top - canvasElement.querySelector('.ws-pupdate').getBoundingClientRect().bottom
-    const after = section.nextElementSibling.getBoundingClientRect().top - text.bottom
+    range.selectNodeContents([...box.querySelectorAll('.ws-b')].at(-1))
+    const after = section.nextElementSibling.getBoundingClientRect().top - range.getBoundingClientRect().bottom
     await expect(Math.abs(after - before)).toBeLessThanOrEqual(12)
   },
 }
