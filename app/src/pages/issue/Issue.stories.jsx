@@ -436,6 +436,7 @@ const withUnsent = (fields = {}) => () => {
 }
 const lateRecord = () => getState().activity[ID].find(a => a.id === LATE)
 const lateComment = async () => (await screen.findByText(LATE_TEXT)).closest('article')
+const showLate = async () => (await lateComment()).scrollIntoView({ block: 'center' })
 const lastAsk = () => getState().agentSessions.find(x => x.id === SESSION)?.activities.filter(a => a.type === 'prompt').at(-1)
 
 export const UnsentChannelMessage = {
@@ -447,9 +448,10 @@ export const UnsentChannelMessage = {
     expect(comment.getAllByRole('button', { name: 'Send to Legan' })).toHaveLength(1)
     expect(comment.getByText('venue-quote.pdf')).toBeInTheDocument()
     expect(screen.getAllByText('Not sent to Legan yet')).toHaveLength(1)
+    await showLate()
   },
 }
-export const UnsentChannelMessageDark = { ...page('/issue', { setup: withUnsent() }), name: 'A channel message not sent to Legan yet, dark', globals: { theme: 'dark' } }
+export const UnsentChannelMessageDark = { ...page('/issue', { setup: withUnsent() }), name: 'A channel message not sent to Legan yet, dark', globals: { theme: 'dark' }, play: () => showLate() }
 
 export const UnsentChannelMessageSending = {
   ...page('/issue', { setup: withUnsent() }),
