@@ -104,7 +104,7 @@ test('a live drive headlines what the site and the backend served, and the check
   const { proof, meta } = await liveDrive(join(scratch, 'live-a', '14-drive'), ['cbada5976481e5843d519fab278475a8cd99d6e9'])
   const driver = meta.tree.commit.slice(0, 7)
   const head = proof.split('\n')[0]
-  assert.match(head, new RegExp(`On the live site, which served site \`a1b2c3d\` and backend \`cbada59\`; driver from \`${driver}\`( with uncommitted changes)?, no stand-ins\\.$`))
+  assert.match(head, new RegExp(`On the live site, which served site \`a1b2c3d\` and backend \`cbada59\`; driver from \`${driver}\`( with uncommitted changes)?, agent unknown\\.$`))
   assert.doesNotMatch(head, /built from/)
   assert.match(proof, new RegExp(`- Driver: \`${driver}\``))
 })
