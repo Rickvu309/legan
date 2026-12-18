@@ -4,6 +4,7 @@ import { createClient } from './client.js'
 import { createApi } from './api.js'
 import { createSaver } from './documents.js'
 import { clearSnapshots, lastSeq, snapshotCache } from './cache.js'
+import { browserStorage, forgetDrafts, keepDrafts } from './drafts.js'
 
 export { remoteMode } from '../mode.js'
 export { ApiError, createApi, newRequestId } from './api.js'
@@ -36,8 +37,12 @@ export async function startRemote({
   replaceAddress = path => history.replaceState(history.state, '', path),
   onSignOutFailed = () => {},
   indexedDB = globalThis.indexedDB,
+  storage = browserStorage(),
 } = {}) {
-  const forget = () => clearSnapshots(indexedDB).catch(() => {})
+  const forget = () => {
+    forgetDrafts(storage)
+    return clearSnapshots(indexedDB).catch(() => {})
+  }
   const asked = fetch(`${base}/auth/session`, { credentials: 'same-origin', cache: 'no-store' })
   const askSnapshot = seq => fetch(`${base}/sync/snapshot`, seq > 0 ? { credentials: 'same-origin', headers: { 'if-none-match': `W/"${seq}"` } } : { credentials: 'same-origin' })
   const hinted = indexedDB?.open ? lastSeq(indexedDB) : null
@@ -72,6 +77,7 @@ export async function startRemote({
   const start = freshState(info)
   workspace = { ...start.workspace, name: answer.workspace.name, slug: answer.workspace.slug }
   update({ ...start, workspace, session: { ...session, signedIn: true, newAccount: false } })
+  keepDrafts({ store: { getState, update, subscribe }, storage, account: account.id })
   subscribe(() => {
     const shown = getState().workspace
     if (!shown || (shown.name === workspace.name && shown.slug === workspace.slug)) return

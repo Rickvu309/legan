@@ -13,6 +13,7 @@ import { COMPUTER_LINK, canStartWork, sessionOfIssue, setSessionModel, startWork
 import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { IssueField } from './IssueField.jsx'
 import { waitingOf } from '../waiting.js'
+import { useDraft } from '../drafts.js'
 import { AGENTS, AGENT_IDS, AGENT_STATE, agentOf, chosenComputer, computersOf, isEnabled, modelOf, recordAgents, setComputer } from '../../../lib/agent/computer.js'
 import { useLocalComputer } from '../../../lib/agent/computerLive.js'
 import './home.css'
@@ -46,7 +47,7 @@ export function NewSession({ issue: linked = null }) {
   const [initial] = useState(handoff)
   const chatModel = useStore(s => s.agentModel) || MODELS[0]
   const [mode, setMode] = useState('chat')
-  const [text, setText] = useState(initial?.text || '')
+  const [text, setText] = useDraft('work')
   const [agent, setAgent] = useState(null)
   const [model, setModel] = useState(null)
   const [project, setProject] = useState(initial?.project || null)
@@ -103,6 +104,7 @@ export function NewSession({ issue: linked = null }) {
       const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: offered ? runs.value : null, sources, files: uploads.refs })
       if (!id) return toast('Legan doesn’t have access here')
       uploads.clear()
+      setText('')
       return navigate('/workbench/' + id)
     }
     const p = workspace.projects.find(x => x.id === workProject)
@@ -110,6 +112,7 @@ export function NewSession({ issue: linked = null }) {
       ? startWork({ prompt: t, issue: issue?.id, project: workProject, agent: existing ? undefined : agent ?? undefined, sources, files: initial?.files, connection: initial?.connection })
       : newRun({ prompt: t, team: issue?.team || p?.team || initial?.team, project: workProject, sources, issue: issue?.id, files: initial?.files, connection: initial?.connection })
     if (!id) return toast('Legan doesn’t have access here')
+    setText('')
     if (code && model && !existing) setSessionModel(id, model)
     if (!code) patchRun(id, { model: chatModel })
     navigate('/workbench/' + id)
