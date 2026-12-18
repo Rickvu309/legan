@@ -479,8 +479,9 @@ const onTitleEdge = async (root, title) => {
   await waitFor(() => expect(Math.abs(leftOf(root.querySelector('.ws-kept .banner-icon')) - leftOf(title))).toBeLessThanOrEqual(1))
 }
 const oneRowBar = async root => {
-  const tops = [...root.querySelectorAll('.ds-tools > *, .panel-toolbar > *')].filter(el => el.getClientRects().length).map(el => Math.round(el.getBoundingClientRect().top))
-  if (tops.length) await expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(8)
+  const bar = within(root).getByRole('radiogroup', { name: 'View' }).parentElement
+  const middles = [...bar.children].map(el => el.getBoundingClientRect()).filter(r => r.height >= 16).map(r => r.top + r.height / 2)
+  await expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(4)
 }
 async function compareKept(c, versionCount) {
   await userEvent.click(c.getByRole('button', { name: 'Compare' }))
