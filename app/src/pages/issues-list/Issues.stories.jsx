@@ -35,7 +35,7 @@ export const ChildrenAcrossGroups = {
         await expect(prefix).toHaveTextContent(parent.title)
       }
 export const ListHeaderOrder = {
-  ...page('/issues'),
+  ...page('/workspace'),
   name: 'List headers, one control order',
   play: async ({ canvasElement }) => {
     const pages = ['/issues', '/views', '/team/mkt/issues', '/initiatives', '/projects']
