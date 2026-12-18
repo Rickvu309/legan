@@ -14,6 +14,20 @@ export default defineConfig({
   },
   overrides: [
     {
+      files: ['src/**'],
+      rules: {
+        'no-restricted-imports': [
+          'error',
+          {
+            paths: [
+              { name: 'node:module', message: 'Import with import or a literal import() so ts-packwerk sees it, not createRequire.' },
+              { name: 'module', message: 'Import with import or a literal import() so ts-packwerk sees it, not createRequire.' },
+            ],
+          },
+        ],
+      },
+    },
+    {
       files: ['**/runner/**'],
       rules: {
         'no-console': 'off',

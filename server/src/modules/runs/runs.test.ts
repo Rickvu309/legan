@@ -77,7 +77,7 @@ async function setup() {
 type Setup = Awaited<ReturnType<typeof setup>>
 
 const newAccount = (): AccountId => newId('acct')
-const fixture = (name: string) => readFileSync(new URL(`../files/fixtures/${name}`, import.meta.url))
+const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url))
 
 const errorCode = async (res: Response) => ((await res.json()) as { error: { code: string } }).error.code
 

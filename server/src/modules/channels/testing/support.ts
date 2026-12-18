@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { TestContext } from 'node:test'
 import { newId, Secret, type AccountId, type MachineId, type Module } from '../../../platform/index.ts'
-import { testApp, type TestPlatform } from '../../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp, type TestPlatform } from '../../../platform/testing/index.ts'
 import { documents } from '../../documents/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { identity, testSignIn } from '../../identity/index.ts'
@@ -42,8 +42,6 @@ export type Setup = {
 }
 
 export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; database?: string }
-
-const noMigrations = new URL('../../../platform/fixtures/no-migrations/', import.meta.url)
 
 async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Setup['telegramAnswer'], webhooks: Map<string, Webhook>, rejected: Set<string>) {
   let messageId = 9000
@@ -108,7 +106,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
   let handles: Omit<Setup, 'app' | 'platform' | 'telegramCalls' | 'telegramAnswer' | 'webhooks' | 'rejected'> | undefined
   const probe: Module = {
     name: 'probe',
-    migrations: noMigrations,
+    migrations: NO_MIGRATIONS,
     start(_platform, use) {
       handles = { handle: use(channels), records: use(workspace), runs: use(runs), files: use(files), machines: use(machines) }
       return {}

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Hono } from 'hono'
 import { HttpError, type Env, type Module } from '../../platform/index.ts'
-import { TEST_SITE_ORIGIN, testApp, type TestPlatform } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, TEST_SITE_ORIGIN, testApp, type TestPlatform } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from './index.ts'
 
 const MINUTE = 60_000
@@ -11,7 +11,7 @@ const DAY = 24 * HOUR
 
 const notes: Module = {
   name: 'notes',
-  migrations: new URL('../../platform/fixtures/no-migrations/', import.meta.url),
+  migrations: NO_MIGRATIONS,
   start: (_platform, use) => {
     const { requireAccount } = use(identity)
     const notesByAccount = new Map<string, string[]>()

@@ -45,8 +45,30 @@ test('...', async () => {
 
 List each earlier module the one under test uses, in order: `testApp([identity, workspace, runs])`. `platform.clock.advance(ms)` moves time. `platform.mail.sent` holds sent mail. `platform.logs` holds parsed log lines. Test through `index.ts` or HTTP, never through private files, and never mock a module of our own.
 
-## Rules the checks enforce
+## Module boundaries and the check behind each rule
 
-- `npm run check:boundaries` runs ts-packwerk over the whole repository with the root `packwerk.yml`. Its `server-*` layers hold the module order: a module may import only modules above it in `modules.ts`. It also enforces privacy (only `index.ts` is public) and table ownership. Pack names are paths from the repository root, such as `server/src/modules/identity`.
+`npm run check` runs every check below, and CI runs it in the `server` lane. A rule with no check is a wish, so add the check when you add a rule.
+
+| Rule | Enforced by |
+| --- | --- |
+| A module imports another module only through its `index.ts`. Type-only imports, `import('x').T` types, re-exports and literal `import()` count. | ts-packwerk `privacy` |
+| A module imports only modules it lists in its `pack.yml` `dependencies`. | ts-packwerk `dependency` |
+| A module imports only modules above it in `modules.ts`. The platform imports no module. | ts-packwerk `layer` (the `server-*` layers in `packwerk.yml`) and `cycle` |
+| Only a test or a `testing/` file imports `platform/testing`, and only when its pack lists `server/src/platform#testing`. | ts-packwerk `testing` |
+| SQL names only the module's own tables, listed under `owns_tables`. | ts-packwerk `table` |
+| Every export reachable from `index.ts` writes its type. | ts-packwerk `public_type` (`enforce_public_types`) |
+| Runtime code imports no devDependency. | ts-packwerk `package` |
+| Every script file in `server/src` is checked, whatever its extension (`.ts`, `.mts`, `.cts`, `.js`, `.mjs`, `.cjs`). | `include` in `packwerk.yml` |
+| A dynamic `import()` names its file in a plain string. | `src/boundaries.test.ts` |
+| A relative import stays inside `server/src`. | `src/boundaries.test.ts` |
+| `new URL(path, import.meta.url)` stays inside the file's own pack. The few files that point outside on purpose are listed in `FILE_URLS_OUTSIDE_PACK`. A test that needs a module with no migrations uses `NO_MIGRATIONS` from `platform/testing`. | `src/boundaries.test.ts` |
+| No `createRequire`: `node:module` is not imported. | oxlint `no-restricted-imports` in `oxlint.config.ts` |
+| Each module serves only the `/api` paths it owns, as listed in `OWNED_PATHS`. A new prefix goes there and in the architecture document. | `src/boundaries.test.ts` |
+
+There are no `pack_todo.yml` files under `server/` and no `enforce_*: false`. Keep it that way: fix a violation, don't record it.
+
+## Other rules the checks enforce
+
+- `npm run check:boundaries` runs ts-packwerk over the whole repository with the root `packwerk.yml`. Pack names are paths from the repository root, such as `server/src/modules/identity`.
 - Only erasable TypeScript: no `enum`, no namespaces, no parameter properties. Imports end in `.ts`.
 - Log with `platform.log` or `c.get('log')`, never `console`. Fields named like `code`, `token`, `cookie` or `body` print as `[redacted]`, and a `Secret` prints as `[secret]`.
