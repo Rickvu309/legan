@@ -1,0 +1,35 @@
+sign-in
+go /workbench
+click button More destinations
+click menuitem ~Add computer
+find dialog Add computer
+shot add-computer of dialog Add computer
+connect-computer
+see Claude Code is ready
+shot connected of dialog Add computer
+click button Done
+server computers has Verify computer
+go /workbench
+click textbox Ask Legan…
+type [stand-in:report] Write a short report on weekly stock counts
+press Enter
+url /workbench/
+wait run settled
+see Wrote report.md
+shot run-done
+server agentRuns has "state":"done"
+server documents has Summary
+go /documents
+click link Summary
+url /document/
+see Summary
+shot document
+downloads
+click button Document options
+click menuitem Download
+click menuitem Download as Word
+see-download docx
+click button Document options
+click menuitem Show document history
+find listbox Versions
+shot history

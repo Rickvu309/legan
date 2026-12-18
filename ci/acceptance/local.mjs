@@ -97,7 +97,7 @@ export const SECRETS = {
   botName: 'LeganAcceptanceBot',
 }
 
-export function serverProcess({ work, databaseUrl, port, origin, telegramUrl, watch = false, secrets = SECRETS }) {
+export function serverProcess({ root: codeRoot = root, work, databaseUrl, port, origin, telegramUrl, watch = false, secrets = SECRETS }) {
   const mailLog = join(work, 'mail.jsonl')
   const filesDir = join(work, 'files')
   mkdirSync(filesDir, { recursive: true })
@@ -138,7 +138,7 @@ export function serverProcess({ work, databaseUrl, port, origin, telegramUrl, wa
     mailLog,
     async start() {
       const watching = watch ? ['--watch', '--watch-preserve-output'] : []
-      child = spawn(process.execPath, [...watching, '--import', join(import.meta.dirname, 'capture.mjs'), 'src/main.ts'], { cwd: serverDir, env, stdio: ['ignore', 'pipe', 'pipe'] })
+      child = spawn(process.execPath, [...watching, '--import', join(import.meta.dirname, 'capture.mjs'), 'src/main.ts'], { cwd: join(codeRoot, 'server'), env, stdio: ['ignore', 'pipe', 'pipe'] })
       child.stdout.pipe(log, { end: false })
       child.stderr.pipe(log, { end: false })
       await healthy()

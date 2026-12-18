@@ -259,6 +259,8 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2 } = {}
     return cookies.find(c => c.name === SESSION_COOKIE)?.value ?? null
   }
 
+  const clearSession = origin => cdp.send('Network.deleteCookies', { name: SESSION_COOKIE, url: `${origin}/` })
+
   const close = async () => {
     cdp.close()
     chrome.child.kill('SIGKILL')
@@ -268,6 +270,6 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2 } = {}
 
   return {
     cdp, log, downloads, js, go, quiet, find, nodesNamed, pointer, onNode, press, text, ariaSnapshot, screenshot,
-    boxOf, setFiles, allowDownloads, setSession, session, close, sleep,
+    boxOf, setFiles, allowDownloads, setSession, session, clearSession, close, sleep,
   }
 }

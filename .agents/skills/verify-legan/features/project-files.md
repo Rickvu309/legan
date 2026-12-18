@@ -19,9 +19,9 @@ A person creates a project, uploads source files into its Resources, and opens a
 
 Preconditions: a signed-in run, and a small file such as a CSV in a scratch folder.
 
-- **Create and upload.** `node $V drive <run> "go /projects" "click button New project" "fill textbox Project name = Q1 review" "click button Create project" "url /project/" "upload /tmp/sales-q1.csv" "see Added sales-q1.csv"`. `steps.json` shows `POST /api/files 201`.
+- **Create and upload.** `node ci/verify.mjs drive <run> "go /projects" "click button New project" "fill textbox Project name = Q1 review" "click button Create project" "url /project/" "upload /tmp/sales-q1.csv" "see Added sales-q1.csv"`. `steps.json` shows `POST /api/files 201`.
 - **Preview.** `"click button ~sales-q1.csv," "find dialog sales-q1.csv" "see January" "shot file-preview of dialog sales-q1.csv" "click button Done"`. The picture shows the file's text.
-- **Second view.** `"reload" "find button ~sales-q1.csv," "shot project-after-reload"`, and `node $V records <run> projects name`.
+- **Second view.** `"reload" "find button ~sales-q1.csv," "shot project-after-reload"`, and `node ci/verify.mjs records <run> projects name`.
 
 ## Gotchas
 
