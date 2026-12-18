@@ -23,7 +23,6 @@ app/src/pages/assist:
     violations:
       - dependency
     files:
-      - app/src/pages/issue/NewIssue.jsx
       - app/src/pages/issue/lifecycle.js
   app/src/pages/assist/sessions.js:
     violations:

@@ -72,12 +72,11 @@ export const DeleteWorkspace = {
     await expect(dialog.getByRole('button', { name: 'Delete workspace' })).toBeDisabled()
     await userEvent.type(name, ' Corp{Enter}')
     await signIn(c)
-    await c.findByRole('button', { name: /Workspace menu for Personal/ })
+    const menu = await c.findByRole('button', { name: /Workspace menu for Personal/ })
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/team/per/issues'))
-    await userEvent.keyboard('ow')
-    const list = within(await screen.findByRole('listbox', { name: 'Workspaces' }))
-    await expect(list.queryByRole('option', { name: /Minh Corp/ })).toBeNull()
-    await expect(list.getByRole('option', { name: /Personal/ })).toBeVisible()
+    await userEvent.click(menu)
+    await screen.findByRole('menuitem', { name: /^Log out/ })
+    await expect(screen.queryByRole('menuitem', { name: /Switch workspace/ })).toBeNull()
     await userEvent.keyboard('{Escape}')
   },
 }
