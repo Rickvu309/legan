@@ -235,7 +235,7 @@ export const ManageLabelGroup = {
 
 async function planIssue(canvasElement) {
   const c = within(canvasElement)
-  await userEvent.click(await c.findByRole('button', { name: 'Choose build agent' }))
+  await userEvent.click(await c.findByRole('button', { name: 'More build actions' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Plan the steps' }))
   const drawer = within(await c.findByRole('complementary', { name: 'Legan agent' }))
   await expect(await drawer.findByRole('button', { name: 'MKT-1 Plan the steps' })).toBeVisible()
@@ -307,7 +307,7 @@ export const OpenIssueInWork = {
   ...page('/issue/MKT-84'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Choose build agent' }))
+    await userEvent.click(await c.findByRole('button', { name: 'More build actions' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Open in Work' }))
     await expect(await c.findByRole('button', { name: 'Issue: MKT-84 Prepare the audience survey' })).toBeVisible()
     await expect(getRoute().path).toBe('/workbench')
