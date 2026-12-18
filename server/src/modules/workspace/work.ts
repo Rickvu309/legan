@@ -1,4 +1,5 @@
 import type { Mutation } from './index.ts'
+import { WorkspaceError } from './mutate.ts'
 
 export const ISSUES_COLLECTION = 'issues'
 export const ACTIVITY_COLLECTION = 'activity'
@@ -7,7 +8,13 @@ export const SETTINGS_RECORD = { collection: 'storeValues', id: 'settings' }
 
 export type ActivityFile = { fileId: string; name: string; path?: string }
 
-export type MessageSource = { kind: 'email' | 'telegram'; from: string; name: string | null }
+export const SOURCE_KIND: RegExp = /^[a-z][a-z0-9-]{1,30}$/
+
+export type MessageSource = { kind: string; from: string; name: string | null }
+
+function checkSource(source: MessageSource | undefined): void {
+  if (source && !SOURCE_KIND.test(source.kind)) throw new WorkspaceError('invalid_source', 'A source kind is a channel id: a lower-case slug of 2 to 31 letters, digits and dashes.')
+}
 
 export type ActivityEntry = {
   issue: string
@@ -46,14 +53,18 @@ export type NewIssue = {
 
 export type Write<T> = { mutationId: string; id: string } & T
 
-export const activityAdded = (write: Write<{ entry: ActivityEntry }>): Mutation =>
-  ({ mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'put', baseRev: 0, data: write.entry })
+export const activityAdded = (write: Write<{ entry: ActivityEntry }>): Mutation => {
+  checkSource(write.entry.source)
+  return { mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'put', baseRev: 0, data: write.entry }
+}
 
 export const activityLinked = (write: Write<{ session: string; run: string }>): Mutation =>
   ({ mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'patch', data: { session: write.session, run: write.run } })
 
-export const issueCreated = (write: Write<{ issue: NewIssue }>): Mutation =>
-  ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'put', baseRev: 0, data: write.issue })
+export const issueCreated = (write: Write<{ issue: NewIssue }>): Mutation => {
+  checkSource(write.issue.source)
+  return { mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'put', baseRev: 0, data: write.issue }
+}
 
 export const issueDocumentSet = (write: Write<{ document: string }>): Mutation =>
   ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { document: write.document } })

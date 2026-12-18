@@ -52,9 +52,10 @@ These rules fail CI instead of relying on memory. `node ci/run.mjs changed` runs
 | Every variable `server/src/platform/config.ts` reads is in `.railway/railway.ts` and in the variable table of `docs/LEGAN-DEPLOY.md`, and neither names one it does not read | `ci/checks/config.mjs` |
 | Module boundaries outside ts-packwerk: imports between top-level folders, files ts-packwerk skips, calls to `/api` and `remoteMode()`. The rules are in Boundaries below | `ci/checks/seams.mjs` |
 | Every `node ci/...` command a Markdown file quotes in code names an entry point, mode or command, and flags that exist | `ci/checks/commands.mjs` |
+| A server channel is one entry in `server/src/modules/channels/registry.ts` (id, descriptor, adapter). Server code outside that file and the channel's own folder `server/src/modules/channels/<id>/` never compares a channel or source kind to a channel id literal and never retypes the list; it asks the channel's adapter or descriptor. A missing adapter member or descriptor field fails the server typecheck | `ci/checks/channels.mjs` and `tsc` in the server lane |
 | A PR title is `type(scope): subject`, with the types and scopes listed in `ci/title.mjs` | `node ci/title.mjs "<title>"`, run by the `title` job on every PR |
 
-`node ci/checks.mjs` runs the five `ci/checks/` files, in the `comments` job and lane. A new check is a file there that exports `summary`, `fix` and `check({ root, base })`, with its tests next to it.
+`node ci/checks.mjs` runs the six `ci/checks/` files, in the `comments` job and lane. A new check is a file there that exports `summary`, `fix` and `check({ root, base })`, with its tests next to it.
 
 [LeganDsCli](cli/README.md) is a standalone development tool. Keep it out of the app build and deployment. ts-packwerk enforces pack boundaries; read Packs in the [app guide](app/AGENTS.md).
 

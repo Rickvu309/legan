@@ -1,7 +1,7 @@
-import type { AccountId, Platform, Tx } from '../../platform/index.ts'
+import type { AccountId, Platform, Tx } from '../../../platform/index.ts'
 import type { Hook } from './bots.ts'
-import { sameSecret } from './crypto.ts'
-import { storeInbound, type Decision, type Stored } from './store.ts'
+import { sameSecret } from '../crypto.ts'
+import { storeInbound, type Decision, type Stored } from '../store.ts'
 import { classify, type Classified, type TelegramUpdate } from './telegram.ts'
 
 export type TelegramPayload = {
