@@ -94,10 +94,8 @@ describe('text from each kind of file', () => {
         { text: 'Báo cáo dự án Legan' },
         { text: 'Hợp đồng thuê văn phòng tại Đà Nẵng' },
         { text: 'Người ký: Nguyễn Thị Hằng' },
-        { text: 'Hạng mục' },
-        { text: 'Chi phí' },
-        { text: 'Tiền thuê' },
-        { text: '12.000.000 ₫' },
+        { text: 'Hạng mục\tChi phí' },
+        { text: 'Tiền thuê\t12.000.000 ₫' },
         { text: 'Ghi chú: <khẩn> & "quan trọng"' },
       ],
     },
@@ -317,7 +315,7 @@ describe('reading files', () => {
     assert.ok(opened)
     assert.equal(opened.meta.contentType, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
     assert.equal(sha(await buffer(opened.stream)), ref.sha256)
-    assert.equal((await restarted.text(account, ref.id))?.lines.length, 8)
+    assert.equal((await restarted.text(account, ref.id))?.lines.length, 6)
   })
 
   test('text a crash left pending is extracted on the next read', async () => {
