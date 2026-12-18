@@ -26,8 +26,52 @@
   line-gap-override: 0%;
 }
 
+@font-face {
+  font-family: "Inter Display Fallback";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Helvetica");
+  font-weight: 100 900;
+  size-adjust: 99.2%;
+  ascent-override: 97.7%;
+  descent-override: 24.3%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Inter Caps Fallback";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Helvetica");
+  font-weight: 100 900;
+  size-adjust: 98.5%;
+  ascent-override: 98.4%;
+  descent-override: 24.5%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Inter Lead Fallback";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Helvetica");
+  font-weight: 100 900;
+  size-adjust: 102.5%;
+  ascent-override: 94.5%;
+  descent-override: 23.6%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Inter Label Fallback";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Helvetica");
+  font-weight: 100 900;
+  size-adjust: 108.6%;
+  ascent-override: 89.2%;
+  descent-override: 22.2%;
+  line-gap-override: 0%;
+}
+
 :root {
   --font-site: "Inter Variable", "Inter Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Inter Variable", "Inter Display Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-caps: "Inter Variable", "Inter Caps Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-lead: "Inter Variable", "Inter Lead Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-label: "Inter Variable", "Inter Label Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --page: #F7F7F4;
   --pine: #0E4A2E;
   --pine-hover: #0B3D25;
@@ -118,6 +162,7 @@ svg { display: block; }
 }
 
 .wordmark {
+  font-family: var(--font-caps);
   font-size: 1.125rem;
   font-weight: 560;
   line-height: 1.3;
@@ -138,6 +183,7 @@ svg { display: block; }
 }
 
 .button {
+  font-family: var(--font-label);
   display: inline-flex;
   align-items: center;
   gap: 16px;
