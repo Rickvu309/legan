@@ -1,32 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { safeNext, slugFromName, slugShaped } from '../lib/address.js'
+import { createAuthApi } from '../lib/remote/auth.js'
 import { COPY, UNREACHABLE, cleanSlug, codeDigits, emailProblem, startMessage, verifyMessage } from './copy.js'
 
 const SLUG_REFUSALS = ['slug_taken', 'slug_reserved', 'slug_invalid']
 const RESEND_WAIT = 60
 
-export function createAuthApi(fetchImpl = (...args) => globalThis.fetch(...args)) {
-  return async function api(method, path, body) {
-    const init = { method, headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' }
-    if (body !== undefined) {
-      init.headers['content-type'] = 'application/json'
-      init.body = JSON.stringify(body)
-    }
-    let response
-    try {
-      response = await fetchImpl(path, init)
-    } catch {
-      return { ok: false, status: 0, code: 'network' }
-    }
-    const data = response.status === 204 ? null : await response.json().catch(() => null)
-    if (response.ok) return { ok: true, status: response.status, data }
-    const retryAfter = Number(response.headers.get('retry-after')) || 0
-    return { ok: false, status: response.status, code: data?.error?.code || 'unknown', retryAfter, message: data?.error?.message || '', suggestion: data?.error?.suggestion || null }
-  }
-}
-
 const browser = {
-  api: createAuthApi(),
+  auth: createAuthApi(),
   location: () => globalThis.location,
   replaceAddress: path => history.replaceState(null, '', path),
   leave: path => location.replace(path),
@@ -81,10 +62,10 @@ export function useLiveSignIn(env = browser) {
 
   const verifyLink = async (token, live = () => true) => {
     refocus({ step: 'link' })
-    const result = await env.api('POST', '/api/auth/verify', { token })
+    const result = await env.auth.verify({ token })
     if (!live()) return
     if (result.ok) return enter(result.data)
-    const session = await env.api('GET', '/api/auth/session')
+    const session = await env.auth.session()
     if (!live()) return
     if (session.ok) return enter(session.data)
     toEmail(result.code === 'auth_code_invalid' ? COPY.linkUsed : UNREACHABLE)
@@ -96,7 +77,7 @@ export function useLiveSignIn(env = browser) {
     const token = new URLSearchParams(where.hash.slice(1)).get('token')
     if (where.hash) env.replaceAddress(where.pathname + where.search)
     if (token) verifyLink(token, () => live)
-    else env.api('GET', '/api/auth/session').then(session => {
+    else env.auth.session().then(session => {
       if (live && session.ok && current.current.step === 'email' && !current.current.emailBusy) enter(session.data)
     })
     return () => { live = false }
@@ -107,7 +88,7 @@ export function useLiveSignIn(env = browser) {
     const problem = emailProblem(value)
     if (problem) return refocus({ emailError: problem })
     set({ emailError: '', emailBusy: true })
-    const result = await env.api('POST', '/api/auth/start', { email: value })
+    const result = await env.auth.start(value)
     if (!result.ok) return refocus({ emailBusy: false, emailError: startMessage(result) })
     set({ emailBusy: false, address: value.toLowerCase() })
     refocus({ step: 'code', code: '', codeError: '', status: '' })
@@ -118,7 +99,7 @@ export function useLiveSignIn(env = browser) {
     if (current.current.codeBusy) return
     if (code.length !== 6) return refocus({ codeError: COPY.codeShort })
     set({ codeBusy: true, status: '' })
-    const result = await env.api('POST', '/api/auth/verify', { email: current.current.address, code })
+    const result = await env.auth.verify({ email: current.current.address, code })
     if (result.ok) {
       set({ codeBusy: false })
       return enter(result.data)
@@ -136,7 +117,7 @@ export function useLiveSignIn(env = browser) {
     const s = current.current
     if (s.resending || s.wait > 0) return
     set({ resending: true, status: '' })
-    const result = await env.api('POST', '/api/auth/start', { email: s.address })
+    const result = await env.auth.start(s.address)
     set({ resending: false })
     if (result.ok) {
       refocus({ codeError: '', code: '', status: COPY.resent })
@@ -153,7 +134,7 @@ export function useLiveSignIn(env = browser) {
     const slug = s.slug.trim()
     if (s.editing && !slugShaped(slug)) return refocus({ slugError: COPY.slugShape })
     set({ workspaceBusy: true, nameError: '', slugError: '' })
-    const result = await env.api('POST', '/api/auth/workspace', s.editing ? { name, slug } : { name })
+    const result = await env.auth.workspace(s.editing ? { name, slug } : { name })
     set({ workspaceBusy: false })
     if (result.ok) return enter(result.data)
     if (SLUG_REFUSALS.includes(result.code)) {
@@ -161,7 +142,7 @@ export function useLiveSignIn(env = browser) {
       return refocus({ editing: true, slug: result.suggestion || fallback, slugError: result.message || COPY.slugOther })
     }
     if (result.code === 'workspace_exists') {
-      const session = await env.api('GET', '/api/auth/session')
+      const session = await env.auth.session()
       if (session.ok) return enter(session.data)
     }
     if (result.status === 401) return toEmail(COPY.sessionExpired)

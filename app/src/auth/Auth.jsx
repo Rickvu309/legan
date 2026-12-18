@@ -26,7 +26,7 @@ function finish() {
 }
 
 const env = {
-  api: demo.api,
+  auth: demo.auth,
   location: () => ({ pathname: '/login', search: '', hash: '', origin: location.origin }),
   replaceAddress: () => {},
   leave: finish,

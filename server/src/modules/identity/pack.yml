@@ -2,7 +2,9 @@ layer: server-identity
 dependencies:
   - server/src/platform#runtime
   - server/src/platform#testing
-public: [index.ts]
+public:
+  runtime: [index.ts]
+  site: [address.json]
 enforce_public_types: true
 max_public_names: 7
 owns_tables: [identity_accounts, identity_sign_ins, identity_sessions, identity_workspaces, identity_slugs]
