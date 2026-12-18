@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkLayers, inspectModule, localPath, partDirectories } from './atomic-design.mjs'
+import { declarationProblems, readEasings, readTodo, settleTodo, TODO_FILE } from './motion-rules.mjs'
 
 const rootArg = process.argv.indexOf('--root')
 const APP = rootArg > 0 ? resolve(process.argv[rootArg + 1]) : fileURLToPath(new URL('..', import.meta.url))
@@ -290,6 +291,158 @@ rule('css/motion-duration-cap', 'error', `Interactive motion stays snappy: no tr
       if (slow.length) report(f, r.line, `${r.selector.replace(/\s+/g, ' ')} { ${d.prop}: ${d.value} } runs ${Math.max(...slow)}ms; keep interactive motion at ${MOTION_CAP}ms or less`)
     }
   }
+})
+
+const easings = readEasings(read(join(DS, 'tokens', 'tokens.css')))
+const motionCss = [...dsCss, ...productCss].filter(f => !MOTION_SHOWCASE.some(s => f === s || under(f, s)))
+const allCss = all.filter(f => f.endsWith('.css'))
+const keyframesName = r => r.at.find(a => a.startsWith('@keyframes'))?.replace(/^@(?:-webkit-)?keyframes\s+/, '').trim() ?? null
+const keyframeProps = new Map()
+for (const f of allCss) for (const r of cssRules(read(f))) {
+  const name = keyframesName(r)
+  if (!name) continue
+  if (!keyframeProps.has(name)) keyframeProps.set(name, new Set())
+  for (const d of declarations(r.body)) keyframeProps.get(name).add(d.prop)
+}
+const shown = selector => selector.replace(/\s+/g, ' ')
+const OVERLAYS = ['popover', 'hcard', 'dialog', 'ap', 'side-peek', 'cmdm', 'selbar']
+const ENTRANCES = new Set(['as-enter', 'enter', 'rise', 'pop', 'fade'])
+const motionCode = [...dsCode, ...productCode].filter(f => !/\.(?:stories|test)\.jsx?$/.test(f) && f !== join(DS, 'foundations', 'motion.js') && f !== join(DS, 'foundations', 'MotionLab.jsx') && !under(f, join(DS, 'docs')))
+const lineText = (code, index) => code.slice(code.lastIndexOf('\n', index) + 1, (code.indexOf('\n', index) + 1 || code.length + 1) - 1).trim()
+const callArgs = (code, open) => { let depth = 0; for (let j = open; j < code.length; j++) { if (code[j] === '(') depth++; else if (code[j] === ')' && !--depth) return code.slice(open + 1, j) } return code.slice(open + 1) }
+
+const motionFindings = (() => {
+  let found = null
+  return () => {
+    if (found) return found
+    found = []
+    const add = (rule, file, line, subject, message) => found.push({ rule, file: rel(file), at: file, line, subject, message })
+    for (const f of motionCss) {
+      const rules = cssRules(read(f))
+      const lit = new Map()
+      const hoverable = new Set(rules.flatMap(r => splitTop(r.selector)).map(s => /^(.*?):(?:hover|active)$/.exec(s)?.[1]).filter(Boolean))
+      for (const r of rules) {
+        const hovered = splitTop(r.selector).some(s => hoverable.has(s) || /:(?:hover|active)/.test(s))
+        const inKeyframes = Boolean(keyframesName(r))
+        const inReduce = r.at.some(a => /prefers-reduced-motion\s*:\s*reduce/.test(a))
+        for (const d of declarations(r.body)) {
+          for (const p of declarationProblems({ prop: d.prop, value: d.value, body: r.body, inKeyframes, inReduce, hovered, easings, keyframeProps })) {
+            const subject = inKeyframes ? `@keyframes ${keyframesName(r)} { ${d.prop} }` : `${shown(r.selector)} { ${d.prop}: ${d.value} }`
+            add(p.rule, f, r.line, subject, inKeyframes ? `@keyframes ${keyframesName(r)} ${p.message}` : `${shown(r.selector)} ${p.message}`)
+          }
+          if (!inKeyframes && /^transition$/.test(d.prop) && splitTop(d.value).some(item => /^(?:background|background-color|color)\b/.test(item))) for (const s of splitTop(r.selector)) lit.set(s, r)
+          if (!inKeyframes && d.prop === 'animation' && under(f, pagesDir)) {
+            for (const item of splitTop(d.value)) {
+              const name = splitTop(item, ' ').find(t => ENTRANCES.has(t))
+              if (name && !/\.(?:arrived|[\w-]+-new)(?![\w-])/.test(r.selector) && !OVERLAYS.some(o => new RegExp(`\\.${o}(?![\\w-])`).test(r.selector))) add('css/entrance-on-arrival', f, r.line, `${shown(r.selector)} { animation: ${item} }`, `${shown(r.selector)} plays the entrance ${name} on every mount; put it under .arrived so only what arrives after mount enters`)
+            }
+          }
+        }
+        const body = declarations(r.body)
+        if (!under(f, join(DS, 'foundations')) && body.some(d => /^(?:-webkit-)?background-clip$/.test(d.prop) && /\btext\b/.test(d.value)) && body.some(d => /^animation(?:-name)?$/.test(d.prop) && !/^none\b/.test(d.value))) {
+          add('css/shimmer-owner', f, r.line, `${shown(r.selector)} { background-clip: text; animation }`, `${shown(r.selector)} draws its own text shimmer; use the shimmer class from design-system/foundations`)
+        }
+      }
+      for (const r of rules) {
+        if (keyframesName(r)) continue
+        for (const s of splitTop(r.selector)) {
+          const hover = /^(.*?):hover$/.exec(s)
+          if (!hover || !lit.has(hover[1])) continue
+          if (/--speed-highlight-in/.test(r.body)) continue
+          add('css/highlight-in-zero', f, r.line, `${s} { no var(--speed-highlight-in) }`, `${s} lights up over the base transition; add transition-duration: var(--speed-highlight-in), or use the .hl utility`)
+        }
+        const animated = declarations(r.body).some(d => /^animation(?:-name)?$/.test(d.prop) && !/^none\b/.test(d.value) && !/\binfinite\b/.test(d.value))
+        if (!animated) continue
+        for (const o of OVERLAYS) {
+          if (!splitTop(r.selector).some(s => new RegExp(`^\\.${o}(?:\\[[^\\]]*\\]|:{1,2}[\\w-]+)*$`).test(s))) continue
+          const jsx = readdirSync(dirname(f)).filter(n => /\.jsx?$/.test(n) && !/\.(?:stories|test)\.jsx?$/.test(n)).map(n => join(dirname(f), n))
+          if (!jsx.some(j => /\b(?:useExit|exitGhost)\(/.test(stripJsComments(read(j))))) add('css/enter-needs-exit', f, r.line, `.${o} { animation }`, `.${o} animates in, but no part beside it calls useExit, so it vanishes in one frame; call useExit in its component`)
+        }
+      }
+    }
+    const defined = new Map()
+    for (const f of motionCss) for (const r of cssRules(read(f))) {
+      const name = keyframesName(r)
+      if (!name) continue
+      if (!defined.has(name)) defined.set(name, [])
+      const entry = defined.get(name).find(e => e.file === f) ?? (defined.get(name).push({ file: f, line: r.line, parts: [] }), defined.get(name).at(-1))
+      entry.parts.push(`${r.selector.replace(/\s+/g, '')}{${declarations(r.body).map(d => `${d.prop}:${d.value.replace(/\s+/g, ' ')}`).sort().join(';')}}`)
+    }
+    const used = new Set()
+    for (const f of allCss) for (const r of cssRules(read(f))) for (const d of declarations(r.body)) {
+      if (!/^animation(?:-name)?$/.test(d.prop)) continue
+      for (const item of splitTop(d.value)) for (const t of splitTop(item, ' ')) used.add(t)
+    }
+    const jsText = all.filter(f => /\.jsx?$/.test(f)).map(f => stripJsComments(read(f))).join('\n')
+    const bodies = new Map()
+    for (const [name, entries] of [...defined].sort((a, b) => a[0].localeCompare(b[0]))) {
+      for (const e of entries) {
+        if (!used.has(name) && !new RegExp(`['"\`][^'"\`\\n]*(?<![\\w-])${name.replace(/[-]/g, '\\-')}(?![\\w-])`).test(jsText)) add('css/no-unused-keyframes', e.file, e.line, `@keyframes ${name}`, `@keyframes ${name} is never played by a CSS animation or a JS animate; remove it`)
+        const key = e.parts.sort().join('')
+        if (bodies.has(key) && bodies.get(key) !== name) add('css/no-duplicate-keyframes', e.file, e.line, `@keyframes ${name}`, `@keyframes ${name} is the same motion as @keyframes ${bodies.get(key)}; play that one`)
+        else if (!bodies.has(key)) bodies.set(key, name)
+      }
+    }
+    const SCROLL_OWNED = ['pages/assist/chat.jsx', 'pages/assist/SessionView.jsx', 'pages/assist/AgentPanel.jsx', 'pages/assist/work/SessionPage.jsx', 'pages/assist/work/ChatPage.jsx'].map(p => join(SRC, ...p.split('/')))
+    for (const f of motionCode) {
+      const code = stripJsComments(read(f))
+      for (const m of code.matchAll(/(?:\.animate|\buseExit|\bexitGhost|\buseFlip)\(/g)) {
+        if (/function\s*$/.test(code.slice(Math.max(0, m.index - 12), m.index))) continue
+        const args = callArgs(code, m.index + m[0].length - 1)
+        const named = [...args.matchAll(/\b(duration|delay)\s*:\s*\d/g)].map(x => x[1])
+        const positional = /^(?:\.animate)/.test(m[0]) ? [] : splitTop(args).slice(1).filter(a => /^\d+(?:\.\d+)?$/.test(a))
+        if (named.length || positional.length) add('js/motion-token-only', f, lineAt(code, m.index), lineText(code, m.index), `${m[0].replace('(', '')} is given ${[...named.map(n => `${n}: <number>`), ...positional].join(' and ')}; read the duration from the motion tokens in design-system/foundations/motion.js`)
+      }
+      for (const m of code.matchAll(/function\s+(?:useExit|exitGhost|useFlip)\s*\(([^)]*)\)/g)) {
+        if (/\b(?:duration|delay)\s*=\s*\d/.test(m[1])) add('js/motion-token-only', f, lineAt(code, m.index), lineText(code, m.index), `${lineText(code, m.index).slice(0, 80)} defaults a duration to a number; default it to a motion token`)
+      }
+      for (const m of code.matchAll(/cubic-bezier\(/g)) add('js/motion-token-only', f, lineAt(code, m.index), lineText(code, m.index), 'writes a cubic-bezier curve in JS; read the easing from design-system/foundations/motion.js')
+      if (SCROLL_OWNED.includes(f)) {
+        const own = code.search(/\b(?:function\s+useFollow|const\s+useFollow\s*=)/)
+        const ownBody = own < 0 ? '' : objectAt(code, own)
+        const ownEnd = own < 0 ? -1 : code.indexOf(ownBody, own) + ownBody.length
+        for (const m of code.matchAll(/\bscrollIntoView\(|\bscrollTop\s*=(?!=)/g)) {
+          if (own >= 0 && m.index > own && m.index < ownEnd) continue
+          add('js/thread-scroll-owner', f, lineAt(code, m.index), lineText(code, m.index), `${m[0].replace(/\s*=$/, ' =')} scrolls the thread outside useFollow; let useFollow own the thread's scroll`)
+        }
+      }
+      for (const m of code.matchAll(/\bkeys=(?:\{\s*\[?\s*)?(['"`])Ctrl[ +]/g)) add('js/keys-use-mod', f, lineAt(code, m.index), lineText(code, m.index), 'keys spells Ctrl, which is wrong on a Mac; write Mod and let Kbd show ⌘ or Ctrl')
+      if (under(f, join(pagesDir, 'assist')) && f.endsWith('.jsx')) {
+        for (const m of code.matchAll(/<[A-Za-z][\w.]*\b/g)) {
+          let depth = 0, j = m.index + 1
+          for (; j < code.length; j++) { const c = code[j]; if (c === '{') depth++; else if (c === '}') depth--; else if (c === '>' && !depth) break }
+          const tag = code.slice(m.index, j + 1)
+          if (/\brole=(["'])status\1|\brole=\{\s*['"]status['"]\s*\}/.test(tag) && /\bkey=/.test(tag)) add('js/status-stable-key', f, lineAt(code, m.index), tag.replace(/\s+/g, ' ').slice(0, 160), `a role="status" element has a key, so each change mounts a new live region that screen readers may not announce; keep one region and change its text`)
+        }
+      }
+    }
+    return found
+  }
+})()
+
+const motionTodo = readTodo(APP)
+const MOTION_RULES = {
+  'css/motion-token-only': 'A transition or animation reads its duration and curve from the motion tokens (--duration-*, --speed-*, --ease-*). Infinite loops and @keyframes bodies are exempt.',
+  'css/motion-explicit-easing': 'Every transition names its timing function as a var(--ease-…) token. Without one it runs ease.',
+  'css/highlight-in-zero': 'Hover and active highlights light at once and fade out: background and color transitions run on --speed-highlight-out, and the :hover rule sets --speed-highlight-in (or use .hl).',
+  'css/no-layout-transition': 'Motion never animates layout (width, height, margin, padding, inset, grid-template, flex-basis, gap). Animate transform or opacity, or hold the space.',
+  'css/no-transition-all': 'A transition names each property. transition: all, or one with no property, animates whatever changes next.',
+  'css/no-unused-keyframes': 'Every @keyframes is played by a CSS animation or a JS animate.',
+  'css/no-duplicate-keyframes': 'Two @keyframes never hold the same motion. Play the first one.',
+  'css/enter-needs-exit': 'An overlay that animates in (.popover, .hcard, .dialog, .ap, .side-peek, .cmdm, .selbar) has a component beside it that calls useExit, so it also leaves.',
+  'css/reduced-motion-opacity-only': 'Under prefers-reduced-motion: reduce, only opacity, color and background-color may change over time.',
+  'css/entrance-on-arrival': 'In pages, an entrance animation (as-enter, enter, rise, pop, fade) sits under .arrived or an overlay class, so a reload or a thread switch does not replay it.',
+  'css/shimmer-owner': 'A text shimmer (background-clip: text with an animation) is drawn only by the shimmer class in design-system/foundations.',
+  'js/motion-token-only': 'JS motion (.animate, useExit, exitGhost, useFlip) takes its durations and curves from design-system/foundations/motion.js, never a number literal or a cubic-bezier string.',
+  'js/thread-scroll-owner': 'In the thread files, only useFollow scrolls: no scrollIntoView( and no scrollTop = elsewhere.',
+  'js/keys-use-mod': 'A keys prop never spells Ctrl; it writes Mod, which shows ⌘ on a Mac and Ctrl elsewhere.',
+  'js/status-stable-key': 'In pages/assist, a role="status" element has no key, so it stays one live region whose text changes.',
+}
+for (const [id, why] of Object.entries(MOTION_RULES)) rule(id, 'error', `${why} Hits already on main sit in ${TODO_FILE}, which can only shrink.`, report => {
+  const mine = motionFindings().filter(f => f.rule === id)
+  const { fresh, stale } = settleTodo(mine, motionTodo.filter(line => line.startsWith(`${id} | `)))
+  for (const f of fresh) report(f.at, f.line, f.message)
+  for (const line of stale) report(join(APP, TODO_FILE), motionTodo.indexOf(line) + 1, `fixed but still listed; remove this line from ${TODO_FILE}: ${line.slice(id.length + 3)}`)
 })
 
 const RESERVED = {

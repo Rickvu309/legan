@@ -225,6 +225,39 @@ Input fields may show a focus state on click (`.input:focus { box-shadow: inset 
 .skel { animation: skel-pulse 1.6s var(--ease-in-out) infinite; }   /* ambient */
 ```
 
+#### Motion rules with a list that can only shrink (error)
+
+**Why:** motion reads from the tokens (`--duration-*`, `--speed-*`, `--ease-*`, and `design-system/foundations/motion.js` in JS), names its curve, lights a highlight at once, never animates layout, and plays an entrance only for what arrives. These rules came after many raw values were already on main. Each hit already there sits in `app/scripts/motion-todo.txt`, one line per hit, `<rule> | <file> | <what>`, sorted. A new hit fails at once. A listed hit that is fixed fails too, with "fixed but still listed; remove this line", so the list only gets shorter. `scripts/motion-rules.test.mjs` caps each rule's count at its first size, so a new hit cannot be listed instead of fixed. Fix a hit by changing the line and deleting its entry. Editing a listed line without fixing it changes its key, and it fails as new.
+
+`check-harness.mjs` runs them over design-system, page and shell code with the showcase exemptions of `css/motion-duration-cap` (`docs/`, `foundations/MotionLab.*`). `legan-ds audit` runs the per-declaration ones on the files it is given, and skips listed hits.
+
+| Rule | Fails on |
+| --- | --- |
+| `css/motion-token-only` | a `transition` or `animation` (or their `-duration`, `-delay`, `-timing-function`) with a time other than `0s`, or a `cubic-bezier(` literal. Infinite loops and `@keyframes` bodies are exempt |
+| `css/motion-explicit-easing` | a `transition` item with no timing function, or `ease` |
+| `css/highlight-in-zero` | on an element with a `:hover` or `:active` rule, a `background` or `color` transition not on `var(--speed-highlight-out)`, and its `:hover` rule without `var(--speed-highlight-in)` |
+| `css/no-layout-transition` | a transition or `@keyframes` on `width`, `height`, `min-*`, `max-*`, `margin*`, `padding*`, `top`, `right`, `bottom`, `left`, `inset*`, `grid-template-*`, `flex-basis` or `gap` |
+| `css/no-transition-all` | `transition: all`, a transition item with no property, or `transition-property: all` |
+| `css/no-unused-keyframes` | a `@keyframes` that no CSS `animation` plays and no JS string names |
+| `css/no-duplicate-keyframes` | a `@keyframes` whose body equals an earlier one's (by name order) |
+| `css/enter-needs-exit` | `.popover`, `.hcard`, `.dialog`, `.ap`, `.side-peek`, `.cmdm` or `.selbar` with an entrance animation, when no component beside its CSS calls `useExit` or `exitGhost` |
+| `css/reduced-motion-opacity-only` | under `prefers-reduced-motion: reduce`, a transition or a time-based animation on anything but `opacity`, `color` or `background-color`. Scroll-driven animations are exempt |
+| `css/entrance-on-arrival` | in `pages/`, an `as-enter`, `enter`, `rise`, `pop` or `fade` animation on a selector without `.arrived`, a `*-new` class or an overlay class |
+| `css/shimmer-owner` | outside `design-system/foundations/`, `background-clip: text` with an animation |
+| `js/motion-token-only` | a number as `duration` or `delay` in `.animate(`, `useExit(`, `exitGhost(` or `useFlip(`, a number as their default duration, or a `cubic-bezier(` string, outside `foundations/motion.js` |
+| `js/thread-scroll-owner` | `scrollIntoView(` or `scrollTop =` in `pages/assist/chat.jsx`, `SessionView.jsx`, `AgentPanel.jsx`, `work/SessionPage.jsx` or `work/ChatPage.jsx`, outside `useFollow` |
+| `js/keys-use-mod` | a `keys` prop that starts with `Ctrl` |
+| `js/status-stable-key` | in `pages/assist`, an element with `role="status"` and a `key` |
+
+```css
+/* Bad */
+.chip { transition: background .12s; }
+.chip:hover { background: var(--hover-control); }
+/* Good */
+.chip { transition: background var(--speed-highlight-out) var(--ease-quad-out); }
+.chip:hover { background: var(--hover-control); transition-duration: var(--speed-highlight-in); }
+```
+
 #### `css/no-global-class-collision` (error)
 
 **Why:** shared classes are defined once, by their owner. A top-level redefinition elsewhere restyles that class on every screen (`.ghost` and `.side` broke things this way once). The rule checks every CSS file in `src/`, pages included. It flags a selector that is only a reserved class, optionally with pseudo-classes or attributes, and no other class or combinator, in any file except the owner. Files in `foundations/` may add shared interaction states.
