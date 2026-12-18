@@ -15,17 +15,8 @@ type Slot = 'first' | 'second'
 
 const outcomeActivityId = (runId: string, slot: Slot = 'first') => `act-${runId}-document${slot === 'second' ? '-new' : ''}`
 
-export type AgentOutcome = { document: string | null; applied: boolean }
-
-export async function agentOutcome(records: WorkspaceHandle, accountId: AccountId, runId: string): Promise<AgentOutcome | null> {
-  const taken = await records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId))
-  if (!taken) return null
-  const document = taken.data?.['document']
-  if (typeof document !== 'string') return { document: null, applied: false }
-  const version = taken.data?.['version']
-  const versions = await records.list(accountId, VERSIONS_COLLECTION)
-  return { document, applied: versions.some(v => v.data?.['document'] === document && v.data['n'] === version && v.data['applied'] === true) }
-}
+export type AgentResult = { document: string | null; applied: boolean; file: string | null }
+export type AgentOutcome = { document: string | null; applied: boolean; results: AgentResult[] }
 
 const CONTENT_BUDGET = WORKSPACE_LIMITS.recordBytes - 100_000
 
@@ -193,6 +184,7 @@ function firstTitle(content: VersionContent): string {
 }
 
 export type AgentWork = {
+  outcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
   ask(accountId: AccountId, documentId: string, input: AskInput): Promise<RunView>
   promptRules: PromptRules
   onSettled(message: OutboxMessage<RunSettled>): Promise<void>
@@ -462,5 +454,29 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { instructions, inputs: [{ fileId: file.id, path: name }, ...read.inputs] }
   }
 
-  return { ask, onSettled, promptRules }
+  const outcome: AgentWork['outcome'] = async (accountId, runId) => {
+    const handed = (await db.query<{ kind: DocumentKind; creates: DocumentKind | null }>('select kind, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0]
+    const made = handed?.creates ? FILE_FOR[handed.creates] : null
+    if (made && !(await store.remembered(db, accountId, `run:${runId}:new`))) {
+      const run = await runs.get(accountId, runId as RunId)
+      if (run && rootFile(run, made)) return null
+    }
+    const [first, second] = await Promise.all([
+      records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId)),
+      records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId, 'second')),
+    ])
+    if (!first) return null
+    const versions = await records.list(accountId, VERSIONS_COLLECTION)
+    const resultOf = (taken: NonNullable<typeof first>, file: string | null): AgentResult => {
+      const document = taken.data?.['document']
+      if (typeof document !== 'string') return { document: null, applied: false, file }
+      const version = taken.data?.['version']
+      return { document, applied: versions.some(v => v.data?.['document'] === document && v.data['n'] === version && v.data['applied'] === true), file }
+    }
+    const results = second && handed ? [resultOf(first, FILE_FOR[handed.kind]), resultOf(second, made)] : [resultOf(first, null)]
+    const [lead] = results
+    return { document: lead?.document ?? null, applied: lead?.applied ?? false, results }
+  }
+
+  return { ask, onSettled, promptRules, outcome }
 }
