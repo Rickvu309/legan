@@ -6,7 +6,7 @@ const demoChannels = () => ({
     status: 'connected',
     team: 'cl',
     address: 'quan@in.legan.app',
-    allowedSenders: ['quan@minhcorp.vn', 'quan.vu@gmail.com'],
+    allowedSenders: ['quan@minhcorp.vn', 'quan@vuconsulting.example'],
     connectedAt: '2026-12-01T09:00:00+07:00',
     lastMessageAt: '2026-12-16T09:40:00+07:00',
     error: null,
