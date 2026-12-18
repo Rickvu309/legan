@@ -1,8 +1,8 @@
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { insert, update } from '../../lib/store.js'
-import { startWork } from '../assist/sessions.js'
+import { actions } from '../../shell/actions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
-import { sendTestMessage } from '../settings/channels.js'
+import { receiveMessage } from './triageActions.js'
 import { getState } from '../../lib/store.js'
 
 export default {
@@ -60,10 +60,21 @@ export const EmptyWorkspace = {
   },
 }
 
-const twoRequests = () => { sendTestMessage('email'); sendTestMessage('telegram') }
+const request = (channel, fields) => {
+  const s = getState()
+  const me = s.people.find(p => p.id === s.session.me)
+  const from = channel === 'email' ? s.channels.email.allowedSenders[0] : '@' + s.channels.telegram.username
+  return receiveMessage({ id: 'msg-story-' + channel, channel, from, fromName: me?.name, attachments: [], receivedAt: new Date().toISOString(), ...fields }).issue
+}
+const emailRequest = () => request('email', {
+  subject: 'Soạn thư chào mừng khách hàng mới',
+  text: 'Legan ơi,\n\nSoạn giúp mình một thư ngắn chào mừng khách hàng mới của công ty, khoảng 5 câu, giọng trang trọng. Lưu thành thu-chao-mung.md.',
+})
+const telegramRequest = () => request('telegram', { text: '/new Viết 3 gạch đầu dòng về lợi ích của việc giao việc cho Legan\nLưu thành loi-ich.md' })
+const twoRequests = () => { emailRequest(); telegramRequest() }
 export const TriageView = { ...page('/team/cl/triage', { setup: twoRequests }), name: 'Triage' }
 export const TriageEmpty = { ...page('/issues', { fresh: true, setup: () => `/team/${getState().teams[0].id}/triage` }), name: 'Triage, empty' }
-export const IssueInTriage = { ...page('/issues', { setup: () => '/issue/' + sendTestMessage('email').id }), name: 'Issue in Triage' }
+export const IssueInTriage = { ...page('/issues', { setup: () => '/issue/' + emailRequest().id }), name: 'Issue in Triage' }
 
 export const AcceptFromTriage = {
   ...page('/settings/connections/email', { fresh: true }),
@@ -106,7 +117,7 @@ export const DeclineFromTriage = {
 }
 
 export const IssueSession = {
-  ...page('/issue/MKT-84', { setup: () => { startWork({ issue: 'MKT-84' }) } }),
+  ...page('/issue/MKT-84', { setup: () => { actions.startWork({ issue: 'MKT-84' }) } }),
   name: 'Issue delegated to Legan',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -130,7 +141,7 @@ export const IssueMention = {
     setup: () => {
       const ask = { id: 'act-ask', kind: 'comment', who: 'mv', text: '@Legan draft five survey questions', time: '9:00 AM', replies: [] }
       update(s => ({ activity: { ...s.activity, 'MKT-84': [...(s.activity['MKT-84'] || []), ask] } }))
-      startWork({ issue: 'MKT-84', prompt: 'draft five survey questions' })
+      actions.startWork({ issue: 'MKT-84', prompt: 'draft five survey questions' })
     },
   }),
   name: 'Issue asked @Legan in a comment',
@@ -151,7 +162,7 @@ export const IssueNoComputer = {
       const team = getState().teams[0]
       const id = team.key + '-1'
       insert('issues', { id, team: team.id, title: 'Viết tóm tắt 5 dòng về Nghị định 13/2023, lưu vào tom-tat.md', description: '', status: 'todo', priority: 'none', assignee: null, creator: 'mv', labels: [], project: null, subscribed: true })
-      startWork({ issue: id })
+      actions.startWork({ issue: id })
       return '/issue/' + id
     },
   }),

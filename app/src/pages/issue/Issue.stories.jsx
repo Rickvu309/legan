@@ -1,6 +1,6 @@
 import { expect, screen, waitFor, within } from 'storybook/test'
 import { update } from '../../lib/store.js'
-import { assemble } from '../../lib/remote/records.js'
+import { assemble } from '../../lib/remote/testing/records.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 
 export default {

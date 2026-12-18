@@ -21,20 +21,16 @@ export const routes = [
   { path: '/search', area: 'search', layout: 'rail', Component: Search },
 ]
 
+actions.startWork = startWork
+actions.canStartWork = canStartWork
+actions.askLegan = openAgentPanel
+
 export function Host() {
   const [cmd, setCmd] = useState(false)
   const { path } = useRoute()
   useEffect(() => {
-    actions.startWork = startWork
-    actions.canStartWork = canStartWork
-    actions.askLegan = openAgentPanel
     actions.commandMenu = () => setCmd(true)
-    return () => {
-      actions.startWork = null
-      actions.canStartWork = null
-      actions.askLegan = null
-      actions.commandMenu = null
-    }
+    return () => { actions.commandMenu = null }
   }, [])
   useHotkey('mod+k', () => setCmd(o => !o), { allowInInput: true, global: true })
   useHotkey('c', () => (path.startsWith('/workbench') ? navigate('/workbench') : actions.newIssue?.()))
