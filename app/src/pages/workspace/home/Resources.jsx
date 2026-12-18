@@ -22,7 +22,7 @@ function LinkDialog({ close, onSave, link, location }) {
   return (
     <FormDialog title={link ? 'Edit link' : 'Add link to ' + location} submitLabel={link ? 'Save' : 'Add link'} width={540}
       onClose={close} onSubmit={save}>
-      <Field label="URL" error={error}>
+      <Field label="URL" error={error} required>
         <Input ref={url} type="url" name="url" autoFocus placeholder="https://…" defaultValue={link?.url}
           onChange={() => setError('')} />
       </Field>
@@ -49,7 +49,7 @@ function SectionDialog({ close, section, sections, change }) {
   return (
     <FormDialog title={section ? 'Rename section' : 'New section'} submitLabel={section ? 'Save' : 'Add section'}
       width={420} onClose={close} onSubmit={save}>
-      <Field label="Section name" error={error}>
+      <Field label="Section name" error={error} required>
         <Input ref={input} autoFocus maxLength={80} defaultValue={section?.name} onChange={() => setError('')} />
       </Field>
     </FormDialog>
