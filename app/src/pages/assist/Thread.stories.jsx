@@ -249,6 +249,11 @@ export const MarkdownWorstCase = {
     expect(md.scrollWidth).toBeLessThanOrEqual(md.clientWidth + 1)
     const nested = md.querySelector('ul ul')
     expect(getComputedStyle(nested).marginBottom).toBe('0px')
+    const legal = within(md).getByRole('checkbox', { name: 'Legal review' }).closest('li')
+    const label = [...legal.childNodes].find(n => n.nodeType === 3 && n.textContent.trim())
+    const range = md.ownerDocument.createRange()
+    range.selectNodeContents(label)
+    expect(legal.querySelector('.as-md-sub > li').getBoundingClientRect().left).toBeGreaterThan(range.getBoundingClientRect().left)
     const status = [...md.querySelectorAll('th')].find(th => th.textContent === 'Status')
     expect(status.getClientRects()[0].height).toBeLessThan(40)
   },

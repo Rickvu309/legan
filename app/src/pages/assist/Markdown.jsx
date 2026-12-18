@@ -79,7 +79,7 @@ function blocks(lines, breaks) {
   return out
 }
 
-function list(items) {
+function list(items, nested = false) {
   const base = items[0].depth
   const entries = []
   for (let k = 0; k < items.length; k++) {
@@ -90,14 +90,14 @@ function list(items) {
   const { ordered, start } = items[0]
   const Tag = ordered ? 'ol' : 'ul'
   return (
-    <Tag start={ordered && start !== 1 ? start : undefined}>
+    <Tag className={nested ? 'as-md-sub' : undefined} start={ordered && start !== 1 ? start : undefined}>
       {entries.map(({ item, children }, k) => {
         const task = TASK.exec(item.body)
         return (
           <li key={k} className={task ? 'as-md-task' : undefined}>
             {task && <Checkbox checked={task[1] !== ' '} disabled label={task[2]} />}
             {inline(task ? task[2] : item.body)}
-            {children.length > 0 && list(children)}
+            {children.length > 0 && list(children, true)}
           </li>
         )
       })}
