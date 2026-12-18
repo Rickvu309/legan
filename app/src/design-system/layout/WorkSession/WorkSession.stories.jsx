@@ -17,7 +17,7 @@ export default {
     title: { control: 'text', description: 'What the session is about.' },
     subtitle: { control: 'text', description: 'The latest step or the outcome.' },
     done: { control: 'boolean', description: 'The person marked it done. With no state mark or unread dot, the lead slot shows a faint check, so a done child kept under an open parent reads as done.' },
-    status: { control: 'inline-radio', options: ['idle', 'running', 'stopping', 'waiting', 'needs-review', 'done', 'failed'], description: 'Current state of the run, shown in the lead slot, which every row keeps so titles never move. Running shows the dotted spinner; stopping holds it still; waiting, queued until a computer can take it, a hollow ring; needs-review a filled yellow dot; failed a red dot.' },
+    status: { control: 'inline-radio', options: ['idle', 'running', 'stopping', 'waiting', 'needs-review', 'lost', 'done', 'stopped', 'failed'], description: 'Current state of the run, shown in the lead slot, which every row keeps so titles never move. Running shows a turning arc; stopping holds it still; waiting, queued until a computer can take it, a hollow muted ring; needs-review a filled yellow dot; lost, the computer dropped out, a yellow alert; failed a red dot. Done and stopped show the kind icon.' },
     unread: { control: 'boolean', description: 'Legan said something the person hasn’t opened yet. Brightens the title and status line, and shows the Inbox’s 6px unread dot when no state mark takes the slot.' },
     icon: { control: 'inline-radio', options: ['server', 'documents'], description: 'Where the session runs, right-aligned.' },
     iconLabel: { control: 'text', description: 'Screen reader text for the icon.' },
