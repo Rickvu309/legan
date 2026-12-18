@@ -296,3 +296,36 @@ export const FailedCountHugsSummary = {
     expect(Math.abs(gap)).toBeLessThan(1)
   },
 }
+
+function twoAnswers() {
+  chatId = newRun({ prompt: 'Which issues block the Q1 launch email?' })
+  const at = new Date().toISOString()
+  patchRun(chatId, {
+    messages: [
+      { id: 'story-u1', role: 'user', text: 'Which issues block the Q1 launch email?', at },
+      { id: 'story-a1', role: 'agent', worked: 6, text: 'MKT-1, **Draft the Q1 launch email**, is in review. Nothing else blocks it.', cites: [{ kind: 'issue', id: 'MKT-1', label: 'MKT-1', to: '/issue/MKT-1' }], steps: [{ title: 'Looked at issues', detail: 'MKT-1' }] },
+      { id: 'story-u2', role: 'user', text: 'Who reviews it?', at },
+      { id: 'story-a2', role: 'agent', worked: 4, text: 'The marketing lead reviews it this week.', steps: [{ title: 'Searched your work' }] },
+    ],
+  })
+  return '/workbench/' + chatId
+}
+
+export const ActionsAtRest = {
+  ...page('/workbench', { setup: twoAnswers }),
+  name: 'Thread: actions show at rest only under the latest answer',
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument
+    await waitFor(() => expect(doc.querySelectorAll('.as-sess-scroll .as-msg')).toHaveLength(4))
+    const [u1, a1, u2, a2] = doc.querySelectorAll('.as-sess-scroll .as-msg')
+    const shown = msg => getComputedStyle(msg.querySelector('.as-msg-acts')).opacity
+    await waitFor(() => expect([u1, a1, u2, a2].map(shown)).toEqual(['0', '0', '0', '1']))
+    within(a1).getByRole('button', { name: 'Copy message' }).focus()
+    await waitFor(() => expect(shown(a1)).toBe('1'))
+    const links = within(a1).getAllByRole('link', { name: 'MKT-1' })
+    expect(links).toHaveLength(1)
+    expect(links[0].closest('.as-prose')).not.toBeNull()
+    expect(links[0].getAttribute('href')).toMatch(/issue\/MKT-1$/)
+    expect(a1.querySelector('.as-cites')).toBeNull()
+  },
+}

@@ -87,13 +87,12 @@ kbd { font-family: inherit; }
 .as-prose .as-md > :last-child { margin-bottom: 0; }
 .as-note { display: flex; flex-direction: column; gap: 16px; }
 .as-msg-acts { user-select: none; display: flex; gap: 2px; opacity: 0; transition: opacity var(--duration-base); }
-.as-msg:hover .as-msg-acts, .as-msg-acts:focus-within { opacity: 1; }
+.as-msg:hover .as-msg-acts, .as-msg-acts:focus-within, .as-msg-acts.is-latest { opacity: 1; }
 .as-msg-acts .icon-btn { color: var(--muted); }
 .as-msg-acts .icon-btn.done { color: var(--accent-text); }
 .as-msg-acts:has(.done) { opacity: 1; }
 .as-tools .as-tool.more { padding-top: var(--space-1); }
 .as-tools .as-tool.more .btn { margin-inline-start: calc(var(--space-2) * -1 - 1px); }
-@media (hover: none) { .as-msg-acts { opacity: 1; } }
 .as-shimmer.is-still { animation: none; background: none; color: var(--caption); }
 .as-shimmer.has-detail { display: flex; gap: var(--space-2); max-width: 100%; }
 .as-shimmer-label { flex: none; white-space: nowrap; }
