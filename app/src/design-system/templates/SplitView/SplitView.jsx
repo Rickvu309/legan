@@ -1,0 +1,119 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { clampSize, sizeFromKey, useStoredSize } from '../../hooks/useStoredSize.js'
+import '../../layout/Sidebar/Sidebar.css'
+import './SplitView.css'
+
+const MOTION_MS = 240
+const ANIMATED = new Set(['split', 'expanded'])
+const slotWidth = width => `calc(${width}px + var(--panel-gutter))`
+
+export function SplitView(props) {
+  return <Split key={props.id} {...props} />
+}
+
+function Split({
+  id, children, pane, expanded = false, label = 'pane', initial = 570, minMain = 420, minPane = 420, narrowBelow = 804, className = '', ...props
+}) {
+  const root = useRef(null)
+  const main = useRef(null)
+  const inner = useRef(null)
+  const paneRef = useRef(null)
+  const drag = useRef(null)
+  const mainId = useId()
+  const [box, setBox] = useState(null)
+  const [dragging, setDragging] = useState(false)
+
+  useLayoutEffect(() => {
+    const node = root.current
+    const gap = parseFloat(getComputedStyle(node).getPropertyValue('--panel-gutter')) || 0
+    const measure = () => setBox(prev => prev?.width === node.clientWidth ? prev : { width: node.clientWidth, gap })
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+
+  const room = box ? box.width - 2 * box.gap : Infinity
+  const fits = room - minPane >= minMain
+  const max = fits ? room - minPane : minMain
+  const [stored, commit] = useStoredSize('legan.split.' + id, { initial, min: minMain, max })
+  const width = fits ? clampSize(stored, minMain, max) : Math.max(0, Math.round(room / 2))
+  const low = fits ? minMain : width
+  const high = fits ? max : width
+
+  const open = !!pane
+  const narrow = !!box && box.width < narrowBelow
+  const mode = !open ? 'single' : narrow ? 'narrow' : expanded ? 'expanded' : 'split'
+  const mainHidden = mode === 'narrow' || mode === 'expanded'
+
+  const [motion, setMotion] = useState({ mode, moving: false })
+  if (motion.mode !== mode) setMotion({ mode, moving: ANIMATED.has(motion.mode) && ANIMATED.has(mode) })
+  useEffect(() => {
+    if (!motion.moving) return
+    const timer = setTimeout(() => setMotion(current => ({ ...current, moving: false })), MOTION_MS)
+    return () => clearTimeout(timer)
+  }, [motion])
+
+  useLayoutEffect(() => {
+    if (mainHidden && main.current?.contains(document.activeElement)) paneRef.current?.focus({ preventScroll: true })
+  }, [mainHidden])
+
+  const place = next => {
+    main.current.style.width = slotWidth(next)
+    inner.current.style.width = slotWidth(next)
+  }
+  const down = e => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    drag.current = { x: e.clientX, from: width, to: width }
+    setDragging(true)
+  }
+  const move = e => {
+    const handle = e.currentTarget
+    handle.style.setProperty('--y', e.clientY - handle.getBoundingClientRect().top + 'px')
+    const d = drag.current
+    if (!d) return
+    const raw = d.from + e.clientX - d.x
+    const next = clampSize(raw, low, high)
+    handle.classList.toggle('off', Math.abs(raw - next) > 4)
+    if (next === d.to) return
+    d.to = next
+    place(next)
+    handle.setAttribute('aria-valuenow', next)
+  }
+  const up = () => {
+    const d = drag.current
+    if (!d) return
+    drag.current = null
+    setDragging(false)
+    if (d.to !== d.from) commit(d.to)
+  }
+  const key = e => {
+    const next = sizeFromKey(e, width, { min: low, max: high })
+    if (next == null || !fits) return
+    e.preventDefault()
+    commit(next)
+  }
+
+  const sized = mode === 'single' ? undefined : { width: mainHidden ? 0 : slotWidth(width) }
+  return (
+    <div {...props} ref={root} className={'split' + (className ? ' ' + className : '')} data-mode={mode}
+      data-moving={motion.moving || undefined}>
+      <div ref={main} id={mainId} className="split-main" style={sized} inert={mainHidden || undefined} aria-hidden={mainHidden || undefined}>
+        <div ref={inner} className="split-main-inner" style={mode === 'single' ? undefined : { width: slotWidth(width) }}>{children}</div>
+      </div>
+      {mode === 'split' && (
+        <div className={'side-resize split-resize' + (dragging ? ' dragging' : '')} role="separator" aria-orientation="vertical"
+          aria-label={'Resize ' + label} aria-controls={mainId} aria-valuenow={width} aria-valuemin={low} aria-valuemax={high} tabIndex={0}
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}
+          onDoubleClick={() => commit(initial)} onKeyDown={key} />
+      )}
+      {open && (
+        <div ref={paneRef} className="split-pane" tabIndex={-1}>
+          {typeof pane === 'function' ? pane({ narrow, expanded: mode === 'expanded' }) : pane}
+        </div>
+      )}
+    </div>
+  )
+}

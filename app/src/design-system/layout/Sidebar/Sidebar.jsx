@@ -4,12 +4,10 @@ import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 import { useLayer } from '../../overlays/layers.js'
 import { useExit } from '../../overlays/exit.js'
 import { useHotkey } from '../../hooks/useHotkey.js'
+import { clampSize as clamp, loadStored as load, saveStored as save, sizeFromKey, useStoredSize } from '../../hooks/useStoredSize.js'
 import './Sidebar.css'
 
-const clamp = (v, min, max) => Math.min(max, Math.max(min, Math.round(v)))
 const CLOSE_BELOW = 48
-const load = (key, fallback) => { try { const v = localStorage.getItem(key); return v == null ? fallback : JSON.parse(v) } catch { return fallback } }
-const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)) } catch {} }
 
 export const SidebarContext = createContext(null)
 
@@ -19,7 +17,7 @@ export function Sidebar(props) {
 
 function ResizableSidebar({ id, label, children, initial = 244, min = 200, max = 480, navigation = false, className = '' }) {
   const wKey = 'legan.sidebar.' + id, hKey = wKey + '.hidden'
-  const [width, setWidth] = useState(() => clamp(load(wKey, initial), min, max))
+  const [width, setW] = useStoredSize(wKey, { initial, min, max })
   const [drag, setDrag] = useState(null)
   const start = useRef(null)
   const { size, hasRail, setControl } = useContext(SidebarContext) || {}
@@ -39,7 +37,6 @@ function ResizableSidebar({ id, label, children, initial = 244, min = 200, max =
   }, [hidden, compact, setControl, hKey])
   useHotkey('[', () => compact ? setPeek(value => !value) : dock(hidden), { enabled: !!setControl, inOverlay: peek })
 
-  const setW = v => { const w = clamp(v, min, max); setWidth(w); save(wKey, w) }
   const down = e => {
     if (e.button !== 0) return
     e.preventDefault()
@@ -66,9 +63,10 @@ function ResizableSidebar({ id, label, children, initial = 244, min = 200, max =
     else if (drag) setW(drag.w)
   }
   const key = e => {
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setW(width + (e.key === 'ArrowRight' ? 8 : -8) * (e.shiftKey ? 4 : 1)) }
-    else if (e.key === 'Home') { e.preventDefault(); setW(min) }
-    else if (e.key === 'End') { e.preventDefault(); setW(max) }
+    const next = sizeFromKey(e, width, { min, max })
+    if (next == null) return
+    e.preventDefault()
+    setW(next)
   }
 
   const drawer = hidden && peek && (
