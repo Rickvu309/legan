@@ -143,6 +143,22 @@ export const DeckDocument = {
     await c.findByText('Version 3 saved')
   },
 }
+export const DeckSlidesScaleAsOneLayer = {
+  ...page('/document/market-entry-deck', { setup: addDeck }), name: 'Deck slides scale as one layer',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const thumb = await c.findByRole('option', { name: /^Slide 2,/ })
+    const small = within(thumb).getByRole('heading', { level: 2, hidden: true })
+    await userEvent.click(thumb)
+    const large = await c.findByRole('group', { name: /^Slide 2/ })
+    for (const frame of [small.closest('.dk-slide'), large]) {
+      const layer = frame.firstElementChild
+      await expect(layer.offsetWidth).toBe(1280)
+      await waitFor(() => expect(Math.abs(layer.getBoundingClientRect().width - frame.clientWidth)).toBeLessThan(1))
+    }
+    await expect(small.closest('.dk-slide').clientWidth).toBeLessThan(large.clientWidth / 3)
+  },
+}
 export const DeckDocumentReading = {
   ...page('/document/market-entry-deck?view=reading', { setup: addDeck }), name: 'Deck, reading',
   play: async ({ canvasElement }) => {
