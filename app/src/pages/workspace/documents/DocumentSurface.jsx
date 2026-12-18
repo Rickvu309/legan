@@ -82,21 +82,29 @@ const LEGAN_WORKING_SHORT = 'Legan is working'
 
 function WorkingText() {
   const box = useRef(null)
+  const short = useRef(null)
   const long = useRef(null)
-  const [fits, setFits] = useState(true)
+  const [fit, setFit] = useState('long')
   useLayoutEffect(() => {
     const node = box.current
-    if (!node) return undefined
-    const measure = () => setFits(long.current.offsetWidth <= node.clientWidth)
+    const strip = node?.parentElement
+    if (!strip) return undefined
+    const measure = () => {
+      const style = getComputedStyle(strip)
+      const gap = parseFloat(style.columnGap) || 0
+      const others = [...strip.children].filter(child => child !== node).reduce((sum, child) => sum + child.offsetWidth + gap, 0)
+      const room = strip.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd) - others
+      setFit(long.current.offsetWidth <= room ? 'long' : short.current.offsetWidth <= room ? 'short' : 'none')
+    }
     measure()
     const observer = new ResizeObserver(measure)
-    observer.observe(node)
+    observer.observe(strip)
     return () => observer.disconnect()
   }, [])
   return (
-    <span ref={box} className="ds-working-text" title={LEGAN_WORKING} data-fit={fits ? 'long' : 'short'}>
-      <span className="ds-working-short" aria-hidden={fits || undefined}>{LEGAN_WORKING_SHORT}</span>
-      <span ref={long} className="ds-working-long" aria-hidden={!fits || undefined}>{LEGAN_WORKING}</span>
+    <span ref={box} className="ds-working-text" title={LEGAN_WORKING} data-fit={fit}>
+      <span ref={short} className="ds-working-short" aria-hidden={fit !== 'short' || undefined}>{LEGAN_WORKING_SHORT}</span>
+      <span ref={long} className="ds-working-long" aria-hidden={fit === 'short' || undefined}>{LEGAN_WORKING}</span>
     </span>
   )
 }
@@ -106,6 +114,8 @@ function useRunLock(id, { stop }) {
   const runId = working ? latestRun(working).id : null
   const session = useRef(null)
   if (working) session.current = working.id
+  const [atOpen] = useState(runId)
+  const box = useRef(null)
   const [unlocked, setUnlocked] = useState(null)
   const locked = !!runId && unlocked !== runId
   const leaving = useLeaving(locked)
@@ -119,14 +129,14 @@ function useRunLock(id, { stop }) {
     if (yes) setUnlocked(runId)
   }
   const line = (locked || leaving) && (
-    <div className="ds-working" role="status" data-leaving={leaving ? '' : undefined} inert={leaving ? true : undefined}>
+    <div ref={box} className={'ds-working' + (runId && runId !== atOpen ? ' fade-in' : '')} role="status" data-leaving={leaving ? '' : undefined} inert={leaving ? true : undefined}>
       <span className="ds-working-mark" aria-hidden="true"><WorkSpinner /></span>
       <WorkingText />
       {stop && actions.stopWork && <Button size="sm" onClick={() => actions.stopWork(session.current)}>Stop</Button>}
       <Button size="sm" onClick={editAnyway}>Edit anyway</Button>
     </div>
   )
-  return { locked, line, busy: locked || leaving }
+  return { locked, line, busy: locked || leaving, box }
 }
 
 function updatedAgo(doc) {
@@ -432,6 +442,22 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const onBody = body => { touched(); editing.onBody(body) }
   const first = useRef(null)
   const docRoot = useRef(null)
+  const railed = deck && view === 'layout'
+  useLayoutEffect(() => {
+    const strip = lock.box.current
+    const rail = railed ? strip?.closest('.ds, .panel')?.querySelector('.dk-strip') : null
+    if (!strip || !rail) return undefined
+    const bar = strip.offsetParent
+    const place = () => { strip.style.insetInlineStart = rail.getBoundingClientRect().right - bar.getBoundingClientRect().left + parseFloat(getComputedStyle(bar).paddingInlineStart) + 'px' }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(rail)
+    observer.observe(bar)
+    return () => {
+      observer.disconnect()
+      strip.style.insetInlineStart = ''
+    }
+  }, [railed, lock.busy, lock.box])
   const position = useRef(null)
   const controls = useRef(null)
   const [print, setPrint] = useState(false)

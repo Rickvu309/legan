@@ -575,6 +575,13 @@ export const DeckReviewOpen = {
   },
 }
 
+const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+async function clearAtRest(strip, root) {
+  const marks = [...root.querySelectorAll('.ws-doc-icon, .ws-doc-title, .dk-title, .dk-thumb')].filter(el => el.getBoundingClientRect().height > 0)
+  await expect(marks.length).toBeGreaterThan(0)
+  for (const el of marks) await expect(overlaps(strip.getBoundingClientRect(), el.getBoundingClientRect()), el.className).toBe(false)
+}
+
 const NARROW = 'notes-narrow-working'
 async function expectWorkingStrip(line, names = ['Stop', 'Edit anyway']) {
   const tools = line.parentElement
@@ -585,6 +592,7 @@ async function expectWorkingStrip(line, names = ['Stop', 'Edit anyway']) {
   const buttons = within(line).getAllByRole('button')
   await expect(buttons.map(b => b.textContent)).toEqual(names)
   for (const button of buttons) await expect(button).toHaveClass('secondary')
+  await clearAtRest(line, tools.parentElement)
 }
 
 const shownText = line => [...line.querySelectorAll('.ds-working-text > span')].find(el => getComputedStyle(el).visibility !== 'hidden')
@@ -640,7 +648,7 @@ async function holdsPlace(canvasElement, id) {
       return found
     })
     await expect(Math.abs(top() - before)).toBeLessThanOrEqual(1)
-    if (scroller.scrollTop === 0) await expect(strip.getBoundingClientRect().bottom).toBeLessThanOrEqual(canvasElement.querySelector('.ws-doc-title').getBoundingClientRect().top)
+    if (scroller.scrollTop === 0) await clearAtRest(strip, canvasElement)
     endRun(session)
     await waitFor(() => expect(canvasElement.querySelector('.ds-working')).toBeNull())
     await expect(Math.abs(top() - before)).toBeLessThanOrEqual(1)
@@ -682,4 +690,35 @@ export const WorkingStopOnThePage = {
     await userEvent.click(within(strip).getByRole('button', { name: 'Stop' }))
     await expect(actions.stopWork).toHaveBeenCalledWith('stop-page-session')
   },
+}
+
+async function deckClearAtRest(canvasElement) {
+  const c = within(canvasElement)
+  for (const view of ['Layout', 'Reading']) {
+    await userEvent.click(await c.findByRole('radio', { name: view }))
+    await waitFor(() => expect(c.getByRole('radio', { name: view })).toBeChecked())
+    const strip = await waitFor(() => {
+      const found = stripOf(canvasElement)
+      expect(found).not.toBeNull()
+      return found
+    })
+    await settle()
+    await clearAtRest(strip, canvasElement)
+  }
+}
+
+const workingDeck = id => () => { addRunDeck(id); runOn(id, id + '-session') }
+
+export const WorkingStripClearOfDeckAt320 = {
+  name: 'Working strip clear of a deck title at 320px',
+  beforeEach: forget('deck-strip-narrow'),
+  render: () => <OnPage id="deck-strip-narrow" setup={workingDeck('deck-strip-narrow')} />,
+  play: ({ canvasElement }) => atWidth(canvasElement, 320, () => deckClearAtRest(canvasElement)),
+}
+
+export const WorkingStripClearOfDeckWide = {
+  name: 'Working strip clear of a deck title when wide',
+  beforeEach: forget('deck-strip-wide'),
+  render: () => <OnPage id="deck-strip-wide" setup={workingDeck('deck-strip-wide')} />,
+  play: ({ canvasElement }) => deckClearAtRest(canvasElement),
 }
