@@ -283,6 +283,7 @@ export const WorkHomeReasonBelowChips = {
   name: 'Work home, reason line arrives under the chips',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
+    await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     await userEvent.click(c.getByRole('button', { name: 'Add to chat' }))
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^MKT-92 / }))
     await userEvent.keyboard('{Escape}')
