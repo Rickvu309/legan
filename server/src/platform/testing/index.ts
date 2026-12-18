@@ -20,6 +20,8 @@ export { memoryMail, type MemoryMail } from '../mail.ts'
 
 export const TEST_SITE_ORIGIN = 'https://legan.test'
 
+export const NO_MIGRATIONS: URL = new URL('../fixtures/no-migrations/', import.meta.url)
+
 export type TestPlatform = Platform & {
   clock: FixedClock
   mail: MemoryMail
