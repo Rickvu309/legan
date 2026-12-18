@@ -246,3 +246,33 @@ export const SingleChoice = {
     await expect(within(canvasElement).getByRole('button', { name: 'ThinkPad' })).toBeVisible()
   },
 }
+
+function ModMenu({ onSelect }) {
+  const p = usePopover()
+  return (
+    <Stack gap={3}>
+      <Button ref={p.ref} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>Share</Button>
+      {p.open && <Menu anchor={p.anchor} onClose={p.close} items={[
+        { id: 'link', label: 'Copy link', icon: 'link', shortcut: 'Mod K', onSelect: () => onSelect('link') },
+        { id: 'id', label: 'Copy ID', icon: 'copy', shortcut: 'Mod ⇧ K', onSelect: () => onSelect('id') },
+      ]} />}
+    </Stack>
+  )
+}
+
+export const ModShortcut = {
+  name: 'Mod shortcut',
+  render: args => <ModMenu onSelect={args.onSelect} />,
+  play: async ({ canvasElement, args }) => {
+    const trigger = within(canvasElement).getByRole('button', { name: 'Share' })
+    await userEvent.click(trigger)
+    await screen.findByRole('menu')
+    await userEvent.keyboard('{Control>}k{/Control}')
+    await expect(args.onSelect).toHaveBeenLastCalledWith('link')
+    await userEvent.click(trigger)
+    await screen.findByRole('menu')
+    await userEvent.keyboard('{Meta>}k{/Meta}')
+    await expect(args.onSelect).toHaveBeenCalledTimes(2)
+    await expect(args.onSelect).toHaveBeenLastCalledWith('link')
+  },
+}
