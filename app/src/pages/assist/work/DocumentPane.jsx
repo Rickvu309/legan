@@ -48,7 +48,12 @@ export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, na
   const [history, setHistory] = useState(null)
   const doc = docs.find(d => d.id === tab)
   useLayoutEffect(() => {
-    document.getElementById(`${panelId}-${tab}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const selected = document.getElementById(`${panelId}-${tab}`)
+    const strip = selected?.parentElement
+    if (!strip) return
+    const start = selected.offsetLeft - strip.offsetLeft
+    if (start < strip.scrollLeft) strip.scrollLeft = start
+    else if (start + selected.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = start + selected.offsetWidth - strip.clientWidth
   }, [panelId, tab])
   const tabs = [
     ...docs.map(d => ({ id: d.id, icon: d.kind === 'deck' ? 'dkDeck' : 'docRow', label: <TabName doc={d} /> })),

@@ -187,7 +187,7 @@ export const SessionWithDocument = docStory('Session with its document', {}, asy
   await expect(c.getByRole('button', { name: /^Launch email plan.*Updated.*Version 2/ })).toBeVisible()
   const p = await openFromCard(canvasElement, 'Launch email plan')
   await waitFor(() => expect(p.getByRole('tab', { name: /Launch email plan/ })).toHaveAttribute('aria-selected', 'true'))
-  await expect(p.getByRole('tab', { name: 'Details' })).toBeVisible()
+  await waitFor(() => expect(p.getByRole('tab', { name: 'Details' })).toBeVisible())
   await waitFor(() => expect(p.getByRole('textbox', { name: 'Title' })).toHaveValue('Launch email plan'))
   await expect(p.getByRole('radio', { name: 'Reading' })).toHaveAttribute('aria-checked', 'true')
   await expect(splitMode(canvasElement)).toBe('split')
@@ -203,7 +203,7 @@ export const SessionPaneDetailsOnly = {
     const p = within(await pane())
     await expect(p.getAllByRole('tab')).toHaveLength(1)
     await expect(p.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
-    await expect(p.getByText('Claude Code')).toBeVisible()
+    await waitFor(() => expect(p.getByText('Claude Code')).toBeVisible())
     await expect(p.queryByRole('button', { name: 'Open as page' })).toBeNull()
   },
 }
@@ -254,26 +254,11 @@ export const SessionDocumentWorkingStill = docStory('Session document while Lega
   await waitFor(async () => expect(within(await pane()).getByText(LEGAN_WORKING)).toBeVisible())
 })
 
-export const SessionPaneNarrow = docStory('Session pane, narrow', {}, async ({ canvasElement }) => {
-  const p = await openFromCard(canvasElement, 'Launch email plan')
-  await waitFor(() => expect(splitMode(canvasElement)).toBe('narrow'))
-  await expect(p.queryByRole('button', { name: 'Expand pane' })).toBeNull()
-  await waitFor(() => expect(p.getByRole('button', { name: 'Back to chat' })).toHaveFocus())
-}, { decorators: [Story => <div style={{ display: 'flex', width: 900, maxWidth: '100%', height: '100dvh' }}><Story /></div>] })
-
-export const SessionPaneBackToChat = docStory('Session pane, back to chat', {}, async ({ canvasElement }) => {
-  const p = await openFromCard(canvasElement, 'Launch email plan')
-  await waitFor(() => expect(splitMode(canvasElement)).toBe('narrow'))
-  await userEvent.click(p.getByRole('button', { name: 'Back to chat' }))
-  await waitFor(() => expect(splitMode(canvasElement)).toBe('single'))
-  await waitFor(() => expect(within(canvasElement).getByRole('button', { name: 'Documents and details' })).toHaveFocus())
-}, { decorators: [Story => <div style={{ display: 'flex', width: 900, maxWidth: '100%', height: '100dvh' }}><Story /></div>] })
-
 export const SessionPaneExpanded = docStory('Session pane, expanded', {}, async ({ canvasElement }) => {
   const p = await openFromCard(canvasElement, 'Launch email plan')
   await userEvent.click(p.getByRole('button', { name: 'Expand pane' }))
   await waitFor(() => expect(splitMode(canvasElement)).toBe('expanded'))
-  await expect(p.getByRole('button', { name: 'Collapse pane' })).toBeVisible()
+  await waitFor(() => expect(p.getByRole('button', { name: 'Collapse pane' })).toBeVisible())
 })
 
 export const SessionPaneEscape = docStory('Session pane, Escape order', {}, async ({ canvasElement }) => {

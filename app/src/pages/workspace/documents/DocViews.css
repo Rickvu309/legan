@@ -34,7 +34,7 @@
   :is(.ws-doc-panel .panel-tools, .ds-tools) .ws-agent { margin: 0; padding-inline: var(--space-1-5); }
   .ds-tools { padding-inline: var(--space-1); gap: var(--space-0-5); }
 }
-.ws-layout-body { background: var(--shell); overflow-anchor: none; }
+.ws-layout-body { background: var(--shell); overflow-anchor: none; scrollbar-gutter: stable; }
 .dl-probe { position: fixed; visibility: hidden; top: 0; left: 0; pointer-events: none; }
 .dl { display: flex; flex-direction: column; align-items: center; gap: 20px; width: max-content; min-width: 100%; padding: 20px; }
 .dl-sheet { flex: none; overflow: clip; background: var(--paper); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-card); }

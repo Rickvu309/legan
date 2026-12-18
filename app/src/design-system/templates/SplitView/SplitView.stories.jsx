@@ -125,7 +125,7 @@ export const Default = {
     const separator = c.getByRole('separator', { name: 'Resize document' })
     await expect(separator).toHaveAttribute('aria-valuenow', '570')
     await waitFor(() => expect(widthOf(c.getByRole('main'))).toBe(570))
-    await expect(c.getByRole('complementary', { name: 'Document' })).toBeVisible()
+    await waitFor(() => expect(c.getByRole('complementary', { name: 'Document' })).toBeVisible())
   },
 }
 
@@ -135,7 +135,7 @@ export const Expanded = {
     const c = within(canvasElement)
     await expect(c.queryByRole('separator')).toBeNull()
     await expect(c.getByRole('main', { hidden: true })).not.toBeVisible()
-    await expect(c.getByRole('button', { name: 'Collapse' })).toBeVisible()
+    await waitFor(() => expect(c.getByRole('button', { name: 'Collapse' })).toBeVisible())
   },
 }
 
@@ -145,7 +145,7 @@ export const Narrow = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(c.queryByRole('separator')).toBeNull()
-    await expect(c.getByRole('button', { name: 'Back to chat' })).toBeVisible()
+    await waitFor(() => expect(c.getByRole('button', { name: 'Back to chat' })).toBeVisible())
     await expect(c.getByRole('main', { hidden: true })).not.toBeVisible()
     await expect(c.queryByRole('button', { name: 'Expand' })).toBeNull()
   },
@@ -248,7 +248,7 @@ export const DragFollowsPointer = {
     fireEvent.pointerUp(separator, { pointerId: 1, clientX: left - 50, clientY: top + 40 })
     await waitFor(() => expect(separator).toHaveAttribute('aria-valuenow', '520'))
     fireEvent.doubleClick(separator)
-    await expect(root(canvasElement)).toHaveAttribute('data-moving')
+    await waitFor(() => expect(root(canvasElement)).toHaveAttribute('data-moving'))
     await waitFor(() => expect(widthOf(c.getByRole('main'))).toBe(570))
     await waitFor(() => expect(root(canvasElement)).not.toHaveAttribute('data-moving'))
   },
