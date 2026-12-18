@@ -5,6 +5,7 @@ import { useStore } from '../../lib/store.js'
 import { TODAY_SHORT, shortDate, toIso } from './kit/dates.js'
 import './icons.js'
 import './ws.css'
+import { todayISO } from '../../lib/issueFields.js'
 
 export const HEALTH = HEALTH_STATES.filter(state => state.id !== 'no-updates').map(({ id, label }) => ({ id: label, health: id }))
 export const healthRank = value => HEALTH.findIndex(item => item.id === value)
@@ -158,7 +159,7 @@ export const PRIORITY_MENU = { width: 240, search: true, placeholder: 'Change pr
 export function StoryDatePopover({ anchor, value, onChange, onClose, label }) {
   const weekStart = useStore(s => s.settings.preferences.weekStart)
   return <DatePopover weekStart={weekStart} anchor={anchor} label={label} onClose={onClose}
-    value={toIso(value)} today={toIso(TODAY_SHORT)} minDate="2026-12-01"
+    value={toIso(value)} today={todayISO(toIso(TODAY_SHORT))} minDate="2026-12-01"
     onChange={date => onChange(date ? shortDate(date) : '')} />
 }
 

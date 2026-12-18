@@ -16,7 +16,7 @@ import {
 import { PROP_MENUS } from '../issue/menus.jsx'
 import { detachIssue } from '../issue/lifecycle.js'
 import { dueISO } from '../issue/lib.js'
-import { TODAY } from '../../data/seed.js'
+import { todayISO } from '../../lib/issueFields.js'
 import { openFromList } from '../issue/issueNav.js'
 import { DisplayMenu } from './DisplayMenu.jsx'
 import { Insights, Details } from './SidePanels.jsx'
@@ -84,7 +84,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
 
   const base = useMemo(() => mode === 'my' ? myIssuesFor(tab, issues) : teamIssuesFor(tab, issues, teamId), [mode, tab, issues, teamId])
   const shown = useMemo(() => visibleIssues(base, { filters, prefs, tab, team: mode === 'team', index }), [base, filters, prefs, tab, mode, index])
-  const latest = useMemo(() => activityTab ? lastActivity(shown, activity, toDate(TODAY)) : null, [activityTab, shown, activity])
+  const latest = useMemo(() => activityTab ? lastActivity(shown, activity, toDate(todayISO())) : null, [activityTab, shown, activity])
   const ordered = useMemo(() => latest ? latest.map(a => a.issue) : shown, [latest, shown])
   const notes = useMemo(() => latest && new Map(latest.map(a => [a.issue.id, a])), [latest])
   const listed = useMemo(() => listedIssues(ordered, prefs.subIssues), [ordered, prefs.subIssues])
@@ -98,7 +98,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   }, [nested, prefs.subIssues, listed, base])
 
   const grouping = activityTab ? 'activity' : board && prefs.grouping === 'none' ? 'status' : prefs.grouping
-  const groups = useMemo(() => notes ? activityGroups(listed, notes, toDate(TODAY)) : groupIssues(listed, grouping, ctx, { board }),
+  const groups = useMemo(() => notes ? activityGroups(listed, notes, toDate(todayISO())) : groupIssues(listed, grouping, ctx, { board }),
     [notes, board, listed, grouping, ctx])
   const boardOrder = useMemo(() => {
     if (!board) return EMPTY

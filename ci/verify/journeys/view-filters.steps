@@ -1,0 +1,15 @@
+sign-in
+go /views
+drawn
+click button New view
+find dialog New view
+find button Overdue
+find button Due this month
+see-no Due before Jan 19
+see-no Review state is Waiting on me
+fill textbox ~Name = Overdue work
+click button Overdue
+click button Save view
+server savedViews has due:overdue
+server savedViews has "updated":"20
+shot view-saved
