@@ -13,7 +13,7 @@ import { waitingOf } from './waiting.js'
 import { useDraft } from './drafts.js'
 import { keyOf, replyDraftKey, retryReply, usePendingReply, useReplySending, withReply } from './replies.js'
 import { runDocuments, useSessionDocuments } from './sessionDocuments.js'
-import { PromptBubble, ToolsFold, WorkedFor } from './chat.jsx'
+import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
 import { Markdown } from './Markdown.jsx'
 import { useLiveSession } from '../../lib/remote/index.js'
 import './icons.js'
@@ -186,7 +186,7 @@ function useRunComputer(run) {
 function runLine(run, now, computer) {
   if (run.sending) return { text: 'Sending…' }
   if (run.state === 'queued') return { text: computer ? `Sent to ${computer}` : run.requestId ? 'Sent' : 'Starting…' }
-  return { text: now ? [now.label, now.detail].filter(Boolean).join('  ') : 'Thinking…', moving: true }
+  return { text: now ? now.label : 'Thinking…', detail: now?.detail || null, moving: true }
 }
 
 function RunWork({ items, run = null, live = false, fresh = () => '', waiting = null, computer = null, onStop, reply = null, onRetry }) {
@@ -209,7 +209,7 @@ function RunWork({ items, run = null, live = false, fresh = () => '', waiting = 
       {live && waiting && <Waiting waiting={waiting} onStop={onStop} />}
       {live && !waiting && (
         <div className="ses-status">
-          <p role="status" className={line.moving ? 'as-shimmer' + (now ? ' ses-live-tool' : '') : 'ses-line' + (reply === 'failed' ? ' is-failed' : '')}>{line.text}</p>
+          <Shimmer still={!line.moving} detail={line.detail} className={reply === 'failed' ? 'is-failed' : ''}>{line.text}</Shimmer>
           {reply === 'failed' && <Button size="sm" variant="ghost" className="ses-retry" onClick={onRetry}>Try again</Button>}
         </div>
       )}

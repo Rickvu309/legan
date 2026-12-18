@@ -104,7 +104,11 @@ export function useConversation(messages, commit, onStatus) {
   return { stream, send, stop, busy: !!stream }
 }
 
-export const Shimmer = ({ children, className = '' }) => <p className={'as-shimmer ' + className} role="status">{children}</p>
+export const Shimmer = ({ children, detail = null, still = false, className = '' }) => (
+  <p className={'as-shimmer' + (still ? ' is-still' : '') + (detail ? ' has-detail' : '') + (className ? ' ' + className : '')} role="status">
+    {detail ? <><span className="as-shimmer-label">{children}</span><span className="as-shimmer-detail">{detail}</span></> : children}
+  </p>
+)
 
 export { duration, stampOf }
 

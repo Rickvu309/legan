@@ -84,7 +84,31 @@ function chat() {
 
 export const SessionFinished = { ...page('/workbench', { setup: () => codeSession() }), name: 'Session finished' }
 export const SessionFollowUp = { ...page('/workbench', { setup: () => codeSession({ runs: 2 }) }), name: 'Session with a follow-up' }
-export const SessionRunning = { ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }), name: 'Session running' }
+const pushStep = (n, label, detail) => update(s => ({
+  agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? {
+    ...x,
+    activities: [...x.activities.map(a => a.action?.state === 'active' ? { ...a, action: { ...a.action, state: 'done' } } : a), step('run-story-2', n, label, detail, 'active')],
+  } : x),
+}))
+
+export const SessionRunning = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
+  name: 'Session running',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const line = await c.findByText('Edited settings/Preferences.jsx', { selector: '.as-shimmer' })
+    await Promise.all(line.getAnimations().filter(a => a.animationName !== 'shimmer-sweep').map(a => a.finished))
+    pushStep(3, 'Read lib/theme.js', '42 lines')
+    await new Promise(ok => setTimeout(ok, 100))
+    pushStep(4, 'Searched files for “theme”', 'src/**/*.css')
+    const shimmer = canvasElement.querySelector('.ses-status .as-shimmer')
+    await waitFor(() => expect(shimmer).toHaveTextContent('Searched files for “theme”'))
+    await expect(shimmer).toBe(line)
+    await expect(within(shimmer).getByText('src/**/*.css')).toHaveClass('as-shimmer-detail')
+    await expect(within(shimmer).getByText('Searched files for “theme”')).toHaveClass('as-shimmer-label')
+    await expect(shimmer.getAnimations().map(a => a.animationName)).toEqual(['shimmer-sweep'])
+  },
+}
 export const SessionStopped = { ...page('/workbench', { setup: () => codeSession({ runs: 2, stopped: true }) }), name: 'Session stopped' }
 export const SessionNeedsInput = { ...page('/workbench/brief'), name: 'Session needs input' }
 
@@ -212,7 +236,7 @@ export const SessionHostedStart = {
     const segment = prompt.closest('.ses-seg')
     const status = within(segment).getByRole('status')
     await expect(status).toHaveTextContent('Sending…')
-    await expect(canvasElement.querySelector('.ses-thread .as-shimmer')).toBeNull()
+    await expect(canvasElement.querySelector('.ses-thread .as-shimmer:not(.is-still)')).toBeNull()
     await expect(await c.findByRole('link', { name: /^Count the weekly stock/ })).toBeVisible()
     await Promise.all(prompt.getAnimations({ subtree: true }).map(a => a.finished))
     const stop = watchStatus(segment)
@@ -235,14 +259,14 @@ export const SessionHostedStart = {
     await expect(prompt.getAnimations({ subtree: true })).toEqual([])
     await expect(within(segment).getByRole('status')).toBe(status)
     await expect(status).toHaveTextContent(`Sent to ${START.computer}`)
-    await expect(canvasElement.querySelector('.ses-thread .as-shimmer')).toBeNull()
+    await expect(canvasElement.querySelector('.ses-thread .as-shimmer:not(.is-still)')).toBeNull()
 
     update(s => ({
       agentRuns: s.agentRuns.map(r => (r.id === START.run ? { ...r, state: 'running', machine: START.machine } : r)),
       agentSessions: s.agentSessions.map(x => (x.id === START.id ? { ...x, runs: x.runs.map(r => ({ ...r, state: 'running', claimedAt: ago(0) })) } : x)),
     }))
     await waitFor(() => expect(status).toHaveTextContent('Thinking…'))
-    await expect(status).toHaveClass('as-shimmer')
+    await expect(status).not.toHaveClass('is-still')
     await expect(within(segment).getByRole('status')).toBe(status)
     await new Promise(ok => setTimeout(ok, 400))
     await expect(stop()).toEqual([])
