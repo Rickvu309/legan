@@ -10,12 +10,14 @@ export const CTRF_VERSION = '0.3.0'
 const DECIDED = ['passed', 'failed', 'skipped']
 
 export const FAKE_NAMES = { mail: 'mail', telegram: 'Telegram', 'inbound-mail': 'inbound email', agent: 'the agent' }
+const UNKNOWN_AGENT = 'agent-unknown'
 
 export const FAKES = {
   mail: 'Mail is written to a file; no message left the machine.',
   telegram: "Telegram's Bot API is a local stand-in.",
   'inbound-mail': 'Inbound email is signed on this machine the way the Worker would sign it.',
   agent: 'The agent is the stand-in from ci/acceptance/agent.mjs, not Claude Code.',
+  [UNKNOWN_AGENT]: 'Nothing here says which agent answered: a live drive cannot see the runner, and no typed prompt carried a [stand-in:…] tag.',
 }
 
 const TEST_DOMAINS = /(^|\.)(test|example|invalid|localhost)$|(^|\.)example\.(com|net|org)$|^in\.legan\.app$/i
@@ -181,7 +183,8 @@ function servedLine(meta) {
 
 function whereLine(meta) {
   if (!meta) return 'This folder predates the evidence format: it has no meta.json, so the commit, the account and the stand-ins are unknown.'
-  const fakes = meta.fakes?.length ? `stand-ins for ${meta.fakes.map(f => FAKE_NAMES[f] ?? f).join(', ')}` : 'no stand-ins'
+  const known = (meta.fakes ?? []).filter(f => f !== UNKNOWN_AGENT)
+  const fakes = [known.length ? `stand-ins for ${known.map(f => FAKE_NAMES[f] ?? f).join(', ')}` : meta.fakes?.length ? '' : 'no stand-ins', meta.fakes?.includes(UNKNOWN_AGENT) ? 'agent unknown' : ''].filter(Boolean).join(', ')
   const tree = `\`${short(meta.tree?.commit)}\`${meta.tree?.dirty ? ' with uncommitted changes' : ''}`
   if (meta.where === 'live') return `On the live site, which served ${servedLine(meta)}; driver from ${tree}, ${fakes}.`
   const site = meta.served?.after?.site
@@ -285,9 +288,13 @@ export function writeFolder(dir, { meta, steps, network }) {
   return verdictOf(model.steps)
 }
 
-export function standInsOf({ live = false, state = null, runner = null } = {}) {
-  const agent = runner ? runner.standIn !== 'real' : !live && state?.agent !== 'claude'
-  return [...(live ? [] : ['mail', 'telegram', 'inbound-mail']), ...(agent ? ['agent'] : [])]
+export const STAND_IN_TAG = /\[stand-in:[a-z-]+\]/
+
+export function standInsOf({ live = false, state = null, runner = null, typed = [] } = {}) {
+  const agent = runner ? (runner.standIn !== 'real' ? 'agent' : null)
+    : !live ? (state?.agent !== 'claude' ? 'agent' : null)
+    : typed.some(text => STAND_IN_TAG.test(text)) ? 'agent' : UNKNOWN_AGENT
+  return [...(live ? [] : ['mail', 'telegram', 'inbound-mail']), ...(agent ? [agent] : [])]
 }
 
 export async function startEvidence(dir, { run = null, site = null, live = false, base = null, account = {}, kind = 'drive', fakes = null } = {}) {
@@ -315,7 +322,7 @@ export async function startEvidence(dir, { run = null, site = null, live = false
         format: FORMAT, kind, run, where: live ? 'live' : 'local', site: origin, tree, base: baseInfo,
         served: { before, after: await served(origin) },
         account: { alias: aliasOf(account), ...(account.slug ? { workspace: String(account.slug) } : {}) },
-        fakes: fakes ?? standInsOf({ live, state, runner }), started, finished: new Date().toISOString(),
+        fakes: fakes ?? standInsOf({ live, state, runner, typed: steps.map(s => s.name) }), started, finished: new Date().toISOString(),
         machine: { node: process.versions.node, platform: process.platform, load: Number(loadavg()[0].toFixed(1)), cpus: cpus().length },
       }
       return writeFolder(dir, { meta, steps, network: calls })
