@@ -7,14 +7,6 @@ export const newestApplied = versions => versions.find(v => v.applied) ?? null
 
 export const versionKey = (documentId, v) => `${documentId}:${v.n}:${v.at}:${v.rev}`
 
-export function reasonText(v, person = '') {
-  if (v.reason === 'restore') return v.restoredFrom ? `Restored version ${v.restoredFrom}` : 'Restored'
-  if (v.reason === 'agent') return 'Legan'
-  if (v.reason === 'agent_not_applied') return 'Legan, not applied'
-  if (v.reason === 'conflict') return 'Not applied: edited elsewhere'
-  return person || 'Saved'
-}
-
 export const authorOf = (v, me) => (v.by === 'legan' ? 'legan' : v.by ? me : null)
 
 export const contentOf = (kind, version) => (kind === 'deck' ? version?.slides ?? [] : version?.body ?? [])

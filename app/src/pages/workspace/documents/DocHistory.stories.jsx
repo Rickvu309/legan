@@ -2,6 +2,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getRoute } from '../../../lib/router.js'
 import { getState, update } from '../../../lib/store.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
+import { slideFrom } from './deckSlides.js'
 
 export default {
   title: 'Pages/Document history',
@@ -305,5 +306,76 @@ export const OldTabNoteDismissed = {
     await userEvent.click(c.getByRole('button', { name: 'Dismiss note' }))
     await waitFor(() => expect(c.queryByText(/changed elsewhere/)).toBeNull())
     await expect(getState().keptEdits).toEqual({})
+  },
+}
+
+const DECK = 'history-deck'
+const DECK_TITLE = 'Riverside kiosk board update'
+const ADDED = ['Phone stamp card trial starts in January', 'Small cup priced at 25,000 đồng before 8:00']
+
+function addDeckHistory() {
+  const me = getState().session.me
+  const first = [
+    slideFrom({ layout: 'title', title: DECK_TITLE, body: 'Board meeting, January 2027' }, 'dh-1'),
+    slideFrom({ layout: 'action', title: 'Morning sales held at 410 cups a day', body: 'Queue peaks at 7:40\nOat milk is one order in five' }, 'dh-2'),
+    slideFrom({ layout: 'action', title: 'Card payments passed cash for the first time', body: '58 percent of orders in December' }, 'dh-3'),
+  ]
+  const now = [...first, ...ADDED.map((title, i) => slideFrom({ layout: 'action', title, body: 'Proposed by Legan from the field notes' }, 'dh-add-' + i))]
+  update(s => ({
+    documents: [{
+      id: DECK, kind: 'deck', title: DECK_TITLE, autoTitle: false, template: 'storyline', owner: me, pinned: false, body: [], team: 'mkt', visibility: 'Marketing',
+      slides: now, updatedAt: '2027-01-15T10:20:00', updatedBy: 'legan', touched: Date.now(),
+      versions: [
+        { n: 2, at: '2027-01-15T10:20:00', by: 'legan', note: 'Added two slides from the field notes', slides: now },
+        { n: 1, at: '2027-01-14T09:00:00', by: me, note: 'Created from Storyline', slides: first },
+      ],
+    }, ...s.documents],
+  }))
+}
+
+const deckDialog = () => screen.findByRole('dialog', { name: 'History for ' + DECK_TITLE })
+
+export const DeckCompareWithCurrent = {
+  ...page(`/document/${DECK}?v=history&n=1`, { setup: addDeckHistory }),
+  name: 'Deck, restore takes two slides out',
+  play: async () => {
+    const d = within(await deckDialog())
+    await expect(option(d, 1)).toHaveAttribute('aria-selected', 'true')
+    await expect(d.getByRole('radio', { name: 'Current deck' })).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => expect(d.getByText('Restoring version 1 takes out 2 slides you have now.')).toBeVisible())
+    const gone = [...document.querySelectorAll('.ws-vh .dr-slide[data-removed] .dr-title')].map(el => el.textContent.replace(/^Removed slide: /, ''))
+    await expect(gone).toEqual(ADDED)
+    await expect(document.querySelector('.ws-vh .dr-slide[data-removed]')).toHaveTextContent('Removed slide')
+    await expect(parseFloat(getComputedStyle(document.querySelector('.ws-vh .dr-title')).fontSize)).toBeGreaterThanOrEqual(15)
+    await expect(d.getByRole('toolbar', { name: 'History' })).toHaveTextContent('1 of 2')
+  },
+}
+
+export const DeckRestore = {
+  ...page(`/document/${DECK}?v=history&n=1`, { setup: addDeckHistory }),
+  name: 'Deck, restored',
+  play: async () => {
+    const d = within(await deckDialog())
+    await waitFor(() => expect(d.getByText(/^Restoring version 1 /)).toBeVisible())
+    await userEvent.click(d.getByRole('button', { name: 'Restore version' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + DECK_TITLE })).toBeNull())
+    const deck = getState().documents.find(x => x.id === DECK)
+    await expect(deck.slides.map(slide => slide.id)).toEqual(['dh-1', 'dh-2', 'dh-3'])
+    await expect(deck.versions[0]).toMatchObject({ n: 3, note: 'Restored version 1' })
+  },
+}
+
+export const DeckChanged = {
+  ...page(`/document/${DECK}?v=history`, { setup: addDeckHistory }),
+  name: 'Deck, what a version changed',
+  play: async () => {
+    const d = within(await deckDialog())
+    await expect(option(d, 2)).toHaveAttribute('aria-selected', 'true')
+    await expect(option(d, 2)).toHaveTextContent('Added two slides from the field notes')
+    await waitFor(() => expect(d.getByText('What version 2 changed from version 1.')).toBeVisible())
+    const marked = [...document.querySelectorAll('.ws-vh .dr-slide[data-changed] .dr-title')].map(el => el.textContent.replace(/^Slide \d+: /, ''))
+    await expect(marked).toEqual(ADDED)
+    await expect(document.querySelectorAll('.ws-vh-day')).toHaveLength(0)
+    await expect(option(d, 1)).toHaveTextContent('Jan 14, 9:00 AM')
   },
 }

@@ -47,13 +47,6 @@
 .dk-save { display: flex; flex-direction: column; gap: var(--space-1-5); padding: var(--space-4) var(--space-6) var(--space-5); }
 .dk-save-label { font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--heading); }
 .dk-save-hint { font-size: var(--text-xs); color: var(--muted); }
-.ws-rev.dk-rev { height: auto; gap: var(--space-1); }
-.ws-rev.dk-rev > span { height: auto; }
-.dk-rev-note { color: var(--body); }
-.dk-version-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: var(--space-3); margin-top: var(--space-4); }
-.dk-version-slide { margin: 0; display: flex; flex-direction: column; gap: var(--space-1); }
-.dk-version-slide .dk-slide { border-radius: var(--r-xs); box-shadow: 0 0 0 .5px var(--field); }
-.dk-version-slide figcaption { font-size: var(--text-xs); color: var(--muted); }
 
 @container (max-width: 640px) {
   .dk-strip { width: 112px; }
@@ -77,3 +70,4 @@
 .dk-present-sep { width: 1px; height: 16px; background: color-mix(in srgb, var(--on-fill) 20%, transparent); margin: 0 var(--space-1); }
 .dk-present .icon-btn, .dk-present .dk-present-btn { color: var(--on-fill); }
 .dk-present .icon-btn:hover, .dk-present .dk-present-btn:hover, .dk-present .dk-present-btn[aria-pressed=true] { background: color-mix(in srgb, var(--on-fill) 14%, transparent); color: var(--on-fill); }
+.dk-history-under { padding: var(--space-8) var(--space-6); max-width: 690px; margin: 0 auto; }

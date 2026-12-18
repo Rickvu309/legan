@@ -47,6 +47,9 @@
 .ws-vh-b.is-added :is(h2, p) { color: var(--accent-text); }
 .ws-vh-b.is-removed { background: var(--row-highlight); }
 .ws-vh-b.is-removed :is(h2, p) { color: var(--caption); text-decoration: line-through; }
+.ws-vh .dr { max-width: 690px; }
+.ws-vh .dr-slide[data-removed] { padding: var(--space-2) var(--space-3); margin-inline: calc(-1 * var(--space-3)); border-radius: 4px; background: var(--row-highlight); }
+.ws-vh .dr-slide[data-removed] :is(.dr-title, .dr-text, .dr-bullets, .dr-colhead, .dr-table) { color: var(--caption); text-decoration: line-through; }
 .ws-vh-item { display: flex; gap: 12px; align-items: baseline; }
 .ws-vh-dot { flex: none; width: 5px; height: 5px; margin: 0 0 2px 8px; border-radius: 50%; background: var(--heading); align-self: center; }
 .ws-vh-num { flex: none; min-width: 18px; color: var(--heading); }
