@@ -1,0 +1,128 @@
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import { pathToFileURL } from 'node:url'
+import { changedSince, mergeBase } from './diff.mjs'
+
+const root = resolve(import.meta.dirname, '..')
+const TEMPLATE = join(root, '.github/pull_request_template.md')
+const MIN_REASON = 12
+
+const testFile = /\.(test|spec)\.[cm]?[jt]sx?$/
+const shownInApp = /\.(jsx|css|html|mdx|svg|png|webp)$/
+
+export function seen(path) {
+  if (testFile.test(path)) return false
+  if (path.startsWith('site/src/')) return true
+  if (path.startsWith('app/src/') || path.startsWith('app/.storybook/')) return shownInApp.test(path)
+  return false
+}
+
+export function templateLines(template) {
+  return template.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'))
+}
+
+function bodyLines(body) {
+  let fenced = false
+  return String(body ?? '').split(/\r?\n/).map((text, at) => {
+    const fence = /^\s*(```|~~~)/.test(text)
+    const code = fenced || fence
+    if (fence) fenced = !fenced
+    return { number: at + 1, text, code }
+  })
+}
+
+export function section(body, title) {
+  const lines = String(body ?? '').split(/\r?\n/)
+  const heading = new RegExp(`^#{1,6}\\s*${title.replace(/[ /]+/g, '\\s*/?\\s*')}\\s*$`, 'i')
+  const start = lines.findIndex(line => heading.test(line.trim()))
+  if (start === -1) return undefined
+  const level = lines[start].trim().match(/^#+/)[0].length
+  const end = lines.findIndex((line, at) => at > start && new RegExp(`^#{1,${level}}\\s`).test(line.trim()))
+  return lines.slice(start + 1, end === -1 ? undefined : end).join('\n').trim()
+}
+
+export function noVisibleChange(text) {
+  return text.split('\n').map(line => line.trim().match(/^No visible change:\s*(.+)$/)?.[1]?.trim())
+    .find(reason => reason !== undefined && reason.length >= MIN_REASON)
+}
+
+const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+export function images(text, repository) {
+  const released = new RegExp(`!\\[[^\\]]*\\]\\(https://github\\.com/${escaped(repository)}/releases/download/proof(-\\d+)?/[^)\\s]+\\)`, 'gi')
+  const dropped = /(!\[[^\]]*\]\(|<img\b[^>]*\bsrc=["'])https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}\b/gi
+  return (text.match(released)?.length ?? 0) + (text.match(dropped)?.length ?? 0)
+}
+
+const localPath = /(^|[\s`'"(<[=:])((\/home\/|\/Users\/|\/tmp\/|file:\/\/)[^\s`'")\]>]*)/
+const localImage = /!\[[^\]]*\]\((?!https:\/\/)([^)\s]+)/
+const placeholder = /\b(TODO|TBD|FIXME)\b|LEG-<n>|<n>/
+
+export function faults({ body, paths = [], repository, template = readFileSync(TEMPLATE, 'utf8') }) {
+  const found = []
+  const lines = bodyLines(body)
+  const sentences = new Set(templateLines(template))
+  const prose = lines.filter(line => !line.code)
+  const first = prose.find(line => line.text.trim())?.text.trim() ?? ''
+
+  if (!first.startsWith('**Now:**') || !prose.some(line => line.text.trim().startsWith('**Proof:**')))
+    found.push('The body opens with neither a **Now:** line nor a **Proof:** line. Open it with what is true after this change, then what you ran and saw.')
+
+  for (const { number, text } of prose) {
+    const line = text.trim()
+    const held = line.replace(/`[^`]*`/g, '').match(placeholder)
+    if (sentences.has(line)) found.push(`Line ${number} still holds the template's sentence "${line.slice(0, 60)}${line.length > 60 ? '…' : ''}". Write what it asks for, or delete it.`)
+    else if (held) found.push(`Line ${number} still holds a placeholder: ${held[0]}. Replace it, or delete the line.`)
+    const image = line.match(localImage)
+    const path = line.match(localPath)
+    if (image) found.push(`Line ${number} shows an image from ${image[1]}, which no reviewer can open. Publish it with node ci/proof.mjs and paste the line it prints.`)
+    else if (path) found.push(`Line ${number} names the local path ${path[2]}, which no reviewer can open. Publish the file with node ci/proof.mjs, or say what it showed.`)
+  }
+
+  const shown = [...new Set(paths.filter(seen))]
+  const named = `${shown.slice(0, 3).join(', ')}${shown.length > 3 ? ` and ${shown.length - 3} more` : ''}`
+  const pair = section(body, 'Before / after')
+  const pictures = pair === undefined ? 0 : images(pair, repository)
+  const said = pair !== undefined && noVisibleChange(pair)
+  if (pair === undefined) {
+    found.push('The body has no ## Before / after section. Show what a person sees on main and on this branch, or write the line "No visible change: <what changed instead>" under it.')
+  } else if (shown.length && !said && pictures === 0) {
+    found.push(`This changes what a person sees (${named}), and ## Before / after has no screenshots. Screenshot the same state on main and on this branch, run node ci/proof.mjs --before <main.png> --after <branch.png> and paste what it prints, or write the line "No visible change: <why>".`)
+  } else if (shown.length && !said && pictures === 1) {
+    found.push(`This changes what a person sees (${named}), and ## Before / after has one screenshot. Show the same state on main and on this branch: run node ci/proof.mjs --before <main.png> --after <branch.png> and paste what it prints.`)
+  } else if (!said && pictures === 0 && (!pair || /^No visible change:/im.test(pair))) {
+    found.push(`## Before / after says too little. Write the line "No visible change: <what changed instead>", with a reason of at least ${MIN_REASON} characters.`)
+  }
+  return found
+}
+
+export function repositoryOf(remote) {
+  const found = remote.trim().match(/github\.com[:/]([^/\s]+)\/([^/\s]+?)(\.git)?\/?$/)
+  if (!found) throw new Error(`origin is not a GitHub repository: ${remote.trim()}`)
+  return `${found[1]}/${found[2]}`
+}
+
+function main() {
+  const { values: { pr }, positionals: [file, ...extra] } = parseArgs({ options: { pr: { type: 'string' } }, allowPositionals: true })
+  if (extra.length || Boolean(pr) === Boolean(file) || (pr && !/^\d+$/.test(pr))) {
+    console.error('Usage: node ci/pr-body.mjs <body.md> | --pr <number>')
+    process.exit(2)
+  }
+  const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  const body = pr ? run('gh', ['pr', 'view', pr, '--json', 'body', '--jq', '.body']) : readFileSync(file, 'utf8')
+  const repository = repositoryOf(run('git', ['remote', 'get-url', 'origin']))
+  const paths = changedSince(root, mergeBase(root)).map(change => change.path)
+  const found = faults({ body, paths, repository })
+  if (found.length) {
+    console.log(found.map(fault => `- ${fault}`).join('\n'))
+    const fix = pr ? ` Fix it with gh api -X PATCH "repos/{owner}/{repo}/pulls/${pr}" -F body=@<file>, then gh run rerun <run-id> --failed.` : ''
+    console.log(`${found.length} fault${found.length === 1 ? '' : 's'} in the pull request body. The template is .github/pull_request_template.md.${fix}`)
+    process.exit(1)
+  }
+  const shown = paths.filter(seen).length
+  console.log(`The pull request body is complete${shown ? `, with a Before / after for ${shown} file${shown === 1 ? '' : 's'} a person sees` : ''}.`)
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) main()
