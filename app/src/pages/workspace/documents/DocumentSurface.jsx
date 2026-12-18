@@ -1,8 +1,11 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Avatar, Button, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, usePopover } from '../../../design-system'
+import { Avatar, Button, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, WorkSpinner, confirmDialog, usePopover } from '../../../design-system'
 import { hrefTo } from '../../../lib/router.js'
 import { getState, patch, useStore } from '../../../lib/store.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
+import { actions } from '../../../shell/actions.js'
+import { latestRun } from '../../../lib/agent/agentSession.js'
+import { documentRun } from './documentRun.js'
 import { availableTeam } from '../../../lib/teamState.js'
 import { available } from '../../../lib/available.js'
 import { flushDocument, remote, same } from '../../../lib/remote/index.js'
@@ -53,6 +56,52 @@ const VIEWS = ['reading', 'layout']
 export const defaultViewOf = doc => (isDeck(doc) ? 'layout' : 'reading')
 
 export const READ_ONLY_ELSEWHERE = 'Read-only here. It’s open for editing elsewhere on this page.'
+
+export const LEGAN_WORKING = 'Legan is working on this. Changes show when it finishes.'
+
+const LINE_EXIT_MS = 150
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+function useLeaving(on) {
+  const [leaving, setLeaving] = useState(false)
+  const [was, setWas] = useState(on)
+  if (was !== on) {
+    setWas(on)
+    setLeaving(!on && !reducedMotion())
+  }
+  useEffect(() => {
+    if (!leaving) return undefined
+    const timer = setTimeout(() => setLeaving(false), LINE_EXIT_MS)
+    return () => clearTimeout(timer)
+  }, [leaving])
+  return leaving
+}
+
+function useRunLock(id) {
+  const working = useStore(s => documentRun(s, id))
+  const runId = working ? latestRun(working).id : null
+  const [unlocked, setUnlocked] = useState(null)
+  const locked = !!runId && unlocked !== runId
+  const leaving = useLeaving(locked)
+  const editAnyway = async () => {
+    const yes = await confirmDialog({
+      title: 'Edit while Legan is working?',
+      body: 'Your edits save as usual. When Legan finishes, its result is kept as a separate version in Version history and does not replace your text.',
+      confirm: 'Edit anyway',
+      cancel: 'Keep waiting',
+    })
+    if (yes) setUnlocked(runId)
+  }
+  const line = (locked || leaving) && (
+    <div className="ds-working" role="status" data-leaving={leaving ? '' : undefined} inert={leaving ? true : undefined}>
+      <span className="ds-working-mark" aria-hidden="true"><WorkSpinner /></span>
+      <span className="ds-working-text text-fade" title={LEGAN_WORKING}>{LEGAN_WORKING}</span>
+      {actions.stopWork && <Button size="sm" onClick={() => actions.stopWork(working.id)}>Stop</Button>}
+      <Button size="sm" kind="ghost" onClick={editAnyway}>Edit anyway</Button>
+    </div>
+  )
+  return { locked, line, busy: locked || leaving }
+}
 
 function updatedAgo(doc) {
   const at = editStamp(doc)
@@ -282,7 +331,7 @@ export function DocumentSurface(props) {
   return <Surface key={shown.current.key} {...props} />
 }
 
-function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', onAskLegan, onOpenPage, newDocument, ref, children = ArrangeSurface }) {
+function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onOpenPage, newDocument, ref, children = ArrangeSurface }) {
   const doc = useStore(s => (id ? s.documents.find(d => d.id === id) : undefined))
   const me = useStore(s => s.session.me)
   const preferences = useStore(s => s.settings.features?.documents)
@@ -293,7 +342,8 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const deck = isDeck(doc)
   const view = VIEWS.includes(asked) ? asked : defaultViewOf(doc)
   const claim = useEditClaim(doc ? id : null, mode === 'edit' && role !== 'Can view')
-  const readOnly = !claim.editing
+  const lock = useRunLock(doc ? id : null)
+  const readOnly = !claim.editing || lock.locked
   const editing = useBodyEditing({ id, doc, newDocument })
   const { idRef, title, titleRef, titleField, onTitle, onBody, flush } = editing
   const first = useRef(null)
@@ -339,7 +389,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     <SegmentedControl label="View" variant="pills" className="ds-views" value={view} onChange={changeView}
       options={VIEWS.map(v => ({ id: v, label: VIEW_LABELS[v] }))} />
   )
-  const askButton = (deck || template) && !readOnly ? <AskLeganButton doc={doc} /> : <AgentButton className="ws-agent" onOpen={askLegan} />
+  const askButton = !ask ? null : (deck || template) && !readOnly ? <AskLeganButton doc={doc} /> : <AgentButton className="ws-agent" onOpen={askLegan} />
 
   if (deck && showHistory) {
     return children({
@@ -354,11 +404,11 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       <>
         {viewSwitch}
         {note}
-        <div className="spacer" />
-        <DeckSaveControls doc={doc} readOnly={readOnly} onOpenHistory={() => onHistoryChange?.(true)} />
+        {lock.busy ? lock.line : <div className="spacer" />}
+        <DeckSaveControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />
         <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => onHistoryChange?.(true)} />
-        <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>
-        {askButton}
+        {!lock.busy && <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>}
+        {!lock.busy && askButton}
       </>
     )
     const presenter = presenting && <Presenter slides={doc.slides} start={Math.max(0, doc.slides.findIndex(s => s.id === slide))} onClose={() => setPresenting(false)} />
@@ -405,9 +455,9 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     <>
       {viewSwitch}
       {note}
-      <div className="spacer" />
+      {lock.busy ? lock.line : <div className="spacer" />}
       {doc && view === 'layout' && <div className="dl-slot" ref={controls} />}
-      {askButton}
+      {!lock.busy && askButton}
     </>
   )
   const historyDialog = showHistory && !deck && (!available('localDocuments') || !!doc.revisions?.length)

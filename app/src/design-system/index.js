@@ -67,6 +67,7 @@ export { Frame } from './templates/Frame/Frame.jsx'
 export { Collection } from './templates/Collection/Collection.jsx'
 export { FormDialog } from './templates/FormDialog/FormDialog.jsx'
 export { DetailView } from './templates/DetailView/DetailView.jsx'
+export { SplitView } from './templates/SplitView/SplitView.jsx'
 
 export { Rail } from './layout/Rail/Rail.jsx'
 export { Panel, Crumbs } from './layout/Panel/Panel.jsx'

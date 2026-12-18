@@ -6,19 +6,17 @@ import { actions } from '../../../shell/actions.js'
 import { availableTeam } from '../../../lib/teamState.js'
 import { NoAccess } from '../../org/NoAccess.jsx'
 import { newBlock } from './Editor.jsx'
-import { documentContent } from './documentPages.js'
 import { addDocumentPage, cloneBlocks, docUrl, documentPlace, moveItems, touch, useDocumentActions } from './DocumentActions.jsx'
 import { SharePopover } from './DocShare.jsx'
 import { deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, expiredDeletions, restoreSnapshot } from './documentState.js'
-import { fileTitle, saveFile } from './saveFile.js'
 import { isDeck } from './deckModel.js'
-import { api, flushDocument, onDocumentSave, remote } from '../../../lib/remote/index.js'
+import { onDocumentSave } from '../../../lib/remote/index.js'
 import { refusalText } from './versionHistory.js'
 import { firstRevision, timeNow } from './documentDates.js'
-import { templateOf } from './documentWork.js'
-import { exportTemplated } from './TemplateDoc.jsx'
 import { available } from '../../../lib/available.js'
 import { DocumentSurface, canShowHistory, defaultViewOf, settleDocument } from './DocumentSurface.jsx'
+import { downloadItems } from './documentMenu.js'
+import { useSurfaceView } from './documentView.js'
 
 onDocumentSave(e => {
   if (e.newVersion) return
@@ -62,11 +60,17 @@ export function DocPage({ params, query, documentId }) {
   const surface = useRef(null)
   const more = useRef(null)
   const share = usePopover()
+  const [view, chooseView] = useSurfaceView(doc, { linked: query.view })
 
   useEffect(() => {
     if (isNew && newId) navigate('/document/' + newId, { replace: true })
   }, [isNew, newId])
   useEffect(() => { if (!isNew && role) patch('documents', params.id, { viewed: Date.now() }) }, [params.id, role]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (query.print !== '1' || !doc) return
+    surface.current?.print()
+    navigate(`/document/${id}?view=layout`, { replace: true })
+  }, [query.print, !!doc]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = (t, body) => {
     if (idRef.current) return idRef.current
@@ -100,7 +104,10 @@ export function DocPage({ params, query, documentId }) {
     navigate(`/document/${id}?v=history`, { replace: !deck })
   }
   const setHistory = open => navigate(`/document/${id}${open ? '?v=history' : ''}`, { replace: !deck })
-  const setView = v => navigate(`/document/${isNew ? 'new' : id}${v === defaultViewOf(doc) ? '' : '?view=' + v}`, { replace: true })
+  const setView = v => {
+    chooseView(v)
+    navigate(`/document/${isNew ? 'new' : id}${v === defaultViewOf(doc) ? '' : '?view=' + v}`, { replace: true })
+  }
   const actionItems = useDocumentActions(() => ({ doc: getState().documents.find(d => d.id === idRef.current), anchor: more.current }), undefined, {
     flush,
     place: changes => ensureAndPatch(changes),
@@ -109,12 +116,7 @@ export function DocPage({ params, query, documentId }) {
     share: () => share.show(),
     history: canShowHistory(doc, preferences) ? openHistory : undefined,
     delete: () => del(),
-    download: !deck ? [
-      { id: 'word', label: 'Download as Word', icon: 'docRow', onSelect: () => download() },
-      { id: 'pdf', label: 'Print or save as PDF…', icon: 'docPrint', onSelect: () => surface.current?.print() },
-    ] : !available('localDocuments') ? [
-      { id: 'powerpoint', label: 'Download as PowerPoint', icon: 'dkDeck', onSelect: () => download() },
-    ] : undefined,
+    download: doc && downloadItems(doc, { flush, onFill: () => surface.current?.flagMissingFields(), onPrint: () => surface.current?.print() }),
   })
   useHotkey('escape', () => navigate(cameFrom || documentsPath), { enabled: !!doc && !history })
 
@@ -157,20 +159,6 @@ export function DocPage({ params, query, documentId }) {
     { id: 'ask', label: 'Ask Legan to draft', icon: 'vessel', onSelect: () => askLegan() },
   ]
 
-  async function download() {
-    flush()
-    if (templateOf(doc, getState())) return exportTemplated(id, { onFill: () => surface.current?.flagMissingFields() })
-    const state = getState()
-    try {
-      if (available('localDocuments')) return await (await import('./documentWord.js')).saveWord(documentContent(state.documents.find(d => d.id === id), state))
-      await flushDocument(id)
-      await Promise.race([remote()?.idle(), new Promise(resolve => setTimeout(resolve, 5000))])
-      const file = await api().documents.export(id)
-      saveFile(file.blob, file.name || fileTitle(getState().documents.find(d => d.id === id)?.title) + (deck ? '.pptx' : '.docx'))
-    } catch (error) {
-      toast(error?.network ? error.message : `Could not download this ${deck ? 'deck' : 'document'}. Try again.`, { tone: 'error' })
-    }
-  }
   const titleNode = (
     <Crumbs items={crumbs} after={
       <span className="ws-crumb-acts">
@@ -196,7 +184,7 @@ export function DocPage({ params, query, documentId }) {
   }
 
   return (
-    <DocumentSurface ref={surface} id={id} view={query.view} onViewChange={setView} history={!!history} onHistoryChange={setHistory}
+    <DocumentSurface ref={surface} id={id} view={view} onViewChange={setView} history={!!history} onHistoryChange={setHistory}
       onAskLegan={askLegan} onOpenPage={navigate} newDocument={newDocument}>
       {({ toolbar, body, bodyClassName }) => (
         <Panel className="ws-doc-panel" title={titleNode} actions={actionsRight} toolbar={toolbar} bodyClassName={bodyClassName}>{body}</Panel>

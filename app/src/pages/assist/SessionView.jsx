@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityItem, Avatar, Badge, Button, Callout, Composer, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, openDialog, toast, usePopover,
 } from '../../design-system'
@@ -11,6 +11,7 @@ import { COMPUTERS_LABEL } from '../../lib/agent/computer.js'
 import { COMPUTER_LINK, followUp, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { waitingOf } from './waiting.js'
 import { useDraft } from './drafts.js'
+import { runDocuments, useSessionDocuments } from './sessionDocuments.js'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
 import { Markdown } from './Markdown.jsx'
 import './icons.js'
@@ -83,8 +84,9 @@ export function SessionPlan({ plan }) {
 const PLAN_STATUS = { pending: 'todo', inProgress: 'in-progress', completed: 'done', canceled: 'canceled' }
 
 const ENDED = new Set(['response', 'error', 'elicitation'])
-export function SessionActivities({ session, skipFirstPrompt = false, showRequest = false }) {
+export function SessionActivities({ session, skipFirstPrompt = false, showRequest = false, openDocument = null, onOpenDocument = id => navigate('/document/' + id) }) {
   const segments = thread(session)
+  const made = useRunDocuments(session)
   const last = latestRun(session)
   const live = isLive(last)
   const waiting = useWaiting(session)
@@ -93,6 +95,7 @@ export function SessionActivities({ session, skipFirstPrompt = false, showReques
   const known = useRef(null)
   known.current ??= { activities: new Set(session.activities.map(a => a.id)), ended: new Set(session.runs.filter(r => !isLive(r)).map(r => r.id)) }
   const fresh = id => known.current.activities.has(id) ? '' : 'ses-new'
+  const openRun = openDocument && segments.findLast(({ run }) => run && made.byRun.get(run.id)?.some(item => item.id === openDocument))?.run.id
   return (
     <div className="ses-thread">
       {request && <Request {...request} />}
@@ -111,10 +114,16 @@ export function SessionActivities({ session, skipFirstPrompt = false, showReques
                   <RunWork items={work} run={run} />
                 </WorkedFor>
               )}
+            {made.byRun.get(run.id)?.map(item => <DocumentTurn key={item.id} item={item} open={run.id === openRun && item.id === openDocument} onOpen={onOpenDocument} />)}
             {ended.map(a => <Activity key={a.id} a={a} answered={a !== session.activities.at(-1)} className={fresh(a.id)} />)}
           </div>
         )
       })}
+      {made.loose.length > 0 && (
+        <div className="ses-seg">
+          {made.loose.map(item => <DocumentTurn key={item.id} item={item} open={!openRun && item.id === openDocument} onOpen={onOpenDocument} />)}
+        </div>
+      )}
     </div>
   )
 }
@@ -252,16 +261,40 @@ export function SessionSources({ session }) {
   )
 }
 
-export function SessionDocument({ session }) {
-  const doc = useStore(s => session.document ? s.documents.find(d => d.id === session.document) : null)
-  if (!doc) return null
+function useRunDocuments(session) {
+  const docs = useSessionDocuments(session)
+  const versions = useStore(s => s.documentVersions)
+  return useMemo(() => {
+    const ran = new Set(session.runs.map(r => r.id))
+    const all = runDocuments(docs, versions)
+    const byRun = new Map([...all].filter(([run]) => ran.has(run)))
+    const placed = new Set([...byRun.values()].flat().map(x => x.id))
+    const loose = docs.filter(d => !placed.has(d.id)).map(d => ({ id: d.id, title: d.title, kind: d.kind === 'deck' ? 'deck' : 'document' }))
+    return { byRun, loose }
+  }, [docs, versions, session.runs])
+}
+
+const KIND = { document: { label: 'Document', icon: 'docRow' }, deck: { label: 'Deck', icon: 'dkDeck' } }
+
+function turnLine(item) {
+  if (item.n == null) return null
+  if (!item.applied) return [`Kept as version ${item.n}`, 'Not applied']
+  return [item.created ? 'Created' : 'Updated', `Version ${item.n}`]
+}
+
+export function DocumentTurn({ item, open = false, onOpen }) {
+  const kind = KIND[item.kind]
+  const line = turnLine(item)
   return (
-    <section className="ses-files" aria-label="Document">
-      <div className="ses-label">Document</div>
-      <div className="ses-file-list">
-        <ResourceLink icon="docLink" title={doc.title || 'Untitled'} subtitle={doc.kind === 'deck' ? 'Slide deck' : 'Document'} onClick={() => navigate('/document/' + doc.id)} />
-      </div>
-    </section>
+    // oxlint-disable-next-line outtrue/no-rebuilt-primitives
+    <button type="button" className={'ses-doc' + (open ? ' is-open' : '')} aria-current={open || undefined} onClick={() => onOpen(item.id)}>
+      <span className="ses-doc-icon" aria-hidden="true"><Icon name={kind.icon} size={16} /></span>
+      <span className="ses-doc-main">
+        <span className="ses-doc-title">{item.title || 'Untitled'}</span>
+        {line && <span className="ses-doc-line">{line.map(part => <span key={part}>{part}</span>)}</span>}
+      </span>
+      <span className="ses-doc-kind">{kind.label}</span>
+    </button>
   )
 }
 
@@ -343,7 +376,6 @@ export function SessionBody({ session, skipFirstPrompt = false }) {
     <div className="ses-body" data-session={session.id}>
       <SessionPlan plan={session.plan} />
       <SessionActivities session={session} skipFirstPrompt={skipFirstPrompt} />
-      <SessionDocument session={session} />
       <SessionFiles session={session} />
     </div>
   )
