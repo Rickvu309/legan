@@ -167,7 +167,7 @@ export function Inbox({ params }) {
 
   return (
     <>
-      <Sidebar id="inbox" label={t('Inbox')} className={'in-side' + (selected ? ' in-picked' : '')} initial={244} min={220} max={420}>
+      <Sidebar id="inbox" label={t('Inbox')} className={'in-side' + (selected ? ' in-picked' : '')} initial={320} min={220} max={420}>
         <div className="side-head">
           <span className="side-title" style={{ flex: 'none', marginRight: 4 }}>{t('Inbox')}</span>
           <IconButton ref={moreMenu.ref} icon="more" label={t('Inbox options')} pressed={moreMenu.open} onClick={moreMenu.toggle} />
@@ -295,12 +295,14 @@ function Row({ n, issue, session, selected, onClick, onContext, tabbable }) {
         {badge && <span className="in-badge">{badge === '@' ? '@' : <Icon name={badge} size={7} />}</span>}
       </span>
       <div className="as-row-main">
-        <div className="as-row-title">{session ? sessionName(session) : <><span className="in-id">{n.issue}</span> {issue?.title}</>}</div>
-        <div className="as-row-line">{n.line}</div>
-      </div>
-      <div className="in-meta">
-        {issue && <StatusIcon status={issue.status} />}
-        <span className="in-time">{n.snoozed ? <Icon name="clock" /> : whenText(n.at ?? n.time)}</span>
+        <div className="in-top">
+          <div className="as-row-title">{session ? sessionName(session) : <><span className="in-id">{n.issue}</span> {issue?.title}</>}</div>
+          <span className="in-time">{n.snoozed ? <Icon name="clock" /> : whenText(n.at ?? n.time, { short: true })}</span>
+        </div>
+        <div className="in-bottom">
+          <div className="as-row-line">{n.line}</div>
+          {issue && <StatusIcon status={issue.status} />}
+        </div>
       </div>
     </div>
   )

@@ -17,6 +17,15 @@ test('an ISO time reads as a day and a clock time', () => {
   assert.equal(whenText(at(2026, 10, 2, 12, 0), { now, day: true }), 'Nov 2')
 })
 
+test('the short form is the clock time today, then Yesterday, then the date', () => {
+  assert.equal(whenText(at(2026, 11, 18, 8, 49), { now, short: true }), '8:49 AM')
+  assert.equal(whenText(at(2026, 11, 17, 21, 30), { now, short: true }), 'Yesterday')
+  assert.equal(whenText(at(2026, 11, 17, 0, 0), { now: new Date(2026, 11, 18, 0, 0), short: true }), 'Yesterday')
+  assert.equal(whenText(at(2026, 11, 16, 23, 59), { now, short: true }), 'Dec 16')
+  assert.equal(whenText(at(2025, 11, 31, 0, 1), { now, short: true }), 'Dec 31, 2025')
+  assert.equal(whenText('2h', { short: true }), '2h')
+})
+
 test('old text still reads as it was written', () => {
   assert.equal(whenText('Jan 15'), 'Jan 15')
   assert.equal(whenText('Today, 8:55 AM'), 'Today, 8:55 AM')
