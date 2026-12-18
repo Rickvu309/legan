@@ -1,11 +1,11 @@
 metadata:
   purpose: Account and workspace settings.
 layer: feature
-public: [data.js, index.jsx]
+public: [data.js, index.jsx, lists.jsx]
 dependencies:
   - app/src/data
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib/remote
   - app/src/shell
-max_public_names: 6
+max_public_names: 7

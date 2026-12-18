@@ -142,7 +142,7 @@ export const AddComputerKeepsLayout = {
     const done = dialog.getByRole('button', { name: 'Done' })
     const system = dialog.getByRole('radiogroup', { name: 'System' })
     join(UBUNTU)
-    const line = await dialog.findByText('Claude Code is ready')
+    const line = await dialog.findByText('Claude Code is ready.')
     await waitFor(() => expect(line.closest('.collapse')).toHaveAttribute('data-open'))
     await expect(line.closest('.collapse')).not.toHaveAttribute('data-at-rest')
     await waitFor(() => expect(line).toBeVisible())
@@ -159,13 +159,13 @@ export const AddComputerReady = {
   decorators: [opened(UBUNTU), ...pairing(), onMac],
   play: async () => {
     const { dialog } = await openDialog()
-    await waitFor(() => expect(dialog.getByText('Claude Code is ready')).toBeVisible())
-    await waitFor(() => expect(dialog.getByText('Codex is ready')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('Claude Code is ready.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('Codex is ready.')).toBeVisible())
     await waitFor(() => expect(dialog.getByRole('button', { name: 'Done' })).toHaveFocus())
     await expect(dialog.queryByText(/Expires in/)).toBeNull()
     await expect(dialog.queryByText(UPDATES)).toBeNull()
     const edge = el => Math.round(el.getBoundingClientRect().left)
-    await expect(edge(dialog.getByText('Claude Code is ready'))).toBe(edge(dialog.getByText('ubuntu-2404-110')))
+    await expect(edge(dialog.getByText('Claude Code is ready.'))).toBe(edge(dialog.getByText('ubuntu-2404-110')))
     await expect(getState().computer.machine).toBe('mach_ubuntu')
   },
 }
@@ -177,7 +177,7 @@ export const AddComputerAgentMissing = {
   play: async () => {
     const { dialog } = await openDialog()
     await waitFor(() => expect(dialog.getByText('Codex is not installed.')).toBeVisible())
-    await waitFor(() => expect(dialog.getByText('Claude Code is ready')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('Claude Code is ready.')).toBeVisible())
     const how = dialog.getByRole('link', { name: 'How to install Codex' })
     await expect(how).toHaveTextContent(/^How to install/)
     await expect(how).toHaveAttribute('href', CODEX_SETUP)
@@ -209,7 +209,7 @@ export const AddComputerSignedOut = {
     await waitFor(() => expect(dialog.getByText(/Codex is not signed in\. On that computer, run:/)).toBeVisible())
     const chip = dialog.getByRole('button', { name: 'Copy codex login' })
     const height = el => el.closest('.pc-agent').offsetHeight
-    await expect(height(chip)).toBe(height(dialog.getByText('Claude Code is ready')))
+    await expect(height(chip)).toBe(height(dialog.getByText('Claude Code is ready.')))
     const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
     let copied = null
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { copied = text } }, configurable: true })

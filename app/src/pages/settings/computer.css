@@ -59,3 +59,6 @@
 .ac-cmd-box.is-wait { justify-content: center; }
 .ac-cmd-error { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-sm); color: var(--error-text); }
 .ac-foot-note { flex: 1; min-width: 0; font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.pc-row .setlist-note { display: flex; flex-direction: column; gap: var(--space-1); }
+.pc-line { display: block; }
+.pc-ready { display: flex; align-items: center; gap: var(--space-2); }
