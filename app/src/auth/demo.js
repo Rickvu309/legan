@@ -30,32 +30,37 @@ export function createDemoBackend({ wait = DEMO_WAIT, newCode = () => String(100
     return ok(200, answer())
   }
 
-  async function api(method, path, body = {}) {
-    await new Promise(done => setTimeout(done, wait))
-    if (path === '/api/auth/session') return state.account ? ok(200, answer()) : refuse(401, 'unauthenticated')
-    if (path === '/api/auth/start') {
+  const pause = () => new Promise(done => setTimeout(done, wait))
+  const auth = {
+    async session() {
+      await pause()
+      return state.account ? ok(200, answer()) : refuse(401, 'unauthenticated')
+    },
+    async start(email) {
+      await pause()
       const used = state.code ? [...state.used, state.code] : state.used
-      change({ email: body.email.toLowerCase(), code: newCode(), used, expired: false, token: state.token + 1 })
+      change({ email: email.toLowerCase(), code: newCode(), used, expired: false, token: state.token + 1 })
       return ok(204, null)
-    }
-    if (path === '/api/auth/verify') {
-      if (body.token) return body.token === 'demo-' + state.token && state.code && !state.expired ? signIn() : refuse(400, 'auth_code_invalid')
-      return body.code === state.code && !state.expired && body.email === state.email ? signIn() : refuse(400, 'auth_code_invalid')
-    }
-    if (path === '/api/auth/workspace') {
+    },
+    async verify(proof) {
+      await pause()
+      if (proof.token) return proof.token === 'demo-' + state.token && state.code && !state.expired ? signIn() : refuse(400, 'auth_code_invalid')
+      return proof.code === state.code && !state.expired && proof.email === state.email ? signIn() : refuse(400, 'auth_code_invalid')
+    },
+    async workspace(details) {
+      await pause()
       if (!state.account) return refuse(401, 'unauthenticated')
-      const slug = body.slug ?? slugFromName(body.name, state.account)
+      const slug = details.slug ?? slugFromName(details.name, state.account)
       if (!slugShaped(slug)) return refuse(400, 'slug_invalid', { message: 'Use 3 to 32 lowercase letters, numbers or hyphens, starting and ending with a letter or number.' })
       if (RESERVED.includes(slug)) return refuse(400, 'slug_reserved', { message: `legan.app/${slug} is reserved.`, suggestion: freeFrom(slug, state.taken) })
       if (state.taken.has(slug)) return refuse(409, 'slug_taken', { message: `legan.app/${slug} is taken.`, suggestion: freeFrom(slug, state.taken) })
-      change({ workspace: { slug, name: body.name.trim() }, taken: new Set([...state.taken, slug]) })
+      change({ workspace: { slug, name: details.name.trim() }, taken: new Set([...state.taken, slug]) })
       return ok(201, answer())
-    }
-    return refuse(404, 'not_found')
+    },
   }
 
   return {
-    api,
+    auth,
     reset,
     get state() { return state },
     subscribe(fn) {
