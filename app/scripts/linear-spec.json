@@ -36,12 +36,13 @@
       "columnWidth": 342,
       "columnGap": 6,
       "columnHeadHeight": 50,
+      "columnTitleFont": { "size": 13, "weight": 500 },
       "card": { "width": 324, "padding": 8, "radius": 8, "gap": 8, "background": "lch(100 0 282)", "shadow": "0 0 0 1px lch(0 0 0 / .029), 0 3px 6px -2px lch(0 0 0 / .02), 0 1px 1px lch(0 0 0 / .04)", "idFont": { "size": 12, "weight": 450, "letterSpacing": -0.24 }, "titleFont": { "size": 13, "weight": 500, "lineHeight": 16 }, "idToTitle": 6, "titleToChips": 10, "chipHeight": 24, "chipRadius": 48, "chipPaddingX": 8 },
       "addIssueButton": { "height": 28, "radius": 9999 },
       "hiddenColumns": { "headerHeight": 24, "itemPitch": 48, "itemHeight": 36, "itemFont": { "size": 13, "weight": 500 } }
     },
     "detail": {
-      "issue": { "mainLeft": 361, "mainWidth": 610, "mainPaddingLeft": 24, "titleTop": 112, "inspectorLeft": 1014, "inspectorWidth": 363, "inspectorSectionGap": 33, "inspectorHeadingToFirstRow": 26, "propertyRow": { "height": 28, "pitch": 32, "radius": 9999, "paddingLeft": 6, "paddingRight": 10, "iconSize": 14, "iconToLabel": 14 }, "subIssueRow": { "height": 36 }, "activityLine": { "fontSize": 12, "lineHeight": 16.8, "pitch": 29 } },
+      "issue": { "mainLeft": 361, "mainWidth": 610, "mainPaddingLeft": 24, "titleTop": 112, "inspectorLeft": 1014, "inspectorWidth": 363, "inspectorSectionGap": 33, "inspectorHeadingToFirstRow": 26, "inspectorHeading": { "size": 13, "weight": 500 }, "propertyRow": { "height": 28, "pitch": 32, "radius": 9999, "paddingLeft": 6, "paddingRight": 10, "iconSize": 14, "iconToLabel": 14 }, "subIssueRow": { "height": 36 }, "activityLine": { "fontSize": 12, "lineHeight": 16.8, "pitch": 29 } },
       "project": { "mainWidth": 800, "centered": true, "iconButton": 36, "titleTop": 208, "propertyChip": { "height": 28, "gap": 8, "rowGap": 6 } },
       "document": { "mainWidth": 800, "demoReadingWidth": 800, "centered": true, "titleTop": 161 },
       "initiative": { "titleTop": 208 }

@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util'
 import { audit } from './audit.js'
 import { check } from './check.js'
 import { planFeature, writeFeature } from './create.js'
-import { findApp, parts, read, routes, semanticIcons, showPart, tokens } from './project.js'
+import { findApp, parityRoles, parts, read, routes, semanticIcons, showPart, tokens } from './project.js'
 import { getRecipe, listRecipes } from './recipes.js'
 
 const help = `LeganDsCli   Build features with the Legan Design System
@@ -12,6 +12,7 @@ const help = `LeganDsCli   Build features with the Legan Design System
   legan-ds list [query]         Find parts, hooks and CSS utilities by name, --layer or --for
   legan-ds show <part>          Read imports, props, stories, usages and example code
   legan-ds tokens [query]       Find semantic tokens by name, role, --category or value
+  legan-ds parity [query]       List the classes the parity check holds to Linear values, by --check
   legan-ds icons [query]        Find shared icon names by name or semantic tag
   legan-ds recipe [name]        Browse copy-ready Linear-craft composition recipes
   legan-ds audit [targets...]   Run instant design-craft static analysis on files or --changed
@@ -32,6 +33,7 @@ Discovery and check options
   --code --props --usages       show: print only example code, props table or product usages
   --source                      show: print component source file
   --category <cat>              tokens: filter by token category (surface, text, spacing, radius...)
+  --check <kind>                parity: type, height, width or top
   --changed --strict            audit: check git diff files, or fail on warnings too
   --quiet                       audit: list errors only; the summary still counts warnings
   --no-build                    check: reuse existing app/storybook-static build
@@ -46,6 +48,7 @@ Examples
   legan-ds list --for kanban
   legan-ds show Button --props
   legan-ds tokens 13px
+  legan-ds parity row --check height
   legan-ds icons delete
   legan-ds recipe filterable-list
   legan-ds audit app/src/pages/issues-list
@@ -58,6 +61,7 @@ const commands = {
   list: { layer: string, for: string },
   show: { code: boolean, props: boolean, usages: boolean, source: boolean },
   tokens: { category: string },
+  parity: { check: string },
   icons: {},
   routes: {},
   recipe: {},
@@ -201,6 +205,13 @@ async function main() {
     case 'tokens': {
       const matches = await tokens(app, arg ?? '', values.category)
       return print(matches, table(matches.map(t => [t.name, t.category, formatTokenValue(t), t.role])))
+    }
+    case 'parity': {
+      const matches = await parityRoles(app, arg ?? '', values.check)
+      return print(matches, table([
+        ['Class', 'Check', 'Linear value', 'Spec role', 'Part', 'Use'],
+        ...matches.map(r => [r.selector, r.check, r.linear, r.role ?? r.unmeasured, r.part + (r.scope === 'page' ? ' (page)' : ''), r.use]),
+      ]))
     }
     case 'icons': {
       const matches = await semanticIcons(app, arg ?? '')

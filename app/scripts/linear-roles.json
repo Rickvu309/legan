@@ -1,0 +1,58 @@
+{
+  "about": "Each entry holds every element its selector matches in a Pages story to a role in linear-spec.json. role and with are paths under measured. The first entry that matches an element for a check owns that element, so a variant goes above the general rule. An entry with unmeasured instead of role is a variant Linear has no measured value for: it owns its elements and checks nothing. witness is a story the selector must match.",
+  "checks": {
+    "type": "font family, size, weight, line height, tracking, optical size, OpenType features and tabular numbers",
+    "height": "rendered height in CSS px, within 0.5px",
+    "width": "rendered width in CSS px, within 1px",
+    "top": "top of the first match from the top of the scrolled panel body, within 1px"
+  },
+  "roles": [
+    { "selector": ".iss-title", "check": "type", "role": "typography.documentTitle", "scope": "page", "part": "Issue page title", "use": "the .type-title class or Text variant=\"title\"", "witness": "pages--issue" },
+    { "selector": ".ws-doc-title", "check": "type", "role": "typography.documentTitle", "scope": "page", "part": "Document title", "use": "the .type-title class or Text variant=\"title\"", "witness": "pages--document-detail" },
+    { "selector": ".ws-ptitle", "check": "type", "role": "typography.documentTitle", "scope": "page", "part": "Project and initiative title", "use": "the .type-title class or Text variant=\"title\"", "witness": "pages--project-detail" },
+    { "selector": ".ws-psub", "check": "type", "role": "typography.summary", "scope": "page", "part": "Project and initiative summary", "use": "the .type-reading class with a 23px line height", "witness": "pages--project-detail" },
+    { "selector": ".iss-desc", "check": "type", "role": "typography.body", "scope": "page", "part": "Issue description", "use": "the .type-reading class or Text variant=\"reading\"", "witness": "pages--issue" },
+    { "selector": ".ws-doc-panel .ws-b.p", "check": "type", "role": "typography.body", "scope": "page", "part": "Document paragraph", "use": "the .type-reading class or Text variant=\"reading\"", "witness": "pages--document-detail" },
+    { "selector": ".ws-pdesc2", "check": "type", "role": "typography.body", "scope": "page", "part": "Project and initiative description", "use": "the .type-reading class or Text variant=\"reading\"", "witness": "pages--project-detail" },
+    { "selector": ".s-table .list-head .list-label", "check": "type", "unmeasured": "a settings table group label is 12px; Linear settings tables are not measured", "scope": "page", "part": "Settings table group label", "use": "GroupHead inside a settings table", "witness": "pages--settings-members" },
+    { "selector": ".row.tri-row .date", "check": "type", "unmeasured": "the triage date sits on a 16px meta line; Linear triage rows are not measured", "scope": "page", "part": "Triage row date", "use": "Row with the tri-row class", "witness": "pages--triage-view" },
+    { "selector": ".s-table .list-head .count", "check": "type", "role": "typography.count", "with": { "size": "typography.caption.size" }, "scope": "page", "part": "Settings table group count", "use": "GroupHead count inside a settings table, at var(--text-xs)", "witness": "pages--settings-members" },
+    { "selector": ".panel-title", "check": "type", "role": "typography.pageTitle", "scope": "part", "part": "Panel title", "use": "the title prop of Panel", "witness": "pages--my-issues" },
+    { "selector": ".list-head .count", "check": "type", "role": "typography.count", "scope": "part", "part": "GroupHead count", "use": "the count prop of GroupHead", "witness": "pages--marketing-issues" },
+    { "selector": ".list-head .list-label", "check": "type", "role": "list.groupHead.titleFont", "scope": "part", "part": "GroupHead label", "use": "the label prop of GroupHead", "witness": "pages--marketing-issues" },
+    { "selector": ".row .title", "check": "type", "role": "typography.ui", "scope": "part", "part": "Row title slot", "use": "the title prop of Row or IssueRow", "witness": "pages--marketing-issues" },
+    { "selector": ".row .date", "check": "type", "role": "typography.caption", "scope": "part", "part": "Row date", "use": "the .date class inside Row, set by var(--type-caption)", "witness": "pages--marketing-issues" },
+    { "selector": ".board-col-title", "check": "type", "role": "board.columnTitleFont", "scope": "part", "part": "BoardColumn title", "use": "the title prop of BoardColumn", "witness": "pages--marketing-board" },
+    { "selector": ".board-col-count", "check": "type", "role": "typography.count", "scope": "part", "part": "BoardColumn count", "use": "the count prop of BoardColumn", "witness": "pages--marketing-board" },
+    { "selector": ".board-card-title", "check": "type", "role": "board.card.titleFont", "scope": "part", "part": "BoardCard title", "use": "the title prop of BoardCard", "witness": "pages--marketing-board" },
+    { "selector": ".proplist-title", "check": "type", "role": "detail.issue.inspectorHeading", "scope": "part", "part": "PropertyList section heading", "use": "the title prop of PropertySection", "witness": "pages--issue" },
+    { "selector": ".actfeed-event", "check": "type", "role": "typography.caption", "scope": "part", "part": "ActivityTimeline event", "use": "ActivityItem inside ActivityTimeline, or the .type-caption class", "witness": "pages--issue" },
+    { "selector": ".type-title", "check": "type", "role": "typography.documentTitle", "scope": "part", "part": "Text variant title", "use": "the .type-title class or Text variant=\"title\" without a font override", "witness": "pages--issue" },
+    { "selector": ".type-reading", "check": "type", "role": "typography.body", "scope": "part", "part": "Text variant reading", "use": "the .type-reading class or Text variant=\"reading\" without a font override", "witness": "pages--issue" },
+    { "selector": ".type-section", "check": "type", "role": "typography.sectionHeading", "scope": "part", "part": "Text variant section", "use": "the .type-section class or Text variant=\"section\" without a font override", "witness": "pages--issue" },
+    { "selector": ".type-editor-heading", "check": "type", "role": "typography.editorHeading", "scope": "part", "part": "Editor heading", "use": "the .type-editor-heading class without a font override", "witness": "pages--rich-text-document" },
+    { "selector": ".type-caption", "check": "type", "role": "typography.caption", "scope": "part", "part": "Text variant caption", "use": "the .type-caption class or Text variant=\"caption\" without a font override", "witness": "pages--issue" },
+    { "selector": ".type-id", "check": "type", "role": "typography.id", "scope": "part", "part": "Text variant id", "use": "the .type-id class or Text variant=\"id\" without a font override", "witness": "pages--marketing-issues" },
+    { "selector": ".type-card-id", "check": "type", "role": "typography.id", "with": { "size": "board.card.idFont.size", "letterSpacing": "board.card.idFont.letterSpacing" }, "scope": "part", "part": "Text variant card-id", "use": "the .type-card-id class or Text variant=\"card-id\" without a font override", "witness": "pages--marketing-board" },
+
+    { "selector": ".row.tri-row", "check": "height", "unmeasured": "a triage row holds a title and a meta line; Linear triage rows are not measured", "scope": "page", "part": "Triage row", "use": "Row with the tri-row class", "witness": "pages--triage-view" },
+    { "selector": ".s-table .group-head", "check": "height", "unmeasured": "a settings table group head is 31px; Linear settings tables are not measured", "scope": "page", "part": "Settings table group head", "use": "GroupHead inside a settings table", "witness": "pages--settings-members" },
+    { "selector": ".iss-inline .proplist-row", "check": "height", "unmeasured": "inline property chips under an issue title are 24px; Linear inline issue properties are not measured", "scope": "page", "part": "Inline issue property", "use": "PropertyList with the iss-inline class", "witness": "pages--decline-from-triage" },
+    { "selector": ".iss-sub", "check": "height", "role": "detail.issue.subIssueRow.height", "scope": "page", "part": "Sub-issue row", "use": "the sub-issue row height of the issue page", "witness": "pages--issue" },
+    { "selector": ".panel-head", "check": "height", "role": "header.panelHeaderHeight", "scope": "part", "part": "Panel header", "use": "Panel with var(--panel-header-height), without padding or a taller child in the header", "witness": "pages--my-issues" },
+    { "selector": ".group-head", "check": "height", "role": "list.groupHead.height", "scope": "part", "part": "GroupHead", "use": "GroupHead with var(--group-height)", "witness": "pages--marketing-issues" },
+    { "selector": ".row", "check": "height", "role": "list.row.height", "scope": "part", "part": "Row", "use": "Row or IssueRow with var(--row-height)", "witness": "pages--marketing-issues" },
+    { "selector": ".proplist-row", "check": "height", "role": "detail.issue.propertyRow.height", "scope": "part", "part": "PropertyList row", "use": "PropertyRow with var(--control-md)", "witness": "pages--issue" },
+    { "selector": ".board-col-head", "check": "height", "role": "board.columnHeadHeight", "scope": "part", "part": "BoardColumn header", "use": "BoardColumn with var(--board-column-header)", "witness": "pages--marketing-board" },
+
+    { "selector": ".ws-doc-col .ws-editor", "check": "width", "role": "detail.document.demoReadingWidth", "scope": "page", "part": "Document reading column", "use": "the document column width of the documents area", "witness": "pages--document-detail" },
+    { "selector": ".detail-view:not([data-folded]) > .detail-view-grid > .detail-view-main", "check": "width", "role": "detail.issue.mainWidth", "scope": "part", "part": "DetailView reading column", "use": "DetailView with var(--detail-reading)", "witness": "pages-feature-qa-detail--page" },
+    { "selector": ".detail-view:not([data-folded]) > .detail-view-grid > .detail-view-inspector", "check": "width", "role": "detail.issue.inspectorWidth", "scope": "part", "part": "DetailView inspector", "use": "DetailView with var(--detail-inspector)", "witness": "pages-feature-qa-detail--page" },
+    { "selector": ".board-col", "check": "width", "role": "board.columnWidth", "scope": "part", "part": "BoardColumn", "use": "BoardColumn with var(--board-column-width) and no width prop", "witness": "pages--marketing-board" },
+    { "selector": ".board-card", "check": "width", "role": "board.card.width", "scope": "part", "part": "BoardCard", "use": "BoardCard inside a BoardColumn of var(--board-column-width)", "witness": "pages--marketing-board" },
+
+    { "selector": ".iss-title", "check": "top", "role": "detail.issue.titleTop", "scope": "page", "part": "Issue page title", "use": "the issue page header spacing", "witness": "pages--issue" },
+    { "selector": ".ws-doc-title", "check": "top", "role": "detail.document.titleTop", "scope": "page", "part": "Document title", "use": "the document page header spacing", "witness": "pages--document-detail" },
+    { "selector": ".ws-ptitle", "check": "top", "role": "detail.project.titleTop", "scope": "page", "part": "Project title", "use": "the project page header spacing", "witness": "pages--project-detail" }
+  ]
+}
