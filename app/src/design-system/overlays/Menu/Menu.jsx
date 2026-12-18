@@ -18,8 +18,8 @@ function matchesShortcut(shortcut, e) {
   return key.length === 1 && (e.code === 'Key' + key.toUpperCase() || e.code === 'Digit' + key || e.key.toLowerCase() === key.toLowerCase())
 }
 
-const fit = (width, room) => ({
-  width: 'fit-content',
+const fit = (width, room, opened) => ({
+  width: opened ? opened + 'px' : 'fit-content',
   minWidth: `min(${Math.max(width ?? 0, 229)}px, ${room})`,
   maxWidth: `min(${Math.max(width ?? 0, 400)}px, ${room})`,
 })
@@ -75,6 +75,8 @@ export function Menu({
   const name = label || anchor?.getAttribute?.('aria-label') || anchor?.textContent?.trim() || 'Actions'
   const focus = () => (field.current || box.current)?.focus({ preventScroll: true })
   useLayoutEffect(() => { if (!inline) focus() }, [search, inline])
+  const [opened, setOpened] = useState(null)
+  useLayoutEffect(() => { if (!inline) setOpened(box.current?.closest('.popover')?.offsetWidth || null) }, [inline])
   useLayoutEffect(() => {
     if (activeId && !inline) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' })
   }, [activeId, q, inline])
@@ -195,7 +197,7 @@ export function Menu({
   )
   if (inline) return <div className={'menu-inline ' + (className || '')} style={fit(width, '100%')}>{content}</div>
   return (
-    <Popover anchor={anchor} onClose={onClose} align={align} side={side} gap={gap} offset={offset} style={fit(width, 'calc(100vw - 16px)')}
+    <Popover anchor={anchor} onClose={onClose} align={align} side={side} gap={gap} offset={offset} style={fit(width, 'calc(100vw - 16px)', opened)}
       className={'menu-popup' + (parent ? ' menu-flyout' : '') + (className ? ' ' + className : '')} role="presentation">
       {content}
     </Popover>
