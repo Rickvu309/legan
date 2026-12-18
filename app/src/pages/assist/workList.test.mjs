@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession } from '../../lib/agent/agentSession.js'
-import { holdOrder, projectHints, visibleIds, workList } from './workList.js'
+import { holdOrder, projectHints, projectLabel, visibleIds, workList } from './workList.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
 const LATER = '2026-12-16T10:00:00.000Z'
@@ -173,8 +173,60 @@ test('projects that share a name are told apart by team, then by date; a unique 
   const sessions = named.map(p => asking('s-' + p.id, { project: p.id }))
   const list = workList({ projects: named, teams, sessions })
   assert.deepEqual(Object.fromEntries(list.groups.map(g => [g.id, g.hint])), { w1: 'MKT', w2: 'FIN', solo: null })
-  const twins = [{ id: 'a', name: 'Website', team: 'mkt', target: 'Jan 15' }, { id: 'b', name: 'Website', team: 'mkt', createdAt: '2026-03-02T10:00:00.000Z' }]
-  assert.deepEqual([...projectHints(twins, teams)], [['a', 'MKT, Jan 15'], ['b', 'MKT, Mar 2']])
+  const twins = [{ id: 'a', name: 'Website', team: 'mkt', target: 'Jan 15' }, { id: 'b', name: 'Website', team: 'mkt', target: '2026-03-02T10:00:00.000Z' }]
+  assert.deepEqual([...projectHints(twins, teams)], [['a', 'Jan 15'], ['b', 'Mar 2']])
+})
+
+test('same-name projects with no team and no dates still get labels of their own, by client and then by a number', () => {
+  const bare = [
+    { id: 'p3', name: 'Due diligence', status: 'active', description: '', files: [] },
+    { id: 'p1', name: 'Due diligence', status: 'active', description: '', files: [] },
+    { id: 'p2', name: 'due diligence ', status: 'active', description: '', files: [] },
+  ]
+  assert.deepEqual(Object.fromEntries(projectHints(bare)), { p3: null, p1: '2', p2: '3' })
+  const clients = bare.map((p, i) => ({ ...p, client: ['Lotus Hotels', '', 'Lotus Hotels'][i] }))
+  assert.deepEqual(Object.fromEntries(projectHints(clients)), { p3: 'Lotus Hotels', p1: null, p2: 'Lotus Hotels, 2' })
+})
+
+test('same-name projects in one team with empty targets get labels of their own', () => {
+  const teams = [{ id: 'mkt', key: 'MKT' }]
+  const made = [{ id: 'b', name: 'Website', team: 'mkt', target: '' }, { id: 'a', name: 'Website', team: 'mkt', target: '' }]
+  assert.deepEqual(Object.fromEntries(projectHints(made, teams)), { b: null, a: '2' })
+  const sessions = made.map(p => asking('s-' + p.id, { project: p.id }))
+  const labels = workList({ projects: made, teams, sessions }).groups.map(g => projectLabel(g.name, g.hint))
+  assert.deepEqual(labels.sort(), ['Website', 'Website, 2'])
+})
+
+test('twins are numbered in the order they were made, so a new twin never takes an older one\'s label', () => {
+  const zebra = [{ id: 'zebra', name: 'Zebra' }, { id: 'project-aaa', name: 'Zebra' }]
+  assert.deepEqual(Object.fromEntries(projectHints(zebra)), { zebra: null, 'project-aaa': '2' })
+  const three = [...zebra, { id: 'project-000', name: 'Zebra' }]
+  assert.deepEqual(Object.fromEntries(projectHints(three)), { zebra: null, 'project-aaa': '2', 'project-000': '3' })
+  const sessions = three.map(p => asking('s-' + p.id, { project: p.id }))
+  const groups = workList({ projects: three, sessions }).groups
+  assert.deepEqual(Object.fromEntries(groups.map(g => [g.id, g.hint])), { zebra: null, 'project-aaa': '2', 'project-000': '3' })
+})
+
+test('for any mix of same-name projects, every group in the list has its own label', () => {
+  const teams = [{ id: 'mkt', key: 'MKT' }, { id: 'fin', key: 'FIN' }]
+  const pick = (seed, list) => list[seed % list.length]
+  for (let seed = 1; seed < 400; seed++) {
+    let r = seed
+    const next = () => (r = (r * 1103515245 + 12345) % 2147483648)
+    const count = 2 + next() % 6
+    const projects = Array.from({ length: count }, (_, i) => ({
+      id: 'p' + next() % 1000 + '-' + i,
+      name: pick(next(), ['Website', 'website ', 'Q1 launch']),
+      team: pick(next(), [undefined, '', 'mkt', 'fin', 'ops']),
+      target: pick(next(), [undefined, '', 'Jan 15', '2026-01-15T00:00:00.000Z', 'Mar 2']),
+      client: pick(next(), [undefined, '', 'Lotus Hotels', '2', 'MKT']),
+    }))
+    const sessions = projects.map(p => asking('s-' + p.id, { project: p.id }))
+    const groups = workList({ projects, teams, sessions }).groups
+    const labels = groups.map(g => (g.name.trim().toLowerCase() + '|' + (g.hint ?? '')))
+    assert.equal(new Set(labels).size, labels.length, JSON.stringify(projects))
+    for (const g of groups) if (projects.filter(p => p.name.trim().toLowerCase() === g.name.trim().toLowerCase()).length < 2) assert.equal(g.hint, null)
+  }
 })
 
 test('a start that is still sending has one row under the id its session will have, and the session replaces it', () => {
