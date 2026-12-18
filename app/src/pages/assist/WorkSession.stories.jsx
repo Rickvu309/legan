@@ -3,6 +3,7 @@ import { getState, update } from '../../lib/store.js'
 import { getRoute } from '../../lib/router.js'
 import { newRun, patchRun } from './runs.js'
 import { page, pageParameters } from '../StoryPage.jsx'
+import { toast } from '../../design-system'
 import { addServerDocuments } from '../workspace/documents/storySetups.js'
 
 export default {
@@ -389,3 +390,78 @@ export const SessionDeckNarrowPane = docStory('Session deck in a narrow pane rea
 const dark = { globals: { theme: 'dark' } }
 export const SessionDocumentDark = { ...SessionWithDocument, name: 'Session with its document, dark', ...dark }
 export const SessionDeckLayoutDark = { ...SessionDeckLayout, name: 'Session deck in Layout, dark', ...dark }
+
+const arrive = () => update(s => ({ inbox: [{ id: 'brief', session: 'brief', issue: null, who: 'legan', kind: 'agent', outcome: 'done', line: 'Legan finished working on this', at: new Date().toISOString(), read: false, archived: false, snoozed: null }, ...s.inbox.filter(n => n.id !== 'brief')] }))
+const noticeRead = () => getState().inbox.find(n => n.id === 'brief')?.read
+const asIf = async (state, run) => {
+  const visibility = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+  const focus = Object.getOwnPropertyDescriptor(document, 'hasFocus')
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state.visible ? 'visible' : 'hidden' })
+  Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => state.focused })
+  try {
+    return await run()
+  } finally {
+    if (visibility) Object.defineProperty(document, 'visibilityState', visibility)
+    else delete document.visibilityState
+    if (focus) Object.defineProperty(document, 'hasFocus', focus)
+    else delete document.hasFocus
+  }
+}
+
+export const NoticeForTheThreadOnScreenIsRead = {
+  ...page('/workbench/brief'),
+  name: 'A notice for the thread on screen arrives read',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText('Tighten the Q1 launch brief')
+    await asIf({ visible: true, focused: true }, async () => {
+      arrive()
+      await waitFor(() => expect(noticeRead()).toBe(true))
+    })
+  },
+}
+
+export const NoticeWhileAwayIsReadOnReturn = {
+  ...page('/workbench/brief'),
+  name: 'A notice that arrives while away is read on coming back',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText('Tighten the Q1 launch brief')
+    const state = { visible: false, focused: false }
+    await asIf(state, async () => {
+      arrive()
+      await new Promise(resolve => setTimeout(resolve, 300))
+      await expect(noticeRead()).toBe(false)
+      state.visible = true
+      document.dispatchEvent(new Event('visibilitychange'))
+      await new Promise(resolve => setTimeout(resolve, 100))
+      await expect(noticeRead()).toBe(false)
+      state.focused = true
+      window.dispatchEvent(new Event('focus'))
+      await waitFor(() => expect(noticeRead()).toBe(true))
+    })
+  },
+}
+
+export const NoticeForAnotherThreadStaysUnread = {
+  ...page('/workbench/story-theme', { setup: () => codeSession() }),
+  name: 'A notice for another thread stays unread',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: 'Session details' })
+    await asIf({ visible: true, focused: true }, async () => {
+      arrive()
+      await new Promise(resolve => setTimeout(resolve, 300))
+      await expect(noticeRead()).toBe(false)
+    })
+  },
+}
+
+export const ToastClearsTheReply = {
+  ...page('/workbench/brief'),
+  name: 'A toast sits above the reply box',
+  play: async ({ canvasElement }) => {
+    const reply = await within(canvasElement).findByRole('textbox', { name: 'Reply' })
+    toast('Link copied')
+    const message = await screen.findByText('Link copied')
+    const foot = reply.closest('.as-sess-col')
+    await waitFor(() => expect(message.closest('.toast').getBoundingClientRect().bottom).toBeLessThanOrEqual(foot.getBoundingClientRect().top))
+  },
+}

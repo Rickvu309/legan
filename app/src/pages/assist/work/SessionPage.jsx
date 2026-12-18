@@ -1,6 +1,6 @@
 import { useDisplayPeople } from '../../../lib/presentation.js'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ActionMenu, Avatar, DURATION, EASE, Icon, IconButton, Panel, PriorityIcon, SplitView, StatusIcon, WorkSpinner, flyFrom, priorityLabel, reduced, statusLabel, useHotkey } from '../../../design-system'
+import { ActionMenu, Avatar, DURATION, EASE, Icon, IconButton, Panel, PriorityIcon, SplitView, StatusIcon, WorkSpinner, flyFrom, priorityLabel, reduced, statusLabel, useHotkey, useToastClearance } from '../../../design-system'
 import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.js'
 import { getState, useStore } from '../../../lib/store.js'
 import { LatestPill, ReplyPill, stampOf, useFollow } from '../chat.jsx'
@@ -16,6 +16,7 @@ import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markUnread } from './triage.js'
 import { useDraft } from '../drafts.js'
 import { sendOrigin, takeSendOrigin } from './NewSession.jsx'
+import { updateInbox } from '../runs.js'
 import './session-page.css'
 
 const NO_COMPUTER = {}
@@ -75,6 +76,24 @@ function SessionDetails({ session, issue, run }) {
   )
 }
 
+function useNoticeRead(id) {
+  const unread = useStore(s => s.inbox.some(n => n.session === id && !n.read))
+  useEffect(() => {
+    if (!unread) return undefined
+    const read = () => {
+      if (document.visibilityState !== 'visible' || !document.hasFocus()) return
+      updateInbox(list => list.map(n => (n.session === id && !n.read ? { ...n, read: true } : n)))
+    }
+    read()
+    document.addEventListener('visibilitychange', read)
+    window.addEventListener('focus', read)
+    return () => {
+      document.removeEventListener('visibilitychange', read)
+      window.removeEventListener('focus', read)
+    }
+  }, [id, unread])
+}
+
 function usePane(session, docs) {
   const { query } = useRoute()
   const closed = useRef(false)
@@ -114,6 +133,7 @@ export function SessionPage({ session }) {
   const reply = useRef(null)
   const column = useRef(null)
   const arrived = useArrivalFromHome(column, reply)
+  const foot = useRef(null)
   const [text, setText] = useDraft(`session:${session.id}`)
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
@@ -129,6 +149,8 @@ export function SessionPage({ session }) {
   const name = sessionName(session, issue)
   useEffect(() => { document.title = name; return () => { document.title = 'Legan' } }, [name])
   useEffect(() => { markSeen(session.id) }, [session.id, session.activities.length, live])
+  useNoticeRead(session.id)
+  useToastClearance(foot)
   useEffect(() => { if (session.markedUnread) markUnread(session.id, false) }, [session.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const closePane = () => {
     pane.close()
@@ -176,7 +198,7 @@ export function SessionPage({ session }) {
             <SessionFiles session={session} />
           </div>
         </div>
-        <div className={'as-sess-col foot' + (arrived ? ' fade-in' : '')}>
+        <div ref={foot} className={'as-sess-col foot' + (arrived ? ' fade-in' : '')}>
           <LatestPill follow={follow} />
           <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopWork(session.id)} busy={live} model={model} inputRef={reply} />
         </div>
