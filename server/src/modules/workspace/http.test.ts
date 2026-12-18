@@ -197,16 +197,20 @@ test('account B never sees account A on any route', async () => {
   assert.deepEqual(snapA.records.map(r => r.data), [{ name: 'A only' }])
 })
 
-test('a stream sends a heartbeat comment every 15 seconds', async t => {
+test('a stream sends a named ping event every 15 seconds, which a browser hands to the page', async t => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const a = await testSignIn(app, platform)
   const s = reader((await app.request('/api/sync/stream?after=0', { headers: a.headers })).body as ReadableStream<Uint8Array>)
   await s.until(() => s.events.some(e => e.event === 'ready'))
   t.mock.timers.tick(14_999)
   await new Promise(resolve => setImmediate(resolve))
-  assert.ok(!s.events.some(e => e.comment === 'heartbeat'))
+  assert.ok(!s.events.some(e => e.event === 'ping'))
   t.mock.timers.tick(1)
-  await s.until(() => s.events.some(e => e.comment === 'heartbeat'))
+  await s.until(() => s.events.some(e => e.event === 'ping'))
+  t.mock.timers.tick(15_000)
+  await s.until(() => s.events.filter(e => e.event === 'ping').length === 2)
+  assert.deepEqual(s.events.filter(e => e.event === 'ping').map(e => e.data), ['{}', '{}'])
+  assert.ok(!s.events.some(e => e.comment === 'heartbeat'))
   await s.cancel()
 })
 
