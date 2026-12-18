@@ -133,6 +133,18 @@ export function createDriver({ page, site, dir, account, control, live, saveAcco
       case 'upload': await page.setFiles(step.files.map(f => resolve(f))); await page.quiet(); return
       case 'see': await waitFor(async () => (await page.text()).includes(step.text), `"${step.text}" on the page`); return
       case 'see-no': await waitFor(async () => !(await page.text()).includes(step.text), `"${step.text}" to leave the page`); return
+      case 'value': {
+        let now = null
+        try {
+          await waitFor(async () => {
+            now = await page.onNode(await onScreen(step.role, step.name), 'function () { return "value" in this ? String(this.value) : this.innerText }')
+            return (now === step.text) !== step.absent
+          }, `${step.role} "${step.name}" to ${step.absent ? 'stop holding' : 'hold'} "${step.text}"`)
+        } catch (error) {
+          throw new Error(now === null ? error.message : `${error.message}; it holds "${now.slice(0, 120)}"`)
+        }
+        return
+      }
       case 'url': await waitFor(async () => (await page.js('location.href')).includes(step.text), `the address to hold ${step.text}`); return
       case 'server': {
         let rows = []
