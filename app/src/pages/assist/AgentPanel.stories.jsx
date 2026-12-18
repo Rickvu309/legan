@@ -455,7 +455,7 @@ const opensEmpty = async (labels) => {
   const box = within(root).getByRole('textbox')
   await waitFor(() => expect(box).toHaveFocus())
   expect(box).toHaveValue('')
-  expect(within(root).getByRole('button', { name: 'Chat history: New chat' })).toBeInTheDocument()
+  expect(root.querySelector('.ap-head .ap-title')).toHaveTextContent('New chat')
   if (labels.length) await expectSuggestions(labels)
   else expect(within(root).queryByRole('group', { name: 'Suggestions' })).toBeNull()
   expect(getState().runs.length).toBe(runs)
@@ -534,5 +534,6 @@ export const AgentOnDocumentOpensItsConversation = {
     await waitFor(() => expect(getState().agentSessions.find(s => s.id === 'ses-report').activities.some(a => a.type === 'prompt' && a.body.includes('tone in emails'))).toBe(true))
     expect(getState().agentSessions.length).toBe(sessions)
     expect(getState().runs.filter(r => r.kind === 'chat').length).toBe(chats)
+    await waitFor(() => expect(getState().agentSessions.find(s => s.id === 'ses-report').runs.at(-1).state).toBe('done'), { timeout: 15000 })
   },
 }
