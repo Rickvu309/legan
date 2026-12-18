@@ -118,8 +118,30 @@ const emailRequest = () => request('email', {
 })
 const telegramRequest = () => request('telegram', { text: '/new Viết 3 gạch đầu dòng về lợi ích của việc giao việc cho Legan\nLưu thành loi-ich.md' })
 const twoRequests = () => { emailRequest(); telegramRequest() }
-export const TriageView = { ...page('/team/cl/triage', { setup: twoRequests }), name: 'Triage' }
-export const TriageEmpty = { ...page('/issues', { fresh: true, setup: () => `/team/${getState().teams[0].id}/triage` }), name: 'Triage, empty' }
+export const TriageView = {
+  ...page('/team/cl/triage', { setup: twoRequests }),
+  name: 'Triage',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const list = await c.findByRole('list', { name: 'Triage' })
+    const [first] = await within(list).findAllByRole('listitem')
+    await waitFor(() => expect(first).toHaveAttribute('aria-current', 'true'))
+    await expect(c.getByRole('button', { name: /^Filter/ })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Display options' })).toBeVisible()
+  },
+}
+export const TriageEmpty = {
+  ...page('/issues', { fresh: true, setup: () => `/team/${getState().teams[0].id}/triage` }),
+  name: 'Triage, empty',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('heading', { name: 'No requests yet' })).toBeVisible()
+    await expect(c.getByRole('button', { name: /^Filter/ })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Display options' })).toBeVisible()
+    await expect(await c.findByRole('button', { name: 'Connect Email' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Connect Telegram' })).toBeVisible()
+  },
+}
 export const IssueInTriage = { ...page('/issues', { setup: () => '/issue/' + emailRequest().id }), name: 'Issue in Triage' }
 
 const memo = { kind: 'memo', from: 'kim@example.com', name: 'Kim Bell' }

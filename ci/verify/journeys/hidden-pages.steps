@@ -149,7 +149,7 @@ press Escape
 press g
 press t
 url /triage
-see Requests sent by Email land here
+see Email requests land here to accept or decline.
 find button Email settings
 click button Team menu
 find menuitem Hide from sidebar
