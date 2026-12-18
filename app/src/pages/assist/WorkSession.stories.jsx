@@ -144,6 +144,9 @@ export const SessionReplyNotSent = replyStory('Session reply not sent', async ({
   await waitFor(() => expect(replies.calls).toHaveLength(2))
   await expect(replies.calls[1].requestId).toBe(replies.calls[0].requestId)
   await waitFor(() => expect(within(bubble).getByRole('status')).toHaveTextContent('Sending…'))
+  replies.settle.fail(new Error('Legan can’t be reached.'))
+  await waitFor(() => expect(within(bubble).getByRole('status')).toHaveTextContent('Not sent'))
+  await expect(box).toHaveValue(REPLY)
 })
 
 export const SessionReplySent = replyStory('Session reply reaches the server', async ({ canvasElement }) => {
