@@ -193,7 +193,7 @@ export const ExpandKeepsThread = {
   args: { id: 'story-expand', turns: LONG },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.type(c.getByRole('textbox', { name: 'Reply' }), 'Keep the tasting on Wednesday')
+    await userEvent.type(await c.findByRole('textbox', { name: 'Reply' }), 'Keep the tasting on Wednesday')
     const conversation = c.getByRole('region', { name: 'Conversation' })
     conversation.scrollTop = 240
     await waitFor(() => expect(conversation.scrollTop).toBe(240))
@@ -203,7 +203,7 @@ export const ExpandKeepsThread = {
     await expect(c.getByRole('textbox', { name: 'Reply', hidden: true })).toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(c.getByRole('main')).toBeVisible())
-    await expect(c.getByRole('textbox', { name: 'Reply' })).toHaveValue('Keep the tasting on Wednesday')
+    await expect(await c.findByRole('textbox', { name: 'Reply' })).toHaveValue('Keep the tasting on Wednesday')
     await expect(c.getByRole('region', { name: 'Conversation' }).scrollTop).toBe(240)
     await waitFor(() => expect(widthOf(c.getByRole('main'))).toBe(570))
     await userEvent.keyboard('{Escape}')
