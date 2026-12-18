@@ -5,6 +5,7 @@ import { extname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { chromeForCheck, defaultTabs } from './chrome.mjs'
 import { browserError, waitForPreview } from './story-probe.mjs'
+import { narrow, readSelection, report } from './story-selection.mjs'
 
 const { values: { shard: shardArg, concurrency: concurrencyArg }, positionals } = parseArgs({
   options: { shard: { type: 'string' }, concurrency: { type: 'string', default: defaultTabs } },
@@ -340,7 +341,9 @@ const parity = `(() => {
 const index = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'))
 const SECTIONS = ['Introduction', 'Foundations', 'Atoms', 'Molecules', 'Organisms', 'Templates', 'Pages']
 const sectionOf = s => s.title.split('/')[0]
-const selected = Object.values(index.entries).filter(e => e.type === 'story' && (only ? only.test(e.id) : sectionOf(e) === 'Pages'))
+const selection = readSelection()
+const candidates = Object.values(index.entries).filter(e => e.type === 'story' && (only ? only.test(e.id) : sectionOf(e) === 'Pages'))
+const selected = narrow(candidates, selection)
 const stories = shard
   ? selected.sort((a, b) => a.id < b.id ? -1 : 1).filter((_, i) => i % shard[1] === shard[0] - 1)
   : selected
@@ -374,9 +377,11 @@ async function checkStory(tab, s) {
 }
 
 try {
-  if (!selected.length) throw new Error('No matching stories in ' + root)
+  if (!candidates.length) throw new Error('No matching stories in ' + root)
+  report({ lane: 'parity', shard: shardArg, ran: stories.length, picked: selected.length, total: candidates.length, selection })
   if (!stories.length) {
-    await new Promise(ok => process.stderr.write(`Shard ${shardArg} is empty: ${selected.length} selected for ${shard[1]} shards\n`, ok))
+    const empty = shard ? `Shard ${shardArg} is empty: ${selected.length} selected for ${shard[1]} shards` : 'No story is selected, so nothing to check'
+    await new Promise(ok => process.stderr.write(empty + '\n', ok))
     await shutdown()
     process.exit(0)
   }
