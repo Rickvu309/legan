@@ -2,6 +2,7 @@ import './tokens/tokens.css'
 import './foundations/base.css'
 import './foundations/typography.css'
 import './foundations/motion.css'
+import './foundations/scroll-fade.css'
 
 export { DesignSystemProvider, useDesignSystem } from './provider/DesignSystemProvider.jsx'
 

@@ -139,6 +139,13 @@ async function launchChrome() {
           throw new Error(route + ' left the application empty')
         }
       },
+      async capture(clip) {
+        const { data } = await page('Page.captureScreenshot', { format: 'png', clip: { ...clip, scale: 1 } })
+        return data
+      },
+      async scheme(value) {
+        await page('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] })
+      },
       async eval(expression) {
         const r = await page('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
         if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
@@ -360,8 +367,36 @@ const narrowTable = `(() => {
   return issues
 })()`
 
+const selectedEdges = `(() => {
+  const name = el => el.tagName.toLowerCase() + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/).join('.') : '') + (el.textContent.trim() ? ' "' + el.textContent.trim().slice(0, 24) + '"' : '')
+  const strips = []
+  for (const el of document.querySelectorAll('[aria-current=page], [aria-current=true], [aria-selected=true]')) {
+    const style = getComputedStyle(el)
+    const fill = style.backgroundColor.match(/[\\d.]+/g)
+    if (!fill || (fill.length > 3 && Number(fill[3]) < 0.05) || style.visibility === 'hidden') continue
+    const r = el.getBoundingClientRect()
+    if (r.height < 16 || r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) continue
+    const inset = Math.max(parseFloat(style.borderTopLeftRadius) || 0, parseFloat(style.borderTopRightRadius) || 0, 4) + 2
+    const x = Math.ceil(r.left + inset), width = Math.floor(r.right - inset) - x
+    const top = Math.ceil(r.top) + 2, bottom = Math.floor(r.bottom) - 3
+    if (width < 8 || bottom - top < 8) continue
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const content = [...range.getClientRects()].filter(b => b.width > 0 && b.height > 0)
+    if (content.some(b => (b.top <= top + 1 && b.bottom >= top) || (b.top <= bottom + 1 && b.bottom >= bottom))) continue
+    const mid = x + width / 2
+    const hits = [top, bottom].map(y => document.elementFromPoint(mid, y + 0.5))
+    if (hits.some(hit => !hit || !(hit === el || el.contains(hit)))) continue
+    strips.push({ el: name(el), x, width, top, bottom })
+  }
+  return strips
+})()`
+
+const DARK_ROUTES = ['/issues', '/inbox', '/reviews', '/workbench', '/settings']
+
 const TASKS = [
-  ...ROUTES.map(route => ({ route, width: 1440, probe: true })),
+  ...ROUTES.map(route => ({ route, width: 1440, probe: true, edges: true })),
+  ...DARK_ROUTES.map(route => ({ route, width: 1440, fresh: true, dark: true, edges: true })),
   { route: '/document/q1-brief', width: 1440, fresh: true, check: documentCheck },
   ...['/issue/MKT-1', '/document/q1-brief', '/project/q1-launch', '/initiative/q1-growth']
     .map(route => ({ route, width: 390, fresh: true, probe: true, check: narrowEditor })),
@@ -369,13 +404,21 @@ const TASKS = [
     .map(route => ({ route, width: 390, fresh: true, probe: true, check: narrowTable })),
 ]
 
-async function runTask(tab, { route, width, fresh, probe: inspect, check }) {
-  const at = route + ' at ' + width + 'px'
+async function runTask(tab, { route, width, fresh, dark, probe: inspect, edges, check }) {
+  const at = route + ' at ' + width + 'px' + (dark ? ' in dark' : '')
   const result = { violations: [], problem: null }
   try {
     await tab.resize(width, width === 1440 ? 900 : 844)
+    if (dark) await tab.scheme('dark')
     await tab.open(route, { fresh })
-    if (inspect) result.violations = JSON.parse(await tab.eval(probe(!fresh)))
+    if (edges) {
+      for (const strip of await tab.eval(selectedEdges)) {
+        const shot = y => tab.capture({ x: strip.x, y, width: strip.width, height: 1 })
+        const top = await shot(strip.top), bottom = await shot(strip.bottom)
+        if (top !== bottom && top === await shot(strip.top)) result.violations.push({ check: 'selected-edge', el: strip.el, detail: 'the top edge of this selected row draws differently from its bottom edge at rest, so a fade, mask or overlay paints over it. Fade a scroll edge with .scroll-fade from src/design-system/foundations/scroll-fade.css; it draws only once content has scrolled past the edge' })
+      }
+    }
+    if (inspect) result.violations.push(...JSON.parse(await tab.eval(probe(!fresh))))
     if (check === documentCheck) {
       const outcome = await tab.eval(check)
       if (outcome !== 'ok') result.problem = outcome
@@ -386,7 +429,8 @@ async function runTask(tab, { route, width, fresh, probe: inspect, check }) {
   } catch (error) {
     result.problem = at + '. ' + error.message.split('\n')[0]
   }
-  if (result.problem || result.violations.length) await tab.screenshot(route + '-' + width)
+  if (result.problem || result.violations.length) await tab.screenshot(route + '-' + width + (dark ? '-dark' : ''))
+  if (dark) await tab.scheme('light').catch(() => {})
   return result
 }
 
@@ -415,7 +459,7 @@ for (const [i, { violations }] of results.entries()) {
   for (const v of violations) {
     const key = v.check + ' ' + (v.rule || v.el) + ' ' + v.el
     if (EXCEPTIONS.some(x => x.check === v.check && key.includes(x.match) && x.expires >= new Date().toISOString().slice(0, 10))) continue
-    if (!found.has(key)) found.set(key, { ...v, route: TASKS[i].route + ' at ' + TASKS[i].width + 'px' })
+    if (!found.has(key)) found.set(key, { ...v, route: TASKS[i].route + ' at ' + TASKS[i].width + 'px' + (TASKS[i].dark ? ' in dark' : '') })
   }
 }
 const problems = results.map(r => r.problem).filter(Boolean)
@@ -431,7 +475,8 @@ if (found.size) {
   console.error(`\nFix: hover backgrounds use var(--hover-row) (rows, nav) or var(--hover-control) (controls); var(--hover-raised) only on white raised surfaces;
 an opaque control on a tinted row uses color-mix(in srgb, <surface var>, #0D1016 7%). A small control (24px or less) inside a hoverable
 row only changes color on hover. Keep controls 2px+ inside a rounded surface
-with the surface's padding, not a negative margin.`)
+with the surface's padding, not a negative margin. Nothing paints over a selected row at rest: fade a scroll
+edge with .scroll-fade from src/design-system/foundations/scroll-fade.css.`)
   process.exit(1)
 }
 if (problems.length) process.exit(1)

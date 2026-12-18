@@ -61,8 +61,7 @@ export const FirstRow = {
   parameters: { docs: { description: { story: 'The first row sits right under the header. At the top of the list it is drawn whole, whether selected, hovered or focused. The header\'s 8px fade appears only once the list scrolls under it.' } } },
   play: async ({ canvasElement }) => {
     const side = within(canvasElement).getByRole('complementary', { name: 'Team' })
-    const head = within(side).getByText('Team').parentElement
-    const fade = () => getComputedStyle(head, '::after').opacity
+    const fade = () => getComputedStyle(side, '::before').opacity
     await expect(within(side).getByRole('button', { name: 'Issues' })).toHaveAttribute('aria-current', 'page')
     await waitFor(() => expect(fade()).toBe('0'))
     side.scrollTop = 24
