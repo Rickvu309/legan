@@ -90,6 +90,23 @@ export const ProjectMilestonesAdd = {
     await waitFor(() => expect(getComputedStyle(add).opacity).toBe('1'))
   },
 }
+export const ProjectResourceRows = {
+  ...page('/project/q1-launch', { setup: () => { addProjectFiles(); addDeck() } }), name: 'Project resource rows',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const resources = (await c.findByRole('button', { name: 'Resources' })).closest('section')
+    await within(resources).findByRole('button', { name: /^Budget 2027\.xlsx/ })
+    const rows = [...resources.querySelectorAll('.reslink')]
+    await expect(rows.length).toBeGreaterThanOrEqual(4)
+    await expect(new Set(rows.map(row => row.className.replace(/\s+ws-res-file/, ''))).size).toBe(1)
+    await expect(new Set(rows.map(row => row.parentElement.closest('.ws-resdocs')))).toEqual(new Set([resources.querySelector('.ws-resdocs')]))
+    await expect(resources).not.toHaveTextContent(/Drop files/)
+    const error = within(resources).getByText('Can’t use .mov files')
+    await expect(error.textContent.length).toBeLessThan(30)
+    await userEvent.hover(error)
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/DOCX, PDF/))
+  },
+}
 export const ProjectActivity = {
   ...page('/project/q1-launch?tab=activity'), name: 'Project activity',
   play: async ({ canvasElement }) => {
@@ -115,7 +132,7 @@ export const ProjectFiles = {
   ...page('/project/q1-launch', { setup: () => { addProjectFiles(); addDeck() } }), name: 'Project files',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByText(/Use DOCX, PDF/)
+    await c.findByText('Can’t use .mov files')
     await userEvent.click(await c.findByRole('button', { name: /^Budget 2027\.xlsx/ }))
     const d = within(await screen.findByRole('dialog', { name: 'Budget 2027.xlsx' }))
     await expect(d.getByRole('switch', { name: 'Used by Legan' })).toHaveAttribute('aria-checked', 'false')
