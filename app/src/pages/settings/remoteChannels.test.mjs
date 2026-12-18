@@ -106,6 +106,7 @@ test('held mail says who, what and why in plain words, and only an unknown sende
     { id: 'h4', from: { address: 'odd@example.org', name: '' }, subject: '', at: '2026-12-18T06:00:00.000Z', reason: 'malformed' },
   ])
   assert.deepEqual(rows.map(r => r.subject), ['Quote', 'No subject', 'Scan', 'No subject'])
+  assert.deepEqual(rows.map(r => r.subjectMissing), [false, true, false, true])
   assert.deepEqual(rows.map(r => r.sender), ['Pat Doe', 'billing@example.net', 'Unknown sender', 'odd@example.org'])
   assert.deepEqual(rows.map(r => r.canAllow), [true, false, false, false])
   for (const row of rows) assert.doesNotMatch(row.reason, /_|dmarc/i)

@@ -39,6 +39,8 @@ export const HeldMail = {
     const rows = await within(section).findAllByText(/./, { selector: '.setlist-label' })
     await expect(rows.map(r => r.textContent)).toEqual(['Quote for the spring move', 'No subject', 'Meeting recap', 'Signed lease, all pages', 'Your invoice is ready', 'Fwd: notes'])
     await expect(within(section).getByText(/Unknown sender/)).toBeVisible()
+    const ink = el => getComputedStyle(el).color
+    await expect(ink(within(section).getByText('No subject'))).not.toBe(ink(within(section).getByText('Quote for the spring move')))
     for (const word of ['unknown_sender', 'dmarc', 'too_large', 'malformed']) await expect(section.textContent).not.toContain(word)
     const allow = within(section).getAllByRole('button', { name: 'Allow this sender' })
     await expect(allow).toHaveLength(1)
