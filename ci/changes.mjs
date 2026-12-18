@@ -13,7 +13,7 @@ const nothing = { lanes: [], stories: null }
 const ROWS = [
   {
     name: 'workspace address',
-    match: p => p === 'server/src/modules/identity/address.json' || p === 'server/src/modules/identity/address.ts',
+    match: p => ['address.json', 'address.ts', 'testing/address.ts'].some(f => p === 'server/src/modules/identity/' + f),
     selects: { lanes: ['server', 'site', 'image', 'journeys'], stories: null },
   },
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'image', 'journeys'], stories: null } },

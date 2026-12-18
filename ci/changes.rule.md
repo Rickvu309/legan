@@ -2,7 +2,7 @@
 
 `ci/changes.mjs` checks each changed path against an ordered list of rows. The first row that matches decides that path. A change runs the union of its paths' lanes. Everything means all eleven lanes with every story. App everything means the seven browser and CLI lanes plus site and journeys, with every story, and never server or image. App affected means the same lanes, with only the stories the change can affect (Story selection, below).
 
-- `server/src/modules/identity/address.json` and `address.ts` run the server, site, image and journeys lanes. The site's Worker and sign-in page read the same reserved words and address rule, and the site tests compare both sides.
+- `server/src/modules/identity/address.json`, `address.ts` and `testing/address.ts` run the server, site, image and journeys lanes. The site's Worker and sign-in page read the same reserved words and address rule, and the site tests compare both sides.
 - A change under `server/`, its own `package.json`, lockfile, Dockerfile and Markdown included, runs the server, image and journeys lanes.
 - A change under `runner/`, its own `package.json`, lockfile and Markdown included, runs the server, site, journeys, install and windows lanes. The site build packs the runner and its installer into `site/dist`, so the site lane checks them, the install lane runs the real installer, and the windows lane runs the runner's tests on Windows.
 - `.github/workflows/ci.yml` runs everything and the install and windows lanes.

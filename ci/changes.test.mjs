@@ -56,7 +56,7 @@ test('each row selects its lanes', () => {
 })
 
 test('the workspace address rule the Worker shares with identity also runs the site lane', () => {
-  for (const path of ['server/src/modules/identity/address.json', 'server/src/modules/identity/address.ts']) {
+  for (const path of ['server/src/modules/identity/address.json', 'server/src/modules/identity/address.ts', 'server/src/modules/identity/testing/address.ts']) {
     assertSelects([path], { lanes: ['server', 'site', 'image', 'journeys'], stories: null })
   }
   assertSelects(['server/src/modules/identity/index.ts'], server)
