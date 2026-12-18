@@ -3,7 +3,6 @@ import { ActionMenu, DataTable, SettingsPage, SettingsRow, Icon, Button, Menu, P
 import { update, getState } from '../../lib/store.js'
 import { hrefTo } from '../../lib/router.js'
 
-export const NOW_LABEL = 'Jan 15, 2027'
 
 export function setIn(group, changes) {
   update(s => ({ settings: { ...s.settings, [group]: { ...s.settings[group], ...changes } } }))
