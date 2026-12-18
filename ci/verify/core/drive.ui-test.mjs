@@ -68,7 +68,8 @@ test('the live form drives a site with the cookie from a file, and never prints 
   const done = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', ...steps])
   assert.equal(done.code, 0, done.text)
   assert.deepEqual(site.notes, ['Stock note'])
-  assert.ok(site.seen.filter(s => s.path.startsWith('/api/')).every(s => s.signed), 'every API call carried the session')
+  assert.ok(site.seen.filter(s => s.path.startsWith('/api/') && s.path !== '/api/health').every(s => s.signed), 'every API call carried the session')
+  assert.ok(site.seen.filter(s => s.path === '/api/health').every(s => !s.signed), 'the evidence reads /api/health without the session')
   const dir = done.text.match(/passed: (\S+)\/steps\.json/)[1]
   assert.match(dir, /live-\d{4}-\d{2}-\d{2}\/01-drive$/)
   const results = JSON.parse(readFileSync(join(dir, 'steps.json'), 'utf8'))
