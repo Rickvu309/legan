@@ -268,7 +268,7 @@ export function DocPage({ params, query, documentId }) {
     delete: () => del(),
     download: !deck ? [
       { id: 'word', label: 'Download as Word', icon: 'docRow', onSelect: () => download() },
-      { id: 'pdf', label: 'Download as PDF', icon: 'docPrint', onSelect: () => { setView('layout'); setPrint(true) } },
+      { id: 'pdf', label: 'Print or save as PDF…', icon: 'docPrint', onSelect: () => { setView('layout'); setPrint(true) } },
     ] : !available('localDocuments') ? [
       { id: 'powerpoint', label: 'Download as PowerPoint', icon: 'dkDeck', onSelect: () => download() },
     ] : undefined,
@@ -352,8 +352,8 @@ export function DocPage({ params, query, documentId }) {
       {doc && !readOnly && <Button ref={share.ref} kind="ghost" icon="building" className="ws-share-btn" aria-haspopup="dialog" aria-expanded={share.open} onClick={share.toggle}>Share</Button>}
       {share.open && doc && <SharePopover id={id} anchor={share.anchor} onClose={share.close} />}
       <IconButton icon="link" label="Copy link" disabled={!doc} onClick={() => copyWithToast(docUrl(id), 'Link copied')} />
-      <IconButton icon="bell" label={doc?.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} disabled={!doc}
-        onClick={() => { patch('documents', id, { unsubscribed: !doc.unsubscribed }); toast(doc.unsubscribed ? 'Subscribed' : 'Unsubscribed') }} />
+      {available('members') && <IconButton icon="bell" label={doc?.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} disabled={!doc}
+        onClick={() => { patch('documents', id, { unsubscribed: !doc.unsubscribed }); toast(doc.unsubscribed ? 'Subscribed' : 'Unsubscribed') }} />}
     </>
   )
   const toolbar = (
