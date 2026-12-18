@@ -8,6 +8,7 @@ import { canStartWork, startWork } from './sessions.js'
 import { useSources } from './Sources.jsx'
 import { toolSummary } from './toolSummary.js'
 import { duration, stampOf, useMinute } from './time.js'
+import { Markdown } from './Markdown.jsx'
 import { pageLink } from '../../lib/pageLink.js'
 import { available } from '../../lib/available.js'
 
@@ -40,40 +41,41 @@ export function Cite({ c }) {
 
 function stepsFor(prompt, reply) {
   const short = prompt.length > 32 ? prompt.slice(0, 32) + '…' : prompt
-  const steps = [{ live: 'Searching your work', title: 'Searched your work', detail: `“${short}”` }]
+  const steps = [{ title: 'Searched your work', detail: `“${short}”` }]
   const kinds = [...new Set((reply.cites || []).map(c => c.kind))]
   for (const k of kinds) {
     const names = reply.cites.filter(c => c.kind === k).map(c => c.label).join(', ')
-    steps.push(k === 'issue' ? { live: 'Looking at issues', title: 'Looked at issues', detail: names }
-      : k === 'project' ? { live: 'Reading the project', title: 'Read the project', detail: names }
-        : { live: 'Reading documents', title: 'Read documents', detail: names })
+    steps.push(k === 'issue' ? { title: 'Looked at issues', detail: names }
+      : k === 'project' ? { title: 'Read the project', detail: names }
+        : { title: 'Read documents', detail: names })
   }
   return steps
 }
 export const summaryOf = steps => steps.map(s => s.title.charAt(0).toLowerCase() + s.title.slice(1)).join(', ').replace(/^./, c => c.toUpperCase())
 
+const THINKING_MS = 400
+
 export function useConversation(messages, commit, onStatus) {
   const [stream, setStream] = useState(null)
   const ref = useRef(messages)
   ref.current = messages
-  const timers = useRef([])
+  const timer = useRef(null)
   const pending = useRef(null)
   const commitRef = useRef(commit)
   commitRef.current = commit
   const statusRef = useRef(onStatus)
   statusRef.current = onStatus
 
-  const clear = () => { timers.current.forEach(t => { clearTimeout(t); clearInterval(t) }); timers.current = [] }
-
-  const settle = useCallback((partial) => {
+  const settle = useCallback((stopped = false) => {
     const p = pending.current
     if (!p) return
     pending.current = null
-    clear()
-    const stopped = partial != null
+    clearTimeout(timer.current)
     const worked = Math.max(1, Math.round((Date.now() - p.started) / 1000))
-    const text = stopped ? partial : p.reply.text
-    const next = [...ref.current, { id: uid('m'), role: 'agent', text: text || 'Stopped.', cites: stopped ? [] : p.reply.cites, task: stopped ? null : p.reply.task, steps: p.steps, worked, stopped }]
+    const next = [...ref.current, {
+      id: p.id, role: 'agent', text: stopped ? 'Stopped.' : p.reply.text, cites: stopped ? [] : p.reply.cites, task: stopped ? null : p.reply.task,
+      steps: stopped ? [] : p.steps, worked, stopped,
+    }]
     ref.current = next
     commitRef.current(next)
     statusRef.current?.(stopped ? 'Stopped' : p.reply.cites?.length ? summaryOf(p.steps.slice(0, 2)) : 'Answered your question', false)
@@ -88,26 +90,14 @@ export function useConversation(messages, commit, onStatus) {
     ref.current = next
     commitRef.current(next)
     const reply = answer(getState(), t, context)
-    const steps = stepsFor(t, reply)
-    pending.current = { reply, steps, started: Date.now(), shown: '' }
-    setStream({ phase: 'thinking', label: 'Thinking…' })
+    const id = uid('m')
+    pending.current = { id, reply, steps: stepsFor(t, reply), started: Date.now() }
+    setStream({ id, label: 'Thinking…' })
     statusRef.current?.('Working…', true)
-    const at = (ms, fn) => timers.current.push(setTimeout(fn, ms))
-    steps.forEach((s, i) => at(700 + i * 900, () => { setStream({ phase: 'step', label: s.live + '…' }); statusRef.current?.(s.live, true) }))
-    at(700 + steps.length * 900, () => {
-      let n = 0
-      const tick = setInterval(() => {
-        n += 3
-        if (!pending.current) return
-        pending.current.shown = reply.text.slice(0, n)
-        if (n >= reply.text.length) settle()
-        else setStream({ phase: 'text', text: pending.current.shown })
-      }, 18)
-      timers.current.push(tick)
-    })
+    timer.current = setTimeout(() => settle(), THINKING_MS)
   }, [settle])
 
-  const stop = useCallback(() => { if (pending.current) settle(pending.current.shown) }, [settle])
+  const stop = useCallback(() => settle(true), [settle])
 
   useEffect(() => () => { if (pending.current) settle() }, [settle])
 
@@ -338,10 +328,11 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
   const root = useCallback(node => attach(follow && node ? node.parentElement : null), [attach, follow])
   const now = useMinute()
   const head = stamp || stampOf(messages.find(m => m.at)?.at, now) || messages.find(m => m.time)?.time
+  const items = stream && !messages.some(m => m.id === stream.id) ? [...messages, { id: stream.id, role: 'agent', live: true, label: stream.label }] : messages
   return (
     <div ref={root} className="as-thread">
       {head && <div className="as-stamp">{head}</div>}
-      {messages.map((m, i) => m.role === 'user'
+      {items.map((m, i) => m.role === 'user'
         ? (
           <div key={m.id} className="as-msg user">
             <PromptBubble text={m.text} files={m.files} connection={m.connection} />
@@ -351,27 +342,21 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
             ]} />
           </div>
         ) : (
-          <div key={m.id} className="as-msg agent">
+          <div key={m.id} className={'as-msg agent' + (m.live ? ' live' : '')}>
+            {m.live && <Shimmer>{m.label}</Shimmer>}
             {(m.worked || m.elapsed) && m.steps?.length > 0 && (
               <WorkedFor seconds={m.worked || m.elapsed} stopped={m.stopped}><ToolsFold steps={m.steps} /></WorkedFor>
             )}
-            <div className="as-prose"><p>{m.text}</p></div>
+            {!m.live && <div className="as-prose"><Markdown text={m.text} breaks /></div>}
             {m.cites?.length > 0 && <div className="as-cites">{m.cites.map(c => <Cite key={c.kind + c.id} c={c} />)}</div>}
             {m.task && <button type="button" className="as-suggest" onClick={() => onTask?.(m.task, m.cites?.find(c => c.kind === 'issue')?.id)}>Start this task</button>}
-            <MsgActions items={[
+            {!m.live && <MsgActions items={[
               { icon: 'copy', label: 'Copy message', onClick: () => copyWithToast(m.text) },
               onBranch && { icon: 'asBranch', label: 'Branch chat from here', onClick: () => onBranch(i) },
               onReply && { icon: 'reply', label: 'Reply', onClick: () => onReply(m) },
-            ]} />
+            ]} />}
           </div>
         ))}
-      {stream && (
-        <div className="as-msg agent live">
-          {stream.phase === 'text'
-            ? <div className="as-prose"><p>{stream.text}<i className="as-caret" /></p></div>
-            : <Shimmer key={stream.label}>{stream.label}</Shimmer>}
-        </div>
-      )}
     </div>
   )
 }
