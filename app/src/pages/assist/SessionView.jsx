@@ -12,7 +12,7 @@ import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessi
 import { waitingOf } from './waiting.js'
 import { useDraft } from './drafts.js'
 import { keyOf, replyDraftKey, retryReply, usePendingReply, useReplySending, withReply } from './replies.js'
-import { runDocuments, useSessionDocuments } from './sessionDocuments.js'
+import { runDocuments, unversionedDocuments, useSessionDocuments } from './sessionDocuments.js'
 import { requestReview, useRunChangeCount } from '../workspace/documents/index.js'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
 import { Markdown } from './Markdown.jsx'
@@ -108,6 +108,11 @@ export function SessionActivities({ session: stored, skipFirstPrompt = false, sh
   return (
     <div className="ses-thread">
       {request && <Request {...request} />}
+      {made.loose.length > 0 && (
+        <div className="ses-seg">
+          {made.loose.map(item => <DocumentTurn key={item.id} item={item} open={!openRun && item.id === openDocument} onOpen={onOpenDocument} />)}
+        </div>
+      )}
       {segments.map(({ key, run, activities }, i) => {
         if (!run && !key) return <div key={'loose' + i} className="ses-seg">{activities.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} />)}</div>
         const prompts = activities.filter(a => a.type === 'prompt' && a !== first)
@@ -137,11 +142,6 @@ export function SessionActivities({ session: stored, skipFirstPrompt = false, sh
           </div>
         )
       })}
-      {made.loose.length > 0 && (
-        <div className="ses-seg">
-          {made.loose.map(item => <DocumentTurn key={item.id} item={item} open={!openRun && item.id === openDocument} onOpen={onOpenDocument} />)}
-        </div>
-      )}
     </div>
   )
 }
@@ -324,9 +324,10 @@ function useRunDocuments(session) {
     const all = runDocuments(docs, versions)
     const byRun = new Map([...all].filter(([run]) => ran.has(run)))
     const placed = new Set([...byRun.values()].flat().map(x => x.id))
-    const loose = docs.filter(d => !placed.has(d.id)).map(d => ({ id: d.id, title: d.title, kind: d.kind === 'deck' ? 'deck' : 'document' }))
-    return { byRun, loose }
-  }, [docs, versions, session.runs])
+    const rest = unversionedDocuments(docs.filter(d => !placed.has(d.id)), session)
+    for (const [run, items] of rest.byRun) byRun.set(run, [...(byRun.get(run) ?? []), ...items])
+    return { byRun, loose: rest.loose }
+  }, [docs, versions, session.runs, session.activities])
 }
 
 const KIND = { document: { label: 'Document', icon: 'docRow' }, deck: { label: 'Deck', icon: 'deck' } }
@@ -334,10 +335,11 @@ const KIND = { document: { label: 'Document', icon: 'docRow' }, deck: { label: '
 const updated = item => item.n != null && item.applied && !item.created
 
 function turnLine(item, changes) {
-  if (item.n == null) return null
-  if (!item.applied) return [`Kept as version ${item.n}`, 'Not applied']
-  if (item.created) return ['Created', `Version ${item.n}`]
-  return ['Updated', changes > 0 && `${changes} ${changes === 1 ? 'change' : 'changes'}`, `Version ${item.n}`].filter(Boolean)
+  const kind = KIND[item.kind].label
+  if (item.n == null) return [kind, item.did]
+  if (!item.applied) return [kind, `Kept as version ${item.n}`, 'Not applied']
+  if (item.created) return [kind, 'Created', `Version ${item.n}`]
+  return [kind, 'Updated', changes > 0 && `${changes} ${changes === 1 ? 'change' : 'changes'}`, `Version ${item.n}`].filter(Boolean)
 }
 
 export function DocumentTurn({ item, open = false, onOpen }) {
@@ -354,9 +356,8 @@ export function DocumentTurn({ item, open = false, onOpen }) {
       <span className="ses-doc-icon" aria-hidden="true"><Icon name={kind.icon} size={16} /></span>
       <span className="ses-doc-main">
         <span className="ses-doc-title">{item.title || 'Untitled'}</span>
-        {line && <span className="ses-doc-line">{line.map(part => <span key={part}>{part}</span>)}</span>}
+        <span className="ses-doc-line">{line.map(part => <span key={part}>{part}</span>)}</span>
       </span>
-      <span className="ses-doc-kind">{kind.label}</span>
     </button>
   )
 }
