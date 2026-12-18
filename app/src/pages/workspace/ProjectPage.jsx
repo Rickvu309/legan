@@ -15,6 +15,7 @@ import { PickButton } from './kit/pick.jsx'
 import { DescriptionEditor, Editable, IconTile, InspectorCard, LatestCard, MoreButton, PropRow } from './DetailParts.jsx'
 import { UpdatesTab } from './Updates.jsx'
 import { ProjectResources } from './ProjectResources.jsx'
+import './ProjectPage.css'
 import { useProjectIssues } from './ProjectIssues.jsx'
 import { deleteProject, projectMoreMenu, projectPickers, setProject, teamIcon, toggleFavorite, toggleSubscribed } from './projectActions.jsx'
 
@@ -193,6 +194,7 @@ function ProjectBody({ p, tab, compose }) {
   }
   const [addingMs, setAddingMs] = useState(false)
   const [descOpen, setDescOpen] = useState(true)
+  const [msOpen, setMsOpen] = useState(true)
   const [datePick, setDatePick] = useState(null)
   const [keyPick, setKeyPick] = useState(null)
   const plusRef = useRef(null)
@@ -345,12 +347,18 @@ function ProjectBody({ p, tab, compose }) {
       </section>
 
       {shown !== 'details' && ((p.milestones || []).length > 0 || addingMs) && (
-        <section className="ws-psec ws-pms-main" aria-label="Milestones">
-          <MilestoneList p={p} adding={addingMs} setAdding={setAddingMs} />
+        <section className="ws-psec" aria-labelledby="ws-pms-title">
+          <div className="ws-psec-head">
+            {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
+            <button type="button" id="ws-pms-title" className="ws-psec-title" aria-expanded={msOpen} onClick={() => setMsOpen(o => !o)}>Milestones<Icon name="caretDown" className={msOpen ? '' : 'wx-shut'} /></button>
+            {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
+            <button type="button" className="ws-psec-add" aria-label="Add milestone" onClick={() => { setMsOpen(true); setAddingMs(true) }}><Icon name="plus" /></button>
+          </div>
+          {msOpen && <div className="ws-pms-main"><MilestoneList p={p} adding={addingMs} setAdding={setAddingMs} /></div>}
         </section>
       )}
       {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
-      <button type="button" className="ws-addmilestone" onClick={() => setAddingMs(true)}><Icon name="plus" size={16} />Milestone</button>
+      <button type="button" className="ws-addmilestone" onClick={() => { setMsOpen(true); setAddingMs(true) }}><Icon name="plus" size={16} />Milestone</button>
     </div>
   )
 
