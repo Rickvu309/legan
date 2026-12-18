@@ -1,0 +1,30 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { stamped, whenSort, whenText } from './when.js'
+
+const now = new Date(2026, 11, 18, 15, 0)
+const at = (...parts) => new Date(...parts).toISOString()
+
+test('the demo keeps writing its own text', () => {
+  assert.equal(stamped('Today, 8:55 AM'), 'Today, 8:55 AM')
+})
+
+test('an ISO time reads as a day and a clock time', () => {
+  assert.equal(whenText(at(2026, 11, 18, 9, 5), { now }), 'Today, 9:05 AM')
+  assert.equal(whenText(at(2026, 11, 17, 21, 30), { now }), 'Yesterday, 9:30 PM')
+  assert.equal(whenText(at(2026, 10, 2, 12, 0), { now }), 'Nov 2, 12:00 PM')
+  assert.equal(whenText(at(2025, 11, 31, 0, 1), { now }), 'Dec 31, 2025, 12:01 AM')
+  assert.equal(whenText(at(2026, 10, 2, 12, 0), { now, day: true }), 'Nov 2')
+})
+
+test('old text still reads as it was written', () => {
+  assert.equal(whenText('Jan 15'), 'Jan 15')
+  assert.equal(whenText('Today, 8:55 AM'), 'Today, 8:55 AM')
+  assert.equal(whenText('Jan 15, 8:55 AM', { day: true }), 'Jan 15')
+  assert.equal(whenText(undefined), '')
+})
+
+test('old text sorts before every ISO time and keeps its own order', () => {
+  const values = [at(2026, 11, 18, 9, 0), 'Jan 15, 8:55 AM', at(2026, 11, 1, 9, 0), 'Dec 20', 'Jan 15, 9:10 AM', 'Jan 13']
+  assert.deepEqual([...values].sort((a, b) => whenSort(a) - whenSort(b)), ['Dec 20', 'Jan 13', 'Jan 15, 8:55 AM', 'Jan 15, 9:10 AM', at(2026, 11, 1, 9, 0), at(2026, 11, 18, 9, 0)])
+})

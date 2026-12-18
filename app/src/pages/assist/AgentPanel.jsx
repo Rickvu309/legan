@@ -32,6 +32,8 @@ export function contextIssue(context, strict) {
   return strict ? null : s.issues.find(i => i.drafts?.length)?.id || null
 }
 
+const unread = context => !!(context?.team || context?.kind || ['initiative', 'team', 'workspace'].includes(context?.type))
+
 export function openAgentPanel(prompt, context) {
   if (getState().agentPanel && !prompt) return closeAgentPanel()
   const issue = context?.type || context?.team ? null : contextIssue(context, true)
@@ -49,7 +51,8 @@ export function openAgentPanel(prompt, context) {
     return
   }
   showChat({
-    prompt, title: context?.title, issue, project, team,
+    prompt: available('localRunner') || !unread(context) ? prompt : undefined, send: context?.type === 'compose',
+    title: context?.title, issue, project, team, document: doc ? doc.id : undefined,
     sources: doc ? [doc.id] : context?.sources || [],
     files: context?.files, connection: context?.connection,
   })
@@ -183,8 +186,11 @@ function PanelBody({ st }) {
   useEffect(() => {
     if (st.prompt && !sent.current) {
       sent.current = true
-      if (remote) setText(st.prompt)
-      else conv.send(st.prompt, context)
+      if (!remote) conv.send(st.prompt, context)
+      else {
+        setText(st.prompt)
+        if (st.send) startSession(st.prompt)
+      }
     }
   }, [st.prompt, conv.send])
   useLayoutEffect(() => {
@@ -208,7 +214,7 @@ function PanelBody({ st }) {
       return
     }
     if (!canStartWork()) return
-    const id = startWork({ prompt: q, project: context.project ?? null, sources: [...new Set([context.issue, ...sources].filter(Boolean))] })
+    const id = startWork({ prompt: q, project: context.project ?? null, document: st.document ?? null, sources: [...new Set([context.issue, ...sources].filter(id => id && id !== st.document))] })
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
     setSessionId(id)
