@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ActionMenu, Button, Composer, Icon, LeganLogo, Menu, Panel, Select, toast, usePopover } from '../../../design-system'
+import { ActionMenu, Button, Composer, Icon, LeganLogo, Menu, Panel, Select, WorkSpinner, toast, usePopover } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
@@ -90,6 +90,10 @@ export function NewSession({ issue: linked = null }) {
   const runsWith = [agent, computer.agent].find(id => agentIds.includes(id)) ?? agentIds[0] ?? computer.agent ?? AGENT_IDS[0]
   const runs = AGENTS[runsWith].models.find(m => m.value === model) ?? modelOf(target, runsWith)
   const offered = agentIds.includes(runsWith) && AGENTS[runsWith].models.some(m => m.value === runs.value)
+  const checking = synced && !!chosen && !chosen.lastSeenAt
+  const slot = checking ? 'checking' : agentIds.length ? 'ready' : synced && chosen?.status === 'online' ? 'none' : null
+  const checkingWidth = useRef(0)
+  const measureChecking = el => { if (el) checkingWidth.current = el.getBoundingClientRect().width }
   const runWith = (id, value = null) => { update(s => ({ workView: { ...s.workView, runWith: { agent: id, model: value } } })) }
   const pick = c => { if (synced) setComputer({ machine: c.id }) }
   const addComputer = () => synced && actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK)
@@ -144,8 +148,24 @@ export function NewSession({ issue: linked = null }) {
       ].filter(Boolean)} />
   </>
 
-  const modelPicker = <>
+  const modelPicker = slot === 'checking' ? (
+    <Button ref={measureChecking} kind="ghost" size="sm" className="as-model" disabled>
+      <span className="as-model-spin" aria-hidden="true"><WorkSpinner label="" /></span>
+      <span className="as-model-name">Checking agents…</span>
+    </Button>
+  ) : slot === 'none' ? <>
     <Button ref={models.ref} kind="ghost" size="sm" icon="asModel" className="as-model" aria-haspopup="menu" aria-expanded={models.open}
+      style={{ minWidth: checkingWidth.current || undefined }} onClick={models.toggle}>
+      <span className="as-model-name">No agent ready</span>
+      <Icon name="chevronDown" className="as-model-caret" />
+    </Button>
+    {models.open && (
+      <Menu anchor={models.anchor} onClose={models.close} width={240} label="Model"
+        items={[{ id: 'setup', label: 'Set up an agent…', icon: 'sComputer', onSelect: () => navigate(COMPUTER_LINK) }]} />
+    )}
+  </> : <>
+    <Button ref={models.ref} kind="ghost" size="sm" icon="asModel" className="as-model" aria-haspopup="menu" aria-expanded={models.open}
+      style={{ minWidth: checkingWidth.current || undefined }}
       aria-label={`Model: ${offered ? runs.label : `${AGENTS[runsWith].label} default`}`} onClick={models.toggle}>
       <span className="as-model-name">{offered ? short(runs.label) : AGENTS[runsWith].label}</span>
       {!offered && <span className="as-model-more">Default</span>}
@@ -176,7 +196,7 @@ export function NewSession({ issue: linked = null }) {
           submitLabel={busy ? 'Open session' : existing ? 'Continue session' : code ? 'Start coding' : 'Start chat'}
           footerLeft={<>
             <IssueField state={workspace} issue={issue} onChange={pickIssue} />
-            {(code || remote) && !existing && agentIds.length > 0 && modelPicker}
+            {(code || remote) && !existing && slot && modelPicker}
             {!issue && projects.length > 0 && (
               <Select variant="ghost" size="sm" ariaLabel="Project" placeholder="Project" value={project ?? 'none'} search={projects.length > 6}
                 options={[{ value: 'none', label: 'Project', icon: 'asCube' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'asCube' }))]}

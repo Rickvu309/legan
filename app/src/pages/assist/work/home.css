@@ -19,7 +19,8 @@
 .as-hero-composer .composer-left { margin-left: 0; gap: 2px; }
 .as-hero-composer .composer-left .sel { padding: 0 6px; }
 .as-hero-composer .composer-right { gap: 6px; }
-.as-model.btn { min-width: 0; max-width: 100%; padding: 0 6px; }
+.as-model.btn { min-width: 88px; max-width: 100%; padding: 0 6px; justify-content: flex-start; }
+.as-model-spin { display: inline-flex; flex: none; }
 .as-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--body); }
 .as-model-more { margin-left: -2px; color: var(--caption); }
 .as-model-caret { margin-left: -1px; }
