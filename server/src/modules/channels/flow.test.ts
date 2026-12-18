@@ -157,7 +157,7 @@ test('a crash between claim and finish creates one item, one comment, one file a
   assert.equal(attach.length, 1)
 })
 
-test('held, unknown and automatic mail never gets a work item or any message back', async t => {
+test('held, unknown and automatic mail never gets a work item, and only the real stranger gets the one short reply', async t => {
   const s = await setup(t)
   const accountId = await signedIn(s)
   await sendEmail(s, NEW.replace('dmarc=pass header.from=khachhang.vn policy.dmarc=reject', 'dmarc=fail header.from=khachhang.vn'))
@@ -166,7 +166,7 @@ test('held, unknown and automatic mail never gets a work item or any message bac
   assert.equal(await s.handle.processNext(), false)
   await drain(s)
   assert.equal((await issues(s, accountId)).length, 0)
-  assert.equal(s.platform.mail.sent.length, 0)
+  assert.deepEqual(s.platform.mail.sent.map(m => m.to), ['stranger@khachhang.vn'])
 })
 
 test('with no computer online the email reply says so in plain words, and the run waits', async t => {

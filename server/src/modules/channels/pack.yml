@@ -21,3 +21,4 @@ owns_tables:
   - channels_threads
   - channels_runs
   - channels_sends
+  - channels_stranger_replies
