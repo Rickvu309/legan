@@ -7,7 +7,7 @@ import {
   Inline, InlineCode, Input, Kbd, LabelChip, LeganLogo, MentionChip, Menu, MilestoneMarker, PrefixInput, PriorityIcon, ProgressRing, PropertyList,
   PropertyRow, PropertySection, RelationChip, ResourceLink, RunStep, SegmentedControl, Select, SelectionBar, SettingsCard, SettingsRow,
   SettingsSection, ShortcutSheet, Skeleton, SkeletonRow, Sparkline, Spinner, SplitButton, Stack, StatusIcon, Tabs, Text, Textarea, Timeline, TimelineBar, TimelineRow,
-  Toggle, Tooltip, WorkSessionItem, WorkSessionTree, WorkspaceAvatar, icons, openDialog, priorityLabel, statusLabel, toast, usePopover, STATUSES, PRIORITIES,
+  Toggle, Tooltip, VirtualList, WorkSessionItem, WorkSessionTree, WorkspaceAvatar, icons, openDialog, priorityLabel, statusLabel, toast, usePopover, STATUSES, PRIORITIES,
 } from '../design-system'
 import { COLORS, ColorGroup, ContrastPicker, TypeScale, SpacingScale, SpacingTable, Radii, Shadows, Easings, DurationTokens, IconGrid } from '../design-system/docs/Specimens.jsx'
 import { Composition } from '../design-system/docs/Composition.jsx'
@@ -77,6 +77,9 @@ function NameDialog({ close, title, save }) {
     </FormDialog>
   )
 }
+
+const CONTRACTS = Array.from({ length: 1000 }, (_, i) => ({ id: 'MKT-' + (i + 1), title: 'Review contract ' + (i + 1) }))
+const contractKey = c => c.id
 
 function ListDemo() {
   const [open, setOpen] = useState(true)
@@ -353,6 +356,8 @@ export function Styleguide() {
 
           <Section id="lists" title="Lists, boards and tables" text="Group head 36px with a round add button 8px from its edge; rows 44px; sub-issues nest with a connector.">
             <Card className="flush"><ListDemo /></Card>
+            <Card title="Virtual list, 1,000 rows"><div className="sg-vlist"><VirtualList role="list" aria-label="Contracts" items={CONTRACTS} itemKey={contractKey}
+              renderItem={(c, i, position) => <IssueRow key={c.id} role="listitem" {...position} id={c.id} title={c.title} status="todo" />} /></div></Card>
             <div className="sg-grid">
               <Card title="Property list"><PropertyList><PropertySection title="Properties"><PropertyRow icon={<StatusIcon status="todo" />} label="Status" placeholder="Todo" /><PropertyRow icon={<PriorityIcon priority="high" />} label="Priority" placeholder="High" /></PropertySection></PropertyList></Card>
               <Card title="Settings card"><SettingsSection><SettingsCard><SettingsRow label="Workspace name" description="Shown across teams" control="Minh Corp" /><SettingsRow label="Announcements" locked /></SettingsCard></SettingsSection></Card>
