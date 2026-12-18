@@ -5,12 +5,13 @@ import react from '@vitejs/plugin-react'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 import { leganWorker } from './worker/legan-worker.mjs'
 import { pageRoutes } from './scripts/page-routes.mjs'
+import { bootFrame } from './scripts/boot-frame.mjs'
 
 const server = { port: 5173, strictPort: true, proxy: { '/api': env.LEGAN_API || 'http://localhost:8787' } }
 
-const withoutBootFrame = {
-  name: 'legan-without-boot-frame',
-  transformIndexHtml: html => html.replace(/<script>[^<]*<\/script>\n?/g, '').replace('<div class="boot-panel" aria-hidden="true"></div>', ''),
+const withoutInlineScripts = {
+  name: 'legan-without-inline-scripts',
+  transformIndexHtml: html => html.replace(/<script>[^<]*<\/script>\n?/g, ''),
 }
 
 const withoutFontPreload = {
@@ -21,7 +22,7 @@ const withoutFontPreload = {
 const appDir = fileURLToPath(new URL('.', import.meta.url))
 
 const product = {
-  plugins: [react(), withoutBootFrame, pageRoutes(appDir)],
+  plugins: [react(), withoutInlineScripts, bootFrame(appDir, { product: true }), pageRoutes(appDir)],
   resolve: { alias: [{ find: /^\.\/pagePacks\.js$/, replacement: fileURLToPath(new URL('src/pagePacks.lazy.js', import.meta.url)) }] },
   base: '/assets/app/',
   define: { 'import.meta.env.VITE_LEGAN_REMOTE': JSON.stringify('1') },
@@ -36,7 +37,7 @@ const product = {
 }
 
 export default defineConfig(({ mode }) => mode === 'product' ? product : {
-  plugins: [react(), withoutFontPreload, viteSingleFile(), leganWorker()],
+  plugins: [react(), withoutFontPreload, bootFrame(appDir, { product: false }), viteSingleFile(), leganWorker()],
   build: { outDir: 'dist', assetsInlineLimit: 100000000, chunkSizeWarningLimit: 100000 },
   server,
 })
