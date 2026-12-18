@@ -237,6 +237,37 @@ export const SettingsTelegramLink = {
 export const SettingsPreferences = { ...page('/settings/preferences'), name: 'Preferences' }
 export const SettingsNotifications = { ...page('/settings/notifications'), name: 'Notifications' }
 export const SettingsGmail = { ...page('/settings/connections/gmail'), name: 'Gmail' }
+export const SettingsIntegrationsOneStyle = {
+  ...page('/settings/connections'),
+  name: 'Integrations, one style',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const enabled = await c.findByRole('region', { name: 'Enabled' })
+    const ready = c.getByRole('region', { name: 'Available' })
+    const head = region => region.querySelector('h2')
+    await expect(head(enabled)).not.toBeNull()
+    await expect(head(enabled).className).toBe(head(ready).className)
+    const rows = region => [...region.querySelectorAll('.setlist-card > *')]
+    await expect(rows(enabled).length).toBeGreaterThan(0)
+    await expect(new Set([...rows(enabled), ...rows(ready)].map(r => r.closest('.setlist-card').className)).size).toBe(1)
+    for (const row of [...rows(enabled), ...rows(ready)]) {
+      await expect(row.querySelector('.setlist-icon'), row.textContent).not.toBeNull()
+      const text = row.querySelector('.setlist-note')
+      await expect(text.scrollWidth, row.textContent).toBeLessThanOrEqual(text.clientWidth + 1)
+    }
+    for (const row of rows(enabled)) {
+      await expect(within(row).getAllByRole('button', { name: /^Actions for / }), row.textContent).toHaveLength(1)
+      await expect(row.matches('a, [role="link"]') || row.querySelector('a'), row.textContent).toBeFalsy()
+    }
+    const marks = rows(ready).map(row => row.querySelector('.setlist-icon').innerHTML)
+    await expect(new Set(marks).size).toBe(marks.length)
+    const attention = c.getByRole('region', { name: 'Needs attention' })
+    const alert = rows(attention)[0]
+    const edge = el => el.getBoundingClientRect().left
+    await expect(alert.querySelector('.setlist-icon')).not.toBeNull()
+    await expect(Math.abs(edge(alert.querySelector('.setlist-icon')) - edge(rows(enabled)[0].querySelector('.setlist-icon')))).toBeLessThanOrEqual(1)
+  },
+}
 
 export const SettingsLabelIsTitle = {
   ...page('/settings'),
