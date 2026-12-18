@@ -616,7 +616,11 @@ export const NewInitiativeNameRequired = {
     const name = dialog.getByRole('textbox', { name: /Name/ })
     await expect(name).toBeRequired()
     await userEvent.click(dialog.getByRole('button', { name: 'Create initiative' }))
-    await expect(await dialog.findByText('Enter a name for the initiative.')).toBeVisible()
+    const alert = await dialog.findByRole('alert')
+    await expect(alert).toHaveTextContent('Enter a name for the initiative.')
+    await expect(name).toHaveAccessibleDescription('Enter a name for the initiative.')
+    await expect(name).toBeInvalid()
+    await waitFor(() => expect(alert).toBeVisible())
     await userEvent.keyboard('{Escape}')
   },
 }
