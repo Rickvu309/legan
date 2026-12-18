@@ -83,15 +83,19 @@ kbd { font-family: inherit; }
 .as-msg-acts { user-select: none; display: flex; gap: 2px; opacity: 0; transition: opacity var(--duration-base); }
 .as-msg:hover .as-msg-acts, .as-msg-acts:focus-within { opacity: 1; }
 .as-msg-acts .icon-btn { color: var(--muted); }
+.as-msg-acts .icon-btn.done { color: var(--accent-text); }
+.as-msg-acts:has(.done) { opacity: 1; }
+.as-tools .as-tool.more { padding-top: var(--space-1); }
 @media (hover: none) { .as-msg-acts { opacity: 1; } }
 .as-shimmer { user-select: none; width: fit-content; font-size: 15px; line-height: 24px; font-weight: 450; color: transparent; background: linear-gradient(90deg, var(--caption) 40%, var(--heading) 50%, var(--caption) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: as-reveal 300ms linear, shimmer-sweep 2.4s steps(54) infinite; }
 .as-fold { width: 100%; }
 .as-fold-head { user-select: none; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 6px; margin: 0 -8px; padding: 0 8px; border-radius: 4px; font-size: 15px; line-height: 24px; font-weight: 450; color: var(--muted); transition: background var(--duration-base), color var(--duration-base); }
 .as-fold-head:hover { background: var(--hover-control); color: var(--heading); }
+.as-fold-head:active { background: var(--press); }
 .as-fold-head .ico { width: 8px; transition: transform var(--duration-medium) var(--ease-out); }
 .as-fold-head .ico.open { transform: rotate(90deg); }
 .as-fold-body { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
-.as-fold .as-tools { display: flex; flex-direction: column; gap: 6px; width: min(640px, 100%); max-height: 480px; margin: 0; padding: 12px; overflow: auto; list-style: none; border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 1px var(--separator), var(--shadow-control); }
+.as-fold .as-tools { --scroll-fade-bg: var(--raised); --scroll-fade-end: var(--space-4); display: flex; flex-direction: column; gap: 6px; width: min(640px, 100%); max-height: 480px; margin: 0; padding: 6px 12px; overflow: auto; overscroll-behavior: contain; list-style: none; border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 1px var(--separator), var(--shadow-control); }
 .as-tools .as-tool { display: flex; margin: 0; align-items: baseline; gap: 8px; min-width: 0; font-size: 13px; line-height: 18px; font-weight: 450; color: var(--body); white-space: nowrap; }
 .as-tool-name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
 .as-tools .as-tool-detail { min-width: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; border-radius: 0; background: none; font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
