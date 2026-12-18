@@ -255,10 +255,12 @@ export const WorkHomeIssueBusy = {
     await waitFor(() => expect(menu.getByText('Recent')).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
-    const input = c.getByRole('textbox', { name: 'Legan is working on MKT-84. Open it to follow along.' })
+    const line = c.getByText('Legan is working on MKT-84. Open it to follow along.')
+    await expect(line.closest('[role=status]')).toHaveClass('as-hero-reason')
+    const input = c.getByRole('textbox', { name: 'Draft a follow-up for MKT-84' })
     await userEvent.type(input, 'Use the March list too{Enter}')
-    await waitFor(() => expect(screen.getByText('Legan is working on MKT-84 now. Send this when it finishes.')).toBeVisible())
     await expect(input).toHaveValue('Use the March list too')
+    await expect(screen.queryByText(/Send this when it finishes/)).toBeNull()
     await expect(getRoute().path).toBe('/workbench')
     await userEvent.clear(input)
     await userEvent.click(c.getByRole('button', { name: 'Open session' }))
@@ -273,6 +275,24 @@ export const WorkHomeNoProjects = {
     const c = await home(canvasElement)
     await expect(c.getByRole('textbox', { name: 'Ask Legan…' })).toBeVisible()
     await expect(c.queryByRole('button', { name: /^Project/ })).toBeNull()
+  },
+}
+
+export const WorkHomeReasonBelowChips = {
+  ...page('/workbench?issue=MKT-84'),
+  name: 'Work home, reason line arrives under the chips',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.click(c.getByRole('radio', { name: 'Code' }))
+    await userEvent.click(c.getByRole('button', { name: 'Add to chat' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^MKT-92 / }))
+    await userEvent.keyboard('{Escape}')
+    const chips = await c.findByRole('group', { name: 'Chat sources' })
+    const top = chips.getBoundingClientRect().top
+    update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'MKT-84' } : x) }))
+    const line = await c.findByText('Legan is working on MKT-84. Open it to follow along.')
+    await expect(chips.getBoundingClientRect().top).toBe(top)
+    await expect(chips.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   },
 }
 
