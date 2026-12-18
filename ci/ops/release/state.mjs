@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process'
+import { backendDeployments, pastOf, servedCommits } from './history.mjs'
 import { MINUTE, readLive, runProgram } from './platform.mjs'
+import { MIGRATION } from './schema.mjs'
 
 export const AREAS = ['server', 'runner', 'site', 'app']
 const SITE_INPUTS = [/^site\//, /^app\//, /^runner\//, /^server\/src\/modules\/identity\/address\.json$/]
 const BACKEND_INPUTS = [/^server\//]
-const MIGRATION = /^server\/src\/modules\/[^/]+\/migrations\/[^/]+\.sql$/
 const FULL_COMMIT = /^[0-9a-f]{40}$/
 
 export const gitIn = root => (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -107,8 +108,16 @@ export async function readState({ root, env, site, commit = null }) {
   const resolved = commit ? resolveCommit(root, commit) : { sha: main }
   if (resolved.problem) return { main, problem: resolved.problem }
   const target = resolved.sha
-  const [live, ci, green] = await Promise.all([readLive(site), ciState(root, env, target), newestGreen(root, env)])
-  return { main, target, ci, green, live, ...partsAt(root, live, target) }
+  const [live, ci, green, railway] = await Promise.all([readLive(site), ciState(root, env, target), newestGreen(root, env), backendDeployments({ root, env })])
+  const parts = partsAt(root, live, target)
+  const history = { site: live.site.history ?? null, backend: railway.deployments ? servedCommits(railway.deployments) : null }
+  for (const part of ['site', 'backend']) parts[part].rolledBackFrom = pastOf(root, live[part].commit, history[part]).rolledBackFrom
+  return { main, target, ci, green, live, ...parts, railway: { deployments: railway.deployments ?? null, problem: railway.problem ?? null, missing: railway.missing === true } }
+}
+
+export function rollbackLine(name, part) {
+  if (!part.rolledBackFrom) return null
+  return `the ${name} was rolled back: it serves ${part.commit.slice(0, 7)}, older than ${part.rolledBackFrom.slice(0, 7)}, which it served before`
 }
 
 export function describePart(part) {

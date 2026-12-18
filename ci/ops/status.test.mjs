@@ -75,7 +75,7 @@ test('--json prints one object, and status only reads: no platform tool runs and
   assert.deepEqual(state.ci, { green: false, text: 'ci failure' })
   assert.deepEqual(state.due, ['site'])
   assert.equal(state.site.runnerChanged, true)
-  assert.deepEqual(fakes.calls().map(c => c.name), ['gh', 'gh'])
+  assert.deepEqual(fakes.calls().map(c => `${c.name} ${c.args.slice(0, 2).join(' ')}`).sort(), ['gh run list', 'gh run list', 'railway deployment list'])
   assert.deepEqual(platform.state.writes, [])
 })
 
