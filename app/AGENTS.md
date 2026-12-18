@@ -110,10 +110,16 @@ Settings (`layout: 'bare'`, `area: 'settings'`)
 
 ## Checking your work
 
-Every worktree runs its own app. Start yours with `node ci/dev.mjs up --account you@legan.test`. It starts the real
-server, Postgres and the site Worker for this worktree, with Vite and hot reload behind the Worker, on free ports. Open the
-`open` URL it prints. The `--account` session is in `.legan/cookie`: load it into your browser, or sign in on the page with
-the code from `.legan/mail.jsonl`. Stop it with `node ci/dev.mjs down`; `node ci/dev.mjs status` prints the URLs again.
+Start with what needs no browser: the tests of what you changed and `node ci/run.mjs changed`. Then push and read CI. Its
+`ui` lane opens every main route in a real browser, the story lanes render every story, and the `journeys` lane drives the
+signed-in app and uploads its pictures. A local browser or build loads the machine every other agent works on.
+
+When you must look at a screen CI does not show yet, run this worktree's own app with
+`node ci/dev.mjs up --account you@legan.test`. It starts the real server, Postgres and the site Worker for this worktree,
+with Vite and hot reload behind the Worker, on free ports. Open the `open` URL it prints. The `--account` session is in
+`.legan/cookie`: load it into your browser, or sign in on the page with the code from `.legan/mail.jsonl`. Stop it with
+`node ci/dev.mjs down`; it also stops itself after 30 minutes with no command or request touching it.
+`node ci/dev.mjs status` prints the URLs again.
 For the demo app with no server, run `npx vite --port <a free port>` in `app/` and open `/?in#/issues` on it (add `&fresh`
 before the hash for the empty workspace). Use your own browser session so you do not disturb other builders:
 
@@ -122,17 +128,17 @@ before the hash for the empty workspace). Use your own browser session so you do
     agent-browser --session <yourArea> screenshot /tmp/legan-<yourArea>/projects.png
 
 Then Read your screenshot and the reference png side by side and fix differences. Also click through every control.
-Check the browser console (`agent-browser --session <yourArea> errors`). At the end, `npx vite build --outDir /tmp/legan-<yourArea>/dist`
-must succeed (other builders work at the same time, so never build into `dist/`). Other areas are being built in parallel:
+Check the browser console (`agent-browser --session <yourArea> errors`). CI builds the app; if you build it here to
+diagnose a CI failure, build into `/tmp/legan-<yourArea>/dist`, never into `dist/`. Other areas are being built in parallel:
 a link to a page that does not exist yet is fine, as long as it uses the route table above.
 
-Before you push, run `node ci/run.mjs changed` from the repository root. It is the fast local preflight: it runs `static` (tokens, icons, harness, boundaries, lint and contracts) and lists the browser lanes CI runs on the pull request: `ui` (`check:ui`, which builds a copy and opens every main route in a real browser), `stories`, `a11y`, `parity` and `cli`. Push and read those on CI. Run a browser lane locally (`node ci/run.mjs <lane>`, `npm run test:stories`, `npm run check:ui`) only to diagnose a failure CI already showed, one at a time: each takes a machine-wide heavy-check slot, and a full machine refuses it (see Landing a change in the [root guide](../AGENTS.md)). `node ci/run.mjs static` is light and always fine.
+Before you push, run `node ci/run.mjs changed` from the repository root. It is the fast local preflight: it runs `static` (tokens, icons, harness, boundaries, lint and contracts) and lists the browser lanes CI runs on the pull request: `ui` (`check:ui`, which builds a copy and opens every main route in a real browser), `stories`, `a11y`, `parity` and `cli`. Push and read those on CI. Run a browser lane locally (`node ci/run.mjs <lane>`, `npm run test:stories`, `npm run check:ui`) only to iterate on a failure CI already showed, one at a time: each needs `LEGAN_LOCAL="<why>"` and a machine-wide heavy-check slot, and refuses at once without them (see Landing a change in the [root guide](../AGENTS.md)). `node ci/run.mjs static` is light and always fine.
 `npm run demo` runs tokens, icons and `check:ui` first and refuses to export when one fails.
 `npm run lint` (oxlint with [outtrue](https://github.com/jakubkrehel/outtrue)'s interface rules, about 4 seconds) must exit 0 too: errors such as an undefined name, a hook called conditionally, a raw `<button>` where the design system has `Button`, or a `className` that restyles a design-system part fail it, and warnings only print. Comments are banned. `node ci/comments.mjs` fails on any comment except tool directives such as `oxlint-disable`. Name things so the code reads without one, and put the reason for a change in its commit message. Rules live in `oxlint.config.ts`. `lint/outtrue-baseline.json` counts the outtrue violations each file already had, so only new ones fail. When you remove one, lint asks you to lower that count: run `npm run lint:baseline` and commit the smaller file. Never raise a count to get a new violation through.
 
 ## Measuring speed
 
-Run `node scripts/bench.mjs` before and after a change that claims to make the app faster, and put its table in the PR. `node scripts/bench.mjs build /tmp/<you>/main.html` builds a checkout in bench mode, where `?bench=N` loads N issues, N/10 documents and 3N/20 inbox items. Build your base and your branch, then run `node scripts/bench.mjs main=/tmp/<you>/main.html branch=/tmp/<you>/branch.html` (2,000 issues and 10 rounds by default; `--issues 0` for the default data). It opens the issue list in one Chrome pinned to 4 cores with 4x CPU throttling, alternates the builds round by round, prints median and p95 for load, `j`, status change and scroll, and writes every sample to JSON. It takes a heavy-check slot and is not a CI gate: shared runners are too noisy for timing.
+Run `node scripts/bench.mjs` before and after a change that claims to make the app faster, and put its table in the PR. `node scripts/bench.mjs build /tmp/<you>/main.html` builds a checkout in bench mode, where `?bench=N` loads N issues, N/10 documents and 3N/20 inbox items. Build your base and your branch, then run `node scripts/bench.mjs main=/tmp/<you>/main.html branch=/tmp/<you>/branch.html` (2,000 issues and 10 rounds by default; `--issues 0` for the default data). It opens the issue list in one Chrome pinned to 4 cores with 4x CPU throttling, alternates the builds round by round, prints median and p95 for load, `j`, status change and scroll, and writes every sample to JSON. It needs `LEGAN_LOCAL="<why>"`, takes a heavy-check slot, and is not a CI gate: shared runners are too noisy for timing.
 
 Read the spread column first: it is how much the base's per-round medians move between rounds. A difference no larger than the spread is noise, and the last column calls it `equal`.
 

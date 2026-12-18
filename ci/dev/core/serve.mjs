@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { registerStack, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
 import { join } from 'node:path'
 import { SECRETS } from '../../acceptance/local.mjs'
 import { startLegan } from '../../verify/core/legan.mjs'
-import { APP, home, repo, statePath, viteBin } from './home.mjs'
+import { APP, home, repo, statePath, touch, viteBin } from './home.mjs'
 import { sizeOf, tail } from './logs.mjs'
 import { startVite } from './vite.mjs'
 
@@ -31,7 +32,12 @@ function assetsFromVite(vite) {
   }
 }
 
+let touchedAt = 0
 const allowViteInline = entries => {
+  if (Date.now() - touchedAt > 10_000) {
+    touchedAt = Date.now()
+    touch()
+  }
   const csp = entries['content-security-policy']
   if (!csp) return entries
   return { ...entries, 'content-security-policy': csp.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'").replace("style-src 'self'", "style-src 'self' 'unsafe-inline'") }
@@ -49,6 +55,7 @@ async function main() {
     process.exit(0)
   }
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => stopAll(signal))
+  registerStack('node ci/dev.mjs up', { owner: Number(process.env.LEGAN_STACK_OWNER) || null })
 
   const vite = { origin: null, match: url => url.startsWith(APP) }
   const { pg, site, server } = await startLegan({
@@ -71,6 +78,10 @@ async function main() {
     children: [server.pid(), child.pid].filter(Boolean),
   })
   say(`ready at ${site.origin}`)
+  stopWhenIdle(statePath, limit => {
+    say(`no command or request touched the stack for ${limit}; stopping`)
+    stopAll('idle')
+  })
 }
 
 const serverLog = join(home, 'server.log')
