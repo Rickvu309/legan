@@ -2,6 +2,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { navigate } from '../../src/lib/router.js'
 import { getState, update } from '../../src/lib/store.js'
 import { page } from '../../src/pages/StoryPage.jsx'
+import { addDeck } from '../../src/pages/workspace/documents/storySetups.js'
 
 export default { title: 'Checks/Home', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
 
@@ -321,5 +322,29 @@ export const OwnReportsWithoutAccess = {
     const recent = within(await c.findByRole('table', { name: 'Recently updated documents' }))
     const row = recent.getByRole('link', { name: /Summary of the supplier calls/ }).closest('tr')
     await expect(within(row).getAllByRole('cell').at(-1)).toHaveTextContent(/^Legan$/)
+  },
+}
+
+export const PinsWhenDocumentsExist = {
+  ...page('/workspace', { fresh: true, setup: () => update(s => ({ documents: [report('doc-run-a', 'Summary of the supplier calls'), ...s.documents] })) }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const pins = within(await c.findByRole('region', { name: 'Pinned documents' }))
+    await expect(pins.getByText('Pin the documents everyone uses most')).toBeVisible()
+    await expect(pins.queryByRole('button', { name: /^Create document/ })).toBeNull()
+    await userEvent.click(pins.getByRole('button', { name: 'Choose documents' }))
+    await waitFor(() => expect(screen.getByRole('menu', { name: 'Workspace pins' })).toBeVisible())
+  },
+}
+
+export const RecentDeckIcon = {
+  ...page('/documents', { setup: () => addDeck() }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const listed = (await c.findByRole('link', { name: 'Thâm nhập chuỗi nhà thuốc bán lẻ' })).closest('[role=row]').querySelector('.wx-ico svg').outerHTML
+    navigate('/workspace')
+    const recent = within(await c.findByRole('table', { name: 'Recently updated documents' }))
+    const row = recent.getByRole('link', { name: /Thâm nhập chuỗi nhà thuốc bán lẻ/ })
+    await expect(row.querySelector('svg').outerHTML).toBe(listed)
   },
 }
