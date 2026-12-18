@@ -13,7 +13,7 @@ const touch = () => ({ updated: todayShort(), group: 'week', touched: Date.now()
 const fresh = blocks => blocks.map(b => ({ ...b, id: uid('b'), ...(b.rows ? { rows: b.rows.map(r => [...r]) } : {}) }))
 
 export const templateOf = (doc, state = getState()) => doc?.template && !doc.kind ? state.documentTemplates.find(t => t.id === doc.template) : null
-export const templateBlocks = tpl => fresh(tpl.blocks || tpl.skeleton?.() || [{ type: 'p', text: '' }])
+export const templateBlocks = tpl => fresh(tpl.blocks || [{ type: 'p', text: '' }])
 
 export function placement({ project, team, workspace } = {}) {
   const s = getState()

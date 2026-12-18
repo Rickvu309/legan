@@ -62,7 +62,7 @@ export function diffHunks(oldBlocks, newBlocks) {
 }
 
 export function isEmptyDoc(doc, template) {
-  const outline = template?.skeleton?.() || []
+  const outline = template?.blocks || []
   return !doc.blocks.some(b => b.rows || (b.text?.trim() && !outline.some(o => o.type === b.type && o.text === b.text)))
 }
 
