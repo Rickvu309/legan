@@ -13,6 +13,7 @@ import { UpdatesTab, addActivity } from './Updates.jsx'
 import { sumCounts } from './Initiatives.jsx'
 import { ProjectTable } from './Projects.jsx'
 import { whenText } from '../../lib/when.js'
+import { available } from '../../lib/available.js'
 
 function ProgressCard({ c, label }) {
   const total = c.done + c.active + c.todo
@@ -84,6 +85,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }) {
     navigate('/initiatives')
   }
   const favorite = () => { set({ starred: !ini.starred }); toast(ini.starred ? 'Removed from favorites' : 'Added to favorites') }
+  const toggleSub = () => { set({ unsubscribed: !ini.unsubscribed }); toast(ini.unsubscribed ? 'Subscribed to initiative' : 'Unsubscribed from initiative') }
   useHotkey('escape', () => navigate('/initiatives'))
   useHotkey('alt+f', favorite)
   const link = pageLink()
@@ -112,7 +114,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }) {
           ] },
           { separator: true },
           { id: 'fav', label: ini.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: ALT + ' F', onSelect: favorite },
-          { id: 'sub', label: ini.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', onSelect: () => { set({ unsubscribed: !ini.unsubscribed }); toast(ini.unsubscribed ? 'Subscribed to initiative' : 'Unsubscribed from initiative') } },
+          ...(available('members') ? [{ id: 'sub', label: ini.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', onSelect: toggleSub }] : []),
           { separator: true },
           { id: 'activity', label: 'Show updates and activity', icon: 'insights', onSelect: () => go('updates') },
           { separator: true },
@@ -124,7 +126,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }) {
   const actionsRight = (
     <>
       <IconButton icon="link" label="Copy initiative link" onClick={() => copyWithToast(link, 'Link copied')} />
-      <IconButton icon="bell" label={ini.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} onClick={() => { set({ unsubscribed: !ini.unsubscribed }); toast(ini.unsubscribed ? 'Subscribed to initiative' : 'Unsubscribed from initiative') }} />
+      {available('members') && <IconButton icon="bell" label={ini.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} onClick={toggleSub} />}
     </>
   )
   const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'projects', label: 'Projects' }, { id: 'updates', label: 'Updates' }]

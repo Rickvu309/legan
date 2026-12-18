@@ -60,10 +60,11 @@ export function Members({ query = {} }) {
 
   const toggle = id => setClosed(c => ({ ...c, [id]: !c[id] }))
   const exportCsv = () => {
-    downloadCsv('members.csv', ['Name', 'Email', 'Role', 'Teams', 'Joined', 'Last seen'], [
-      ...rows.map(p => [p.name, p.email, p.role, p.teams.map(id => teams.find(x => x.id === id)?.name).filter(Boolean).join('; '), joinedOf(p), p.online ? 'Online' : p.lastSeen]),
-      ...(agentMatches ? [[agent.name, agent.handle, 'Application', '', '', 'Today']] : []),
-      ...pending.map(i => [i.email, i.email, i.role, '', '', 'Pending']),
+    const seen = available('presence')
+    downloadCsv('members.csv', ['Name', 'Email', 'Role', 'Teams', 'Joined', ...seen ? ['Last seen'] : []], [
+      ...rows.map(p => [p.name, p.email, p.role, p.teams.map(id => teams.find(x => x.id === id)?.name).filter(Boolean).join('; '), joinedOf(p), ...seen ? [p.online ? 'Online' : p.lastSeen] : []]),
+      ...(agentMatches ? [[agent.name, agent.handle, 'Application', '', '', ...seen ? ['Today'] : []]] : []),
+      ...pending.map(i => [i.email, i.email, i.role, '', '', ...seen ? ['Pending'] : []]),
     ])
     toast('Exported members.csv')
   }
@@ -108,12 +109,12 @@ export function Members({ query = {} }) {
       : <span className="muted">{item.role}</span> },
     { key: 'teams', label: 'Teams', width: 82, render: item => teamCount(item.teams?.length) },
     { key: 'joined', label: 'Joined', width: 82 },
-    { key: 'seen', label: 'Last seen', width: 112, render: item => item.pending
+    available('presence') && { key: 'seen', label: 'Last seen', width: 112, render: item => item.pending
       ? <Badge>Pending</Badge>
       : <span className="omem-seen">{item.online
         ? <><Badge dot aria-label="Online" />Online</>
         : <span className="muted">{item.lastSeen}</span>}</span> },
-  ].map(column => ({ ...column, sortable: true }))
+  ].filter(Boolean).map(column => ({ ...column, sortable: true }))
 
   return (
     <Panel title="Members">

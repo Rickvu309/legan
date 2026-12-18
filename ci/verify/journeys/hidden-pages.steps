@@ -90,3 +90,31 @@ go /agent
 see Answers questions and writes documents from the work you link.
 see-no Delete messages
 shot agent
+go /teams
+drawn
+click button Create team
+find dialog New team
+see-no Who can join
+see-no Team lead
+press Escape
+go /views
+drawn
+click button New view
+find dialog New view
+see-no Shared with
+press Escape
+go /members
+drawn
+see-no Last seen
+go /documents
+drawn
+click button New document
+click menuitem ~New document
+url /document/
+drawn
+type Share check
+click button Share
+find dialog Share
+see People with access
+see-no General access
+press Escape
