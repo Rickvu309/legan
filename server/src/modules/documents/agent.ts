@@ -2,7 +2,7 @@ import { buffer } from 'node:stream/consumers'
 import { type AccountId, type MachineId, type OutboxMessage, type Platform, type RunId, type Tx } from '../../platform/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, PromptRules, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
-import { WORKSPACE_LIMITS, type WorkspaceHandle } from '../workspace/index.ts'
+import { ISSUES_COLLECTION, WORKSPACE_LIMITS, type ActivityEntry, type WorkspaceHandle } from '../workspace/index.ts'
 import { ConvertError, readReport, writeReport } from './convert.ts'
 import { deckFromJson, deckToJson } from './deckJson.ts'
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
@@ -10,8 +10,6 @@ import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type St
 import type { DocumentKind, VersionContent, VersionSummary } from './versions.ts'
 
 export const SETTLED_TOPIC = 'runs.settled.documents'
-export const ACTIVITY_COLLECTION = 'activity'
-export const ISSUES_COLLECTION = 'issues'
 
 const CONTENT_BUDGET = WORKSPACE_LIMITS.recordBytes - 100_000
 
@@ -202,16 +200,13 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { ok: true, content }
   }
 
-  const activity = async (tx: Tx, accountId: AccountId, run: RunView, text: string, extra: Record<string, unknown>) => {
+  const activity = async (tx: Tx, accountId: AccountId, run: RunView, text: string, extra: Partial<Pick<ActivityEntry, 'attach' | 'document' | 'version'>>) => {
     if (!run.issueId) return
-    await records.mutate(accountId, 'server:documents', [{
+    await records.addActivity(accountId, 'server:documents', {
       mutationId: `documents:${run.id}:activity`,
-      collection: ACTIVITY_COLLECTION,
       id: `act-${run.id}-document`,
-      op: 'put',
-      baseRev: 0,
-      data: { issue: run.issueId, kind: 'comment', who: AGENT, text, at: clock.now().toISOString(), replies: [], attach: [], session: run.sessionId, run: run.id, ...extra },
-    }], { tx })
+      entry: { issue: run.issueId, kind: 'comment', who: AGENT, text, at: clock.now().toISOString(), replies: [], attach: [], session: run.sessionId, run: run.id, ...extra },
+    }, { tx })
   }
 
   const invalid = async (tx: Tx, accountId: AccountId, run: RunView, kind: DocumentKind, title: string | null, document: string | null, problems: Problem[]): Promise<Outcome> => {
@@ -240,7 +235,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   const link = async (tx: Tx, accountId: AccountId, run: RunView, documentId: string) => {
     const issue = await liveIssue(accountId, run.issueId)
     if (issue && !(await liveDoc(accountId, issue.data['document']))) {
-      await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:link`, collection: ISSUES_COLLECTION, id: issue.id, op: 'patch', data: { document: documentId } }], { tx })
+      await records.setIssueDocument(accountId, 'server:documents', { mutationId: `documents:${run.id}:link`, id: issue.id, document: documentId }, { tx })
     }
     await runs.linkDocument(accountId, run.sessionId, documentId, { tx })
   }

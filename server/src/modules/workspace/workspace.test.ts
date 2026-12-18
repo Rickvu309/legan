@@ -17,7 +17,8 @@ function start(p: Platform): WorkspaceHandle {
 }
 
 const ws = start(platform)
-ws.policy('documents', { strictFields: ['body'], serverOwnedFields: ['agentState'] })
+ws.policy('documents', { owner: 'documents', strictFields: ['body'], serverOwnedFields: ['agentState'] })
+ws.policy('runLog', { owner: 'runs' })
 
 const account = () => newId('acct')
 let counter = 0
@@ -25,6 +26,7 @@ const mid = () => `m-${++counter}-${Math.random().toString(36).slice(2, 8)}`
 const put = (collection: string, id: string, data: Record<string, unknown>, extra: Partial<Mutation> = {}): Mutation => ({ mutationId: mid(), collection, id, op: 'put', data, ...extra })
 const patch = (collection: string, id: string, data: Record<string, unknown>, extra: Partial<Mutation> = {}): Mutation => ({ mutationId: mid(), collection, id, op: 'patch', data, ...extra })
 const del = (collection: string, id: string, extra: Partial<Mutation> = {}): Mutation => ({ mutationId: mid(), collection, id, op: 'delete', ...extra })
+const by = (module: string, m: Mutation): Mutation => ({ ...m, mutationId: `${module}:${m.mutationId}` })
 
 const statuses = (results: MutationResult[]) => results.map(r => (r.status === 'refused' ? `refused:${r.reason}` : r.status))
 
@@ -132,7 +134,7 @@ test('a browser change to a strict field needs the current baseRev, and a confli
   const [stalePut] = await ws.mutate(a, 'browser', [put('documents', 'd-1', { title: 'Plan B', body: 'overwrite' })])
   assert.equal(stalePut?.status, 'conflict')
 
-  const [server] = await ws.mutate(a, 'server:documents', [patch('documents', 'd-1', { body: 'agent' })])
+  const [server] = await ws.mutate(a, 'server:documents', [by('documents', patch('documents', 'd-1', { body: 'agent' }))])
   assert.equal(server?.status, 'applied')
   assert.deepEqual((await ws.snapshot(a)).records[0]?.data, { title: 'Plan B', body: 'agent' })
   assert.equal((await changesAll(ws, a)).length, 4)
@@ -142,13 +144,13 @@ test('a browser write to a server-owned field is refused, a server origin may wr
   const a = account()
   assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('documents', 'd-2', { title: 'x', agentState: 'running' })])), ['refused:server_owned'])
   assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('documents', 'd-2', { title: 'x' })])), ['applied'])
-  assert.deepEqual(statuses(await ws.mutate(a, 'server:runs', [patch('documents', 'd-2', { agentState: 'running' })])), ['applied'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'server:documents', [by('documents', patch('documents', 'd-2', { agentState: 'running' }))])), ['applied'])
   assert.deepEqual(statuses(await ws.mutate(a, 'browser', [patch('documents', 'd-2', { agentState: 'done' })])), ['refused:server_owned'])
   assert.deepEqual(statuses(await ws.mutate(a, 'browser', [patch('documents', 'd-2', { agentState: 'running', title: 'y' })])), ['applied'])
   const [kept] = await ws.mutate(a, 'browser', [put('documents', 'd-2', { title: 'z' })])
   assert.ok(kept?.status === 'applied')
   assert.deepEqual(kept.record.data, { title: 'z', agentState: 'running' })
-  assert.throws(() => ws.policy('documents', {}), /already has a policy/)
+  assert.throws(() => ws.policy('documents', { owner: 'runs' }), /already has a policy/)
 })
 
 test('limits refuse one mutation by name without sinking the others, and results come back in order', async () => {
@@ -223,16 +225,16 @@ test('mutate inside a caller transaction commits with it, rolls back with it, an
   const stop = await ws.subscribe(a, () => woken++)
   await assert.rejects(
     platform.db.tx(async tx => {
-      await ws.mutate(a, 'server:runs', [put('activity', 'act-1', { text: 'done' })], { tx })
+      await ws.mutate(a, 'server:runs', [by('runs', put('runLog', 'act-1', { text: 'done' }))], { tx })
       throw new Error('the terminal event failed')
     }),
   )
   assert.deepEqual((await ws.snapshot(a)).records, [])
 
   await platform.db.tx(async tx => {
-    const [r] = await ws.mutate(a, 'server:runs', [put('activity', 'act-1', { text: 'done' })], { tx })
+    const [r] = await ws.mutate(a, 'server:runs', [by('runs', put('runLog', 'act-1', { text: 'done' }))], { tx })
     assert.equal(r?.status, 'applied')
-    const [again] = await ws.mutate(a, 'server:runs', [patch('activity', 'act-1', { more: 1 })], { tx })
+    const [again] = await ws.mutate(a, 'server:runs', [by('runs', patch('runLog', 'act-1', { more: 1 }))], { tx })
     assert.ok(again?.status === 'applied' && again.record.rev === 2)
     await new Promise(resolve => setTimeout(resolve, 100))
     assert.equal(woken, 0)
@@ -308,15 +310,15 @@ async function until(check: () => boolean, ms = 5000) {
 }
 
 test('a server-owned collection refuses every browser put, patch and delete, and lets server origins through', async () => {
-  ws.policy('serverRuns', { serverOwned: true })
+  ws.policy('serverRuns', { owner: 'runs', serverOwned: true })
   const a = account()
   assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('serverRuns', 'r-1', { status: 'queued' })])), ['refused:server_owned'])
-  assert.deepEqual(statuses(await ws.mutate(a, 'server:runs', [put('serverRuns', 'r-1', { status: 'queued' })])), ['applied'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'server:runs', [by('runs', put('serverRuns', 'r-1', { status: 'queued' }))])), ['applied'])
   assert.deepEqual(
     statuses(await ws.mutate(a, 'browser', [patch('serverRuns', 'r-1', { status: 'done' }), del('serverRuns', 'r-1'), put('serverRuns', 'r-1', { status: 'done' }, { baseRev: 1 }), put('serverRuns', 'r-2', {})])),
     ['refused:server_owned', 'refused:server_owned', 'refused:server_owned', 'refused:server_owned'],
   )
-  assert.deepEqual(statuses(await ws.mutate(a, 'server:runs', [patch('serverRuns', 'r-1', { status: 'done' }), del('serverRuns', 'r-1')])), ['applied', 'applied'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'server:runs', [by('runs', patch('serverRuns', 'r-1', { status: 'done' })), by('runs', del('serverRuns', 'r-1'))])), ['applied', 'applied'])
   assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('projects', 'still-open', {})])), ['applied'])
 })
 
@@ -332,4 +334,36 @@ test('get and list read one record or one collection of live records, for one ac
   assert.deepEqual((await ws.list(a, 'issues')).map(r => [r.id, r.data]), [['i-1', { t: 11 }], ['i-2', { t: 2 }]])
   assert.deepEqual(await ws.list(b, 'issues'), [])
   assert.deepEqual(await ws.list(a, 'nothing'), [])
+})
+
+test('a server module may write only the collections it owns, with mutation ids in its own namespace', async () => {
+  const a = account()
+  ws.policy('ownedByRuns', { owner: 'runs' })
+  await assert.rejects(ws.mutate(a, 'server:channels', [by('channels', put('ownedByRuns', 'r-1', {}))]), (e: WorkspaceError) => e.code === 'not_owner' && /channels may not write ownedByRuns, which runs owns/.test(e.message))
+  await assert.rejects(ws.mutate(a, 'server:channels', [by('channels', put('activity', 'act-1', {}))]), (e: WorkspaceError) => e.code === 'not_owner' && /which workspace owns/.test(e.message))
+  await assert.rejects(ws.mutate(a, 'server:runs', [by('runs', put('unclaimed', 'u-1', {}))]), (e: WorkspaceError) => e.code === 'not_owner' && /No module owns unclaimed/.test(e.message))
+  await assert.rejects(ws.mutate(a, 'server:runs', [put('ownedByRuns', 'r-1', {})]), (e: WorkspaceError) => e.code === 'invalid_mutation_id')
+  await assert.rejects(ws.mutate(a, 'server:runs', [by('runs', put('ownedByRuns', 'r-1', {})), by('runs', put('issues', 'i-1', {}))]), (e: WorkspaceError) => e.code === 'not_owner')
+  assert.deepEqual((await ws.snapshot(a)).records, [], 'a refused batch writes nothing')
+  assert.deepEqual(statuses(await ws.mutate(a, 'server:runs', [by('runs', put('ownedByRuns', 'r-1', {}))])), ['applied'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('issues', 'i-1', { title: 'mine' }), put('activity', 'act-0', { text: 'hi' })])), ['applied', 'applied'])
+  assert.throws(() => ws.policy('issues', { owner: 'channels' }), /already has a policy/)
+})
+
+test('issues and activity change on the server only through the workspace functions, which keep the caller as origin', async () => {
+  const a = account()
+  const source = { kind: 'email' as const, from: 'p@example.com', name: null }
+  const issue = { team: null, title: 'From mail', description: 'hello', status: 'triage', priority: 'none', assignee: null, creator: null, labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null, parent: null, subscribed: true, createdAt: '2026-01-01T00:00:00.000Z', source: { ...source, message: 'in-1', at: '2026-01-01T00:00:00.000Z' } }
+  const created = await ws.createIssue(a, 'server:channels', { mutationId: 'channels:in-1:issue:ISS-1', id: 'ISS-1', issue })
+  assert.equal(created.status, 'applied')
+  assert.equal((await ws.createIssue(a, 'server:channels', { mutationId: 'channels:in-2:issue:ISS-1', id: 'ISS-1', issue })).status, 'conflict')
+  const entry = { issue: 'ISS-1', kind: 'comment' as const, who: null, text: 'hello', at: '2026-01-01T00:00:00.000Z', replies: [] as [], attach: [], source }
+  assert.equal((await ws.addActivity(a, 'server:channels', { mutationId: 'channels:in-1:activity', id: 'act-in-1', entry })).status, 'applied')
+  assert.equal((await ws.linkActivity(a, 'server:channels', { mutationId: 'channels:in-1:activity-run', id: 'act-in-1', session: 's-1', run: 'r-1' })).status, 'applied')
+  assert.equal((await ws.setIssueDocument(a, 'server:documents', { mutationId: 'documents:r-1:link', id: 'ISS-1', document: 'doc-1' })).status, 'applied')
+  assert.deepEqual((await ws.get(a, 'activity', 'act-in-1'))?.data, { ...entry, session: 's-1', run: 'r-1' })
+  assert.deepEqual((await ws.get(a, 'issues', 'ISS-1'))?.data, { ...issue, document: 'doc-1' })
+  const origins = (await changesAll(ws, a)).map(c => [c.collection, c.op, c.origin])
+  assert.deepEqual(origins, [['issues', 'put', 'server:channels'], ['activity', 'put', 'server:channels'], ['activity', 'patch', 'server:channels'], ['issues', 'patch', 'server:documents']])
+  await assert.rejects(ws.addActivity(a, 'server:channels', { mutationId: 'runs:x:activity', id: 'act-x', entry }), (e: WorkspaceError) => e.code === 'invalid_mutation_id')
 })

@@ -1,8 +1,8 @@
 import type { AccountId, FileId, Platform } from '../../platform/index.ts'
 import { FILE_FOR, VERSIONS_COLLECTION, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
-import { ACTIVITY_COLLECTION, type RunsHandle, type RunView } from '../runs/index.ts'
-import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { RunsHandle, RunView } from '../runs/index.ts'
+import { ACTIVITY_COLLECTION, type WorkspaceHandle } from '../workspace/index.ts'
 import type { Notice } from './process.ts'
 import type { Outgoing, Sender, Thread } from './send.ts'
 

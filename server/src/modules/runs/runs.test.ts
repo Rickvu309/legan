@@ -446,7 +446,7 @@ test('a Word, PowerPoint, Excel or PDF input comes with the text Legan read from
   const docx = await s.files.put(accountId, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
   const xlsx = await s.files.put(accountId, { name: 'budget.xlsx', body: fixture('budget.xlsx'), source: 'upload' })
   const notes = await s.files.put(accountId, { name: 'notes.txt', body: fixture('notes.txt'), source: 'upload' })
-  await s.records.mutate(accountId, 'server:test', [{ mutationId: 'p1', collection: 'projects', id: 'prj-1', op: 'put', data: { name: 'Q1', files: [{ id: xlsx.id, name: 'budget.xlsx', usedByLegan: true }] } }])
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'p1', collection: 'projects', id: 'prj-1', op: 'put', data: { name: 'Q1', files: [{ id: xlsx.id, name: 'budget.xlsx', usedByLegan: true }] } }])
   const run = await s.start(accountId, { sessionId: 'ses-office', projectId: 'prj-1', inputs: [{ fileId: docx.id, path: 'inputs/report.docx' }, { fileId: notes.id, path: 'inputs/notes.txt' }] })
   const [spec] = await s.claim(token)
   if (!spec) throw new Error('nothing claimed')

@@ -103,7 +103,7 @@ test('every sync route needs a session', async () => {
 
 test('mutations from the browser apply as origin browser, and the snapshot returns them', async () => {
   const a = await testSignIn(app, platform)
-  main.ws.policy('httpDocs', { serverOwnedFields: ['state'] })
+  main.ws.policy('httpDocs', { owner: 'documents', serverOwnedFields: ['state'] })
   const results = await send(a.headers, [put('projects', 'p-1', { name: 'Alpha' }), put('httpDocs', 'd', { state: 'x' })])
   assert.deepEqual(results.map(r => r.status), ['applied', 'refused'])
   const snap = await app.request('/api/sync/snapshot', { headers: a.headers })

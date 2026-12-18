@@ -5,11 +5,15 @@ import { applyBatch, inTx } from './mutate.ts'
 import { readChanges, readList, readOne, readSnapshot } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
+import { ACTIVITY_COLLECTION, ISSUES_COLLECTION, activityAdded, activityLinked, issueCreated, issueDocumentSet, type ActivityEntry, type NewIssue, type Write } from './work.ts'
 
 export { WorkspaceError } from './mutate.ts'
 export { LIMITS as WORKSPACE_LIMITS } from './limits.ts'
+export { ACTIVITY_COLLECTION, ISSUES_COLLECTION, type ActivityEntry } from './work.ts'
 
-export type Origin = 'browser' | `server:${string}`
+type ServerOrigin = `server:${string}`
+
+export type Origin = 'browser' | ServerOrigin
 
 export type Mutation = {
   mutationId: string
@@ -53,7 +57,9 @@ export type Snapshot = { seq: number; records: WorkspaceRecord[] }
 
 export type ChangesSince = { resync: false; seq: number; changes: Change[]; more: boolean } | { resync: true }
 
-export type Policy = { serverOwned?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[] }
+export type Policy = { owner: string; serverOwned?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[] }
+
+type Options = { tx?: Tx }
 
 export type WorkspaceHandle = {
   mutate(accountId: AccountId, origin: Origin, mutations: readonly Mutation[], options?: { tx?: Tx }): Promise<MutationResult[]>
@@ -63,6 +69,10 @@ export type WorkspaceHandle = {
   changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   policy(collection: string, rules: Policy): void
+  addActivity(accountId: AccountId, origin: ServerOrigin, write: Write<{ entry: ActivityEntry }>, options?: Options): Promise<MutationResult>
+  linkActivity(accountId: AccountId, origin: ServerOrigin, write: Write<{ session: string; run: string }>, options?: Options): Promise<MutationResult>
+  createIssue(accountId: AccountId, origin: ServerOrigin, write: Write<{ issue: NewIssue }>, options?: Options): Promise<MutationResult>
+  setIssueDocument(accountId: AccountId, origin: ServerOrigin, write: Write<{ document: string }>, options?: Options): Promise<MutationResult>
   listenerCount(): number
 }
 
@@ -71,11 +81,19 @@ export const workspace: Module<WorkspaceHandle> = {
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const { requireAccount } = use(identity)
-    const rules = new Map<string, Policy>()
+    const rules = new Map<string, Policy>([
+      [ISSUES_COLLECTION, { owner: 'workspace' }],
+      [ACTIVITY_COLLECTION, { owner: 'workspace' }],
+    ])
     const subscriptions = createSubscriptions(platform.db, platform.log)
+    const own = async (accountId: AccountId, origin: ServerOrigin, mutation: Mutation, options: Options = {}): Promise<MutationResult> => {
+      const [result] = await inTx(platform.db, options.tx, tx => applyBatch(tx, platform.clock, rules, accountId, origin, [mutation], 'workspace'))
+      if (!result) throw new Error('A batch of one mutation returned no result.')
+      return result
+    }
     const handle: WorkspaceHandle = {
       mutate: (accountId, origin, mutations, options = {}) =>
-        inTx(platform.db, options.tx, tx => applyBatch(tx, platform.clock, rules, accountId, origin, mutations)),
+        inTx(platform.db, options.tx, tx => applyBatch(tx, platform.clock, rules, accountId, origin, mutations, null)),
       snapshot: accountId => readSnapshot(platform.db, accountId),
       get: (accountId, collection, id) => readOne(platform.db, accountId, collection, id),
       list: (accountId, collection) => readList(platform.db, accountId, collection),
@@ -84,8 +102,12 @@ export const workspace: Module<WorkspaceHandle> = {
       listenerCount: subscriptions.count,
       policy(collection, policy) {
         if (rules.has(collection)) throw new Error(`The workspace collection ${collection} already has a policy.`)
-        rules.set(collection, { serverOwned: policy.serverOwned === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? [])] })
+        rules.set(collection, { owner: policy.owner, serverOwned: policy.serverOwned === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? [])] })
       },
+      addActivity: (accountId, origin, write, options) => own(accountId, origin, activityAdded(write), options),
+      linkActivity: (accountId, origin, write, options) => own(accountId, origin, activityLinked(write), options),
+      createIssue: (accountId, origin, write, options) => own(accountId, origin, issueCreated(write), options),
+      setIssueDocument: (accountId, origin, write, options) => own(accountId, origin, issueDocumentSet(write), options),
     }
     return { ...handle, routes: app => workspaceRoutes(app, handle, platform, requireAccount) }
   },
