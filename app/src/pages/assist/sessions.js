@@ -7,10 +7,11 @@ import { transport } from '../../lib/agent/agentTransport.js'
 import { AGENTS, agentChoice, chosenComputer, computersOf } from '../../lib/agent/computer.js'
 import { clock, updateInbox } from './runs.js'
 import { nowIso } from '../../lib/feed.js'
-import { api, newRequestId } from '../../lib/remote/index.js'
+import { api, flushDocument, newRequestId } from '../../lib/remote/index.js'
 import { actions } from '../../shell/actions.js'
 import { clearStart, pendingOf, pendingStarts, setStart, stopStart, stoppedStart, unstopStart } from './pendingWork.js'
 import { blockLines } from '../workspace/documents/documentBlocks.js'
+import { flushOpenEdits } from '../workspace/documents/index.js'
 import { replyDraftKey, replyInFlight, scriptedRuns, sendReply } from './replies.js'
 import { saveDraft } from './drafts.js'
 import { promptTitle, withQuote } from './quote.js'
@@ -116,6 +117,8 @@ const ENABLE = {
 }
 
 async function begin(id, { ask, attach, agent } = {}) {
+  const asked = sessionById(getState(), id)
+  if (asked) flushOpenEdits([asked.document, ...(asked.sources ?? [])])
   const computer = await computerNow()
   let session = sessionById(getState(), id)
   if (!session) return null
@@ -174,9 +177,28 @@ function send(id, call, failed = error => unsent(id, error)) {
 
 const rethrow = error => { throw error }
 
+let scriptedSaves = null
+export const scriptSaves = fn => { scriptedSaves = fn }
+
+const unsaved = (doc, message) => Object.assign(new Error(message), { code: 'document_unsaved', documentId: doc.id })
+const named = doc => `“${doc.title?.trim() || 'Untitled'}”`
+
+export function saveForRun(ids) {
+  const wanted = [...new Set(ids.filter(Boolean))]
+  flushOpenEdits(wanted)
+  const docs = wanted.map(id => getState().documents.find(d => d.id === id)).filter(Boolean)
+  return Promise.all(docs.map(doc => Promise.resolve().then(() => (scriptedSaves ?? flushDocument)(doc.id)).then(
+    result => { if (result?.status === 'conflict') throw unsaved(doc, `Your edits to ${named(doc)} were kept as version ${result.version?.n ?? 'a new version'}.`) },
+    error => { throw error?.network ? error : unsaved(doc, `Your edits to ${named(doc)} weren’t saved.`) },
+  ))).then(() => undefined)
+}
+
+const documentsOf = input => [input.documentId, ...(input.sources ?? [])]
+const afterSave = (ids, call) => () => saveForRun(ids).then(call)
+
 const starts = new Map()
 function queue(id, input) {
-  starts.set(id, send(id, () => hostedRuns().start(input)))
+  starts.set(id, send(id, afterSave(documentsOf(input), () => hostedRuns().start(input))))
 }
 
 export function retryStart(id, message) {
@@ -243,7 +265,7 @@ function followUpRemote(session, text, documentId = session.document ?? null, qu
   const runs = hostedRuns()
   if (run?.state === 'waiting_input' && text) {
     const requestId = newRequestId()
-    sendReply(session.id, { requestId, text, quote }, () => runs.answer(run.id, { requestId, text: withQuote(quote, text) }))
+    sendReply(session.id, { requestId, text, quote }, afterSave([documentId, ...(session.sources ?? [])], () => runs.answer(run.id, { requestId, text: withQuote(quote, text) })))
     return true
   }
   const s = getState()
@@ -255,7 +277,7 @@ function followUpRemote(session, text, documentId = session.document ?? null, qu
     requestId: newRequestId(), sessionId: session.id, issueId: session.issue ?? null, documentId,
     projectId: session.project ?? null, message: text ? withQuote(quote, text) : null, agent: run?.agent ?? session.agent ?? 'claude', model: session.model ?? run?.model ?? null, machineId: computer.id,
   }
-  if (text) sendReply(session.id, { requestId: input.requestId, text, quote }, () => runs.start(input))
+  if (text) sendReply(session.id, { requestId: input.requestId, text, quote }, afterSave(documentsOf(input), () => runs.start(input)))
   else queue(session.id, input)
   return true
 }
@@ -312,10 +334,11 @@ export function runAgain(id) {
   const runs = hostedRuns()
   if (!runs) return begin(id)
   if (getState().pendingWork?.[id]?.error) return retryStart(id)
-  const run = latestRun(sessionById(getState(), id))
+  const session = sessionById(getState(), id)
+  const run = latestRun(session)
   if (!run || isLive(run)) return
   refuse(id, null)
-  return send(id, () => runs.rerun(run.id, { requestId: newRequestId() }), error => { refuse(id, failure(error)); return false })
+  return send(id, afterSave([session.document, ...(session.sources ?? [])], () => runs.rerun(run.id, { requestId: newRequestId() })), error => { refuse(id, failure(error)); return false })
 }
 
 export const setSessionModel = (id, model) => change(id, s => ({ ...s, model }))
