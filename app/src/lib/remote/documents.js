@@ -11,7 +11,7 @@ export function createSaver({
   delay = 1500,
   settleWithin = 10_000,
   retries = [1000, 3000, 8000],
-  wait = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  wait,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
   requestId = () => newRequestId('save'),
@@ -20,6 +20,19 @@ export function createSaver({
   const timers = new Map()
   const running = new Map()
   const pinned = new Map()
+
+  function pause(ms) {
+    if (wait) return { promise: wait(ms), cancel() {} }
+    let timer
+    return {
+      promise: new Promise(resolve => {
+        timer = setTimer(resolve, ms)
+      }),
+      cancel() {
+        clearTimer(timer)
+      },
+    }
+  }
 
   function cancel(id) {
     clearTimer(timers.get(id))
@@ -56,7 +69,7 @@ export function createSaver({
         return await api.documents.save(id, input, options)
       } catch (error) {
         if (error?.code !== 'network' || attempt >= retries.length) throw error
-        await wait(retries[attempt])
+        await pause(retries[attempt]).promise
       }
     }
   }
@@ -72,7 +85,12 @@ export function createSaver({
     }
     if (pinned.get(id)?.requestId === input.requestId) pinned.delete(id)
     if (result.status === 'saved') {
-      await Promise.race([client.reached(COLLECTION, id, result.rev), wait(settleWithin)])
+      const settled = pause(settleWithin)
+      try {
+        await Promise.race([client.reached(COLLECTION, id, result.rev), settled.promise])
+      } finally {
+        settled.cancel()
+      }
       client.release(COLLECTION, id, held?.fields ?? {}, result.rev)
       if (client.held(COLLECTION, id)) schedule(id)
     } else {
