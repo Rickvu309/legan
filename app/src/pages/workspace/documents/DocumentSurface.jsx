@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Avatar, Button, EmptyState, Icon, IconButton, Popover, StatusIcon, Textarea, usePopover } from '../../../design-system'
+import { Avatar, Button, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, usePopover } from '../../../design-system'
 import { hrefTo } from '../../../lib/router.js'
 import { getState, patch, useStore } from '../../../lib/store.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
@@ -46,6 +46,8 @@ export const canShowHistory = (doc, preferences) => preferences?.history !== fal
   && (available('localDocuments') ? !!doc?.revisions?.length : !!doc)
 
 const DeckOutline = null
+
+const VIEW_LABELS = { reading: 'Reading', layout: 'Layout' }
 
 export const viewsOf = doc => (isDeck(doc) ? (DeckOutline ? ['reading', 'layout'] : ['layout']) : ['reading', 'layout'])
 
@@ -328,6 +330,10 @@ function Surface({ id, view: asked = 'reading', onViewChange, history = false, o
 
   const note = claim.elsewhere && <span className="ds-note" role="status"><Icon name="info" />{READ_ONLY_ELSEWHERE}</span>
   const canHistory = canShowHistory(doc, preferences)
+  const viewSwitch = doc && views.length > 1 && (
+    <SegmentedControl label="View" variant="pills" className="ds-views" value={view} onChange={changeView}
+      options={views.map(v => ({ id: v, label: VIEW_LABELS[v] }))} />
+  )
   const askButton = (deck || template) && !readOnly ? <AskLeganButton doc={doc} /> : <AgentButton className="ws-agent" onOpen={askLegan} />
 
   if (deck && showHistory) {
@@ -341,6 +347,7 @@ function Surface({ id, view: asked = 'reading', onViewChange, history = false, o
   if (deck) {
     const deckToolbar = (
       <>
+        {viewSwitch}
         {note}
         <div className="spacer" />
         <DeckSaveControls doc={doc} readOnly={readOnly} onOpenHistory={() => onHistoryChange?.(true)} />
@@ -389,15 +396,10 @@ function Surface({ id, view: asked = 'reading', onViewChange, history = false, o
 
   const toolbar = (
     <>
+      {viewSwitch}
       {note}
       <div className="spacer" />
-      {doc && (
-        <>
-          {view === 'layout' && <div className="dl-slot" ref={controls} />}
-          <IconButton icon="docLayout" kind="secondary" className="ws-doc-view" label={view === 'layout' ? 'Back to reading view' : 'Print layout'}
-            pressed={view === 'layout'} data-id={view === 'layout' ? 'reading' : 'layout'} onClick={() => changeView(view === 'layout' ? 'reading' : 'layout')} />
-        </>
-      )}
+      {doc && view === 'layout' && <div className="dl-slot" ref={controls} />}
       {askButton}
     </>
   )

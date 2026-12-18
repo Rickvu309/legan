@@ -7,7 +7,6 @@
 .ws-doc-panel .ws-crumb-title { overflow: hidden; text-overflow: ellipsis; }
 .ws-doc-panel .crumb-item:first-child { flex: none; }
 .ws-doc-panel .ws-crumb-acts { margin-left: -4px; gap: 6px; }
-.ws-doc-panel .ws-doc-view { margin-right: 2px; }
 :is(.ws-doc-panel .panel-tools, .ds-tools) .btn.secondary { margin: 0 4px; }
 :is(.ws-doc-panel .panel-tools, .ds-tools) .btn.secondary.ws-agent { margin: 0; }
 .dr-anchor { position: sticky; top: 0; height: 0; z-index: 2; }

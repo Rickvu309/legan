@@ -59,6 +59,13 @@ export const Reading = {
     await waitFor(() => expect(c.getByRole('textbox', { name: 'Title' })).toHaveValue('Riverside kiosk field notes'))
     await expect(c.getByRole('textbox', { name: 'Title' })).not.toHaveAttribute('readonly')
     await expect(c.getByText('Most regulars want a loyalty stamp that works on the phone.')).toBeVisible()
+    const views = c.getByRole('radiogroup', { name: 'View' })
+    await expect(within(views).getByRole('radio', { name: 'Reading' })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(within(views).getByRole('radio', { name: 'Layout' }))
+    await waitFor(() => expect(c.getByRole('group', { name: 'Page controls' })).toBeVisible())
+    await userEvent.keyboard('{ArrowLeft}')
+    await waitFor(() => expect(c.getByRole('radio', { name: 'Reading' })).toHaveAttribute('aria-checked', 'true'))
+    await expect(c.getByRole('radio', { name: 'Reading' })).toHaveFocus()
   },
 }
 
@@ -68,6 +75,10 @@ export const Layout = {
     const c = within(canvasElement)
     await waitFor(() => expect(c.getByRole('group', { name: 'Page controls' })).toBeVisible())
     await expect(c.getByRole('region', { name: /^Page 1 of/ })).toBeVisible()
+    await expect(c.getByRole('radio', { name: 'Layout' })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(c.getByRole('radio', { name: 'Reading' }))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Title' })).toBeVisible())
+    await expect(c.queryByRole('group', { name: 'Page controls' })).toBeNull()
   },
 }
 
@@ -77,6 +88,7 @@ export const Deck = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
     await expect(c.getByRole('button', { name: 'Layout: Action title' })).toBeVisible()
+    await expect(c.queryByRole('radiogroup', { name: 'View' })).toBeNull()
   },
 }
 

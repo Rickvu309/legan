@@ -2,6 +2,7 @@
 .ds-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); min-height: var(--toolbar-height); padding: var(--panel-gutter); flex: none; }
 .ds-body { flex: 1; min-height: 0; overflow: auto; }
 .ds-body.dk-doc-body { overflow: hidden; }
+.ds-views { align-self: center; }
 .ds-note { display: inline-flex; align-items: center; min-height: var(--control-md); gap: var(--space-1-5); min-width: 0; padding-inline: var(--space-1); font-size: var(--text-xs); color: var(--muted); }
 .ds-note .ico { flex: none; }
 .ws-doc { display: flex; justify-content: center; padding: 0 52px 120px; }
