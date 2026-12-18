@@ -8,9 +8,16 @@ const WARM = 300
 let lastKey = null
 let closedAt = -Infinity
 let current = null
+let at = null
+let moved = false
 if (typeof document !== 'undefined') {
   document.addEventListener('keydown', e => { lastKey = e.key }, true)
   document.addEventListener('pointerdown', () => { lastKey = null }, true)
+  document.addEventListener('pointermove', e => {
+    if (!e.isTrusted) { moved = true; return }
+    moved = !at || at.x !== e.clientX || at.y !== e.clientY
+    at = { x: e.clientX, y: e.clientY }
+  }, true)
 }
 const warm = () => current !== null || performance.now() - closedAt < WARM
 
@@ -24,6 +31,7 @@ export function HoverCard({
   const card = useRef(null)
   const timer = useRef(null)
   const pressed = useRef(false)
+  const armed = useRef(false)
   const instant = useInstant()
   const open = !!anchor && !disabled && !!content
   const pos = useAnchorPosition(card, open ? anchor : null, { side, align, gap })
@@ -72,9 +80,13 @@ export function HoverCard({
   return (
     <>
       <span style={{ display: 'contents' }}
-        onPointerEnter={event => { pressed.current = false; show(event.currentTarget.firstElementChild, openDelay) }}
-        onPointerDown={() => { pressed.current = true; clear(); setAnchor(null) }}
-        onFocus={event => isViaKey() && lastKey === 'Tab' && show(event.currentTarget.firstElementChild, 0)} onPointerLeave={hide} onBlur={hide}>
+        onPointerMove={event => {
+          if (!moved || armed.current || pressed.current) return
+          armed.current = true
+          show(event.currentTarget.firstElementChild, openDelay)
+        }}
+        onPointerDown={() => { pressed.current = true; armed.current = false; clear(); setAnchor(null) }}
+        onFocus={event => isViaKey() && lastKey === 'Tab' && show(event.currentTarget.firstElementChild, 0)} onPointerLeave={() => { pressed.current = false; armed.current = false; hide() }} onBlur={hide}>
         {open ? cloneElement(trigger, { 'aria-describedby': [trigger.props['aria-describedby'], id].filter(Boolean).join(' ') }) : trigger}
       </span>
       {open && createPortal(
