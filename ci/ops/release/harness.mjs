@@ -17,7 +17,15 @@ const control = (path, body) => fetch(config.control + path, { method: 'POST', b
 const finish = code => process.exit(code)
 async function main() {
   if (name === 'gh') {
-    process.stdout.write(JSON.stringify(config.ci ? [{ status: 'completed', conclusion: config.ci }] : []))
+    const state = sha => config.runs?.[sha] ?? config.ci
+    const run = sha => state(sha) === 'in_progress' ? { headSha: sha, status: 'in_progress', conclusion: '' } : { headSha: sha, status: 'completed', conclusion: state(sha) }
+    if (args.includes('--commit')) {
+      const sha = args[args.indexOf('--commit') + 1]
+      process.stdout.write(JSON.stringify(state(sha) ? [run(sha)] : []))
+    } else {
+      const shas = execFileSync('git', ['rev-list', 'origin/main'], { encoding: 'utf8' }).split('\n').filter(Boolean)
+      process.stdout.write(JSON.stringify(shas.filter(state).map(run)))
+    }
     return finish(0)
   }
   if (name === 'npx') {
@@ -29,6 +37,7 @@ async function main() {
       if (config.siteDeployFails) return finish(1)
       const git = (...a) => execFileSync('git', a, { cwd: process.cwd(), encoding: 'utf8' }).trim()
       const runner = config.staleManifest ? '0.0.0' : JSON.parse(readFileSync('runner/package.json', 'utf8')).version
+      process.stdout.write('Carried 3 files (12 KB) from 0123456; 40 hashed files in this release\n')
       await control('/site', { commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '', runner })
     }
     return finish(0)
@@ -153,7 +162,9 @@ export function fakeTools(platform, { ci = 'success', railway = true, wrangler =
     chmodSync(join(bin, name), 0o755)
   }
   const gitDir = dirname(execFileSync('which', ['git'], { encoding: 'utf8' }).trim())
+  const config = join(bin, 'fake.json')
   return {
+    set: patch => writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(config, 'utf8')), ...patch })),
     env: { PATH: [bin, dirname(process.execPath), gitDir, '/usr/bin', '/bin'].join(delimiter), HOME: bin, GIT_CONFIG_NOSYSTEM: '1' },
     calls: () => readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)),
     remove: () => rmSync(bin, { recursive: true, force: true }),
