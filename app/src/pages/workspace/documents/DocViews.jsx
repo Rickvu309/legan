@@ -111,7 +111,7 @@ export function DocRail({ blocks, root }) {
           const next = e.key === 'ArrowDown' ? e.target.nextElementSibling : e.target.previousElementSibling
           next?.focus()
         }}>
-          {headings.map(b => <button key={b.id} aria-current={active === b.id ? 'location' : undefined} onClick={() => jump(b.id)}>{b.text}</button>)}
+          {headings.map(b => <button key={b.id} className="text-fade" aria-current={active === b.id ? 'location' : undefined} onClick={() => jump(b.id)}>{b.text}</button>)}
         </div>}
       </nav>
     </div>

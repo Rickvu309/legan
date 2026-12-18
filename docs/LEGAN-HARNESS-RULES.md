@@ -244,6 +244,7 @@ Input fields may show a focus state on click (`.input:focus { box-shadow: inset 
 | `.tip` | `overlays/Tooltip/Tooltip.css` |
 | `.halo` | `foundations/utilities.css` |
 | `.scroll-fade` | `foundations/scroll-fade.css` |
+| `.text-fade`, `.text-fade-block` | `foundations/scroll-fade.css` |
 
 ```css
 /* Bad: in pages/issue/issue.css, restyles every popover in the app */
