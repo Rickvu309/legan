@@ -80,7 +80,7 @@ export const openAddFolder = () => openDialog(c => <AddFolder close={c} />)
 
 export function homeMenu(p) {
   return (
-    <Menu anchor={p.anchor} onClose={p.close} width={184} items={[
+    <Menu anchor={p.anchor} onClose={p.close} items={[
       { id: 'folder', label: 'Add folder', iconNode: <Icon name="folder" />, onSelect: openAddFolder },
       { separator: true },
       { id: 'customize', label: 'Customize sidebar…', iconNode: <Icon name="customize" />, onSelect: openCustomize },
@@ -92,12 +92,10 @@ function MoreMenu({ p }) {
   const hidden = useStore(s => s.sidebar.hidden)
   const shown = sidebarItems(useStore(s => s.settings.features)).filter(i => hidden.includes(i.key))
   return (
-    <Menu anchor={p.anchor} onClose={p.close} width={184} items={[
+    <Menu anchor={p.anchor} onClose={p.close} items={[
       ...shown.map(i => ({ id: i.key, label: named(i), icon: i.icon, onSelect: () => navigate(i.to) })),
       { id: 'members', label: 'Members', icon: 'members', onSelect: () => navigate('/members') },
       { id: 'teams', label: 'Teams', icon: 'teams', onSelect: () => navigate('/teams') },
-      { separator: true },
-      { id: 'customize', label: 'Customize sidebar…', iconNode: <Icon name="customize" />, onSelect: openCustomize },
     ]} />
   )
 }
