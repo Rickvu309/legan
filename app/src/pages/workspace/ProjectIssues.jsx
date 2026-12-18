@@ -151,7 +151,7 @@ export function useProjectIssues(p, { active }) {
   const idChars = Math.max(5, ...flatIds.map(id => id.length))
   const body = !base.length ? (
     <EmptyState illustration="issues" variant="feature" title="No issues in this project yet"
-      text="Issues that move this project forward show up here."
+      text="Issues for this project show up here."
       action={<Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>} />
   ) : !shown.length ? (
     <EmptyState variant="compact" illustration="filter" title="No matching issues" text="Issues that match these filters show up here."

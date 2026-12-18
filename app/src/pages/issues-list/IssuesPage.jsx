@@ -30,14 +30,14 @@ const rowKey = row => row.issue.id
 const REVIEW_FIELDS = ['prepared', 'review']
 const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: available('members') ? 'Subscribed' : 'Following' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
-const FIRST_ISSUE = ['Create your first issue', 'Work you track, yourself or with Legan, shows up here.']
+const FIRST_ISSUE = ['Create your first issue', 'Work you or Legan track shows up here.']
 const EMPTY_COPY = {
   assigned: ['Nothing assigned to you', 'Issues assigned to you show up here.'],
   created: ['You haven’t created any issues', 'Issues you create show up here.'],
   subscribed: ['No subscribed issues', 'Issues you subscribe to show up here.'],
-  activity: ['No activity yet', 'Changes and comments on your issues show up here.'],
-  active: ['No active issues', 'Issues in Todo, In Progress or In Review show up here.'],
-  backlog: ['No backlog issues', 'Issues the team hasn’t planned yet show up here.'],
+  activity: ['No activity yet', 'Changes to your issues show up here.'],
+  active: ['No active issues', 'Issues in progress or up next show up here.'],
+  backlog: ['No backlog issues', 'Issues not planned yet show up here.'],
   all: ['No issues in this team yet', 'Work this team tracks shows up here.'],
   newTeam: FIRST_ISSUE,
 }

@@ -153,7 +153,7 @@ export function Views({ query }) {
           action={<Button onClick={() => setMine(false)}>Show all views</Button>} />
       ) : shown.length === 0 ? (
         <EmptyState illustration="views" variant="feature" title={kind === 'projects' ? 'No project views yet' : 'No issue views yet'}
-          text={kind === 'projects' ? 'Saved filters for projects you follow show up here.' : 'Saved filters for issues you check often show up here.'}
+          text={kind === 'projects' ? 'Saved project filters show up here.' : 'Saved issue filters show up here.'}
           action={<Button kind="primary" onClick={() => newView(kind)}>Create new view<span className="empty-chord"><Kbd kind="on-accent">{ALT}</Kbd><Kbd kind="on-accent">V</Kbd></span></Button>} />
       ) : (
         <DataTable label="Saved views" className="org-table org-views" columns={viewColumns}

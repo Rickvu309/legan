@@ -179,10 +179,10 @@ export function Initiatives({ query }) {
         })}
       </div>}
       {!list.length && (filtered ? (
-        <EmptyState title="No initiatives match" text="Initiatives that match these filters show up here." action={<Button onClick={clearFilters}>Clear filters</Button>} />
+        <EmptyState title="No initiatives match" text="Initiatives that match show up here." action={<Button onClick={clearFilters}>Clear filters</Button>} />
       ) : (
         <EmptyState title={tab === 'planned' ? 'No planned initiatives' : 'No active initiatives'}
-          text={tab === 'planned' ? 'Initiatives that haven’t started yet show up here.' : 'Initiatives in progress show up here.'}
+          text={tab === 'planned' ? 'Initiatives not started yet show up here.' : 'Initiatives in progress show up here.'}
           action={<Button onClick={() => setTab('all')}>View all initiatives</Button>} />
       ))}
     </Collection>

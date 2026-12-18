@@ -354,7 +354,7 @@ export function Projects({ team }) {
     return (
       <Collection title={title} label="Projects" create={create} tools={tools}>
         <EmptyState illustration="projects" variant="feature" title={team ? 'No projects in ' + team.name + ' yet' : 'No projects yet'}
-          text="Work for one outcome, like a launch, shows up here."
+          text="Work toward one outcome shows up here."
           action={<Button kind="primary" onClick={newProject}>Create new project<EmptyChord keys={['N', 'P']} /></Button>} />
         {overlays}
       </Collection>

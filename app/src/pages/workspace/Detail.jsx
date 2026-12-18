@@ -177,7 +177,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }) {
       <div className="ws-pissues-tab">
         {ps.length ? <ProjectTable projects={ps} /> : (
           <EmptyState illustration="projects" variant="feature" title="No projects in this initiative"
-            text="Projects that work toward this goal show up here."
+            text="Projects toward this goal show up here."
             action={<Button kind="primary" onClick={newProject}>Create new project</Button>} />
         )}
       </div>

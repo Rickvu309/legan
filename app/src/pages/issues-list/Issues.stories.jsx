@@ -446,7 +446,7 @@ export const EmptyStatesOneLine = {
       })
       const lines = [...empty.querySelectorAll('.empty-text, .empty-caption')]
       await expect(lines.length, path).toBe(1)
-      await expect(lines[0].textContent.length, path).toBeLessThanOrEqual(60)
+      await expect(lines[0].textContent.length, path).toBeLessThanOrEqual(48)
       await expect(empty.querySelectorAll('.empty-acts button').length, path).toBe(1)
     }
   },
