@@ -85,9 +85,9 @@ Every synced record collection the server writes has exactly one owning module t
 | workspace | `issues`, `activity` | `createIssue`, `setIssueDocument`, `addActivity`, `linkActivity` |
 | machines | `computers` (server-owned) | |
 | runs | `agentRuns` (server-owned), `agentSessions` (`runs`, `activities`, `plan`, `sessionId` and `folder` are server-owned) | `runs.linkDocument`, `runs.session` |
-| documents | `documents` (`body` and `slides` are strict), `documentVersions` (server-owned) | no other module writes them; `documents.exportFor` reads one |
+| documents | `documents` (`body` and `slides` are strict), `documentVersions` (server-owned) | `documents.exportFor`, `documents.agentOutcome` |
 
-The browser alone writes every other collection, such as `projects`, `teams` and `settings`. Server modules only read them.
+The browser alone writes every other collection, such as `projects`, `teams` and `settings`. Server modules only read them. A module reads a collection another module owns only through the owner's typed functions: `workspace.issue` for a work item, `runs.session` and `runs.latestForIssue` for a conversation, and `documents.agentOutcome` for what documents did with a run. It never parses the owner's record fields itself.
 
 Two checks hold this in the `server` lane. ts-packwerk fails a TypeScript string in one pack that names a table listed under another pack's `owns_tables`. `server/src/ownership.test.ts` reads every migration and every server source file and fails when:
 
@@ -217,6 +217,7 @@ addActivity(accountId, origin: `server:${string}`, { mutationId, id, entry: Acti
 linkActivity(accountId, origin, { mutationId, id, session, run }, options?): Promise<MutationResult>
 createIssue(accountId, origin, { mutationId, id, issue: NewIssue }, options?): Promise<MutationResult>
 setIssueDocument(accountId, origin, { mutationId, id, document }, options?): Promise<MutationResult>
+issue(accountId, id): Promise<Issue | null>
 listenerCount(): number
 ```
 
@@ -230,7 +231,7 @@ listenerCount(): number
 - A commit with an applied change sends `pg_notify('workspace_changes', accountId)`. Each process holds one `db.listen` on that channel and wakes the subscribers of that account. `onNotify(null)` wakes every subscriber, which re-reads from its cursor.
 - HTTP: `GET /api/sync/snapshot` → `{ seq, records }`. `POST /api/sync/mutations { mutations }` → `{ results }`, always as origin `browser`. `GET /api/sync/stream?after=<seq>`: server-sent events with `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`. A `Last-Event-ID` header wins over `after`. The stream first replays from the cursor, sends `event: ready` with `{ seq }`, then follows. Each `event: change` has the change as `data` and its `seq` as `id`. A comment heartbeat goes out every 15 seconds. An unknown cursor gets `event: resync` and the stream ends, and the client reloads the snapshot. The stream ends when `platform.shutdown` aborts or the client goes away, and it always drops its subscriber.
 - A server module calls `mutate` with origin `server:<module>`, and only for collections it owns. Each `mutationId` starts with `<module>:`. A batch that breaks either rule throws `WorkspaceError` (`not_owner` or `invalid_mutation_id`) and changes nothing. A collection nobody has claimed cannot be written by the server at all.
-- Other modules add to `issues` and `activity` only through workspace's functions. `createIssue` creates an issue with `baseRev: 0`, `setIssueDocument` sets an issue's `document`, `addActivity` adds an entry with `baseRev: 0`, and `linkActivity` sets an entry's `session` and `run`. Each one writes with the caller's origin and `mutationId`, so a channel message and a browser click still change work through the same records, and the change log names the module that asked. `ActivityEntry` and `NewIssue` are the shapes the server writes.
+- Other modules add to `issues` and `activity` only through workspace's functions. `createIssue` creates an issue with `baseRev: 0`, `setIssueDocument` sets an issue's `document`, `addActivity` adds an entry with `baseRev: 0`, and `linkActivity` sets an entry's `session` and `run`. Each one writes with the caller's origin and `mutationId`, so a channel message and a browser click still change work through the same records, and the change log names the module that asked. `ActivityEntry` and `NewIssue` are the shapes the server writes. `issue(accountId, id)` reads a live work item as `{ id, title, status, team, project, assignee, creator, document }`, each a string or null.
 
 Record ids come from the client for client-made records and must be unique per account. The browser's `uid()` therefore returns random ids, not a counter that restarts on reload.
 
@@ -340,6 +341,7 @@ export type RunsHandle = {
   promptRules(provider: PromptRules): void
   session(accountId: AccountId, sessionId: string): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: { tx?: Tx }): Promise<void>
+  latestForIssue(accountId: AccountId, issueId: string): Promise<{ sessionId, runId, state } | null>
 }
 export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; projectId: string | null }
 export type PromptRulesRun = { runId: RunId; sessionId: string; requestId: string | null; issueId: string | null; documentId: string | null }
@@ -392,6 +394,7 @@ type VersionSummary = {
 ```ts
 export type DocumentsHandle = {
   exportFor(accountId: AccountId, documentId: string): Promise<ExportedFile | null>
+  agentOutcome(accountId: AccountId, runId: string): Promise<{ document: string | null; applied: boolean } | null>
 }
 ```
 
@@ -415,7 +418,7 @@ Owns Telegram and task email.
 - A follow-up message is the `activity` record `act-<inbound>`: `{ issue, kind: 'comment', who: null, text, at, replies: [], attach, source: { kind, from, name } }`. When it answers or starts a run, the record also gets `session` and `run`, as `act-<run>` has, so a page can show it inside that conversation instead of as a separate comment. A message kept while the item is busy has neither. The creation event of a new item never has them.
 - Keys that make each step safe to repeat: the issue mutation `channels:<inbound>:issue:<id>`, the activity `channels:<inbound>:activity` and its link to the run `channels:<inbound>:activity-run`, files `channels:<inbound>:<n>`, the run `requestId` `channels:<inbound>`, and `channels_runs` keyed by run.
 - Replies go only for runs that channels started, on the channel the request came from, from the `runs.settled.channels` outbox topic: the result text and files when done, the question when waiting, and a short reason with a next step when failed or stopped. Telegram also gets an acknowledgement when work starts. Email gets a message before the result only when the work is queued (no computer online, for example) or something was left out.
-- When a done run's files include `report.md` or `deck.json`, the reply carries the item's document exported by `documents.exportFor` as DOCX or PPTX in place of that working file. The reply waits for documents (its `act-<run>-document` activity) by throwing so the outbox retries; after 6 attempts, about a minute, it sends the working file and says the Word or PowerPoint file was not ready. If the agent's version was not applied because the document changed, it sends the working file and says why.
+- When a done run's files include `report.md` or `deck.json`, the reply carries the item's document exported by `documents.exportFor` as DOCX or PPTX in place of that working file. The reply waits for documents (`documents.agentOutcome`, null until documents has handled the run) by throwing so the outbox retries; after 6 attempts, about a minute, it sends the working file and says the Word or PowerPoint file was not ready. If the agent's version was not applied because the document changed, it sends the working file and says why.
 - Email replies come from `TASK_EMAIL_FROM`, sent with `TASK_RESEND_API_KEY` when it is set, with `Re:` on the subject, `In-Reply-To` and `References` from the thread, `Reply-To` from `replyAddress()`, and their own `Message-ID`, recorded with `recordSent`. Resend gets `Idempotency-Key` `channels:reply:<run>` (or `channels:notice:<inbound>`), and the payload is stored first so a retry sends the same message. Files over the 29 MB budget are named in the text instead.
 - Telegram replies go through the account's own bot, and only to its bound chat: a thread whose chat is not the bot's bound chat (after a disconnect or a new bot) gets no reply. A file sent in the chat is downloaded only by the bot that received it.
 - Telegram replies use `sendMessage` with `reply_parameters` (split at 4096 characters) and `sendDocument` for files (50 MB). Each part is recorded in `channels_sends` before it is sent. A part whose earlier send ended without a clear answer is not sent again: a rare missing message, never a double. A 429 or a lost connection before sending is retried by the outbox.
