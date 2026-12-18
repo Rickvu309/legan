@@ -181,3 +181,17 @@ export const WorkFoldCounts = {
     await expect(head.querySelector('.wsess-fold-count')).toHaveTextContent(String(real))
   },
 }
+
+export const WorkRunningFoldCount = {
+  ...page('/workbench/email', { setup: () => update(s => ({ workView: { ...s.workView, collapseRunning: true } })) }),
+  name: 'Work, the Running fold says how many chats are running',
+  play: async ({ canvasElement }) => {
+    await sidebar(canvasElement)
+    const running = within(canvasElement).getByRole('region', { name: 'Running' })
+    const head = within(running).getByRole('button', { name: /^Running\b/ })
+    await userEvent.click(head)
+    const real = running.querySelectorAll('.wsess-item:not(.faded) .wsess-item-link').length
+    await expect(real).toBeGreaterThan(0)
+    await expect(within(running).getByRole('button', { name: new RegExp('^Running ?, ' + real + '$') })).toBe(head)
+  },
+}
