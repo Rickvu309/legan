@@ -3,6 +3,7 @@ import { ActionMenu, Icon, Panel, WorkSpinner, toast, useHotkey } from '../../..
 import { navigate } from '../../../lib/router.js'
 import { getState } from '../../../lib/store.js'
 import { LatestPill, ReplyPill, Thread, stampOf, startTask, useConversation, useFollow } from '../chat.jsx'
+import { useMinute } from '../time.js'
 import { newRun, patchRun } from '../runs.js'
 import { MODELS } from '../data.js'
 import { itemFor } from '../workList.js'
@@ -19,6 +20,7 @@ export function ChatPage({ run }) {
   const status = (live, busy) => patchRun(run.id, { live, busy })
   const conv = useConversation(run.messages, commit, status)
   const follow = useFollow([run.messages.length])
+  const now = useMinute()
   const scroller = useRef(null)
   const sent = useRef(null)
   const started = useRef(false)
@@ -64,7 +66,7 @@ export function ChatPage({ run }) {
       <Panel className="as-sess" title={title} bodyClassName="as-sess-body">
         <div ref={scrollRef} className="as-sess-scroll">
           <div className="as-sess-col">
-            <Thread follow={false} messages={run.messages} stream={conv.stream} started={run.startedAt} stamp={run.createdAt && stampOf(run.createdAt)} onTask={(prompt, issue) => startTask(prompt, issue, run)} onEdit={m => focusReply(m.text)} onReply={() => focusReply()} onBranch={branch} />
+            <Thread follow={false} messages={run.messages} stream={conv.stream} stamp={stampOf(run.createdAt, now)} onTask={(prompt, issue) => startTask(prompt, issue, run)} onEdit={m => focusReply(m.text)} onReply={() => focusReply()} onBranch={branch} />
           </div>
         </div>
         <div className="as-sess-col foot">
