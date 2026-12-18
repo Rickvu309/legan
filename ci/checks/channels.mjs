@@ -14,7 +14,7 @@ export function channelIds(source) {
 }
 
 const quote = `['"\`]`
-const escape = id => id.replace(/-/g, '\\-')
+const escape = id => id.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')
 
 function rules(ids) {
   const id = `(${ids.map(escape).join('|')})`
