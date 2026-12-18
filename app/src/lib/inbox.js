@@ -5,6 +5,8 @@ export const SNOOZES = ['Later today', 'Tomorrow', 'Next week']
 
 export const snoozedUntil = n => (typeof n?.snoozed === 'string' && ISO.test(n.snoozed) ? Date.parse(n.snoozed) || null : null)
 
+export const readOnSight = n => n?.outcome !== 'waiting_input'
+
 export const isSnoozed = (n, now = Date.now()) => (snoozedUntil(n) ?? 0) > now
 
 export function threads(list) {
