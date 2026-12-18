@@ -5,6 +5,7 @@ import { emptyComputer } from '../../lib/agent/computer.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { icons, toast } from '../../design-system'
+import { fileNote, fileSubtitle } from '../../lib/files/files.js'
 
 const drawing = el => el.getElementsByTagName('svg')[0].innerHTML
 const ring = el => el.getElementsByTagName('circle')[0]?.outerHTML
@@ -18,10 +19,6 @@ const box = el => el.getBoundingClientRect()
 const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 const replyBox = panel => panel.getElementsByClassName('ap-foot')[0]
 const toastCard = text => text.closest('.toast')
-
-import { fileNote } from '../../lib/files/files.js'
-
-import { fileNote, fileSubtitle } from '../../lib/files/files.js'
 
 export default {
   title: 'Pages/Issue',
