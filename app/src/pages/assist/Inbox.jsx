@@ -245,7 +245,7 @@ export function Inbox({ params }) {
             </div>
           ))}
           {!visible.length && (
-            <div className="in-list-empty" role="status">
+            <div className={'in-list-empty' + (kept.length ? '' : ' in-none-yet')} role="status">
               <EmptyState variant="compact" title={emptyList.title} text={emptyList.text} action={emptyList.action} />
             </div>
           )}
@@ -270,7 +270,9 @@ export function Inbox({ params }) {
         </div>
       ) : (
         <Panel className="in-detail-empty">
-          {kept.length > 0 && <EmptyState illustration="inbox" variant="compact" title={t('No notification selected')} text={t('Open one to see what happened.')} />}
+          {kept.length > 0
+            ? <EmptyState illustration="inbox" variant="compact" title={t('No notification selected')} text={t('Open one to see what happened.')} />
+            : <EmptyState variant="compact" title={emptyList.title} text={emptyList.text} action={emptyList.action} />}
         </Panel>
       )}
     </>

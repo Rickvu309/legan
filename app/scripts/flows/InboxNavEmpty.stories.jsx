@@ -23,13 +23,16 @@ const emptiesIn = async root => {
 export const EmptyInboxSaysWhatArrives = {
   ...page('/inbox', { fresh: true }),
   play: async ({ canvasElement }) => {
-    const list = await waitFor(() => { const side = canvasElement.querySelector('.in-side'); expect(side).not.toBeNull(); return side })
-    const [box] = await emptiesIn(list)
+    const pane = await waitFor(() => { const found = canvasElement.querySelector('.in-detail-empty'); expect(found).not.toBeNull(); return found })
+    const [box] = await emptiesIn(pane)
     await expect(box.textContent).toMatch(/Legan/)
+    await expect(box.textContent).not.toContain('No notification selected')
+    await expect(box.querySelector('.empty-art')).toBeNull()
     await expect(within(box).getByRole('button', { name: 'New chat' })).toBeVisible()
-    const pane = canvasElement.querySelector('.in-detail-empty')
-    await expect(pane.querySelector('.empty, .empty-inline, .empty-compact, .empty-art')).toBeNull()
-    await expect(pane.textContent).not.toContain('No notification selected')
+    const list = canvasElement.querySelector('.in-side')
+    await expect([...list.querySelectorAll('.empty, .empty-inline')].filter(e => e.checkVisibility())).toHaveLength(0)
+    await expect(list.getBoundingClientRect().width).toBeGreaterThan(200)
+    await expect(within(list).getByRole('button', { name: 'Display options' })).toBeVisible()
   },
 }
 
