@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession } from '../../lib/agent/agentSession.js'
-import { holdOrder, projectHints, visibleIds, workList } from './workList.js'
+import { countRows, holdOrder, projectHints, visibleIds, workList } from './workList.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
 const LATER = '2026-12-16T10:00:00.000Z'
@@ -175,4 +175,20 @@ test('projects that share a name are told apart by team, then by date; a unique 
   assert.deepEqual(Object.fromEntries(list.groups.map(g => [g.id, g.hint])), { w1: 'MKT', w2: 'FIN', solo: null })
   const twins = [{ id: 'a', name: 'Website', team: 'mkt', target: 'Jan 15' }, { id: 'b', name: 'Website', team: 'mkt', createdAt: '2026-03-02T10:00:00.000Z' }]
   assert.deepEqual([...projectHints(twins, teams)], [['a', 'MKT, Jan 15'], ['b', 'MKT, Mar 2']])
+})
+
+test('a start that is still sending has one row under the id its session will have, and the session replaces it', () => {
+  const pending = { 'ses-1': { input: { title: 'Weekly stock report', message: 'Write it' }, at: NOW } }
+  const alone = workList({ pending })
+  assert.deepEqual(alone.loose.map(i => [i.id, i.title, i.subtitle, i.status, i.live]), [['ses-1', 'Weekly stock report', 'Sending…', 'idle', false]])
+  const both = workList({ pending, sessions: [base('ses-1', { title: 'Weekly stock report' })] })
+  assert.deepEqual(ids(both.loose), ['ses-1'])
+  assert.equal(both.loose[0].pending, undefined)
+})
+
+test('a stopped run marks its row stopped, not done; fold counts leave out faded parents', () => {
+  const stopped = applyEvent(running('s'), 's-r', { type: 'stopped' }, NOW)
+  assert.equal(workList({ sessions: [stopped] }).loose[0].status, 'stopped')
+  const list = workList({ sessions: [asking('parent'), finished('child', { parent: 'parent', doneAt: LATER }), finished('other', { doneAt: LATER })] })
+  assert.equal(countRows(list.done), 2)
 })

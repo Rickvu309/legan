@@ -9,7 +9,7 @@ import { ago } from '../../../lib/triage.js'
 import { isUnread } from '../../../lib/agent/agentSession.js'
 import { available } from '../../../lib/available.js'
 import { COMPUTER_LINK, markSeen } from '../sessions.js'
-import { holdOrder, projectLabel, visibleIds, workList } from '../workList.js'
+import { countRows, holdOrder, projectLabel, visibleIds, workList } from '../workList.js'
 import { useListNavigation } from '../useListNavigation.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markCompletedIssuesDone, markDone, markDoneWithUndo, snooze, unarchive } from './triage.js'
@@ -83,6 +83,7 @@ const holds = (items, id) => items.some(function has(i) { return (!i.faded && i.
 
 export function WorkSidebar({ runs: chats, selectedId }) {
   const sessions = useStore(s => s.agentSessions)
+  const pending = useStore(s => s.pendingWork)
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
@@ -106,8 +107,8 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   useHotkey('mod+f', () => setFinding(true))
   useHotkey('shift+r', () => openRename(selectedId), { enabled: !!selectedId })
   const fresh = useMemo(
-    () => workList({ sessions, chats, projects, teams, issues, agentRuns, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
-    [sessions, chats, projects, teams, issues, agentRuns, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
+    () => workList({ sessions, pending, chats, projects, teams, issues, agentRuns, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
+    [sessions, pending, chats, projects, teams, issues, agentRuns, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
   )
   const [list, watch] = useSteadyOrder(fresh)
   const unread = sessions.filter(isUnread)
@@ -131,9 +132,9 @@ export function WorkSidebar({ runs: chats, selectedId }) {
     badgeLabel: i.issueStatus && 'Issue ' + statusLabel(i.issueStatus),
     time: !hidden.includes('time') && i.time ? short(i.time) : undefined,
     href: hrefTo('/workbench/' + i.id),
-    action: rowAction(i, archived),
-    menu: () => workItemMenu(i, { archived }),
-    preview: <WorkPreview id={i.id} />,
+    action: i.pending ? undefined : rowAction(i, archived),
+    menu: i.pending ? undefined : () => workItemMenu(i, { archived }),
+    preview: i.pending ? undefined : <WorkPreview id={i.id} />,
     children: i.children.map(row),
   })
   const tree = items => <WorkSessionTree items={items.map(row)} activeId={selectedId} />
@@ -224,10 +225,10 @@ export function WorkSidebar({ runs: chats, selectedId }) {
         </Collapse>
       )}
       {list.running.length > 0 && (
-        <WorkSessionFold label="Running" open={runningOpen} onToggle={() => setRunningOpen(o => !o)}>{tree(list.running)}</WorkSessionFold>
+        <WorkSessionFold label="Running" count={countRows(list.running)} open={runningOpen} onToggle={() => setRunningOpen(o => !o)}>{tree(list.running)}</WorkSessionFold>
       )}
       {list.done.length > 0 && (
-        <WorkSessionFold label="Done" open={doneShown} onToggle={() => { setVisit({ id: selectedId, done: false }); setView({ doneOpen: !doneShown }) }}
+        <WorkSessionFold label="Done" count={countRows(list.done)} open={doneShown} onToggle={() => { setVisit({ id: selectedId, done: false }); setView({ doneOpen: !doneShown }) }}
           size={view.doneSize ?? DONE_SIZE} onResize={px => setView({ doneSize: px })}>
           {tree(list.done)}
         </WorkSessionFold>

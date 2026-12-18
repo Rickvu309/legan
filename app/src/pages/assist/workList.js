@@ -1,7 +1,10 @@
 import { firstLine, isLive, isUnread, latestRun, sessionState, statusLine } from '../../lib/agent/agentSession.js'
 import { waitingOf } from './waiting.js'
 
-const MARK = { pending: 'idle', active: 'running', awaitingInput: 'needs-review', complete: 'done', error: 'failed', stopped: 'done', stale: 'idle' }
+const MARK = {
+  pending: 'idle', active: 'running', awaitingInput: 'needs-review', complete: 'done', error: 'failed', stopped: 'stopped', stale: 'idle',
+  lost: 'waiting', stopping: 'stopping',
+}
 const SPAN = { '12h': 12 * 3600e3, '1d': 24 * 3600e3, '1w': 7 * 24 * 3600e3 }
 
 const after = (a, b) => !!a && (!b || a > b)
@@ -24,6 +27,15 @@ function sessionItem(s, issues, agentRuns) {
     time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
     doneAt: s.doneAt ?? null, pinned: !!s.pinned, snooze: s.snooze ?? null, archivedAt: s.archivedAt ?? null,
     project: s.project ?? null, parent: s.parent ?? null, children: [],
+  }
+}
+
+function pendingItem(id, { input, at, error }) {
+  return {
+    id, kind: 'session', pending: true, title: input.title?.trim() || firstLine(input.message) || 'Untitled session', subtitle: error ? 'Couldn’t start' : 'Sending…',
+    status: error ? 'failed' : 'idle', unread: false, icon: null, issue: input.issueId ?? null, issueStatus: null,
+    time: at, createdAt: at, live: false, done: false, doneAt: null, pinned: false, snooze: null, archivedAt: null,
+    project: input.projectId ?? null, parent: null, children: [],
   }
 }
 
@@ -97,13 +109,14 @@ export function projectHints(projects, teams = []) {
 export const projectLabel = (name, hint) => hint ? name + ', ' + hint : name
 
 export function workList({
-  sessions = [], chats = [], projects = [], teams = [], issues = [], agentRuns = [], show = 'all', grouping = 'project', ordering = 'activity',
+  sessions = [], pending = {}, chats = [], projects = [], teams = [], issues = [], agentRuns = [], show = 'all', grouping = 'project', ordering = 'activity',
   query = '', collapseRunning = false, autoArchive = 'never', archive = false, now = new Date().toISOString(),
 }) {
   const q = query.trim().toLowerCase()
   const sort = sorter(ordering)
   const all = [
     ...(show === 'chat' ? [] : sessions.map(s => sessionItem(s, issues, agentRuns))),
+    ...(show === 'chat' ? [] : Object.entries(pending ?? {}).filter(([id]) => !sessions.some(s => s.id === id)).map(([id, p]) => pendingItem(id, p))),
     ...(show === 'action' ? [] : chats.map(chatItem)),
   ]
   const kept = all.filter(i => archive === archived(i, autoArchive, now))
@@ -177,3 +190,5 @@ export function visibleIds(list, { closedGroups = [], runningOpen = false, doneO
   if (doneOpen) walk(list.done)
   return ids
 }
+
+export const countRows = items => items.reduce((n, i) => n + (i.faded ? 0 : 1) + countRows(i.children), 0)
