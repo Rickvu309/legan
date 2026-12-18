@@ -62,6 +62,10 @@ export const SettingsProjectStatuses = {
     const started = within(await c.findByRole('group', { name: 'In progress' }))
     await expect(started.getByText('Paused')).toBeVisible()
     await expect(started.getByText(/^\d+ projects?$/)).toBeVisible()
+    for (const group of canvasElement.querySelectorAll('.s-statuses [role=group]')) await expect(group.querySelectorAll('.s-strow').length).toBeGreaterThan(1)
+    await expect(c.queryByRole('group', { name: 'Planned' })).toBeNull()
+    await expect(c.getByText('Planned')).toBeVisible()
+    await expect(c.queryByRole('button', { name: 'Open projects' })).toBeNull()
   },
 }
 export const SettingsSearch = {

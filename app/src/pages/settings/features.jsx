@@ -11,7 +11,6 @@ export const APPROVERS = ['Issue owner', 'Team lead', 'Any admin']
 export const FEATURES = {
   'project-updates': {
     title: 'Project updates', sub: 'How leads post progress on their projects.',
-    open: { label: 'Open projects', to: '/projects' },
     sections: [
       { rows: [
         { key: 'reminders', local: true, label: 'Update reminders', help: 'Ask project leads for an update on a schedule.', type: 'toggle', value: true },
@@ -22,7 +21,6 @@ export const FEATURES = {
   },
   'project-statuses': {
     title: 'Project statuses', sub: 'The stages a project moves through.',
-    open: { label: 'Open projects', to: '/projects' },
     sections: [
       { title: 'Statuses', statuses: true },
       { title: 'Health', rows: [
@@ -100,7 +98,7 @@ export function FeaturePage({ id }) {
     return r.value
   }
   return (
-    <Page title={f.title} sub={f.sub} actions={<Button onClick={() => navigate(f.open.to)}>{f.open.label}</Button>}>
+    <Page title={f.title} sub={f.sub} actions={f.open && <Button onClick={() => navigate(f.open.to)}>{f.open.label}</Button>}>
       {f.sections.map((sec, i) => sec.statuses ? <ProjectStatuses key={i} title={sec.title} /> : (
         <SettingsSection key={i} title={sec.title}>
           <SettingsCard>
@@ -127,25 +125,26 @@ function ProjectStatuses({ title }) {
   return (
     <SettingsSection title={title}>
       <SettingsCard className="s-statuses">
-        {STATUS_GROUPS.map(g => (
+        {STATUS_GROUPS.map(g => g.statuses.length > 1 ? (
           <div key={g.label} role="group" aria-label={g.label}>
             <div className="s-stbar">{g.label}</div>
-            {g.statuses.map(st => {
-              const n = count(st.id)
-              return (
-                <div key={st.id} className="s-strow">
-                  <span className="s-sttile" style={{ '--tint': st.color || TINT[st.icon] }}>{st.icon ? <Icon name={st.icon} /> : <ProjectStatusIcon status={st.id} size={14} />}</span>
-                  <div className="s-sttext">
-                    <div className="a">{st.label}</div>
-                    {n > 0 && <div className="b">{n} {n === 1 ? 'project' : 'projects'}</div>}
-                  </div>
-                  {st.note && <Val>{st.note}</Val>}
-                </div>
-              )
-            })}
+            {g.statuses.map(st => <StatusRow key={st.id} st={st} n={count(st.id)} />)}
           </div>
-        ))}
+        ) : <StatusRow key={g.label} st={g.statuses[0]} n={count(g.statuses[0].id)} />)}
       </SettingsCard>
     </SettingsSection>
+  )
+}
+
+function StatusRow({ st, n }) {
+  return (
+    <div className="s-strow">
+      <span className="s-sttile" style={{ '--tint': st.color || TINT[st.icon] }}>{st.icon ? <Icon name={st.icon} /> : <ProjectStatusIcon status={st.id} size={14} />}</span>
+      <div className="s-sttext">
+        <div className="a">{st.label}</div>
+        {n > 0 && <div className="b">{n} {n === 1 ? 'project' : 'projects'}</div>}
+      </div>
+      {st.note && <Val>{st.note}</Val>}
+    </div>
   )
 }
