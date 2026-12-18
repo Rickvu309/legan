@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { update, uid, useStore } from '../../lib/store.js'
-import { Button, Checkbox, EmptyState, Icon, IconButton, Input, Textarea, toast } from '../../design-system'
+import { Button, Checkbox, EmptyState, Icon, IconButton, Input, Textarea, Tooltip, toast } from '../../design-system'
 import { Page, SettingsTable, confirmDialog } from './kit.jsx'
 
 const pageOf = t => `${t.format.paper}, ${t.format.font} ${t.format.size} pt`
@@ -31,16 +31,18 @@ export function DocumentTemplateTable() {
       onRowClick={t => navigate('/settings/templates/' + t.id)}
       groups={[{ label: 'Document templates', id: 'document', rows: templates, keepEmpty: true }]}
       columns={[
-        { key: 'name', label: 'Name', width: 360, render: t => (
+        { key: 'name', label: 'Name', render: t => (
           <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}><Icon name="template" /><span>{t.name}</span></a>
         ) },
-        { key: 'standard', label: 'Standard', width: 200, render: t => t.standard || 'House style' },
-        { key: 'page', label: 'Page', width: 240, render: pageOf },
-        { key: 'fields', label: 'Fields', render: fieldCount },
+        { key: 'standard', label: 'Standard', width: 176, render: t => <Clip text={t.standard || 'House style'} /> },
+        { key: 'page', label: 'Page', width: 190, render: t => <Clip text={pageOf(t)} /> },
+        { key: 'fields', label: 'Fields', width: 104, render: fieldCount },
       ]}
       empty="No document templates. Create one for letters and memos your team sends often." />
   )
 }
+
+const Clip = ({ text }) => <Tooltip label={text}><span className="s-clip" tabIndex={0}>{text}</span></Tooltip>
 
 const PREFIX = { h: '# ', li: '- ', ol: '1. ' }
 const outlineText = blocks => (blocks || []).filter(b => b.type !== 'table').map(b => (PREFIX[b.type] || '') + (b.text || '')).join('\n')

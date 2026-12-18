@@ -27,14 +27,22 @@ export function download(name, text, type = 'text/csv') {
 }
 export const csvCell = v => `"${String(v ?? '').replace(/"/g, '""')}"`
 
-export function Page({ title, sub, icon, crumbs, wide, actions, children }) {
+export function Page({ title, sub, icon, crumbs, actions, children }) {
   return (
-    <SettingsPage className={'s-page' + (wide ? ' wide' : '')} wide={wide} title={title || undefined} description={sub ?? undefined}
+    <SettingsPage className="s-page" title={title || undefined} description={sub ?? undefined}
       icon={icon} actions={actions} above={crumbs && (
         <a className="s-backlink" href={hrefTo(crumbs.to)}><Icon name="sBack" />{crumbs.label}</a>
       )}>
       {children}
     </SettingsPage>
+  )
+}
+
+export function FilterSearch({ value, onChange, placeholder }) {
+  return (
+    <div className="s-searchfield">
+      <PrefixInput icon="search16" value={value} onChange={onChange} placeholder={placeholder} aria-label={placeholder} clearable spellCheck={false} />
+    </div>
   )
 }
 
@@ -104,7 +112,7 @@ export function TextField({ value, onCommit, validate, normalize, prefix, label,
 }
 
 export function SettingsTable({ className = '', ...props }) {
-  return <DataTable minWidth={1068} showActions stackOnNarrow className={'s-table ' + className} {...props} />
+  return <DataTable minWidth={700} showActions stackOnNarrow className={'s-table ' + className} {...props} />
 }
 
 export const RowMenu = props => <ActionMenu className="more" {...props} />
