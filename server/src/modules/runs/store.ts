@@ -125,6 +125,8 @@ const EVENTS_PAGE = 500
 const ORIGIN = 'server:runs'
 const LIVE: readonly RunState[] = ['queued', 'running', 'stopping']
 const FINAL = new Set<RunState>(['done', 'failed', 'stopped', 'waiting_input'])
+const NOTICED = ['done', 'failed', 'waiting_input'] as const
+const noticed = (state: RunState): state is (typeof NOTICED)[number] => (NOTICED as readonly RunState[]).includes(state)
 const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex' }
 const AGENT_SESSION = /^[A-Za-z0-9][A-Za-z0-9-]{7,63}$/
 const REASON = /^[a-z][a-z0-9_]{0,31}$/
@@ -443,6 +445,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           session: row.session_id,
           run: row.id,
         },
+      }, { tx })
+    }
+    if (noticed(row.state)) {
+      await records.notify(row.account_id, ORIGIN, {
+        mutationId: `runs:${row.id}:inbox`,
+        id: row.session_id,
+        notice: { outcome: row.state, session: row.session_id, issue: row.issue_id, run: row.id, at: (row.ended_at ?? clock.now()).toISOString() },
       }, { tx })
     }
     const payload: RunSettled = { runId: row.id, accountId: row.account_id, sessionId: row.session_id, state: row.state, issueId: row.issue_id, documentId: row.document_id }

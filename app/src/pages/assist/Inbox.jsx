@@ -8,6 +8,9 @@ import { isSubscribed } from '../issue/lib.js'
 import { IssuePage } from '../issue/IssuePage.jsx'
 import { updateInbox } from './runs.js'
 import { passesFilters } from './match.js'
+import { sessionName } from './workList.js'
+import { SessionPage } from './work/SessionPage.jsx'
+import { whenText } from '../../lib/when.js'
 
 const SNOOZES = ['Later today', 'Tomorrow', 'Next week']
 const KINDS = [
@@ -31,6 +34,7 @@ function firstById(list) {
 export function Inbox({ params }) {
   const t = useNavigationLabel()
   const inbox = useStore(s => s.inbox)
+  const sessions = useStore(s => s.agentSessions)
   const issues = useStore(s => s.issues)
   const people = useStore(s => s.people)
   const teams = useStore(s => s.teams)
@@ -47,6 +51,7 @@ export function Inbox({ params }) {
   const issueById = useMemo(() => firstById(issues), [issues])
   const projectById = useMemo(() => firstById(projects), [projects])
   const issueOf = n => issueById.get(n.issue)
+  const sessionOf = n => (n.session && !n.issue ? sessions.find(x => x.id === n.session) : undefined)
 
   const kept = useMemo(() => inbox.filter(n => !n.archived), [inbox])
   const groups = useMemo(() => {
@@ -75,6 +80,7 @@ export function Inbox({ params }) {
   const selected = visible.find(n => n.id === params.id) || null
   const index = selected ? visible.indexOf(selected) : -1
   const issue = selected && issueOf(selected)
+  const session = selected && sessionOf(selected)
 
   useEffect(() => {
     if (!selected) return
@@ -127,7 +133,9 @@ export function Inbox({ params }) {
       ? { id: 'unsnooze', label: t('Remove snooze'), icon: 'clock', onSelect: () => unSnooze(n) }
       : { id: 'snooze', label: t('Snooze…'), icon: 'clock', shortcut: 'H', submenu: snoozes(n) },
     { separator: true },
-    { id: 'issue', label: t('Open issue'), icon: 'issues', onSelect: () => navigate('/issue/' + n.issue) },
+    n.issue
+      ? { id: 'issue', label: t('Open issue'), icon: 'issues', onSelect: () => navigate('/issue/' + n.issue) }
+      : { id: 'session', label: t('Open chat'), icon: 'sparkle', onSelect: () => navigate('/workbench/' + n.session) },
   ]
   const markAllRead = () => { updateInbox(l => l.map(n => ({ ...n, read: true }))); toast('All marked as read') }
   const archiveRead = () => { updateInbox(l => l.map(n => n.read ? { ...n, archived: true } : n)); toast('Read notifications archived') }
@@ -220,7 +228,7 @@ export function Inbox({ params }) {
           {groups.map(g => (
             <div key={g.id} className="in-group" role={g.label ? 'group' : 'presentation'} aria-label={g.label || undefined}>
               {g.label && <div className="in-group-head" aria-hidden="true">{g.label}<span className="count">{g.items.length}</span></div>}
-              {g.items.map(n => <Row tabbable={selected ? n === selected : n === visible[0]} key={n.id} n={n} issue={issueOf(n)} selected={n === selected} onClick={() => go(n)}
+              {g.items.map(n => <Row tabbable={selected ? n === selected : n === visible[0]} key={n.id} n={n} issue={issueOf(n)} session={sessionOf(n)} selected={n === selected} onClick={() => go(n)}
                 onContext={e => {
                   e.preventDefault()
                   const anchor = e.type === 'keydown' ? e.currentTarget : { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }
@@ -238,7 +246,9 @@ export function Inbox({ params }) {
         {ctx && <Menu anchor={ctx.anchor} onClose={() => setCtx(null)} width={200} items={rowMenu(ctx.n)} />}
       </Sidebar>
 
-      {selected ? (
+      {selected && !selected.issue && session ? (
+        <SessionPage key={session.id} session={session} />
+      ) : selected ? (
         <div className="in-issue">
           <IssuePage params={{ id: selected.issue }} actions={<div className="in-tools">
             <IconButton className="in-back" icon="arrowLeft" label={t('Back to inbox')} onClick={() => go(null)} />
@@ -271,7 +281,7 @@ function ToggleRow({ label, checked, onChange }) {
 
 const BADGES = { mention: '@', agent: 'sparkle', assigned: 'person' }
 
-function Row({ n, issue, selected, onClick, onContext, tabbable }) {
+function Row({ n, issue, session, selected, onClick, onContext, tabbable }) {
   const badge = BADGES[n.kind]
   return (
     <div className={'in-row skip-offscreen' + (selected ? ' selected' : '') + (n.read ? ' read' : '')} role="option" aria-selected={selected} tabIndex={tabbable ? 0 : -1} onClick={onClick} onContextMenu={onContext}
@@ -285,12 +295,12 @@ function Row({ n, issue, selected, onClick, onContext, tabbable }) {
         {badge && <span className="in-badge">{badge === '@' ? '@' : <Icon name={badge} size={7} />}</span>}
       </span>
       <div className="as-row-main">
-        <div className="as-row-title"><span className="in-id">{n.issue}</span> {issue?.title}</div>
+        <div className="as-row-title">{session ? sessionName(session) : <><span className="in-id">{n.issue}</span> {issue?.title}</>}</div>
         <div className="as-row-line">{n.line}</div>
       </div>
       <div className="in-meta">
         {issue && <StatusIcon status={issue.status} />}
-        <span className="in-time">{n.snoozed ? <Icon name="clock" /> : n.time}</span>
+        <span className="in-time">{n.snoozed ? <Icon name="clock" /> : whenText(n.at ?? n.time)}</span>
       </div>
     </div>
   )

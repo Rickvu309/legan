@@ -2,6 +2,8 @@ import type { Mutation } from './index.ts'
 
 export const ISSUES_COLLECTION = 'issues'
 export const ACTIVITY_COLLECTION = 'activity'
+export const INBOX_COLLECTION = 'inbox'
+export const SETTINGS_RECORD = { collection: 'storeValues', id: 'settings' }
 
 export type ActivityFile = { fileId: string; name: string; path?: string }
 
@@ -55,6 +57,42 @@ export const issueCreated = (write: Write<{ issue: NewIssue }>): Mutation =>
 
 export const issueDocumentSet = (write: Write<{ document: string }>): Mutation =>
   ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { document: write.document } })
+
+export type RunOutcome = 'done' | 'failed' | 'waiting_input'
+
+export type RunNotice = { outcome: RunOutcome; session: string; issue: string | null; run: string; at: string }
+
+const NOTICES: Record<RunOutcome, { line: string; setting: string }> = {
+  done: { line: 'Legan finished working on this', setting: 'draftReady' },
+  failed: { line: 'Legan couldn’t finish', setting: 'agentInput' },
+  waiting_input: { line: 'Legan needs your input', setting: 'agentInput' },
+}
+
+const objectOf = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+
+export const noticeWanted = (settings: Record<string, unknown> | null, outcome: RunOutcome): boolean =>
+  objectOf(objectOf(settings?.['value'])?.['notifications'])?.[NOTICES[outcome].setting] !== false
+
+export const noticeAdded = (write: Write<{ notice: RunNotice }>): Mutation => ({
+  mutationId: write.mutationId,
+  collection: INBOX_COLLECTION,
+  id: write.id,
+  op: 'put',
+  data: {
+    issue: write.notice.issue,
+    session: write.notice.session,
+    run: write.notice.run,
+    who: 'legan',
+    kind: 'agent',
+    outcome: write.notice.outcome,
+    line: NOTICES[write.notice.outcome].line,
+    at: write.notice.at,
+    read: false,
+    archived: false,
+    snoozed: null,
+  },
+})
 
 export type Issue = {
   id: string

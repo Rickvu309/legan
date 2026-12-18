@@ -6,7 +6,8 @@ import { navigate, hrefTo } from '../../lib/router.js'
 import { copyWithToast, Input, Button, Icon, Avatar, Badge, EmptyState, LeganLogo, PrefixInput, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
 import { Page, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.jsx'
 import { openInvite } from '../org/Members.jsx'
-import { inTriage, triageTeam } from '../../lib/triage.js'
+import { inTriage } from '../../lib/triage.js'
+import { useFeedingChannels } from './remoteChannelPages.jsx'
 
 const TEAM_ICON = { mkt: 'teamMarketing', cl: 'teamClient', fin: 'finance', ops: 'teamOps' }
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
@@ -323,14 +324,13 @@ export const openCreateTeam = () => openDialog(close => <TeamDialog close={close
 
 export function TeamSettings({ id }) {
   const team = useStore(s => s.teams.find(t => t.id === id))
-  const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
   const projects = useStore(s => s.projects)
-  const channels = useStore(s => s.channels)
+  const feeding = useFeedingChannels(id)
   const crumbs = { to: '/settings/teams', label: 'Teams' }
   if (!team) return <Page crumbs={crumbs}><EmptyState title="Team not found" text="It may have been deleted." /></Page>
   const vis = teamVisibility(team)
-  const intake = kind => channels[kind]?.status === 'connected' && triageTeam(channels[kind], teams)?.id === team.id ? 'Lands here' : 'Off'
+  const intake = kind => !feeding ? null : feeding.includes(kind) ? 'Lands here' : 'Off'
   const setVis = v => { patch('teams', team.id, { access: v === 'Private' ? 'invite' : 'open' }); toast(`${team.name} is now ${v.toLowerCase()}`) }
   return (
     <Page crumbs={crumbs} icon={<span style={{ display: 'contents', color: team.color }}><Icon name={team.icon} size={24} /></span>}

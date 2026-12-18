@@ -93,16 +93,16 @@ export function seed() {
 
 export const teamKey = name => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'D').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'TEA'
 
-export function fresh(state, { name, workspace, email }) {
+export function fresh(state, { name, workspace, email, signedIn = false }) {
   const initials = n => { const w = n.split(/\s+/).filter(Boolean); return ((w[0]?.[0] || '') + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() || 'ME' }
   const teamName = workspace?.trim() || state.workspace.name
   const key = teamKey(teamName)
   const team = key.toLowerCase()
-  const me = { ...state.people[0], teams: [team], role: 'Admin', name: name || state.people[0].name, first: name && name !== state.people[0].name ? name.trim().split(/\s+/)[0] : state.people[0].first, initials: initials(name || state.people[0].name), email: email || state.people[0].email }
+  const me = { ...state.people[0], teams: [team], role: 'Admin', name: name || state.people[0].name, first: name && name !== state.people[0].name ? name.trim().split(/\s+/)[0] : state.people[0].first, initials: initials(name || state.people[0].name), email: email || state.people[0].email, ...(signedIn && { title: '', online: false, lastSeen: '', localTime: '' }) }
   return {
     workspace: { ...state.workspace, name: workspace || state.workspace.name, initials: initials(workspace || state.workspace.name), slug: (workspace || '').toLowerCase().replace(/[^a-z0-9]+/g, '') || state.workspace.slug, description: '' },
     people: [me], agent: { ...state.agent, teams: [team] },
-    teams: [{ id: team, name: teamName, key, icon: 'teamClient', color: '#26B5CE', description: '', lead: 'mv', members: ['mv'], joined: true, pinned: true, created: 'Today' }],
+    teams: [{ id: team, name: teamName, key, icon: 'teamClient', color: '#26B5CE', description: '', lead: 'mv', members: ['mv'], joined: true, pinned: true, created: signedIn ? new Date().toISOString() : 'Today' }],
     projects: [], initiatives: [], issues: [], activity: {}, documents: [], favorites: [], savedViews: [],
   }
 }

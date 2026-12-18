@@ -46,7 +46,7 @@ export function update(fn) {
 
 export function freshState(info) {
   const base = initial()
-  const next = { ...base, ...fresh(base, info), session: { ...base.session, signedIn: state.session.signedIn } }
+  const next = { ...base, ...fresh(base, { ...info, signedIn: remoteMode() }), session: { ...base.session, signedIn: state.session.signedIn } }
   for (const mod of areas) {
     if (!mod.fresh) continue
     Object.assign(next, mod.fresh(next, info))

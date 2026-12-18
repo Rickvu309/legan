@@ -1,4 +1,4 @@
-import { MIRRORS, STRICT, SYNCED } from './keys.js'
+import { DERIVED, MIRRORS, STRICT, SYNCED } from './keys.js'
 import { assemble, changes, keyOf, project, rk, same } from './records.js'
 
 const BATCH = 100
@@ -146,6 +146,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       next[key] = value
       shadow[key] = value
       any = true
+    }
+    for (const [key, rule] of Object.entries(DERIVED)) {
+      if (!(rule.from in next)) continue
+      const value = rule.value(next[rule.from])
+      if (!same(state[key], value)) next[key] = value
     }
     if (any) store.update(next)
     wake()

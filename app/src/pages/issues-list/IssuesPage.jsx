@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, openDialog, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, StatusIcon, IssueRow, toDate, STATUSES, PRIORITIES } from '../../design-system'
 import { getRoute, navigate } from '../../lib/router.js'
 import { useStore, update, getState } from '../../lib/store.js'
+import { available } from '../../lib/available.js'
 import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import './icons.js'
@@ -15,7 +16,7 @@ import {
 import { PROP_MENUS } from '../issue/menus.jsx'
 import { detachIssue } from '../issue/lifecycle.js'
 import { dueISO } from '../issue/lib.js'
-import { TODAY } from '../../data/seed.js'
+import { todayISO } from '../../lib/issueFields.js'
 import { openFromList } from '../issue/issueNav.js'
 import { DisplayMenu } from './DisplayMenu.jsx'
 import { Insights, Details } from './SidePanels.jsx'
@@ -83,7 +84,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
 
   const base = useMemo(() => mode === 'my' ? myIssuesFor(tab, issues) : teamIssuesFor(tab, issues, teamId), [mode, tab, issues, teamId])
   const shown = useMemo(() => visibleIssues(base, { filters, prefs, tab, team: mode === 'team', index }), [base, filters, prefs, tab, mode, index])
-  const latest = useMemo(() => activityTab ? lastActivity(shown, activity, toDate(TODAY)) : null, [activityTab, shown, activity])
+  const latest = useMemo(() => activityTab ? lastActivity(shown, activity, toDate(todayISO())) : null, [activityTab, shown, activity])
   const ordered = useMemo(() => latest ? latest.map(a => a.issue) : shown, [latest, shown])
   const notes = useMemo(() => latest && new Map(latest.map(a => [a.issue.id, a])), [latest])
   const listed = useMemo(() => listedIssues(ordered, prefs.subIssues), [ordered, prefs.subIssues])
@@ -97,7 +98,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   }, [nested, prefs.subIssues, listed, base])
 
   const grouping = activityTab ? 'activity' : board && prefs.grouping === 'none' ? 'status' : prefs.grouping
-  const groups = useMemo(() => notes ? activityGroups(listed, notes, toDate(TODAY)) : groupIssues(listed, grouping, ctx, { board }),
+  const groups = useMemo(() => notes ? activityGroups(listed, notes, toDate(todayISO())) : groupIssues(listed, grouping, ctx, { board }),
     [notes, board, listed, grouping, ctx])
   const boardOrder = useMemo(() => {
     if (!board) return EMPTY
@@ -441,7 +442,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       <EmptyState illustration="issues" variant="feature" title={title} text={text} secondaryText={second}
         after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />}>
         <Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>
-        {question && <Button onClick={() => actions.askLegan?.(question)}>Learn more</Button>}
+        {question && available('localRunner') && <Button onClick={() => actions.askLegan?.(question)}>Learn more</Button>}
       </EmptyState>
     )
   }
@@ -501,7 +502,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       {pop === 'filter' && <FilterMenu anchor={overTools(filterBtn.current)} onClose={() => setPop(null)} align="end" width={194}
         placeholder="Add filter…" searchShortcut="F" availableFilters={availableFilters} onAdd={chooseFilter}
         onText={filterText} actions={[
-          { id: 'ask', label: 'Ask Legan to filter', icon: 'sparkle', onSelect: () => actions.askLegan?.('Filter these issues', { kind: 'filter' }) },
+          ...(available('localRunner') ? [{ id: 'ask', label: 'Ask Legan to filter', icon: 'sparkle', onSelect: () => actions.askLegan?.('Filter these issues', { kind: 'filter' }) }] : []),
           { id: 'advanced', label: 'Advanced filter', icon: 'ilAdv', onSelect: advancedFilter },
         ]} />}
       {pop === 'display' && <DisplayMenu anchor={displayBtn.current} onClose={() => setPop(null)} prefs={{ ...prefs, view }} set={setPrefsHere} defaults={defaultPrefs(scope)} />}

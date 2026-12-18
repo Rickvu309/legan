@@ -91,23 +91,25 @@ export function Notifications() {
         <SettingsCard>
           {T('draftReady', 'Draft ready for review', 'A draft is waiting for your approval.')}
           {T('agentInput', 'Agent needs input', 'An agent stopped to ask you a question.')}
-          {T('connectionLost', 'Connection lost', 'A paused draft needs you to sign in again.')}
-          {T('emailSent', 'Email sent', 'When Gmail accepts an approved message.')}
+          {available('localSettings') && T('connectionLost', 'Connection lost', 'A paused draft needs you to sign in again.')}
+          {available('localSettings') && T('emailSent', 'Email sent', 'When Gmail accepts an approved message.')}
         </SettingsCard>
       </SettingsSection>
-      <SettingsSection title="Issues">
-        <SettingsCard>
-          {T('assigned', 'Assigned to me', 'When a teammate gives you an issue.')}
-          {T('mentions', 'Mentions', 'When someone mentions you in a comment.')}
-        </SettingsCard>
-      </SettingsSection>
-      <SettingsSection title="Email">
-        <SettingsCard>
-          <SettingsRow label="Digest" description="Unread updates in one email." control={
-            <Select variant="field" align="end" value={n.digest} options={opts(['Off', 'Daily', 'Weekly'])} onChange={v => set('digest', v)} ariaLabel="Digest" width={160} />
-          } />
-        </SettingsCard>
-      </SettingsSection>
+      {available('localSettings') && <>
+        <SettingsSection title="Issues">
+          <SettingsCard>
+            {T('assigned', 'Assigned to me', 'When a teammate gives you an issue.')}
+            {T('mentions', 'Mentions', 'When someone mentions you in a comment.')}
+          </SettingsCard>
+        </SettingsSection>
+        <SettingsSection title="Email">
+          <SettingsCard>
+            <SettingsRow label="Digest" description="Unread updates in one email." control={
+              <Select variant="field" align="end" value={n.digest} options={opts(['Off', 'Daily', 'Weekly'])} onChange={v => set('digest', v)} ariaLabel="Digest" width={160} />
+            } />
+          </SettingsCard>
+        </SettingsSection>
+      </>}
     </Page>
   )
 }
@@ -131,13 +133,15 @@ export function Preferences() {
           {S('language', 'Language', ['English', 'Tiếng Việt'], 'Used for main navigation and Inbox controls')}
         </SettingsCard>
       </SettingsSection>
-      <SettingsSection title="Review">
-        <SettingsCard>
-          <SettingsRow label="Show sources beside drafts" description="Keep linked items open while you review" control={
-            <Toggle checked={p.sourcesBeside} onChange={v => set('sourcesBeside', v)} label="Show sources beside drafts" />
-          } />
-        </SettingsCard>
-      </SettingsSection>
+      {available('reviews') && (
+        <SettingsSection title="Review">
+          <SettingsCard>
+            <SettingsRow label="Show sources beside drafts" description="Keep linked items open while you review" control={
+              <Toggle checked={p.sourcesBeside} onChange={v => set('sourcesBeside', v)} label="Show sources beside drafts" />
+            } />
+          </SettingsCard>
+        </SettingsSection>
+      )}
     </Page>
   )
 }
@@ -214,17 +218,19 @@ export function Workspace({ openDelete }) {
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection size="sm" title="Time & region">
-        <SettingsCard>
-          <SettingsRow label="First month of the fiscal year" description="Used when grouping projects and issues quarterly, half-yearly, and yearly" control={
-            <Pick value={w.fiscalMonth} options={opts(MONTHS)} onChange={v => set('fiscalMonth', v)} ariaLabel="First month of the fiscal year" width={180} />
-          } />
-          <SettingsRow label="Time zone" description="Default for due dates and reminders." control={
-            <Pick value={w.timeZone} options={opts(ZONES)} onChange={v => set('timeZone', v)} ariaLabel="Time zone" search searchPlaceholder="Search time zones" width={240} />
-          } />
-          <SettingsRow label="Region" description="Set when a workspace is created and cannot be changed." control={w.region} />
-        </SettingsCard>
-      </SettingsSection>
+      {available('localSettings') && (
+        <SettingsSection size="sm" title="Time & region">
+          <SettingsCard>
+            <SettingsRow label="First month of the fiscal year" description="Used when grouping projects and issues quarterly, half-yearly, and yearly" control={
+              <Pick value={w.fiscalMonth} options={opts(MONTHS)} onChange={v => set('fiscalMonth', v)} ariaLabel="First month of the fiscal year" width={180} />
+            } />
+            <SettingsRow label="Time zone" description="Default for due dates and reminders." control={
+              <Pick value={w.timeZone} options={opts(ZONES)} onChange={v => set('timeZone', v)} ariaLabel="Time zone" search searchPlaceholder="Search time zones" width={240} />
+            } />
+            <SettingsRow label="Region" description="Set when a workspace is created and cannot be changed." control={w.region} />
+          </SettingsCard>
+        </SettingsSection>
+      )}
 
       <SettingsSection size="sm" title="Member onboarding">
         <SettingsCard>

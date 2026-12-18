@@ -12,6 +12,7 @@ import { DescriptionEditor, Editable, IconTile, InspectorCard, LatestCard, MoreB
 import { UpdatesTab, addActivity } from './Updates.jsx'
 import { sumCounts } from './Initiatives.jsx'
 import { ProjectTable } from './Projects.jsx'
+import { whenText } from '../../lib/when.js'
 
 function ProgressCard({ c, label }) {
   const total = c.done + c.active + c.todo
@@ -43,7 +44,7 @@ function Activity({ items }) {
       {items?.map(a => (
         <div key={a.id} className="ws-act">
           <Avatar id={a.who} size={16} />
-          <div><span>{a.text}</span><small>{time(a.time)}</small></div>
+          <div><span>{a.text}</span><small>{time(whenText(a.time))}</small></div>
         </div>
       ))}
       {!items?.length && <p className="ws-icard-note">No activity yet.</p>}

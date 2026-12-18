@@ -1,5 +1,5 @@
 import { fromServer } from '../feed.js'
-import { FOLDS, MIRRORS, ORDER, SYNCED, VALUES } from './keys.js'
+import { FOLDS, MIRRORS, NEWEST_FIRST, ORDER, SYNCED, VALUES } from './keys.js'
 
 export const rk = (collection, id) => `${collection}\u0000${id}`
 
@@ -134,7 +134,15 @@ export function assemble(key, entries, current) {
   for (const id of order) if (items.has(id)) out.push(reuse(id, items.get(id)))
   const placed = new Set(order)
   for (const [id, data] of items) if (!placed.has(id)) out.push(reuse(id, data))
-  return out
+  return NEWEST_FIRST[key] ? newestFirst(out, NEWEST_FIRST[key]) : out
+}
+
+function newestFirst(list, field) {
+  const dated = list.filter(x => typeof x[field] === 'string')
+  if (!dated.length) return list
+  const undated = list.filter(x => typeof x[field] !== 'string')
+  const order = new Map(list.map((x, i) => [x, i]))
+  return [...dated.sort((a, b) => b[field].localeCompare(a[field]) || order.get(a) - order.get(b)), ...undated]
 }
 
 export function changes(key, prev, next) {

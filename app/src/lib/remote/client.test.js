@@ -625,3 +625,32 @@ test('project splits a work item feed into its own record and one record per ser
   assert.deepEqual(changes('activity', { 'MKT-7': [server] }, { 'MKT-7': [{ ...server, text: 'Done, edited' }] }).map(c => [c.op, c.id, c.data]), [['patch', 'act-run1', { text: 'Done, edited' }]])
   assert.deepEqual(changes('activity', { 'MKT-7': [] }, { 'MKT-7': [] }), [])
 })
+
+const notice = (id, at, extra = {}) => ({ collection: 'inbox', id, data: { issue: null, session: id, run: `run-${id}`, who: 'legan', kind: 'agent', line: 'Legan finished working on this', at, read: false, archived: false, snoozed: null, ...extra } })
+
+test('Inbox rows the server writes show newest first with the unread count, and the count is never sent', async () => {
+  const server = fakeServer()
+  seedRecords(server, [
+    notice('ses-old', '2026-12-18T08:00:00.000Z', { read: true }),
+    notice('ses-mid', '2026-12-18T09:00:00.000Z'),
+    { collection: 'storeOrder', id: 'inbox', data: { ids: ['ses-old', 'ses-mid'] } },
+  ])
+  const { client, store } = open(server, fakeStore({ ...base(), inbox: [], inboxUnread: 0 }), { defaults: () => ({}) })
+  await client.start()
+  await settled(client)
+  assert.deepEqual(ids(store.getState().inbox), ['ses-mid', 'ses-old'])
+  assert.equal(store.getState().inboxUnread, 1)
+
+  server.mutate([{ mutationId: 'srv-old', ...notice('ses-old', '2026-12-18T10:00:00.000Z', { line: 'Legan needs your input' }), op: 'put' }])
+  await settled(client)
+  assert.deepEqual(ids(store.getState().inbox), ['ses-old', 'ses-mid'])
+  assert.equal(store.getState().inboxUnread, 2)
+
+  store.update(s => ({ inbox: s.inbox.map(n => n.id === 'ses-old' ? { ...n, read: true } : n), inboxUnread: 1 }))
+  await settled(client)
+  const sent = server.calls.mutations.flat()
+  assert.deepEqual(sent.filter(m => m.collection === 'inbox').map(m => [m.op, m.id, m.data]), [['patch', 'ses-old', { read: true }]])
+  assert.equal(sent.some(m => m.id === 'inboxUnread'), false)
+  assert.equal(store.getState().inboxUnread, 1)
+  client.stop()
+})
