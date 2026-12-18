@@ -60,23 +60,25 @@ const settle = () => new Promise(done => requestAnimationFrame(() => requestAnim
 
 async function atWidth(canvasElement, width, check) {
   const page = canvasElement.querySelector('.story-page')
-  const was = page.style.flex
-  page.style.flex = '0 0 ' + width + 'px'
+  const was = { flex: page.style.flex, minWidth: page.style.minWidth }
+  page.style.flex = '0 1 ' + width + 'px'
+  page.style.minWidth = '0'
   await settle()
   try {
+    await expect(Math.round(page.getBoundingClientRect().width), 'story page width').toBeLessThanOrEqual(width)
     await check()
   } finally {
-    page.style.flex = was
+    Object.assign(page.style, was)
   }
   await settle()
 }
 
-function Surface({ id, view: first, mode, onAskAbout }) {
+function Surface({ id, view: first, mode, onAskAbout, width = 560, ask }) {
   const [view, setView] = useState(first)
   const [history, setHistory] = useState(false)
   return (
-    <div style={{ display: 'flex', width: 560, height: 640, background: 'var(--panel)', borderRadius: 'var(--r-panel)', boxShadow: 'inset 0 0 0 1px var(--rule)', overflow: 'hidden' }}>
-      <DocumentSurface id={id} view={view} onViewChange={setView} history={history} onHistoryChange={setHistory} mode={mode}
+    <div className="story-surface" style={{ display: 'flex', width, height: 640, background: 'var(--panel)', borderRadius: 'var(--r-panel)', boxShadow: 'inset 0 0 0 1px var(--rule)', overflow: 'hidden' }}>
+      <DocumentSurface id={id} view={view} onViewChange={setView} history={history} onHistoryChange={setHistory} mode={mode} ask={ask}
         onAskLegan={() => {}} onAskAbout={onAskAbout} onOpenPage={() => {}} />
     </div>
   )
@@ -853,6 +855,50 @@ export const WorkingLineWide = {
 
 const stripOf = root => root.querySelector('.ds-working:not([data-leaving])')
 
+const keptWhileWorking = id => () => {
+  addFieldNotes(id)
+  runOn(id, id + '-session')
+  update(s => ({ keptEdits: { ...s.keptEdits, [id]: 2 } }))
+}
+async function stripClearOfKept(canvasElement, width) {
+  const check = async () => {
+    const strip = await waitFor(() => {
+      const found = stripOf(canvasElement)
+      expect(found).not.toBeNull()
+      return found
+    })
+    const note = await waitFor(() => {
+      const found = canvasElement.querySelector('.ws-kept .banner')
+      expect(found).not.toBeNull()
+      return found
+    })
+    await settle()
+    await expect(overlaps(strip.getBoundingClientRect(), note.getBoundingClientRect()), 'strip over the kept note').toBe(false)
+    await clearAtRest(strip, canvasElement)
+    const body = canvasElement.querySelector('.panel-body')
+    body.scrollTop = 400
+    await settle()
+    await expect(overlaps(strip.getBoundingClientRect(), note.getBoundingClientRect()), 'strip over the kept note, scrolled').toBe(false)
+    body.scrollTop = 0
+    await userEvent.click(within(note).getByRole('button', { name: 'Dismiss note' }))
+    await waitFor(() => expect(canvasElement.querySelector('.ws-kept')).toBeNull())
+  }
+  if (width) await atWidth(canvasElement, width, check)
+  else await check()
+}
+
+export const WorkingStripClearOfKeptNoteWide = {
+  name: 'Working strip leaves the kept-edits note clear',
+  render: () => <OnPage id="kept-working-wide" setup={keptWhileWorking('kept-working-wide')} />,
+  play: ({ canvasElement }) => stripClearOfKept(canvasElement),
+}
+
+export const WorkingStripClearOfKeptNoteAt320 = {
+  name: 'Working strip leaves the kept-edits note clear at 320px',
+  render: () => <OnPage id="kept-working-320" setup={keptWhileWorking('kept-working-320')} />,
+  play: ({ canvasElement }) => stripClearOfKept(canvasElement, 320),
+}
+
 async function holdsPlace(canvasElement, id) {
   const c = within(canvasElement)
   const firstBlock = await c.findByText(NOTES[0][0])
@@ -923,6 +969,9 @@ async function deckClearAtRest(canvasElement) {
     })
     await settle()
     await clearAtRest(strip, canvasElement)
+    await expect(strip.getBoundingClientRect().height, 'strip on one row in ' + view).toBeLessThanOrEqual(strip.querySelector('.btn').getBoundingClientRect().height + 1)
+    const title = canvasElement.querySelector('.dk-title')
+    if (title) await expect(title.getBoundingClientRect().top - strip.getBoundingClientRect().bottom, 'room above the deck title').toBeGreaterThanOrEqual(4)
   }
 }
 
@@ -935,9 +984,177 @@ export const WorkingStripClearOfDeckAt320 = {
   play: ({ canvasElement }) => atWidth(canvasElement, 320, () => deckClearAtRest(canvasElement)),
 }
 
+export const WorkingStripClearOfDeckInPane = {
+  name: 'Working strip clear of a deck title at pane width',
+  beforeEach: forget('deck-strip-pane'),
+  render: () => <Start setup={workingDeck('deck-strip-pane')}><Surface id="deck-strip-pane" width={420} ask={false} /></Start>,
+  play: ({ canvasElement }) => deckClearAtRest(canvasElement),
+}
+
 export const WorkingStripClearOfDeckWide = {
   name: 'Working strip clear of a deck title when wide',
   beforeEach: forget('deck-strip-wide'),
   render: () => <OnPage id="deck-strip-wide" setup={workingDeck('deck-strip-wide')} />,
   play: ({ canvasElement }) => deckClearAtRest(canvasElement),
+}
+
+const keptDeckWhileWorking = id => () => {
+  workingDeck(id)()
+  update(s => ({ keptEdits: { ...s.keptEdits, [id]: 3 } }))
+}
+async function deckStripClearOfKept(canvasElement) {
+  const c = within(canvasElement)
+  for (const view of ['Layout', 'Reading']) {
+    await userEvent.click(await c.findByRole('radio', { name: view }))
+    await waitFor(() => expect(c.getByRole('radio', { name: view })).toBeChecked())
+    const strip = await waitFor(() => {
+      const found = stripOf(canvasElement)
+      expect(found).not.toBeNull()
+      return found
+    })
+    const note = await waitFor(() => {
+      const found = canvasElement.querySelector('.ws-kept .banner')
+      expect(found).not.toBeNull()
+      return found
+    })
+    await settle()
+    await expect(overlaps(strip.getBoundingClientRect(), note.getBoundingClientRect()), 'strip over the kept note in ' + view).toBe(false)
+    await clearAtRest(strip, canvasElement)
+    await expect(strip.getBoundingClientRect().height, 'strip on one row in ' + view).toBeLessThanOrEqual(strip.querySelector('.btn').getBoundingClientRect().height + 1)
+    const text = note.querySelector('.banner-text').getBoundingClientRect(), box = note.getBoundingClientRect()
+    await expect(text.top >= box.top - 0.5 && text.bottom <= box.bottom + 0.5, 'kept note text inside its banner in ' + view).toBe(true)
+  }
+  await userEvent.click(within(canvasElement.querySelector('.ws-kept')).getByRole('button', { name: 'Dismiss note' }))
+  await waitFor(() => expect(canvasElement.querySelector('.ws-kept')).toBeNull())
+}
+
+export const WorkingStripClearOfDeckKeptNoteWide = {
+  name: 'Working strip leaves a deck’s kept-edits note clear',
+  beforeEach: forget('deck-kept-wide'),
+  render: () => <OnPage id="deck-kept-wide" setup={keptDeckWhileWorking('deck-kept-wide')} />,
+  play: ({ canvasElement }) => deckStripClearOfKept(canvasElement),
+}
+
+export const WorkingStripClearOfDeckKeptNoteAt320 = {
+  name: 'Working strip leaves a deck’s kept-edits note clear at 320px',
+  beforeEach: forget('deck-kept-320'),
+  render: () => <OnPage id="deck-kept-320" setup={keptDeckWhileWorking('deck-kept-320')} />,
+  play: ({ canvasElement }) => atWidth(canvasElement, 320, () => deckStripClearOfKept(canvasElement)),
+}
+
+const middle = el => {
+  const rect = el.getBoundingClientRect()
+  return rect.top + rect.height / 2
+}
+const rowSpread = els => {
+  const spread = xs => Math.max(...xs) - Math.min(...xs)
+  return Math.min(spread(els.map(el => el.getBoundingClientRect().top)), spread(els.map(middle)))
+}
+const barControls = tools => [...tools.children].flatMap(el => {
+  const style = getComputedStyle(el)
+  if (style.display === 'contents') return barControls(el)
+  return style.display !== 'none' && style.position !== 'absolute' && !el.classList.contains('spacer') && el.getBoundingClientRect().width > 0 ? [el] : []
+})
+const insideBar = tools => {
+  const edge = tools.getBoundingClientRect().right
+  return Math.max(...barControls(tools).map(el => el.getBoundingClientRect().right)) - edge
+}
+
+export const DeckBarOneRowInReview = {
+  name: 'Deck bar keeps one row with Review on, pane width to wide',
+  beforeEach: forget('deck-bar-row'),
+  render: () => <Start setup={() => { addRunDeck('deck-bar-row'); requestReview('deck-bar-row', 3) }}><Surface id="deck-bar-row" view="reading" width={420} ask={false} /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('toolbar', { name: 'Review changes' })
+    const box = canvasElement.querySelector('.story-surface')
+    const tools = canvasElement.querySelector('.ds-tools')
+    for (const width of [420, 480, 560, 640, 720, 840, 1392]) {
+      box.style.width = width + 'px'
+      await settle()
+      await expect(rowSpread(barControls(tools)), `bar rows at ${width}px`).toBeLessThanOrEqual(1)
+      await expect(c.getByRole('button', { name: /^Review \d+ changes?$/ })).toBeVisible()
+      await expect(c.getByRole('button', { name: 'Dismiss changes' })).toBeVisible()
+      await expect(c.getByRole('radio', { name: 'Layout' })).toBeVisible()
+      await expect(c.getByRole('button', { name: 'Present' })).toBeVisible()
+    }
+    await expect(c.getByRole('button', { name: 'Present' })).toHaveTextContent('Present')
+    const saved = tools.querySelector('.dk-save-state')
+    if (saved?.textContent) await expect(saved).toBeVisible()
+    box.style.width = '420px'
+    await settle()
+    const scroller = canvasElement.querySelector('.ds-body')
+    scroller.scrollTop = 160
+    await settle()
+    await expect(scroller.scrollTop).toBeGreaterThan(0)
+    const body = scroller.getBoundingClientRect().top
+    for (const el of barControls(tools)) await expect(el.getBoundingClientRect().bottom, 'bar over the body: ' + el.className).toBeLessThanOrEqual(body)
+    await userEvent.click(c.getByRole('button', { name: /^Review \d+ changes?$/ }))
+    await waitFor(() => expect(c.queryByRole('toolbar', { name: 'Review changes' })).toBeNull())
+    await userEvent.click(c.getByRole('button', { name: 'Version history' }))
+    await settle()
+    await expect(rowSpread(barControls(canvasElement.querySelector('.ds-tools'))), 'bar rows with history open').toBeLessThanOrEqual(1)
+  },
+}
+
+const reviewedDeckPage = id => () => { addRunDeck(id); requestReview(id, 3) }
+
+async function scrollSettled(box) {
+  let last = -1
+  await waitFor(async () => {
+    await settle()
+    const now = box.scrollTop
+    const still = now === last
+    last = now
+    expect(still).toBe(true)
+  }, { timeout: 3000 })
+}
+async function pageBarOneRow(canvasElement, width) {
+  await atWidth(canvasElement, width, async () => {
+    const c = within(canvasElement)
+    await c.findByRole('toolbar', { name: 'Review changes' })
+    await settle()
+    await settle()
+    const tools = canvasElement.querySelector('.panel-tools')
+    await expect(rowSpread(barControls(tools)), `bar rows at ${width}px`).toBeLessThanOrEqual(1)
+    await expect(insideBar(tools), `bar overflow at ${width}px`).toBeLessThanOrEqual(0.5)
+    const steps = c.getByRole('toolbar', { name: 'Review changes' })
+    const body = canvasElement.querySelector('.panel-body')
+    for (const el of steps.querySelectorAll('button')) await expect(el.getBoundingClientRect().right, 'step bar inside the page: ' + el.textContent).toBeLessThanOrEqual(body.getBoundingClientRect().right)
+    await userEvent.click(within(steps).getByRole('button', { name: 'Next change' }))
+    await userEvent.click(within(steps).getByRole('button', { name: 'Previous change' }))
+    await waitFor(() => expect(steps).toHaveTextContent(/^1 of /))
+    await scrollSettled(body)
+    const target = canvasElement.querySelector('.ws-reviewing [data-changed]')
+    const margin = parseFloat(getComputedStyle(target).scrollMarginTop)
+    const top = target.getBoundingClientRect().top
+    await expect(top, `review target below the bar at ${width}px`).toBeGreaterThanOrEqual(tools.getBoundingClientRect().bottom)
+    const atEnd = body.scrollTop >= body.scrollHeight - body.clientHeight - 1
+    if (!atEnd && body.scrollTop > 0) await expect(Math.abs(top - body.getBoundingClientRect().top - margin), `review target at its scroll margin at ${width}px`).toBeLessThanOrEqual(1)
+    for (const name of [/^Review \d+ changes?$/, 'Dismiss changes', /^(Ask Legan|Agent)$/]) await expect(c.getByRole('button', { name })).toBeVisible()
+    for (const name of ['Reading', 'Layout']) await expect(c.getByRole('radio', { name })).toBeVisible()
+    const more = c.queryByRole('button', { name: 'More' })
+    if (more && more.checkVisibility()) {
+      await userEvent.click(more)
+      const menu = within(await waitFor(() => document.querySelector('[role=menu]')))
+      for (const name of ['Version history', 'Present']) await waitFor(() => expect(menu.getByRole('menuitem', { name })).toBeVisible())
+      await userEvent.keyboard('{Escape}')
+    } else {
+      for (const name of ['Version history', 'Present']) await expect(c.getByRole('button', { name })).toBeVisible()
+    }
+  })
+}
+
+export const DeckPageBarOneRowAt768 = {
+  name: 'Deck page bar keeps one row with Review and Ask at 768px',
+  beforeEach: forget('deck-page-bar-768'),
+  render: () => <OnPage id="deck-page-bar-768" setup={reviewedDeckPage('deck-page-bar-768')} />,
+  play: ({ canvasElement }) => pageBarOneRow(canvasElement, 768),
+}
+
+export const DeckPageBarOneRowAt320 = {
+  name: 'Deck page bar keeps one row with Review and Ask at 320px',
+  beforeEach: forget('deck-page-bar-320'),
+  render: () => <OnPage id="deck-page-bar-320" setup={reviewedDeckPage('deck-page-bar-320')} />,
+  play: ({ canvasElement }) => pageBarOneRow(canvasElement, 320),
 }

@@ -92,6 +92,9 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
   :is(.ws-doc-panel .panel-tools, .ds-tools) .dk-save-controls .btn { inline-size: var(--control-md); padding: 0; }
   :is(.ws-doc-panel .panel-tools, .ds-tools) .dk-save-word { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
 }
+@container (max-width: 640px) {
+  .ds-working { gap: var(--space-1); padding-inline-start: var(--space-1-5); }
+}
 @container (max-width: 310px) {
   .ds-working { inset-inline: var(--space-1); }
 }
@@ -99,3 +102,14 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
 .ds-changes { display: inline-flex; flex: none; align-items: center; gap: var(--space-0-5); margin-inline-start: var(--space-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ds-changes-mark { flex: none; width: 2px; height: 12px; margin-inline-end: var(--space-1-5); border-radius: 1px; background: var(--accent); }
 .ds-changes .btn[aria-pressed=true] { background: var(--pressed); color: var(--heading); }
+.ds-more { display: none; }
+.ds-views .segment > .ico { display: none; }
+[data-fit] .dk-save-state, [data-fit] .dk-save-controls:not(:has(> button)) { display: none; }
+[data-fit~=present] .ds-present { inline-size: var(--control-md); padding-inline: 0; justify-content: center; }
+[data-fit~=present] .ds-present-label { display: none; }
+[data-fit~=ask] .ws-agent.ws-agent { inline-size: var(--control-md); padding-inline: 0; justify-content: center; }
+:is([data-fit~=ask] .ws-agent .agent-label, [data-fit~=views] .ds-views .segment-label, [data-fit~=count] .ds-changes-verb) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
+[data-fit~=views] .ds-views .segment > .ico { display: inline-flex; }
+[data-fit~=views] .ds-views .segment { padding-inline: var(--space-1-5); }
+[data-fit~=more] :is(.ds-present, .ds-history) { display: none; }
+[data-fit~=more] .ds-more { display: inline-flex; }
