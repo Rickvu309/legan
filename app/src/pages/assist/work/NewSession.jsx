@@ -179,14 +179,14 @@ export function NewSession({ issue: linked = null }) {
             )}
           </>}
           footerRight={tools} />
+        {selected}
+        <WorkFiles files={uploads.files} onRemove={uploads.remove} />
         <div className="as-hero-reason" role="status">
           {reason && <>
             <span>{reason.text}</span>
             {reason.action && <Button size="sm" variant="ghost" onClick={onReason}>{REASON_ACTIONS[reason.action]}</Button>}
           </>}
         </div>
-        {selected}
-        <WorkFiles files={uploads.files} onRemove={uploads.remove} />
       </div>
     </Panel>
   )

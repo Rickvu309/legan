@@ -278,6 +278,23 @@ export const WorkHomeNoProjects = {
   },
 }
 
+export const WorkHomeReasonBelowChips = {
+  ...page('/workbench?issue=MKT-84'),
+  name: 'Work home, reason line arrives under the chips',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Add to chat' }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^MKT-92 / }))
+    await userEvent.keyboard('{Escape}')
+    const chips = await c.findByRole('group', { name: 'Chat sources' })
+    const top = chips.getBoundingClientRect().top
+    update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'MKT-84' } : x) }))
+    const line = await c.findByText('Legan is working on MKT-84. Open it to follow along.')
+    await expect(chips.getBoundingClientRect().top).toBe(top)
+    await expect(chips.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  },
+}
+
 export const WorkHomeComputer = {
   ...page('/workbench'),
   name: 'Work home, this computer',
