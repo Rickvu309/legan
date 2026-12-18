@@ -2,7 +2,9 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getRoute } from '../../../lib/router.js'
 import { getState, update } from '../../../lib/store.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
-import { slideFrom } from './deckSlides.js'
+import { slideFrom, withVersion } from './deckSlides.js'
+import { addServerDocuments } from './storySetups.js'
+import { block } from './documentTemplates.js'
 
 export default {
   title: 'Pages/Document history',
@@ -377,5 +379,76 @@ export const DeckChanged = {
     await expect(marked).toEqual(ADDED)
     await expect(document.querySelectorAll('.ws-vh-day')).toHaveLength(0)
     await expect(option(d, 1)).toHaveTextContent('Jan 14, 9:00 AM')
+  },
+}
+
+function addHistoryThread(open) {
+  addServerDocuments()
+  const me = getState().session.me
+  const ago = minutes => new Date(Date.now() - minutes * 60000).toISOString()
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id === 'deck-run-1') {
+        const first = { ...d, ...withVersion(d, { note: '', by: 'legan', at: ago(30) }) }
+        const slides = first.slides.map((slide, i) => i === 0 ? { ...slide, title: 'Launch review, January' } : slide)
+        return { ...first, slides, ...withVersion({ ...first, slides }, { note: '', by: 'legan', at: ago(5) }) }
+      }
+      if (d.id === 'doc-run-1') {
+        const before = [block('h1', 'Launch email plan'), block('p', 'Send the launch email on Jan 15.')]
+        return { ...d, revision: 2, revisions: [
+          { n: 2, who: 'legan', date: 'Dec 16, 2026', time: '9:40 AM', body: d.body },
+          { n: 1, who: 'legan', date: 'Dec 16, 2026', time: '9:10 AM', body: before },
+        ] }
+      }
+      return d
+    }),
+    agentSessions: [{
+      id: 'story-history', issue: null, document: open, documents: ['doc-run-1', 'deck-run-1'], project: null, title: 'Prepare the launch review',
+      creator: me, createdAt: ago(40), seenAt: ago(1), agent: 'claude', sessionId: 'story-history', plan: null, folder: 'work-story-history',
+      runs: [{ id: 'run-history-1', state: 'done', startedAt: ago(40), endedAt: ago(30), agent: 'claude', model: 'sonnet' }],
+      activities: [
+        { id: 'run-history-1-ask', runId: 'run-history-1', at: ago(40), type: 'prompt', body: 'Make a launch review deck and an email plan.' },
+        { id: 'run-history-1-end', runId: 'run-history-1', at: ago(30), type: 'response', body: 'The deck and the email plan are ready.' },
+      ],
+    }, ...s.agentSessions],
+  }))
+  return `/workbench/story-history?pane=${open}`
+}
+
+const paneOf = () => screen.findByRole('complementary', { name: 'Document pane' })
+const historyOf = title => screen.findByRole('dialog', { name: 'History for ' + title })
+const once = (row, word) => row.textContent.split(word).length - 1
+
+async function backOneLevel(title) {
+  const d = await historyOf(title)
+  for (const row of within(d).getAllByRole('option')) await expect(once(row, 'Legan')).toBe(1)
+  const close = within(d).getByRole('button', { name: 'Close' })
+  await expect(close.getBoundingClientRect().top - d.getBoundingClientRect().top).toBeLessThan(64)
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + title })).toBeNull())
+  await expect(await paneOf()).toBeVisible()
+}
+
+export const PaneDeckHistory = {
+  ...page('/workbench', { setup: () => addHistoryThread('deck-run-1') }),
+  name: 'Deck history from a Work thread',
+  play: async () => {
+    const p = within(await paneOf())
+    await userEvent.click(await p.findByRole('button', { name: 'Version history' }))
+    await backOneLevel('Launch review deck')
+    await expect(p.getByRole('radiogroup', { name: 'View' })).toBeVisible()
+    await expect(p.getByRole('button', { name: 'Version history' })).toHaveFocus()
+  },
+}
+
+export const PaneDocumentHistory = {
+  ...page('/workbench', { setup: () => addHistoryThread('doc-run-1') }),
+  name: 'Document history from a Work thread',
+  play: async () => {
+    const p = within(await paneOf())
+    await userEvent.click(await p.findByRole('button', { name: /Document metadata/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /Open document history/ }))
+    await backOneLevel('Launch email plan')
+    await expect(p.getByRole('textbox', { name: 'Title' })).toBeVisible()
   },
 }
