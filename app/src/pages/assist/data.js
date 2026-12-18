@@ -60,7 +60,7 @@ export const data = () => ({
     {
       id: 'n1', issue: 'MKT-1', who: 'ln', kind: 'mention', line: 'Lan mentioned you', time: '2h', read: true, archived: false, snoozed: null,
       body: {
-        time: '8:58 AM', text: '@Quân I checked the list. All 12 unsubscribed customers are excluded.',
+        time: '8:58 AM', text: '@Tuấn I checked the list. All 12 unsubscribed customers are excluded.',
         card: { icon: 'members', title: 'Active customers', meta: ['248 included', '12 excluded'], to: '/review/MKT-1' },
         actions: ['review', 'issue'], reply: 'Reply to Lan…',
       },

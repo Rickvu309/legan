@@ -5,8 +5,8 @@ const demoChannels = () => ({
   email: {
     status: 'connected',
     team: 'cl',
-    address: 'quan@in.legan.app',
-    allowedSenders: ['quan@minhcorp.vn', 'quan@vuconsulting.example'],
+    address: 'tuan@in.legan.app',
+    allowedSenders: ['tuan@kestrel.example', 'tuan@doconsulting.example'],
     connectedAt: '2026-12-01T09:00:00+07:00',
     lastMessageAt: '2026-12-16T09:40:00+07:00',
     error: null,
@@ -14,8 +14,8 @@ const demoChannels = () => ({
   telegram: {
     status: 'connected',
     team: 'cl',
-    username: 'quanvu',
-    displayName: 'Quân Vũ',
+    username: 'tuando',
+    displayName: 'Tuấn Đỗ',
     linkedAt: '2026-12-02T20:14:00+07:00',
     lastMessageAt: '2026-12-16T09:12:00+07:00',
     code: null,
@@ -83,13 +83,13 @@ export const data = state => {
   }
   return {
     settings: {
-      username: { mv: 'quan' },
+      username: { mv: 'tuan' },
       notifications: { draftReady: true, agentInput: true, connectionLost: true, emailSent: false, assigned: true, mentions: true, digest: 'Daily' },
       preferences: { home: 'My issues', names: 'Full name', weekStart: 'Monday', theme: 'System', language: 'English', timeFormat: '12-hour', sourcesBeside: true, pointerCursors: false },
       workspace: { fiscalMonth: 'January', timeZone: 'Ho Chi Minh City (GMT+7)', region: 'Singapore' },
-      security: { emailCode: true, google: true, domains: ['minhcorp.vn'], invite: 'Admins', session: '30 days' },
+      security: { emailCode: true, google: true, domains: ['kestrel.example'], invite: 'Admins', session: '30 days' },
       agent: { enabled: true, assigners: 'Team members', feedback: false, approver: 'Issue owner', teams: ['mkt', 'cl', 'fin'], sources: 'Linked only', sendThrough: 'Gmail', draftsUsed: 86 },
-      billing: { plan: 'Team', paymentMethod: 'Visa ending 4821', billingEmail: 'quan@minhcorp.vn', renews: 'Feb 1, 2027' },
+      billing: { plan: 'Team', paymentMethod: 'Visa ending 4821', billingEmail: 'tuan@kestrel.example', renews: 'Feb 1, 2027' },
     },
     computer: demoComputer(), channels: demoChannels(), channelMessages: [],
     sessions: [
@@ -97,7 +97,7 @@ export const data = state => {
       { id: 's2', device: 'iPhone', place: 'Ho Chi Minh City', note: 'Last active Jan 14, 2027', current: false },
     ],
     connections: [
-      { id: 'gmail', name: 'Gmail', description: 'Read linked threads and send approved drafts.', status: 'needs-signin', account: 'quan@minhcorp.vn', reconnectedAt: null, draftRestored: true },
+      { id: 'gmail', name: 'Gmail', description: 'Read linked threads and send approved drafts.', status: 'needs-signin', account: 'tuan@kestrel.example', reconnectedAt: null, draftRestored: true },
       { id: 'drive', name: 'Google Drive', description: 'Linked files only', status: 'connected' },
       { id: 'calendar', name: 'Google Calendar', description: 'Read only', status: 'connected' },
       { id: 'outlook', name: 'Outlook', description: 'Read linked threads and send approved drafts.', status: 'available' },

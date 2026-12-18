@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-let url = new URL('https://legan.app/minhcorp/inbox#/projects?tab=all')
+let url = new URL('https://legan.app/kestrelco/inbox#/projects?tab=all')
 const pushed = []
 const handlers = {}
 globalThis.location = {
@@ -30,7 +30,7 @@ function click(href, extra = {}) {
   return event.defaultPrevented
 }
 
-let slug = 'minhcorp'
+let slug = 'kestrelco'
 
 test('before a workspace is known, routes live in the hash', () => {
   assert.equal(hrefTo('/issues'), '#/issues')
@@ -39,47 +39,47 @@ test('before a workspace is known, routes live in the hash', () => {
 
 test('an old #/ address moves to a path under the workspace', () => {
   routeByPath(() => slug)
-  assert.equal(here(), '/minhcorp/projects?tab=all')
+  assert.equal(here(), '/kestrelco/projects?tab=all')
   assert.deepEqual(getRoute(), { path: '/projects', query: { tab: 'all' }, raw: '/projects?tab=all' })
 })
 
 test('links and navigation use /<workspace>/<path>', () => {
-  assert.equal(hrefTo('/issue/MKT-12'), '/minhcorp/issue/MKT-12')
+  assert.equal(hrefTo('/issue/MKT-12'), '/kestrelco/issue/MKT-12')
   let heard = 0
   const stop = onRoute(() => heard++)
   navigate('/issue/MKT-12')
   stop()
-  assert.equal(here(), '/minhcorp/issue/MKT-12')
+  assert.equal(here(), '/kestrelco/issue/MKT-12')
   assert.equal(getRoute().path, '/issue/MKT-12')
   assert.equal(heard, 1)
   navigate('/issue/MKT-12')
-  assert.deepEqual(pushed, ['/minhcorp/issue/MKT-12'])
+  assert.deepEqual(pushed, ['/kestrelco/issue/MKT-12'])
   navigate('/issues?tab=created', { replace: true })
-  assert.deepEqual(pushed, ['/minhcorp/issue/MKT-12'])
+  assert.deepEqual(pushed, ['/kestrelco/issue/MKT-12'])
   assert.deepEqual(getRoute().query, { tab: 'created' })
 })
 
 test('back and forward follow the address', () => {
-  url = new URL('/minhcorp/projects', url)
+  url = new URL('/kestrelco/projects', url)
   fire('popstate', {})
   assert.equal(getRoute().path, '/projects')
-  url = new URL('/minhcorp/projects#/inbox', url)
+  url = new URL('/kestrelco/projects#/inbox', url)
   fire('hashchange', {})
-  assert.equal(here(), '/minhcorp/inbox')
+  assert.equal(here(), '/kestrelco/inbox')
   assert.equal(getRoute().path, '/inbox')
 })
 
 test('a plain click on a workspace link stays in the app; other clicks are the browser’s', () => {
-  assert.equal(click('/minhcorp/team/mkt/issues?view=board'), true)
-  assert.equal(here(), '/minhcorp/team/mkt/issues?view=board')
+  assert.equal(click('/kestrelco/team/mkt/issues?view=board'), true)
+  assert.equal(here(), '/kestrelco/team/mkt/issues?view=board')
   for (const extra of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { button: 1 }, { defaultPrevented: true }]) {
-    assert.equal(click('/minhcorp/projects', extra), extra.defaultPrevented ?? false, JSON.stringify(extra))
+    assert.equal(click('/kestrelco/projects', extra), extra.defaultPrevented ?? false, JSON.stringify(extra))
   }
   assert.equal(click('/someone-else/projects'), false)
-  assert.equal(click('/minhcorpx/projects'), false)
+  assert.equal(click('/kestrelcox/projects'), false)
   assert.equal(click('#/projects'), false)
-  assert.equal(click('https://example.com/minhcorp/projects'), false)
-  assert.equal(here(), '/minhcorp/team/mkt/issues?view=board')
+  assert.equal(click('https://example.com/kestrelco/projects'), false)
+  assert.equal(here(), '/kestrelco/team/mkt/issues?view=board')
 })
 
 test('a new workspace slug redraws links without moving the route', () => {

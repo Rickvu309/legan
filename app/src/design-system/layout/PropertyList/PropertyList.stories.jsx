@@ -99,7 +99,7 @@ export const Static = {
     <PropertyList>
       <PropertySection title="Details">
         <PropertyRow icon="clock" label="Created" trailing="9:00 AM">Jan 3</PropertyRow>
-        <PropertyRow icon="user" label="Creator">Minh Quân Vũ</PropertyRow>
+        <PropertyRow icon="user" label="Creator">Tuấn Đỗ</PropertyRow>
       </PropertySection>
     </PropertyList>
   ),
@@ -118,7 +118,7 @@ export const Interactive = {
     await expect(c.getByRole('button', { name: /Status: In Progress/ })).toBeVisible()
     await choose(/Priority: Set priority/, 'High')
     await expect(c.getByRole('button', { name: /Priority: High/ })).toBeVisible()
-    await choose(/Assignee: Minh/, 'Unassigned')
+    await choose(/Assignee: Tuấn/, 'Unassigned')
     await expect(c.getByRole('button', { name: /Assignee: Unassigned/ })).toBeVisible()
     await choose(/Project: Q1 launch/, 'Q1 webinar')
     await expect(c.getByRole('button', { name: /Project: Q1 webinar/ })).toBeVisible()

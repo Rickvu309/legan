@@ -3,7 +3,7 @@ import { remoteMode } from '../mode.js'
 
 export const demoComputer = () => ({
   status: 'online',
-  name: 'Quân’s MacBook Pro',
+  name: 'Tuấn’s MacBook Pro',
   os: 'macOS 15.2',
   worker: '0.4.2',
   agent: 'claude',
@@ -160,7 +160,7 @@ export function demoState(state) {
     case 'cli_missing': return setComputer({ ...online, agents: { claude: { version: null, state: 'missing' }, codex: { version: null, state: 'missing' } } })
     case 'version_old': return setComputer({ ...online, agents: { ...ready, claude: { version: '1.0.88', state: 'outdated' } } })
     case 'codex_sandbox': return setComputer({
-      ...online, name: 'Quân’s ThinkPad', os: 'Ubuntu 24.04', worker: base.worker,
+      ...online, name: 'Tuấn’s ThinkPad', os: 'Ubuntu 24.04', worker: base.worker,
       agents: { ...ready, codex: { version: AGENTS.codex.version, state: 'sandbox' } },
     })
   }

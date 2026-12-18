@@ -133,7 +133,7 @@ function ThreadDialog({ close, r }) {
   return (
     <Dialog onClose={close} width={520} title={<span className="rv-dlg-title">Email thread</span>}>
       <div style={{ padding: '16px 24px 0' }}>
-        {msg('Minh Quân Vũ', 'MV', 'Jan 12', 'Hi Lotus Hotels, invoice 1042 is attached. It is due on Jan 12.')}
+        {msg('Tuấn Đỗ', 'TD', 'Jan 12', 'Hi Lotus Hotels, invoice 1042 is attached. It is due on Jan 12.')}
         {msg(reply.name, reply.initials, `${reply.date} at ${reply.time}`, reply.text)}
       </div>
       <div className="dialog-foot"><Button kind="primary" onClick={close}>Done</Button></div>
@@ -341,7 +341,7 @@ export function ReturnToOwner({ r }) {
       <Gap h={22} />
       <Summary r={r} />
       <div className="rv-h2" style={{ marginTop: 28 }}>What needs to change?</div>
-      <Textarea bordered ref={ref} className="rv-text" value={note} placeholder="Tell Quân what to fix" onChange={e => setNote(e.target.value)}
+      <Textarea bordered ref={ref} className="rv-text" value={note} placeholder="Tell Tuấn what to fix" onChange={e => setNote(e.target.value)}
         onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') send() }}
         style={{ marginTop: 16, height: 140 }} />
       <Foot plain style={{ marginTop: 20 }}>
@@ -509,7 +509,7 @@ export function Sent({ r, as }) {
       <Foot style={{ marginTop: 28 }}>
         <span className="msg">{digest ? `Future drafts still require ${M.firstName(r.owner)}’s review.` : label}</span>
         <span className="btns">
-          {!digest && <Button onClick={() => openInfo(r.name ?? r.title, `Gmail accepted ${r.accepted || recipientStats(r).included || 1} separate messages from quan@minhcorp.vn on ${r.sentAt}. The delivery history is in ${r.id}.`)}>View in Gmail</Button>}
+          {!digest && <Button onClick={() => openInfo(r.name ?? r.title, `Gmail accepted ${r.accepted || recipientStats(r).included || 1} separate messages from tuan@kestrel.example on ${r.sentAt}. The delivery history is in ${r.id}.`)}>View in Gmail</Button>}
           <Button onClick={() => navigate(!digest && next ? '/review/' + next.id : '/reviews')}>{digest || !next ? 'Back to reviews' : 'Next review'}</Button>
         </span>
       </Foot>

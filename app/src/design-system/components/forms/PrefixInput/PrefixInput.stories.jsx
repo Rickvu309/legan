@@ -8,8 +8,8 @@ export default {
   title: 'Molecules/Forms/Prefix input',
   id: 'components-forms-prefixinput',
   component: PrefixInput,
-  parameters: { docs: { description: { component: 'A text field with fixed text or an icon inside: Linear\'s URL slug field ("legan.app/ | quanvm") and its inline "Filter by name…" search. Controlled with value or uncontrolled with defaultValue; onChange(value, event).' } } },
-  args: { prefix: 'legan.app/', suffix: '', icon: '', defaultValue: 'quanvm', placeholder: 'workspace', clearable: false, disabled: false, error: false, bare: false, size: 'md', 'aria-label': 'Workspace URL', onChange: fn(), onClear: fn() },
+  parameters: { docs: { description: { component: 'A text field with fixed text or an icon inside: Linear\'s URL slug field ("legan.app/ | kestrelco") and its inline "Filter by name…" search. Controlled with value or uncontrolled with defaultValue; onChange(value, event).' } } },
+  args: { prefix: 'legan.app/', suffix: '', icon: '', defaultValue: 'kestrelco', placeholder: 'workspace', clearable: false, disabled: false, error: false, bare: false, size: 'md', 'aria-label': 'Workspace URL', onChange: fn(), onClear: fn() },
   argTypes: {
     prefix: { control: 'text', description: 'Fixed text before the value' },
     suffix: { control: 'text', description: 'Fixed text after the value' },
@@ -37,8 +37,8 @@ export const UrlSlug = {
     await expect(c.getByText('legan.app/')).toBeVisible()
     const field = c.getByRole('textbox', { name: 'Workspace URL' })
     await userEvent.type(field, '-team')
-    await expect(field).toHaveValue('quanvm-team')
-    await expect(args.onChange).toHaveBeenLastCalledWith('quanvm-team', expect.anything())
+    await expect(field).toHaveValue('kestrelco-team')
+    await expect(args.onChange).toHaveBeenLastCalledWith('kestrelco-team', expect.anything())
   },
 }
 
@@ -72,7 +72,7 @@ export const SearchFilter = {
 }
 
 export const ErrorState = {
-  args: { defaultValue: 'quan vm', error: 'Use only letters, numbers and dashes' },
+  args: { defaultValue: 'kestrel co', error: 'Use only letters, numbers and dashes' },
   play: async ({ canvasElement }) => {
     const field = within(canvasElement).getByRole('textbox', { name: 'Workspace URL' })
     await expect(field).toHaveAttribute('aria-invalid', 'true')

@@ -21,7 +21,7 @@ export const data = state => ({
       sections: [
         { h: 'Audience', p: '260 contacts on the list. Exclude 12 who unsubscribed. Send to 248 active customers.' },
         { h: 'What changed', p: 'Customers can now review drafts, ask for changes and approve messages in one inbox.' },
-        { h: 'Delivery', p: 'Send Jan 15 at 9:00 AM ICT. Lan checks the audience. Quân approves and sends one email per customer.' },
+        { h: 'Delivery', p: 'Send Jan 15 at 9:00 AM ICT. Lan checks the audience. Tuấn approves and sends one email per customer.' },
       ],
     },
   },

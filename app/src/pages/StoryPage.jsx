@@ -10,7 +10,7 @@ function Page({ path, fresh, signedOut, setup }) {
   useState(() => {
     resetAuth()
     reset()
-    if (fresh) startFresh({ name: 'Linh Tran', workspace: 'Tran Advisory', email: 'linh@tranadvisory.vn' })
+    if (fresh) startFresh({ name: 'Linh Tran', workspace: 'Tran Advisory', email: 'linh@tranadvisory.example' })
     update(s => ({ session: { ...s.session, signedIn: !signedOut } }))
     const to = setup?.()
     navigate(initialPage(typeof to === 'string' ? to : path), { replace: true })

@@ -326,7 +326,7 @@ export const WorkHomeComputer = {
   name: 'Work home, this computer',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    const chip = c.getByRole('button', { name: 'Quân’s MacBook Pro' })
+    const chip = c.getByRole('button', { name: 'Tuấn’s MacBook Pro' })
     await expect(chip).toHaveAttribute('aria-pressed', 'false')
     await userEvent.click(chip)
     await expect(chip).toHaveAttribute('aria-pressed', 'true')
@@ -347,9 +347,9 @@ export const WorkHomeDestinations = {
     await waitFor(() => expect(menu.getByText('Computers')).toBeVisible())
     await expect(menu.queryByText('Code runs with')).toBeNull()
     await waitFor(() => expect(menu.getByRole('menuitem', { name: 'Add computer…' })).toBeVisible())
-    await userEvent.click(menu.getByRole('menuitemradio', { name: 'Quân’s MacBook Pro' }))
+    await userEvent.click(menu.getByRole('menuitemradio', { name: 'Tuấn’s MacBook Pro' }))
     await expect(c.getByRole('radio', { name: 'Chat' })).toBeChecked()
-    await expect(c.getByRole('button', { name: 'Quân’s MacBook Pro' })).toHaveAttribute('aria-pressed', 'false')
+    await expect(c.getByRole('button', { name: 'Tuấn’s MacBook Pro' })).toHaveAttribute('aria-pressed', 'false')
     await expect(c.getByRole('button', { name: 'Start chat' })).toBeInTheDocument()
   },
 }

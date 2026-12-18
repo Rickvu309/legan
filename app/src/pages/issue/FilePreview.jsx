@@ -28,7 +28,7 @@ export function FilePreview({ file, onClose }) {
         <div className="fp-meta">{file.meta.map((m, i) => <span key={i}>{i > 0 && <i>/</i>}{m}</span>)}</div>
         <hr />
         {file.sections.map(s => <section key={s.h}><h2>{s.h}</h2><p>{s.p}</p></section>)}
-        <footer><span>Minh Corp</span><span>1 / 1</span></footer>
+        <footer><span>Kestrel Co</span><span>1 / 1</span></footer>
       </div>
     </div>,
     document.body)

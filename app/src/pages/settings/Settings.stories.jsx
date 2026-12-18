@@ -155,17 +155,17 @@ export const SettingsEmailConnect = {
       await waitFor(() => expect(dialog).toBeVisible())
       return within(dialog).getByRole('textbox', { name: 'Sender email' })
     }
-    await userEvent.type(await addSender(), 'lan@minhcorp.vn{Enter}')
+    await userEvent.type(await addSender(), 'lan@kestrel.example{Enter}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
-    await expect(senders.getByText('lan@minhcorp.vn')).toBeVisible()
+    await expect(senders.getByText('lan@kestrel.example')).toBeVisible()
     const again = await addSender()
-    await userEvent.type(again, 'lan@minhcorp.vn{Enter}')
+    await userEvent.type(again, 'lan@kestrel.example{Enter}')
     await expect(again).toHaveAccessibleDescription('This address is already allowed.')
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
-    await userEvent.click(senders.getByRole('button', { name: 'Actions for lan@minhcorp.vn' }))
+    await userEvent.click(senders.getByRole('button', { name: 'Actions for lan@kestrel.example' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove sender' }))
-    await waitFor(() => expect(senders.queryByText('lan@minhcorp.vn')).toBeNull())
+    await waitFor(() => expect(senders.queryByText('lan@kestrel.example')).toBeNull())
   },
 }
 export const SettingsTelegram = { ...page('/settings/connections/telegram'), name: 'Telegram' }

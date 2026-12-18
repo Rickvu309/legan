@@ -39,8 +39,8 @@ export default {
 function Workspace({ onRename, label, description, locked, disabled, danger, htmlFor }) {
   const localId = useId()
   const nameId = htmlFor || localId
-  const [name, setName] = useState('quanvm')
-  const [slug, setSlug] = useState('quanvm')
+  const [name, setName] = useState('Kestrel Co')
+  const [slug, setSlug] = useState('kestrelco')
   const [month, setMonth] = useState('January')
   return (
     <SettingsPage title="Workspace">
@@ -87,7 +87,7 @@ export const Playground = {
 
 export const Row = {
   render: function EditName(args) {
-    const [name, setName] = useState('Minh Corp')
+    const [name, setName] = useState('Kestrel Co')
     const [draft, setDraft] = useState(null)
     const close = () => setDraft(null)
     return (
@@ -230,7 +230,7 @@ export const PageWithIcon = {
   args: { onOpen: fn(), onDisconnect: fn() },
   argTypes: { onOpen: { table: { disable: true } }, onDisconnect: { table: { disable: true } } },
   render: ({ onOpen, onDisconnect }) => (
-    <SettingsPage icon={<Icon name="mail" />} title="Email" description="Connected as team@minhcorp.vn"
+    <SettingsPage icon={<Icon name="mail" />} title="Email" description="Connected as team@kestrel.example"
       actions={<Button>Send test email</Button>}>
       <SettingsSection title="Intake" description="Messages sent to this address become issues for review.">
         <SettingsCard flush>

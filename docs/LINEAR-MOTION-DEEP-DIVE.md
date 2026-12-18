@@ -142,7 +142,7 @@ All 188 keyframes in `style-*.css` and Sonner fall into **9 functional families*
 
 ## 7. How Legan Implements Linear's Motion System
 
-Every core technique above is now shipped directly in `/home/quanvm/Legan/app/src/design-system/`:
+Every core technique above is now shipped directly in `app/src/design-system/`:
 
 | Technique | Legan File(s) |
 | --- | --- |
