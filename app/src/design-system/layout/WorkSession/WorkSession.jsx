@@ -114,16 +114,27 @@ export function WorkSessionPreview({ state, working = false, summary, artifacts 
   )
 }
 
+const pointer = { x: null, y: null }
+if (typeof document !== 'undefined') {
+  const track = e => { pointer.x = e.clientX; pointer.y = e.clientY }
+  document.addEventListener('pointermove', track, true)
+  document.addEventListener('pointerdown', track, true)
+}
+
 function holdRowActions() {
   const root = document.documentElement
   if ('rowsHeld' in root.dataset) return
   root.dataset.rowsHeld = ''
+  const { x, y } = pointer
   const release = e => {
-    if (!e.movementX && !e.movementY) return
+    if (e.type === 'pointerdown' && e.pointerType === 'mouse') return
+    if (e.type === 'pointermove' && x !== null && Math.hypot(e.clientX - x, e.clientY - y) < 3) return
     delete root.dataset.rowsHeld
     removeEventListener('pointermove', release, true)
+    removeEventListener('pointerdown', release, true)
   }
   addEventListener('pointermove', release, true)
+  addEventListener('pointerdown', release, true)
 }
 
 function useRowExit(ref, keys) {

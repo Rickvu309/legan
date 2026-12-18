@@ -260,7 +260,7 @@ export const Sidebar = {
     await userEvent.keyboard('{ArrowUp}')
     await expect(edge).toHaveAttribute('aria-valuenow', '176')
     await userEvent.click(c.getAllByRole('button', { name: 'Mark as done' })[0])
-    await expect(done.getByRole('button', { name: /Tighten the Q1 launch brief/ })).toBeVisible()
+    await waitFor(() => expect(done.getByRole('button', { name: /Tighten the Q1 launch brief/ })).toBeVisible())
     glide(canvasElement, 0, 0)
     await userEvent.click(done.getAllByRole('button', { name: 'Mark as not done' })[0])
     await expect(done.queryByRole('button', { name: /Tighten the Q1 launch brief/ })).not.toBeInTheDocument()
@@ -300,9 +300,12 @@ export const GroupsWithTheSameName = {
     await expect(hint.scrollWidth).toBeLessThanOrEqual(hint.clientWidth)
 const center = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }
 function glide(target, x, y) {
-  target.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x + 4, clientY: y, movementX: 4 }))
+  target.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x + 40, clientY: y + 40, pointerType: 'mouse' }))
 }
-const settled = async el => { await Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished.catch(() => {}))) }
+const settled = async el => {
+  const once = el.getAnimations({ subtree: true }).filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
+  await Promise.all(once.map(a => a.finished.catch(() => {})))
+}
 
 export const SidebarMarkDone = {
   name: 'Sidebar, mark as done',
