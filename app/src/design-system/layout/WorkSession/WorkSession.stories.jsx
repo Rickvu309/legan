@@ -14,7 +14,7 @@ export default {
   argTypes: {
     title: { control: 'text', description: 'What the session is about.' },
     subtitle: { control: 'text', description: 'The latest step or the outcome.' },
-    status: { control: 'inline-radio', options: ['idle', 'running', 'needs-review', 'done', 'failed'], description: 'Current state of the run. Running shows the dotted spinner; needs-review a dot.' },
+    status: { control: 'inline-radio', options: ['idle', 'running', 'waiting', 'needs-review', 'done', 'failed'], description: 'Current state of the run. Running shows the dotted spinner; waiting, queued until a computer can take it, a hollow ring; needs-review a dot.' },
     unread: { control: 'boolean', description: 'Legan said something the person hasn’t opened yet. Brightens the title and status line, with no dot.' },
     icon: { control: 'inline-radio', options: ['server', 'documents'], description: 'Where the session runs, right-aligned.' },
     iconLabel: { control: 'text', description: 'Screen reader text for the icon.' },
