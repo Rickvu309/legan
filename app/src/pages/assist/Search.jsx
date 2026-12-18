@@ -159,11 +159,10 @@ export function Search({ query }) {
         )}
         {missed && (
           <EmptyState variant="inline" title={type === 'all' ? `No results for “${q}”` : `No ${TYPES.find(t => t.id === type).noun} match “${q}”`}
-            text={!missed.all && !missed.filters && !missed.done ? 'Check the spelling or try fewer words.' : undefined}>
-            {missed.all && <Button size="sm" onClick={() => { set(q, 'all'); input.current?.focus() }}>Search all types</Button>}
-            {missed.filters && <Button size="sm" onClick={() => setFilters(() => [])}>Clear filters</Button>}
-            {missed.done && <Button size="sm" onClick={() => setView({ done: true })}>Include completed</Button>}
-          </EmptyState>
+            text={!missed.all && !missed.filters && !missed.done ? 'Check the spelling or try fewer words.' : undefined}
+            action={missed.filters ? <Button size="sm" onClick={() => setFilters(() => [])}>Clear filters</Button>
+              : missed.all ? <Button size="sm" onClick={() => { set(q, 'all'); input.current?.focus() }}>Search all types</Button>
+                : missed.done ? <Button size="sm" onClick={() => setView({ done: true })}>Include completed</Button> : undefined} />
         )}
         {expanded && !q && <h3 className="as-s-head" aria-hidden="true">Recent searches</h3>}
         {expanded && rows.map((item, i) => {

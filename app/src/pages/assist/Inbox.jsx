@@ -165,10 +165,10 @@ export function Inbox({ params }) {
     : [...list, { id: def.id + ':' + option.value, key: def.id, val: option.value, field: def.label, fieldIcon: def.icon, operator: 'is', value: option.label }])
   const shown = filters.map(f => ({ ...f, valueNode: definitions.find(d => d.id === f.key)?.options.find(o => o.value === f.val)?.iconNode }))
 
-  const emptyList = !kept.length ? t('No notifications')
-    : filters.length ? t('No matching notifications')
-    : view.unreadOnly ? t('No unread notifications')
-    : t('No notifications')
+  const emptyList = !kept.length ? { title: t('No notifications'), text: t('Legan tells you here when it finishes or needs you.'), action: <Button size="sm" onClick={() => actions.newIssue?.({ mode: 'chat' })}>{t('New chat')}</Button> }
+    : filters.length ? { title: t('No matching notifications'), action: <Button size="sm" onClick={() => setFilters(() => [])}>{t('Clear filters')}</Button> }
+    : view.unreadOnly ? { title: t('No unread notifications'), action: <Button size="sm" onClick={() => setView({ unreadOnly: false })}>{t('Show all')}</Button> }
+    : { title: t('No notifications') }
 
   return (
     <>
@@ -246,8 +246,7 @@ export function Inbox({ params }) {
           ))}
           {!visible.length && (
             <div className="in-list-empty" role="status">
-              <span>{emptyList}</span>
-              {kept.length > 0 && filters.length > 0 && <Button kind="ghost" size="sm" onClick={() => setFilters(() => [])}>{t('Clear filters')}</Button>}
+              <EmptyState variant="compact" title={emptyList.title} text={emptyList.text} action={emptyList.action} />
             </div>
           )}
         </div>
@@ -271,7 +270,7 @@ export function Inbox({ params }) {
         </div>
       ) : (
         <Panel className="in-detail-empty">
-          <EmptyState illustration="inbox" variant="compact" title={t('No notification selected')} />
+          <EmptyState illustration="inbox" variant="compact" title={t('No notification selected')} text={kept.length ? t('Open one to see what happened.') : undefined} />
         </Panel>
       )}
     </>
