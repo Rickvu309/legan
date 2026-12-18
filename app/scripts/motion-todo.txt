@@ -92,7 +92,6 @@ css/motion-explicit-easing | src/pages/issue/issue.css | transition: color .12s,
 css/motion-explicit-easing | src/pages/issue/issue.css | transition: opacity .12s
 css/motion-explicit-easing | src/pages/issues-list/issues-list.css | transition: box-shadow .12s
 css/motion-explicit-easing | src/pages/org/org.css | transition: box-shadow var(--duration-fast), transform var(--duration-base) var(--ease-out)
-css/motion-explicit-easing | src/pages/settings/settings.css | transition: transform .2s var(--ease-drawer), visibility 0s .2s
 css/motion-explicit-easing | src/pages/workspace/documents/Editor.css | transition: opacity .12s
 css/motion-explicit-easing | src/pages/workspace/ws.css | transition: background .12s ease
 css/motion-explicit-easing | src/pages/workspace/ws.css | transition: background .12s ease
@@ -135,8 +134,6 @@ css/motion-token-only | src/pages/issue/issue.css | transition: color .12s, back
 css/motion-token-only | src/pages/issue/issue.css | transition: opacity .12s
 css/motion-token-only | src/pages/issue/issue.css | transition: transform .2s var(--ease-out)
 css/motion-token-only | src/pages/issues-list/issues-list.css | transition: box-shadow .12s
-css/motion-token-only | src/pages/settings/settings.css | transition: transform .2s var(--ease-drawer)
-css/motion-token-only | src/pages/settings/settings.css | transition: transform .2s var(--ease-drawer), visibility 0s .2s
 css/motion-token-only | src/pages/settings/settings.css | transition: width .3s var(--ease-out)
 css/motion-token-only | src/pages/workspace/documents/Editor.css | transition: opacity .12s
 css/motion-token-only | src/pages/workspace/ws.css | transition: background .12s ease
