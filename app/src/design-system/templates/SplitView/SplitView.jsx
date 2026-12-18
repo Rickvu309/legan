@@ -6,6 +6,7 @@ import './SplitView.css'
 const MOTION_MS = 240
 const ANIMATED = new Set(['split', 'expanded'])
 const slotWidth = width => `calc(${width}px + var(--panel-gutter))`
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export function SplitView(props) {
   return <Split key={props.id} {...props} />
@@ -53,6 +54,22 @@ function Split({
     const timer = setTimeout(() => setMotion(current => ({ ...current, moving: false })), MOTION_MS)
     return () => clearTimeout(timer)
   }, [motion])
+  const glide = () => { if (!reducedMotion()) setMotion(current => ({ ...current, moving: true })) }
+
+  const drawn = useRef(null)
+  if (open) drawn.current = typeof pane === 'function' ? pane({ narrow, expanded: mode === 'expanded' }) : pane
+  const [wasOpen, setWasOpen] = useState(open)
+  const [leaving, setLeaving] = useState(null)
+  if (wasOpen !== open) {
+    setWasOpen(open)
+    setLeaving(!open && !reducedMotion() && paneRef.current ? { width: paneRef.current.offsetWidth } : null)
+  }
+  useEffect(() => {
+    if (!leaving) return
+    const timer = setTimeout(() => setLeaving(null), MOTION_MS)
+    return () => clearTimeout(timer)
+  }, [leaving])
+  const left = e => { if (e.target === e.currentTarget && leaving) setLeaving(null) }
 
   useLayoutEffect(() => {
     if (mainHidden && main.current?.contains(document.activeElement)) paneRef.current?.focus({ preventScroll: true })
@@ -82,10 +99,11 @@ function Split({
     place(next)
     handle.setAttribute('aria-valuenow', next)
   }
-  const up = () => {
+  const up = e => {
     const d = drag.current
     if (!d) return
     drag.current = null
+    e?.currentTarget?.classList.remove('off')
     setDragging(false)
     if (d.to !== d.from) commit(d.to)
   }
@@ -101,17 +119,18 @@ function Split({
     <div {...props} ref={root} className={'split' + (className ? ' ' + className : '')} data-mode={mode}
       data-moving={motion.moving || undefined}>
       <div ref={main} id={mainId} className="split-main" style={sized} inert={mainHidden || undefined} aria-hidden={mainHidden || undefined}>
-        <div ref={inner} className="split-main-inner" style={mode === 'single' ? undefined : { width: slotWidth(width) }}>{children}</div>
+        <div ref={inner} className="split-main-inner" style={mode === 'single' ? undefined : { width: mode === 'narrow' ? box.width : slotWidth(width) }}>{children}</div>
       </div>
       {mode === 'split' && (
         <div className={'side-resize split-resize' + (dragging ? ' dragging' : '')} role="separator" aria-orientation="vertical"
           aria-label={'Resize ' + label} aria-controls={mainId} aria-valuenow={width} aria-valuemin={low} aria-valuemax={high} tabIndex={0}
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}
-          onDoubleClick={() => commit(initial)} onKeyDown={key} />
+          onDoubleClick={() => { glide(); commit(initial) }} onKeyDown={key} />
       )}
-      {open && (
-        <div ref={paneRef} className="split-pane" tabIndex={-1}>
-          {typeof pane === 'function' ? pane({ narrow, expanded: mode === 'expanded' }) : pane}
+      {(open || leaving) && (
+        <div ref={paneRef} className="split-pane" tabIndex={-1} data-leaving={leaving ? '' : undefined} inert={leaving ? true : undefined}
+          style={leaving ? { width: leaving.width } : undefined} onAnimationEnd={left}>
+          {drawn.current}
         </div>
       )}
     </div>

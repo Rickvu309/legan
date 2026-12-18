@@ -211,3 +211,61 @@ export const ExpandKeepsThread = {
     await expect(c.queryByRole('separator')).toBeNull()
   },
 }
+
+const pane = canvasElement => within(canvasElement).queryByRole('complementary', { name: 'Document', hidden: true })?.closest('.split-pane') ?? null
+const root = canvasElement => within(canvasElement).getByRole('main', { hidden: true }).closest('.split')
+
+export const CloseExit = {
+  name: 'Close plays its exit',
+  args: { id: 'story-exit' },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(getComputedStyle(pane(canvasElement)).animationName).toBe('split-pane-in'))
+    await userEvent.click(c.getByRole('button', { name: 'Close' }))
+    const leaving = pane(canvasElement)
+    await expect(leaving).toHaveAttribute('data-leaving')
+    await expect(leaving).toHaveAttribute('inert')
+    await expect(getComputedStyle(leaving).animationName).toBe('split-pane-out')
+    await expect(root(canvasElement)).toHaveAttribute('data-mode', 'single')
+    await waitFor(() => expect(pane(canvasElement)).toBeNull())
+  },
+}
+
+export const DragFollowsPointer = {
+  name: 'Drag follows the pointer',
+  args: { id: 'story-drag' },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const separator = c.getByRole('separator')
+    const main = c.getByRole('main').closest('.split-main')
+    await waitFor(() => expect(widthOf(c.getByRole('main'))).toBe(570))
+    const { left, top } = separator.getBoundingClientRect()
+    fireEvent.pointerDown(separator, { button: 0, pointerId: 1, clientX: left, clientY: top + 40 })
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: left - 50, clientY: top + 40 })
+    await expect(root(canvasElement)).not.toHaveAttribute('data-moving')
+    await expect(getComputedStyle(main).transitionDuration).toBe('0s')
+    await expect(widthOf(c.getByRole('main'))).toBe(520)
+    fireEvent.pointerUp(separator, { pointerId: 1, clientX: left - 50, clientY: top + 40 })
+    await waitFor(() => expect(separator).toHaveAttribute('aria-valuenow', '520'))
+    fireEvent.doubleClick(separator)
+    await expect(root(canvasElement)).toHaveAttribute('data-moving')
+    await waitFor(() => expect(widthOf(c.getByRole('main'))).toBe(570))
+    await waitFor(() => expect(root(canvasElement)).not.toHaveAttribute('data-moving'))
+  },
+}
+
+export const ReducedMotion = {
+  name: 'Reduced motion closes at once',
+  args: { id: 'story-reduced' },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const real = window.matchMedia
+    window.matchMedia = query => ({ ...real.call(window, query), matches: query.includes('prefers-reduced-motion') || real.call(window, query).matches })
+    try {
+      await userEvent.click(c.getByRole('button', { name: 'Close' }))
+      await expect(pane(canvasElement)).toBeNull()
+    } finally {
+      window.matchMedia = real
+    }
+  },
+}
