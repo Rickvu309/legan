@@ -288,11 +288,11 @@ export const ContinueDraftInWork = {
     await userEvent.click(drawer.getByRole('link', { name: 'Open in Work' }))
     const draft = await c.findByRole('textbox', { name: 'Message Legan' })
     await expect(draft).toHaveValue(prompt)
-    await expect(c.getByRole('button', { name: 'Issue: MKT-1 Draft the Q1 launch email' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Remove MKT-1 Draft the Q1 launch email' })).toBeVisible()
     const sources = within(c.getByRole('group', { name: 'Chat sources' }))
     await expect(sources.getByText('MKT-92')).toBeVisible()
     await userEvent.click(sources.getByRole('button', { name: 'Remove MKT-92' }))
-    await expect(c.queryByRole('group', { name: 'Chat sources' })).toBeNull()
+    await expect(c.queryByRole('button', { name: 'Remove MKT-92' })).toBeNull()
     await expect(draft).toHaveValue(prompt)
   },
 }
@@ -304,7 +304,7 @@ export const OpenIssueInWork = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'More build actions' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Open in Work' }))
-    await expect(await c.findByRole('button', { name: 'Issue: MKT-84 Prepare the audience survey' })).toBeVisible()
+    await expect(await c.findByRole('button', { name: 'Remove MKT-84 Prepare the audience survey' })).toBeVisible()
     await expect(getRoute().path).toBe('/workbench')
     await expect(getState().agentSessions.some(s => s.issue === 'MKT-84')).toBe(false)
   },

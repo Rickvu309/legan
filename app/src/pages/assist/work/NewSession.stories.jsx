@@ -33,11 +33,10 @@ export const WorkHomeCode = {
   name: 'Work home, Code',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    await expect(c.queryByRole('button', { name: /^Model:/ })).toBeNull()
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     await expect(c.getByRole('button', { name: 'Model: Claude Opus' })).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Model: Claude Opus' }))
-    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Sonnet' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Claude Sonnet' }))
     await expect(c.getByRole('button', { name: 'Model: Claude Sonnet' })).toBeVisible()
     const input = c.getByRole('textbox', { name: 'Message Legan' })
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'What should Legan work on?')
@@ -49,30 +48,33 @@ export const WorkHomeCode = {
   },
 }
 
+const issueChip = (c, name) => c.getByRole('button', { name: `Remove ${name}` }).closest('.reslink')
+
 export const WorkHomeIssue = {
   ...page('/workbench'),
-  name: 'Work home, issue',
+  name: 'Work home, link an issue from the add menu',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    await userEvent.click(c.getByRole('button', { name: 'Issue' }))
-    const search = await screen.findByRole('textbox', { name: 'Search issues…' })
-    await waitFor(() => expect(search).toHaveFocus())
-    const menu = within(screen.getByRole('menu', { name: 'Issue' }))
-    await waitFor(() => expect(menu.getByText('Assigned to you')).toBeVisible())
-    await expect(menu.getByRole('menuitemradio', { name: /^MKT-84 Prepare the audience survey/ })).toBeVisible()
-    await expect(menu.queryByRole('menuitemradio', { name: /^MKT-77 / })).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Add to chat' }))
+    const search = await screen.findByRole('textbox', { name: 'Add to chat…' })
+    const menu = within(screen.getByRole('menu', { name: 'Add to chat' }))
+    await waitFor(() => expect(menu.getByText('Issues')).toBeVisible())
+    await waitFor(() => expect(menu.getByText('Documents')).toBeVisible())
     await userEvent.type(search, 'webinar')
-    await expect(menu.getByRole('menuitemradio', { name: /^MKT-85 / })).toHaveTextContent('Q1 webinar')
-    await userEvent.keyboard('{Enter}')
-    await expect(await c.findByRole('button', { name: 'Issue: MKT-85 Prepare the webinar outline' })).toBeVisible()
-    await expect(c.queryByRole('button', { name: /^Project:/ })).toBeNull()
+    await userEvent.click(menu.getByRole('menuitemcheckbox', { name: /^MKT-85 / }))
+    await userEvent.keyboard('{Escape}')
+    const chip = issueChip(c, 'MKT-85 Prepare the webinar outline')
+    await expect(chip.closest('.composer-card')).toBeTruthy()
     await expect(getRoute().query.issue).toBe('MKT-85')
-    await waitFor(() => expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveFocus())
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'Ask Legan about MKT-85…')
     await expect(c.getByRole('button', { name: 'Start chat' })).toBeDisabled()
-    await userEvent.click(c.getByRole('button', { name: 'Remove MKT-85' }))
-    await waitFor(() => expect(c.getByRole('button', { name: 'Issue' })).toHaveFocus())
-    await expect(c.getByRole('button', { name: 'Project: Project' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: /^Project:/ }))
+    const project = within(await screen.findByRole('menu', { name: 'Project' }))
+    await waitFor(() => expect(project.getByText('MKT-85 sets the project.')).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(c.getByRole('button', { name: 'Remove MKT-85 Prepare the webinar outline' }))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveFocus())
+    await expect(c.getByRole('button', { name: 'Project: none' })).toBeVisible()
     await expect(getRoute().query.issue).toBeUndefined()
   },
 }
@@ -82,12 +84,7 @@ export const WorkHomeIssueStart = {
   name: 'Work home, start and continue an issue',
   play: async ({ canvasElement }) => {
     let c = await home(canvasElement)
-    const chip = c.getByRole('button', { name: 'Issue: MKT-84 Prepare the audience survey' })
-    await userEvent.hover(chip)
-    const tip = await screen.findByRole('tooltip')
-    await expect(tip).toHaveTextContent(/^Prepare the audience survey/)
-    await waitFor(() => expect(within(tip).getByText('Q1 launch')).toBeVisible())
-    await userEvent.unhover(chip)
+    await expect(issueChip(c, 'MKT-84 Prepare the audience survey')).not.toHaveTextContent('Q1 launch')
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue('')
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'Add instructions for MKT-84 (optional)')
@@ -105,7 +102,9 @@ export const WorkHomeIssueStart = {
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toBeVisible()
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'Continue MKT-84 (optional instructions)')
-    await expect(c.queryByRole('button', { name: /^Model:/ })).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: /^Model: .+, kept by MKT-84$/ }))
+    await waitFor(() => expect(within(screen.getByRole('menu', { name: 'Model' })).getByText('MKT-84 keeps the model it started with.')).toBeVisible())
+    await userEvent.keyboard('{Escape}')
     await userEvent.click(c.getByRole('button', { name: 'Continue session' }))
     await waitFor(() => expect(getRoute().path).toBe('/workbench/' + id))
     await expect(getState().agentSessions.filter(s => s.issue === 'MKT-84')).toHaveLength(1)
@@ -119,20 +118,19 @@ export const WorkHomeIssueKeyboard = {
   name: 'Work home, issue by keyboard',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    const chip = c.getByRole('button', { name: 'Issue: MKT-84 Prepare the audience survey' })
-    chip.focus()
+    c.getByRole('button', { name: 'Add to chat' }).focus()
     await userEvent.keyboard('{Enter}')
-    const search = await screen.findByRole('textbox', { name: 'Search issues…' })
-    const menu = within(screen.getByRole('menu', { name: 'Issue' }))
-    await expect(menu.getByRole('menuitemradio', { name: /^MKT-84 Prepare the audience survey/ })).toHaveAttribute('aria-checked', 'true')
-    await expect(menu.getByRole('menuitem', { name: 'No issue' })).toBeVisible()
+    const search = await screen.findByRole('textbox', { name: 'Add to chat…' })
+    const menu = within(screen.getByRole('menu', { name: 'Add to chat' }))
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^MKT-84 Prepare the audience survey/ })).toHaveAttribute('aria-checked', 'true')
     await userEvent.type(search, 'zzqx')
-    await expect(menu.getByRole('menuitem', { name: 'No issues match “zzqx”' })).toHaveAttribute('aria-disabled', 'true')
+    await expect(menu.queryAllByRole('menuitemcheckbox')).toEqual([])
     await userEvent.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('menu', { name: 'Issue' })).toBeNull())
-    c.getByRole('button', { name: 'Issue: MKT-84 Prepare the audience survey' }).focus()
-    await userEvent.keyboard('{Backspace}')
-    await waitFor(() => expect(c.getByRole('button', { name: 'Issue' })).toHaveFocus())
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'Add to chat' })).toBeNull())
+    c.getByRole('button', { name: 'Remove MKT-84 Prepare the audience survey' }).focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveFocus())
+    await expect(c.queryByRole('button', { name: /^Remove MKT-84/ })).toBeNull()
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue('')
   },
 }
@@ -395,15 +393,10 @@ export const WorkHomeIssueBusy = {
   name: 'Work home, issue Legan is working on',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    await userEvent.click(c.getByRole('button', { name: 'Issue: MKT-84 Prepare the audience survey' }))
-    const menu = within(await screen.findByRole('menu', { name: 'Issue' }))
-    await waitFor(() => expect(menu.getByText('Selected')).toBeVisible())
-    await userEvent.keyboard('{Escape}')
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
-    const line = c.getByText('Legan is working on MKT-84. Open it to follow along.')
-    await expect(line.closest('[role=status]')).toHaveClass('as-hero-reason')
-    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAccessibleDescription(/is working on MKT-84/)
-    await expect(getComputedStyle(line).animationName).toBe('fade')
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAccessibleDescription('Legan is working on MKT-84. Open it to follow along.')
+    await expect(c.getByRole('button', { name: 'Open session' })).toHaveAccessibleDescription(/^Legan is working on MKT-84/)
+    await expect(c.queryByText('Legan is working on MKT-84. Open it to follow along.', { ignore: '.sr-only' })).toBeNull()
     const input = c.getByRole('textbox', { name: 'Message Legan' })
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'Draft a follow-up for MKT-84')
     await userEvent.type(input, 'Use the March list too{Enter}')
@@ -422,26 +415,10 @@ export const WorkHomeNoProjects = {
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toBeVisible()
-    await expect(c.queryByRole('button', { name: /^Project/ })).toBeNull()
-  },
-}
-
-export const WorkHomeReasonBelowChips = {
-  ...page('/workbench?issue=MKT-84'),
-  name: 'Work home, reason line arrives under the chips',
-  play: async ({ canvasElement }) => {
-    const c = await home(canvasElement)
-    await userEvent.click(c.getByRole('radio', { name: 'Code' }))
-    await userEvent.click(c.getByRole('button', { name: 'Add to chat' }))
-    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^MKT-92 / }))
-    await userEvent.keyboard('{Escape}')
-    const chips = await c.findByRole('group', { name: 'Chat sources' })
-    const top = chips.getBoundingClientRect().top
-    update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'MKT-84' } : x) }))
-    const line = await c.findByText('Legan is working on MKT-84. Open it to follow along.')
-    await expect(chips.getBoundingClientRect().top).toBe(top)
-    await expect(getComputedStyle(line).animationName).toBe('fade')
-    await expect(chips.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await userEvent.click(c.getByRole('button', { name: 'Project: none' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Project' }))
+    await waitFor(() => expect(menu.getByText('No projects yet.')).toBeVisible())
+    await expect(menu.getAllByRole('menuitem').map(i => i.textContent.trim())).toEqual(['New project…'])
   },
 }
 
@@ -450,31 +427,25 @@ export const WorkHomeComputer = {
   name: 'Work home, this computer',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    const chip = c.getByRole('button', { name: 'Tuấn’s MacBook Pro' })
-    await expect(chip).toHaveAttribute('aria-pressed', 'false')
+    const chip = c.getByRole('button', { name: 'Computer: Tuấn’s MacBook Pro' })
+    await expect(chip).not.toHaveAttribute('aria-pressed')
+    await expect(c.getByRole('radio', { name: 'Chat' })).toBeChecked()
     await userEvent.click(chip)
-    await expect(chip).toHaveAttribute('aria-pressed', 'true')
-    await expect(c.getByRole('radio', { name: 'Code' })).toBeChecked()
-    await expect(c.getByRole('button', { name: 'Start coding' })).toBeInTheDocument()
-    await userEvent.click(c.getByRole('radio', { name: 'Chat' }))
-    await expect(chip).toHaveAttribute('aria-pressed', 'false')
+    await expect(chip).toHaveAttribute('aria-expanded', 'true')
+    await expect(c.getByRole('radio', { name: 'Chat' })).toBeChecked()
   },
 }
 
 export const WorkHomeDestinations = {
   ...page('/workbench'),
-  name: 'Work home, more destinations',
+  name: 'Work home, the computer picker open',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    await userEvent.click(c.getByRole('button', { name: 'More destinations' }))
-    const menu = within(await screen.findByRole('menu'))
-    await waitFor(() => expect(menu.getByText('Computers')).toBeVisible())
-    await expect(menu.queryByText('Code runs with')).toBeNull()
+    await expect(c.queryByRole('button', { name: 'More destinations' })).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Computer: Tuấn’s MacBook Pro' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
+    await expect(menu.getByRole('menuitemradio', { name: 'Tuấn’s MacBook Pro' })).toHaveAttribute('aria-checked', 'true')
     await waitFor(() => expect(menu.getByRole('menuitem', { name: 'Add computer…' })).toBeVisible())
-    await userEvent.click(menu.getByRole('menuitemradio', { name: 'Tuấn’s MacBook Pro' }))
-    await expect(c.getByRole('radio', { name: 'Chat' })).toBeChecked()
-    await expect(c.getByRole('button', { name: 'Tuấn’s MacBook Pro' })).toHaveAttribute('aria-pressed', 'false')
-    await expect(c.getByRole('button', { name: 'Start chat' })).toBeInTheDocument()
   },
 }
 
@@ -495,15 +466,14 @@ export const WorkHomeComputers = {
   name: 'Work home, two computers',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    await expect(c.getByRole('button', { name: 'Studio Mac' })).toHaveAttribute('aria-pressed', 'false')
-    await userEvent.click(c.getByRole('button', { name: 'More destinations' }))
-    const menu = within(await screen.findByRole('menu'))
+    await userEvent.click(c.getByRole('button', { name: 'Computer: Studio Mac' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
     await expect(menu.getByRole('menuitemradio', { name: 'Studio Mac' })).toHaveAttribute('aria-checked', 'true')
     const offline = menu.getByRole('menuitemradio', { name: /^ThinkPad/ })
     await expect(offline).toHaveTextContent('Offline')
     await expect(offline).toHaveAttribute('aria-checked', 'false')
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}')
-    await expect(c.getByRole('button', { name: 'ThinkPad' })).toHaveAttribute('aria-pressed', 'false')
+    await expect(c.getByRole('button', { name: 'Computer: ThinkPad, offline' })).toBeVisible()
     await expect(c.getByRole('radio', { name: 'Chat' })).toBeChecked()
     await expect(getState().computer.machine).toBe('mach_thinkpad')
   },
@@ -523,23 +493,19 @@ export const WorkHomeOneAgent = {
     await waitFor(() => expect(menu.getByText('Claude Code')).toBeVisible())
     await expect(menu.queryByText('Codex')).toBeNull()
     await expect(menu.queryByRole('menuitemradio', { name: /GPT/ })).toBeNull()
-    await userEvent.click(menu.getByRole('menuitemradio', { name: 'Sonnet' }))
+    await userEvent.click(menu.getByRole('menuitemradio', { name: 'Claude Sonnet' }))
     await expect(c.getByRole('button', { name: 'Model: Claude Sonnet' })).toBeVisible()
   },
 }
 
 export const WorkHomeNoComputer = {
   ...page('/workbench', { setup: () => demoState('not_connected') }),
-  name: 'Work home, no computer',
+  name: 'Work home, no computer on this device',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    await userEvent.click(c.getByRole('button', { name: 'More destinations' }))
-    const menu = within(await screen.findByRole('menu'))
-    await expect(menu.queryByText('Computers')).toBeNull()
-    await expect(menu.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Add computer…'])
-    await userEvent.keyboard('{Escape}')
-    const chip = c.getByRole('button', { name: 'No computer' })
-    await expect(chip).not.toHaveAttribute('aria-pressed')
+    await expect(c.queryByRole('button', { name: 'More destinations' })).toBeNull()
+    const chip = c.getByRole('button', { name: 'Add computer' })
+    await expect(chip).not.toHaveAttribute('aria-haspopup')
     await userEvent.click(chip)
     await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
   },
@@ -547,13 +513,14 @@ export const WorkHomeNoComputer = {
 
 export const WorkHomeNoComputerSend = {
   ...page('/workbench', { setup: () => demoState('not_connected') }),
-  name: 'Work home, no computer, send',
+  name: 'Work home, no computer on this device, send',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'What should Legan work on?')
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Draft the launch FAQ{Enter}')
-    await expect(await c.findByRole('button', { name: 'Connect this computer' }, { timeout: 5000 })).toBeVisible()
+    await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
+    await expect(getState().agentSessions.some(s => s.title === 'Draft the launch FAQ')).toBe(false)
   },
 }
 
@@ -584,13 +551,13 @@ function OnWindows({ Story }) {
   return ready && <Story />
 }
 
-const openAddComputer = async (canvasElement, shell = 'Terminal', command = /LEGAN_CODE=ABCD234\d bash/) => {
+const COPY = /^Copy (code|command)$/
+const openAddComputer = async (canvasElement, command = /LEGAN_CODE=ABCD234\d bash/) => {
   const c = await home(canvasElement)
-  await userEvent.click(c.getByRole('button', { name: 'More destinations' }))
+  await userEvent.click(c.getByRole('button', { name: /^Computer: / }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Add computer…' }))
   const dialog = within(await screen.findByRole('dialog', { name: 'Add computer' }))
-  await waitFor(() => expect(dialog.getByText(`Copy this command, paste it into ${shell} on that computer, and press Enter.`, { exact: false })).toBeVisible())
-  await expect(await dialog.findByText(command)).toBeVisible()
+  await waitFor(() => expect(dialog.getByText(command)).toBeVisible())
   return { c, dialog }
 }
 const WINDOWS_COMMAND = /\$env:LEGAN_CODE='ABCD234\d'; irm https:\/\/legan\.app\/install\.ps1 \| iex/
@@ -601,16 +568,12 @@ export const WorkHomeAddComputer = {
   decorators: withPairing,
   play: async ({ canvasElement }) => {
     const { dialog } = await openAddComputer(canvasElement)
-    await expect(dialog.getByRole('button', { name: 'Copy code' })).toBeVisible()
-    await expect(dialog.getByText('This command works once and expires in 10 minutes.')).toBeVisible()
-    await expect(dialog.getByRole('radio', { name: 'macOS or Linux' })).toBeChecked()
-    await expect(dialog.queryByText(/not as administrator/)).toBeNull()
+    await expect(dialog.getByRole('button', { name: COPY })).toBeVisible()
+    await expect(dialog.getByRole('radio', { name: /^macOS/ })).toBeChecked()
     await userEvent.click(dialog.getByRole('radio', { name: 'Windows' }))
     await expect(dialog.getByText(WINDOWS_COMMAND)).toBeVisible()
-    await expect(dialog.getByText('Copy this command, paste it into PowerShell on that computer, and press Enter.', { exact: false })).toBeVisible()
-    await expect(dialog.getByText('Open PowerShell normally, not as administrator. This command works once and expires in 10 minutes.')).toBeVisible()
-    await expect(dialog.getByRole('button', { name: 'Copy code' })).toBeVisible()
-    await userEvent.click(dialog.getByRole('radio', { name: 'macOS or Linux' }))
+    await expect(dialog.getByRole('button', { name: COPY })).toBeVisible()
+    await userEvent.click(dialog.getByRole('radio', { name: /^macOS/ }))
     await expect(dialog.getByText(/curl -fsSL https:\/\/legan\.app\/install\.sh/)).toBeVisible()
   },
 }
@@ -620,10 +583,9 @@ export const WorkHomeAddComputerOnWindows = {
   name: 'Work home, add computer on Windows',
   decorators: [...withPairing, Story => <OnWindows Story={Story} />],
   play: async ({ canvasElement }) => {
-    const { dialog } = await openAddComputer(canvasElement, 'PowerShell', WINDOWS_COMMAND)
+    const { dialog } = await openAddComputer(canvasElement, WINDOWS_COMMAND)
     await expect(dialog.getByRole('radio', { name: 'Windows' })).toBeChecked()
-    await expect(dialog.getByText('Open PowerShell normally, not as administrator. This command works once and expires in 10 minutes.')).toBeVisible()
-    await expect(dialog.getByRole('button', { name: 'Copy code' })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: COPY })).toBeVisible()
   },
 }
 
@@ -632,14 +594,13 @@ export const WorkHomeComputerChecking = {
   name: 'Work home, computer connected, checking its agents',
   decorators: withPairing,
   play: async ({ canvasElement }) => {
-    const { dialog } = await openAddComputer(canvasElement)
+    const { c, dialog } = await openAddComputer(canvasElement)
     update(state => ({ computers: [...state.computers, { ...UBUNTU, status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null }] }))
-    await expect(await dialog.findByText('“ubuntu-2404-110” is connected.')).toBeVisible()
-    await expect(dialog.getByText('Checking Claude Code and Codex on that computer…')).toBeVisible()
-    await expect(dialog.queryByText(/is not installed/)).toBeNull()
-    update(state => ({ computers: state.computers.map(c => c.id === UBUNTU.id ? UBUNTU : c) }))
-    await expect(await dialog.findByText('Claude Code is ready')).toBeVisible()
-    await expect(dialog.queryByText(/^Checking /)).toBeNull()
+    await waitFor(() => expect(getState().computer.machine).toBe('mach_ubuntu'))
+    await expect(await c.findByRole('button', { name: 'Computer: ubuntu-2404-110, checking', hidden: true })).toBeInTheDocument()
+    await waitFor(() => expect(dialog.getAllByText(/ubuntu-2404-110/)[0]).toBeVisible())
+    update(state => ({ computers: state.computers.map(m => m.id === UBUNTU.id ? UBUNTU : m) }))
+    await expect(await c.findByRole('button', { name: 'Computer: ubuntu-2404-110', hidden: true })).toBeInTheDocument()
   },
 }
 
@@ -650,12 +611,10 @@ export const WorkHomeComputerConnected = {
   play: async ({ canvasElement }) => {
     const { c, dialog } = await openAddComputer(canvasElement)
     update(state => ({ computers: [...state.computers, UBUNTU] }))
-    await expect(await dialog.findByText('“ubuntu-2404-110” is connected.')).toBeVisible()
-    await expect(dialog.getByText('Claude Code is ready')).toBeVisible()
-    await expect(dialog.getByText(/Codex is not signed in\. On that computer, run:/)).toHaveTextContent('Codex is not signed in. On that computer, run: codex login')
-    await expect(getState().computer.machine).toBe('mach_ubuntu')
-    await expect(c.getByRole('button', { name: 'ubuntu-2404-110', hidden: true })).toBeInTheDocument()
-    await expect(dialog.getByRole('button', { name: 'Done' })).toHaveFocus()
+    await waitFor(() => expect(dialog.getAllByText(/ubuntu-2404-110/)[0]).toBeVisible())
+    await waitFor(() => expect(getState().computer.machine).toBe('mach_ubuntu'))
+    await expect(c.getByRole('button', { name: 'Computer: ubuntu-2404-110', hidden: true })).toBeInTheDocument()
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Done' })).toHaveFocus())
   },
 }
 
@@ -918,8 +877,12 @@ export const WorkHomeAgentsChecking = {
   decorators: inCode,
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    const checking = await c.findByRole('button', { name: 'Checking agents…' })
-    await expect(checking).toBeDisabled()
+    const checking = await c.findByRole('button', { name: 'Model: checking agents' })
+    await expect(checking).toBeEnabled()
+    await expect(c.getByRole('button', { name: 'Computer: Studio Mac, checking' })).toBeVisible()
+    await userEvent.click(checking)
+    await waitFor(() => expect(within(screen.getByRole('menu', { name: 'Model' })).getByText('Checking Claude Code and Codex on “Studio Mac”…')).toBeVisible())
+    await userEvent.keyboard('{Escape}')
     const project = c.getByRole('button', { name: /^Project/ })
     const left = leftOf(project)
     update({ computers: [STUDIO] })
@@ -931,12 +894,14 @@ export const WorkHomeAgentsChecking = {
 export const WorkHomeNoAgentReady = {
   ...page('/workbench', { setup: () => update({ computers: [{ ...STUDIO, agents: [] }] }) }),
   name: 'Work home, no agent ready',
-  decorators: inCode,
+  decorators: [...withPairing, ...inCode],
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'No agent ready' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Model: no agent ready' }))
+    await waitFor(() => expect(within(screen.getByRole('menu', { name: 'Model' })).getByText('No agent is ready on “Studio Mac”.')).toBeVisible())
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Set up an agent…' }))
-    await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Add computer' })).toBeVisible())
+    await expect(getRoute().path).toBe('/workbench')
   },
 }
 
@@ -948,43 +913,29 @@ const manyIssues = () => update(s => {
 
 export const WorkHomeManyIssues = {
   ...page('/workbench', { setup: manyIssues }),
-  name: 'Work home, 300 more issues in the pickers',
+  name: 'Work home, 300 more issues in the add menu',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
-    await userEvent.click(c.getByRole('button', { name: 'Issue' }))
-    const menu = within(await screen.findByRole('menu', { name: 'Issue' }))
-    const radios = () => menu.queryAllByRole('menuitemradio')
-    await waitFor(() => expect(radios().length).toBeGreaterThan(0))
-    await expect(radios().length).toBeLessThanOrEqual(56)
-    await expect(menu.getByRole('menuitem', { name: 'Type to search all issues' })).toHaveAttribute('aria-disabled', 'true')
-    await userEvent.type(screen.getByRole('textbox', { name: 'Search issues…' }), 'launch region')
-    await waitFor(() => expect(radios()).toHaveLength(50))
-    await expect(menu.getByRole('menuitem', { name: 'Showing 50 of 300. Type to narrow.' })).toHaveAttribute('aria-disabled', 'true')
-    await userEvent.type(screen.getByRole('textbox', { name: 'Search issues…' }), ' 299')
-    await waitFor(() => expect(radios()).toHaveLength(1))
-    await expect(menu.queryByRole('menuitem', { name: /^Showing / })).toBeNull()
-    await userEvent.keyboard('{Enter}')
-    await expect(await c.findByRole('button', { name: 'Issue: MKT-1298 Check launch region 299' })).toBeVisible()
-    await userEvent.click(c.getByRole('button', { name: 'Issue: MKT-1298 Check launch region 299' }))
-    const again = within(await screen.findByRole('menu', { name: 'Issue' }))
-    await expect(again.getByRole('menuitemradio', { name: /^MKT-1298 / })).toHaveAttribute('aria-checked', 'true')
-    await userEvent.keyboard('{Escape}')
     await userEvent.click(c.getByRole('button', { name: 'Add to chat' }))
-    const attach = await screen.findByRole('menu')
-    await waitFor(() => expect(within(attach).queryAllByRole('menuitemcheckbox').length).toBeGreaterThan(0))
-    await expect(within(attach).queryAllByRole('menuitemcheckbox').length).toBeLessThanOrEqual(60)
-    await expect(within(attach).getByRole('menuitem', { name: /^Showing 30 of \d+\. Type to narrow\.$/ })).toHaveAttribute('aria-disabled', 'true')
+    const attach = within(await screen.findByRole('menu', { name: 'Add to chat' }))
+    await waitFor(() => expect(attach.queryAllByRole('menuitemcheckbox').length).toBeGreaterThan(0))
+    await expect(attach.queryAllByRole('menuitemcheckbox').length).toBeLessThanOrEqual(60)
+    await expect(attach.getByRole('menuitem', { name: /^Showing 30 of \d+\. Type to narrow\.$/ })).toHaveAttribute('aria-disabled', 'true')
     await userEvent.type(screen.getByRole('textbox', { name: 'Add to chat…' }), 'region 299')
-    await waitFor(() => expect(within(attach).getAllByRole('menuitemcheckbox')).toHaveLength(1))
+    await waitFor(() => expect(attach.getAllByRole('menuitemcheckbox')).toHaveLength(1))
+    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard('{Escape}')
+    await expect(issueChip(c, 'MKT-1298 Check launch region 299')).toBeVisible()
+    await expect(getRoute().query.issue).toBe('MKT-1298')
   },
 }
 
-function OpensIssueMenu({ Story }) {
+function OpensAddMenu({ Story }) {
   useEffect(() => {
     const open = setInterval(() => {
-      const button = [...document.querySelectorAll('button[aria-haspopup=menu]')].find(b => b.getAttribute('aria-label') === 'Issue')
+      const button = document.querySelector('button[aria-label="Add to chat"]')
       if (!button) return
-      button.click()
+      if (button.getAttribute('aria-expanded') !== 'true') button.click()
       clearInterval(open)
     }, 20)
     return () => clearInterval(open)
@@ -992,22 +943,22 @@ function OpensIssueMenu({ Story }) {
   return <Story />
 }
 
-export const WorkHomeManyIssuesMenu = {
+export const WorkHomeAddMenu = {
   ...page('/workbench', { setup: manyIssues }),
-  decorators: [Story => <OpensIssueMenu Story={Story} />],
-  name: 'Work home, the issue menu with 300 more issues',
+  decorators: [Story => <OpensAddMenu Story={Story} />],
+  name: 'Work home, the add menu open with its Issues section',
   play: async () => {
-    const menu = within(await screen.findByRole('menu', { name: 'Issue' }))
-    await waitFor(() => expect(menu.getByText('Other issues')).toBeVisible())
-    await expect(menu.queryAllByRole('menuitemradio').length).toBeLessThanOrEqual(56)
+    const menu = within(await screen.findByRole('menu', { name: 'Add to chat' }))
+    await waitFor(() => expect(menu.getByText('Issues')).toBeVisible())
+    await waitFor(() => expect(menu.getByText('Documents')).toBeVisible())
   },
 }
 
-function SearchesIssueMenu({ Story }) {
+function SearchesAddMenu({ Story }) {
   useEffect(() => {
     const step = setInterval(() => {
-      const search = document.querySelector('input[aria-label="Search issues…"], input[placeholder="Search issues…"]')
-      const cut = [...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.startsWith('Showing '))
+      const search = document.querySelector('input[aria-label="Add to chat…"]')
+      const cut = [...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.startsWith('Showing ') && item.textContent.includes('300'))
       if (cut) {
         cut.scrollIntoView({ block: 'end' })
         clearInterval(step)
@@ -1020,7 +971,7 @@ function SearchesIssueMenu({ Story }) {
         }
         return
       }
-      const button = [...document.querySelectorAll('button[aria-haspopup=menu]')].find(b => b.getAttribute('aria-label') === 'Issue')
+      const button = document.querySelector('button[aria-label="Add to chat"]')
       if (button && button.getAttribute('aria-expanded') !== 'true') button.click()
     }, 20)
     return () => clearInterval(step)
@@ -1030,10 +981,358 @@ function SearchesIssueMenu({ Story }) {
 
 export const WorkHomeIssueSearchCut = {
   ...page('/workbench', { setup: manyIssues }),
-  decorators: [Story => <SearchesIssueMenu Story={Story} />],
+  decorators: [Story => <SearchesAddMenu Story={Story} />],
   name: 'Work home, an issue search with more matches than it shows',
   play: async () => {
-    const menu = within(await screen.findByRole('menu', { name: 'Issue' }))
-    await waitFor(() => expect(menu.getByRole('menuitem', { name: 'Showing 50 of 300. Type to narrow.' })).toBeInTheDocument())
+    const menu = within(await screen.findByRole('menu', { name: 'Add to chat' }))
+    await waitFor(() => expect(menu.getByRole('menuitem', { name: 'Showing 30 of 300. Type to narrow.' })).toBeInTheDocument())
+  },
+}
+
+const dockChips = canvasElement => [...canvasElement.querySelectorAll('.as-hero-composer .composer-left button')]
+  .map(b => (b.getAttribute('aria-label') || b.textContent).split(':')[0].trim())
+const pickMode = async (c, name) => {
+  await userEvent.click(c.getByRole('radio', { name }))
+  await waitFor(() => expect(c.getByRole('radio', { name })).toBeChecked())
+}
+
+export const WorkHomeDockSameChips = {
+  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  name: 'Work home, the dock keeps its chips with and without a computer',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const read = async () => {
+      await pickMode(c, 'Chat')
+      const chat = dockChips(canvasElement)
+      await pickMode(c, 'Code')
+      return { chat, code: dockChips(canvasElement) }
+    }
+    const online = await read()
+    await expect(online).toEqual({ chat: ['Model', 'Project'], code: ['Model', 'Project'] })
+    update({ computers: [] })
+    await waitFor(() => expect(c.getByRole('button', { name: 'Add computer' })).toBeVisible())
+    await expect(await read()).toEqual(online)
+    update({ computers: [{ ...STUDIO, status: 'offline' }] })
+    await waitFor(() => expect(c.getByRole('button', { name: /^Computer: Studio Mac, offline/ })).toBeVisible())
+    await expect(await read()).toEqual(online)
+  },
+}
+
+const menuItems = () => ['menuitem', 'menuitemradio', 'menuitemcheckbox'].flatMap(role => within(screen.getByRole('menu')).queryAllByRole(role))
+const rowMenus = canvasElement => [...canvasElement.querySelectorAll('.composer-modes-row [aria-haspopup=menu]')]
+
+export const WorkHomeNoOneItemMenu = {
+  ...page('/workbench', { setup: () => update({ computers: [] }) }),
+  name: 'Work home, no menu in the tab row opens with one item',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await expect(c.queryByRole('button', { name: 'More destinations' })).toBeNull()
+    update({ computers: [STUDIO] })
+    const chip = await c.findByRole('button', { name: /^Computer: Studio Mac/ })
+    await expect(rowMenus(canvasElement)).toEqual([chip])
+    await userEvent.click(chip)
+    await waitFor(() => expect(menuItems().length).toBeGreaterThanOrEqual(2))
+    await expect(c.queryByRole('button', { name: 'More destinations' })).toBeNull()
+  },
+}
+
+const textAfter = (col, card) => {
+  const walk = document.createTreeWalker(col, NodeFilter.SHOW_TEXT)
+  const found = []
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    if (node.textContent.trim() && !card.contains(node) && card.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) found.push(node.textContent.trim())
+  }
+  return found
+}
+
+export const WorkHomeNothingUnderCard = {
+  ...page('/workbench?issue=MKT-84', {
+    setup: () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'MKT-84' } : x) })),
+  }),
+  name: 'Work home, nothing sits under the card',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await pickMode(c, 'Code')
+    await userEvent.click(c.getByRole('button', { name: 'Add to chat' }))
+    await userEvent.click((await screen.findAllByRole('menuitemcheckbox'))[0])
+    await userEvent.keyboard('{Escape}')
+    const input = c.getByRole('textbox', { name: 'Message Legan' })
+    await expect(input).toHaveAccessibleDescription(/is working on MKT-84/)
+    const card = input.closest('.composer-card')
+    await expect(textAfter(input.closest('.as-hero-col'), card)).toEqual([])
+    await expect(card).toContainElement(c.getByRole('group', { name: /Chat sources/ }))
+  },
+}
+
+export const WorkHomeNoComputerEnter = {
+  ...page('/workbench', { setup: () => update({ computers: [] }) }),
+  name: 'Work home, Enter with no computer opens Add computer and keeps the draft',
+  decorators: withPairing,
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await pickMode(c, 'Code')
+    const input = c.getByRole('textbox', { name: 'Message Legan' })
+    const send = c.getByRole('button', { name: 'Start coding' })
+    await userEvent.type(input, 'Draft the launch FAQ')
+    await expect(send).toHaveAccessibleDescription(/computer/i)
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Add computer' })).toBeVisible())
+    await expect(getRoute().path).toBe('/workbench')
+    await expect(getState().agentSessions.some(s => s.title === 'Draft the launch FAQ')).toBe(false)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add computer' })).toBeNull())
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue('Draft the launch FAQ')
+  },
+}
+
+const backInDraft = async (c, draft) => {
+  const dialog = within(await screen.findByRole('dialog', { name: 'Add computer' }))
+  update(state => ({ computers: [...state.computers, UBUNTU] }))
+  await waitFor(() => expect(dialog.getByRole('button', { name: 'Done' })).toHaveFocus())
+  await userEvent.click(dialog.getByRole('button', { name: 'Done' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add computer' })).toBeNull())
+  const input = c.getByRole('textbox', { name: 'Message Legan' })
+  await waitFor(() => expect(input).toHaveFocus())
+  await expect([input.value, input.selectionStart, input.selectionEnd]).toEqual([draft, draft.length, draft.length])
+  await expect(c.getByRole('radio', { name: 'Code' })).toBeChecked()
+  await userEvent.keyboard('{Enter}')
+  await waitFor(() => expect(getRoute().path).toMatch(/^\/workbench\/.+/))
+}
+
+export const WorkHomeDoneBackToDraft = {
+  ...page('/workbench', { setup: () => update({ computers: [] }) }),
+  name: 'Work home, Done in Add computer returns to the draft and Enter sends it',
+  decorators: withPairing,
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await pickMode(c, 'Code')
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Sort the launch checklist')
+    await userEvent.click(c.getByRole('button', { name: 'Add computer' }))
+    await backInDraft(c, 'Sort the launch checklist')
+  },
+}
+
+export const WorkHomeNoComputerEnterThenSend = {
+  ...page('/workbench', { setup: () => update({ computers: [] }) }),
+  name: 'Work home, Enter with no computer, pair, Done, then Enter sends',
+  decorators: withPairing,
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await pickMode(c, 'Code')
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Draft the launch FAQ{Enter}')
+    await backInDraft(c, 'Draft the launch FAQ')
+  },
+}
+
+export const WorkHomeTabs = {
+  ...page('/workbench'),
+  name: 'Work home, Issue, Chat and Code tabs',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const tabs = within(c.getByRole('radiogroup', { name: 'Mode' })).getAllByRole('radio')
+    await expect(tabs.map(t => t.textContent.trim())).toEqual(['Issue', 'Chat', 'Code'])
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Fix the launch banner')
+    await userEvent.click(c.getByRole('radio', { name: 'Issue' }))
+    const form = within(await c.findByRole('group', { name: 'New issue' }))
+    await expect(form.getByRole('textbox', { name: 'Issue title' })).toHaveValue('Fix the launch banner')
+    await expect(form.getByRole('textbox', { name: 'Description' })).toBeVisible()
+    await expect(form.getByRole('button', { name: 'Create issue' })).toBeVisible()
+    await userEvent.click(c.getByRole('radio', { name: 'Chat' }))
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue('Fix the launch banner')
+  },
+}
+
+export const WorkHomeTabsHoldHeight = {
+  ...page('/workbench'),
+  name: 'Work home, the card holds one height across tabs',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const chat = () => c.getByRole('textbox', { name: 'Message Legan' }).closest('.composer-card').offsetHeight
+    const start = chat()
+    await userEvent.click(c.getByRole('radio', { name: 'Issue' }))
+    const issue = (await c.findByRole('group', { name: 'New issue' })).offsetHeight
+    await userEvent.click(c.getByRole('radio', { name: 'Chat' }))
+    const back = chat()
+    await userEvent.click(c.getByRole('radio', { name: 'Code' }))
+    await expect([issue, back, chat()]).toEqual([start, start, start])
+  },
+}
+
+export const WorkHomeChatModelShort = {
+  ...page('/workbench'),
+  name: 'Work home, Chat model chip shows the short name',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const chip = c.getByRole('button', { name: /^Model: Claude Opus/ })
+    await expect(chip).toHaveTextContent(/^\s*Opus\s*$/)
+  },
+}
+
+export const WorkHomeOneOnline = {
+  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  name: 'Work home, one computer online',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const chip = c.getByRole('button', { name: 'Computer: Studio Mac' })
+    await expect(chip.querySelector('.as-computer-dot')).toBeNull()
+    await expect(c.getByRole('radio', { name: 'Chat' })).toBeChecked()
+    await expect(c.getByRole('button', { name: 'Start chat' })).not.toHaveAccessibleDescription()
+  },
+}
+
+const modelChip = c => c.getByRole('button', { name: /^Model: / })
+
+export const WorkHomeNoComputerModel = {
+  ...page('/workbench', { setup: () => update({ computers: [] }) }),
+  name: 'Work home, Code with no computer names the model it will use',
+  decorators: withPairing,
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await pickMode(c, 'Code')
+    await expect(modelChip(c).textContent.trim()).toBe('Opus')
+    await expect(modelChip(c)).toHaveAccessibleName('Model: Claude Opus')
+  },
+}
+
+export const WorkHomeNoComputerNoModel = {
+  ...page('/workbench', { setup: () => update(s => ({ computers: [], computer: { ...s.computer, models: {} } })) }),
+  name: 'Work home, Code with no computer and no model known names the agent',
+  decorators: withPairing,
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await pickMode(c, 'Code')
+    await expect(modelChip(c).textContent.trim()).toBe('Claude Code')
+    await expect(modelChip(c)).toHaveAccessibleName('Model: Claude Code')
+  },
+}
+
+export const WorkHomeNoComputerChip = {
+  ...page('/workbench', { setup: () => update({ computers: [] }) }),
+  name: 'Work home, no computer',
+  decorators: withPairing,
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const chip = c.getByRole('button', { name: 'Add computer' })
+    await expect(getComputedStyle(chip).boxShadow).not.toBe('none')
+    await userEvent.click(chip)
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Add computer' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add computer' })).toBeNull())
+  },
+}
+
+export const WorkHomeOneOffline = {
+  ...page('/workbench', { setup: () => update({ computers: [THINKPAD] }) }),
+  name: 'Work home, one computer offline',
+  decorators: withPairing,
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const chip = c.getByRole('button', { name: 'Computer: ThinkPad, offline' })
+    await expect(chip.querySelector('.as-computer-dot')).toHaveAttribute('data-state', 'offline')
+    await pickMode(c, 'Code')
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Sort the launch checklist')
+    await expect(c.getByRole('button', { name: 'Start coding' })).toHaveAccessibleDescription('“ThinkPad” is offline. Wake it, or start Legan on it again.')
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
+    await expect(screen.queryByRole('dialog', { name: 'Add computer' })).toBeNull()
+  },
+}
+
+export const WorkHomeOfflineChooseAnother = {
+  ...page('/workbench', { setup: () => update(s => ({ computers: [THINKPAD, STUDIO], computer: { ...s.computer, machine: THINKPAD.id } })) }),
+  name: 'Work home, offline computer with another one online',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await pickMode(c, 'Code')
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Sort the launch checklist{Enter}')
+    const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
+    await userEvent.click(menu.getByRole('menuitemradio', { name: 'Studio Mac' }))
+    await expect(c.getByRole('button', { name: 'Computer: Studio Mac' })).toBeVisible()
+    await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveValue('Sort the launch checklist')
+  },
+}
+
+export const WorkHomeCodeTab = {
+  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  decorators: inCode,
+  name: 'Work home, Code tab',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await waitFor(() => expect(c.getByRole('radio', { name: 'Code' })).toBeChecked())
+    await expect(dockChips(canvasElement)).toEqual(['Model', 'Project'])
+  },
+}
+
+function InIssue({ Story }) {
+  useEffect(() => {
+    const pick = setInterval(() => {
+      const tab = [...document.querySelectorAll('[role=radio]')].find(r => r.textContent.trim() === 'Issue')
+      if (!tab) return
+      if (tab.getAttribute('aria-checked') !== 'true') tab.click()
+      clearInterval(pick)
+    }, 20)
+    return () => clearInterval(pick)
+  }, [])
+  return <Story />
+}
+
+export const WorkHomeIssueTab = {
+  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  decorators: [Story => <InIssue Story={Story} />],
+  name: 'Work home, Issue tab',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const form = within(await c.findByRole('group', { name: 'New issue' }))
+    await expect(form.getByRole('textbox', { name: 'Issue title' })).toHaveFocus()
+    await expect(c.getByRole('button', { name: 'Computer: Studio Mac' })).toBeVisible()
+  },
+}
+
+export const WorkHomeIssueCreate = {
+  ...page('/workbench'),
+  name: 'Work home, create an issue from the Issue tab',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await pickMode(c, 'Issue')
+    const form = within(await c.findByRole('group', { name: 'New issue' }))
+    await userEvent.type(form.getByRole('textbox', { name: 'Issue title' }), 'Check the launch banner')
+    await userEvent.click(form.getByRole('button', { name: 'Create issue' }))
+    const made = getState().issues.find(i => i.title === 'Check the launch banner')
+    await expect(made).toBeTruthy()
+    const toast = await screen.findByText(`${made.id} created`)
+    await expect(getRoute().path).toBe('/workbench')
+    await expect(getState().issueDrafts?.[made.team]).toBeUndefined()
+    const fresh = within(await c.findByRole('group', { name: 'New issue' }))
+    await waitFor(() => expect(fresh.getByRole('textbox', { name: 'Issue title' })).toHaveValue(''))
+    await userEvent.click(within(toast.closest('.toast')).getByRole('button', { name: 'View' }))
+    await waitFor(() => expect(getRoute().path).toBe('/issue/' + made.id))
+  },
+}
+
+export const WorkHomeLinkedIssue = {
+  ...page('/workbench?issue=MKT-84'),
+  name: 'Work home, a linked issue on the card',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const chip = issueChip(c, 'MKT-84 Prepare the audience survey')
+    await expect(chip.closest('.composer-card')).toBeTruthy()
+    await expect(dockChips(canvasElement)).toEqual(['Model', 'Project'])
+  },
+}
+
+export const WorkHomeIssueChipWords = {
+  ...page('/workbench'),
+  decorators: [Story => <InIssue Story={Story} />],
+  name: 'Work home, every issue chip says what it is',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const form = within(await c.findByRole('group', { name: 'New issue' }))
+    const more = form.getAllByRole('button', { name: 'More actions' })
+    await expect(more).toHaveLength(1)
+    const words = within(more[0].closest('.ni-chips')).getAllByRole('button')
+      .filter(b => !['More actions', 'Attach file', 'More create options'].includes(b.getAttribute('aria-label')))
+      .map(b => b.textContent.trim())
+    await expect(words.slice(1, 6)).toEqual(['Backlog', 'Priority', 'Assignee', 'Project', 'Labels'])
+    await expect(words.every(Boolean)).toBe(true)
   },
 }
