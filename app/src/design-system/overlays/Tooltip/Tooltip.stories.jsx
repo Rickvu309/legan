@@ -58,7 +58,7 @@ export const ScrollElsewhere = {
   name: 'Scroll elsewhere keeps it open',
   parameters: { controls: { disable: true } },
   render: () => (
-    <Stack gap={3} style={{ width: 320 }}>
+    <Stack gap={3} style={{ maxWidth: 320 }}>
       <div role="log" aria-label="Answer" tabIndex={0} style={{ height: 120, overflow: 'auto' }}>
         {LINES.map(line => <p key={line}>{line}</p>)}
       </div>
