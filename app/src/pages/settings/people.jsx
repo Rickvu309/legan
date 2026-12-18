@@ -206,13 +206,13 @@ function TeamDialog({ close, team }) {
     const nm = name.trim()
     if (!nm) return setErr('Enter a team name')
     if (teams.some(t => t.id !== team?.id && t.name.toLowerCase() === nm.toLowerCase())) return setErr('A team with this name exists')
-    if (team) {
-      patch('teams', team.id, { name: nm })
-      toast('Team renamed'); close(); return
-    }
     const k = (key || autoKey(nm)).toUpperCase()
-    if (!/^[A-Z0-9]{2,5}$/.test(k)) return setErr('Use 2 to 5 letters or numbers for the key')
-    if (teams.some(t => t.key === k)) return setErr(`The key ${k} is already used`)
+    if (!/^[A-Z0-9]{2,5}$/.test(k)) return setErr('Use 2 to 5 letters or numbers for the identifier')
+    if (teams.some(t => t.id !== team?.id && t.key === k)) return setErr(`The identifier ${k} is already used`)
+    if (team) {
+      patch('teams', team.id, { name: nm, key: k })
+      toast('Team updated'); close(); return
+    }
     const m = me()
     const id = uid('team')
     insert('teams', { id, name: nm, key: k, icon: 'teamClient', description: '', lead: m.id, members: [m.id], joined: true, pinned: true, access: vis === 'Private' ? 'invite' : 'open', created: stamped('Today') })
@@ -221,20 +221,18 @@ function TeamDialog({ close, team }) {
     toast(`${nm} created`); close()
   }
   return (
-    <Dialog onClose={close} width={460} title={team ? 'Rename team' : 'Create team'} className="s-dlg"
+    <Dialog onClose={close} width={460} title={team ? 'Edit team' : 'Create team'} className="s-dlg"
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={submit}>{team ? 'Save' : 'Create team'}</Button></>}>
       <div className="dialog-body" style={{ paddingTop: 0 }}>
         <div className="fl">Team name</div>
         <Input autoFocus invalid={!!(err && !name.trim())} value={name} placeholder="Team name" aria-label="Team name"
           onChange={e => { setName(e.target.value); setErr(''); if (!touchedKey) setKey(autoKey(e.target.value)) }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit() } }} />
-        {!team && <>
-          <div className="fl">Key</div>
-          <Input value={key} placeholder="Key" aria-label="Team key" maxLength={5}
-            onChange={e => { setKey(e.target.value.toUpperCase()); setTouchedKey(true); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit() } }} />
-          {available('members') && <>
-            <div className="fl">Visibility</div>
-            <Select variant="field" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" style={{ width: 160 }} width={160} />
-          </>}
+        <div className="fl">Identifier</div>
+        <Input value={key} placeholder="Identifier" aria-label="Team identifier" maxLength={5}
+          onChange={e => { setKey(e.target.value.toUpperCase()); setTouchedKey(true); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit() } }} />
+        {!team && available('members') && <>
+          <div className="fl">Visibility</div>
+          <Select variant="field" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" style={{ width: 160 }} width={160} />
         </>}
         {err && <div className="s-err" style={{ padding: '8px 0 0' }}>{err}</div>}
       </div>
@@ -266,7 +264,7 @@ export function Teams() {
     const m = metaOf(t, issues)
     return [
       { id: 'open', label: 'Open team', icon: 'arrowRight', onSelect: () => navigate('/team/' + t.id) },
-      { id: 'rename', label: 'Rename', icon: 'edit', onSelect: () => openDialog(close => <TeamDialog close={close} team={t} />) },
+      { id: 'edit', label: 'Edit', icon: 'edit', onSelect: () => openDialog(close => <TeamDialog close={close} team={t} />) },
       available('members') && { id: 'vis', label: m.visibility === 'Private' ? 'Make visible to workspace' : 'Make private', icon: 'sSecurity', onSelect: () => setVis(t, m.visibility === 'Private' ? 'Workspace' : 'Private') },
       { separator: true },
       t.archived
