@@ -107,3 +107,45 @@ export const WorkSameNameBareProjects = {
     await expect(nav.getByRole('group', { name: 'Due diligence' })).toBeVisible()
   },
 }
+
+const token = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+const numbers = text => text.match(/\d*\.?\d+/g).map(Number)
+const ms = text => parseFloat(text) * (text.endsWith('ms') ? 1 : 1000)
+export const WorkReorderGlides = {
+  ...page('/workbench/email', {
+    setup: () => update(s => ({
+      projects: [...s.projects, { id: 'launch-notes', name: 'Launch notes', team: 'mkt', status: 'active' }],
+      agentSessions: s.agentSessions.map(x => x.id === 'brief' ? { ...x, project: 'launch-notes' } : x),
+    })),
+  }),
+  name: 'Work, a group that moves to the top glides there',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    const notes = await nav.findByRole('group', { name: 'Launch notes' })
+    await expect(nav.getAllByRole('group')[0]).not.toBe(notes)
+    const row = within(notes).getByRole('link', { name: /^Tighten the Q1 launch brief/ }).closest('.wsess-item')
+    const calls = []
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (frames, options) { calls.push({ el: this, frames, options }); return animate.call(this, frames, options) }
+    try {
+      const at = new Date().toISOString()
+      update(s => ({
+        agentSessions: s.agentSessions.map(x => x.id === 'brief' ? { ...x, activities: [...x.activities, { id: 'brief-new', runId: x.runs[0].id, at, type: 'prompt', body: 'Keep it to one page.' }] } : x),
+      }))
+      await waitFor(() => expect(nav.getAllByRole('group')[0]).toBe(notes))
+    } finally {
+      Element.prototype.animate = animate
+    }
+    for (const el of [notes.querySelector('.wsess-group-row'), row]) {
+      const shifts = calls.filter(c => c.el === el && c.frames.some(f => f.transform))
+      await expect(shifts.length, el.className + ' shifted ' + shifts.length + ' times').toBe(1)
+      await expect(shifts[0].options.duration).toBe(ms(token('--duration-shift')))
+      await expect(numbers(shifts[0].options.easing)).toEqual(numbers(token('--ease-list-shift')))
+    }
+    const list = canvasElement.querySelector('.as-sessions')
+    const active = list.querySelector('.wsess-item.active')
+    await expect(active).toBeTruthy()
+    const others = [...list.querySelectorAll('.wsess-item')].filter(el => el !== active)
+    for (const el of others) await expect(Number(getComputedStyle(active).zIndex)).toBeGreaterThan(Number(getComputedStyle(el).zIndex) || 0)
+  },
+}

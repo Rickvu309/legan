@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Collapse, DisplayPopover, Icon, IconButton, Input, Menu, Popover, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup,
-  WorkSessionTip, WorkSessionTree, statusLabel, useDelayedPending, useHotkey, usePopover,
+  WorkSessionTip, WorkSessionTree, statusLabel, useDelayedPending, useFlip, useHotkey, usePopover,
 } from '../../../design-system'
 import { hrefTo, navigate } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
@@ -62,6 +62,9 @@ function useSteadyOrder(list) {
   return [steady, watch]
 }
 
+const idsOf = items => items.flatMap(i => [i.id, ...idsOf(i.children)])
+const orderOf = (list, closed) => [...list.groups.flatMap(g => ['g-' + g.id, ...(closed.includes(g.id) ? [] : idsOf(g.items))]), ...idsOf(list.loose)].join(' ')
+
 const ROW = '.as-work-side .wsess-item-link'
 
 function useRowKeys(list, selectedId, folds) {
@@ -111,6 +114,8 @@ export function WorkSidebar({ runs: chats, selectedId }) {
     [sessions, pending, chats, projects, teams, issues, agentRuns, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
   )
   const [list, watch] = useSteadyOrder(fresh)
+  const navRef = useRef(null)
+  useFlip(navRef, [orderOf(list, closed)], { skipOnKey: true })
   const unread = sessions.filter(isUnread)
   const tipOpen = useDelayedPending(fresh.live > 0, TIP_WAIT)
   const inDone = holds(list.done, selectedId)
@@ -206,9 +211,9 @@ export function WorkSidebar({ runs: chats, selectedId }) {
             { id: 'archive', label: 'Open archive', icon: 'asArchive', onSelect: () => setArchived(true) },
           ]} />
       )}
-      <nav className="as-sessions scroll-fade" aria-label={archived ? 'Archive' : 'Chats'} {...watch}>
+      <nav ref={navRef} className="as-sessions scroll-fade" aria-label={archived ? 'Archive' : 'Chats'} {...watch}>
         {list.groups.map(g => (
-          <WorkSessionGroup key={g.id} label={g.name} hint={g.hint} open={!closed.includes(g.id)} onToggle={open => setGroup(g.id, open)}
+          <WorkSessionGroup key={g.id} flipKey={'g-' + g.id} label={g.name} hint={g.hint} open={!closed.includes(g.id)} onToggle={open => setGroup(g.id, open)}
             action={{ icon: 'compose', label: 'New chat in ' + projectLabel(g.name, g.hint), onClick: () => newIn(g.id) }} menu={groupMenu(g)}>
             {tree(g.items)}
           </WorkSessionGroup>
