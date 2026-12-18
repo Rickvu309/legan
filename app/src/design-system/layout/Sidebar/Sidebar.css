@@ -1,8 +1,7 @@
-.side { width: 244px; flex: none; display: flex; flex-direction: column; padding: 0 var(--space-3); overflow: auto; container-type: scroll-state; }
+.side { --side-head-height: 60px; --scroll-fade-bg: var(--side-bg, var(--shell)); width: 244px; flex: none; display: flex; flex-direction: column; padding: 0 var(--space-3); overflow: auto; }
+.side:has(> .side-inner > .side-head), .side-peek-body:has(> .side-head) { --scroll-fade-inset: var(--side-head-height); }
 .side.wide { width: 480px; }
-.side-head { display: flex; align-items: center; height: 60px; padding: 0 0 0 var(--space-2); gap: var(--space-2); flex: none; position: sticky; top: 0; z-index: 1; background: var(--side-bg, var(--shell)); }
-.side-head::after { content: ""; position: absolute; inset: 100% 0 auto; height: var(--space-2); background: linear-gradient(var(--side-bg, var(--shell)), transparent); pointer-events: none; opacity: 0; transition: opacity var(--speed-highlight-out) var(--ease-quad-out); }
-@container scroll-state(scrollable: top) { .side-head::after { opacity: 1; } }
+.side-head { display: flex; align-items: center; height: var(--side-head-height); padding: 0 0 0 var(--space-2); gap: var(--space-2); flex: none; position: sticky; top: 0; z-index: 1; background: var(--side-bg, var(--shell)); }
 .side-title { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); flex: 1; min-width: 0; }
 .nav-item { display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-md); padding: 0 9px 0 var(--space-2); border-radius: var(--r-item); color: var(--muted); font-size: var(--text-sm); margin-bottom: 1px; width: 100%; white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .nav-item:hover { background: var(--hover-row); color: var(--heading); transition-duration: var(--speed-highlight-in); }
@@ -44,6 +43,6 @@ body:has(.side-resize.dragging) { cursor: col-resize; user-select: none; }
 .side-peek-scrim { position: fixed; inset: 0 0 0 var(--rail-width); z-index: var(--z-peek); background: var(--scrim); animation: fade .2s ease; }
 .side-peek { --side-bg: var(--panel); max-width: 100%; position: absolute; left: 0; top: 41px; bottom: 0; overflow: hidden; padding: 0; background: var(--panel); border: .5px solid var(--key-edge); border-left: 0; border-bottom: 0; border-radius: 0 var(--r-panel) 0 0; box-shadow: var(--shadow-float); transition: none; animation: peek .24s var(--ease-drawer); }
 @keyframes peek { from { opacity: 0; transform: translateX(-12px); } }
-.side-peek-body { height: 100%; overflow: auto; padding: 0 var(--space-3); display: flex; flex-direction: column; container-type: scroll-state; }
+.side-peek-body { height: 100%; overflow: auto; padding: 0 var(--space-3); display: flex; flex-direction: column; }
 .side-peek[aria-modal=true] { top: 0; bottom: 0; border-radius: 0 var(--r-panel) var(--r-panel) 0; border-top: 0; }
 .side-peek[aria-modal=true] .side-peek-body { scrollbar-gutter: stable; }

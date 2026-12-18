@@ -161,7 +161,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
             { id: 'archive', label: 'Open archive', icon: 'asArchive', onSelect: () => setArchived(true) },
           ]} />
       )}
-      <nav className="as-sessions" aria-label={archived ? 'Archive' : 'Chats'}>
+      <nav className="as-sessions scroll-fade" aria-label={archived ? 'Archive' : 'Chats'}>
         {list.groups.map(g => (
           <WorkSessionGroup key={g.id} label={g.name} open={!closed.includes(g.id)} onToggle={open => setGroup(g.id, open)}
             action={{ icon: 'compose', label: 'New chat in ' + g.name, onClick: () => newIn(g.id) }} menu={groupMenu(g)}>
