@@ -9,7 +9,8 @@ import { ago } from '../../../lib/triage.js'
 import { isUnread } from '../../../lib/agent/agentSession.js'
 import { available } from '../../../lib/available.js'
 import { COMPUTER_LINK, markSeen } from '../sessions.js'
-import { holdOrder, workList } from '../workList.js'
+import { holdOrder, projectLabel, visibleIds, workList } from '../workList.js'
+import { useListNavigation } from '../useListNavigation.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markCompletedIssuesDone, markDone, snooze, unarchive } from './triage.js'
 import { WorkPreview } from './WorkPreview.jsx'
@@ -60,11 +61,29 @@ function useSteadyOrder(list) {
   return [steady, watch]
 }
 
+const ROW = '.as-work-side .wsess-item-link'
+
+function useRowKeys(list, selectedId, folds) {
+  const rendered = () => new Set([...document.querySelectorAll(ROW + '[href]')].map(a => a.getAttribute('href')))
+  const ids = () => {
+    const shown = rendered()
+    return visibleIds(list, folds).filter(id => shown.has(hrefTo('/workbench/' + id)))
+  }
+  useListNavigation(ids, selectedId, id => navigate('/workbench/' + id, { replace: true }), { within: '.as-work-side' })
+  useEffect(() => {
+    const row = document.querySelector(ROW + '[aria-current=page]')
+    if (!row) return
+    if (document.activeElement?.matches(ROW)) row.focus({ preventScroll: true })
+    row.scrollIntoView({ block: 'nearest' })
+  }, [selectedId])
+}
+
 const holds = (items, id) => items.some(function has(i) { return i.id === id || i.children.some(has) })
 
 export function WorkSidebar({ runs: chats, selectedId }) {
   const sessions = useStore(s => s.agentSessions)
   const projects = useStore(s => s.projects)
+  const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
   const agentRuns = useStore(s => s.agentRuns)
   const view = useStore(s => s.workView) ?? {}
@@ -86,8 +105,8 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   useHotkey('mod+f', () => setFinding(true))
   useHotkey('shift+r', () => openRename(selectedId), { enabled: !!selectedId })
   const fresh = useMemo(
-    () => workList({ sessions, chats, projects, issues, agentRuns, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
-    [sessions, chats, projects, issues, agentRuns, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
+    () => workList({ sessions, chats, projects, teams, issues, agentRuns, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
+    [sessions, chats, projects, teams, issues, agentRuns, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
   )
   const [list, watch] = useSteadyOrder(fresh)
   const unread = sessions.filter(isUnread)
@@ -95,6 +114,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   const inRunning = holds(list.running, selectedId)
   useEffect(() => { if (inDone) setView({ doneOpen: true }) }, [inDone])
   useEffect(() => { if (inRunning) setRunningOpen(true) }, [inRunning])
+  useRowKeys(list, selectedId, { closedGroups: closed, runningOpen, doneOpen })
   const closeFind = () => { setFinding(false); setQ('') }
   const row = i => ({
     ...i,
@@ -183,7 +203,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
       <nav className="as-sessions scroll-fade" aria-label={archived ? 'Archive' : 'Chats'} {...watch}>
         {list.groups.map(g => (
           <WorkSessionGroup key={g.id} label={g.name} open={!closed.includes(g.id)} onToggle={open => setGroup(g.id, open)}
-            action={{ icon: 'compose', label: 'New chat in ' + g.name, onClick: () => newIn(g.id) }} menu={groupMenu(g)}>
+            action={{ icon: 'compose', label: 'New chat in ' + projectLabel(g.name, g.hint), onClick: () => newIn(g.id) }} menu={groupMenu(g)}>
             {tree(g.items)}
           </WorkSessionGroup>
         ))}
