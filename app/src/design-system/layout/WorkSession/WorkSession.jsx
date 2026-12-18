@@ -7,7 +7,8 @@ import { Collapse } from '../../components/disclosure/Collapse/Collapse.jsx'
 import { ContextMenu } from '../../overlays/ContextMenu/ContextMenu.jsx'
 import { HoverCard } from '../../overlays/HoverCard/HoverCard.jsx'
 import { isViaKey } from '../../overlays/modality.js'
-import { useFlip } from '../../hooks/useFlip.js'
+import { useFlip, insertMotion } from '../../hooks/useFlip.js'
+import { reduced } from '../../foundations/motion.js'
 import './WorkSession.css'
 
 const SESSION_LABEL = { running: 'Working', waiting: 'Waiting', 'needs-review': 'Needs input', failed: 'Failed' }
@@ -186,10 +187,15 @@ export function WorkSessionTree({ items, activeId }) {
   return <div className="wsess-tree" ref={ref} onFocus={onFocus}>{rows}</div>
 }
 
-export function WorkSessionGroup({ label, hint, flipKey, icon = 'project', defaultOpen = true, open: controlled, onToggle, action, menu, children }) {
+export function WorkSessionGroup({ label, hint, flipKey, arriving = false, icon = 'project', defaultOpen = true, open: controlled, onToggle, action, menu, children }) {
   const [own, setOwn] = useState(defaultOpen)
   const open = controlled ?? own
   const toggle = () => (onToggle ? onToggle(!open) : setOwn(o => !o))
+  const group = useRef(null)
+  const [arrived] = useState(arriving)
+  useLayoutEffect(() => {
+    if (arrived && !reduced() && group.current?.animate) insertMotion(group.current)
+  }, [arrived])
   const head = (
     <div className="wsess-group-row" data-flip-key={flipKey}>
       <button type="button" className="wsess-group-head" aria-expanded={open} onClick={toggle}>
@@ -202,7 +208,7 @@ export function WorkSessionGroup({ label, hint, flipKey, icon = 'project', defau
     </div>
   )
   return (
-    <div className="wsess-group" role="group" aria-label={hint ? label + ', ' + hint : label}>
+    <div ref={group} className="wsess-group" role="group" aria-label={hint ? label + ', ' + hint : label}>
       {menu ? <ContextMenu items={menu}>{head}</ContextMenu> : head}
       {open && children}
     </div>

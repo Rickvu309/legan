@@ -22,6 +22,13 @@ function markShifting(el, animations) {
   for (const a of animations) a.finished.then(settle, settle)
 }
 
+export function insertMotion(el, { duration = DURATION.shift, easing = EASE.listShift } = {}) {
+  markShifting(el, [
+    el.animate([{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0)' }], { duration, easing, id: INSERT_ID }),
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.slow, delay: DURATION.instant, easing: EASE.out, fill: 'backwards', id: INSERT_ID }),
+  ])
+}
+
 function placeAt(root, rect) {
   return ghost => {
     Object.assign(ghost.style, { position: 'absolute', left: '0px', top: '0px', margin: '0px', boxSizing: 'border-box', width: rect.width + 'px', height: rect.height + 'px' })
@@ -72,10 +79,7 @@ export function useFlip(containerRef, deps, {
         const old = prev.current.get(key)
         if (!old) {
           if (insertAnimation && inViewport(rect)) {
-            markShifting(el, [
-              el.animate([{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0)' }], { duration, easing, id: INSERT_ID }),
-              el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.slow, delay: DURATION.instant, easing: EASE.out, fill: 'backwards', id: INSERT_ID }),
-            ])
+            insertMotion(el, { duration, easing })
           }
           continue
         }
