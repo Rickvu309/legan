@@ -109,11 +109,11 @@ export function Members() {
               <span>{p.name}<small>{p.username ?? p.email.split('@')[0]}</small></span>
             </a>
           ) },
-          { key: 'email', label: 'Email', width: 180 },
+          { key: 'email', label: 'Email', width: 168 },
           { key: 'role', label: 'Role', width: 76, render: p => p.role === 'Admin' ? <Badge tone="accent" className="s-role">Admin</Badge> : p.role },
           { key: 'teams', label: 'Teams', width: 72, render: p => plural(p.teamCount ?? teamCount(p.id), 'team') },
           { key: 'joined', label: 'Joined', width: 80, render: p => joinedOf(p) },
-          available('presence') && { key: 'lastSeen', label: 'Last seen', width: 96, render: p => p.online ? <span><span className="s-online" />Online</span> : p.lastSeen },
+          available('presence') && { key: 'lastSeen', label: 'Last seen', width: 112, render: p => p.online ? <span><span className="s-online" />Online</span> : p.lastSeen },
         ].filter(Boolean)} />}
       {available('billing') && <div className="s-note">{people.length} of {seats} seats used</div>}
     </Page>
