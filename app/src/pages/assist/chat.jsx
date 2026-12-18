@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Button, Collapse, copyText, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip } from '../../design-system'
+import { Button, Collapse, copyText, copyWithToast, Icon, IconButton, reduced, Select, Textarea, toast, Tooltip } from '../../design-system'
 import { getState, uid, useStore } from '../../lib/store.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { answer } from './match.js'
@@ -190,7 +190,6 @@ export function PromptBubble({ text, files = [], connection }) {
   )
 }
 
-const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 const AT_END = 4
 const ANCHOR_GAP = 12
