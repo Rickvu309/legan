@@ -163,7 +163,7 @@ const STATUS_RANK = Object.fromEntries(PROJECT_STATUS.map((s, i) => [s.id, i]))
 const CLOSED = ['completed', 'canceled']
 const noAnchor = (x, y) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 })
 
-function StatusCell({ p, compact }) {
+function StatusCell({ p, compact, spark = true }) {
   const c = p.counts || { done: 0, active: 0, todo: 0 }
   const total = c.done + c.active + c.todo
   const pct = pctOf(c)
@@ -171,7 +171,7 @@ function StatusCell({ p, compact }) {
     <span className="ws-lstatus">
       <ProjectStatusIcon status={p.status} progress={pct} />
       {!compact && <span className="ws-lpct">{pct}%</span>}
-      {!compact && total > 0 && p.status !== 'backlog' && <Sparkline className="ws-lspark" data={progressSeries(c)} target={scopeSeries(c)} width={32} height={14} tone="accent" showDot={false} label={`${pct}% complete`} />}
+      {!compact && spark && total > 0 && p.status !== 'backlog' && <Sparkline className="ws-lspark" data={progressSeries(c)} target={scopeSeries(c)} width={32} height={14} tone="accent" showDot={false} label={`${pct}% complete`} />}
     </span>
   )
 }
@@ -427,7 +427,7 @@ export function ProjectTable({ projects }) {
     { key: 'health', label: 'Health', width: narrow ? 64 : 136, render: p => <HealthBadge health={healthId(p.health)} showLabel={!narrow} /> },
     { key: 'lead', label: 'Lead', width: 60, render: p => (p.lead ? <Avatar id={p.lead} size={18} /> : null) },
     { key: 'target', label: 'Target date', width: 93, render: p => <span className="ws-ldate">{p.target || ''}</span> },
-    { key: 'progress', label: 'Progress', width: 133, render: p => <StatusCell p={p} /> },
+    { key: 'progress', label: 'Progress', width: narrow ? 92 : 133, render: p => <StatusCell p={p} spark={!narrow} /> },
   ]
   const p = dateFor && projects.find(x => x.id === dateFor.id)
   return (

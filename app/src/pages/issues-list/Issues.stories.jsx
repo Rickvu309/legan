@@ -550,7 +550,7 @@ export const InitiativeProjectsNarrow = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const table = await c.findByRole('table', { name: 'Projects' })
-    table.closest('section').style.maxWidth = '560px'
+    table.closest('section').style.maxWidth = '520px'
     await waitFor(() => {
       const names = [...table.querySelectorAll('.ws-lname b')]
       expect(names.length).toBeGreaterThan(0)
