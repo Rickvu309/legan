@@ -17,6 +17,18 @@ test('an app or server change reaches no ci or skill test unless one imports or 
   assert.ok(pick(at('app', '.storybook/main.js')).tests.includes('ci/stories.test.mjs'), 'stories.test reads the story globs')
 })
 
+test('a file added or deleted outside ci and .agents runs every test that names a folder holding it, as #442 needed', () => {
+  const remote = rest => at('app', `src/lib/remote/${rest}`)
+  const modified = ['client.js', 'client.test.js', 'documents.js', 'index.js', 'pack.yml'].map(remote)
+  const added = ['saveState.js', 'saveState.test.js', 'testing/saveState.js'].map(remote)
+  const got = selectTests(root, [...modified, ...added], added)
+  assert.ok(got.tests.includes('ci/stories.test.mjs'), got.tests.join(' '))
+  assert.ok(got.tests.includes('ci/seams.test.mjs'), got.tests.join(' '))
+  assert.ok(got.why.some(line => line.startsWith(`${added[0]} was added or deleted`)), got.why.join(' | '))
+  assert.ok(!selectTests(root, modified).tests.includes('ci/stories.test.mjs'), 'an edit keeps the file set, so it stays narrow')
+  assert.deepEqual(selectTests(root, [at('nowhere', 'new.js')], [at('nowhere', 'new.js')]), { tests: [], why: [] })
+})
+
 test('a ci file runs its own test and the tests of every file that imports or names it', () => {
   const { tests, why } = pick('ci/title.mjs')
   assert.deepEqual(why, [])
