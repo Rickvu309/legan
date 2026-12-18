@@ -25,6 +25,7 @@ export default {
     menu: { control: false, table: { type: { summary: 'MenuItem[] | (event) => MenuItem[]' } }, description: 'Context menu items, or a function that returns them.' },
     preview: { control: false, table: { type: { summary: 'ReactNode' } }, description: 'The hover card beside the row, usually a WorkSessionPreview.' },
     time: { control: 'text', table: { type: { summary: 'string' } }, description: 'A short timestamp at the end of the status line.' },
+    pinned: { control: 'boolean', description: 'Kept at the top of its group: a small pin before the badge, hidden while the action shows.' },
     faded: { control: 'boolean', description: 'One quiet line: a parent shown only for context, in the section its child sits in.' },
     active: { control: 'boolean', description: 'The session open in the Panel.' },
     href: { control: 'text', description: 'Opens the session as a link. Without it the title is a button.' },
@@ -433,5 +434,29 @@ export const SidebarMarkDoneByKey = {
     await expect(group.getByRole('button', { name: /^Check the 248 active recipients/ })).toHaveFocus()
     await expect(document.documentElement).not.toHaveAttribute('data-rows-held')
     await expect(canvasElement.getAnimations({ subtree: true }).filter(a => a.id === 'legan-flip')).toEqual([])
+  },
+}
+
+const pinOf = row => row.getElementsByClassName('wsess-item-pin')[0]
+
+export const PinnedRow = {
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
+      <WorkSessionItem title="Weekly revenue digest" subtitle="Runs every Monday" pinned icon="server" action={{ icon: 'check', label: 'Mark as done', onClick: fn() }} />
+      <WorkSessionItem title="Q1 launch email" subtitle="Ready to schedule" icon="server" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const link = c.getByRole('button', { name: /^Weekly revenue digest/ })
+    await expect(link).toHaveAccessibleName(/, Pinned$/)
+    const row = link.closest('.wsess-item')
+    const pin = pinOf(row)
+    await expect(pin).toBeVisible()
+    await expect(pin.firstChild.getBoundingClientRect().width).toBe(12)
+    await expect(pinOf(c.getByRole('button', { name: /^Q1 launch email/ }).closest('.wsess-item'))).toBeUndefined()
+    link.focus()
+    await waitFor(() => expect(getComputedStyle(pin).opacity).toBe('0'))
   },
 }
