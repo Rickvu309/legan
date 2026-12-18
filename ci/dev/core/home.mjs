@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, write
 import { connect } from 'node:net'
 import { join, resolve } from 'node:path'
 import { mailbox } from '../../acceptance/local.mjs'
+import { sizeOf, tail } from './logs.mjs'
 import { processesUnder } from '../../verify/core/homes.mjs'
 import { commandOf } from '../../verify/core/runs.mjs'
 
@@ -35,7 +36,9 @@ export async function start({ fresh = false, limitMs = 180_000 } = {}) {
   if (fresh) for (const folder of ['pg', 'files']) rmSync(join(home, folder), { recursive: true, force: true })
   mkdirSync(home, { recursive: true })
   rmSync(statePath, { force: true })
-  const log = openSync(join(home, 'dev.log'), 'a')
+  const devLog = join(home, 'dev.log')
+  const devLogFrom = sizeOf(devLog)
+  const log = openSync(devLog, 'a')
   const child = spawn(process.execPath, [servePath], { detached: true, stdio: ['ignore', log, log], cwd: repo })
   child.unref()
   const started = Date.now()
@@ -44,9 +47,9 @@ export async function start({ fresh = false, limitMs = 180_000 } = {}) {
     const state = readState()
     if (state?.ready) return { ...state, seconds: Math.round((Date.now() - started) / 100) / 10 }
     if (state?.failed || child.exitCode !== null || Date.now() - started > limitMs) {
-      const why = state?.failed ?? (child.exitCode !== null ? `it exited with ${child.exitCode}` : `not ready after ${limitMs / 1000} s`)
+      const why = state?.failed ?? `${child.exitCode !== null ? `it exited with ${child.exitCode}` : `not ready after ${limitMs / 1000} s`}. Last lines of .legan/dev.log:\n${tail(devLog, devLogFrom)}`
       await stop()
-      throw new Error(`dev up failed: ${why}. The log is .legan/dev.log`)
+      throw new Error(`dev up failed: ${why}`)
     }
   }
 }

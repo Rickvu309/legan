@@ -267,10 +267,12 @@ jobs:
       - run: npm ci --prefix server
       - run: node ci/run.mjs journeys
       - if: failure()
+        run: node ci/verify.mjs evidence verify-out --check --copy-to verify-evidence || true
+      - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: journeys-evidence
-          path: verify-out
+          path: verify-evidence
           retention-days: 7
           if-no-files-found: ignore
 

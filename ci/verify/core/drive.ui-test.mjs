@@ -25,6 +25,8 @@ document.getElementById('save').addEventListener('click', async () => {
 })
 </script></body></html>`
 
+const MISSING = `<!doctype html><html><head><title>Fake Legan</title></head><body><main><h2>Page not found</h2><p>This settings page was moved or never existed.</p></main></body></html>`
+
 async function fakeSite() {
   const seen = []
   const notes = []
@@ -34,6 +36,7 @@ async function fakeSite() {
     const signed = (req.headers.cookie ?? '').includes(`__Host-legan_session=${SECRET}`)
     seen.push({ path: req.url, signed })
     if (req.url === '/s/notes') return res.writeHead(200, { 'content-type': 'text/html' }).end(PAGE)
+    if (req.url === '/s/settings/nowhere') return res.writeHead(200, { 'content-type': 'text/html' }).end(MISSING)
     if (!signed) return res.writeHead(401, { 'content-type': 'application/json' }).end('{"error":{"code":"unauthenticated"}}')
     if (req.url === '/api/notes') {
       notes.push(Buffer.concat(chunks).toString('utf8'))
@@ -68,7 +71,8 @@ test('the live form drives a site with the cookie from a file, and never prints 
   const done = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', ...steps])
   assert.equal(done.code, 0, done.text)
   assert.deepEqual(site.notes, ['Stock note'])
-  assert.ok(site.seen.filter(s => s.path.startsWith('/api/')).every(s => s.signed), 'every API call carried the session')
+  assert.ok(site.seen.filter(s => s.path.startsWith('/api/') && s.path !== '/api/health').every(s => s.signed), 'every API call carried the session')
+  assert.ok(site.seen.filter(s => s.path === '/api/health').every(s => !s.signed), 'the evidence reads /api/health without the session')
   const dir = done.text.match(/passed: (\S+)\/steps\.json/)[1]
   assert.match(dir, /live-\d{4}-\d{2}-\d{2}\/01-drive$/)
   const results = JSON.parse(readFileSync(join(dir, 'steps.json'), 'utf8'))
@@ -103,4 +107,18 @@ test('a partial name fails within the step timeout, names the full one, and leav
   const local = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', 'go /notes', 'connect-computer'])
   assert.equal(local.code, 1)
   assert.match(local.text, /connect-computer needs the local stack/)
+})
+
+test('drawn fails on the not-found page and names the route, and fill with nothing after = clears a field', async t => {
+  const site = await fakeSite()
+  const cookieFile = join(out, 'cookie-missing')
+  writeFileSync(cookieFile, SECRET, { mode: 0o600 })
+  t.after(() => site.close())
+  const missing = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', '--timeout', '1500', 'go /settings/nowhere', 'drawn'])
+  assert.equal(missing.code, 1, missing.text)
+  assert.match(missing.text, /FAIL drawn\n\s+\/s\/settings\/nowhere drew the app's "Page not found" page; the route is wrong or the page is gone/)
+  const drawn = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', 'go /notes', 'drawn'])
+  assert.equal(drawn.code, 0, drawn.text)
+  const cleared = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', '--timeout', '1500', 'go /notes', 'fill textbox Title = Draft', 'value textbox Title = Draft', 'fill textbox Title =', 'value textbox Title ='])
+  assert.equal(cleared.code, 0, cleared.text)
 })

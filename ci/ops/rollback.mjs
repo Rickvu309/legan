@@ -1,0 +1,319 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { parseArgs } from 'node:util'
+import { carry } from '../../site/scripts/carry.mjs'
+import { backendDeployments, isAncestor, pastOf, served, servedCommits } from './release/history.mjs'
+import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, pageLoads, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
+import { backupProblem, schemaSince } from './release/schema.mjs'
+import { ciState, gitIn, repositoryRoot, resolveCommit } from './release/state.mjs'
+import { releaseSteps, smokeLive } from './release/steps.mjs'
+
+export const summary = 'Put an earlier commit back live: the site, the backend or both, in the reverse of the deploy order, then run the smoke check. --dry-run prints the plan.'
+const USAGE = 'Usage: node ci/ops.mjs rollback --to <sha> | --previous [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]'
+const PARTS = ['site', 'backend']
+const ROLLBACK = 'mutation($id: String!) { deploymentRollback(id: $id) }'
+const DEPLOYMENT = 'query($id: String!) { deployment(id: $id) { id status canRollback projectId } }'
+const short = sha => sha.slice(0, 7)
+
+async function railwayApi(root, env, document, id) {
+  const r = await runProgram('railway', ['api', document, '--var', `id=${id}`], { cwd: root, env, timeout: 2 * MINUTE })
+  try {
+    return { ok: r.code === 0, json: JSON.parse(r.stdout) }
+  } catch {
+    return { ok: false, json: null, reason: r.reason ?? `exited ${r.code}` }
+  }
+}
+
+function current(name, live, railway) {
+  if (live[name].commit) return { commit: live[name].commit, source: name === 'site' ? '/version.json' : '/api/health' }
+  if (name === 'backend' && railway.deployments?.length && railway.deployments[0].commit) {
+    return { commit: railway.deployments[0].commit, source: `Railway's newest deployment, because ${live.backend.problem}` }
+  }
+  return { commit: null, problem: live[name].problem }
+}
+
+function planPart({ name, root, git, live, railway, to, previous, asked }) {
+  const now = current(name, live, railway)
+  const history = name === 'site' ? live.site.history : railway.deployments ? servedCommits(railway.deployments) : null
+  const known = now.commit && /^[0-9a-f]{40}$/.test(now.commit) && (() => {
+    try {
+      git('cat-file', '-e', `${now.commit}^{commit}`)
+      return true
+    } catch {
+      return false
+    }
+  })()
+  const base = { name, live: now.commit, source: now.source, explicit: asked }
+  if (previous) {
+    if (!known) return { ...base, refuse: `the ${name}'s live commit is ${now.commit ? `${now.commit.slice(0, 12)}, which this checkout does not know` : `unknown (${now.problem})`}, so its previous one is too: use --to <sha>` }
+    if (!history) return { ...base, refuse: `the ${name}'s earlier commits are unknown: ${railway.problem}. Use --to <sha>` }
+    const past = pastOf(root, now.commit, history)
+    if (past.rolledBackFrom) return { ...base, skip: `the ${name} was already rolled back from ${short(past.rolledBackFrom)} to ${short(now.commit)}. To go further back, use --to <sha>` }
+    if (!past.previous) {
+      const where = name === 'site' ? '/version.json lists no earlier release (releases before the history was added list none)' : "Railway's deployment list names no earlier commit"
+      return { ...base, refuse: `no commit before ${short(now.commit)} is known for the ${name}: ${where}. Use --to <sha>` }
+    }
+    return { ...base, target: past.previous, why: name === 'site' ? 'the previous release in /version.json' : "the previous deployment in Railway's list" }
+  }
+  if (!known) {
+    if (name === 'backend') return { ...base, refuse: `the backend's live commit is ${now.commit ? `${now.commit.slice(0, 12)}, which this checkout does not know` : `unknown (${now.problem})`}, so the migrations since ${short(to)} cannot be checked. Follow section 3 of docs/LEGAN-DEPLOY.md by hand` }
+    return { ...base, target: to, why: '--to', note: `the site's live commit is ${now.commit ? 'one this checkout does not know' : `unknown (${now.problem})`}` }
+  }
+  if (now.commit === to) return { ...base, skip: `the ${name} already serves ${short(to)}` }
+  if (isAncestor(root, now.commit, to)) {
+    const line = `the ${name} serves ${short(now.commit)}, older than ${short(to)}: rollback never moves forward. Use node ci/ops.mjs deploy --commit ${to} --${name}`
+    return asked ? { ...base, refuse: line } : { ...base, skip: line }
+  }
+  return { ...base, target: to, why: '--to', note: isAncestor(root, to, now.commit) ? null : `${short(now.commit)} is not on origin/main` }
+}
+
+export async function run(argv, io, { now = Date.now } = {}) {
+  let values
+  try {
+    ({ values } = parseArgs({
+      args: argv,
+      options: {
+        to: { type: 'string' }, previous: { type: 'boolean' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' },
+        'site-url': { type: 'string', default: DEFAULT_SITE }, wait: { type: 'string', default: '600' }, poll: { type: 'string', default: '5' },
+      },
+    }))
+  } catch {
+    io.err(USAGE)
+    return 2
+  }
+  const waitMs = Number(values.wait) * 1000
+  const pollMs = Number(values.poll) * 1000
+  if (!(waitMs > 0) || !(pollMs > 0) || Boolean(values.to) === Boolean(values.previous)) {
+    io.err(USAGE)
+    return 2
+  }
+  const dryRun = values['dry-run'] === true
+  const siteUrl = values['site-url']
+  const env = io.env
+  const root = repositoryRoot(io.cwd)
+  if (!root) {
+    io.err('Run this inside a checkout of rickvu309/legan.')
+    return 2
+  }
+  const git = gitIn(root)
+  let config, live, railway, to = null
+  try {
+    config = siteConfig(root)
+    git('fetch', '--quiet', 'origin', 'main')
+    if (values.to) {
+      const resolved = resolveCommit(root, values.to)
+      if (resolved.problem) {
+        io.out(`refuse  ${resolved.problem}`)
+        io.out('Not rolled back: 1 check refused.')
+        return 1
+      }
+      to = resolved.sha
+    }
+    ;[live, railway] = await Promise.all([readLive(siteUrl), backendDeployments({ root, env })])
+  } catch (error) {
+    io.err(`Could not read the release: ${error.stderr?.trim() || error.message}`)
+    return 2
+  }
+
+  const asked = values.site || values.backend ? PARTS.filter(part => values[part]) : PARTS
+  const plans = Object.fromEntries(asked.map(name => [name, planPart({ name, root, git, live, railway, to, previous: values.previous, asked: Boolean(values.site || values.backend) })]))
+  for (const name of asked) {
+    const p = plans[name]
+    const from = p.live ? `${short(p.live)} (${p.source})` : 'unknown'
+    io.out(`${name.padEnd(12)} ${from}${p.target ? ` -> ${short(p.target)}, ${p.why}` : ''}`)
+    if (p.note) io.out(`note    ${p.note}`)
+  }
+  const refusals = asked.filter(name => plans[name].refuse).map(name => plans[name].refuse)
+  const setup = []
+  for (const name of asked) if (plans[name].skip) io.out(`skip    ${plans[name].skip}`)
+  const parts = asked.filter(name => plans[name].target)
+  if (!parts.length) {
+    for (const line of refusals) io.out(`refuse  ${line}`)
+    if (refusals.length) {
+      io.out(`Not rolled back: ${refusals.length} check${refusals.length === 1 ? '' : 's'} refused.`)
+      return 1
+    }
+    io.out(`Nothing to roll back: the ${asked.join(' and the ')} already ${asked.length === 1 ? 'serves' : 'serve'} what was asked.`)
+    return 0
+  }
+
+  const targets = [...new Set(parts.map(name => plans[name].target))]
+  for (const sha of targets) {
+    const ci = await ciState(root, env, sha)
+    if (ci.setup) setup.push(`ci state of ${short(sha)} is ${ci.text}`)
+    else if (!ci.green) refusals.push(`ci is not green for ${short(sha)}: ${ci.text}`)
+  }
+
+  const backend = plans.backend?.target ? plans.backend : null
+  let mechanism = null
+  if (backend) {
+    const schema = schemaSince(root, backend.target, backend.live)
+    for (const m of schema.filter(m => m.unsafe.length)) {
+      refusals.push(`${m.path} was added after ${short(backend.target)} and ${m.unsafe.join(' and ')}: the old backend cannot run on that schema. Restore the database from a backup instead (docs/LEGAN-DEPLOY.md section 4.4)`)
+    }
+    const additive = schema.filter(m => !m.unsafe.length)
+    if (additive.length) io.out(`note    ${additive.length} migration${additive.length === 1 ? '' : 's'} added after ${short(backend.target)} stay${additive.length === 1 ? 's' : ''} applied: ${additive.map(m => m.path).join(' ')}. The old backend runs on the newer schema, which the add-only rule makes safe (docs/LEGAN-DEPLOY.md section 2)`)
+    for (const m of schema.filter(m => m.requiredColumn)) io.out(`note    ${m.path} adds a NOT NULL column with no default: the old backend's inserts into that table fail until the column gets a default`)
+    if (schema.length) {
+      const problem = backupProblem(values['backup-taken'], now(), 'the rollback crosses a migration')
+      if (problem) refusals.push(problem)
+    }
+    const kept = railway.deployments?.find(d => d.commit === backend.target && served(d))
+    if (kept) {
+      const answer = await railwayApi(root, env, DEPLOYMENT, kept.id)
+      const found = answer.json?.data?.deployment
+      if (found?.canRollback === true && found.projectId === RAILWAY.project) mechanism = { kind: 'railway', id: kept.id }
+      else mechanism = { kind: 'redeploy', why: found ? `Railway no longer keeps the image of deployment ${kept.id}` : `Railway did not describe deployment ${kept.id}` }
+    } else {
+      mechanism = { kind: 'redeploy', why: railway.deployments ? `no deployment in Railway's list ran ${short(backend.target)}` : `Railway's list is unreadable: ${railway.problem}` }
+    }
+  }
+
+  const range = name => plans[name].live && plans[name].target ? git('diff', '--name-only', plans[name].target, plans[name].live).split('\n') : []
+  const runnerChanged = parts.some(name => range(name).some(file => file.startsWith('runner/')))
+  const order = parts.length === 2 ? (runnerChanged ? ['backend', 'site'] : ['site', 'backend']) : parts
+
+  for (const [tool, wanted] of [['railway', parts.includes('backend')], ['wrangler', parts.includes('site')]]) {
+    if (!wanted) continue
+    const problem = await signedIn(tool, { root, env, wrangler: config.wrangler })
+    if (problem) setup.push(problem)
+  }
+
+  const worktrees = new Map()
+  const workdir = sha => worktrees.get(sha) ?? `<worktree of ${short(sha)}>`
+  const steps = {
+    site: sha => [
+      `git worktree add --detach ${workdir(sha)} ${sha}`,
+      'npm ci --prefix app, npm ci --prefix site, npm --prefix site run build, in the worktree',
+      `carry the live release's files and history into the build with site/scripts/carry.mjs from this checkout`,
+      'npx --yes <wrangler pinned in that commit> deploy, in the worktree',
+      `wait until ${siteUrl}/version.json answers commit ${short(sha)} and ${siteUrl}/ loads`,
+      ...(runnerChanged ? [`wait until ${siteUrl}/runner/manifest.json answers the version in runner/package.json at ${short(sha)}`] : []),
+    ],
+    backend: sha => mechanism.kind === 'railway'
+      ? [`railway api deploymentRollback for deployment ${mechanism.id}, which ran ${short(sha)} (Railway restores its image and variables)`, `wait until ${siteUrl}/api/health answers version ${short(sha)}`]
+      : [
+          `${mechanism.why}, so redeploy ${short(sha)} as deploy does`,
+          `git worktree add --detach ${workdir(sha)} ${sha}`,
+          `railway variable set LEGAN_VERSION=${sha} ${RAILWAY_TARGET.join(' ')} --skip-deploys`,
+          `railway up server --path-as-root ${RAILWAY_TARGET.join(' ')} --detach --message ${sha}, in the worktree`,
+          `wait until ${siteUrl}/api/health answers version ${short(sha)}`,
+        ],
+  }
+  const reason = parts.length === 2
+    ? runnerChanged
+      ? ' (the runner changed, so the backend goes first: it stops offering the newer runner before the site stops serving it)'
+      : ' (the runner did not change, so the site goes first: the older app only calls endpoints the newer backend still has)'
+    : ''
+  io.out(`Plan: ${order.join(', then ')}${reason}.`)
+  for (const name of order) for (const line of steps[name](plans[name].target)) io.out(`  ${name.padEnd(7)}  ${line}`)
+  io.out(`  smoke    node ci/smoke.mjs ${siteUrl} --backend ${config.backend} --version <backend commit> --site-version <site commit>`)
+  if (order.includes('site') || mechanism?.kind === 'redeploy') io.out('  cleanup  git worktree remove, for each worktree it made, also when a step fails')
+  for (const line of setup) io.out(`refuse  ${line}`)
+  for (const line of refusals) io.out(`refuse  ${line}`)
+  if (setup.length || refusals.length) {
+    io.out(`Not rolled back: ${setup.length + refusals.length} check${setup.length + refusals.length === 1 ? '' : 's'} refused.`)
+    return setup.length ? 2 : 1
+  }
+  if (dryRun) {
+    io.out('Dry run: nothing was changed.')
+    return 0
+  }
+
+  const logs = logFolder()
+  const { step, waitFor } = releaseSteps({ io, env, root, logs, waitMs, pollMs })
+  const checkout = async sha => {
+    if (worktrees.has(sha)) return worktrees.get(sha)
+    const dir = join(mkdtempSync(join(tmpdir(), 'legan-rollback-')), short(sha))
+    if (!(await step(`worktree-${short(sha)}`, 'git', ['worktree', 'add', '--detach', dir, sha], { timeout: 5 * MINUTE }))) return null
+    worktrees.set(sha, dir)
+    return dir
+  }
+  const roll = {
+    site: async sha => {
+      const dir = await checkout(sha)
+      if (!dir) return false
+      const runnerFile = join(dir, 'runner/package.json')
+      const runnerVersion = runnerChanged && existsSync(runnerFile) ? JSON.parse(readFileSync(runnerFile, 'utf8')).version : null
+      if (!(await step('app-install', 'npm', ['ci', '--prefix', 'app'], { cwd: dir, timeout: 15 * MINUTE }))) return false
+      if (!(await step('site-install', 'npm', ['ci', '--prefix', 'site'], { cwd: dir, timeout: 15 * MINUTE }))) return false
+      if (!(await step('site-build', 'npm', ['--prefix', 'site', 'run', 'build'], { cwd: dir, timeout: 30 * MINUTE }))) return false
+      try {
+        await carry({ from: siteUrl, dist: join(dir, 'site/dist'), say: line => io.out(`ok      ${line}`) })
+      } catch (error) {
+        io.out(`note    could not read the live release (${error.message}): deploying without its files and history, so open pages reload`)
+      }
+      let wrangler
+      try {
+        wrangler = siteConfig(dir).wrangler
+      } catch (error) {
+        io.out(`failed  ${short(sha)} has no pinned wrangler: ${error.message}`)
+        return false
+      }
+      if (!(await step('site-deploy', 'npx', ['--yes', wrangler, 'deploy'], { cwd: join(dir, 'site'), timeout: 15 * MINUTE }))) return false
+      if (!(await waitFor(`the site serves ${short(sha)} and its page loads`, async () => {
+        const { site } = await readLive(siteUrl)
+        return site.commit === sha && !site.dirty && (await pageLoads(siteUrl))
+      }))) return false
+      return !runnerVersion || waitFor(`the site serves runner ${runnerVersion}`, async () => (await ask(siteUrl, '/runner/manifest.json')).json?.version === runnerVersion)
+    },
+    backend: async sha => {
+      const healthy = () => waitFor(`the backend answers ${short(sha)}`, async () => (await readLive(siteUrl)).backend.commit === sha)
+      if (mechanism.kind === 'railway') {
+        io.out(`run     railway api deploymentRollback --var id=${mechanism.id}`)
+        const answer = await railwayApi(root, env, ROLLBACK, mechanism.id)
+        if (!answer.ok || answer.json?.data?.deploymentRollback !== true) {
+          const detail = answer.json?.errors?.map(e => e.message).join('; ') || answer.reason || 'no answer'
+          io.out(`failed  railway api deploymentRollback: ${detail}`)
+          return false
+        }
+        return healthy()
+      }
+      const dir = await checkout(sha)
+      if (!dir) return false
+      return (await step('backend-version', 'railway', ['variable', 'set', `LEGAN_VERSION=${sha}`, ...RAILWAY_TARGET, '--skip-deploys'], { cwd: dir, timeout: 2 * MINUTE })) &&
+        (await step('backend-up', 'railway', ['up', 'server', '--path-as-root', ...RAILWAY_TARGET, '--detach', '--message', sha], { cwd: dir, timeout: 15 * MINUTE })) &&
+        healthy()
+    },
+  }
+
+  const done = []
+  let stopped = null
+  try {
+    for (const name of order) {
+      if (!(await roll[name](plans[name].target))) {
+        stopped = name
+        break
+      }
+      done.push(name)
+    }
+  } finally {
+    for (const dir of worktrees.values()) {
+      try {
+        git('worktree', 'remove', '--force', dir)
+      } catch {
+        rmSync(dir, { recursive: true, force: true })
+        try {
+          git('worktree', 'prune')
+        } catch {}
+      }
+      io.out(`ok      removed the worktree ${dir}`)
+    }
+  }
+
+  const after = await readLive(siteUrl)
+  const serves = name => after[name].commit ? short(after[name].commit) : `nothing readable (${after[name].problem})`
+  if (stopped) {
+    const state = asked.map(name => `the ${name} serves ${serves(name)}${done.includes(name) ? ' (rolled back)' : plans[name].target ? ` (not rolled back, ${short(plans[name].target)} was wanted)` : ''}`).join('; ')
+    io.out(`Rollback stopped at the ${stopped}: ${state}. Logs are in ${logs}.`)
+    io.out(`Run the same command again to finish: parts already rolled back are skipped.`)
+    return 1
+  }
+  const { failed } = await smokeLive({ io, siteUrl, backend: config.backend, fallback: plans[order[0]].target })
+  for (const name of PARTS) io.out(`live    ${name.padEnd(8)} ${serves(name)}`)
+  io.out(`Logs are in ${logs}.`)
+  const what = order.map(name => `the ${name} to ${short(plans[name].target)}`).join(' and ')
+  io.out(failed ? `Rolled back ${what}, but the smoke check failed.` : `Rolled back ${what}.`)
+  return failed ? 1 : 0
+}

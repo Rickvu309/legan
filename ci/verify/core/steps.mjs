@@ -18,7 +18,7 @@ export const GRAMMAR = [
   ['go <route>', 'a route in the workspace, such as /workbench or /settings/agents'],
   ['reload', 'reload the page'],
   ['click <role> <name>', 'click the control with that ARIA role and full accessible name; ~name matches part of it'],
-  ['fill <role> <name> = <text>', 'replace the value of that field; {bot-token} types the stand-in Telegram bot token'],
+  ['fill <role> <name> = <text>', 'replace the value of that field; nothing after = clears it; {bot-token} types the stand-in Telegram bot token'],
   ['type <text>', 'type into the focused field'],
   ['press <keys>', 'press keys such as Enter, Escape, Mod+Enter'],
   ['upload <file>[, <file>]', 'set files on the last file input on the page'],
@@ -28,7 +28,7 @@ export const GRAMMAR = [
   ['url <text>', 'wait until the address holds it'],
   ['value <role> <name> = <text>', 'wait until that field holds exactly the text, which see cannot read; != waits until it does not'],
   ['server <collection> has [no] <words>', "wait until the server copy has a live record in that collection holding the words, or none"],
-  ['drawn', 'wait until the main region shows content, and fail on any uncaught error or console error since the page loaded'],
+  ['drawn', 'wait until the main region shows content, and fail on the app\'s not-found page or on any uncaught error or console error since the page loaded'],
   ['wait run settled', 'wait until the newest run is done, failed, stopped or waiting for an answer'],
   ['mark <role> <name> = <note>', 'add a numbered callout on that control for the next shot'],
   ['shot <name> [of <role> <name> [and <role> <name>]]', 'a screenshot at 2x and an ARIA snapshot, cropped around the named controls'],
@@ -63,7 +63,8 @@ const control = (verb, rest) => {
   return { role, name }
 }
 
-const valued = (verb, rest, what) => {
+const valued = (verb, rest, what, { empty = false } = {}) => {
+  if (empty && rest.endsWith(' =')) return [rest.slice(0, -2).trim(), '']
   const at = rest.indexOf(' = ')
   if (at < 0) refuse(`"${verb} ${rest}" has no value; separate it with " = ", such as ${verb} ${what}`)
   return [rest.slice(0, at).trim(), rest.slice(at + 3)]
@@ -99,7 +100,7 @@ const PARSERS = {
   click: rest => control('click', rest),
   find: rest => control('find', rest),
   fill: rest => {
-    const [target, text] = valued('fill', rest, 'textbox Email address = me@example.com')
+    const [target, text] = valued('fill', rest, 'textbox Email address = me@example.com', { empty: true })
     return { ...control('fill', target), text }
   },
   type: rest => ({ text: needs('type', rest, 'type <text>') }),

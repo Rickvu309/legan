@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { writeProof } from './core/evidence.mjs'
 import { compareSides, compareText, driveSteps, liveTarget, localTarget, newDriveDir } from './core/drive.mjs'
 import { head, repo } from './core/runs.mjs'
 import { resolveRef } from './core/source.mjs'
@@ -15,8 +16,8 @@ export const USAGE = `Usage:
   node ci/verify.mjs drive <run> --base [<ref>] [--base-run <run>] [--steps <file|journey>] <step>...
   node ci/verify.mjs drive --site <origin> --cookie-file <path> --slug <slug> <step>...   (lead only)
 
-Each drive adds a numbered folder to the run's evidence folder with steps.json, the pictures and their .aria.txt
-snapshots. A drive starts signed in as the run's saved account; --fresh starts signed out. --steps reads one step per
+Each drive adds a numbered evidence folder to the run's folder: proof.md, meta.json, report.json, network.jsonl,
+steps.json, the pictures and their .aria.txt snapshots (ci/verify/EVIDENCE.md). Downloads stay in the run's scratch. A drive starts signed in as the run's saved account; --fresh starts signed out. --steps reads one step per
 line from a file, or from ci/verify/journeys/<journey>.steps. --timeout sets how long each wait looks (8000 ms).
 
 --base runs the same steps on a stack built from <ref> (origin/main when no ref follows) and on <run>, both signed out,
@@ -120,14 +121,16 @@ async function compare({ runId, steps, values, timeout, say, io }) {
     const beforeDir = join(dir, 'before')
     mkdirSync(beforeDir)
     say(`before: ${before.commit} on ${baseRun}`)
-    const b = await driveSteps(before, steps, { dir: beforeDir, timeout, note: () => {}, say: line => say(`  ${line.replaceAll('\n', '\n  ')}`) })
+    const baseRef = values.base ?? before.commit
+    const b = await driveSteps(before, steps, { dir: beforeDir, timeout, base: baseRef, note: () => {}, say: line => say(`  ${line.replaceAll('\n', '\n  ')}`) })
     say(`after: ${after.commit} on ${runId}`)
-    const a = await driveSteps(after, steps, { dir, timeout, say: line => say(`  ${line.replaceAll('\n', '\n  ')}`) })
+    const a = await driveSteps(after, steps, { dir, timeout, base: baseRef, say: line => say(`  ${line.replaceAll('\n', '\n  ')}`) })
     const comparison = compareSides(steps, b.results, a.results)
     const base = { ref: values.base ?? (values['base-run'] ? 'base-run' : 'origin/main'), commit: before.commit, run: baseRun, passed: b.passed, dir: beforeDir }
     const pairs = shotPairs(b.results, a.results, beforeDir, dir)
     const report = { ok: a.passed, dir, base, after: { commit: after.commit, run: runId, passed: a.passed, dir }, ...comparison, pairs }
     writeFileSync(join(dir, 'compare.json'), JSON.stringify(report, null, 2) + '\n')
+    writeProof(dir)
     proof(runId, `- ${dir.split('/').at(-1)}: ${a.passed ? 'passed' : 'failed'} (${tally(a.results)}/${steps.length} steps), ${dir}; before ${before.commit}: ${b.passed ? 'passed' : 'failed'} (${tally(b.results)}/${steps.length}), ${comparison.verdict}`)
     if (values.json) io.out(JSON.stringify({ ...report, before: b.results, steps: a.results }))
     else {
