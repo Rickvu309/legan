@@ -479,6 +479,8 @@ const oneShortLine = async (canvasElement, path) => {
   await expect(lines.length, path).toBeLessThanOrEqual(1)
   for (const line of lines) await expect(line.textContent.length, path).toBeLessThanOrEqual(60)
   await expect(empty.querySelectorAll('button, a.btn').length, path).toBeLessThanOrEqual(1)
+  const head = new Set([...canvasElement.querySelectorAll('.setlist-page-head button, .setlist-page-head a.btn')].map(b => b.textContent.trim()))
+  for (const b of empty.querySelectorAll('button, a.btn')) await expect(head.has(b.textContent.trim()), `${path}: ${b.textContent} is already in the header`).toBe(false)
 }
 
 export const SettingsEmptyLabels = {
@@ -491,6 +493,12 @@ export const SettingsEmptyAudit = {
   ...page('/settings/audit', { setup: () => update(() => ({ auditLog: [] })) }),
   name: 'Empty state, audit log',
   play: async ({ canvasElement }) => oneShortLine(canvasElement, '/settings/audit'),
+}
+
+export const SettingsEmptyTeams = {
+  ...page('/settings/teams', { setup: () => update(s => ({ teams: s.teams.map(t => ({ ...t, archived: true })) })) }),
+  name: 'Empty state, no active teams',
+  play: async ({ canvasElement }) => oneShortLine(canvasElement, '/settings/teams'),
 }
 
 export const SettingsEmptyArchivedTeams = {
