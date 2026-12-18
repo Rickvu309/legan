@@ -110,5 +110,9 @@ test('held mail says who, what and why in plain words, and only an unknown sende
   assert.deepEqual(rows.map(r => r.canAllow), [true, false, false, false])
   for (const row of rows) assert.doesNotMatch(row.reason, /_|dmarc/i)
   assert.equal(rows[0].reason, 'Sender is not on your allowed list')
+  const pending = heldRows([{ id: 'h1', from: { address: 'Pat@Example.com', name: null }, subject: 'x', at: 'now', reason: 'unknown_sender' }], [{ address: 'pat@example.com', status: 'pending' }])[0]
+  assert.equal(pending.canAllow, false)
+  assert.equal(pending.senderStatus, 'Waiting for confirmation')
+  assert.equal(heldRows([{ id: 'h1', from: { address: 'pat@example.com', name: null }, subject: 'x', at: 'now', reason: 'unknown_sender' }], [{ address: 'pat@example.com', status: 'allowed' }])[0].senderStatus, 'Allowed')
   assert.equal(heldRows([{ id: 'h5', from: { address: 'a@b.co', name: null }, subject: 'x', at: 'now', reason: 'something_new' }])[0].reason, 'Not accepted')
 })
