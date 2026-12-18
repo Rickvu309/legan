@@ -410,7 +410,7 @@ export const SessionHostedStartStopEarly = {
     await waitFor(() => expect(getState().stoppedWork?.[START.id]).toBeUndefined())
     await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
     await expect(prompt.isConnected).toBe(true)
-    await expect(within(thread(canvasElement)).getByText('Stopped before finishing.')).toBeVisible()
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('Stopped before finishing.')).toBeVisible())
   },
 }
 
