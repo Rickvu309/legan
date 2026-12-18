@@ -398,3 +398,23 @@ export const SettingsTemplateKindsEmpty = {
     await expect(c.getAllByRole('button', { name: /template/i })).toHaveLength(1)
   },
 }
+
+const looseText = root => [...root.childNodes].flatMap(n => n.nodeType === 3 ? [n] : n.nodeType === 1 && !n.matches('.setlist-page-head, .setlist-head, .setlist-card, .dtable, table, input, .empty-state, .s-tools, h1, h2') ? [n] : []).filter(n => n.textContent.trim())
+
+export const SettingsFactsInPlace = {
+  ...page('/settings/teams'),
+  name: 'Facts sit in a row or the header',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('heading', { level: 1, name: 'Teams' })
+    const teamsPage = canvasElement.querySelector('.s-page')
+    await expect(looseText(teamsPage).map(n => n.textContent)).toEqual([])
+    await expect(c.getByText(/Agents read a team’s items/).closest('.setlist-page-head')).not.toBeNull()
+    navigate('/settings/import')
+    await userEvent.upload(await c.findByLabelText('Choose a CSV file'), new File(['Title,Team\nWrite a brief,MKT'], 'brief.csv', { type: 'text/csv' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Start import' }))
+    const last = await c.findByRole('region', { name: 'Last import' })
+    await expect(looseText(last).map(n => n.textContent)).toEqual([])
+    await expect(within(last).queryByText(/Agents can’t read/)).toBeNull()
+  },
+}

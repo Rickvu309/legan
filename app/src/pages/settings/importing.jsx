@@ -55,10 +55,6 @@ export function ImportWorker() {
 const skippedLabel = n => `${n} ${n === 1 ? 'row' : 'rows'} skipped`
 const teamLabel = (teams, id) => teams.find(t => t.id === id)?.name ?? 'multiple teams'
 
-function Meta({ children }) {
-  return <div style={{ fontSize: 13, lineHeight: '16px', fontWeight: 500, color: 'var(--muted)', padding: '0 16px', marginTop: -8, marginBottom: 17 }}>{children}</div>
-}
-
 function Step({ icon, title, sub, children, onClick, last }) {
   return (
     <div className={'s-step' + (onClick ? ' link' : '') + (last ? ' last' : '')} onClick={onClick} role={onClick ? 'link' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? e => { if (e.key === 'Enter') onClick() } : undefined}>
@@ -92,13 +88,12 @@ export function ImportPage() {
   const running = job?.status === 'running'
 
   return (
-    <Page title="Import" sub={`Bring issues and documents into ${getState().workspace.name}. Imported items stay private until shared.`}>
+    <Page title="Import" sub={`Bring issues and documents into ${getState().workspace.name}. Imported items stay private until you share them or link them to work.`}>
       {job && (
         <SettingsSection className="s-section" title={running ? 'Import in progress' : 'Last import'}>
-          <Meta>{job.file}<MetaGap />{running ? 'Started' : 'Imported'} by {nameOf(job.startedBy)}<MetaGap />{whenText(job.started)}</Meta>
           <SettingsCard flush>
             <div className="s-steps">
-              <Step icon="statusDone" title={`Uploaded ${job.file}`} sub={`${job.rows} rows`} />
+              <Step icon="statusDone" title={`Uploaded ${job.file}`} sub={<>{job.rows} rows<MetaGap />{running ? 'Started' : 'Imported'} by {nameOf(job.startedBy)}<MetaGap />{whenText(job.started)}</>} />
               <Step icon="statusDone" title="Matched columns" sub={job.columns.join(', ')} />
               <Step icon={running ? 'statusInProgress' : 'statusDone'} title={`${running ? 'Creating' : 'Created'} issues in ${teamName}`} sub={`${running ? job.processed : job.created} of ${job.total} ${running ? 'processed' : 'issues'}`}>
                 {running && <span className="bar"><Bar value={(job.processed / job.total) * 100} /></span>}
@@ -106,8 +101,8 @@ export function ImportPage() {
               {job.skipped.length > 0 && <Step last icon="sSkip" title={skippedLabel(job.skipped.length)} onClick={() => navigate('/settings/import/results')} />}
               <div className="s-stepfoot" style={{ margin: '19px -16px 0', padding: '12px 16px 16px' }}>
                 {running
-                  ? <><Button style={{ width: 112 }} onClick={cancel}>Cancel import</Button><span>Agents can’t read imported items until they’re linked to work.</span></>
-                  : <><Button onClick={() => navigate('/settings/import/results')}>View results</Button><span>Agents can’t read imported items until they’re linked to work.</span></>}
+                  ? <Button style={{ width: 112 }} onClick={cancel}>Cancel import</Button>
+                  : <Button onClick={() => navigate('/settings/import/results')}>View results</Button>}
               </div>
             </div>
           </SettingsCard>
