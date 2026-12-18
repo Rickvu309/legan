@@ -48,7 +48,7 @@ test('audit catches every craft violation and exits nonzero on errors or strict 
   const rules = new Set(report.findings.map(f => f.rule))
   for (const expected of [
     'css/raw-spacing', 'css/raw-font-size', 'css/raw-radius',
-    'css/bare-focus-outline', 'css/raw-hover-color', 'css/motion-duration-cap',
+    'css/bare-focus-outline', 'css/raw-hover-color', 'css/motion-duration-cap', 'css/motion-token-only', 'css/motion-explicit-easing',
     'routing/raw-hash-link', 'ds/raw-primitive', 'ds/prop-trap', 'ds/inline-style', 'craft/missing-states',
   ]) {
     assert.ok(rules.has(expected), `Expected audit to flag ${expected}, got: ${[...rules].join(', ')}`)
