@@ -53,7 +53,10 @@ async function main() {
       const git = (...a) => execFileSync('git', a, { cwd: process.cwd(), encoding: 'utf8' }).trim()
       const runner = config.staleManifest ? '0.0.0' : JSON.parse(readFileSync('runner/package.json', 'utf8')).version
       process.stdout.write('Carried 3 files (12 KB) from 0123456; 40 hashed files in this release\n')
-      await control('/site', { commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '', runner })
+      const head = git('rev-parse', 'HEAD')
+      const stamp = new Date().toISOString()
+      const files = { '/assets/app/Old-0123abcd.js': '2026-12-17T08:00:00.000Z', ['/assets/app/App-' + head.slice(0, 8) + '.js']: stamp, ['/assets/app/App-' + head.slice(8, 16) + '.css']: stamp }
+      await control('/site', { commit: head, dirty: git('status', '--porcelain', '--untracked-files=no') !== '', runner, files })
     }
     return finish(0)
   }
@@ -106,8 +109,8 @@ const body = req => new Promise(resolve => {
   req.on('end', () => resolve(text ? JSON.parse(text) : {}))
 })
 
-export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null } = {}) {
-  const state = { site, backend, siteHistory: [], deployments: [], runner: null, pending: null, downUntil: 0, controls: [], writes: [] }
+export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0 } = {}) {
+  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, controls: [], writes: [] }
   let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
   const addDeployment = (commit, meta = { message: commit }) => {
     for (const d of state.deployments) if (d.status === 'SUCCESS') d.status = 'REMOVED'
@@ -156,6 +159,8 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
         const previous = state.site?.commit
         state.siteHistory = json.history ?? (previous && previous !== json.commit ? [{ commit: previous, replaced: new Date().toISOString() }, ...state.siteHistory] : state.siteHistory)
         state.runner = json.runner
+        state.siteFiles = json.files ?? {}
+        state.previousSite = state.site
         state.site = { commit: json.commit, dirty: json.dirty }
       }
       if (what === 'restart') setTimeout(() => {
@@ -165,7 +170,14 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
       return send(res, 200, {})
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') state.writes.push(`${req.method} ${path}`)
-    if (path === '/version.json') return state.site ? send(res, 200, { ...state.site, history: state.siteHistory }) : send(res, 404, {})
+    if (path === '/version.json' && staleEvery && state.previousSite && ++state.versionAnswers % staleEvery === 0) return send(res, 200, { ...state.previousSite, history: [] })
+    if (path === '/version.json') return state.site ? send(res, 200, { ...state.site, files: state.siteFiles, history: state.siteHistory }) : send(res, 404, {})
+    if (path.startsWith('/assets/')) {
+      state.fileRequests.push(path)
+      if (!state.siteFiles[path]) return send(res, 404, {})
+      res.writeHead(200, { 'content-type': 'text/javascript' })
+      return res.end('export {}')
+    }
     if (path === '/api/health') return health(res)
     if (path === '/runner/manifest.json') return state.runner ? send(res, 200, { version: state.runner }) : send(res, 404, {})
     if (path === '/api/edge-probe') return send(res, 403, { error: { code: 'origin_refused' } })
@@ -204,6 +216,7 @@ export function makeRepo({ backendOrigin }) {
     'site/package.json': JSON.stringify({ scripts: { deploy: 'npm run check && npx --yes wrangler@4.173.1 deploy' } }),
     'site/wrangler.jsonc': JSON.stringify({ vars: { BACKEND_ORIGIN: backendOrigin } }),
     'server/src/main.ts': 'export {}\n',
+    'server/.dockerignore': readFileSync(join(import.meta.dirname, '../../../server/.dockerignore'), 'utf8'),
     'server/src/modules/files/migrations/001_files.sql': 'create table files (id text);\n',
     'app/src/App.jsx': 'export {}\n',
     'runner/cli.mjs': 'export {}\n',

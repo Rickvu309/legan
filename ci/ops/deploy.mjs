@@ -1,13 +1,24 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { DEFAULT_SITE, MINUTE, RAILWAY_TARGET, ask, logFolder, pageLoads, readLive, signedIn, siteConfig } from './release/platform.mjs'
+import { DEFAULT_SITE, MINUTE, RAILWAY_TARGET, ask, logFolder, readLive, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem } from './release/schema.mjs'
 import { deployLine, describePart, gitIn, readState, repositoryRoot } from './release/state.mjs'
+import { SETTLE, settleSite } from './release/settle.mjs'
 import { releaseSteps, smokeLive } from './release/steps.mjs'
 
 export const summary = 'Put origin/main live: the site, the backend or both, in the safe order, then run the smoke check. --dry-run prints the plan.'
-const USAGE = 'Usage: node ci/ops.mjs deploy [--commit <sha>] [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]'
+const USAGE = 'Usage: node ci/ops.mjs deploy [--commit <sha>] [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>] [--settle-answers <n>] [--settle-gap <seconds>] [--settle-files <n>]'
+const SHOWN = 8
+function judgedLines(judged) {
+  if (!judged) return []
+  const list = files => files.slice(0, SHOWN).join(' ') + (files.length > SHOWN ? ` and ${files.length - SHOWN} more` : '')
+  return [
+    ...(judged.runtime.length ? [`  runtime      ${judged.runtime.length}: ${list(judged.runtime)}`] : []),
+    ...(judged.other.length ? [`  not runtime  ${judged.other.length}: ${list(judged.other)}`] : []),
+  ]
+}
+
 export async function run(argv, io, { now = Date.now } = {}) {
   let values
   try {
@@ -16,6 +27,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
       options: {
         commit: { type: 'string' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' },
         'site-url': { type: 'string', default: DEFAULT_SITE }, wait: { type: 'string', default: '600' }, poll: { type: 'string', default: '5' },
+        'settle-answers': { type: 'string', default: String(SETTLE.answers) }, 'settle-gap': { type: 'string', default: String(SETTLE.gapSeconds) }, 'settle-files': { type: 'string', default: String(SETTLE.files) },
       },
     }))
   } catch {
@@ -24,7 +36,8 @@ export async function run(argv, io, { now = Date.now } = {}) {
   }
   const waitMs = Number(values.wait) * 1000
   const pollMs = Number(values.poll) * 1000
-  if (!(waitMs > 0) || !(pollMs > 0)) {
+  const settle = { answers: Number(values['settle-answers']), gapMs: Number(values['settle-gap']) * 1000, files: Number(values['settle-files']) }
+  if (!(waitMs > 0) || !(pollMs > 0) || !Number.isInteger(settle.answers) || settle.answers < 1 || !(settle.gapMs >= 0) || !Number.isInteger(settle.files) || settle.files < 0) {
     io.err(USAGE)
     return 2
   }
@@ -64,6 +77,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
   io.out(`${values.commit ? 'commit      ' : 'origin/main '} ${sha.slice(0, 7)}, ${state.ci.text}`)
   io.out(`site         ${describePart(state.site)}`)
   io.out(`backend      ${describePart(state.backend)}`)
+  for (const line of judgedLines(state.backend.judged)) io.out(line)
 
   const asked = values.site || values.backend ? ['site', 'backend'].filter(part => values[part]) : ['site', 'backend']
   const rollbacks = values.site || values.backend ? asked.filter(part => state[part].newer) : []
@@ -72,9 +86,14 @@ export async function run(argv, io, { now = Date.now } = {}) {
     io.out(`Not deployed: ${rollbacks.length} check${rollbacks.length === 1 ? '' : 's'} refused.`)
     return 1
   }
-  const parts = asked.filter(part => state[part].needs)
+  const forced = part => values[part] === true && state[part].commit !== sha && !state[part].newer
+  const parts = asked.filter(part => state[part].needs || forced(part))
+  for (const part of parts.filter(part => !state[part].needs)) io.out(`note    --${part} deploys the ${part} although nothing it runs changed`)
   if (!parts.length) {
-    io.out(`Nothing to deploy: ${asked.join(' and ')} already serve${asked.length === 1 ? 's' : ''} ${label}${asked.some(part => state[part].newer) ? ' or newer' : ''}.`)
+    const behind = asked.filter(part => state[part].behind)
+    io.out(behind.length
+      ? `Nothing to deploy: nothing the ${asked.join(' or the ')} runs changed since ${asked.length === 1 ? 'its live commit' : 'their live commits'}. ${asked.length === 1 ? `--${asked[0]} deploys it` : '--site or --backend deploys one'} anyway.`
+      : `Nothing to deploy: ${asked.join(' and ')} already serve${asked.length === 1 ? 's' : ''} ${label}${asked.some(part => state[part].newer) ? ' or newer' : ''}.`)
     return 0
   }
   const runnerFile = join(root, 'runner/package.json')
@@ -115,7 +134,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
     ],
     site: [
       'npm ci --prefix app', 'npm ci --prefix site', 'npm --prefix site run deploy',
-      `wait until ${siteUrl}/version.json answers commit ${sha.slice(0, 7)} and ${siteUrl}/ loads`,
+      `wait until ${siteUrl}/version.json answers commit ${sha.slice(0, 7)}, ${siteUrl}/ loads and ${settle.files} new hashed files answer 200, on ${settle.answers} checks in a row ${settle.gapMs / 1000}s apart`,
       ...(runnerVersion ? [`wait until ${siteUrl}/runner/manifest.json answers version ${runnerVersion} from runner/package.json`] : []),
     ],
   }
@@ -145,10 +164,7 @@ export async function run(argv, io, { now = Date.now } = {}) {
       (await step('site-install', 'npm', ['ci', '--prefix', 'site'], { timeout: 15 * MINUTE })) &&
       (await step('site-deploy', 'npm', ['--prefix', 'site', 'run', 'deploy'], { timeout: 30 * MINUTE })) &&
       carried(join(logs, 'site-deploy.log')) &&
-      (await waitFor(`the site serves ${sha.slice(0, 7)} and its page loads`, async () => {
-        const { site } = await readLive(siteUrl)
-        return site.commit === sha && !site.dirty && (await pageLoads(siteUrl))
-      })) &&
+      (await settleSite({ io, siteUrl, sha, waitMs, ...settle })).ok &&
       (!runnerVersion || (await waitFor(`the site serves runner ${runnerVersion}`, async () => (await ask(siteUrl, '/runner/manifest.json')).json?.version === runnerVersion))),
   }
   for (const part of order) {
