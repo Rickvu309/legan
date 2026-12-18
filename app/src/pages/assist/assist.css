@@ -23,7 +23,7 @@ kbd { font-family: inherit; }
 .in-top > .as-row-title, .in-bottom > .as-row-line { flex: 1; min-width: 0; }
 .in-bottom > .as-row-line { margin-top: 0; }
 .in-bottom > .ico { flex: none; height: 15px; }
-.in-time { flex: none; font-size: 12px; font-weight: 400; line-height: 15px; color: var(--caption); display: inline-flex; align-items: center; font-variant-numeric: tabular-nums; }
+.in-time { flex: none; font-size: 12px; font-weight: 400; line-height: 15px; color: var(--caption); display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
 .in-row.read .as-row-title { color: var(--muted); font-weight: 400; }
 .in-row.read .as-row-line { color: var(--caption); }
 .in-issue { flex: 1; min-width: 0; display: flex; position: relative; }
