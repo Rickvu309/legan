@@ -72,6 +72,23 @@ export function readCookie(file) {
   return `__Host-legan_session=${pair}`
 }
 
+export const OWN_COMPUTER = 'Acceptance computer'
+
+export function sortComputers(computers) {
+  const offline = computers.filter(c => c.status !== 'online')
+  return { leftovers: offline.filter(c => c.name === OWN_COMPUTER), others: offline.filter(c => c.name !== OWN_COMPUTER) }
+}
+
+export const nameComputers = list => list.map(c => `“${c.name}” (${c.id}${c.lastSeenAt ? `, last seen ${c.lastSeenAt}` : ''})`).join(', ')
+
+export async function removeLeftovers(api, computers, say) {
+  const { leftovers, others } = sortComputers(computers)
+  for (const c of leftovers) await api.machines.remove(c.id)
+  if (leftovers.length) say(`Removed ${leftovers.length} offline “${OWN_COMPUTER}” left by an earlier run: ${leftovers.map(c => c.id).join(', ')}.`)
+  if (others.length) say(`Left alone, offline: ${nameComputers(others)}. The script never touches them. If one comes online during the run, step g5 fails and says so.`)
+  return { removed: leftovers.map(c => c.id), others: others.map(c => c.id) }
+}
+
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 async function until(check, label, ms = 30_000, every = 250) {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(every)) {
@@ -274,13 +291,16 @@ async function main() {
     return 64
   }
   const local = options.mode === 'local'
+  let preflight = null
   if (!local) {
-    const computers = await browser(options.site, options.site, readCookie(options.cookieFile)).api.machines.list().catch(() => [])
+    const api = browser(options.site, options.site, readCookie(options.cookieFile)).api
+    const computers = await api.machines.list().catch(() => [])
     const refusal = refuseOnlineComputers(computers)
     if (refusal) {
       console.error(refusal)
       return 2
     }
+    preflight = await removeLeftovers(api, computers, line => console.log(line))
   }
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
   const outDir = resolve(options.out ?? join('acceptance-out', stamp))
@@ -328,6 +348,15 @@ async function main() {
     const exited = new Promise(ok => child.on('close', code => ok(code)))
     return { child, exited, output: () => output }
   }
+  const paired = new Set()
+  const pairRunner = async (code, name = OWN_COMPUTER) => {
+    const run = runnerCli(['pair', code, '--server', site, '--name', name])
+    const exit = await run.exited
+    if (exit !== 0) return { exit, id: null }
+    const { machineId } = JSON.parse(readFileSync(join(runnerHome, 'runner.json'), 'utf8'))
+    paired.add(machineId)
+    return { exit, id: machineId }
+  }
   cleanup.unshift(async () => {
     for (const c of runners) if (c.exitCode === null) c.kill('SIGKILL')
     for (const c of agentCalls(agent.calls)) {
@@ -344,6 +373,7 @@ async function main() {
       `- Site: ${local ? `a local server from server/ at ${site} (embedded Postgres, mail captured to a file, Telegram API stand-in)` : site}`,
       `- Agent: ${real ? `the real Claude Code (${realClaude}) with --model ${options.model}, plus a stand-in agent for the machinery cases` : 'a stand-in agent for every run (--stand-in)'}`,
       `- Commit: ${spawnSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8', cwd: import.meta.dirname }).stdout.trim() || 'unknown'}`,
+      ...(preflight ? [`- Computers before the run: none online, ${preflight.removed.length} offline leftover${preflight.removed.length === 1 ? '' : 's'} of an earlier run removed${preflight.removed.length ? ` (${preflight.removed.join(', ')})` : ''}, ${preflight.others.length} other offline left alone${preflight.others.length ? ` (${preflight.others.join(', ')})` : ''}`] : []),
       '- The record holds ids, states, counts, sizes and types. It never holds document bodies, codes, tokens or cookies.',
     ],
   })
@@ -398,6 +428,38 @@ async function main() {
 
   let A = null
   let B = null
+  const leaveAsFound = async ctx => {
+    ctx.did(`removed every computer this run paired (${paired.size}) and put settings/computer back as it was`)
+    for (const id of paired) {
+      const res = await A.json('DELETE', `/machines/${id}`, {})
+      ctx.check(`computer ${id} is removed`, res.status === 204, `answered ${res.status}`)
+    }
+    if (S.settingsBefore) {
+      const [r] = await A.mutate([S.settingsBefore.data ? { op: 'put', collection: 'settings', id: 'computer', data: S.settingsBefore.data } : { op: 'delete', collection: 'settings', id: 'computer' }])
+      ctx.check(S.settingsBefore.data ? 'settings/computer holds its value from before the run' : 'settings/computer is deleted, as before the run', r.status === 'applied', r.status)
+    }
+    const left = (await A.api.machines.list()).filter(c => paired.has(c.id))
+    ctx.check('no computer this run paired is left on the account', left.length === 0, nameComputers(left))
+    ctx.fact('computers on the account after the run', (await A.api.machines.list()).map(c => `${c.name} ${c.id} ${c.status}`).join(', ') || 'none')
+    const made = (await A.snapshot()).records.filter(r => !r.deleted && !S.startIds.has(`${r.collection}/${r.id}`))
+    const byCollection = made.reduce((m, r) => ({ ...m, [r.collection]: (m[r.collection] ?? 0) + 1 }), {})
+    ctx.fact('left on the account on purpose', local ? 'nothing: the local stack is deleted' : 'the records this run made, as evidence for this record and the second-account check')
+    ctx.fact('records this run made, by collection', byCollection)
+    ctx.fact('work items this run made', made.filter(r => r.collection === 'issues').map(r => r.id).join(', ') || 'none')
+  }
+  let tornDown = null
+  const tearDown = () => (tornDown ??= (async () => {
+    if (A && S.startIds) await step('z1', 'Leave the account as it was found: remove this run’s computers, restore settings', leaveAsFound)
+    record.render()
+    for (const fn of cleanup) await Promise.resolve().then(fn).catch(() => {})
+    if (local) rmSync(work, { recursive: true, force: true })
+  })())
+  const interrupted = signal => {
+    console.error(`\n${signal}: cleaning up before exit, removing ${paired.size} computer${paired.size === 1 ? '' : 's'} this run paired`)
+    tearDown().finally(() => process.exit(130))
+  }
+  process.once('SIGINT', interrupted)
+  process.once('SIGTERM', interrupted)
   try {
     await step('a1', 'Sign in to a new workspace', async ctx => {
       if (local) {
@@ -431,14 +493,14 @@ async function main() {
       const pairing = await A.api.machines.pairingCode()
       ctx.did('POST /api/machines/pairing, then `node runner/cli.mjs pair <code> --server <site>` and `node runner/cli.mjs start` as child processes')
       ctx.check('a pairing code came back with an expiry', typeof pairing.code === 'string' && pairing.code.length === 8 && Boolean(pairing.expiresAt))
-      const pair = runnerCli(['pair', pairing.code, '--server', site, '--name', 'Acceptance computer'])
-      const code = await pair.exited
-      ctx.check('the runner paired', code === 0, `exit ${code}`)
-      const reuse = runnerCli(['pair', pairing.code, '--server', site, '--name', 'Second try'])
-      ctx.check('the same code cannot pair a second computer', (await reuse.exited) === 1)
+      const pair = await pairRunner(pairing.code)
+      ctx.check('the runner paired', pair.exit === 0 && Boolean(pair.id), `exit ${pair.exit}`)
+      const reuse = await pairRunner(pairing.code, 'Second try')
+      ctx.check('the same code cannot pair a second computer', reuse.exit === 1)
+      if (!pair.id) return
+      S.machineId = pair.id
       S.runner = runnerCli(['start'])
-      const computer = await until(async () => (await A.records('computers')).find(c => c.data.status === 'online' && c.data.name === 'Acceptance computer'), 'the computer to show online', 30_000)
-      S.machineId = computer.id
+      const computer = await until(async () => (await A.records('computers')).find(c => c.id === S.machineId && c.data.status === 'online'), 'the computer to show online', 30_000)
       const claude = computer.data.agents?.find(a => a.id === 'claude')
       ctx.fact('computer', { id: computer.id, os: computer.data.os, status: computer.data.status, agents: computer.data.agents?.map(a => `${a.id} ${a.version}${a.problem ? ` (${a.problem})` : ''}`) })
       ctx.check('the computers record shows it online with Claude Code usable', Boolean(claude) && !claude.problem)
@@ -448,6 +510,8 @@ async function main() {
     })
 
     await step('a3', 'Choose the default agent and model for channel work', { needs: ['a1'] }, async ctx => {
+      S.settingsBefore = { data: (await A.record('settings', 'computer'))?.data ?? null }
+      ctx.fact('settings/computer before', S.settingsBefore.data ? 'set, restored at the end' : 'not set, deleted at the end')
       const [r] = await A.mutate([{ op: 'put', collection: 'settings', id: 'computer', data: { agent: 'claude', models: { claude: options.model } } }])
       ctx.did(`sync put settings/computer = { agent: 'claude', models: { claude: '${options.model}' } }`)
       ctx.check('the settings record is applied', r.status === 'applied', r.status)
@@ -505,7 +569,7 @@ async function main() {
       S.reportSession = `ses-acc-report-${randomBytes(3).toString('hex')}`
       await A.mutate([{ op: 'put', collection: 'issues', id: S.reportIssue, data: { id: S.reportIssue, title: 'Write the Q1 review report for the owner', description: 'Use the project files. The owner reads it on Monday.', status: 'todo', priority: 'none', project: S.project, team: 'acc', creator: 'me', created: new Date().toISOString().slice(0, 10) } }])
       const message = ask('ask', 'Write a short report for the shop owner that reviews the quarter, using the project source files. Ask me which month to focus on before you write it.')
-      const input = { requestId: newRequestId(), sessionId: S.reportSession, issueId: S.reportIssue, projectId: S.project, title: 'Q1 review report', message, agent: 'claude', model: options.model }
+      const input = { requestId: newRequestId(), sessionId: S.reportSession, issueId: S.reportIssue, projectId: S.project, title: 'Q1 review report', message, agent: 'claude', model: options.model, machineId: S.machineId }
       const run = await A.api.runs.start(input)
       const retry = await A.api.runs.start(input)
       startedRuns.push(run.id)
@@ -517,6 +581,7 @@ async function main() {
       const first = await followUntil(A, run.id, TERMINAL, realMs)
       ctx.fact('first run ended', { state: first.run.state, events: first.events.length, types: [...new Set(first.events.map(e => e.type))], question: first.run.question })
       ctx.check('the run stops at waiting_input with a question', first.run.state === 'waiting_input' && Boolean(first.run.question))
+      ctx.check('the computer this run paired took the run', first.run.machineId === S.machineId, first.run.machineId ?? 'no computer')
       ctx.check('events arrive in order with no gap (followRun)', seqOk(first.events) && first.events.length === first.run.lastSeq)
       const call = callsFor(S.reportSession)[0]
       ctx.fact('what the agent had in its task folder at start', call?.filesAtStart?.map(f => `${f.path} (${f.bytes} B)`))
@@ -603,7 +668,7 @@ async function main() {
 
     await step('d2', 'Ask Legan to edit the report', { needs: ['a2', 'd1'], skip: options.quick && 'skipped by --quick' }, async ctx => {
       const session = `ses-acc-doc-${randomBytes(3).toString('hex')}`
-      const run = await A.api.documents.ask(S.doc, { requestId: newRequestId(), sessionId: session, message: ask('edit-report', 'Add a short section titled "Next steps" at the end with three bullet points that follow from the report.'), agent: 'claude', model: options.model })
+      const run = await A.api.documents.ask(S.doc, { requestId: newRequestId(), sessionId: session, message: ask('edit-report', 'Add a short section titled "Next steps" at the end with three bullet points that follow from the report.'), agent: 'claude', model: options.model, machineId: S.machineId })
       startedRuns.push(run.id)
       const done = await finishRun(A, ctx, run.id, realMs)
       const finalId = done.run.id
@@ -632,7 +697,7 @@ async function main() {
 
     await step('d3', 'No silent overwrite: the person edits while Legan works', { needs: ['a2', 'd1'] }, async ctx => {
       const session = `ses-acc-race-${randomBytes(3).toString('hex')}`
-      const run = await A.api.documents.ask(S.doc, { requestId: newRequestId(), sessionId: session, message: '[stand-in:edit-report] Add a section.', agent: 'claude', model: options.model })
+      const run = await A.api.documents.ask(S.doc, { requestId: newRequestId(), sessionId: session, message: '[stand-in:edit-report] Add a section.', agent: 'claude', model: options.model, machineId: S.machineId })
       startedRuns.push(run.id)
       await until(async () => (await A.api.runs.get(run.id)).state === 'running', 'the run to start', 30_000)
       const doc = await A.record('documents', S.doc)
@@ -675,7 +740,7 @@ async function main() {
     await step('d6', 'A new request on the work item, in a new session, updates its document', { needs: ['a2', 'd1'] }, async ctx => {
       const session = `ses-acc-again-${randomBytes(3).toString('hex')}`
       const before = await A.record('documents', S.doc)
-      const run = await A.api.runs.start({ requestId: newRequestId(), sessionId: session, issueId: S.reportIssue, message: '[stand-in:edit-report] Add a short section to the report.', agent: 'claude', model: options.model })
+      const run = await A.api.runs.start({ requestId: newRequestId(), sessionId: session, issueId: S.reportIssue, message: '[stand-in:edit-report] Add a short section to the report.', agent: 'claude', model: options.model, machineId: S.machineId })
       startedRuns.push(run.id)
       ctx.did(`api().runs.start on work item ${S.reportIssue} in a new session, not from the document; a stand-in agent adds a section to report.md`)
       ctx.fact('run inputs', run.inputs.map(i => i.path))
@@ -696,7 +761,7 @@ async function main() {
     await step('e1', 'Ask Legan for a deck that presents the result', { needs: ['a2', 'd1'], skip: options.quick && 'skipped by --quick' }, async ctx => {
       S.deckIssue = `${S.key}-2`
       await A.mutate([{ op: 'put', collection: 'issues', id: S.deckIssue, data: { id: S.deckIssue, title: 'Present the Q1 review to the owner', status: 'todo', priority: 'none', project: S.project, team: 'acc', creator: 'me' } }])
-      const run = await A.api.runs.start({ requestId: newRequestId(), sessionId: `ses-acc-deck-${randomBytes(3).toString('hex')}`, issueId: S.deckIssue, projectId: S.project, sources: [S.doc], title: 'Q1 review deck', message: ask('deck', 'Make a slide deck of 4 to 6 slides that presents the Q1 review report to the owner.'), agent: 'claude', model: options.model })
+      const run = await A.api.runs.start({ requestId: newRequestId(), sessionId: `ses-acc-deck-${randomBytes(3).toString('hex')}`, issueId: S.deckIssue, projectId: S.project, sources: [S.doc], title: 'Q1 review deck', message: ask('deck', 'Make a slide deck of 4 to 6 slides that presents the Q1 review report to the owner.'), agent: 'claude', model: options.model, machineId: S.machineId })
       startedRuns.push(run.id)
       const done = await finishRun(A, ctx, run.id, realMs)
       const finalId = done.run.id
@@ -745,7 +810,7 @@ async function main() {
 
     await step('e4', 'Ask Legan to edit the deck', { needs: ['a2', 'e3'], skip: options.quick && 'skipped by --quick' }, async ctx => {
       const session = `ses-acc-deckedit-${randomBytes(3).toString('hex')}`
-      const run = await A.api.documents.ask(S.deck, { requestId: newRequestId(), sessionId: session, message: ask('deck-edit', 'Add one last slide titled "Next steps" with three short points in its body.'), agent: 'claude', model: options.model })
+      const run = await A.api.documents.ask(S.deck, { requestId: newRequestId(), sessionId: session, message: ask('deck-edit', 'Add one last slide titled "Next steps" with three short points in its body.'), agent: 'claude', model: options.model, machineId: S.machineId })
       startedRuns.push(run.id)
       const done = await finishRun(A, ctx, run.id, realMs)
       const finalId = done.run.id
@@ -955,7 +1020,7 @@ async function main() {
       S.stopIssue = `${S.key}-3`
       await A.mutate([{ op: 'put', collection: 'issues', id: S.stopIssue, data: { id: S.stopIssue, title: 'A long job to stop', status: 'todo', project: S.project ?? null, team: 'acc' } }])
       S.stopSession = `ses-acc-stop-${randomBytes(3).toString('hex')}`
-      const run = await A.api.runs.start({ requestId: newRequestId(), sessionId: S.stopSession, issueId: S.stopIssue, message: '[stand-in:wait-once] Work until stopped.', agent: 'claude', model: options.model })
+      const run = await A.api.runs.start({ requestId: newRequestId(), sessionId: S.stopSession, issueId: S.stopIssue, message: '[stand-in:wait-once] Work until stopped.', agent: 'claude', model: options.model, machineId: S.machineId })
       startedRuns.push(run.id)
       await until(async () => (await A.api.runs.events(run.id, 0)).events.length >= 2, 'the run to start', 30_000)
       const pid = callsFor(S.stopSession)[0]?.pid
@@ -988,7 +1053,7 @@ async function main() {
 
     await step('g3', 'Server restart in the middle of a run', { needs: ['a2'], skip: !local && 'live mode cannot restart the deployed server' }, async ctx => {
       const session = `ses-acc-restart-${randomBytes(3).toString('hex')}`
-      const run = await A.api.runs.start({ requestId: newRequestId(), sessionId: session, message: '[stand-in:slow] Work for nine seconds.', agent: 'claude', model: options.model })
+      const run = await A.api.runs.start({ requestId: newRequestId(), sessionId: session, message: '[stand-in:slow] Work for nine seconds.', agent: 'claude', model: options.model, machineId: S.machineId })
       startedRuns.push(run.id)
       await until(async () => (await A.api.runs.events(run.id, 0)).events.length >= 3, 'the run to be under way', 30_000)
       let t = Date.now()
@@ -1012,7 +1077,7 @@ async function main() {
 
     await step('g4', 'The runner killed mid-run: lost, nothing reruns by itself, then Run again', { needs: ['a2'] }, async ctx => {
       const session = `ses-acc-kill-${randomBytes(3).toString('hex')}`
-      const run = await A.api.runs.start({ requestId: newRequestId(), sessionId: session, message: '[stand-in:wait-once] Work until the computer dies.', agent: 'claude', model: options.model })
+      const run = await A.api.runs.start({ requestId: newRequestId(), sessionId: session, message: '[stand-in:wait-once] Work until the computer dies.', agent: 'claude', model: options.model, machineId: S.machineId })
       startedRuns.push(run.id)
       await until(async () => (await A.api.runs.events(run.id, 0)).events.length >= 2, 'the run to start', 30_000)
       const pid = callsFor(session)[0]?.pid
@@ -1052,23 +1117,28 @@ async function main() {
       ctx.check('the computers record is gone', !(await A.record('computers', S.machineId)))
       const repeat = await A.json('DELETE', `/machines/${S.machineId}`, {})
       ctx.check('removing it again answers 204', repeat.status === 204)
+      const others = (await A.api.machines.list()).filter(c => c.status === 'online')
+      ctx.check('no other computer on the account is online to take a run with no chosen computer', others.length === 0, nameComputers(others))
+      if (others.length) return
       const queued = await A.api.runs.start({ requestId: newRequestId(), sessionId: `ses-acc-queued-${randomBytes(3).toString('hex')}`, message: '[stand-in:answer] Run when a computer is back.', agent: 'claude', model: options.model })
       startedRuns.push(queued.id)
       await sleep(1500)
       const waiting = await A.api.runs.get(queued.id)
-      ctx.fact('a run with no computer', { state: waiting.state, queuedReason: waiting.queuedReason })
+      ctx.fact('a run with no computer', { state: waiting.state, queuedCause: waiting.queuedCause, queuedReason: waiting.queuedReason })
       ctx.check('it stays queued with a sentence that says what to do', waiting.state === 'queued' && Boolean(waiting.queuedReason))
       const after = await A.snapshot()
       const kept = c => [before.records.filter(r => r.collection === c).length, after.records.filter(r => r.collection === c).length]
       ctx.fact('records before and after', Object.fromEntries(['issues', 'documents', 'documentVersions', 'agentRuns', 'activity', 'agentSessions', 'projects'].map(c => [c, kept(c).join(' -> ')])))
       ctx.check('work items, documents, versions, runs and activity are kept', ['issues', 'documents', 'documentVersions', 'activity', 'projects'].every(c => kept(c)[1] >= kept(c)[0]))
       const pairing = await A.api.machines.pairingCode()
-      const pair = runnerCli(['pair', pairing.code, '--server', site, '--name', 'Acceptance computer'])
-      ctx.check('pairing again works', (await pair.exited) === 0)
+      const pair = await pairRunner(pairing.code)
+      ctx.check('pairing again works', pair.exit === 0 && Boolean(pair.id))
+      if (!pair.id) return
+      S.machineId = pair.id
       S.runner = runnerCli(['start'])
       const done = await followUntil(A, queued.id, TERMINAL, 60_000)
-      ctx.check('the waiting run is taken by the computer once it is back', done.run.state === 'done')
-      S.machineId = (await A.records('computers')).find(c => c.data.status === 'online')?.id ?? S.machineId
+      ctx.fact('the waiting run was taken by', done.run.machineId === S.machineId ? 'the computer this run paired again' : done.run.machineId)
+      ctx.check('the waiting run is taken by the computer once it is back', done.run.state === 'done' && done.run.machineId === S.machineId)
     })
 
     await step('i1', 'Another account sees nothing', { needs: ['a1'] }, async ctx => {
@@ -1190,10 +1260,9 @@ async function main() {
       }
     })
   } finally {
-    if (!local && A && S.machineId) await A.api.machines.remove(S.machineId).catch(() => {})
-    record.render()
-    for (const fn of cleanup) await Promise.resolve().then(fn).catch(() => {})
-    if (local) rmSync(work, { recursive: true, force: true })
+    process.off('SIGINT', interrupted)
+    process.off('SIGTERM', interrupted)
+    await tearDown()
   }
   const failed = record.failed()
   console.log(`\nRecord: ${record.file}`)
