@@ -1,7 +1,7 @@
 import { firstLine, isLive, isUnread, latestRun, sessionState, statusLine } from '../../lib/agent/agentSession.js'
 import { waitingOf } from './waiting.js'
 
-const MARK = { pending: 'idle', active: 'running', awaitingInput: 'needs-review', complete: 'done', error: 'failed', stopped: 'stopped', stale: 'idle' }
+export const MARK = { pending: 'idle', active: 'running', awaitingInput: 'needs-review', complete: 'done', error: 'failed', stopping: 'stopping', stopped: 'stopped', stale: 'idle' }
 const SPAN = { '12h': 12 * 3600e3, '1d': 24 * 3600e3, '1w': 7 * 24 * 3600e3 }
 
 const after = (a, b) => !!a && (!b || a > b)
@@ -18,8 +18,9 @@ function sessionItem(s, issues, agentRuns) {
   const waiting = waitingOf(run, agentRuns)
   const asked = s.activities.findLast(a => a.type === 'prompt')?.at
   const issue = s.issue ? issues.find(i => i.id === s.issue) : null
+  const state = sessionState(s)
   return {
-    id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: statusLine(s, waiting), status: waiting ? 'waiting' : live ? 'running' : MARK[sessionState(s)],
+    id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: statusLine(s, waiting), status: waiting ? 'waiting' : live && state !== 'stopping' ? 'running' : MARK[state],
     unread: isUnread(s) || !!s.markedUnread, icon: s.document ? 'documents' : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
     doneAt: s.doneAt ?? null, pinned: !!s.pinned, snooze: s.snooze ?? null, archivedAt: s.archivedAt ?? null,
@@ -27,10 +28,11 @@ function sessionItem(s, issues, agentRuns) {
   }
 }
 
-function pendingItem(id, { input, at, error }) {
+function pendingItem(id, { input, at, error, stopping, stoppedAt }) {
   return {
-    id, kind: 'session', pending: true, title: input.title?.trim() || firstLine(input.message) || 'Untitled session', subtitle: error ? 'Couldn’t start' : 'Sending…',
-    status: error ? 'failed' : 'running', unread: false, icon: input.documentId ? 'documents' : 'server', issue: input.issueId ?? null, issueStatus: null,
+    id, kind: 'session', pending: true, title: input.title?.trim() || firstLine(input.message) || 'Untitled session',
+    subtitle: stoppedAt ? 'Stopped' : stopping ? 'Stopping…' : error ? 'Couldn’t start' : 'Sending…',
+    status: stoppedAt ? MARK.stopped : stopping ? MARK.stopping : error ? 'failed' : 'running', unread: false, icon: input.documentId ? 'documents' : 'server', issue: input.issueId ?? null, issueStatus: null,
     time: at, createdAt: at, live: false, done: false, doneAt: null, pinned: false, snooze: null, archivedAt: null,
     project: input.projectId ?? null, parent: null, children: [],
   }

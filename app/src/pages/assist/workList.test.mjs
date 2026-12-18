@@ -275,3 +275,10 @@ test('a twin keeps its number apart from its name, so the name can shorten and t
     b: ['Q1 coffee shop review (2)', 'Q1 coffee shop review', '(2)'],
   })
 })
+
+test('a stopping run marks its row stopping, says Stopping…, and stays live until it ends', () => {
+  const live = running('s')
+  const stopping = { ...live, runs: live.runs.map(r => ({ ...r, state: 'stopping' })) }
+  const [row] = workList({ sessions: [stopping] }).loose
+  assert.deepEqual([row.status, row.subtitle, row.live], ['stopping', 'Stopping…', true])
+})

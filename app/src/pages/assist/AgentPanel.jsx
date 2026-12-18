@@ -9,7 +9,7 @@ import { newRun, patchRun } from './runs.js'
 import { MODELS } from './data.js'
 import { saveDraft, useDraft } from './drafts.js'
 import { replyDraftKey, useReplySending } from './replies.js'
-import { canStartWork, followUp, startWork, stopWork } from './sessions.js'
+import { canStartWork, followUp, startWork, stopRun } from './sessions.js'
 import { SessionActivities, SessionFiles, SessionMenu, useSessionOrPending } from './SessionView.jsx'
 import { sessionName } from './workList.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
@@ -259,7 +259,7 @@ function PanelBody({ st }) {
       </div>
       <div ref={foot} className="ap-foot">
         <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
-          onStop={session ? () => stopWork(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending}
+          onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
           placeholder={session ? 'Reply to Legan…' : 'Ask Legan…'}
           sources={session ? undefined : sources} onSourcesChange={session ? undefined : setSources} />
       </div>

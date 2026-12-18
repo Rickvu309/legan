@@ -2,13 +2,14 @@ import { getState, patch, update, uid } from '../../lib/store.js'
 import { statusLabel, toast } from '../../design-system'
 import { agentDocument, agentIssue, canAssign } from './access.js'
 import { addActivity, createSession, folderOf, isLive, latestRun, projectBrief, promptActivity, responseOf, sourcesBrief } from '../../lib/agent/agentSession.js'
-import { createRunner } from './agentRunner.js'
+import { STOP_FAILED, createRunner } from './agentRunner.js'
 import { transport } from '../../lib/agent/agentTransport.js'
 import { AGENTS, agentChoice, chosenComputer, computersOf } from '../../lib/agent/computer.js'
 import { clock, updateInbox } from './runs.js'
 import { nowIso } from '../../lib/feed.js'
 import { api, newRequestId } from '../../lib/remote/index.js'
 import { actions } from '../../shell/actions.js'
+import { clearStart, pendingOf, pendingStarts, setStart, stopStart, stoppedStart, unstopStart } from './pendingWork.js'
 import { blockLines } from '../workspace/documents/documentBlocks.js'
 import { replyDraftKey, replyInFlight, scriptedRuns, sendReply } from './replies.js'
 import { saveDraft } from './drafts.js'
@@ -40,7 +41,13 @@ function request(session) {
   ].filter(Boolean).join('\n\n')
 }
 
-export const runner = createRunner({ transport, read, write, request, settled })
+const failedStops = new Set()
+const stopFailed = id => {
+  failedStops.add(id)
+  toast(STOP_FAILED, { tone: 'error', replaceKey: 'stop-failed' })
+}
+
+export const runner = createRunner({ transport, read, write, request, settled, stopFailed })
 
 function settled(id, runId) {
   const session = sessionById(getState(), id)
@@ -147,31 +154,32 @@ function failure(error) {
   if (error?.code === 'invalid_request' || !error?.message) return 'Legan couldn’t start this work.'
   return error.message
 }
-const setPending = (id, fn) => update(s => {
-  const next = { ...s.pendingWork }
-  const value = fn(next[id])
-  if (value) next[id] = value
-  else delete next[id]
-  return { pendingWork: next }
-})
+const setPending = (id, fn) => update(setStart('pendingWork', id, fn))
 
 const hostedRuns = () => scriptedRuns() ?? (available('localRunner') ? null : api().runs)
 
-function send(id, call) {
+function unsent(id, error) {
+  if (getState().pendingWork?.[id]) setPending(id, p => ({ ...p, error: failure(error) }))
+  else if (!getState().stoppedWork?.[id]) toast(failure(error), { tone: 'error' })
+  return false
+}
+
+function send(id, call, failed = error => unsent(id, error)) {
   return call().then(
-    () => {
+    result => {
       setPending(id, p => p && { ...p, sent: true, error: null })
-      return true
+      return result ?? true
     },
-    error => {
-      if (getState().pendingWork?.[id]) setPending(id, p => ({ ...p, error: failure(error) }))
-      else toast(failure(error), { tone: 'error' })
-      return false
-    },
+    failed,
   )
 }
 
-const queue = (id, input) => send(id, () => hostedRuns().start(input))
+const rethrow = error => { throw error }
+
+const starts = new Map()
+function queue(id, input) {
+  starts.set(id, send(id, () => hostedRuns().start(input)))
+}
 
 export function retryStart(id, message) {
   const pending = getState().pendingWork?.[id]
@@ -181,21 +189,29 @@ export function retryStart(id, message) {
   return queue(id, input)
 }
 
-export function pendingSession(id, { input, at, error, sent = false }) {
+export { pendingOf, pendingStarts }
+
+export function pendingSession(id, { input, at, error, sent = false, stopping, stoppedAt }) {
+  const runId = id + '-start'
   const request = input.requestId ? { requestId: input.requestId } : {}
-  const asked = input.message ? [{ id: id + '-ask', ...request, runId: id + '-start', at, type: 'prompt', body: input.message }] : []
+  const asked = input.message ? [{ id: id + '-ask', ...request, runId, at, type: 'prompt', body: input.message }] : []
   const failed = error ? [{ id: id + '-error', at, type: 'error', title: 'Legan couldn’t start', body: error, retry: () => retryStart(id) }] : []
+  const stopped = stoppedAt ? [{ id: id + '-end', runId, at: stoppedAt, type: 'response', signal: 'stop', body: 'Stopped before finishing.' }] : []
+  const state = stoppedAt ? 'stopped' : stopping ? 'stopping' : error ? 'failed' : 'queued'
   return {
     id, title: input.title, issue: input.issueId, document: input.documentId, project: input.projectId, agent: input.agent,
-    sources: input.sources ?? [], createdAt: at, plan: null, activities: [...asked, ...failed],
+    sources: input.sources ?? [], createdAt: at, plan: null, activities: [...asked, ...failed, ...stopped],
     runs: [{
-      id: id + '-start', ...request, state: error ? 'failed' : 'queued', agent: input.agent, ...(input.model && { model: input.model }), startedAt: at,
-      ...(!error && !sent && { sending: true }), ...(input.machineId && { requestedMachine: input.machineId }),
+      id: runId, ...request, state, agent: input.agent, ...(input.model && { model: input.model }), startedAt: at,
+      ...(state === 'queued' && !sent && { sending: true }), ...(input.machineId && { requestedMachine: input.machineId }), ...(stoppedAt && { endedAt: stoppedAt }),
     }],
   }
 }
 
-export const clearPending = id => setPending(id, () => null)
+export function clearPending(id) {
+  starts.delete(id)
+  update(clearStart(id))
+}
 
 function startRemote({ issue, ask, project, document, agent, model, sources, files }) {
   const s = getState()
@@ -305,11 +321,42 @@ export function markSeen(id) {
   if (at && !(session.seenAt >= at)) change(id, s => ({ ...s, seenAt: at }))
 }
 
-export function stopWork(id) {
-  if (available('localRunner')) return runner.stop(id)
-  const run = latestRun(sessionById(getState(), id))
-  if (isLive(run) && run.state !== 'stopping') send(id, () => hostedRuns().stop(run.id))
+function stopFailure(error) {
+  toast(STOP_FAILED, { tone: 'error', replaceKey: 'stop-failed' })
+  throw error
 }
+
+function stopPending(id, pending) {
+  const started = starts.get(id)
+  starts.delete(id)
+  update(stopStart(id))
+  const ended = () => update(stoppedStart(id, now()))
+  if (!started || pending.error) return Promise.resolve(ended())
+  return started.then(run => run?.id ? send(id, () => hostedRuns().stop(run.id), rethrow) : { state: 'stopped' }).then(run => {
+    if (run?.state !== 'stopping') ended()
+  }, error => {
+    update(unstopStart(id, pending))
+    starts.set(id, started)
+    return stopFailure(error)
+  })
+}
+
+export function stopRun(id) {
+  const pending = getState().pendingWork?.[id]
+  if (pending && !sessionById(getState(), id)) return stopPending(id, pending)
+  const runs = hostedRuns()
+  if (!runs) {
+    return runner.stop(id).then(() => {
+      if (failedStops.delete(id)) throw new Error(STOP_FAILED)
+    })
+  }
+  const session = sessionById(getState(), id)
+  const run = session && latestRun(session)
+  if (!isLive(run) || run.state === 'stopping') return Promise.resolve()
+  return send(id, () => runs.stop(run.id), stopFailure).then(() => {})
+}
+
+export const stopWork = id => stopRun(id).catch(() => {})
 
 export function undelegate(issueId) {
   const session = sessionOfIssue(getState(), issueId)
