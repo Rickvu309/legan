@@ -6,11 +6,11 @@ import { createRunner } from './agentRunner.js'
 import { transport } from '../../lib/agent/agentTransport.js'
 import { AGENTS, agentChoice, chosenComputer, computersOf } from '../../lib/agent/computer.js'
 import { clock, updateInbox } from './runs.js'
-import { remoteMode } from '../../lib/mode.js'
 import { nowIso } from '../../lib/feed.js'
 import { api, newRequestId } from '../../lib/remote/index.js'
 import { actions } from '../../shell/actions.js'
 import { blockLines } from '../workspace/documents/documentBlocks.js'
+import { available } from '../../lib/available.js'
 
 const read = () => getState().agentSessions
 const write = fn => update(s => ({ agentSessions: fn(s.agentSessions) }))
@@ -88,7 +88,7 @@ function delegate(issue, sessionId) {
 export const COMPUTER_LINK = '/settings/agents/computer'
 
 async function computerNow() {
-  if (remoteMode()) return null
+  if (!available('localRunner')) return null
   const info = await transport.probe()
   const c = getState().computer ?? {}
   if (!info.available) return c.status === 'online' ? c : null
@@ -131,7 +131,7 @@ const titleOf = text => {
 export const workComputer = (state = getState()) => chosenComputer(state.computer, computersOf(state).list)
 
 export function canStartWork() {
-  if (!remoteMode()) return true
+  if (available('localRunner')) return true
   const computer = workComputer()
   if (computer?.status === 'online') return true
   toast(computer ? `“${computer.name}” is offline. Turn it on, or add another computer.` : 'Connect a computer so Legan can do this work.', {
@@ -230,7 +230,7 @@ export function startWork({ issue: issueId = null, prompt, project = null, docum
   const team = issue?.team ?? s.projects.find(p => p.id === project)?.team
   if (!canAssign(s, team)) return null
   const ask = prompt?.trim() || undefined
-  if (remoteMode()) return issue || ask ? startRemote({ issue, ask, project, document, agent, model, sources, files }) : null
+  if (!available('localRunner')) return issue || ask ? startRemote({ issue, ask, project, document, agent, model, sources, files }) : null
   let session = issue && sessionOfIssue(s, issue.id)
   if (!session) {
     if (!issue && !ask) return null
@@ -252,19 +252,19 @@ export function startWork({ issue: issueId = null, prompt, project = null, docum
 
 export function followUp(id, text) {
   const session = sessionById(getState(), id)
-  if (!session && remoteMode() && getState().pendingWork?.[id]?.error && text.trim()) {
+  if (!session && !available('localRunner') && getState().pendingWork?.[id]?.error && text.trim()) {
     retryStart(id, text.trim())
     return true
   }
   if (!session || !text.trim()) return false
-  if (remoteMode()) return followUpRemote(session, text.trim())
+  if (!available('localRunner')) return followUpRemote(session, text.trim())
   if (isLive(latestRun(session))) return false
   begin(id, { ask: text.trim() })
   return true
 }
 
 export function runAgain(id) {
-  if (!remoteMode()) return begin(id)
+  if (available('localRunner')) return begin(id)
   if (getState().pendingWork?.[id]?.error) return retryStart(id)
   const run = latestRun(sessionById(getState(), id))
   if (run && !isLive(run)) send(id, () => api().runs.rerun(run.id, { requestId: newRequestId() }))
@@ -279,7 +279,7 @@ export function markSeen(id) {
 }
 
 export function stopWork(id) {
-  if (!remoteMode()) return runner.stop(id)
+  if (available('localRunner')) return runner.stop(id)
   const run = latestRun(sessionById(getState(), id))
   if (isLive(run) && run.state !== 'stopping') send(id, () => api().runs.stop(run.id))
 }

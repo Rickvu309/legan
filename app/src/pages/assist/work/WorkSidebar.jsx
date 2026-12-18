@@ -7,7 +7,7 @@ import { hrefTo, navigate } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
 import { ago } from '../../../lib/triage.js'
 import { isUnread } from '../../../lib/agent/agentSession.js'
-import { remoteMode } from '../../../lib/mode.js'
+import { available } from '../../../lib/available.js'
 import { COMPUTER_LINK, markSeen } from '../sessions.js'
 import { workList } from '../workList.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
@@ -154,7 +154,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
         <Menu anchor={more.anchor} onClose={more.close} width={249}
           items={[
             { id: 'profile', label: 'Agent personalization', icon: 'agent', onSelect: () => navigate('/agent') },
-            { id: 'computer', label: remoteMode() ? 'Computer settings' : 'This computer settings', icon: 'railSettings', onSelect: () => navigate(COMPUTER_LINK) },
+            { id: 'computer', label: available('localRunner') ? 'This computer settings' : 'Computer settings', icon: 'railSettings', onSelect: () => navigate(COMPUTER_LINK) },
             { separator: true },
             { id: 'read', label: 'Mark all as read', icon: 'checkCircle', disabled: !unread.length, onSelect: () => unread.forEach(x => markSeen(x.id)) },
             { id: 'landed', label: 'Mark all closed work as done', icon: 'check', onSelect: markCompletedIssuesDone },
