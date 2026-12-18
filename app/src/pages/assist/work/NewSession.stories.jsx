@@ -143,6 +143,38 @@ export const WorkHomeStartWithoutOpening = {
   },
 }
 
+export const WorkHomeModeByKeyboard = {
+  ...page('/workbench'),
+  name: 'Work home, mode by keyboard',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    c.getByRole('radio', { name: 'Chat' }).focus()
+    await userEvent.keyboard('{ArrowRight}')
+    const code = c.getByRole('radio', { name: 'Code' })
+    await expect(code).toBeChecked()
+    await expect(code).toHaveFocus()
+    await userEvent.click(c.getByRole('radio', { name: 'Chat' }))
+    await expect(c.getByRole('textbox', { name: 'Ask Legan…' })).toHaveFocus()
+  },
+}
+
+export const WorkHomeStopKeepsFocus = {
+  ...page('/workbench'),
+  name: 'Work home, stop keeps the reply focused',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.type(c.getByRole('textbox', { name: 'Ask Legan…' }), 'Summarize the launch notes{Enter}')
+    const reply = await c.findByRole('textbox', { name: 'Reply' })
+    await userEvent.click(reply)
+    await userEvent.click(await c.findByRole('button', { name: 'Stop responding' }))
+    await expect(reply).toHaveFocus()
+    await userEvent.type(reply, 'And the dates')
+    await userEvent.click(c.getByRole('button', { name: 'Send' }))
+    await expect(reply).toHaveFocus()
+    await userEvent.click(await c.findByRole('button', { name: 'Stop responding' }))
+  },
+}
+
 export const WorkHomeIssueBusy = {
   ...page('/workbench?issue=MKT-84', {
     setup: () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'MKT-84' } : x) })),
