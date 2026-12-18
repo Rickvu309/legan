@@ -307,6 +307,42 @@ export const SessionPaneExpanded = docStory('Session pane, expanded', {}, async 
   await expect(getRoute().query).toEqual({ pane: 'doc-run-1' })
 }, { query: '?pane=doc-run-1&expand=1' })
 
+const LONG_READ = 'Weekly stock counts close every Friday at four. Each store counts its cold room, its dry store and the front shelves, then enters the totals before the evening delivery is booked, so the Monday order starts from real numbers.'
+const longDocument = () => update(s => ({
+  documents: s.documents.map(d => d.id === 'doc-run-1'
+    ? { ...d, body: [...d.body, ...Array.from({ length: 14 }, (_, i) => ({ ...d.body[1], id: 'long-read-' + i, text: LONG_READ }))] }
+    : d),
+}))
+
+export const SessionPaneExpandKeepsPlace = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = docSession()
+      longDocument()
+      return to + '?pane=doc-run-1'
+    },
+  }),
+  name: 'Session pane, Expand keeps a reader at the end in place',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const p = await opened('Launch email plan', 'split', canvasElement)
+    const body = canvasElement.querySelector('.dp-panel .ds-body')
+    const bottom = () => body.scrollHeight - body.clientHeight
+    const moving = () => canvasElement.querySelector('.split').dataset.moving
+    body.scrollTop = body.scrollHeight
+    const end = bottom()
+    await expect(end).toBeGreaterThan(0)
+    await waitFor(() => expect(Math.abs(body.scrollTop - end)).toBeLessThan(1))
+    await userEvent.click(p.getByRole('button', { name: 'Expand pane' }))
+    await expect(moving()).toBe('true')
+    await expect(Math.abs(body.scrollTop - end)).toBeLessThan(1)
+    await waitFor(() => expect(moving()).toBeUndefined())
+    await expect(splitMode(canvasElement)).toBe('expanded')
+    await expect(bottom()).toBeLessThan(end)
+    await expect(Math.abs(body.scrollTop - bottom())).toBeLessThan(1)
+  },
+}
+
 export const SessionPaneEscape = docStory('Session pane, Escape order', {}, async ({ canvasElement }) => {
   const p = await opened('Launch email plan', 'expanded', canvasElement)
   await userEvent.click(p.getByRole('button', { name: 'Document options' }))
