@@ -240,6 +240,13 @@ function workedMs(row: RunRow): number | null {
   return Math.max(0, until.getTime() - row.claimed_at.getTime())
 }
 
+const RECORD_INPUT_BYTES = 64_000
+
+function recordInputs(inputs: RunFile[]): { inputs?: RunFile[] } {
+  const slim = inputs.map(({ fileId, path, text }) => ({ fileId, path, ...(text && { text }) }))
+  return Buffer.byteLength(JSON.stringify(slim)) > RECORD_INPUT_BYTES ? {} : { inputs: slim }
+}
+
 function recordData(row: RunRow): Record<string, unknown> {
   const v = view(row)
   return {
@@ -258,6 +265,8 @@ function recordData(row: RunRow): Record<string, unknown> {
     stopRequested: v.stopRequested,
     interrupted: v.interrupted,
     lostWhile: v.lostWhile,
+    sources: v.sources,
+    ...recordInputs(v.inputs),
     agentSessionId: v.agentSessionId,
     question: v.question,
     text: v.text,
