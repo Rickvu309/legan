@@ -19,7 +19,7 @@ function matchesShortcut(shortcut, e) {
 }
 
 const fit = (width, room) => ({
-  width: 'max-content',
+  width: 'fit-content',
   minWidth: `min(${Math.max(width ?? 0, 229)}px, ${room})`,
   maxWidth: `min(${Math.max(width ?? 0, 400)}px, ${room})`,
 })
