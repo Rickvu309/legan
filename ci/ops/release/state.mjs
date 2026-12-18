@@ -31,6 +31,9 @@ function range(git, live, main, inputs) {
   if (!FULL_COMMIT.test(live.commit) || !succeeds(() => git('cat-file', '-e', `${live.commit}^{commit}`))) {
     return { known: false, behind: null, needs: true, reason: `${live.commit} is not a commit this checkout knows` }
   }
+  if (live.commit !== main && succeeds(() => git('merge-base', '--is-ancestor', main, live.commit))) {
+    return { known: true, behind: null, newer: true, needs: false, reason: `newer than ${main.slice(0, 7)}` }
+  }
   if (!succeeds(() => git('merge-base', '--is-ancestor', live.commit, main))) {
     return { known: true, behind: null, needs: true, reason: `${live.commit.slice(0, 7)} is not on origin/main` }
   }
@@ -66,17 +69,46 @@ export async function ciState(root, env, commit) {
   return { green: run.conclusion === 'success', text: `ci ${run.conclusion}` }
 }
 
-export async function readState({ root, env, site }) {
+export async function newestGreen(root, env) {
+  const r = await runProgram('gh', ['run', 'list', '--workflow', 'ci', '--branch', 'main', '--limit', '40', '--json', 'headSha,status,conclusion'], { cwd: root, env, timeout: MINUTE })
+  if (r.code !== 0) return null
+  try {
+    return JSON.parse(r.stdout).find(run => run.status === 'completed' && run.conclusion === 'success')?.headSha ?? null
+  } catch {
+    return null
+  }
+}
+
+export function partsAt(root, live, target) {
+  const git = gitIn(root)
+  return {
+    site: { ...live.site, ...range(git, live.site, target, SITE_INPUTS) },
+    backend: { ...live.backend, ...range(git, live.backend, target, BACKEND_INPUTS) },
+  }
+}
+
+export function resolveCommit(root, commit) {
+  const git = gitIn(root)
+  let sha
+  try {
+    sha = git('rev-parse', '--verify', '--quiet', `${commit}^{commit}`)
+  } catch {
+    return { problem: `${commit} is not a commit this checkout knows: run git fetch origin` }
+  }
+  const main = git('rev-parse', 'origin/main')
+  if (!succeeds(() => git('merge-base', '--is-ancestor', sha, main))) return { problem: `${sha.slice(0, 7)} is not on origin/main` }
+  return { sha }
+}
+
+export async function readState({ root, env, site, commit = null }) {
   const git = gitIn(root)
   git('fetch', '--quiet', 'origin', 'main')
   const main = git('rev-parse', 'origin/main')
-  const [live, ci] = await Promise.all([readLive(site), ciState(root, env, main)])
-  return {
-    main,
-    ci,
-    site: { ...live.site, ...range(git, live.site, main, SITE_INPUTS) },
-    backend: { ...live.backend, ...range(git, live.backend, main, BACKEND_INPUTS) },
-  }
+  const resolved = commit ? resolveCommit(root, commit) : { sha: main }
+  if (resolved.problem) return { main, problem: resolved.problem }
+  const target = resolved.sha
+  const [live, ci, green] = await Promise.all([readLive(site), ciState(root, env, target), newestGreen(root, env)])
+  return { main, target, ci, green, live, ...partsAt(root, live, target) }
 }
 
 export function describePart(part) {
@@ -88,4 +120,16 @@ export function describePart(part) {
   if (part.migrations.length) parts.push(`${part.migrations.length} new migration${part.migrations.length === 1 ? '' : 's'}: ${part.migrations.join(' ')}`)
   if (part.reason) parts.push(part.needs ? part.reason : `nothing to deploy, ${part.reason}`)
   return parts.join(', ')
+}
+
+export const deployLine = sha => `git switch --detach ${sha} && node ci/ops.mjs deploy --commit ${sha}`
+
+export function greenAdvice(root, state) {
+  if (!state.green) return { line: 'none among the newest 40 ci runs on main', due: [] }
+  const git = gitIn(root)
+  const parts = partsAt(root, state.live, state.green)
+  const due = ['site', 'backend'].filter(part => parts[part].needs)
+  const behind = Number(git('rev-list', '--count', `${state.green}..${state.main}`))
+  const where = behind ? `${behind} commit${behind === 1 ? '' : 's'} behind origin/main` : 'the tip of origin/main'
+  return { due, line: due.length ? `${state.green.slice(0, 7)}, ${where}, ahead of the live ${due.join(' and ')}: ${deployLine(state.green)}` : `${state.green.slice(0, 7)}, ${where}, nothing to deploy at it` }
 }
