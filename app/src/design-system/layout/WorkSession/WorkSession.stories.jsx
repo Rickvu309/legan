@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useArrived } from '../../hooks/useArrived.js'
 import { useArgs } from 'storybook/preview-api'
 import { Button, Stack, StatusIcon, Text } from '../../index.js'
@@ -341,7 +341,7 @@ export const LeadSlotStates = {
     const label = c.getByText('Q1 launch', { selector: '.wsess-group-label' })
     await expect(label.getBoundingClientRect().left).toBe(left)
     await expect(c.getByText('Compare the two NDA templates').getBoundingClientRect().left).toBe(left)
-    await expect(lead(row()).children).toHaveLength(0)
+    await expect(lead(row()).firstElementChild).toHaveClass('wsess-item-kind')
     const seen = []
     for (const [status] of FLIPS.slice(1)) {
       await userEvent.click(c.getByRole('button', { name: 'Next state' }))
@@ -350,14 +350,14 @@ export const LeadSlotStates = {
       const sub = c.getByText('Revision 2 is ready')
       await expect(Math.abs(sub.getBoundingClientRect().left - left)).toBeLessThanOrEqual(0.5)
       const mark = lead(row()).firstElementChild
-      seen.push(mark ? mark.getAttribute('class').replace(' fade-in', '') : 'empty')
-      if (mark) await expect(mark).toHaveClass('fade-in')
+      seen.push(mark.getAttribute('class').replace(' fade-in', ''))
+      if (!mark.classList.contains('wsess-item-kind')) await expect(mark).toHaveClass('fade-in')
     }
-    await expect(seen).toEqual(['wsess-spinner', 'wsess-dot is-input', 'wsess-dot is-failed', 'wsess-dot is-waiting', 'wsess-dot is-unread', 'empty'])
+    await expect(seen).toEqual(['wsess-spinner', 'wsess-dot is-input', 'wsess-dot is-failed', 'wsess-dot is-waiting', 'wsess-dot is-unread', 'wsess-item-kind'])
     const unreadRow = c.getByText('Split recipients by plan').closest('.wsess-item')
     await expect(lead(unreadRow).firstElementChild).toHaveClass('wsess-dot is-unread')
     await expect(getComputedStyle(lead(unreadRow).firstElementChild).width).toBe('6px')
-    await expect(lead(c.getByText('Compare the two NDA templates').closest('.wsess-item')).children).toHaveLength(0)
+    await expect(lead(c.getByText('Compare the two NDA templates').closest('.wsess-item')).firstElementChild).toHaveClass('wsess-item-kind')
   },
 }
 
@@ -679,5 +679,65 @@ export const PreviewWorking = {
     const [sweep] = state.getAnimations().filter(a => a.animationName === 'shimmer-sweep')
     await expect(sweep).toBeTruthy()
     await expect(sweep.effect.getTiming().duration).toBe(2400)
+  },
+}
+
+const WIDE = [
+  { id: 'run', title: 'Check the 248 active recipients against the unsubscribes', subtitle: 'Reading recipients.csv', status: 'running', icon: 'documents', iconLabel: 'Works on a document', action: { icon: 'clock', label: 'Snooze', onClick: () => {} } },
+  { id: 'idle', title: 'Draft the Q1 launch email for the 248 active customers', subtitle: 'Revision 2 is ready', status: 'idle', icon: 'server', iconLabel: 'Runs on this computer', action: { icon: 'check', label: 'Mark as done', onClick: () => {} } },
+  { id: 'pin', title: 'Weekly revenue digest for the finance team', subtitle: 'Runs every Monday', status: 'idle', pinned: true, icon: 'server', iconLabel: 'Runs on this computer' },
+  { id: 'ghost', title: 'Parent shown for context', status: 'idle', faded: true, icon: 'documents' },
+]
+
+export const TitlesUseTheRow = {
+  name: 'Rows, a title uses the whole row',
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <nav aria-label="Work sessions" style={{ width: 244, padding: '12px', background: 'var(--shell)' }}>
+      <WorkSessionTree items={WIDE} />
+    </nav>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const lineOf = id => c.getByText(WIDE.find(r => r.id === id).title).closest('.wsess-item-line')
+    for (const id of ['run', 'idle']) {
+      const title = c.getByText(WIDE.find(r => r.id === id).title)
+      const box = title.closest('.wsess-item-box')
+      await expect(title.scrollWidth).toBeGreaterThan(title.clientWidth)
+      const inner = box.getBoundingClientRect().right - parseFloat(getComputedStyle(box).paddingRight)
+      await expect(title.getBoundingClientRect().right).toBeGreaterThanOrEqual(inner - 1)
+      const rest = [title.getBoundingClientRect().width, title.scrollWidth]
+      title.closest('a, button').focus()
+      await expect(title.closest('.wsess-item').matches(':focus-within')).toBe(true)
+      await expect([title.getBoundingClientRect().width, title.scrollWidth]).toEqual(rest)
+      await expect(getComputedStyle(title).maskImage).toContain('23px')
+      title.closest('a, button').blur()
+    }
+    await expect(lineOf('idle').firstElementChild.firstElementChild).toHaveClass('wsess-item-kind')
+    await expect(lineOf('run').firstElementChild.firstElementChild).not.toHaveClass('wsess-item-kind')
+    await expect(c.getByRole('button', { name: /^Check the 248.*Works on a document/ })).toBeVisible()
+    await expect(lineOf('pin').lastElementChild.firstElementChild).toHaveClass('wsess-item-pin')
+    await expect(lineOf('ghost').firstElementChild.children).toHaveLength(0)
+  },
+}
+
+function FocusedRows() {
+  const nav = useRef(null)
+  useEffect(() => { nav.current.getElementsByClassName('wsess-item-link')[1].focus() }, [])
+  return (
+    <nav ref={nav} aria-label="Work sessions" style={{ width: 244, padding: '12px', background: 'var(--shell)' }}>
+      <WorkSessionTree items={WIDE} />
+    </nav>
+  )
+}
+
+export const TitleFadesUnderAction = {
+  name: 'Rows, a title fades under the action',
+  parameters: { controls: { disable: true } },
+  render: () => <FocusedRows />,
+  play: async ({ canvasElement }) => {
+    const title = within(canvasElement).getByText(WIDE[1].title)
+    await waitFor(() => expect(title.closest('.wsess-item').matches(':focus-within')).toBe(true))
+    await expect(getComputedStyle(title).maskImage).toContain('23px')
   },
 }
