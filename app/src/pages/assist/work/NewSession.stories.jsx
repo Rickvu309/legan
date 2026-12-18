@@ -194,7 +194,7 @@ export const WorkHomeFollowUpWhileWorking = {
     const before = boxOf(pill)
     await userEvent.keyboard('{Enter}')
     const line = await c.findByText('Legan is still working.')
-    await expect(line).toBeVisible()
+    await waitFor(() => expect(line).toBeVisible())
     await expect(boxOf(pill)).toEqual(before)
     await expect(line.closest('[role=status]')).toHaveClass('as-reply-held')
     await expect(reply).toHaveValue('Use Appearance')
