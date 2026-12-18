@@ -16,7 +16,7 @@ import { Templates, EditTemplate } from './templates.jsx'
 import { Connections, Gmail } from './connections.jsx'
 import { Agents, AgentSetup } from './agents.jsx'
 import { ComputerSettings } from './computers.jsx'
-import { COMPUTERS_LABEL } from '../../lib/agent/computer.js'
+import { computersOf } from '../../lib/agent/computer.js'
 import { openAddComputer } from './addComputer.jsx'
 import { Email, Telegram } from './channelPages.jsx'
 import { FeedingChannels } from './remoteChannelPages.jsx'
@@ -46,7 +46,7 @@ const NAV = [
     { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account', words: 'account profile avatar email name username sessions sign out' },
     { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications', words: 'digest email desktop alerts mentions drafts agents' },
     { id: 'appearance', label: 'Appearance', icon: 'sAppearance', to: '/settings/appearance', words: 'interface theme dark light system sidebar customize' },
-    { id: 'computer', label: COMPUTERS_LABEL, icon: 'computer', to: '/settings/agents/computer', words: 'local agents claude code codex worker runner model sandbox device computers add remove' },
+    { id: 'computer', label: 'Computers', icon: 'computer', to: '/settings/agents/computer', words: 'local agents claude code codex worker runner model sandbox device computers add remove' },
   ] },
   { group: 'Issues', items: [
     { id: 'labels', label: 'Labels', icon: 'sLabels', to: '/settings/labels', words: 'issue labels tags colors groups' },
@@ -65,18 +65,18 @@ const NAV = [
     { id: 'documents', label: 'Documents', icon: 'documents', to: '/settings/documents', words: 'docs access history export' },
   ] },
   { group: 'Integrations', items: [
-    { id: 'connections', label: 'All integrations', icon: 'sConn', to: '/settings/connections', words: 'connections drive calendar outlook zoom dropbox' },
+    { id: 'connections', label: 'Integrations', icon: 'sConn', to: '/settings/connections', words: 'connections drive calendar outlook zoom dropbox' },
     { id: 'gmail', label: 'Gmail', icon: 'sGmail', to: '/settings/connections/gmail', words: 'mail mailbox reconnect disconnect' },
     { id: 'email', label: 'Email', icon: 'mail', to: '/settings/connections/email', words: 'requests forward triage allowed senders test message' },
     { id: 'telegram', label: 'Telegram', icon: 'telegram', to: '/settings/connections/telegram', words: 'requests chat bot code triage test message' },
   ] },
   { group: 'Administration', items: [
-    { id: 'general', label: 'General', icon: 'sGeneral', to: '/settings/workspace', words: 'workspace name url logo time zone fiscal region delete' },
+    { id: 'general', label: 'Workspace', icon: 'sGeneral', to: '/settings/workspace', words: 'workspace name url logo time zone fiscal region delete' },
     { id: 'teams', label: 'Teams', icon: 'teamClient', to: '/settings/teams', words: 'private visibility create' },
     { id: 'members', label: 'Members', icon: 'people', to: '/settings/members', words: 'people invite roles admin' },
     { id: 'security', label: 'Security', icon: 'sSecurity', to: '/settings/security', words: 'sign in google domains session audit log agent safety' },
     { id: 'billing', label: 'Billing', icon: 'finance', to: '/settings/billing', words: 'plan invoices payment seats' },
-    { id: 'import', label: 'Import & export', icon: 'sImport', to: '/settings/import', words: 'import export csv sheets upload' },
+    { id: 'import', label: 'Import', icon: 'sImport', to: '/settings/import', words: 'import csv sheets upload' },
   ] },
 ]
 
@@ -169,6 +169,7 @@ function NavGroups({ groups, current, query, onPick }) {
 
 function SettingsSidebar({ section, id }) {
   const teams = useStore(s => s.teams)
+  const synced = useStore(s => computersOf(s).synced)
   const [q, setQ] = useState('')
   const nav = useRef(null)
   const help = usePopover()
@@ -178,7 +179,8 @@ function SettingsSidebar({ section, id }) {
     ...teams.filter(x => x.joined !== false && !x.archived).map(x => ({ id: 'team-' + x.id, label: x.name, icon: x.icon || TEAM_ICON[x.id] || 'teamClient', color: x.color, to: '/settings/teams/' + x.id, words: 'team' })),
     { id: 'create-team', label: 'Create a team', icon: 'plus', onSelect: openCreateTeam, words: 'new team' },
   ], [teams])
-  const groups = useMemo(() => filterGroups([...NAV, { group: 'Your teams', items: teamItems }], t), [t, teamItems])
+  const navGroups = useMemo(() => synced ? NAV : NAV.map(g => ({ ...g, items: g.items.map(i => i.id === 'computer' ? { ...i, label: 'This computer' } : i) })), [synced])
+  const groups = useMemo(() => filterGroups([...navGroups, { group: 'Your teams', items: teamItems }], t), [t, navGroups, teamItems])
   useLayoutEffect(() => {
     const list = nav.current, item = list?.querySelector('[aria-current=page]')
     if (!item) return

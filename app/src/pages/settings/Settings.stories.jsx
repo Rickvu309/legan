@@ -201,3 +201,19 @@ export const SettingsTelegramLink = {
 export const SettingsPreferences = { ...page('/settings/preferences'), name: 'Preferences' }
 export const SettingsNotifications = { ...page('/settings/notifications'), name: 'Notifications' }
 export const SettingsGmail = { ...page('/settings/connections/gmail'), name: 'Gmail' }
+
+export const SettingsLabelIsTitle = {
+  ...page('/settings'),
+  name: 'Nav label is the page title',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const nav = within(await c.findByRole('navigation', { name: 'Settings sections' }))
+    const labels = nav.getAllByRole('link').map(a => a.textContent.trim())
+    for (const label of labels) {
+      await userEvent.click(nav.getByRole('link', { name: label }))
+      await waitFor(() => expect(nav.getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page'))
+      const title = (await c.findByRole('heading', { level: 1 })).textContent.trim().toLowerCase()
+      await expect(title.endsWith(label.toLowerCase()), `${label} opens ${title}`).toBe(true)
+    }
+  },
+}
