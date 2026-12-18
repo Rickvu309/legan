@@ -341,10 +341,10 @@ export const RecentDeckIcon = {
   ...page('/documents', { setup: () => addDeck() }),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const listed = (await c.findByRole('link', { name: 'Thâm nhập chuỗi nhà thuốc bán lẻ' })).closest('[role=row]').querySelector('.wx-ico svg').outerHTML
+    const listed = (await c.findByRole('link', { name: 'Thâm nhập chuỗi nhà thuốc bán lẻ' })).closest('[role=row]').querySelector('.wx-ico svg').innerHTML
     navigate('/workspace')
     const recent = within(await c.findByRole('table', { name: 'Recently updated documents' }))
     const row = recent.getByRole('link', { name: /Thâm nhập chuỗi nhà thuốc bán lẻ/ })
-    await expect(row.querySelector('svg').outerHTML).toBe(listed)
+    await expect(row.querySelector('svg').innerHTML).toBe(listed)
   },
 }

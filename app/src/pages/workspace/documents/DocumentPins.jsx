@@ -1,7 +1,7 @@
 import { Menu } from '../../../design-system'
 import { patch, update, useStore } from '../../../lib/store.js'
 import { dateGroup, dates, recentlyEdited } from './documentDates.js'
-import { canEditDocument, canLinkFromHome, documentRole, documentTeam } from './documentState.js'
+import { canEditDocument, canLinkFromHome, documentIcon, documentRole, documentTeam } from './documentState.js'
 
 export function toggleDocumentPin(id) {
   patch('documents', id, doc => ({ pinned: !doc.pinned }))
@@ -36,7 +36,7 @@ export function DocumentPinPicker({ anchor, onClose, home = false, team, candida
     ? canLinkFromHome(doc) && (pins.includes(doc.id) || canEditDocument(doc, me))
     : documentRole(doc, me))
   const option = doc => ({
-    id: doc.id, label: doc.title, icon: 'docRow',
+    id: doc.id, label: doc.title, icon: documentIcon(doc),
     checked: team ? doc.pinnedToTeam === team.id : home ? pins.includes(doc.id) : !!doc.pinned,
     keepOpen: true, onSelect: () => toggle(doc.id),
   })

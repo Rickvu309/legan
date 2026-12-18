@@ -15,6 +15,8 @@ export function documentScope(query, teams, access) {
   return access === 'Workspace' ? { visibility: 'Workspace' } : { visibility: 'Only you', draft: true }
 }
 
+export const documentIcon = doc => doc?.kind === 'deck' ? 'deck' : 'docRow'
+
 export const canEditDocument = (doc, me) => ['Owner', 'Can edit'].includes(documentRole(doc, me))
 export const documentTeam = (doc, projects) => projects.find(p => p.id === doc.project)?.team || doc.team
 export const canLinkFromHome = doc => !doc.draft && doc.visibility !== 'Only you'

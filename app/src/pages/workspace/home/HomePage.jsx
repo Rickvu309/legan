@@ -14,7 +14,7 @@ registerIcons({
   homeHide: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.6 3.1A5.6 5.6 0 0 1 7 3c2.9 0 4.8 2.5 5.4 3.6a.8.8 0 0 1 0 .8 8.4 8.4 0 0 1-1.3 1.7M3.8 4.2A8.2 8.2 0 0 0 1.6 6.6a.8.8 0 0 0 0 .8C2.2 8.5 4.1 11 7 11c1.1 0 2.1-.3 2.9-.9"/><path d="M5.8 5.9a1.7 1.7 0 0 0 2.4 2.4M2 2l10 10"/></g></svg>',
 })
 
-function Pins({ team, documents, me, create }) {
+function Pins({ team, documents, readable, me, create }) {
   const pins = useStore(s => s.pins)
   const all = useStore(s => s.documents)
   const edit = usePopover()
@@ -22,7 +22,7 @@ function Pins({ team, documents, me, create }) {
     : pins.map(id => all.find(d => d.id === id && canLinkFromHome(d))).filter(Boolean)
   const [startedEmpty, setStartedEmpty] = useState(false)
   const choosing = edit.open ? startedEmpty : !pinned.length
-  const blank = !documents.length && !pinned.length && !edit.open
+  const blank = !readable && !pinned.length && !edit.open
   const audience = team ? 'your team' : 'everyone'
   const heading = useId()
   const closeEdit = () => {
@@ -124,7 +124,7 @@ export function HomePage({ team, tab, options, description, details, automations
             {description}
             {details && <div className="home-details">{details}</div>}
           </header>
-          <Pins team={team} documents={docs} me={me} create={create} />
+          <Pins team={team} documents={docs} readable={latest.length > 0} me={me} create={create} />
           {resources.groups}
           {!recentHidden && (
             <HomeSection title="Recently updated" actions={<>
