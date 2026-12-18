@@ -20,7 +20,9 @@ wait run settled done
 server activity has Plan for 120 cups a day.
 mail-sent Re: Q1 cold brew note
 mail-sent .docx
-click link ~Open Triage
+click link Back to app
+drawn
+click link ~Triage
 drawn
 click button ~Q1 cold brew note
 see Plan for 120 cups a day.
@@ -40,7 +42,9 @@ server activity has It ended on the last weekend of March.
 telegram-sent .docx
 go /settings/connections/email
 drawn
-click link ~Open Triage
+click link Back to app
+drawn
+click link ~Triage
 drawn
 click button ~staff note
 see It ended on the last weekend of March.

@@ -22,21 +22,21 @@ drawn
 click button Add resource
 click menuitem Upload files…
 upload ci/verify/fixtures/acceptance/sales-q1.csv, ci/verify/fixtures/acceptance/customer-notes.md, ci/verify/fixtures/acceptance/q1-targets.docx
-find button ~sales-q1.csv,
-find button ~customer-notes.md,
-find button ~q1-targets.docx,
+find button ~sales-q1.csv 222 B
+find button ~customer-notes.md 325 B
+find button ~q1-targets.docx 2 KB
 server projects has q1-targets.docx
 shot b-sources
-click button ~sales-q1.csv,
+click button ~sales-q1.csv 222 B
 find dialog sales-q1.csv
 see March,Cold brew,1720,68800000
 shot b-csv-text of dialog sales-q1.csv
 click button Done
-click button ~customer-notes.md,
+click button ~customer-notes.md 325 B
 find dialog customer-notes.md
 see Cold brew sold out on 14 days in March
 click button Done
-click button ~q1-targets.docx,
+click button ~q1-targets.docx 2 KB
 find dialog q1-targets.docx
 see Revenue target for the quarter: 420 million VND.
 shot b-docx-text of dialog q1-targets.docx
@@ -156,20 +156,21 @@ find option ~Q1 at a glance
 shot e-agent-edit
 click button Version history
 find listbox Versions
-click option ~Version 1 Legan
+click option ~Version 1 ,
 shot e-history
-click button Restore this version
-see Restored version 1
-click button Open current version
+click button Restore version
+find-no dialog History for Q1 in numbers
+see Version 4 saved
 find option ~Slide 1,
 find-no option ~Q1 at a glance
 find-no option ~Next steps
 shot e-restored-first
 click button Version history
 find listbox Versions
-click option ~Saved
-click button Restore this version
-click button Open current version
+click option ~Version 2 ,
+click button Restore version
+find-no dialog History for Q1 in numbers
+see Version 5 saved
 find option ~Q1 at a glance
 find-no option ~Next steps
 shot e-restored-saved
@@ -282,6 +283,6 @@ find option ~Q1 at a glance
 find-no option ~Next steps
 click button Version history
 find listbox Versions
-find option ~Saved
-find option ~Restored
+find option ~Version 2 ,
+find option ~Version 5 ,
 shot h-deck-history
