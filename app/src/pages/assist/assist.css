@@ -30,6 +30,9 @@ kbd { font-family: inherit; }
 @container issue-detail (max-width: 720px) {
   .in-latest-text, .in-latest .in-event-time { display: none; }
 }
+@container issue-detail (max-width: 560px) {
+  .in-latest { display: none; }
+}
 @container issue-detail (max-width: 380px) {
   .in-issue .panel-head, .in-issue .crumb, .in-tools { gap: var(--space-0-5); }
   .in-issue .iss-crumb-id { margin-right: 0; }
