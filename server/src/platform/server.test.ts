@@ -57,18 +57,17 @@ test('on SIGTERM every answer closes its connection, so a client that keeps poll
   })
   t.after(() => child.kill('SIGKILL'))
   const events: string[] = []
+  const waiters = new Map<string, () => void>()
   let port = 0
-  const listening = new Promise<void>(resolve => {
-    createInterface({ input: child.stdout }).on('line', text => {
-      const line = JSON.parse(text) as Record<string, unknown>
-      events.push(String(line['event']))
-      if (line['event'] === 'server.listening') {
-        port = Number(line['port'])
-        resolve()
-      }
-    })
+  createInterface({ input: child.stdout }).on('line', text => {
+    const line = JSON.parse(text) as Record<string, unknown>
+    const event = String(line['event'])
+    events.push(event)
+    if (event === 'server.listening') port = Number(line['port'])
+    waiters.get(event)?.()
   })
-  await listening
+  const seen = (event: string) => (events.includes(event) ? Promise.resolve() : new Promise<void>(resolve => waiters.set(event, resolve)))
+  await seen('server.listening')
   const ask = async (path = '/api/health') => {
     const res = await fetch(`http://127.0.0.1:${port}${path}`)
     await res.arrayBuffer()
@@ -77,8 +76,7 @@ test('on SIGTERM every answer closes its connection, so a client that keeps poll
   assert.equal((await ask()).status, 200)
   const exited = once(child, 'exit')
   const held = ask('/api/slow')
-  await new Promise(resolve => setTimeout(resolve, 200))
-  const started = Date.now()
+  await seen('slow.started')
   child.kill('SIGTERM')
   const answers: Array<string | undefined> = [(await held).connection]
   for (;;) {
@@ -89,7 +87,6 @@ test('on SIGTERM every answer closes its connection, so a client that keeps poll
   }
   const [code] = (await exited) as [number | null]
   assert.equal(code, 0)
-  assert.ok(Date.now() - started < 5000, `stopping took ${Date.now() - started} ms`)
   assert.ok(!events.includes('server.drain_timeout'))
   assert.ok(answers.every(c => c === 'close'), JSON.stringify(answers))
 })

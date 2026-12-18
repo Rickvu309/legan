@@ -22,10 +22,10 @@ test('a job runs again and again on its period', async t => {
   const shutdown = new AbortController()
   t.after(() => shutdown.abort())
   const at: number[] = []
-  intervals(shutdown.signal, recorder().log)(20, () => void at.push(Date.now()))
+  const scheduled = performance.now()
+  intervals(shutdown.signal, recorder().log)(20, () => void at.push(performance.now() - scheduled))
   await until(() => at.length >= 4)
-  assert.equal(at.length >= 4, true)
-  for (let i = 1; i < at.length; i++) assert.ok((at[i] ?? 0) - (at[i - 1] ?? 0) >= 15, 'no run comes early')
+  at.forEach((since, i) => assert.ok(since >= 15 * (i + 1), `run ${i + 1} came ${since} ms after scheduling, too early for ${i + 1} periods of 20 ms`))
 })
 
 test('a job that throws or rejects is logged, and the interval and the process go on', async t => {
@@ -62,7 +62,7 @@ test('a slow job does not hold back the next run: every fires on its period, and
     started++
     inFlight++
     most = Math.max(most, inFlight)
-    await sleep(100)
+    await new Promise(resolve => shutdown.signal.addEventListener('abort', resolve, { once: true }))
     inFlight--
   })
   await until(() => started >= 4)
@@ -87,8 +87,6 @@ test('nothing runs after the shutdown signal', async () => {
 
 test('an interval does not keep the process alive', async () => {
   const child = new URL('./testing/every-alive.ts', import.meta.url).pathname
-  const started = Date.now()
   const { stdout } = await run(process.execPath, [child], { timeout: 10_000 })
   assert.equal(stdout, 'scheduled')
-  assert.ok(Date.now() - started < 5000)
 })

@@ -192,6 +192,16 @@ async function serve(t) {
       const text = await (await fetch(`${base}/runs/${runId}/events`)).text()
       return text.trim().split('\n\n').map(chunk => JSON.parse(chunk.split('\ndata: ')[1]))
     },
+    seen: async (runId, type) => {
+      const reader = (await fetch(`${base}/runs/${runId}/events`)).body.pipeThrough(new TextDecoderStream()).getReader()
+      let text = ''
+      while (!text.includes(`"type":"${type}"`)) {
+        const { value, done } = await reader.read()
+        if (done) throw new Error(`run ${runId} ended without a ${type} event: ${text}`)
+        text += value
+      }
+      await reader.cancel()
+    },
     cli: (taskId, flag) => {
       const args = JSON.parse(readFileSync(join(dir, 'tasks', taskId, '.args'), 'utf8'))
       return args.includes(flag) ? args[args.indexOf(flag) + 1] : null
@@ -200,7 +210,7 @@ async function serve(t) {
 }
 
 test('the worker runs a task, streams its events, serves its files and stops a run', async t => {
-  const { base, post, stream } = await serve(t)
+  const { base, post, stream, seen } = await serve(t)
   const { computer, ...probe } = await (await fetch(base + '/probe')).json()
   assert.deepEqual(probe, {
     available: true,
@@ -231,7 +241,7 @@ test('the worker runs a task, streams its events, serves its files and stops a r
   const slow = (await (await post('/runs', { taskId: 'task-b', prompt: 'wait', sessionId: 'session-42' })).json()).runId
   assert.equal((await post('/runs', { taskId: 'task-b', prompt: 'again' })).status, 409)
   const ended = stream(slow)
-  await new Promise(ok => setTimeout(ok, 300))
+  await seen(slow, 'started')
   await post(`/runs/${slow}/stop`, {})
   assert.deepEqual((await ended).map(e => e.type), ['started', 'stopped'])
 })
