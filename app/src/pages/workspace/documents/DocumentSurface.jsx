@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Avatar, Button, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, WorkSpinner, confirmDialog, usePopover } from '../../../design-system'
+import { Avatar, Button, DURATION, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, WorkSpinner, confirmDialog, reduced, usePopover } from '../../../design-system'
 import { hrefTo } from '../../../lib/router.js'
 import { getState, patch, useStore } from '../../../lib/store.js'
 import { AgentButton } from '../../../shell/AgentButton.jsx'
@@ -59,19 +59,17 @@ export const READ_ONLY_ELSEWHERE = 'Read-only here. It’s open for editing else
 
 export const LEGAN_WORKING = 'Legan is working on this. Changes show when it finishes.'
 
-const LINE_EXIT_MS = 150
-const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function useLeaving(on) {
   const [leaving, setLeaving] = useState(false)
   const [was, setWas] = useState(on)
   if (was !== on) {
     setWas(on)
-    setLeaving(!on && !reducedMotion())
+    setLeaving(!on && !reduced())
   }
   useEffect(() => {
     if (!leaving) return undefined
-    const timer = setTimeout(() => setLeaving(false), LINE_EXIT_MS)
+    const timer = setTimeout(() => setLeaving(false), DURATION.base)
     return () => clearTimeout(timer)
   }, [leaving])
   return leaving

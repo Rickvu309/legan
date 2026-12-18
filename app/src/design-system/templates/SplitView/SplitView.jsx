@@ -1,12 +1,25 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { clampSize, sizeFromKey, useStoredSize } from '../../hooks/useStoredSize.js'
+import { DURATION, EASE, reduced } from '../../foundations/motion.js'
 import '../../layout/Sidebar/Sidebar.css'
 import './SplitView.css'
 
-const MOTION_MS = 240
 const ANIMATED = new Set(['split', 'expanded'])
 const slotWidth = width => `calc(${width}px + var(--panel-gutter))`
-const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+function override(el, styles, saved) {
+  for (const [name, value] of Object.entries(styles)) {
+    saved.push([el, name, el.style.getPropertyValue(name)])
+    el.style.setProperty(name, value)
+  }
+}
+
+function restore(saved) {
+  for (const [el, name, value] of saved.reverse()) {
+    if (value) el.style.setProperty(name, value)
+    else el.style.removeProperty(name)
+  }
+}
 
 export function SplitView(props) {
   return <Split key={props.id} {...props} />
@@ -47,32 +60,58 @@ function Split({
   const mode = !open ? 'single' : narrow ? 'narrow' : expanded ? 'expanded' : 'split'
   const mainHidden = mode === 'narrow' || mode === 'expanded'
 
-  const [motion, setMotion] = useState({ mode, moving: false })
-  if (motion.mode !== mode) setMotion({ mode, moving: ANIMATED.has(motion.mode) && ANIMATED.has(mode) && !reducedMotion() })
+  const measure = () => paneRef.current && main.current
+    ? {
+        pane: paneRef.current.getBoundingClientRect(),
+        main: main.current.getBoundingClientRect(),
+        held: [...paneRef.current.querySelectorAll('[data-split-hold]')].map(el => [el, el.offsetWidth]),
+      }
+    : null
+  const [motion, setMotion] = useState({ mode, from: null })
+  if (motion.mode !== mode) {
+    const animate = ANIMATED.has(motion.mode) && ANIMATED.has(mode) && !reduced()
+    setMotion({ mode, from: animate ? measure() : null })
+  }
+  const settle = () => setMotion(current => ({ ...current, from: null }))
   useLayoutEffect(() => {
-    const node = main.current
-    if (!motion.moving || !node) return undefined
-    const sliding = () => node.getAnimations().some(a => a.transitionProperty === 'width')
-    const settle = () => setMotion(current => ({ ...current, moving: false }))
-    if (!sliding()) {
+    const pane = paneRef.current
+    const frame = root.current
+    if (!motion.from) return undefined
+    if (!pane || !main.current) {
       settle()
       return undefined
     }
-    const ended = e => { if (e.target === node && e.propertyName === 'width' && (e.type === 'transitionend' || !sliding())) settle() }
-    node.addEventListener('transitionend', ended)
-    node.addEventListener('transitioncancel', ended)
-    return () => {
-      node.removeEventListener('transitionend', ended)
-      node.removeEventListener('transitioncancel', ended)
+    const from = motion.from.pane
+    const to = pane.getBoundingClientRect()
+    const shift = to.left - from.left
+    if (Math.abs(shift) < 1) {
+      settle()
+      return undefined
     }
-  }, [motion])
-  const glide = () => { if (!reducedMotion()) setMotion(current => ({ ...current, moving: true })) }
-  useLayoutEffect(() => {
-    if (!motion.moving) return undefined
-    const held = [...(paneRef.current?.querySelectorAll('[data-split-hold]') ?? [])]
-    for (const el of held) el.style.width = el.offsetWidth + 'px'
-    return () => { for (const el of held) el.style.removeProperty('width') }
-  }, [motion.moving])
+    const box = frame.getBoundingClientRect()
+    const left = Math.min(from.left, to.left)
+    const saved = []
+    const held = motion.from.held.filter(([el]) => pane.contains(el))
+    for (const [el, width] of held) override(el, { width: width - Math.max(0, from.width - to.width) + 'px' }, saved)
+    if (shift > 0) override(pane, { position: 'absolute', top: '0', bottom: '0', right: box.right - to.right + 'px', width: to.right - left + 'px' }, saved)
+    if (shift < 0 && mode === 'expanded') {
+      const was = motion.from.main
+      override(main.current, { position: 'absolute', top: '0', bottom: '0', left: was.left - box.left + 'px', width: was.width + 'px' }, saved)
+    }
+    const radius = getComputedStyle(pane.firstElementChild ?? pane).borderTopLeftRadius
+    const edge = x => `inset(0 0 0 ${x}px round ${radius})`
+    const reveal = pane.animate([{ clipPath: edge(from.left - left) }, { clipPath: edge(to.left - left) }], { duration: DURATION.medium, easing: EASE.out })
+    let finished = false
+    reveal.finished.then(() => { finished = true; settle() }, settle)
+    return () => {
+      reveal.cancel()
+      restore(saved)
+      if (!finished || shift > 0) return
+      for (const [el] of held) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.fast, easing: EASE.out })
+    }
+  }, [motion]) // eslint-disable-line react-hooks/exhaustive-deps
+  const glide = () => { if (!reduced()) setMotion(current => ({ ...current, from: measure() })) }
+  const moving = !!motion.from
 
   const drawn = useRef(null)
   if (open) drawn.current = typeof pane === 'function' ? pane({ narrow, expanded: mode === 'expanded' }) : pane
@@ -80,11 +119,11 @@ function Split({
   const [leaving, setLeaving] = useState(null)
   if (wasOpen !== open) {
     setWasOpen(open)
-    setLeaving(!open && !reducedMotion() && paneRef.current ? { width: paneRef.current.offsetWidth } : null)
+    setLeaving(!open && !reduced() && paneRef.current ? { width: paneRef.current.offsetWidth } : null)
   }
   useEffect(() => {
     if (!leaving) return
-    const timer = setTimeout(() => setLeaving(null), MOTION_MS)
+    const timer = setTimeout(() => setLeaving(null), DURATION.shift)
     return () => clearTimeout(timer)
   }, [leaving])
   const left = e => { if (e.target === e.currentTarget && leaving) setLeaving(null) }
@@ -135,7 +174,7 @@ function Split({
   const sized = mode === 'single' ? undefined : { width: mainHidden ? 0 : slotWidth(width) }
   return (
     <div {...props} ref={root} className={'split' + (className ? ' ' + className : '')} data-mode={mode}
-      data-moving={motion.moving || undefined}>
+      data-moving={moving || undefined}>
       <div ref={main} id={mainId} className="split-main" style={sized} inert={mainHidden || undefined} aria-hidden={mainHidden || undefined}>
         <div ref={inner} className="split-main-inner" style={mode === 'single' ? undefined : { width: mode === 'narrow' ? box.width : slotWidth(width) }}>{children}</div>
       </div>
