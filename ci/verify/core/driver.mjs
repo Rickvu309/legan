@@ -175,7 +175,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         return { state: last }
       }
       case 'drawn': {
-        const DRAWN = `(() => { const main = document.querySelector('main, [role=main]'); if (!main) return { main: false, root: (document.getElementById('root')?.childElementCount ?? 0) > 0 }; const r = main.getBoundingClientRect(); return { main: true, text: main.innerText.trim().length, parts: main.querySelectorAll('img, svg, input, textarea, canvas, [role=img]').length, area: r.width * r.height } })()`
+        const DRAWN = `(() => { const main = document.querySelector('main, [role=main]'); if (!main) return { main: false, root: (document.getElementById('root')?.childElementCount ?? 0) > 0 }; const r = main.getBoundingClientRect(); const missing = [...main.querySelectorAll('h1, h2, h3, [role=heading]')].map(h => h.innerText.trim()).find(t => /\\bnot found$/i.test(t)) ?? null; return { main: true, text: main.innerText.trim().length, parts: main.querySelectorAll('img, svg, input, textarea, canvas, [role=img]').length, area: r.width * r.height, missing, at: location.pathname } })()`
         let seen = null
         try {
           await waitFor(async () => {
@@ -187,6 +187,8 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         }
         await page.quiet()
         if (page.log.page.length) throw new Error(`the page logged errors: ${[...new Set(page.log.page)].join(' / ')}`)
+        seen = await page.js(DRAWN)
+        if (seen.missing) throw new Error(`${seen.at} drew the app's "${seen.missing}" page; the route is wrong or the page is gone`)
         return { text: seen.text }
       }
       case 'mark': marks.push({ id: await onScreen(step.role, step.name), note: step.note }); return
