@@ -1,6 +1,6 @@
 sign-in
 note VII.e on the local stand-ins for mail and Telegram: a new request makes a work item, a follow-up joins its history, and the answer goes back on the same channel
-go /settings/agents/computer
+go /workbench
 drawn
 click button Add computer
 find dialog Add computer

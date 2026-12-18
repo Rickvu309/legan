@@ -1,6 +1,6 @@
 sign-in
-note VII.a: a fresh account in a new workspace connects this computer from the Add computer dialog
-go /settings/agents/computer
+note VII.a: a fresh account in a new workspace opens Work and connects this computer from the Add computer dialog
+go /workbench
 drawn
 click button Add computer
 find dialog Add computer
@@ -129,9 +129,9 @@ click menuitemradio Claude Haiku
 find button Build model: Claude Haiku
 click button Build
 wait run settled done
-find button ~Created Version 1 Deck
+find button ~Deck Created Version 1
 shot e-deck-card
-click button ~Created Version 1 Deck
+click button ~Deck Created Version 1
 url /document/
 drawn
 find option ~Slide 2,
