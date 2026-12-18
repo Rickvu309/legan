@@ -1,0 +1,202 @@
+import { AlignmentType, BorderStyle, Paragraph, Table, TableBorders, TableCell, TableLayoutType, TableRow, TextRun, WidthType } from 'docx'
+import { nfc, withoutControls } from './inline.ts'
+
+export type PageFormat = {
+  width: number
+  height: number
+  margins: { top: number; bottom: number; left: number; right: number }
+  font: string
+  size: number
+  line: number
+  indent: number
+  after: number
+  align: 'left' | 'justify'
+}
+
+export type DocxTemplate = { layout: string; format: PageFormat; fields: Record<string, string>; guidelines: string[] }
+
+export const BLANK_FORMAT: PageFormat = { width: 210, height: 297, margins: { top: 25, bottom: 25, left: 25, right: 25 }, font: 'Arial', size: 11, line: 1.15, indent: 0, after: 6, align: 'left' }
+
+export const mmToTwips = (mm: number): number => Math.round(mm * 1440 / 25.4)
+export const half = (pt: number): number => Math.round(pt * 2)
+export const textWidth = (format: PageFormat): number => mmToTwips(format.width - format.margins.left - format.margins.right)
+
+const LINE = { style: BorderStyle.SINGLE, size: 6, color: '000000' }
+const NO_BORDERS = TableBorders.NONE
+
+const clean = (s: string) => withoutControls(nfc(s).replace(/\r\n?/g, '\n'))
+
+const num = (value: unknown, fallback: number, min: number, max: number) =>
+  (typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : fallback)
+
+export function pageFormat(value: unknown): PageFormat {
+  const f = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+  const m = f['margins'] && typeof f['margins'] === 'object' ? (f['margins'] as Record<string, unknown>) : {}
+  const font = typeof f['font'] === 'string' ? clean(f['font']).trim().slice(0, 64) : ''
+  const margin = (k: keyof PageFormat['margins']) => num(m[k], BLANK_FORMAT.margins[k], 0, 100)
+  const format: PageFormat = {
+    width: num(f['width'], BLANK_FORMAT.width, 50, 1000),
+    height: num(f['height'], BLANK_FORMAT.height, 50, 1000),
+    margins: { top: margin('top'), bottom: margin('bottom'), left: margin('left'), right: margin('right') },
+    font: font || BLANK_FORMAT.font,
+    size: num(f['size'], BLANK_FORMAT.size, 6, 72),
+    line: num(f['line'], BLANK_FORMAT.line, 0.8, 3),
+    indent: num(f['indent'], BLANK_FORMAT.indent, 0, 50),
+    after: num(f['after'], BLANK_FORMAT.after, 0, 72),
+    align: f['align'] === 'justify' ? 'justify' : 'left',
+  }
+  return format.width - format.margins.left - format.margins.right < 20 ? { ...format, margins: BLANK_FORMAT.margins } : format
+}
+
+type LineOptions = {
+  size?: number
+  bold?: boolean
+  italics?: boolean
+  caps?: boolean
+  align?: (typeof AlignmentType)[keyof typeof AlignmentType]
+  before?: number
+  after?: number
+  indent?: { left: number; right: number }
+  border?: { bottom: typeof LINE }
+}
+
+function runs(format: PageFormat, text: string, opts: LineOptions = {}): TextRun[] {
+  return clean(text).split('\n').map((part, i) => new TextRun({
+    text: part,
+    ...(i ? { break: 1 } : {}),
+    font: format.font,
+    size: half(opts.size ?? format.size),
+    ...(opts.bold ? { bold: true } : {}),
+    ...(opts.italics ? { italics: true } : {}),
+    ...(opts.caps ? { allCaps: true } : {}),
+  }))
+}
+
+function line(format: PageFormat, text: string, opts: LineOptions = {}): Paragraph {
+  return new Paragraph({
+    alignment: opts.align ?? AlignmentType.LEFT,
+    spacing: { before: opts.before ?? 0, after: opts.after ?? 0, line: 240 },
+    ...(opts.indent ? { indent: opts.indent } : {}),
+    ...(opts.border ? { border: opts.border } : {}),
+    children: text === '' ? [] : runs(format, text, opts),
+  })
+}
+
+function columns(format: PageFormat, ratio: number, left: Paragraph[], right: Paragraph[]): Table {
+  const width = textWidth(format)
+  const a = Math.round(width * ratio)
+  const b = width - a
+  const cell = (children: Paragraph[], size: number) => new TableCell({ width: { size, type: WidthType.DXA }, borders: NO_BORDERS, children: children.length ? children : [line(format, '')] })
+  return new Table({
+    width: { size: width, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    borders: NO_BORDERS,
+    columnWidths: [a, b],
+    rows: [new TableRow({ children: [cell(left, a), cell(right, b)] })],
+  })
+}
+
+function rule(format: PageFormat, colWidth: number, share: number): Paragraph {
+  const inset = Math.round(colWidth * (1 - share) / 2)
+  return line(format, '', { size: 2, border: { bottom: LINE }, indent: { left: inset, right: inset } })
+}
+
+export function longVietnameseDate(value: string): string {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value.trim())
+  if (!m) return value
+  const month = Number(m[2])
+  return `ngày ${(m[1] ?? '').padStart(2, '0')} tháng ${month < 3 ? String(month).padStart(2, '0') : month} năm ${m[3]}`
+}
+
+function memoFields(format: PageFormat, rows: [string, string][]): Table {
+  const width = textWidth(format)
+  const a = mmToTwips(28)
+  const cell = (size: number, p: Paragraph) => new TableCell({ width: { size, type: WidthType.DXA }, borders: NO_BORDERS, children: [p] })
+  return new Table({
+    width: { size: width, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    borders: NO_BORDERS,
+    columnWidths: [a, width - a],
+    rows: rows.map(([label, value]) => new TableRow({ children: [cell(a, line(format, label, { bold: true, after: 80 })), cell(width - a, line(format, value, { after: 80 }))] })),
+  })
+}
+
+type Block = Paragraph | Table
+export type Layout = { before: Block[]; after: Block[]; numberOnFirstPage: boolean; numberInHeader: boolean }
+
+function congVan(_title: string, t: DocxTemplate): Layout {
+  const { format } = t
+  const f = (k: string) => t.fields[k] ?? ''
+  const width = textWidth(format)
+  const leftWidth = Math.round(width * 0.4)
+  const C = AlignmentType.CENTER
+  const header = columns(format, 0.4, [
+    ...(f('parentOrg') ? [line(format, f('parentOrg'), { align: C, size: 13, caps: true })] : []),
+    line(format, f('org'), { align: C, size: 13, bold: true, caps: true }),
+    rule(format, leftWidth, 0.4),
+    line(format, `Số: ${f('number')}`, { align: C, size: 13, before: 120 }),
+    line(format, f('subject'), { align: C, size: 12, before: 60 }),
+  ], [
+    line(format, 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', { align: C, size: 12, bold: true }),
+    line(format, 'Độc lập - Tự do - Hạnh phúc', { align: C, size: 13, bold: true }),
+    rule(format, width - leftWidth, 0.55),
+    line(format, `${f('place')}, ${longVietnameseDate(f('date'))}`, { align: C, size: 14, italics: true, before: 120 }),
+  ])
+  const recipients = f('recipient').split('\n').map(r => r.trim()).filter(Boolean)
+  const to = recipients.length > 1
+    ? [line(format, 'Kính gửi:', { align: C, before: 240 }), ...recipients.map(r => line(format, `- ${r};`, { align: C }))]
+    : [line(format, `Kính gửi: ${recipients[0] ?? ''}`, { align: C, before: 240, after: 240 })]
+  const cc = f('cc').split('\n').map(c => c.trim()).filter(Boolean)
+  const signature = columns(format, 0.45, [
+    line(format, 'Nơi nhận:', { size: 12, bold: true, italics: true, before: 120 }),
+    ...cc.map(c => line(format, `- ${c}`, { size: 11 })),
+  ], [
+    line(format, f('signerTitle'), { align: C, size: 14, bold: true, caps: true, before: 120 }),
+    line(format, '', { after: 1200 }),
+    line(format, f('signer'), { align: C, size: 14, bold: true }),
+  ])
+  return { before: [header, ...to], after: [signature], numberOnFirstPage: false, numberInHeader: true }
+}
+
+function legalMemo(_title: string, t: DocxTemplate): Layout {
+  const { format } = t
+  const f = (k: string) => t.fields[k] ?? ''
+  const C = AlignmentType.CENTER
+  return {
+    before: [
+      line(format, 'BẢN GHI NHỚ PHÁP LÝ', { align: C, size: format.size + 2, bold: true, after: 120 }),
+      ...(t.guidelines.includes('confidential') ? [line(format, 'Bảo mật, đặc quyền luật sư và khách hàng', { align: C, italics: true, after: 240 })] : []),
+      memoFields(format, [['Gửi:', f('to')], ['Từ:', f('from')], ['Ngày:', f('date')], ['V/v:', f('re')]]),
+      line(format, '', { border: { bottom: LINE }, after: 240 }),
+    ],
+    after: [],
+    numberOnFirstPage: true,
+    numberInHeader: false,
+  }
+}
+
+function consultingMemo(title: string, t: DocxTemplate): Layout {
+  const { format } = t
+  const f = (k: string) => t.fields[k] ?? ''
+  return {
+    before: [
+      line(format, 'GHI NHỚ', { size: format.size - 1, bold: true, after: 60 }),
+      line(format, title, { size: format.size + 5, bold: true, after: 200 }),
+      memoFields(format, [['Gửi:', f('to')], ['Từ:', f('from')], ['Ngày:', f('date')]]),
+      line(format, '', { border: { bottom: LINE }, after: 200 }),
+    ],
+    after: [],
+    numberOnFirstPage: true,
+    numberInHeader: false,
+  }
+}
+
+function plain(title: string, t: DocxTemplate): Layout {
+  return { before: [line(t.format, title, { size: t.format.size + 7, bold: true, after: 240 })], after: [], numberOnFirstPage: true, numberInHeader: false }
+}
+
+const LAYOUTS: Readonly<Record<string, (title: string, t: DocxTemplate) => Layout>> = { 'cong-van': congVan, 'legal-memo': legalMemo, 'consulting-memo': consultingMemo }
+
+export function layoutFor(title: string, template: DocxTemplate): Layout {
+  return (LAYOUTS[template.layout] ?? plain)(clean(title), template)
+}

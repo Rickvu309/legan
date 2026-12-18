@@ -531,6 +531,29 @@ test('export returns DOCX and PPTX with an encoded Vietnamese file name, the pla
   assert.equal((await s.call(browser, 'GET', '/api/documents/nope/export')).status, 404)
 })
 
+test('a templated document exports one Word file, the same from the page and for a channel reply, in its template’s format', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.sync(browser, [{ mutationId: 't-1', collection: 'documentTemplates', id: 'legal-memo', op: 'put', data: { id: 'legal-memo', name: 'Legal memo', guidelines: ['confidential'], fields: [{ id: 'to', label: 'To' }], format: { width: 210, height: 297, margins: { top: 25, bottom: 25, left: 30, right: 20 }, font: 'Times New Roman', size: 13, line: 1.3, indent: 0, after: 6, align: 'justify' } } }])
+  await s.newDocument(browser, 'doc-memo', { title: 'Bản ghi nhớ', body: [p('m1', 'Kết luận trước.')], template: 'legal-memo', guidelines: ['confidential'], fields: { to: 'Công ty TNHH Bình Minh', from: 'Luật sư An', date: '16/12/2026', re: 'Gia hạn' } })
+
+  const res = await s.call(browser, 'GET', '/api/documents/doc-memo/export')
+  assert.equal(res.status, 200)
+  const page = new Uint8Array(await res.arrayBuffer())
+  const channel = await s.documents.exportFor(browser.accountId, 'doc-memo')
+  assert.deepEqual(channel?.bytes, page)
+  const zip = await JSZip.loadAsync(page)
+  const xml = (await zip.file('word/document.xml')?.async('string')) ?? ''
+  for (const piece of ['BẢN GHI NHỚ PHÁP LÝ', 'Bảo mật, đặc quyền luật sư và khách hàng', 'Công ty TNHH Bình Minh', 'V/v:', 'Kết luận trước.']) assert.ok(xml.includes(piece), piece)
+  assert.match((await zip.file('word/styles.xml')?.async('string')) ?? '', /w:ascii="Times New Roman"/)
+
+  await s.sync(browser, [{ mutationId: 't-2', collection: 'documentTemplates', id: 'legal-memo', op: 'delete' }])
+  const plain = await s.documents.exportFor(browser.accountId, 'doc-memo')
+  const plainXml = (await (await JSZip.loadAsync(plain?.bytes ?? new Uint8Array())).file('word/document.xml')?.async('string')) ?? ''
+  assert.doesNotMatch(plainXml, /BẢN GHI NHỚ PHÁP LÝ/)
+  assert.match(plainXml, /<w:pStyle w:val="Title"\/>/)
+})
+
 test('a report.md over the size cap is refused with a plain reason and nothing is applied', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)

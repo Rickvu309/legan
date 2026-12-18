@@ -1,5 +1,6 @@
 import type { AccountId } from '../../platform/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import { pageFormat, type DocxTemplate } from './docxLayout.ts'
 import type { DocState } from './store.ts'
 
 export const TEMPLATES_COLLECTION = 'documentTemplates'
@@ -30,14 +31,19 @@ function idsOf(value: unknown): string[] {
   return Array.isArray(value) ? [...new Set(value.map(str).filter(Boolean))].slice(0, MAX_ITEMS) : []
 }
 
-export async function templateFacts(records: WorkspaceHandle, accountId: AccountId, doc: DocState): Promise<string | null> {
+async function templateOf(records: WorkspaceHandle, accountId: AccountId, doc: DocState) {
   const templateId = doc.kind === 'document' ? str(doc.data['template']) : ''
-  if (!templateId) return null
-  const template = live(await records.get(accountId, TEMPLATES_COLLECTION, templateId))
+  const template = templateId ? live(await records.get(accountId, TEMPLATES_COLLECTION, templateId)) : null
   const values = doc.data['fields'] && typeof doc.data['fields'] === 'object' ? (doc.data['fields'] as Record<string, unknown>) : {}
+  const guidelines = Array.isArray(doc.data['guidelines']) ? idsOf(doc.data['guidelines']) : idsOf(template?.['guidelines'])
+  return { templateId, template, values, guidelines }
+}
+
+export async function templateFacts(records: WorkspaceHandle, accountId: AccountId, doc: DocState): Promise<string | null> {
+  const { templateId, template, values, guidelines: guidelineIds } = await templateOf(records, accountId, doc)
+  if (!templateId) return null
   const known = fieldsOf(template)
   const fields = [...known, ...Object.keys(values).filter(id => !known.some(f => f.id === id)).map(id => ({ id, label: id }))].slice(0, MAX_ITEMS)
-  const guidelineIds = Array.isArray(doc.data['guidelines']) ? idsOf(doc.data['guidelines']) : idsOf(template?.['guidelines'])
   const guidelines: Guideline[] = []
   for (const id of guidelineIds) {
     const data = live(await records.get(accountId, GUIDELINES_COLLECTION, id))
@@ -62,4 +68,11 @@ export async function templateFacts(records: WorkspaceHandle, accountId: Account
     for (const g of guidelines) lines.push(`- ${g.name}: ${g.text}`)
   }
   return lines.join('\n')
+}
+
+export async function exportTemplate(records: WorkspaceHandle, accountId: AccountId, doc: DocState): Promise<DocxTemplate | null> {
+  const { templateId, template, values, guidelines } = await templateOf(records, accountId, doc)
+  if (!template) return null
+  const fields = Object.fromEntries(Object.entries(values).flatMap(([k, v]) => (typeof v === 'string' ? [[k, v.slice(0, VALUE_CHARS)]] : [])))
+  return { layout: str(template['layout']) || templateId, format: pageFormat(template['format']), fields, guidelines }
 }

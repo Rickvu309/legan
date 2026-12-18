@@ -20,7 +20,7 @@ async function run(job: ConvertJob): Promise<ConvertReply> {
     }
     case 'docx': {
       docxMod ??= await import('./docx.ts')
-      return { op: 'file', file: await docxMod.exportDocx({ title: job.title, body: job.body }, { at: new Date(job.at) }) }
+      return { op: 'file', file: await docxMod.exportDocx({ title: job.title, body: job.body, template: job.template }, { at: new Date(job.at) }) }
     }
     case 'pptx': {
       pptxMod ??= await import('./pptx.ts')
