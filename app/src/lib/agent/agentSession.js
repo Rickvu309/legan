@@ -5,11 +5,12 @@ const TRANSITIONS = {
 
 export const TERMINAL = new Set(['done', 'failed', 'stopped'])
 export const AGENT_NAME = { claude: 'Claude Code', codex: 'Codex' }
-export const STATE_LABEL = { pending: 'Pending', active: 'Working', awaitingInput: 'Needs input', error: 'Failed', complete: 'Done', stale: 'Stale', stopping: 'Stopping', stopped: 'Stopped' }
+export const STATE_LABEL = { pending: 'Starting', active: 'Working', awaitingInput: 'Needs input', error: 'Failed', complete: 'Done', stale: 'Stale', stopping: 'Stopping', stopped: 'Stopped', waiting: 'Waiting', lost: 'Lost contact', interrupted: 'Stopped before finishing' }
 export const DOING = {
   pending: 'is starting', active: 'is working', awaitingInput: 'needs your input', error: 'couldn’t finish', complete: 'finished', stale: 'stopped responding',
-  stopping: 'is stopping', stopped: 'was stopped',
+  stopping: 'is stopping', stopped: 'was stopped', waiting: 'is waiting', lost: 'lost contact', interrupted: 'stopped before finishing',
 }
+export const stateLine = state => STATE_LABEL[state] + '…'
 
 export const isLive = run => run?.state === 'queued' || run?.state === 'running' || run?.state === 'stopping'
 export const latestRun = session => session.runs[session.runs.length - 1]
@@ -23,15 +24,16 @@ export function sessionState(session) {
   const run = latestRun(session)
   const last = session.activities.at(-1)
   if (isLive(run)) return run.state === 'queued' ? 'pending' : run.state === 'stopping' ? 'stopping' : 'active'
+  if (run?.state === 'lost') return 'lost'
   if (!last) return 'pending'
   if (last.type === 'elicitation') return 'awaitingInput'
-  if (last.type === 'response') return last.signal === 'stop' ? 'stopped' : 'complete'
+  if (last.type === 'response') return last.signal === 'stop' ? (run?.interrupted === true ? 'interrupted' : 'stopped') : 'complete'
   if (last.type === 'error') return 'error'
   if (last.type === 'prompt') return 'pending'
   return 'stale'
 }
 
-export const stateLabel = session => STATE_LABEL[sessionState(session)]
+const stateLabel = session => STATE_LABEL[sessionState(session)]
 
 export function isUnread(session) {
   const last = session.activities.at(-1)
@@ -51,13 +53,14 @@ export function firstLine(text = '') {
 export function statusLine(session, waiting = null) {
   const run = latestRun(session)
   if (isLive(run)) {
-    if (run.state === 'queued') return waiting?.label ?? 'Starting…'
-    if (run.state === 'stopping') return 'Stopping…'
+    if (run.state === 'queued') return waiting?.label ?? stateLine('pending')
+    if (run.state === 'stopping') return stateLine('stopping')
     const step = session.activities.findLast(a => a.runId === run.id && (a.type === 'action' || a.type === 'thought'))
-    return (step?.type === 'action' ? step.action.label : firstLine(step?.body)) || 'Working…'
+    return (step?.type === 'action' ? step.action.label : firstLine(step?.body)) || stateLine('active')
   }
+  if (run?.state === 'lost') return STATE_LABEL.lost
   const last = session.activities.at(-1)
-  if (last?.type === 'response') return last.signal === 'stop' ? STATE_LABEL.stopped : firstLine(last.body) || STATE_LABEL.complete
+  if (last?.type === 'response') return last.signal === 'stop' ? stateLabel(session) : firstLine(last.body) || STATE_LABEL.complete
   if (last?.type === 'elicitation' || last?.type === 'error') return firstLine(last.body) || stateLabel(session)
   return stateLabel(session)
 }
@@ -175,8 +178,11 @@ export function thread(session) {
   return segments
 }
 
+const wholeSeconds = ms => Math.max(1, Math.round(ms / 1000))
+
 export function runSeconds(run, now = Date.now()) {
-  if (run.durationMs != null) return Math.max(1, Math.round(run.durationMs / 1000))
-  const end = run.endedAt ? Date.parse(run.endedAt) : now
-  return Math.max(1, Math.round((end - Date.parse(run.startedAt)) / 1000))
+  if (run.state === 'queued') return null
+  if (run.durationMs != null) return wholeSeconds(run.durationMs)
+  const end = run.endedAt ?? run.lostAt
+  return wholeSeconds((end ? Date.parse(end) : now) - Date.parse(run.claimedAt ?? run.startedAt))
 }

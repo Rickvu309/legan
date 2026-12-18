@@ -190,7 +190,7 @@ export const DemoAnswerLandsOnce = {
     let live = null
     await waitFor(() => {
       live = thread.querySelector('.as-msg.agent.live')
-      expect(live).toHaveTextContent('Thinking…')
+      expect(live).toHaveTextContent('Working…')
     })
     await waitFor(() => expect(live).not.toHaveClass('live'), { timeout: 2000 })
     watch.disconnect()

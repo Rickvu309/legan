@@ -6,7 +6,7 @@ import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { sourceOf } from '../../lib/triage.js'
 import { agentDocument, agentIssue } from './access.js'
-import { AGENT_NAME, DOING, isLive, latestRun, runSeconds, sessionState, stateLabel, thread } from '../../lib/agent/agentSession.js'
+import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.js'
 import { COMPUTERS_LABEL, computersOf, modelName } from '../../lib/agent/computer.js'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { waitingOf } from './waiting.js'
@@ -20,7 +20,7 @@ import { useLiveSession } from '../../lib/remote/index.js'
 import './icons.js'
 import './session.css'
 
-const TONE = { pending: 'neutral', active: 'accent', awaitingInput: 'pending', error: 'error', complete: 'review', stale: 'neutral', stopping: 'neutral', stopped: 'neutral' }
+const TONE = { pending: 'neutral', active: 'accent', awaitingInput: 'pending', error: 'error', complete: 'review', stale: 'neutral', stopping: 'neutral', stopped: 'neutral', lost: 'pending', interrupted: 'neutral' }
 
 const lowerFirst = text => text.charAt(0).toLowerCase() + text.slice(1)
 
@@ -38,8 +38,8 @@ export function useWaiting(session) {
 export function SessionBadge({ session }) {
   const waiting = useWaiting(session)
   return waiting
-    ? <Badge tone="pending" className="ses-badge">Waiting</Badge>
-    : <Badge tone={TONE[sessionState(session)]} className="ses-badge">{stateLabel(session)}</Badge>
+    ? <Badge tone="pending" className="ses-badge">{STATE_LABEL.waiting}</Badge>
+    : <Badge tone={TONE[sessionState(session)]} className="ses-badge">{STATE_LABEL[sessionState(session)]}</Badge>
 }
 
 export function sessionMenuItems(session) {
@@ -87,7 +87,7 @@ export function SessionPlan({ plan }) {
 const PLAN_STATUS = { pending: 'todo', inProgress: 'in-progress', completed: 'done', canceled: 'canceled' }
 
 const ENDED = new Set(['response', 'error', 'elicitation'])
-export function SessionActivities({ session: stored, skipFirstPrompt = false, showRequest = false, openDocument = null, onOpenDocument = id => navigate('/document/' + id) }) {
+export function SessionActivities({ session: stored, stated = false, skipFirstPrompt = false, showRequest = false, openDocument = null, onOpenDocument = id => navigate('/document/' + id) }) {
   const session = useLiveSession(stored)
   const reply = usePendingReply(session)
   const segments = withReply(thread(session), reply)
@@ -126,7 +126,7 @@ export function SessionActivities({ session: stored, skipFirstPrompt = false, sh
             {!run
               ? activities[0].reply !== 'failed' && <RunWork items={[]} live reply={activities[0].reply} />
               : running
-              ? <RunWork items={work} run={run} live fresh={fresh} waiting={waiting} computer={computer} onStop={() => stopWork(session.id)} after={after} />
+              ? <RunWork items={work} run={run} live stated={stated} fresh={fresh} waiting={waiting} computer={computer} onStop={() => stopWork(session.id)} after={after} />
               : (
                 <RunWork run={run} after={after} fold={work.length > 0 && (
                   <WorkedFor seconds={runSeconds(run)} stopped={run.state === 'stopped'} ending={ending} arrived={!ending && !known.current.ended.has(run.id)}>
@@ -171,10 +171,10 @@ function Request({ text, via, icon, files }) {
 
 const stepOf = a => ({ id: a.id, title: a.action.label, detail: a.action.detail, status: a.action.state === 'failed' ? 'error' : 'done' })
 
-function Waiting({ waiting, onStop }) {
+function Waiting({ waiting, stated, onStop }) {
   const removed = waiting.cause === 'chosen_removed'
   return (
-    <Callout tone="pending" icon="server" title={waiting.label} className="ses-callout ses-waiting" role="status">
+    <Callout tone="pending" icon="server" title={stated ? null : waiting.label} className="ses-callout ses-waiting" role="status">
       {waiting.reason && <p>{waiting.reason}</p>}
       {removed
         ? <Button size="sm" onClick={onStop}>Stop this run</Button>
@@ -195,9 +195,9 @@ function useRunComputer(run) {
 
 function runLine(run, now, computer) {
   if (run.sending) return { text: 'Sending…' }
-  if (run.state === 'stopping') return { text: 'Stopping…' }
-  if (run.state === 'queued') return { text: computer ? `Sent to ${computer}` : run.requestId ? 'Sent' : 'Starting…' }
-  return { text: now ? now.label : 'Thinking…', detail: now?.detail || null, moving: true }
+  if (run.state === 'stopping') return { text: stateLine('stopping'), state: true }
+  if (run.state === 'queued') return computer ? { text: `Sent to ${computer}` } : run.requestId ? { text: 'Sent' } : { text: stateLine('pending'), state: true }
+  return now ? { text: now.label, detail: now.detail || null, moving: true } : { text: stateLine('active'), moving: true, state: true }
 }
 
 const STATUS_EXIT = [[null, [{ opacity: 1 }, { opacity: 0 }]]]
@@ -215,7 +215,7 @@ function useStatusExit(live) {
   return { box, status }
 }
 
-function RunWork({ items = [], run = null, live = false, fresh = () => '', waiting = null, computer = null, onStop, reply = null, fold = null, after = [] }) {
+function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, onStop, reply = null, fold = null, after = [] }) {
   const exit = useStatusExit(live)
   const active = live ? items.filter(a => a.type === 'action' && a.action.state === 'active') : []
   const parts = []
@@ -228,6 +228,7 @@ function RunWork({ items = [], run = null, live = false, fresh = () => '', waiti
   }
   const now = active.at(-1)?.action
   const line = reply ? { text: REPLY_STATUS[reply] } : live && !waiting ? runLine(run, now, computer) : null
+  const shown = stated && line?.state ? null : line
   return (
     <div ref={exit.box} className="ses-work">
       {fold}
@@ -237,8 +238,8 @@ function RunWork({ items = [], run = null, live = false, fresh = () => '', waiti
           : <Activity key={keyOf(p)} a={p} className={fresh(keyOf(p))} />),
         ...after,
       ]}
-      {live && waiting && <Waiting waiting={waiting} onStop={onStop} />}
-      {live && !waiting && (
+      {live && waiting && <Waiting waiting={waiting} stated={stated} onStop={onStop} />}
+      {live && shown && (
         <div ref={exit.status} className="ses-status">
           <Shimmer still={!line.moving} detail={line.detail} className={run?.state === 'stopping' ? 'is-stopping' : ''}>{line.text}</Shimmer>
         </div>
@@ -412,7 +413,6 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }) {
   const me = useStore(s => s.session.me)
   const run = latestRun(session)
   const live = isLive(run)
-  const waiting = useWaiting(session)
   const sending = useReplySending(session)
   const send = body => {
     followUp(session.id, body ?? text)
@@ -420,7 +420,7 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }) {
   return (
     <Composer variant="reply" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending}
       leading={<Avatar id={me} size={18} />}
-      placeholder={waiting ? `Legan is ${lowerFirst(waiting.label)}…` : run?.state === 'queued' ? 'Legan is starting…' : live ? 'Legan is working…' : placeholder} disabled={live}
+      placeholder={placeholder} disabled={live}
       footerRight={live && <Button size="sm" icon="asStop" onClick={() => stopWork(session.id)}>Stop</Button>} />
   )
 }
@@ -447,7 +447,7 @@ export function SessionBody({ session, skipFirstPrompt = false }) {
   return (
     <div className="ses-body" data-session={session.id}>
       <SessionPlan plan={session.plan} />
-      <SessionActivities session={session} skipFirstPrompt={skipFirstPrompt} />
+      <SessionActivities session={session} stated skipFirstPrompt={skipFirstPrompt} />
       <SessionFiles session={session} />
     </div>
   )
