@@ -1,5 +1,6 @@
 import { firstLine, isLive, isUnread, latestRun, sessionState, statusLine } from '../../lib/agent/agentSession.js'
 import { waitingOf } from './waiting.js'
+import { askedText } from './quote.js'
 
 export const MARK = { pending: 'idle', active: 'running', awaitingInput: 'needs-review', complete: 'done', error: 'failed', stopping: 'stopping', stopped: 'stopped', stale: 'idle' }
 const SPAN = { '12h': 12 * 3600e3, '1d': 24 * 3600e3, '1w': 7 * 24 * 3600e3 }
@@ -10,7 +11,7 @@ const latest = times => times.reduce((max, t) => after(t, max) ? t : max, null)
 
 const activityAt = s => latest([s.activities.findLast(a => MEANINGFUL.has(a.type))?.at, ...s.runs.map(r => r.endedAt)]) ?? s.createdAt
 
-export const sessionName = (s, issue) => s.title?.trim() || issue?.title || firstLine(s.activities.find(a => a.type === 'prompt')?.body) || 'Untitled session'
+export const sessionName = (s, issue) => s.title?.trim() || issue?.title || firstLine(askedText(s.activities.find(a => a.type === 'prompt')?.body)) || 'Untitled session'
 
 function sessionItem(s, issues, agentRuns) {
   const run = latestRun(s)
@@ -30,7 +31,7 @@ function sessionItem(s, issues, agentRuns) {
 
 function pendingItem(id, { input, at, error, stopping, stoppedAt }) {
   return {
-    id, kind: 'session', pending: true, title: input.title?.trim() || firstLine(input.message) || 'Untitled session',
+    id, kind: 'session', pending: true, title: input.title?.trim() || firstLine(askedText(input.message)) || 'Untitled session',
     subtitle: stoppedAt ? 'Stopped' : stopping ? 'Stopping…' : error ? 'Couldn’t start' : 'Sending…',
     status: stoppedAt ? MARK.stopped : stopping ? MARK.stopping : error ? 'failed' : 'running', unread: false, icon: input.documentId ? 'documents' : 'server', issue: input.issueId ?? null, issueStatus: null,
     time: at, createdAt: at, live: false, done: false, doneAt: null, pinned: false, snooze: null, archivedAt: null,
@@ -41,7 +42,7 @@ function pendingItem(id, { input, at, error, stopping, stoppedAt }) {
 function chatItem(r) {
   const live = !!r.busy
   return {
-    id: r.id, kind: 'chat', title: r.title, subtitle: r.live || (r.busy ? 'Working…' : firstLine(r.messages?.at(-1)?.text) || 'New chat'),
+    id: r.id, kind: 'chat', title: r.title, subtitle: r.live || (r.busy ? 'Working…' : firstLine(askedText(r.messages?.at(-1)?.text)) || 'New chat'),
     status: live ? 'running' : 'idle', unread: !!r.markedUnread, icon: null, issue: r.issue ?? null, issueStatus: null,
     time: r.updatedAt ?? r.createdAt ?? null, createdAt: r.createdAt ?? null, live, done: !!r.doneAt && !after(r.askedAt, r.doneAt),
     doneAt: r.doneAt ?? null, pinned: !!r.pinned, snooze: r.snooze ?? null, archivedAt: r.archivedAt ?? null,

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession } from '../../lib/agent/agentSession.js'
-import { chatCount, holdOrder, projectLabel, projectNames, visibleIds, workList } from './workList.js'
+import { chatCount, holdOrder, projectLabel, projectNames, sessionName, visibleIds, workList } from './workList.js'
+import { withQuote } from './quote.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
 const LATER = '2026-12-16T10:00:00.000Z'
@@ -281,4 +282,14 @@ test('a stopping run marks its row stopping, says Stopping…, and stays live un
   const stopping = { ...live, runs: live.runs.map(r => ({ ...r, state: 'stopping' })) }
   const [row] = workList({ sessions: [stopping] }).loose
   assert.deepEqual([row.status, row.subtitle, row.live], ['stopping', 'Stopping…', true])
+})
+
+test('work started with a quoted part is named by the message, not the quote header', () => {
+  const asked = withQuote({ label: 'Introduction', text: 'We open two kiosks in March.' }, 'Make this shorter\nand warmer')
+  const session = addActivity(base('quoted', { title: '' }), { id: 'quoted-p', at: NOW, type: 'prompt', body: asked })
+  assert.equal(sessionName(session), 'Make this shorter')
+  const pending = workList({ sessions: [], pending: { 'ses-new': { input: { title: '', message: asked }, at: NOW, error: null } } })
+  assert.deepEqual(pending.loose.map(i => i.title), ['Make this shorter'])
+  const chats = workList({ sessions: [], chats: [{ id: 'run-q', kind: 'chat', title: 'Make this shorter', messages: [{ id: 'm1', role: 'user', text: asked }], createdAt: NOW }], show: 'chat' })
+  assert.deepEqual([...chats.loose, ...Object.values(chats.groups ?? {}).flat()].map(i => i.subtitle).filter(Boolean), ['Make this shorter'])
 })

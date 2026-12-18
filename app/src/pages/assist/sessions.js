@@ -13,7 +13,7 @@ import { clearStart, pendingOf, pendingStarts, setStart, stopStart, stoppedStart
 import { blockLines } from '../workspace/documents/documentBlocks.js'
 import { replyDraftKey, replyInFlight, scriptedRuns, sendReply } from './replies.js'
 import { saveDraft } from './drafts.js'
-import { withQuote } from './quote.js'
+import { promptTitle, withQuote } from './quote.js'
 import { available } from '../../lib/available.js'
 
 const read = () => getState().agentSessions
@@ -133,10 +133,7 @@ async function begin(id, { ask, attach, agent } = {}) {
   return null
 }
 
-const titleOf = text => {
-  const line = text.split('\n')[0].trim().replace(/\s+/g, ' ')
-  return line.length > 60 ? line.slice(0, 59).trimEnd() + '…' : line
-}
+const titleOf = promptTitle
 
 export const workComputer = (state = getState()) => chosenComputer(state.computer, computersOf(state).list)
 

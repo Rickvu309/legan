@@ -24,3 +24,12 @@ export function splitQuote(body) {
   if (!message.trim()) return null
   return { quote: { label: header[1], text: quoted.join('\n') }, message }
 }
+
+export const askedText = body => splitQuote(body)?.message ?? body
+
+const TITLE_LIMIT = 60
+
+export function promptTitle(text = '') {
+  const line = askedText(text).split('\n')[0].trim().replace(/\s+/g, ' ')
+  return line.length > TITLE_LIMIT ? line.slice(0, TITLE_LIMIT - 1).trimEnd() + '…' : line
+}

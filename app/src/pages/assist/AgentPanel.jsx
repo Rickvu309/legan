@@ -15,7 +15,7 @@ import { sessionName } from './workList.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { available } from '../../lib/available.js'
 import { QuoteChip, removeQuoteOnBackspace } from './QuotedText.jsx'
-import { withQuote } from './quote.js'
+import { askedText, withQuote } from './quote.js'
 
 export function contextIssue(context, strict) {
   const s = getState()
@@ -150,7 +150,7 @@ function PanelBody({ st }) {
   const conv = useConversation(messages, next => {
     if (!chatId.current) {
       const prompt = next[0].text
-      chatId.current = newRun({ prompt, title: st.title || prompt, ...context, model })
+      chatId.current = newRun({ prompt, title: st.title || askedText(prompt), ...context, model })
     }
     patchRun(chatId.current, { messages: next })
   }, (live, busy) => patchRun(chatId.current, { live, busy }))

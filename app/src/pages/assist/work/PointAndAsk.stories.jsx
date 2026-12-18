@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.js'
 import { demoComputer } from '../../../lib/agent/computer.js'
+import { navigate } from '../../../lib/router.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 import { addServerDocuments } from '../../workspace/documents/storySetups.js'
 import { scriptRuns } from '../replies.js'
@@ -353,6 +354,13 @@ export const PointAskFullPage = {
     await expect(figure.closest('.as-bubble')).toHaveTextContent(ASK)
     await expect(panel.queryByRole('group', { name: 'Asking about' })).toBeNull()
     await waitFor(() => expect(canvasElement.ownerDocument.querySelector('.ap .as-msg.agent:not(.live)')).not.toBeNull())
+    await waitFor(() => expect(panel.getByRole('button', { name: ASK })).toBeVisible())
+    const chat = getState().runs.find(r => r.kind === 'chat' && r.messages?.[0]?.text.startsWith('> **Audience**'))
+    await expect(chat.title).toBe(ASK)
+    navigate('/workbench')
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Legan agent' })).toBeNull())
+    await waitFor(() => expect(screen.getAllByText(ASK).length).toBeGreaterThan(0))
+    await expect(screen.queryByText(/Audience/)).toBeNull()
     await settled()
   },
 }

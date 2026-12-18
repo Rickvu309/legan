@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { splitQuote, withQuote } from './quote.js'
+import { askedText, promptTitle, splitQuote, withQuote } from './quote.js'
 
 const SALES = { label: 'Sales by month', text: 'Revenue grew 12% in March.\n\nReturns fell.' }
 
@@ -39,4 +39,19 @@ test('a quote a person types stays plain text', () => {
     'Hello\n> **Label**\n> x\n\nreply',
     'plain message',
   ]) assert.equal(splitQuote(typed), null, typed)
+})
+
+test('a quoted first prompt titles the work with the first line of its message, never the quote header', () => {
+  const sent = withQuote(SALES, 'Make this shorter\nand warmer')
+  assert.equal(promptTitle(sent), 'Make this shorter')
+  assert.equal(askedText(sent), 'Make this shorter\nand warmer')
+})
+
+test('a prompt with no quote is titled by its first line, cut at 60 characters', () => {
+  assert.equal(promptTitle('Draft the Q1 brief\nwith three goals'), 'Draft the Q1 brief')
+  assert.equal(promptTitle('> just a quote I typed\n\nand more'), '> just a quote I typed')
+  const long = promptTitle('word '.repeat(30))
+  assert.equal(long.length, 60)
+  assert.ok(long.endsWith('…'))
+  assert.equal(askedText('plain'), 'plain')
 })
