@@ -294,6 +294,22 @@ The rule reads every CSS file in `src/` except the owner and `docs/`. It flags a
 
 `Button`, `Row`, `IssueRow`, `DocumentCard`, `SettingsRow` and `ResourceLink` take `to`. `href` still wins when both are set.
 
+#### `channels/source-lookup` (error)
+
+**Why:** a request reaches Legan by email, by Telegram, and later by channels this app build has never heard of. The channel is data. The channel's words live in one place, `SOURCES` in `src/lib/triage.js`, and every screen reads them through `sourceOf(kind)`. It returns `{ id, label, icon, noun, via }` and never returns nothing. For an unknown kind it builds the words from the id ("Memo", "a Memo message", "on Memo") with a neutral icon. A screen that writes `kind === 'telegram' ? 'on Telegram' : 'by email'` calls every new channel "by email". A screen that reads `SOURCES[kind]` shows nothing for one. The rule reads the channel ids from `SOURCES`, so a new descriptor widens it on its own. Outside `src/lib/triage.js` (stories and tests aside), it flags three things in app code: a comparison of `kind`, `channel`, `.channel` or `source.kind` to a channel id, an object keyed by a channel id that holds `label`, `icon`, `noun` or `via`, and `SOURCES[…]`. Comparing some other object's `kind` to `'email'`, such as a review kind in `pages/reviews`, is a different thing and stays legal.
+
+```jsx
+// Bad
+action: c.source.kind === 'telegram' ? 'on Telegram' : 'by email'
+const CHANNEL = { email: { icon: 'mail', label: 'email' }, telegram: { icon: 'telegram', label: 'Telegram' } }
+const src = SOURCES[issue.source.kind]
+// Good
+action: sourceOf(c.source.kind).via
+const src = sourceOf(issue.source.kind)
+```
+
+A setup page that needs different words or fields per channel keeps them in a table keyed by kind, like `CHANNELS` in `src/pages/settings/channels.js`, and takes the label and icon from `sourceOf`.
+
 #### `stories/csf3-structure` (error, warning for a missing Playground)
 
 **Why:** every part story file is CSF3, with a default export that has a `title`, then a `Playground` story with every prop on controls, then one story per state (README, "Storybook"). Use a literal title in `export default { … }` so the layer check can read it too. A missing default export or `title` is an error. A missing `Playground` is a warning, and an error under `--strict`. `Foundations/*`, `Introduction/*` and `Docs/*` specimen stories need no `Playground`.

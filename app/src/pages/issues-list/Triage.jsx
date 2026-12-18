@@ -12,7 +12,7 @@ import { IssuePage } from '../issue/IssuePage.jsx'
 import { openDecline } from '../issue/TriageActions.jsx'
 import { openFromList } from '../issue/issueNav.js'
 import { sendTestMessage } from '../settings/channels.js'
-import { SOURCES, TRIAGE, ago, defaultStatus, inTriage, nextPick, senderName, triageList, triageTeam } from '../../lib/triage.js'
+import { KNOWN_SOURCES, TRIAGE, ago, defaultStatus, inTriage, nextPick, senderName, sourceOf, triageList, triageTeam } from '../../lib/triage.js'
 import { acceptIssues } from './triageActions.js'
 import { noAnchor } from './Parts.jsx'
 import './triage.css'
@@ -21,9 +21,12 @@ const fullFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric
 const ORDERS = [{ value: 'new', label: 'Newest' }, { value: 'old', label: 'Oldest' }]
 const FIELDS = { source: { label: 'Source', icon: 'mail' }, from: { label: 'From', icon: 'person' } }
 const plural = (n, word) => `${n} ${n === 1 ? word : word + 's'}`
+const AND = new Intl.ListFormat('en', { type: 'conjunction' })
+const OR = new Intl.ListFormat('en', { type: 'disjunction' })
+const labels = (kinds, list) => list.format(kinds.map(k => sourceOf(k).label))
 
 function TriageRow({ issue, current, selected, onOpen, onContext, onHover, rowRef }) {
-  const src = issue.source && SOURCES[issue.source.kind]
+  const src = issue.source ? sourceOf(issue.source.kind) : null
   const creator = usePerson(src ? null : issue.creator)
   const sender = src ? senderName(issue) : creator?.name
   const at = issue.source?.at
@@ -123,7 +126,7 @@ export function Triage({ params }) {
   })
   const senders = [...new Map(all.filter(i => i.source?.from).map(i => [i.source.from, senderName(i)])).entries()]
   const options = {
-    source: Object.entries(SOURCES).map(([value, s]) => ({ value, label: s.label, icon: s.icon })),
+    source: [...new Set([...KNOWN_SOURCES, ...all.map(i => i.source?.kind).filter(Boolean)])].map(sourceOf).map(({ id, label, icon }) => ({ value: id, label, icon })),
     from: senders.map(([value, label]) => ({ value, label, icon: 'person' })),
   }
   const fields = Object.entries(FIELDS).map(([id, field]) => ({
@@ -137,13 +140,13 @@ export function Triage({ params }) {
 
   const firstRunFor = feeding => (
     <EmptyState illustration="issues" variant="feature" title="Triage"
-      text={!feeding ? `Requests from Email and Telegram land here. Accept one to add it to ${team.name}, or decline it.`
-        : feeding.length ? `Requests sent by ${feeding.map(k => SOURCES[k].label).join(' and ')} land here. Accept one to add it to ${team.name}, or decline it.`
-        : `Connect Email or Telegram and requests land here. Accept one to add it to ${team.name}, or decline it.`}>
+      text={!feeding ? `Requests from ${labels(KNOWN_SOURCES, AND)} land here. Accept one to add it to ${team.name}, or decline it.`
+        : feeding.length ? `Requests sent by ${labels(feeding, AND)} land here. Accept one to add it to ${team.name}, or decline it.`
+        : `Connect ${labels(KNOWN_SOURCES, OR)} and requests land here. Accept one to add it to ${team.name}, or decline it.`}>
       {!feeding ? null
         : !feeding.length ? <Button kind="primary" onClick={() => navigate('/settings/connections/email')}>Connect email</Button>
         : available('localChannels') ? <Button kind="primary" onClick={() => sendTestMessage(feeding[0])}>Send a test message</Button>
-        : <Button kind="primary" onClick={() => navigate('/settings/connections/' + feeding[0])}>{SOURCES[feeding[0]].label} settings</Button>}
+        : <Button kind="primary" onClick={() => navigate('/settings/connections/' + feeding[0])}>{sourceOf(feeding[0]).label} settings</Button>}
     </EmptyState>
   )
   const Feeding = actions.FeedingChannels

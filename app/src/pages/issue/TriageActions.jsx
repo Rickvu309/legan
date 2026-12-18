@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button, Dialog, Icon, Textarea, Tooltip, openDialog, useHotkey } from '../../design-system'
 import { useTime } from '../../lib/presentation.js'
-import { SOURCES, TRIAGE } from '../../lib/triage.js'
+import { TRIAGE, sourceOf } from '../../lib/triage.js'
 import { acceptIssues, declineIssues } from '../issues-list/triageActions.js'
 import './triage.css'
 
@@ -9,8 +9,8 @@ const timeFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric
 
 export function IssueSource({ issue }) {
   const time = useTime()
-  const src = issue.source && SOURCES[issue.source.kind]
-  if (!src) return null
+  if (!issue.source) return null
+  const src = sourceOf(issue.source.kind)
   const sender = issue.source.name && issue.source.name !== issue.source.from ? `${issue.source.name} (${issue.source.from})` : issue.source.from
   return (
     <div className="tri-source" role="group" aria-label="Source">
