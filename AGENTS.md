@@ -12,7 +12,7 @@ Many agents work on Legan at once. Every change lands through a pull request, an
 
 1. One task is one branch and one PR. Branch from the newest `origin/main`.
 2. Before you push, run `node ci/run.mjs changed` from the repository root. It runs the fast local preflight (around 10s: comments, static checks, contract and unit tests, and server typecheck, lint and boundaries) and lists the heavy browser, Storybook, Postgres and Docker lanes that CI will run on push. Use `node ci/run.mjs changed --full` only when you specifically need to run heavy browser lanes locally.
-3. Push the branch with `git push -u origin HEAD`, then open the PR with `gh pr create --base main --title "<type(scope): subject>" --body-file <file>`. Fill the body from `.github/pull_request_template.md`, and write `Fixes LEG-<n>` when the work has a Linear issue.
+3. Push the branch with `git push -u origin HEAD`, then open the PR with `gh pr create --base main --title "<type(scope): subject>" --body-file <file>`. The allowed types and scopes are in `ci/title.mjs`. Fill the body from `.github/pull_request_template.md`, and write `Fixes LEG-<n>` when the work has a Linear issue.
 4. Turn on auto-merge with `gh pr merge --auto --squash`. GitHub merges the PR when `ci` is green. Your work is done when the PR is merged, not when it is pushed.
 5. When `ci` is red, read the failure with `gh pr checks` and `gh run view <run-id> --log-failed`, then fix it and push. Tests never retry. Rerun a failed job at most once, and only when its log shows a failure outside your change.
 6. Rebase only when GitHub reports a conflict, not because `main` moved. Then run `git rebase origin/main`, resolve the conflict, rerun the `node ci/run.mjs changed` preflight (or `node ci/run.mjs changed --full` if you need heavy browser checks locally) and push with `git push --force-with-lease`.
@@ -22,7 +22,7 @@ Deployment stays manual. Run `npm run deploy` in `app/` from a clean checkout of
 
 ## Checks
 
-These rules fail CI instead of relying on memory. `node ci/run.mjs changed` runs all of them, and each failure says what to do.
+These rules fail CI instead of relying on memory. `node ci/run.mjs changed` runs all of them except the title check, and each failure says what to do.
 
 | Rule | Check |
 | --- | --- |
@@ -31,6 +31,7 @@ These rules fail CI instead of relying on memory. `node ci/run.mjs changed` runs
 | A new migration that drops or renames a table or column needs the line `Destructive-migration: <path of the file>` in a commit message on the branch, and the reason in the PR body | `ci/checks/destructive.mjs` |
 | Every variable `server/src/platform/config.ts` reads is in `.railway/railway.ts` and in the variable table of `docs/LEGAN-DEPLOY.md`, and neither names one it does not read | `ci/checks/config.mjs` |
 | Every `node ci/...` command a Markdown file quotes in code names an entry point, mode or command, and flags that exist | `ci/checks/commands.mjs` |
+| A PR title is `type(scope): subject`, with the types and scopes listed in `ci/title.mjs` | `node ci/title.mjs "<title>"`, run by the `title` job on every PR |
 
 `node ci/checks.mjs` runs the four `ci/checks/` files, in the `comments` job and lane. A new check is a file there that exports `summary`, `fix` and `check({ root, base })`, with its tests next to it.
 
