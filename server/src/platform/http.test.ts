@@ -163,4 +163,9 @@ test('JSON compresses with gzip and brotli while SSE and binary responses stay u
   assert.equal(binary.status, 200)
   assert.equal(binary.headers.get('content-encoding'), null)
   assert.equal((await binary.arrayBuffer()).byteLength, 2048)
+
+  const small = await app.request('/api/health', { headers: { 'accept-encoding': 'gzip, br' } })
+  assert.equal(small.status, 200)
+  assert.equal(small.headers.get('content-encoding'), null)
+  assert.deepEqual(await small.json(), { ok: true, version: '0.1.1', db: 'ok' })
 })

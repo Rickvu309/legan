@@ -84,7 +84,18 @@ const honoCompress = compress({
 
 function responseCompression(): MiddlewareHandler<Env> {
   return async (c, next) => {
-    await honoCompress(c, next)
+    await honoCompress(c, async () => {
+      await next()
+      if (!c.res.body || c.res.headers.has('content-length') || c.res.headers.has('content-encoding') || c.res.headers.has('transfer-encoding')) return
+      const type = c.res.headers.get('content-type')
+      if (!type || !isCompressibleType(type)) return
+      const cacheControl = c.res.headers.get('cache-control')
+      if (cacheControl && NO_TRANSFORM.test(cacheControl)) return
+      const bytes = new Uint8Array(await c.res.arrayBuffer())
+      const headers = new Headers(c.res.headers)
+      headers.set('content-length', String(bytes.byteLength))
+      c.res = new Response(bytes, { status: c.res.status, statusText: c.res.statusText, headers })
+    })
     if (c.res.headers.has('content-encoding') || !c.res.body) return
     if (c.res.status === 206 || c.res.headers.has('transfer-encoding')) return
     const cacheControl = c.res.headers.get('cache-control')
