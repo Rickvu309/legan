@@ -53,7 +53,7 @@ export type Thread<A> = { accountId: AccountId; workItemId: string; channel: str
 
 export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }> }
 
-export type SendResult = 'sent' | 'skipped' | 'unknown'
+export type SendResult = 'sent' | 'skipped' | 'refused' | 'unknown'
 
 export type SendKit = {
   intent<P>(key: string, thread: Thread<unknown>, payload: P): Promise<{ status: 'new' | 'sending' | 'sent'; payload: P }>

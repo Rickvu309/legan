@@ -2,8 +2,8 @@ import type { AccountId, FileId, Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
-import type { WorkspaceHandle } from '../workspace/index.ts'
-import type { Channels, Outgoing, Thread } from './channel.ts'
+import type { ActivityEntry, WorkspaceHandle } from '../workspace/index.ts'
+import type { Channels, Descriptor, Outgoing, SendResult, Thread } from './channel.ts'
 import { COMPUTERS_PAGE, type Links } from './links.ts'
 import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
@@ -30,6 +30,26 @@ export function untilItStarts(run: RunView | null): string | null {
 }
 
 type ReplyFile = Outgoing['files'][number]
+
+type Delivery = NonNullable<ActivityEntry['delivery']>
+
+const WHAT: Record<string, Delivery['what']> = { done: 'result', waiting_input: 'question', stopped: 'stopped', failed: 'failed' }
+
+const NAMED: Record<Delivery['what'], string> = { result: 'the result', question: 'Legan’s question', stopped: 'the notice that the work was stopped', failed: 'the notice that the work could not finish' }
+
+export function deliveryOf(channel: string, what: Delivery['what'], result: SendResult): Delivery {
+  if (result === 'sent') return { channel, what, outcome: 'sent', reason: null }
+  if (result === 'unknown') return { channel, what, outcome: 'unknown', reason: 'lost_contact' }
+  return { channel, what, outcome: 'not_sent', reason: result === 'refused' ? 'refused' : 'not_connected' }
+}
+
+export function deliveryText(d: Delivery, said: Descriptor): string {
+  const named = NAMED[d.what]
+  if (d.outcome === 'sent') return `Sent ${named} ${said.via}.`
+  if (d.outcome === 'unknown') return `Legan lost contact with ${said.label} while sending ${named}, so it may not have arrived.`
+  if (d.reason === 'refused') return `Could not send ${named} ${said.via} because ${said.label} refused it.`
+  return `Could not send ${named} ${said.via} because ${said.label} is not connected to Legan.`
+}
 
 const short = (text: string, max: number) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text)
 
@@ -145,6 +165,15 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     return url ? `\n\nOpen ${workItemId} in Legan: ${url}` : ''
   }
 
+  async function recordDelivery(accountId: AccountId, workItemId: string, runId: string, channel: string, what: Delivery['what'], result: SendResult, files: ReplyFile[]) {
+    const delivery = deliveryOf(channel, what, result)
+    await records.addActivity(accountId, 'server:channels', {
+      mutationId: `channels:delivery:${runId}`,
+      id: `act-reply-${runId}`,
+      entry: { issue: workItemId, kind: 'event', who: null, text: deliveryText(delivery, channels.of(channel).descriptor), at: platform.clock.now().toISOString(), attach: files.map(f => ({ fileId: f.fileId, name: f.name })), delivery },
+    })
+  }
+
   async function settled(accountId: AccountId, runId: string, attempt: number): Promise<void> {
     const { rows } = await db.query<{ work_item_id: string }>('select work_item_id from channels_runs where run_id = $1 and account_id = $2', [runId, accountId])
     const workItemId = rows[0]?.work_item_id
@@ -154,7 +183,9 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     const t = await thread(accountId, workItemId)
     if (!t) return
     const files = run.state === 'done' ? await resultFiles(accountId, run, attempt) : null
-    const result = await sender.send(`channels:reply:${runId}`, t, compose(run, await label(accountId, workItemId), t.busy.length > 0, files, await opener(accountId, workItemId)))
+    const outgoing = compose(run, await label(accountId, workItemId), t.busy.length > 0, files, await opener(accountId, workItemId))
+    const result = await sender.send(`channels:reply:${runId}`, t, outgoing)
+    await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', result, result === 'sent' ? outgoing.files : [])
     if (t.busy.length) await db.query('update channels_threads set busy_inbound = busy_inbound - $3::text[] where account_id = $1 and work_item_id = $2', [accountId, workItemId, t.busy])
     log.info('channels.replied', { runId, workItemId, state: run.state, result, accountId })
   }

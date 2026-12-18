@@ -101,7 +101,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
             await db.query('delete from channels_sends where key = $1', [partKey])
             if (error.status === null || error.status === 429) throw error
             log.warn('channels.telegram_send_refused', { workItemId: thread.workItemId, part: index, status: error.status })
-            return 'skipped'
+            return 'refused'
           }
         }
         log.info('channels.telegram_sent', { workItemId: thread.workItemId, parts: parts.length })
