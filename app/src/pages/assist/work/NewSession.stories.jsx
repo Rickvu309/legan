@@ -850,3 +850,27 @@ export const WorkHomeManyIssues = {
     await waitFor(() => expect(within(attach).getAllByRole('menuitemcheckbox')).toHaveLength(1))
   },
 }
+
+function OpensIssueMenu({ Story }) {
+  useEffect(() => {
+    const open = setInterval(() => {
+      const button = [...document.querySelectorAll('button[aria-haspopup=menu]')].find(b => b.getAttribute('aria-label') === 'Issue')
+      if (!button) return
+      button.click()
+      clearInterval(open)
+    }, 20)
+    return () => clearInterval(open)
+  }, [])
+  return <Story />
+}
+
+export const WorkHomeManyIssuesMenu = {
+  ...page('/workbench', { setup: manyIssues }),
+  decorators: [Story => <OpensIssueMenu Story={Story} />],
+  name: 'Work home, the issue menu with 300 more issues',
+  play: async () => {
+    const menu = within(await screen.findByRole('menu', { name: 'Issue' }))
+    await waitFor(() => expect(menu.getByText('Other issues')).toBeVisible())
+    await expect(menu.queryAllByRole('menuitemradio').length).toBeLessThanOrEqual(56)
+  },
+}
