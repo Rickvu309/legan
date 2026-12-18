@@ -48,5 +48,5 @@ export function EmptyState({ illustration, variant, title, text, action, seconda
 }
 
 export function EmptyChord({ keys, kind = 'on-accent', variant }) {
-  return <Keys keys={keys.join(' then ')} kind={variant ?? kind} className="empty-chord" />
+  return <Keys keys={keys.join(' then ')} kind={variant ?? kind} />
 }
