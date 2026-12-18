@@ -656,13 +656,16 @@ function Event({ a }) {
   const gmail = a.who === 'gmail'
   const sent = sentBy(a)
   const status = statusOfEvent(a.text)
+  const delivery = a.delivery && <Icon name={deliveryIcon(a.delivery)} className={'ev-delivery is-' + a.delivery.outcome} />
   return (
-    <ActivityItem actor={gmail || sent ? undefined : a.who} actorName={gmail ? 'Gmail' : sent ? sent.sender : personName(a.who)}
-      icon={gmail ? 'isGoogleG' : sent ? sent.icon : status ? <StatusIcon status={status} size={14} /> : undefined} time={time(feedTime(a))}
+    <ActivityItem actor={gmail || sent || delivery ? undefined : a.who} actorName={gmail ? 'Gmail' : sent ? sent.sender : delivery ? undefined : personName(a.who)}
+      icon={gmail ? 'isGoogleG' : sent ? sent.icon : delivery || (status ? <StatusIcon status={status} size={14} /> : undefined)} time={time(feedTime(a))}
       action={<>{a.text}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
         {a.attach?.length > 0 && <span className="ev-files">{a.attach.map(f => <FileChip key={fileKey(f)} f={f} />)}</span>}</>} />
   )
 }
+
+const deliveryIcon = d => d.outcome === 'sent' ? sourceOf(d.channel).icon : d.outcome === 'not_sent' ? 'alertCircle' : 'help'
 
 function sentBy(c) {
   if (c.who || !c.source) return null
