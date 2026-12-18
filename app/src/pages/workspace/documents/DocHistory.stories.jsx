@@ -426,7 +426,8 @@ async function backOneLevel(title) {
   await expect(close.getBoundingClientRect().top - d.getBoundingClientRect().top).toBeLessThan(64)
   await userEvent.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + title })).toBeNull())
-  await expect(await paneOf()).toBeVisible()
+  const pane = await paneOf()
+  await waitFor(() => expect(pane).toBeVisible())
 }
 
 export const PaneDeckHistory = {
