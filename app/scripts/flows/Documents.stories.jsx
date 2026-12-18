@@ -132,6 +132,9 @@ export const ColumnsNameTheirCells = {
     const library = within(await c.findByRole('table', { name: 'Library' }))
     await waitFor(() => expect(library.getByRole('columnheader', { name: /^Visibility/ })).toBeVisible())
     await expect(library.queryByRole('columnheader', { name: /^Location/ })).toBeNull()
+  },
+}
+
 export const PinnedCardsMatchHome = {
   ...page('/documents'),
   play: async ({ canvasElement }) => {
@@ -142,6 +145,14 @@ export const PinnedCardsMatchHome = {
     await expect(onDocuments.length).toBeGreaterThan(0)
     const card = onDocuments.find(link => link.textContent.includes('Q1 launch brief'))
     const documentsShape = shape(card)
+    for (const link of onDocuments) {
+      const summary = link.querySelector('.doccard-preview')
+      if (!summary) continue
+      const line = parseFloat(getComputedStyle(summary).lineHeight)
+      await expect(getComputedStyle(summary).webkitLineClamp).toBe('3')
+      await expect(Math.abs(summary.clientHeight / line - Math.round(summary.clientHeight / line))).toBeLessThan(0.05)
+      await expect(summary.getBoundingClientRect().bottom).toBeLessThanOrEqual(link.getBoundingClientRect().bottom)
+    }
     await expect(documentsShape.height).toBeLessThanOrEqual(160)
     navigate('/workspace')
     await c.findByRole('button', { name: 'Edit pins' })
