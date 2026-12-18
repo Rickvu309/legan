@@ -50,7 +50,7 @@ export function telegramApi(base: string, token: string, timeoutMs = 20_000): Te
   }
   return {
     async sendMessage(chatId, text, replyTo) {
-      return messageId(await call('sendMessage', JSON.stringify({ chat_id: chatId, text, ...reply(replyTo) }), { 'content-type': 'application/json' }))
+      return messageId(await call('sendMessage', JSON.stringify({ chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...reply(replyTo) }), { 'content-type': 'application/json' }))
     },
     async sendDocument(chatId, file, caption, replyTo) {
       const form = new FormData()
