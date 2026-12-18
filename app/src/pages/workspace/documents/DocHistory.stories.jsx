@@ -178,7 +178,7 @@ function addTwoWays() {
 }
 
 export const CompareTwoWays = {
-  ...page(`/document/${ID}?v=history`, { setup: addTwoWays }),
+  ...page(`/document/${ID}?v=history&n=4`, { setup: addTwoWays }),
   name: 'Compare with current or the version before',
   play: async () => {
     const d = within(await dialog())
@@ -199,7 +199,7 @@ export const CompareTwoWays = {
 }
 
 export const NotAppliedCompare = {
-  ...page(`/document/${ID}?v=history`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
+  ...page(`/document/${ID}?v=history&n=40`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
   name: 'A not-applied version over the current one',
   play: async () => {
     const d = within(await dialog())
