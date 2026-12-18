@@ -302,6 +302,23 @@ export const GroupsWithTheSameName = {
   },
 }
 
+export const SidebarPreviewBeside = {
+  name: 'Sidebar, preview beside the list',
+  parameters: { controls: { disable: true } },
+  render: () => <WorkSidebar />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const row = c.getByRole('button', { name: /^Compare the two NDA templates/ })
+    const box = row.closest('.wsess-item')
+    await userEvent.hover(row)
+    const card = await within(document.body).findByRole('tooltip', {}, { timeout: 1500 })
+    await expect(card).toHaveTextContent('The 2025 template adds a three-year term')
+    await expect(getComputedStyle(card).pointerEvents).toBe('none')
+    await expect(card.getBoundingClientRect().left).toBeGreaterThanOrEqual(box.getBoundingClientRect().right)
+    await userEvent.unhover(row)
+  },
+}
+
 const center = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }
 function glide(target, x, y) {
   target.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x + 40, clientY: y + 40, pointerType: 'mouse' }))
