@@ -170,55 +170,40 @@ export function createProcessor({ platform, records, stored, work, queue, bots, 
     const fallback = `Request from ${m.channel === 'email' ? 'Email' : 'Telegram'}`
     for (let tries = 0; tries < 5; tries++) {
       const { id, team } = await plannedItem(claim)
-      const [issue] = await records.mutate(claim.accountId, origin, [{
+      const issue = await records.createIssue(claim.accountId, origin, {
         mutationId: `${claim.mutationId}:issue:${id}`,
-        collection: 'issues',
         id,
-        op: 'put',
-        baseRev: 0,
-        data: {
+        issue: {
           team, title: titleFrom(m.subject, m.text, fallback), description: m.text, status: 'triage', priority: 'none',
           assignee: null, creator: null, labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null,
           parent: null, subscribed: true, createdAt: at,
           source: { kind: m.channel, from: m.from, name: m.name, message: claim.id, at },
         },
-      }])
-      if (issue?.status === 'applied' || issue?.status === 'duplicate') {
-        await records.mutate(claim.accountId, origin, [{
+      })
+      if (issue.status === 'applied' || issue.status === 'duplicate') {
+        await records.addActivity(claim.accountId, origin, {
           mutationId: `${claim.mutationId}:activity`,
-          collection: 'activity',
           id: `act-${claim.id}`,
-          op: 'put',
-          baseRev: 0,
-          data: { issue: id, kind: 'event', who: null, text: `created the issue from ${m.channel === 'email' ? 'an email' : 'a Telegram message'}`, at, attach: attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name })), source: { kind: m.channel, from: m.from, name: m.name } },
-        }])
+          entry: { issue: id, kind: 'event', who: null, text: `created the issue from ${m.channel === 'email' ? 'an email' : 'a Telegram message'}`, at, attach: attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name })), source: { kind: m.channel, from: m.from, name: m.name } },
+        })
         return id
       }
       await db.query('update channels_inbound set planned_item_id = null where id = $1 and planned_item_id = $2', [claim.id, id])
-      log.warn('channels.item_id_taken', { inboundId: claim.id, status: issue?.status })
+      log.warn('channels.item_id_taken', { inboundId: claim.id, status: issue.status })
     }
     throw new Error('Could not find a free work item id.')
   }
 
   async function addMessage(claim: InboundClaim, m: Message, itemId: string, attached: Attached[]) {
-    await records.mutate(claim.accountId, origin, [{
+    await records.addActivity(claim.accountId, origin, {
       mutationId: `${claim.mutationId}:activity`,
-      collection: 'activity',
       id: `act-${claim.id}`,
-      op: 'put',
-      baseRev: 0,
-      data: { issue: itemId, kind: 'comment', who: null, text: m.text, at: claim.receivedAt.toISOString(), replies: [], attach: attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name })), source: { kind: m.channel, from: m.from, name: m.name } },
-    }])
+      entry: { issue: itemId, kind: 'comment', who: null, text: m.text, at: claim.receivedAt.toISOString(), replies: [], attach: attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name })), source: { kind: m.channel, from: m.from, name: m.name } },
+    })
   }
 
   async function linkMessage(claim: InboundClaim, run: RunView) {
-    await records.mutate(claim.accountId, origin, [{
-      mutationId: `${claim.mutationId}:activity-run`,
-      collection: 'activity',
-      id: `act-${claim.id}`,
-      op: 'patch',
-      data: { session: run.sessionId, run: run.id },
-    }])
+    await records.linkActivity(claim.accountId, origin, { mutationId: `${claim.mutationId}:activity-run`, id: `act-${claim.id}`, session: run.sessionId, run: run.id })
   }
 
   async function agentFor(accountId: AccountId): Promise<{ agent: Agent; model: string | null }> {

@@ -3,7 +3,7 @@ import { HttpError, newId, type AccountId, type FileId, type Log, type MachineId
 import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
 import type { Computer, MachinesHandle, PollRequest, RunnerCommand, RunSpec } from '../machines/index.ts'
-import type { Mutation, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { readContext, type RunFile } from './context.ts'
 import { foldRun, withRunActivities, type Activity, type PlanItem, type StoredEvent } from './fold.ts'
 import { buildPrompt } from './prompt.ts'
@@ -106,7 +106,6 @@ type RunRow = {
 
 export const RUNS_COLLECTION = 'agentRuns'
 export const SESSIONS_COLLECTION = 'agentSessions'
-export const ACTIVITY_COLLECTION = 'activity'
 export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder'] as const
 export const SETTLED_TOPICS = ['runs.settled.documents', 'runs.settled.channels'] as const
 export type RunSettled = { runId: RunId; accountId: AccountId; sessionId: string; state: RunState; issueId: string | null; documentId: string | null }
@@ -416,25 +415,21 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   async function settle(tx: Tx, row: RunRow) {
     await show(tx, row, true)
     if (row.state === 'done' && row.issue_id) {
-      const entry: Mutation = {
+      await records.addActivity(row.account_id, ORIGIN, {
         mutationId: `runs:${row.id}:activity`,
-        collection: ACTIVITY_COLLECTION,
         id: `act-${row.id}`,
-        op: 'put',
-        baseRev: 0,
-        data: {
+        entry: {
           issue: row.issue_id,
           kind: 'comment',
           who: 'legan',
           text: row.result_text?.trim() ? row.result_text : 'Done.',
-          at: iso(row.ended_at),
+          at: (row.ended_at ?? row.created_at).toISOString(),
           replies: [],
           attach: row.result_files.map(f => ({ fileId: f.fileId, path: f.path, name: f.path.split('/').at(-1) ?? f.path })),
           session: row.session_id,
           run: row.id,
         },
-      }
-      await records.mutate(row.account_id, ORIGIN, [entry], { tx })
+      }, { tx })
     }
     const payload: RunSettled = { runId: row.id, accountId: row.account_id, sessionId: row.session_id, state: row.state, issueId: row.issue_id, documentId: row.document_id }
     for (const topic of SETTLED_TOPICS) await platform.outbox.add(tx, topic, row.id, payload)

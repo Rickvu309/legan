@@ -78,12 +78,25 @@ Every table has exactly one owning module. Only that module's code names it, and
 | documents | `documents_versions`, `documents_runs`, `documents_requests` |
 | channels | `channels_accounts`, `channels_inbound`, `channels_email_senders`, `channels_reply_tokens`, `channels_telegram_bots`, `channels_outbound`, `channels_threads`, `channels_runs`, `channels_sends` |
 
+Every synced record collection the server writes has exactly one owning module too. The owner claims it in its `start` with `workspace.policy(collection, { owner })`. Workspace refuses a `server:` write from any other module, and refuses a server write to a collection nobody has claimed. Other modules go through the owner's functions. The browser may write any collection the owner's policy leaves open to it.
+
+| Owner | Collections | Others use |
+| --- | --- | --- |
+| workspace | `issues`, `activity` | `createIssue`, `setIssueDocument`, `addActivity`, `linkActivity` |
+| machines | `computers` (server-owned) | |
+| runs | `agentRuns` (server-owned), `agentSessions` (`runs`, `activities`, `plan`, `sessionId` and `folder` are server-owned) | `runs.linkDocument`, `runs.session` |
+| documents | `documents` (`body` and `slides` are strict), `documentVersions` (server-owned) | no other module writes them; `documents.exportFor` reads one |
+
+The browser alone writes every other collection, such as `projects`, `teams` and `settings`. Server modules only read them.
+
 Two checks hold this in the `server` lane. ts-packwerk fails a TypeScript string in one pack that names a table listed under another pack's `owns_tables`. `server/src/ownership.test.ts` reads every migration and every server source file and fails when:
 
 - a module creates a table, index, sequence, view, type, function, trigger or constraint without its own prefix;
 - a table a module creates is missing from its `owns_tables`, or `owns_tables` lists a table its migrations never create or have dropped;
 - a migration names another module's table, through `alter table`, `references`, an index or a query;
 - source code names another module's table, or a table carrying another module's prefix that is not listed anywhere.
+
+The same test fails when a module's code writes as another module (`server:<other>`) or claims a collection for another module (`owner: '<other>'`). The rules on owners and `mutationId` prefixes are enforced by workspace at runtime and tested in `workspace.test.ts`.
 
 ## What a module is
 
@@ -179,7 +192,7 @@ export function testSignIn(app: Hono<Env>, platform: TestPlatform, email?: strin
 
 ### workspace (block B03)
 
-Owns the replicated records: every collection the browser store keeps (projects, issues, activity, documents, templates, agent sessions, settings and the rest).
+Stores the replicated records: every collection the browser store keeps. On the server, workspace owns the person's work items, `issues` and `activity`. The modules that own other collections are listed in [Who owns the data](#who-owns-the-data).
 
 ```sql
 workspace_records   (account_id, collection, id, data jsonb, rev bigint, deleted bool, primary key (account_id, collection, id))
@@ -199,20 +212,25 @@ get(accountId, collection, id): Promise<WorkspaceRecord | null>
 list(accountId, collection): Promise<WorkspaceRecord[]>
 changesSince(accountId, after, options?: { limit? }): Promise<{ resync: false, seq, changes: Change[], more } | { resync: true }>
 subscribe(accountId, onChange: () => void): Promise<() => void>
-policy(collection, { serverOwned?, strictFields?, serverOwnedFields? }): void
+policy(collection, { owner, serverOwned?, strictFields?, serverOwnedFields? }): void
+addActivity(accountId, origin: `server:${string}`, { mutationId, id, entry: ActivityEntry }, options?: { tx?: Tx }): Promise<MutationResult>
+linkActivity(accountId, origin, { mutationId, id, session, run }, options?): Promise<MutationResult>
+createIssue(accountId, origin, { mutationId, id, issue: NewIssue }, options?): Promise<MutationResult>
+setIssueDocument(accountId, origin, { mutationId, id, document }, options?): Promise<MutationResult>
 listenerCount(): number
 ```
 
 - A mutation is `{ mutationId, collection, id, op: 'put' | 'patch' | 'delete', data?, baseRev? }`. `mutate` applies a batch in one transaction under a per-account advisory lock (`pg_advisory_xact_lock`), so one account's changes take their `seq` and commit in order, and a reader never sees seq 12 before seq 11. Each mutation gets its own result, in order: `applied` (with `seq` and the record), `duplicate` (with `first`, the first result), `conflict` (with the server's record, nothing written) or `refused` (with a named `reason`). One bad mutation does not stop the others. A malformed batch (bad origin, a `mutationId` that is not 1 to 128 of `A-Za-z0-9_.:-`, more than 500 mutations) throws `WorkspaceError` and changes nothing.
 - `put` replaces `data` whole. It creates the record, or brings back a deleted one (undo). `patch` merges top-level fields into the current `data`, and refuses a missing record (`not_found`) or a deleted one (`deleted`), so a late patch never brings a record back. `delete` keeps a tombstone (`deleted = true`, `data` null). `rev` is 1 on creation and rises by one on every change. When `baseRev` is given it must equal the current `rev`, else `conflict`. `rev` is 0 when no row exists, so `put` with `baseRev: 0` means "create only if this id never existed", which is how defaults are made exactly once.
 - Limits, each refused by name: `data` must be an object of at most 1,000,000 bytes as JSON (`too_large`), collection names match `^[a-z][A-Za-z0-9_]{0,63}$` (`invalid_collection`), ids are 1 to 128 characters without control characters (`invalid_id`), `op` and `baseRev` must be valid (`invalid_mutation`). A request body is at most 8,000,000 bytes (`request_too_large`).
-- `policy(collection, { serverOwned, strictFields, serverOwnedFields })` lets an owning module protect a collection, once per collection. With `serverOwned: true` every browser `put`, `patch` and `delete` in that collection is refused (`server_owned`), whatever its fields, and `server:` origins pass. `computers` (machines) and `runs` use it. A browser change to a strict field of an existing record must carry the current `baseRev`, else the result is `conflict` with the server's record and nothing is written. Creating a record needs no `baseRev`. A browser write that changes a server-owned field is refused (`server_owned`). A browser `put` that leaves a server-owned field out keeps the server's value. Origins starting `server:` are exempt from these rules but still honour a `baseRev` they send. A field counts as changed only when its value differs from the stored one.
+- `policy(collection, { owner, serverOwned, strictFields, serverOwnedFields })` is how a module claims a collection, once per collection. `owner` is the module's name. A second claim throws. With `serverOwned: true` every browser `put`, `patch` and `delete` in that collection is refused (`server_owned`), whatever its fields, and `server:` origins pass. `computers` (machines) and `runs` use it. A browser change to a strict field of an existing record must carry the current `baseRev`, else the result is `conflict` with the server's record and nothing is written. Creating a record needs no `baseRev`. A browser write that changes a server-owned field is refused (`server_owned`). A browser `put` that leaves a server-owned field out keeps the server's value. Origins starting `server:` are exempt from these rules but still honour a `baseRev` they send. A field counts as changed only when its value differs from the stored one.
 - `get(accountId, collection, id)` returns one live record, or null when it is missing or deleted. `list(accountId, collection)` returns a collection's live records ordered by id. Both read one account only, for a module that needs some records without the whole snapshot.
 - `mutate(..., { tx })` runs inside the caller's open transaction. It takes the same per-account lock in that transaction, which holds it until the caller commits, so ordering holds and the workspace change commits or rolls back with the caller's own writes. Take it late in the transaction: everything after it waits on that account's lock.
 - `snapshot` reads the live records and the latest `seq` in one repeatable-read transaction. `changesSince` returns at most 1000 changes a page with `more` set when there are others. It answers `{ resync: true }` for a cursor the server never issued: negative, not a whole number, or past this account's latest `seq` (a restored database, or another account's cursor). Retention for the beta: `workspace_changes` keeps every change, so no cursor this account was given is ever too old. A pruning rule must answer `resync` below the oldest kept `seq`.
 - A commit with an applied change sends `pg_notify('workspace_changes', accountId)`. Each process holds one `db.listen` on that channel and wakes the subscribers of that account. `onNotify(null)` wakes every subscriber, which re-reads from its cursor.
 - HTTP: `GET /api/sync/snapshot` → `{ seq, records }`. `POST /api/sync/mutations { mutations }` → `{ results }`, always as origin `browser`. `GET /api/sync/stream?after=<seq>`: server-sent events with `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`. A `Last-Event-ID` header wins over `after`. The stream first replays from the cursor, sends `event: ready` with `{ seq }`, then follows. Each `event: change` has the change as `data` and its `seq` as `id`. A comment heartbeat goes out every 15 seconds. An unknown cursor gets `event: resync` and the stream ends, and the client reloads the snapshot. The stream ends when `platform.shutdown` aborts or the client goes away, and it always drops its subscriber.
-- Other modules call `mutate` with origin `server:<module>`. A channel message and a browser click change work through the same function.
+- A server module calls `mutate` with origin `server:<module>`, and only for collections it owns. Each `mutationId` starts with `<module>:`. A batch that breaks either rule throws `WorkspaceError` (`not_owner` or `invalid_mutation_id`) and changes nothing. A collection nobody has claimed cannot be written by the server at all.
+- Other modules add to `issues` and `activity` only through workspace's functions. `createIssue` creates an issue with `baseRev: 0`, `setIssueDocument` sets an issue's `document`, `addActivity` adds an entry with `baseRev: 0`, and `linkActivity` sets an entry's `session` and `run`. Each one writes with the caller's origin and `mutationId`, so a channel message and a browser click still change work through the same records, and the change log names the module that asked. `ActivityEntry` and `NewIssue` are the shapes the server writes.
 
 Record ids come from the client for client-made records and must be unique per account. The browser's `uid()` therefore returns random ids, not a counter that restarts on reload.
 
