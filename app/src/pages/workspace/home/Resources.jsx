@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Button, Field, FormDialog, Icon, IconButton, Input, Menu, openDialog, toast, usePopover } from '../../../design-system'
+import { ActionMenu, Button, Field, FormDialog, Icon, IconButton, Input, Menu, openDialog, toast, usePopover } from '../../../design-system'
 import { hrefTo } from '../../../lib/router.js'
 import { patch, uid, update } from '../../../lib/store.js'
 import { HomeSection } from './Section.jsx'
@@ -57,7 +57,6 @@ function SectionDialog({ close, section, sections, change }) {
 }
 
 function Resource({ item, section, change }) {
-  const menu = usePopover()
   const host = item.url && new URL(item.url).host
   const editItems = fn => change(list => list.map(s => s.id === section.id ? { ...s, items: fn(s.items) } : s))
   const edit = next => editItems(items => items.map(i => i.id === next.id ? next : i))
@@ -73,19 +72,16 @@ function Resource({ item, section, change }) {
         <Icon name={item.url ? 'link' : 'docRow'} /><span className="home-resource-name" title={item.title}>{item.title}</span>
         {host && item.title !== host && <small>{host}</small>}
       </a>
-      <IconButton label={'Options for ' + item.title} icon="more" ref={menu.ref} size="sm"
-        aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
-      {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" width={184} items={[
+      <ActionMenu label={'Options for ' + item.title} align="end" width={184} items={() => [
         ...(item.url ? [{ id: 'edit', label: 'Edit link…', icon: 'edit',
           onSelect: () => openDialog(close => <LinkDialog link={item} onSave={edit} close={close} />) }] : []),
         { id: 'remove', label: 'Remove from section', onSelect: remove },
-      ]} />}
+      ]} />
     </li>
   )
 }
 
 function ResourceGroup({ section, sections, change, documents }) {
-  const menu = usePopover()
   const index = sections.indexOf(section)
   const items = visibleResources(section, documents)
   const remove = () => {
@@ -98,15 +94,13 @@ function ResourceGroup({ section, sections, change, documents }) {
   return (
     <HomeSection title={section.name} open={!section.collapsed} onChange={collapse} actions={<>
       <HomeAdd section={section} sections={sections} change={change} documents={documents} />
-      <IconButton ref={menu.ref} icon="more" size="sm" label={section.name + ' section options'}
-        aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
-      {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" width={196} items={[
+      <ActionMenu label={section.name + ' section options'} align="end" width={196} items={() => [
         { id: 'rename', label: 'Rename section…', onSelect: () => openDialog(close =>
           <SectionDialog section={section} sections={sections} change={change} close={close} />) },
         ...(index > 0 ? [{ id: 'up', label: 'Move up', onSelect: () => move(-1) }] : []),
         ...(index < sections.length - 1 ? [{ id: 'down', label: 'Move down', onSelect: () => move(1) }] : []),
         { id: 'remove', label: 'Remove section', danger: true, onSelect: remove },
-      ]} />}
+      ]} />
     </>}>
       {items.length ? <ul className="home-resource-list">{items.map(item =>
         <Resource key={item.id} item={item} section={section} change={change} />)}</ul>

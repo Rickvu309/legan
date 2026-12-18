@@ -228,6 +228,7 @@ const STEPS = {
     inApp('check:tokens', 'npm run -s check:tokens'),
     inApp('check:icons', 'npm run -s check:icons'),
     inApp('check:harness', 'npm run -s check:harness'),
+    atRoot('ds:audit', 'node cli/legan-ds.js audit app/src/pages --quiet'),
     inApp('check:boundaries', 'npm run -s check:boundaries'),
     inApp('lint', 'npm run -s lint'),
     inApp('test:contracts', 'npm run -s test:contracts'),

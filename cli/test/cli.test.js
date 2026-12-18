@@ -229,6 +229,9 @@ test('audit points hand-rolled more menus and confirmations to ActionMenu and co
     '  return (',
     '    <>',
     '      <ActionMenu items={items} label="More actions" />',
+    '      <ActionMenu items={items} label="Documents menu">',
+    '        {({ ref, open, onClick }) => <IconButton ref={ref} icon="more" label="Documents menu" aria-haspopup="menu" aria-expanded={open} onClick={onClick} />}',
+    '      </ActionMenu>',
     '      <IconButton icon="more" label="Open details" onClick={close} />',
     '      <Dialog title="Rename" onClose={close} footer={<>',
     '        <Button kind="ghost" onClick={close}>Cancel</Button>',
@@ -240,12 +243,19 @@ test('audit points hand-rolled more menus and confirmations to ActionMenu and co
     '}',
   ].join('\n') + '\n')
 
-  const rolled = json(root, 'audit', join(dir, 'Rolled.jsx'))
+  const rolledRun = run(root, 'audit', join(dir, 'Rolled.jsx'), '--json')
+  assert.equal(rolledRun.status, 1)
+  const rolled = JSON.parse(rolledRun.stdout)
   const found = rolled.findings.map(f => f.rule)
   assert.deepEqual(found.filter(rule => rule.startsWith('craft/hand-rolled')).sort(), ['craft/hand-rolled-confirm', 'craft/hand-rolled-menu'])
   assert.ok(rolled.findings.some(f => f.rule === 'craft/hand-rolled-menu' && f.fix.includes('ActionMenu')))
   assert.ok(rolled.findings.some(f => f.rule === 'craft/hand-rolled-confirm' && f.fix.includes('confirmDialog')))
+  assert.ok(rolled.findings.filter(f => f.rule.startsWith('craft/hand-rolled')).every(f => f.severity === 'error'))
   assert.equal(run(root, 'audit', join(dir, 'Rolled.jsx'), '--strict', '--json').status, 1)
+  const quiet = run(root, 'audit', join(dir, 'Rolled.jsx'), '--quiet')
+  assert.equal(quiet.status, 1)
+  assert.match(quiet.stdout, /craft\/hand-rolled-menu/)
+  assert.doesNotMatch(quiet.stdout, /\swarning\s/)
 
   const fine = json(root, 'audit', join(dir, 'Fine.jsx'))
   assert.deepEqual(fine.findings.filter(f => f.rule.startsWith('craft/hand-rolled')), [])

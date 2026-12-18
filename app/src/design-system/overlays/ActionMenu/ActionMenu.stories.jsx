@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { Button } from '../../components/actions/Button/Button.jsx'
 import { Stack } from '../../components/primitives/Stack/Stack.jsx'
 import { Text } from '../../components/primitives/Text/Text.jsx'
 import { Row } from '../../layout/Row/Row.jsx'
+import { Menu } from '../Menu/Menu.jsx'
 import { ActionMenu } from './ActionMenu.jsx'
 
 function TemplateRow({ onOpen, onAction, ...args }) {
@@ -38,6 +39,7 @@ export default {
     side: { control: 'select', options: ['bottom', 'top'] },
     width: { control: { type: 'range', min: 160, max: 320, step: 4 } },
     variant: { control: 'select', options: ['ghost', 'secondary', 'tinted'], description: 'Trigger emphasis.' },
+    ref: { control: false, table: { type: { summary: 'Ref<HTMLElement>' } }, description: 'Receives the trigger, to anchor a follow-up picker to it.' },
     children: { control: false, table: { type: { summary: 'ReactElement | (trigger) => ReactNode' } }, description: 'Custom trigger. A function receives ref, aria props, onClick, open and close.' },
     search: { control: 'boolean', description: 'Filter items as you type, for long menus.' },
     placeholder: { control: 'text', if: { arg: 'search' } },
@@ -113,5 +115,37 @@ export const CustomTrigger = {
     await userEvent.click(trigger)
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /Board/ }))
     await waitFor(() => expect(c.getByRole('button', { name: 'Board' })).toHaveFocus())
+  },
+}
+
+export const AnchorFromTrigger = {
+  name: 'Anchor a follow-up picker',
+  render: function AnchorFromTriggerExample() {
+    const trigger = useRef(null)
+    const [picking, setPicking] = useState(false)
+    const [reminder, setReminder] = useState('')
+    return (
+      <Stack gap={3} align="start">
+        <ActionMenu ref={trigger} label="Document options" align="start" items={[
+          { id: 'remind', label: 'Remind me', icon: 'clock', onSelect: () => setPicking(true) },
+          { id: 'copy', label: 'Copy link', icon: 'link' },
+        ]} />
+        {picking && <Menu anchor={trigger.current} align="start" width={200} label="Remind me" onClose={() => setPicking(false)}
+          items={['In one hour', 'Tomorrow', 'Next week'].map(when => ({ id: when, label: when, onSelect: () => setReminder(when) }))} />}
+        <Text role="status" tone="muted">{reminder ? 'Reminder set for ' + reminder.toLowerCase() : 'No reminder'}</Text>
+      </Stack>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const trigger = c.getByRole('button', { name: 'Document options' })
+    await userEvent.click(trigger)
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Remind me/ }))
+    const picker = await screen.findByRole('menu', { name: 'Remind me' })
+    const box = picker.getBoundingClientRect()
+    const anchor = trigger.getBoundingClientRect()
+    await expect(Math.round(box.left)).toBe(Math.round(anchor.left))
+    await userEvent.click(within(picker).getByRole('menuitem', { name: /Tomorrow/ }))
+    await expect(c.getByRole('status')).toHaveTextContent('Reminder set for tomorrow')
   },
 }

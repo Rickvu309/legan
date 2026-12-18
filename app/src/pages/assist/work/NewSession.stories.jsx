@@ -312,6 +312,22 @@ export const WorkHomeAddComputerOnWindows = {
   },
 }
 
+export const WorkHomeComputerChecking = {
+  ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
+  name: 'Work home, computer connected, checking its agents',
+  decorators: withPairing,
+  play: async ({ canvasElement }) => {
+    const { dialog } = await openAddComputer(canvasElement)
+    update(state => ({ computers: [...state.computers, { ...UBUNTU, status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null }] }))
+    await expect(await dialog.findByText('“ubuntu-2404-110” is connected.')).toBeVisible()
+    await expect(dialog.getByText('Checking Claude Code and Codex on that computer…')).toBeVisible()
+    await expect(dialog.queryByText(/is not installed/)).toBeNull()
+    update(state => ({ computers: state.computers.map(c => c.id === UBUNTU.id ? UBUNTU : c) }))
+    await expect(await dialog.findByText('Claude Code is ready')).toBeVisible()
+    await expect(dialog.queryByText(/^Checking /)).toBeNull()
+  },
+}
+
 export const WorkHomeComputerConnected = {
   ...page('/workbench', { setup: () => update({ computers: [STUDIO] }) }),
   name: 'Work home, computer connected',
