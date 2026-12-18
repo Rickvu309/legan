@@ -350,18 +350,15 @@ export const DeckChangesAfterRun = {
 }
 
 export const DeckReviewStepsClearOfBar = {
-  name: 'Deck review steps land above the bar',
+  name: 'Deck review scrolls step 1 clear of the bar on entry',
   beforeEach: forget('deck-review-steps'),
   render: () => <Start setup={() => { addRunDeck('deck-review-steps'); requestReview('deck-review-steps', 3) }}><Surface id="deck-review-steps" view="reading" /></Start>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const bar = await c.findByRole('toolbar', { name: 'Review changes' })
     await waitFor(() => expect(bar).toHaveTextContent('1 of 7'))
-    await userEvent.click(within(bar).getByRole('button', { name: 'Next change' }))
-    await waitFor(() => expect(bar).toHaveTextContent('2 of 7'))
-    await userEvent.click(within(bar).getByRole('button', { name: 'Previous change' }))
-    await waitFor(() => expect(bar).toHaveTextContent('1 of 7'))
     await waitFor(() => expect(canvasElement.querySelector('.ws-review-active').getBoundingClientRect().bottom).toBeLessThanOrEqual(bar.getBoundingClientRect().top))
+    await expect(bar.closest('.ds-body').scrollTop).toBeGreaterThan(0)
   },
 }
 
@@ -410,6 +407,41 @@ export const ChangesArriveWhileOpen = {
   },
 }
 
+const BELOW = 'notes-below-fold'
+
+export const ChangesArriveBelowFold = {
+  name: 'Changes that arrive below the fold scroll into view',
+  beforeEach: forget(BELOW),
+  render: () => <Start setup={() => {
+    addFieldNotes(BELOW)
+    update(s => ({
+      documentVersions: [summary(BELOW, 1)],
+      agentSessions: [{ id: 'below-session', title: 'Add a next step', document: BELOW, runs: [{ id: 'run-below-1', state: 'running', startedAt: '2027-01-16T09:00:00.000Z' }], activities: [] }, ...s.agentSessions],
+    }))
+  }}><Surface id={BELOW} /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByText('Legan is working on this. Changes show when it finishes.')).toBeVisible())
+    const scroller = canvasElement.querySelector('.ds-body')
+    await expect(scroller.scrollTop).toBe(0)
+    update(s => ({
+      documents: s.documents.map(d => {
+        if (d.id !== BELOW) return d
+        const after = [...d.body, { id: 'below-run-1', type: 'p', text: RUN_ADDED }]
+        return { ...d, body: after, revision: 2, revisions: [{ n: 2, who: 'legan', date: 'Jan 16, 2027', body: after }, ...d.revisions] }
+      }),
+      documentVersions: [...s.documentVersions, summary(BELOW, 2, { reason: 'agent', run: 'run-below-1', by: 'legan' })],
+      agentSessions: s.agentSessions.map(x => x.id !== 'below-session' ? x : { ...x, runs: x.runs.map(r => ({ ...r, state: 'done', endedAt: '2027-01-16T09:04:00.000Z' })) }),
+    }))
+    await changesGroup(c)
+    const added = c.getByText(RUN_ADDED)
+    await waitFor(() => {
+      const view = scroller.getBoundingClientRect(), box = added.getBoundingClientRect()
+      expect(box.top).toBeGreaterThanOrEqual(view.top)
+      expect(box.bottom).toBeLessThanOrEqual(view.bottom)
+    })
+  },
+}
 
 export const ChangesWithAskSelection = {
   name: 'Changes after a run, Ask Legan beside a marked block',
@@ -437,7 +469,8 @@ export const ChangesWithAskSelection = {
 
 const firstMark = root => root.querySelector('[data-changed]')
 const titleOf = root => root.querySelector('.type-title')
-const place = (root, mark) => ({ title: titleOf(root).getBoundingClientRect().top, mark: mark.getBoundingClientRect().top })
+const docY = el => el.getBoundingClientRect().top + (el.closest('.ds-body')?.scrollTop ?? 0)
+const place = (root, mark) => ({ title: docY(titleOf(root)), mark: docY(mark) })
 const samePlace = async (now, then) => {
   await expect(Math.abs(now.title - then.title)).toBeLessThanOrEqual(1)
   await expect(Math.abs(now.mark - then.mark)).toBeLessThanOrEqual(1)
