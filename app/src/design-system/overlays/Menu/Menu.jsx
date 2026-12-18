@@ -13,7 +13,7 @@ function matchesShortcut(shortcut, e) {
   const parts = [...steps[0]]
   const key = parts.pop()
   if (e.shiftKey !== parts.includes('⇧') || e.altKey !== parts.includes('⌥')) return false
-  if (parts.includes('⌘') ? !(e.metaKey || e.ctrlKey) : e.metaKey || e.ctrlKey !== parts.includes('⌃')) return false
+  if (parts.includes('⌘') || parts.includes('Mod') ? !(e.metaKey || e.ctrlKey) : e.metaKey || e.ctrlKey !== parts.includes('⌃')) return false
   if (KEYS[key]) return e.key === KEYS[key]
   return key.length === 1 && (e.code === 'Key' + key.toUpperCase() || e.code === 'Digit' + key || e.key.toLowerCase() === key.toLowerCase())
 }
