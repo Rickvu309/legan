@@ -153,6 +153,10 @@ async function main() {
       return { error: `no sign-in mail reached ${to}` }
     },
     'POST /runner': async ({ code, name }) => {
+      for (const child of runners.filter(c => c.exitCode === null)) {
+        child.kill('SIGTERM')
+        if (child.exitCode === null) await once(child, 'exit')
+      }
       const paired = runnerCli(['pair', code, '--server', site.origin, '--name', name || 'Verify computer'], 'runner-pair.log')
       const [exit] = await once(paired, 'exit')
       if (exit !== 0) return { error: `runner pair exited ${exit}; see runner-pair.log in the scratch folder` }
