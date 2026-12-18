@@ -19,6 +19,8 @@ const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bot
 const replyBox = panel => panel.getElementsByClassName('ap-foot')[0]
 const toastCard = text => text.closest('.toast')
 
+import { fileNote } from '../../lib/files/files.js'
+
 export default {
   title: 'Pages/Issue',
   id: 'pages',
@@ -367,3 +369,46 @@ const panelWithToast = () => {
 
 export const ToastInsideAgentPanel = { ...page('/issue/MKT-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel' }
 export const ToastInsideAgentPanelDark = { ...page('/issue/MKT-1', { setup: panelWithToast }), name: 'A toast sits inside the agent panel, dark', globals: { theme: 'dark' } }
+
+const ISSUE_FILES = [
+  { fileId: 'file_story_notes', name: 'meeting-notes.txt', size: 2048, text: 'ok', lineCount: 40, truncated: false },
+  { fileId: 'file_story_broken', name: 'broken.docx', size: 18432, text: 'failed', lineCount: 0, truncated: false },
+  { fileId: 'file_story_big', name: 'customer-export.csv', size: 9437184, text: 'ok', lineCount: 20000, truncated: true },
+  { fileId: 'file_story_scan', name: 'signed-contract.pdf', size: 524288, text: 'none', lineCount: 0, truncated: false },
+  { fileId: 'file_story_long', name: 'Q1 launch budget with every line item for Northwind and the webinar, final version.xlsx', size: 40960, text: 'ok', lineCount: 120, truncated: false },
+]
+const withIssueFiles = files => () => update(s => ({ issues: s.issues.map(i => i.id === 'MKT-1' ? { ...i, files } : i) }))
+const fileRow = name => screen.findByRole('button', { name: new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ',') })
+
+export const IssueFiles = {
+  ...page('/issue/MKT-1', { setup: withIssueFiles(ISSUE_FILES) }),
+  name: 'Files on a work item',
+  play: async () => {
+    for (const file of ISSUE_FILES) {
+      const row = await fileRow(file.name)
+      const note = fileNote(file)
+      if (note) expect(row.getAttribute('aria-label')).toContain(note.text)
+      else expect(row.getAttribute('aria-label')).not.toMatch(/Legan|read/)
+    }
+    await userEvent.click(await fileRow('broken.docx'))
+    const dialog = await screen.findByRole('dialog', { name: 'broken.docx' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    expect(within(dialog).getByText('Text Legan reads')).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove broken.docx' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^broken\.docx,/ })).toBeNull())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(await fileRow('broken.docx')).toBeInTheDocument()
+  },
+}
+
+export const IssueFilesDark = { ...page('/issue/MKT-1', { setup: withIssueFiles(ISSUE_FILES) }), name: 'Files on a work item, dark', globals: { theme: 'dark' } }
+
+export const IssueOneFile = {
+  ...page('/issue/MKT-1', { setup: withIssueFiles(ISSUE_FILES.slice(1, 2)) }),
+  name: 'One unreadable file on a work item',
+  play: async () => {
+    const row = await fileRow('broken.docx')
+    expect(row.getAttribute('aria-label')).toContain(fileNote(ISSUE_FILES[1]).text)
+  },
+}

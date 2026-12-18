@@ -30,6 +30,7 @@ import './icons.js'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.jsx'
 import { FilePreview } from './FilePreview.jsx'
+import { FileRow, openFilePreview } from '../../lib/files/FileView.jsx'
 import { IssueSource, TriageActions } from './TriageActions.jsx'
 import { stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.js'
 
@@ -145,9 +146,18 @@ function IssueView({ issue, headerActions, as }) {
 
   const attachRef = useRef(null)
   const descUploads = useUploads({ onReady: f => {
-    patch('issues', id, x => ({ files: [...(x.files || []), { fileId: f.fileId, name: f.name }] }))
+    patch('issues', id, x => ({ files: [...(x.files || []), { fileId: f.fileId, name: f.name, size: f.size, text: f.text, lineCount: f.lineCount, truncated: f.truncated }] }))
     logActivity(id, `attached ${f.name}`)
   } })
+  const removeFile = file => {
+    const at = (issue.files || []).findIndex(f => f.fileId === file.fileId)
+    const without = x => (x.files || []).filter(f => f.fileId !== file.fileId)
+    patch('issues', id, x => ({ files: without(x) }))
+    toast(`${file.name} removed`, {
+      action: 'Undo', duration: 6000,
+      onAction: () => patch('issues', id, x => ({ files: without(x).toSpliced(Math.max(0, at), 0, file) })),
+    })
+  }
   const attachFiles = list => {
     if (!available('localFiles')) return descUploads.add([...(list || [])])
     const names = [...(list || [])].map(f => f.name).filter(n => !(issue.links || []).includes(n))
@@ -317,7 +327,7 @@ function IssueView({ issue, headerActions, as }) {
           {((issue.links || []).length > 0 || (issue.files || []).length > 0 || descUploads.files.length > 0) && (
             <div className="iss-links">
               {(issue.links || []).map(l => <Chip key={l} as="button" onClick={() => preview(l)}><Icon name="docLink" />{l}</Chip>)}
-              {(issue.files || []).map(f => <Chip key={f.fileId} as="a" href={api().files.downloadUrl(f.fileId)} download={f.name}><Icon name="attach" />{f.name}</Chip>)}
+              {(issue.files || []).map(f => <FileRow key={f.fileId} file={f} onOpen={() => openFilePreview(f)} onRemove={() => removeFile(f)} />)}
               {descUploads.files.map(f => <FileChip key={f.key} f={f} onRemove={descUploads.remove} />)}
             </div>
           )}
