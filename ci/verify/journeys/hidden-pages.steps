@@ -9,3 +9,6 @@ find link Members
 see-no Billing
 see-no Audit log
 shot settings
+see-no Danger zone
+go /settings/workspace/delete
+url /issues

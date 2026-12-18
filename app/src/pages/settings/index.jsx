@@ -110,6 +110,7 @@ const HIDDEN_ROWS = new Set([
   ...available('sessions') ? [] : ['Sessions'],
   ...available('agentAccess') ? [] : ['Who can assign work', 'Share draft feedback'],
   ...available('reviews') ? [] : ['Send email'],
+  ...available('localWorkspace') ? [] : ['Delete workspace'],
 ])
 const shownGroups = groups => groups.map(g => ({ ...g, items: g.items.filter(i => !i.to || !hiddenPath(i.to)) })).filter(g => g.items.length)
 
