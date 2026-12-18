@@ -104,7 +104,8 @@ export const WorkSameNameBareProjects = {
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
     const second = await nav.findByRole('group', { name: 'Due diligence (2)' })
-    await expect(second.querySelector('.wsess-group-label')).toHaveTextContent('Due diligence (2)')
+    await expect(second.querySelector('.wsess-group-label')).toHaveTextContent(/^Due diligence$/)
+    await expect(second.querySelector('.wsess-group-suffix')).toHaveTextContent('(2)')
     await expect(second.querySelector('.wsess-group-hint')).toBeNull()
     await expect(nav.getByRole('group', { name: 'Due diligence' })).toBeVisible()
   },
