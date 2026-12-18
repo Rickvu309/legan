@@ -433,14 +433,17 @@ export function DeletedDocuments() {
   const list = useRef(null)
   const empty = useRef(null)
   useHotkey('escape', () => navigate('/documents'))
+  const [restored, setRestored] = useState(null)
+  useLayoutEffect(() => {
+    if (!restored) return
+    const buttons = list.current?.querySelectorAll('button')
+    const next = buttons?.[restored.index] || buttons?.[restored.index - 1] || empty.current
+    next?.focus({ preventScroll: true })
+  }, [restored])
   const restore = (entry, index) => {
     if (!restoreDocument(entry)) return
+    setRestored({ index })
     toast('Document restored', { replaceKey: entry, action: 'Open', onAction: () => navigate('/document/' + entry.doc.id) })
-    requestAnimationFrame(() => {
-      const buttons = list.current?.querySelectorAll('button')
-      const next = buttons?.[index] || buttons?.[index - 1] || empty.current
-      next?.focus({ preventScroll: true })
-    })
   }
   return (
     <Panel title={<span className="ws-deleted-title">Recently deleted<span> documents</span></span>}>
