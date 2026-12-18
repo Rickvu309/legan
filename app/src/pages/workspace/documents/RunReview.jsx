@@ -115,7 +115,7 @@ function ReviewLayer({ col, deck, steps, at, onGo }) {
 const scroller = el => el?.closest('.ds-body, .panel-body')
 const ROOM = 16
 
-function bringAboveBar(target, bar) {
+export function bringIntoView(target, bar = null) {
   const box = scroller(target)
   if (!box) return
   const view = box.getBoundingClientRect()
@@ -126,14 +126,11 @@ function bringAboveBar(target, bar) {
   if (shift) box.scrollBy({ top: shift, behavior: reduced() ? 'instant' : 'smooth' })
 }
 
-function firstInView(col, deck, steps) {
-  const view = scroller(col)?.getBoundingClientRect()
-  if (!view) return 0
-  const i = steps.findIndex(step => {
-    const place = placeOf(col, deck, step)
-    return place && place.top + col.getBoundingClientRect().top >= view.top
-  })
-  return Math.max(0, i)
+function targetOf(root, deck, steps, i) {
+  const step = steps[i]
+  if (!root || !step) return null
+  if (step.kind !== 'removed') return markOf(root, deck, step.id)
+  return root.querySelector(`.ws-review-gone[data-step="${i}"]`) ?? (step.anchor && markOf(root, deck, step.anchor.id))
 }
 
 export function useRunReview({ doc, reviewing, readOnly, col, onClose }) {
@@ -155,7 +152,10 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }) {
     dock.current?.querySelector('button:not(:disabled)')?.focus({ preventScroll: true })
   }, [reviewing])
   useLayoutEffect(() => {
-    if (ready && at < 0 && steps.length && col.current) setAt(firstInView(col.current, deck, steps))
+    if (!ready || at >= 0 || !steps.length || !col.current) return
+    setAt(0)
+    const target = targetOf(col.current, deck, steps, 0)
+    if (target) bringIntoView(target, dock.current)
   }, [ready, steps]) // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const root = col.current
@@ -179,10 +179,8 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }) {
   }
   const go = i => {
     setAt(i)
-    const root = col.current
-    const step = steps[i]
-    const target = step.kind === 'removed' ? root?.querySelector(`.ws-review-gone[data-step="${i}"]`) : root && markOf(root, deck, step.id)
-    if (target) bringAboveBar(target, dock.current)
+    const target = targetOf(col.current, deck, steps, i)
+    if (target) bringIntoView(target, dock.current)
   }
   const restore = async () => {
     setRestoring(true)

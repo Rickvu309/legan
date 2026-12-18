@@ -1026,6 +1026,8 @@ export const SessionPaneReviewOpen = {
     await expect(Math.abs(x(marks[0]) - x(marks[1]))).toBeLessThanOrEqual(0.5)
     await waitFor(() => expect(document.querySelector('.dp .ws-review-active')).not.toBeNull())
     await expect(Math.abs(document.querySelector('.dp .ws-review-active').getBoundingClientRect().left - x(marks[0]))).toBeLessThanOrEqual(0.5)
+    await new Promise(resolve => setTimeout(resolve, 400))
+    await expect(bar.closest('.panel-body, .ds-body').scrollTop).toBe(0)
     const scroll = bar.closest('.panel-body, .ds-body').getBoundingClientRect()
     await expect(Math.abs(scroll.bottom - bar.getBoundingClientRect().bottom - 20)).toBeLessThanOrEqual(1)
   },
