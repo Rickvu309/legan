@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createSaver } from './documents.js'
+import { createSaveState, currentSaveState, showSaveState } from './saveState.js'
+import { fakeSaveState } from './testing/saveState.js'
+
+function fakeClient() {
+  const held = new Map()
+  const heldFns = new Set()
+  const statusFns = new Set()
+  const queueFns = new Set()
+  const data = { d: { id: 'd', title: 'Doc', body: ['b1'] } }
+  return {
+    status: 'live',
+    pending: 0,
+    unreachable: false,
+    setStatus(next) {
+      this.status = next
+      for (const fn of statusFns) fn(next)
+    },
+    setPending(n) {
+      this.pending = n
+      for (const fn of queueFns) fn()
+    },
+    setUnreachable(value) {
+      this.unreachable = value
+      for (const fn of queueFns) fn()
+    },
+    edit(id, fields) {
+      held.set(id, { fields, baseRev: 7 })
+      for (const fn of heldFns) fn('documents', id)
+    },
+    pendingCount() {
+      return this.pending
+    },
+    onStatus: fn => (statusFns.add(fn), () => statusFns.delete(fn)),
+    onQueue: fn => (queueFns.add(fn), () => queueFns.delete(fn)),
+    onHeld: fn => (heldFns.add(fn), () => heldFns.delete(fn)),
+    idle: async () => {},
+    parked: () => ({}),
+    answering: () => false,
+    held: (c, id) => (held.has(id) ? { fields: held.get(id).fields, baseRev: 7, data: { ...data[id], ...held.get(id).fields }, base: {} } : null),
+    current: (c, id) => ({ data: { ...data[id], ...held.get(id)?.fields }, rev: 7 }),
+    reached: async () => {},
+    release: (c, id) => void held.delete(id),
+  }
+}
+
+function fakeBrowser(onLine = true) {
+  const fns = new Map()
+  return {
+    navigator: { onLine },
+    addEventListener: (type, fn) => fns.set(type, fn),
+    removeEventListener: type => fns.delete(type),
+    go(state) {
+      this.navigator.onLine = state === 'online'
+      fns.get(state)?.()
+    },
+  }
+}
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+
+function setup(save) {
+  const client = fakeClient()
+  const timers = []
+  const gates = []
+  const saver = createSaver({
+    client,
+    api: { documents: { save } },
+    setTimer: fn => (timers.push(fn), timers.length),
+    clearTimer: () => {},
+    wait: () => new Promise(resolve => gates.push(resolve)),
+  })
+  const browser = fakeBrowser()
+  const source = createSaveState({ client, saver, browser })
+  return { client, saver, browser, source, fire: () => timers.splice(0).forEach(fn => fn()), retry: () => gates.splice(0).forEach(fn => fn()) }
+}
+
+test('the app is online with nothing waiting until the browser loses its connection, and says so again when it comes back', () => {
+  const { source, browser } = setup(async () => ({ status: 'saved', rev: 8 }))
+  let heard = 0
+  source.subscribe(() => heard++)
+  assert.deepEqual(source.app(), { online: true, waiting: 0 })
+  browser.go('offline')
+  assert.equal(source.app().online, false)
+  browser.go('online')
+  assert.equal(source.app().online, true)
+  assert.equal(heard, 2)
+})
+
+test('the sync queue failing to reach the server, and its changes still waiting, are read from the queue itself', () => {
+  const { source, client } = setup(async () => ({ status: 'saved', rev: 8 }))
+  client.setPending(2)
+  client.setUnreachable(true)
+  assert.deepEqual(source.app(), { online: false, waiting: 2 })
+  client.setPending(0)
+  client.setUnreachable(false)
+  assert.deepEqual(source.app(), { online: true, waiting: 0 })
+})
+
+test('a sync queue retrying a server 5xx is not offline', () => {
+  const { source, client } = setup(async () => ({ status: 'saved', rev: 8 }))
+  client.setPending(1)
+  client.setStatus('offline')
+  assert.deepEqual(source.app(), { online: true, waiting: 1 })
+})
+
+test('a document reads saving while its edit waits to be sent, waiting while the server refuses for now, and saved once it lands', async () => {
+  let answer = Object.assign(new Error(''), { code: 'http_500', status: 500 })
+  const { source, client, fire, retry } = setup(async () => {
+    if (answer instanceof Error) throw answer
+    return answer
+  })
+  assert.equal(source.document('d').document, 'saved')
+  client.edit('d', { body: ['b2'] })
+  assert.equal(source.document('d').document, 'saving')
+  assert.equal(source.app().waiting, 1)
+  fire()
+  await tick()
+  assert.equal(source.document('d').document, 'waiting')
+  assert.equal(source.document('d').error.status, 500)
+  assert.equal(source.app().online, true, 'a server that refuses for now is not the person being offline')
+  answer = { status: 'saved', rev: 8, version: { n: 2 } }
+  retry()
+  await tick()
+  await tick()
+  assert.deepEqual(source.document('d'), { online: true, waiting: 0, document: 'saved', error: null })
+})
+
+test('a document waiting on a lost connection makes the app offline, and a refusal with a reason reads refused until the next edit', async () => {
+  let answer = Object.assign(new Error('offline'), { code: 'network', status: 0 })
+  const client = fakeClient()
+  const timers = []
+  let release
+  const saver = createSaver({
+    client,
+    api: { documents: { save: async () => {
+      if (answer instanceof Error) throw answer
+      return answer
+    } } },
+    setTimer: fn => (timers.push(fn), timers.length),
+    clearTimer: () => {},
+    wait: () => new Promise(resolve => { release = resolve }),
+  })
+  const source = createSaveState({ client, saver, browser: fakeBrowser() })
+  const fire = () => timers.splice(0).forEach(fn => fn())
+
+  client.edit('d', { body: ['b2'] })
+  fire()
+  await tick()
+  assert.equal(source.document('d').document, 'waiting')
+  assert.equal(source.app().online, false)
+
+  answer = Object.assign(new Error('This document is too large to save.'), { code: 'too_large', status: 413 })
+  release()
+  await tick()
+  assert.equal(source.document('d').document, 'refused')
+  assert.equal(source.document('d').error.code, 'too_large')
+  assert.equal(source.app().online, true)
+  assert.equal(source.app().waiting, 1, 'the refused edit still waits')
+
+  answer = { status: 'saved', rev: 8, version: { n: 2 } }
+  client.edit('d', { body: ['b3'] })
+  assert.equal(source.document('d').document, 'saving')
+  fire()
+  await tick()
+  await tick()
+  assert.deepEqual(source.document('d'), { online: true, waiting: 0, document: 'saved', error: null })
+})
+
+test('a reader gets the same object until something it shows changes', () => {
+  const { source, client } = setup(async () => ({ status: 'saved', rev: 8 }))
+  const first = source.app()
+  const doc = source.document('d')
+  client.setStatus('connecting')
+  assert.equal(source.app(), first)
+  assert.equal(source.document('d'), doc)
+  client.setPending(1)
+  assert.notEqual(source.app(), first)
+  assert.notEqual(source.document('d'), doc)
+})
+
+test('the story stand-in tells its readers when its state is set', () => {
+  const fake = fakeSaveState({ online: false, waiting: 3, documents: { d: { state: 'waiting' } } })
+  let heard = 0
+  fake.subscribe(() => heard++)
+  assert.deepEqual(fake.document('d'), { online: false, waiting: 3, document: 'waiting', error: null })
+  fake.set({ online: true, waiting: 0, documents: {} })
+  assert.equal(heard, 1)
+  assert.deepEqual(fake.document('d'), { online: true, waiting: 0, document: 'saved', error: null })
+})
+
+test('code outside React reads the same state as the hook, and local mode is always online', () => {
+  assert.deepEqual(currentSaveState(), { online: true, waiting: 0 })
+  const fake = fakeSaveState({ online: false, waiting: 2 })
+  const restore = showSaveState(fake)
+  assert.deepEqual(currentSaveState(), { online: false, waiting: 2 })
+  fake.set({ online: true })
+  assert.equal(currentSaveState().online, true)
+  restore()
+  assert.deepEqual(currentSaveState(), { online: true, waiting: 0 })
+})
