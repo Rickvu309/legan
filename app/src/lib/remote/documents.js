@@ -1,4 +1,4 @@
-import { newRequestId } from './api.js'
+import { newRequestId, refusedForNow } from './api.js'
 import { same } from './records.js'
 
 const COLLECTION = 'documents'
@@ -55,7 +55,8 @@ export function createSaver({
   emit = () => {},
   delay = 1500,
   settleWithin = 10_000,
-  retries = [1000, 3000, 8000],
+  retries = [1000, 3000, 8000, 15_000, 30_000],
+  patience = 3,
   wait,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
@@ -72,6 +73,9 @@ export function createSaver({
   const titles = new Map()
   const asking = new Map()
   const answered = new Map()
+  const stuck = new Map()
+  const watchers = new Set()
+  let stopped = false
 
   function pause(ms) {
     if (wait) return { promise: wait(ms), cancel() {} }
@@ -117,15 +121,48 @@ export function createSaver({
     return { requestId: ask, baseRev: rev, ...content, ...named, ...(newVersion ? { newVersion: true } : {}) }
   }
 
-  async function send(id, input, options) {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await api.documents.save(id, input, options)
-      } catch (error) {
-        if (error?.code !== 'network' || attempt >= retries.length) throw error
-        await pause(retries[attempt]).promise
+  function giveUpOn(id, error) {
+    stuck.set(id, error)
+    for (const fn of [...watchers]) fn(id, error)
+  }
+
+  async function send(id, input, { endless = true } = {}) {
+    try {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await api.documents.save(id, input)
+        } catch (error) {
+          if (!refusedForNow(error) || !retries.length || stopped) throw error
+          if (attempt === 0) emit({ id, status: 'waiting', error, newVersion: !endless })
+          if (attempt >= patience) {
+            if (!endless) throw error
+            if (!stuck.has(id)) giveUpOn(id, error)
+          }
+          await pause(retries[Math.min(attempt, retries.length - 1)]).promise
+        }
       }
+    } finally {
+      if (endless) stuck.delete(id)
     }
+  }
+
+  function awaited(id, run) {
+    return new Promise((resolve, reject) => {
+      const hear = (which, error) => {
+        if (which !== id) return
+        watchers.delete(hear)
+        reject(error)
+      }
+      watchers.add(hear)
+      run.then(value => {
+        watchers.delete(hear)
+        resolve(value)
+      }, error => {
+        watchers.delete(hear)
+        reject(error)
+      })
+      if (stuck.has(id)) hear(id, stuck.get(id))
+    })
   }
 
   async function finish(id, input, held, newVersion, sending, older = null) {
@@ -136,8 +173,10 @@ export function createSaver({
       result = await sending
     } catch (error) {
       if (asking.get(id) === content) asking.delete(id)
-      if (error?.code !== 'network' && pinned.get(id)?.requestId === input.requestId) pinned.delete(id)
-      emit({ id, status: 'error', error, newVersion })
+      const forNow = refusedForNow(error)
+      if (!forNow && pinned.get(id)?.requestId === input.requestId) pinned.delete(id)
+      emit({ id, status: forNow ? 'waiting' : 'error', error, newVersion })
+      if (forNow && !stopped && client.held(COLLECTION, id)) schedule(id)
       throw error
     }
     if (asking.get(id) === content) asking.delete(id)
@@ -170,7 +209,7 @@ export function createSaver({
     const older = left.stamp(id)
     const input = prepare(id, newVersion, held)
     if (!input) return null
-    return finish(id, input, held, newVersion, send(id, input), older)
+    return finish(id, input, held, newVersion, send(id, input, { endless: !newVersion }), older)
   }
 
   function queue(id, work) {
@@ -191,7 +230,7 @@ export function createSaver({
 
   function hide() {
     let budget = keepaliveBytes
-    const ids = new Set([...timers.keys(), ...running.keys()])
+    const ids = new Set([...timers.keys(), ...running.keys(), ...stuck.keys()])
     const out = []
     for (const id of ids) {
       cancel(id)
@@ -230,6 +269,7 @@ export function createSaver({
 
   async function restore() {
     const out = []
+    const sending = []
     for (const [id, entry] of Object.entries(left.all())) {
       const content = entry?.content
       const field = content && ('slides' in content ? 'slides' : 'body' in content ? 'body' : null)
@@ -254,8 +294,9 @@ export function createSaver({
       }
       const input = { requestId: entry.requestId, baseRev: entry.baseRev, ...content }
       out.push(id)
-      await queue(id, () => finish(id, input, null, false, send(id, input))).catch(() => null)
+      sending.push(queue(id, () => finish(id, input, null, false, send(id, input))).catch(() => null))
     }
+    await Promise.all(sending)
     return out
   }
 
@@ -268,13 +309,14 @@ export function createSaver({
     hide,
     restore,
     flush(id) {
-      if (!timers.has(id) && !client.held(COLLECTION, id)) return running.get(id) ?? Promise.resolve(null)
-      return save(id)
+      if (!timers.has(id) && !client.held(COLLECTION, id)) return running.has(id) ? awaited(id, running.get(id)) : Promise.resolve(null)
+      return awaited(id, save(id))
     },
     flushAll() {
       return Promise.allSettled([...timers.keys()].map(id => save(id)))
     },
     stop() {
+      stopped = true
       off()
       for (const id of [...timers.keys()]) cancel(id)
     },
