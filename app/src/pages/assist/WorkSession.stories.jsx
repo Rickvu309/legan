@@ -5,7 +5,8 @@ import { newRun, patchRun } from './runs.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { toast } from '../../design-system'
 import { addServerDocuments } from '../workspace/documents/storySetups.js'
-import { scriptRuns } from './replies.js'
+import { replyDraftKey, scriptRuns, sendReply } from './replies.js'
+import { saveDraft } from './drafts.js'
 
 export default {
   title: 'Pages/Work session',
@@ -118,7 +119,7 @@ const replyStory = (name, play) => ({
   play,
 })
 
-async function sendReply(canvasElement) {
+async function typeReply(canvasElement) {
   const c = within(canvasElement)
   const box = await c.findByRole('textbox', { name: 'Reply' })
   await userEvent.type(box, REPLY)
@@ -134,7 +135,7 @@ async function sendReply(canvasElement) {
 }
 
 export const SessionReplyNotSent = replyStory('Session reply not sent', async ({ canvasElement }) => {
-  const { c, box, bubble } = await sendReply(canvasElement)
+  const { c, box, bubble } = await typeReply(canvasElement)
   replies.settle.fail(Object.assign(new Error('Legan can’t be reached.'), { network: true }))
   await waitFor(() => expect(within(bubble).getByRole('status')).toHaveTextContent('Not sent'))
   await expect(box).toHaveValue(REPLY)
@@ -149,8 +150,33 @@ export const SessionReplyNotSent = replyStory('Session reply not sent', async ({
   await expect(box).toHaveValue(REPLY)
 })
 
+const stillReply = (name, call) => ({
+  ...page('/workbench', {
+    setup: () => {
+      const to = hostedQuestion()
+      saveDraft(replyDraftKey('brief'), REPLY)
+      sendReply('brief', { requestId: 'req-story-reply', text: REPLY }, call)
+      return to
+    },
+  }),
+  name,
+  beforeEach: () => {
+    replies = replyServer()
+    return () => scriptRuns(null)
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const bubble = (await c.findByText(REPLY, { selector: '.as-bubble' })).closest('.ses-prompt')
+    await waitFor(() => expect(within(bubble).getByRole('status')).toHaveTextContent(name.includes('not sent') ? 'Not sent' : 'Sending…'))
+    await expect(c.getByRole('textbox', { name: 'Reply' })).toHaveValue(REPLY)
+  },
+})
+
+export const SessionReplySendingStill = stillReply('Session reply sending, still', () => new Promise(() => {}))
+export const SessionReplyNotSentStill = stillReply('Session reply not sent, still', () => Promise.reject(new Error('Legan can’t be reached.')))
+
 export const SessionReplySent = replyStory('Session reply reaches the server', async ({ canvasElement }) => {
-  const { box, bubble } = await sendReply(canvasElement)
+  const { box, bubble } = await typeReply(canvasElement)
   const { requestId } = replies.calls[0]
   await Promise.all(bubble.getAnimations({ subtree: true }).map(a => a.finished))
   replies.settle.ok({ run: { id: 'run-story-reply', requestId, state: 'queued' } })
