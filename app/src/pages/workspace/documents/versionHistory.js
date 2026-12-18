@@ -26,6 +26,13 @@ export function headerState(versions, newest, current) {
   return { n: shown.n, edited: !same(current, newest.content) }
 }
 
+export function saveStatus(header, readOnly) {
+  if (header?.edited === null) return null
+  if (!header) return readOnly ? null : { save: true }
+  if (header.edited) return readOnly ? { text: `Edited since version ${header.n}` } : { save: true }
+  return { text: `Version ${header.n} saved` }
+}
+
 export function savedText(result, noun) {
   const n = result.version.n
   if (result.status === 'conflict') return `This ${noun} changed while you saved. Your copy is kept as version ${n}, not applied.`
