@@ -363,3 +363,54 @@ export const AgentPanelLongContext = {
     expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(root.getBoundingClientRect().right)
   },
 }
+
+const day = (offset, hour) => {
+  const d = new Date()
+  d.setDate(d.getDate() - offset)
+  d.setHours(hour, 0, 0, 0)
+  return d.toISOString()
+}
+
+const pastSession = (id, title, at, fields = {}) => ({
+  id, issue: null, document: null, documents: [], project: null, title, creator: getState().session.me, createdAt: at, seenAt: at, agent: 'claude', sessionId: id, plan: null, folder: 'work-' + id,
+  runs: [{ id: id + '-r', state: 'done', startedAt: at, endedAt: at, agent: 'claude', model: 'sonnet' }],
+  activities: [
+    { id: id + '-ask', runId: id + '-r', at, type: 'prompt', body: title },
+    { id: id + '-end', runId: id + '-r', at, type: 'response', body: 'Done.' },
+  ],
+  ...fields,
+})
+
+const withHistory = () => {
+  update(s => ({
+    agentSessions: [
+      pastSession('ses-hist-today', 'Check the supplier invoices', day(0, 9), { seenAt: day(1, 9) }),
+      pastSession('ses-hist-yesterday', 'Plan the riverside opening', day(1, 10)),
+      pastSession('ses-hist-issue', 'Shorten the launch email', day(3, 10), { issue: ISSUE }),
+      ...s.agentSessions.filter(x => x.issue !== ISSUE),
+    ],
+    runs: s.runs.filter(r => r.kind !== 'chat'),
+  }))
+  return openWith(PATH, { issue: ISSUE })()
+}
+
+export const AgentPanelHistory = {
+  ...page(PATH, { setup: withHistory }),
+  name: 'Agent panel history lists work about this issue first, then by day',
+  play: async () => {
+    const root = await panel()
+    await userEvent.click(within(root).getByRole('button', { name: 'New chat, chat history' }))
+    const menu = await screen.findByRole('menu', { name: 'Chat history' })
+    const items = within(menu).getAllByRole('menuitem').map(i => i.querySelector('.menu-item-label').textContent)
+    expect(items).toEqual(['New chat', 'Shorten the launch email', 'Check the supplier invoices', 'Plan the riverside opening'])
+    expect([...menu.querySelectorAll('.menu-label')].map(l => l.textContent)).toEqual(['About ' + ISSUE, 'Today', 'Yesterday'])
+    const unread = within(menu).getAllByRole('img', { name: 'Unread' })
+    expect(unread).toHaveLength(1)
+    expect(unread[0].closest('[role=menuitem]')).toHaveTextContent('Check the supplier invoices')
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /Plan the riverside opening/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Plan the riverside opening, chat history' })).toBeInTheDocument())
+    expect(screen.getByRole('textbox', { name: /Reply to Legan/ })).toBeInTheDocument()
+  },
+}
+
+export const AgentPanelHistoryDark = { ...AgentPanelHistory, name: 'Agent panel history, dark', globals: { theme: 'dark' } }

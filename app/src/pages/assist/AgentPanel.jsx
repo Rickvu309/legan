@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ActionMenu, Input, Button, Dialog, Icon, IconButton, Menu, ResourceLink, Tooltip, openDialog, toast, usePopover, useToastClearance } from '../../design-system'
 import { getState, remove, uid, update, useStore } from '../../lib/store.js'
 import { getRoute, match, navigate } from '../../lib/router.js'
@@ -17,6 +17,7 @@ import { available } from '../../lib/available.js'
 import { QuoteChip, removeQuoteOnBackspace } from './QuotedText.jsx'
 import { askedText, withQuote } from './quote.js'
 import { panelWork, suggestionsFor } from './panelContext.js'
+import { panelHistory } from './panelHistory.js'
 
 export function contextIssue(context, strict) {
   const s = getState()
@@ -192,11 +193,22 @@ function PanelBody({ st }) {
     closeAgentPanel()
     navigate(workPath)
   }
-  const recent = runs.filter(r => r.kind === 'chat' && r.messages.length && r.id !== chat?.id).slice(0, 8)
+  const sessions = useStore(s => s.agentSessions)
+  const issues = useStore(s => s.issues)
+  const agentRuns = useStore(s => s.agentRuns)
+  const history = useMemo(() => panelHistory({ agentSessions: sessions, runs, issues, agentRuns }, { issue: st.issue, document: st.document, current: shown?.id }),
+    [sessions, runs, issues, agentRuns, st.issue, st.document, shown?.id])
+  const aboutLabel = onScreen ? (onScreen.kind === 'deck' ? 'About this deck' : 'About this document') : issue ? 'About ' + issue.id : 'About this'
   const historyItems = [
-    { id: 'new', label: 'New chat', icon: 'plusSmall', onSelect: () => showChat({ issue: st.issue, sources: st.sources, team: st.team, project: st.project }) },
-    ...(recent.length ? [{ header: 'Recent chats' }] : []),
-    ...recent.map(r => ({ id: r.id, label: r.title, onSelect: () => showChat({ issue: r.issue, chatId: r.id }) })),
+    { id: 'new', label: 'New chat', icon: 'plusSmall', onSelect: () => showChat({ issue: st.issue, document: st.document, sources: [], team: st.team, project: st.project }) },
+    ...history.flatMap(g => [
+      { header: g.label === 'about' ? aboutLabel : g.label },
+      ...g.rows.map(r => ({
+        id: r.id, label: r.title, icon: r.icon,
+        trail: r.unread ? <span className="ap-unread" role="img" aria-label="Unread" /> : null,
+        onSelect: () => showChat(r.kind === 'session' ? { issue: r.issue, session: r.id } : { issue: r.issue, chatId: r.id }),
+      })),
+    ]),
   ]
   const chatItems = [
     { id: 'rename', label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: rename },
@@ -289,7 +301,7 @@ function PanelBody({ st }) {
         <Tooltip label="Open in Work"><Button kind="ghost" icon="railWorkbench" className="ap-open" to={workPath} aria-label="Open in Work" onClick={openInWork} /></Tooltip>
         <IconButton icon="close" label="Close agent" keys="Esc" onClick={closeAgentPanel} />
       </header>
-      {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={280} items={historyItems} />}
+      {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} align="start" width={300} label="Chat history" search={historyItems.length > 10} placeholder="Find a chat…" items={historyItems} />}
       <div className="ap-body">
         {!started && suggestions.length > 0 && (
           <div className="ap-start" role="group" aria-label="Suggestions">
