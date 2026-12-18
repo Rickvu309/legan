@@ -2,11 +2,12 @@ import { useRef, useState } from 'react'
 import { SegmentedControl } from '../../navigation/SegmentedControl/SegmentedControl.jsx'
 import { IconButton } from '../../actions/IconButton/IconButton.jsx'
 import { Textarea } from '../Input/Input.jsx'
+import { Keys } from '../../data-display/Kbd/Kbd.jsx'
 import './Composer.css'
 
 export function Composer({
   variant = 'prompt', value, defaultValue = '', onChange, onSubmit, placeholder,
-  modes, mode, onModeChange, modeTools, leading, footerLeft, footerRight, submitLabel = 'Send',
+  modes, mode, onModeChange, modeTools, leading, footerLeft, footerRight, submitLabel = 'Send', enterSends = false, backgroundLabel,
   disabled = false, submitting = false, allowEmpty = false, rows, className = '',
 }) {
   const controlled = value !== undefined
@@ -20,11 +21,18 @@ export function Composer({
 
   const set = v => { if (!controlled) setOwn(v); onChange?.(v) }
   const canSend = !disabled && !submitting && (allowEmpty || text.trim().length > 0)
-  const submit = () => {
+  const submit = (background = false) => {
     if (!canSend) return
-    onSubmit?.(text, { mode: currentMode })
+    onSubmit?.(text, background ? { mode: currentMode, background } : { mode: currentMode })
     if (!controlled) setOwn('')
   }
+  const sendKeys = enterSends ? '↵' : '⌘ ↵'
+  const sendTip = backgroundLabel && (
+    <span className="composer-send-tip">
+      <span>{submitLabel}</span><Keys keys={sendKeys} />
+      <span>{backgroundLabel}</span><Keys keys="⌘ ⇧ ↵" />
+    </span>
+  )
   const pickMode = id => { if (mode === undefined) setOwnMode(id); onModeChange?.(id) }
   const left = footerLeft && <div className="composer-left">{footerLeft}</div>
 
@@ -44,7 +52,8 @@ export function Composer({
           onChange={e => set(e.target.value)}
           onKeyDown={e => {
             if (e.nativeEvent.isComposing) return
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit() }
+            const mod = e.metaKey || e.ctrlKey
+            if (e.key === 'Enter' && (mod || (enterSends && !e.shiftKey))) { e.preventDefault(); submit(!!backgroundLabel && mod && e.shiftKey) }
             else if (e.key === 'Escape' && inline) e.currentTarget.blur()
           }} />
         {inline && left}
@@ -52,8 +61,8 @@ export function Composer({
           {!inline && left}
           <div className="composer-right">
             {footerRight}
-            <IconButton icon="send" label={submitLabel} keys="⌘ ↵" kind="secondary" size={inline ? 'sm' : 'md'}
-              className="composer-send" disabled={!canSend} aria-busy={submitting || undefined} onClick={submit} />
+            <IconButton icon="send" label={submitLabel} tooltip={sendTip || undefined} keys={sendTip ? undefined : sendKeys} kind="secondary" size={inline ? 'sm' : 'md'}
+              className="composer-send" disabled={!canSend} aria-busy={submitting || undefined} onClick={() => submit()} />
           </div>
         </div>
       </div>

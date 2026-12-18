@@ -75,7 +75,7 @@ export default {
     value: { control: 'text', description: 'Controlled text. Leave unset to let the Composer keep its own (cleared after submit).' },
     defaultValue: { control: 'text', description: 'Starting text when uncontrolled.' },
     onChange: { description: 'Called with the new text on every keystroke.' },
-    onSubmit: { description: 'Called with (text, { mode }) on the send button or ⌘↵ / Ctrl+↵.' },
+    onSubmit: { description: 'Called with (text, { mode }) on the send button or ⌘↵ / Ctrl+↵, and with (text, { mode, background: true }) on ⌘⇧↵ when backgroundLabel is set.' },
     placeholder: { control: 'text' },
     modes: { control: false, table: { type: { summary: '{ id, label, icon? }[]' } } },
     mode: { control: 'text', description: 'Controlled mode id; defaults to the first mode.' },
@@ -84,13 +84,15 @@ export default {
     footerLeft: { control: false, description: 'Controls at the bottom left, such as the model and project pickers.' },
     footerRight: { control: false, description: 'Controls before the send button, such as attach.' },
     submitLabel: { control: 'text', description: 'Accessible name and tooltip of the send button.' },
+    enterSends: { control: 'boolean', description: 'Enter sends and Shift+Enter starts a new line, as in a chat. Off, ⌘↵ sends, as in a comment.' },
+    backgroundLabel: { control: 'text', description: 'Names a second send on ⌘⇧↵ that starts the work without leaving the composer. The send tooltip lists both shortcuts.' },
     disabled: { control: 'boolean' },
     submitting: { control: 'boolean', description: 'Shows the send button busy and blocks another submit.' },
     allowEmpty: { control: 'boolean', description: 'Lets send work with no text, when something already attached, such as an issue, is the request.' },
     rows: { control: { type: 'number', min: 1, max: 12 }, description: 'Minimum height in lines (prompt 2, comment 1). Grows to 12 lines.' },
     className: { table: { disable: true } },
   },
-  parameters: { layout: 'padded', docs: { description: { component: 'A raised card with a growing text area and a round send button. Send stays off while the text is empty, unless allowEmpty is set, or while a submit is running. ⌘↵ or Ctrl+↵ submits.' } } },
+  parameters: { layout: 'padded', docs: { description: { component: 'A raised card with a growing text area and a round send button. Send stays off while the text is empty, unless allowEmpty is set, or while a submit is running. ⌘↵ or Ctrl+↵ submits, and so does Enter with enterSends.' } } },
   decorators: [Story => <div style={{ maxWidth: 700, margin: '40px auto' }}><Story /></div>],
 }
 
@@ -235,5 +237,27 @@ export const AllowEmpty = {
     await expect(send).toBeEnabled()
     await userEvent.click(send)
     await expect(args.onSubmit).toHaveBeenCalledWith('', expect.anything())
+  },
+}
+
+export const EnterSends = {
+  name: 'Enter sends, ⌘⇧↵ without opening',
+  args: { modes: MODES, submitLabel: 'Start chat', enterSends: true, backgroundLabel: 'Start without opening' },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const input = c.getByRole('textbox', { name: 'What would you like to build?' })
+    await userEvent.type(input, 'Plan the launch{Shift>}{Enter}{/Shift}Keep it short')
+    await expect(input).toHaveValue('Plan the launch\nKeep it short')
+    await expect(args.onSubmit).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Enter}')
+    await expect(args.onSubmit).toHaveBeenCalledWith('Plan the launch\nKeep it short', { mode: 'chat' })
+    await expect(input).toHaveValue('')
+    await userEvent.type(input, 'Draft the FAQ')
+    await userEvent.keyboard('{Control>}{Shift>}{Enter}{/Shift}{/Control}')
+    await expect(args.onSubmit).toHaveBeenLastCalledWith('Draft the FAQ', { mode: 'chat', background: true })
+    await userEvent.type(input, 'Check the shortcuts')
+    await userEvent.tab()
+    await expect(c.getByRole('button', { name: 'Start chat' })).toHaveFocus()
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent('Start chat↵Start without opening⌘⇧↵')
   },
 }

@@ -91,7 +91,12 @@ export function NewSession({ issue: linked = null }) {
   const pick = c => { if (synced) setComputer({ machine: c.id }); setMode('action') }
   const addComputer = () => synced && actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK)
 
-  const send = () => {
+  const opened = (id, background) => {
+    if (!background) return navigate('/workbench/' + id)
+    toast(code ? (issue ? `Legan started working on ${issue.id}` : 'Legan started working') : 'Chat started', { action: 'Open', onAction: () => navigate('/workbench/' + id) })
+    if (issue) pickIssue(null)
+  }
+  const send = (value, { background = false } = {}) => {
     const t = text.trim()
     if (!t && !startsBare) return
     if (busy) {
@@ -105,7 +110,7 @@ export function NewSession({ issue: linked = null }) {
       if (!id) return toast('Legan doesn’t have access here')
       uploads.clear()
       setText('')
-      return navigate('/workbench/' + id)
+      return opened(id, background)
     }
     const p = workspace.projects.find(x => x.id === workProject)
     const id = code
@@ -115,7 +120,7 @@ export function NewSession({ issue: linked = null }) {
     setText('')
     if (code && model && !existing) setSessionModel(id, model)
     if (!code) patchRun(id, { model: chatModel })
-    navigate('/workbench/' + id)
+    opened(id, background)
   }
 
   const modeTools = <>
@@ -154,10 +159,7 @@ export function NewSession({ issue: linked = null }) {
 
   return (
     <Panel bodyClassName="as-hero">
-      <div className="as-hero-col" ref={wrap}
-        onKeyDownCapture={e => {
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.target.tagName === 'TEXTAREA') { e.preventDefault(); e.stopPropagation(); send() }
-        }}>
+      <div className="as-hero-col" ref={wrap}>
         <div className="as-watermark" aria-hidden="true"><LeganLogo size={336} /></div>
         <Composer className="as-hero-composer" rows={1} modes={MODES} mode={mode} onModeChange={setMode} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
           placeholder={waiting ? `${issue.id} is ${waiting.label.charAt(0).toLowerCase() + waiting.label.slice(1)}. Open it to see what it needs.`
@@ -165,7 +167,8 @@ export function NewSession({ issue: linked = null }) {
             : existing ? `Continue ${issue.id} (optional instructions)`
               : startsBare ? `Add instructions for ${issue.id} (optional)`
                 : issue ? `Ask Legan about ${issue.id}…` : code ? 'What should Legan work on?' : 'Ask Legan…'}
-          allowEmpty={startsBare}
+          allowEmpty={startsBare} enterSends
+          backgroundLabel={busy ? undefined : existing ? 'Continue without opening' : 'Start without opening'}
           submitLabel={busy ? 'Open session' : existing ? 'Continue session' : code ? 'Start coding' : 'Start chat'}
           footerLeft={<>
             <IssueField state={workspace} issue={issue} onChange={pickIssue} />
