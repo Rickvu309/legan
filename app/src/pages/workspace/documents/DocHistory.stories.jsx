@@ -1,0 +1,106 @@
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { getState, update } from '../../../lib/store.js'
+import { page, pageParameters } from '../../StoryPage.jsx'
+
+export default {
+  title: 'Pages/Document history',
+  id: 'pages-document-history',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+}
+
+const ID = 'history-notes'
+const TITLE = 'Riverside kiosk field notes'
+const LONG_NAME = 'Nguyễn Hoàng Phương Thảo Bảo Ngọc Minh Châu'
+const LINES = ['Morning sales held at 410 cups a day.', 'The new oat milk option is one order in five.', 'Card payments passed cash at 58 percent.']
+
+const body = n => [
+  { id: 'h-1', type: 'h', text: 'Where the kiosk stands' },
+  ...LINES.slice(0, 1 + (n % 3)).map((text, i) => ({ id: 'p-' + i, type: 'p', text: i === 0 ? `${text} Count ${n}.` : text })),
+]
+
+function addHistory(revisions) {
+  const me = getState().session.me
+  const list = revisions.map(r => ({ who: me, body: body(r.n), ...r }))
+  update(s => ({
+    people: [...s.people, { id: 'long', name: LONG_NAME, initials: 'NC', color: '#68628B', teams: ['mkt'] }],
+    documents: [{
+      id: ID, title: TITLE, owner: me, pinned: false, body: list[0].body, team: 'mkt', visibility: 'Marketing',
+      revision: list[0].n, revisions: list, updated: 'Jan 15', group: 'week', touched: Date.now(),
+    }, ...s.documents],
+  }))
+}
+
+const manyVersions = () => Array.from({ length: 40 }, (_, i) => {
+  const n = 40 - i
+  if (n === 40) return { n, date: 'Jan 15, 2027', time: '8:12 PM', reason: 'conflict', applied: false }
+  if (n === 39) return { n, date: 'Jan 15, 2027', time: '8:12 PM', reason: 'restore', restoredFrom: 36 }
+  if (n === 38) return { n, who: 'legan', date: 'Jan 15, 2027', time: '8:09 PM', reason: 'agent_not_applied', applied: false }
+  if (n === 37) return { n, who: 'legan', date: 'Jan 15, 2027', time: '8:09 PM' }
+  if (n === 36) return { n, date: 'Jan 15, 2027', time: '8:09 PM' }
+  if (n === 35) return { n, who: 'long', date: 'Jan 14, 2027', time: '4:30 PM' }
+  return { n, who: n % 4 === 0 ? 'legan' : n % 3 === 0 ? 'ln' : undefined, date: `Jan ${Math.max(1, Math.ceil(n / 3))}, 2027`, time: '10:00 AM' }
+})
+
+const dialog = () => screen.findByRole('dialog', { name: 'History for ' + TITLE })
+const title = row => row.querySelector('.ws-vh-when b').textContent
+const option = (d, n) => d.getAllByRole('option').find(row => title(row) === `Version ${n}`)
+const cut = el => el.scrollWidth > el.clientWidth + 1
+
+export const OneVersion = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory([{ n: 1, date: 'Jan 15, 2027', time: '9:40 AM' }]) }),
+  name: 'One version',
+  play: async () => {
+    const d = within(await dialog())
+    await expect(d.getAllByRole('option')).toHaveLength(1)
+    await expect(option(d, 1)).toHaveTextContent('9:40 AM')
+    await expect(option(d, 1)).toHaveTextContent('Current')
+    await expect(option(d, 1)).toHaveTextContent('You')
+    await expect(d.getByRole('button', { name: 'Restore version' })).toBeDisabled()
+  },
+}
+
+export const ManyVersions = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory(manyVersions()) }),
+  name: 'Many versions',
+  play: async () => {
+    const d = within(await dialog())
+    const rows = d.getAllByRole('option')
+    await expect(rows).toHaveLength(40)
+    await expect(rows.map(title)).toEqual(Array.from({ length: 40 }, (_, i) => `Version ${40 - i}`))
+    await expect(option(d, 36)).toHaveTextContent('You')
+    await expect(option(d, 36)).not.toHaveTextContent(getState().people.find(p => p.id === getState().session.me).name)
+    await expect(option(d, 37)).toHaveTextContent('Legan')
+    await expect(option(d, 35)).toHaveTextContent(LONG_NAME)
+    for (const el of d.getByRole('listbox', { name: 'Versions' }).querySelectorAll('.ws-vh-who, .ws-vh-note, .ws-vh-who > span:last-child')) await expect(cut(el)).toBe(false)
+  },
+}
+
+export const NotApplied = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory(manyVersions().slice(0, 6)) }),
+  name: 'A version that was not applied',
+  play: async () => {
+    const d = within(await dialog())
+    await expect(option(d, 40)).toHaveAttribute('aria-selected', 'true')
+    await expect(option(d, 40)).toHaveTextContent('Not applied, edited elsewhere')
+    await expect(option(d, 38)).toHaveTextContent('Not applied, edited while Legan worked')
+    await expect(option(d, 39)).toHaveTextContent('Current')
+    await expect(option(d, 40)).not.toHaveTextContent('Current')
+  },
+}
+
+export const RestoredRow = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory([{ n: 2, date: 'Jan 15, 2027', time: '9:40 AM' }, { n: 1, date: 'Jan 15, 2027', time: '9:10 AM' }]) }),
+  name: 'A restored version',
+  play: async () => {
+    let d = within(await dialog())
+    await userEvent.click(option(d, 1))
+    await userEvent.click(d.getByRole('button', { name: 'Restore version' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + TITLE })).toBeNull())
+    await userEvent.click(await screen.findByRole('button', { name: 'Document options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Version history' }))
+    d = within(await dialog())
+    await expect(option(d, 3)).toHaveTextContent('Restored version 1')
+    await expect(option(d, 3)).toHaveTextContent('Current')
+  },
+}
