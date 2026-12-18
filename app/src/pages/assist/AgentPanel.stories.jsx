@@ -588,10 +588,15 @@ export const AgentNewChatOnHeldDeck = {
   name: 'A new chat on a deck a run holds starts nothing and points to that run, until the deck chip is removed',
   play: async () => {
     await editAnyway()
-    const root = await openPanel()
-    await userEvent.click(await within(root).findByRole('button', { name: 'Tighten the deck, chat history' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: /New chat/ }))
-    await waitFor(() => expect(within(root).getByRole('group', { name: 'Context' })).toHaveTextContent(/Thâm nhập/))
+    const newChat = async () => {
+      await userEvent.click(await within(await panel()).findByRole('button', { name: /, chat history$/ }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: /New chat/ }))
+      await waitFor(async () => expect(within(await panel()).getByRole('group', { name: 'Context' })).toHaveTextContent(/Thâm nhập/))
+      return panel()
+    }
+    await openPanel()
+    await waitFor(async () => expect(within(await panel()).getByRole('button', { name: 'Tighten the deck, chat history' })).toBeInTheDocument())
+    let root = await newChat()
     const sessions = getState().agentSessions.length
     const chats = getState().runs.filter(r => r.kind === 'chat').length
     const box = within(root).getByRole('textbox')
@@ -601,15 +606,13 @@ export const AgentNewChatOnHeldDeck = {
     expect(getState().agentSessions.length).toBe(sessions)
     expect(getState().runs.filter(r => r.kind === 'chat').length).toBe(chats)
     await userEvent.click(within(root).getByRole('button', { name: 'Open its conversation' }))
-    await waitFor(() => expect(within(root).getByRole('button', { name: 'Tighten the deck, chat history' })).toBeInTheDocument())
-    await userEvent.click(within(root).getByRole('button', { name: 'Tighten the deck, chat history' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: /New chat/ }))
-    const chips = await within(root).findByRole('group', { name: 'Context' })
-    await userEvent.click(within(chips).getByRole('button', { name: /^Remove/ }))
+    await waitFor(async () => expect(within(await panel()).getByRole('button', { name: 'Tighten the deck, chat history' })).toBeInTheDocument())
+    root = await newChat()
+    await userEvent.click(within(within(root).getByRole('group', { name: 'Context' })).getByRole('button', { name: /^Remove/ }))
     const general = within(root).getByRole('textbox')
     await userEvent.clear(general)
     await userEvent.type(general, 'What is due this week?{Enter}')
     await waitFor(() => expect(getState().runs.filter(r => r.kind === 'chat').length).toBe(chats + 1))
-    expect(within(root).queryByText('Legan is still working on this document.')).toBeNull()
+    expect(within(await panel()).queryByText('Legan is still working on this document.')).toBeNull()
   },
 }
