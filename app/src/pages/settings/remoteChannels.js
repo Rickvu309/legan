@@ -16,6 +16,8 @@ export const telegramSteps = bot => [
   { label: '3. Start the chat', description: TELEGRAM_STEPS[2], done: Boolean(bot?.linked) },
 ]
 
+export const TELEGRAM_RULE = 'Reply to a Legan message to add to that task. Any other message adds to your newest task while Legan works on it or waits for your answer, and otherwise starts a new task. Begin with /new to always start a new task.'
+
 export function failureOf(error) {
   if (!error) return null
   if (error.signedOut) return { kind: 'signed_out', message: '' }
