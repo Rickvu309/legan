@@ -370,6 +370,16 @@ Each failure names the rule, affected entry and an example element. Check keyboa
 
 Run after building Storybook. The script renders every `Pages/*` story and checks its browser errors and interactions. It also checks frame dimensions, title positions, row heights, document width, type sizes, weight, line height, tracking, optical size, OpenType features, identifier clipping, control insets, brand colors, copy, icons and images against [the measured specification](../app/scripts/linear-spec.json). `check-stories.mjs` checks browser errors and interactions for every other story.
 
+Which classes are checked, and against which values, lives in one table, [`linear-roles.json`](../app/scripts/linear-roles.json). Each entry names a selector, a check (`type`, `height`, `width` or `top`), a role path under `measured` in the spec, the part it belongs to, the part or token to use instead and a witness story. Most entries are design-system classes: the `.type-*` utilities, the `Row` title and date, `GroupHead`, `Panel`, `PropertyList`, `Board` and the `DetailView` columns. So a new page built from those parts is held to Linear without being added to a list, and `legan-ds create` templates are checked in the `cli` lane. Page classes such as `.iss-title` keep their own entries.
+
+- Every visible element a selector matches is checked, not only the first, and each distinct mismatch is reported once.
+- For each check, the first entry that matches an element owns it. A legitimate variant, such as a two-line triage row, goes above the general rule. When Linear has no measured value for it, the entry says `unmeasured` with the reason instead of a role. It owns its elements and checks nothing.
+- An entry whose selector matches nothing in its witness story fails the run, so a renamed class cannot silently stop being checked. A witness that is missing from the build fails at the start.
+- A failure line names the story, the element, the entry's part and selector, the actual and expected values, the spec role and what to use instead.
+- `node cli parity` prints the table with resolved values. `scripts/linear-roles.test.mjs` checks that every role exists in the spec and that the witnesses are valid.
+
+Add a value to `linear-spec.json` only from a measurement of Linear (see [the typography study](LINEAR-TYPOGRAPHY.md) and [the grid study](LINEAR-GRID-AND-RATIOS.md)), then point an entry at it.
+
 `ONLY` replaces the default selection with a story ID regular expression, such as `ONLY='^pages--issue$' npm run check:parity`. The parity rules apply only to Pages, so other stories get only the browser error and interaction checks. Compare the rendered state with the source capture separately when local reference files are available.
 
 ---

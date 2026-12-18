@@ -111,6 +111,21 @@ export async function tokens(app, query = '', category) {
   return filterTokens(list, query, category)
 }
 
+export async function parityRoles(app, query = '', check) {
+  const { loadRoles, describeExpected } = await load(app, 'scripts/linear-roles.mjs')
+  const roles = await loadRoles()
+  const checks = [...new Set(roles.map(role => role.check))]
+  if (check && !checks.includes(check)) throw new Error(`Unknown check "${check}". Use ${checks.join(', ')}.`)
+  const wanted = query.toLowerCase()
+  return roles
+    .filter(role => !check || role.check === check)
+    .filter(role => [role.selector, role.part, role.label, role.use].some(text => text.toLowerCase().includes(wanted)))
+    .map(({ selector, check, scope, part, use, role, unmeasured, label, expected, witness }) => ({
+      selector, check, scope, part, use, role: role ?? null, unmeasured: unmeasured ?? null, label, expected,
+      linear: describeExpected({ check, expected }), witness,
+    }))
+}
+
 const normalize = value => value.toLowerCase().replace(/[\s_.-]/g, '')
 const VALID_LAYERS = ['atoms', 'molecules', 'organisms', 'templates', 'hooks', 'utilities']
 

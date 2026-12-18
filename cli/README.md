@@ -50,6 +50,8 @@ node cli show useHotkey --source
 node cli tokens 13px
 node cli tokens '#288164'
 node cli tokens --category motion
+node cli parity
+node cli parity row --check height
 node cli icons delete
 node cli recipe
 node cli recipe filterable-list
@@ -61,6 +63,8 @@ node cli routes team
 `show` extracts descriptions, exact import lines, props merged from source and story `argTypes`, named stories, dependency and reverse-dependency graphs, real `app/src/pages/` usages and copy-ready example code.
 
 `tokens` categorizes every token in `tokens.css`, resolves `var(--...)` aliases to computed values and matches by name, category, semantic role or raw value.
+
+`parity` lists every class the parity check holds to a measured Linear value: the class, the check (`type`, `height`, `width` or `top`), the Linear value, its role in `app/scripts/linear-spec.json` and the part to use. It reads `app/scripts/linear-roles.json`, the same table the check reads. Build a page from these classes and it is checked without being added anywhere. A row marked `not measured` is a page variant Linear has no value for.
 
 `icons` matches shared icon names and semantic synonyms (`delete`, `add`, `edit`, `settings`, `close`, `search`).
 
@@ -81,7 +85,7 @@ node cli check triage --storybook-dir app/storybook-static
 
 `audit` runs fast, zero-browser static design-craft analysis: comments, banned punctuation, undefined tokens, invalid icons, deep imports, raw CSS spacing/font-size/radius/hover/focus/motion rules, raw `#/...` hash links, raw primitives (`<table>`, unclassed `<button>`), design-system prop traps (`Button variant`, `IconButton variant`, `Select aria-label`, `PrefixInput ariaLabel`), inline style magic numbers, missing `EmptyState` or `toast` states, and hand-rolled more menus or confirmations that `ActionMenu` and `confirmDialog` replace. A hand-rolled menu or confirmation is an error, so the audit fails on it without `--strict`; the `static` lane of `node ci/run.mjs` runs `node cli/legan-ds.js audit app/src/pages --quiet` to keep both at zero. `--quiet` lists errors only.
 
-`check` runs token, icon and strict design checks. Pass one or more feature names or page areas under `app/src/pages/` to verify light and dark themes, initial and empty states, interactions, accessibility, 320px layout, typography and Overview links. Pass `--no-build` to reuse `app/storybook-static` or `--storybook-dir <path>` to target an existing build. Browser checks use cached Chromium or `CHROME=/path/to/chrome`.
+`check` runs token, icon and strict design checks. Pass one or more feature names or page areas under `app/src/pages/` to verify light and dark themes, initial and empty states, interactions, accessibility, 320px layout, typography and Overview links. Typography and geometry use the rules `parity` lists. Pass `--no-build` to reuse `app/storybook-static` or `--storybook-dir <path>` to target an existing build. Browser checks use cached Chromium or `CHROME=/path/to/chrome`.
 
 Run `node cli --help` for all options. To use `legan-ds` from a nested directory, run `npm link` inside `cli/`. Use `--root <checkout>` to target another Legan checkout. With `--json`, results go to stdout and errors go to stderr with a nonzero exit code.
 
