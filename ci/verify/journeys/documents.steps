@@ -42,6 +42,16 @@ click button Document options
 click menuitem Download
 click menuitem Download as Word
 see-download docx
+find-no button Unsubscribe from notifications
+find-no button Subscribe to notifications
+click button Document options
+find-no menuitem ~Unsubscribe
+find-no menuitem ~Subscribe
+click menuitem Download
+find menuitem Print or save as PDF…
+find-no menuitem Download as PDF
+press Escape
+press Escape
 click button Document options
 click menuitem Show document history
 find listbox Versions
