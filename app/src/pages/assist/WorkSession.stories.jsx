@@ -149,10 +149,10 @@ export const SessionRequestedModel = {
 const LONG_TITLE = 'Quarterly review of the riverside kiosk launch with every supplier price, the cup count per day and the plan for the second site'
 const LEGAN_WORKING = 'Legan is working on this. Changes show when it finishes.'
 
-function docSession({ docs = ['doc-run-1'], live = false, view = null, long = false } = {}) {
+function docSession({ docs = ['doc-run-1'], live = false, view = null, long = false, issue = null } = {}) {
   addServerDocuments()
   if (long) update(s => ({ documents: [{ ...s.documents.find(d => d.id === 'doc-run-1'), id: 'doc-run-long', title: LONG_TITLE }, ...s.documents] }))
-  const to = codeSession({ runs: 2, live })
+  const to = codeSession({ runs: 2, live, issue })
   update(s => ({
     ...(view && { documentView: view }),
     documentVersions: docs.flatMap(id => {
@@ -235,6 +235,18 @@ export const SessionPaneUnknownTab = {
   beforeEach: forgetSplit,
   play: async () => {
     await opened('Launch review deck')
+  },
+}
+
+export const IssueSessionDocuments = {
+  ...page('/workbench', { setup: () => docSession({ docs: ['doc-run-1', 'deck-run-1'], issue: 'MKT-84' }) }),
+  name: 'Issue session with a report and a deck',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const card = (await c.findAllByRole('button', { name: /^Launch email plan/ })).at(-1).closest('.ses-card')
+    const inside = within(card)
+    await expect(inside.getAllByRole('button', { name: /^Launch email plan/ }).length).toBeGreaterThan(0)
+    await expect(inside.getByRole('button', { name: /^Launch review deck.*Deck/ })).toBeVisible()
   },
 }
 
