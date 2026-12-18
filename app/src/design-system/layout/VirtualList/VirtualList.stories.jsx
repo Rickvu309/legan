@@ -11,7 +11,7 @@ const issueKey = issue => issue.id
 function Issues({ count, threshold, height = 360 }) {
   const [items] = useState(() => issues(count))
   const [active, setActive] = useState(null)
-  const jump = items[Math.floor(count * 0.9)]?.id
+  const jump = items[Math.floor(count * 0.9) - 1]?.id
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
       {jump && <Button onClick={() => setActive(jump)}>Focus {jump}</Button>}
