@@ -771,3 +771,46 @@ export const WorkChatSuggestMotion = {
     await expect(listOf(style.transitionDuration).slice(0, 2)).toEqual([out, out])
   },
 }
+
+const leftOf = el => el.getBoundingClientRect().left
+function InCode({ Story }) {
+  useEffect(() => {
+    const pick = setInterval(() => {
+      const code = [...document.querySelectorAll('[role=radio]')].find(r => r.textContent.trim() === 'Code')
+      if (!code) return
+      if (code.getAttribute('aria-checked') !== 'true') code.click()
+      clearInterval(pick)
+    }, 20)
+    return () => clearInterval(pick)
+  }, [])
+  return <Story />
+}
+const inCode = [Story => <InCode Story={Story} />]
+
+export const WorkHomeAgentsChecking = {
+  ...page('/workbench', { setup: () => update({ computers: [{ ...STUDIO, lastSeenAt: null, agents: [] }] }) }),
+  name: 'Work home, checking the computer’s agents',
+  decorators: inCode,
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const checking = await c.findByRole('button', { name: 'Checking agents…' })
+    await expect(checking).toBeDisabled()
+    const project = c.getByRole('button', { name: /^Project/ })
+    const left = leftOf(project)
+    update({ computers: [STUDIO] })
+    await c.findByRole('button', { name: /^Model: / })
+    await expect(leftOf(project)).toBe(left)
+  },
+}
+
+export const WorkHomeNoAgentReady = {
+  ...page('/workbench', { setup: () => update({ computers: [{ ...STUDIO, agents: [] }] }) }),
+  name: 'Work home, no agent ready',
+  decorators: inCode,
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'No agent ready' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Set up an agent…' }))
+    await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
+  },
+}
