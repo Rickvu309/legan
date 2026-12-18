@@ -270,7 +270,7 @@ export function Inbox({ params }) {
         </div>
       ) : (
         <Panel className="in-detail-empty">
-          <EmptyState illustration="inbox" variant="compact" title={t('No notification selected')} text={kept.length ? t('Open one to see what happened.') : undefined} />
+          {kept.length > 0 && <EmptyState illustration="inbox" variant="compact" title={t('No notification selected')} text={t('Open one to see what happened.')} />}
         </Panel>
       )}
     </>

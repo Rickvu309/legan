@@ -27,7 +27,19 @@ export const EmptyInboxSaysWhatArrives = {
     const [box] = await emptiesIn(list)
     await expect(box.textContent).toMatch(/Legan/)
     await expect(within(box).getByRole('button', { name: 'New chat' })).toBeVisible()
-    await emptiesIn(canvasElement.querySelector('.in-detail-empty'))
+    const pane = canvasElement.querySelector('.in-detail-empty')
+    await expect(pane.querySelector('.empty, .empty-inline, .empty-compact, .empty-art')).toBeNull()
+    await expect(pane.textContent).not.toContain('No notification selected')
+  },
+}
+
+export const KeptNoticesAskToOpenOne = {
+  ...page('/inbox'),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(within(canvasElement).getAllByRole('option').length).toBeGreaterThan(0))
+    const [box] = await emptiesIn(canvasElement.querySelector('.in-detail-empty'))
+    await expect(box.textContent).toContain('No notification selected')
+    await expect(box.textContent).toContain('Open one to see what happened.')
   },
 }
 
