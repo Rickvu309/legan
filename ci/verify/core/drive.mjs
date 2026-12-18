@@ -57,7 +57,7 @@ export async function withDriver(target, { dir, timeout = 8000, note }, use) {
   const { account } = target
   try {
     if (account.session) await page.setSession(target.site, account.session)
-    const driver = createDriver({ page, site: target.site, dir, downloads: downloadsFor(target, dir), account, control: target.control, live: target.live, saveAccount: target.save, timeout, note: note ?? (line => appendFileSync(join(dir, '..', 'proof.md'), `- ${line}\n`)) })
+    const driver = createDriver({ page, site: target.site, dir, downloads: downloadsFor(target, dir), account, control: target.control, live: target.live, scratch: target.run ? scratchDir(target.run) : null, saveAccount: target.save, timeout, note: note ?? (line => appendFileSync(join(dir, '..', 'proof.md'), `- ${line}\n`)) })
     return await use({ page, driver })
   } finally {
     if (!target.live && account.session) target.save({ ...account, session: (await page.session(target.site).catch(() => null)) ?? account.session })

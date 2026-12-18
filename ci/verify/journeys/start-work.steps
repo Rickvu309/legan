@@ -17,8 +17,8 @@ url /workbench/
 wait run settled
 see Wrote report.md
 shot run-done
-server agentRuns has "state":"done"
-server documents has Summary
+server new agentRuns has "state":"done"
+server new documents has Summary
 go /documents
 click link Summary
 url /document/
