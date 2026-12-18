@@ -28,7 +28,7 @@ function attempt(id, requestId, text, quote) {
     },
     () => {
       setReply(id, p => p?.requestId === requestId ? { ...p, state: 'failed' } : p)
-      if (!draftOf(id).trim()) saveDraft(replyDraftKey(id), text)
+      if (draftOf(id).trim() === text) saveDraft(replyDraftKey(id), '')
       return false
     },
   )
