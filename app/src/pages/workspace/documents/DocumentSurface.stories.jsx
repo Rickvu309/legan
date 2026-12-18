@@ -102,5 +102,49 @@ export const OpenTwice = {
     await expect(editing).not.toHaveAttribute('readonly')
     await expect(reading).toHaveAttribute('readonly')
     await expect(c.getAllByText(/^Read-only here/)).toHaveLength(1)
+    await userEvent.type(editing, ', week 2')
+    await waitFor(() => expect(reading).toHaveValue('Riverside kiosk field notes, week 2'))
+    const [typed] = c.getAllByText('Most regulars want a loyalty stamp that works on the phone.')
+    await userEvent.type(typed, ' Ask them again in January.')
+    await waitFor(() => expect(c.getAllByText(/Ask them again in January\.$/)).toHaveLength(2))
+  },
+}
+
+const LINE = 'Card payments passed cash for the first time, at 58 percent of orders.'
+
+function sendServerEdit() {
+  update(s => ({ documents: s.documents.map(d => d.id !== 'field-notes' ? d : {
+    ...d,
+    title: 'Riverside kiosk field notes, January',
+    body: [
+      ...d.body.map(b => b.text === LINE ? { ...b, text: LINE + ' Legan checked this against the till reports.' }
+        : b.text.startsWith('Pastry waste') ? { ...b, text: 'Pastry waste fell from 14 to 8 items a day after the later delivery slot.' } : b),
+      { id: 'notes-legan-1', type: 'p', text: 'Legan added a summary of the January trial at the end.', by: 'legan' },
+    ],
+  }) }))
+}
+
+export const ServerUpdate = {
+  name: 'Server update arrives',
+  render: () => <Start setup={addFieldNotes}><Surface id="field-notes" /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const line = await c.findByText(LINE)
+    const scroller = line.closest('.ds-body')
+    line.scrollIntoView({ block: 'center' })
+    await waitFor(() => expect(scroller.scrollTop).toBeGreaterThan(0))
+    const top = scroller.scrollTop
+    line.focus()
+    getSelection().setBaseAndExtent(line.firstChild, 5, line.firstChild, 13)
+    await expect(getSelection().toString()).toBe('payments')
+    sendServerEdit()
+    await waitFor(() => expect(c.getByText(/Legan checked this against the till reports\.$/)).toBeVisible())
+    await expect(c.getByText('Legan added a summary of the January trial at the end.')).toBeVisible()
+    await expect(c.getByText(/^Pastry waste fell from 14 to 8/)).toBeVisible()
+    await expect(c.getByRole('textbox', { name: 'Title' })).toHaveValue('Riverside kiosk field notes, January')
+    await expect(c.getByText(/Legan checked this against the till reports\.$/)).toBe(line)
+    await expect(line).toHaveFocus()
+    await expect(getSelection().toString()).toBe('payments')
+    await expect(Math.abs(scroller.scrollTop - top)).toBeLessThanOrEqual(1)
   },
 }

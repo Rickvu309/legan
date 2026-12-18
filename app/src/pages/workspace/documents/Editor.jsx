@@ -249,7 +249,7 @@ function LinkField({ at, onApply, onClose }) {
   )
 }
 
-export function Editor({ initial, onChange, onAskLegan, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands' }) {
+export function Editor({ initial, incoming, onChange, onAskLegan, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands' }) {
   const [blocks, setBlocks] = useState(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState(null)
   const [picker, setPicker] = useState(null)
@@ -274,6 +274,22 @@ export function Editor({ initial, onChange, onAskLegan, onOpenPage = navigate, r
     else if (f.end != null) select(el, f.pos, f.end)
     else placeCaret(el, f.pos)
   })
+
+  const adopted = useRef(incoming)
+  useLayoutEffect(() => {
+    if (!incoming || incoming === adopted.current) return
+    adopted.current = incoming
+    const next = incoming.length ? incoming : [newBlock()]
+    const kept = new Set(next.map(b => b.id))
+    const active = Object.keys(refs.current).find(id => refs.current[id] && refs.current[id] === document.activeElement)
+    const sel = active && kept.has(active) ? selectionIn(refs.current[active]) : null
+    lastRule.current = null
+    setBlocks(next)
+    setSlash(open => (open && kept.has(open.id) ? open : null))
+    setPicker(open => (open && kept.has(open.id) ? open : null))
+    setLink(open => (open && kept.has(open.id) ? open : null))
+    if (sel) focus(active, sel.start, { end: sel.end })
+  }, [incoming])
 
   const idx = id => blocks.findIndex(b => b.id === id)
   const replace = (id, nb) => commit(blocks.map(b => (b.id === id ? nb : b)))

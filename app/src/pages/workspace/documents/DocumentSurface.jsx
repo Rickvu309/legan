@@ -243,13 +243,19 @@ function useBodyEditing({ id, doc, newDocument }) {
       removeEventListener('pagehide', leave, { capture: true })
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  const [replaced, setReplaced] = useState(0)
+  const [incoming, setIncoming] = useState(null)
   useEffect(() => {
-    if (available('localDocuments') || !doc || pending.current) return
+    if (!doc || pending.current) return
     if (shown.current === null || same(shown.current, doc.body)) { shown.current = doc.body; return }
     shown.current = doc.body
-    setReplaced(n => n + 1)
+    setIncoming(doc.body)
   }, [doc?.body]) // eslint-disable-line react-hooks/exhaustive-deps
+  const titleField = useRef(null)
+  useEffect(() => {
+    if (!doc || doc.title === (titleRef.current.trim() || 'Untitled') || titleField.current === document.activeElement) return
+    titleRef.current = doc.title
+    setTitle(doc.title)
+  }, [doc?.title]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const addPage = open => {
     flush()
@@ -257,7 +263,7 @@ function useBodyEditing({ id, doc, newDocument }) {
     if (parent) addDocumentPage(parent, open)
   }
 
-  return { idRef, title, titleRef, onTitle, onBody, flush, replaced, addPage }
+  return { idRef, title, titleRef, titleField, onTitle, onBody, flush, incoming, addPage }
 }
 
 function ArrangeSurface({ toolbar, body, bodyClassName }) {
@@ -289,8 +295,7 @@ function Surface({ id, view: asked = 'reading', onViewChange, history = false, o
   const claim = useEditClaim(doc ? id : null, mode === 'edit' && role !== 'Can view')
   const readOnly = !claim.editing
   const editing = useBodyEditing({ id, doc, newDocument })
-  const { idRef, title, titleRef, onTitle, onBody, flush } = editing
-  const titleField = useRef(null)
+  const { idRef, title, titleRef, titleField, onTitle, onBody, flush } = editing
   const first = useRef(null)
   const docRoot = useRef(null)
   const position = useRef(null)
@@ -450,7 +455,7 @@ function Surface({ id, view: asked = 'reading', onViewChange, history = false, o
             {template && <div className="ws-doc-chips"><span className="ws-chip ws-tchip" title={template.standard}><Icon name="libTemplate" />{template.name}</span></div>}
             {template && <TemplateFields doc={doc} template={template} readOnly={readOnly} flagged={flagged} />}
             <div className="ws-doc-body" ref={first}>
-              <Editor key={(doc?.restoredAt || 0) + ':' + editing.replaced} initial={doc?.body || []} onChange={onBody} onAskLegan={askLegan} onOpenPage={onOpenPage} readOnly={readOnly} />
+              <Editor key={doc?.restoredAt || 0} initial={doc?.body || []} incoming={editing.incoming} onChange={onBody} onAskLegan={askLegan} onOpenPage={onOpenPage} readOnly={readOnly} />
             </div>
           </div>
         </div>
