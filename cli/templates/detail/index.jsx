@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import {
-  ActivityItem, ActivityTimeline, Avatar, Button, Composer, Crumbs, Divider,
-  EmptyState, Menu, Panel, PriorityIcon, PropertyList, PropertyRow, PropertySection,
-  Stack, StatusIcon, Text, Textarea, PRIORITIES, STATUSES, copyWithToast,
-  priorityLabel, statusLabel, toast, usePopover,
+  ActionMenu, ActivityItem, ActivityTimeline, Avatar, Button, Composer, Crumbs, DetailView,
+  EmptyState, Panel, PriorityIcon, PropertyList, PropertyRow, PropertySection,
+  StatusIcon, Text, Textarea, PRIORITIES, STATUSES, confirmDialog, copyWithToast,
+  priorityLabel, statusLabel, toast,
 } from '../../design-system'
 import { uid, update, useStore } from '../../lib/store.js'
 import { storeKey } from './data.js'
@@ -17,8 +17,6 @@ function __FEATURE__Page() {
   const record = useStore(state => state[storeKey])
   const meId = useStore(state => state.session.me)
   const [note, setNote] = useState('')
-  const statusPop = usePopover()
-  const priorityPop = usePopover()
 
   function patchRecord(changes) {
     update(state => ({ [storeKey]: { ...state[storeKey], ...changes, updated: 'Just now' } }))
@@ -37,6 +35,19 @@ function __FEATURE__Page() {
       },
     })
     toast('Created ' + feature.label.toLowerCase() + ' brief')
+  }
+
+  function deleteRecord() {
+    confirmDialog({
+      title: 'Delete “' + record.title + '”?',
+      body: 'The brief, its properties and its activity are removed for everyone.',
+      confirm: 'Delete brief',
+      danger: true,
+      onConfirm: () => {
+        update({ [storeKey]: null })
+        toast('Brief deleted')
+      },
+    })
   }
 
   function postComment(body) {
@@ -70,61 +81,58 @@ function __FEATURE__Page() {
 
   return (
     <Panel title={headerTitle} actions={(
-      <Button kind="ghost" icon="copy" onClick={() => copyWithToast(record.title, 'Title copied')}>Copy title</Button>
+      <ActionMenu label="Brief actions" size="md" items={[
+        { id: 'copy', label: 'Copy title', icon: 'copy', onSelect: () => copyWithToast(record.title, 'Title copied') },
+        { separator: true },
+        { id: 'delete', label: 'Delete brief', icon: 'trash', danger: true, onSelect: deleteRecord },
+      ]} />
     )}>
-      <Stack padding={6} gap={6}>
-        <Stack gap={3}>
-          <Text as="h1" variant="title" tone="heading" className="type-title">{record.title}</Text>
-          <Textarea bare autoSize className="type-reading" rows={2} aria-label="Description"
-            placeholder="Add a description…" value={record.description}
-            onChange={event => patchRecord({ description: event.target.value })} />
-        </Stack>
-        <PropertyList>
-          <PropertySection title="Properties">
-            <PropertyRow ref={statusPop.ref} icon={<StatusIcon status={record.status} />} label="Status"
-              aria-haspopup="menu" aria-expanded={statusPop.open} onClick={statusPop.toggle}>
-              {statusLabel(record.status)}
-            </PropertyRow>
-            <PropertyRow ref={priorityPop.ref} icon={<PriorityIcon priority={record.priority} />} label="Priority"
-              aria-haspopup="menu" aria-expanded={priorityPop.open} onClick={priorityPop.toggle}>
-              {priorityLabel(record.priority)}
-            </PropertyRow>
-            <PropertyRow icon="calendar" label="Updated">{record.updated}</PropertyRow>
-          </PropertySection>
-        </PropertyList>
-        <Divider />
-        <ActivityTimeline title="Activity"
-          footer={(
-            <Composer variant="comment" value={note} onChange={setNote} onSubmit={postComment}
-              placeholder="Leave a comment…" submitLabel="Post" leading={<Avatar id={meId} size={18} />} />
-          )}>
-          {record.activity.map(entry => (
-            <ActivityItem key={entry.id} actor={entry.who} action={entry.action} time={entry.time}>
-              {entry.text}
-            </ActivityItem>
-          ))}
-        </ActivityTimeline>
-      </Stack>
-      {statusPop.open && (
-        <Menu anchor={statusPop.anchor} onClose={statusPop.close} items={STATUSES.map(status => ({
-          id: status.id,
-          label: status.label,
-          iconNode: <StatusIcon status={status.id} />,
-          checked: record.status === status.id,
-          radio: true,
-          onSelect: () => { patchRecord({ status: status.id }); toast('Status set to ' + status.label) },
-        }))} />
-      )}
-      {priorityPop.open && (
-        <Menu anchor={priorityPop.anchor} onClose={priorityPop.close} items={PRIORITIES.map(priority => ({
-          id: priority.id,
-          label: priority.label,
-          icon: priority.icon,
-          checked: record.priority === priority.id,
-          radio: true,
-          onSelect: () => { patchRecord({ priority: priority.id }); toast('Priority set to ' + priority.label) },
-        }))} />
-      )}
+      <DetailView
+        header={<Text as="h1" variant="title" tone="heading" className="type-title">{record.title}</Text>}
+        inspector={(
+          <PropertyList>
+            <PropertySection title="Properties">
+              <ActionMenu label="Change status" align="start" width={240} items={STATUSES.map(status => ({
+                id: status.id,
+                label: status.label,
+                iconNode: <StatusIcon status={status.id} />,
+                checked: record.status === status.id,
+                radio: true,
+                onSelect: () => { patchRecord({ status: status.id }); toast('Status set to ' + status.label) },
+              }))}>
+                <PropertyRow icon={<StatusIcon status={record.status} />} label="Status">{statusLabel(record.status)}</PropertyRow>
+              </ActionMenu>
+              <ActionMenu label="Change priority" align="start" width={240} items={PRIORITIES.map(priority => ({
+                id: priority.id,
+                label: priority.label,
+                icon: priority.icon,
+                checked: record.priority === priority.id,
+                radio: true,
+                onSelect: () => { patchRecord({ priority: priority.id }); toast('Priority set to ' + priority.label) },
+              }))}>
+                <PropertyRow icon={<PriorityIcon priority={record.priority} />} label="Priority">{priorityLabel(record.priority)}</PropertyRow>
+              </ActionMenu>
+              <PropertyRow icon="calendar" label="Updated">{record.updated}</PropertyRow>
+            </PropertySection>
+          </PropertyList>
+        )}
+        footer={(
+          <ActivityTimeline title="Activity"
+            footer={(
+              <Composer variant="comment" value={note} onChange={setNote} onSubmit={postComment}
+                placeholder="Leave a comment…" submitLabel="Post" leading={<Avatar id={meId} size={18} />} />
+            )}>
+            {record.activity.map(entry => (
+              <ActivityItem key={entry.id} actor={entry.who} action={entry.action} time={entry.time}>
+                {entry.text}
+              </ActivityItem>
+            ))}
+          </ActivityTimeline>
+        )}>
+        <Textarea bare autoSize className="type-reading" rows={2} aria-label="Description"
+          placeholder="Add a description…" value={record.description}
+          onChange={event => patchRecord({ description: event.target.value })} />
+      </DetailView>
     </Panel>
   )
 }
