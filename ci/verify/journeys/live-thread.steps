@@ -1,0 +1,23 @@
+sign-in
+go /workbench
+click button More destinations
+click menuitem ~Add computer
+find dialog Add computer
+connect-computer
+see Claude Code is ready
+click button Done
+go /workbench
+drawn
+click textbox Ask Legan…
+type [stand-in:slow] Count the stock slowly
+press Enter
+url /workbench/
+see Still working, step 1.
+shot live-step-1
+see Still working, step 3.
+see-no Finished after
+shot live-step-3
+server new agentRuns has "state":"running"
+wait run settled
+see Finished after
+shot settled

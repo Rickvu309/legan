@@ -7,6 +7,7 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
   let wanted = 0
   let fetching = false
   let stopped = false
+  let held = false
   let failures = 0
 
   function take(page) {
@@ -21,10 +22,10 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
   }
 
   async function pull() {
-    if (fetching || stopped) return
+    if (fetching || stopped || held) return
     fetching = true
     try {
-      while (!stopped && have < wanted) {
+      while (!stopped && !held && have < wanted) {
         let page
         try {
           page = await api.runs.events(runId, have)
@@ -43,7 +44,7 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
         const added = take(sorted)
         if (typeof page.lastSeq === 'number' && page.lastSeq > wanted) wanted = page.lastSeq
         if (!added) break
-        if (!stopped) onEvents([...events])
+        if (!stopped && !held) onEvents([...events])
       }
     } finally {
       fetching = false
@@ -56,6 +57,15 @@ export function followRun({ api, runId, onEvents = () => {}, sleep, onError = ()
       const last = Number(record.events) || 0
       if (last <= wanted && have >= wanted) return
       if (last > wanted) wanted = last
+      void pull()
+    },
+    hold() {
+      held = true
+    },
+    resume() {
+      if (!held) return
+      held = false
+      if (events.length) onEvents([...events])
       void pull()
     },
     events: () => [...events],
