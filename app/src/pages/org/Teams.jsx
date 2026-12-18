@@ -5,6 +5,7 @@ import { useStore, update, insert, uid } from '../../lib/store.js'
 import { useMe, firstName, downloadCsv } from './common.jsx'
 import { availableTeam, teamVisibility as visibility } from '../../lib/teamState.js'
 import { stamped, whenSort, whenText } from '../../lib/when.js'
+import { available } from '../../lib/available.js'
 
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'team'
 const autoKey = name => (name.trim().split(/\s+/)[0] || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()
@@ -173,7 +174,7 @@ function NewTeam({ close }) {
       <Field label="Description">
         <Input id="team-desc" value={desc} onChange={e => setDesc(e.target.value)} />
       </Field>
-      <div role="group" aria-label="Who can join">
+      {available('members') && <div role="group" aria-label="Who can join">
         <Text size="xs" tone="heading">Who can join</Text>
         {[['open', 'members', `Anyone in ${workspace.name}`], ['invite', 'shield', 'Invite only']].map(([k, icon, label]) => (
           <button type="button" key={k} onClick={() => setAccess(k)} aria-pressed={access === k} className="org-access">
@@ -181,11 +182,11 @@ function NewTeam({ close }) {
             {access === k && <Icon name="checkSel" style={{ marginLeft: 'auto' }} />}
           </button>
         ))}
-      </div>
-      <Field label="Team lead" description={leadId === me.id ? 'You join when you create the team.' : `You and ${firstName(lead)} join when you create the team.`}>
+      </div>}
+      {available('members') && <Field label="Team lead" description={leadId === me.id ? 'You join when you create the team.' : `You and ${firstName(lead)} join when you create the team.`}>
         <Select variant="field" style={{ width: 240 }} width={240} value={leadId} onChange={setLeadId}
           options={people.map(p => ({ value: p.id, label: p.name, iconNode: <Avatar person={p} size={18} /> }))} />
-      </Field>
+      </Field>}
     </FormDialog>
   )
 }

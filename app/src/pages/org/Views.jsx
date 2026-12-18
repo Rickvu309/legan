@@ -10,6 +10,7 @@ import { Who, useMe } from './common.jsx'
 import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import { stamped, whenSort } from '../../lib/when.js'
+import { available } from '../../lib/available.js'
 
 const viewsPath = kind => kind === 'projects' ? '/views?tab=projects' : '/views'
 
@@ -104,9 +105,9 @@ function NewView({ close, kind }) {
           ))}
         </Inline>
       </div>
-      <Field label="Shared with">
+      {available('members') && <Field label="Shared with">
         <Select variant="field" style={{ width: 200 }} options={options} value={shared} onChange={setShared} />
-      </Field>
+      </Field>}
     </FormDialog>
   )
 }
@@ -216,7 +217,7 @@ export function ViewPage({ params, query }) {
     <Panel className="oview-detail"
       title={<Crumbs items={[{ label: 'Views', to: viewsPath(view.kind) }, { label: view.name }]} />}
       actions={actions}
-      toolbar={<>{view.filters.map(f => <Chip key={f}>{f}</Chip>)}<span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12, lineHeight: '28px' }}>Shared with {view.shared}</span></>}>
+      toolbar={<>{view.filters.map(f => <Chip key={f}>{f}</Chip>)}{available('members') && <span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12, lineHeight: '28px' }}>Shared with {view.shared}</span>}</>}>
       {rows.length === 0 ? (
         <EmptyState title={view.kind === 'projects' ? 'No projects match this view' : 'No issues match this view'}
           text={view.kind === 'projects' ? 'Projects that fit its filters show up here as they change.' : 'Issues that fit its filters show up here as they change.'} />
