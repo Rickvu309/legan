@@ -70,4 +70,4 @@
 .dk-present-sep { width: 1px; height: 16px; background: color-mix(in srgb, var(--on-fill) 20%, transparent); margin: 0 var(--space-1); }
 .dk-present .icon-btn, .dk-present .dk-present-btn { color: var(--on-fill); }
 .dk-present .icon-btn:hover, .dk-present .dk-present-btn:hover, .dk-present .dk-present-btn[aria-pressed=true] { background: color-mix(in srgb, var(--on-fill) 14%, transparent); color: var(--on-fill); }
-.dk-history-under { padding: var(--space-8) var(--space-6); max-width: 690px; margin: 0 auto; }
+.dk-history-under { height: 100%; overflow: hidden; padding: var(--space-8) var(--space-6); max-width: 690px; margin: 0 auto; }

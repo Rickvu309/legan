@@ -252,7 +252,7 @@ export const Keyboard = {
     await expect(legan).toHaveAttribute('aria-selected', 'true')
     await userEvent.keyboard('{ArrowUp}{ArrowUp}')
     await waitFor(() => expect(d.getByRole('option', { name: named('Version 40, Jan 15 8:12 PM, You, Not applied, edited elsewhere') })).toHaveFocus())
-    await expect(d.getByRole('option', { name: named('Version 35, Jan 14 4:30 PM, ' + LONG_NAME) })).toBeInTheDocument()
+    await expect(d.getByRole('option', { name: named('Version 35, Jan 14, 4:30 PM, ' + LONG_NAME) })).toBeInTheDocument()
   },
 }
 
