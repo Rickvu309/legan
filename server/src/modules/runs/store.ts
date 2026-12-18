@@ -7,6 +7,7 @@ import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { readContext, type RunFile } from './context.ts'
 import { foldRun, withRunActivities, type Activity, type LostContact, type PlanItem, type StoredEvent } from './fold.ts'
 import { buildPrompt } from './prompt.ts'
+import { shortReason } from './reason.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import type { Wake } from './wake.ts'
 
@@ -462,13 +463,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function notice(tx: Tx, row: RunRow, key: string) {
-    const outcome = RUN_NOTICE[row.state]
+    const outcome = row.state === 'stopped' && !row.stop_requested_at ? 'interrupted' : RUN_NOTICE[row.state]
     if (!outcome) return
     const at = row.ended_at ?? (row.state === 'lost' ? row.lease_expires_at : null) ?? clock.now()
+    const computer = row.state === 'lost' ? await computerName(row) : null
+    const detail = row.state === 'failed' ? shortReason(row.error) : null
     await records.notify(row.account_id, ORIGIN, {
       mutationId: `runs:${row.id}:${key}`,
       id: row.session_id,
-      notice: { outcome, session: row.session_id, issue: row.issue_id, run: row.id, at: at.toISOString() },
+      notice: { outcome, session: row.session_id, issue: row.issue_id, run: row.id, at: at.toISOString(), computer, detail },
     }, { tx })
   }
 
