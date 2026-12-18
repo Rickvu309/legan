@@ -265,3 +265,35 @@ export const Sidebar = {
     await expect(c.queryByRole('button', { name: /Tighten the Q1 launch brief/ })).not.toBeInTheDocument()
   },
 }
+
+const SAME_NAME = [
+  { id: 'web-mkt', label: 'Website', hint: 'MKT', rows: [{ id: 'hero', title: 'Rewrite the hero copy', subtitle: 'Two drafts ready', icon: 'documents', time: '5m' }] },
+  { id: 'web-fin', label: 'Website', hint: 'FIN', rows: [{ id: 'pricing', title: 'Check the pricing table', subtitle: 'Prices match the plan', icon: 'server', time: '1h' }] },
+  { id: 'long', label: 'Customer onboarding for the spring enterprise accounts programme', hint: 'MKT, Jan 15', rows: [] },
+]
+
+export const GroupsWithTheSameName = {
+  name: 'Groups with the same name',
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <nav aria-label="Work sessions" style={{ width: 244, padding: '12px', background: 'var(--shell)' }}>
+      {SAME_NAME.map(g => (
+        <WorkSessionGroup key={g.id} label={g.label} hint={g.hint}
+          action={{ icon: 'compose', label: 'New chat in ' + g.label + ', ' + g.hint, onClick: () => {} }}>
+          <WorkSessionTree items={g.rows} />
+        </WorkSessionGroup>
+      ))}
+    </nav>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getByRole('group', { name: 'Website, MKT' })).toBeVisible()
+    await expect(c.getByRole('group', { name: 'Website, FIN' })).toBeVisible()
+    await expect(c.getByRole('button', { name: /^Website\W+MKT$/ })).toHaveAttribute('aria-expanded', 'true')
+    const long = c.getByRole('button', { name: /^Customer onboarding.*programme\W+MKT, Jan 15$/ })
+    const hint = within(long).getByText('MKT, Jan 15')
+    await expect(hint).toBeVisible()
+    await expect(hint.getBoundingClientRect().right).toBeLessThanOrEqual(long.getBoundingClientRect().right)
+    await expect(hint.scrollWidth).toBeLessThanOrEqual(hint.clientWidth)
+  },
+}
