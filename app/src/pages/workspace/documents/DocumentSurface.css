@@ -68,7 +68,11 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
   .ws-doc-titlerow .ws-doc-title { flex: none; }
   .ws-addpage { margin-top: 0; }
 }
-.ds-working { display: flex; align-items: center; flex-wrap: wrap; flex-basis: 100%; gap: var(--space-1-5) var(--space-2); min-height: var(--control-md); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2-5); border-radius: var(--r-card); background: var(--shell); box-shadow: inset 0 0 0 .5px var(--hairline); font-size: var(--text-xs); color: var(--body); }
-.ds-working-mark { display: flex; flex: none; color: var(--accent); }
-.ds-working-text { flex: 1 1 200px; min-width: 0; text-wrap: pretty; }
-.ds-working-acts { display: flex; flex: none; gap: var(--space-1); margin-left: auto; }
+.ds-working { display: flex; flex: 1 1 0; align-items: center; gap: var(--space-1-5); min-width: 0; min-height: var(--control-md); padding-inline: var(--space-2) 0; font-size: var(--text-xs); color: var(--body); animation: ds-working-in var(--duration-medium) var(--ease-out); }
+.ds-working[data-leaving] { animation: ds-working-out var(--duration-base) var(--ease-out) forwards; }
+.ds-working-mark { display: flex; flex: none; }
+.ds-working-mark .wsess-spinner { color: var(--accent); }
+.ds-working-text { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; }
+.ds-working > .btn { flex: none; }
+@keyframes ds-working-in { from { opacity: 0; transform: translateY(-2px); } }
+@keyframes ds-working-out { to { opacity: 0; } }

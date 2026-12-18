@@ -58,11 +58,30 @@ export const READ_ONLY_ELSEWHERE = 'Read-only here. It’s open for editing else
 
 export const LEGAN_WORKING = 'Legan is working on this. Changes show when it finishes.'
 
+const LINE_EXIT_MS = 150
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+function useLeaving(on) {
+  const [leaving, setLeaving] = useState(false)
+  const [was, setWas] = useState(on)
+  if (was !== on) {
+    setWas(on)
+    setLeaving(!on && !reducedMotion())
+  }
+  useEffect(() => {
+    if (!leaving) return undefined
+    const timer = setTimeout(() => setLeaving(false), LINE_EXIT_MS)
+    return () => clearTimeout(timer)
+  }, [leaving])
+  return leaving
+}
+
 function useRunLock(id) {
   const working = useStore(s => documentRun(s, id))
   const runId = working ? latestRun(working).id : null
   const [unlocked, setUnlocked] = useState(null)
   const locked = !!runId && unlocked !== runId
+  const leaving = useLeaving(locked)
   const editAnyway = async () => {
     const yes = await confirmDialog({
       title: 'Edit while Legan is working?',
@@ -72,17 +91,15 @@ function useRunLock(id) {
     })
     if (yes) setUnlocked(runId)
   }
-  const line = locked && (
-    <div className="ds-working" role="status">
+  const line = (locked || leaving) && (
+    <div className="ds-working" role="status" data-leaving={leaving ? '' : undefined} inert={leaving ? true : undefined}>
       <span className="ds-working-mark" aria-hidden="true"><WorkSpinner /></span>
-      <span className="ds-working-text">{LEGAN_WORKING}</span>
-      <span className="ds-working-acts">
-        {actions.stopWork && <Button size="sm" onClick={() => actions.stopWork(working.id)}>Stop</Button>}
-        <Button size="sm" kind="ghost" onClick={editAnyway}>Edit anyway</Button>
-      </span>
+      <span className="ds-working-text text-fade" title={LEGAN_WORKING}>{LEGAN_WORKING}</span>
+      {actions.stopWork && <Button size="sm" onClick={() => actions.stopWork(working.id)}>Stop</Button>}
+      <Button size="sm" kind="ghost" onClick={editAnyway}>Edit anyway</Button>
     </div>
   )
-  return { locked, line }
+  return { locked, line, busy: locked || leaving }
 }
 
 function updatedAgo(doc) {
@@ -384,14 +401,13 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   if (deck) {
     const deckToolbar = (
       <>
-        {lock.line}
         {viewSwitch}
         {note}
-        <div className="spacer" />
-        <DeckSaveControls doc={doc} readOnly={readOnly} onOpenHistory={() => onHistoryChange?.(true)} />
+        {lock.busy ? lock.line : <div className="spacer" />}
+        {!lock.busy && <DeckSaveControls doc={doc} readOnly={readOnly} onOpenHistory={() => onHistoryChange?.(true)} />}
         <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => onHistoryChange?.(true)} />
-        <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>
-        {askButton}
+        {!lock.busy && <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>}
+        {!lock.busy && askButton}
       </>
     )
     const presenter = presenting && <Presenter slides={doc.slides} start={Math.max(0, doc.slides.findIndex(s => s.id === slide))} onClose={() => setPresenting(false)} />
@@ -436,12 +452,11 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
 
   const toolbar = (
     <>
-      {lock.line}
       {viewSwitch}
       {note}
-      <div className="spacer" />
+      {lock.busy ? lock.line : <div className="spacer" />}
       {doc && view === 'layout' && <div className="dl-slot" ref={controls} />}
-      {askButton}
+      {!lock.busy && askButton}
     </>
   )
   const historyDialog = showHistory && !deck && (!available('localDocuments') || !!doc.revisions?.length)
