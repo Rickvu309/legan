@@ -103,7 +103,7 @@ export const SearchFindsWorkChatsWithoutMarks = {
     await expect([...row.querySelectorAll('.as-s-match mark')].map(m => m.textContent)).toEqual(['Hòa', 'Phát'])
     const s = getState()
     const team = s.teams.find(t => t.id === s.projects.find(p => p.id === 'q1-launch').team)
-    await expect(row.querySelector('.as-s-team').textContent).toBe(team.name)
+    await expect(row.querySelector('.as-s-team').textContent.trim()).toBe(team.name)
     await expect(row.querySelector('.as-s-time').textContent).toBe('3w')
     await userEvent.click(row)
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/workbench/stock-chat'))
