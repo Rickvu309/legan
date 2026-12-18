@@ -213,7 +213,7 @@ export function useHomeDocuments(documents, team, active) {
       render: d => project(d) ? <a href={hrefTo('/project/' + d.project)}>{project(d).name}</a> : null,
     }] : []),
     { key: 'created', label: 'Created', width: 104, sortable: true, render: created },
-    { key: 'updated', label: 'Last edited', width: 120, sortable: true },
+    { key: 'updated', label: 'Last edited', width: 120, sortable: true, render: doc => ago(updatedDay(doc), editStamp(doc)) },
     {
       key: 'owner', label: 'Owner', width: 160, sortable: true,
       render: doc => {
