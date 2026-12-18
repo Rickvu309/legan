@@ -50,6 +50,24 @@ kbd { font-family: inherit; }
 .in-detail-empty .empty-compact .empty-art { margin-bottom: var(--space-6); }
 .in-back { display: none; }
 .in-list-empty.in-none-yet { display: none; }
+.in-latest { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-2); margin-inline-end: var(--space-2); font-size: var(--text-sm); line-height: 16px; color: var(--heading); }
+.in-latest > .avatar, .in-latest > .btn { flex: none; }
+.in-latest-text { flex: 0 1 auto; min-width: 0; max-width: clamp(0px, calc(100cqw - 680px), 44ch); display: flex; align-items: baseline; gap: var(--space-1-5); overflow: hidden; white-space: nowrap; }
+.in-events { min-width: 0; display: flex; flex-direction: column; gap: var(--space-0-5); margin: 0; padding: var(--space-1-5) var(--space-2); list-style: none; }
+.in-event { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--control-md); font-size: var(--text-sm); line-height: 16px; color: var(--heading); }
+.in-event .avatar { flex: none; }
+.in-event-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--space-1-5); overflow: hidden; white-space: nowrap; }
+.in-event-line { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-weight: var(--weight-medium); }
+.in-event-quote { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.in-event-time { flex: none; font-size: var(--text-xs); color: var(--caption); font-variant-numeric: tabular-nums; }
+.in-event.older { color: var(--muted); }
+.in-event.older .in-event-line { font-weight: var(--weight-regular); }
+@container issue-detail (max-width: 720px) {
+  .in-latest-text, .in-latest .in-event-time { display: none; }
+}
+@container issue-detail (max-width: 560px) {
+  .in-latest { display: none; }
+}
 @media (max-width: 1099px) {
   .side.in-side:not(.side-peek):not(.side-hidden):not(.in-picked) { flex: 1; width: auto !important; margin: var(--panel-gutter) var(--panel-gutter) var(--panel-gutter) 0; background: var(--panel); border-radius: var(--r-panel); box-shadow: inset 0 0 0 .7px var(--rule); }
   .side.in-side:not(.side-peek):not(.in-picked) { --side-head-height: var(--panel-header-height); }

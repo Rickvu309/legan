@@ -4,4 +4,4 @@ layer: platform
 public: [address.js, available.js, agent/agentSession.js, agent/agentTransport.js, agent/computer.js, agent/computerLive.js, audit.js, drafts.js, feed.js, inbox.js, issueFields.js, mode.js, pageLink.js, presentation.js, router.js, store.js, teamState.js, triage.js, when.js]
 dependencies:
   - app/src/data
-max_public_names: 141
+max_public_names: 142

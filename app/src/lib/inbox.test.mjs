@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isSnoozed, nextWake, unreadCount, wakeTime } from './inbox.js'
+import { isSnoozed, nextWake, threads, unreadCount, wakeTime } from './inbox.js'
 
 const now = new Date(2026, 11, 18, 15, 0)
 const later = new Date(2026, 11, 19, 8, 0).toISOString()
@@ -26,4 +26,23 @@ test('the unread count leaves out a row while it sleeps and counts it once it wa
   assert.equal(unreadCount(inbox, Date.parse(later)), 2)
   assert.equal(nextWake(inbox, now.getTime()), Date.parse(later))
   assert.equal(nextWake(inbox, Date.parse(later)), null)
+})
+
+test('one issue is one thread: its newest event leads, older ones follow, and a note with no issue stands alone', () => {
+  const inbox = [
+    { id: 'n3', issue: 'MKT-1', read: true },
+    { id: 'n2', issue: 'FIN-32', read: false },
+    { id: 'n1', issue: 'MKT-1', read: false },
+    { id: 's1', issue: null, read: false },
+    { id: 's2', issue: null, read: false },
+  ]
+  const list = threads(inbox)
+  assert.deepEqual(list.map(t => t.latest.id), ['n3', 'n2', 's1', 's2'])
+  assert.deepEqual(list[0].events.map(n => n.id), ['n3', 'n1'])
+  assert.deepEqual(list.map(t => t.read), [false, false, false, false])
+})
+
+test('the unread count counts issues, not events', () => {
+  const inbox = [{ issue: 'MKT-1', read: false }, { issue: 'MKT-1', read: false }, { issue: 'FIN-32', read: true }, { issue: null, read: false }]
+  assert.equal(unreadCount(inbox, now.getTime()), 2)
 })
