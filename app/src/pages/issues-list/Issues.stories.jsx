@@ -338,7 +338,7 @@ export const SavedViewEdited = {
 export const SavedViewChanged = {
   ...page('/views', { setup: () => {
     const path = urgentView()
-    update(s => ({ issuesList: { ...s.issuesList, filters: { ...s.issuesList?.filters, 'view:urgent-work': [{ field: 'priority', values: ['urgent', 'high'] }] } } }))
+    update(s => ({ issuesList: { ...s.issuesList, filters: { ...s.issuesList?.filters, 'view:urgent-work': [{ field: 'priority', values: ['urgent', 'none'] }] } } }))
     return path
   } }),
   name: 'Saved view with a changed filter',
@@ -348,6 +348,7 @@ export const SavedViewChanged = {
     await expect(c.getByRole('button', { name: 'Save as new view' })).toBeVisible()
     await expect(c.getByRole('button', { name: 'Reset' })).toBeVisible()
     await expect(c.queryByRole('tablist')).toBeNull()
+    await expect(c.queryByText('No matching issues')).toBeNull()
   },
 }
 

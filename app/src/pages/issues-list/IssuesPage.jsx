@@ -509,10 +509,15 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
         onToggleOperator={(field, op) => setFilters(scope, cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f))} />
       <span className="spacer" />
       {count > 0 && <span className="il-strip-count">{count} {count === 1 ? 'issue' : 'issues'}</span>}
-      {edited && <span className="il-strip-count">Unsaved changes</span>}
-      {edited && <Button kind="ghost" onClick={resetView}>Reset</Button>}
-      {edited && <Button onClick={saveView}>Save as new view</Button>}
-      {savedView ? edited && <Button kind="primary" onClick={saveToView}>Save view</Button> : <Button onClick={saveView}>Save view</Button>}
+      {!savedView && <Button onClick={saveView}>Save view</Button>}
+      {edited && (
+        <span className="il-strip-acts">
+          <span className="il-strip-count">Unsaved changes</span>
+          <Button kind="ghost" onClick={resetView}>Reset</Button>
+          <Button onClick={saveView}>Save as new view</Button>
+          <Button kind="primary" onClick={saveToView}>Save view</Button>
+        </span>
+      )}
     </div>
   )
   const selection = (
