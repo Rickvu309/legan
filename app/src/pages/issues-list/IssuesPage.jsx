@@ -71,7 +71,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const filters = list?.filters?.[scope] || savedView?.spec || EMPTY
   const view = query.view === 'board' || query.view === 'list' ? query.view : prefs.view
   const tabIds = (mode === 'my' ? MY_TABS : TEAM_TABS).map(t => t.id)
-  const requestedTab = query.tab || savedView?.tab
+  const requestedTab = savedView ? savedView.tab : query.tab
   const tab = tabIds.includes(requestedTab) ? requestedTab : mode === 'my' ? 'assigned' : 'all'
   const activityTab = tab === 'activity'
   const board = view === 'board' && !activityTab
@@ -375,7 +375,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     if (focusId && !flatIds.includes(focusId)) setFocusId(null)
   }, [flatIds, focusId])
 
-  const tabs = mode === 'my' ? MY_TABS : TEAM_TABS
+  const tabs = savedView ? undefined : mode === 'my' ? MY_TABS : TEAM_TABS
   const count = listed.length
   const teamIsNew = mode === 'team' && !issues.some(i => i.team === teamId)
   const emptyKey = teamIsNew ? 'newTeam' : EMPTY_COPY[tab] ? tab : 'all'
@@ -511,8 +511,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       {count > 0 && <span className="il-strip-count">{count} {count === 1 ? 'issue' : 'issues'}</span>}
       {edited && <span className="il-strip-count">Unsaved changes</span>}
       {edited && <Button kind="ghost" onClick={resetView}>Reset</Button>}
-      <Button onClick={saveView}>{savedView ? 'Save as new view' : 'Save view'}</Button>
-      {edited && <Button onClick={saveToView}>Save</Button>}
+      {edited && <Button onClick={saveView}>Save as new view</Button>}
+      {savedView ? edited && <Button kind="primary" onClick={saveToView}>Save view</Button> : <Button onClick={saveView}>Save view</Button>}
     </div>
   )
   const selection = (

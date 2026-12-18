@@ -192,6 +192,7 @@ export function ViewPage({ params, query }) {
     )
   }
   const actions = <>
+    {available('members') && view.shared && <span className="il-shared">Shared with {view.shared}</span>}
     <IconButton icon="star" label={view.favorite ? 'Remove from favorites' : 'Add to favorites'} pressed={view.favorite} className="oicon-btn-star" onClick={() => toggleFav(view)} />
     <IconButton ref={menu.ref} icon="more" label="View options" pressed={menu.open} onClick={menu.toggle} />
     {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[
@@ -218,7 +219,7 @@ export function ViewPage({ params, query }) {
     <Panel className="oview-detail"
       title={<Crumbs items={[{ label: 'Views', to: viewsPath(view.kind) }, { label: view.name }]} />}
       actions={actions}
-      toolbar={<>{view.filters.map(f => <Chip key={f}>{f}</Chip>)}{available('members') && <span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12, lineHeight: '28px' }}>Shared with {view.shared}</span>}</>}>
+      toolbar={<>{view.filters.map(f => <Chip key={f}>{f}</Chip>)}</>}>
       {rows.length === 0 ? (
         <EmptyState title={view.kind === 'projects' ? 'No projects match this view' : 'No issues match this view'}
           text={view.kind === 'projects' ? 'Projects that fit its filters show up here as they change.' : 'Issues that fit its filters show up here as they change.'} />
