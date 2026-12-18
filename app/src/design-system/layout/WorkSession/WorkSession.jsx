@@ -128,13 +128,16 @@ function holdRowActions() {
   const { x, y } = pointer
   const release = e => {
     if (e.type === 'pointerdown' && e.pointerType === 'mouse') return
+    if (e.type === 'keydown' && ['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) return
     if (e.type === 'pointermove' && x !== null && Math.hypot(e.clientX - x, e.clientY - y) < 3) return
     delete root.dataset.rowsHeld
     removeEventListener('pointermove', release, true)
     removeEventListener('pointerdown', release, true)
+    removeEventListener('keydown', release, true)
   }
   addEventListener('pointermove', release, true)
   addEventListener('pointerdown', release, true)
+  addEventListener('keydown', release, true)
 }
 
 function useRowExit(ref, keys) {
@@ -145,7 +148,7 @@ function useRowExit(ref, keys) {
     const before = shown.current
     shown.current = keys
     if (before === null || before === keys) return
-    holdRowActions()
+    if (!isViaKey()) holdRowActions()
     const left = focused.current
     const now = keys.split(' ')
     if (!left || now.includes(left) || !isViaKey()) return

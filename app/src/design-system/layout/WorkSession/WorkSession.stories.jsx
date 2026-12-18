@@ -354,6 +354,7 @@ export const SidebarMarkDoneByKey = {
     await userEvent.keyboard('{Enter}')
     await expect(group.queryByRole('button', { name: /^Tighten the Q1 launch brief/ })).not.toBeInTheDocument()
     await expect(group.getByRole('button', { name: /^Check the 248 active recipients/ })).toHaveFocus()
+    await expect(document.documentElement).not.toHaveAttribute('data-rows-held')
     await expect(canvasElement.getAnimations({ subtree: true }).filter(a => a.id === 'legan-flip')).toEqual([])
   },
 }
