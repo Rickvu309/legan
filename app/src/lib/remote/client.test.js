@@ -1105,3 +1105,88 @@ test('a snoozed Inbox row leaves the unread count until its wake time, then coun
   assert.equal(server.calls.mutations.flat().some(m => m.id === 'inboxUnread'), false)
   client.stop()
 })
+
+function statusesOf(store) {
+  return store.updates.filter(u => 'remote' in u).map(u => u.remote.status)
+}
+
+function heldReady(server) {
+  const waiting = []
+  class Held extends server.EventSource {
+    emit(type, data, id) {
+      if (type === 'ready' && Held.hold) return void waiting.push(() => super.emit(type, data, id))
+      super.emit(type, data, id)
+    }
+  }
+  Held.hold = false
+  Held.release = () => {
+    Held.hold = false
+    for (const fn of waiting.splice(0)) fn()
+  }
+  return Held
+}
+
+test('the sync status reaches the store, and data shown from the cache reads as not live until the stream is ready', async () => {
+  const server = fakeServer()
+  let release
+  const gate = new Promise(resolve => (release = resolve))
+  const fetch = async (url, init = {}) => {
+    if (url.endsWith('/sync/snapshot')) await gate
+    return server.fetch(url, init)
+  }
+  const cache = { read: async () => ({ seq: 0, records: [{ collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Cached' }, rev: 1, deleted: false }] }), write: async () => {} }
+  const tab = open({ ...server, fetch }, fakeStore(base()), { cache })
+  await tab.client.start()
+  assert.deepEqual(tab.store.getState().projects, [{ id: 'p1', name: 'Cached' }])
+  assert.equal(tab.store.getState().remote.status, 'starting')
+  release()
+  await waitFor(() => tab.store.getState().remote.status === 'live')
+  assert.deepEqual(statusesOf(tab.store), ['starting', 'connecting', 'live'])
+
+  server.EventSource.opened.at(-1).fail()
+  await waitFor(() => tab.store.getState().remote.status === 'live')
+  assert.deepEqual(statusesOf(tab.store).slice(3), ['connecting', 'live'])
+  tab.client.stop()
+  assert.equal(tab.store.getState().remote.status, 'stopped')
+})
+
+test('a resync reads as connecting while the snapshot reloads, not live', async () => {
+  const server = fakeServer()
+  let gate = null
+  const fetch = async (url, init = {}) => {
+    if (url.endsWith('/sync/snapshot') && gate) await gate.promise
+    return server.fetch(url, init)
+  }
+  const { client, store } = open({ ...server, fetch })
+  await client.start()
+  await settled(client)
+  assert.equal(store.getState().remote.status, 'live')
+  gate = Promise.withResolvers()
+  server.EventSource.opened.at(-1).emit('resync', {})
+  await tick()
+  assert.equal(store.getState().remote.status, 'connecting')
+  gate.resolve()
+  await waitFor(() => store.getState().remote.status === 'live')
+  client.stop()
+})
+
+test('after a failed send, the status returns to live only once a stream has said ready', async () => {
+  const server = fakeServer()
+  const EventSource = heldReady(server)
+  const { client, store } = open({ ...server, EventSource })
+  await client.start()
+  await settled(client)
+  assert.equal(store.getState().remote.status, 'live')
+  EventSource.hold = true
+  server.EventSource.opened.at(-1).fail()
+  await tick()
+  server.calls.failNext = 1
+  store.update(s => ({ projects: [...s.projects, { id: 'p-new', name: 'New' }] }))
+  await settled(client)
+  assert.equal(server.records.get('projects/p-new').data.name, 'New')
+  assert.notEqual(store.getState().remote.status, 'live')
+  assert.ok(statusesOf(store).includes('offline'))
+  EventSource.release()
+  await waitFor(() => store.getState().remote.status === 'live')
+  client.stop()
+})

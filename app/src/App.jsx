@@ -4,7 +4,7 @@ import { Suspense, lazy, startTransition, useEffect, useMemo, useRef, useState }
 import { useRoute, match, navigate, hrefTo } from './lib/router.js'
 import { useDisplayPeople } from './lib/presentation.js'
 import { useStore } from './lib/store.js'
-import { DesignSystemProvider, OverlayHost, EmptyState, Button, Panel } from './design-system'
+import { DesignSystemProvider, OverlayHost, EmptyState, Button, Panel, useDelayedPending } from './design-system'
 import { WorkspaceFrame, HomeSidebar } from './shell/Shell.jsx'
 import { Auth } from './auth/Auth.jsx'
 import { actions } from './shell/actions.js'
@@ -72,6 +72,17 @@ function NotFound() {
   )
 }
 
+function useSyncPause() {
+  const status = useStore(s => s.remote?.status)
+  const paused = useDelayedPending(status != null && status !== 'live', { delay: 2000, minDuration: 500 })
+  useEffect(() => {
+    if (!paused) return
+    const root = document.documentElement
+    root.dataset.sync = 'paused'
+    return () => { delete root.dataset.sync }
+  }, [paused])
+}
+
 export function App() {
   const { signedIn, workspace } = useStore(s => s.session)
   const home = useStore(homePath)
@@ -82,6 +93,7 @@ export function App() {
   const theme = themePref === 'Dark' ? 'dark' : themePref === 'Light' ? 'light' : undefined
   const pointerCursors = useStore(s => !!s.settings?.preferences?.pointerCursors)
   useEffect(() => { document.documentElement.toggleAttribute('data-pointer-cursors', pointerCursors) }, [pointerCursors])
+  useSyncPause()
   const { path, query, raw } = useRoute()
   const isAuth = path.startsWith('/auth') || path === '/login' || path === '/signup'
   const isSystem = path === '/design-system'
