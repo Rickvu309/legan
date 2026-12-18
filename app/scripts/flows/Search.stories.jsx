@@ -18,7 +18,6 @@ export const RowsKeepTheirColumnsOnEveryTab = {
       const kind = tab.textContent.replace(/s$/, '')
       await userEvent.click(tab)
       await waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'true'))
-      await waitFor(() => expect(canvasElement.querySelector('[aria-label="Searching"]')).toBeNull())
       await waitFor(() => expect(rowsOf(canvasElement).map(row => row.querySelector('.as-s-kind')?.textContent ?? '').filter(text => text !== kind)).toEqual([]))
       for (const row of rowsOf(canvasElement)) {
         await expect(titleLeft(row)).toBe(left)

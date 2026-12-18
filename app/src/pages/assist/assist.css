@@ -242,9 +242,6 @@ a.as-perm:hover { background: var(--hover-raised); }
 .as-s-team { display: flex; align-items: center; gap: 8px; flex: none; width: 105px; white-space: nowrap; overflow: hidden; }
 .as-s-team-name { overflow: hidden; text-overflow: ellipsis; }
 .as-s-time { flex: none; width: 44px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.as-s-skel { display: flex; align-items: center; gap: 8px; height: 40px; margin: 0 9px; padding: 0 23px 0 10px; }
-.as-s-skel .skel { background: var(--field); }
-.as-s-skel .as-s-skel-end { margin-left: auto; background: var(--rule); }
 .as-s-head { display: flex; align-items: center; height: 36px; padding: 0 19px; font-size: 13px; font-weight: 450; color: var(--muted); }
 .as-s-recent { display: flex; align-items: center; height: 32px; margin: 0 9px; padding: 4px 10px; border-radius: 8px; font-size: 13px; font-weight: 450; color: var(--heading); cursor: default; }
 .as-s-recent .ico { flex: none; color: var(--muted); }
@@ -252,8 +249,7 @@ a.as-perm:hover { background: var(--hover-raised); }
 .as-s-recent.clear { color: var(--muted); }
 
 @container search (max-width: 684px) {
-  .as-s-row, .as-s-skel { padding-right: var(--space-3); }
-  .as-s-kind { display: none; }
+  .as-s-row,   .as-s-kind { display: none; }
   .as-s-team { width: auto; max-width: 96px; margin-right: var(--space-2); }
   .as-s-team .ico { display: none; }
 }
