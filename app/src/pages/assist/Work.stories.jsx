@@ -52,6 +52,10 @@ export const WorkDoneVisit = {
   play: async ({ canvasElement }) => {
     await sidebar(canvasElement)
     await waitFor(() => expect(doneHead(canvasElement)).toHaveAttribute('aria-expanded', 'true'))
+    navigate('/workbench/run-q1-check')
+    await waitFor(() => expect(doneHead(canvasElement)).toHaveAttribute('aria-expanded', 'false'))
+    navigate('/workbench/nda')
+    await waitFor(() => expect(doneHead(canvasElement)).toHaveAttribute('aria-expanded', 'true'))
     navigate('/workbench/email')
     await waitFor(() => expect(doneHead(canvasElement)).toHaveAttribute('aria-expanded', 'false'))
     await expect(getState().workView.doneOpen).toBe(false)

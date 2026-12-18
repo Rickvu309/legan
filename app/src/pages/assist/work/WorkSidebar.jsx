@@ -78,7 +78,7 @@ function useRowKeys(list, selectedId, folds) {
   }, [selectedId])
 }
 
-const holds = (items, id) => items.some(function has(i) { return i.id === id || i.children.some(has) })
+const holds = (items, id) => items.some(function has(i) { return (!i.faded && i.id === id) || i.children.some(has) })
 
 export function WorkSidebar({ runs: chats, selectedId }) {
   const sessions = useStore(s => s.agentSessions)
