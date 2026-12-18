@@ -29,7 +29,7 @@ export const docTemplates = [
       { id: 'cc', label: 'Copies to', multiline: true },
     ],
     guidelines: ['nd30', 'admin-style'],
-    skeleton: () => [
+    blocks: [
       p('Căn cứ …;'),
       p('[Tên cơ quan] trân trọng đề nghị Quý cơ quan …'),
       p('Trân trọng cảm ơn./.'),
@@ -48,7 +48,7 @@ export const docTemplates = [
       { id: 're', label: 'Subject', required: true, placeholder: 'What the memo answers' },
     ],
     guidelines: ['legal-citation', 'answer-first', 'confidential'],
-    skeleton: () => [
+    blocks: [
       h('I. Tóm tắt'), p(''),
       h('II. Vấn đề pháp lý'), p(''),
       h('III. Cơ sở pháp lý'), p(''),
@@ -67,7 +67,7 @@ export const docTemplates = [
       { id: 'date', label: 'Date', required: true, placeholder: 'DD/MM/YYYY' },
     ],
     guidelines: ['answer-first', 'limit-english'],
-    skeleton: () => [
+    blocks: [
       h('Khuyến nghị'), p(''),
       h('Bối cảnh'), li(''),
       h('Phương án'), p(''),
@@ -82,7 +82,7 @@ export const docTemplates = [
     format: { paper: 'A4', width: 210, height: 297, margins: { top: 25, bottom: 25, left: 25, right: 25 }, font: 'Arial', size: 11, line: 1.15, indent: 0, after: 6, align: 'left' },
     fields: [],
     guidelines: [],
-    skeleton: () => [p('')],
+    blocks: [p('')],
   },
 ]
 

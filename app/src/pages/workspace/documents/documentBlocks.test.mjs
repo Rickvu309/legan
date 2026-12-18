@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { demoDocs } from './documentTemplates.js'
+import { demoDocs, docTemplates } from './documentTemplates.js'
 import { applyChanges, blockLines, diffHunks, leganChanges, lineDiff, sameBlocks } from './documentBlocks.js'
 import { documentContent, types } from './documentPages.js'
 import { toHtml } from './richText.js'
@@ -60,4 +60,11 @@ test('Layout and Word get heading levels, quotes, callouts, code and marks as th
   assert.ok(blocks.every(b => types[b.type]))
   assert.equal(toHtml(blocks[4].runs), 'Ship <b>today</b>')
   assert.deepEqual(blockLines(doc.body.slice(4, 7)), ['> Q', 'C', 'a', '  b'])
+})
+
+test('built-in template outlines are plain data, so the synced copy keeps them', () => {
+  const synced = JSON.parse(JSON.stringify(docTemplates))
+  const memo = synced.find(t => t.id === 'legal-memo')
+  assert.deepEqual(memo.blocks.filter(b => b.type === 'h').map(b => b.text), ['I. Tóm tắt', 'II. Vấn đề pháp lý', 'III. Cơ sở pháp lý', 'IV. Khuyến nghị'])
+  for (const t of synced) assert.ok(t.blocks.length > 0, t.id)
 })

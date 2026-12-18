@@ -32,6 +32,15 @@ function clone(value, inArray) {
 
 export const plain = value => (value === undefined ? undefined : clone(value, false))
 
+const BACKFILL = { documentTemplates: ['blocks'] }
+
+export function backfill(key, record, data) {
+  if (!record || record.deleted || !record.data) return null
+  const fill = {}
+  for (const f of BACKFILL[key] ?? []) if (!(f in record.data) && data?.[f] !== undefined) fill[f] = plain(data[f])
+  return Object.keys(fill).length ? fill : null
+}
+
 export function keyOf(collection, id) {
   if (collection === VALUES || collection === ORDER) return SYNCED[id] ? id : null
   return SYNCED[collection] && SYNCED[collection] !== 'value' ? collection : null
