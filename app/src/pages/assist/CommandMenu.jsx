@@ -4,16 +4,11 @@ import { actions } from '../../shell/actions.js'
 import { getRoute, navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { hiddenPath } from '../../lib/available.js'
-import { setStatus, setAssignee, setDue } from '../issue/lib.js'
+import { dueChoices } from '../../lib/issueFields.js'
+import { dueISO, setStatus, setAssignee, setDue } from '../issue/lib.js'
 import { documentRole } from '../workspace/documents/documentState.js'
 import { contextIssue } from './AgentPanel.jsx'
 
-const DUE = [
-  { label: 'Today', due: 'Jan 13', sort: 13 },
-  { label: 'Tomorrow', due: 'Jan 14', sort: 14 },
-  { label: 'Friday', due: 'Jan 15', sort: 15 },
-  { label: 'Next week', due: 'Jan 20', sort: 20 },
-]
 const GO = [
   ['Go to Inbox', 'railInbox', '/inbox', 'G then I'],
   ['Go to Work', 'railWorkbench', '/workbench', 'G then W'],
@@ -61,7 +56,7 @@ export function CommandMenu({ onClose }) {
           ] },
         { id: 'due', group: g, label: 'Set due date…', icon: 'calendar', shortcut: '⇧ D', placeholder: 'Set due date…',
           children: [
-            ...DUE.map(d => ({ id: d.label, label: `${d.label} (${d.due})` + mark(issue.due === d.due), icon: 'calendar', onSelect: set(setDue, '2027-01-' + d.sort, `${issue.id} due ${d.due}`) })),
+            ...dueChoices().map(d => ({ id: d.label, label: `${d.label} (${d.due})` + mark(dueISO(issue) === d.iso), icon: 'calendar', onSelect: set(setDue, d.iso, `${issue.id} due ${d.due}`) })),
             { id: 'none', label: 'No due date' + mark(!issue.due), icon: 'close', onSelect: set(setDue, null, `Due date removed from ${issue.id}`) },
           ] },
         ...(getRoute().path === '/issue/' + issue.id ? [] : [{ id: 'open-ctx', group: g, label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + issue.id) }]),

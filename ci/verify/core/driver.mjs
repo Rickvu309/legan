@@ -7,6 +7,7 @@ import { LOCAL_ONLY, nearest } from './steps.mjs'
 export const APP_READY = '!!document.querySelector("#root .rail-ws")'
 export const SETTLED_RUN = ['done', 'failed', 'stopped', 'waiting_input']
 const NAMED_ROLES = ['button', 'link', 'textbox', 'menuitem', 'tab', 'combobox', 'checkbox', 'switch', 'radio', 'option', 'heading', 'dialog', 'menuitemradio', 'menuitemcheckbox', 'listbox', 'searchbox']
+const BROWSER_TODAY = "(d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'))(new Date())"
 
 export function createDriver({ page, site, dir, downloads, account, control, live, saveAccount, note = () => {}, timeout = 8000 }) {
   let shotCount = 0
@@ -149,14 +150,15 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
       case 'url': await waitFor(async () => (await page.js('location.href')).includes(step.text), `the address to hold ${step.text}`); return
       case 'server': {
         let rows = []
-        const holds = row => JSON.stringify(row.data ?? {}).toLowerCase().includes(step.words.toLowerCase())
+        const words = step.words.includes('{today}') ? step.words.replaceAll('{today}', await page.js(BROWSER_TODAY)) : step.words
+        const holds = row => JSON.stringify(row.data ?? {}).toLowerCase().includes(words.toLowerCase())
         try {
           await waitFor(async () => {
             const answer = await snapshot()
             if (!Array.isArray(answer)) throw new Error(`the server copy answered ${answer.status}; is the page signed in?`)
             rows = answer.filter(r => r.collection === step.collection)
             return step.absent ? !rows.some(holds) : rows.some(holds)
-          }, `the server's ${step.collection} to ${step.absent ? 'lose' : 'hold'} "${step.words}"`)
+          }, `the server's ${step.collection} to ${step.absent ? 'lose' : 'hold'} "${words}"`)
         } catch (error) {
           const names = rows.map(r => String(r.data?.title ?? r.data?.name ?? r.data?.state ?? '').slice(0, 60)).filter(Boolean)
           throw new Error(`${error.message}; ${rows.length} live ${step.collection}${names.length ? `: ${names.slice(0, 8).join(' | ')}` : ''}`)
