@@ -87,3 +87,6 @@
 .ws-slash-item.active { background: var(--hover-raised); }
 .ws-slash-foot { padding: 8px 12px 10px; font-size: 12px; font-weight: 400; color: var(--caption); border-top: .5px solid var(--rule); margin-top: 8px; }
 .ed-ask { position: absolute; z-index: 10; }
+.ws-editor [data-changed] { position: relative; }
+.ws-editor [data-changed]::after { content: ''; position: absolute; inset-inline-start: calc(-1 * var(--space-3)); top: 0; bottom: 0; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.ws-editor.ws-marks-new [data-changed]::after { animation: fade var(--duration-base) var(--ease-out); }

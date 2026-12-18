@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, newRequestId, remote } from '../../../lib/remote/index.js'
-import { useStore } from '../../../lib/store.js'
+import { available } from '../../../lib/available.js'
+import { getState, useStore } from '../../../lib/store.js'
+import { versionsOf } from './deckSlides.js'
 import { versionKey, versionsFor } from './versionHistory.js'
 
 export function useServerVersions(documentId) {
@@ -10,10 +12,17 @@ export function useServerVersions(documentId) {
 
 const cache = new Map()
 
+function localVersion(documentId, n) {
+  const doc = getState().documents.find(d => d.id === documentId)
+  const saved = (doc?.kind === 'deck' ? versionsOf(doc) : doc?.revisions ?? []).find(r => r.n === n)
+  if (!saved) return Promise.reject(Object.assign(new Error(`Version ${n} isn’t saved on this device.`), { code: 'missing' }))
+  return Promise.resolve({ n, body: saved.body ?? [], slides: saved.slides ?? [] })
+}
+
 function load(documentId, v) {
   const key = versionKey(documentId, v)
   if (!cache.has(key)) {
-    const pending = api().documents.version(documentId, v.n)
+    const pending = available('localDocuments') ? localVersion(documentId, v.n) : api().documents.version(documentId, v.n)
     cache.set(key, pending)
     pending.catch(() => cache.delete(key))
   }

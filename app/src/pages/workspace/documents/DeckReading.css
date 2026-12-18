@@ -5,8 +5,13 @@
 
 .dr-slide { position: relative; }
 .dr-slide + .dr-slide { margin-top: var(--space-10); padding-top: var(--space-8); border-top: .5px solid var(--rule); }
-.dr-slide[data-changed]::before { content: ''; position: absolute; inset-inline-start: calc(-1 * var(--space-3)); top: 0; bottom: 0; width: 2px; border-radius: 1px; background: var(--accent); }
-.dr-slide + .dr-slide[data-changed]::before { top: var(--space-8); }
+.dr-slide:is([data-changed], [data-removed])::before { content: ''; position: absolute; inset-inline-start: calc(-1 * var(--space-3)); top: 0; bottom: 0; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.dr-slide + .dr-slide:is([data-changed], [data-removed])::before { top: var(--space-8); }
+.dr.dr-marks-new .dr-slide[data-changed]::before { animation: fade var(--duration-base) var(--ease-out); }
+.dr[data-review] .dr-slide:is([data-changed], [data-removed])::before { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.dr[data-review] .dr-slide[data-active]::before { background: var(--accent); }
+.dr-slide[data-removed] > :not(.dr-meta) { color: var(--caption); text-decoration: line-through; }
+.dr-slide[data-removed] .dr-num { color: var(--caption); }
 
 .dr-meta { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; margin-bottom: var(--space-1-5); font-size: var(--text-xs); line-height: 16px; }
 .dr-num { font-weight: var(--weight-medium); color: var(--muted); font-feature-settings: var(--features-id); white-space: nowrap; }

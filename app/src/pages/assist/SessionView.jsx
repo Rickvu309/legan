@@ -13,6 +13,7 @@ import { waitingOf } from './waiting.js'
 import { useDraft } from './drafts.js'
 import { keyOf, replyDraftKey, retryReply, usePendingReply, useReplySending, withReply } from './replies.js'
 import { runDocuments, useSessionDocuments } from './sessionDocuments.js'
+import { requestReview, useRunChangeCount } from '../workspace/documents/index.js'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
 import { Markdown } from './Markdown.jsx'
 import { useLiveSession } from '../../lib/remote/index.js'
@@ -301,18 +302,26 @@ function useRunDocuments(session) {
 
 const KIND = { document: { label: 'Document', icon: 'docRow' }, deck: { label: 'Deck', icon: 'deck' } }
 
-function turnLine(item) {
+const updated = item => item.n != null && item.applied && !item.created
+
+function turnLine(item, changes) {
   if (item.n == null) return null
   if (!item.applied) return [`Kept as version ${item.n}`, 'Not applied']
-  return [item.created ? 'Created' : 'Updated', `Version ${item.n}`]
+  if (item.created) return ['Created', `Version ${item.n}`]
+  return ['Updated', changes > 0 && `${changes} ${changes === 1 ? 'change' : 'changes'}`, `Version ${item.n}`].filter(Boolean)
 }
 
 export function DocumentTurn({ item, open = false, onOpen }) {
   const kind = KIND[item.kind]
-  const line = turnLine(item)
+  const changes = useRunChangeCount(item.id, updated(item) ? item.n : null)
+  const line = turnLine(item, changes)
+  const choose = () => {
+    if (changes > 0) requestReview(item.id, item.n)
+    onOpen(item.id)
+  }
   return (
     // oxlint-disable-next-line outtrue/no-rebuilt-primitives
-    <button type="button" className={'ses-doc' + (open ? ' is-open' : '')} aria-current={open || undefined} onClick={() => onOpen(item.id)}>
+    <button type="button" className={'ses-doc' + (open ? ' is-open' : '')} aria-current={open || undefined} onClick={choose}>
       <span className="ses-doc-icon" aria-hidden="true"><Icon name={kind.icon} size={16} /></span>
       <span className="ses-doc-main">
         <span className="ses-doc-title">{item.title || 'Untitled'}</span>

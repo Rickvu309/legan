@@ -1,0 +1,19 @@
+:is(.ds-body, .panel-body).ws-review-body { overflow: hidden; }
+.ws-review { display: flex; height: 100%; min-height: 0; }
+.ws-review .ws-vh-main { background: none; }
+.ws-review .ws-vh-doc { padding: 21px max(52px, calc((100% - 800px) / 2)) 96px; scroll-padding-block: var(--space-6) 80px; }
+.ws-review .ws-vh-b:is(.is-changed, .is-added, .is-removed)::before { left: calc(-1 * var(--space-3)); }
+.ws-review .ws-vh-b:is(.is-added, .is-removed)::before { left: calc(6px - var(--space-3)); }
+.ws-review .ws-vh-b { max-width: none; }
+.ws-review-lead { margin: calc(-1 * var(--space-2)) 0 var(--space-6); font-size: var(--text-sm); color: var(--muted); }
+.ws-review-empty { font: var(--type-reading); color: var(--muted); }
+.ws-review .ws-vh-doc > .dr { margin-top: var(--space-2); }
+.ws-review .ws-vh-bar { max-width: calc(100% - var(--space-4)); }
+@container (max-width: 720px) {
+  .ws-review .ws-vh-doc { padding-inline: 46px 24px; }
+}
+@container (max-width: 480px) {
+  .ws-review .ws-vh-bar { left: var(--space-2); right: var(--space-2); transform: none; }
+  .ws-review .ws-vh-bar > i { margin-inline-start: auto; }
+}
+.ds-review-host { height: 100%; }
