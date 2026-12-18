@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useDelayedPending } from './design-system'
 import { useSaveState } from './lib/remote/index.js'
 import './OfflineLine.css'
@@ -34,7 +35,7 @@ export function OfflineLine({ grace = OFFLINE_GRACE_MS }) {
   return (
     <>
       <div className="offline-line type-caption" aria-hidden="true">{OFFLINE_TEXT}</div>
-      <div className="sr-only" role="status">{shown ? OFFLINE_TEXT : back ? BACK_ONLINE_TEXT : ''}</div>
+      {createPortal(<div className="sr-only" role="status" data-offline-status="">{shown ? OFFLINE_TEXT : back ? BACK_ONLINE_TEXT : ''}</div>, document.body)}
     </>
   )
 }
