@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { ActionMenu, Icon, Panel, WorkSpinner, toast, useHotkey } from '../../../design-system'
 import { navigate } from '../../../lib/router.js'
 import { getState } from '../../../lib/store.js'
@@ -18,7 +18,9 @@ export function ChatPage({ run }) {
   const commit = msgs => patchRun(run.id, { messages: msgs })
   const status = (live, busy) => patchRun(run.id, { live, busy })
   const conv = useConversation(run.messages, commit, status)
-  const follow = useFollow([run.messages.length, conv.stream?.text, conv.stream?.label])
+  const follow = useFollow([run.messages.length])
+  const scroller = useRef(null)
+  const sent = useRef(null)
   const started = useRef(false)
   useEffect(() => {
     if (!started.current && run.messages.length === 0) { started.current = true; conv.send(run.prompt, run) }
@@ -30,10 +32,16 @@ export function ChatPage({ run }) {
   const send = () => {
     const t = text.trim()
     if (!t) return
+    sent.current = run.messages.length
     conv.send(t, run)
     setText('')
-    follow.toEnd()
   }
+  useLayoutEffect(() => {
+    if (sent.current == null || run.messages.length <= sent.current) return
+    sent.current = null
+    follow.anchor([...scroller.current.querySelectorAll('.as-msg.user')].at(-1))
+  }, [run.messages.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  const scrollRef = useCallback(node => { scroller.current = node; follow.ref(node) }, [follow.ref])
   const branch = upto => {
     const id = newRun(run)
     if (!id) return toast('Legan doesn’t have access here')
@@ -54,7 +62,7 @@ export function ChatPage({ run }) {
   return (
     <div className="as-session">
       <Panel className="as-sess" title={title} bodyClassName="as-sess-body">
-        <div ref={follow.ref} className="as-sess-scroll">
+        <div ref={scrollRef} className="as-sess-scroll">
           <div className="as-sess-col">
             <Thread follow={false} messages={run.messages} stream={conv.stream} started={run.startedAt} stamp={run.createdAt && stampOf(run.createdAt)} onTask={(prompt, issue) => startTask(prompt, issue, run)} onEdit={m => focusReply(m.text)} onReply={() => focusReply()} onBranch={branch} />
           </div>

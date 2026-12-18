@@ -188,51 +188,162 @@ export function PromptBubble({ text, files = [], connection }) {
 
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-export function useFollow(deps) {
-  const ref = useRef(null)
-  const stick = useRef(true)
-  const [away, setAway] = useState(false)
+const AT_END = 4
+const ANCHOR_GAP = 12
+const UP_KEYS = new Set(['PageUp', 'Home', 'ArrowUp'])
+
+export function useFollow(arrivals = []) {
+  const [el, setEl] = useState(null)
+  const ref = useCallback(node => setEl(node), [])
+  const model = useRef({ stick: true, mode: 'end', anchor: null, room: 0, base: 0, gliding: false, scroll: null })
+  const [pill, setPill] = useState({ away: false, fresh: false })
+  const mounted = useRef(false)
+
   useLayoutEffect(() => {
-    const el = ref.current
     if (!el) return
-    el.scrollTop = el.scrollHeight
-    const onScroll = () => {
-      const gap = el.scrollHeight - el.scrollTop - el.clientHeight
-      stick.current = gap < 48
-      setAway(gap > 80)
+    const m = model.current
+    m.base = parseFloat(getComputedStyle(el).paddingBottom) || 0
+    const gap = () => el.scrollHeight - el.scrollTop - el.clientHeight
+    const offsetOf = node => node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
+    const show = () => {
+      const away = gap() > AT_END && (!m.stick || m.mode === 'top')
+      if (away) el.dataset.away = ''
+      else delete el.dataset.away
+      setPill(p => p.away === away && (away || !p.fresh) ? p : { away, fresh: away && p.fresh })
     }
-    const observer = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight })
-    observer.observe(el)
+    const fitRoom = () => {
+      if (!m.anchor?.isConnected) { m.anchor = null; m.room = 0 }
+      else {
+        const content = el.scrollHeight - m.room
+        m.room = Math.max(0, Math.ceil(offsetOf(m.anchor) - ANCHOR_GAP + el.clientHeight - content))
+      }
+      el.style.paddingBottom = m.room ? m.base + m.room + 'px' : ''
+    }
+    const topTarget = () => {
+      const after = []
+      for (let n = m.anchor.nextElementSibling; n; n = n.nextElementSibling) after.push(n)
+      const newest = after.length > 1 ? after.at(-1) : m.anchor
+      return Math.max(offsetOf(m.anchor), offsetOf(newest)) - ANCHOR_GAP
+    }
+    const follow = () => {
+      fitRoom()
+      if (!m.gliding && !m.stick && gap() <= AT_END) m.stick = true
+      if (m.stick && !m.gliding) {
+        if (m.mode === 'top' && m.anchor) {
+          const target = Math.min(el.scrollHeight - el.clientHeight, topTarget())
+          if (target > el.scrollTop) el.scrollTop = target
+        } else el.scrollTop = el.scrollHeight
+      }
+      show()
+    }
+    const letGo = () => {
+      if (el.scrollHeight - el.clientHeight <= AT_END) return
+      m.stick = false
+      m.gliding = false
+      show()
+    }
+    const onWheel = e => { if (e.deltaY < 0) letGo() }
+    const onKey = e => { if (UP_KEYS.has(e.key)) letGo() }
+    const onPointer = e => { if (e.target === el && e.offsetX >= el.clientWidth) letGo() }
+    const onScroll = () => {
+      if (!m.gliding && !m.stick && gap() <= AT_END) m.stick = true
+      show()
+    }
+    m.scroll = { follow, show, fitRoom, offsetOf, gap }
+    el.scrollTop = el.scrollHeight
+    const observer = new ResizeObserver(follow)
+    observer.observe(el, { box: 'border-box' })
+    if (el.firstElementChild) observer.observe(el.firstElementChild)
     el.addEventListener('scroll', onScroll, { passive: true })
-    return () => { observer.disconnect(); el.removeEventListener('scroll', onScroll) }
-  }, [])
+    el.addEventListener('wheel', onWheel, { passive: true })
+    el.addEventListener('touchmove', letGo, { passive: true })
+    el.addEventListener('keydown', onKey)
+    el.addEventListener('pointerdown', onPointer)
+    mounted.current = true
+    return () => {
+      observer.disconnect()
+      el.removeEventListener('scroll', onScroll)
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('touchmove', letGo)
+      el.removeEventListener('keydown', onKey)
+      el.removeEventListener('pointerdown', onPointer)
+      el.style.paddingBottom = ''
+      m.scroll = null
+      mounted.current = false
+    }
+  }, [el])
+
   useLayoutEffect(() => {
-    if (stick.current && ref.current) ref.current.scrollTop = ref.current.scrollHeight
-  }, deps) // eslint-disable-line react-hooks/exhaustive-deps
+    const m = model.current
+    if (!mounted.current || !m.scroll) return
+    if (m.scroll.gap() > AT_END && (!m.stick || m.mode === 'top')) setPill({ away: true, fresh: true })
+  }, arrivals) // eslint-disable-line react-hooks/exhaustive-deps
+
   const toEnd = useCallback(() => {
-    const el = ref.current
-    if (!el) return
-    stick.current = true
-    el.scrollTo({ top: el.scrollHeight, behavior: reduced() ? 'auto' : 'smooth' })
-  }, [])
-  return { ref, away, toEnd }
+    const m = model.current
+    if (!el || !m.scroll) return
+    m.stick = true
+    m.mode = 'end'
+    m.anchor = null
+    m.scroll.fitRoom()
+    setPill({ away: false, fresh: false })
+    const end = () => el.scrollHeight - el.clientHeight
+    if (reduced()) { el.scrollTop = end(); return }
+    if (end() - el.scrollTop > 2 * el.clientHeight) el.scrollTop = end() - 2 * el.clientHeight
+    m.gliding = true
+    const done = () => {
+      el.removeEventListener('scrollend', done)
+      clearTimeout(late)
+      if (!m.gliding) return
+      m.gliding = false
+      if (m.stick) el.scrollTop = el.scrollHeight
+      m.scroll?.show()
+    }
+    const late = setTimeout(done, 1000)
+    el.addEventListener('scrollend', done)
+    el.scrollTo({ top: end(), behavior: 'smooth' })
+  }, [el])
+
+  const anchor = useCallback(node => {
+    const m = model.current
+    if (!el || !node || !m.scroll) return
+    m.stick = true
+    m.mode = 'top'
+    m.gliding = false
+    const top = m.scroll.offsetOf(node) - el.scrollTop
+    const inView = top >= 0 && top + node.offsetHeight <= el.clientHeight
+    m.anchor = node
+    if (inView) { m.room = 0; el.style.paddingBottom = ''; m.scroll.show(); return }
+    m.scroll.fitRoom()
+    el.scrollTop = m.scroll.offsetOf(node) - ANCHOR_GAP
+    m.scroll.show()
+  }, [el])
+
+  return { ref, away: pill.away, fresh: pill.fresh, toEnd, anchor }
 }
 
-export function LatestPill({ follow }) {
+export function LatestPill({ follow, label = 'Latest' }) {
+  const box = useRef(null)
+  const go = () => {
+    const focused = box.current?.contains(document.activeElement)
+    follow.toEnd()
+    if (focused) box.current?.parentElement?.querySelector('textarea')?.focus({ preventScroll: true })
+  }
   return (
-    <div className="as-latest" data-show={follow.away || undefined} inert={!follow.away || undefined}>
-      <Button icon="asDown" onClick={follow.toEnd}>Latest</Button>
+    <div ref={box} className="as-latest" data-show={follow.away || undefined} inert={!follow.away || undefined}>
+      <Button icon="asDown" onClick={go}>{follow.fresh ? 'New reply' : label}</Button>
     </div>
   )
 }
 
 export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, started, stamp, follow = true }) {
-  const end = useRef(null)
-  useEffect(() => { if (follow) end.current?.scrollIntoView({ block: 'end' }) }, [follow, messages.length, stream?.text, stream?.label])
+  const own = useFollow([messages.length])
+  const { ref: attach } = own
+  const root = useCallback(node => attach(follow && node ? node.parentElement : null), [attach, follow])
   const first = messages.find(m => m.time)?.time || started
   const head = stamp || (first && `Today ${first}`)
   return (
-    <div className="as-thread">
+    <div ref={root} className="as-thread">
       {head && <div className="as-stamp">{head}</div>}
       {messages.map((m, i) => m.role === 'user'
         ? (
@@ -265,7 +376,6 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
             : <Shimmer key={stream.label}>{stream.label}</Shimmer>}
         </div>
       )}
-      <div ref={end} />
     </div>
   )
 }
