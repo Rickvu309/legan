@@ -78,6 +78,7 @@ kbd { font-family: inherit; }
 .as-prose p + p { margin-top: 16px; }
 .as-prose b { font-weight: 600; color: var(--heading); }
 .as-prose .as-md { font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; }
+.as-prose .as-md > :last-child { margin-bottom: 0; }
 .as-note { display: flex; flex-direction: column; gap: 16px; }
 .as-msg-acts { user-select: none; display: flex; gap: 2px; opacity: 0; transition: opacity var(--duration-base); }
 .as-msg:hover .as-msg-acts, .as-msg-acts:focus-within { opacity: 1; }

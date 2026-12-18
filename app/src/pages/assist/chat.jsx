@@ -108,14 +108,9 @@ export const Shimmer = ({ children, className = '' }) => <p className={'as-shimm
 
 export { duration, stampOf }
 
-function Fold({ head, className = '', children, defaultOpen = false }) {
-  const [open, setOpen] = useState(defaultOpen)
-  const [shown, setShown] = useState(defaultOpen)
-  useEffect(() => {
-    if (!defaultOpen) return
-    const frame = requestAnimationFrame(() => setOpen(false))
-    return () => cancelAnimationFrame(frame)
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+function Fold({ head, className = '', children }) {
+  const [open, setOpen] = useState(false)
+  const [shown, setShown] = useState(false)
   const toggle = () => { setShown(true); setOpen(o => !o) }
   return (
     <div className={'as-fold ' + className}>
@@ -127,8 +122,8 @@ function Fold({ head, className = '', children, defaultOpen = false }) {
   )
 }
 
-export function WorkedFor({ seconds, stopped, children, className = '', defaultOpen = false }) {
-  return <Fold className={'as-worked ' + className} defaultOpen={defaultOpen} head={`${stopped ? 'Stopped after' : 'Worked for'} ${duration(seconds)}`}>{children}</Fold>
+export function WorkedFor({ seconds, stopped, children, className = '' }) {
+  return <Fold className={'as-worked ' + className} head={`${stopped ? 'Stopped after' : 'Worked for'} ${duration(seconds)}`}>{children}</Fold>
 }
 
 export function ToolsFold({ steps, className = '' }) {
