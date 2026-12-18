@@ -46,7 +46,7 @@ export function FilterSearch({ value, onChange, placeholder }) {
   )
 }
 
-export const MetaGap = () => <span className="s-meta-gap" aria-hidden="true">·</span>
+export const MetaGap = () => <span className="s-meta-gap" aria-hidden="true"> </span>
 
 export const Go = () => <Icon name="sChev" />
 export const Val = ({ children, strong }) => <span className={'s-val' + (strong ? ' strong' : '')}>{children}</span>

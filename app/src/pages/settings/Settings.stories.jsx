@@ -454,7 +454,6 @@ export const SettingsSubPageBackLink = {
         await expect(Math.abs(back.getBoundingClientRect().left - edge.getBoundingClientRect().left), `${path}: crumb on the title's edge`).toBeLessThanOrEqual(1)
         await expect(back.getBoundingClientRect().bottom, `${path}: crumb above the title`).toBeLessThanOrEqual(edge.getBoundingClientRect().top)
         for (const field of back.closest('.s-page').querySelectorAll('.s-form > .grp > :is(input, .input, .pinput)')) await expect(Math.abs(field.getBoundingClientRect().left - edge.getBoundingClientRect().left), `${path}: field on the title's edge`).toBeLessThanOrEqual(1)
-        for (const gap of back.closest('.s-page').querySelectorAll('.setlist-page-desc .s-meta-gap')) await expect(gap).toHaveTextContent('·')
       }
     }
   },

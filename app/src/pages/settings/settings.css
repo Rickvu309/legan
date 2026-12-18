@@ -37,7 +37,6 @@
 .s-theme-chip.is-light { background: var(--on-fill); color: var(--on-signal); }
 .s-theme-chip:is(.is-dark, .is-system) { background: var(--raised); color: var(--body); }
 .sel.field:has(> .s-theme-chip) { gap: 5px; padding-left: var(--space-1); }
-.s-meta-gap { color: var(--caption); }
 .s-page .s-meta-gap, .s-restored .s-meta-gap { margin: 0 9px; }
 .s-page:has(> .s-backlink) { padding-top: var(--space-8); }
 .s-page .setlist-page-head.has-icon { padding-inline: var(--space-4); }
