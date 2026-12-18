@@ -814,3 +814,39 @@ export const WorkHomeNoAgentReady = {
     await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
   },
 }
+
+const manyIssues = () => update(s => {
+  const base = s.issues.find(i => i.id === 'MKT-84')
+  const extra = Array.from({ length: 300 }, (_, n) => ({ ...base, id: `MKT-${1000 + n}`, number: 1000 + n, title: `Check launch region ${n + 1}`, assignee: n % 3 ? null : s.session.me }))
+  return { issues: [...s.issues, ...extra] }
+})
+
+export const WorkHomeManyIssues = {
+  ...page('/workbench', { setup: manyIssues }),
+  name: 'Work home, 300 more issues in the pickers',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Issue' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Issue' }))
+    const radios = () => menu.queryAllByRole('menuitemradio')
+    await waitFor(() => expect(radios().length).toBeGreaterThan(0))
+    await expect(radios().length).toBeLessThanOrEqual(56)
+    await expect(menu.getByRole('menuitem', { name: 'Type to search all issues' })).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search issues…' }), 'launch region')
+    await waitFor(() => expect(radios()).toHaveLength(50))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search issues…' }), ' 299')
+    await waitFor(() => expect(radios()).toHaveLength(1))
+    await userEvent.keyboard('{Enter}')
+    await expect(await c.findByRole('button', { name: 'Issue: MKT-1298 Check launch region 299' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Issue: MKT-1298 Check launch region 299' }))
+    const again = within(await screen.findByRole('menu', { name: 'Issue' }))
+    await expect(again.getByRole('menuitemradio', { name: /^MKT-1298 / })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(c.getByRole('button', { name: 'Add to chat' }))
+    const attach = await screen.findByRole('menu')
+    await waitFor(() => expect(within(attach).queryAllByRole('menuitemcheckbox').length).toBeGreaterThan(0))
+    await expect(within(attach).queryAllByRole('menuitemcheckbox').length).toBeLessThanOrEqual(60)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Add to chat…' }), 'region 299')
+    await waitFor(() => expect(within(attach).getAllByRole('menuitemcheckbox')).toHaveLength(1))
+  },
+}

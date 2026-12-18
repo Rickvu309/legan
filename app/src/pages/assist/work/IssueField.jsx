@@ -15,11 +15,14 @@ function recentIds(state) {
   return ids
 }
 
-function sections(state, value) {
-  const open = state.issues.filter(i => !CLOSED.includes(i.status) && agentIssue(state, i))
-  const recent = recentIds(state).map(id => open.find(i => i.id === id)).filter(Boolean)
-  const mine = open.filter(i => i.assignee === state.session.me && !recent.includes(i))
-  const rest = open.filter(i => !recent.includes(i) && !mine.includes(i))
+const MINE = 20
+const OTHERS = 30
+const MATCHES = 50
+
+const isOpen = state => i => !CLOSED.includes(i.status) && agentIssue(state, i)
+
+function sections(state, value, query) {
+  const open = state.issues.filter(isOpen(state))
   const keys = IssueRow.keyColumn(open.map(i => i.id))
   const projectOf = i => state.projects.find(p => p.id === i.project)?.name
   const row = i => ({
@@ -28,18 +31,29 @@ function sections(state, value) {
     label: <><span className="as-issue-key" style={keys}>{i.id}</span> <span className="as-issue-name">{i.title}</span></>,
     trail: projectOf(i) && <span className="as-issue-project">{projectOf(i)}</span>,
   })
+  if (query) {
+    const words = query.toLowerCase()
+    return open.map(row).filter(r => r.searchText.includes(words)).slice(0, MATCHES)
+  }
+  const chosen = open.find(i => i.id === value)
+  const others = open.filter(i => i !== chosen)
+  const recent = recentIds(state).map(id => others.find(i => i.id === id)).filter(Boolean)
+  const mine = others.filter(i => i.assignee === state.session.me && !recent.includes(i)).slice(0, MINE)
+  const rest = others.filter(i => !recent.includes(i) && !mine.includes(i))
   const group = (header, list) => list.length ? [{ header }, ...list.map(row)] : []
   return [
+    ...group('Selected', chosen ? [chosen] : []),
     ...group('Recent', recent),
     ...group('Assigned to you', mine),
-    ...group(recent.length || mine.length ? 'Other issues' : 'Issues', rest),
+    ...group(recent.length || mine.length || chosen ? 'Other issues' : 'Issues', rest.slice(0, OTHERS)),
+    ...(rest.length > OTHERS ? [{ id: 'more', label: 'Type to search all issues', disabled: true }] : []),
   ]
 }
 
 export function IssueField({ state, issue, onChange }) {
   const menu = usePopover()
-  const items = sections(state, issue?.id).map(item => item.header ? item : { ...item, onSelect: () => onChange(item.id) })
-  if (!issue && !items.length) return null
+  const items = query => sections(state, issue?.id, query).map(item => item.header || item.disabled ? item : { ...item, onSelect: () => onChange(item.id) })
+  if (!issue && !state.issues.some(isOpen(state))) return null
   const clear = () => {
     onChange(null)
     requestAnimationFrame(() => menu.ref.current?.focus())
@@ -66,7 +80,7 @@ export function IssueField({ state, issue, onChange }) {
       {issue && <IconButton icon="close" size="sm" className="as-issue-clear" label={`Remove ${issue.id}`} onClick={clear} />}
       {menu.open && (
         <Menu anchor={menu.anchor} onClose={menu.close} search placeholder="Search issues…" label="Issue" width={380} className="as-issue-menu"
-          items={[...(issue ? [{ id: 'none', label: 'No issue', icon: 'close', onSelect: clear }, { separator: true }] : []), ...items]}
+          items={query => [...(issue && !query ? [{ id: 'none', label: 'No issue', icon: 'close', onSelect: clear }, { separator: true }] : []), ...items(query)]}
           emptyItem={q => ({ id: 'no-match', label: `No issues match “${q}”`, disabled: true })} />
       )}
     </span>
