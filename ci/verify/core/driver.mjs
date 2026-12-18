@@ -4,6 +4,19 @@ import { join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { LOCAL_ONLY, nearest } from './steps.mjs'
 
+const PLACE = `function () {
+  const shown = el => el.getClientRects().length > 0
+  const modals = [...document.querySelectorAll('[aria-modal="true"]')].filter(shown)
+  const top = modals.at(-1)
+  if (!top) return { modal: null }
+  const label = top.getAttribute('aria-label') || document.getElementById(top.getAttribute('aria-labelledby') || '')?.innerText || ''
+  const modal = (top.getAttribute('role') || 'dialog') + (label ? ' "' + label.trim().slice(0, 60) + '"' : '')
+  if (top.contains(this)) return { modal, inModal: true }
+  const r = this.getBoundingClientRect()
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+  return { modal, inModal: false, covered: !hit || !(hit === this || this.contains(hit)) }
+}`
+
 export const APP_READY = '!!document.querySelector("#root .rail-ws")'
 export const SETTLED_RUN = ['done', 'failed', 'stopped', 'waiting_input']
 const NAMED_ROLES = ['button', 'link', 'textbox', 'menuitem', 'tab', 'combobox', 'checkbox', 'switch', 'radio', 'option', 'heading', 'dialog', 'menuitemradio', 'menuitemcheckbox', 'listbox', 'searchbox']
@@ -36,11 +49,68 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
     return nodes.filter(n => !n.ignored && n.name?.value && NAMED_ROLES.includes(n.role?.value)).map(n => `${n.role.value} ${String(n.name.value).replace(/\s+/g, ' ').trim().slice(0, 60)}`)
   }
   const nearby = async wanted => nearest(wanted, await namesOnScreen())
-  const onScreen = async (role, name, ms = timeout) => {
-    const id = await page.find(role, name, ms)
-    if (id) return id
+  const within = async (id, scopeId) => {
+    const { object } = await page.cdp.send('DOM.resolveNode', { backendNodeId: scopeId })
+    const { object: node } = await page.cdp.send('DOM.resolveNode', { backendNodeId: id })
+    const { result } = await page.cdp.send('Runtime.callFunctionOn', { objectId: node.objectId, functionDeclaration: 'function (scope) { return scope.contains(this) }', arguments: [{ objectId: object.objectId }], returnByValue: true })
+    return result.value
+  }
+  const place = id => page.onNode(id, PLACE)
+  const resolveAll = async (role, name, scope) => {
+    const ids = (await page.nodesNamed(role, name)).map(n => n.backendDOMNodeId)
+    if (scope) {
+      const [region] = await page.nodesNamed(scope.role, scope.name)
+      if (!region) return { ids: [], where: `in ${scope.role} "${scope.name}"`, missingScope: true }
+      const inside = []
+      for (const id of ids) if (await within(id, region.backendDOMNodeId)) inside.push(id)
+      return { ids: inside, where: `in ${scope.role} "${scope.name}"`, skipped: ids.length - inside.length, scoped: true }
+    }
+    if (!ids.length) return { ids }
+    const places = []
+    for (const id of ids) places.push({ id, ...(await place(id)) })
+    const modal = places.find(p => p.modal)?.modal
+    if (!modal) return { ids }
+    const inside = places.filter(p => p.inModal).map(p => p.id)
+    if (inside.length) return { ids: inside, where: `in the open ${modal}`, skipped: ids.length - inside.length }
+    const above = places.filter(p => !p.covered).map(p => p.id)
+    return { ids: above, where: `above the open ${modal}`, skipped: ids.length - above.length, modal }
+  }
+  const pickedNote = (role, name, found) => {
+    const parts = []
+    if (found.ids.length > 1) parts.push(`${found.ids.length} ${role}s ${name.startsWith("~") ? `holding "${name.slice(1).trim()}"` : `named "${name}"`}${found.where ? ` ${found.where}` : ''}; took the first`)
+    else if (found.skipped) parts.push(`took the ${role} ${found.where}`)
+    if (found.skipped) parts.push(`${found.skipped} more ${found.scoped ? 'outside it' : 'behind it'} left alone`)
+    return parts.join('; ')
+  }
+  let picked = ''
+  const onScreen = async (role, name, ms = timeout, scope = null) => {
+    const end = Date.now() + ms
+    let found
+    for (;;) {
+      found = await resolveAll(role, name, scope)
+      if (found.ids.length) {
+        const note = pickedNote(role, name, found)
+        if (note) picked = picked ? `${picked}; ${note}` : note
+        return found.ids[0]
+      }
+      if (Date.now() > end) break
+      await page.sleep(150)
+    }
+    if (found.missingScope) throw new Error(`no ${scope.role} named "${scope.name}" on screen after ${ms} ms to look in`)
     const close = nearest(name, (await namesOnScreen()).filter(n => n.startsWith(`${role} `)), 3)
-    throw new Error(`no ${role} named "${name}" on screen after ${ms} ms${close.length ? `; closest ${role}s: ${close.map(c => `"${c.slice(role.length + 1)}"`).join(', ')}` : ''}`)
+    const hidden = found.skipped ? `; ${found.skipped} ${found.skipped === 1 ? 'is' : 'are'} ${found.modal ? `behind the open ${found.modal}` : `outside ${found.where.slice(3)}`}` : ''
+    throw new Error(`no ${role} named "${name}" ${found.where ?? 'on screen'} after ${ms} ms${hidden}${close.length ? `; closest ${role}s: ${close.map(c => `"${c.slice(role.length + 1)}"`).join(', ')}` : ''}`)
+  }
+  const absent = async (role, name, scope = null) => {
+    let found
+    const look = async () => scope ? resolveAll(role, name, scope) : { ids: (await page.nodesNamed(role, name)).map(n => n.backendDOMNodeId) }
+    try {
+      await waitFor(async () => !(found = await look()).ids.length, `no ${role} named "${name}"`)
+    } catch {
+      const { nodes } = await page.cdp.send('Accessibility.getPartialAXTree', { backendNodeId: found.ids[0], fetchRelatives: false })
+      const named = String(nodes.find(n => !n.ignored)?.name?.value ?? name).replace(/\s+/g, ' ').trim().slice(0, 80)
+      throw new Error(`${found.ids.length === 1 ? 'a' : found.ids.length} ${role}${found.ids.length === 1 ? '' : 's'} named "${named}" ${found.where ?? 'on screen'} stayed for ${timeout} ms`)
+    }
   }
   const fillNode = async (id, value) => {
     await page.pointer(id)
@@ -113,21 +183,28 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
   }
 
   const run = async step => {
+    picked = ''
+    const out = await act(step)
+    return picked ? { ...(out ?? {}), picked } : out
+  }
+
+  const act = async step => {
     if (live && LOCAL_ONLY.includes(step.verb)) throw new Error(`${step.verb} needs the local stack; the live site keeps its secrets on the server`)
     switch (step.verb) {
       case 'sign-in': return signIn(step.email)
       case 'open': await page.go(`${site}${step.path}`); return
       case 'go': await page.go(`${site}/${slug()}${step.route === '/' ? '' : step.route}`); return
       case 'reload': await page.cdp.send('Page.reload'); await page.quiet(15_000); return
-      case 'click': await page.pointer(await onScreen(step.role, step.name)); await page.quiet(); return
-      case 'find': await onScreen(step.role, step.name); return
+      case 'click': await page.pointer(await onScreen(step.role, step.name, timeout, step.scope)); await page.quiet(); return
+      case 'find': await onScreen(step.role, step.name, timeout, step.scope); return
+      case 'find-no': await absent(step.role, step.name, step.scope); return
       case 'fill': {
         let text = step.text
         if (text === '{bot-token}') {
           if (live) throw new Error('{bot-token} needs the local stack')
           text = (await ask('/telegram/token', {})).token
         }
-        await fillNode(await onScreen(step.role, step.name), text)
+        await fillNode(await onScreen(step.role, step.name, timeout, step.scope), text)
         return
       }
       case 'type': await page.cdp.send('Input.insertText', { text: step.text }); return
@@ -139,7 +216,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         let now = null
         try {
           await waitFor(async () => {
-            now = await page.onNode(await onScreen(step.role, step.name), 'function () { return "value" in this ? String(this.value) : this.innerText }')
+            now = await page.onNode(await onScreen(step.role, step.name, timeout, step.scope), 'function () { return "value" in this ? String(this.value) : this.innerText }')
             return (now === step.text) !== step.absent
           }, `${step.role} "${step.name}" to ${step.absent ? 'stop holding' : 'hold'} "${step.text}"`)
         } catch (error) {
@@ -193,7 +270,7 @@ export function createDriver({ page, site, dir, downloads, account, control, liv
         if (seen.missing) throw new Error(`${seen.at} drew the app's "${seen.missing}" page; the route is wrong or the page is gone`)
         return { text: seen.text }
       }
-      case 'mark': marks.push({ id: await onScreen(step.role, step.name), note: step.note }); return
+      case 'mark': marks.push({ id: await onScreen(step.role, step.name, timeout, step.scope), note: step.note }); return
       case 'shot': return { shot: await shot(step.name, step.targets) }
       case 'downloads': downloadDir = downloads ?? join(tmpdir(), 'legan-verify-downloads', randomBytes(4).toString('hex')); await page.allowDownloads(downloadDir); return { into: downloadDir }
       case 'see-download': {

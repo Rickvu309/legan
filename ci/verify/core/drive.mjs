@@ -79,7 +79,7 @@ export async function driveSteps(target, steps, { dir, timeout, note, say = () =
         const at = await page.js('location.pathname + location.search').catch(() => '')
         const result = { step: step.said, ok: true, ms: Date.now() - started, at, ...(out ? { out } : {}), calls: [...page.log.calls], errors: unique(page.log.errors), failed: unique(page.log.failed) }
         results.push(result)
-        say(`ok   ${step.said}${out?.shot ? ` -> ${join(dir, out.shot)}` : ''}${result.calls.length ? ` | ${result.calls.join(', ')}` : ''}${result.errors.length ? ` | errors: ${result.errors.join(' / ')}` : ''}`)
+        say(`ok   ${step.said}${out?.shot ? ` -> ${join(dir, out.shot)}` : ''}${out?.picked ? ` | ${out.picked}` : ''}${result.calls.length ? ` | ${result.calls.join(', ')}` : ''}${result.errors.length ? ` | errors: ${result.errors.join(' / ')}` : ''}`)
       } catch (error) {
         const shot = await driver.shot(`failed-step-${index + 1}`).catch(() => null)
         const near = await driver.nearby(step.name ?? step.text ?? step.said.split(' ').slice(1).join(' ')).catch(() => [])
