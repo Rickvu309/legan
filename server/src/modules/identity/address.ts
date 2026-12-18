@@ -1,12 +1,12 @@
 import rules from './address.json' with { type: 'json' }
 
 export const RESERVED: ReadonlySet<string> = new Set(rules.reserved)
-export const SLUG_MIN = rules.minLength
-export const SLUG_MAX = rules.maxLength
+export const SLUG_MIN: number = rules.minLength
+export const SLUG_MAX: number = rules.maxLength
 
 const SHAPE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/
 
-export const clean = (text: string) =>
+export const clean = (text: string): string =>
   text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '')
 
 function fit(base: string): string {
@@ -20,7 +20,7 @@ export function slugFromName(name: string, email: string): string {
   return base ? fit(base) : rules.fallback
 }
 
-export const slugFromText = (text: string) => {
+export const slugFromText = (text: string): string | null => {
   const base = clean(text)
   return base ? fit(base) : null
 }
