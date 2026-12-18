@@ -1,10 +1,10 @@
 css/enter-needs-exit | src/design-system/overlays/CommandMenu/CommandMenu.css | .cmdm { animation }
 css/enter-needs-exit | src/design-system/overlays/HoverCard/HoverCard.css | .hcard { animation }
 css/enter-needs-exit | src/design-system/overlays/SelectionBar/SelectionBar.css | .selbar { animation }
-css/entrance-on-arrival | src/pages/assist/assist.css | animation: as-enter var(--duration-slow) var(--ease-quart-out)
-css/entrance-on-arrival | src/pages/assist/session.css | animation: as-enter var(--duration-slow) var(--ease-quart-out)
-css/entrance-on-arrival | src/pages/assist/work/session-page.css | animation: as-enter var(--duration-slow) var(--ease-quart-out)
-css/entrance-on-arrival | src/pages/assist/work/session-page.css | animation: as-enter var(--duration-slow) var(--ease-quart-out)
+css/entrance-on-arrival | src/pages/assist/assist.css | animation: enter var(--duration-slow) var(--ease-quart-out)
+css/entrance-on-arrival | src/pages/assist/session.css | animation: enter var(--duration-slow) var(--ease-quart-out)
+css/entrance-on-arrival | src/pages/assist/work/session-page.css | animation: enter var(--duration-slow) var(--ease-quart-out)
+css/entrance-on-arrival | src/pages/assist/work/session-page.css | animation: enter var(--duration-slow) var(--ease-quart-out)
 css/entrance-on-arrival | src/pages/issue/issue.css | animation: fade .15s ease
 css/highlight-in-zero | src/design-system/components/data-display/CodeBlock/CodeBlock.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/design-system/components/data-display/CodeBlock/CodeBlock.css | transition: opacity var(--duration-fast), background var(--duration-fast), color var(--duration-fast), transform var(--duration-base) var(--ease-out)
@@ -13,7 +13,6 @@ css/highlight-in-zero | src/design-system/components/data-display/HealthBadge/He
 css/highlight-in-zero | src/design-system/components/data-display/RelationChip/RelationChip.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/design-system/components/data-display/RelationChip/RelationChip.css | transition: opacity .12s, background .12s, color .12s
 css/highlight-in-zero | src/design-system/components/data-display/ResourceLink/ResourceLink.css | :hover without var(--speed-highlight-in)
-css/highlight-in-zero | src/design-system/components/data-display/ResourceLink/ResourceLink.css | transition: opacity .12s, background .12s, color .12s
 css/highlight-in-zero | src/design-system/components/feedback/Banner/Banner.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/design-system/components/feedback/Banner/Banner.css | transition: background .12s, transform .16s var(--ease-out)
 css/highlight-in-zero | src/design-system/components/forms/FilterBar/FilterBar.css | :hover without var(--speed-highlight-in)
@@ -67,14 +66,11 @@ css/highlight-in-zero | src/pages/workspace/ws.css | :hover without var(--speed-
 css/highlight-in-zero | src/pages/workspace/ws.css | :hover without var(--speed-highlight-in)
 css/highlight-in-zero | src/pages/workspace/ws.css | transition: background .12s ease
 css/highlight-in-zero | src/pages/workspace/ws.css | transition: background .12s ease
-css/motion-explicit-easing | src/design-system/components/data-display/Chip/Chip.css | transition: background .12s, color .12s, transform .16s var(--ease-out)
 css/motion-explicit-easing | src/design-system/components/data-display/CodeBlock/CodeBlock.css | transition: opacity var(--duration-fast), background var(--duration-fast), color var(--duration-fast), transform var(--duration-base) var(--ease-out)
 css/motion-explicit-easing | src/design-system/components/data-display/HealthBadge/HealthBadge.css | transition: background .12s, color .12s, transform .16s var(--ease-out)
 css/motion-explicit-easing | src/design-system/components/data-display/MentionChip/MentionChip.css | transition: background .12s, transform .16s var(--ease-out)
 css/motion-explicit-easing | src/design-system/components/data-display/RelationChip/RelationChip.css | transition: background .12s, color .12s
 css/motion-explicit-easing | src/design-system/components/data-display/RelationChip/RelationChip.css | transition: opacity .12s, background .12s, color .12s
-css/motion-explicit-easing | src/design-system/components/data-display/ResourceLink/ResourceLink.css | transition: background .12s
-css/motion-explicit-easing | src/design-system/components/data-display/ResourceLink/ResourceLink.css | transition: opacity .12s, background .12s, color .12s
 css/motion-explicit-easing | src/design-system/components/feedback/Banner/Banner.css | transition: background .12s, transform .16s var(--ease-out)
 css/motion-explicit-easing | src/design-system/components/forms/PrefixInput/PrefixInput.css | transition: background .12s, color .12s
 css/motion-explicit-easing | src/design-system/foundations/utilities.css | transition: background .12s ease
@@ -122,16 +118,10 @@ css/motion-explicit-easing | src/pages/workspace/documents/Editor.css | transiti
 css/motion-explicit-easing | src/pages/workspace/ws.css | transition: background .12s ease
 css/motion-explicit-easing | src/pages/workspace/ws.css | transition: background .12s ease
 css/motion-explicit-easing | src/pages/workspace/ws.css | transition: opacity .12s ease
-css/motion-token-only | src/design-system/components/data-display/Chip/Chip.css | transition: background .12s, color .12s, transform .16s var(--ease-out)
 css/motion-token-only | src/design-system/components/data-display/HealthBadge/HealthBadge.css | transition: background .12s, color .12s, transform .16s var(--ease-out)
 css/motion-token-only | src/design-system/components/data-display/MentionChip/MentionChip.css | transition: background .12s, transform .16s var(--ease-out)
 css/motion-token-only | src/design-system/components/data-display/RelationChip/RelationChip.css | transition: background .12s, color .12s
 css/motion-token-only | src/design-system/components/data-display/RelationChip/RelationChip.css | transition: opacity .12s, background .12s, color .12s
-css/motion-token-only | src/design-system/components/data-display/ResourceLink/ResourceLink.css | transition: background .12s
-css/motion-token-only | src/design-system/components/data-display/ResourceLink/ResourceLink.css | transition: opacity .12s, background .12s, color .12s
-css/motion-token-only | src/design-system/components/disclosure/Collapse/Collapse.css | animation: unclip 0s .22s forwards
-css/motion-token-only | src/design-system/components/disclosure/Collapse/Collapse.css | transition: grid-template-rows .22s var(--ease-out), opacity .18s var(--ease-out)
-css/motion-token-only | src/design-system/components/disclosure/Collapse/Collapse.css | transition: transform .22s var(--ease-out)
 css/motion-token-only | src/design-system/components/feedback/Banner/Banner.css | transition: background .12s, transform .16s var(--ease-out)
 css/motion-token-only | src/design-system/components/feedback/Skeleton/Skeleton.css | animation-delay: .15s
 css/motion-token-only | src/design-system/components/feedback/Skeleton/Skeleton.css | animation-delay: .3s
@@ -177,7 +167,7 @@ css/motion-token-only | src/design-system/overlays/SelectionBar/SelectionBar.css
 css/motion-token-only | src/design-system/overlays/ShortcutSheet/ShortcutSheet.css | animation: shsheet-in .2s var(--ease-out)
 css/motion-token-only | src/design-system/overlays/Tooltip/Tooltip.css | animation: tip .125s var(--ease-out)
 css/motion-token-only | src/pages/assist/assist.css | animation: as-reveal 300ms linear
-css/motion-token-only | src/pages/assist/assist.css | animation: as-reveal 300ms linear, as-sweep 2.4s steps(54) infinite
+css/motion-token-only | src/pages/assist/assist.css | animation: as-reveal 300ms linear, shimmer-sweep 2.4s steps(54) infinite
 css/motion-token-only | src/pages/assist/assist.css | transition: background var(--duration-base), transform .16s var(--ease-out)
 css/motion-token-only | src/pages/issue/issue.css | animation: fade .15s ease
 css/motion-token-only | src/pages/issue/issue.css | transition: background .12s
@@ -199,31 +189,19 @@ css/motion-token-only | src/pages/workspace/ws.css | transition: width .15s line
 css/motion-token-only | src/pages/workspace/ws.css | transition: width .3s var(--ease-out)
 css/no-duplicate-keyframes | src/design-system/layout/WorkSession/WorkSession.css | @keyframes wsess-spin
 css/no-duplicate-keyframes | src/design-system/layout/WorkSession/WorkSession.css | @keyframes wsess-sub-in
-css/no-layout-transition | src/design-system/components/disclosure/Collapse/Collapse.css | transition: grid-template-rows .22s var(--ease-out), opacity .18s var(--ease-out)
+css/no-layout-transition | src/design-system/components/disclosure/Collapse/Collapse.css | transition: grid-template-rows var(--duration-shift) var(--ease-out), opacity var(--duration-medium) var(--ease-out)
 css/no-layout-transition | src/design-system/components/navigation/SegmentedControl/SegmentedControl.css | transition: transform var(--duration-medium) var(--ease-out), width var(--duration-medium) var(--ease-out)
 css/no-layout-transition | src/design-system/layout/Sidebar/Sidebar.css | transition: margin-left var(--duration-spring) var(--ease-spring), width var(--duration-spring) var(--ease-spring)
 css/no-layout-transition | src/pages/settings/settings.css | transition: width .3s var(--ease-out)
 css/no-layout-transition | src/pages/workspace/ws.css | transition: width .15s linear
 css/no-layout-transition | src/pages/workspace/ws.css | transition: width .3s var(--ease-out)
-css/no-unused-keyframes | src/design-system/foundations/motion.css | @keyframes blur-reveal
-css/no-unused-keyframes | src/design-system/foundations/motion.css | @keyframes highlight-flash
-css/no-unused-keyframes | src/design-system/foundations/motion.css | @keyframes pulse-ring
-css/no-unused-keyframes | src/design-system/foundations/motion.css | @keyframes row-insert
 css/shimmer-owner | src/design-system/layout/WorkSession/WorkSession.css | background-clip: text with an animation
 css/shimmer-owner | src/pages/assist/assist.css | background-clip: text with an animation
 css/shimmer-owner | src/pages/assist/session.css | background-clip: text with an animation
-js/keys-use-mod | src/pages/assist/work/WorkSidebar.jsx | keys="Ctrl F"
 js/motion-token-only | src/design-system/components/forms/FilterBar/FilterBar.jsx | useFlip(duration: 200)
-js/motion-token-only | src/design-system/hooks/useFlip.js | .animate(duration: 250, delay: 75)
-js/motion-token-only | src/design-system/hooks/useFlip.js | .animate(duration: 300)
-js/motion-token-only | src/design-system/hooks/useFlip.js | cubic-bezier(.165, .84, .44, 1)
-js/motion-token-only | src/design-system/hooks/useFlip.js | cubic-bezier(.28, .48, .04, 1)
-js/motion-token-only | src/design-system/hooks/useFlip.js | function useFlip(duration = 200)
 js/motion-token-only | src/design-system/layout/Sidebar/Sidebar.jsx | useExit(160)
 js/motion-token-only | src/design-system/overlays/Dialog/Dialog.jsx | useExit(150)
 js/motion-token-only | src/design-system/overlays/Popover/Popover.jsx | useExit(120)
-js/motion-token-only | src/design-system/overlays/exit.js | function exitGhost(duration = 140)
-js/motion-token-only | src/design-system/overlays/modality.js | cubic-bezier(.23, 1, .32, 1)
 js/motion-token-only | src/pages/issue/FilePreview.jsx | useExit(150)
 js/motion-token-only | src/pages/issues-list/Board.jsx | .animate(duration: 260)
 js/motion-token-only | src/pages/issues-list/Board.jsx | cubic-bezier(.77, 0, .175, 1)
