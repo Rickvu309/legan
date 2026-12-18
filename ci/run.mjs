@@ -14,7 +14,7 @@ const MODES = [
   'quick', 'changed', 'preflight', 'all', 'static', 'ui',
   'stories', 'stories:all', 'stories:pages', 'a11y', 'parity',
   'cli-unit', 'cli:unit', 'cli:stories', 'cli',
-  'server', 'site', 'image', 'install', 'windows', 'storybook',
+  'server', 'site', 'image', 'journeys', 'install', 'windows', 'storybook',
 ]
 const OWN_PACKAGE = { server: 'server', 'server:static': 'server', site: 'site', image: '.railway', install: 'runner', windows: 'runner' }
 const PARALLEL_LANES = new Set(['static', 'server:static'])
@@ -181,6 +181,7 @@ if (preflight) {
     lanes.includes('server') && 'server (full tests)',
     lanes.includes('site') && 'site',
     lanes.includes('image') && 'image',
+    lanes.includes('journeys') && 'journeys',
     lanes.includes('install') && 'install',
     lanes.includes('windows') && 'windows',
   ].filter(Boolean)
@@ -191,7 +192,7 @@ if (preflight) {
   const runs = new Set([...lanes, build && 'storybook', (mode === 'changed' || mode === 'all') && 'comments'])
   order = [
     'comments', 'static', 'ui', 'cli-unit', 'cli', 'server', 'site',
-    'image', 'install', 'windows', 'storybook', 'stories', 'a11y', 'parity',
+    'image', 'journeys', 'install', 'windows', 'storybook', 'stories', 'a11y', 'parity',
   ].filter(name => runs.has(name))
 }
 
@@ -210,7 +211,7 @@ const hasRunner = existsSync(join(root, 'runner/package.json'))
 const hasDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status === 0
 ensureInstalled([
   order.some(name => !OWN_PACKAGE[name] || name === 'site') && 'app',
-  (order.includes('server') || order.includes('server:static') || order.includes('site')) && 'server',
+  (order.includes('server') || order.includes('server:static') || order.includes('site') || order.includes('journeys')) && 'server',
   order.includes('server') && existsSync(join(root, 'runner/package-lock.json')) && 'runner',
   order.includes('site') && existsSync(join(root, 'site/package-lock.json')) && 'site',
   order.includes('image') && '.railway',
@@ -260,6 +261,7 @@ const STEPS = {
     atRoot('railway:typecheck', 'npm --prefix .railway run -s typecheck'),
     atRoot('image:check', 'node ci/image.mjs'),
   ],
+  journeys: [atRoot('journeys', 'node ci/journeys.mjs')],
   install: [atRoot('install:check', 'node runner/install/check.mjs')],
   windows: [
     atRoot('runner:test', 'npm --prefix runner test'),

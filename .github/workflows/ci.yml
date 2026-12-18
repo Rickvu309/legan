@@ -249,6 +249,29 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  journeys:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'journeys')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      LEGAN_VERIFY_OUT: ${{ github.workspace }}/verify-out
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/setup-app
+        with:
+          browser: 'true'
+          playwright-version: ${{ env.PLAYWRIGHT }}
+      - run: npm ci --prefix server
+      - run: node ci/run.mjs journeys
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: journeys-evidence
+          path: verify-out
+          retention-days: 7
+          if-no-files-found: ignore
+
   image:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'image')
@@ -352,7 +375,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [changes, comments, title, pr-body, static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, image, install, windows]
+    needs: [changes, comments, title, pr-body, static, ui, storybook, stories, a11y, parity, cli-unit, cli, server, site, image, journeys, install, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -377,6 +400,7 @@ jobs:
           RESULT_SERVER: ${{ needs.server.result }}
           RESULT_SITE: ${{ needs.site.result }}
           RESULT_IMAGE: ${{ needs.image.result }}
+          RESULT_JOURNEYS: ${{ needs.journeys.result }}
           RESULT_INSTALL: ${{ needs.install.result }}
           RESULT_WINDOWS: ${{ needs.windows.result }}
         run: node ci/verdict.mjs

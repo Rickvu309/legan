@@ -43,6 +43,7 @@ A step is a few words. `node ci/verify.mjs drive --help` lists them all. All ste
 - `go /workbench` opens a route inside the workspace. `open /login` opens a path on the site.
 - `click <role> <name>` and `fill <role> <name> = <text>` find a control by ARIA role and accessible name, the way a screen reader does. A name matches in full. `~name` matches part of it, for names that carry a size or an ellipsis: `click button ~sales-q1.csv,`.
 - `see <text>`, `see-no <text>`, `find <role> <name>` and `url <text>` wait up to 8 seconds (`--timeout <ms>`). There are no time waits: `wait <ms>` and `sleep` are refused. `wait run settled` waits until the newest run is done, failed, stopped or waiting for an answer.
+- `drawn` waits until the page's main region shows content, then fails on any uncaught error or `console.error` since the page loaded. Put it after every `go` whose page must draw.
 - `server <collection> has <words>` and `server <collection> has no <words>` wait for the server copy, read with the page's own session. It is the second view inside the drive: `server computers has Verify computer`.
 - `shot <name>` saves a picture and an ARIA snapshot. `shot <name> of dialog Add computer` crops to that control, and `of heading Computers and button Actions for Verify computer` crops around both. Pictures are 2x. `mark <role> <name> = <note>` puts a numbered callout on a control for the next shot.
 - `upload <file>`, `downloads` then `see-download docx`, `connect-computer`, `email <subject> = <text>`, `telegram-start <link name>`, `telegram <text>` reach the runner and the channel stand-ins.
@@ -51,7 +52,9 @@ A failed step prints what it looked for, the closest controls on screen, and a p
 
 ## Journeys
 
-The steps worth keeping are files in `ci/verify/journeys/`, one step per line: `sign-in`, `connect-computer`, `start-work`, `documents` and `hidden-pages`. Each starts with `sign-in`, so it runs alone and on a fresh account.
+The steps worth keeping are files in `ci/verify/journeys/`, one step per line: `sign-in`, `pages-draw`, `connect-computer`, `start-work`, `documents` and `hidden-pages`. Each starts with `sign-in`, so it runs alone and on a fresh account. `pages-draw` opens every signed-in page and runs `drawn` on each.
+
+The `journeys` lane (`node ci/run.mjs journeys`, which runs `node ci/journeys.mjs`) starts one stack, runs the journeys in `LANE` in `ci/journeys.mjs` and stops the stack. CI runs it for every change under `app/`, `site/`, `server/` or `runner/`. A journey that is not in `LANE` must be the start of one that is; `ci/journeys.test.mjs` checks that. When you add a page, add a `go` and a `drawn` for it to `pages-draw.steps`.
 
 ```sh
 node ci/verify.mjs journey <run> start-work
