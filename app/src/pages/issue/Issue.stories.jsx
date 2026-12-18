@@ -389,8 +389,8 @@ export const IssueFiles = {
     for (const file of ISSUE_FILES) {
       const row = await fileRow(file.name)
       const note = fileNote(file)
-      if (note) expect(row.getAttribute('aria-label')).toContain(note.text)
-      else expect(row.getAttribute('aria-label')).not.toMatch(/Legan|read/)
+      if (note) await expect(row).toHaveAccessibleName(new RegExp(note.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+      else await expect(row).not.toHaveAccessibleName(/Legan|read/)
     }
     await userEvent.click(await fileRow('broken.docx'))
     const dialog = await screen.findByRole('dialog', { name: 'broken.docx' })
@@ -425,6 +425,6 @@ export const IssueOneFile = {
   play: async () => {
     const row = await fileRow('broken.docx')
     expect(row.hasAttribute('aria-label')).toBe(false)
-    expect(row.textContent).toBe(`broken.docx ${fileSubtitle(ISSUE_FILES[1])}`)
+    await expect(row).toHaveAccessibleName(`broken.docx ${fileSubtitle(ISSUE_FILES[1])}`)
   },
 }
