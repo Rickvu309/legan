@@ -156,7 +156,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
   const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env: envWithoutGitHookVars, encoding: 'utf8' }).trim()
   try {
     mkdirSync(join(dir, 'ci/checks'), { recursive: true })
-    for (const file of ['changes.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    for (const file of ['changes.mjs', 'checked.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
     mkdirSync(join(dir, 'app'))
     symlinkSync(join(import.meta.dirname, '../app/node_modules'), join(dir, 'app/node_modules'))
     writeFileSync(join(dir, '.gitignore'), 'node_modules\n')
@@ -175,7 +175,8 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
       env: { ...envWithoutGitHookVars, GITHUB_STEP_SUMMARY: summaryFile },
       encoding: 'utf8',
     }).trim()
-    assert.equal(out.split('\n').at(-1), 'Skipped for this change: static, ui, stories:all, a11y, parity, cli-unit, cli, server, site, image. Main runs every lane after merge.')
+    assert.equal(out.split('\n').at(-2), 'Skipped for this change: static, ui, stories:all, a11y, parity, cli-unit, cli, server, site, image. Main runs every lane after merge.')
+    assert.match(out.split('\n').at(-1), /^Passed as run [0-9a-f]{12}\. Land it without checking again: node ci\/dev\.mjs land --checked [0-9a-f]{12}$/)
     const summary = readFileSync(summaryFile, 'utf8')
     assert.match(summary, /\| Step \| Status \| Duration \|/)
     assert.match(summary, /\| `comments` \| pass \|/)
