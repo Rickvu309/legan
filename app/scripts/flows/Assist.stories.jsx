@@ -131,7 +131,7 @@ export const SessionHeaderMenu = {
     await waitFor(() => expect(canvasElement.querySelector('.as-sess-name')).toHaveTextContent('Q1 launch email'))
     canvasElement.ownerDocument.activeElement?.blur()
     await userEvent.keyboard('{Shift>}R{/Shift}')
-    await expect(await screen.findByRole('dialog', { name: 'Rename session' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Rename session' })).toBeVisible())
     await userEvent.keyboard('{Escape}')
   },
 }
@@ -184,7 +184,7 @@ export const InboxContextKeepsUnread = {
     const row = await c.findByRole('option', { name: /Unread.*FIN-32/ })
     row.focus()
     await userEvent.keyboard('{Shift>}{F10}{/Shift}')
-    await expect(await screen.findByRole('menuitem', { name: /^Mark as read/ })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: /^Mark as read/ })).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await expect(row).toHaveAttribute('aria-selected', 'false')
     await expect(row).toHaveAccessibleName(/Unread/)
@@ -265,6 +265,6 @@ export const ChatTitleStaysClickable = {
   play: async ({ canvasElement }) => {
     const dialog = await compose(canvasElement, 'Chat')
     await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
-    await expect(await screen.findByRole('button', { name: 'Summarize this' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Summarize this' })).toBeVisible())
   },
 }

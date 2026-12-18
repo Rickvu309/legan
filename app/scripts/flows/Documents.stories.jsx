@@ -18,7 +18,7 @@ export const PinFromSearch = {
     await userEvent.click(choose)
     const search = await screen.findByPlaceholderText('Search documents…')
     await userEvent.type(search, 'Invoice policy')
-    await expect(await screen.findByText('No results')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('No results')).toBeVisible())
     await userEvent.clear(search)
     await userEvent.type(search, 'kickoff')
     await userEvent.keyboard('{Enter}')
