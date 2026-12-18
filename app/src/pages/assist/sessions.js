@@ -10,6 +10,8 @@ import { nowIso } from '../../lib/feed.js'
 import { api, newRequestId } from '../../lib/remote/index.js'
 import { actions } from '../../shell/actions.js'
 import { blockLines } from '../workspace/documents/documentBlocks.js'
+import { replyDraftKey, replyInFlight, scriptedRuns, sendReply } from './replies.js'
+import { saveDraft } from './drafts.js'
 import { available } from '../../lib/available.js'
 
 const read = () => getState().agentSessions
@@ -153,24 +155,30 @@ const setPending = (id, fn) => update(s => {
   return { pendingWork: next }
 })
 
+const hostedRuns = () => scriptedRuns() ?? (available('localRunner') ? null : api().runs)
+
 function send(id, call) {
-  call().then(
-    () => setPending(id, p => p && { ...p, sent: true, error: null }),
+  return call().then(
+    () => {
+      setPending(id, p => p && { ...p, sent: true, error: null })
+      return true
+    },
     error => {
       if (getState().pendingWork?.[id]) setPending(id, p => ({ ...p, error: failure(error) }))
       else toast(failure(error), { tone: 'error' })
+      return false
     },
   )
 }
 
-const queue = (id, input) => send(id, () => api().runs.start(input))
+const queue = (id, input) => send(id, () => hostedRuns().start(input))
 
 export function retryStart(id, message) {
   const pending = getState().pendingWork?.[id]
   if (!pending) return
   const input = message && message !== pending.input.message ? { ...pending.input, message, requestId: newRequestId() } : pending.input
   setPending(id, p => ({ ...p, input, error: null }))
-  queue(id, input)
+  return queue(id, input)
 }
 
 export function pendingSession(id, { input, at, error }) {
@@ -211,9 +219,11 @@ function startRemote({ issue, ask, project, document, agent, model, sources, fil
 
 function followUpRemote(session, text, documentId = session.document ?? null) {
   const run = latestRun(session)
-  if (isLive(run)) return false
+  if (isLive(run) || replyInFlight(session, getState().pendingReplies?.[session.id])) return false
+  const runs = hostedRuns()
   if (run?.state === 'waiting_input' && text) {
-    send(session.id, () => api().runs.answer(run.id, { requestId: newRequestId(), text }))
+    const requestId = newRequestId()
+    sendReply(session.id, { requestId, text }, () => runs.answer(run.id, { requestId, text }))
     return true
   }
   const s = getState()
@@ -221,10 +231,12 @@ function followUpRemote(session, text, documentId = session.document ?? null) {
   const computer = computersOf(s).list.find(c => c.id === ranOn && c.status === 'online') ?? workComputer(s)
   if (!text && !session.issue && !documentId) return false
   if (computer?.status !== 'online') return canStartWork()
-  queue(session.id, {
+  const input = {
     requestId: newRequestId(), sessionId: session.id, issueId: session.issue ?? null, documentId,
     projectId: session.project ?? null, message: text || null, agent: run?.agent ?? session.agent ?? 'claude', model: session.model ?? run?.model ?? null, machineId: computer.id,
-  })
+  }
+  if (text) sendReply(session.id, { requestId: input.requestId, text }, () => runs.start(input))
+  else queue(session.id, input)
   return true
 }
 
@@ -255,16 +267,22 @@ export function startWork({ issue: issueId = null, prompt, project = null, docum
   return session.id
 }
 
+function clearDraftIf(id, text) {
+  const key = replyDraftKey(id)
+  if ((getState().composerDrafts?.[key] ?? '').trim() === text) saveDraft(key, '')
+}
+
 export function followUp(id, text, { documentId } = {}) {
   const session = sessionById(getState(), id)
-  if (!session && !available('localRunner') && getState().pendingWork?.[id]?.error && text.trim()) {
-    retryStart(id, text.trim())
+  const ask = text.trim()
+  if (!session && hostedRuns() && getState().pendingWork?.[id]?.error && ask) {
+    retryStart(id, ask).then(sent => { if (sent) clearDraftIf(id, ask) })
     return true
   }
-  if (!session || !text.trim()) return false
-  if (!available('localRunner')) return followUpRemote(session, text.trim(), documentId ?? session.document ?? null)
+  if (!session || !ask) return false
+  if (hostedRuns()) return followUpRemote(session, ask, documentId ?? session.document ?? null)
   if (isLive(latestRun(session))) return false
-  begin(id, { ask: text.trim() })
+  Promise.resolve(begin(id, { ask })).then(() => clearDraftIf(id, ask), () => {})
   return true
 }
 
@@ -272,7 +290,7 @@ export function runAgain(id) {
   if (available('localRunner')) return begin(id)
   if (getState().pendingWork?.[id]?.error) return retryStart(id)
   const run = latestRun(sessionById(getState(), id))
-  if (run && !isLive(run)) send(id, () => api().runs.rerun(run.id, { requestId: newRequestId() }))
+  if (run && !isLive(run)) send(id, () => hostedRuns().rerun(run.id, { requestId: newRequestId() }))
 }
 
 export const setSessionModel = (id, model) => change(id, s => ({ ...s, model }))
@@ -286,7 +304,7 @@ export function markSeen(id) {
 export function stopWork(id) {
   if (available('localRunner')) return runner.stop(id)
   const run = latestRun(sessionById(getState(), id))
-  if (isLive(run) && run.state !== 'stopping') send(id, () => api().runs.stop(run.id))
+  if (isLive(run) && run.state !== 'stopping') send(id, () => hostedRuns().stop(run.id))
 }
 
 export function undelegate(issueId) {
