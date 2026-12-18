@@ -15,7 +15,13 @@ const ago = minutes => new Date(Date.now() - minutes * 60000).toISOString()
 const step = (runId, n, label, detail = '', state = 'done') => ({ id: `${runId}:s${n}`, runId, at: ago(30), type: 'action', action: { tool: 'Read', label, detail, state } })
 const said = (runId, n, body, type = 'thought') => ({ id: `${runId}:t${n}`, runId, at: ago(30), type, body })
 
-function codeSession({ live = false, stopped = false, runs = 1, withDocument = false } = {}) {
+const REASON = {
+  no_computer: 'No computer is connected yet. Connect one in Settings, This computer, and the work begins.',
+  all_offline: 'None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.',
+  chosen_removed: 'The computer chosen for this work was removed. Stop this run and start it again on another computer.',
+}
+
+function codeSession({ live = false, stopped = false, runs = 1, withDocument = false, waiting = null, issue = null } = {}) {
   const id = 'story-theme'
   const first = 'run-story-1'
   const activities = [
@@ -35,10 +41,11 @@ function codeSession({ live = false, stopped = false, runs = 1, withDocument = f
   for (let i = 2; i <= runs; i++) {
     const run = `run-story-${i}`
     const last = i === runs
-    const state = last && live ? 'running' : last && stopped ? 'stopped' : 'done'
+    const state = last && waiting ? 'queued' : last && live ? 'running' : last && stopped ? 'stopped' : 'done'
     list.push({ id: run, state, startedAt: ago(30 - i), ...(state !== 'running' && { endedAt: ago(29 - i) }), agent: 'claude', model: 'sonnet' })
+    activities.push({ id: run + '-ask', runId: run, at: ago(30 - i), type: 'prompt', body: i === 2 ? 'Use the word Appearance for the section, like the rest of settings.' : `Check the toggle again, pass ${i}.` })
+    if (state === 'queued') continue
     activities.push(
-      { id: run + '-ask', runId: run, at: ago(30 - i), type: 'prompt', body: i === 2 ? 'Use the word Appearance for the section, like the rest of settings.' : `Check the toggle again, pass ${i}.` },
       said(run, 1, 'I’ll rename the section and check the other settings pages use the same word.'),
       step(run, 1, 'Searched files for “Appearance”', 'src/pages/settings'),
       step(run, 2, 'Edited settings/Preferences.jsx', '', last && live ? 'active' : 'done'),
@@ -47,12 +54,13 @@ function codeSession({ live = false, stopped = false, runs = 1, withDocument = f
     if (state === 'stopped') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', signal: 'stop', body: 'Stopped before finishing.' })
   }
   update(s => ({
+    ...(waiting && { agentRuns: [{ id: list.at(-1).id, state: 'queued', queuedCause: waiting, queuedReason: REASON[waiting] }] }),
     agentSessions: [{
-      id, issue: null, document: withDocument ? s.documents.find(d => d.kind !== 'deck')?.id ?? null : null, project: null, title: 'Add a dark theme toggle', creator: s.session.me, createdAt: ago(42), seenAt: ago(1),
+      id, issue, document: withDocument ? s.documents.find(d => d.kind !== 'deck')?.id ?? null : null, project: null, title: 'Add a dark theme toggle', creator: s.session.me, createdAt: ago(42), seenAt: ago(1),
       agent: 'claude', sessionId: 'story-theme', plan: null, folder: 'work-story-theme', runs: list, activities,
     }, ...s.agentSessions],
   }))
-  return '/workbench/' + id
+  return issue ? '/issue/' + issue : '/workbench/' + id
 }
 
 function chat() {
@@ -87,5 +95,46 @@ export const SessionWithDocument = {
     await waitFor(() => expect(getRoute().path).toBe('/document/' + doc.id))
   },
 }
+const waitingCallout = async (c, title) => (await c.findByText(title, { selector: '.callout-title' })).closest('.callout')
+
+export const SessionWaiting = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, waiting: 'no_computer' }) }),
+  name: 'Session waiting for a computer',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const callout = await waitingCallout(c, 'Waiting for a computer')
+    await expect(within(callout).getByText(REASON.no_computer)).toBeVisible()
+    await expect(c.queryByText('Starting…')).toBeNull()
+    await expect(c.getAllByText('Waiting for a computer').length).toBeGreaterThan(1)
+    await userEvent.click(within(callout).getByRole('button', { name: 'Connect a computer' }))
+    await waitFor(() => expect(getRoute().path).toBe('/settings/agents/computer'))
+  },
+}
+
+export const SessionWaitingRemoved = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, waiting: 'chosen_removed' }) }),
+  name: 'Session waiting, its computer removed',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const callout = await waitingCallout(c, 'Waiting for another computer')
+    await userEvent.click(within(callout).getByRole('button', { name: 'Stop this run' }))
+    await waitFor(() => expect(getState().agentSessions.find(s => s.id === 'story-theme').runs.at(-1).state).not.toBe('queued'))
+  },
+}
+
+export const IssueSessionWaiting = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, waiting: 'all_offline', issue: 'MKT-84' }) }),
+  name: 'Issue session waiting for a computer',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const card = (await c.findByText('is waiting for a computer to come online')).closest('.ses-card')
+    const inside = within(card)
+    await expect(inside.getByText('Waiting for a computer to come online', { selector: '.callout-title' })).toBeVisible()
+    await expect(inside.getByRole('button', { name: /^Open / })).toBeVisible()
+    await expect(inside.getByRole('textbox')).toHaveAttribute('placeholder', 'Legan is waiting for a computer to come online…')
+    await expect(inside.queryByText('Starting…')).toBeNull()
+  },
+}
+
 export const SessionLong = { ...page('/workbench', { setup: () => codeSession({ runs: 6 }) }), name: 'Long session' }
 export const ChatAnswered = { ...page('/workbench', { setup: chat }), name: 'Chat answered' }

@@ -48,6 +48,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   const sessions = useStore(s => s.agentSessions)
   const projects = useStore(s => s.projects)
   const issues = useStore(s => s.issues)
+  const agentRuns = useStore(s => s.agentRuns)
   const view = useStore(s => s.workView) ?? {}
   const collapseRunning = !!view.collapseRunning
   const show = view.show ?? 'all'
@@ -67,8 +68,8 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   useHotkey('mod+f', () => setFinding(true))
   useHotkey('shift+r', () => openRename(selectedId), { enabled: !!selectedId })
   const list = useMemo(
-    () => workList({ sessions, chats, projects, issues, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
-    [sessions, chats, projects, issues, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
+    () => workList({ sessions, chats, projects, issues, agentRuns, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
+    [sessions, chats, projects, issues, agentRuns, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
   )
   const unread = sessions.filter(isUnread)
   const inDone = holds(list.done, selectedId)

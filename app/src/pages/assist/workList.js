@@ -1,17 +1,20 @@
 import { firstLine, isLive, isUnread, latestRun, sessionState, statusLine } from '../../lib/agent/agentSession.js'
+import { waitingOf } from './waiting.js'
 
 const MARK = { pending: 'idle', active: 'running', awaitingInput: 'needs-review', complete: 'done', error: 'failed', stopped: 'done', stale: 'idle' }
 const SPAN = { '12h': 12 * 3600e3, '1d': 24 * 3600e3, '1w': 7 * 24 * 3600e3 }
 
 const after = (a, b) => !!a && (!b || a > b)
 
-function sessionItem(s, issues) {
-  const live = isLive(latestRun(s))
+function sessionItem(s, issues, agentRuns) {
+  const run = latestRun(s)
+  const live = isLive(run)
+  const waiting = waitingOf(run, agentRuns)
   const last = s.activities.at(-1)
   const asked = s.activities.findLast(a => a.type === 'prompt')?.at
   const issue = s.issue ? issues.find(i => i.id === s.issue) : null
   return {
-    id: s.id, kind: 'session', title: s.title, subtitle: statusLine(s), status: live ? 'running' : MARK[sessionState(s)],
+    id: s.id, kind: 'session', title: s.title, subtitle: statusLine(s, waiting), status: waiting ? 'waiting' : live ? 'running' : MARK[sessionState(s)],
     unread: isUnread(s) || !!s.markedUnread, icon: s.document ? 'documents' : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: last?.at ?? s.createdAt, createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
     doneAt: s.doneAt ?? null, pinned: !!s.pinned, snooze: s.snooze ?? null, archivedAt: s.archivedAt ?? null,
@@ -64,13 +67,13 @@ function nest(items, everyone, sort) {
 }
 
 export function workList({
-  sessions = [], chats = [], projects = [], issues = [], show = 'all', grouping = 'project', ordering = 'activity',
+  sessions = [], chats = [], projects = [], issues = [], agentRuns = [], show = 'all', grouping = 'project', ordering = 'activity',
   query = '', collapseRunning = false, autoArchive = 'never', archive = false, now = new Date().toISOString(),
 }) {
   const q = query.trim().toLowerCase()
   const sort = sorter(ordering)
   const all = [
-    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(s, issues))),
+    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(s, issues, agentRuns))),
     ...(show === 'action' ? [] : chats.map(chatItem)),
   ]
   const kept = all.filter(i => archive === archived(i, autoArchive, now))
@@ -102,7 +105,7 @@ export function workList({
 
 export function itemFor(state, id) {
   const session = state.agentSessions.find(s => s.id === id)
-  if (session) return sessionItem(session, state.issues)
+  if (session) return sessionItem(session, state.issues, state.agentRuns)
   const chat = state.runs.find(r => r.id === id)
   return chat ? chatItem(chat) : null
 }

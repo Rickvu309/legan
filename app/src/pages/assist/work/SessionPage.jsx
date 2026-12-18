@@ -7,7 +7,7 @@ import { LatestPill, ReplyPill, stampOf, useFollow } from '../chat.jsx'
 import { AGENT_NAME, isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { followUp, markSeen, setSessionModel, stopWork } from '../sessions.js'
 import { AGENTS, AGENT_IDS, modelOf } from '../../../lib/agent/computer.js'
-import { SessionActivities, SessionBadge, SessionDocument, SessionFiles, SessionPlan, SessionSources } from '../SessionView.jsx'
+import { SessionActivities, SessionBadge, SessionDocument, SessionFiles, SessionPlan, SessionSources, useWaiting } from '../SessionView.jsx'
 import { itemFor } from '../workList.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markUnread } from './triage.js'
@@ -46,8 +46,8 @@ export function SessionPage({ session }) {
   const side = requested ?? false
   const run = latestRun(session)
   const live = isLive(run)
-  const queuedReason = useStore(s => run?.state === 'queued' ? s.agentRuns?.find(r => r.id === run.id)?.queuedReason : null)
-  const note = run?.state === 'stopping' ? 'Stopping…' : queuedReason
+  const waiting = useWaiting(session)
+  const note = run?.state === 'stopping' ? 'Stopping…' : null
   const follow = useFollow([session.activities.length, session.activities.at(-1), run?.state])
   useLayoutEffect(() => {
     const measure = () => setCompact(root.current.clientWidth < 804)
@@ -82,7 +82,7 @@ export function SessionPage({ session }) {
   const stamp = stampOf(session.createdAt ?? session.activities[0]?.at)
   const title = (
     <span className="as-sess-title">
-      <span className="as-sess-mark">{live ? <WorkSpinner /> : <Icon name={session.document ? 'documents' : 'server'} />}</span>
+      <span className="as-sess-mark">{live && !waiting ? <WorkSpinner /> : <Icon name={session.document ? 'documents' : 'server'} />}</span>
       <span className="as-sess-name">{session.title}</span>
       <IconButton ref={more.ref} icon="more" label="Session options" aria-haspopup="menu" pressed={more.open} onClick={more.toggle} />
     </span>
