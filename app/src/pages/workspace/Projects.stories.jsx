@@ -55,6 +55,23 @@ export const ProjectDetail = {
     await expect(c.queryByRole('complementary', { name: 'Project details' })).toBeNull()
   },
 }
+export const ProjectSections = {
+  ...page('/project/q1-launch'), name: 'Project sections',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('button', { name: 'Description' })
+    const sections = [...canvasElement.querySelectorAll('.ws-pmain > section')]
+    await expect(sections.length).toBeGreaterThanOrEqual(3)
+    for (const section of sections) await expect(section.querySelector(':scope > .ws-psec-head button[aria-expanded]')).not.toBeNull()
+    const milestones = c.getByRole('button', { name: 'Milestones' })
+    const list = within(c.getByRole('region', { name: 'Milestones' }))
+    await expect(list.getByRole('button', { name: 'Add milestone' })).toBeInTheDocument()
+    await expect(list.getByText('Brief and budget')).toBeVisible()
+    await userEvent.click(milestones)
+    await expect(milestones).toHaveAttribute('aria-expanded', 'false')
+    await expect(list.queryByText('Brief and budget')).toBeNull()
+  },
+}
 export const ProjectActivity = {
   ...page('/project/q1-launch?tab=activity'), name: 'Project activity',
   play: async ({ canvasElement }) => {
