@@ -79,7 +79,7 @@ export const ListShiftDOpensDueDate = {
     await c.findByRole('checkbox', { name: 'Select MKT-1' })
     await userEvent.keyboard('j')
     await userEvent.keyboard('{Shift>}D{/Shift}')
-    await expect(await screen.findByRole('dialog', { name: 'Due date' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Due date' })).toBeVisible())
     await userEvent.keyboard('{Escape}')
   },
 }
@@ -89,7 +89,7 @@ export const IssueShiftPOpensProject = {
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByRole('textbox', { name: 'Title' })
     await userEvent.keyboard('{Shift>}P{/Shift}')
-    await expect(await screen.findByPlaceholderText(/^Move to project/)).toBeVisible()
+    await waitFor(() => expect(screen.getByPlaceholderText(/^Move to project/)).toBeVisible())
     await userEvent.keyboard('{Escape}')
   },
 }
