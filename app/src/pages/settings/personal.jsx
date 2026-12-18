@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useStore, update, patch, changeWorkspace } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
-import { remoteMode, saveWorkspace } from '../../lib/remote/index.js'
+import { saveWorkspace } from '../../lib/remote/index.js'
 import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAvatar, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Popover, usePopover, openDialog, toast } from '../../design-system'
 import { HOME_VIEWS } from '../../shell/sidebarItems.js'
 import { available, hiddenPath } from '../../lib/available.js'
@@ -175,7 +175,7 @@ async function saveOnServer(changes) {
 }
 
 async function renameWorkspace(name) {
-  if (remoteMode()) {
+  if (!available('localWorkspace')) {
     const refusal = await saveOnServer({ name })
     if (refusal) return refusal
   } else update(s => ({ workspace: { ...s.workspace, name, initials: initialsOf(name) } }))
@@ -183,7 +183,7 @@ async function renameWorkspace(name) {
 }
 
 async function moveWorkspace(slug) {
-  if (remoteMode()) {
+  if (!available('localWorkspace')) {
     const refusal = await saveOnServer({ slug })
     if (refusal) return refusal
   } else update(s => ({ workspace: { ...s.workspace, slug } }))

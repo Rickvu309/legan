@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, Collapse, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip } from '../../design-system'
 import { getState, uid, useStore } from '../../lib/store.js'
-import { remoteMode } from '../../lib/mode.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { answer } from './match.js'
 import { clock } from './runs.js'
 import { canStartWork, startWork } from './sessions.js'
 import { useSources } from './Sources.jsx'
 import { pageLink } from '../../lib/pageLink.js'
+import { available } from '../../lib/available.js'
 
 const CITE_ICON = { issue: 'issues', project: 'project', doc: 'docLink' }
 
@@ -80,7 +80,7 @@ export function useConversation(messages, commit, onStatus) {
 
   const send = useCallback((text, context) => {
     const t = text.trim()
-    if (!t || pending.current || remoteMode()) return
+    if (!t || pending.current || !available('localRunner')) return
     const attachments = ref.current.length ? {} : { files: context?.files, connection: context?.connection }
     const next = [...ref.current, { id: uid('m'), role: 'user', text: t, time: clock(), ...attachments }]
     ref.current = next

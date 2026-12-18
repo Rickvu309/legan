@@ -64,7 +64,7 @@ test('the live form drives a site with the cookie from a file, and never prints 
   const cookieFile = join(out, 'cookie')
   writeFileSync(cookieFile, `__Host-legan_session=${SECRET}\n`, { mode: 0o600 })
   t.after(() => site.close())
-  const steps = ['go /notes', 'fill textbox Title = Stock note', 'click button Save version', 'see Saved Stock note', 'server issues has Stock note', 'server issues has no Other note', 'shot saved of button Save version']
+  const steps = ['go /notes', 'fill textbox Title = Stock note', 'value textbox Title = Stock note', 'value textbox Title != Stock', 'click button Save version', 'see Saved Stock note', 'server issues has Stock note', 'server issues has no Other note', 'shot saved of button Save version']
   const done = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', ...steps])
   assert.equal(done.code, 0, done.text)
   assert.deepEqual(site.notes, ['Stock note'])
@@ -96,6 +96,11 @@ test('a partial name fails within the step timeout, names the full one, and leav
   assert.ok(existsSync(picture) && existsSync(picture.replace(/\.png$/, '.aria.txt')))
   const results = JSON.parse(readFileSync(join(picture, '..', 'steps.json'), 'utf8'))
   assert.deepEqual(results.map(r => r.ok), [true, false])
+  const typed = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', '--timeout', '1000', 'go /notes', 'fill textbox Title = Draft', 'see Draft', 'value textbox Title = Kept'])
+  assert.equal(typed.code, 1, typed.text)
+  assert.match(typed.text, /FAIL see Draft[\s\S]*timed out/)
+  const field = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', '--timeout', '1000', 'go /notes', 'fill textbox Title = Draft', 'value textbox Title = Kept'])
+  assert.match(field.text, /FAIL value textbox Title = Kept\n\s+timed out after 1000 ms waiting for textbox "Title" to hold "Kept"; it holds "Draft"/)
   const local = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', 'go /notes', 'connect-computer'])
   assert.equal(local.code, 1)
   assert.match(local.text, /connect-computer needs the local stack/)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addActivity, addRun, applyEvent, createSession, firstLine, isUnread, nextPrompt, projectBrief, responseOf, sessionFor, sessionState, sourcesBrief, statusLine, thread } from '../src/lib/agent/agentSession.js'
-import { createRunner } from '../src/pages/assist/agentRunner.js'
+import { addActivity, addRun, applyEvent, createSession, firstLine, isUnread, nextPrompt, projectBrief, responseOf, sessionFor, sessionState, sourcesBrief, statusLine, thread } from '../../lib/agent/agentSession.js'
+import { createRunner } from './agentRunner.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
 const REQUEST = 'MKT-24: Viết bản ghi nhớ\n\nLưu vào memo.md'

@@ -1,7 +1,7 @@
 import { getState, update, uid } from '../../lib/store.js'
-import { remoteMode } from '../../lib/mode.js'
 import { canAssign } from './access.js'
 import { unreadCount } from './data.js'
+import { available } from '../../lib/available.js'
 
 export function updateInbox(fn) {
   update(s => { const inbox = fn(s.inbox); return { inbox, inboxUnread: unreadCount(inbox) } })
@@ -12,7 +12,7 @@ export const clock = () => new Date().toLocaleTimeString('en-US', { hour: 'numer
 const sentence = s => { const t = s.trim().replace(/\s+/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1).replace(/[.!?]+$/, '') }
 
 export function newRun({ prompt, team, project, sources = [], issue = null, title, model, files = [], connection }) {
-  if (remoteMode()) return null
+  if (!available('localRunner')) return null
   const state = getState()
   const projectTeam = state.projects.find(p => p.id === project)?.team
   if (project && (!projectTeam || !canAssign(state, projectTeam))) return null

@@ -1,0 +1,66 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { issueDefaults } from './creation.js'
+import { detachIssue } from './lifecycle.js'
+import { issueIdSource } from '../../lib/issueFields.js'
+
+const session = { me: 'me' }
+const teams = [
+  { id: 'cl', name: 'Client work', key: 'CL', joined: true, members: ['me'] },
+  { id: 'mkt', name: 'Marketing', key: 'MKT', joined: true, members: ['me', 'ln'] },
+]
+const people = [{ id: 'me', name: 'Minh', email: 'minh@example.com' }, { id: 'ln', name: 'Lan', email: 'lan@example.com' }]
+const projects = [{ id: 'launch', name: 'Launch', team: 'mkt' }, { id: 'follow', name: 'Follow up', team: 'cl' }]
+const issues = [
+  { id: 'MKT-7', title: 'Email', team: 'mkt', project: 'launch', status: 'in-review', assignee: 'me', dueSort: 14 },
+  { id: 'MKT-9', title: 'Ads', team: 'mkt', project: 'launch', status: 'done', assignee: 'ln', dueSort: 17 },
+  { id: 'MKT-10', title: 'Post', team: 'mkt', project: 'launch', status: 'canceled' },
+  { id: 'CL-1', title: 'Invoice', team: 'cl', project: 'follow', status: 'backlog', dueSort: 24 },
+  { id: 'CL-2', title: 'Billing', team: 'cl', status: 'backlog', importedPrivate: true },
+]
+const documents = [
+  { id: 'brief', title: 'Brief', owner: 'ln', project: 'launch', access: [{ person: 'me', role: 'Can view' }] },
+  { id: 'draft', title: 'Notes', owner: 'me', visibility: 'Only you', draft: true },
+  { id: 'private', owner: 'ln', visibility: 'Restricted', team: 'mkt', access: [{ person: 'ln', role: 'Owner' }] },
+  { id: 'manual', title: 'Manual', owner: 'ln', unlisted: true, visibility: 'Workspace', access: [] },
+]
+const state = { session, teams, people, issues, projects, documents, labels: [], updates: [], reviews: [], automationRuns: {}, savedViews: [] }
+const ids = rows => rows.map(r => r.id)
+
+test('issue creation uses the current list, project and explicit column defaults', () => {
+  const defaults = (path, query = {}, options) => issueDefaults(state, { path, query }, options)
+  assert.equal(defaults('/issues').assignee, 'me')
+  assert.equal(defaults('/issues', { tab: 'created' }).assignee, null)
+  assert.equal(defaults('/issues', {}, { assignee: null }).assignee, null)
+  assert.equal(defaults('/team/mkt/issues', { tab: 'active' }).status, 'todo')
+  assert.equal(defaults('/team/mkt/issues', { view: 'board' }).status, 'todo')
+  assert.equal(defaults('/team/mkt/issues', { tab: 'all' }).status, 'backlog')
+  assert.deepEqual(defaults('/project/launch', { tab: 'issues' }), { team: 'mkt', status: 'backlog', assignee: null, project: 'launch' })
+  assert.equal(defaults('/person/ln').assignee, 'ln')
+})
+
+test('deletion reserves the issue number, clears related queues and limits Undo to its workspace', () => {
+  const issue = issues[2], child = { ...issues[0], parent: issue.id }
+  const s = {
+    ...state, session: { ...session, workspace: 'a' }, issues: [issue, child],
+    activity: { [issue.id]: ['changed'] }, inbox: [{ issue: issue.id, read: false }],
+    runs: [{ issue: issue.id }], agentSessions: [{ id: 'ses-1', issue: issue.id }], reviews: [{ issue: issue.id }], favorites: [{ kind: 'issue', id: issue.id }],
+  }
+  const { changes, restore } = detachIssue(s, issue)
+  const next = { ...s, ...changes }
+  assert.deepEqual(ids(next.issues), [child.id])
+  assert.equal(next.issues[0].parent, null)
+  assert.equal(next.inboxUnread, 0)
+  assert.deepEqual(next.runs, [])
+  assert.deepEqual(next.agentSessions, [])
+  assert.deepEqual(next.reviews, [])
+  assert.equal(issueIdSource(next)('mkt'), 'MKT-11')
+  assert.equal(restore({ ...next, session: { workspace: 'b' } }), null)
+  const restored = restore({ ...next, issues: [...next.issues, { id: 'MKT-11' }] })
+  assert.deepEqual(ids(restored.issues), ['MKT-10', 'MKT-7', 'MKT-11'])
+  assert.equal(restored.issues[1].parent, issue.id)
+  assert.deepEqual(restored.reviews, s.reviews)
+  assert.deepEqual(restored.agentSessions, s.agentSessions)
+  assert.equal(restored.inboxUnread, 1)
+  assert.equal(restore({ ...next, ...restored }), null)
+})

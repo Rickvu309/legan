@@ -10,6 +10,12 @@ const NO_SERVER = {
   usage: [],
   sessions: [],
   agentAccess: ['/settings/agents/legan'],
+  demoCalendar: [],
+  localDocuments: [],
+  localRunner: [],
+  localFiles: [],
+  localChannels: [],
+  localWorkspace: [],
 }
 
 export const available = feature => !remoteMode() || !(feature in NO_SERVER)

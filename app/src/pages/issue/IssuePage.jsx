@@ -22,7 +22,6 @@ import { Markdown } from '../assist/Markdown.jsx'
 import { canAgentRead } from '../../lib/issueFields.js'
 import { feedTime, placeByTime } from '../../lib/feed.js'
 import { SOURCES } from '../../lib/triage.js'
-import { remoteMode } from '../../lib/mode.js'
 import { api } from '../../lib/remote/index.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
 import './icons.js'
@@ -529,7 +528,7 @@ function Reactions({ reactions, onToggle }) {
   return <><ReactionChips reactions={reactions} onToggle={onToggle} /><ReactionButton onPick={onToggle} /></>
 }
 
-const fileHref = f => typeof f === 'object' && f?.fileId && remoteMode() ? api().files.downloadUrl(f.fileId) : null
+const fileHref = f => typeof f === 'object' && f?.fileId && !available('localFiles') ? api().files.downloadUrl(f.fileId) : null
 const fileName = f => typeof f === 'string' ? f : f?.name ?? f?.path ?? 'file'
 
 function FileChip({ f, onRemove }) {
