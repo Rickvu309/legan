@@ -1,0 +1,7 @@
+metadata:
+  purpose: The dialog, pick button, list helpers and demo calendar dates that workspace pages and documents share.
+layer: feature
+public: [WsDialog.jsx, dates.js, lists.js, pick.jsx]
+dependencies:
+  - app/src/design-system#runtime
+max_public_names: 13

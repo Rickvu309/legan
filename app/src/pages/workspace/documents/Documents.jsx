@@ -7,10 +7,10 @@ import {
 import { navigate, hrefTo } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
-import { docUrl, projectOrTeam, sortBy } from '../common.jsx'
+import { sortBy } from '../kit/lists.js'
 import { DocumentPinPicker, PinWell } from './DocumentPins.jsx'
 import { activityTime, documentRole, documentTeam, documentsForTab, recentDeletions } from './documentState.js'
-import { useDocumentActions } from './DocumentActions.jsx'
+import { docUrl, useDocumentActions } from './DocumentActions.jsx'
 import { restoreDocument } from './Doc.jsx'
 import { useNewDocumentItems } from './NewDocumentMenu.jsx'
 import { DocumentFilters, filterProps, flip, useDocumentFields, useDocumentView } from './HomeDocuments.jsx'
@@ -21,6 +21,8 @@ registerIcons({
   building: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="1.6" width="8.8" height="10.8" rx="1.6"/><path d="M5.2 4.4h.01M8.8 4.4h.01M5.2 7h.01M8.8 7h.01M5.8 12.4V10h2.4v2.4"/></g></svg>',
 })
 
+const projectOrTeam = (d, projects, teams) =>
+  (d.project && projects.find(p => p.id === d.project)?.name) || teams.find(t => t.id === d.team)?.name || ''
 const recentGroup = d => activityTime(d) ? 'Today' : dateGroup(d)
 const daysAgo = n => (n <= 0 ? 'today' : n === 1 ? '1 day ago' : n < 7 ? n + ' days ago' : n < 14 ? '1 week ago' : n < 30 ? Math.floor(n / 7) + ' weeks ago' : n < 60 ? '1 month ago' : Math.floor(n / 30) + ' months ago')
 const updatedAgo = d => 'Updated ' + daysAgo(daysSince(updatedDay(d), editStamp(d)))

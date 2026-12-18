@@ -4,7 +4,7 @@ import { Avatar, Button, Callout, ContextMenu, Icon, IconButton, Input, Menu, op
 import { navigate } from '../../../lib/router.js'
 import { flushDocument, saveDocument } from '../../../lib/remote/index.js'
 import { useStore } from '../../../lib/store.js'
-import { WsDialog } from '../common.jsx'
+import { WsDialog } from '../kit/WsDialog.jsx'
 import { LAYOUTS, changeLayout, cloneSlides, formatWhen, getDeck, isDirty, layoutLabel, makeSlide, restoreVersion, saveVersion, setSlides, versionsOf } from './deckModel.js'
 import { SlideView, sectionNumber } from './SlideView.jsx'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.js'

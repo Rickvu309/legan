@@ -4,7 +4,9 @@ import { useTime } from '../../lib/presentation.js'
 import { actions } from '../../shell/actions.js'
 import { getRoute, hrefTo, navigate } from '../../lib/router.js'
 import { patch, uid, update, useStore } from '../../lib/store.js'
-import { HEALTH, Health, PickButton, TODAY_SHORT, dv, nowTime, pctOf } from './common.jsx'
+import { HEALTH, Health, pctOf } from './common.jsx'
+import { TODAY_SHORT, dv, nowTime } from './kit/dates.js'
+import { PickButton } from './kit/pick.jsx'
 
 export function addActivity(coll, id, text, who) {
   update(s => {
