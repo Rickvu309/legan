@@ -72,3 +72,9 @@ export function restoredTo(deck, n, { by, at }) {
   if (!version) return null
   return { slides: version.slides, ...withVersion({ ...deck, slides: version.slides }, { note: `Restored version ${n}`, by, at }) }
 }
+
+export const withSlide = (slides, id, changes) => slides.map(s => s.id === id ? { ...s, ...changes } : s)
+export const withColumn = (columns, index, changes) => columns.map((c, i) => i === index ? { ...c, ...changes } : c)
+export const withCell = ({ columns, rows }, row, column, value) => ({ columns, rows: rows.map((r, i) => i === row ? r.map((v, j) => j === column ? value : v) : r) })
+export const withHeading = ({ columns, rows }, column, value) => ({ columns: columns.map((v, j) => j === column ? value : v), rows })
+export const numericColumns = ({ columns, rows }) => columns.map((_, c) => rows.some(r => r[c]) && rows.every(r => !r[c] || /^[\d.,%\s-]+$/.test(r[c])))

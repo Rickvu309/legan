@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { Input, Textarea } from '../../../design-system'
 import './SlideView.css'
 import './deckIcons.js'
+import { numericColumns, withCell, withColumn, withHeading } from './deckSlides.js'
 
 export function SlideView({ slide, number, section, onChange, label, className = '' }) {
   const editable = !!onChange
@@ -47,7 +48,7 @@ function Lines({ text, editable, onChange, label, className, placeholder }) {
     onChange={e => onChange(e.target.value)} />
 }
 
-function Bullets({ text, editable, onChange, label = 'Point', className = 'dk-slide-bullets' }) {
+export function Bullets({ text, editable, onChange, label = 'Point', className = 'dk-slide-bullets' }) {
   const list = useRef(null)
   const next = useRef(null)
   const lines = text ? text.split('\n') : ['']
@@ -160,7 +161,7 @@ function ChartBody({ slide, editable, set }) {
 
 function ColumnsBody({ slide, editable, set }) {
   const columns = slide.columns || []
-  const setColumn = (i, changes) => set({ columns: columns.map((c, j) => j === i ? { ...c, ...changes } : c) })
+  const setColumn = (i, changes) => set({ columns: withColumn(columns, i, changes) })
   return (
     <>
       <Title slide={slide} editable={editable} set={set} />
@@ -182,9 +183,9 @@ function ColumnsBody({ slide, editable, set }) {
 
 function TableBody({ slide, editable, set }) {
   const { columns, rows } = slide.table
-  const setCell = (r, c, value) => set({ table: { columns, rows: rows.map((row, i) => i === r ? row.map((v, j) => j === c ? value : v) : row) } })
-  const setHead = (c, value) => set({ table: { columns: columns.map((v, j) => j === c ? value : v), rows } })
-  const numeric = columns.map((_, c) => rows.some(r => r[c]) && rows.every(r => !r[c] || /^[\d.,%\s-]+$/.test(r[c])))
+  const setCell = (r, c, value) => set({ table: withCell(slide.table, r, c, value) })
+  const setHead = (c, value) => set({ table: withHeading(slide.table, c, value) })
+  const numeric = numericColumns(slide.table)
   const cell = (value, onValue, name) => editable
     ? <Input bare value={value} aria-label={name} onChange={e => onValue(e.target.value)} />
     : value
