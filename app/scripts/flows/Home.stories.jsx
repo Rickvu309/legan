@@ -303,3 +303,16 @@ export const WorkspaceTabReports = {
     await expect(list.queryByRole('link', { name: /Summary of the launch thread/ })).toBeNull()
   },
 }
+
+export const OwnReportsWithoutAccess = {
+  ...page('/documents?tab=mine', { fresh: true, setup: () => update(s => ({ documents: [report('doc-run-a', 'Summary of the supplier calls'), ...s.documents] })) }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(getState().settings.features?.documents?.access ?? 'Only me').toBe('Only me')
+    await expect(await c.findByRole('link', { name: /Summary of the supplier calls/ })).toBeVisible()
+    navigate('/workspace')
+    const recent = within(await c.findByRole('table', { name: 'Recently updated documents' }))
+    const row = recent.getByRole('link', { name: /Summary of the supplier calls/ }).closest('tr')
+    await expect(within(row).getAllByRole('cell').at(-1)).toHaveTextContent(/^Legan$/)
+  },
+}
