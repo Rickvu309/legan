@@ -150,7 +150,7 @@ async function main() {
       const all = processes()
       const runner = all.find(p => p.ProcessId === runnerPid(legan))
       const chain = []
-      for (let p = runner; p; p = all.find(q => q.ProcessId === p.ParentProcessId && q !== p)) chain.push(p)
+      for (let p = runner; p && !chain.some(seen => seen.ProcessId === p.ProcessId); p = all.find(q => q.ProcessId === p.ParentProcessId)) chain.push(p)
       console.log(`    runner process chain: ${chain.map(p => p.Name).join(' < ')}`)
       assert.ok(chain.some(p => p.Name === 'conhost.exe' && /--headless/.test(p.CommandLine ?? '')), 'the runner lives under a headless console, so no window opens')
       const log = readFileSync(join(legan, 'runner.log'), 'utf8')
