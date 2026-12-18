@@ -113,7 +113,7 @@ export default {
   parameters: { layout: 'fullscreen', docs: { description: { component: 'A main column and a Pane side by side. The main column keeps its width (570px to start) and the Pane takes the rest. Drag the edge between them, or focus it and use the arrow keys (Shift for bigger steps), Home and End; double-click to reset. The width is remembered per id and clamped so the main column stays at least 420px and the Pane at least 420px. Expanded, the Pane fills and the main column slides away under it. Below 804px the Pane covers the main column.' } } },
   decorators: [Story => <Frame style={{ height: 640, paddingLeft: 'var(--panel-gutter)' }}><Story /></Frame>],
   beforeEach: forget,
-  render: args => <SplitDemo {...args} />,
+  render: args => <SplitDemo key={args.id} {...args} />,
 }
 
 export const Playground = {}
