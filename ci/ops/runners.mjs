@@ -1,11 +1,12 @@
-import { execFile, spawn } from 'node:child_process'
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { readdir, rm } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { parseArgs, promisify } from 'node:util'
+import { parseArgs } from 'node:util'
+import { processesUnder, SERVICE_FILES, throwawayHomes as homesUnder } from '../verify/core/homes.mjs'
 import { bytes, sizeOf } from './data/files.mjs'
 import { MINUTE } from './data/railway.mjs'
 import { UsageError, guarded } from './data/report.mjs'
@@ -14,7 +15,6 @@ export const summary = 'list | sweep --root <folder>: find throwaway runner home
 
 const FORGOTTEN = 'Legan no longer lists this computer.'
 const NOT_FORGOTTEN = "Couldn't tell Legan to forget this computer"
-const SERVICE_FILES = ['.config/systemd/user/legan-runner.service', 'Library/LaunchAgents/app.legan.runner.plist']
 const OPTIONS = {
   root: { type: 'string' },
   keep: { type: 'string', multiple: true, default: [] },
@@ -56,26 +56,8 @@ function safeRoot(root, env) {
   return real
 }
 
-async function throwawayHomes(root) {
-  const homes = []
-  for (const entry of await readdir(root, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue
-    const home = join(root, entry.name)
-    const legan = join(home, '.legan')
-    if (existsSync(legan) && lstatSync(legan).isDirectory()) homes.push(home)
-  }
-  return homes.sort()
-}
-
-export async function processes() {
-  const { stdout } = await promisify(execFile)('ps', ['-axww', '-o', 'pid=,args='], { maxBuffer: 2 ** 26 })
-  return stdout.split('\n').map(line => /^\s*(\d+)\s+(.*)$/.exec(line)).filter(Boolean).map(([, pid, args]) => ({ pid: Number(pid), args }))
-}
-
-async function runnerPids(home) {
-  const marker = `${home}/.legan/`
-  return (await processes()).filter(p => p.pid !== process.pid && p.args.includes(marker)).map(p => p.pid)
-}
+const throwawayHomes = async root => homesUnder(root)
+const runnerPids = async home => processesUnder(home)
 
 function computerName(home) {
   try {

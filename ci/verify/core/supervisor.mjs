@@ -200,6 +200,15 @@ async function main() {
       const started = runnerCli(['start'], 'runner.log')
       return { paired: true, pid: started.pid }
     },
+    'POST /server/restart': async ({ downMs = 3000 }) => {
+      let t = Date.now()
+      const exitCode = await server.stop('SIGTERM')
+      const stopMs = Date.now() - t
+      await sleep(Math.min(Number(downMs) || 0, 30_000))
+      t = Date.now()
+      await server.start()
+      return { exitCode, stopMs, startMs: Date.now() - t }
+    },
     'POST /runner/stop': async () => {
       const live = runners.filter(c => c.exitCode === null)
       for (const child of live) child.kill('SIGTERM')

@@ -39,7 +39,7 @@ function log(entry) {
 }
 
 function main(prompt) {
-  const marker = /\[stand-in:([a-z-]+)\]/.exec(prompt)?.[1] ?? null
+  const marker = /\[stand-in:([a-z-]+)\]/.exec(prompt)?.[1] ?? ((prompt.trim() && process.env.ACCEPTANCE_STAND_IN) || null)
   const facts = {
     marker,
     real: !marker,
