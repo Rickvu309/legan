@@ -13,7 +13,7 @@ export const Playground = {
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Play all' }))
     await waitFor(() => expect(c.getByRole('button', { name: 'Play all' })).toHaveAttribute('data-done'))
-    const pop = c.getByRole('button', { name: /^Replay Pop\b/ })
+    const pop = c.getByRole('button', { name: /^Replay Pop Popover\b/ })
     await userEvent.click(pop)
     await expect(pop).toHaveAttribute('data-plays', '1')
   },
@@ -34,10 +34,11 @@ export const Keyframes = {
   render: () => <KeyframeCards />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const flash = c.getByRole('button', { name: /^Replay Highlight flash\b/ })
-    await userEvent.click(flash)
-    await userEvent.click(flash)
-    await expect(flash).toHaveAttribute('data-plays', '2')
+    const enter = c.getByRole('button', { name: /^Replay Enter\b/ })
+    await userEvent.click(enter)
+    await userEvent.click(enter)
+    await expect(enter).toHaveAttribute('data-plays', '2')
+    await expect(c.queryByRole('button', { name: /^Replay (Pulse|Highlight flash)\b/ })).not.toBeInTheDocument()
   },
 }
 

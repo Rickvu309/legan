@@ -5,5 +5,6 @@ public:
   runtime: [index.js]
   signin: [signin.js]
   docs: [docs/Composition.jsx, docs/Guide.jsx, docs/Specimens.jsx]
-  tooling: [foundations/brand.js, icons/icons.js, tokens/contrast.js, tokens/palette.js]
+  tooling: [foundations/brand.js, foundations/motion.js, icons/icons.js, tokens/contrast.js, tokens/palette.js]
+  testing: [testing/motion.js]
 dependencies: []

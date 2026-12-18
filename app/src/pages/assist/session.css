@@ -3,7 +3,7 @@
 .ses-state { color: var(--muted); white-space: nowrap; }
 .ses-state[data-state=awaitingInput] { color: var(--warning-text); }
 .ses-state[data-state=error] { color: var(--error-text); }
-.ses-state[data-state=active] { color: transparent; background: linear-gradient(90deg, var(--muted) 40%, var(--heading) 50%, var(--muted) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: as-sweep 2.4s steps(54) infinite; }
+.ses-state[data-state=active] { color: transparent; background: linear-gradient(90deg, var(--muted) 40%, var(--heading) 50%, var(--muted) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: shimmer-sweep 2.4s steps(54) infinite; }
 @media (prefers-reduced-motion: reduce) { .ses-state[data-state=active] { color: var(--muted); background: none; animation: none; } }
 :is(.ses-card, .ses-threaded) .ses-prompt { justify-content: flex-start; }
 :is(.ses-card, .ses-threaded) .ses-prompt .as-bubble { max-width: none; padding: 0 0 0 var(--space-3); border-radius: 0; background: none; box-shadow: inset 3px 0 0 var(--rule); font: var(--type-reading); color: var(--muted); }
@@ -30,7 +30,7 @@
 .ses-note { font-size: var(--text-sm); line-height: 20px; color: var(--muted); }
 .ses-seg .as-shimmer { font-size: var(--text-sm); line-height: 20px; }
 .as-shimmer.ses-live-tool { white-space: pre; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.ses-new { animation: as-enter var(--duration-slow) var(--ease-quart-out); }
+.ses-new { animation: enter var(--duration-slow) var(--ease-quart-out); }
 .ses-seg .as-worked { margin: 0; }
 .ses-callout .callout-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 
@@ -60,7 +60,7 @@
 .as-ses-col .ses-thread { padding: 12px 0 20px; }
 .as-ses-col :is(.ses-response, .ses-thought) .as-md { font-size: 15px; line-height: 24px; font-weight: 450; letter-spacing: -.1px; }
 .as-ses-col .ses-seg .as-shimmer { font-size: 15px; line-height: 24px; }
-.as-ses-col > .ses-files { padding-bottom: var(--space-6); animation: as-enter var(--duration-slow) var(--ease-quart-out); }
+.as-ses-col > .ses-files { padding-bottom: var(--space-6); animation: enter var(--duration-slow) var(--ease-quart-out); }
 .as-ses-side { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-4); }
 .as-ses-props { display: grid; grid-template-columns: 88px 1fr; gap: var(--space-2) var(--space-3); align-items: center; font-size: var(--text-sm); }
 .as-ses-props dt { color: var(--muted); }
