@@ -8,7 +8,7 @@ import { AGENT_NAME, isLive, latestRun } from '../../../lib/agent/agentSession.j
 import { followUp, markSeen, setSessionModel, stopWork } from '../sessions.js'
 import { AGENTS, AGENT_IDS, modelOf } from '../../../lib/agent/computer.js'
 import { SessionActivities, SessionBadge, SessionDocument, SessionFiles, SessionPlan, SessionSources, useWaiting } from '../SessionView.jsx'
-import { itemFor } from '../workList.js'
+import { itemFor, sessionName } from '../workList.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markUnread } from './triage.js'
 import { useDraft } from '../drafts.js'
@@ -56,7 +56,8 @@ export function SessionPage({ session }) {
     observer.observe(root.current)
     return () => observer.disconnect()
   }, [])
-  useEffect(() => { document.title = session.title; return () => { document.title = 'Legan' } }, [session.title])
+  const name = sessionName(session, issue)
+  useEffect(() => { document.title = name; return () => { document.title = 'Legan' } }, [name])
   useEffect(() => { markSeen(session.id) }, [session.id, session.activities.length, live])
   useEffect(() => { if (session.markedUnread) markUnread(session.id, false) }, [session.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const closeSide = () => {
@@ -83,7 +84,7 @@ export function SessionPage({ session }) {
   const title = (
     <span className="as-sess-title">
       <span className="as-sess-mark">{live && !waiting ? <WorkSpinner /> : <Icon name={session.document ? 'documents' : 'server'} />}</span>
-      <span className="as-sess-name">{session.title}</span>
+      <span className="as-sess-name">{name}</span>
       <ActionMenu label="Session options" size="md" align="start" width={220}
         items={() => workItemMenu(itemFor(getState(), session.id) ?? { id: session.id }, { header: true })} />
     </span>
@@ -95,7 +96,7 @@ export function SessionPage({ session }) {
         <div ref={follow.ref} className="as-sess-scroll">
           <div className="as-sess-col as-ses-col">
             {stamp && <div className="as-stamp">{stamp}</div>}
-            <SessionActivities session={session} />
+            <SessionActivities session={session} showRequest />
             {note && <p className="ses-note" role="status">{note}</p>}
             <SessionDocument session={session} />
             <SessionFiles session={session} />
