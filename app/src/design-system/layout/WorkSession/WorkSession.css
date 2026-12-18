@@ -32,12 +32,7 @@
 .wsess-item:is(.unread, .active) .wsess-item-sub, .wsess-item-box:hover .wsess-item-sub { color: var(--muted); }
 .wsess-item:is(.unread, .active) .wsess-item-icon { color: var(--muted); }
 @supports (animation-timeline: scroll()) {
-  .wsess-item-title, .wsess-item-sub { animation: wsess-fade linear infinite both; animation-timeline: scroll(self inline); }
-  .wsess-item-sub.fresh { animation: wsess-sub-in var(--duration-slow) var(--ease-out) var(--duration-fast) backwards, wsess-fade linear infinite both; animation-timeline: auto, scroll(self inline); }
-  @keyframes wsess-fade { from, to { text-overflow: clip; mask-image: linear-gradient(to right, currentColor calc(100% - 16px), transparent); } }
-  @media (prefers-reduced-motion: reduce) {
-    .wsess-item-title, .wsess-item-sub { animation: wsess-fade linear infinite both !important; animation-timeline: scroll(self inline) !important; }
-  }
+  .wsess-item-sub.fresh { animation: wsess-sub-in var(--duration-slow) var(--ease-out) var(--duration-fast) backwards, text-fade linear infinite both; animation-timeline: auto, scroll(self inline); }
 }
 .hcard.wsess-card { padding: 0; }
 .wsess-preview-main { display: flex; flex-direction: column; gap: 10px; padding: 14px; }

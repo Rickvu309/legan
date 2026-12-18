@@ -6,3 +6,17 @@
 .scroll-fade::after { bottom: 0; height: var(--scroll-fade-end); margin-top: calc(var(--scroll-fade-end) * -1); background: linear-gradient(transparent, var(--scroll-fade-bg, var(--shell))); }
 @container scroll-state(scrollable: top) { .scroll-fade::before { opacity: 1; } }
 @container scroll-state(scrollable: bottom) { .scroll-fade::after { opacity: 1; } }
+.text-fade { text-overflow: ellipsis; }
+@supports not (animation-timeline: scroll()) {
+  .text-fade-block { mask-image: linear-gradient(currentColor 60%, transparent); }
+}
+@supports (animation-timeline: scroll()) {
+  .text-fade { animation: text-fade linear infinite both; animation-timeline: scroll(self inline); }
+  .text-fade-block { animation: text-fade-block linear infinite both; animation-timeline: scroll(self block); }
+  @keyframes text-fade { from, to { text-overflow: clip; mask-image: linear-gradient(to right, currentColor calc(100% - 16px), transparent); } }
+  @keyframes text-fade-block { from, to { mask-image: linear-gradient(currentColor 60%, transparent); } }
+  @media (prefers-reduced-motion: reduce) {
+    .text-fade { animation: text-fade linear infinite both !important; animation-timeline: scroll(self inline) !important; }
+    .text-fade-block { animation: text-fade-block linear infinite both !important; animation-timeline: scroll(self block) !important; }
+  }
+}

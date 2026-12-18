@@ -19,7 +19,6 @@ registerIcons({
   docHistory: '<svg viewBox="0 0 14 14"><path d="M6.2 12.4H4.1c-.9 0-1.6-.7-1.6-1.6V3.2c0-.9.7-1.6 1.6-1.6h3.3l3.1 3.1v1.1M7.3 1.8v2.4c0 .5.4.9.9.9h2.3" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="10" cy="10" r="2.6" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M10 8.9V10l.7.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   docOwner: '<svg viewBox="0 0 14 14"><circle cx="6" cy="4.6" r="2.3" stroke="currentColor" stroke-width="1.31" fill="none"/><path d="M1.9 11.8c.5-2 2.1-3.3 4.1-3.3.6 0 1.1.1 1.6.3" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" fill="none"/><path d="m10.6 8 .6 1.3 1.4.2-1 1 .2 1.4-1.2-.7-1.3.7.3-1.4-1-1 1.4-.2z" fill="currentColor"/></svg>',
   docShare: '<svg viewBox="0 0 14 14"><circle cx="5.4" cy="4.6" r="2.3" stroke="currentColor" stroke-width="1.31" fill="none"/><path d="M1.4 11.8c.5-2 2.1-3.3 4-3.3s3.5 1.3 4 3.3M10.9 4.2v3.6M9.1 6h3.6" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" fill="none"/></svg>',
-  docLayout: '<svg viewBox="0 0 14 14"><rect x="2.6" y="1.6" width="8.8" height="10.8" rx="1.4" stroke="currentColor" stroke-width="1.31" fill="none"/><path d="M5 4.6h4M5 7h4M5 9.4h2.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" fill="none"/></svg>',
   docDownload: '<svg viewBox="0 0 14 14"><path d="M7 1.8v7.4M4.2 6.4 7 9.2l2.8-2.8M2.2 9.6v1.6c0 .6.5 1.1 1.1 1.1h7.4c.6 0 1.1-.5 1.1-1.1V9.6" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   docPrint: '<svg viewBox="0 0 14 14"><path d="M3.8 4.6V1.8h6.4v2.8M3.8 9.8H2.4c-.5 0-.9-.4-.9-.9V5.5c0-.5.4-.9.9-.9h9.2c.5 0 .9.4.9.9v3.4c0 .5-.4.9-.9.9h-1.4M3.8 8h6.4v4.2H3.8z" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   docClipboard: '<svg viewBox="0 0 14 14"><path d="M5 2.2H4c-.9 0-1.5.7-1.5 1.5v7.2c0 .9.7 1.5 1.5 1.5h6c.9 0 1.5-.7 1.5-1.5V3.7c0-.9-.7-1.5-1.5-1.5H9" stroke="currentColor" stroke-width="1.31" stroke-linecap="round" fill="none"/><rect x="5" y="1.3" width="4" height="2" rx=".8" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>',
@@ -33,13 +32,13 @@ export const documentIds = () => {
   return [...documents.map(d => d.id), ...deletedDocuments.map(entry => entry.doc.id)]
 }
 
-export function addDocumentPage(parentId) {
+export function addDocumentPage(parentId, open = navigate) {
   const { documents, session: { me } } = getState()
   const src = documents.find(d => d.id === parentId)
   const nid = slug('untitled', documentIds())
   const body = [{ id: uid('b'), type: 'p', text: '' }]
   insert('documents', { id: nid, title: 'Untitled', owner: me, pinned: false, visibility: src?.visibility || 'Restricted', parent: parentId, team: src?.team, project: src?.project, draft: true, body, ...firstRevision(me, cloneBlocks(body), timeNow()), ...touch() }, true)
-  navigate('/document/' + nid)
+  open('/document/' + nid)
 }
 
 export function duplicateDocument(id) {

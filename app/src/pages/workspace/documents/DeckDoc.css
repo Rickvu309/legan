@@ -39,6 +39,8 @@
 .dk-blank { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); color: var(--muted); }
 .dk-blank p { margin: 0; }
 
+.dk-save-controls { display: inline-flex; align-items: center; gap: var(--space-1-5); min-height: var(--control-md); }
+.dk-save-controls:empty { display: none; }
 .dk-save-state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; font-size: var(--text-xs); color: var(--muted); margin-right: var(--space-1); }
 .dk-save-state .ico { color: var(--accent); }
 .dk-save { display: flex; flex-direction: column; gap: var(--space-1-5); padding: var(--space-4) var(--space-6) var(--space-5); }

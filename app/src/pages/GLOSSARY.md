@@ -36,7 +36,7 @@ _Avoid_: Checklist item, step
 
 **Document**:
 A written work with its own revisions and sharing permissions, such as a launch brief.
-_Avoid_: Attachment, revision
+_Avoid_: Attachment, revision, artifact
 
 **Deck**:
 A Document made of Slides, such as a board update, that downloads as a PowerPoint file.
@@ -48,7 +48,7 @@ _Avoid_: Page, card
 
 **Reading**:
 The view of a Document or Deck as one flowing column of text, where a person reads and edits the words. A Deck in Reading is an outline with one section per Slide.
-_Avoid_: Outline view, text mode
+_Avoid_: Outline view, text mode, edit mode
 
 **Layout**:
 The view of a Document or Deck as it will come out: A4 pages for a Document, Slides at 16:9 for a Deck. Choosing a Slide's layout, reordering, adding and deleting Slides happen here.
