@@ -82,7 +82,7 @@ shot view-edited
 reload
 drawn
 see Unsaved changes
-click button Save
+click button Save view
 see-no Unsaved changes
 server savedViews has "view":"list"
 reload

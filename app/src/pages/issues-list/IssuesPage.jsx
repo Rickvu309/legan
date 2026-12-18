@@ -71,7 +71,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   const filters = list?.filters?.[scope] || savedView?.spec || EMPTY
   const view = query.view === 'board' || query.view === 'list' ? query.view : prefs.view
   const tabIds = (mode === 'my' ? MY_TABS : TEAM_TABS).map(t => t.id)
-  const requestedTab = query.tab || savedView?.tab
+  const requestedTab = savedView ? savedView.tab : query.tab
   const tab = tabIds.includes(requestedTab) ? requestedTab : mode === 'my' ? 'assigned' : 'all'
   const activityTab = tab === 'activity'
   const board = view === 'board' && !activityTab
@@ -87,7 +87,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   }, [scope, go, query.view])
 
   const base = useMemo(() => mode === 'my' ? myIssuesFor(tab, issues) : teamIssuesFor(tab, issues, teamId), [mode, tab, issues, teamId])
-  const shown = useMemo(() => visibleIssues(base, { filters, prefs, tab, team: mode === 'team', index }), [base, filters, prefs, tab, mode, index])
+  const shown = useMemo(() => visibleIssues(base, { filters, prefs, tab, team: mode !== 'my', index }), [base, filters, prefs, tab, mode, index])
   const latest = useMemo(() => activityTab ? lastActivity(shown, activity, toDate(todayISO())) : null, [activityTab, shown, activity])
   const ordered = useMemo(() => latest ? latest.map(a => a.issue) : shown, [latest, shown])
   const notes = useMemo(() => latest && new Map(latest.map(a => [a.issue.id, a])), [latest])
@@ -278,16 +278,17 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     return { left: row.left, right: row.right + 7, top, bottom: top, width: row.width + 7, height: 0, contains: node => tools.contains(node) }
   }
   const edited = useMemo(() => !!savedView && viewChanges(savedView, defaultPrefs(scope), list).any, [savedView, scope, list])
+  const viewStore = savedView?.src ?? 'savedViews'
   const swapOverride = (next, record) => update(s => ({
     issuesList: withOverride(s.issuesList, scope, next),
-    ...(record ? { savedViews: s.savedViews.map(v => v.id === savedView.id ? record(v) : v) } : {}),
+    ...(record ? { [viewStore]: s[viewStore].map(v => v.id === savedView.id ? record(v) : v) } : {}),
   }))
   const saveToView = () => {
     const kept = overrideOf(getState().issuesList, scope)
-    const before = getState().savedViews.find(v => v.id === savedView.id)
+    const before = getState()[viewStore].find(v => v.id === savedView.id)
     if (!before) return
     const spec = keptFilters(filters)
-    swapOverride({}, v => ({ ...v, spec, filters: filterSentences(spec, ctx), prefs, count: listed.length, updated: stamped('Jan 13') }))
+    swapOverride({}, v => ({ ...v, spec, team: savedView.team ?? null, filters: filterSentences(spec, ctx), prefs, count: listed.length, updated: stamped('Jan 13') }))
     toast('View saved', { action: 'Undo', onAction: () => swapOverride(kept, () => before) })
   }
   const resetView = () => {
@@ -374,7 +375,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     if (focusId && !flatIds.includes(focusId)) setFocusId(null)
   }, [flatIds, focusId])
 
-  const tabs = mode === 'my' ? MY_TABS : TEAM_TABS
+  const tabs = savedView ? undefined : mode === 'my' ? MY_TABS : TEAM_TABS
   const count = listed.length
   const teamIsNew = mode === 'team' && !issues.some(i => i.team === teamId)
   const emptyKey = teamIsNew ? 'newTeam' : EMPTY_COPY[tab] ? tab : 'all'
@@ -477,9 +478,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
   function noMatchEmpty() {
     return (
       <EmptyState variant="compact" illustration="filter" title="No matching issues"
-        after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />}>
-        <Button onClick={clearFilters}>Clear filters</Button>
-      </EmptyState>
+        after={hiddenCount > 0 && <HiddenByDisplay boxed count={hiddenCount} onShow={showOptions} />} />
     )
   }
 
@@ -510,10 +509,15 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
         onToggleOperator={(field, op) => setFilters(scope, cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f))} />
       <span className="spacer" />
       {count > 0 && <span className="il-strip-count">{count} {count === 1 ? 'issue' : 'issues'}</span>}
-      {edited && <span className="il-strip-count">Unsaved changes</span>}
-      {edited && <Button kind="ghost" onClick={resetView}>Reset</Button>}
-      <Button onClick={saveView}>{savedView ? 'Save as new view' : 'Save view'}</Button>
-      {edited && <Button onClick={saveToView}>Save</Button>}
+      {!savedView && <Button onClick={saveView}>Save view</Button>}
+      {edited && (
+        <span className="il-strip-acts">
+          <span className="il-strip-count">Unsaved changes</span>
+          <Button kind="ghost" onClick={resetView}>Reset</Button>
+          <Button onClick={saveView}>Save as new view</Button>
+          <Button kind="primary" onClick={saveToView}>Save view</Button>
+        </span>
+      )}
     </div>
   )
   const selection = (
