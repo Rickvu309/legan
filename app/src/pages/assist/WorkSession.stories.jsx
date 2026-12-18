@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.js'
-import { getRoute } from '../../lib/router.js'
+import { getRoute, navigate } from '../../lib/router.js'
 import { newRun, patchRun } from './runs.js'
 import { transport } from '../../lib/agent/agentTransport.js'
 import { retryStart } from './sessions.js'
@@ -374,7 +374,8 @@ async function typeReply(canvasElement) {
   const bubble = (await c.findByText(REPLY, { selector: '.as-bubble' })).closest('.ses-prompt')
   await waitFor(() => expect(within(bubble.closest('.ses-seg')).getByRole('status')).toHaveTextContent('Sending…'))
   await expect(c.getByRole('button', { name: 'Send' })).toHaveAttribute('aria-disabled', 'true')
-  await expect(box).toHaveValue(REPLY)
+  await expect(box).toHaveValue('')
+  await expect(getState().composerDrafts[replyDraftKey('brief')] ?? '').toBe('')
   await expect(box).toBeEnabled()
   await userEvent.keyboard('{Enter}')
   await expect(replies.calls).toHaveLength(1)
@@ -396,20 +397,20 @@ export const SessionReplyNotSent = replyStory('Session reply not sent', async ({
   await Promise.all(bubble.getAnimations({ subtree: true }).map(a => a.finished))
   const sending = bubbleSpot(bubble)
   replies.settle.fail(Object.assign(new Error('Legan can’t be reached.'), { network: true }))
-  await waitFor(() => expect(within(bubble).getByText('Not sent.')).toBeVisible())
+  await waitFor(() => expect(within(bubble).getByText('Not sent. You’re offline.')).toBeVisible())
   await expect(bubble.querySelector('.ses-prompt-alert')).toBeVisible()
   await expect(within(segment).queryByRole('status')).toBeNull()
   await expect(box).toHaveValue('')
   await expect(getState().composerDrafts['session:brief'] ?? '').toBe('')
   await sameSpot(bubbleSpot(bubble), sending)
   const again = within(bubble).getByRole('button', { name: 'Try again' })
-  await expect(again.getBoundingClientRect().right).toBeCloseTo(bubbleSpot(bubble).right, 0)
+  await expect(within(bubble).getByRole('button', { name: 'Discard' }).getBoundingClientRect().right).toBeCloseTo(bubbleSpot(bubble).right, 0)
   await userEvent.click(again)
   await waitFor(() => expect(replies.calls).toHaveLength(2))
   await expect(replies.calls[1].requestId).toBe(replies.calls[0].requestId)
   await expect(replies.calls[1].text).toBe(REPLY)
   await waitFor(() => expect(within(segment).getByRole('status')).toHaveTextContent('Sending…'))
-  await expect(within(bubble).queryByText('Not sent.')).toBeNull()
+  await expect(within(bubble).queryByText(/^Not sent\./)).toBeNull()
   await expect(bubble.querySelector('.ses-prompt-alert')).toBeNull()
   await sameSpot(bubbleSpot(bubble), sending)
   const { requestId } = replies.calls[1]
@@ -425,7 +426,7 @@ export const SessionReplyNotSent = replyStory('Session reply not sent', async ({
   await expect(bubble.isConnected).toBe(true)
   await sameSpot(bubbleSpot(bubble), sending)
   await expect(box).toHaveValue('')
-  await expect(c.queryByText('Not sent.')).toBeNull()
+  await expect(c.queryByText(/^Not sent\./)).toBeNull()
 })
 
 const briefCard = canvasElement => within(canvasElement).findByRole('button', { name: /^Q1 launch brief/ })
@@ -482,13 +483,13 @@ const stillReply = (name, call) => ({
     const c = within(canvasElement)
     const bubble = (await c.findByText(REPLY, { selector: '.as-bubble' })).closest('.ses-prompt')
     if (name.includes('not sent')) {
-      await waitFor(() => expect(within(bubble).getByText('Not sent.')).toBeVisible())
+      await waitFor(() => expect(within(bubble).getByText('Not sent. Legan had a problem.')).toBeVisible())
       await expect(within(bubble).getByRole('button', { name: 'Try again' })).toBeVisible()
       await expect(c.getByRole('textbox', { name: 'Reply' })).toHaveValue('')
       return
     }
     await waitFor(() => expect(within(bubble.closest('.ses-seg')).getByRole('status')).toHaveTextContent('Sending…'))
-    await expect(c.getByRole('textbox', { name: 'Reply' })).toHaveValue(REPLY)
+    await expect(c.getByRole('textbox', { name: 'Reply' })).toHaveValue('')
   },
 })
 
@@ -1309,3 +1310,45 @@ export const SessionTabNameFadesStill = {
     await waitFor(() => expect(tabFaded(p.getAllByRole('tab').find(t => t.getAttribute('aria-selected') === 'true').querySelector('.dp-tab-name'))).toBe(true))
   },
 }
+
+const failReply = async canvasElement => {
+  const { c, box, bubble } = await typeReply(canvasElement)
+  replies.settle.fail(Object.assign(new Error('Legan can’t be reached.'), { network: true }))
+  await waitFor(() => expect(within(bubble).getByText('Not sent. You’re offline.')).toBeVisible())
+  return { c, box }
+}
+
+const failedBubble = async c => (await waitFor(() => c.getByText(REPLY, { selector: '.as-bubble' }))).closest('.ses-prompt')
+
+export const SessionReplyNotSentProblem = replyStory('Session reply not sent, server problem', async ({ canvasElement }) => {
+  const { bubble } = await typeReply(canvasElement)
+  replies.settle.fail(Object.assign(new Error('Something went wrong.'), { status: 500 }))
+  await waitFor(() => expect(within(bubble).getByText('Not sent. Legan had a problem.')).toBeVisible())
+})
+
+export const SessionReplyNotSentStays = replyStory('Session reply not sent stays after leaving', async ({ canvasElement }) => {
+  const { c } = await failReply(canvasElement)
+  navigate('/inbox')
+  await waitFor(() => expect(c.queryByText(REPLY, { selector: '.as-bubble' })).toBeNull())
+  navigate('/workbench/brief')
+  const bubble = await failedBubble(c)
+  await waitFor(() => expect(within(bubble).getByText('Not sent. You’re offline.')).toBeVisible())
+  await expect(c.getByRole('textbox', { name: 'Reply' })).toHaveValue('')
+  await userEvent.click(within(bubble).getByRole('button', { name: 'Discard' }))
+  await waitFor(() => expect(c.queryByText(REPLY, { selector: '.as-bubble' })).toBeNull())
+  await expect(c.getByRole('textbox', { name: 'Reply' })).toHaveValue('')
+  await expect(getState().pendingReplies.brief).toBeUndefined()
+  await expect(Object.keys(getState().composerDrafts).filter(k => k.startsWith('session:brief'))).toEqual([])
+})
+
+export const SessionReplyNotSentReload = replyStory('Session reply not sent survives a reload', async ({ canvasElement }) => {
+  const { c } = await failReply(canvasElement)
+  update({ pendingReplies: {} })
+  const bubble = await failedBubble(c)
+  await waitFor(() => expect(within(bubble).getByText(/^Not sent\./)).toBeVisible())
+  await expect(c.getByRole('textbox', { name: 'Reply' })).toHaveValue('')
+  await userEvent.click(within(bubble).getByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(replies.calls).toHaveLength(2))
+  await expect(replies.calls[1].text).toBe(REPLY)
+  await waitFor(() => expect(within(c.getByText(REPLY, { selector: '.as-bubble' }).closest('.ses-seg')).getByRole('status')).toHaveTextContent('Sending…'))
+})
