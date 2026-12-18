@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef } from 'react'
-import { EASE_OUT, isViaKey, reduced } from './modality.js'
+import { DURATION, EASE } from '../foundations/motion.js'
+import { isViaKey, reduced } from './modality.js'
 
-export function exitGhost(el, parts, duration = 140) {
-  if (!el?.isConnected || isViaKey() || reduced()) return
+export function exitGhost(el, parts, duration = DURATION.fast, { easing = EASE.out, place } = {}) {
+  if (!el || !(place || el.isConnected) || isViaKey() || reduced()) return
   const from = parts.map(([sel]) => {
-    const src = sel ? el.querySelector(sel) : el
+    const src = el.isConnected && (sel ? el.querySelector(sel) : el)
     const cs = src && getComputedStyle(src)
     return cs ? { opacity: Number(cs.opacity), transform: cs.transform === 'none' ? 'none' : cs.transform } : null
   })
@@ -14,13 +15,15 @@ export function exitGhost(el, parts, duration = 140) {
   ghost.inert = true
   ghost.removeAttribute('id')
   ghost.querySelectorAll('[id]').forEach(child => child.removeAttribute('id'))
-  el.after(ghost)
+  if (place) place(ghost)
+  else el.after(ghost)
   const runs = parts.map(([sel, frames], i) => {
     const target = sel ? ghost.querySelector(sel) : ghost
     const start = from[i] ? Object.fromEntries(Object.keys(frames[0]).map(k => [k, from[i][k] ?? frames[0][k]])) : frames[0]
-    return target?.animate([start, ...frames.slice(1)], { duration, easing: EASE_OUT, fill: 'forwards' })
+    return target?.animate([start, ...frames.slice(1)], { duration, easing, fill: 'forwards' })
   }).filter(Boolean)
   Promise.allSettled(runs.map(a => a.finished)).finally(() => ghost.remove())
+  return ghost
 }
 export function useExit(parts, duration) {
   const ref = useRef(null)

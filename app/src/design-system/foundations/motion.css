@@ -3,17 +3,23 @@
 @keyframes zoom { from { opacity: 0; transform: scale(.97) translateY(4px); } }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes tip { from { opacity: 0; transform: scale(.97) translateY(2px); } }
-@keyframes row-insert { from { clip-path: inset(0 0 100% 0); opacity: 0; } to { clip-path: inset(0); opacity: 1; } }
-@keyframes blur-reveal { from { opacity: 0; transform: translateX(-8px); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes enter { from { opacity: 0; transform: translateY(6px); } }
 @keyframes check-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes shimmer { from { background-position: 200% center; } to { background-position: -200% center; } }
-@keyframes pulse-ring { 0% { opacity: 0; transform: scale(.8); } 70% { opacity: 1; } 100% { opacity: 0; transform: scale(1); } }
-@keyframes highlight-flash { 0% { background-color: transparent; } 35% { background-color: var(--accent-tint); } 100% { background-color: transparent; } }
-[data-instant], [data-instant] .dialog, [data-instant] .cmdm, [data-instant] .shsheet { animation: none !important; }
+@keyframes shimmer-sweep { 0% { background-position: 100% 0; } 75%, 100% { background-position: 0 0; } }
+.arrived { animation: enter var(--duration-slow) var(--ease-quart-out); }
+.fade-in { animation: fade var(--duration-base) var(--ease-out); }
+.pop-in { animation: pop var(--duration-medium) var(--ease-out); }
+.shimmer-text { color: transparent; background: linear-gradient(90deg, var(--caption) 40%, var(--heading) 50%, var(--caption) 60%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: shimmer-sweep var(--shimmer-duration) steps(54) infinite; }
+[data-sync=paused] .shimmer-text { animation: none; background: none; color: var(--muted); }
+[data-instant], [data-instant] .dialog, [data-instant] .cmdm, [data-instant] .shsheet, [data-instant] :is(.fade-in, .pop-in) { animation: none !important; }
 .exit-ghost, .exit-ghost * { animation: none !important; transition: none !important; pointer-events: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   :where(button, a):active { transform: none !important; }
   .collapse[data-open] > div { overflow: visible; }
+  :is(.popover, .hcard, .dialog, .scrim, .toast, .arrived, .fade-in, .pop-in):not([data-instant], [data-instant] *) { animation: fade var(--duration-base) var(--ease-out) !important; }
+  .as-latest { transition: opacity var(--duration-base) var(--ease-out) !important; transform: translate(-50%, 0) !important; }
+  .shimmer-text { background: none; color: var(--caption); }
 }

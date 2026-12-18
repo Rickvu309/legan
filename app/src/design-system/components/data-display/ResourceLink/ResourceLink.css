@@ -1,4 +1,5 @@
-.reslink { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; height: var(--control-md); border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); font-size: var(--text-xs); color: var(--heading); transition: background .12s; }
+.reslink { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; height: var(--control-md); border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); font-size: var(--text-xs); color: var(--heading); transition: background var(--speed-highlight-out) var(--ease-quad-out); }
+.reslink:is(:hover, :focus-within) { transition-duration: var(--speed-highlight-in); }
 .reslink-main { display: inline-flex; align-items: center; gap: var(--space-1-5); min-width: 0; height: 100%; padding: 0 var(--space-2-5) 0 var(--space-2); border-radius: inherit; color: inherit; text-decoration: none; }
 .reslink.has-remove .reslink-main { padding-right: var(--space-1); }
 a.reslink-main:hover, button.reslink-main:hover, button.reslink-main[aria-expanded=true] { background: var(--hover-row); }
@@ -11,7 +12,8 @@ a.reslink-main:active, button.reslink-main:active { background: var(--press); }
 .reslink-dot.is-review { background: var(--review); }
 .reslink-dot.is-pending { background: var(--pending); }
 .reslink-dot.is-error { background: var(--error); }
-.reslink-remove { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-right: var(--space-1); border-radius: var(--r-md); color: var(--caption); flex: none; opacity: 0; transition: opacity .12s, background .12s, color .12s; }
+.reslink-remove { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-right: var(--space-1); border-radius: var(--r-md); color: var(--caption); flex: none; opacity: 0; transition: opacity var(--speed-highlight-out) var(--ease-quad-out), background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+:is(.reslink:hover, .reslink:focus-within) .reslink-remove, .reslink-remove:is(:hover, :active) { transition-duration: var(--speed-highlight-in); }
 .reslink:hover .reslink-remove, .reslink-remove:focus-visible { opacity: 1; }
 .reslink-remove:hover { background: var(--hover-control); color: var(--heading); }
 @media (hover: none) { .reslink-remove { opacity: 1; } }

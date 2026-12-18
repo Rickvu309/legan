@@ -6,6 +6,12 @@
 .scroll-fade::after { bottom: 0; height: var(--scroll-fade-end); margin-top: calc(var(--scroll-fade-end) * -1); background: linear-gradient(transparent, var(--scroll-fade-bg, var(--shell))); }
 @container scroll-state(scrollable: top) { .scroll-fade::before { opacity: 1; } }
 @container scroll-state(scrollable: bottom) { .scroll-fade::after { opacity: 1; } }
+.scroll-fade-x { container-type: scroll-state; }
+.scroll-fade-x::before, .scroll-fade-x::after { content: ""; position: sticky; z-index: 1; display: block; flex: none; align-self: stretch; width: var(--space-4); pointer-events: none; opacity: 0; transition: opacity var(--speed-highlight-out) var(--ease-quad-out); }
+.scroll-fade-x::before { left: 0; margin-right: calc(var(--space-4) * -1); background: linear-gradient(to right, var(--scroll-fade-bg, var(--shell)), transparent); }
+.scroll-fade-x::after { right: 0; margin-left: calc(var(--space-4) * -1); background: linear-gradient(to left, var(--scroll-fade-bg, var(--shell)), transparent); }
+@container scroll-state(scrollable: left) { .scroll-fade-x::before { opacity: 1; } }
+@container scroll-state(scrollable: right) { .scroll-fade-x::after { opacity: 1; } }
 .text-fade { text-overflow: ellipsis; }
 @supports not (animation-timeline: scroll()) {
   .text-fade-block { mask-image: linear-gradient(currentColor 60%, transparent); }
