@@ -282,7 +282,7 @@ export const AgentPanelIssueSuggestions = {
 export const AgentPanelIssueSuggestionsDark = { ...AgentPanelIssueSuggestions, name: 'Agent panel suggestions, dark', globals: { theme: 'dark' }, play: async () => { await openPanel() } }
 
 export const AgentPanelDocumentSuggestions = {
-  ...page('/document/brand-voice', { setup: openWith('/document/brand-voice', { document: 'brand-voice', sources: ['brand-voice'], team: 'mkt' }) }),
+  ...page('/document/brand-voice', { setup: openWith('/document/brand-voice', { document: 'brand-voice', sources: [], team: 'mkt' }) }),
   name: 'Agent panel suggestions on a document',
   play: async () => {
     await expectSuggestions(['Make it shorter', 'Check it for mistakes', 'Add a summary at the top'])
@@ -304,5 +304,60 @@ export const AgentPanelTeamNoSuggestions = {
     const root = await panel()
     await expectHeader(root)
     expect(within(root).queryByRole('group', { name: 'Suggestions' })).toBeNull()
+  },
+}
+
+const contextChip = root => within(root).findByRole('group', { name: 'Context' })
+
+export const AgentPanelContextChip = {
+  ...page(PATH),
+  name: 'Agent panel names the issue on screen as the first chip',
+  play: async () => {
+    const root = await openPanel()
+    const issue = getState().issues.find(i => i.id === ISSUE)
+    const chips = await contextChip(root)
+    expect(chips).toHaveTextContent(ISSUE + ' ' + issue.title)
+    const first = root.querySelector('.ap-foot .reslink')
+    expect(chips.contains(first)).toBe(true)
+  },
+}
+
+export const AgentPanelContextChipDark = { ...AgentPanelContextChip, name: 'Agent panel context chip, dark', globals: { theme: 'dark' } }
+
+export const AgentPanelDocumentChipOnce = {
+  ...page('/document/brand-voice', { setup: openWith('/document/brand-voice', { document: 'brand-voice', sources: [], team: 'mkt' }) }),
+  name: 'Agent panel names the document on screen once',
+  play: async () => {
+    const root = await panel()
+    const chips = await contextChip(root)
+    expect(chips).toHaveTextContent('Brand voice guide')
+    expect(within(root).getAllByText('Brand voice guide')).toHaveLength(1)
+  },
+}
+
+export const AgentPanelRemoveContext = {
+  ...page(PATH),
+  name: 'Agent panel without the issue chip starts a general chat',
+  play: async () => {
+    const root = await openPanel()
+    const chips = await contextChip(root)
+    await userEvent.click(within(chips).getByRole('button', { name: /^Remove/ }))
+    await waitFor(() => expect(within(root).queryByRole('group', { name: 'Context' })).toBeNull())
+    expect(within(root).queryByRole('group', { name: 'Suggestions' })).toBeNull()
+    const box = within(root).getByRole('textbox')
+    await waitFor(() => expect(box).toHaveFocus())
+    await userEvent.type(box, 'What is due this week?{Enter}')
+    await waitFor(() => expect(getState().runs.find(r => r.kind === 'chat' && r.messages?.[0]?.text === 'What is due this week?')).toMatchObject({ issue: null }))
+  },
+}
+
+export const AgentPanelLongContext = {
+  ...page(PATH, { setup: () => { update(s => ({ issues: s.issues.map(i => i.id === ISSUE ? { ...i, title: 'Rà soát hợp đồng thuê văn phòng Sông Hồng Tower và đề xuất mức trần điều chỉnh giá thuê hằng năm cho hội đồng quản trị' } : i) })); return openWith(PATH, { issue: ISSUE })() } }),
+  name: 'Agent panel cuts a long non-Latin item name in its chip',
+  play: async () => {
+    const root = await panel()
+    const chips = await contextChip(root)
+    const chip = chips.querySelector('.reslink')
+    expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(root.getBoundingClientRect().right)
   },
 }
