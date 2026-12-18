@@ -254,10 +254,6 @@ const parity = `(story => {
     }
   }
 
-  out.info.before = ['.panel-title', '.issue-row .title', '.issue-key', '.board-card-id', '.iss-title', '.ws-doc-title', '.ws-ptitle, .ws-dtitle', '.ws-psub, .ws-dsummary', '.iss-desc', '.ws-doc-panel .ws-b.p', '.ws-pdesc2, .ws-ddesc', '.ws-doc-panel .ws-b.wx-h', '.actfeed-title', '.actfeed-event', '.issue-row .date', '.list-head:not(.s-table *) .count', '.s-table .list-head .count', '.board-col-count', '.issue-row', '.iss-sub', '.iss-side .proplist-row'].filter(sel => [...document.querySelectorAll(sel)].some(visible)).length
-    + ['.iss-title', '.ws-doc-title', '.ws-ptitle', '.ws-dtitle', '.ws-doc-col .ws-editor'].filter(sel => document.querySelector(sel)).length
-    + [...document.querySelectorAll('.panel-head')].filter(visible).length
-  out.info.hit = ${JSON.stringify(roles)}.map((r, i) => [...document.querySelectorAll(r.selector)].some(visible) ? i : -1).filter(i => i >= 0)
   for (const h of [...document.querySelectorAll('.panel-head')].filter(visible)) out.info.panelHead = px(h.getBoundingClientRect().height)
   const controls = [...document.querySelectorAll('.panel-head, .panel-tools')].flatMap(bar => [...bar.querySelectorAll('button, [role=button], [role=tab], a.btn, input:not([type=hidden]):not([type=checkbox]):not([type=radio])')]).filter(visible)
   for (const c of new Set(controls)) {
@@ -393,7 +389,6 @@ const line = cells => '  ' + cells.map((c, i) => i < 2 ? c.padEnd(widths[i]) : c
 console.log('\n\n' + line(head) + '\n' + line(widths.map(w => '-'.repeat(w))))
 for (const r of rows) console.log(line(r))
 
-for (const r of results.filter(r => r.info)) console.log(`  counts ${r.id} before=${r.info.before} after=${r.info.roles} elements=${r.info.elements} hit=${r.info.hit.join(',')}`)
 if (process.env.VERBOSE) for (const r of results.filter(r => r.info)) console.log(`  ${r.id.padEnd(32)} ${JSON.stringify(r.info)}`)
 const failed = results.filter(r => r.problems.length)
 console.log(`\n${results.length - failed.length}/${results.length} stories passed`)
