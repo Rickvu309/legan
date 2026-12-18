@@ -1,0 +1,111 @@
+import { userEvent, waitFor, within } from 'storybook/test'
+import { newRun, patchRun } from './runs.js'
+import { page, pageParameters } from '../StoryPage.jsx'
+import { Markdown } from './Markdown.jsx'
+import './assist.css'
+import './session.css'
+
+export default {
+  title: 'Pages/Work thread states',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+}
+
+function chatWith(messages) {
+  const id = newRun({ prompt: messages[0].text })
+  patchRun(id, { messages })
+  return '/workbench/' + id
+}
+
+const settle = async (check, timeout = 8000) => {
+  try { await waitFor(() => { if (!check()) throw new Error('not yet') }, { timeout }) } catch { return false }
+  return true
+}
+
+const ANSWER = 'MKT-1, **Draft the Q1 launch email**, is in review and due Jan 15.\n\n- [x] Draft the email\n- [ ] Legal review\n  - Pricing page copy\n\nNothing else blocks it.'
+
+const answered = () => chatWith([
+  { id: 'story-u1', role: 'user', text: 'Which issues are blocking the Q1 launch email?', at: new Date().toISOString(), time: '9:12 AM' },
+  {
+    id: 'story-a1', role: 'agent', worked: 754, text: ANSWER,
+    cites: [{ kind: 'issue', id: 'MKT-1', label: 'MKT-1', to: '/issue/MKT-1' }],
+    steps: Array.from({ length: 200 }, (_, i) => ({ id: 'step-' + i, tool: i % 2 ? 'Read' : 'Grep', title: `Read recipients-${i + 1}.csv`, detail: 'rows 1 to 248 of the launch list, with every column the import keeps', status: i === 3 ? 'error' : 'done' })),
+  },
+])
+
+const body = canvasElement => within(canvasElement.ownerDocument.body)
+const threadReady = canvasElement => settle(() => canvasElement.ownerDocument.querySelectorAll('.as-sess-scroll .as-msg').length >= 2)
+
+export const AnswerAtRest = {
+  ...page('/workbench', { setup: answered }),
+  name: 'State: an answer at rest',
+  play: async ({ canvasElement }) => { await threadReady(canvasElement) },
+}
+
+export const ToolsOpen = {
+  ...page('/workbench', { setup: answered }),
+  name: 'State: 200 tool steps open',
+  play: async ({ canvasElement }) => {
+    await threadReady(canvasElement)
+    const worked = body(canvasElement).queryByRole('button', { name: /Worked for/ })
+    if (worked) await userEvent.click(worked)
+    await settle(() => canvasElement.ownerDocument.querySelector('.as-tools-fold .as-fold-head'))
+    const tools = canvasElement.ownerDocument.querySelector('.as-tools-fold .as-fold-head')
+    if (tools) await userEvent.click(tools)
+    await settle(() => canvasElement.ownerDocument.querySelector('.as-tools'))
+  },
+}
+
+export const CopyPressed = {
+  ...page('/workbench', { setup: answered }),
+  name: 'State: Copy message pressed',
+  play: async ({ canvasElement }) => {
+    await threadReady(canvasElement)
+    const copy = body(canvasElement).queryAllByRole('button', { name: 'Copy message' }).at(-1)
+    if (copy) await userEvent.click(copy)
+  },
+}
+
+export const DemoSendSettled = {
+  ...page('/workbench', { setup: answered }),
+  name: 'State: a demo send after it settles',
+  play: async ({ canvasElement }) => {
+    await threadReady(canvasElement)
+    const field = body(canvasElement).queryByRole('textbox', { name: 'Reply' })
+    if (!field) return
+    await userEvent.type(field, 'And the legal review?')
+    await userEvent.keyboard('{Enter}')
+    await settle(() => canvasElement.ownerDocument.querySelectorAll('.as-sess-scroll .as-msg.agent:not(.live)').length >= 2, 15000)
+  },
+}
+
+const WORST = [
+  '## Bản tóm tắt cho đợt ra mắt quý 1',
+  '',
+  'Steps, with **bold**, `inline code` and a relative [notes](notes/theme.md).',
+  '',
+  '- [x] Draft the email',
+  '- [ ] Legal review',
+  '  - Pricing page copy',
+  '    1. Headline',
+  '    2. Body',
+  '- Send on Jan 15',
+  '',
+  '![Open rate chart](https://example.com/chart.png)',
+  '',
+  '```ts',
+  'export const sendAt = new Date(2027, 0, 15)',
+  '```',
+  '',
+  '| Name | Address | Status | Owner | Due | Notes |',
+  '| --- | --- | --- | --- | --- | --- |',
+  '| Nguyễn Thị Minh Khai | ' + 'a'.repeat(60) + '@example.com | In review | Legal | Jan 15 | Waiting on the new terms |',
+  '',
+  'https://example.com/' + 'x'.repeat(240),
+].join('\n')
+
+export const MarkdownStates = {
+  name: 'State: Markdown worst case',
+  render: () => <div className="as-prose" style={{ width: '100%', maxWidth: 560, padding: 24, boxSizing: 'border-box' }}><Markdown text={WORST} breaks /></div>,
+  parameters: { layout: 'padded' },
+}

@@ -156,7 +156,7 @@ export function ToolsFold({ steps, className = '' }) {
   const { text, failed } = toolSummary(steps)
   return (
     <Fold className={'as-tools-fold ' + className} head={<>{text}{failed && <span className="as-tools-failed">, {failed}</span>}</>}>
-      <ul className="as-tools">
+      <ul className="as-tools" tabIndex={0} aria-label="Tool steps">
         {steps.map((s, i) => (
           <li key={s.id ?? i} className={'as-tool' + (s.status === 'error' ? ' is-failed' : '')}>
             <span className="as-tool-name">{s.title}</span>
