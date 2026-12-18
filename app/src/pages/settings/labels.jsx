@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useStore, update, patch, insert, remove, uid } from '../../lib/store.js'
-import { Chip, Input, Select, Button, EmptyState, ColorField, Field, FormDialog, isHexColor, LABEL_COLORS, PrefixInput, openDialog, toast } from '../../design-system'
-import { Page, RowMenu, SettingsTable, confirmDialog } from './kit.jsx'
+import { Chip, Input, Select, Button, EmptyState, ColorField, Field, FormDialog, isHexColor, LABEL_COLORS, openDialog, toast } from '../../design-system'
+import { Page, FilterSearch, RowMenu, SettingsTable, confirmDialog } from './kit.jsx'
 import { stamped, whenText } from '../../lib/when.js'
 
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -138,12 +138,12 @@ export function Labels() {
   const ungrouped = sorted.filter(l => !l.group || !groups.some(g => g.id === l.group))
 
   return (
-    <Page wide title="Issue labels" actions={<>
+    <Page title="Issue labels" actions={<>
       <Button onClick={() => openDialog(close => <GroupDialog close={close} />)}>New group</Button>
       <Button kind="primary" onClick={() => openDialog(close => <LabelDialog close={close} />)}>New label</Button>
     </>}>
-      {(labels.length > 0 || groups.length > 0) && <div className="s-filterbar">
-        <PrefixInput bare icon="search16" value={q} onChange={setQ} placeholder="Filter by name…" aria-label="Filter by name" clearable spellCheck={false} />
+      {(labels.length > 0 || groups.length > 0) && <div className="s-tools">
+        <FilterSearch value={q} onChange={setQ} placeholder="Filter by name…" />
       </div>}
       {q && !sorted.length ? (
         <EmptyState title={`No labels match “${q}”`}><Button onClick={() => setQ('')}>Clear filter</Button></EmptyState>

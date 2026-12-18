@@ -94,7 +94,7 @@ export function Templates() {
   const groups = [...available('reviews') ? [['draft', 'Draft templates']] : [], ['issue', 'Issue templates']].map(([type, label]) => [label, type, templates.filter(t => t.type === type)])
 
   return (
-    <Page wide title="Templates" sub={available('reviews') ? 'Starting points for issues, drafts and documents.' : 'Starting points for issues and documents.'}
+    <Page title="Templates" sub={available('reviews') ? 'Starting points for issues, drafts and documents.' : 'Starting points for issues and documents.'}
       actions={<>
         <Button ref={newMenu.ref} kind="primary" style={{ width: 115 }} onClick={newMenu.toggle} aria-haspopup="menu" aria-expanded={newMenu.open}>New template</Button>
         {newMenu.open && <Menu anchor={newMenu.anchor} onClose={newMenu.close} align="end" width={200} items={[

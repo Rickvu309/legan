@@ -2,7 +2,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { demoState } from '../../lib/agent/computer.js'
 import { getState, update } from '../../lib/store.js'
-import { getRoute } from '../../lib/router.js'
+import { getRoute, navigate } from '../../lib/router.js'
 
 export default {
   title: 'Pages/Settings',
@@ -234,5 +234,27 @@ export const SettingsNavFooter = {
     nav.scrollTop = nav.scrollHeight
     const last = [...nav.querySelectorAll('.s-item')].at(-1)
     await waitFor(() => expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(nav.getBoundingClientRect().bottom - fade / 2))
+  },
+}
+
+export const SettingsPageFrame = {
+  ...page('/settings/workspace'),
+  name: 'One page frame',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const left = el => Math.round(el.getBoundingClientRect().left)
+    const titleLeft = async name => left(await c.findByRole('heading', { level: 1, name }))
+    const column = await titleLeft('Workspace')
+    for (const [path, name, filter] of [
+      ['/settings/members', 'Members', 'Search by name or email'],
+      ['/settings/teams', 'Teams', 'Filter by name…'],
+      ['/settings/labels', 'Issue labels', 'Filter by name…'],
+      ['/settings/templates', 'Templates'],
+      ['/settings/connections', 'All integrations'],
+    ]) {
+      navigate(path)
+      await expect(await titleLeft(name)).toBe(column)
+      if (filter) await expect(left(c.getByRole('textbox', { name: filter }).closest('.s-tools'))).toBe(column - 16)
+    }
   },
 }

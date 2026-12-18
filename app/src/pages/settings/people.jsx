@@ -3,8 +3,8 @@ import { useStore, update, patch, insert, uid } from '../../lib/store.js'
 import { available } from '../../lib/available.js'
 import { teamVisibility, privateTeam, canInvite } from '../../lib/teamState.js'
 import { navigate, hrefTo } from '../../lib/router.js'
-import { copyWithToast, Input, Button, Icon, Avatar, Badge, EmptyState, LeganLogo, PrefixInput, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
-import { Page, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.jsx'
+import { copyWithToast, Input, Button, Icon, Avatar, Badge, EmptyState, LeganLogo, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, openDialog, toast } from '../../design-system'
+import { Page, FilterSearch, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.jsx'
 import { openInvite } from '../org/Members.jsx'
 import { inTriage } from '../../lib/triage.js'
 import { stamped, whenText } from '../../lib/when.js'
@@ -15,14 +15,6 @@ const TEAM_ICON = { mkt: 'teamMarketing', cl: 'teamClient', fin: 'finance', ops:
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
 
 const opts = list => list.map(v => ({ value: v, label: v }))
-
-function Search({ value, onChange, placeholder }) {
-  return (
-    <div className="s-searchfield">
-      <PrefixInput icon="search16" value={value} onChange={onChange} placeholder={placeholder} aria-label={placeholder} clearable spellCheck={false} />
-    </div>
-  )
-}
 
 export function Members() {
   const people = useStore(s => s.people)
@@ -91,13 +83,13 @@ export function Members() {
     teamCount: available('agentAccess') ? agentTeams.filter(id => teams.some(t => t.id === id && !t.archived)).length : teams.filter(t => !t.archived).length,
   }
   return (
-    <Page wide title="Members">
+    <Page title="Members" actions={<>
+      <Button onClick={exportCsv}>Export CSV</Button>
+      {allowInvites && <Button kind="primary" onClick={() => openInvite()}>Invite</Button>}
+    </>}>
       <div className="s-tools">
-        <Search value={q} onChange={setQ} placeholder="Search by name or email" />
+        <FilterSearch value={q} onChange={setQ} placeholder="Search by name or email" />
         <Select variant="field" value={role} options={opts(['All', 'Admins', 'Members', 'Agents'])} onChange={setRole} ariaLabel="Filter by role" width={160} />
-        <div className="grow" />
-        <Button onClick={exportCsv}>Export CSV</Button>
-        {allowInvites && <Button kind="primary" onClick={() => openInvite()}>Invite</Button>}
       </div>
 
       {!list.length && !showAgent ? (
@@ -281,13 +273,13 @@ export function Teams() {
   }
 
   return (
-    <Page wide title="Teams">
+    <Page title="Teams" actions={<>
+      <Button onClick={exportCsv}>Export CSV</Button>
+      <Button kind="primary" onClick={() => openDialog(close => <TeamDialog close={close} />)}>Create team</Button>
+    </>}>
       <div className="s-tools">
-        <Search value={q} onChange={setQ} placeholder="Filter by name…" />
+        <FilterSearch value={q} onChange={setQ} placeholder="Filter by name…" />
         <Select variant="field" value={view} options={opts(['Active', 'Archived', 'All'])} onChange={setView} ariaLabel="Show teams" width={160} />
-        <div className="grow" />
-        <Button onClick={exportCsv}>Export CSV</Button>
-        <Button kind="primary" onClick={() => openDialog(close => <TeamDialog close={close} />)}>Create team</Button>
       </div>
       {groups.every(([, list]) => !list.length) ? (
         q.trim() ? (
