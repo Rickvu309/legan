@@ -254,3 +254,52 @@ export const Keyboard = {
     await expect(d.getByRole('option', { name: named('Version 35, Jan 14 4:30 PM, ' + LONG_NAME) })).toBeInTheDocument()
   },
 }
+
+const OLD_TAB_LINE = 'Typed in a tab that was offline.'
+
+function addKept() {
+  addCompare()
+  update(s => ({
+    documents: s.documents.map(d => d.id !== ID ? d : {
+      ...d, revision: 4,
+      revisions: [{ n: 4, who: getState().session.me, date: 'Jan 15, 2027', time: '8:12 PM', reason: 'conflict', applied: false, body: [...d.body, { id: 'c-4', type: 'p', text: OLD_TAB_LINE }] }, ...d.revisions],
+    }),
+    keptEdits: { [ID]: 4 },
+  }))
+}
+
+const keptNote = c => c.findByText(/was edited elsewhere, so your last edits are not in it/)
+
+export const OldTabNote = {
+  ...page(`/document/${ID}`, { setup: addKept }),
+  name: 'Old tab edits kept, not applied',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const note = await keptNote(c)
+    await expect(note).toHaveTextContent('version 4')
+    await expect(c.queryByText(OLD_TAB_LINE)).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Compare with current' }))
+    const d = within(await dialog())
+    await expect(option(d, 4)).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => expect(d.getByText('Compared with the current text')).toBeVisible())
+    await waitFor(() => expect(d.getByText('Restoring version 4 brings back 1 block.')).toBeVisible())
+    await expect(document.querySelector('.ws-vh-b.is-added')).toHaveTextContent(OLD_TAB_LINE)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + TITLE })).toBeNull())
+    await expect(c.queryByText(/was edited elsewhere/)).toBeNull()
+  },
+}
+
+export const OldTabNoteDismissed = {
+  ...page(`/document/${ID}`, { setup: addKept }),
+  name: 'Old tab note, dismissed',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await keptNote(c)
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    await expect(c.getByText(/was edited elsewhere/)).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Dismiss note' }))
+    await waitFor(() => expect(c.queryByText(/was edited elsewhere/)).toBeNull())
+    await expect(getState().keptEdits).toEqual({})
+  },
+}
