@@ -103,7 +103,7 @@ export function Connections() {
       <ChannelsStatus />
 
       {t && !attention && enabled.length + toConnect.length + cards.length === 0 && (
-        <EmptyState title={`No connections match “${q.trim()}”`}><Button onClick={() => setQ('')}>Clear search</Button></EmptyState>
+        <EmptyState title={`No connections match “${q.trim()}”`} action={<Button onClick={() => setQ('')}>Clear search</Button>} />
       )}
     </Page>
   )

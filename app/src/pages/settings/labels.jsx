@@ -146,11 +146,9 @@ export function Labels() {
         <FilterSearch value={q} onChange={setQ} placeholder="Filter by name…" />
       </div>}
       {q && !sorted.length ? (
-        <EmptyState title={`No labels match “${q}”`}><Button onClick={() => setQ('')}>Clear filter</Button></EmptyState>
+        <EmptyState title={`No labels match “${q}”`} action={<Button onClick={() => setQ('')}>Clear filter</Button>} />
       ) : !labels.length && !groups.length ? (
-        <EmptyState title="No labels yet" text="Labels sort issues by type, client or anything else your team tracks, so you can filter for them later.">
-          <Button kind="primary" onClick={() => openDialog(close => <LabelDialog close={close} />)}>New label</Button>
-        </EmptyState>
+        <EmptyState title="No labels yet" text="Labels sort and filter issues by type or client." />
       ) : <SettingsTable label="Issue labels" columns={columns} rowActions={menu} onRowClick={edit}
         sort={{ key: 'name', dir: dir === 1 ? 'asc' : 'desc' }} onSort={sort => setDir(sort.dir === 'asc' ? 1 : -1)}
         groups={[

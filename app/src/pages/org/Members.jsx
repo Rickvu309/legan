@@ -125,13 +125,10 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
     <Table stackOnNarrow label="Members" {...tableProps} className={'mem-table ' + (tableProps.className || '')} columns={columns}
       groups={sections} sort={sort} onSort={setSort} rowActions={rowActions} onRowClick={item => navigate(linkOf(item))} />
   ) : role === 'Pending' && !t ? (
-    <EmptyState title="No pending invitations" text="People you invite show up here until they accept.">
-      {allowInvites && <Button kind="primary" onClick={() => openInvite()}>Invite people</Button>}
-    </EmptyState>
+    <EmptyState title="No pending invitations" text="People you invite show up here until they accept." />
   ) : (
-    <EmptyState title={t ? `No members match “${q.trim()}”` : 'No members match this filter'}>
-      <Button onClick={() => { setQ(''); setRole('all') }}>Clear filters</Button>
-    </EmptyState>
+    <EmptyState title={t ? `No members match “${q.trim()}”` : 'No members match this filter'}
+      action={<Button onClick={() => { setQ(''); setRole('all') }}>Clear filters</Button>} />
   )
   return { tools, buttons, table }
 }
@@ -185,9 +182,8 @@ export function Person({ params }) {
   if (!p) {
     return (
       <Panel title={<Crumbs items={[{ label: 'Members', to: '/members' }, { label: 'Not found' }]} />}>
-        <EmptyState title="Person not found" text="They may have left the workspace.">
-          <Button kind="primary" onClick={() => navigate('/members')}>Back to Members</Button>
-        </EmptyState>
+        <EmptyState title="Person not found" text="They may have left the workspace."
+          action={<Button kind="primary" onClick={() => navigate('/members')}>Back to Members</Button>} />
       </Panel>
     )
   }
@@ -418,9 +414,8 @@ export function Invitation({ params }) {
   if (!inv) {
     return (
       <Panel title={crumbs}>
-        <EmptyState title="Invitation not found" text="It was revoked or accepted.">
-          <Button kind="primary" onClick={() => navigate('/members')}>View members</Button>
-        </EmptyState>
+        <EmptyState title="Invitation not found" text="It was revoked or accepted."
+          action={<Button kind="primary" onClick={() => navigate('/members')}>View members</Button>} />
       </Panel>
     )
   }
