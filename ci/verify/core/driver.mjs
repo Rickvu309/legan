@@ -161,6 +161,21 @@ export function createDriver({ page, site, dir, account, control, live, saveAcco
         }, `the newest run to settle (last state ${last ?? 'none'})`, Math.max(timeout, 120_000))
         return { state: last }
       }
+      case 'drawn': {
+        const DRAWN = `(() => { const main = document.querySelector('main, [role=main]'); if (!main) return { main: false, root: (document.getElementById('root')?.childElementCount ?? 0) > 0 }; const r = main.getBoundingClientRect(); return { main: true, text: main.innerText.trim().length, parts: main.querySelectorAll('img, svg, input, textarea, canvas, [role=img]').length, area: r.width * r.height } })()`
+        let seen = null
+        try {
+          await waitFor(async () => {
+            seen = await page.js(DRAWN)
+            return seen.main && seen.area > 0 && (seen.text > 0 || seen.parts > 0)
+          }, 'the main region to show content')
+        } catch {
+          throw new Error(seen?.main ? 'the main region is blank' : `no main region on the page${seen?.root ? '' : ' and #root is empty: the app did not draw'}${page.log.page.length ? `; page errors: ${[...new Set(page.log.page)].join(' / ')}` : ''}`)
+        }
+        await page.quiet()
+        if (page.log.page.length) throw new Error(`the page logged errors: ${[...new Set(page.log.page)].join(' / ')}`)
+        return { text: seen.text }
+      }
       case 'mark': marks.push({ id: await onScreen(step.role, step.name), note: step.note }); return
       case 'shot': return { shot: await shot(step.name, step.targets) }
       case 'downloads': downloadDir = join(dir, 'downloads'); await page.allowDownloads(downloadDir); return { into: downloadDir }
