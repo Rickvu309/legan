@@ -11,7 +11,6 @@ app/src/pages/issue:
       - privacy
     files:
       - app/src/pages/assist/CommandMenu.jsx
-      - app/src/pages/assist/Inbox.jsx
 app/src/pages/workspace:
   app/src/pages/workspace/projectProgress.js:
     violations:
