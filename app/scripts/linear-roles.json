@@ -45,14 +45,14 @@
     { "selector": ".proplist-row", "check": "height", "role": "detail.issue.propertyRow.height", "scope": "part", "part": "PropertyList row", "use": "PropertyRow with var(--control-md)", "witness": "pages--issue" },
     { "selector": ".board-col-head", "check": "height", "role": "board.columnHeadHeight", "scope": "part", "part": "BoardColumn header", "use": "BoardColumn with var(--board-column-header)", "witness": "pages--marketing-board" },
 
-    { "selector": ".ws-doc-col .ws-editor", "check": "width", "role": "detail.document.demoReadingWidth", "scope": "page", "part": "Document reading column", "use": "the document column width of the documents area", "witness": "pages--document-detail" },
+    { "selector": ".ws-doc-panel .ws-doc-col .ws-editor", "check": "width", "role": "detail.document.demoReadingWidth", "scope": "page", "part": "Document reading column", "use": "the document column width of the documents area", "witness": "pages--document-detail" },
     { "selector": ".detail-view:not([data-folded]) > .detail-view-grid > .detail-view-main", "check": "width", "role": "detail.issue.mainWidth", "scope": "part", "part": "DetailView reading column", "use": "DetailView with var(--detail-reading)", "witness": "pages-feature-qa-detail--page" },
     { "selector": ".detail-view:not([data-folded]) > .detail-view-grid > .detail-view-inspector", "check": "width", "role": "detail.issue.inspectorWidth", "scope": "part", "part": "DetailView inspector", "use": "DetailView with var(--detail-inspector)", "witness": "pages-feature-qa-detail--page" },
     { "selector": ".board-col", "check": "width", "role": "board.columnWidth", "scope": "part", "part": "BoardColumn", "use": "BoardColumn with var(--board-column-width) and no width prop", "witness": "pages--marketing-board" },
     { "selector": ".board-card", "check": "width", "role": "board.card.width", "scope": "part", "part": "BoardCard", "use": "BoardCard inside a BoardColumn of var(--board-column-width)", "witness": "pages--marketing-board" },
 
     { "selector": ".iss-title", "check": "top", "role": "detail.issue.titleTop", "scope": "page", "part": "Issue page title", "use": "the issue page header spacing", "witness": "pages--issue" },
-    { "selector": ".ws-doc-title", "check": "top", "role": "detail.document.titleTop", "scope": "page", "part": "Document title", "use": "the document page header spacing", "witness": "pages--document-detail" },
+    { "selector": ".ws-doc-panel .ws-doc-title", "check": "top", "role": "detail.document.titleTop", "scope": "page", "part": "Document title", "use": "the document page header spacing", "witness": "pages--document-detail" },
     { "selector": ".ws-ptitle", "check": "top", "role": "detail.project.titleTop", "scope": "page", "part": "Project title", "use": "the project page header spacing", "witness": "pages--project-detail" }
   ]
 }

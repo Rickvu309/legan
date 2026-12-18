@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Avatar, Button, Callout, ContextMenu, Icon, IconButton, Input, Menu, openDialog, Spinner, Textarea, toast, useLayer, usePopover } from '../../../design-system'
-import { navigate } from '../../../lib/router.js'
 import { flushDocument, saveDocument } from '../../../lib/remote/index.js'
 import { useStore } from '../../../lib/store.js'
 import { WsDialog } from '../kit/WsDialog.jsx'
@@ -11,6 +10,7 @@ import { restoreServerVersion, useServerVersions, useVersionContent } from './se
 import { authorOf, contentOf, headerState, newestApplied, reasonText, refusalText, savedText } from './versionHistory.js'
 import './DeckDoc.css'
 import { available } from '../../../lib/available.js'
+import './DocHistory.css'
 
 const layoutItems = (slide, onLayout) => LAYOUTS.map(l => ({
   id: l.id, label: l.label, icon: l.icon, checked: slide.layout === l.id, onSelect: () => onLayout(slide.id, l.id),
@@ -213,7 +213,7 @@ function useServerHeader(doc) {
   return headerState(versions, newest, doc.slides)
 }
 
-function ServerDeckSave({ doc, readOnly }) {
+function ServerDeckSave({ doc, readOnly, onOpenHistory }) {
   const header = useServerHeader(doc)
   const [saving, setSaving] = useState(false)
   const save = async () => {
@@ -221,7 +221,7 @@ function ServerDeckSave({ doc, readOnly }) {
     try {
       const result = await saveDocument(doc.id, { newVersion: true })
       if (!result) return
-      if (result.status === 'conflict') toast(savedText(result, 'deck'), { tone: 'error', action: 'Open history', onAction: () => navigate(`/document/${doc.id}?v=history`) })
+      if (result.status === 'conflict') toast(savedText(result, 'deck'), { tone: 'error', action: 'Open history', onAction: onOpenHistory })
       else toast(savedText(result, 'deck'))
     } catch (error) {
       toast(refusalText(error, 'save'), { tone: 'error' })
@@ -230,22 +230,22 @@ function ServerDeckSave({ doc, readOnly }) {
     }
   }
   return (
-    <>
+    <span className="dk-save-controls">
       {header && header.edited !== null && (
         <span className="dk-save-state" aria-live="polite">{header.edited ? `Edited since version ${header.n}` : <><Icon name="check" />Version {header.n} saved</>}</span>
       )}
       {!readOnly && <Button kind="ghost" size="sm" disabled={saving || header?.edited === false} onClick={save}>Save version</Button>}
-    </>
+    </span>
   )
 }
 
-export function DeckSaveControls({ doc, readOnly }) {
-  if (!available('localDocuments')) return <ServerDeckSave doc={doc} readOnly={readOnly} />
+export function DeckSaveControls({ doc, readOnly, onOpenHistory }) {
+  if (!available('localDocuments')) return <ServerDeckSave doc={doc} readOnly={readOnly} onOpenHistory={onOpenHistory} />
   return (
-    <>
+    <span className="dk-save-controls">
       <DeckSaveState doc={doc} />
       {!readOnly && <Button kind="ghost" size="sm" disabled={!isDirty(doc)} onClick={() => openSaveVersion(doc.id)}>Save version</Button>}
-    </>
+    </span>
   )
 }
 
@@ -273,7 +273,7 @@ function SaveVersionDialog({ id, close }) {
 
 export const openSaveVersion = id => openDialog(close => <SaveVersionDialog id={id} close={close} />)
 
-function ServerDeckHistory({ doc, readOnly }) {
+function ServerDeckHistory({ doc, readOnly, onOpen }) {
   const people = useStore(s => s.people)
   const me = useStore(s => s.session.me)
   const versions = useServerVersions(doc.id)
@@ -290,7 +290,7 @@ function ServerDeckHistory({ doc, readOnly }) {
       await flushDocument(doc.id)
       const result = await restoreServerVersion(doc.id, version.n)
       setSel(result.version.n)
-      toast(`Restored version ${version.n} as version ${result.version.n}`, { action: 'Open', onAction: () => navigate('/document/' + doc.id) })
+      toast(`Restored version ${version.n} as version ${result.version.n}`, { action: 'Open', onAction: onOpen })
     } catch (error) {
       toast(refusalText(error, 'restore'), { tone: 'error' })
     } finally {
@@ -338,7 +338,7 @@ function ServerDeckHistory({ doc, readOnly }) {
           )}
           <div className="ws-compare-actions">
             {!readOnly && version.n !== current && <Button kind="primary" disabled={restoring || loaded.status !== 'ready'} onClick={restore}>Restore this version</Button>}
-            <Button kind="secondary" onClick={() => navigate('/document/' + doc.id)}>Open current version</Button>
+            <Button kind="secondary" onClick={onOpen}>Open current version</Button>
           </div>
         </div>
       </div>
@@ -346,12 +346,12 @@ function ServerDeckHistory({ doc, readOnly }) {
   )
 }
 
-export function DeckHistory({ doc, readOnly }) {
-  if (!available('localDocuments')) return <ServerDeckHistory doc={doc} readOnly={readOnly} />
-  return <LocalDeckHistory doc={doc} readOnly={readOnly} />
+export function DeckHistory({ doc, readOnly, onOpen }) {
+  if (!available('localDocuments')) return <ServerDeckHistory doc={doc} readOnly={readOnly} onOpen={onOpen} />
+  return <LocalDeckHistory doc={doc} readOnly={readOnly} onOpen={onOpen} />
 }
 
-function LocalDeckHistory({ doc, readOnly }) {
+function LocalDeckHistory({ doc, readOnly, onOpen }) {
   const people = useStore(s => s.people)
   const versions = versionsOf(doc)
   const [sel, setSel] = useState(versions[0]?.n)
@@ -363,7 +363,7 @@ function LocalDeckHistory({ doc, readOnly }) {
     const result = restoreVersion(doc.id, version.n)
     if (!result) return
     setSel(result.next)
-    toast(`Restored version ${version.n} as version ${result.next}`, { action: 'Open', onAction: () => navigate('/document/' + doc.id) })
+    toast(`Restored version ${version.n} as version ${result.next}`, { action: 'Open', onAction: onOpen })
   }
   return (
     <div className="ws-history">
@@ -392,7 +392,7 @@ function LocalDeckHistory({ doc, readOnly }) {
           </div>
           <div className="ws-compare-actions">
             {!readOnly && version.n !== current && <Button kind="primary" onClick={restore}>Restore this version</Button>}
-            <Button kind="secondary" onClick={() => navigate('/document/' + doc.id)}>Open current version</Button>
+            <Button kind="secondary" onClick={onOpen}>Open current version</Button>
           </div>
         </div>
       </div>

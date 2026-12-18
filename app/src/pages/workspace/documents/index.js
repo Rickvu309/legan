@@ -1,5 +1,6 @@
 export { DocPage } from "./Doc.jsx"
 export { DocumentPinPicker, PinWell } from "./DocumentPins.jsx"
+export { DocumentSurface } from "./DocumentSurface.jsx"
 export { Editor, newBlock } from "./Editor.jsx"
 export { NoDocuments, RecentDocuments, useDocumentView, useHomeDocuments } from "./HomeDocuments.jsx"
 export { recentlyEdited, updatedDay } from "./documentDates.js"

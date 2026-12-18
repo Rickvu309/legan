@@ -14,7 +14,7 @@ export function DocumentCard({ title, subtitle, icon = 'file', iconNode, badge, 
       <span className="doccard-icon">{iconNode ?? <Icon name={icon} />}</span>
       <span className="doccard-title">{title}</span>
       {subtitle && <span className="doccard-sub">{subtitle}</span>}
-      {preview && <span className="doccard-preview">{preview}</span>}
+      {preview && <span className="doccard-preview text-fade-block">{preview}</span>}
       {b && (
         <span className="doccard-badge">
           {b.iconNode ?? (b.icon && <Icon name={b.icon} size={11} />)}{b.label}

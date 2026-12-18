@@ -59,7 +59,7 @@ export function WorkSessionItem({
         <div className="wsess-item-line">
           {lead && <span className="wsess-item-lead">{lead}</span>}
           <Link className="wsess-item-link" {...(href != null ? { href } : { type: 'button' })} aria-current={active && !faded ? 'page' : undefined} onClick={onClick}>
-            <span className="wsess-item-title">{title}</span>
+            <span className="wsess-item-title text-fade">{title}</span>
             {said && <span className="sr-only">, {said}</span>}
           </Link>
           {expanded != null && (
@@ -77,7 +77,7 @@ export function WorkSessionItem({
         </div>
         {!single && (
           <span className="wsess-item-subline">
-            <span key={subtitle} className={'wsess-item-sub' + (subtitle !== firstLine ? ' fresh' : '')}>{subtitle}</span>
+            <span key={subtitle} className={'wsess-item-sub text-fade' + (subtitle !== firstLine ? ' fresh' : '')}>{subtitle}</span>
             {time && <span className="wsess-item-time">{time}</span>}
           </span>
         )}

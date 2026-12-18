@@ -8,6 +8,7 @@ public:
 door:
   index.js:
     Doc.jsx: [DocPage]
+    DocumentSurface.jsx: [DocumentSurface]
     DocumentPins.jsx: [DocumentPinPicker, PinWell]
     Editor.jsx: [Editor, newBlock]
     HomeDocuments.jsx: [NoDocuments, RecentDocuments, useDocumentView, useHomeDocuments]
@@ -23,4 +24,4 @@ dependencies:
   - app/src/lib/remote
   - app/src/shell
   - app/src/pages/workspace/kit
-max_public_names: 30
+max_public_names: 31

@@ -143,6 +143,15 @@ export const DeckDocument = {
     await c.findByText('Version 3 saved')
   },
 }
+export const DeckDocumentReading = {
+  ...page('/document/market-entry-deck?view=reading', { setup: addDeck }), name: 'Deck, reading',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('radio', { name: 'Reading' })).toHaveAttribute('aria-checked', 'true'))
+    await expect(c.getByRole('textbox', { name: 'Slide 2 title' })).toBeVisible()
+    await expect(c.queryByRole('listbox', { name: 'Slides' })).toBeNull()
+  },
+}
 export const ServerMadeDocuments = {
   ...page('/documents', { setup: addServerDocuments }), name: 'Documents the server made',
   play: async ({ canvasElement }) => {

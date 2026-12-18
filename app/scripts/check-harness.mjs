@@ -296,7 +296,7 @@ const RESERVED = {
   btn: 'components/actions/Button/Button.css', 'icon-btn': 'components/actions/IconButton/IconButton.css', chip: 'components/data-display/Chip/Chip.css',
   side: 'layout/Sidebar/Sidebar.css', panel: 'layout/Panel/Panel.css', row: 'layout/Row/Row.css', 'group-head': 'layout/List/List.css',
   popover: 'overlays/Popover/Popover.css', menu: 'overlays/Menu/Menu.css', dialog: 'overlays/Dialog/Dialog.css', toast: 'overlays/OverlayHost/OverlayHost.css',
-  tip: 'overlays/Tooltip/Tooltip.css', halo: 'foundations/utilities.css', 'scroll-fade': 'foundations/scroll-fade.css',
+  tip: 'overlays/Tooltip/Tooltip.css', halo: 'foundations/utilities.css', 'scroll-fade': 'foundations/scroll-fade.css', 'text-fade': 'foundations/scroll-fade.css', 'text-fade-block': 'foundations/scroll-fade.css',
 }
 rule('css/no-global-class-collision', 'error', 'Shared classes (.btn, .side, .row …) are defined once by their owner. Redefining one at top level elsewhere restyles it in every screen; scope it with an own class (.btn.ws-btn) instead.', report => {
   for (const f of all.filter(f => f.endsWith('.css'))) {
