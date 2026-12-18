@@ -7,6 +7,7 @@ import { addRun, applyEvent, createSession, isLive, latestRun } from '../../../l
 import { stopWork } from '../sessions.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 import { api } from '../../../lib/remote/index.js'
+import { saveDraft } from '../drafts.js'
 
 export default {
   title: 'Pages/Work home',
@@ -619,5 +620,75 @@ export const WorkHomeReplyShowsFocus = {
     const blurred = style.boxShadow
     await userEvent.click(reply)
     await expect(await settledStyle(pill, 'boxShadow', blurred)).not.toBe(blurred)
+  },
+}
+
+export const WorkHomeDropFile = {
+  ...page('/workbench'),
+  name: 'Work home, drop a file',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    const input = c.getByRole('textbox', { name: 'Ask Legan…' })
+    const data = new DataTransfer()
+    data.items.add(new File(['launch'], 'brief.txt', { type: 'text/plain' }))
+    const over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data })
+    input.dispatchEvent(over)
+    const drop = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data })
+    input.dispatchEvent(drop)
+    await expect(over.defaultPrevented).toBe(true)
+    await expect(drop.defaultPrevented).toBe(true)
+    await expect(getRoute().path).toBe('/workbench')
+  },
+}
+
+const rectOf = el => {
+  const { x, y, width, height } = el.getBoundingClientRect()
+  return { x, y, width, height }
+}
+const DROP_DRAFT = 'Summarize the attached contracts and flag every renewal date'
+const withDropDraft = { setup: () => saveDraft('work', DROP_DRAFT) }
+const dropParts = async canvasElement => {
+  const c = await home(canvasElement)
+  const input = c.getByRole('textbox', { name: 'Ask Legan…' })
+  await expect(input).toHaveValue(DROP_DRAFT)
+  const col = input.closest('.as-hero-col')
+  const parts = { modes: c.getByRole('radiogroup', { name: 'Mode' }), card: input.closest('.composer-card'), input }
+  return { col, parts }
+}
+function Dropping({ Story }) {
+  useEffect(() => {
+    const mark = setInterval(() => {
+      const col = document.querySelector('.as-hero-col')
+      if (!col) return
+      col.dataset.drop = 'true'
+      clearInterval(mark)
+    }, 20)
+    return () => clearInterval(mark)
+  }, [])
+  return <Story />
+}
+
+export const WorkHomeDropRest = {
+  ...page('/workbench', withDropDraft),
+  name: 'Work home, a draft before a drop',
+  play: async ({ canvasElement }) => {
+    const { col } = await dropParts(canvasElement)
+    await expect(col).not.toHaveAttribute('data-drop')
+  },
+}
+
+export const WorkHomeDropState = {
+  ...page('/workbench', withDropDraft),
+  decorators: [Story => <Dropping Story={Story} />],
+  name: 'Work home, files dragged over the card',
+  play: async ({ canvasElement }) => {
+    const { col, parts } = await dropParts(canvasElement)
+    const card = parts.card
+    await waitFor(() => expect(getComputedStyle(card, '::after').opacity).toBe('1'))
+    await expect(getComputedStyle(card, '::after').content).toBe('"Drop files to add them"')
+    const over = Object.fromEntries(Object.entries(parts).map(([k, el]) => [k, rectOf(el)]))
+    delete col.dataset.drop
+    for (const [k, el] of Object.entries(parts)) await expect(rectOf(el)).toEqual(over[k])
+    col.dataset.drop = 'true'
   },
 }
