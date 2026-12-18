@@ -24,7 +24,7 @@
 .s-main > .panel-head:not(:has(.side-toggle)) { display: none; }
 .s-up { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); cursor: default; }
 .s-up .ico { color: var(--muted); }
-.s-panel { position: relative; container: settings / inline-size; }
+.s-panel { position: relative; container: settings / inline-size; scrollbar-gutter: stable; }
 .s-page { position: static; }
 .s-backlink { position: absolute; top: 17px; left: 38px; display: inline-flex; align-items: center; gap: var(--space-1); height: 20px; padding-right: var(--space-1); font-size: 13px; font-weight: 500; color: var(--muted); cursor: default; }
 .s-backlink:hover { color: var(--heading); }
