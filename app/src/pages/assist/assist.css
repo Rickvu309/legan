@@ -227,7 +227,7 @@ a.as-perm:hover { background: var(--hover-raised); }
 .as-md .as-md-img { display: block; max-width: 100%; min-height: 120px; margin: var(--space-2) 0; border-radius: var(--r-item); background: var(--row-highlight); }
 .as-md .as-md-img.loaded { min-height: 0; background: none; }
 .as-md .as-md-img.broken { display: flex; align-items: center; justify-content: center; padding: var(--space-3); color: var(--caption); font: var(--type-caption); }
-.as-md li.as-md-task { list-style: none; display: flex; align-items: baseline; gap: var(--space-1-5); margin-left: calc(-1 * var(--space-5)); flex-wrap: wrap; }
+.as-md li.as-md-task { list-style: none; display: flex; align-items: baseline; column-gap: var(--space-1-5); margin-left: calc(-1 * var(--space-5)); flex-wrap: wrap; }
 .as-md li.as-md-task > .checkbox { flex: none; width: 14px; height: 14px; align-self: center; }
 .as-md li.as-md-task > .as-md-sub { flex-basis: 100%; margin-left: var(--space-5); }
 .as-md li > .as-md-sub { margin: var(--space-1) 0 0; }
