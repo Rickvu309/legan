@@ -16,6 +16,7 @@ const NO_SERVER = {
   localFiles: [],
   localChannels: [],
   localWorkspace: ['/settings/workspace/delete'],
+  supportInbox: [],
 }
 
 export const available = feature => !remoteMode() || !(feature in NO_SERVER)
