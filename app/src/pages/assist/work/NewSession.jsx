@@ -89,6 +89,20 @@ export function NewSession({ issue: linked = null }) {
   const runWith = (id, value = null) => { update(s => ({ workView: { ...s.workView, runWith: { agent: id, model: value } } })) }
   const pick = c => { if (synced) setComputer({ machine: c.id }) }
   const addComputer = () => synced && actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK)
+  const destinations = useRef(null)
+  const uploading = uploads.files.filter(f => f.state === 'uploading').length
+  const failed = uploads.files.filter(f => f.state === 'failed').length
+  const files = n => n === 1 ? '1 file' : `${n} files`
+  const others = computers.some(c => c.id !== chosen?.id && c.status === 'online')
+  const reason = busy
+    ? { text: waiting ? `${issue.id} is ${waiting.label.charAt(0).toLowerCase() + waiting.label.slice(1)}. Open it to see what it needs.` : `Legan is working on ${issue.id}. Open it to follow along.` }
+    : !remote ? null
+      : !chosen ? { text: 'Legan needs a computer to work.', action: 'Add computer', onAction: addComputer }
+        : chosen.status !== 'online' ? { text: `“${chosen.name}” is offline.`, ...(others ? { action: 'Choose another', onAction: () => destinations.current?.click() } : { action: 'Add computer', onAction: addComputer }) }
+          : failed ? { text: `${files(failed)} couldn’t upload. Remove ${failed === 1 ? 'it' : 'them'} to send.` }
+            : uploading ? { text: `Uploading ${files(uploading)}…` }
+              : null
+  const blocked = !!reason && !busy
 
   const opened = (id, background) => {
     if (!background) return navigate('/workbench/' + id)
@@ -98,12 +112,9 @@ export function NewSession({ issue: linked = null }) {
   const send = (value, { background = false } = {}) => {
     const t = text.trim()
     if (!t && !startsBare) return
-    if (busy) {
-      if (!t) return navigate('/workbench/' + existing.id)
-      return toast(waiting ? `${issue.id} hasn’t started yet. Send this once it has.` : `Legan is working on ${issue.id} now. Send this when it finishes.`, { action: 'Open', onAction: () => navigate('/workbench/' + existing.id) })
-    }
+    if (busy) return t ? undefined : navigate('/workbench/' + existing.id)
+    if (blocked) return
     if (remote) {
-      if (uploads.uploading) return toast('Wait for the files to finish uploading.', { tone: 'error' })
       if (!canStartWork()) return
       const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: offered ? runs.value : null, sources, files: uploads.ready.map(f => ({ fileId: f.fileId })) })
       if (!id) return toast('Legan doesn’t have access here')
@@ -126,7 +137,7 @@ export function NewSession({ issue: linked = null }) {
     <Button kind="ghost" size="sm" icon="server" aria-pressed={chosen ? code : undefined} onClick={chosen ? () => setMode('action') : addComputer}>
       <span>{chosen?.name ?? 'No computer'}</span>
     </Button>
-    <ActionMenu label="More destinations" align="start" width={null}
+    <ActionMenu ref={destinations} label="More destinations" align="start" width={null}
       items={() => [
           computers.length > 0 && { header: 'Computers' },
           ...computers.map(c => ({
@@ -161,12 +172,10 @@ export function NewSession({ issue: linked = null }) {
       <div className="as-hero-col" ref={wrap}>
         <div className="as-watermark" aria-hidden="true"><LeganLogo size={336} /></div>
         <Composer className="as-hero-composer" rows={1} modes={MODES} mode={mode} onModeChange={pickMode} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
-          placeholder={waiting ? `${issue.id} is ${waiting.label.charAt(0).toLowerCase() + waiting.label.slice(1)}. Open it to see what it needs.`
-            : busy ? `Legan is working on ${issue.id}. Open it to follow along.`
-            : existing ? `Continue ${issue.id} (optional instructions)`
+          placeholder={busy ? `Draft a follow-up for ${issue.id}` : existing ? `Continue ${issue.id} (optional instructions)`
               : startsBare ? `Add instructions for ${issue.id} (optional)`
                 : issue ? `Ask Legan about ${issue.id}…` : code ? 'What should Legan work on?' : 'Ask Legan…'}
-          allowEmpty={startsBare} enterSends
+          allowEmpty={startsBare} enterSends submitting={blocked}
           backgroundLabel={busy ? undefined : existing ? 'Continue without opening' : 'Start without opening'}
           submitLabel={busy ? 'Open session' : existing ? 'Continue session' : code ? 'Start coding' : 'Start chat'}
           footerLeft={<>
@@ -179,6 +188,12 @@ export function NewSession({ issue: linked = null }) {
             )}
           </>}
           footerRight={tools} />
+        <div className="as-hero-reason" role="status">
+          {reason && <>
+            <span>{reason.text}</span>
+            {reason.action && <Button size="sm" variant="ghost" onClick={reason.onAction}>{reason.action}</Button>}
+          </>}
+        </div>
         {selected}
         <WorkFiles files={uploads.files} onRemove={uploads.remove} />
       </div>
