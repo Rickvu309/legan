@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { pageLink } from '../../../lib/pageLink.js'
 import {
   copyWithToast, Avatar, Button, Checkbox, Collapse, DisplayPopover, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, FilterMenu,
-  ActionMenu, Icon, IconButton, Menu, Collection, ColumnHeader, Panel, Popover, SelectionBar, registerIcons, toast, useHotkey, usePopover,
+  ActionMenu, Icon, IconButton, Menu, Collection, ColumnHeader, Panel, Popover, SelectionBar, VirtualList, registerIcons, toast, useHotkey, usePopover,
 } from '../../../design-system'
 import { navigate, hrefTo } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
@@ -75,6 +75,8 @@ function TitleMenu({ allowPins, dismissed, onShowPins }) {
   )
 }
 
+const docKey = d => d.id
+
 function GroupHeading({ head, count, open, span, onToggle }) {
   return (
     <div role="row" className="ws-group-heading">
@@ -139,6 +141,9 @@ export function Documents({ query, path }) {
   const visible = sections.flatMap(s => (closed.includes(s.id) ? [] : s.items))
   const ids = visible.map(d => d.id)
   const columns = list.columns.filter(c => !hidden.includes(c))
+  const windowed = rows.length > VirtualList.threshold
+  let rowIndex = 2
+  const firstRow = sections.map(s => { if (s.id) rowIndex++; const first = rowIndex; rowIndex += s.items.length; return first })
   const tracks = cols => ['40px', 'minmax(0, 1fr)', ...cols.map(c => COLUMNS[c].track), list.end + 'px'].join(' ')
   const narrowTracks = cols => ['40px', 'minmax(0, 1fr)', ...cols.map(() => 'auto'), '8px'].join(' ')
 
@@ -158,15 +163,19 @@ export function Documents({ query, path }) {
   const newDoc = () => navigate('/document/new')
   const rowFor = id => listRef.current?.querySelector(`.ws-row[data-doc="${CSS.escape(id)}"]`)
 
+  const focusLink = useRef(false)
   const move = dir => {
     if (!ids.length) return
     const at = ids.indexOf(focusId ?? hoverRef.current ?? '')
     const next = ids[at < 0 ? (dir > 0 ? 0 : ids.length - 1) : Math.min(ids.length - 1, Math.max(0, at + dir))]
+    focusLink.current = !!listRef.current?.contains(document.activeElement)
     setFocusId(next)
-    const row = rowFor(next)
-    if (listRef.current?.contains(document.activeElement)) row?.querySelector('a')?.focus({ preventScroll: true })
-    row?.scrollIntoView({ block: 'nearest' })
   }
+  useLayoutEffect(() => {
+    if (!focusLink.current || !focusId) return
+    focusLink.current = false
+    rowFor(focusId)?.querySelector('a')?.focus({ preventScroll: true })
+  })
   const toggle = id => setSelected(s => {
     const next = new Set(s)
     if (next.has(id)) next.delete(id)
@@ -352,22 +361,23 @@ export function Documents({ query, path }) {
       <div className={'ws-docs' + (lib ? ' lib' : '') + (selected.size ? ' selecting' : '')}
         style={{ '--doc-cols': tracks(columns), '--doc-cols-narrow': narrowTracks(columns.filter(c => !['where', 'created'].includes(c))) }}>
         {pins}
-        <div className="ws-list" role="table" aria-label={lib ? 'Library' : 'Documents'} ref={listRef} onKeyDown={onKey}
+        <div className="ws-list" role="table" aria-label={lib ? 'Library' : 'Documents'} aria-rowcount={windowed ? rowIndex - 1 : undefined} ref={listRef} onKeyDown={onKey}
           onMouseLeave={() => { hoverRef.current = null }}>
           <div className="ws-thead" role="row">
             <span role="columnheader" className="wx-c"><span className="sr-only">Select</span></span>
             <ColumnHeader as="div" columnKey="name" sort={sort} onSort={s => set({ sort: s })}>Name</ColumnHeader>
             {columns.map(c => <ColumnHeader key={c} as="div" columnKey={c} sort={sort} onSort={s => set({ sort: s })} className={'wx-h-' + c}>{COLUMNS[c].label}</ColumnHeader>)}
           </div>
-          {sections.map(s => (
+          {sections.map((s, sectionIndex) => (
             <section role="rowgroup" key={s.id || 'all'} aria-label={s.id ? headFor(s.id).label : undefined}>
               {s.id && <GroupHeading head={headFor(s.id)} count={s.items.length} open={!closed.includes(s.id)} span={span}
                 onToggle={() => set({ closed: flip(closed, s.id) })} />}
-              <Collapse open={!closed.includes(s.id)}>{s.items.map(d => {
+              <Collapse open={!closed.includes(s.id)}><VirtualList items={s.items} itemKey={docKey} windowed={windowed} activeKey={focusId} keep={rowMenu ? [rowMenu.doc.id] : undefined}
+                renderItem={(d, i) => {
                 const icon = lib ? (d.libKind === 'mail' ? 'mail' : d.libKind === 'template' ? 'libTemplate' : 'docRow') : d.kind === 'deck' ? 'dkDeck' : 'docRow'
                 const state = [focusId === d.id && 'focused', selected.has(d.id) && 'selected', rowMenu?.doc.id === d.id && 'menu-open', context.has(d.id) && 'context'].filter(Boolean)
                 return (
-                  <div key={d.id} data-doc={d.id} role="row" aria-selected={selected.has(d.id)} className={['ws-row', 'skip-offscreen', ...state].join(' ')}
+                  <div key={d.id} data-doc={d.id} role="row" aria-rowindex={windowed ? firstRow[sectionIndex] + i : undefined} aria-selected={selected.has(d.id)} className={['ws-row', 'skip-offscreen', ...state].join(' ')}
                     onClick={e => (e.metaKey || e.ctrlKey || e.shiftKey ? select(e, d.id) : open(d))} onContextMenu={e => onCtx(e, d)}
                     onMouseMove={e => onPointer(e, d.id)} onFocus={e => { if (e.target.matches(':focus-visible')) setFocusId(d.id) }}>
                     <span role="cell" className="wx-c">
@@ -385,7 +395,7 @@ export function Documents({ query, path }) {
                     {columns.map(c => cell[c](d))}
                   </div>
                 )
-              })}</Collapse>
+              }} /></Collapse>
             </section>
           ))}
         </div>
