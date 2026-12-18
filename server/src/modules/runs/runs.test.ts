@@ -11,7 +11,7 @@ import { identity, testSignIn } from '../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { runs, type PromptRulesRun, type RunsHandle, type RunView } from './index.ts'
-import { SETTLED_TOPICS } from './store.ts'
+import { SETTLED_TOPICS, WAITING_TOPICS, type RunWaiting } from './store.ts'
 
 const closers: Array<() => Promise<void>> = []
 after(() => Promise.all(closers.map(close => close())))
@@ -20,6 +20,7 @@ const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.0', model: 'so
 
 async function setup() {
   const settled: OutboxMessage[] = []
+  const waiting: RunWaiting[] = []
   let handles: { machines: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; files: FilesHandle } | undefined
   const probe: Module = {
     name: 'probe',
@@ -27,6 +28,7 @@ async function setup() {
     start(platform, use) {
       handles = { machines: use(machines), records: use(workspace), runs: use(runs), files: use(files) }
       for (const topic of SETTLED_TOPICS) platform.outbox.on(topic, async message => void settled.push(message))
+      for (const topic of WAITING_TOPICS) platform.outbox.on<RunWaiting>(topic, async message => void waiting.push(message.payload))
       return {}
     },
   }
@@ -72,7 +74,7 @@ async function setup() {
   }
   const start = (accountId: AccountId, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}) =>
     h.runs.start(accountId, { sessionId: `ses-${Math.random().toString(36).slice(2, 10)}`, agent: 'claude', message: 'Tóm tắt hợp đồng', ...extra })
-  return { app, platform, ...h, request, pair, poll, claim, report, record, changes, outbox, start }
+  return { app, platform, ...h, request, pair, poll, claim, report, record, changes, outbox, start, waiting }
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>
@@ -81,6 +83,56 @@ const newAccount = (): AccountId => newId('acct')
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url))
 
 const errorCode = async (res: Response) => ((await res.json()) as { error: { code: string } }).error.code
+
+test('a run that cannot start carries why as a cause the channels can read, and the starter learns it from the run it gets back', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const first = await s.start(accountId, { requestId: 'wait-1' })
+  assert.equal(first.queuedCause, 'no_computer')
+  assert.equal((await s.record(accountId, 'agentRuns', first.id))?.['queuedCause'], 'no_computer')
+  await s.start(accountId, { requestId: 'wait-1', sessionId: first.sessionId })
+  await s.outbox()
+  assert.deepEqual(s.waiting, [])
+
+  const { token } = await s.pair(accountId)
+  await s.runs.sweep()
+  assert.equal((await s.runs.get(accountId, first.id))?.queuedCause, 'all_offline')
+  await s.outbox()
+  assert.deepEqual(s.waiting, [])
+
+  const other = newAccount()
+  const laptop = await s.pair(other)
+  await s.poll(laptop.token, [], [{ ...CLAUDE, problem: 'sandbox' }])
+  const ready = await s.start(other, { requestId: 'wait-2' })
+  assert.equal(ready.queuedCause, 'agent_not_ready')
+
+  const [spec] = await s.claim(token)
+  assert.equal(spec?.id, first.id)
+  const claimed = await s.runs.get(accountId, first.id)
+  assert.deepEqual([claimed?.state, claimed?.queuedReason, claimed?.queuedCause], ['running', null, null])
+})
+
+test('a run queued while a computer looked online says it started waiting once that computer is seen offline, and only once', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  await s.poll(token)
+  const run = await s.start(accountId, { requestId: 'late-1' })
+  assert.deepEqual([run.state, run.queuedReason, run.queuedCause], ['queued', null, null])
+  await s.outbox()
+  assert.deepEqual(s.waiting, [])
+  s.platform.clock.advance(60_000)
+  for (let i = 0; i < 5; i++) await s.runs.sweep()
+  assert.equal((await s.runs.get(accountId, run.id))?.queuedCause, 'all_offline')
+  assert.equal((await s.record(accountId, 'agentRuns', run.id))?.['queuedCause'], 'all_offline')
+  await s.outbox()
+  assert.deepEqual(s.waiting, [{ runId: run.id, accountId, cause: 'all_offline' }])
+  for (let i = 0; i < 5; i++) await s.runs.sweep()
+  await s.outbox()
+  assert.equal(s.waiting.length, 1)
+  const [spec] = await s.claim(token)
+  assert.equal(spec?.id, run.id)
+})
 
 async function claimedRun(s: Setup) {
   const accountId = newAccount()
