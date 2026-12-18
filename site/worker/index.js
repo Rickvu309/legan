@@ -113,6 +113,7 @@ function withHeaders(response, extra) {
 }
 
 const preloadCache = new Map()
+const ROUTE_PRELOADS = /<script type="application\/json" id="legan-route-preloads">([^<]*)<\/script>\n?/
 
 function preloadLinks(html) {
   const hints = []
@@ -143,25 +144,60 @@ function preloadLinks(html) {
   return hints.join(', ')
 }
 
-async function withPreloads(response, extra) {
-  const html = await response.text()
-  let link = preloadCache.get(html)
-  if (link === undefined) {
-    link = preloadLinks(html)
+function routePreloads(html) {
+  const found = html.match(ROUTE_PRELOADS)
+  if (!found) return { body: html, routes: [], packs: {} }
+  let table = null
+  try { table = JSON.parse(found[1]) } catch { table = null }
+  const valid = Array.isArray(table?.routes) && table.packs && typeof table.packs === 'object'
+  return { body: html.replace(ROUTE_PRELOADS, ''), routes: valid ? table.routes : [], packs: valid ? table.packs : {} }
+}
+
+const fitsPattern = (pattern, path) => {
+  const want = pattern.split('/').filter(Boolean)
+  const have = path.split('/').filter(Boolean)
+  return want.length === have.length && want.every((segment, i) => segment.startsWith(':') || segment === have[i])
+}
+
+function routeLinks({ routes, packs }, path) {
+  if (path === '/') return ''
+  const owner = routes.find(([pattern]) => fitsPattern(pattern, path))?.[1]
+  const files = owner && packs[owner]
+  if (!files) return ''
+  const safe = name => typeof name === 'string' && /^[\w.-]+$/.test(name)
+  return [
+    ...(files.scripts || []).filter(safe).map(name => `<${APP_ASSETS}${name}>; rel=modulepreload; crossorigin`),
+    ...(files.styles || []).filter(safe).map(name => `<${APP_ASSETS}${name}>; rel=preload; as=style; crossorigin`),
+  ].join(', ')
+}
+
+function preparePage(html) {
+  let page = preloadCache.get(html)
+  if (page === undefined) {
+    const { body, routes, packs } = routePreloads(html)
+    page = { body, link: preloadLinks(body), routes, packs }
     if (preloadCache.size >= 4) preloadCache.clear()
-    preloadCache.set(html, link)
+    preloadCache.set(html, page)
   }
+  return page
+}
+
+async function withPreloads(response, extra, path = '/') {
+  const page = preparePage(await response.text())
+  const link = [page.link, routeLinks(page, path)].filter(Boolean).join(', ')
   const headers = new Headers(response.headers)
   headers.delete('content-length')
   for (const [name, value] of Object.entries(extra)) headers.set(name, value)
   if (link) headers.set('link', link)
-  return new Response(html, { status: response.status, headers })
+  return new Response(page.body, { status: response.status, headers })
 }
 
 async function shell(env, url) {
   const page = await env.ASSETS.fetch(new URL(APP_ASSETS, url))
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
-  return withPreloads(page, { ...APP_HEADERS, 'cache-control': 'no-store' })
+  const [, first, ...rest] = url.pathname.split('/')
+  const path = isWorkspace(first) ? '/' + rest.join('/') : '/'
+  return withPreloads(page, { ...APP_HEADERS, 'cache-control': 'no-store' }, path)
 }
 
 const notFound = () =>

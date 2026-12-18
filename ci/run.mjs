@@ -174,6 +174,7 @@ const STEPS = {
   site: [
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
     atRoot('site:check', 'npm --prefix site run check'),
+    atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app'),
     atRoot('dev:stack', 'node --test ci/dev/*.test.mjs'),
   ],
   image: [

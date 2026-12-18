@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from 'react'
 import { useRoute } from '../lib/router.js'
 import { startFresh, update, useStore } from '../lib/store.js'
-import { Button, Inline, Stack, Text } from '../design-system'
+import { Button, Inline, Stack, Text } from '../design-system/signin.js'
 import { AuthFlow } from './AuthFlow.jsx'
 import { createDemoBackend } from './demo.js'
 import { useLiveSignIn } from './live.js'

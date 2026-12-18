@@ -108,7 +108,7 @@ Keep sentences short. Separate related metadata with layout spacing, use commas 
 
 #### `ds/entry-only-imports` (error)
 
-**Why:** pages import UI only from the design system entry. The entry is the public API, and its import order is the CSS cascade order. A deep import skips both. The rule checks application code, including the shell and sign-in. The local styleguide can also import documentation examples.
+**Why:** pages import UI only from the design system entry. The entry is the public API, and its import order is the CSS cascade order. A deep import skips both. The rule checks application code, including the shell and sign-in. The sign-in screens in `src/auth/` import from `design-system/signin.js` instead, a smaller entry with only the parts they draw, so `/login` does not download the whole design system; it keeps the entry's CSS order. The local styleguide can also import documentation examples.
 
 ```js
 // Bad
