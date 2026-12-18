@@ -90,6 +90,27 @@ export const ProjectMilestonesAdd = {
     await waitFor(() => expect(getComputedStyle(add).opacity).toBe('1'))
   },
 }
+export const ProjectResourceRows = {
+  ...page('/project/q1-launch', { setup: () => { addProjectFiles(); addDeck() } }), name: 'Project resource rows',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const resources = (await c.findByRole('button', { name: 'Resources' })).closest('section')
+    await within(resources).findByRole('button', { name: /^Budget 2027\.xlsx/ })
+    const rows = [...resources.querySelectorAll('.reslink')]
+    await expect(rows.length).toBeGreaterThanOrEqual(4)
+    await expect(rows.every(row => row.classList.contains('is-plain'))).toBe(true)
+    await expect(new Set(rows.map(row => row.parentElement.closest('.ws-resdocs')))).toEqual(new Set([resources.querySelector('.ws-resdocs')]))
+    await expect(resources).not.toHaveTextContent(/Drop files/)
+    const error = within(resources).getByText('Can’t use .mov files')
+    await expect(error.textContent.length).toBeLessThan(30)
+    const grid = resources.querySelector('.ws-resdocs').getBoundingClientRect()
+    const errorRow = error.closest('.ws-upload').getBoundingClientRect()
+    await expect(Math.abs(errorRow.left - rows[0].getBoundingClientRect().left)).toBeLessThanOrEqual(1)
+    await expect(Math.abs(errorRow.right - grid.right)).toBeLessThanOrEqual(1)
+    await userEvent.hover(error)
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/DOCX, PDF/))
+  },
+}
 export const ProjectActivity = {
   ...page('/project/q1-launch?tab=activity'), name: 'Project activity',
   play: async ({ canvasElement }) => {
@@ -115,7 +136,7 @@ export const ProjectFiles = {
   ...page('/project/q1-launch', { setup: () => { addProjectFiles(); addDeck() } }), name: 'Project files',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByText(/Use DOCX, PDF/)
+    await c.findByText('Can’t use .mov files')
     await userEvent.click(await c.findByRole('button', { name: /^Budget 2027\.xlsx/ }))
     const d = within(await screen.findByRole('dialog', { name: 'Budget 2027.xlsx' }))
     await expect(d.getByRole('switch', { name: 'Used by Legan' })).toHaveAttribute('aria-checked', 'false')
@@ -151,6 +172,25 @@ export const ProjectFileStates = {
     await expect(c.getByRole('button', { name: /^sổ-cái-lớn\.txt/ })).toHaveAccessibleName(/first 26,363 lines/)
     await expect(c.getByRole('button', { name: /^ghi-chú-họp\.txt/ })).toHaveAccessibleName(/used by Legan/)
     await expect(c.getByRole('button', { name: /^photo\.png/ })).toHaveAccessibleName(/used by Legan/)
+    const grid = canvasElement.querySelector('.ws-resdocs').getBoundingClientRect()
+    const fileRows = [...canvasElement.querySelectorAll('.ws-resdocs .file-row')]
+    const problems = fileRows.map(row => !!row.querySelector('.reslink-dot'))
+    await expect(problems).toEqual([...problems].sort((a, b) => a - b))
+    for (const row of fileRows) {
+      if (!row.querySelector('.reslink-dot')) continue
+      await expect(Math.abs(row.getBoundingClientRect().width - grid.width)).toBeLessThanOrEqual(1)
+      const title = row.querySelector('.reslink-title')
+      await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth)
+      const sub = row.querySelector('.reslink-sub')
+      const dot = row.querySelector('.reslink-dot')
+      await expect(sub.contains(dot)).toBe(true)
+      await expect(dot.getBoundingClientRect().width).toBeGreaterThan(4)
+      const before = document.createRange()
+      before.setStart(sub, 0)
+      before.setEndBefore(dot)
+      await expect(before.toString().trim()).toMatch(/^[\d.,]+ (B|KB|MB|GB)$/)
+      await expect(dot.getBoundingClientRect().right).toBeLessThan(sub.getBoundingClientRect().right - 40)
+    }
     await userEvent.click(c.getByRole('button', { name: /^sổ-cái-lớn\.txt/ }))
     const d = within(await screen.findByRole('dialog', { name: 'sổ-cái-lớn.txt' }))
     await waitFor(() => expect(d.getByText(/Showing the first 200 of 260 lines/)).toBeVisible())
