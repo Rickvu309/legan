@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { expect, userEvent, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { Icon } from '../../icons/Icon.jsx'
 import { Collapse } from '../../components/disclosure/Collapse/Collapse.jsx'
 import { Frame } from '../../templates/Frame/Frame.jsx'
@@ -20,16 +20,16 @@ export default {
     navigation: { control: 'boolean', table: { defaultValue: { summary: 'false' } }, description: 'Marks the app\'s main navigation. Like Linear\'s, it becomes a drawer below 900px; other sidebars wait until 760px.' },
     children: { control: false, table: { type: { summary: 'ReactNode' } } },
   },
-  parameters: { layout: 'fullscreen', docs: { description: { component: 'Resizable, hideable sidebar: hovering the right edge shows a faint line with a dark band that follows the pointer. Drag the edge to resize (200 to 480px): it follows the pointer and stops at either limit. Keep dragging toward the rail and, once the width you ask for falls under 48px, the sidebar slides away under the rail; drag back out and it slides in again. Letting go keeps what you see. Or press [. While hidden, the Panel header shows a toggle: hover to peek, click to dock. Arrow keys on the focused edge, double-click to reset. Width and hidden state are remembered per id. Items are 28px, 1px apart; a section head never fills on hover, its label and caret only darken. The header stays put while the list scrolls. Below 760px every sidebar becomes a drawer; a navigation sidebar does so below 900px. The drawer is 330px wide and runs the full height beside the rail.' } } },
+  parameters: { layout: 'fullscreen', docs: { description: { component: 'Resizable, hideable sidebar: hovering the right edge shows a faint line with a dark band that follows the pointer. Drag the edge to resize (200 to 480px): it follows the pointer and stops at either limit. Keep dragging toward the rail and, once the width you ask for falls under 48px, the sidebar slides away under the rail; drag back out and it slides in again. Letting go keeps what you see. Or press [. While hidden, the Panel header shows a toggle: hover to peek, click to dock. Arrow keys on the focused edge, double-click to reset. Width and hidden state are remembered per id. Items are 28px, 1px apart; a section head never fills on hover, its label and caret only darken. The header stays put while the list scrolls; its 8px fade appears only once the list has scrolled under it, so the first row is drawn whole at the top. Below 760px every sidebar becomes a drawer; a navigation sidebar does so below 900px. The drawer is 330px wide and runs the full height beside the rail.' } } },
 }
 
 const NAV = [['home', 'Home'], ['initiatives', 'Initiatives'], ['projects', 'Projects'], ['views', 'Views'], ['automations', 'Automations']]
 
-function SidebarDemo(args) {
-  const [current, setCurrent] = useState('projects')
+function SidebarDemo({ start = 'projects', height = 420, ...args }) {
+  const [current, setCurrent] = useState(start)
   const [open, setOpen] = useState(true)
   return (
-    <Frame style={{ height: 420 }}>
+    <Frame style={{ height }}>
       <Sidebar {...args}>
         <div className="side-head"><span className="side-title">{args.label}</span></div>
         <button className="nav-item" aria-current={current === 'issues' ? 'page' : undefined} onClick={() => setCurrent('issues')}><Icon name="issues" />Issues</button>
@@ -53,5 +53,21 @@ export const Navigation = {
     const views = await items.findByRole('button', { name: 'Views' })
     await userEvent.click(views)
     await expect(within(c.getByRole('main')).getByText('Views')).toBeVisible()
+  },
+}
+export const FirstRow = {
+  render: args => <SidebarDemo {...args} start="issues" height={220} />,
+  args: { id: 'story-first-row', label: 'Team' },
+  parameters: { docs: { description: { story: 'The first row sits right under the header. At the top of the list it is drawn whole, whether selected, hovered or focused. The header\'s 8px fade appears only once the list scrolls under it.' } } },
+  play: async ({ canvasElement }) => {
+    const side = within(canvasElement).getByRole('complementary', { name: 'Team' })
+    const head = within(side).getByText('Team').parentElement
+    const fade = () => getComputedStyle(head, '::after').opacity
+    await expect(within(side).getByRole('button', { name: 'Issues' })).toHaveAttribute('aria-current', 'page')
+    await waitFor(() => expect(fade()).toBe('0'))
+    side.scrollTop = 24
+    await waitFor(() => expect(fade()).toBe('1'))
+    side.scrollTop = 0
+    await waitFor(() => expect(fade()).toBe('0'))
   },
 }

@@ -16,21 +16,21 @@ type [stand-in:report] Inbox finished check
 press Enter
 url /workbench/
 wait run settled
-server inbox has "outcome":"done"
+server new inbox has "outcome":"done"
 go /workbench
 click textbox Ask Legan…
 type [stand-in:ask] Inbox question check
 press Enter
 url /workbench/
 wait run settled
-server inbox has "outcome":"waiting_input"
+server new inbox has "outcome":"waiting_input"
 go /workbench
 click textbox Ask Legan…
 type Inbox failure check
 press Enter
 url /workbench/
 wait run settled
-server inbox has "outcome":"failed"
+server new inbox has "outcome":"failed"
 go /inbox
 drawn
 see Legan finished working on this
@@ -50,7 +50,7 @@ find textbox Reply
 server inbox has "read":true
 fill textbox Reply = [stand-in:slow] Focus on March
 press Enter
-server inbox has "outcome":"working"
+server new inbox has "outcome":"working"
 server inbox has no "outcome":"waiting_input"
 see Legan is working on this
 shot answered
@@ -65,7 +65,7 @@ press Enter
 url /workbench/
 click button Stop responding
 wait run settled
-server agentRuns has "state":"stopped"
+server new agentRuns has "state":"stopped"
 go /inbox
 drawn
 see-no Inbox stop check
