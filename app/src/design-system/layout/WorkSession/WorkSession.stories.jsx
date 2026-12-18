@@ -603,16 +603,20 @@ export const MarksDifferAtAGlance = {
     await expect(waiting.backgroundColor).toBe('rgba(0, 0, 0, 0)')
     await expect(waiting.boxShadow).toContain(colourOf('--muted'))
     await expect(waiting.boxShadow).not.toContain(colourOf('--pending'))
+    const arc = getComputedStyle(spinner.lastElementChild)
+    await expect(waiting.boxShadow).toContain(arc.stroke)
+    await expect(arc.opacity).toBe('1')
+    await expect(Math.round(parseFloat(arc.strokeWidth) * spinner.getBoundingClientRect().width / 16 * 4) / 4).toBe(1.5)
     const lost = markOf(/^Renewal notice/)
     await expect(lost).toHaveClass('wsess-lost')
     const ring = lost.firstElementChild
     await expect(getComputedStyle(ring).stroke).toBe(colourOf('--pending'))
     const scale = svg => svg.getBoundingClientRect().width / 16
     const outer = {
-      running: spinner.firstElementChild.getBoundingClientRect().width + 1.75 * scale(spinner),
+      running: spinner.firstElementChild.getBoundingClientRect().width + 2.12 * scale(spinner),
       input: markOf(/^Tighten the Q1 launch brief/).getBoundingClientRect().width,
       waiting: markOf(/^Invoice reminders/).getBoundingClientRect().width,
-      lost: ring.getBoundingClientRect().width + 1.75 * scale(lost),
+      lost: ring.getBoundingClientRect().width + 2.12 * scale(lost),
     }
     await expect(Object.fromEntries(Object.entries(outer).map(([mark, size]) => [mark, Math.round(size * 4) / 4]))).toEqual({ running: 10, input: 10, waiting: 10, lost: 10 })
     await expect(c.getByRole('button', { name: /^Renewal notice/ })).toHaveAccessibleName(/, Lost contact$/)
