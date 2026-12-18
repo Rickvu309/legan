@@ -229,8 +229,10 @@ function TeamDialog({ close, team }) {
           <div className="fl">Key</div>
           <Input value={key} placeholder="Key" aria-label="Team key" maxLength={5}
             onChange={e => { setKey(e.target.value.toUpperCase()); setTouchedKey(true); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit() } }} />
-          <div className="fl">Visibility</div>
-          <Select variant="field" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" style={{ width: 160 }} width={160} />
+          {available('members') && <>
+            <div className="fl">Visibility</div>
+            <Select variant="field" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" style={{ width: 160 }} width={160} />
+          </>}
         </>}
         {err && <div className="s-err" style={{ padding: '8px 0 0' }}>{err}</div>}
       </div>
@@ -263,12 +265,12 @@ export function Teams() {
     return [
       { id: 'open', label: 'Open team', icon: 'arrowRight', onSelect: () => navigate('/team/' + t.id) },
       { id: 'rename', label: 'Rename', icon: 'edit', onSelect: () => openDialog(close => <TeamDialog close={close} team={t} />) },
-      { id: 'vis', label: m.visibility === 'Private' ? 'Make visible to workspace' : 'Make private', icon: 'sSecurity', onSelect: () => setVis(t, m.visibility === 'Private' ? 'Workspace' : 'Private') },
+      available('members') && { id: 'vis', label: m.visibility === 'Private' ? 'Make visible to workspace' : 'Make private', icon: 'sSecurity', onSelect: () => setVis(t, m.visibility === 'Private' ? 'Workspace' : 'Private') },
       { separator: true },
       t.archived
         ? { id: 'restore', label: 'Restore team', icon: 'arrowLeft', onSelect: () => { patch('teams', t.id, { archived: false, pinned: t.pinnedBeforeArchive ?? t.joined }); toast(`${t.name} restored`) } }
         : { id: 'archive', label: 'Archive team', icon: 'trash', danger: true, onSelect: () => confirmDialog({ title: `Archive ${t.name}?`, confirm: 'Archive', danger: true, body: 'The team leaves the sidebar and the team list. You can restore it from the Archived view.', onConfirm: () => { patch('teams', t.id, { archived: true, pinnedBeforeArchive: t.pinned, pinned: false }); logAudit(me().id, `Archived the team ${t.name}`); toast(`${t.name} archived`) } }) },
-    ]
+    ].filter(Boolean)
   }
   const exportCsv = () => {
     const out = [['Name', 'Key', 'Visibility', 'Members', 'Issues', 'Created'], ...rows.map(t => { const m = metaOf(t, issues); return [t.name, t.key, m.visibility, t.members.length, m.issues, m.created] })]
@@ -310,12 +312,12 @@ export function Teams() {
             </a>
           ) },
           { key: 'description', label: 'Description', width: 286, render: t => <span className="s-cell-desc">{t.description}</span> },
-          { key: 'visibility', label: 'Visibility', width: 120, render: t => metaOf(t, issues).visibility },
+          available('members') && { key: 'visibility', label: 'Visibility', width: 120, render: t => metaOf(t, issues).visibility },
           { key: 'members', label: 'Members', width: 92, render: t => t.members.length },
           { key: 'issues', label: 'Issues', width: 82, render: t => metaOf(t, issues).issues },
           { key: 'created', label: 'Created', render: t => metaOf(t, issues).created },
-        ]} />}
-      <div className="s-note">Private teams are visible only to their members. Agents read a team’s items only when linked to the work.</div>
+        ].filter(Boolean)} />}
+      <div className="s-note">{available('members') && 'Private teams are visible only to their members. '}Agents read a team’s items only when linked to the work.</div>
     </Page>
   )
 }
@@ -339,8 +341,8 @@ export function TeamSettings({ id }) {
         <SettingsCard flush>
           <SettingsRow icon="sGeneral" label="General" description="Name and identifier" onClick={() => openDialog(close => <TeamDialog close={close} team={team} />)}><Val>{team.key}</Val><Go /></SettingsRow>
           <SettingsRow icon="people" label="Members" description="Who is on this team" href={hrefTo('/team/' + team.id)}><Val>{plural(team.members.length, 'member')}</Val><Go /></SettingsRow>
-          <SettingsRow icon="sSecurity" label="Visibility" description="Private teams are hidden from everyone else"
-            control={<Select variant="field" align="end" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" />} />
+          {available('members') && <SettingsRow icon="sSecurity" label="Visibility" description="Private teams are hidden from everyone else"
+            control={<Select variant="field" align="end" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" />} />}
         </SettingsCard>
       </SettingsSection>
       <SettingsSection className="s-section" title="Issues">
