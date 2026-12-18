@@ -6,6 +6,9 @@
 @supports (animation-timeline: scroll()) {
   .as-sessions { padding-bottom: 32px; animation: as-list-fade linear infinite both; animation-timeline: scroll(self); }
   @keyframes as-list-fade { from, to { mask-image: linear-gradient(to bottom, currentColor calc(100% - 32px), transparent); } }
+  @media (prefers-reduced-motion: reduce) {
+    .as-sessions { animation: as-list-fade linear infinite both !important; animation-timeline: scroll(self) !important; }
+  }
 }
 .as-work-display { padding: 9px 0; }
 .as-work-display .dpop-section { gap: 0; padding: 0 16px 0 17px; }
