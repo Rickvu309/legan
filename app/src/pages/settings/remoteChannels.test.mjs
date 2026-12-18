@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ApiError } from '../../lib/remote/index.js'
-import { UNREACHABLE, channelCards, emailView, failureOf, linkedLabel, senderRows, telegramView, withBot, withSender, withoutSender } from './remoteChannels.js'
+import { UNREACHABLE, channelCards, emailView, failureOf, feedingKinds, linkedLabel, senderRows, telegramView, withBot, withSender, withoutSender } from './remoteChannels.js'
 
 const bot = { username: 'an_legan_bot', connectedAt: '2026-12-17T08:00:00.000Z', linked: null, startUrl: 'https://t.me/an_legan_bot?start=abc' }
 const state = {
@@ -63,4 +63,13 @@ test('a network failure reads as unreachable, a refusal shows its message as sen
   assert.deepEqual(taken, { kind: 'refused', code: 'bot_taken', message: 'This bot is connected to another Legan account.' })
   assert.equal(failureOf(new ApiError({ code: 'unauthenticated', status: 401 })).kind, 'signed_out')
   assert.equal(failureOf(null), null)
+})
+
+test('a connected channel feeds the first open team, as the server files it, and no other team', () => {
+  const teams = [{ id: 'old', archived: true }, { id: 'left', joined: false }, { id: 'ops' }, { id: 'mkt' }]
+  const linked = { ...state, telegram: { available: true, bot: { ...bot, linked: { username: 'an' } } } }
+  assert.deepEqual(feedingKinds(linked, teams, 'ops'), ['email', 'telegram'])
+  assert.deepEqual(feedingKinds(state, teams, 'ops'), ['email'])
+  assert.deepEqual(feedingKinds(linked, teams, 'mkt'), [])
+  assert.deepEqual(feedingKinds({ email: { available: false }, telegram: { available: false } }, teams, 'ops'), [])
 })
