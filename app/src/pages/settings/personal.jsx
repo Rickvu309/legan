@@ -234,13 +234,15 @@ export function Workspace({ openDelete }) {
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection size="sm" title="Danger zone">
-        <SettingsCard>
-          <SettingsRow label="Delete workspace" description="Permanently removes issues, documents, drafts and connections." control={
-            <Button kind="danger" onClick={openDeleteDialog}>Delete workspace</Button>
-          } />
-        </SettingsCard>
-      </SettingsSection>
+      {available('localWorkspace') && (
+        <SettingsSection size="sm" title="Danger zone">
+          <SettingsCard>
+            <SettingsRow label="Delete workspace" description="Permanently removes issues, documents, drafts and connections." control={
+              <Button kind="danger" onClick={openDeleteDialog}>Delete workspace</Button>
+            } />
+          </SettingsCard>
+        </SettingsSection>
+      )}
     </Page>
   )
 }
