@@ -24,7 +24,7 @@ test('an unknown command is a setup problem', async () => {
 })
 
 test('every command answers --help with its usage and exit 0', async () => {
-  for (const command of ['up', 'down', 'status']) {
+  for (const command of ['up', 'down', 'status', 'new']) {
     const { lines, io } = capture()
     assert.equal(await main([command, '--help'], io), 0, command)
     assert.match(lines.out[0], new RegExp(`node ci/dev.mjs ${command}`))
