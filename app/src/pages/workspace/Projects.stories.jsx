@@ -172,6 +172,13 @@ export const ProjectFileStates = {
     await expect(c.getByRole('button', { name: /^sổ-cái-lớn\.txt/ })).toHaveAccessibleName(/first 26,363 lines/)
     await expect(c.getByRole('button', { name: /^ghi-chú-họp\.txt/ })).toHaveAccessibleName(/used by Legan/)
     await expect(c.getByRole('button', { name: /^photo\.png/ })).toHaveAccessibleName(/used by Legan/)
+    const grid = canvasElement.querySelector('.ws-resdocs').getBoundingClientRect()
+    for (const row of canvasElement.querySelectorAll('.ws-resdocs .file-row')) {
+      if (!row.querySelector('.reslink-dot')) continue
+      await expect(Math.abs(row.getBoundingClientRect().width - grid.width)).toBeLessThanOrEqual(1)
+      const title = row.querySelector('.reslink-title')
+      await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth)
+    }
     await userEvent.click(c.getByRole('button', { name: /^sổ-cái-lớn\.txt/ }))
     const d = within(await screen.findByRole('dialog', { name: 'sổ-cái-lớn.txt' }))
     await waitFor(() => expect(d.getByText(/Showing the first 200 of 260 lines/)).toBeVisible())
