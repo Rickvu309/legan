@@ -15,7 +15,8 @@ import { listOf } from './issueNav.js'
 import { actions } from '../../shell/actions.js'
 import { canAssign } from '../assist/access.js'
 import { COMPUTER_LINK, canStartWork, sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
-import { AGENTS, AGENT_IDS, modelOf, setDefaultAgent } from '../../lib/agent/computer.js'
+import { useRunTarget } from './runTarget.js'
+import { AGENTS, setDefaultAgent } from '../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState } from '../assist/SessionView.jsx'
 import { Markdown } from '../assist/Markdown.jsx'
@@ -111,7 +112,8 @@ function IssueView({ issue, headerActions, as }) {
   const askAgent = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
   const agentOpen = useStore(s => !!s.agentPanel)
   const computer = useStore(s => s.computer)
-  const buildAgent = computer?.agent ?? 'claude'
+  const runTarget = useRunTarget()
+  const buildAgent = runTarget.agentIds.includes(computer?.agent) ? computer.agent : runTarget.agentIds[0] ?? computer?.agent ?? 'claude'
   const bodyRef = useRef(null)
   const [narrow, setNarrow] = useState(false)
   useEffect(() => {
@@ -189,7 +191,8 @@ function IssueView({ issue, headerActions, as }) {
     }
     if (kind === 'build') {
       if (!canStartWork()) return
-      if (!startWork({ issue: id })) return toast('Legan doesn’t have access here')
+      const files = (issue.files || []).map(f => ({ fileId: f.fileId }))
+      if (!startWork({ issue: id, agent: buildAgent, model: runTarget.picked(buildAgent), files })) return toast('Legan doesn’t have access here')
       return requestAnimationFrame(() => document.querySelector('.ses-card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
     }
     if (kind === 'plan') return askAgent(`Plan the steps for ${about}`, `${id} Plan the steps`)
@@ -208,9 +211,11 @@ function IssueView({ issue, headerActions, as }) {
     <div className="iss-build">
       <SplitButton variant="secondary" icon="isCode" className="iss-run" onClick={() => run('build')} menuLabel="Choose build agent" menuWidth={246}
         menuItems={[
-          { header: 'This computer' },
-          ...AGENT_IDS.map(a => ({ id: a, label: AGENTS[a].label, icon: 'isCode', checked: buildAgent === a, onSelect: () => setDefaultAgent(a) })),
-          { separator: true },
+          ...(runTarget.agentIds.length ? [
+            { header: runTarget.name ?? 'This computer' },
+            ...runTarget.agentIds.map(a => ({ id: a, label: AGENTS[a].label, icon: 'isCode', checked: buildAgent === a, onSelect: () => setDefaultAgent(a) })),
+            { separator: true },
+          ] : []),
           { id: 'plan', label: 'Plan the steps', icon: 'sparkle', onSelect: () => run('plan') },
           { id: 'draft', label: 'Draft an email', icon: 'mail', onSelect: () => run('draft') },
           { separator: true },
@@ -218,7 +223,7 @@ function IssueView({ issue, headerActions, as }) {
           { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
         ]}>Build</SplitButton>
       {!inline && computer && (
-        <PropertyRow icon="sparkle" label="Build model" onClick={() => navigate(COMPUTER_LINK)}>{modelOf(computer, buildAgent).label}</PropertyRow>
+        <PropertyRow icon="sparkle" label="Build model" onClick={() => navigate(COMPUTER_LINK)}>{runTarget.model(buildAgent).label}</PropertyRow>
       )}
     </div>
   )
