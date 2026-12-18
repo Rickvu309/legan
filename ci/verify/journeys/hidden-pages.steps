@@ -78,8 +78,8 @@ find button Export CSV
 see-no Last seen
 go /members
 drawn
-click button Show: All
-see Applications
+click button Filter by role: All
+find menuitemradio Agents
 see-no Pending invites
 press Escape
 find-no button ~change role for
