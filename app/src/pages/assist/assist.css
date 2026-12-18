@@ -112,8 +112,9 @@ kbd { font-family: inherit; }
 .as-reply textarea:focus-visible { outline: none; }
 .as-reply-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 28px; cursor: text; }
 .as-reply-foot > * { cursor: default; }
-.as-reply-held { display: flex; align-items: center; gap: var(--space-1); padding-inline: var(--space-4); font: var(--type-caption); color: var(--muted); }
-.as-reply-held:not(:empty) { margin-top: var(--space-1-5); }
+.as-reply-held { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-1); min-width: 0; margin-right: auto; font: var(--type-caption); color: var(--muted); }
+.as-reply-held:not(:empty) { padding-left: var(--space-1-5); }
+.as-reply-held > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .as-reply .as-reply-model { flex: none; padding: 0 6px; color: var(--body); }
 .as-latest { position: absolute; left: 50%; bottom: calc(100% + 2px); z-index: 1; opacity: 0; transform: translate(-50%, 4px); pointer-events: none; transition: opacity var(--duration-fast) var(--ease-out), transform 0s linear var(--duration-fast); }
 .as-latest[data-show] { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; transition: opacity var(--duration-base) var(--ease-out), transform var(--duration-medium) var(--ease-out); }

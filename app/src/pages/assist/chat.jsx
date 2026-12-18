@@ -424,6 +424,12 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
             else if (ready) setHeld(true)
           }} />
         <div className="as-reply-foot">
+          <div className="as-reply-held" role="status">
+            {held && <>
+              <span>Legan is still working.</span>
+              <Button size="sm" variant="ghost" aria-label="Stop Legan" onMouseDown={keepFocus} onClick={thenType(onStop)}>Stop</Button>
+            </>}
+          </div>
           {model && (
             <Select variant="ghost" ariaLabel="Model" placeholder={model.placeholder ?? 'Model'} className="as-reply-model" value={model.value} options={model.options}
               onChange={model.onChange} align="end" width={220} />
@@ -433,12 +439,6 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
             ? <Tooltip label="Stop responding"><button key="stop" type="button" className="as-circle send pop" aria-label="Stop responding" onMouseDown={keepFocus} onClick={thenType(onStop)}><Icon name="asStop" /></button></Tooltip>
             : <Tooltip label="Send" keys="↵"><button key="send" type="button" className={'as-circle send pop' + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready} onMouseDown={keepFocus} onClick={thenType(onSend)}><Icon name="asUp" /></button></Tooltip>}
         </div>
-      </div>
-      <div className="as-reply-held" role="status">
-        {held && <>
-          <span>Legan is still working.</span>
-          <Button size="sm" variant="ghost" aria-label="Stop Legan" onMouseDown={keepFocus} onClick={thenType(onStop)}>Stop</Button>
-        </>}
       </div>
     </>
   )

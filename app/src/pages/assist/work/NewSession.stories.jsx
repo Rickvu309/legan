@@ -175,6 +175,11 @@ export const WorkHomeStopKeepsFocus = {
   },
 }
 
+const boxOf = el => {
+  const { x, y, width, height } = el.getBoundingClientRect()
+  return { x, y, width, height }
+}
+
 export const WorkHomeFollowUpWhileWorking = {
   ...page('/workbench'),
   name: 'Work home, follow-up while Legan works',
@@ -183,14 +188,19 @@ export const WorkHomeFollowUpWhileWorking = {
     await userEvent.type(c.getByRole('textbox', { name: 'Ask Legan…' }), 'Summarize the launch notes{Enter}')
     const reply = await c.findByRole('textbox', { name: 'Reply' })
     await c.findByRole('button', { name: 'Stop responding' })
-    await userEvent.type(reply, 'Use Appearance{Enter}')
+    const pill = reply.closest('.as-reply')
+    await userEvent.type(reply, 'Use Appearance')
+    const before = boxOf(pill)
+    await userEvent.keyboard('{Enter}')
     const line = await c.findByText('Legan is still working.')
     await expect(line).toBeVisible()
+    await expect(boxOf(pill)).toEqual(before)
     await expect(line.closest('[role=status]')).toHaveClass('as-reply-held')
     await expect(reply).toHaveValue('Use Appearance')
     await expect(reply).toBeEnabled()
     await userEvent.click(c.getByRole('button', { name: 'Stop Legan' }))
     await waitFor(() => expect(c.queryByText('Legan is still working.')).toBeNull())
+    await expect(boxOf(pill)).toEqual(before)
     await expect(reply).toHaveFocus()
     await expect(reply).toHaveValue('Use Appearance')
     await expect(c.getByRole('button', { name: 'Send' })).toBeEnabled()
@@ -221,8 +231,12 @@ export const WorkSessionFollowUpWhileRunning = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const reply = await c.findByRole('textbox', { name: 'Reply' })
-    await userEvent.type(reply, 'Use Appearance{Enter}')
+    const pill = reply.closest('.as-reply')
+    await userEvent.type(reply, 'Use Appearance')
+    const before = boxOf(pill)
+    await userEvent.keyboard('{Enter}')
     await expect(await c.findByText('Legan is still working.')).toBeVisible()
+    await expect(boxOf(pill)).toEqual(before)
     await expect(reply).toHaveValue('Use Appearance')
     await expect(reply).toBeEnabled()
     await expect(c.getByRole('button', { name: 'Stop Legan' })).toBeVisible()
