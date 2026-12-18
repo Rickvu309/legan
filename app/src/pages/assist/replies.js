@@ -1,8 +1,13 @@
+import { useMemo } from 'react'
 import { getState, update, useStore } from '../../lib/store.js'
 import { saveDraft } from '../../lib/drafts.js'
 import { withQuote } from './quote.js'
+import { offline } from './online.js'
 
 export const replyDraftKey = id => `session:${id}`
+const unsentKey = id => `session:${id}:unsent`
+
+export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem.' }
 
 const calls = new Map()
 
@@ -16,19 +21,34 @@ const setReply = (id, fn) => update(s => {
 
 const draftOf = id => getState().composerDrafts?.[replyDraftKey(id)] ?? ''
 
+const keepUnsent = (id, reply) => saveDraft(unsentKey(id), reply ? JSON.stringify({ requestId: reply.requestId, text: reply.text, quote: reply.quote ?? null, at: reply.at }) : '')
+
+function savedReply(saved) {
+  if (!saved) return null
+  try {
+    const reply = JSON.parse(saved)
+    return typeof reply?.requestId === 'string' && typeof reply.text === 'string' ? { ...reply, state: 'failed', reason: null, saved: true } : null
+  } catch {
+    return null
+  }
+}
+
 function attempt(id, requestId, text, quote) {
   const call = calls.get(requestId)
-  setReply(id, () => ({ requestId, text, quote, at: new Date().toISOString(), state: 'sending' }))
+  const reply = { requestId, text, quote, at: getState().pendingReplies?.[id]?.at ?? new Date().toISOString(), state: 'sending' }
+  setReply(id, () => reply)
+  keepUnsent(id, reply)
+  if (draftOf(id).trim() === text) saveDraft(replyDraftKey(id), '')
   return Promise.resolve().then(call).then(
     () => {
       calls.delete(requestId)
       setReply(id, p => p?.requestId === requestId ? { ...p, state: 'sent' } : p)
-      if (draftOf(id).trim() === text) saveDraft(replyDraftKey(id), '')
+      keepUnsent(id, null)
       return true
     },
-    () => {
-      setReply(id, p => p?.requestId === requestId ? { ...p, state: 'failed' } : p)
-      if (draftOf(id).trim() === text) saveDraft(replyDraftKey(id), '')
+    error => {
+      const reason = offline() || error?.network ? 'offline' : 'problem'
+      setReply(id, p => p?.requestId === requestId ? { ...p, state: 'failed', reason } : p)
       return false
     },
   )
@@ -45,6 +65,15 @@ export function retryReply(id) {
   return attempt(id, reply.requestId, reply.text, reply.quote ?? null)
 }
 
+export const unsentReply = id => savedReply(getState().composerDrafts?.[unsentKey(id)])
+
+export function discardReply(id) {
+  const reply = getState().pendingReplies?.[id]
+  if (reply) calls.delete(reply.requestId)
+  setReply(id, () => null)
+  keepUnsent(id, null)
+}
+
 const arrived = (session, reply) => session.activities.some(a => a.requestId === reply.requestId) || session.runs.some(r => r.requestId === reply.requestId)
 
 export const replyWaiting = (session, reply) => !!reply && !!session && !arrived(session, reply)
@@ -52,7 +81,9 @@ export const replyWaiting = (session, reply) => !!reply && !!session && !arrived
 export const replyInFlight = (session, reply) => replyWaiting(session, reply) && reply.state !== 'failed'
 
 export const usePendingReply = session => {
-  const reply = useStore(s => (session ? s.pendingReplies?.[session.id] ?? null : null))
+  const pending = useStore(s => (session ? s.pendingReplies?.[session.id] ?? null : null))
+  const saved = useStore(s => (session ? s.composerDrafts?.[unsentKey(session.id)] ?? null : null))
+  const reply = useMemo(() => pending ?? savedReply(saved), [pending, saved])
   return replyWaiting(session, reply) ? reply : null
 }
 
@@ -62,7 +93,7 @@ export const keyOf = item => item.requestId ?? item.id
 
 export function withReply(segments, reply) {
   if (!reply) return segments
-  const prompt = { id: reply.requestId, requestId: reply.requestId, at: reply.at, type: 'prompt', body: withQuote(reply.quote, reply.text), reply: reply.state }
+  const prompt = { id: reply.requestId, requestId: reply.requestId, at: reply.at, type: 'prompt', body: withQuote(reply.quote, reply.text), reply: reply.state, reason: reply.reason ?? null }
   return [...segments, { key: reply.requestId, run: null, activities: [prompt] }]
 }
 
