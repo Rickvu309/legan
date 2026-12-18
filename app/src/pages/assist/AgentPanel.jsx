@@ -16,7 +16,7 @@ import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { available } from '../../lib/available.js'
 import { QuoteChip, removeQuoteOnBackspace } from './QuotedText.jsx'
 import { askedText, withQuote } from './quote.js'
-import { documentSession, panelWork, suggestionsFor } from './panelContext.js'
+import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.js'
 import { panelHistory } from './panelHistory.js'
 import { documentRun } from '../workspace/documents/index.js'
 
@@ -141,6 +141,7 @@ function PanelBody({ st }) {
   const setText = text => chat ? patchRun(chat.id, { draft: text }) : sessionId ? setReply(text) : setDraft(d => ({ ...d, text }))
   const setSources = sources => chat ? patchRun(chat.id, { sources }) : setDraft(d => ({ ...d, sources }))
   const [dropped, setDropped] = useState(false)
+  const [toldHeld, setToldHeld] = useState(false)
   const pageProject = useStore(s => !st.issue && !st.document && st.project ? s.projects.find(p => p.id === st.project) : null) || null
   const item = dropped ? null
     : onScreen ? { id: onScreen.id, title: onScreen.title?.trim() || 'Untitled', icon: onScreen.kind === 'deck' ? 'deck' : 'docLink' }
@@ -179,6 +180,7 @@ function PanelBody({ st }) {
   }, [st.quoteKey])
   useToastClearance(foot)
   const historyMenu = usePopover()
+  const holder = useStore(s => !dropped && st.document ? documentRun(s, st.document)?.id ?? null : null)
   const started = !!chat || !!session
   const title = session ? sessionName(session, issue) : chat?.title || st.title || 'New chat'
   const shown = session ?? chat
@@ -270,7 +272,7 @@ function PanelBody({ st }) {
     if (asked) setQuote(null)
     setSessionId(id)
   }
-  const suggestions = dropped ? [] : suggestionsFor({ issue: context.issue, document: st.document, documentKind: onScreen?.kind === 'deck' ? 'deck' : onScreen?.template ? 'template' : 'document', project: context.project })
+  const suggestions = dropped ? [] : suggestionsFor({ issue: context.issue, document: st.document, documentKind: onScreen?.kind === 'deck' ? 'deck' : onScreen?.template ? 'template' : blankDocument(onScreen) ? 'blank' : 'document', project: context.project })
   const suggest = prompt => {
     setText(prompt)
     requestAnimationFrame(() => {
@@ -283,6 +285,7 @@ function PanelBody({ st }) {
   const send = () => {
     const q = text.trim()
     if (!q) return
+    if (!session && holder) return setToldHeld(true)
     if (remote || session) return startSession(q)
     if (conv.busy) return
     setText('')
@@ -326,6 +329,12 @@ function PanelBody({ st }) {
           <div className="as-sources" role="group" aria-label="Context">
             <ResourceLink key={item.id} title={item.title} icon={item.icon} onRemove={() => { setDropped(true); input.current?.focus({ preventScroll: true }) }} />
           </div>
+        )}
+        {!session && holder && toldHeld && (
+          <p className="ap-held" role="status">
+            <span>Legan is still working on this document.</span>
+            <Button size="sm" kind="ghost" onClick={() => showChat({ session: holder, issue: st.issue, document: st.document, team: st.team, project: st.project })}>Open its conversation</Button>
+          </p>
         )}
         <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
         <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
