@@ -28,7 +28,8 @@ import { available } from '../../../lib/available.js'
 onDocumentSave(e => {
   if (e.newVersion) return
   const options = { tone: 'error', replaceKey: 'doc-save-' + e.id }
-  if (e.status === 'conflict') toast(`Your edits were kept as version ${e.version.n}`, { ...options, action: 'Open history', onAction: () => navigate(`/document/${e.id}?v=history`) })
+  if (e.status === 'restored') toast(`Restored what you typed in “${e.title || 'Untitled'}” before the page closed. Saving it now.`, { replaceKey: 'doc-save-' + e.id, action: 'Open', onAction: () => navigate('/document/' + e.id) })
+  else if (e.status === 'conflict') toast(`Your edits to “${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” were kept as version ${e.version.n}`, { ...options, action: 'Open history', onAction: () => navigate(`/document/${e.id}?v=history`) })
   else if (e.status === 'error') toast(refusalText(e.error, 'save'), options)
 })
 
@@ -187,7 +188,7 @@ export function DocPage({ params, query, documentId }) {
     setNewId(nid)
     return nid
   }
-  const flush = () => {
+  const flush = (leaving = false) => {
     clearTimeout(timer.current)
     if (!pending.current) return
     const body = pending.current
@@ -195,8 +196,9 @@ export function DocPage({ params, query, documentId }) {
     const empty = body.every(b => b.type === 'p' && !b.text)
     if (!idRef.current && empty && !titleRef.current.trim()) return
     const nid = ensure(titleRef.current, body)
-    patch('documents', nid, { body, ...touch() })
+    patch('documents', nid, leaving ? { body } : { body, ...touch() })
   }
+  const leave = () => flush(true)
   const shown = useRef(null)
   const [replaced, setReplaced] = useState(0)
   const onBody = body => { pending.current = body; shown.current = body; clearTimeout(timer.current); timer.current = setTimeout(flush, 350) }
@@ -208,12 +210,12 @@ export function DocPage({ params, query, documentId }) {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (available('localDocuments')) return undefined
-    const hidden = () => { if (document.visibilityState === 'hidden') flush() }
+    const hidden = () => { if (document.visibilityState === 'hidden') leave() }
     document.addEventListener('visibilitychange', hidden, { capture: true })
-    addEventListener('pagehide', flush, { capture: true })
+    addEventListener('pagehide', leave, { capture: true })
     return () => {
       document.removeEventListener('visibilitychange', hidden, { capture: true })
-      removeEventListener('pagehide', flush, { capture: true })
+      removeEventListener('pagehide', leave, { capture: true })
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {

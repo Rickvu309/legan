@@ -17,6 +17,8 @@ function fakeClient(records) {
       rev = { ...rev, [id]: n }
     },
     idle: async () => {},
+    parked: () => ({}),
+    answering: () => false,
     held(collection, id) {
       const h = held.get(id)
       return h ? { fields: { ...h.fields }, baseRev: h.baseRev, data: { ...records[id].data, ...h.fields } } : null
