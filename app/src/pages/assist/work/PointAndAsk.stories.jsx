@@ -248,7 +248,7 @@ const PointAskFullPageStillBase = {
   ...page('/documents', { setup: () => { askSession(); return '/document/doc-ask-1' } }),
   name: 'Point and ask, the agent panel with the reference',
   play: async () => {
-    const panel = within(await screen.findByRole('complementary', { name: 'Legan agent' }, { timeout: 5000 }))
+    const panel = within(await screen.findByRole('complementary', { name: 'Agent' }, { timeout: 5000 }))
     await chipShows(panel, 'Sales by month')
     await waitFor(() => expect(panel.getByRole('textbox', { name: 'Ask Legan' })).toHaveFocus())
     await settled()
@@ -403,7 +403,7 @@ export const PointAskFullPage = {
     const editor = (await c.findByText(/Revenue grew 12%/, { selector: '[data-block]' })).closest('.ws-editor')
     select(block(editor, /Revenue grew/), 'Revenue grew 12% in March')
     await userEvent.click(await within(editor).findByRole('button', { name: 'Ask Legan' }))
-    const panel = within(await screen.findByRole('complementary', { name: 'Legan agent' }))
+    const panel = within(await screen.findByRole('complementary', { name: 'Agent' }))
     const box = panel.getByRole('textbox', { name: 'Ask Legan' })
     await waitFor(() => expect(box).toHaveFocus())
     await chipShows(panel, 'Sales by month')
@@ -422,7 +422,7 @@ export const PointAskFullPage = {
     const chat = getState().runs.find(r => r.kind === 'chat' && r.messages?.[0]?.text.startsWith('> **Audience**'))
     await expect(chat.title).toBe(ASK)
     navigate('/workbench')
-    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Legan agent' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
     await waitFor(() => expect(screen.getAllByText(ASK).length).toBeGreaterThan(0))
     await expect(screen.queryByText(/Audience/)).toBeNull()
     await settled()

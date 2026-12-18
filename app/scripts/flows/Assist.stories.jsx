@@ -236,8 +236,8 @@ export const ChatKeepsContextInWork = {
     const sources = async () => within(await screen.findByRole('group', { name: 'Chat sources' }))
     await expect((await sources()).getByText('Brand voice guide')).toBeVisible()
     await waitFor(() => expect(screen.getByText('plan.txt')).toBeVisible())
-    await userEvent.click(screen.getByRole('link', { name: 'Open in Work' }))
-    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Legan agent' })).toBeNull())
+    await userEvent.click(screen.getByRole('button', { name: 'Open in Work' }))
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
     await expect((await sources()).getByText('Brand voice guide')).toBeVisible()
     await waitFor(() => expect(screen.getByText('plan.txt')).toBeVisible())
   },

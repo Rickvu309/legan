@@ -195,8 +195,8 @@ const SESSION_TITLE = 'Draft the Q1 launch email'
 const withIssueSession = () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'email' ? { ...x, issue: 'MKT-1' } : x) }))
 
 const expectSessionPanel = async () => {
-  const panel = within(await screen.findByRole('complementary', { name: 'Legan agent' }))
-  await waitFor(() => expect(panel.getByRole('button', { name: SESSION_TITLE })).toBeVisible())
+  const panel = within(await screen.findByRole('complementary', { name: 'Agent' }))
+  await waitFor(() => expect(panel.getByRole('button', { name: 'Chat history: ' + SESSION_TITLE })).toBeVisible())
   expect(panel.queryByText('New chat')).toBeNull()
   expect(panel.getByRole('textbox')).toHaveAttribute('placeholder', 'Reply to Legan…')
 }
@@ -228,7 +228,7 @@ export const AgentWithoutSession = {
   play: async () => {
     expect(await screen.findByRole('button', { name: 'Build' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Agent' }))
-    const panel = within(await screen.findByRole('complementary', { name: 'Legan agent' }))
+    const panel = within(await screen.findByRole('complementary', { name: 'Agent' }))
     expect(panel.getByRole('textbox')).toHaveAttribute('placeholder', 'Ask Legan…')
   },
 }
