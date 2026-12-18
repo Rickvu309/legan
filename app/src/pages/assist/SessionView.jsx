@@ -318,7 +318,7 @@ function Activity({ a, answered = false, className = '', onRetry, onDiscard }) {
           <div className="ses-prompt-note" aria-live="polite">
             {a.reply === 'failed' && (
               <>
-                <span>{a.reason ? `Not sent. ${REPLY_REASON[a.reason]}` : 'Not sent.'}</span>
+                <span>{a.note || a.reason ? `Not sent. ${a.note ?? REPLY_REASON[a.reason]}` : 'Not sent.'}</span>
                 <Button size="sm" variant="ghost" onClick={onRetry}>Try again</Button>
                 <Button size="sm" variant="ghost" onClick={onDiscard}>Discard</Button>
               </>

@@ -9,6 +9,7 @@ import { documentRun } from './documentRun.js'
 import { availableTeam } from '../../../lib/teamState.js'
 import { available } from '../../../lib/available.js'
 import { flushDocument, remote, same } from '../../../lib/remote/index.js'
+import { holdEdits } from './openEdits.js'
 import { Editor, newBlock } from './Editor.jsx'
 import { DocLayout, DocRail, rememberPosition, restorePosition } from './DocViews.jsx'
 import { DocHistory } from './DocHistory.jsx'
@@ -313,6 +314,10 @@ function useBodyEditing({ id, doc, newDocument }) {
     const parent = ensure(titleRef.current, pending.current || [newBlock()])
     if (parent) addDocumentPage(parent, open)
   }
+
+  const latest = useRef(flush)
+  latest.current = flush
+  useEffect(() => holdEdits({ id: () => idRef.current, flush: () => latest.current() }), []) // eslint-disable-line react-hooks/exhaustive-deps
 
   return { idRef, title, titleRef, titleField, onTitle, onBody, flush, incoming, addPage }
 }
