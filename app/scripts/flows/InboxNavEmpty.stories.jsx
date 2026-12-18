@@ -30,7 +30,7 @@ export const EmptyInboxSaysWhatArrives = {
     await expect(box.querySelector('.empty-art')).toBeNull()
     await expect(within(box).getByRole('button', { name: 'New chat' })).toBeVisible()
     const list = canvasElement.querySelector('.in-side')
-    await expect([...list.querySelectorAll('.empty, .empty-inline')].filter(e => e.checkVisibility())).toHaveLength(0)
+    await expect([...list.querySelectorAll('.in-list-empty')].filter(e => e.checkVisibility())).toHaveLength(0)
     await expect(list.getBoundingClientRect().width).toBeGreaterThan(200)
     await expect(within(list).getByRole('button', { name: 'Display options' })).toBeVisible()
   },
