@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, Collection, DocumentCard, DocumentCardGrid, EmptyChord, Icon, IconButton, Menu, Text, WorkspaceAvatar, copyWithToast, registerIcons, usePopover } from '../../../design-system'
+import { ActionMenu, Button, Collection, DocumentCard, DocumentCardGrid, EmptyChord, Icon, IconButton, Text, WorkspaceAvatar, copyWithToast, registerIcons, usePopover } from '../../../design-system'
 import { navigate, hrefTo } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
@@ -76,12 +76,8 @@ function Pins({ team, documents, me, create, dismissed, onDismiss }) {
 }
 
 function SectionMenu({ onHide }) {
-  const menu = usePopover()
-  return <>
-    <IconButton ref={menu.ref} icon="more" label="Open menu" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
-    {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" width={180}
-      items={[{ id: 'hide', label: 'Hide section', icon: 'homeHide', onSelect: onHide }]} />}
-  </>
+  return <ActionMenu label="Open menu" size="md" align="end" width={180}
+    items={[{ id: 'hide', label: 'Hide section', icon: 'homeHide', onSelect: onHide }]} />
 }
 
 const homeTabs = [{ id: 'overview', label: 'Overview' }, { id: 'documents', label: 'Documents' }]

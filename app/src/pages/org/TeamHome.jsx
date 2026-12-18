@@ -1,4 +1,4 @@
-import { Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, IconButton, Menu, Panel, StatusIcon, useHotkey, usePopover } from '../../design-system'
+import { ActionMenu, Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, IconButton, Menu, Panel, StatusIcon, useHotkey, usePopover } from '../../design-system'
 import { useDisplayPeople, useTime } from '../../lib/presentation.js'
 import { navigate, hrefTo } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
@@ -14,19 +14,17 @@ import { availableTeam, canInvite } from '../../lib/teamState.js'
 
 function TeamOptions({ team }) {
   const me = useMe()
-  const menu = usePopover()
   const favorite = useStore(s => s.favorites.some(f => f.kind === 'team' && f.id === team.id))
   useHotkey('alt+f', () => actions.toggleTeamFavorite?.(team), { enabled: !!team.joined })
   return <>
     {team.joined ? <IconButton icon="star" className="oicon-btn-star" pressed={favorite} keys="⌥ F"
       label={favorite ? 'Remove from favorites' : 'Add to favorites'} onClick={() => actions.toggleTeamFavorite?.(team)} />
       : <Button size="sm" onClick={() => setMembership(team, me, true)}>Join team</Button>}
-    <IconButton ref={menu.ref} icon="more" label="Team options" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
-    {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} width="max-content" className="team-menu"
-      items={team.joined && actions.teamItems ? actions.teamItems(team) : [
+    <ActionMenu label="Team options" size="md" align="start" width="max-content"
+      items={() => team.joined && actions.teamItems ? actions.teamItems(team) : [
         { id: 'issues', label: 'Open issues', icon: 'issues', onSelect: () => navigate('/team/' + team.id + '/issues') },
         { id: 'join', label: 'Join team', icon: 'plus', onSelect: () => setMembership(team, me, true) },
-      ]} />}
+      ]} />
   </>
 }
 

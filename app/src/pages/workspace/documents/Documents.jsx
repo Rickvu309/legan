@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { pageLink } from '../../../lib/pageLink.js'
 import {
   copyWithToast, Avatar, Button, Checkbox, Collapse, DisplayPopover, DocumentCard, DocumentCardGrid, EmptyChord, EmptyState, FilterMenu,
-  Icon, IconButton, Menu, Collection, ColumnHeader, Panel, Popover, SelectionBar, registerIcons, toast, useHotkey, usePopover,
+  ActionMenu, Icon, IconButton, Menu, Collection, ColumnHeader, Panel, Popover, SelectionBar, registerIcons, toast, useHotkey, usePopover,
 } from '../../../design-system'
 import { navigate, hrefTo } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
@@ -56,19 +56,20 @@ function DocCard({ doc, onContextMenu, onKeyDown }) {
 
 function TitleMenu({ allowPins, dismissed, onShowPins }) {
   const [editing, setEditing] = useState(false)
-  const p = usePopover()
+  const trigger = useRef(null)
   return (
-    <>
-      <IconButton ref={p.ref} icon="more" label="Documents menu" aria-haspopup="menu" aria-expanded={p.open || editing}
-        pressed={p.open || editing} onClick={() => editing ? setEditing(false) : p.toggle()} />
-      {p.open && <Menu anchor={p.anchor} onClose={p.close} width={264} items={[
-        ...(allowPins ? [{ id: 'pins', label: 'Edit pins', icon: 'pin', onSelect: () => setEditing(true) }] : []),
-        ...(dismissed ? [{ id: 'show-pins', label: 'Show pinned documents', icon: 'pinnedDocument', onSelect: onShowPins }] : []),
-        { id: 'deleted', label: 'View recently deleted documents', icon: 'trash', onSelect: () => navigate('/documents/recently-deleted') },
-        { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(), 'Link copied') },
-      ]} />}
-      {editing && <DocumentPinPicker anchor={p.anchor} onClose={() => setEditing(false)} />}
-    </>
+    <ActionMenu ref={trigger} label="Documents menu" align="start" width={264} items={() => [
+      ...(allowPins ? [{ id: 'pins', label: 'Edit pins', icon: 'pin', onSelect: () => setEditing(true) }] : []),
+      ...(dismissed ? [{ id: 'show-pins', label: 'Show pinned documents', icon: 'pinnedDocument', onSelect: onShowPins }] : []),
+      { id: 'deleted', label: 'View recently deleted documents', icon: 'trash', onSelect: () => navigate('/documents/recently-deleted') },
+      { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(), 'Link copied') },
+    ]}>
+      {({ ref, open, onClick }) => <>
+        <IconButton ref={ref} icon="more" label="Documents menu" aria-haspopup="menu" aria-expanded={open || editing}
+          onClick={event => editing ? setEditing(false) : onClick(event)} />
+        {editing && <DocumentPinPicker anchor={trigger.current} onClose={() => setEditing(false)} />}
+      </>}
+    </ActionMenu>
   )
 }
 

@@ -72,13 +72,14 @@ node cli routes team
 node cli audit app/src/pages/issues-list
 node cli audit --changed
 node cli audit triage --strict --json
+node cli audit app/src/pages --quiet
 node cli check
 node cli check triage team-alerts
 node cli check issues-list --no-build
 node cli check triage --storybook-dir app/storybook-static
 ```
 
-`audit` runs fast, zero-browser static design-craft analysis: comments, banned punctuation, undefined tokens, invalid icons, deep imports, raw CSS spacing/font-size/radius/hover/focus/motion rules, raw `#/...` hash links, raw primitives (`<table>`, unclassed `<button>`), design-system prop traps (`Button variant`, `IconButton variant`, `Select aria-label`, `PrefixInput ariaLabel`), inline style magic numbers, missing `EmptyState` or `toast` states, and hand-rolled more menus or confirmations that `ActionMenu` and `confirmDialog` replace.
+`audit` runs fast, zero-browser static design-craft analysis: comments, banned punctuation, undefined tokens, invalid icons, deep imports, raw CSS spacing/font-size/radius/hover/focus/motion rules, raw `#/...` hash links, raw primitives (`<table>`, unclassed `<button>`), design-system prop traps (`Button variant`, `IconButton variant`, `Select aria-label`, `PrefixInput ariaLabel`), inline style magic numbers, missing `EmptyState` or `toast` states, and hand-rolled more menus or confirmations that `ActionMenu` and `confirmDialog` replace. A hand-rolled menu or confirmation is an error, so the audit fails on it without `--strict`; the `static` lane of `node ci/run.mjs` runs `node cli/legan-ds.js audit app/src/pages --quiet` to keep both at zero. `--quiet` lists errors only.
 
 `check` runs token, icon and strict design checks. Pass one or more feature names or page areas under `app/src/pages/` to verify light and dark themes, initial and empty states, interactions, accessibility, 320px layout, typography and Overview links. Pass `--no-build` to reuse `app/storybook-static` or `--storybook-dir <path>` to target an existing build. Browser checks use cached Chromium or `CHROME=/path/to/chrome`.
 
