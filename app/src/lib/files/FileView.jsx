@@ -74,7 +74,7 @@ export const openFilePreview = props => openDialog(close => <FilePreview {...pro
 export function FileRow({ file, used = false, onOpen, onRemove, items = [], removeLabel = 'Delete file', variant = 'pill', className = '' }) {
   const note = fileNote(file)
   const size = file.size != null ? formatSize(file.size) : null
-  const subtitle = note ? <>{size}<span className={`reslink-dot is-${note.tone}`} aria-hidden="true" />{size && <span className="file-row-sep">, </span>}{note.text}</> : fileSubtitle(file, { used })
+  const subtitle = note ? <>{size}{size && <span className="file-row-sep">, </span>} <span className={`reslink-dot is-${note.tone}`} aria-hidden="true" /> {note.text}</> : fileSubtitle(file, { used })
   const canDownload = !!fileHref(file.fileId)
   const menu = [
     ...(onOpen ? [{ id: 'open', label: 'Preview', icon: 'file', onSelect: onOpen }] : []),
