@@ -120,8 +120,8 @@ export function Members() {
           { key: 'role', label: 'Role', width: 112, render: p => p.role === 'Admin' ? <Badge tone="accent" className="s-role">Admin</Badge> : p.role },
           { key: 'teams', label: 'Teams', width: 85, render: p => plural(p.teamCount ?? teamCount(p.id), 'team') },
           { key: 'joined', label: 'Joined', width: 90, render: p => joinedOf(p) },
-          { key: 'lastSeen', label: 'Last seen', render: p => p.online ? <span><span className="s-online" />Online</span> : p.lastSeen },
-        ]} />}
+          available('presence') && { key: 'lastSeen', label: 'Last seen', render: p => p.online ? <span><span className="s-online" />Online</span> : p.lastSeen },
+        ].filter(Boolean)} />}
       {available('billing') && <div className="s-note">{people.length} of {seats} seats used</div>}
     </Page>
   )
