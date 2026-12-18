@@ -11,13 +11,13 @@ import { useFlip, insertMotion } from '../../hooks/useFlip.js'
 import { reduced } from '../../foundations/motion.js'
 import './WorkSession.css'
 
-const SESSION_LABEL = { running: 'Working', stopping: 'Stopping', waiting: 'Waiting', 'needs-review': 'Needs input', failed: 'Failed' }
+const SESSION_LABEL = { running: 'Working', stopping: 'Stopping', waiting: 'Waiting', 'needs-review': 'Needs input', failed: 'Failed', done: 'Done', stopped: 'Stopped', lost: 'Lost contact' }
 const INDENT = 21
 
 const DOTS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [3, 1], [0, 2], [1, 2], [2, 2], [3, 2], [1, 3], [2, 3]]
 export function WorkSpinner({ label = 'Working', className = '' }) {
   return (
-    <svg className={'wsess-spinner ' + className} width="14" height="14" viewBox="0 0 14 14" role="img" aria-label={label}>
+    <svg className={'wsess-spinner ' + className} width="14" height="14" viewBox="0 0 14 14" {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
       {DOTS.map(([x, y]) => <circle key={x + '-' + y} cx={1.45 + x * 3.7} cy={1.45 + y * 3.7} r=".95" style={{ '--wave': x + y }} />)}
     </svg>
   )
@@ -33,7 +33,7 @@ function LeadMark({ status, unread, faded }) {
   const enter = arrived(shape) ? ' fade-in' : ''
   return (
     <span className="wsess-item-lead">
-      {spins ? <WorkSpinner key="spinner" label={kind === 'stopping' ? 'Stopping' : 'Working'} className={((kind === 'stopping' ? 'is-static' : '') + enter).trim()} />
+      {spins ? <WorkSpinner key="spinner" label={null} className={((kind === 'stopping' ? 'is-static' : '') + enter).trim()} />
         : kind && <span key={kind} className={'wsess-dot is-' + kind + enter} />}
     </span>
   )
