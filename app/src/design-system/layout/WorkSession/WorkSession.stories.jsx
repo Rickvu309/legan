@@ -665,3 +665,19 @@ export const SyncPaused = {
     await expect(spinnerOf(/^Invoice reminders/).getAnimations({ subtree: true })).toEqual([])
   },
 }
+
+export const PreviewWorking = {
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ width: 'min(100%, 320px)', background: 'var(--raised)' }}>
+      <WorkSessionPreview working state="Working" summary="Reading the 248 active customers." />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const state = within(canvasElement).getByText('Working')
+    await expect(state).toHaveClass('shimmer-text')
+    const [sweep] = state.getAnimations().filter(a => a.animationName === 'shimmer-sweep')
+    await expect(sweep).toBeTruthy()
+    await expect(sweep.effect.getTiming().duration).toBe(2400)
+  },
+}

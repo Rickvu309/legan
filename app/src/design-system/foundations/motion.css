@@ -5,7 +5,6 @@
 @keyframes tip { from { opacity: 0; transform: scale(.97) translateY(2px); } }
 @keyframes enter { from { opacity: 0; transform: translateY(6px); } }
 @keyframes check-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes shimmer { from { background-position: 200% center; } to { background-position: -200% center; } }
 @keyframes shimmer-sweep { 0% { background-position: 100% 0; } 75%, 100% { background-position: 0 0; } }
 .arrived { animation: enter var(--duration-slow) var(--ease-quart-out); }
 .fade-in { animation: fade var(--duration-base) var(--ease-out); }

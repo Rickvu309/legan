@@ -150,7 +150,6 @@ css/no-layout-transition | src/design-system/layout/Sidebar/Sidebar.css | transi
 css/no-layout-transition | src/pages/settings/settings.css | transition: width .3s var(--ease-out)
 css/no-layout-transition | src/pages/workspace/ws.css | transition: width .15s linear
 css/no-layout-transition | src/pages/workspace/ws.css | transition: width .3s var(--ease-out)
-css/shimmer-owner | src/design-system/layout/WorkSession/WorkSession.css | background-clip: text with an animation
 css/shimmer-owner | src/pages/assist/assist.css | background-clip: text with an animation
 css/shimmer-owner | src/pages/assist/session.css | background-clip: text with an animation
 js/motion-token-only | src/design-system/components/forms/FilterBar/FilterBar.jsx | useFlip(duration: 200)
