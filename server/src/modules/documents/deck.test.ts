@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { deckFromJson, deckFromValue, deckToJson, parseDeck, type Deck } from './index.ts'
+import { deckFromJson, deckFromValue, deckToJson } from './deckJson.ts'
+import { parseDeck, type Deck } from './model.ts'
 import { SAMPLE } from './fixtures.testkit.ts'
 
 test('a deck becomes deck.json and comes back the same', () => {

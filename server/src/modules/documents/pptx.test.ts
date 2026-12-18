@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { exportPptx, type Deck } from './index.ts'
+import type { Deck } from './model.ts'
+import { exportPptx } from './pptx.ts'
 import { SAMPLE } from './fixtures.testkit.ts'
 import { assertPackage, count, part, unzip, type Parts } from './ooxml.testkit.ts'
 

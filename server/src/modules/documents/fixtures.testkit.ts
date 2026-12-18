@@ -1,4 +1,4 @@
-import type { Deck } from './index.ts'
+import type { Deck } from './model.ts'
 
 export const SAMPLE: Deck = {
   slides: [

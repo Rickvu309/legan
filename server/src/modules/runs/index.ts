@@ -25,8 +25,7 @@ import {
 } from './store.ts'
 import { createWake } from './wake.ts'
 
-export { buildPrompt, QUESTION_PREFIX, type PromptInput } from './prompt.ts'
-export { ACTIVITY_COLLECTION, LEASE_MS, RUNS_COLLECTION, SESSIONS_COLLECTION, SETTLED_TOPICS, SHOW_EVERY_MS } from './store.ts'
+export { ACTIVITY_COLLECTION } from './store.ts'
 export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
 
 export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; projectId: string | null }
@@ -47,7 +46,7 @@ export type RunsHandle = {
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: { tx?: Tx }): Promise<void>
 }
 
-export const SWEEP_EVERY_MS = 1000
+const SWEEP_EVERY_MS = 1000
 const REASONS_EVERY = 5
 const EVENT_TYPES = ['started', 'step', 'stepDone', 'text', 'plan', 'done', 'failed', 'stopped', 'question'] as const
 const MAX_EVENT_BYTES = 256 * 1024

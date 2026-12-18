@@ -21,10 +21,6 @@ import { TelegramError } from './telegram-api.ts'
 import { MAX_UPDATE_BYTES, parseUpdate } from './telegram.ts'
 
 export type { ChannelState, EmailSender, InboundClaim, InboundMessage, SentMessage, TelegramBot, TelegramState }
-export type { EmailPayload } from './receive-email.ts'
-export type { TelegramPayload } from './receive-telegram.ts'
-export type { Classified, TelegramFile } from './telegram.ts'
-export type { ParsedAttachment, ParsedEmail } from './email.ts'
 
 export type ChannelsHandle = {
   inboundNotifyChannel: string
@@ -41,8 +37,8 @@ export type ChannelsHandle = {
   processNext(): Promise<boolean>
 }
 
-export const SETTLED_TOPIC = 'runs.settled.channels'
-export const POLL_MS = 5000
+const SETTLED_TOPIC = 'runs.settled.channels'
+const POLL_MS = 5000
 
 const senderBody = z.object({ address: z.string().max(320) })
 const botBody = z.object({ token: z.string().max(200) })

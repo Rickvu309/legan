@@ -14,7 +14,8 @@ import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { machines, type MachinesHandle } from '../machines/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
-import { runs, SETTLED_TOPICS, type RunsHandle, type RunView } from './index.ts'
+import { runs, type RunsHandle, type RunView } from './index.ts'
+import { SETTLED_TOPICS } from './store.ts'
 
 const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
 const SESSION = 'b5a0c2d4-0000-4000-8000-000000000001'

@@ -43,7 +43,7 @@ test('...', async () => {
 })
 ```
 
-List each earlier module the one under test uses, in order: `testApp([identity, workspace, runs])`. `platform.clock.advance(ms)` moves time. `platform.mail.sent` holds sent mail. `platform.logs` holds parsed log lines. Test through `index.ts` or HTTP, never through private files, and never mock a module of our own.
+List each earlier module the one under test uses, in order: `testApp([identity, workspace, runs])`. `platform.clock.advance(ms)` moves time. `platform.mail.sent` holds sent mail. `platform.logs` holds parsed log lines. Test a module's behaviour through `index.ts` or HTTP, and never mock a module of our own. A pure file with no database, such as a parser or an exporter, may be tested through that file, so `index.ts` exports only what other modules use.
 
 ## Module boundaries and the check behind each rule
 
@@ -57,6 +57,7 @@ List each earlier module the one under test uses, in order: `testApp([identity, 
 | Only a test or a `testing/` file imports `platform/testing`, and only when its pack lists `server/src/platform#testing`. | ts-packwerk `testing` |
 | SQL names only the module's own tables, listed under `owns_tables`. | ts-packwerk `table` |
 | Every export reachable from `index.ts` writes its type. | ts-packwerk `public_type` (`enforce_public_types`) |
+| `index.ts` exports only what other modules use. A new export raises `max_public_names` in `pack.yml`, so the reviewer sees the door grow. | ts-packwerk `door_budget`; `npx ts-packwerk door server/src/modules/<name>` lists who uses each name |
 | Runtime code imports no devDependency. | ts-packwerk `package` |
 | Every script file in `server/src` is checked, whatever its extension (`.ts`, `.mts`, `.cts`, `.js`, `.mjs`, `.cjs`). | `include` in `packwerk.yml` |
 | A dynamic `import()` names its file in a plain string. | `src/boundaries.test.ts` |
