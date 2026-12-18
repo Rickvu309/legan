@@ -11,7 +11,7 @@ import { COMPUTERS_LABEL, computersOf, modelName } from '../../lib/agent/compute
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { waitingOf } from './waiting.js'
 import { useDraft } from './drafts.js'
-import { REPLY_REASON, discardReply, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.js'
+import { REPLY_REASON, discardReply, focusReply, holdReplyBox, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.js'
 import { runDocuments, unversionedDocuments, useSessionDocuments } from './sessionDocuments.js'
 import { requestReview, useRunChangeCount } from '../workspace/documents/index.js'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
@@ -88,7 +88,7 @@ export function SessionPlan({ plan }) {
 const PLAN_STATUS = { pending: 'todo', inProgress: 'in-progress', completed: 'done', canceled: 'canceled' }
 
 const ENDED = new Set(['response', 'error', 'elicitation'])
-export function SessionActivities({ session: stored, stated = false, skipFirstPrompt = false, showRequest = false, openDocument = null, onOpenDocument = id => navigate('/document/' + id) }) {
+export function SessionActivities({ session: stored, stated = false, skipFirstPrompt = false, showRequest = false, openDocument = null, onOpenDocument = id => navigate('/document/' + id), onReply = null }) {
   const session = useLiveSession(stored)
   const reply = usePendingReply(session)
   const segments = withReply(thread(session), reply)
@@ -137,7 +137,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         if (running) for (const id of [run.id, ...work.map(keyOf)]) seenLive.current.add(id)
         const after = [
           ...(run && made.byRun.get(run.id) || []).map(item => <DocumentTurn key={'doc:' + item.id} item={item} open={run.id === openRun && item.id === openDocument} onOpen={onOpenDocument} />),
-          ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} />),
+          ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} />),
           ...kind ? [<RunEnd key="end" kind={kind} run={run} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
         ]
@@ -313,7 +313,7 @@ function RunWork({ items = [], run = null, live = false, stated = false, fresh =
   )
 }
 
-function Activity({ a, answered = false, className = '', onRetry, onDiscard, sent = null }) {
+function Activity({ a, answered = false, className = '', onRetry, onDiscard, sent = null, onReply }) {
   switch (a.type) {
     case 'prompt': return (
       <div className={'ses-prompt ' + className}>
@@ -348,7 +348,10 @@ function Activity({ a, answered = false, className = '', onRetry, onDiscard, sen
       : (
         <Callout tone="pending" icon="agent" title="Legan needs your input" className={'ses-callout ' + className}>
           <p>{a.body}</p>
-          {a.link && <Button size="sm" kind="primary" onClick={() => navigate(a.link.to)}>{a.link.label}</Button>}
+          <div className="ses-callout-actions">
+            {a.link && <Button size="sm" kind="primary" onClick={() => navigate(a.link.to)}>{a.link.label}</Button>}
+            {onReply && <Button size="sm" onClick={() => onReply(a)}>Reply</Button>}
+          </div>
         </Callout>
       )
     default: return null
@@ -487,14 +490,18 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }) {
   const run = latestRun(session)
   const live = isLive(run)
   const sending = useReplySending(session)
+  const box = useRef(null)
+  useEffect(() => holdReplyBox(session.id, box), [session.id])
   const send = body => {
     followUp(session.id, body ?? text)
   }
   return (
-    <Composer variant="reply" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending}
-      leading={<Avatar id={me} size={18} />}
-      placeholder={placeholder} disabled={live}
-      footerRight={live && <Button size="sm" icon="asStop" onClick={() => stopWork(session.id)}>Stop</Button>} />
+    <div ref={box} className="ses-reply-box">
+      <Composer variant="reply" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending}
+        leading={<Avatar id={me} size={18} />}
+        placeholder={placeholder} disabled={live}
+        footerRight={live && <Button size="sm" icon="asStop" onClick={() => stopWork(session.id)}>Stop</Button>} />
+    </div>
   )
 }
 
@@ -520,7 +527,7 @@ export function SessionBody({ session, skipFirstPrompt = false }) {
   return (
     <div className="ses-body" data-session={session.id}>
       <SessionPlan plan={session.plan} />
-      <SessionActivities session={session} stated skipFirstPrompt={skipFirstPrompt} />
+      <SessionActivities session={session} stated skipFirstPrompt={skipFirstPrompt} onReply={() => focusReply(session.id)} />
       <SessionFiles session={session} />
     </div>
   )
