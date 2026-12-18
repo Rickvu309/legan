@@ -109,8 +109,9 @@ const HIDDEN_ROWS = new Set([
   ...available('usage') ? [] : ['Drafts this month'],
   ...available('sessions') ? [] : ['Sessions'],
   ...available('agentAccess') ? [] : ['Who can assign work', 'Share draft feedback'],
-  ...available('reviews') ? [] : ['Send email'],
+  ...available('reviews') ? [] : ['Send email', 'Show sources beside drafts'],
   ...available('integrations') ? [] : ['Google Sheets'],
+  ...available('localSettings') ? [] : ['First month of the fiscal year', 'Time zone', 'Region', 'Connection lost', 'Email sent', 'Assigned to me', 'Mentions', 'Digest', 'Keep finished runs', 'Initiative updates'],
   ...available('localWorkspace') ? [] : ['Delete workspace', 'Another workspace'],
 ])
 const shownGroups = groups => groups.map(g => ({ ...g, items: g.items.filter(i => !i.to || !hiddenPath(i.to)) })).filter(g => g.items.length)
