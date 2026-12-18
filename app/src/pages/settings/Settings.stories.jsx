@@ -43,6 +43,9 @@ export const SettingsAppearance = {
   play: async ({ canvasElement }) => {
     const root = canvasElement.ownerDocument.documentElement
     const { c } = await oneSurface(canvasElement)
+    const customize = c.getByRole('button', { name: 'Customize' })
+    await expect(customize).toHaveClass('btn', 'secondary', 'md')
+    await expect(getComputedStyle(customize).boxShadow).not.toBe('none')
     const pointer = c.getByRole('switch', { name: 'Use pointer cursors' })
     await expect(root).not.toHaveAttribute('data-pointer-cursors')
     await userEvent.click(pointer)
