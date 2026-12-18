@@ -574,3 +574,31 @@ export const RunningAndStopping = {
     await expect(c.getByRole('img', { name: 'Working' }).getAnimations({ subtree: true }).length).toBeGreaterThan(0)
   },
 }
+
+export const SubtitleFadesOnStatus = {
+  parameters: { controls: { disable: true } },
+  render: function Steps() {
+    const [step, setStep] = useState(1)
+    const [status, setStatus] = useState('running')
+    return (
+      <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
+        <WorkSessionItem title="Q1 launch email" subtitle={status === 'running' ? 'Step ' + step + ' of 3' : 'Ready to review'} status={status} />
+        <Button size="sm" onClick={() => setStep(s => s + 1)}>Next step</Button>
+        <Button size="sm" onClick={() => setStatus('needs-review')}>Finish</Button>
+      </div>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const first = c.getByText('Step 1 of 3')
+    await expect(first.getAnimations().filter(a => a.animationName === 'fade')).toEqual([])
+    await userEvent.click(c.getByRole('button', { name: 'Next step' }))
+    const second = c.getByText('Step 2 of 3')
+    await expect(second).toBe(first)
+    await expect(second.getAnimations().filter(a => a.animationName === 'fade')).toEqual([])
+    await userEvent.click(c.getByRole('button', { name: 'Finish' }))
+    const done = c.getByText('Ready to review')
+    await expectMotion(done, { property: 'opacity', duration: '--duration-base', easing: '--ease-out' })
+    await expect(done.getAnimations().find(a => a.animationName === 'fade').effect.getTiming().delay).toBe(0)
+  },
+}

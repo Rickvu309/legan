@@ -23,8 +23,7 @@
 :root[data-rows-held]:not([data-input=key]) .wsess-item.has-action .wsess-item-icon { opacity: 1; transition: none; }
 .wsess-item-subline { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; margin-top: var(--space-0-5); margin-left: calc(var(--wsess-lead) + var(--space-1-5)); }
 .wsess-item-time { flex: none; margin-left: auto; font-size: var(--text-xs); line-height: 16px; color: var(--caption); font-variant-numeric: tabular-nums; }
-.wsess-item-sub.fresh { animation: wsess-sub-in var(--duration-slow) var(--ease-out) var(--duration-fast) backwards; }
-@keyframes wsess-sub-in { from { opacity: 0; } }
+.wsess-item-sub.fresh { animation: fade var(--duration-base) var(--ease-out); }
 .wsess-item.single { height: 30px; }
 .wsess-item.single .wsess-item-box { height: 28px; padding-top: 6px; }
 .wsess-item.single .wsess-elbow { top: 6px; }
@@ -35,7 +34,7 @@
 .wsess-item:is(.unread, .active) .wsess-item-sub, .wsess-item-box:hover .wsess-item-sub { color: var(--muted); }
 .wsess-item:is(.unread, .active) .wsess-item-icon { color: var(--muted); }
 @supports (animation-timeline: scroll()) {
-  .wsess-item-sub.fresh { animation: wsess-sub-in var(--duration-slow) var(--ease-out) var(--duration-fast) backwards, text-fade linear infinite both; animation-timeline: auto, scroll(self inline); }
+  .wsess-item-sub.fresh { animation: fade var(--duration-base) var(--ease-out), text-fade linear infinite both; animation-timeline: auto, scroll(self inline); }
 }
 .hcard.wsess-card { padding: 0; pointer-events: none; }
 .wsess-preview-main { display: flex; flex-direction: column; gap: 10px; padding: 14px; }

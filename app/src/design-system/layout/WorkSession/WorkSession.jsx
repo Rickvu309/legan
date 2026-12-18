@@ -60,7 +60,9 @@ export function WorkSessionItem({
 }) {
   const Link = href != null ? 'a' : 'button'
   const said = [SESSION_LABEL[status], unread && 'Unread', pinned && 'Pinned', badgeLabel, iconLabel].filter(Boolean).join(', ')
-  const [firstLine] = useState(subtitle)
+  const [firstStatus] = useState(status)
+  const statusMoved = useRef(false)
+  if (status !== firstStatus) statusMoved.current = true
   const single = faded || !(subtitle || time)
   const classes = `wsess-item is-${status}${active && !faded ? ' active' : ''}${unread ? ' unread' : ''}${single ? ' single' : ''}${faded ? ' faded' : ''}${action ? ' has-action' : ''} ${className}`
   const row = (
@@ -89,7 +91,7 @@ export function WorkSessionItem({
         </div>
         {!single && (
           <span className="wsess-item-subline">
-            <span key={subtitle} className={'wsess-item-sub text-fade' + (subtitle !== firstLine ? ' fresh' : '')}>{subtitle}</span>
+            <span key={status} className={'wsess-item-sub text-fade' + (statusMoved.current ? ' fresh' : '')}>{subtitle}</span>
             {time && <span className="wsess-item-time">{time}</span>}
           </span>
         )}
