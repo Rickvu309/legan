@@ -1,0 +1,26 @@
+metadata:
+  purpose: Documents and decks, with their editor, history, sharing, pins, Home lists and Word export.
+layer: feature
+public:
+  runtime: [index.js, pages.js, deckTemplates.js, documentTemplates.js]
+  site: [documentWord.js]
+  stories: [storySetups.js]
+door:
+  index.js:
+    Doc.jsx: [DocPage]
+    DocumentPins.jsx: [DocumentPinPicker, PinWell]
+    Editor.jsx: [Editor, newBlock]
+    HomeDocuments.jsx: [NoDocuments, RecentDocuments, useDocumentView, useHomeDocuments]
+    documentDates.js: [recentlyEdited, updatedDay]
+    documentState.js: [canEditDocument, canLinkFromHome, documentRole, documentsForTab]
+    documentWork.js: [createBlankDocument, openNew]
+  pages.js:
+    Documents.jsx: [DeletedDocuments, Documents]
+    NewDocumentMenu.jsx: [useNewDocumentItems]
+dependencies:
+  - app/src/design-system#runtime
+  - app/src/lib
+  - app/src/lib/remote
+  - app/src/shell
+  - app/src/pages/workspace/kit
+max_public_names: 30

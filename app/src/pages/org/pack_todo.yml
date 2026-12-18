@@ -37,13 +37,6 @@ app/src/pages/workspace:
       - privacy
     files:
       - app/src/pages/org/TeamHome.jsx
-  app/src/pages/workspace/documents/documentState.js:
-    violations:
-      - dependency
-      - privacy
-    files:
-      - app/src/pages/org/Misc.jsx
-      - app/src/pages/org/automationModel.js
   app/src/pages/workspace/home/HomePage.jsx:
     violations:
       - dependency
@@ -56,3 +49,11 @@ app/src/pages/workspace:
       - privacy
     files:
       - app/src/pages/org/TeamHome.jsx
+app/src/pages/workspace/documents:
+  app/src/pages/workspace/documents/documentState.js:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/org/Misc.jsx
+      - app/src/pages/org/automationModel.js
