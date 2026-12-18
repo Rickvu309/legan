@@ -120,3 +120,24 @@ export const SearchFindsAChatByWhatWasAsked = {
     await expect(row.querySelector('.as-s-match').textContent).toBe('Kiểm kê kho Long An vào cuối tháng này')
   },
 }
+
+export const ResultsAnswerWhileTyping = {
+  ...page('/search', { setup: () => update({ recents: ['ngân sách quý 4'] }) }),
+  play: async ({ canvasElement }) => {
+    const box = await within(canvasElement).findByRole('combobox', { name: 'Search' })
+    await waitFor(() => expect(canvasElement.querySelectorAll('.as-s-recent').length).toBeGreaterThan(0))
+    await userEvent.type(box, 'client')
+    await expect(canvasElement.querySelectorAll('.as-s-recent')).toHaveLength(0)
+    await waitFor(() => expect(rowsOf(canvasElement).some(row => /client/i.test(row.querySelector('.as-s-name')?.textContent ?? ''))).toBe(true), { timeout: 2000 })
+    await expect(getState().recents).toEqual(['ngân sách quý 4'])
+    await expect(canvasElement.ownerDocument.location.hash).not.toContain('client')
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(box.getAttribute('aria-activedescendant')).toBeTruthy()
+    await userEvent.clear(box)
+    await waitFor(() => expect(canvasElement.querySelectorAll('.as-s-recent').length).toBeGreaterThan(0))
+    await userEvent.type(box, 'zzqxv')
+    await waitFor(() => expect(within(canvasElement).getByText(/No results for/)).toBeVisible(), { timeout: 2000 })
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(getState().recents[0]).toBe('zzqxv'))
+  },
+}
