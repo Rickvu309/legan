@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Stack } from '../../components/primitives/Stack/Stack.jsx'
 import { Text } from '../../components/primitives/Text/Text.jsx'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
@@ -134,7 +134,7 @@ export const OneColumnAtRest = {
   name: 'One column, at rest',
   parameters: { controls: { disable: true } },
   render: function AtRest() {
-    useLayoutEffect(() => {
+    useEffect(() => {
       toast('CL-17 accepted into Northwind Holdings compliance', { action: 'View', duration: 600000 })
       toast('Could not reach the server.', { tone: 'error', duration: 600000 })
     }, [])
