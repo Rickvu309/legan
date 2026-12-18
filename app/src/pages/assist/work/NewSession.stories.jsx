@@ -434,8 +434,8 @@ export const WorkHomeNoComputerSend = {
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
-    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Draft the launch FAQ{Enter}')
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'What should Legan work on?')
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Draft the launch FAQ{Enter}')
     await expect(await c.findByRole('button', { name: 'Connect this computer' }, { timeout: 5000 })).toBeVisible()
   },
 }
