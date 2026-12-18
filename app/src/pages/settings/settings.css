@@ -96,7 +96,7 @@
 .s-clip { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s-cell-title small { display: block; color: var(--muted); font-size: var(--text-xs); }
 .s-label-dot { flex: none; width: var(--space-2); height: var(--space-2); border-radius: 50%; }
-.s-note { padding: 25px 6px 0; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); }
+.s-note { padding: 25px var(--space-4) 0; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); }
 .s-online { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); margin-right: 8px; vertical-align: 1px; }
 .s-form { margin-top: 26px; }
 .s-form .s-fl { font-size: 13px; line-height: 16px; font-weight: 500; color: var(--heading); margin-bottom: 9px; display: flex; align-items: center; justify-content: space-between; }
