@@ -23,6 +23,7 @@ export type RunView = {
   state: RunState
   agent: Agent
   model: string | null
+  requestedModel: string | null
   machineId: MachineId | null
   requestedMachineId: MachineId | null
   message: string
@@ -179,6 +180,7 @@ function view(row: RunRow): RunView {
     state: row.state,
     agent: row.agent,
     model: row.agent_model ?? row.model,
+    requestedModel: row.model,
     machineId: row.claimed_by,
     requestedMachineId: row.machine_id,
     message: row.message,
@@ -211,6 +213,7 @@ function recordData(row: RunRow): Record<string, unknown> {
     state: v.state,
     agent: v.agent,
     model: v.model,
+    requestedModel: v.requestedModel,
     machine: v.machineId,
     requestedMachine: v.requestedMachineId,
     queuedReason: v.queuedReason,

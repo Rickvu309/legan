@@ -269,9 +269,9 @@ function ProjectBody({ p, tab, compose }) {
       <PickButton className={'ws-pill' + (lead ? '' : ' noval')} items={pick.lead} {...leadMenu} label="Lead">
         {lead ? <Avatar person={lead} size={14} /> : <Icon name="wsLead" />}{lead?.name || 'Lead'}
       </PickButton>
-      <PickButton className={'ws-pill' + (members.length ? '' : ' noval')} items={pick.members} {...membersMenu} label="Members">
+      {available('members') && <PickButton className={'ws-pill' + (members.length ? '' : ' noval')} items={pick.members} {...membersMenu} label="Members">
         {members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={14} /> : <Icon name="members" />}{membersLabel || 'Members'}
-      </PickButton>
+      </PickButton>}
       {p.start && <DateButton className="ws-pill" value={p.start} onChange={v => setDate('start', v)} label="Start date"><Icon name="calendar" />{p.start}</DateButton>}
       <DateButton className={'ws-pill' + (p.target ? '' : ' noval')} value={p.target} onChange={v => setDate('target', v)} label="Target date"><Icon name="calendar" />{p.target || 'Target date'}</DateButton>
       <PickButton className="ws-pill" items={pick.teams} {...teamsMenu} label="Team"><Icon name={teamIcon(team) || 'teamClient'} />{team?.name || 'Team'}</PickButton>
@@ -295,7 +295,7 @@ function ProjectBody({ p, tab, compose }) {
           <PropRow label="Status" icon={statusIcon(16)} items={pick.status} {...STATUS_MENU}>{st.label}</PropRow>
           <PropRow label="Priority" icon={PRIORITY_ICON[p.priority] || 'priorityNone'} items={pick.priority} {...PRIORITY_MENU} empty="No priority">{p.priority && p.priority !== 'none' ? PRIORITY_LABEL[p.priority] : null}</PropRow>
           <PropRow label="Lead" icon={lead ? <Avatar person={lead} size={16} /> : 'wsLead'} items={pick.lead} {...leadMenu} empty="Add lead">{lead?.name}</PropRow>
-          <PropRow label="Members" icon={members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={16} /> : 'members'} items={pick.members} {...membersMenu} empty="Add members">{membersLabel}</PropRow>
+          {available('members') && <PropRow label="Members" icon={members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={16} /> : 'members'} items={pick.members} {...membersMenu} empty="Add members">{membersLabel}</PropRow>}
           <div className="ws-prow">
             <span className="ws-pk">Dates</span>
             <div className="ws-pv ws-pdates">

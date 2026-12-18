@@ -6,3 +6,8 @@
 src/**/*.test.ts
 src/**/testing/
 src/**/fixtures/
+src/**/pack.yml
+src/**/pack_todo.yml
+src/**/package.yml
+src/**/package_todo.yml
+src/**/*.md

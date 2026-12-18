@@ -72,7 +72,7 @@ test('after a rollback, status names it and deploy says it moves forward past th
   const status = await call(statusRun)
   assert.match(status.text, new RegExp(`^rolled back  the site was rolled back: it serves ${good.slice(0, 7)}, older than ${bad.slice(0, 7)}, which it served before\\. A deploy puts ${bad.slice(0, 7)} or newer live again: fix it on main first\\.$`, 'm'))
   assert.match(status.text, new RegExp(`^rolled back  the backend was rolled back: it serves ${good.slice(0, 7)}, older than ${bad.slice(0, 7)}`, 'm'))
-  const deploy = await call(deployRun, '--backup-taken', BACKUP)
+  const deploy = await call(deployRun, '--backup-taken', BACKUP, '--settle-answers', '3', '--settle-gap', '0.02')
   assert.equal(deploy.code, 0, deploy.text)
   assert.match(deploy.text, new RegExp(`^note {4}the site was rolled back from ${bad.slice(0, 7)}; this deploy moves it forward to ${bad.slice(0, 7)}, the commit it was rolled back from$`, 'm'))
   assert.match(deploy.text, new RegExp(`^note {4}the backend was rolled back from ${bad.slice(0, 7)};`, 'm'))

@@ -12,7 +12,7 @@ export function DocumentTemplateTable() {
   const templates = useStore(s => s.documentTemplates)
   const dup = t => {
     const id = uid('dt')
-    update(s => ({ documentTemplates: [...s.documentTemplates, { ...t, id, layout: t.layout || t.id, name: t.name + ' copy', blocks: t.blocks || t.skeleton?.() }] }))
+    update(s => ({ documentTemplates: [...s.documentTemplates, { ...t, id, layout: t.layout || t.id, name: t.name + ' copy', blocks: t.blocks }] }))
     toast('Template duplicated')
   }
   const del = t => confirmDialog({
@@ -63,7 +63,7 @@ export function EditDocumentTemplate({ id }) {
   const [standard, setStandard] = useState(base.standard || '')
   const [format, setFormat] = useState(base.format)
   const [fields, setFields] = useState(() => (base.fields || []).map(f => ({ ...f })))
-  const [outline, setOutline] = useState(() => outlineText(base.blocks || base.skeleton?.() || []))
+  const [outline, setOutline] = useState(() => outlineText(base.blocks || []))
   const [err, setErr] = useState('')
   if (!existing && !isNew) {
     return <div style={{ height: '100%' }}><EmptyState title="Template not found" text="It may have been deleted."><Button kind="primary" onClick={back}>Back to templates</Button></EmptyState></div>
