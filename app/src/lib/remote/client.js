@@ -39,6 +39,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const held = new Map()
   const pins = new Map()
   const heldListeners = new Set()
+  const pendingListeners = new Set()
   let cursor = 0
   let status = 'starting'
   let stopped = false
@@ -89,6 +90,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const list = pendingByRk.get(entry.rk)
     if (list) list.push(entry)
     else pendingByRk.set(entry.rk, [entry])
+    for (const fn of pendingListeners) fn()
   }
 
   function dropPending(entry) {
@@ -97,10 +99,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     pending.splice(at, 1)
     pendingIds.delete(entry.m.mutationId)
     const list = pendingByRk.get(entry.rk)
-    if (!list) return
-    const i = list.indexOf(entry)
-    if (i >= 0) list.splice(i, 1)
-    if (!list.length) pendingByRk.delete(entry.rk)
+    if (list) {
+      const i = list.indexOf(entry)
+      if (i >= 0) list.splice(i, 1)
+      if (!list.length) pendingByRk.delete(entry.rk)
+    }
+    for (const fn of pendingListeners) fn()
   }
 
   function remember(id) {
@@ -613,6 +617,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return cursor
     },
     pendingCount: () => pending.length,
+    onPending(fn) {
+      pendingListeners.add(fn)
+      return () => pendingListeners.delete(fn)
+    },
     onStatus(fn) {
       statusListeners.add(fn)
       return () => statusListeners.delete(fn)

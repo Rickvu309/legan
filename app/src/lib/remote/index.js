@@ -6,11 +6,13 @@ import { createSaver } from './documents.js'
 import { clearSnapshots, lastSeq, snapshotCache } from './cache.js'
 import { browserStorage, forgetDrafts, keepDrafts } from './drafts.js'
 import { createLive, liveSource, useLive } from './live.js'
+import { createSaveState, showSaveState } from './saveState.js'
 
 export { remoteMode } from '../mode.js'
 export { ApiError, createApi, newRequestId } from './api.js'
 export { followRun } from './follow.js'
 export { same } from './records.js'
+export { useSaveState } from './saveState.js'
 
 let client = null
 let saver = null
@@ -174,6 +176,7 @@ export async function startRemote({
   }
   client = started
   saver = createSaver({ client: started, api: api(), emit: hear, storage, account: account.id })
+  showSaveState(createSaveState({ client: started, saver }))
   const restoreLater = () => setTimeout(() => void saver.restore().catch(() => {}), RESTORE_AFTER_MS)
   if (globalThis.document?.readyState === 'complete') restoreLater()
   else globalThis.addEventListener?.('load', restoreLater, { once: true })
