@@ -31,7 +31,7 @@ export default {
     onEdit: { description: 'Receives (id, value) from a filter with editable set to true.' },
     onRemove: { description: 'Called with the filter id from its × button.' },
     onToggleOperator: { description: 'Called with (id, nextOperator): is ↔ is not, includes ↔ does not include.' },
-    onClear: { description: 'Called from Clear all.' },
+    onClear: { description: 'Called from Clear filters.' },
     className: { table: { disable: true } },
   },
   render: function Render(args) {
@@ -45,7 +45,7 @@ export default {
         onClear={() => { updateArgs({ filters: [] }); args.onClear() }} />
     )
   },
-  parameters: { layout: 'padded', docs: { description: { component: 'The Filter button opens a searchable Menu of fields, each with a submenu of values. Every active filter is one pill: field, an operator you click to negate, the value, and ×.' } } },
+  parameters: { layout: 'padded', docs: { description: { component: 'The Add filter button opens a searchable Menu of fields, each with a submenu of values. Every active filter is one pill: field, an operator you click to negate, the value, and ×.' } } },
   decorators: [Story => <div style={{ minHeight: 320 }}><Story /></div>],
 }
 
@@ -60,7 +60,9 @@ export const Interactive = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
 
-    await userEvent.click(c.getByRole('button', { name: 'Filter' }))
+    const add = c.getByRole('button', { name: 'Add filter' })
+    await expect(add).toHaveTextContent('Add filter')
+    await userEvent.click(add)
     await userEvent.hover(await screen.findByRole('menuitem', { name: 'Status' }))
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'In Progress' }))
     await expect(args.onAdd).toHaveBeenCalledWith(expect.objectContaining({ id: 'status:in-progress', field: 'Status', operator: 'is', value: 'In Progress' }), expect.anything(), expect.anything())
@@ -71,16 +73,22 @@ export const Interactive = {
     await expect(args.onToggleOperator).toHaveBeenCalledWith('status:in-progress', 'is not')
     await waitFor(() => expect(within(status).getByRole('button', { name: 'is not' })).toBeInTheDocument())
 
-    await userEvent.click(c.getByRole('button', { name: 'Add filter' }))
+    const compact = c.getByRole('button', { name: 'Add filter' })
+    await expect(compact).toBe(add)
+    await userEvent.hover(compact)
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent('Add filter')
+    await userEvent.click(compact)
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Subscribed' }))
     await expect(c.getByRole('group', { name: 'Subscribed filter' })).toHaveTextContent('Yes')
     await userEvent.click(c.getByRole('button', { name: 'Remove Subscribed filter' }))
     await expect(args.onRemove).toHaveBeenCalledWith('subscribed:Yes')
     await waitFor(() => expect(c.queryByRole('group', { name: 'Subscribed filter' })).not.toBeInTheDocument())
 
-    await userEvent.click(c.getByRole('button', { name: 'Clear all' }))
+    const clear = c.getByRole('button', { name: 'Clear filters' })
+    await expect(clear).toHaveTextContent('Clear filters')
+    await userEvent.click(clear)
     await expect(args.onClear).toHaveBeenCalled()
     await waitFor(() => expect(c.queryAllByRole('group')).toHaveLength(0))
-    await expect(c.getByRole('button', { name: 'Filter' })).toBeInTheDocument()
+    await expect(c.getByRole('button', { name: 'Add filter' })).toHaveTextContent('Add filter')
   },
 }
