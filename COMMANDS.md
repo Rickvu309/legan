@@ -16,6 +16,8 @@ Every tool under `ci/`. `node ci/<tool>.mjs` with no command lists its commands.
 | `node ci/dev.mjs down` | Stops what `up` started in this worktree, keeps the data, and fails if a port or a process is left | Every agent, when done |
 | `node ci/dev.mjs status` | Says whether this worktree's stack is up, with its URLs | Every agent |
 | `node ci/dev.mjs new migration <module> <name>` | Writes the next `NNN_<name>.sql` of a server module, numbered after every migration merged on `origin/main`, and names the `owns_tables` list to update | Every agent adding a table or column |
+| `node ci/dev.mjs land` | Refuses `main` and uncommitted changes, checks the title and body, runs `changed` unless `--checked <run>`, pushes, opens the PR from `--body-file` and turns on squash auto-merge. A second run pushes and reports | Every agent, once per PR and after each fix |
+| `node ci/dev.mjs land --status [--wait]` | Shows the PR and each check, and only the failing lines of a red job. `--wait` follows until merged (0) or red (1) | Every agent; the lead for any PR with `--pr <n>` |
 | `node ci/verify.mjs stack up` | Starts a whole local Legan from an empty data folder: Postgres, the server, the built app behind the site Worker, mail and Telegram stand-ins. Prints the run id once a person could sign in | Every agent proving a change |
 | `node ci/verify.mjs stack down <run>` | Stops what that run started and keeps its evidence folder | Every agent, after every run |
 | `node ci/verify.mjs stack list` | Lists this checkout's runs and whether they are up | Every agent |
@@ -33,3 +35,4 @@ Every tool under `ci/`. `node ci/<tool>.mjs` with no command lists its commands.
 | `node ci/ops.mjs deploy [--site] [--backend] [--dry-run] [--backup-taken <dump>]` | Puts `origin/main` live in the safe order, waits for each part to answer the new commit, then runs the smoke check. Refuses a dirty checkout, red `ci`, missing sign-in, and a migration without a fresh backup. Does nothing when nothing is behind | Lead |
 | `node ci/ops.mjs restart [--limit <seconds>]` | Restarts the backend, judges it by the health answer instead of the hanging `railway restart`, and reports the seconds of downtime | Lead |
 | `node ci/smoke.mjs <site> [--backend <origin>] [--version <commit>] [--site-version <commit>]` | Checks the live site and backend from outside, with no secret | Anyone |
+| `node ci/run.mjs changed` | Runs the local preflight of the lanes your diff selects, lists what CI runs on push, and prints a run id when it passes | Every agent, before every push |

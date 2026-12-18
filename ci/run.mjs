@@ -3,6 +3,7 @@ import { appendFileSync, existsSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { LANES, PAGES_STORIES, changes } from './changes.mjs'
+import { recordPass } from './checked.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
@@ -153,7 +154,7 @@ const STEPS = {
     inApp('check:boundaries', 'npm run -s check:boundaries'),
     inApp('lint', 'npm run -s lint'),
     inApp('test:contracts', 'npm run -s test:contracts'),
-    atRoot('ci:tests', 'node --test ci/*.test.mjs ci/ops/*.test.mjs ci/checks/*.test.mjs .agents/skills/*/bin/*.test.mjs'),
+    atRoot('ci:tests', 'node --test ci/*.test.mjs ci/dev/land.test.mjs ci/ops/*.test.mjs ci/checks/*.test.mjs .agents/skills/*/bin/*.test.mjs'),
   ],
   ui: [inApp('check:ui', 'npm run -s check:ui')],
   'cli-unit': [atRoot('cli:unit', 'npm --prefix cli test')],
@@ -304,5 +305,9 @@ if (skipped.length) {
   console.log(`${lead}: ${skipped.join(', ')}. Main runs every lane after merge.`)
 } else if (!preflight || !ciOnly.length) {
   console.log('Every lane ran.')
+}
+if (mode === 'changed' && !failed) {
+  const id = recordPass(root)
+  console.log(`Passed as run ${id}. Land it without checking again: node ci/dev.mjs land --checked ${id}`)
 }
 process.exit(failed ? 1 : 0)

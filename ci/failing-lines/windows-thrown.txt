@@ -1,0 +1,135 @@
+2026-12-17T11:40:59.3496657Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-17T11:40:59.3497556Z with:
+2026-12-17T11:40:59.3497813Z   repository: Rickvu309/legan
+2026-12-17T11:40:59.3500387Z   token: ***
+2026-12-17T11:40:59.3500635Z   ssh-strict: true
+2026-12-17T11:40:59.3500877Z   ssh-user: git
+2026-12-17T11:40:59.3501222Z   persist-credentials: true
+2026-12-17T11:40:59.3501499Z   clean: true
+2026-12-17T11:40:59.3501755Z   sparse-checkout-cone-mode: true
+2026-12-17T11:40:59.3502057Z   fetch-depth: 1
+2026-12-17T11:40:59.3502336Z   fetch-tags: false
+2026-12-17T11:40:59.3502667Z   show-progress: true
+2026-12-17T11:40:59.3503057Z   lfs: false
+2026-12-17T11:40:59.3503289Z   submodules: false
+2026-12-17T11:40:59.3503547Z   set-safe-directory: true
+2026-12-17T11:40:59.3503834Z   allow-unsafe-pr-checkout: false
+2026-12-17T11:40:59.3504240Z env:
+2026-12-17T11:40:59.3504493Z   PLAYWRIGHT: 1.65.0
+2026-12-17T11:40:59.3504747Z ##[endgroup]
+2026-12-17T11:41:01.0564362Z Syncing repository: Rickvu309/legan
+2026-12-17T11:41:01.0569982Z ##[group]Getting Git version info
+2026-12-17T11:41:01.0571189Z Working directory is 'D:\a\legan\legan'
+2026-12-17T11:41:01.0573354Z git version 2.56.1.windows.2
+2026-12-17T11:41:01.0575502Z ##[endgroup]
+2026-12-17T11:41:01.0579715Z Temporarily overriding HOME='D:\a\_temp\5b77dc69-44b4-4f92-9c43-16c63e617c28' before making global git config changes
+2026-12-17T11:41:01.0580799Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-17T11:41:01.0583070Z Deleting the contents of 'D:\a\legan\legan'
+2026-12-17T11:41:01.0583982Z ##[group]Determining repository object format
+2026-12-17T11:41:01.0587595Z ##[endgroup]
+2026-12-17T11:41:01.0588126Z ##[group]Initializing the repository
+2026-12-17T11:41:01.0589401Z Initialized empty Git repository in D:/a/legan/legan/.git/
+2026-12-17T11:41:01.0591744Z ##[endgroup]
+2026-12-17T11:41:01.0592181Z ##[group]Disabling automatic garbage collection
+2026-12-17T11:41:01.0593635Z ##[endgroup]
+2026-12-17T11:41:01.0594051Z ##[group]Setting up auth
+2026-12-17T11:41:01.0594403Z Removing SSH command configuration
+2026-12-17T11:41:01.9960767Z Removing HTTP extra header
+2026-12-17T11:41:02.1584786Z Removing includeIf entries pointing to credentials config files
+2026-12-17T11:41:02.8186915Z ##[endgroup]
+2026-12-17T11:41:02.8187570Z ##[group]Fetching the repository
+2026-12-17T11:41:04.0983475Z From https://github.com/Rickvu309/legan
+2026-12-17T11:41:04.0985270Z  * [new ref]         c118cd2f5da5ad59489ad4ab174055750f3a7454 -> pull/79/merge
+2026-12-17T11:41:04.1076968Z ##[endgroup]
+2026-12-17T11:41:04.1079505Z ##[group]Determining the checkout info
+2026-12-17T11:41:04.1148009Z ##[endgroup]
+2026-12-17T11:41:04.1813772Z ##[group]Checking out the ref
+2026-12-17T11:41:04.3541592Z Note: switching to 'refs/remotes/pull/79/merge'.
+2026-12-17T11:41:04.3541917Z 
+2026-12-17T11:41:04.3542145Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-17T11:41:04.3542655Z changes and commit them, and you can discard any commits you make in this
+2026-12-17T11:41:04.3543242Z state without impacting any branches by switching back to a branch.
+2026-12-17T11:41:04.3543695Z 
+2026-12-17T11:41:04.3544225Z If you want to create a new branch to retain commits you create, you may
+2026-12-17T11:41:04.3544812Z do so (now or later) by using -c with the switch command. Example:
+2026-12-17T11:41:04.3545081Z 
+2026-12-17T11:41:04.3545203Z   git switch -c <new-branch-name>
+2026-12-17T11:41:04.3545440Z 
+2026-12-17T11:41:04.3545539Z Or undo this operation with:
+2026-12-17T11:41:04.3545754Z 
+2026-12-17T11:41:04.3545890Z   git switch -
+2026-12-17T11:41:04.3546011Z 
+2026-12-17T11:41:04.3546244Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-17T11:41:04.3546666Z 
+2026-12-17T11:41:04.3547157Z HEAD is now at c118cd2 Merge 86650dec0dc0e7a121cc2233cc4eeb70afcd719e into 56a74e438d3d92f5bd374cecf9edb67d5b889e78
+2026-12-17T11:41:04.3646107Z ##[endgroup]
+2026-12-17T11:41:04.4299334Z c118cd2f5da5ad59489ad4ab174055750f3a7454
+2026-12-17T11:41:04.4695930Z ##[group]Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+2026-12-17T11:41:04.4696307Z with:
+2026-12-17T11:41:04.4696507Z   node-version-file: .node-version
+2026-12-17T11:41:04.4696731Z   check-latest: false
+2026-12-17T11:41:04.4696924Z   allow-alpha: false
+2026-12-17T11:41:04.4698507Z   token: ***
+2026-12-17T11:41:04.4698717Z   package-manager-cache: true
+2026-12-17T11:41:04.4698933Z env:
+2026-12-17T11:41:04.4758038Z   PLAYWRIGHT: 1.65.0
+2026-12-17T11:41:04.4758256Z ##[endgroup]
+2026-12-17T11:41:04.5960713Z Node version file is not JSON file
+2026-12-17T11:41:04.5964600Z Node version file is not TOML file
+2026-12-17T11:41:04.5965034Z Resolved .node-version as 24.24.0
+2026-12-17T11:41:04.6023458Z Found in cache @ C:\hostedtoolcache\windows\node\24.24.0\x64
+2026-12-17T11:41:05.3630318Z ##[group]Environment details
+2026-12-17T11:41:08.4311660Z node: v24.24.0
+2026-12-17T11:41:08.4312229Z npm: 11.21.3
+2026-12-17T11:41:08.4312540Z yarn: 1.22.22
+2026-12-17T11:41:08.4313304Z ##[endgroup]
+2026-12-17T11:41:08.4587912Z ##[group]Run node ci/run.mjs windows
+2026-12-17T11:41:08.4588192Z [36;1mnode ci/run.mjs windows[0m
+2026-12-17T11:41:08.5125862Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-17T11:41:08.5126098Z env:
+2026-12-17T11:41:08.5126235Z   PLAYWRIGHT: 1.65.0
+2026-12-17T11:41:08.5126363Z ##[endgroup]
+2026-12-17T11:41:08.9257645Z Lanes: windows
+2026-12-17T11:41:50.0474943Z fail  windows    38.9s  node runner/install/check-windows.mjs
+2026-12-17T11:41:50.0477628Z     
+2026-12-17T11:41:50.0479078Z     ▶ a command with no code and nothing installed says to copy the whole command
+2026-12-17T11:41:50.0480139Z         | This command is missing its connection code. Copy the whole command from Legan (Settings, Computers) and run it again.
+2026-12-17T11:41:50.0481123Z     ✔ a command with no code and nothing installed says to copy the whole command (0.6s)
+2026-12-17T11:41:50.0481603Z     
+2026-12-17T11:41:50.0482493Z     ▶ install: one irm | iex in Windows PowerShell 5.1, under the Restricted execution policy, downloads, links and starts the hidden task
+2026-12-17T11:41:50.0483376Z         | Downloading what Legan needs to run (about 90 MB, only the first time).
+2026-12-17T11:41:50.0483927Z         | Downloading the Legan runner 0.2.0.
+2026-12-17T11:41:50.0485354Z         | Connected this computer to http://127.0.0.1:50394 as “runnervm8z2it”. Its key is saved in C:\Users\runneradmin\.legan\runner.json, readable only by you.
+2026-12-17T11:41:50.0486554Z         | 
+2026-12-17T11:41:50.0487196Z         | Legan runner 0.2.0 is running in the background. It starts by itself when you log in, and again if it ever stops by accident.
+2026-12-17T11:41:50.0488380Z         | Its log is C:\Users\runneradmin\.legan\runner.log. To remove Legan from this computer, run: C:\Users\runneradmin\.legan\bin\legan.cmd uninstall
+2026-12-17T11:41:50.0489133Z         | 
+2026-12-17T11:41:50.0489529Z         | Connected to Legan as “runnervm8z2it”.
+2026-12-17T11:41:50.0489998Z         | Claude Code: ready (version 2.1.347).
+2026-12-17T11:41:50.0490556Z         | Codex: not installed. To use it, install it with: npm install -g @openai/codex
+2026-12-17T11:41:50.0491021Z         install took 3.8s
+2026-12-17T11:41:50.0491259Z     
+2026-12-17T11:41:50.0491525Z     --- last lines of C:\Users\runneradmin\.legan\runner.log
+2026-12-17T11:41:50.0491879Z     2026-12-17T11:41:43.276Z Legan runner 0.2.0 starting.
+2026-12-17T11:41:50.0492281Z     2026-12-17T11:41:43.390Z Agents on this computer: Claude Code 2.1.347
+2026-12-17T11:41:50.0492683Z     2026-12-17T11:41:43.391Z Polling http://127.0.0.1:50394 for work.
+2026-12-17T11:41:50.0493039Z         | Legan no longer lists this computer.
+2026-12-17T11:41:50.0493545Z         | Legan is removed from this computer. Its background task, the runner and the key that linked this computer are gone.
+2026-12-17T11:41:50.0493994Z     node:fs:1286
+2026-12-17T11:41:50.0494413Z       return binding.rmSync(getValidatedPath(path), opts.maxRetries, opts.recursive, opts.retryDelay);
+2026-12-17T11:41:50.0494824Z                      ^
+2026-12-17T11:41:50.0495004Z     
+2026-12-17T11:41:50.0495438Z     Error: EPERM, Permission denied: 'C:\Users\RUNNER~1\AppData\Local\Temp\legan-install-check-2TJWXk'
+2026-12-17T11:41:50.0495874Z         at rmSync (node:fs:1286:18)
+2026-12-17T11:41:50.0496232Z         at main (file:///D:/a/legan/legan/runner/install/check-windows.mjs:266:23)
+2026-12-17T11:41:50.0496737Z         at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+2026-12-17T11:41:50.0497320Z         at async file:///D:/a/legan/legan/runner/install/check-windows.mjs:270:23 {
+2026-12-17T11:41:50.0497724Z       errno: 1,
+2026-12-17T11:41:50.0497908Z       code: 'EPERM',
+2026-12-17T11:41:50.0498232Z       path: 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\legan-install-check-2TJWXk',
+2026-12-17T11:41:50.0498564Z       syscall: 'rm'
+2026-12-17T11:41:50.0498734Z     }
+2026-12-17T11:41:50.0498883Z     
+2026-12-17T11:41:50.0502096Z     Node.js v24.24.0
+2026-12-17T11:41:50.0502965Z Not run here: static, ui, stories:all, a11y, parity, cli, server, site, image. Main runs every lane after merge.
+2026-12-17T11:41:50.1335389Z ##[error]Process completed with exit code 1.

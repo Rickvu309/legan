@@ -1,0 +1,158 @@
+2026-12-16T22:09:09.2998717Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-16T22:09:09.2999919Z with:
+2026-12-16T22:09:09.3000403Z   repository: Rickvu309/legan
+2026-12-16T22:09:09.3004679Z   token: ***
+2026-12-16T22:09:09.3005153Z   ssh-strict: true
+2026-12-16T22:09:09.3005634Z   ssh-user: git
+2026-12-16T22:09:09.3006117Z   persist-credentials: true
+2026-12-16T22:09:09.3006646Z   clean: true
+2026-12-16T22:09:09.3007139Z   sparse-checkout-cone-mode: true
+2026-12-16T22:09:09.3007865Z   fetch-depth: 1
+2026-12-16T22:09:09.3008335Z   fetch-tags: false
+2026-12-16T22:09:09.3008819Z   show-progress: true
+2026-12-16T22:09:09.3009309Z   lfs: false
+2026-12-16T22:09:09.3009764Z   submodules: false
+2026-12-16T22:09:09.3010248Z   set-safe-directory: true
+2026-12-16T22:09:09.3010798Z   allow-unsafe-pr-checkout: false
+2026-12-16T22:09:09.3011602Z env:
+2026-12-16T22:09:09.3012086Z   PLAYWRIGHT: 1.65.0
+2026-12-16T22:09:09.3012577Z ##[endgroup]
+2026-12-16T22:09:09.6223301Z Syncing repository: Rickvu309/legan
+2026-12-16T22:09:09.6226572Z ##[group]Getting Git version info
+2026-12-16T22:09:09.6228106Z Working directory is '/home/runner/work/legan/legan'
+2026-12-16T22:09:09.6484941Z git version 2.56.1
+2026-12-16T22:09:09.6495382Z ##[endgroup]
+2026-12-16T22:09:09.6522819Z Temporarily overriding HOME='/home/runner/work/_temp/008ac164-b0cd-4014-b973-e94574ccaca0' before making global git config changes
+2026-12-16T22:09:09.6525811Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-16T22:09:09.6674893Z Deleting the contents of '/home/runner/work/legan/legan'
+2026-12-16T22:09:09.6678006Z ##[group]Determining repository object format
+2026-12-16T22:09:09.6680604Z ##[endgroup]
+2026-12-16T22:09:09.6682630Z ##[group]Initializing the repository
+2026-12-16T22:09:09.6863219Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-16T22:09:09.6868296Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-16T22:09:09.6871472Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-16T22:09:09.6873414Z hint: call:
+2026-12-16T22:09:09.6875271Z hint:
+2026-12-16T22:09:09.6878778Z hint: 	git config --global init.defaultBranch <name>
+2026-12-16T22:09:09.6880649Z hint:
+2026-12-16T22:09:09.6883146Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-16T22:09:09.6885408Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-16T22:09:09.6887481Z hint:
+2026-12-16T22:09:09.6891146Z hint: 	git branch -m <name>
+2026-12-16T22:09:09.6892178Z hint:
+2026-12-16T22:09:09.6893510Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-16T22:09:09.6895667Z Initialized empty Git repository in /home/runner/work/legan/legan/.git/
+2026-12-16T22:09:09.6994135Z ##[endgroup]
+2026-12-16T22:09:09.6996244Z ##[group]Disabling automatic garbage collection
+2026-12-16T22:09:09.7070545Z ##[endgroup]
+2026-12-16T22:09:09.7074509Z ##[group]Setting up auth
+2026-12-16T22:09:09.7085394Z Removing SSH command configuration
+2026-12-16T22:09:09.7773446Z Removing HTTP extra header
+2026-12-16T22:09:09.8090063Z Removing includeIf entries pointing to credentials config files
+2026-12-16T22:09:09.8711974Z ##[endgroup]
+2026-12-16T22:09:09.8714021Z ##[group]Fetching the repository
+2026-12-16T22:09:10.3505748Z From https://github.com/Rickvu309/legan
+2026-12-16T22:09:10.3509112Z  * [new ref]         10f3fef71313f9341ba0ad78894cb5cfc41bf3de -> origin/main
+2026-12-16T22:09:10.3582951Z   origin/main
+2026-12-16T22:09:10.3636563Z 10f3fef71313f9341ba0ad78894cb5cfc41bf3de
+2026-12-16T22:09:10.3644261Z ##[endgroup]
+2026-12-16T22:09:10.3647394Z ##[group]Determining the checkout info
+2026-12-16T22:09:10.3651422Z ##[endgroup]
+2026-12-16T22:09:10.3785667Z ##[group]Checking out the ref
+2026-12-16T22:09:10.4409563Z Switched to a new branch 'main'
+2026-12-16T22:09:10.4419331Z branch 'main' set up to track 'origin/main'.
+2026-12-16T22:09:10.4428688Z ##[endgroup]
+2026-12-16T22:09:10.4550377Z 10f3fef71313f9341ba0ad78894cb5cfc41bf3de
+2026-12-16T22:09:10.5015279Z ##[group]Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+2026-12-16T22:09:10.5017164Z with:
+2026-12-16T22:09:10.5018326Z   node-version-file: .node-version
+2026-12-16T22:09:10.5019601Z   cache: npm
+2026-12-16T22:09:10.5020810Z   cache-dependency-path: server/package-lock.json
+2026-12-16T22:09:10.5022343Z   check-latest: false
+2026-12-16T22:09:10.5023437Z   allow-alpha: false
+2026-12-16T22:09:10.5033775Z   token: ***
+2026-12-16T22:09:10.5034833Z   package-manager-cache: true
+2026-12-16T22:09:10.5036034Z env:
+2026-12-16T22:09:10.5037266Z   PLAYWRIGHT: 1.65.0
+2026-12-16T22:09:10.5038557Z ##[endgroup]
+2026-12-16T22:09:10.6563333Z Node version file is not JSON file
+2026-12-16T22:09:10.6569469Z Node version file is not TOML file
+2026-12-16T22:09:10.6573278Z Resolved .node-version as 24.24.0
+2026-12-16T22:09:10.6589411Z Attempting to download 24.24.0...
+2026-12-16T22:09:11.2411523Z Acquiring 24.24.0 - x64 from https://github.com/actions/node-versions/releases/download/24.24.0-48338632632/node-24.24.0-linux-x64.tar.gz
+2026-12-16T22:09:11.8850498Z Extracting ...
+2026-12-16T22:09:13.3349101Z Adding to the cache ...
+2026-12-16T22:09:15.7547072Z ##[group]Environment details
+2026-12-16T22:09:16.0616746Z node: v24.24.0
+2026-12-16T22:09:16.0618098Z npm: 11.21.3
+2026-12-16T22:09:16.0628536Z yarn: 1.22.22
+2026-12-16T22:09:16.0629836Z ##[endgroup]
+2026-12-16T22:09:16.1864253Z /home/runner/.npm
+2026-12-16T22:09:16.3139812Z Cache hit for: node-cache-Linux-x64-npm-6e97b88986acb79e31d4be172382ae81f7240cd2ffbc631491ecd43db72a0084
+2026-12-16T22:09:16.7701149Z Received 55706345 of 55706345 (100.0%), 130.9 MBs/sec
+2026-12-16T22:09:16.7708595Z Cache Size: ~53 MB (55706345 B)
+2026-12-16T22:09:16.9188996Z Cache restored successfully
+2026-12-16T22:09:16.9226123Z Cache restored from key: node-cache-Linux-x64-npm-6e97b88986acb79e31d4be172382ae81f7240cd2ffbc631491ecd43db72a0084
+2026-12-16T22:09:16.9523765Z ##[group]Run npm ci --prefix server
+2026-12-16T22:09:16.9524265Z [36;1mnpm ci --prefix server[0m
+2026-12-16T22:09:16.9576265Z shell: /usr/bin/bash -e {0}
+2026-12-16T22:09:16.9576643Z env:
+2026-12-16T22:09:16.9576935Z   PLAYWRIGHT: 1.65.0
+2026-12-16T22:09:16.9577272Z ##[endgroup]
+2026-12-16T22:09:20.8224942Z 
+2026-12-16T22:09:20.8249910Z added 114 packages, and audited 115 packages in 4s
+2026-12-16T22:09:20.8268068Z 
+2026-12-16T22:09:20.8288438Z 50 packages are looking for funding
+2026-12-16T22:09:20.8289406Z   run `npm fund` for details
+2026-12-16T22:09:20.8307956Z 
+2026-12-16T22:09:20.8325009Z found 0 vulnerabilities
+2026-12-16T22:09:21.0095033Z ##[group]Run node ci/run.mjs server
+2026-12-16T22:09:21.0095612Z [36;1mnode ci/run.mjs server[0m
+2026-12-16T22:09:21.0158138Z shell: /usr/bin/bash -e {0}
+2026-12-16T22:09:21.0158665Z env:
+2026-12-16T22:09:21.0159007Z   PLAYWRIGHT: 1.65.0
+2026-12-16T22:09:21.0159385Z ##[endgroup]
+2026-12-16T22:09:21.0749440Z Lanes: server
+2026-12-16T22:11:22.9177271Z fail  server     121.7s  npm --prefix server run -s check
+2026-12-16T22:11:22.9179976Z     ✔ resendMail sends a per-message sender, reply headers and base64 attachments (5.057665ms)
+2026-12-16T22:11:22.9182797Z     ✔ attachments over 40 MB after base64 are refused before anything is sent (0.783975ms)
+2026-12-16T22:11:22.9210440Z     ✔ two processes that migrate at once apply each file once (1593.934893ms)
+2026-12-16T22:11:22.9219491Z     ✔ a restarted process keeps saved rows and applies nothing again (74.484791ms)
+2026-12-16T22:11:22.9231311Z     ✔ an applied migration that was edited stops the migration (56.229785ms)
+2026-12-16T22:11:22.9234485Z     ✔ a badly named migration file is refused before anything runs (42.04928ms)
+2026-12-16T22:11:22.9236464Z     ✔ a message is delivered after its transaction commits, and never when it rolls back (862.425043ms)
+2026-12-16T22:11:22.9252641Z     ✔ a started outbox delivers right after commit without being asked (68.478702ms)
+2026-12-16T22:11:22.9253704Z     ✔ a repeated key is a no-op (54.753768ms)
+2026-12-16T22:11:22.9254663Z     ✔ a message whose handler threw is delivered again later (57.517298ms)
+2026-12-16T22:11:22.9256049Z     ✔ a message whose process died mid-delivery is delivered by the next process once its lease ends (349.761238ms)
+2026-12-16T22:11:22.9258256Z     ✔ on SIGTERM a request in flight completes, streams end, and the process exits 0 (5265.154388ms)
+2026-12-16T22:11:22.9259179Z     ℹ tests 269
+2026-12-16T22:11:22.9259602Z     ℹ suites 9
+2026-12-16T22:11:22.9260007Z     ℹ pass 268
+2026-12-16T22:11:22.9260428Z     ℹ fail 1
+2026-12-16T22:11:22.9260840Z     ℹ cancelled 0
+2026-12-16T22:11:22.9261302Z     ℹ skipped 0
+2026-12-16T22:11:22.9261669Z     ℹ todo 0
+2026-12-16T22:11:22.9261968Z     ℹ duration_ms 117127.574032
+2026-12-16T22:11:22.9262242Z     
+2026-12-16T22:11:22.9262512Z     ✖ failing tests:
+2026-12-16T22:11:22.9262739Z     
+2026-12-16T22:11:22.9263046Z     test at src/modules/channels/export.test.ts:94:1
+2026-12-16T22:11:22.9263864Z     ✖ when the linked document was edited while the agent worked, the reply keeps the working file and says why (1133.43228ms)
+2026-12-16T22:11:22.9264662Z       AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+2026-12-16T22:11:22.9265103Z       
+2026-12-16T22:11:22.9265322Z         assert.ok(second)
+2026-12-16T22:11:22.9265564Z       
+2026-12-16T22:11:22.9266119Z           at TestContext.<anonymous> (file:///home/runner/work/legan/legan/server/src/modules/channels/export.test.ts:107:10)
+2026-12-16T22:11:22.9266922Z           at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+2026-12-16T22:11:22.9267714Z           at async Test.run (node:internal/test_runner/test:1439:7)
+2026-12-16T22:11:22.9268488Z           at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+2026-12-16T22:11:22.9268963Z         generatedMessage: true,
+2026-12-16T22:11:22.9269263Z         code: 'ERR_ASSERTION',
+2026-12-16T22:11:22.9269534Z         actual: undefined,
+2026-12-16T22:11:22.9269796Z         expected: true,
+2026-12-16T22:11:22.9270040Z         operator: '==',
+2026-12-16T22:11:22.9270278Z         diff: 'simple'
+2026-12-16T22:11:22.9270510Z       }
+2026-12-16T22:11:22.9271040Z Not run here: static, ui, stories:all, a11y, parity, cli, site, image. Main runs every lane after merge.
+2026-12-16T22:11:22.9282856Z ##[error]Process completed with exit code 1.

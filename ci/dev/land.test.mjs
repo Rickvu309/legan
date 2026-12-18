@@ -1,0 +1,377 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
+import { after, test } from 'node:test'
+import { recordPass } from '../checked.mjs'
+import { run } from './land.mjs'
+
+const fixtures = join(import.meta.dirname, '../failing-lines')
+const scratch = mkdtempSync(join(tmpdir(), 'legan-land-test-'))
+after(() => rmSync(scratch, { recursive: true, force: true }))
+
+const FAKE_GH = `#!/usr/bin/env node
+const fs = require('node:fs')
+const args = process.argv.slice(2)
+fs.appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify(args) + '\\n')
+const rules = JSON.parse(fs.readFileSync(process.env.FAKE_GH_RULES, 'utf8'))
+const usedFile = process.env.FAKE_GH_RULES + '.used'
+const used = fs.existsSync(usedFile) ? JSON.parse(fs.readFileSync(usedFile, 'utf8')) : []
+const joined = args.join(' ')
+const at = rules.findIndex((r, i) => joined.startsWith(r.args) && !(r.once && used.includes(i)))
+if (at === -1) { process.stderr.write('fake gh has no rule for: ' + joined + '\\n'); process.exit(9) }
+const rule = rules[at]
+if (rule.once) fs.writeFileSync(usedFile, JSON.stringify([...used, at]))
+if (rule.stdoutFile) process.stdout.write(fs.readFileSync(rule.stdoutFile, 'utf8'))
+process.stdout.write(rule.stdout ?? '')
+process.stderr.write(rule.stderr ?? '')
+process.exit(rule.status ?? 0)
+`
+
+const STUB_BODY = `import { appendFileSync } from 'node:fs'
+appendFileSync(process.env.STUB_RUN_LOG, 'pr-body ' + process.argv.slice(2).join(' ') + '\\n')
+if (process.env.STUB_BODY_EXIT === '1') {
+  console.log('- The body has no ## Before / after section.')
+  console.log('1 fault in the pull request body.')
+  process.exit(1)
+}
+console.log('The pull request body is complete.')
+`
+
+const STUB_RUN = `import { appendFileSync } from 'node:fs'
+appendFileSync(process.env.STUB_RUN_LOG, process.argv.slice(2).join(' ') + '\\n')
+console.log('pass  static     0.1s')
+process.exit(Number(process.env.STUB_RUN_EXIT ?? 0))
+`
+
+let count = 0
+function setup({ rules = [], subject = 'feat(ci): land a pull request with one command' } = {}) {
+  const dir = join(scratch, String(++count))
+  const remote = join(dir, 'remote.git')
+  const work = join(dir, 'work')
+  const bin = join(dir, 'bin')
+  mkdirSync(bin, { recursive: true })
+  const git = (...args) => execFileSync('git', args, { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote])
+  execFileSync('git', ['init', '-q', '-b', 'main', work])
+  git('config', 'user.email', 'land@example.com')
+  git('config', 'user.name', 'Land Test')
+  git('remote', 'add', 'origin', remote)
+  mkdirSync(join(work, 'ci'))
+  writeFileSync(join(work, 'ci/run.mjs'), STUB_RUN)
+  writeFileSync(join(work, 'ci/pr-body.mjs'), STUB_BODY)
+  git('add', '-A')
+  git('commit', '-q', '-m', 'start')
+  git('push', '-q', '-u', 'origin', 'main')
+  git('switch', '-q', '-c', 'feat/land')
+  writeFileSync(join(work, 'thing.txt'), 'one\n')
+  git('add', '-A')
+  git('commit', '-q', '-m', subject)
+  writeFileSync(join(bin, 'gh'), FAKE_GH)
+  chmodSync(join(bin, 'gh'), 0o755)
+  const rulesFile = join(dir, 'rules.json')
+  writeFileSync(rulesFile, JSON.stringify(rules))
+  writeFileSync(join(dir, 'body.md'), '## Why\n\nBecause.\n')
+  const env = {
+    ...process.env,
+    PATH: bin + delimiter + process.env.PATH,
+    FAKE_GH_LOG: join(dir, 'gh.log'),
+    FAKE_GH_RULES: rulesFile,
+    STUB_RUN_LOG: join(dir, 'run.log'),
+    LEGAN_LAND_POLL_MS: '1',
+  }
+  const land = async (argv, extra = {}) => {
+    const lines = []
+    const io = { out: l => lines.push(l), err: l => lines.push(l), env: { ...env, ...extra }, cwd: work }
+    const code = await run(argv, io)
+    return { code, lines, text: lines.join('\n') }
+  }
+  const ghCalls = () => existsSync(env.FAKE_GH_LOG) ? readFileSync(env.FAKE_GH_LOG, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : []
+  const ran = () => existsSync(env.STUB_RUN_LOG) ? readFileSync(env.STUB_RUN_LOG, 'utf8').trim().split('\n').filter(Boolean) : []
+  const changedRuns = () => ran().filter(line => !line.startsWith('pr-body '))
+  const bodyChecks = () => ran().filter(line => line.startsWith('pr-body '))
+  const remoteHead = branch => spawnSync('git', ['rev-parse', '--verify', '-q', `refs/heads/${branch}`], { cwd: remote, encoding: 'utf8' }).stdout.trim()
+  return { dir, work, git, land, ghCalls, changedRuns, bodyChecks, remoteHead, body: join(dir, 'body.md') }
+}
+
+const NO_PR = { args: 'pr list', stdout: '[]' }
+const OPENED = { args: 'pr create', stdout: 'https://github.com/o/r/pull/7\n' }
+const MERGE = { args: 'pr merge 7 --auto --squash', stdout: '' }
+
+test('land refuses on main and touches nothing', async () => {
+  const s = setup()
+  s.git('switch', '-q', 'main')
+  const r = await s.land(['--body-file', s.body])
+  assert.equal(r.code, 1)
+  assert.match(r.text, /You are on main/)
+  assert.deepEqual(s.ghCalls(), [])
+  assert.deepEqual(s.changedRuns(), [])
+})
+
+test('land refuses with uncommitted changes and names them', async () => {
+  const s = setup()
+  writeFileSync(join(s.work, 'loose.txt'), 'x')
+  const r = await s.land(['--body-file', s.body])
+  assert.equal(r.code, 1)
+  assert.match(r.text, /uncommitted path first: loose\.txt/)
+  assert.deepEqual(s.changedRuns(), [])
+})
+
+test('land refuses a commit subject that is not type(scope): subject before it checks anything', async () => {
+  const s = setup({ rules: [NO_PR], subject: 'Add the land command' })
+  const r = await s.land(['--body-file', s.body])
+  assert.equal(r.code, 1)
+  assert.match(r.text, /Title: "Add the land command" is not type\(scope\): subject/)
+  assert.deepEqual(s.changedRuns(), [])
+  assert.equal(s.remoteHead('feat/land'), '')
+})
+
+test('land checks the title against the types and scopes of ci/title.mjs', async () => {
+  const s = setup({ rules: [NO_PR] })
+  const r = await s.land(['--title', 'feat(nowhere): land it', '--body-file', s.body])
+  assert.equal(r.code, 1)
+  assert.match(r.text, /Scope "nowhere" is not one of/)
+  assert.deepEqual(s.changedRuns(), [])
+})
+
+test('land runs ci/pr-body.mjs on the body file and pushes nothing when it fails', async () => {
+  const s = setup({ rules: [NO_PR] })
+  const r = await s.land(['--body-file', s.body], { STUB_BODY_EXIT: '1' })
+  assert.equal(r.code, 1)
+  assert.ok(r.lines.includes('    - The body has no ## Before / after section.'))
+  assert.match(r.lines.at(-1), /Fix the body in .*body\.md, then run land again\. Nothing was pushed\./)
+  assert.deepEqual(s.bodyChecks(), [`pr-body ${s.body}`])
+  assert.deepEqual(s.changedRuns(), [])
+  assert.equal(s.remoteHead('feat/land'), '')
+})
+
+test('land needs a body file for a new pull request', async () => {
+  const s = setup({ rules: [NO_PR] })
+  const r = await s.land([])
+  assert.equal(r.code, 1)
+  assert.match(r.text, /--body-file/)
+})
+
+test('land runs changed, pushes with upstream, opens the PR from the body file and turns on squash auto-merge', async () => {
+  const s = setup({ rules: [NO_PR, OPENED, MERGE] })
+  const r = await s.land(['--body-file', s.body])
+  assert.equal(r.code, 0, r.text)
+  assert.deepEqual(s.changedRuns(), ['changed'])
+  assert.equal(s.remoteHead('feat/land'), s.git('rev-parse', 'HEAD'))
+  assert.equal(s.git('rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/feat/land')
+  const calls = s.ghCalls()
+  assert.deepEqual(calls[1], ['pr', 'create', '--base', 'main', '--head', 'feat/land', '--title', 'feat(ci): land a pull request with one command', '--body-file', s.body])
+  assert.deepEqual(calls[2], ['pr', 'merge', '7', '--auto', '--squash'])
+  assert.ok(calls.flat().every(a => a !== '--admin'))
+  assert.match(r.lines.at(-1), /^Opened https:\/\/github\.com\/o\/r\/pull\/7\. .*land --status --wait$/)
+})
+
+test('a second land on the same branch pushes and reports without opening a second PR', async () => {
+  const s = setup({ rules: [{ args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) }, MERGE] })
+  writeFileSync(join(s.work, 'thing.txt'), 'two\n')
+  s.git('commit', '-q', '-am', 'second')
+  const r = await s.land([])
+  assert.equal(r.code, 0, r.text)
+  assert.equal(s.remoteHead('feat/land'), s.git('rev-parse', 'HEAD'))
+  assert.ok(!s.ghCalls().some(c => c[1] === 'create'))
+  assert.match(r.text, /#7 is already open/)
+  assert.match(r.lines.at(-1), /^Updated https:\/\/github\.com\/o\/r\/pull\/7\./)
+  assert.ok(!s.ghCalls().some(c => c.includes('PATCH')))
+})
+
+test('a second land with --body-file checks the body and updates it on the open PR through the REST API', async () => {
+  const s = setup({
+    rules: [
+      { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) },
+      { args: 'api -X PATCH repos/{owner}/{repo}/pulls/7', stdout: '' },
+      MERGE,
+    ],
+  })
+  const r = await s.land(['--body-file', s.body])
+  assert.equal(r.code, 0, r.text)
+  assert.deepEqual(s.bodyChecks(), [`pr-body ${s.body}`])
+  assert.deepEqual(s.ghCalls().find(c => c.includes('PATCH')), ['api', '-X', 'PATCH', 'repos/{owner}/{repo}/pulls/7', '-F', `body=@${s.body}`, '--silent'])
+  assert.match(r.text, /updated the body of #7/)
+})
+
+test('when gh pr create fails with a GraphQL error, land opens the PR through the REST API', async () => {
+  const s = setup({
+    rules: [
+      NO_PR,
+      { args: 'pr create', status: 1, stderr: 'GraphQL: Something went wrong while executing your query. (createPullRequest)\n' },
+      { args: 'api repos/{owner}/{repo}/pulls', stdout: '{"number":7,"url":"https://github.com/o/r/pull/7"}\n' },
+      MERGE,
+    ],
+  })
+  const r = await s.land(['--body-file', s.body])
+  assert.equal(r.code, 0, r.text)
+  const rest = s.ghCalls().find(c => c[0] === 'api')
+  assert.deepEqual(rest.slice(0, 10), ['api', 'repos/{owner}/{repo}/pulls', '-f', 'title=feat(ci): land a pull request with one command', '-f', 'head=feat/land', '-f', 'base=main', '-F', `body=@${s.body}`])
+  assert.match(r.text, /through the REST API/)
+})
+
+test('a failing changed run stops land before anything is pushed', async () => {
+  const s = setup({ rules: [NO_PR] })
+  const r = await s.land(['--body-file', s.body], { STUB_RUN_EXIT: '1' })
+  assert.equal(r.code, 1)
+  assert.match(r.text, /pass {2}static/)
+  assert.match(r.lines.at(-1), /changed failed, so nothing was pushed/)
+  assert.equal(s.remoteHead('feat/land'), '')
+})
+
+test('--checked skips changed only when it names the passing run of the files HEAD holds', async () => {
+  const s = setup({ rules: [NO_PR, OPENED, MERGE] })
+  writeFileSync(join(s.work, 'thing.txt'), 'checked\n')
+  const id = recordPass(s.work)
+  s.git('commit', '-q', '-am', 'feat(ci): checked change')
+  const wrong = await s.land(['--body-file', s.body, '--checked', 'abcdef123456'])
+  assert.equal(wrong.code, 1)
+  assert.match(wrong.text, /Not checked: the last passing run here is/)
+  const right = await s.land(['--body-file', s.body, '--checked', id])
+  assert.equal(right.code, 0, right.text)
+  assert.deepEqual(s.changedRuns(), [])
+  writeFileSync(join(s.work, 'thing.txt'), 'moved on\n')
+  s.git('commit', '-q', '-am', 'later')
+  const stale = await s.land(['--body-file', s.body, '--checked', id])
+  assert.equal(stale.code, 1)
+  assert.match(stale.text, /checked other files than the ones HEAD holds now/)
+})
+
+test('land never force-pushes: a remote branch with other commits stops it', async () => {
+  const s = setup({ rules: [NO_PR, OPENED, MERGE] })
+  s.git('push', '-q', 'origin', 'HEAD:refs/heads/feat/land')
+  const before = s.remoteHead('feat/land')
+  s.git('commit', '-q', '--amend', '-m', 'feat(ci): rewritten')
+  const r = await s.land(['--body-file', s.body])
+  assert.equal(r.code, 1)
+  assert.match(r.text, /land never force-pushes/)
+  assert.equal(s.remoteHead('feat/land'), before)
+})
+
+test('land without gh on PATH is a setup problem', async () => {
+  const s = setup()
+  const bare = join(s.dir, 'bare-bin')
+  mkdirSync(bare)
+  symlinkSync(execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(), join(bare, 'git'))
+  const r = await s.land(['--body-file', s.body], { PATH: bare })
+  assert.equal(r.code, 2)
+  assert.match(r.text, /gh is not installed/)
+})
+
+const view = (state, rollup, extra = {}) => ({
+  args: 'pr view',
+  stdout: JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7', title: 'feat(ci): land', state, mergeStateStatus: 'CLEAN', autoMergeRequest: { mergeMethod: 'SQUASH' }, statusCheckRollup: rollup, ...extra }),
+})
+const check = (name, conclusion, job, status = 'COMPLETED') => ({ __typename: 'CheckRun', name, status, conclusion, startedAt: '2026-12-18T10:00:00Z', detailsUrl: `https://github.com/o/r/actions/runs/1/job/${job}` })
+
+test('--status on a red PR prints only the failing lines of the failing lane, not the ci summary', async () => {
+  const s = setup({
+    rules: [
+      view('OPEN', [check('changes', 'SUCCESS', 1), check('static', 'SUCCESS', 2), check('image', 'SKIPPED', 3), check('server', 'FAILURE', 153846212224), check('ci', 'FAILURE', 5)]),
+      { args: 'api repos/{owner}/{repo}/actions/jobs/153846212224/logs', stdoutFile: join(fixtures, 'server-test.txt') },
+    ],
+  })
+  const r = await s.land(['--status'])
+  assert.equal(r.code, 1)
+  assert.deepEqual(r.lines, [
+    '#7 feat(ci): land',
+    'https://github.com/o/r/pull/7',
+    'pass  changes',
+    'pass  static',
+    'fail  server',
+    'fail  ci',
+    'skip  image',
+    '--- server',
+    '    server: npm --prefix server run -s check',
+    '      test at src/modules/channels/export.test.ts:94:1',
+    '      ✖ when the linked document was edited while the agent worked, the reply keeps the working file and says why (1133.43228ms)',
+    '      AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:',
+    '    Whole log: gh api repos/{owner}/{repo}/actions/jobs/153846212224/logs',
+    'Red: server, ci. Fix it, commit, and run node ci/dev.mjs land again.',
+  ])
+  assert.ok(!s.ghCalls().some(c => c[1]?.includes('/jobs/5/')))
+})
+
+test('--status keeps the newest run of a check that ran twice', async () => {
+  const old = { ...check('server', 'FAILURE', 1), startedAt: '2026-12-18T09:00:00Z' }
+  const s = setup({ rules: [view('OPEN', [old, check('server', 'SUCCESS', 2)])] })
+  const r = await s.land(['--status'])
+  assert.equal(r.code, 0)
+  assert.match(r.text, /pass {2}server/)
+  assert.doesNotMatch(r.text, /fail/)
+})
+
+test('--status --wait follows until merged and exits 0', async () => {
+  const s = setup({
+    rules: [
+      { ...view('OPEN', [check('server', null, 1, 'IN_PROGRESS')]), once: true },
+      { ...view('OPEN', [check('server', 'SUCCESS', 1)]), once: true },
+      view('MERGED', [check('server', 'SUCCESS', 1)]),
+    ],
+  })
+  const r = await s.land(['--status', '--wait'])
+  assert.equal(r.code, 0, r.text)
+  assert.equal(r.lines.at(-1), 'Merged #7.')
+  assert.ok(r.lines.some(l => l.startsWith('0 passed, 1 running')))
+})
+
+test('--status --wait stops at the first red check and exits 1', async () => {
+  const s = setup({
+    rules: [
+      { ...view('OPEN', [check('site', null, 1, 'QUEUED')]), once: true },
+      view('OPEN', [check('site', 'FAILURE', 154326802310)]),
+      { args: 'api repos/{owner}/{repo}/actions/jobs/154326802310/logs', stdoutFile: join(fixtures, 'site-check.txt') },
+    ],
+  })
+  const r = await s.land(['--status', '--wait'])
+  assert.equal(r.code, 1)
+  assert.ok(r.lines.includes('      - / at 320px: layout shift 0.0015 on load'))
+})
+
+test('--status says when every check passed but auto-merge is off, and when it conflicts', async () => {
+  const off = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 1)], { autoMergeRequest: null })] })
+  const r = await off.land(['--status'])
+  assert.equal(r.code, 1)
+  assert.match(r.lines.at(-1), /auto-merge is off/)
+  const dirty = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 1)], { mergeStateStatus: 'DIRTY' })] })
+  const d = await dirty.land(['--status'])
+  assert.equal(d.code, 1)
+  assert.match(d.lines.at(-1), /conflicts with main/)
+})
+
+test('--status --json prints one object', async () => {
+  const s = setup({ rules: [view('MERGED', [check('ci', 'SUCCESS', 1)])] })
+  const r = await s.land(['--status', '--json'])
+  assert.equal(r.code, 0)
+  assert.equal(r.lines.length, 1)
+  assert.deepEqual(JSON.parse(r.lines[0]), { number: 7, url: 'https://github.com/o/r/pull/7', state: 'MERGED', checks: [{ name: 'ci', state: 'pass' }], failures: [], verdict: 'Merged #7.' })
+})
+
+test('--status with no PR asks for land, and a signed-out gh is a setup problem', async () => {
+  const none = setup({ rules: [{ args: 'pr view', status: 1, stderr: 'no pull requests found for branch "feat/land"\n' }] })
+  const r = await none.land(['--status'])
+  assert.equal(r.code, 1)
+  assert.match(r.text, /No pull request for feat\/land\. Open one: node ci\/dev\.mjs land/)
+  const out = setup({ rules: [{ args: 'pr view', status: 4, stderr: 'To get started with GitHub CLI, please run:  gh auth login\n' }] })
+  const o = await out.land(['--status'])
+  assert.equal(o.code, 2)
+})
+
+test('a bad flag is a setup problem', async () => {
+  const s = setup()
+  assert.equal((await s.land(['--nope'])).code, 2)
+  assert.equal((await s.land(['--wait'])).code, 2)
+})
+
+test('the dispatcher lists its commands with their summary and refuses an unknown one', () => {
+  const dev = join(import.meta.dirname, '../dev.mjs')
+  const help = spawnSync(process.execPath, [dev, '--help'], { encoding: 'utf8' })
+  assert.equal(help.status, 0)
+  assert.match(help.stdout, /^ {2}land {5}Check, push and open the PR/m)
+  assert.doesNotMatch(help.stdout, /test/)
+  assert.equal(spawnSync(process.execPath, [dev], { encoding: 'utf8' }).status, 0)
+  const unknown = spawnSync(process.execPath, [dev, 'nope'], { encoding: 'utf8' })
+  assert.equal(unknown.status, 2)
+  assert.match(unknown.stderr, /unknown command nope/)
+})

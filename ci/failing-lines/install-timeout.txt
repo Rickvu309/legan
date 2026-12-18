@@ -1,0 +1,172 @@
+2026-12-17T09:28:51.6688037Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-17T09:28:51.6689229Z with:
+2026-12-17T09:28:51.6689730Z   repository: Rickvu309/legan
+2026-12-17T09:28:51.6693836Z   token: ***
+2026-12-17T09:28:51.6694331Z   ssh-strict: true
+2026-12-17T09:28:51.6694824Z   ssh-user: git
+2026-12-17T09:28:51.6695327Z   persist-credentials: true
+2026-12-17T09:28:51.6695865Z   clean: true
+2026-12-17T09:28:51.6696353Z   sparse-checkout-cone-mode: true
+2026-12-17T09:28:51.6696921Z   fetch-depth: 1
+2026-12-17T09:28:51.6697406Z   fetch-tags: false
+2026-12-17T09:28:51.6697901Z   show-progress: true
+2026-12-17T09:28:51.6698399Z   lfs: false
+2026-12-17T09:28:51.6698856Z   submodules: false
+2026-12-17T09:28:51.6699349Z   set-safe-directory: true
+2026-12-17T09:28:51.6699904Z   allow-unsafe-pr-checkout: false
+2026-12-17T09:28:51.6700859Z env:
+2026-12-17T09:28:51.6701354Z   PLAYWRIGHT: 1.65.0
+2026-12-17T09:28:51.6701851Z ##[endgroup]
+2026-12-17T09:28:52.0227239Z Syncing repository: Rickvu309/legan
+2026-12-17T09:28:52.0230030Z ##[group]Getting Git version info
+2026-12-17T09:28:52.0231784Z Working directory is '/home/runner/work/legan/legan'
+2026-12-17T09:28:52.0332074Z git version 2.56.1
+2026-12-17T09:28:52.0376690Z ##[endgroup]
+2026-12-17T09:28:52.0388885Z Temporarily overriding HOME='/home/runner/work/_temp/05a6f511-5690-43e9-8ba9-6a87cd42e29b' before making global git config changes
+2026-12-17T09:28:52.0394977Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-17T09:28:52.0461032Z Deleting the contents of '/home/runner/work/legan/legan'
+2026-12-17T09:28:52.0497741Z ##[group]Determining repository object format
+2026-12-17T09:28:52.0502004Z ##[endgroup]
+2026-12-17T09:28:52.0505943Z ##[group]Initializing the repository
+2026-12-17T09:28:52.0653465Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-17T09:28:52.0658416Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-17T09:28:52.0663809Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-17T09:28:52.0686360Z hint: call:
+2026-12-17T09:28:52.0702639Z hint:
+2026-12-17T09:28:52.0705215Z hint: 	git config --global init.defaultBranch <name>
+2026-12-17T09:28:52.0708626Z hint:
+2026-12-17T09:28:52.0713990Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-17T09:28:52.0717803Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-17T09:28:52.0721004Z hint:
+2026-12-17T09:28:52.0722705Z hint: 	git branch -m <name>
+2026-12-17T09:28:52.0724553Z hint:
+2026-12-17T09:28:52.0727047Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-17T09:28:52.0731414Z Initialized empty Git repository in /home/runner/work/legan/legan/.git/
+2026-12-17T09:28:52.1076795Z ##[endgroup]
+2026-12-17T09:28:52.1136722Z ##[group]Disabling automatic garbage collection
+2026-12-17T09:28:52.1170040Z ##[endgroup]
+2026-12-17T09:28:52.1174298Z ##[group]Setting up auth
+2026-12-17T09:28:52.1179669Z Removing SSH command configuration
+2026-12-17T09:28:52.1899245Z Removing HTTP extra header
+2026-12-17T09:28:52.2127118Z Removing includeIf entries pointing to credentials config files
+2026-12-17T09:28:52.2660841Z ##[endgroup]
+2026-12-17T09:28:52.2664599Z ##[group]Fetching the repository
+2026-12-17T09:28:52.8400717Z From https://github.com/Rickvu309/legan
+2026-12-17T09:28:52.8537030Z  * [new ref]         c6ee50e63738f172be98b934e1b768ceb0aa1d2b -> pull/73/merge
+2026-12-17T09:28:52.8546015Z ##[endgroup]
+2026-12-17T09:28:52.8549387Z ##[group]Determining the checkout info
+2026-12-17T09:28:52.8554025Z ##[endgroup]
+2026-12-17T09:28:52.8573286Z ##[group]Checking out the ref
+2026-12-17T09:28:52.9190088Z Note: switching to 'refs/remotes/pull/73/merge'.
+2026-12-17T09:28:52.9193102Z 
+2026-12-17T09:28:52.9195037Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-17T09:28:52.9199788Z changes and commit them, and you can discard any commits you make in this
+2026-12-17T09:28:52.9204227Z state without impacting any branches by switching back to a branch.
+2026-12-17T09:28:52.9209185Z 
+2026-12-17T09:28:52.9210858Z If you want to create a new branch to retain commits you create, you may
+2026-12-17T09:28:52.9214600Z do so (now or later) by using -c with the switch command. Example:
+2026-12-17T09:28:52.9216879Z 
+2026-12-17T09:28:52.9217833Z   git switch -c <new-branch-name>
+2026-12-17T09:28:52.9219171Z 
+2026-12-17T09:28:52.9220032Z Or undo this operation with:
+2026-12-17T09:28:52.9221416Z 
+2026-12-17T09:28:52.9222115Z   git switch -
+2026-12-17T09:28:52.9222998Z 
+2026-12-17T09:28:52.9224485Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-17T09:28:52.9226884Z 
+2026-12-17T09:28:52.9229222Z HEAD is now at c6ee50e Merge f1b15f0ef20d4828cff14256995082c702d2da16 into 50ca2a685d50d3d8c23b5d78a76159ab8f73126f
+2026-12-17T09:28:52.9236683Z ##[endgroup]
+2026-12-17T09:28:52.9516524Z c6ee50e63738f172be98b934e1b768ceb0aa1d2b
+2026-12-17T09:28:53.0126356Z ##[group]Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+2026-12-17T09:28:53.0129187Z with:
+2026-12-17T09:28:53.0130929Z   node-version-file: .node-version
+2026-12-17T09:28:53.0132902Z   check-latest: false
+2026-12-17T09:28:53.0134608Z   allow-alpha: false
+2026-12-17T09:28:53.0152063Z   token: ***
+2026-12-17T09:28:53.0153729Z   package-manager-cache: true
+2026-12-17T09:28:53.0155525Z env:
+2026-12-17T09:28:53.0156946Z   PLAYWRIGHT: 1.65.0
+2026-12-17T09:28:53.0158492Z ##[endgroup]
+2026-12-17T09:28:53.1709569Z Node version file is not JSON file
+2026-12-17T09:28:53.1713738Z Node version file is not TOML file
+2026-12-17T09:28:53.1715985Z Resolved .node-version as 24.24.0
+2026-12-17T09:28:53.1722770Z Attempting to download 24.24.0...
+2026-12-17T09:28:54.1267815Z Acquiring 24.24.0 - x64 from https://github.com/actions/node-versions/releases/download/24.24.0-48338632632/node-24.24.0-linux-x64.tar.gz
+2026-12-17T09:28:54.6970915Z Extracting ...
+2026-12-17T09:28:55.6705387Z Adding to the cache ...
+2026-12-17T09:28:58.0558902Z ##[group]Environment details
+2026-12-17T09:28:58.3517560Z node: v24.24.0
+2026-12-17T09:28:58.3518440Z npm: 11.21.3
+2026-12-17T09:28:58.3519121Z yarn: 1.22.22
+2026-12-17T09:28:58.3520152Z ##[endgroup]
+2026-12-17T09:28:58.3720466Z ##[group]Run echo "LEGAN_CHECK_HOME=$HOME" >> "$GITHUB_ENV"
+2026-12-17T09:28:58.3720974Z [36;1mecho "LEGAN_CHECK_HOME=$HOME" >> "$GITHUB_ENV"[0m
+2026-12-17T09:28:58.3760084Z shell: /usr/bin/bash -e {0}
+2026-12-17T09:28:58.3760603Z env:
+2026-12-17T09:28:58.3760813Z   PLAYWRIGHT: 1.65.0
+2026-12-17T09:28:58.3761055Z ##[endgroup]
+2026-12-17T09:28:58.3879339Z ##[group]Run sudo loginctl enable-linger "$USER"
+2026-12-17T09:28:58.3879767Z [36;1msudo loginctl enable-linger "$USER"[0m
+2026-12-17T09:28:58.3880080Z [36;1muid=$(id -u)[0m
+2026-12-17T09:28:58.3881002Z [36;1mfor _ in $(seq 1 40); do [ -S "/run/user/$uid/bus" ] && break; sleep 0.5; done[0m
+2026-12-17T09:28:58.3881494Z [36;1mecho "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"[0m
+2026-12-17T09:28:58.3881888Z [36;1mecho "LEGAN_CHECK_SYSTEMD=1" >> "$GITHUB_ENV"[0m
+2026-12-17T09:28:58.3912838Z shell: /usr/bin/bash -e {0}
+2026-12-17T09:28:58.3913116Z env:
+2026-12-17T09:28:58.3913321Z   PLAYWRIGHT: 1.65.0
+2026-12-17T09:28:58.3913563Z   LEGAN_CHECK_HOME: /home/runner
+2026-12-17T09:28:58.3913824Z ##[endgroup]
+2026-12-17T09:28:58.4189238Z ##[group]Run node ci/run.mjs install
+2026-12-17T09:28:58.4189586Z [36;1mnode ci/run.mjs install[0m
+2026-12-17T09:28:58.4221479Z shell: /usr/bin/bash -e {0}
+2026-12-17T09:28:58.4221779Z env:
+2026-12-17T09:28:58.4222030Z   PLAYWRIGHT: 1.65.0
+2026-12-17T09:28:58.4222269Z   LEGAN_CHECK_HOME: /home/runner
+2026-12-17T09:28:58.4222536Z   XDG_RUNTIME_DIR: /run/user/1001
+2026-12-17T09:28:58.4222800Z   LEGAN_CHECK_SYSTEMD: 1
+2026-12-17T09:28:58.4223032Z   LEGAN_CHECK_SUDO: 1
+2026-12-17T09:28:58.4223272Z ##[endgroup]
+2026-12-17T09:28:58.4607713Z Lanes: install
+2026-12-17T09:31:01.4402474Z fail  install    122.9s  node runner/install/check.mjs
+2026-12-17T09:31:01.4403784Z     2026-12-17T09:29:01.349Z run run_0002: running → uploading
+2026-12-17T09:31:01.4404835Z     2026-12-17T09:29:01.384Z run run_0002: sent note.md (11 bytes)
+2026-12-17T09:31:01.4421162Z     2026-12-17T09:29:01.385Z run run_0002: uploading → settling
+2026-12-17T09:31:01.4428434Z     2026-12-17T09:29:06.529Z Legan runner 0.2.0 starting.
+2026-12-17T09:31:01.4432716Z     2026-12-17T09:29:06.591Z Agents on this computer: Claude Code 2.1.347
+2026-12-17T09:31:01.4433953Z     2026-12-17T09:29:06.591Z Polling http://127.0.0.1:42119 for work.
+2026-12-17T09:31:01.4435969Z     2026-12-17T09:29:06.592Z run run_0002: sending what the last runner left unsent.
+2026-12-17T09:31:01.4437664Z     2026-12-17T09:29:06.837Z Stopping. Runs cut off now are reported as failed when the runner starts again.
+2026-12-17T09:31:01.4438960Z     2026-12-17T09:29:07.334Z Legan runner 0.2.0 starting.
+2026-12-17T09:31:01.4439765Z     2026-12-17T09:29:07.396Z Agents on this computer: Claude Code 2.1.347
+2026-12-17T09:31:01.4441333Z     2026-12-17T09:29:07.396Z Polling http://127.0.0.1:42119 for work.
+2026-12-17T09:31:01.4442258Z     2026-12-17T09:29:07.396Z run run_0002: sending what the last runner left unsent.
+2026-12-17T09:31:01.4443230Z     2026-12-17T09:29:08.644Z Stopping. Runs cut off now are reported as failed when the runner starts again.
+2026-12-17T09:31:01.4443844Z     2026-12-17T09:29:09.019Z Legan runner 0.2.1 starting.
+2026-12-17T09:31:01.4444357Z     2026-12-17T09:29:09.085Z Agents on this computer: Claude Code 2.1.347
+2026-12-17T09:31:01.4444866Z     2026-12-17T09:29:09.085Z Polling http://127.0.0.1:42119 for work.
+2026-12-17T09:31:01.4445397Z     2026-12-17T09:29:09.085Z run run_0002: sending what the last runner left unsent.
+2026-12-17T09:31:01.4445894Z     2026-12-17T09:29:14.777Z Legan runner 0.2.1 starting.
+2026-12-17T09:31:01.4446366Z     2026-12-17T09:29:14.840Z Agents on this computer: Claude Code 2.1.347
+2026-12-17T09:31:01.4446888Z     2026-12-17T09:29:14.840Z Polling http://127.0.0.1:42119 for work.
+2026-12-17T09:31:01.4447414Z     2026-12-17T09:29:14.840Z run run_0002: sending what the last runner left unsent.
+2026-12-17T09:31:01.4447994Z     2026-12-17T09:29:14.917Z run run_0005: claimed for Claude Code in tasks/update-wait
+2026-12-17T09:31:01.4448658Z     2026-12-17T09:29:14.918Z run run_0005: claimed → preparing
+2026-12-17T09:31:01.4449163Z     2026-12-17T09:29:14.924Z run run_0005: preparing → running
+2026-12-17T09:31:01.4449796Z     2026-12-17T09:29:24.794Z Downloaded Legan runner 0.2.2. It takes over as soon as no work is running.
+2026-12-17T09:31:01.4451095Z     2026-12-17T09:29:30.985Z run run_0005: running → stopping
+2026-12-17T09:31:01.4452064Z     2026-12-17T09:29:30.989Z run run_0005: stopping → settling
+2026-12-17T09:31:01.4452927Z         | Legan no longer lists this computer.
+2026-12-17T09:31:01.4454660Z         | Legan is removed from this computer. Its background service, the runner and the key that linked this computer are gone.
+2026-12-17T09:31:01.4456619Z         | Your task folders are still in /home/runner/.legan/tasks. They hold the files from your Legan work. Delete that folder yourself when you no longer need them.
+2026-12-17T09:31:01.4458235Z     file:///home/runner/work/legan/legan/runner/test/fake-backend.mjs:141
+2026-12-17T09:31:01.4459927Z           const timer = setTimeout(() => { listeners.delete(test); no(new Error(`Timed out waiting for ${label}`)) }, ms)
+2026-12-17T09:31:01.4461263Z                                                                       ^
+2026-12-17T09:31:01.4461833Z     
+2026-12-17T09:31:01.4462404Z     Error: Timed out waiting for the runner to update itself
+2026-12-17T09:31:01.4463626Z         at Timeout._onTimeout (file:///home/runner/work/legan/legan/runner/test/fake-backend.mjs:141:67)
+2026-12-17T09:31:01.4464655Z         at listOnTimeout (node:internal/timers:685:17)
+2026-12-17T09:31:01.4465432Z         at process.processTimers (node:internal/timers:618:7)
+2026-12-17T09:31:01.4466060Z     
+2026-12-17T09:31:01.4466415Z     Node.js v24.24.0
+2026-12-17T09:31:01.4467458Z Not run here: static, ui, stories:all, a11y, parity, cli, server, site, image. Main runs every lane after merge.
+2026-12-17T09:31:01.4478977Z ##[error]Process completed with exit code 1.
