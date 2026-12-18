@@ -269,8 +269,8 @@ test('film holds a click-started transition, samples it into a labelled strip an
   ]
   const done = await drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', '--timeout', '2000', ...steps])
   assert.equal(done.code, 0, done.text)
-  assert.match(done.text, /ok {3}film pop of dialog Pop: click button Open -> \S+01-pop\.png \| 2 animations held at 0 and sampled at 0, 29, 57, 86, 114, 143, 171, 200ms; opacity 200ms ease-out on div#pop; transform 200ms ease-out on div#pop/)
-  assert.match(done.text, /ok {3}moved dialog Pop = transform --test-duration --test-ease \| transform 200ms ease-out on div#pop/)
+  assert.match(done.text, /ok {3}film pop of dialog Pop: click button Open -> \S+01-pop\.png \| 2 animations held at 0 and sampled at 0, 29, 57, 86, 114, 143, 171, 200ms; opacity 200ms ease-out on div#pop\.open; transform 200ms ease-out on div#pop\.open/)
+  assert.match(done.text, /ok {3}moved dialog Pop = transform --test-duration --test-ease \| transform 200ms ease-out on div#pop\.open/)
   assert.match(done.text, /ok {3}film slide: click button Slide -> \S+ \| 0 animations held at 0 and sampled at 0ms; div#bar: style set to \d+ values by script; driven by JavaScript, so not held and not drawn as timed/)
   assert.match(done.text, /ok {3}film calm reduced: click button Open -> \S+ \| 0 animations held at 0 and sampled at 0ms with reduced motion; nothing/)
   const dir = done.text.match(/passed: (\S+)\/steps\.json/)[1]
@@ -281,7 +281,7 @@ test('film holds a click-started transition, samples it into a labelled strip an
   assert.deepEqual(pop.labels, ['before', '0ms', '29ms', '57ms', '86ms', '114ms', '143ms', '171ms', '200ms', 'after'])
   const [element] = pop.elements
   assert.equal(pop.elements.length, 1)
-  assert.deepEqual([element.target, element.role, element.label], ['div#pop', 'dialog', 'Pop'])
+  assert.deepEqual([element.target, element.role, element.label], ['div#pop.open', 'dialog', 'Pop'])
   assert.equal(Math.round(element.start.y - element.end.y), 6)
   assert.deepEqual(element.layoutMoved, [])
   assert.deepEqual(element.animations.map(a => [a.kind, a.properties.join(), a.duration, a.delay, a.easing]), [['transition', 'opacity', 200, 0, 'ease-out'], ['transition', 'transform', 200, 0, 'ease-out']])
@@ -314,7 +314,7 @@ test('film holds a click-started transition, samples it into a labelled strip an
   assert.deepEqual(calm.summary, ['nothing animated'])
 
   const proof = readFileSync(join(dir, 'proof.md'), 'utf8')
-  assert.match(proof, /!\[pop\]\(01-pop\.png\)\n\nFilm of `click button Open`, frames at before, 0ms, 29ms, .*, 200ms, after:\n\n- opacity 200ms ease-out on div#pop/)
+  assert.match(proof, /!\[pop\]\(01-pop\.png\)\n\nFilm of `click button Open`, frames at before, 0ms, 29ms, .*, 200ms, after:\n\n- opacity 200ms ease-out on div#pop\.open/)
   assert.match(proof, /Film of `click button Open` with reduced motion/)
   const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'))
   assert.deepEqual(report.results.tests.find(test => test.name.startsWith('film pop')).attachments.map(a => a.name), ['01-pop.png'])
@@ -329,9 +329,9 @@ test('each film check fails on the wrong fixture with the element, the property,
   writeFileSync(cookieFile, SECRET, { mode: 0o600 })
   t.after(() => site.close())
   const cases = [
-    [['film pop of dialog Pop: click button Open', 'moved dialog Pop = opacity 150ms ease-out'], /FAIL moved dialog Pop = opacity 150ms ease-out\n\s+dialog "Pop" animated opacity in film "pop", but not as expected: expected 150ms cubic-bezier\(0,0,0\.58,1\), found opacity 200ms ease-out on div#pop/],
-    [['film pop: click button Open', 'moved dialog Pop = height'], /FAIL moved dialog Pop = height\n\s+dialog "Pop" did not animate height in film "pop"; what animated there: opacity 200ms ease-out on div#pop; transform 200ms ease-out on div#pop/],
-    [['film pop: click button Open', 'still dialog Pop'], /FAIL still dialog Pop\n\s+dialog "Pop" should stay still in film "pop", but opacity 200ms ease-out on div#pop; transform 200ms ease-out on div#pop/],
+    [['film pop of dialog Pop: click button Open', 'moved dialog Pop = opacity 150ms ease-out'], /FAIL moved dialog Pop = opacity 150ms ease-out\n\s+dialog "Pop" animated opacity in film "pop", but not as expected: expected 150ms cubic-bezier\(0,0,0\.58,1\), found opacity 200ms ease-out on div#pop\.open/],
+    [['film pop: click button Open', 'moved dialog Pop = height'], /FAIL moved dialog Pop = height\n\s+dialog "Pop" did not animate height in film "pop"; what animated there: opacity 200ms ease-out on div#pop\.open; transform 200ms ease-out on div#pop\.open/],
+    [['film pop: click button Open', 'still dialog Pop'], /FAIL still dialog Pop\n\s+dialog "Pop" should stay still in film "pop", but opacity 200ms ease-out on div#pop\.open; transform 200ms ease-out on div#pop\.open/],
     [['film grow: click button Grow', 'steady heading Below'], /FAIL steady heading Below\n\s+heading "Below" moved 100px in film "grow" \(y [\d.]+ to [\d.]+ at 200ms\); expected at most 1px/],
     [['film slide: click button Slide', 'moved progressbar Bar = width'], /FAIL moved progressbar Bar = width\n\s+progressbar "Bar" was not seekable in film "slide": div#bar style set to \d+ values by script\. Motion driven by JavaScript is not held, so moved cannot check width/],
     [['film calm reduced: click button Open', 'moved dialog Pop = opacity'], /FAIL moved dialog Pop = opacity\n\s+nothing on or inside dialog "Pop" animated in film "calm" with reduced motion; expected opacity/],
