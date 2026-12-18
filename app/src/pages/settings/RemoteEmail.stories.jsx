@@ -36,7 +36,8 @@ export const HeldMail = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const section = await c.findByRole('region', { name: 'Held mail' })
-    const rows = await within(section).findAllByText(/./, { selector: '.setlist-label' })
+    await within(section).findByText('Quote for the spring move')
+    const rows = [...section.querySelectorAll('.setlist-label')]
     await expect(rows.map(r => r.textContent)).toEqual(['Quote for the spring move', 'No subject', 'Meeting recap', 'Signed lease, all pages', 'Your invoice is ready', 'Fwd: notes'])
     await expect(within(section).getByText(/Unknown sender/)).toBeVisible()
     const ink = el => getComputedStyle(el).color
@@ -49,6 +50,6 @@ export const HeldMail = {
     await userEvent.click(allow[0])
     await expect(await within(row).findByText('Waiting for confirmation')).toBeVisible()
     await expect(within(section).queryByRole('button', { name: 'Allow this sender' })).toBeNull()
-    await expect(within(section).getAllByText(/./, { selector: '.setlist-label' })).toHaveLength(6)
+    await expect(section.querySelectorAll('.setlist-label')).toHaveLength(6)
   },
 }
