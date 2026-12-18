@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { createHash, createHmac, randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto'
 import { once } from 'node:events'
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
 import { createServer } from 'node:http'
@@ -133,7 +133,7 @@ async function main() {
   const { telegram, site, server } = await startLegan({ ...source, work, stops, assets: assetsFrom(dist), sitePort: options.port, say })
   const mail = mailbox(server.mailLog)
   const agent = agentCommand(work, options.claude ?? '')
-  const newBot = () => ({ token: `7${randomBytes(4).readUInt32BE() % 1_000_000_000}:${randomBytes(27).toString('base64url')}`, user: 700_000_000 + Math.floor(Math.random() * 1_000_000) })
+  const newBot = () => ({ token: `7${randomInt(1_000_000_000)}:${randomBytes(27).toString('base64url')}`, user: 700_000_000 + randomInt(1_000_000) })
   let bot = { token: SECRETS.botToken, user: newBot().user }
   let updateId = 880_000
 
