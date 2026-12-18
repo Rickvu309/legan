@@ -199,7 +199,7 @@ export function Person({ params }) {
         {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[
           { id: 'assign', label: 'Assign an issue', icon: 'user', onSelect: () => actions.newIssue?.({ assignee: p.id }) },
           { id: 'mail', label: 'Copy email', icon: 'mail', onSelect: copy },
-          { id: 'ask', label: 'Ask Legan about ' + firstName(p), icon: 'agent', onSelect: () => actions.askLegan?.(`What is ${p.name} working on?`) },
+          ...(available('localRunner') ? [{ id: 'ask', label: 'Ask Legan about ' + firstName(p), icon: 'agent', onSelect: () => actions.askLegan?.(`What is ${p.name} working on?`) }] : []),
         ]} />}
       </>}>
       <div className="operson">

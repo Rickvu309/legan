@@ -19,20 +19,23 @@ see Wrote report.md
 shot run-done
 server agentRuns has "state":"done"
 server documents has Summary
-go /workspace
+go /documents
+click link Summary
+url /document/
 click button Agent
 find complementary Legan agent
 value textbox Ask Legan !=
-fill textbox Ask Legan = [stand-in:answer] Ask from the agent panel about stock counts
+fill textbox Ask Legan = [stand-in:edit-report] Add a section from the agent panel
 press Enter
 find textbox Reply to Legan
-server agentSessions has Ask from the agent panel about stock counts
-see Noted (
+server agentSessions has Add a section from the agent panel
+see Added a section to report.md.
 shot panel-answer of complementary Legan agent
 go /documents
 click link Summary
 url /document/
 see Summary
+see This paragraph was written while the person was editing.
 shot document
 downloads
 click button Document options
