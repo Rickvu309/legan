@@ -10,6 +10,7 @@ const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 const NO_COMPUTER = 'No computer is connected to Legan yet, so it starts by itself once you connect one in Settings, Computers.'
 const ALL_OFFLINE = 'None of your computers is online right now, so it starts by itself as soon as one is back online.'
 const OFFLINE_AFTER = 60_000
+const open = (id: string) => `\n\nOpen ${id} in Legan: https://legan.test/an-legal/issue/${id}`
 
 const drain = (s: Setup) => s.platform.outbox.drain()
 const texts = (s: Setup) => s.telegramCalls.filter(c => c.method === 'sendMessage').map(c => String(c.body['text']))
@@ -80,13 +81,13 @@ test('the waiting message names the menu, Settings, Computers, and links to the 
   const add = `${NO_COMPUTER}\n\nAdd a computer: https://legan.test/an-legal/settings/agents/computer`
   await telegram(s, accountId)
   await deliver(s, privateMessage(an, { text: 'Làm báo cáo tháng 12' }, 731))
-  assert.deepEqual(texts(s), [`Got it. This is a new task, ISS-1 (Làm báo cáo tháng 12). ${add}`])
+  assert.deepEqual(texts(s), [`Got it. This is a new task, ISS-1 (Làm báo cáo tháng 12). ${add}${open('ISS-1')}`])
   assert.equal((await onlyRun(s, accountId)).queuedReason, 'No computer is connected yet. Connect one in Settings, Computers, and the work begins.')
 
   await sendEmail(s, NEW)
   while (await s.handle.processNext()) {}
   await drain(s)
-  assert.equal(s.platform.mail.sent.at(-1)?.text, `Legan saved your request as work item ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu). ${add}`)
+  assert.equal(s.platform.mail.sent.at(-1)?.text, `Legan saved your request as work item ISS-2 (Rà soát hợp đồng thuê nhà trước thứ Sáu). ${add}${open('ISS-2')}`)
 })
 
 test('email with no computer: one reply in the same thread, and the same email again sends nothing', async t => {
