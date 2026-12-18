@@ -486,3 +486,61 @@ export const InitiativeDescriptionFits = {
     await expect(Math.abs(after - before)).toBeLessThanOrEqual(12)
   },
 }
+
+const viewDialog = async (open, { show }) => {
+  await userEvent.click(open)
+  const box = await screen.findByRole('dialog', { name: 'New view' })
+  const dialog = within(box)
+  const bar = within(dialog.getByRole('toolbar', { name: 'Filters' }))
+  await waitFor(() => expect(bar.getByRole('button', { name: /^(Add filter|Filter)$/ })).toBeVisible())
+  await expect(box.querySelectorAll('[aria-pressed]')).toHaveLength(0)
+  if (show) await waitFor(() => expect(dialog.getByRole('radiogroup', { name: 'Show' })).toBeVisible())
+  else await expect(dialog.queryByRole('radiogroup')).toBeNull()
+  return { dialog, bar }
+}
+const pickFilter = async (bar, field, value) => {
+  await userEvent.click(bar.getByRole('button', { name: /^(Add filter|Filter)$/ }))
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Filter…' }), field + '{Enter}')
+  await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: value }))
+  await waitFor(() => expect(screen.queryByRole('menuitemcheckbox', { name: value })).toBeNull())
+}
+const savedNamed = name => getState().savedViews.find(v => v.name === name)
+
+export const OneViewDialog = {
+  ...page('/views'),
+  name: 'New view and Save view open one dialog',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const issues = await viewDialog(await c.findByRole('button', { name: 'New view' }), { show: true })
+    await expect(issues.dialog.getByRole('button', { name: 'Save view' })).toBeDisabled()
+    await userEvent.type(issues.dialog.getByRole('textbox', { name: /Name/ }), 'Launch work')
+    await pickFilter(issues.bar, 'Project', /^Q1 launch/)
+    await waitFor(() => expect(issues.dialog.getByRole('group', { name: 'Project filter' })).toBeVisible())
+    await userEvent.click(issues.dialog.getByRole('button', { name: 'Save view' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New view' })).toBeNull())
+    await expect(savedNamed('Launch work')).toMatchObject({ kind: 'issues', team: null, spec: [{ field: 'project', values: ['q1-launch'] }] })
+
+    const projects = await viewDialog(c.getByRole('button', { name: 'New view' }), { show: true })
+    await userEvent.click(projects.dialog.getByRole('radio', { name: 'Projects' }))
+    await userEvent.type(projects.dialog.getByRole('textbox', { name: /Name/ }), 'Planned work')
+    await pickFilter(projects.bar, 'Status', /^Planned/)
+    await userEvent.click(projects.dialog.getByRole('button', { name: 'Save view' }))
+    await waitFor(() => expect(savedNamed('Planned work')).toMatchObject({ kind: 'projects', rules: ['status:planned'], filters: ['Status is Planned'] }))
+    await expect(savedNamed('Planned work').spec).toBeUndefined()
+    navigate('/view/' + savedNamed('Planned work').id)
+    const detail = await waitFor(() => {
+      const found = canvasElement.querySelector('.oview-detail')
+      expect(found).not.toBeNull()
+      return within(found)
+    })
+    await waitFor(() => expect(detail.getByText('Status is Planned')).toBeVisible())
+
+    setFilters('team:mkt', [{ field: 'priority', values: ['urgent'] }])
+    navigate('/team/mkt/issues')
+    const list = await viewDialog(await c.findByRole('button', { name: 'Save view' }), { show: false })
+    await expect(list.dialog.getByRole('textbox', { name: /Name/ })).toHaveValue('Urgent')
+    await waitFor(() => expect(list.dialog.getByRole('group', { name: 'Priority filter' })).toBeVisible())
+    await userEvent.click(list.dialog.getByRole('button', { name: 'Save view' }))
+    await waitFor(() => expect(savedNamed('Urgent')).toMatchObject({ kind: 'issues', team: 'mkt', spec: [{ field: 'priority', values: ['urgent'] }] }))
+  },
+}

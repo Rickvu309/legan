@@ -12,6 +12,12 @@ app/src/pages/issues-list:
       - privacy
     files:
       - app/src/pages/org/Views.jsx
+  app/src/pages/issues-list/ViewDialog.jsx:
+    violations:
+      - dependency
+      - privacy
+    files:
+      - app/src/pages/org/Views.jsx
   app/src/pages/issues-list/model.js:
     violations:
       - dependency
