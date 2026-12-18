@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Avatar, Button, Callout, Dialog, EmptyState, Icon, IconButton, SegmentedControl, Spinner, Toggle, reduced, toast } from '../../../design-system'
 import { available } from '../../../lib/available.js'
 import { flushDocument } from '../../../lib/remote/index.js'
+import { navigate, useRoute } from '../../../lib/router.js'
 import { patch, useStore } from '../../../lib/store.js'
 import { daysSinceDate, timeNow, todayLong } from './documentDates.js'
 import { cloneBlocks, touch } from './DocumentActions.jsx'
@@ -133,7 +134,12 @@ export function DocHistory({ doc, readOnly, onClose }) {
   const synced = useServerVersions(doc.id)
   const versions = useMemo(() => (local ? localVersions(doc.revisions) : synced.map(v => ({ ...v, author: authorOf(v, me) }))),
     [local, doc.revisions, synced, me])
-  const [selected, setSelected] = useState(null)
+  const route = useRoute()
+  const addressed = route.path === `/document/${doc.id}` && route.query.v === 'history'
+  const asked = addressed && /^\d+$/.test(route.query.n ?? '') ? Number(route.query.n) : null
+  const [picked, setPicked] = useState(null)
+  const selected = addressed ? asked : picked
+  const setSelected = n => (addressed ? navigate(`/document/${doc.id}?v=history&n=${n}`, { replace: true }) : setPicked(n))
   const [highlight, setHighlight] = useState(true)
   const [compare, setCompare] = useState(null)
   const [restoring, setRestoring] = useState(false)
@@ -141,6 +147,7 @@ export function DocHistory({ doc, readOnly, onClose }) {
   const saysId = useId()
   const current = newestApplied(versions)?.n
   const rev = versions.find(v => v.n === selected) || versions[0]
+  const gone = selected !== null && !!rev && rev.n !== selected
   const prev = rev ? versions[versions.indexOf(rev) + 1] : undefined
   const mine = useBody(doc, rev, local)
   const before = useBody(doc, prev, local)
@@ -194,9 +201,10 @@ export function DocHistory({ doc, readOnly, onClose }) {
   const moveSelection = e => {
     if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return
     e.preventDefault()
+    const list = e.currentTarget
     const i = versions.indexOf(rev) + (e.key === 'ArrowDown' ? 1 : -1)
     if (versions[i]) setSelected(versions[i].n)
-    requestAnimationFrame(() => e.currentTarget.querySelector('[aria-selected=true]')?.focus())
+    requestAnimationFrame(() => list.querySelector('[aria-selected=true]')?.focus())
   }
   const restoreButton = !readOnly && <>
     <i />
@@ -206,7 +214,10 @@ export function DocHistory({ doc, readOnly, onClose }) {
   const says = !ready ? '' : mode === 'current' ? restoreSentence(rev.n, restoreEffect(now, mine.body)) : changedSentence(rev.n, prev?.n)
   const head = (
     <div className="ws-vh-top">
-      <p id={saysId} className="ws-vh-says" aria-live="polite">{says}</p>
+      <div className="ws-vh-says">
+        {gone && <p className="ws-vh-gone" role="status">There is no version {selected}. Showing the newest.</p>}
+        <p id={saysId} aria-live="polite">{says}</p>
+      </div>
       {twoWays
         ? <div className="ws-vh-compare">
             <span aria-hidden="true">Compare with</span>
