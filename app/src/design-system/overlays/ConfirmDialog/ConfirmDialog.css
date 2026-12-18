@@ -1,0 +1,3 @@
+.confirm-dialog-body { color: var(--body); overflow-wrap: anywhere; }
+.confirm-dialog-error { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--error-text); }
+.confirm-dialog .dialog-foot .btn[aria-busy=true] { cursor: progress; }

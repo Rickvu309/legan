@@ -34,6 +34,7 @@ export const FromSidebar = {
   const result = json(root, 'check', ...slugs)
   const expected = slugs.flatMap(slug => ['fresh', 'page'].map(id => 'pages-feature-' + slug + '--' + id))
   expected.push('pages-feature-qa-collection--from-sidebar')
+  expected.push('pages-feature-qa-detail--delete')
   assert.deepEqual(result.stories.sort(), expected.sort())
   assert.ok(result.checks.some(check => check.includes('light')))
   assert.ok(result.checks.some(check => check.includes('dark')))

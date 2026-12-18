@@ -124,101 +124,109 @@ export function FilterableList({ issues, onCreate }) {
   {
     name: 'detail-inspector',
     title: 'Detail view with inspector and activity',
-    summary: 'Panel with Crumbs, .type-title and .type-reading main content, PropertyList inspector and ActivityTimeline.',
+    summary: 'DetailView with a 610px reading column, a 363px PropertyList inspector that folds below 900px, ActionMenu property pickers and ActivityTimeline.',
     imports: [
-      'ActivityItem', 'ActivityTimeline', 'Avatar', 'Button', 'Composer', 'Crumbs', 'Divider',
-      'Menu', 'Panel', 'PriorityIcon', 'PropertyList', 'PropertyRow', 'PropertySection',
-      'Stack', 'StatusIcon', 'STATUSES', 'Text', 'Textarea', 'copyWithToast', 'priorityLabel', 'statusLabel', 'toast', 'usePopover',
+      'ActionMenu', 'ActivityItem', 'ActivityTimeline', 'Avatar', 'Composer', 'Crumbs', 'DetailView',
+      'Panel', 'PriorityIcon', 'PropertyList', 'PropertyRow', 'PropertySection',
+      'StatusIcon', 'STATUSES', 'Text', 'Textarea', 'confirmDialog', 'copyWithToast', 'priorityLabel', 'statusLabel', 'toast',
     ],
     code: `import { useState } from 'react'
 import {
-  ActivityItem, ActivityTimeline, Avatar, Button, Composer, Crumbs, Divider,
-  Menu, Panel, PriorityIcon, PropertyList, PropertyRow, PropertySection,
-  Stack, StatusIcon, STATUSES, Text, Textarea, copyWithToast, priorityLabel, statusLabel, toast, usePopover,
+  ActionMenu, ActivityItem, ActivityTimeline, Avatar, Composer, Crumbs, DetailView,
+  Panel, PriorityIcon, PropertyList, PropertyRow, PropertySection,
+  StatusIcon, STATUSES, Text, Textarea, confirmDialog, copyWithToast, priorityLabel, statusLabel, toast,
 } from '../../design-system'
 
-export function DetailInspector({ item, meId, onPatch, onComment }) {
+export function DetailInspector({ item, meId, onPatch, onComment, onDelete }) {
   const [desc, setDesc] = useState(item.description || '')
   const [note, setNote] = useState('')
-  const statusPop = usePopover()
+
+  const remove = () => confirmDialog({
+    title: 'Delete “' + item.title + '”?',
+    body: 'The record and its activity are removed for everyone.',
+    confirm: 'Delete record',
+    danger: true,
+    onConfirm: async () => { await onDelete(item.id); toast('Record deleted') },
+  })
 
   return (
     <Panel title={<Crumbs items={[{ label: 'Records', to: '/records' }, { label: item.title }]} />}
-      actions={<Button kind="ghost" icon="copy" onClick={() => copyWithToast(item.id, 'ID copied')}>Copy ID</Button>}>
-      <Stack padding={6} gap={6}>
-        <Stack gap={3}>
-          <Text as="h1" variant="title" tone="heading" className="type-title">{item.title}</Text>
-          <Textarea bare autoSize className="type-reading" rows={2} aria-label="Description" placeholder="Add a description…"
-            value={desc} onChange={e => setDesc(e.target.value)}
-            onBlur={() => { if (desc !== item.description) { onPatch({ description: desc }); toast('Description saved') } }} />
-        </Stack>
-        <PropertyList>
-          <PropertySection title="Properties">
-            <PropertyRow ref={statusPop.ref} icon={<StatusIcon status={item.status} />} label="Status"
-              aria-haspopup="menu" aria-expanded={statusPop.open} onClick={statusPop.toggle}>
-              {statusLabel(item.status)}
-            </PropertyRow>
-            <PropertyRow icon={<PriorityIcon priority={item.priority} />} label="Priority">
-              {priorityLabel(item.priority)}
-            </PropertyRow>
-            <PropertyRow icon="calendar" label="Updated">{item.updated}</PropertyRow>
-          </PropertySection>
-        </PropertyList>
-        <Divider />
-        <ActivityTimeline title="Activity"
-          footer={<Composer variant="comment" value={note} onChange={setNote} placeholder="Leave a comment…" submitLabel="Post"
-            leading={<Avatar id={meId} size={18} />}
-            onSubmit={body => { onComment(body); setNote(''); toast('Comment posted') }} />}>
-          {item.activity.map(ev => (
-            <ActivityItem key={ev.id} actor={ev.who} action={ev.action} time={ev.time}>{ev.text}</ActivityItem>
-          ))}
-        </ActivityTimeline>
-      </Stack>
-      {statusPop.open && (
-        <Menu anchor={statusPop.anchor} onClose={statusPop.close} items={STATUSES.map(st => ({
-          id: st.id,
-          label: st.label,
-          iconNode: <StatusIcon status={st.id} />,
-          checked: item.status === st.id,
-          onSelect: () => { onPatch({ status: st.id }); toast('Status set to ' + st.label) },
-        }))} />
-      )}
+      actions={<ActionMenu label="Record actions" size="md" items={[
+        { id: 'copy', label: 'Copy ID', icon: 'copy', onSelect: () => copyWithToast(item.id, 'ID copied') },
+        { separator: true },
+        { id: 'delete', label: 'Delete record', icon: 'trash', danger: true, onSelect: remove },
+      ]} />}>
+      <DetailView
+        header={<Text as="h1" variant="title" tone="heading" className="type-title">{item.title}</Text>}
+        inspector={(
+          <PropertyList>
+            <PropertySection title="Properties">
+              <ActionMenu label="Change status" align="start" width={240} items={STATUSES.map(st => ({
+                id: st.id,
+                label: st.label,
+                iconNode: <StatusIcon status={st.id} />,
+                radio: true,
+                checked: item.status === st.id,
+                onSelect: () => { onPatch({ status: st.id }); toast('Status set to ' + st.label) },
+              }))}>
+                <PropertyRow icon={<StatusIcon status={item.status} />} label="Status">{statusLabel(item.status)}</PropertyRow>
+              </ActionMenu>
+              <PropertyRow icon={<PriorityIcon priority={item.priority} />} label="Priority">{priorityLabel(item.priority)}</PropertyRow>
+              <PropertyRow icon="calendar" label="Updated">{item.updated}</PropertyRow>
+            </PropertySection>
+          </PropertyList>
+        )}
+        footer={(
+          <ActivityTimeline title="Activity"
+            footer={<Composer variant="comment" value={note} onChange={setNote} placeholder="Leave a comment…" submitLabel="Post"
+              leading={<Avatar id={meId} size={18} />}
+              onSubmit={body => { onComment(body); setNote(''); toast('Comment posted') }} />}>
+            {item.activity.map(ev => (
+              <ActivityItem key={ev.id} actor={ev.who} action={ev.action} time={ev.time}>{ev.text}</ActivityItem>
+            ))}
+          </ActivityTimeline>
+        )}>
+        <Textarea bare autoSize className="type-reading" rows={2} aria-label="Description" placeholder="Add a description…"
+          value={desc} onChange={e => setDesc(e.target.value)}
+          onBlur={() => { if (desc !== item.description) { onPatch({ description: desc }); toast('Description saved') } }} />
+      </DetailView>
     </Panel>
   )
 }`,
     shortcuts: [
       { keys: 'Cmd+Enter', action: 'Submit comment in Composer' },
-      { keys: 'Escape', action: 'Close open property Menu or blur Composer' },
+      { keys: 'Escape', action: 'Close the open property menu, then the folded inspector' },
     ],
     layoutRules: [
-      'Use Crumbs inside Panel title for hierarchical navigation back to the list.',
-      'Pair .type-title (24px semibold optical) with .type-reading (15px prose) for scannable hierarchy.',
-      'Keep PropertyRow triggers accessible with aria-haspopup and aria-expanded.',
+      'Use DetailView inside Panel instead of a hand-made grid: it caps the reading column at 610px and the inspector at 363px, as on the issue page.',
+      'DetailView folds the inspector below 900px of its own width and opens it from a toggle, so it also works in a narrow panel.',
+      'Wrap a PropertyRow in ActionMenu to make it a picker; ActionMenu adds aria-haspopup and aria-expanded.',
+      'Pair .type-title with .type-reading for scannable hierarchy.',
     ],
-    states: ['populated', 'empty-not-found', 'editing-description', 'menu-open', 'narrow-320px', 'dark-theme'],
+    states: ['populated', 'empty-not-found', 'editing-description', 'menu-open', 'inspector-folded', 'inspector-folded-open', 'narrow-320px', 'dark-theme'],
   },
   {
     name: 'popover-menu',
-    title: 'Anchored popover and action menu',
-    summary: 'Trigger button wired to usePopover with Menu or Popover, Escape dismissal and accessible ARIA state.',
-    imports: ['IconButton', 'Menu', 'copyWithToast', 'toast', 'usePopover'],
-    code: `import { IconButton, Menu, copyWithToast, toast, usePopover } from '../../design-system'
+    title: 'More menu on a row or header',
+    summary: 'ActionMenu: a more button and its Menu with ARIA state, focus return and click isolation inside clickable rows.',
+    imports: ['ActionMenu', 'Row', 'confirmDialog', 'copyWithToast', 'toast'],
+    code: `import { ActionMenu, Row, confirmDialog, copyWithToast, toast } from '../../design-system'
 
-export function ActionMenuButton({ item, onEdit, onDelete }) {
-  const pop = usePopover()
+export function RecordRow({ item, onOpen, onEdit, onDelete }) {
   return (
-    <>
-      <IconButton ref={pop.ref} icon="more" label="More actions" kind="secondary"
-        aria-haspopup="menu" aria-expanded={pop.open} onClick={pop.toggle} />
-      {pop.open && (
-        <Menu anchor={pop.anchor} onClose={pop.close} align="end" width={220} items={[
-          { id: 'edit', label: 'Edit…', icon: 'pencil', shortcut: 'E', onSelect: () => onEdit(item) },
-          { id: 'copy', label: 'Copy title', icon: 'copy', onSelect: () => copyWithToast(item.title, 'Title copied') },
-          { separator: true },
-          { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => { onDelete(item); toast('Deleted ' + item.title) } },
-        ]} />
-      )}
-    </>
+    <Row title={item.title} onOpen={() => onOpen(item)} trailing={(
+      <ActionMenu label={'Actions for ' + item.title} items={() => [
+        { id: 'edit', label: 'Edit…', icon: 'edit', onSelect: () => onEdit(item) },
+        { id: 'copy', label: 'Copy title', icon: 'copy', onSelect: () => copyWithToast(item.title, 'Title copied') },
+        { separator: true },
+        { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => confirmDialog({
+          title: 'Delete “' + item.title + '”?',
+          confirm: 'Delete',
+          danger: true,
+          onConfirm: () => { onDelete(item); toast('Deleted ' + item.title) },
+        }) },
+      ]} />
+    )} />
   )
 }`,
     shortcuts: [
@@ -227,8 +235,8 @@ export function ActionMenuButton({ item, onEdit, onDelete }) {
       { keys: 'Escape', action: 'Dismiss menu and restore focus to trigger' },
     ],
     layoutRules: [
-      'Attach pop.ref to the trigger element and pass pop.anchor to Menu or Popover.',
-      'Always pass aria-haspopup="menu" and aria-expanded={pop.open} on menu triggers.',
+      'Use ActionMenu instead of usePopover, IconButton and Menu by hand. It sets aria-haspopup and aria-expanded and stops clicks from opening the row.',
+      'Pass children for a custom trigger: an element is cloned with the trigger props, a function receives them.',
       'Separate destructive actions below a { separator: true } rule.',
     ],
     states: ['closed', 'open', 'keyboard-nav', 'dark-theme'],
@@ -289,37 +297,33 @@ export function CreateRecordButton({ onSave }) {
   {
     name: 'confirm-delete',
     title: 'Destructive confirmation with Undo toast',
-    summary: 'Dialog confirmation with danger Button, ghost Cancel, store deletion and Undo action toast.',
-    imports: ['Button', 'Dialog', 'openDialog', 'toast'],
-    code: `import { Button, Dialog, openDialog, toast } from '../../design-system'
+    summary: 'confirmDialog with danger styling, focus on Cancel, an async onConfirm that shows a pending button and an Undo toast.',
+    imports: ['confirmDialog', 'toast'],
+    code: `import { confirmDialog, toast } from '../../design-system'
 
-export function confirmDelete({ item, onRemove, onRestore }) {
-  openDialog(close => (
-    <Dialog title={'Delete ' + item.name + '?'} width={420} onClose={close}
-      footer={<>
-        <Button kind="ghost" onClick={close}>Cancel</Button>
-        <Button kind="danger" onClick={() => {
-          onRemove(item.id)
-          close()
-          toast('Deleted ' + item.name, {
-            action: 'Undo',
-            duration: 6000,
-            onAction: () => onRestore(item),
-          })
-        }}>Delete</Button>
-      </>}>
-      <p className="dialog-body">This removes {item.name} from the workspace. You can undo immediately after.</p>
-    </Dialog>
-  ))
+export async function confirmDelete({ item, onRemove, onRestore }) {
+  const deleted = await confirmDialog({
+    title: 'Delete “' + item.name + '”?',
+    body: 'This removes ' + item.name + ' from the workspace. You can undo right after.',
+    confirm: 'Delete',
+    danger: true,
+    onConfirm: () => onRemove(item.id),
+  })
+  if (!deleted) return
+  toast('Deleted ' + item.name, { action: 'Undo', onAction: () => onRestore(item) })
 }`,
     shortcuts: [
-      { keys: 'Escape', action: 'Dismiss confirmation without deleting' },
+      { keys: 'Enter', action: 'Confirm, unless focus is on Cancel' },
+      { keys: 'Cmd+Enter', action: 'Confirm from any control' },
+      { keys: 'Escape', action: 'Cancel without deleting' },
     ],
     layoutRules: [
-      'Use Button kind="danger" (never variant="danger") for the destructive action.',
-      'Pair destructive deletion with an Undo toast whenever the state can be restored.',
+      'Use confirmDialog instead of a Dialog with hand-made Cancel and confirm buttons.',
+      'Set danger for destructive actions: the confirm button turns red and focus starts on Cancel.',
+      'Return a promise from onConfirm to keep the dialog open with a pending button until it settles; a rejection shows its message.',
+      'Name the action on the confirm button, such as Delete template, and pair a restorable deletion with an Undo toast.',
     ],
-    states: ['confirming', 'deleted-with-undo', 'restored', 'dark-theme'],
+    states: ['confirming', 'pending', 'failed', 'deleted-with-undo', 'restored', 'dark-theme'],
   },
   {
     name: 'keyboard-list-nav',

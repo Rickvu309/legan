@@ -19,7 +19,7 @@ Open [Pages -> Features -> Triage](http://localhost:6006/?path=/story/pages-feat
 | `issues` | `node cli create triage --template issues` | Grouped open and closed issues with `GroupHead`, `Collapse`, `IssueRow.keyColumn`, `SelectionBar`, `ContextMenu`, `hrefTo` links and `j`/`k`/`x`/`c` hotkeys. |
 | `settings` | `node cli create team-alerts --template settings --icon bell` | Linear `SettingsPage` column with `SettingsSection`, `SettingsCard`, `SettingsRow`, `Select`, `Toggle`, `EmptyState` and `toast` feedback. |
 | `table` | `node cli create approvals --template table` | Sortable `DataTable` (`stackOnNarrow showActions`) with search filter, `FormDialog` editor, row `Menu` actions, `EmptyState` and `toast`. |
-| `detail` | `node cli create brief --template detail` | `Panel` + `Crumbs`, `.type-title` and `.type-reading` editor, `PropertyList` inspector menus, `ActivityTimeline` and `Composer`. |
+| `detail` | `node cli create brief --template detail` | `Panel` + `Crumbs` with an `ActionMenu`, `DetailView` with a `.type-title` header, `.type-reading` editor, `PropertyList` inspector pickers, `ActivityTimeline` and `Composer`, and delete through `confirmDialog`. |
 | `board` | `node cli create pipeline --template board` | Contained `Board` with `BoardColumn` and `BoardCard` across workflow stages, context stage movement, `FormDialog` and `EmptyState`. |
 
 Use a lowercase name such as `weekly-reports`. Override the defaults with `--title "Weekly reports"`, `--route /reports/weekly` and `--icon file`. Use `--dry-run --json` to inspect every source file before writing. The CLI rejects existing folders, duplicate sidebar labels, unknown icons and conflicting routes, including parameterized routes.
@@ -56,7 +56,7 @@ node cli recipe filterable-list
 node cli routes team
 ```
 
-`list` indexes all 140 public exports from `app/src/design-system/index.js` (Atoms, Molecules, Organisms, Templates, Hooks and Utilities) plus CSS utility classes (`.type-title`, `.type-reading`, `.spacer`, `.sr-only`, `.halo`). Pass `--for <intent>` to search by UI goal (`kanban`, `modal`, `dropdown`, `bulk`, `inspector`, `toast`, `loading`, `hotkey`, `table`, `empty`, `search`).
+`list` indexes all 144 public exports from `app/src/design-system/index.js` (Atoms, Molecules, Organisms, Templates, Hooks and Utilities) plus CSS utility classes (`.type-title`, `.type-reading`, `.spacer`, `.sr-only`, `.halo`). Pass `--for <intent>` to search by UI goal (`kanban`, `modal`, `dropdown`, `bulk`, `inspector`, `toast`, `loading`, `hotkey`, `table`, `empty`, `search`, `confirm delete`, `more menu`, `detail page inspector`). The best match comes first.
 
 `show` extracts descriptions, exact import lines, props merged from source and story `argTypes`, named stories, dependency and reverse-dependency graphs, real `app/src/pages/` usages and copy-ready example code.
 
@@ -78,7 +78,7 @@ node cli check issues-list --no-build
 node cli check triage --storybook-dir app/storybook-static
 ```
 
-`audit` runs fast, zero-browser static design-craft analysis: comments, banned punctuation, undefined tokens, invalid icons, deep imports, raw CSS spacing/font-size/radius/hover/focus/motion rules, raw `#/...` hash links, raw primitives (`<table>`, unclassed `<button>`), design-system prop traps (`Button variant`, `IconButton variant`, `Select aria-label`, `PrefixInput ariaLabel`), inline style magic numbers and missing `EmptyState` or `toast` states.
+`audit` runs fast, zero-browser static design-craft analysis: comments, banned punctuation, undefined tokens, invalid icons, deep imports, raw CSS spacing/font-size/radius/hover/focus/motion rules, raw `#/...` hash links, raw primitives (`<table>`, unclassed `<button>`), design-system prop traps (`Button variant`, `IconButton variant`, `Select aria-label`, `PrefixInput ariaLabel`), inline style magic numbers, missing `EmptyState` or `toast` states, and hand-rolled more menus or confirmations that `ActionMenu` and `confirmDialog` replace.
 
 `check` runs token, icon and strict design checks. Pass one or more feature names or page areas under `app/src/pages/` to verify light and dark themes, initial and empty states, interactions, accessibility, 320px layout, typography and Overview links. Pass `--no-build` to reuse `app/storybook-static` or `--storybook-dir <path>` to target an existing build. Browser checks use cached Chromium or `CHROME=/path/to/chrome`.
 

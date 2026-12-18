@@ -49,6 +49,11 @@ function Window({ part }) {
         <path d="M32 26V78M58 26V78M84 26V78M110 26V78" stroke="var(--rule)" />
         {[8, 37, 74, 56].map((x, i) => <rect key={x} x={x} y={28 + i * 13} width={[52, 64, 51, 29][i]} height="8" rx="3" fill={colors[i]} />)}
       </>}
+      {part === 'DetailView' && <>
+        {[30, 38, 46, 54].map((y, i) => <rect key={y} x="14" y={y} width={[52, 74, 68, 40][i]} height={i ? 3 : 5} rx="1.5" fill={i ? 'var(--field)' : 'var(--caption)'} />)}
+        <rect x="100" y="26" width="38" height="52" rx="3" fill="var(--panel)" />
+        {[33, 42, 51].map(y => <rect key={y} x="105" y={y} width="24" height="3" rx="1.5" fill="var(--status)" />)}
+      </>}
       {['Collection', 'DataTable'].includes(part) && [32, 45, 58, 71].map((y, i) => (
         <g key={y}>
           {part === 'Collection' ? <circle cx="12" cy={y} r="3" fill={colors[i]} /> : <rect x="8" y={y - 2} width="14" height="4" rx="2" />}
@@ -106,6 +111,7 @@ const samples = {
   GroupHead: <GroupHead label="Todo" count={4} glyph={<StatusIcon status="todo" />} />,
   Row: <Row title="Inbox" leading={<Icon name="railInbox" />} />,
   HoverCard: <Sheet><Inline><Avatar id="ln" size={24} />Lan Nguyen</Inline></Sheet>,
+  ActionMenu: <Sheet><Inline justify="end"><Icon name="more" /></Inline><Inline><Icon name="edit" />Edit</Inline><Inline><Icon name="trash" />Delete</Inline></Sheet>,
   Menu: <Sheet><Inline><StatusIcon status="todo" />Todo</Inline><Inline><StatusIcon status="in-progress" />In progress</Inline></Sheet>,
   OverlayHost: <Sheet><Inline><Icon name="checkCircle" />Saved<Icon name="close" size={12} /></Inline></Sheet>,
   Popover: <Sheet><Text tone="muted" size="xs">Assignee</Text><AvatarStack ids={['ln', 'hp', 'mv']} size={24} /></Sheet>,
@@ -135,6 +141,7 @@ const samples = {
   ContextMenu: <Sheet><Inline><Icon name="edit" />Edit</Inline><Inline><Icon name="copy" />Copy link</Inline></Sheet>,
   DatePicker: <Sheet><Inline justify="between"><Icon name="arrowLeft" size={12} />May<Icon name="arrowRight" size={12} /></Inline>
     <Inline gap={3}>12 <Badge>13</Badge> 14</Inline></Sheet>,
+  ConfirmDialog: <Sheet><Inline>Delete template?</Inline><Inline justify="end"><Button size="sm" kind="ghost">Cancel</Button><Button size="sm" kind="danger">Delete</Button></Inline></Sheet>,
   Dialog: <Sheet><Inline>Delete issue?</Inline><Inline justify="end"><Button size="sm">Delete</Button></Inline></Sheet>,
   DisplayPopover: <Sheet padding={2}><Inline><Icon name="display" />Display</Inline><SegmentedControl options={modes} value="board" /></Sheet>,
   SelectionBar: <SelectionBar inline count={3} actions={[{ id: 'copy', label: <Icon name="copy" /> }]} />,
@@ -143,6 +150,7 @@ const samples = {
   Collection: <Window part="Collection" />,
   FormDialog: <Sheet padding={2}><Inline>New team</Inline><Input placeholder="Name" readOnly size="sm" /></Sheet>,
   Frame: <Window part="Frame" />,
+  DetailView: <Window part="DetailView" />,
 }
 
 export function ComponentSample({ name }) {

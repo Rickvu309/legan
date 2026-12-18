@@ -56,6 +56,8 @@ const EM_DASH = /\u2014|&(?:mdash|#0*8212|#x0*2014);|\\u(?:2014|\{0*2014\})/gi
 const MIDDLE_DOT = /\u00b7|&(?:middot|#0*183|#x0*b7);|\\(?:xB7|u(?:00B7|\{0*B7\}))/gi
 const MOTION_CAP = 350
 
+const FORM_FIELDS = new Set(['Input', 'Textarea', 'Select', 'Field', 'PrefixInput', 'ColorField', 'Checkbox', 'Toggle', 'form', 'input', 'textarea', 'select'])
+
 const PROP_TRAPS = {
   PrefixInput: {
     ariaLabel: { fix: 'Replace ariaLabel with aria-label on PrefixInput.' },
@@ -261,6 +263,30 @@ function startsWithHashRoute(expr) {
   if (expr.type === 'TemplateLiteral' && expr.quasis[0]?.value?.cooked?.startsWith('#/')) return expr.quasis[0].value.cooked
   if (expr.type === 'BinaryExpression' && expr.operator === '+') return startsWithHashRoute(expr.left)
   return null
+}
+
+function jsxElementsIn(node, found = []) {
+  if (!node || typeof node !== 'object') return found
+  if (node.type === 'JSXElement') found.push(node)
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'loc' || key === 'start' || key === 'end') continue
+    if (Array.isArray(child)) child.forEach(item => jsxElementsIn(item, found))
+    else if (child && typeof child.type === 'string') jsxElementsIn(child, found)
+  }
+  return found
+}
+
+function jsxText(element) {
+  return element.children.map(child => child.type === 'JSXText' ? child.value
+    : child.type === 'JSXExpressionContainer' ? staticLiteral(child.expression) ?? ''
+    : child.type === 'JSXElement' ? jsxText(child) : '').join('').trim()
+}
+
+function attrValue(attrs, name) {
+  const attr = attrs.find(a => a.type === 'JSXAttribute' && a.name?.name === name)
+  if (!attr) return undefined
+  if (attr.value == null) return true
+  return staticLiteral(attr.value.type === 'JSXExpressionContainer' ? attr.value.expression : attr.value) ?? null
 }
 
 function jsxName(node) {
@@ -540,6 +566,33 @@ export async function audit(app, targets = [], options = {}) {
           }
         }
 
+        if (node.type === 'JSXElement' && !isDs && !isStory) {
+          const opening = node.openingElement
+          const tag = jsxName(opening.name)
+          const footerAttr = opening.attributes.find(a => a.type === 'JSXAttribute' && a.name?.name === 'footer')
+          if ((dsImports.get(tag) || tag) === 'Dialog' && footerAttr?.value?.type === 'JSXExpressionContainer') {
+            const componentOf = el => {
+              const name = jsxName(el.openingElement.name)
+              return dsImports.get(name) || name
+            }
+            const fields = node.children.flatMap(child => jsxElementsIn(child))
+              .some(el => FORM_FIELDS.has(componentOf(el)))
+            const buttons = jsxElementsIn(footerAttr.value.expression).filter(el => componentOf(el) === 'Button')
+            const isCancel = el => /^cancel$/i.test(jsxText(el))
+            const confirms = buttons.some(el => {
+              const attrs = el.openingElement.attributes
+              const variant = attrValue(attrs, 'variant')
+              const kind = attrValue(attrs, 'kind')
+              const emphasis = variant !== undefined ? variant : kind !== undefined ? kind : 'secondary'
+              return !isCancel(el) && emphasis !== 'ghost' && emphasis !== 'secondary'
+                && attrValue(attrs, 'form') === undefined && attrValue(attrs, 'type') !== 'submit'
+            })
+            if (!fields && buttons.length === 2 && buttons.some(isCancel) && confirms) {
+              add(file, opening.loc.start.line, 'warning', 'craft/hand-rolled-confirm', 'Hand-rolled confirmation: Dialog with a Cancel button and a confirm button.', 'Use confirmDialog({ title, body, confirm, danger, onConfirm }) from ../../design-system. It handles Enter, Escape, focus and async pending.')
+            }
+          }
+        }
+
         if (node.type === 'JSXOpeningElement') {
           const tag = jsxName(node.name)
           const line = node.loc.start.line
@@ -591,6 +644,10 @@ export async function audit(app, targets = [], options = {}) {
             usesDataTableEmpty = true
           }
 
+          if (!isDs && !isStory && dsComponent === 'IconButton' && staticLiteral(getAttr('icon')?.value) === 'more'
+            && (getAttr('aria-haspopup') || getAttr('aria-expanded'))) {
+            add(file, line, 'warning', 'craft/hand-rolled-menu', 'Hand-rolled more menu: IconButton icon="more" wired to a popover by hand.', 'Use <ActionMenu items={...} label="..."> from ../../design-system. It sets the ARIA state, returns focus and stops row clicks.')
+          }
           if (Object.hasOwn(PROP_TRAPS, dsComponent)) {
             const traps = PROP_TRAPS[dsComponent]
             for (const attr of attrs) {

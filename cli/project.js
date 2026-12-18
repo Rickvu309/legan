@@ -5,6 +5,7 @@ import {
   createParser,
   filterTokens,
   introspectPart,
+  intentScore,
   matchesIntent,
   readFullCatalog,
   readSemanticTokens,
@@ -119,13 +120,16 @@ export async function parts(app, query = '', layer, intent) {
   if (layer && !VALID_LAYERS.includes(normalize(layer))) {
     throw new Error('Use --layer atoms, molecules, organisms, templates, hooks or utilities.')
   }
-  return catalog.filter(p => {
+  const found = catalog.filter(p => {
     if (layer && normalize(layer) !== normalize(p.layer)) return false
     if (intent && !matchesIntent(p, intent)) return false
     if (!query) return true
     if ([p.title, p.description, ...p.exports].some(value => normalize(value || '').includes(normalize(query)))) return true
     return matchesIntent(p, query)
   })
+  if (!intent) return found
+  const scores = new Map(found.map(p => [p, intentScore(p, intent)]))
+  return found.sort((a, b) => scores.get(b) - scores.get(a))
 }
 
 export async function showPart(app, name) {
