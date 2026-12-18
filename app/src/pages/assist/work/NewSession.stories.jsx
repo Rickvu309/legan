@@ -18,6 +18,10 @@ export default {
   parameters: pageParameters,
 }
 
+const settled = () => Promise.all(document.getAnimations()
+  .filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
+  .map(a => a.finished.catch(() => null)))
+
 const home = async canvasElement => {
   const c = within(canvasElement)
   await c.findByRole('radiogroup', { name: 'Mode' })
@@ -147,6 +151,8 @@ export const WorkHomeStartWithoutOpening = {
     await expect(getRoute().path).toBe('/workbench')
     await userEvent.click(within(started.closest('.toast')).getByRole('button', { name: 'Open' }))
     await waitFor(() => expect(getRoute().path).toMatch(/^\/workbench\/.+/))
+    await settled()
+    await expect(getComputedStyle(canvasElement.querySelector('.wsess-item-sub.fresh')).opacity).toBe('1')
   },
 }
 
