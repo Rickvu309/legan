@@ -7,4 +7,4 @@ public:
   testing: [testing/records.js, testing/live.js, testing/liveScript.js, testing/channels.js, testing/saveState.js]
 dependencies:
   - app/src/lib
-max_public_names: 19
+max_public_names: 20

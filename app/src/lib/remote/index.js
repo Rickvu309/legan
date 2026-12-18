@@ -12,7 +12,7 @@ export { remoteMode } from '../mode.js'
 export { ApiError, createApi, newRequestId } from './api.js'
 export { followRun } from './follow.js'
 export { same } from './records.js'
-export { useSaveState } from './saveState.js'
+export { currentSaveState, useSaveState } from './saveState.js'
 
 let client = null
 let saver = null

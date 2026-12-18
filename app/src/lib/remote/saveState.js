@@ -72,6 +72,8 @@ export function showSaveState(next) {
   }
 }
 
+export const currentSaveState = () => source.app()
+
 export function useSaveState(documentId) {
   const shown = source
   const read = useCallback(() => (documentId ? shown.document(documentId) : shown.app()), [shown, documentId])
