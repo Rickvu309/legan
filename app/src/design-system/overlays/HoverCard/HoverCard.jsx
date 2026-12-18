@@ -2,9 +2,17 @@ import { cloneElement, isValidElement, useEffect, useId, useRef, useState } from
 import { createPortal } from 'react-dom'
 import { useAnchorPosition } from '../Popover/Popover.jsx'
 import { isViaKey, useInstant } from '../modality.js'
+import { useExit } from '../exit.js'
+import { DURATION } from '../../foundations/motion.js'
 import './HoverCard.css'
 
 const WARM = 300
+const EXIT = [[null, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.97)' }]]]
+
+function Card({ cardRef, ...props }) {
+  const exit = useExit(EXIT, DURATION.fast)
+  return <div ref={el => { exit.current = el; cardRef.current = el }} {...props} />
+}
 let lastKey = null
 let closedAt = -Infinity
 let current = null
@@ -90,10 +98,10 @@ export function HoverCard({
         {open ? cloneElement(trigger, { 'aria-describedby': [trigger.props['aria-describedby'], id].filter(Boolean).join(' ') }) : trigger}
       </span>
       {open && createPortal(
-        <div id={id} role="tooltip" ref={card} className={'hcard ' + className} style={{ ...pos, width }}
+        <Card id={id} role="tooltip" cardRef={card} className={'hcard ' + className} style={{ ...pos, width }}
           data-instant={instant || quick || undefined} onPointerEnter={clear} onPointerLeave={hide}>
           {content}
-        </div>, document.body,
+        </Card>, document.body,
       )}
     </>
   )

@@ -1,4 +1,5 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expectMotion } from '../../testing/motion.js'
 import { HoverCard } from './HoverCard.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
 import { Stack, Inline } from '../../components/primitives/Stack/Stack.jsx'
@@ -180,5 +181,26 @@ export const StillPointerOpensNothing = {
     at(btn, 'pointerout')
     at(btn, 'pointerleave')
     await waitFor(() => expect(body.queryByRole('tooltip')).not.toBeInTheDocument())
+  },
+}
+
+const ghosts = () => [...document.getElementsByClassName('exit-ghost')]
+
+export const LeavesWithAFade = {
+  name: 'Leaving fades the card out',
+  parameters: { controls: { disable: true } },
+  render: () => <List />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const body = within(document.body)
+    const [first] = ROWS.map(r => c.getByRole('link', { name: r.id }))
+    await userEvent.hover(first)
+    await waitFor(() => expect(body.getByRole('tooltip')).toBeVisible(), { timeout: 1500 })
+    await userEvent.unhover(first)
+    await waitFor(() => expect(body.queryByRole('tooltip')).not.toBeInTheDocument())
+    const [ghost] = ghosts()
+    await expect(ghost).toHaveAttribute('aria-hidden', 'true')
+    await expectMotion(ghost, { property: 'opacity', duration: '--duration-fast', easing: '--ease-out' })
+    await waitFor(() => expect(ghosts()).toEqual([]))
   },
 }
