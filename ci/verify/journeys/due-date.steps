@@ -1,0 +1,18 @@
+sign-in
+go /issues
+drawn
+click button New issue
+fill textbox Issue title = Due today check
+click button Create issue
+server issues has Due today check
+click button Due today check
+url /issue/
+drawn
+press Mod+k
+type due
+click option ~Set due date
+click option ~Today (
+reload
+drawn
+server issues has "dueDate":"{today}"
+shot due-today

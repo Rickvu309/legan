@@ -1,4 +1,4 @@
-import { TODAY_DAY, WEEK_END } from '../../lib/issueFields.js'
+import { todayDay, weekEnd } from '../../lib/issueFields.js'
 
 export function viewChoices(kind, teams, projects) {
   const options = kind === 'projects'
@@ -26,7 +26,7 @@ export function matchingRows(rows, rules, me, isWaiting) {
     for (const [field, choices] of values) {
       if (field === 'due') {
         const day = row.dueSort
-        if (choices.has('week') && day >= TODAY_DAY && day <= WEEK_END) continue
+        if (choices.has('week') && day >= todayDay() && day <= weekEnd()) continue
         if (day != null && ((choices.has('before') && day < 19) || (choices.has('january') && day >= 1 && day <= 31))) continue
       } else if (field === 'review') {
         if (choices.has('waiting') && isWaiting(row)) continue

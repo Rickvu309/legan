@@ -27,7 +27,7 @@ export const GRAMMAR = [
   ['see-no <text>', 'wait until the page text no longer holds it; see no <text> is the same'],
   ['url <text>', 'wait until the address holds it'],
   ['value <role> <name> = <text>', 'wait until that field holds exactly the text, which see cannot read; != waits until it does not'],
-  ['server <collection> has [no] <words>', "wait until the server copy has a live record in that collection holding the words, or none"],
+  ['server <collection> has [no] <words>', "wait until the server copy has a live record in that collection holding the words, or none; {today} is the browser's date, such as 2026-12-18"],
   ['drawn', 'wait until the main region shows content, and fail on the app\'s not-found page or on any uncaught error or console error since the page loaded'],
   ['wait run settled', 'wait until the newest run is done, failed, stopped or waiting for an answer'],
   ['mark <role> <name> = <note>', 'add a numbered callout on that control for the next shot'],

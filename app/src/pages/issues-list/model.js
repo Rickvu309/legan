@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { reviewIndex, TODAY_DAY, WEEK_END } from '../../lib/issueFields.js'
+import { reviewIndex, todayDay, weekEnd } from '../../lib/issueFields.js'
 import { STATUSES, PRIORITIES, formatDate } from '../../design-system'
 import { update, useStore } from '../../lib/store.js'
 import { isSubscribed, setStatus, setPriority, setAssignee, setProject } from '../issue/lib.js'
@@ -109,11 +109,12 @@ export function completedWindow(value, team) {
   if (COMPLETED_WINDOWS.some(w => w.id === value)) return value
   return value === true || team ? 'all' : 'none'
 }
-export const completedDay = i => i.completedSort ?? Math.min(i.dueSort ?? TODAY_DAY, TODAY_DAY)
+export const completedDay = (i, day = todayDay()) => i.completedSort ?? Math.min(i.dueSort ?? day, day)
 function keepClosed(i, window) {
   if (window === 'all') return true
   const days = COMPLETED_WINDOWS.find(w => w.id === window)?.days
-  return days != null && TODAY_DAY - completedDay(i) <= days
+  const day = todayDay()
+  return days != null && day - completedDay(i, day) <= days
 }
 
 export function useReviewIndex() {
@@ -123,10 +124,10 @@ export function useReviewIndex() {
   return useMemo(() => reviewIndex(reviews, sessions, me), [reviews, sessions, me])
 }
 
-export function dueBucket(i) {
+export function dueBucket(i, day) {
   if (i.dueSort == null) return 'none'
-  if (i.dueSort < TODAY_DAY) return isClosed(i) ? 'earlier' : 'overdue'
-  if (i.dueSort <= WEEK_END) return 'week'
+  if (i.dueSort < todayDay(day)) return isClosed(i) ? 'earlier' : 'overdue'
+  if (i.dueSort <= weekEnd(day)) return 'week'
   return 'later'
 }
 
@@ -211,7 +212,7 @@ export function groupIssues(list, grouping, state, { columns, board } = {}) {
       break
     case 'due':
       defs = [make('overdue', 'Overdue'), make('week', 'Due this week'), make('later', 'Later'), make('none', 'No due date'), make('earlier', 'Earlier')]
-      pick = dueBucket
+      pick = i => dueBucket(i)
       break
     default:
       return [make('all', null, { items: list })].map(g => ({ ...g, count: g.items.length }))
