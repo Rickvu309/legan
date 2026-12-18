@@ -7,6 +7,8 @@ import {
 import { navigate, hrefTo } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
 import { sortBy } from '../kit/lists.js'
+import { AgentButton } from '../../../shell/AgentButton.jsx'
+import { actions } from '../../../shell/actions.js'
 import { DocumentPinPicker, PinWell } from './DocumentPins.jsx'
 import { activityTime, documentRole, documentTeam, documentsForTab, recentDeletions } from './documentState.js'
 import { docUrl, useDocumentActions } from './DocumentActions.jsx'
@@ -230,13 +232,14 @@ export function Documents({ query, path }) {
     update(s => ({ documents: s.documents.map(d => chosen.includes(d.id) ? { ...d, pinned: true } : d) }))
   }
 
-  const tools = !!base.length && (
+  const tools = (
     <>
+      {!!base.length && <>
       <IconButton ref={filter.ref} kind="secondary" icon="filter" label="Filter" keys="F" aria-haspopup="menu"
         aria-expanded={filter.open} pressed={filter.open || filters.length > 0} onClick={filter.toggle} />
       {filter.open && <FilterMenu anchor={filter.anchor} onClose={filter.close} align="end" width={180} placeholder="Add filter…" searchShortcut="F"
         {...shared} actions={[{ id: 'advanced', label: 'Advanced filter', icon: 'filter', onSelect: advanced }]} />}
-      <IconButton ref={display.ref} kind="secondary" icon="display" label="Display" aria-haspopup="dialog"
+      <IconButton ref={display.ref} kind="secondary" icon="display" label="Display options" aria-haspopup="dialog"
         aria-expanded={display.open} pressed={display.open} onClick={display.toggle} />
       {display.open && <Popover anchor={display.anchor} onClose={display.close} align="end" width={320} label="Display options">
         <DisplayPopover inline={false} view={null}
@@ -251,6 +254,8 @@ export function Documents({ query, path }) {
           toggles={list.toggles.map(id => ({ id, label: TOGGLES[id], checked: id === 'viewed' ? viewed : parents }))}
           onToggleOption={(id, on) => set({ [id]: on })} />
       </Popover>}
+      </>}
+      <AgentButton onOpen={() => actions.askLegan?.('Summarize our documents', { type: 'workspace' })} />
     </>
   )
   const filterStrip = filters.length > 0 && <DocumentFilters className="ws-doc-filters" fields={fields} filters={filters} set={set} {...shared} />

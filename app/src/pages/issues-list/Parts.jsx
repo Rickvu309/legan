@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react'
 import { pageLink } from '../../lib/pageLink.js'
-import { copyWithToast, Menu, IssueRow, Button } from '../../design-system'
+import { copyWithToast, Menu, IssueRow, Button, Badge } from '../../design-system'
+import { sessionState, STATE_LABEL } from '../../lib/agent/agentSession.js'
 import { navigate } from '../../lib/router.js'
 import { useStore } from '../../lib/store.js'
 import { useStatusMenu, usePriorityMenu, useAssigneeMenu, useDueMenu, useLabelsMenu, useProjectMenu } from '../issue/menus.jsx'
@@ -71,6 +72,19 @@ export function byIdIndex(list) {
   return index
 }
 
+const askedAt = session => session.activities.findLast(a => a.type === 'prompt')?.at
+const settled = session => !!session.doneAt && !(askedAt(session) > session.doneAt)
+const waitsForInput = session => !!session.issue && !session.archivedAt && !settled(session) && sessionState(session) === 'awaitingInput'
+const NO_SESSIONS = []
+const askingIndexes = new WeakMap()
+function askingIssues(sessions) {
+  let ids = askingIndexes.get(sessions)
+  if (!ids) askingIndexes.set(sessions, ids = new Set(sessions.filter(waitsForInput).map(s => s.issue)))
+  return ids
+}
+export const useNeedsInput = id => useStore(s => askingIssues(s.agentSessions ?? NO_SESSIONS).has(id))
+export const NeedsInput = () => <Badge tone="pending" className="il-needs-input">{STATE_LABEL.awaitingInput}</Badge>
+
 const NO_KIDS = []
 const kidStats = (issues, id) => {
   const kids = childrenIndex(issues).get(id) || NO_KIDS
@@ -91,6 +105,7 @@ export const IssueListRow = memo(function IssueListRow({ issue, depth, props, se
     return { done, total }
   }, [stats])
   const myLabels = useMemo(() => (issue.labels || []).map(id => labels.get(id)).filter(Boolean), [issue.labels, labels])
+  const asking = useNeedsInput(issue.id)
   return (
     <IssueRow role="listitem" aria-setsize={setSize} aria-posinset={posInSet} ref={rowRef} className={'il-row' + (menuOpen ? ' il-menu-open' : '')} id={issue.id} title={issue.title} parentTitle={parentTitle} showId={props.id}
       depth={depth} last={last} selected={selected} selecting={selecting} focused={focused}
@@ -98,7 +113,7 @@ export const IssueListRow = memo(function IssueListRow({ issue, depth, props, se
       progress={progress}
       labels={props.labels ? myLabels : NO_KIDS} draft={props.labels && issue.draft}
       project={props.project ? shownProject?.name : undefined} reviewers={props.reviewer ? issue.reviewers?.map(r => r.person) : undefined}
-      assignee={props.owner ? issue.assignee ?? null : undefined} due={props.due && !note ? issue.due ?? null : undefined} note={note}
+      assignee={props.owner ? issue.assignee ?? null : undefined} due={props.due && !note ? issue.due ?? null : undefined} note={asking ? <NeedsInput /> : note}
       onOpen={e => onClick(e, issue)} onSelect={(_, e) => onCheck(e, issue)}
       onContextMenu={e => onContext(e, issue)} onMouseEnter={() => onHover(issue.id)}
       onProperty={(key, anchor) => onProp(key, anchor, issue)} />
