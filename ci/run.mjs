@@ -63,11 +63,12 @@ const list = out => out.split('\0').filter(Boolean)
 
 const changedPaths = () => {
   const base = git('merge-base', 'origin/main', 'HEAD').trim()
-  const paths = [...new Set([
-    ...list(git('diff', '--name-only', '--no-renames', '-z', base)),
-    ...list(git('ls-files', '--others', '--exclude-standard', '-z')),
-  ])]
-  return { base, paths }
+  const fields = list(git('diff', '--name-status', '--no-renames', '-z', base))
+  const statuses = fields.flatMap((field, i) => (i % 2 ? [] : [{ status: field, path: fields[i + 1] }]))
+  const untracked = list(git('ls-files', '--others', '--exclude-standard', '-z'))
+  const paths = [...new Set([...statuses.map(s => s.path), ...untracked])]
+  const reshaped = [...new Set([...statuses.filter(s => s.status === 'A' || s.status === 'D').map(s => s.path), ...untracked])]
+  return { base, paths, reshaped }
 }
 
 const LOCK_STAMP = 'node_modules/.legan-lockfile-sha256'
@@ -149,7 +150,7 @@ if (mode === 'changed' || mode === 'preflight') {
   try {
     const diff = changedPaths()
     paths = diff.paths
-    ciTests = selectTests(root, paths)
+    ciTests = selectTests(root, paths, diff.reshaped)
     selection = changes(paths)
     header = `${paths.length} changed path${paths.length === 1 ? '' : 's'} since ${diff.base.slice(0, 7)}`
   } catch (e) {

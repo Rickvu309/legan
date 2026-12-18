@@ -64,28 +64,39 @@ export function coverage(root, test, group) {
     }
   }
   const folders = new Set()
+  const trees = new Set()
   for (const module of files) {
     if (!/\.(mjs|js)$/.test(module)) continue
     for (const [, literal] of readFileSync(join(root, module), 'utf8').matchAll(FOLDER)) {
       for (const base of [dirname(module), '']) {
         const path = normalize(join(base, literal))
-        if (GROUPS.some(g => path.startsWith(g.folder)) && isFolder(join(root, path))) folders.add(path + '/')
+        if (path.startsWith('..') || path === '.' || !isFolder(join(root, path))) continue
+        if (GROUPS.some(g => path.startsWith(g.folder))) folders.add(path + '/')
+        else trees.add(path + '/')
       }
     }
   }
-  return [...files, ...folders, ...subject(test, group)]
+  return { covers: [...files, ...folders, ...subject(test, group)], trees: [...trees] }
 }
 
 const covers = (entries, path) => entries.some(entry => entry.endsWith('/') ? path.startsWith(entry) : path === entry)
 
 export function testMap(root) {
-  return GROUPS.map(group => ({ ...group, tests: group.globs.flatMap(glob => expand(root, glob)).map(test => ({ test, covers: coverage(root, test, group) })) }))
+  return GROUPS.map(group => ({ ...group, tests: group.globs.flatMap(glob => expand(root, glob)).map(test => ({ test, ...coverage(root, test, group) })) }))
 }
 
-export function selectTests(root, paths) {
+export function selectTests(root, paths, reshaped = []) {
   const picked = new Set()
   const why = []
-  for (const group of testMap(root)) {
+  const map = testMap(root)
+  for (const path of reshaped) {
+    if (GROUPS.some(g => path.startsWith(g.folder))) continue
+    const walkers = map.flatMap(group => group.tests).filter(t => t.trees.some(tree => path.startsWith(tree))).map(t => t.test)
+    if (!walkers.length) continue
+    for (const test of walkers) picked.add(test)
+    why.push(`${path} was added or deleted, so the ${walkers.length} test${walkers.length === 1 ? '' : 's'} naming a folder that holds it run`)
+  }
+  for (const group of map) {
     const all = group.tests.map(t => t.test)
     const unmapped = paths.find(path => path.startsWith(group.folder) && !group.tests.some(t => covers(t.covers, path)))
     if (unmapped) {
