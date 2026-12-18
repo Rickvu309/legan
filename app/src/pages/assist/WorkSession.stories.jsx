@@ -2,6 +2,8 @@ import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook
 import { getState, update } from '../../lib/store.js'
 import { getRoute } from '../../lib/router.js'
 import { newRun, patchRun } from './runs.js'
+import { transport } from '../../lib/agent/agentTransport.js'
+import { retryStart } from './sessions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { toast } from '../../design-system'
 import { addServerDocuments } from '../workspace/documents/storySetups.js'
@@ -25,7 +27,7 @@ const REASON = {
   chosen_removed: 'The computer chosen for this work was removed. Stop this run and start it again on another computer.',
 }
 
-function codeSession({ live = false, stopped = false, runs = 1, withDocument = false, waiting = null, issue = null } = {}) {
+function codeSession({ live = false, stopping = false, stopped = false, runs = 1, withDocument = false, waiting = null, issue = null } = {}) {
   const id = 'story-theme'
   const first = 'run-story-1'
   const activities = [
@@ -45,14 +47,14 @@ function codeSession({ live = false, stopped = false, runs = 1, withDocument = f
   for (let i = 2; i <= runs; i++) {
     const run = `run-story-${i}`
     const last = i === runs
-    const state = last && waiting ? 'queued' : last && live ? 'running' : last && stopped ? 'stopped' : 'done'
-    list.push({ id: run, state, startedAt: ago(30 - i), ...(state !== 'running' && { endedAt: ago(29 - i) }), agent: 'claude', model: 'sonnet' })
+    const state = last && waiting ? 'queued' : last && live ? 'running' : last && stopping ? 'stopping' : last && stopped ? 'stopped' : 'done'
+    list.push({ id: run, state, startedAt: ago(30 - i), ...(state !== 'running' && state !== 'stopping' && { endedAt: ago(29 - i) }), agent: 'claude', model: 'sonnet' })
     activities.push({ id: run + '-ask', runId: run, at: ago(30 - i), type: 'prompt', body: i === 2 ? 'Use the word Appearance for the section, like the rest of settings.' : `Check the toggle again, pass ${i}.` })
     if (state === 'queued') continue
     activities.push(
       said(run, 1, 'I’ll rename the section and check the other settings pages use the same word.'),
       step(run, 1, 'Searched files for “Appearance”', 'src/pages/settings'),
-      step(run, 2, 'Edited settings/Preferences.jsx', '', last && live ? 'active' : 'done'),
+      step(run, 2, 'Edited settings/Preferences.jsx', '', last && (live || stopping) ? 'active' : 'done'),
     )
     if (state === 'done') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', body: 'The section is called **Appearance** now, as on the other settings pages.' })
     if (state === 'stopped') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', signal: 'stop', body: 'Stopped before finishing.' })
@@ -90,10 +92,19 @@ const pushStep = (n, label, detail) => update(s => ({
     activities: [...x.activities.map(a => a.action?.state === 'active' ? { ...a, action: { ...a.action, state: 'done' } } : a), step('run-story-2', n, label, detail, 'active')],
   } : x),
 }))
+const holdStop = behave => () => {
+  const real = transport.stop
+  transport.stop = behave
+  return () => { transport.stop = real }
+}
+const thread = canvasElement => canvasElement.querySelector('.as-sess-scroll')
+const sidebarRow = async (c, title) => (await c.findByRole('link', { name: new RegExp('^' + title) })).closest('.wsess-item')
+const STOP_FAILED = 'Legan couldn’t stop this run. Try again.'
 
 export const SessionRunning = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
   name: 'Session running',
+  beforeEach: holdStop(() => new Promise(() => {})),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const line = await c.findByText('Edited settings/Preferences.jsx', { selector: '.as-shimmer' })
@@ -107,6 +118,84 @@ export const SessionRunning = {
     await expect(within(shimmer).getByText('src/**/*.css')).toHaveClass('as-shimmer-detail')
     await expect(within(shimmer).getByText('Searched files for “theme”')).toHaveClass('as-shimmer-label')
     await expect(shimmer.getAnimations().map(a => a.animationName)).toEqual(['shimmer-sweep'])
+    const stop = c.getByRole('button', { name: 'Stop responding' })
+    const said = shimmer.textContent
+    await userEvent.click(stop)
+    await waitFor(() => expect(stop).toHaveAttribute('aria-disabled', 'true'))
+    await expect(stop).toHaveAccessibleName('Stopping…')
+    await expect(within(thread(canvasElement)).getByRole('status')).toBe(shimmer)
+    await expect(shimmer).toHaveTextContent(said)
+    await userEvent.click(stop)
+    await expect(getState().agentSessions.find(s => s.id === 'story-theme').runs.at(-1).state).toBe('running')
+  },
+}
+
+export const SessionStopFails = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
+  name: 'Session stop fails',
+  beforeEach: holdStop(() => Promise.reject(new Error('Network down'))),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Stop responding' }))
+    await waitFor(() => expect(screen.getByText(STOP_FAILED)).toBeVisible())
+    const stop = c.getByRole('button', { name: 'Stop responding' })
+    await waitFor(() => expect(stop).not.toHaveAttribute('aria-disabled'))
+    await expect(getState().agentSessions.find(s => s.id === 'story-theme').runs.at(-1).state).toBe('running')
+  },
+}
+
+const PENDING = 'ses-story-pending'
+const PENDING_RUN = 'run-story-pending'
+const held = {}
+const hold = () => {
+  let resolve
+  const promise = new Promise(done => { resolve = done })
+  return { promise, resolve }
+}
+const holdRemoteRuns = () => {
+  held.start = hold()
+  held.stop = hold()
+  scriptRuns({ start: () => held.start.promise, stop: () => held.stop.promise })
+  return () => scriptRuns(null)
+}
+
+const stoppedSession = s => ({
+  id: PENDING, issue: null, document: null, project: null, title: 'Count the weekly stock', creator: s.session.me, createdAt: ago(0), agent: 'claude', sessionId: null, plan: null,
+  runs: [{ id: PENDING_RUN, state: 'stopped', startedAt: ago(0), endedAt: ago(0), agent: 'claude' }],
+  activities: [
+    { id: PENDING_RUN + '-ask', runId: PENDING_RUN, at: ago(0), type: 'prompt', body: 'Count the weekly stock in the shop' },
+    { id: PENDING_RUN + '-end', runId: PENDING_RUN, at: ago(0), type: 'response', signal: 'stop', body: 'Stopped before finishing.' },
+  ],
+})
+
+export const SessionPendingStop = {
+  ...page('/workbench/' + PENDING, {
+    setup: () => {
+      update(s => ({ pendingWork: { ...s.pendingWork, [PENDING]: { input: { title: 'Count the weekly stock', message: 'Count the weekly stock in the shop', agent: 'claude' }, at: ago(0), error: 'Not sent yet' } } }))
+      retryStart(PENDING)
+    },
+  }),
+  name: 'Session stopped before it started',
+  beforeEach: holdRemoteRuns,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const stop = await c.findByRole('button', { name: 'Stop responding' })
+    await userEvent.click(stop)
+    await waitFor(() => expect(getState().pendingWork[PENDING]).toBeUndefined())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('Stopping…')).toBeVisible())
+    await expect(stop).toHaveAttribute('aria-disabled', 'true')
+    await waitFor(async () => expect(await sidebarRow(c, 'Count the weekly stock')).toHaveTextContent('Stopping…'))
+    await waitFor(() => expect(c.getByRole('link', { name: /^Count the weekly stock/ })).toHaveAccessibleName(/^Count the weekly stock\s*, Stopping\b/))
+    held.start.resolve({ id: PENDING_RUN, state: 'queued' })
+    held.stop.resolve({ id: PENDING_RUN, state: 'stopped' })
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('Stopped before finishing.')).toBeVisible())
+    await waitFor(async () => expect(await sidebarRow(c, 'Count the weekly stock')).toHaveTextContent('Stopped'))
+    await expect(c.getByRole('button', { name: 'Send' })).toBeVisible()
+    update(s => ({ agentSessions: [stoppedSession(s), ...s.agentSessions] }))
+    await waitFor(() => expect(getState().stoppedWork?.[PENDING]).toBeUndefined())
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('Stopped before finishing.')).toBeVisible())
+    await waitFor(async () => expect(await sidebarRow(c, 'Count the weekly stock')).toHaveTextContent('Stopped'))
+    await waitFor(() => expect(c.getByRole('link', { name: /^Count the weekly stock/ })).toHaveAccessibleName(/^Count the weekly stock\s*, Stopped\b/))
   },
 }
 export const SessionStopped = { ...page('/workbench', { setup: () => codeSession({ runs: 2, stopped: true }) }), name: 'Session stopped' }
@@ -645,6 +734,22 @@ export const SessionDeckNarrowPane = docStory('Session deck in a narrow pane rea
   await waitFor(() => expect(p.getByRole('radio', { name: 'Layout' })).toHaveAttribute('aria-checked', 'true'))
   await waitFor(() => expect(p.getByRole('listbox', { name: 'Slides' })).toBeVisible())
 }, { query: '?pane=deck-run-1', narrow: true })
+
+export const SessionStopping = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, stopping: true }) + '?pane=details' }),
+  name: 'Session stopping',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const line = await within(thread(canvasElement)).findByText('Stopping…')
+    await expect(within(thread(canvasElement)).getAllByText(/Stopping/)).toHaveLength(1)
+    await expect(line.getAnimations().filter(a => a.playState === 'running')).toHaveLength(0)
+    await waitFor(async () => expect(await sidebarRow(c, 'Add a dark theme toggle')).toHaveTextContent('Stopping…'))
+    const details = within(await screen.findByRole('complementary', { name: 'Session details' }))
+    await waitFor(() => expect(details.getByText('Stopping')).toBeVisible())
+    await expect(c.getByRole('button', { name: 'Stopping…' })).toHaveAttribute('aria-disabled', 'true')
+  },
+}
 
 const dark = { globals: { theme: 'dark' } }
 export const SessionDocumentDark = { ...SessionWithDocument, name: 'Session with its document, dark', ...dark }

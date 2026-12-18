@@ -392,7 +392,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
   )
 }
 
-export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = false, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, model }) {
+export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = false, stopping = false, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, model }) {
   const picker = useSources(sources, onSourcesChange ?? (() => {}))
   const { tools, selected } = onSourcesChange ? picker : {}
   const ready = value.trim().length > 0
@@ -412,9 +412,18 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = fal
   if (held && (!busy || !ready)) setHeld(false)
   const [shownBusy, setShownBusy] = useState(busy)
   const [swapped, setSwapped] = useState(false)
+  const [pressedStop, setPressedStop] = useState(false)
   if (shownBusy !== busy) {
     setShownBusy(busy)
     setSwapped(true)
+    setPressedStop(false)
+  }
+  const halting = busy && (stopping || pressedStop)
+  const stopLabel = halting ? 'Stopping…' : 'Stop responding'
+  const stop = () => {
+    if (halting) return
+    setPressedStop(true)
+    Promise.resolve(onStop?.()).catch(() => setPressedStop(false))
   }
   const circle = 'as-circle send pressable' + (swapped ? ' pop' : '')
   const keepFocus = e => e.preventDefault()
@@ -435,7 +444,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = fal
           <div className="as-reply-held" id={heldId} role="status">
             {held && <>
               <span className="fade-in">Legan is still working.</span>
-              <Button size="sm" variant="ghost" className="fade-in" aria-label="Stop Legan" onMouseDown={keepFocus} onClick={thenType(onStop)}>Stop</Button>
+              <Button size="sm" variant="ghost" className="fade-in" aria-label="Stop Legan" onMouseDown={keepFocus} onClick={thenType(stop)}>Stop</Button>
             </>}
           </div>
           {model && (
@@ -444,7 +453,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = fal
           )}
           {tools}
           {busy
-            ? <Tooltip label="Stop responding"><button key="stop" type="button" className={circle} aria-label="Stop responding" onMouseDown={keepFocus} onClick={thenType(onStop)}><Icon name="asStop" /></button></Tooltip>
+            ? <Tooltip label={stopLabel}><button key="stop" type="button" className={circle} aria-label={stopLabel} aria-disabled={halting || undefined} onMouseDown={keepFocus} onClick={thenType(stop)}><Icon name="asStop" /></button></Tooltip>
             : <Tooltip label="Send" keys="↵"><button key="send" type="button" className={circle + (ready && !sending ? ' ready' : '')} aria-label="Send" disabled={!ready} aria-disabled={sending || undefined} onMouseDown={keepFocus} onClick={thenType(sending ? null : onSend)}><Icon name="asUp" /></button></Tooltip>}
         </div>
       </div>
