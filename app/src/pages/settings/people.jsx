@@ -70,7 +70,8 @@ export function MemberAccess({ id }) {
   const people = useStore(s => s.people)
   const [role, setRole] = useState(person?.role)
   const [on, setOn] = useState(() => new Set(person ? teams.filter(t => t.members.includes(person.id)).map(t => t.id) : []))
-  if (!person) return <div style={{ height: '100%' }}><EmptyState title="Member not found" text="This person is no longer in the workspace."><Button kind="primary" onClick={() => navigate('/settings/members')}>Back to members</Button></EmptyState></div>
+  const crumbs = { to: '/settings/members', label: 'Members' }
+  if (!person) return <Page crumbs={crumbs}><EmptyState title="Member not found" text="This person is no longer in the workspace." /></Page>
   const admins = people.filter(p => p.role === 'Admin').length
 
   const save = () => {
@@ -90,7 +91,7 @@ export function MemberAccess({ id }) {
   const flip = tid => setOn(s => { const n = new Set(s); n.has(tid) ? n.delete(tid) : n.add(tid); return n })
 
   return (
-    <Page title="Member access" crumbs={{ to: '/settings/members', icon: 'members', label: 'Members', current: person.name }}>
+    <Page title="Member access" crumbs={crumbs}>
       <div className="s-user">
         <Avatar person={person} size={32} />
         <div><div className="n">{person.name}</div><div className="e">{person.email}</div></div>

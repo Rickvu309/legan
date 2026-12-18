@@ -187,7 +187,7 @@ export function PlanDetails() {
   const { b, plan, people, used, next } = usePlan()
   const open = Math.max(0, plan.seats - people)
   return (
-    <Page title={`${b.plan} plan`} sub={<>{ws.name}<MetaGap />Monthly billing<MetaGap />USD</>}>
+    <Page crumbs={{ to: '/settings/billing', label: 'Billing' }} title={`${b.plan} plan`} sub={<>{ws.name}<MetaGap />Monthly billing<MetaGap />USD</>}>
       <SettingsCard flush>
         <SettingsRow label="Members" description={`${people} active seat${people === 1 ? '' : 's'} at $${plan.price} per member`}><Val strong>{money(next)}</Val></SettingsRow>
         <SettingsRow label="Open seat" description={open ? `$${plan.seats * plan.price}/month total once the ${['', 'first', 'second', 'third', 'fourth', 'fifth'][plan.seats] ?? plan.seats + 'th'} member accepts.` : 'All seats are in use.'}><Val strong>{money(0)}</Val></SettingsRow>
@@ -202,7 +202,6 @@ export function PlanDetails() {
         </SettingsCard>
       </SettingsSection>
       <div className="s-actions" style={{ marginTop: 26 }}>
-        <Button onClick={() => navigate('/settings/billing')}>Back to billing</Button>
         <Button kind="primary" onClick={() => navigate('/settings/members')}>Manage members</Button>
       </div>
     </Page>
