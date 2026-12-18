@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useDelayedPending } from './design-system'
 import { useSaveState } from './lib/remote/index.js'
 import './OfflineLine.css'
@@ -13,13 +13,17 @@ export function OfflineLine({ grace = OFFLINE_GRACE_MS }) {
   const shown = useDelayedPending(!online, { delay: grace, minDuration: 1000 })
   const [back, setBack] = useState(false)
   const wasShown = useRef(false)
+  useLayoutEffect(() => {
+    if (!shown) return
+    const root = document.documentElement
+    root.dataset.offline = ''
+    return () => { delete root.dataset.offline }
+  }, [shown])
   useEffect(() => {
     if (shown) {
       wasShown.current = true
       setBack(false)
-      const root = document.documentElement
-      root.dataset.offline = ''
-      return () => { delete root.dataset.offline }
+      return
     }
     if (!wasShown.current) return
     wasShown.current = false
@@ -29,7 +33,7 @@ export function OfflineLine({ grace = OFFLINE_GRACE_MS }) {
   }, [shown])
   return (
     <>
-      <div className="offline-line type-caption" aria-hidden="true" data-shown={shown || undefined}>{OFFLINE_TEXT}</div>
+      <div className="offline-line type-caption" aria-hidden="true">{OFFLINE_TEXT}</div>
       <div className="sr-only" role="status">{shown ? OFFLINE_TEXT : back ? BACK_ONLINE_TEXT : ''}</div>
     </>
   )
