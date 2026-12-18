@@ -607,6 +607,43 @@ test('asking Legan to edit a document or a deck tells the agent to change only w
   assert.match((await runner.claim()).prompt, /Make only the change the person asks for\. Keep every other slide and field as it is, word for word/)
 })
 
+test('a run on a templated document is told the template, each field with its value, and each guideline as a sentence, from the workspace’s own templates', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [
+    { mutationId: 't-1', collection: 'documentTemplates', id: 'legal-memo', op: 'put', data: { id: 'legal-memo', name: 'Legal memo', standard: 'House style', guidelines: ['legal-citation', 'answer-first'], fields: [{ id: 'to', label: 'To', required: true }, { id: 'from', label: 'From', required: true }, { id: 're', label: 'Subject' }] } },
+    { mutationId: 'g-1', collection: 'documentGuidelines', id: 'legal-citation', op: 'put', data: { id: 'legal-citation', name: 'Cite clauses and laws', text: 'Dẫn chiếu đầy đủ điều, khoản và tên văn bản.' } },
+    { mutationId: 'g-2', collection: 'documentGuidelines', id: 'answer-first', op: 'put', data: { id: 'answer-first', name: 'Answer first', text: 'Nêu kết luận ngay đoạn đầu.' } },
+  ])
+  const memo = [{ type: 'h', level: 1, id: 'm1', text: 'I. Tóm tắt' }, p('m2', '')]
+  await s.newDocument(browser, 'doc-memo', { title: 'Legal memo', body: memo, template: 'legal-memo', guidelines: ['legal-citation', 'answer-first'], fields: { to: 'Công ty TNHH Bình Minh, ông Nguyễn Văn An', from: '', re: 'Gia hạn hợp đồng thuê' } })
+  await s.newDocument(browser, 'doc-plain', { title: 'Báo cáo', body: BODY })
+
+  await s.ask(browser, 'doc-memo', { message: 'Draft the body from the fields' })
+  const spec = await runner.claim()
+  const head = spec.prompt.split('---')[0] ?? ''
+  assert.match(head, /“Legal memo” is made from the template “Legal memo” \(House style\)\./)
+  assert.match(head, /- To: Công ty TNHH Bình Minh, ông Nguyễn Văn An\n- From: not filled in yet\n- Subject: Gia hạn hợp đồng thuê/)
+  assert.match(head, /- Cite clauses and laws: Dẫn chiếu đầy đủ điều, khoản và tên văn bản\.\n- Answer first: Nêu kết luận ngay đoạn đầu\./)
+  assert.ok(head.indexOf('the file report.md') < head.indexOf('is made from the template'))
+
+  await s.sync(browser, [{ mutationId: 't-2', collection: 'documentTemplates', id: 'legal-memo', op: 'patch', data: { name: 'Our memo', fields: [{ id: 'to', label: 'Client' }, { id: 'from', label: 'From' }, { id: 're', label: 'Subject' }] } }])
+  await s.ask(browser, 'doc-memo', { message: 'Viết lại' })
+  const renamed = (await runner.claim()).prompt
+  assert.match(renamed, /made from the template “Our memo” \(House style\)\./)
+  assert.match(renamed, /- Client: Công ty TNHH Bình Minh/)
+
+  await s.sync(browser, [{ mutationId: 't-3', collection: 'documentTemplates', id: 'legal-memo', op: 'delete' }])
+  await s.ask(browser, 'doc-memo', { message: 'Viết lại' })
+  const gone = (await runner.claim()).prompt
+  assert.match(gone, /- to: Công ty TNHH Bình Minh, ông Nguyễn Văn An/)
+  assert.match(gone, /- Answer first: Nêu kết luận ngay đoạn đầu\./)
+
+  await s.ask(browser, 'doc-plain')
+  assert.doesNotMatch((await runner.claim()).prompt, /template|guideline/i)
+})
+
 const startWork = (s: Awaited<ReturnType<typeof setup>>, browser: TestSignIn, body: Record<string, unknown>) =>
   s.ok<{ run: RunView }>(browser, 'POST', '/api/runs', { requestId: `work-${Math.random().toString(36).slice(2, 10)}`, agent: 'claude', issueId: null, documentId: null, ...body }).then(r => r.run)
 const sessionOf = async (s: Awaited<ReturnType<typeof setup>>, accountId: AccountId, id: string) => (await s.records.get(accountId, 'agentSessions', id))?.data ?? {}

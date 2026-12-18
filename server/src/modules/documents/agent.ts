@@ -7,6 +7,7 @@ import { ConvertError, readReport, writeReport } from './convert.ts'
 import { deckFromJson, deckToJson } from './deckJson.ts'
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
+import { templateFacts } from './templates.ts'
 import { VERSIONS_COLLECTION, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
 
 export const SETTLED_TOPIC = 'runs.settled.documents'
@@ -455,7 +456,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict do nothing`,
       [accountId, run.runId, run.sessionId, doc.id, doc.kind, doc.rev, file.id, creates, clock.now()],
     )
-    const instructions = [existingRules(holder, doc.kind, doc.title), creates && createRules(creates, doc), referenceRules(doc, read.given, read.left, others, creates)].filter(Boolean).join('\n')
+    const facts = await templateFacts(records, accountId, doc)
+    const instructions = [existingRules(holder, doc.kind, doc.title), facts, creates && createRules(creates, doc), referenceRules(doc, read.given, read.left, others, creates)].filter(Boolean).join('\n')
     return { instructions, inputs: [{ fileId: file.id, path: name }, ...read.inputs] }
   }
 
