@@ -1,8 +1,8 @@
-import type { AccountId, Platform, Tx } from '../../platform/index.ts'
-import { seedSigninAddress, type AccountLookup } from './accounts.ts'
-import { sha256 } from './crypto.ts'
+import type { AccountId, Platform, Tx } from '../../../platform/index.ts'
+import { seedSigninAddress, type AccountLookup } from '../accounts.ts'
+import { sha256 } from '../crypto.ts'
 import { cloudflareDmarc, headerFields, MAX_EMAIL_BYTES, parseEmail, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
-import { storeInbound, type Decision, type Stored } from './store.ts'
+import { storeInbound, type Decision, type Stored } from '../store.ts'
 
 export type EmailPayload = {
   envelope: { to: string; rawSize: number }

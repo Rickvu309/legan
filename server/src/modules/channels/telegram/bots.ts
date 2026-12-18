@@ -1,5 +1,5 @@
-import { HttpError, type AccountId, type Platform } from '../../platform/index.ts'
-import { randomSecret, seal, sha256, startCode, TOKEN_KEY_VERSION, unseal } from './crypto.ts'
+import { HttpError, type AccountId, type Platform } from '../../../platform/index.ts'
+import { randomSecret, seal, sha256, startCode, TOKEN_KEY_VERSION, unseal } from '../crypto.ts'
 import { TelegramError, telegramApi, type TelegramApi } from './telegram-api.ts'
 
 export const TOKEN_SHAPE: RegExp = /^\d{3,20}:[A-Za-z0-9_-]{20,100}$/

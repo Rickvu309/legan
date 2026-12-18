@@ -14,6 +14,7 @@ import {
   privateMessage,
   setup,
   startCodeOf,
+  telegramOf,
   update,
   webhookOf,
   type Setup,
@@ -273,7 +274,10 @@ test('/new is new work, plain text and files are classified, and a reply to a bo
   const claims = []
   for (let claim = await s.handle.claimNextInbound(); claim; claim = await s.handle.claimNextInbound()) claims.push(claim)
   assert.deepEqual(
-    claims.map(c => [c.kind, c.continuesItemId, c.telegram?.message?.kind === 'other' || c.telegram?.message?.kind === 'start' ? null : c.telegram?.message?.text]),
+    claims.map(c => {
+      const m = telegramOf(c)?.message
+      return [c.kind, c.continuesItemId, m?.kind === 'other' || m?.kind === 'start' ? null : m?.text]
+    }),
     [
       ['new', null, 'Soạn slide'],
       ['text', null, 'ok'],
@@ -282,10 +286,10 @@ test('/new is new work, plain text and files are classified, and a reply to a bo
       ['document', null, 'Xem file'],
     ],
   )
-  const doc = claims[4]?.telegram?.message
+  const doc = telegramOf(claims[4])?.message
   assert.equal(doc?.kind === 'document' && doc.file.fileUniqueId, 'U1')
-  assert.equal(claims[0]?.telegram?.chatId, an.id)
-  assert.equal(claims[0]?.telegram?.botId, botId)
+  assert.equal(telegramOf(claims[0])?.chatId, an.id)
+  assert.equal(telegramOf(claims[0])?.botId, botId)
 })
 
 test('a reply to a message another bot sent does not continue that item', async t => {
@@ -350,7 +354,7 @@ test('a bare /new then a document makes the document new work', async t => {
   await expectStatus(await postUpdate(s, privateMessage(an, { document: { file_id: 'F1', file_unique_id: 'U1', file_name: 'a.docx', file_size: 10 } })), 'accepted', null)
   const claim = await s.handle.claimNextInbound()
   assert.equal(claim?.kind, 'new')
-  assert.equal(claim?.telegram?.message?.kind, 'document')
+  assert.equal(telegramOf(claim)?.message?.kind, 'document')
 })
 
 test('a bare /new twice answers once, and again only after the first has expired', async t => {
@@ -400,6 +404,7 @@ test('a bare /new survives a server restart: the next message on a new server st
   await expectStatus(await postTo(second, hook, privateMessage(an, { text: 'sau khi khởi động lại' })), 'accepted', null)
   const claim = await second.handle.claimNextInbound()
   assert.equal(claim?.kind, 'new')
-  assert.equal(claim?.telegram?.message?.kind === 'text' && claim.telegram.message.text, 'sau khi khởi động lại')
+  const said = telegramOf(claim)?.message
+  assert.equal(said?.kind === 'text' && said.text, 'sau khi khởi động lại')
   assert.equal(await second.handle.claimNextInbound(), null)
 })

@@ -1,6 +1,5 @@
-import { newId, type AccountId, type InboundId, type Tx } from '../../platform/index.ts'
-
-export type Channel = 'email' | 'telegram'
+import { newId, type AccountId, type InboundId, type Queryable, type Tx } from '../../platform/index.ts'
+import type { ThreadColumns } from './channel.ts'
 export type InboundStatus = 'accepted' | 'held' | 'ignored' | 'processed'
 
 export type HeldReason =
@@ -23,7 +22,7 @@ export type Decision = {
 }
 
 export type InboundRow = {
-  channel: Channel
+  channel: string
   sourceId: string
   rawFileKey: string | null
   payload: unknown
@@ -59,4 +58,64 @@ export async function storeInbound(tx: Tx, row: InboundRow, decision: Decision):
   }
   if (decision.status === 'accepted') await tx.query('select pg_notify($1, $2)', [INBOUND_NOTIFY, stored.id])
   return { id: stored.id, stored: true, status: decision.status, reason: decision.reason }
+}
+
+export type ThreadRow = { channel: string; columns: ThreadColumns; busy: string[] }
+
+type ThreadSql = {
+  channel: string
+  chat_id: string | null
+  person_message_id: string | null
+  email_to: string | null
+  email_subject: string | null
+  email_last_message_id: string | null
+  email_references: string[]
+  busy_inbound: string[]
+}
+
+export async function saveThread(tx: Queryable, accountId: AccountId, workItemId: string, channel: string, c: ThreadColumns, busy: string[], at: Date): Promise<void> {
+  await tx.query(
+    `insert into channels_threads (account_id, work_item_id, channel, chat_id, person_message_id, email_to, email_subject, email_last_message_id, email_references, busy_inbound, updated_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+     on conflict (account_id, work_item_id) do update set
+       channel = excluded.channel,
+       chat_id = coalesce(excluded.chat_id, channels_threads.chat_id),
+       person_message_id = coalesce(excluded.person_message_id, channels_threads.person_message_id),
+       email_to = coalesce(excluded.email_to, channels_threads.email_to),
+       email_subject = coalesce(channels_threads.email_subject, excluded.email_subject),
+       email_last_message_id = coalesce(excluded.email_last_message_id, channels_threads.email_last_message_id),
+       email_references = (select coalesce(jsonb_agg(v order by o), '[]') from (select v, min(o) o from jsonb_array_elements_text(channels_threads.email_references || excluded.email_references) with ordinality as e(v, o) group by v) d),
+       busy_inbound = case when excluded.busy_inbound = '[]' or channels_threads.busy_inbound @> excluded.busy_inbound then channels_threads.busy_inbound else channels_threads.busy_inbound || excluded.busy_inbound end,
+       updated_at = excluded.updated_at`,
+    [accountId, workItemId, channel, c.chatId, c.personMessageId, c.emailTo, c.emailSubject, c.emailLastMessageId, JSON.stringify(c.emailReferences), JSON.stringify(busy), at],
+  )
+}
+
+export async function readThread(db: Queryable, accountId: AccountId, workItemId: string): Promise<ThreadRow | null> {
+  const { rows } = await db.query<ThreadSql>(
+    'select channel, chat_id, person_message_id, email_to, email_subject, email_last_message_id, email_references, busy_inbound from channels_threads where account_id = $1 and work_item_id = $2',
+    [accountId, workItemId],
+  )
+  const row = rows[0]
+  if (!row) return null
+  return {
+    channel: row.channel,
+    busy: row.busy_inbound,
+    columns: {
+      chatId: row.chat_id === null ? null : Number(row.chat_id),
+      personMessageId: row.person_message_id === null ? null : Number(row.person_message_id),
+      emailTo: row.email_to,
+      emailSubject: row.email_subject,
+      emailLastMessageId: row.email_last_message_id,
+      emailReferences: row.email_references,
+    },
+  }
+}
+
+export async function recentThreadsInChat(db: Queryable, accountId: AccountId, channel: string, chatId: number): Promise<string[]> {
+  const { rows } = await db.query<{ work_item_id: string }>(
+    'select work_item_id from channels_threads where account_id = $1 and channel = $2 and chat_id = $3 order by updated_at desc limit 10',
+    [accountId, channel, chatId],
+  )
+  return rows.map(r => r.work_item_id)
 }
