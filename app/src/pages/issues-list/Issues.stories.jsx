@@ -139,6 +139,8 @@ export const InsightsPicks = {
       await expect(label.clientWidth).toBeGreaterThan(0)
       await expect(label.scrollWidth, label.textContent).toBeLessThanOrEqual(label.clientWidth)
     }
+    await userEvent.click(c.getByRole('button', { name: 'Insights' }))
+    await waitFor(() => expect(c.queryByRole('complementary', { name: 'Insights' })).toBeNull())
   },
 }
 export const Issue = { ...page('/issue/MKT-1'), name: 'Issue detail' }
