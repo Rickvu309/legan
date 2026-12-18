@@ -285,6 +285,8 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
     e.preventDefault()
     field.current?.focus()
   }
+  const keepFocus = e => e.preventDefault()
+  const thenType = action => () => { action?.(); field.current?.focus({ preventScroll: true }) }
   return (
     <>
       {selected}
@@ -303,8 +305,8 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
           )}
           {tools}
           {busy
-            ? <Tooltip label="Stop responding"><button key="stop" type="button" className="as-circle send pop" aria-label="Stop responding" onClick={onStop}><Icon name="asStop" /></button></Tooltip>
-            : <Tooltip label="Send" keys="↵"><button key="send" type="button" className={'as-circle send pop' + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready} onClick={onSend}><Icon name="asUp" /></button></Tooltip>}
+            ? <Tooltip label="Stop responding"><button key="stop" type="button" className="as-circle send pop" aria-label="Stop responding" onMouseDown={keepFocus} onClick={thenType(onStop)}><Icon name="asStop" /></button></Tooltip>
+            : <Tooltip label="Send" keys="↵"><button key="send" type="button" className={'as-circle send pop' + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready} onMouseDown={keepFocus} onClick={thenType(onSend)}><Icon name="asUp" /></button></Tooltip>}
         </div>
       </div>
     </>

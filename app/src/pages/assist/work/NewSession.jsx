@@ -66,7 +66,12 @@ export function NewSession({ issue: linked = null }) {
   const models = usePopover()
   useEffect(() => { if (initial) update({ workDraft: null }) }, [initial])
   const wrap = useRef(null)
-  useEffect(() => { wrap.current?.querySelector('textarea')?.focus() }, [mode])
+  const focusText = () => wrap.current?.querySelector('textarea')?.focus()
+  useEffect(() => { focusText() }, [])
+  const pickMode = id => {
+    setMode(id)
+    if (document.documentElement.dataset.input !== 'key') focusText()
+  }
   const code = mode === 'action'
   const startsBare = !!issue && (remote || code)
   const existing = startsBare ? sessionOfIssue(workspace, issue.id) : null
@@ -155,7 +160,7 @@ export function NewSession({ issue: linked = null }) {
     <Panel bodyClassName="as-hero">
       <div className="as-hero-col" ref={wrap}>
         <div className="as-watermark" aria-hidden="true"><LeganLogo size={336} /></div>
-        <Composer className="as-hero-composer" rows={1} modes={MODES} mode={mode} onModeChange={setMode} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
+        <Composer className="as-hero-composer" rows={1} modes={MODES} mode={mode} onModeChange={pickMode} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
           placeholder={waiting ? `${issue.id} is ${waiting.label.charAt(0).toLowerCase() + waiting.label.slice(1)}. Open it to see what it needs.`
             : busy ? `Legan is working on ${issue.id}. Open it to follow along.`
             : existing ? `Continue ${issue.id} (optional instructions)`
