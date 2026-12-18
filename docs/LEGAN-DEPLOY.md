@@ -231,6 +231,13 @@ A reload runs the app's normal `pagehide` handling, as a manual reload does. `re
 - A person with Legan open keeps working. If they open a part of the app whose file is gone, the page reloads.
 - Nobody sees a blank page, and no page reloads without limit.
 
+`npm --prefix site run deploy` also runs `site/scripts/carry.mjs` between the check and `wrangler deploy`, so the new version serves the previous release's files too. The step reads legan.app without cookies and collects:
+
+- every hashed file reachable from `/`, `/login`, the app shell and a missing page, following imports and stylesheet fonts;
+- the files that the live `/version.json` lists as first deployed less than 24 hours ago.
+
+It copies the ones this build lacks into `site/dist`, never overwriting a file or copying HTML. It then writes the full list with first-deployed times into the new `/version.json` and prints `Carried N files (… KB) from <commit>`. If legan.app cannot be read, it says so and the deploy goes on without them. An old page that asks the new version for its files then gets them with no 404 and no reload. The reverse, a new page whose file reaches a location still on the old version, cannot be fixed this way, because an old version never has newer files. `recover.js` covers that case.
+
 `npm --prefix site run check` proves this in Chromium. It hides the sign-in script for eight seconds and expects "Updating Legan…", then the sign-in form with no click, after 3 to 7 loads. It hides the script for good and expects eight loads, then the panel, then no more requests. It drops the connection and expects the "can’t be reached" panel with no reload. It makes an open page import a missing chunk and expects one reload. The build also fails when an app page loads its module script before `recover.js`.
 
 After a site deploy, check from a shell with no cookies:
@@ -241,7 +248,7 @@ curl -fsS https://legan.app/login | grep -o '<script[^>]*>' | head -2
 for page in login acme; do curl -fsS "https://legan.app/$page" | grep -oE '/assets/app/[^"]+' | sort -u | while read -r file; do echo "$(curl -s -o /dev/null -w '%{http_code}' "https://legan.app$file") $file"; done; done
 ```
 
-The first prints the commit you deployed. The second prints the `recover.js` tag before the module script. The loop prints `200` for every file. Then open `https://legan.app/<your workspace>` in a fresh window. The app draws. In the first 30 seconds after a deploy it may first say "Updating Legan…" and reload a few times. A watcher that loads pages during a deploy should wait 35 seconds for a page to draw, not less, before it counts that page as failed.
+The first prints the commit you deployed and, under `files`, every hashed file this release serves with the time it was first deployed. The previous release's files are listed there too. The second prints the `recover.js` tag before the module script. The loop prints `200` for every file. Then open `https://legan.app/<your workspace>` in a fresh window. The app draws. In the first 30 seconds after a deploy it may first say "Updating Legan…" and reload a few times. A watcher that loads pages during a deploy should wait 35 seconds for a page to draw, not less, before it counts that page as failed.
 
 ### See that it finished
 
