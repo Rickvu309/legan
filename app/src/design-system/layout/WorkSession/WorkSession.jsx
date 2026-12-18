@@ -106,7 +106,7 @@ export function WorkSessionPreview({ state, working = false, summary, artifacts 
   return (
     <div className="wsess-preview">
       <div className="wsess-preview-main">
-        <span className={'wsess-preview-state' + (working ? ' working' : '')}>{state}</span>
+        <span className={'wsess-preview-state' + (working ? ' working shimmer-text' : '')}>{state}</span>
         {summary && <p className="wsess-preview-summary">{summary}</p>}
       </div>
       {artifacts.length > 0 && (
