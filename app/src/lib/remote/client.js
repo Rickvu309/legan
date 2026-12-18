@@ -21,6 +21,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const idleWaiters = new Set()
   const revWaiters = new Set()
   const held = new Map()
+  const pins = new Map()
   const heldListeners = new Set()
   let cursor = 0
   let status = 'starting'
@@ -252,7 +253,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   function keep(k, collection, id, fields, base) {
-    const entry = held.get(k) ?? { collection, id, fields: {}, baseRev: expectedRev(k), base: {} }
+    const pin = pins.get(k)
+    pins.delete(k)
+    if (pin?.rev !== undefined && !held.has(k)) base = { ...base, ...pin.base }
+    const entry = held.get(k) ?? { collection, id, fields: {}, baseRev: pin?.rev ?? expectedRev(k), base: {} }
     for (const [f, value] of Object.entries(fields)) {
       if (!(f in entry.base)) entry.base[f] = base[f]
       if (same(base[f], value)) delete entry.fields[f]
@@ -391,6 +395,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (!setServer(record)) return
     saveCache()
     const mine = held.get(k)
+    const pin = pins.get(k)
+    if (pin && record.deleted) pins.delete(k)
+    else if (pin && pin.rev === undefined && !STRICT[change.collection].every(f => same(before?.data?.[f], record.data?.[f]))) pin.rev = (before?.rev ?? 0) + (pendingByRk.get(k)?.length ?? 0)
     if (mine && record.deleted) drop(k)
     else if (mine && STRICT[change.collection].every(f => same(before?.data?.[f], record.data?.[f]))) mine.baseRev += record.rev - (before?.rev ?? 0)
     const key = keyOf(change.collection, change.id)
@@ -578,6 +585,15 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       const entry = held.get(k)
       if (!entry) return null
       return { fields: { ...entry.fields }, baseRev: entry.baseRev, data: view(k), base: Object.fromEntries(Object.keys(entry.fields).map(f => [f, entry.base[f]])) }
+    },
+    pin(collection, id) {
+      const k = rk(collection, id)
+      if (held.has(k) || pins.has(k)) return
+      const data = pendingView(k)
+      if (data) pins.set(k, { base: Object.fromEntries((STRICT[collection] ?? []).map(f => [f, data[f]])) })
+    },
+    unpin(collection, id) {
+      pins.delete(rk(collection, id))
     },
     parked(collection, id) {
       const data = {}
