@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { fresh, seed } from '../data/seed.js'
 import { remoteMode } from './mode.js'
+import { addBenchInbox, addBenchRecords, benchSize } from './benchData.js'
 
 let areas = []
 let seeded = null
@@ -12,10 +13,13 @@ function initial() {
 
 function build() {
   const state = seed()
+  const size = import.meta.env?.MODE === 'bench' ? benchSize(location.search) : 0
+  if (size) Object.assign(state, addBenchRecords(state, size))
   for (const mod of areas) {
     if (!mod.data) continue
     Object.assign(state, typeof mod.data === 'function' ? mod.data(state) : mod.data)
   }
+  if (size) Object.assign(state, addBenchInbox(state, size))
   return state
 }
 

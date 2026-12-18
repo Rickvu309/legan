@@ -274,7 +274,7 @@ const BADGES = { mention: '@', agent: 'sparkle', assigned: 'person' }
 function Row({ n, issue, selected, onClick, onContext, tabbable }) {
   const badge = BADGES[n.kind]
   return (
-    <div className={'in-row' + (selected ? ' selected' : '') + (n.read ? ' read' : '')} role="option" aria-selected={selected} tabIndex={tabbable ? 0 : -1} onClick={onClick} onContextMenu={onContext}
+    <div className={'in-row skip-offscreen' + (selected ? ' selected' : '') + (n.read ? ' read' : '')} role="option" aria-selected={selected} tabIndex={tabbable ? 0 : -1} onClick={onClick} onContextMenu={onContext}
       onKeyDown={e => {
         if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) onContext(e)
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() }

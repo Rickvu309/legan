@@ -52,3 +52,4 @@
 .board-hidden-label { flex: 1; min-width: 0; font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-hidden-count { color: var(--caption); font-weight: var(--weight-normal); font-variant-numeric: tabular-nums; }
 [data-input=key] .board-hidden-caret { transition: none; }
+.board-card { content-visibility: auto; contain-intrinsic-block-size: auto 97px; }
