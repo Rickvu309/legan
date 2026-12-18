@@ -17,6 +17,7 @@ const EXAMPLES = {
   'see <text>': ['see Wrote report.md', { verb: 'see', text: 'Wrote report.md' }],
   'see-no <text>': ['see-no Billing', { verb: 'see-no', text: 'Billing' }],
   'url <text>': ['url /workbench/', { verb: 'url', text: '/workbench/' }],
+  'value <role> <name> = <text>': ['value textbox Leave a comment = Typed = kept', { verb: 'value', role: 'textbox', name: 'Leave a comment', absent: false, text: 'Typed = kept' }],
   'server <collection> has [no] <words>': ['server issues has Stock note', { verb: 'server', collection: 'issues', absent: false, words: 'Stock note' }],
   'wait run settled': ['wait run settled', { verb: 'wait-run' }],
   drawn: ['drawn', { verb: 'drawn' }],
@@ -45,6 +46,7 @@ test('the forms the feature files used before the move still parse', () => {
   }
   assert.deepEqual(parseStep('see no Billing'), { verb: 'see-no', text: 'Billing', said: 'see no Billing' })
   assert.deepEqual(parseStep('server computers has no Verify computer').absent, true)
+  assert.deepEqual(parseStep('value textbox Title != '), { verb: 'value', role: 'textbox', name: 'Title', absent: true, text: '', said: 'value textbox Title !=' })
 })
 
 test('time waits are refused and name the condition steps instead', () => {
@@ -58,6 +60,7 @@ test('a control step needs a known role and a name, and a value step needs " = "
   assert.throws(() => parseStep('click button'), /names a role but no name/)
   assert.throws(() => parseStep('fill textbox Email address me@x.test'), /separate it with " = "/)
   assert.throws(() => parseStep('go workbench'), /starts with \//)
+  assert.throws(() => parseStep('value textbox Title'), /value <role> <name> = <text>/)
   assert.throws(() => parseStep('server issues Stock'), /server <collection> has \[no\] <words>/)
   assert.throws(() => parseStep('hover button Save'), /unknown step "hover button Save"/)
   assert.throws(() => parseSteps(['', '  ']), /name at least one step/)
