@@ -7,7 +7,7 @@ import { useStore } from '../../lib/store.js'
 import { agentDocument, agentIssue } from './access.js'
 import { AGENT_NAME, isLive, latestRun, runSeconds, sessionState, stateLabel, thread } from '../../lib/agent/agentSession.js'
 import { COMPUTERS_LABEL } from '../../lib/agent/computer.js'
-import { COMPUTER_LINK, followUp, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
+import { COMPUTER_LINK, followUp, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { waitingOf } from './waiting.js'
 import { useDraft } from './drafts.js'
 import { PromptBubble, Shimmer, ToolsFold, WorkedFor } from './chat.jsx'
@@ -18,6 +18,12 @@ import './session.css'
 const TONE = { pending: 'neutral', active: 'accent', awaitingInput: 'pending', error: 'error', complete: 'review', stale: 'neutral', stopped: 'neutral' }
 
 const lowerFirst = text => text.charAt(0).toLowerCase() + text.slice(1)
+
+export function useSessionOrPending(id) {
+  const session = useStore(s => (id ? s.agentSessions.find(x => x.id === id) : null))
+  const pending = useStore(s => (id ? s.pendingWork?.[id] ?? null : null))
+  return session ?? (pending ? pendingSession(id, pending) : null)
+}
 
 export function useWaiting(session) {
   const agentRuns = useStore(s => s.agentRuns)
