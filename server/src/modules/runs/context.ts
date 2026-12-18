@@ -1,10 +1,11 @@
 import { parseId, type FileId } from '../../platform/index.ts'
+import type { TextStatus } from '../files/index.ts'
 import type { WorkspaceRecord } from '../workspace/index.ts'
 import type { PromptDocument, PromptIssue, PromptProject, PromptSources } from './prompt.ts'
 
 type Data = Record<string, unknown>
 
-export type RunFile = { fileId: FileId; path: string }
+export type RunFile = { fileId: FileId; path: string; text?: TextStatus }
 
 export type Context = {
   issue: PromptIssue | null

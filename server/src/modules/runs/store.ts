@@ -342,7 +342,7 @@ function spec(row: RunRow, leaseToken: string): RunSpec {
     prompt: row.prompt,
     ...(row.resume_session_id && { resumeSessionId: row.resume_session_id }),
     folder: row.folder,
-    inputs: row.inputs,
+    inputs: row.inputs.map(({ fileId, path }) => ({ fileId, path })),
   }
 }
 
@@ -582,10 +582,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   async function withText(accountId: AccountId, inputs: RunFile[]): Promise<RunFile[]> {
     const taken = new Set(inputs.map(f => f.path))
     const added: RunFile[] = []
+    const sent: RunFile[] = []
     for (const input of inputs) {
+      const copy = input.path.endsWith('.txt') && taken.has(input.path.slice(0, -4))
+      const meta = copy ? null : await stored.meta(accountId, input.fileId)
+      const { text: _was, ...file } = input
+      sent.push(meta ? { ...file, text: meta.text.status } : file)
       const path = `${input.path}.txt`
       if (taken.has(path)) continue
-      const meta = await stored.meta(accountId, input.fileId)
       if (!meta || !READ_AS_TEXT.has(meta.kind) || meta.text.status !== 'ok') continue
       const text = await stored.text(accountId, input.fileId)
       if (!text || text.status !== 'ok') continue
@@ -594,7 +598,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       taken.add(path)
       added.push({ fileId: ref.id, path })
     }
-    return [...inputs, ...added]
+    return [...sent, ...added]
   }
 
   async function queue(accountId: AccountId, input: QueueInput): Promise<RunView> {
