@@ -18,6 +18,7 @@ export type Waiting = { cause: QueuedCause; text: string }
 export type RunView = {
   id: RunId
   sessionId: string
+  requestId: string | null
   issueId: string | null
   documentId: string | null
   projectId: string | null
@@ -174,6 +175,7 @@ function view(row: RunRow): RunView {
   return {
     id: row.id,
     sessionId: row.session_id,
+    requestId: row.request_id,
     issueId: row.issue_id,
     documentId: row.document_id,
     projectId: row.project_id,
@@ -209,6 +211,7 @@ function recordData(row: RunRow): Record<string, unknown> {
   const v = view(row)
   return {
     session: v.sessionId,
+    requestId: v.requestId,
     issue: v.issueId,
     document: v.documentId,
     state: v.state,
@@ -237,12 +240,13 @@ function recordData(row: RunRow): Record<string, unknown> {
   }
 }
 
-type SessionRun = { id: RunId; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number }
+type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number }
 
 function sessionRun(row: RunRow): SessionRun {
   const v = view(row)
   return {
     id: v.id,
+    ...(v.requestId && { requestId: v.requestId }),
     state: v.state,
     startedAt: v.createdAt,
     agent: v.agent,
@@ -478,7 +482,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     )
     if (input.ask && input.message.trim()) {
       const files = input.inputs.map(f => f.path.split('/').at(-1) ?? f.path)
-      const prompt: Activity = { id: `${row.id}-ask`, runId: row.id, at: row.created_at.toISOString(), type: 'prompt', body: input.message, ...(files.length > 0 && { files }) }
+      const prompt: Activity = { id: `${row.id}-ask`, runId: row.id, ...(row.request_id && { requestId: row.request_id }), at: row.created_at.toISOString(), type: 'prompt', body: input.message, ...(files.length > 0 && { files }) }
       await tx.query(
         `update runs_sessions set activities = activities || $3::jsonb where account_id = $1 and session_id = $2`,
         [row.account_id, row.session_id, JSON.stringify([prompt])],
