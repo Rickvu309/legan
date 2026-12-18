@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons/Icon.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
 import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 import { Collapse } from '../../components/disclosure/Collapse/Collapse.jsx'
 import { ContextMenu } from '../../overlays/ContextMenu/ContextMenu.jsx'
 import { HoverCard } from '../../overlays/HoverCard/HoverCard.jsx'
+import { isViaKey } from '../../overlays/modality.js'
+import { useFlip } from '../../hooks/useFlip.js'
 import './WorkSession.css'
 
 const SESSION_LABEL = { running: 'Working', waiting: 'Waiting', 'needs-review': 'Needs input', failed: 'Failed' }
@@ -44,7 +46,7 @@ function Guides({ depth, guides = [], last, branch }) {
 
 export function WorkSessionItem({
   title, subtitle, status = 'idle', unread = false, icon, iconLabel, badge, badgeLabel, action, menu, preview, time, faded = false,
-  active = false, href, onClick, depth = 0, guides, last = false, expanded, onToggle, className = '',
+  active = false, href, onClick, depth = 0, guides, last = false, expanded, onToggle, flipKey, className = '',
 }) {
   const Link = href != null ? 'a' : 'button'
   const lead = !faded && leadMark(status)
@@ -53,7 +55,7 @@ export function WorkSessionItem({
   const single = faded || !(subtitle || time)
   const classes = `wsess-item is-${status}${active && !faded ? ' active' : ''}${unread ? ' unread' : ''}${single ? ' single' : ''}${faded ? ' faded' : ''}${action ? ' has-action' : ''} ${className}`
   const row = (
-    <div className={classes} style={depth ? { '--wsess-indent': depth * INDENT + 'px' } : undefined}>
+    <div className={classes} data-flip-key={flipKey} style={depth ? { '--wsess-indent': depth * INDENT + 'px' } : undefined}>
       <Guides depth={depth} guides={guides} last={last} branch={expanded === true} />
       <div className="wsess-item-box">
         <div className="wsess-item-line">
@@ -112,19 +114,69 @@ export function WorkSessionPreview({ state, working = false, summary, artifacts 
   )
 }
 
+const pointer = { x: null, y: null }
+if (typeof document !== 'undefined') {
+  const track = e => { pointer.x = e.clientX; pointer.y = e.clientY }
+  document.addEventListener('pointermove', track, true)
+  document.addEventListener('pointerdown', track, true)
+}
+
+function holdRowActions() {
+  const root = document.documentElement
+  if ('rowsHeld' in root.dataset) return
+  root.dataset.rowsHeld = ''
+  const { x, y } = pointer
+  const release = e => {
+    if (e.type === 'pointerdown' && e.pointerType === 'mouse') return
+    if (e.type === 'keydown' && ['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) return
+    if (e.type === 'pointermove' && x !== null && Math.hypot(e.clientX - x, e.clientY - y) < 3) return
+    delete root.dataset.rowsHeld
+    removeEventListener('pointermove', release, true)
+    removeEventListener('pointerdown', release, true)
+    removeEventListener('keydown', release, true)
+  }
+  addEventListener('pointermove', release, true)
+  addEventListener('pointerdown', release, true)
+  addEventListener('keydown', release, true)
+}
+
+function useRowExit(ref, keys) {
+  const shown = useRef(null)
+  const focused = useRef(null)
+  useFlip(ref, [keys], { exit: true, insertAnimation: true, skipOnKey: true })
+  useLayoutEffect(() => {
+    const before = shown.current
+    shown.current = keys
+    if (before === null || before === keys) return
+    if (!isViaKey()) holdRowActions()
+    const left = focused.current
+    const now = keys.split(' ')
+    if (!left || now.includes(left) || !isViaKey()) return
+    const active = document.activeElement
+    if (active && active !== document.body && active.isConnected) return
+    const was = before.split(' ')
+    const next = was.slice(was.indexOf(left) + 1).find(k => now.includes(k)) ?? was.slice(0, was.indexOf(left)).reverse().find(k => now.includes(k))
+    const row = next && [...ref.current.querySelectorAll('[data-flip-key]')].find(el => el.dataset.flipKey === next)
+    row?.querySelector('.wsess-item-link')?.focus({ preventScroll: true })
+  }, [keys])
+  return e => { focused.current = e.target.closest('[data-flip-key]')?.dataset.flipKey ?? null }
+}
+
 export function WorkSessionTree({ items, activeId }) {
   const [folded, setFolded] = useState(() => new Set())
+  const ref = useRef(null)
   const toggle = id => setFolded(f => { const next = new Set(f); next.has(id) ? next.delete(id) : next.add(id); return next })
   const rows = []
   const walk = (list, depth, guides) => list.forEach(({ id, children = [], ...item }, i) => {
     const last = i === list.length - 1
     const open = children.length ? !folded.has(id) : undefined
-    rows.push(<WorkSessionItem key={id} {...item} active={id === activeId} depth={depth} guides={guides} last={last}
+    rows.push(<WorkSessionItem key={id} {...item} flipKey={id} active={id === activeId} depth={depth} guides={guides} last={last}
       expanded={open} onToggle={() => toggle(id)} />)
     if (open) walk(children, depth + 1, depth ? [...guides, !last] : guides)
   })
   walk(items, 0, [])
-  return <div className="wsess-tree">{rows}</div>
+  const onFocus = useRowExit(ref, rows.map(r => r.key).join(' '))
+  return <div className="wsess-tree" ref={ref} onFocus={onFocus}>{rows}</div>
 }
 
 export function WorkSessionGroup({ label, hint, icon = 'project', defaultOpen = true, open: controlled, onToggle, action, menu, children }) {
