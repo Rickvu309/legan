@@ -275,7 +275,6 @@
   .s-table { margin-top: var(--space-4); }
   .s-note { padding-inline: 0; }
 }
-.s-table.s-doc-templates { margin-top: var(--space-8); }
 .s-dtpl-page { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
 .s-dtpl-num { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: var(--space-1-5); row-gap: var(--space-1); align-items: center; font-size: var(--text-xs); color: var(--muted); }
 .s-dtpl-num > span { grid-column: 1 / -1; }
