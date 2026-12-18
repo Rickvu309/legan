@@ -1,0 +1,37 @@
+{
+  "mode": {
+    "app/src/pages/assist/chat.jsx": 1,
+    "app/src/pages/assist/runs.js": 1,
+    "app/src/pages/assist/sessions.js": 7,
+    "app/src/pages/assist/work/NewSession.jsx": 1,
+    "app/src/pages/assist/work/WorkSidebar.jsx": 1,
+    "app/src/pages/issue/IssuePage.jsx": 1,
+    "app/src/pages/settings/channelPages.jsx": 4,
+    "app/src/pages/settings/data.js": 4,
+    "app/src/pages/settings/personal.jsx": 2,
+    "app/src/pages/workspace/ProjectResources.jsx": 1,
+    "app/src/pages/workspace/documents/DeckDoc.jsx": 2,
+    "app/src/pages/workspace/documents/Doc.jsx": 10,
+    "app/src/pages/workspace/documents/DocHistory.jsx": 1,
+    "app/src/pages/workspace/documents/DocumentActions.jsx": 1,
+    "app/src/pages/workspace/documents/deckModel.js": 5,
+    "app/src/pages/workspace/documents/documentDates.js": 9,
+    "app/src/pages/workspace/projectFiles.js": 4
+  },
+  "privacy": {
+    "app/scripts/agent-session.test.mjs": 1,
+    "app/scripts/flows/Assist.stories.jsx": 1,
+    "app/scripts/home.test.mjs": 3,
+    "app/scripts/screen-models.test.mjs": 8,
+    "app/src/pages/issue/Issue.stories.jsx": 1,
+    "app/src/pages/issues-list/Issues.stories.jsx": 2,
+    "site/worker/address.test.mjs": 2,
+    "site/worker/index.js": 1,
+    "site/worker/index.test.mjs": 1
+  },
+  "server-call": {
+    "app/src/auth/demo.js": 4,
+    "app/src/auth/live.js": 9,
+    "app/src/pages/assist/work/NewSession.stories.jsx": 1
+  }
+}

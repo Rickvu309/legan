@@ -34,9 +34,25 @@ These rules fail CI instead of relying on memory. `node ci/run.mjs changed` runs
 | A migration that has merged is never edited, renamed or deleted. A new one sorts after every merged one in its folder | `ci/checks/migrations.mjs`, diffed against the merge base with `origin/main` |
 | A new migration that drops or renames a table or column needs the line `Destructive-migration: <path of the file>` in a commit message on the branch, and the reason in the PR body | `ci/checks/destructive.mjs` |
 | Every variable `server/src/platform/config.ts` reads is in `.railway/railway.ts` and in the variable table of `docs/LEGAN-DEPLOY.md`, and neither names one it does not read | `ci/checks/config.mjs` |
+| Module boundaries outside ts-packwerk: imports between top-level folders, files ts-packwerk skips, calls to `/api` and `remoteMode()`. The rules are in Boundaries below | `ci/checks/seams.mjs` |
 | Every `node ci/...` command a Markdown file quotes in code names an entry point, mode or command, and flags that exist | `ci/checks/commands.mjs` |
 | A PR title is `type(scope): subject`, with the types and scopes listed in `ci/title.mjs` | `node ci/title.mjs "<title>"`, run by the `title` job on every PR |
 
-`node ci/checks.mjs` runs the four `ci/checks/` files, in the `comments` job and lane. A new check is a file there that exports `summary`, `fix` and `check({ root, base })`, with its tests next to it.
+`node ci/checks.mjs` runs the five `ci/checks/` files, in the `comments` job and lane. A new check is a file there that exports `summary`, `fix` and `check({ root, base })`, with its tests next to it.
 
 [LeganDsCli](cli/README.md) is a standalone development tool. Keep it out of the app build and deployment. ts-packwerk enforces pack boundaries; read Packs in the [app guide](app/AGENTS.md).
+
+## Boundaries
+
+Legan is one app split into modules. Each rule below has a check that fails in CI, and every recorded exception sits in a file that only shrinks.
+
+| Rule | Check |
+| --- | --- |
+| A file uses another pack only when its `pack.yml` lists that pack under `dependencies`, only through the files it lists under `public`, and only at its own layer or lower. Static and dynamic `import()`, `import.meta.glob`, re-exports, CSS and asset imports and tests all count. | ts-packwerk over `app/src` and `server/src` (`npm run check:boundaries` in `app/`, static and server lanes). Old crossings sit in each pack's `pack_todo.yml`. |
+| A pack's public surface grows only on purpose. | `max_public_names` in every app `pack.yml` except the design system's. ts-packwerk fails `door_budget` above it. |
+| Each top-level folder imports only the folders it may. `site/` may use `app/`, `runner/` and `server/`. `ci/` may use `app/`, `runner/` and `site/`. `app/`, `server/`, `runner/`, `cli/` and every other folder use only their own files, so the runner ships alone and the server never loads the app. | `node ci/seams.mjs`, rule `part`, from `REACHES` in that file. |
+| A file ts-packwerk does not read, such as a story, a script in `app/scripts` or `app/.storybook`, `site/` or `ci/`, enters a pack only through one of its public files. Name a new seam as an interface in the pack's `pack.yml`, as `app/src/design-system#tooling` and `app/src/pages/workspace#site` do. | `node ci/seams.mjs`, rule `privacy`. |
+| Only `app/src/lib/remote` calls the server, and only `app/src/lib/agent/agentTransport.js` calls the local agent worker. Nothing else calls `fetch` or names an `/api` path. | `node ci/seams.mjs`, rule `server-call`. |
+| Only `app/src/lib` and the app entry ask `remoteMode()`. A screen asks `available(feature)` from `app/src/lib/available.js`, or calls a `lib` function that holds the signed-in and demo branches. | `node ci/seams.mjs`, rule `mode`. |
+
+`ci/checks/seams.mjs` runs them through `node ci/checks.mjs`, in the `comments` job on every change and in `node ci/run.mjs changed`. `node ci/seams.mjs` runs them alone. Each failure is one line, `file:line  rule  message`. Crossings that existed when the check started are counted per file in `ci/seams-todo.json`. A new one fails, and a fixed one fails as stale until `node ci/seams.mjs --update` lowers the count. That command never adds an entry.
