@@ -97,6 +97,9 @@ export const SendAnchorsPrompt = {
     const prompts = el.querySelectorAll('.as-msg.user')
     const prompt = prompts[prompts.length - 1]
     expect(prompt).toHaveTextContent('And the legal review?')
+    const anchoredAt = el.scrollTop
+    await Promise.all(prompt.getAnimations({ subtree: true }).map(a => a.finished))
+    expect(el.scrollTop).toBe(anchoredAt)
     const offset = prompt.getBoundingClientRect().top - el.getBoundingClientRect().top
     expect(Math.abs(offset - 12)).toBeLessThanOrEqual(2)
     await userEvent.click(within(canvasElement.ownerDocument.body).getByRole('button', { name: 'Stop responding' }))

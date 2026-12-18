@@ -204,7 +204,17 @@ export function useFollow(arrivals = []) {
     const m = model.current
     m.base = parseFloat(getComputedStyle(el).paddingBottom) || 0
     const gap = () => el.scrollHeight - el.scrollTop - el.clientHeight
-    const offsetOf = node => node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
+    const chain = (node, stop) => {
+      let y = 0
+      for (let n = node; n && n !== stop; n = n.offsetParent) y += n.offsetTop
+      return y
+    }
+    const offsetOf = node => {
+      let n = node
+      let y = 0
+      while (n && n !== el && el.contains(n)) { y += n.offsetTop; n = n.offsetParent }
+      return n === el ? y : y - chain(el, n) - el.clientTop
+    }
     const show = () => {
       const away = gap() > AT_END && (!m.stick || m.mode === 'top')
       if (away) el.dataset.away = ''
