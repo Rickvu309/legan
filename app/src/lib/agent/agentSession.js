@@ -11,17 +11,6 @@ export const isLive = run => run?.state === 'queued' || run?.state === 'running'
 export const latestRun = session => session.runs[session.runs.length - 1]
 export const folderOf = session => session.folder ?? session.issue ?? session.id
 
-export function documentRun(state, documentId) {
-  if (!documentId) return null
-  return state.agentSessions?.find(session => {
-    const run = latestRun(session)
-    if (!isLive(run)) return false
-    const record = state.agentRuns?.find(r => r.id === run.id)
-    const issue = session.issue ? state.issues?.find(i => i.id === session.issue) : null
-    return (record?.document ?? issue?.document ?? session.document) === documentId
-  }) ?? null
-}
-
 export function createSession({ id, issue = null, document = null, project = null, title = '', creator = null, agent = 'claude', folder, sources = [], now }) {
   return { id, issue, document, project, title, creator, createdAt: now, agent, sessionId: null, activities: [], plan: null, runs: [], ...(folder && { folder }), ...(sources.length > 0 && { sources }) }
 }
