@@ -34,6 +34,8 @@ const ROUTES = [...new Set([...CORE_ROUTES, ...FEATURE_ROUTES])]
 const EXCEPTIONS = [
 ]
 
+const COMMAND_TIMEOUT = 30000
+
 async function launchChrome() {
   const userDir = join(process.env.TMPDIR || '/tmp', `legan-check-ui-${process.pid}`)
   const chrome = spawn(findChrome(), [
@@ -66,8 +68,16 @@ async function launchChrome() {
   async function openTab() {
     const { targetId } = await send('Target.createTarget', { url: 'about:blank', width: 1440, height: 900 })
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
-    const page = (method, params) => send(method, params, sessionId)
+    let stuck = false
+    const page = (method, params) => new Promise((ok, no) => {
+      const timer = setTimeout(() => {
+        stuck = true
+        no(new Error(`${method} got no answer from the page in ${COMMAND_TIMEOUT / 1000}s`))
+      }, COMMAND_TIMEOUT)
+      send(method, params, sessionId).then(ok, no).finally(() => clearTimeout(timer))
+    })
     let exception
+    let used = false
     let loaded = () => {}
     listeners.set(sessionId, m => {
       if (m.method === 'Runtime.exceptionThrown') {
@@ -83,6 +93,11 @@ async function launchChrome() {
     let at = null
     await page('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
     const tab = {
+      get stuck() { return stuck },
+      async close() {
+        listeners.delete(sessionId)
+        await Promise.race([send('Target.closeTarget', { targetId }), new Promise(r => setTimeout(r, 2000))]).catch(() => {})
+      },
       async resize(width, height) {
         if (size[0] === width && size[1] === height) return
         size = [width, height]
@@ -91,7 +106,8 @@ async function launchChrome() {
       async open(route, { fresh = false } = {}) {
         exception = null
         if (fresh || at === null) {
-          if (at !== null) await page('Page.navigate', { url: 'about:blank' })
+          if (used) await page('Page.navigate', { url: 'about:blank' })
+          used = true
           const load = new Promise(ok => { loaded = ok })
           await page('Page.navigate', { url: `file://${file}?in#${route}` })
           await Promise.race([load, new Promise(ok => setTimeout(ok, 10000))])
@@ -107,7 +123,10 @@ async function launchChrome() {
         const end = Date.now() + 10000
         let ready = false
         while (!exception && !ready && Date.now() < end) {
-          ready = await tab.eval(`!!document.querySelector('#root > :not(.boot-panel)')`).catch(() => false)
+          ready = await tab.eval(`!!document.querySelector('#root > :not(.boot-panel)')`).catch(error => {
+            if (stuck) throw error
+            return false
+          })
           if (!ready) await new Promise(r => setTimeout(r, 20))
         }
         if (ready && !exception) await tab.eval(`(${settleVisuals})()`)
@@ -381,6 +400,10 @@ try {
     while (next < TASKS.length) {
       const i = next++
       results[i] = await runTask(tab, TASKS[i])
+      if (tab.stuck) {
+        await tab.close()
+        tab = await browser.openTab()
+      }
     }
   }))
 } finally {
