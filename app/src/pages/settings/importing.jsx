@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore, update, getState } from '../../lib/store.js'
 import { availableTeam } from '../../lib/teamState.js'
+import { available } from '../../lib/available.js'
 import { parseCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.js'
 import { navigate } from '../../lib/router.js'
 import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, EmptyState, Dialog, openDialog, toast } from '../../design-system'
@@ -8,6 +9,8 @@ import { Page, Bar, MetaGap, download, csvCell, nameOf, logAudit, me } from './k
 
 const FIELDS = ['Title', 'Description', 'Owner', 'Team', 'Due date', 'Priority', 'Skip column']
 const FINISHED = 'Jan 15, 2027, 9:14 AM ICT'
+const STARTED = 'Jan 15, 2027, 9:12 AM'
+const stamp = demo => available('demoCalendar') ? demo : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date())
 
 const MISSING = [[17, 'Confirm arrival date'], [29, 'Share meeting notes'], [54, 'Review Lotus proposal'], [112, 'Get client sign-off'], [190, 'Update contact list'], [203, 'Send monthly report']]
 
@@ -39,7 +42,7 @@ export function ImportWorker() {
       const issues = importedIssues(state, pending, job.startedBy)
       update({
         issues: [...issues, ...state.issues],
-        importJob: { ...result, created: issues.length, status: 'done', finished: FINISHED },
+        importJob: { ...result, created: issues.length, status: 'done', finished: stamp(FINISHED) },
       })
       logAudit(job.startedBy, `Imported ${issues.length} issues from ${job.file}`)
       toast('Import complete', { action: 'View results', onAction: () => navigate('/settings/import/results') })
@@ -114,8 +117,8 @@ export function ImportPage() {
       <SettingsSection className="s-section" title="Import from">
         <SettingsCard flush>
           <SettingsRow label="CSV file" description="Issues with title, owner, team and due date."><Button style={{ width: 100 }} disabled={running} onClick={() => fileRef.current?.click()}>Choose file</Button></SettingsRow>
-          <SettingsRow label="Google Sheets" description="Pick a sheet and match columns."><Button style={{ width: 100 }} disabled={running} onClick={sheets}>Connect</Button></SettingsRow>
-          <SettingsRow label="Another workspace" description="Move teams, issues and documents between workspaces."><Button style={{ width: 100 }} disabled={running} onClick={workspace}>Start</Button></SettingsRow>
+          {available('integrations') && <SettingsRow label="Google Sheets" description="Pick a sheet and match columns."><Button style={{ width: 100 }} disabled={running} onClick={sheets}>Connect</Button></SettingsRow>}
+          {available('localWorkspace') && <SettingsRow label="Another workspace" description="Move teams, issues and documents between workspaces."><Button style={{ width: 100 }} disabled={running} onClick={workspace}>Start</Button></SettingsRow>}
         </SettingsCard>
         <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onFile} aria-label="Choose a CSV file" data-testid="import-file" />
       </SettingsSection>
@@ -148,18 +151,23 @@ function WorkspaceImport({ close }) {
 
 export function MapColumns() {
   const stored = useStore(s => s.importDraft)
+  const draft = useMemo(() => stored ?? (available('integrations') ? sampleDraft() : null), [stored])
+  useEffect(() => { if (!draft) navigate('/settings/import', { replace: true }) }, [draft])
+  return draft ? <MapDraft draft={draft} /> : null
+}
+
+function MapDraft({ draft }) {
   const teams = useStore(s => s.teams)
   const people = useStore(s => s.people)
   const running = useStore(s => s.importJob?.status === 'running')
-  const draft = useMemo(() => stored ?? sampleDraft(), [stored])
   const [map, setMap] = useState(() => guessAll(draft.headers))
   useEffect(() => { setMap(guessAll(draft.headers)) }, [draft])
-  const available = useMemo(() => teams.filter(availableTeam), [teams])
-  const team = available.find(t => t.id === 'cl') ?? available[0]
+  const open = useMemo(() => teams.filter(availableTeam), [teams])
+  const team = open.find(t => t.id === 'cl') ?? open[0]
 
   const titleAt = map.indexOf('Title'), ownerAt = map.indexOf('Owner')
   const dupes = FIELDS.filter(f => f !== 'Skip column' && map.filter(m => m === f).length > 1)
-  const { ready, skipped } = useMemo(() => mapRows(draft.rows, map, { teams: available, people, defaultTeam: team }), [draft, map, available, people, team])
+  const { ready, skipped } = useMemo(() => mapRows(draft.rows, map, { teams: open, people, defaultTeam: team }), [draft, map, open, people, team])
   const total = ready.length
   const destinations = new Set([...ready, ...skipped].map(row => row.team).filter(Boolean))
   const destination = destinations.size > 1 ? null : [...destinations][0] ?? team?.id
@@ -170,7 +178,7 @@ export function MapColumns() {
     const m = me()
     update({
       importJob: {
-        file: draft.file, startedBy: m.id, started: 'Jan 15, 2027, 9:12 AM', finished: total ? null : FINISHED, team: destination,
+        file: draft.file, startedBy: m.id, started: stamp(STARTED), finished: total ? null : stamp(FINISHED), team: destination,
         rows: draft.rows.length, total, created: 0, processed: 0, pending: ready,
         status: total ? 'running' : 'done', columns: FIELDS.filter(f => f !== 'Skip column' && map.includes(f)), skipped,
       },
