@@ -391,6 +391,8 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
     e.preventDefault()
     field.current?.focus()
   }
+  const [held, setHeld] = useState(false)
+  if (held && (!busy || !ready)) setHeld(false)
   const keepFocus = e => e.preventDefault()
   const thenType = action => () => { action?.(); field.current?.focus({ preventScroll: true }) }
   return (
@@ -403,8 +405,15 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
             e.preventDefault()
             if (!busy) onSend()
+            else if (ready) setHeld(true)
           }} />
         <div className="as-reply-foot">
+          <div className="as-reply-held" role="status">
+            {held && <>
+              <span>Legan is still working.</span>
+              <Button size="sm" variant="ghost" aria-label="Stop Legan" onMouseDown={keepFocus} onClick={thenType(onStop)}>Stop</Button>
+            </>}
+          </div>
           {model && (
             <Select variant="ghost" ariaLabel="Model" placeholder={model.placeholder ?? 'Model'} className="as-reply-model" value={model.value} options={model.options}
               onChange={model.onChange} align="end" width={220} />
