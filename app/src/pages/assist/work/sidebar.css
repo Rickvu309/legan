@@ -15,3 +15,4 @@
 .as-find input:focus-visible { outline: none; }
 .as-find-clear { margin-right: -5px; }
 .as-work-side .as-side-empty { overflow-wrap: anywhere; }
+.as-sessions .wsess-item.active { z-index: 1; }
