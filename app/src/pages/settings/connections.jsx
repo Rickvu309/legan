@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { useStore, update } from '../../lib/store.js'
 import { available } from '../../lib/available.js'
 import { reconnectGmail as connectMailbox } from '../reviews/model.js'
-import { navigate, hrefTo } from '../../lib/router.js'
-import { Input, SettingsSection, SettingsCard, SettingsRow, Button, EmptyState, Icon, LeganLogo, Menu, usePopover, toast } from '../../design-system'
-import { Page, Go, Val, MetaGap, confirmDialog, logAudit, me } from './kit.jsx'
+import { navigate } from '../../lib/router.js'
+import { Input, SettingsSection, SettingsCard, SettingsRow, Button, EmptyState, Icon, LeganLogo, toast } from '../../design-system'
+import { Page, Go, Val, MetaGap, RowMenu, confirmDialog, logAudit, me } from './kit.jsx'
 import { ChannelsStatus, goChannel, useChannelCards } from './channelPages.jsx'
 
-const ICONS = { gmail: 'mail', drive: 'docRow', calendar: 'calendar' }
+const ICONS = { gmail: 'mail', drive: 'docRow', calendar: 'calendar', outlook: 'mail', teams: 'chat', dropbox: 'folder', zoom: 'people' }
 
 function setStatus(id, changes) {
   update(s => ({ connections: s.connections.map(c => c.id === id ? { ...c, ...changes } : c) }))
@@ -31,26 +31,17 @@ function disconnect(c) {
   toast(`${c.name} disconnected`)
 }
 
-function EnabledCard({ c }) {
-  const p = usePopover()
-  const body = (
-    <>
-      <span className="ico-box"><Icon name={ICONS[c.id] || 'sConn'} /></span>
-      <div><div className="a">{c.name}</div><div className="b">{c.id === 'gmail' ? 'Approval required to send' : c.description}</div></div>
-    </>
-  )
-  if (c.id === 'gmail') return <a className="s-conn" href={hrefTo('/settings/connections/gmail')}>{body}</a>
-  return (
-    <>
-      <button ref={p.ref} type="button" className="s-conn" aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>{body}</button>
-      {p.open && <Menu anchor={p.anchor} onClose={p.close} width={200} items={[
-        { id: 'dis', label: `Disconnect ${c.name}`, icon: 'close', danger: true, onSelect: () => disconnect(c) },
-      ]} />}
-    </>
-  )
+function EnabledRow({ icon, label, description, items }) {
+  return <SettingsRow icon={icon} label={label} description={description} control={<RowMenu label={`Actions for ${label}`} items={items} />} />
 }
 
 const NO_CONNECTIONS = []
+
+const openItem = (label, route) => ({ id: 'open', label: `Open ${label} settings`, icon: 'gear', onSelect: () => navigate(route) })
+
+const connectionItems = c => c.id === 'gmail'
+  ? [openItem(c.name, '/settings/connections/gmail')]
+  : [{ id: 'dis', label: `Disconnect ${c.name}`, icon: 'close', danger: true, onSelect: () => disconnect(c) }]
 
 export function Connections() {
   const stored = useStore(s => s.connections)
@@ -76,43 +67,32 @@ export function Connections() {
       {attention && (
         <SettingsSection className="s-section" title="Needs attention">
           <SettingsCard flush>
-            <div className="s-alert">
-              <Icon name="mail" />
-              <div className="main">
-                <div className="t">Gmail needs sign-in<span className="mail">{gmail.account}</span></div>
-                <div className="s">CL-16 meeting summary saved. Nothing was sent.</div>
-              </div>
+            <SettingsRow icon="mail" label="Gmail needs sign-in" description={<>{gmail.account}<MetaGap />CL-16 meeting summary saved. Nothing was sent.</>}>
               <Button kind="primary" onClick={reconnectGmail}>Reconnect</Button>
-            </div>
+            </SettingsRow>
           </SettingsCard>
         </SettingsSection>
       )}
 
       {enabled.length + channelsOn.length > 0 && (
-        <section className="s-enabled" aria-label="Enabled">
-          <div className="s-caption">Enabled</div>
-          <div className="s-conn-grid">
-            {enabled.map(c => <EnabledCard key={c.id} c={c} />)}
-            {channelsOn.map(c => (
-              <a key={c.kind} className="s-conn" href={hrefTo(c.route)}>
-                <span className="ico-box"><Icon name={c.icon} /></span>
-                <div><div className="a">{c.label}</div><div className="b">{c.description}</div></div>
-              </a>
-            ))}
-          </div>
-        </section>
+        <SettingsSection className="s-section" title="Enabled">
+          <SettingsCard flush>
+            {enabled.map(c => <EnabledRow key={c.id} icon={ICONS[c.id] || 'sConn'} label={c.name} description={c.id === 'gmail' ? 'Approval required to send' : c.description} items={connectionItems(c)} />)}
+            {channelsOn.map(c => <EnabledRow key={c.kind} icon={c.icon} label={c.label} description={c.description} items={[openItem(c.label, c.route)]} />)}
+          </SettingsCard>
+        </SettingsSection>
       )}
 
       {toConnect.length + channelsOff.length > 0 && (
         <SettingsSection className="s-section" title="Available">
           <SettingsCard flush>
             {channelsOff.map(c => (
-              <SettingsRow key={c.kind} label={c.label} description={c.description} onClick={() => goChannel(c.kind)}>
+              <SettingsRow key={c.kind} icon={c.icon} label={c.label} description={c.description} onClick={() => goChannel(c.kind)}>
                 <Val>Set up</Val><Go />
               </SettingsRow>
             ))}
             {toConnect.map(c => (
-              <SettingsRow key={c.id} label={c.name} description={c.description} onClick={() => connect(c)}>
+              <SettingsRow key={c.id} icon={ICONS[c.id] || 'sConn'} label={c.name} description={c.description} onClick={() => connect(c)}>
                 <Val>Connect</Val><Go />
               </SettingsRow>
             ))}
