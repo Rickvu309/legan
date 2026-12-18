@@ -5,6 +5,7 @@ import { pageLink } from '../../lib/pageLink.js'
 import { availableTeam } from '../../lib/teamState.js'
 import { available, hiddenPath } from '../../lib/available.js'
 import { addActivity } from './Updates.jsx'
+import { detachProject } from './projectDelete.js'
 import { ALT, PRIORITY_LABEL, projectStatusItems } from './common.jsx'
 
 export const teamIcon = t => (t?.id === 'fin' ? 'finance' : t?.icon)
@@ -19,16 +20,20 @@ const myFirst = () => {
   return s.people.find(x => x.id === s.session.me)?.first || 'Someone'
 }
 
-export function deleteProject(id) {
-  update(s => ({
-    projects: s.projects.filter(x => x.id !== id),
-    initiatives: s.initiatives.map(i => ({ ...i, projects: (i.projects || []).filter(x => x !== id) })),
-    updates: s.updates.filter(u => !(u.kind === 'project' && u.target === id)),
-    issues: s.issues.map(i => i.project === id ? { ...i, project: null } : i),
-    documents: s.documents.map(d => d.project === id ? { ...d, project: undefined, team: d.team } : d),
-    drafts: Object.fromEntries(Object.entries(s.drafts).filter(([key]) => key !== id)),
-  }))
-  toast('Project deleted')
+export function deleteProject(id, { onRestore } = {}) {
+  const detached = detachProject(getState(), id)
+  if (!detached) return
+  const { name, files = [] } = getState().projects.find(x => x.id === id)
+  update(detached.changes)
+  toast(files.length ? `${name} deleted with ${files.length === 1 ? '1 file' : files.length + ' files'}` : `${name} deleted`, {
+    action: 'Undo', duration: 6000, replaceKey: 'project-delete-' + id,
+    onAction: () => {
+      const restored = detached.restore(getState())
+      if (!restored) return
+      update(restored)
+      onRestore?.()
+    },
+  })
 }
 
 export const toggleFavorite = p => {
