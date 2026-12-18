@@ -151,3 +151,18 @@ export const WorkReorderGlides = {
     for (const el of others) await expect(Number(getComputedStyle(active).zIndex)).toBeGreaterThan(Number(getComputedStyle(el).zIndex) || 0)
   },
 }
+
+export const WorkPinnedRow = {
+  ...page('/workbench/email', {
+    setup: () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, pinned: true } : x) })),
+  }),
+  name: 'Work, a pinned chat shows its pin and says Pinned',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    const link = await nav.findByRole('link', { name: /^Check the 248 active recipients.*Pinned/ })
+    await expect(link.closest('.wsess-item').querySelector('.wsess-item-pin')).toBeTruthy()
+    const other = nav.getByRole('link', { name: /^Tighten the Q1 launch brief/ })
+    await expect(other.closest('.wsess-item').querySelector('.wsess-item-pin')).toBeNull()
+    await expect(other).not.toHaveAccessibleName(/Pinned/)
+  },
+}
