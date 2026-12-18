@@ -23,7 +23,7 @@ export const SearchFindsEveryReview = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const results = within(await c.findByRole('listbox', { name: 'Search results' }))
-    await expect(results.getByRole('option', { name: /^Follow up on/ })).toBeVisible()
+    await expect(results.getByRole('option', { name: /^Review Follow up on/ })).toBeVisible()
     await expect(results.getByText('FIN-32')).toBeVisible()
   },
 }
