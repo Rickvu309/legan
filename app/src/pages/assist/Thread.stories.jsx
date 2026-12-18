@@ -1,6 +1,9 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { newRun, patchRun } from './runs.js'
 import { page, pageParameters } from '../StoryPage.jsx'
+import { Markdown } from './Markdown.jsx'
+import './assist.css'
+import './session.css'
 
 export default {
   title: 'Pages/Work thread',
@@ -197,5 +200,61 @@ export const DemoAnswerLandsOnce = {
     expect(live.getAnimations({ subtree: true }).filter(a => a.playState === 'running' && a.animationName === 'as-enter')).toHaveLength(0)
     expect([...seen].some(text => /Searching your work|Looking at issues|Reading/.test(text))).toBe(false)
     expect(thread.querySelector('.as-caret')).toBeNull()
+  },
+}
+
+const WORST = [
+  '## Bản tóm tắt cho đợt ra mắt quý 1',
+  '',
+  'Steps, with **bold**, a [link](https://example.com/launch) and a relative [notes](notes/theme.md).',
+  '',
+  '- [x] Draft the email',
+  '- [ ] Legal review',
+  '  - Pricing page copy',
+  '    1. Headline',
+  '    2. Body',
+  '- Send on Jan 15',
+  '',
+  '![Open rate chart](https://example.com/chart.png)',
+  '',
+  '```ts',
+  'export const sendAt = new Date(2027, 0, 15)',
+  '```',
+  '',
+  '| Name | Address | Status | Owner | Due | Notes |',
+  '| --- | --- | --- | --- | --- | --- |',
+  '| Nguyễn Thị Minh Khai | ' + 'a'.repeat(60) + '@example.com | In review | Legal | Jan 15 | Waiting on the new terms |',
+  '',
+  'https://example.com/' + 'x'.repeat(240),
+].join('\n')
+
+export const MarkdownWorstCase = {
+  name: 'Markdown worst case',
+  render: () => <div className="as-prose" style={{ width: '100%', maxWidth: 560, padding: 24, boxSizing: 'border-box' }}><Markdown text={WORST} breaks /></div>,
+  parameters: { layout: 'padded' },
+  play: async ({ canvasElement }) => {
+    const md = canvasElement.querySelector('.as-md')
+    expect(md.querySelector('.cblock-lang')).toHaveTextContent('ts')
+    expect(md.querySelector('ul li ul')).not.toBeNull()
+    expect(md.querySelector('ul ul ol')).not.toBeNull()
+    expect(md.querySelectorAll('li.as-md-task')).toHaveLength(2)
+    expect(within(md).getByRole('checkbox', { name: 'Draft the email' })).toHaveAttribute('aria-checked', 'true')
+    expect(within(md).getByRole('checkbox', { name: 'Legal review' })).toHaveAttribute('aria-checked', 'false')
+    expect(md.textContent).not.toContain('[ ]')
+    expect(md.textContent).not.toContain('!Open')
+    expect(within(md).getByRole('img', { name: 'Open rate chart' })).toBeInTheDocument()
+    await waitFor(() => expect(md.querySelector('.as-md-img.broken')).toHaveTextContent('Open rate chart'), { timeout: 5000 })
+    expect(md.textContent).toContain('notes')
+    expect(getComputedStyle(md.querySelector('a')).textDecorationLine).toBe('underline')
+    expect(md.scrollWidth).toBeLessThanOrEqual(md.clientWidth + 1)
+    const nested = md.querySelector('ul ul')
+    expect(getComputedStyle(nested).marginBottom).toBe('0px')
+    const legal = within(md).getByRole('checkbox', { name: 'Legal review' }).closest('li')
+    const label = [...legal.childNodes].find(n => n.nodeType === 3 && n.textContent.trim())
+    const range = md.ownerDocument.createRange()
+    range.selectNodeContents(label)
+    expect(legal.querySelector('.as-md-sub > li').getBoundingClientRect().left).toBeGreaterThan(range.getBoundingClientRect().left)
+    const status = [...md.querySelectorAll('th')].find(th => th.textContent === 'Status')
+    expect(status.getClientRects()[0].height).toBeLessThan(40)
   },
 }
