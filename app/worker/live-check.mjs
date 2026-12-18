@@ -1,8 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { chromeStopper } from '../scripts/chrome.mjs'
 import { heavySlot } from '../scripts/heavy-slot.mjs'
 
 const options = { port: { type: 'string', default: '5173' }, out: { type: 'string', default: '/tmp/legan-session-shots' } }
@@ -23,6 +24,7 @@ async function browser() {
   await heavySlot('node app/worker/live-check.mjs')
   const profile = `/tmp/legan-live-check-${process.pid}`
   const chrome = spawn(findChrome(), ['--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--hide-scrollbars', '--window-size=1440,900', '--user-data-dir=' + profile, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const stop = chromeStopper(chrome, profile)
   const ws = await new Promise((ok, no) => {
     let log = ''
     chrome.stderr.on('data', d => { log += d; const m = log.match(/DevTools listening on (ws:\/\/\S+)/); if (m) ok(m[1]) })
@@ -62,7 +64,7 @@ async function browser() {
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code })
     },
     type: text => send('Input.insertText', { text }),
-    close: () => { chrome.kill('SIGKILL'); rmSync(profile, { recursive: true, force: true }) },
+    close: stop,
   }
 }
 
@@ -202,5 +204,5 @@ try {
   console.error('live-check: failed.', error.message)
   process.exitCode = 1
 } finally {
-  b.close()
+  await b.close()
 }

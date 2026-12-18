@@ -13,18 +13,16 @@ const r = repo({
 after(r.cleanup)
 
 test('passes when every script that starts Chrome closes it with chromeStopper', () => {
-  assert.deepEqual(check({ ...r, known: new Set() }), [])
+  assert.deepEqual(check(r), [])
 })
 
-test('fails a script that starts Chrome and removes its profile by hand', () => {
-  r.write('app/scripts/hand.mjs', `${SPAWN}chrome.kill('SIGKILL')\nrmSync(profile, { recursive: true })\n`)
-  assert.deepEqual(check({ ...r, known: new Set() }), ['app/scripts/hand.mjs starts Chrome with --user-data-dir and does not close it with chromeStopper.'])
-  assert.deepEqual(check({ ...r, known: new Set(['app/scripts/hand.mjs']) }), [])
-  r.remove('app/scripts/hand.mjs')
-})
-
-test('fails a known exception once it uses chromeStopper or is gone, so the list only shrinks', () => {
-  assert.deepEqual(check({ ...r, known: new Set(['app/scripts/good.mjs']) }), ['app/scripts/good.mjs now uses chromeStopper. Take it off KNOWN in ci/checks/chrome.mjs.'])
-  assert.deepEqual(check({ ...r, known: new Set(['site/scripts/gone.mjs']) }), ['site/scripts/gone.mjs is on KNOWN in ci/checks/chrome.mjs but is gone or no longer starts Chrome. Take it off.'])
-  assert.deepEqual(check({ ...r, known: new Set(['app/scripts/heavy-slot.mjs']) }), ['app/scripts/heavy-slot.mjs is on KNOWN in ci/checks/chrome.mjs but is gone or no longer starts Chrome. Take it off.'])
+test('fails a script that starts Chrome and removes its profile by hand, in any folder', () => {
+  r.write('app/worker/hand.mjs', `${SPAWN}chrome.kill('SIGKILL')\nrmSync(profile, { recursive: true })\n`)
+  r.write('site/scripts/hand.mjs', SPAWN)
+  assert.deepEqual(check(r), [
+    'app/worker/hand.mjs starts Chrome with --user-data-dir and does not close it with chromeStopper.',
+    'site/scripts/hand.mjs starts Chrome with --user-data-dir and does not close it with chromeStopper.',
+  ])
+  r.remove('app/worker/hand.mjs')
+  r.remove('site/scripts/hand.mjs')
 })
