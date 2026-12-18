@@ -4,6 +4,15 @@ import { getRoute, navigate } from '../../lib/router.js'
 import { emptyComputer } from '../../lib/agent/computer.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 import { page, pageParameters } from '../StoryPage.jsx'
+import { icons } from '../../design-system/icons/icons.js'
+
+const drawing = el => el.getElementsByTagName('svg')[0].innerHTML
+const ring = el => el.getElementsByTagName('circle')[0]?.outerHTML
+const registered = name => {
+  const box = document.createElement('div')
+  box.innerHTML = icons[name] ?? '<svg></svg>'
+  return box.firstChild.innerHTML
+}
 
 export default {
   title: 'Pages/Issue',
@@ -151,6 +160,7 @@ export const BuildModelPicker = {
     const chip = await screen.findByRole('button', { name: 'Build model: Claude Opus' })
     expect(chip).toHaveAttribute('aria-haspopup', 'menu')
     expect(chip).toHaveTextContent('Opus')
+    expect(drawing(chip)).toBe(registered('asModel'))
     const models = await openMenuOf('Build model: Claude Opus')
     expect(models.getByRole('menuitemradio', { name: 'Claude Opus' })).toHaveAttribute('aria-checked', 'true')
     const defaults = { agent: getState().computer.agent, models: getState().computer.models }
@@ -262,6 +272,9 @@ export const TriageButtons = {
       expect(button).not.toHaveClass('ghost')
       expect(button).toHaveClass('secondary')
     }
+    const decline = triage.getByRole('button', { name: 'Decline' })
+    expect(ring(decline)).toBeDefined()
+    expect(ring(decline)).toBe(ring(triage.getByRole('button', { name: 'Accept' })))
   },
 }
 
