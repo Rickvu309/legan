@@ -1,9 +1,9 @@
 import { parseArgs } from 'node:util'
 
-const USAGE = 'Usage: node ci/smoke.mjs <site origin> [--backend <direct backend origin>] [--version <expected version>] [--timeout <ms>]'
+const USAGE = 'Usage: node ci/smoke.mjs <site origin> [--backend <direct backend origin>] [--version <expected version>] [--site-version <expected site commit>] [--timeout <ms>]'
 const PROBE_ORIGIN = 'https://smoke.invalid'
 
-export async function smoke({ site, backend, version, timeout = 15_000 }) {
+export async function smoke({ site, backend, version, siteVersion, timeout = 15_000 }) {
   const results = []
   const check = async (name, run) => {
     try {
@@ -43,6 +43,15 @@ export async function smoke({ site, backend, version, timeout = 15_000 }) {
     if (!res.type.includes('text/html')) throw new Error(`expected an HTML page, got ${res.type || 'no content type'}`)
     return '200 text/html'
   })
+  if (siteVersion) {
+    await check('site version', async () => {
+      const res = await request(site, '/version.json')
+      if (res.status !== 200 || typeof res.json?.commit !== 'string') throw new Error(`expected 200 with a commit from ${site}/version.json, got ${describe(res)}`)
+      if (res.json.commit !== siteVersion) throw new Error(`expected site commit ${siteVersion}, got ${res.json.commit}`)
+      if (res.json.dirty) throw new Error(`the site was built from ${res.json.commit} with uncommitted changes`)
+      return `the Worker serves commit ${res.json.commit}`
+    })
+  }
   await check('site health', () => health(site))
   await check('site edge secret', async () => {
     const res = await request(site, '/api/edge-probe', probe)
@@ -65,7 +74,7 @@ export async function smoke({ site, backend, version, timeout = 15_000 }) {
 async function main() {
   let parsed
   try {
-    parsed = parseArgs({ options: { backend: { type: 'string' }, version: { type: 'string' }, timeout: { type: 'string' } }, allowPositionals: true })
+    parsed = parseArgs({ options: { backend: { type: 'string' }, version: { type: 'string' }, 'site-version': { type: 'string' }, timeout: { type: 'string' } }, allowPositionals: true })
   } catch {
     parsed = null
   }
@@ -75,7 +84,7 @@ async function main() {
     console.error(USAGE)
     process.exit(2)
   }
-  const results = await smoke({ site, backend: parsed.values.backend, version: parsed.values.version, timeout })
+  const results = await smoke({ site, backend: parsed.values.backend, version: parsed.values.version, siteVersion: parsed.values['site-version'], timeout })
   for (const { name, ok, detail } of results) console.log(`${ok ? 'pass' : 'fail'}  ${name.padEnd(16)}  ${detail}`)
   const failed = results.filter(result => !result.ok).length
   console.log(failed ? `${failed} of ${results.length} checks failed.` : `All ${results.length} checks passed.`)

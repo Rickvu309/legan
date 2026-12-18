@@ -41,8 +41,14 @@ const rewriteImages = text => hashedImages.reduce(
   text,
 )
 
+const git = (...args) => spawnSync('git', args, { cwd: site, encoding: 'utf8' })
+const head = git('rev-parse', 'HEAD')
+const commit = head.status === 0 ? head.stdout.trim() : null
+const dirty = git('status', '--porcelain', '--untracked-files=no').stdout?.trim() !== ''
+
 rmSync(dist, { recursive: true, force: true })
 mkdirSync(join(dist, 'fonts'), { recursive: true })
+writeFileSync(join(dist, 'version.json'), JSON.stringify({ commit, dirty }) + '\n')
 
 const vite = join(appDir, 'node_modules/.bin/vite')
 if (!existsSync(vite)) throw new Error('The app is not installed. Run npm ci --prefix app from the repository root, then build again.')
