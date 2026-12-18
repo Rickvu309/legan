@@ -36,7 +36,7 @@ export function DocumentTemplateTable() {
         ) },
         { key: 'standard', label: 'Standard', width: 176, render: t => t.standard || 'House style' },
         { key: 'page', label: 'Page', width: 190, render: pageOf },
-        { key: 'fields', label: 'Fields', width: 72, render: fieldCount },
+        { key: 'fields', label: 'Fields', width: 104, render: fieldCount },
       ]}
       empty="No document templates. Create one for letters and memos your team sends often." />
   )
