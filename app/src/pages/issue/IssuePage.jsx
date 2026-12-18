@@ -44,12 +44,10 @@ export function IssuePage({ params, actions: headerActions, as }) {
 }
 
 function IssueNotFound({ id, as }) {
-  const team = useStore(s => s.teams.find(t => t.key === String(id).split('-')[0].toUpperCase()))
   return (
     <Panel as={as}>
       <EmptyState variant="compact" illustration="issues" title="Issue not found" text={`${id} was moved, deleted or never existed.`}>
         <Button kind="primary" onClick={() => navigate('/search?q=' + encodeURIComponent(id))}>Search issues</Button>
-        <Button onClick={() => navigate(team ? `/team/${team.id}/issues` : '/issues')}>Back to issues</Button>
       </EmptyState>
     </Panel>
   )

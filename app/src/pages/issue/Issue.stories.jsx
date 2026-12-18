@@ -267,20 +267,15 @@ export const TriageButtons = {
 
 export const TriageButtonsDark = { ...page('/issue', { setup: channelRequest }), name: 'Accept and Decline read as buttons, dark', globals: { theme: 'dark' } }
 
-const notFound = (path, back) => ({
-  ...page(path),
+export const IssueNotFound = {
+  ...page('/issue/ZZZ-999'),
+  name: 'Issue not found',
   play: async () => {
-    const id = path.split('/').pop()
-    expect(await screen.findByText('Issue not found')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Search issues' }))
+    const empty = (await screen.findByText('Issue not found')).closest('.empty')
+    expect(within(empty).getAllByRole('button')).toHaveLength(1)
+    await userEvent.click(within(empty).getByRole('button', { name: 'Search issues' }))
     await waitFor(() => expect(getRoute().path).toBe('/search'))
-    expect(getRoute().query.q).toBe(id)
-    navigate(path)
-    await userEvent.click(await screen.findByRole('button', { name: 'Back to issues' }))
-    await waitFor(() => expect(getRoute().path).toBe(back))
+    expect(getRoute().query.q).toBe('ZZZ-999')
   },
-})
-
-export const IssueNotFound = { ...notFound('/issue/ZZZ-999', '/issues'), name: 'Issue not found' }
-export const IssueNotFoundInTeam = { ...notFound('/issue/MKT-999', '/team/mkt/issues'), name: 'Issue not found in a known team' }
+}
 export const IssueNotFoundDark = { ...page('/issue/ZZZ-999'), name: 'Issue not found, dark', globals: { theme: 'dark' } }
