@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { exportDocx } from './docx.ts'
+import { pageFormat } from './docxLayout.ts'
 import { markdownToBlocks } from './markdown.ts'
 import type { DocumentBody } from './model.ts'
 import { assertPackage, count, part, unzip } from './ooxml.testkit.ts'
@@ -169,4 +170,59 @@ test('a body that opens with the title as a heading shows the title once', async
   assert.deepEqual(ps.map(p => [styleOf(p), textOf(p)]), [['Heading1', 'Báo cáo Quý 1'], [null, 'Nội dung.']])
   const other = await exported('Báo cáo quý 1', [{ id: 'h', type: 'h', level: 1, text: 'Tóm tắt' }])
   assert.deepEqual(paragraphs(other.xml).filter(p => textOf(p)).map(p => [styleOf(p), textOf(p)]), [['Title', 'Báo cáo quý 1'], ['Heading1', 'Tóm tắt']])
+})
+
+const twips = (mm: number) => Math.round(mm * 1440 / 25.4)
+const pgMar = (xml: string) => Object.fromEntries([...(/<w:pgMar [^>]*>/.exec(xml)?.[0] ?? '').matchAll(/w:(\w+)="(\d+)"/g)].map(([, k, v]) => [k, Number(v)]))
+const allText = (xml: string) => [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map(m => m[1]).join('')
+
+const MEMO_FORMAT = { paper: 'A4', width: 210, height: 297, margins: { top: 25, bottom: 25, left: 30, right: 20 }, font: 'Times New Roman', size: 13, line: 1.3, indent: 0, after: 6, align: 'justify' }
+const CONG_VAN_FORMAT = { width: 210, height: 297, margins: { top: 20, bottom: 20, left: 30, right: 15 }, font: 'Times New Roman', size: 14, line: 1.15, indent: 10, after: 6, align: 'justify' }
+
+async function templated(title: string, body: DocumentBody, template: Parameters<typeof exportDocx>[0]['template']) {
+  const file = await exportDocx({ title, body, template }, { at: AT })
+  const parts = await unzip(file.bytes)
+  assertPackage(parts)
+  return { file, parts, xml: part(parts, 'word/document.xml'), styles: part(parts, 'word/styles.xml') }
+}
+
+test('a legal memo exports with its template’s page, font, header block and field values', async () => {
+  const { file, xml, styles } = await templated('Rủi ro gia hạn', [{ id: 'h', type: 'h', level: 1, text: 'I. Tóm tắt' }, { id: 'p', type: 'p', text: 'Gửi thông báo trước 24/12.' }], {
+    layout: 'legal-memo', format: pageFormat(MEMO_FORMAT), guidelines: ['answer-first', 'confidential'],
+    fields: { to: 'Công ty TNHH Bình Minh', from: 'Luật sư An', date: '16/12/2026', re: 'Gia hạn hợp đồng thuê' },
+  })
+  assert.equal(file.fileName, 'Rủi ro gia hạn.docx')
+  const m = pgMar(xml)
+  assert.deepEqual([m['top'], m['bottom'], m['left'], m['right']], [25, 25, 30, 20].map(twips))
+  assert.match(styles, /w:ascii="Times New Roman"/)
+  assert.match(styles, /<w:sz w:val="26"\/>/)
+  assert.match(styles, /<w:jc w:val="both"\/>/)
+  const text = allText(xml)
+  for (const piece of ['BẢN GHI NHỚ PHÁP LÝ', 'Bảo mật, đặc quyền luật sư và khách hàng', 'Gửi:', 'Công ty TNHH Bình Minh', 'Từ:', 'Luật sư An', 'V/v:', 'Gia hạn hợp đồng thuê', 'I. Tóm tắt', 'Gửi thông báo trước 24/12.']) assert.ok(text.includes(piece), piece)
+  assert.doesNotMatch(xml, /w:val="Title"/)
+  assert.match(xml, /<w:pStyle w:val="Heading1"\/>/)
+})
+
+test('a công văn exports with the Nghị định 30 header, a long date, the signature block and no page number on page one', async () => {
+  const { xml, parts } = await templated('Công văn gia hạn', [{ id: 'p', type: 'p', text: 'Công ty kính đề nghị Quý Sở xem xét.' }], {
+    layout: 'cong-van', format: pageFormat(CONG_VAN_FORMAT), guidelines: [],
+    fields: { org: 'Công ty Hưng Thịnh', number: '126/2026/CV-HT', place: 'Hà Nội', date: '16/12/2026', subject: 'V/v gia hạn', recipient: 'Sở Tài chính Hà Nội', signerTitle: 'Tổng Giám đốc', signer: 'Lê Nam', cc: 'Như trên;\nLưu: VT.' },
+  })
+  const m = pgMar(xml)
+  assert.deepEqual([m['top'], m['bottom'], m['left'], m['right']], [20, 20, 30, 15].map(twips))
+  const text = allText(xml)
+  for (const piece of ['CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', 'Độc lập - Tự do - Hạnh phúc', 'Số: 126/2026/CV-HT', 'Hà Nội, ngày 16 tháng 12 năm 2026', 'Kính gửi: Sở Tài chính Hà Nội', 'Nơi nhận:', '- Lưu: VT.', 'Lê Nam']) assert.ok(text.includes(piece), piece)
+  assert.match(xml, /<w:titlePg\/>/)
+  assert.match(xml, /<w:ind w:firstLine="567"\/>/)
+  assert.ok([...parts.keys()].some(k => /^word\/header\d*\.xml$/.test(k)))
+})
+
+test('a template with a broken page format falls back to a plain A4 page, and a custom layout prints the title above the body', async () => {
+  const { xml } = await templated('Thư mời', [{ id: 'p', type: 'p', text: 'Nội dung.' }], {
+    layout: 'dt-custom', format: pageFormat({ width: 'wide', margins: { left: 150, right: 150 }, font: 12, size: 900 }), guidelines: [], fields: {},
+  })
+  const m = pgMar(xml)
+  assert.deepEqual([m['top'], m['left'], m['right']], [25, 25, 25].map(twips))
+  assert.match(xml, /<w:pgSz w:w="11906" w:h="16838"/)
+  assert.ok(allText(xml).startsWith('Thư mờiNội dung.'))
 })
