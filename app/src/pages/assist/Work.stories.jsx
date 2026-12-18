@@ -89,3 +89,19 @@ export const WorkSameNameProjects = {
     await expect(nav.getByRole('group', { name: 'Q1 launch, FIN' })).toHaveTextContent('FIN')
   },
 }
+
+const BARE = { recipients: 'dd-1', brief: 'dd-2' }
+export const WorkSameNameBareProjects = {
+  ...page('/workbench/email', {
+    setup: () => update(s => ({
+      projects: [...s.projects, ...['dd-1', 'dd-2'].map(id => ({ id, name: 'Due diligence', status: 'active', description: '', files: [] }))],
+      agentSessions: s.agentSessions.map(x => BARE[x.id] ? { ...x, project: BARE[x.id] } : x),
+    })),
+  }),
+  name: 'Work, two same-name projects with no team or date get a number',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    await expect(await nav.findByRole('group', { name: 'Due diligence, 2' })).toHaveTextContent('2')
+    await expect(nav.getByRole('group', { name: 'Due diligence' })).toBeVisible()
+  },
+}
