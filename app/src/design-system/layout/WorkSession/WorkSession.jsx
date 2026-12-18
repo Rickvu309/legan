@@ -209,7 +209,7 @@ export function WorkSessionGroup({ label, hint, flipKey, icon = 'project', defau
   )
 }
 
-export function WorkSessionFold({ label, open, onToggle, size, onResize, minSize = 84, maxSize = 640, children }) {
+export function WorkSessionFold({ label, count, open, onToggle, size, onResize, minSize = 84, maxSize = 640, children }) {
   const drag = useRef(null)
   const clamp = px => Math.round(Math.min(maxSize, Math.max(minSize, px)))
   const resizable = open && size != null && onResize
@@ -234,10 +234,10 @@ export function WorkSessionFold({ label, open, onToggle, size, onResize, minSize
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key} />
       )}
       <button type="button" className="wsess-fold-head" aria-expanded={open} onClick={onToggle}>
-        {label}<Icon name="caretRight" className={'wsess-caret' + (open ? ' open' : '')} />
+        {label}{count != null && <span className="wsess-fold-count"><span className="sr-only">, </span>{count}</span>}<Icon name="caretRight" className={'wsess-caret' + (open ? ' open' : '')} />
       </button>
       <Collapse open={open}>
-        <div className="wsess-fold-body" style={size != null ? { maxHeight: `min(${size}px, 60vh)` } : undefined}>{children}</div>
+        <div className="wsess-fold-body scroll-fade" style={size != null ? { maxHeight: `min(${size}px, 60vh)` } : undefined}>{children}</div>
       </Collapse>
     </section>
   )
