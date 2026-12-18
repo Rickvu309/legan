@@ -23,6 +23,3 @@
 .tip-lines { display: flex; flex-direction: column; gap: var(--space-1); }
 .tip-lines > span { display: flex; align-items: center; gap: var(--space-1-5); }
 .popover.help-menu { margin-left: 5px; }
-.help-menu .help-dot { flex: none; width: 16px; height: 32px; margin-block: calc((var(--menu-item-height, 32px) - 32px) / 2); color: var(--caption); overflow: visible; }
-.help-menu .help-dot line { stroke: var(--field); }
-.help-menu .help-dot circle { fill: currentColor; }

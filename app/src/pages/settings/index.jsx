@@ -192,7 +192,7 @@ function SettingsSidebar({ section, id }) {
       <nav ref={nav} className={'s-nav' + (t ? ' is-search' : '')} aria-label="Settings sections">
         <NavGroups groups={groups} current={cur} query={q} onPick={() => setQ('')} />
       </nav>
-      <IconButton ref={help.ref} icon="help" size="sm" className="s-help" label="Help and changelog" align="start"
+      <IconButton ref={help.ref} icon="help" size="sm" className="s-help" label="Help" align="start"
         aria-haspopup="menu" aria-expanded={help.open} onClick={help.toggle} />
       {help.open && <HelpMenu anchor={help.anchor} onClose={help.close} />}
     </Sidebar>
