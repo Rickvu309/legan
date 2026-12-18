@@ -3,7 +3,7 @@ import { useArrived } from '../../hooks/useArrived.js'
 import { useArgs } from 'storybook/preview-api'
 import { Button, Stack, StatusIcon, Text } from '../../index.js'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
-import { WorkSessionItem, WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSessionTip, WorkSpinner, RunStep, ApprovalCard } from './WorkSession.jsx'
+import { WorkSessionItem, WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSpinner, RunStep, ApprovalCard } from './WorkSession.jsx'
 import { CodeBlock } from '../../components/data-display/CodeBlock/CodeBlock.jsx'
 import { expectMotion, expectNoEntranceOnLoad } from '../../testing/motion.js'
 
@@ -11,7 +11,7 @@ export default {
   title: 'Organisms/Layout/Work session',
   id: 'layout-worksession',
   component: WorkSessionItem,
-  subcomponents: { WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSessionTip, WorkSpinner, RunStep, ApprovalCard },
+  subcomponents: { WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSpinner, RunStep, ApprovalCard },
   args: { title: 'Q1 launch email', subtitle: 'Ready to schedule', status: 'needs-review', unread: false, icon: 'server', active: false, onClick: fn() },
   argTypes: {
     title: { control: 'text', description: 'What the session is about.' },
@@ -208,7 +208,6 @@ function tree(rows, inDone, decorate) {
 function WorkSidebar() {
   const [rows, setRows] = useState(SEED)
   const [active, setActive] = useState('segments')
-  const [tip, setTip] = useState(true)
   const [open, setOpen] = useState(false)
   const [size, setSize] = useState(160)
   const setDone = (id, done) => setRows(all => all.map(r => r.id === id ? { ...r, done } : r))
@@ -238,7 +237,6 @@ function WorkSidebar() {
         </WorkSessionGroup>
         <WorkSessionTree items={open_.filter(i => !SEED.find(r => r.id === i.id)?.group)} activeId={active} />
       </div>
-      {tip && <WorkSessionTip title="Collapse running work" text="Out of the way until it needs you" onAccept={() => setTip(false)} onDismiss={() => setTip(false)} />}
       <WorkSessionFold label="Done" open={open} onToggle={() => setOpen(o => !o)} size={size} onResize={setSize}>
         <WorkSessionTree items={tree(rows, true, decorate)} activeId={active} />
       </WorkSessionFold>

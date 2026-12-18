@@ -3,7 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.js'
 import { getRoute, navigate } from '../../../lib/router.js'
 import { demoState } from '../../../lib/agent/computer.js'
-import { addRun, applyEvent, createSession, isLive, latestRun } from '../../../lib/agent/agentSession.js'
+import { applyEvent, isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { stopWork } from '../sessions.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
 import { api } from '../../../lib/remote/index.js'
@@ -624,75 +624,6 @@ export const WorkHomeComputerConnected = {
     await waitFor(() => expect(getState().computer.machine).toBe('mach_ubuntu'))
     await expect(c.getByRole('button', { name: 'Computer: ubuntu-2404-110', hidden: true })).toBeInTheDocument()
     await waitFor(() => expect(dialog.getByRole('button', { name: 'Done' })).toHaveFocus())
-  },
-}
-
-const sleep = ms => new Promise(ok => setTimeout(ok, ms))
-const stamp = () => new Date().toISOString()
-const tipFold = canvasElement => canvasElement.querySelector('.wsess-tip')?.closest('.collapse')
-
-const noLiveRun = () => update(s => ({
-  agentSessions: s.agentSessions.map(x => isLive(latestRun(x)) ? applyEvent(x, latestRun(x).id, { type: 'done', text: 'Done.' }, stamp()) : x),
-  runs: s.runs.map(r => ({ ...r, busy: false })),
-  workView: { ...s.workView, tip: true, collapseRunning: false },
-}))
-
-const startRun = id => update(s => {
-  const now = stamp()
-  const session = addRun(createSession({ id, title: 'Count the weekly stock', now }), id + '-r', { now })
-  return { agentSessions: [applyEvent(session, id + '-r', { type: 'started' }, now), ...s.agentSessions] }
-})
-
-const endRun = id => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === id ? applyEvent(x, id + '-r', { type: 'done', text: 'Counted.' }, stamp()) : x) }))
-
-async function watchTip(canvasElement) {
-  await home(canvasElement)
-  const fold = await waitFor(() => { const found = tipFold(canvasElement); expect(found).toBeTruthy(); return found })
-  await expect(fold).not.toHaveAttribute('data-open')
-  const start = performance.now()
-  const seen = { openedAt: null }
-  const watch = new MutationObserver(() => { if (seen.openedAt == null && fold.hasAttribute('data-open')) seen.openedAt = performance.now() - start })
-  watch.observe(fold, { attributes: true, attributeFilter: ['data-open'] })
-  return { fold, seen, stop: () => watch.disconnect() }
-}
-
-export const WorkTipShortRun = {
-  ...page('/workbench', { setup: noLiveRun }),
-  name: 'Work home, a 1 second run never opens the tip',
-  play: async ({ canvasElement }) => {
-    const { fold, seen, stop } = await watchTip(canvasElement)
-    startRun('tip-short')
-    await sleep(1000)
-    endRun('tip-short')
-    await sleep(3500)
-    stop()
-    await expect(seen.openedAt).toBeNull()
-    await expect(fold).not.toHaveAttribute('data-open')
-  },
-}
-
-export const WorkTipLongRun = {
-  ...page('/workbench', { setup: noLiveRun }),
-  name: 'Work home, a 5 second run opens the tip after 3 seconds',
-  play: async ({ canvasElement }) => {
-    const { fold, seen, stop } = await watchTip(canvasElement)
-    startRun('tip-long')
-    await sleep(5000)
-    stop()
-    await expect(fold).toHaveAttribute('data-open')
-    await expect(seen.openedAt).toBeGreaterThanOrEqual(2900)
-    endRun('tip-long')
-  },
-}
-
-export const WorkTipOpen = {
-  ...page('/workbench', { setup: noLiveRun }),
-  name: 'Work home, the tip open while a run is live',
-  play: async ({ canvasElement }) => {
-    const { fold, stop } = await watchTip(canvasElement)
-    stop()
-    startRun('tip-open')
-    await waitFor(() => expect(fold).toHaveAttribute('data-open'), { timeout: 5000 })
   },
 }
 
