@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util'
 import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
 import { browserError, waitForPreview } from './story-probe.mjs'
 import { narrow as narrowTo, readSelection, report } from './story-selection.mjs'
+import { settleVisuals } from './settle.mjs'
 
 const { values: { only, theme, a11y, capture, narrow, browse, shard: shardArg, list, concurrency: concurrencyArg }, positionals } = parseArgs({
   options: {
@@ -144,14 +145,6 @@ async function checkPageNavigation(cdp, origin, id) {
     await new Promise(ok => setTimeout(ok, 50))
   }
   return opened ? 'Document did not retain its title in the preview' : 'Picker did not open inside Storybook'
-}
-
-async function settleVisuals() {
-  await document.fonts.ready
-  const transitions = document.getAnimations().filter(animation =>
-    animation.playState === 'running' && animation.effect.getComputedTiming().endTime <= 500)
-  await Promise.allSettled(transitions.map(animation => animation.finished))
-  await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
 }
 
 async function checkNarrowPreview(id, inventory) {
@@ -478,7 +471,7 @@ async function checkEntry(tab, entry) {
   if (missing?.length) r.error = 'Broken Storybook links: ' + missing.join(', ')
   if (r.hasReference === false && /^(Atoms|Molecules|Organisms|Templates)\//.test(title)) r.error = 'Missing component reference'
   if ((a11y || capture) && !r.error && !r.play && !r.timeout) {
-    await tab.evalJS(`(${settleVisuals})()`)
+    r.error = await tab.evalJS(`(${settleVisuals})()`)
   }
   if (a11y && !r.error && !r.play && !r.timeout) {
     const { frameTree } = await tab.send('Page.getFrameTree')
@@ -504,9 +497,9 @@ async function checkEntry(tab, entry) {
     const metrics = { ...viewport, deviceScaleFactor: scale, mobile: false }
     await tab.send('Emulation.setDeviceMetricsOverride', { ...metrics, width: 320 })
     try {
-      await tab.evalJS(`(${settleVisuals})()`)
+      const unsettled = await tab.evalJS(`(${settleVisuals})()`)
       const expected = id === 'introduction-overview--docs' ? inventory : null
-      r.error = await tab.evalJS(`(${checkNarrowPreview})(${JSON.stringify(id)},${JSON.stringify(expected)})`)
+      r.error = unsettled || await tab.evalJS(`(${checkNarrowPreview})(${JSON.stringify(id)},${JSON.stringify(expected)})`)
     } finally {
       await tab.send('Emulation.setDeviceMetricsOverride', metrics)
     }
