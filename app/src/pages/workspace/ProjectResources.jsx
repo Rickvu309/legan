@@ -66,7 +66,7 @@ export function ProjectResources({ p, who, set }) {
     ...newItems,
     { separator: true },
     { id: 'link', label: 'Link a document', icon: 'docChip', submenuWidth: 280, submenuSearch: true,
-      submenu: linkable.length ? linkable.map(d => ({ id: d.id, label: d.title, icon: d.kind === 'deck' ? 'dkDeck' : 'docChip',
+      submenu: linkable.length ? linkable.map(d => ({ id: d.id, label: d.title, icon: d.kind === 'deck' ? 'deck' : 'docChip',
         onSelect: () => set({ resources: [...(p.resources || []), d.id] }, `${who} linked ${d.title}`) })) : [{ id: 'none', label: 'All documents are linked', disabled: true }] },
   ]
 
@@ -107,7 +107,7 @@ export function ProjectResources({ p, who, set }) {
         <div className="ws-reslist">
           {resources.length > 0 && <div className="ws-resdocs">
             {resources.map(d => (
-              <ResourceLink key={d.id} variant="plain" className="ws-res" icon={d.kind === 'deck' ? 'dkDeck' : 'docRow'} title={d.title} onClick={() => navigate('/document/' + d.id)}
+              <ResourceLink key={d.id} variant="plain" className="ws-res" icon={d.kind === 'deck' ? 'deck' : 'docRow'} title={d.title} onClick={() => navigate('/document/' + d.id)}
                 onRemove={() => set({ resources: p.resources.filter(x => x !== d.id) }, `${who} removed ${d.title}`)} />
             ))}
           </div>}

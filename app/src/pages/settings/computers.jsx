@@ -41,7 +41,7 @@ function ComputerRow({ computer, chosen, many }) {
   const problems = agentProblems(computer)
   const use = () => { setComputer({ machine: computer.id }); toast(`New work runs on “${computer.name}”`) }
   return (
-    <SettingsRow icon={<Icon name="sComputer" size={16} />} label={chosen && many ? <span className="pc-name">{computer.name}<Badge size="sm">Default</Badge></span> : computer.name}
+    <SettingsRow icon={<Icon name="computer" size={16} />} label={chosen && many ? <span className="pc-name">{computer.name}<Badge size="sm">Default</Badge></span> : computer.name}
       description={<><span className={'s-live' + (online ? '' : ' off')} />{status}<MetaGap />{computer.os}{problems && <><MetaGap />{problems}</>}</>}>
       <RowMenu label={`Actions for ${computer.name}`} items={[
         ...(many ? [{ id: 'use', label: 'Make default', disabled: chosen, onSelect: use }] : []),

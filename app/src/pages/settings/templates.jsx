@@ -100,7 +100,7 @@ export function Templates() {
         {newMenu.open && <Menu anchor={newMenu.anchor} onClose={newMenu.close} align="end" width={200} items={[
           available('reviews') && { id: 'draft', label: 'Draft template', icon: 'file', onSelect: () => navigate('/settings/templates/new?type=draft') },
           { id: 'issue', label: 'Issue template', icon: 'issue', onSelect: () => navigate('/settings/templates/new?type=issue') },
-          { id: 'document', label: 'Document template', icon: 'libTemplate', onSelect: () => navigate('/settings/templates/new?type=document') },
+          { id: 'document', label: 'Document template', icon: 'template', onSelect: () => navigate('/settings/templates/new?type=document') },
         ].filter(Boolean)} />}
       </>}>
       {groups.every(([, , rows]) => !rows.length) ? available('reviews') ? (
