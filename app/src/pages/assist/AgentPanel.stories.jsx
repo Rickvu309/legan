@@ -387,7 +387,6 @@ const withHistory = () => {
       pastSession('ses-hist-today', 'Check the supplier invoices', day(0, 9), { seenAt: day(1, 9) }),
       pastSession('ses-hist-yesterday', 'Plan the riverside opening', day(1, 10)),
       pastSession('ses-hist-issue', 'Shorten the launch email', day(3, 10), { issue: ISSUE }),
-      ...s.agentSessions.filter(x => x.issue !== ISSUE),
     ],
     runs: s.runs.filter(r => r.kind !== 'chat'),
   }))
