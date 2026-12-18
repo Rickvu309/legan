@@ -1,4 +1,5 @@
 import { useStore } from '../../lib/store.js'
+import { available } from '../../lib/available.js'
 import { navigate } from '../../lib/router.js'
 import { Button, Icon, Select, Toggle, SettingsSection, SettingsCard, SettingsRow } from '../../design-system'
 import { PROJECT_STATUS, ProjectStatusIcon } from '../workspace/common.jsx'
@@ -13,9 +14,9 @@ export const FEATURES = {
     open: { label: 'Open projects', to: '/projects' },
     sections: [
       { rows: [
-        { key: 'reminders', label: 'Update reminders', help: 'Ask project leads for an update on a schedule.', type: 'toggle', value: true },
-        { key: 'cadence', label: 'Reminder schedule', help: 'When leads get the reminder.', type: 'select', options: ['Weekly', 'Every two weeks', 'Monthly'], value: 'Weekly' },
-        { key: 'day', label: 'Reminder day', type: 'select', options: ['Monday', 'Wednesday', 'Friday'], value: 'Friday' },
+        { key: 'reminders', local: true, label: 'Update reminders', help: 'Ask project leads for an update on a schedule.', type: 'toggle', value: true },
+        { key: 'cadence', local: true, label: 'Reminder schedule', help: 'When leads get the reminder.', type: 'select', options: ['Weekly', 'Every two weeks', 'Monthly'], value: 'Weekly' },
+        { key: 'day', local: true, label: 'Reminder day', type: 'select', options: ['Monday', 'Wednesday', 'Friday'], value: 'Friday' },
       ] },
     ],
   },
@@ -35,7 +36,7 @@ export const FEATURES = {
     sections: [
       { rows: [
         { key: 'enabled', label: 'Enable Work', help: 'Show Work in the sidebar for every member.', type: 'toggle', value: true },
-        { key: 'retention', label: 'Keep finished runs', help: 'Older runs are removed from Work.', type: 'select', options: ['30 days', '90 days', '1 year', 'Forever'], value: '90 days' },
+        { key: 'retention', local: true, label: 'Keep finished runs', help: 'Older runs are removed from Work.', type: 'select', options: ['30 days', '90 days', '1 year', 'Forever'], value: '90 days' },
       ] },
     ],
   },
@@ -67,7 +68,7 @@ export const FEATURES = {
     sections: [
       { rows: [
         { key: 'enabled', label: 'Enable initiatives', help: 'Show Initiatives in the sidebar.', type: 'toggle', value: true },
-        { key: 'updates', label: 'Initiative updates', help: 'Ask owners for an update on a schedule.', type: 'select', options: ['Off', 'Weekly', 'Monthly'], value: 'Monthly' },
+        { key: 'updates', local: true, label: 'Initiative updates', help: 'Ask owners for an update on a schedule.', type: 'select', options: ['Off', 'Weekly', 'Monthly'], value: 'Monthly' },
       ] },
       { title: 'Sub-initiatives', rows: [
         { label: 'Nested initiatives', help: 'Break an initiative into smaller ones.', locked: true },
@@ -103,7 +104,7 @@ export function FeaturePage({ id }) {
       {f.sections.map((sec, i) => sec.statuses ? <ProjectStatuses key={i} title={sec.title} /> : (
         <SettingsSection key={i} title={sec.title}>
           <SettingsCard>
-            {sec.rows.map(r => <SettingsRow key={r.label} label={r.label} description={r.help} locked={r.locked} control={r.locked ? undefined : control(r)} />)}
+            {sec.rows.filter(r => !r.local || available('localSettings')).map(r => <SettingsRow key={r.label} label={r.label} description={r.help} locked={r.locked} control={r.locked ? undefined : control(r)} />)}
           </SettingsCard>
         </SettingsSection>
       ))}
