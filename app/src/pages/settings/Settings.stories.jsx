@@ -59,12 +59,12 @@ export const SettingsProjectStatuses = {
   name: 'Project statuses',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const started = within(await c.findByRole('group', { name: 'In progress' }))
-    await expect(started.getByText('Paused')).toBeVisible()
-    await expect(started.getByText(/^\d+ projects?$/)).toBeVisible()
-    for (const group of canvasElement.querySelectorAll('.s-statuses [role=group]')) await expect(group.querySelectorAll('.s-strow').length).toBeGreaterThan(1)
-    await expect(c.queryByRole('group', { name: 'Planned' })).toBeNull()
-    await expect(c.getByText('Planned')).toBeVisible()
+    const card = await waitFor(() => { const el = canvasElement.querySelector('.s-statuses'); expect(el).not.toBeNull(); return el })
+    await expect(within(card).queryAllByRole('group')).toHaveLength(0)
+    await expect(card.querySelector('.s-stbar')).toBeNull()
+    const rows = [...card.querySelectorAll('.s-strow')]
+    await expect(rows.map(r => r.querySelector('.a').textContent)).toEqual(['Planned', 'In Progress', 'Paused', 'Completed', 'Canceled'])
+    await expect(rows[2].querySelector('.b')).toHaveTextContent('Counts as in progress')
     await expect(c.queryByRole('button', { name: 'Open projects' })).toBeNull()
   },
 }

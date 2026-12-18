@@ -112,11 +112,12 @@ export function FeaturePage({ id }) {
 
 const TINT = { statusTodo: 'var(--status-todo)' }
 const status = id => PROJECT_STATUS.find(x => x.id === id)
-const STATUS_GROUPS = [
-  { label: 'Planned', statuses: [{ ...status('planned'), note: 'Default' }] },
-  { label: 'In progress', statuses: [status('active'), { id: 'paused', label: 'Paused', icon: 'statusTodo' }] },
-  { label: 'Completed', statuses: [status('completed')] },
-  { label: 'Canceled', statuses: [status('canceled')] },
+const STATUSES = [
+  { ...status('planned'), note: 'Default' },
+  status('active'),
+  { id: 'paused', label: 'Paused', icon: 'statusTodo', hint: 'Counts as in progress' },
+  status('completed'),
+  status('canceled'),
 ]
 
 function ProjectStatuses({ title }) {
@@ -125,12 +126,7 @@ function ProjectStatuses({ title }) {
   return (
     <SettingsSection title={title}>
       <SettingsCard className="s-statuses">
-        {STATUS_GROUPS.map(g => g.statuses.length > 1 ? (
-          <div key={g.label} role="group" aria-label={g.label}>
-            <div className="s-stbar">{g.label}</div>
-            {g.statuses.map(st => <StatusRow key={st.id} st={st} n={count(st.id)} />)}
-          </div>
-        ) : <StatusRow key={g.label} st={g.statuses[0]} n={count(g.statuses[0].id)} />)}
+        {STATUSES.map(st => <StatusRow key={st.id} st={st} n={count(st.id)} />)}
       </SettingsCard>
     </SettingsSection>
   )
@@ -143,6 +139,7 @@ function StatusRow({ st, n }) {
       <div className="s-sttext">
         <div className="a">{st.label}</div>
         {n > 0 && <div className="b">{n} {n === 1 ? 'project' : 'projects'}</div>}
+        {st.hint && <div className="b">{st.hint}</div>}
       </div>
       {st.note && <Val>{st.note}</Val>}
     </div>
