@@ -304,6 +304,7 @@ export const AgentPanelTeamNoSuggestions = {
     const root = await panel()
     await expectHeader(root)
     expect(within(root).queryByRole('group', { name: 'Suggestions' })).toBeNull()
+    expect(within(root).getByText('Ask about anything in this workspace.')).toBeInTheDocument()
   },
 }
 
@@ -344,6 +345,7 @@ export const AgentPanelRemoveContext = {
     await userEvent.click(within(chips).getByRole('button', { name: /^Remove/ }))
     await waitFor(() => expect(within(root).queryByRole('group', { name: 'Context' })).toBeNull())
     expect(within(root).queryByRole('group', { name: 'Suggestions' })).toBeNull()
+    expect(within(root).getByText('Ask about anything in this workspace.')).toBeInTheDocument()
     const box = within(root).getByRole('textbox')
     await waitFor(() => expect(box).toHaveFocus())
     await userEvent.type(box, 'What is due this week?{Enter}')

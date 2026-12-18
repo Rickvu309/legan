@@ -298,6 +298,7 @@ function PanelBody({ st }) {
             ))}
           </div>
         )}
+        {!started && suggestions.length === 0 && <p className="ap-hint">Ask about anything in this workspace.</p>}
         {session && (
           <div className="ap-session">
             <SessionActivities session={session} />
