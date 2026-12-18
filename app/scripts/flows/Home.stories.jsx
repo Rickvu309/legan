@@ -348,3 +348,5 @@ export const RecentDeckIcon = {
     await expect(row.querySelector('svg').innerHTML).toBe(listed)
   },
 }
+
+export const HomeRecentDeck = { ...page('/workspace', { setup: () => addDeck() }) }
