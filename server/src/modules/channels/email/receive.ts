@@ -2,6 +2,7 @@ import type { AccountId, Platform, Tx } from '../../../platform/index.ts'
 import { seedSigninAddress, type AccountLookup } from '../accounts.ts'
 import { sha256 } from '../crypto.ts'
 import { cloudflareDmarc, headerFields, MAX_EMAIL_BYTES, parseEmail, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
+import { STRANGER_TOPIC, type Stranger } from './stranger.ts'
 import { storeInbound, type Decision, type Stored } from '../store.ts'
 
 export type EmailPayload = {
@@ -18,14 +19,43 @@ function headerMessageId(fields: readonly HeaderField[]): string | null {
 
 type Effect = (tx: Tx) => Promise<void>
 
+const STRANGER_EVERY_MS = 24 * 60 * 60_000
+
+function mayAnswer(fields: readonly HeaderField[], parsed: ParsedEmail, domain: string): boolean {
+  if (parsed.automatic.length) return false
+  if (fields.some(field => field.name.startsWith('list-'))) return false
+  const returnPath = fields.find(field => field.name === 'return-path')?.value.trim()
+  if (returnPath === '<>' || returnPath === '') return false
+  const address = parsed.from?.address ?? ''
+  return !address.endsWith(`@${domain}`) && !address.endsWith(`.${domain}`)
+}
+
+async function ownerOf(tx: Tx, lookup: AccountLookup, address: string): Promise<AccountId | null> {
+  const allowed = await tx.query<{ account_id: AccountId }>('select account_id from channels_email_senders where address = $1 and verified_at is not null', [address])
+  return allowed.rows[0]?.account_id ?? (await lookup.accountByEmail(address))?.id ?? null
+}
+
+function answerStranger(platform: Platform, address: string, now: Date): Effect {
+  return async tx => {
+    const { rowCount } = await tx.query(
+      `insert into channels_stranger_replies (address, replied_at) values ($1, $2)
+       on conflict (address) do update set replied_at = excluded.replied_at where channels_stranger_replies.replied_at <= $3`,
+      [address, now, new Date(now.getTime() - STRANGER_EVERY_MS)],
+    )
+    if (rowCount) await platform.outbox.add(tx, STRANGER_TOPIC, `${address}:${now.getTime()}`, { address } satisfies Stranger)
+  }
+}
+
 async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelope: Envelope, fields: readonly HeaderField[], parsed: ParsedEmail | null, tooLarge: boolean): Promise<{ decision: Decision; effect?: Effect }> {
-  if (tooLarge) return { decision: held('too_large') }
-  if (!parsed?.from || parsed.fromCount !== 1) return { decision: held('malformed') }
-  const to = recipient(envelope.to, platform.config.channels.taskEmailDomain)
+  const domain = platform.config.channels.taskEmailDomain
+  const to = recipient(envelope.to, domain)
+  const tokenOwner = to.kind === 'reply' ? ((await tx.query<{ account_id: AccountId }>('select account_id from channels_reply_tokens where token = $1', [to.token])).rows[0]?.account_id ?? null) : null
+  if (tooLarge) return { decision: held('too_large', tokenOwner) }
+  if (!parsed?.from || parsed.fromCount !== 1) return { decision: held('malformed', tokenOwner) }
   if (to.kind === 'other') return { decision: held('no_account') }
   const fromAddress = parsed.from.address
   const dmarc = cloudflareDmarc(fields, fromAddress.slice(fromAddress.lastIndexOf('@') + 1))
-  if (!dmarc.pass) return { decision: held('dmarc') }
+  if (!dmarc.pass) return { decision: held('dmarc', (await ownerOf(tx, lookup, fromAddress)) ?? tokenOwner) }
   const now = platform.clock.now()
 
   if (to.kind === 'verify') {
@@ -55,7 +85,10 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
     const owner = await lookup.accountByEmail(fromAddress)
     if (owner && (await seedSigninAddress(tx, owner.id, owner.email, now))) accountId = owner.id
   }
-  if (!accountId) return { decision: held('unknown_sender') }
+  if (!accountId) {
+    const stranger = to.kind === 'task' && mayAnswer(fields, parsed, domain)
+    return { decision: held('unknown_sender', tokenOwner), ...(stranger ? { effect: answerStranger(platform, fromAddress, now) } : {}) }
+  }
   if (parsed.automatic.length) return { decision: { status: 'ignored', reason: 'automatic', accountId, kind: 'automatic', continuesItemId: null } }
 
   let continuesItemId: string | null = null

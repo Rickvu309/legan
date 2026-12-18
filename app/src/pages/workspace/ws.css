@@ -485,7 +485,7 @@ button.ws-psec-title:hover { color: var(--heading); }
 .ws-firstupd button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 10px; border-radius: var(--r-pill); font-size: 13px; font-weight: 500; color: var(--muted); transition: background .12s ease; }
 .ws-firstupd button:hover { background: var(--hover-control); color: var(--heading); }
 .ws-firstupd .ico { width: 16px; height: 16px; }
-.ws-pdesc2 { min-height: 4lh; margin-top: var(--space-2); font: var(--type-reading); letter-spacing: var(--tracking-prose); font-feature-settings: var(--features-prose); text-rendering: optimizeLegibility; color: var(--body); }
+.ws-pdesc2 { min-height: 1lh; margin-top: var(--space-2); font: var(--type-reading); letter-spacing: var(--tracking-prose); font-feature-settings: var(--features-prose); text-rendering: optimizeLegibility; color: var(--body); }
 .ws-addmilestone { display: inline-flex; align-items: center; gap: 4px; height: 28px; margin-top: 24px; padding: 0 12px 0 8px; margin-left: -8px; border-radius: var(--r-pill); font-size: 15px; font-weight: 600; color: var(--caption); }
 .ws-addmilestone:hover { background: var(--hover-control); color: var(--muted); }
 .ws-pms-main { display: flex; flex-direction: column; margin-inline: -4px; }

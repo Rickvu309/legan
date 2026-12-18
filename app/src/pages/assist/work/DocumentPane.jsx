@@ -21,11 +21,34 @@ function useWidth(ref) {
   return width
 }
 
+function useOverflow(ref, text) {
+  const [over, setOver] = useState(false)
+  useLayoutEffect(() => {
+    const node = ref.current
+    if (!node) return undefined
+    const measure = () => setOver(node.scrollWidth - node.clientWidth > 1)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    if (node.parentElement) observer.observe(node.parentElement)
+    let live = true
+    document.fonts?.ready.then(() => { if (live) measure() })
+    return () => {
+      live = false
+      observer.disconnect()
+    }
+  }, [ref, text])
+  return over
+}
+
 function TabName({ doc }) {
   const working = useStore(s => !!documentRun(s, doc.id))
+  const name = useRef(null)
+  const title = doc.title || 'Untitled'
+  const over = useOverflow(name, title)
   return (
     <>
-      <span className="dp-tab-name text-fade">{doc.title || 'Untitled'}</span>
+      <span ref={name} className="dp-tab-name" data-overflow={over || undefined}>{title}</span>
       {working && <WorkSpinner label="Legan is working on it" className="dp-tab-busy" />}
     </>
   )

@@ -89,11 +89,37 @@ export const SettingsTeam = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Private' }))
     await expect(await c.findByText('Only its members can see this team')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: /^General/ }))
-    const rename = await screen.findByRole('dialog', { name: 'Rename team' })
-    await waitFor(() => expect(rename).toBeVisible())
+    const edit = await screen.findByRole('dialog', { name: 'Edit team' })
+    await waitFor(() => expect(edit).toBeVisible())
+    const d = within(edit)
+    await expect(d.getByRole('textbox', { name: 'Team name' })).toHaveValue('Marketing')
+    const key = d.getByRole('textbox', { name: 'Team identifier' })
+    await expect(key).toHaveValue(getState().teams.find(t => t.id === 'mkt').key)
+    await userEvent.clear(key)
+    await userEvent.type(key, getState().teams.find(t => t.id !== 'mkt').key)
+    await userEvent.click(d.getByRole('button', { name: 'Save' }))
+    await expect(await d.findByText(/is already used$/)).toBeVisible()
+    await userEvent.clear(key)
+    await userEvent.type(key, 'mkg')
+    await userEvent.click(d.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit team' })).toBeNull())
+    await expect(c.getByRole('button', { name: /^General/ })).toHaveTextContent('MKG')
   },
 }
 export const SettingsLabels = { ...page('/settings/labels'), name: 'Labels' }
+export const SettingsNewLabelGroup = {
+  ...page('/settings/labels'),
+  name: 'New label group',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'New group' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New group' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    const d = within(dialog)
+    await expect(d.getByRole('textbox', { name: /Group name/ })).not.toHaveAccessibleDescription()
+    await expect(d.queryByText(/edit dialog/)).toBeNull()
+  },
+}
 export const SettingsTemplates = { ...page('/settings/templates'), name: 'Templates' }
 export const SettingsDocumentTemplate = { ...page('/settings/templates/cong-van'), name: 'Document template' }
 export const SettingsImport = { ...page('/settings/import'), name: 'Import' }
@@ -279,5 +305,30 @@ export const SettingsPageFrame = {
       }
       for (const clip of canvasElement.querySelectorAll('.s-table .s-clip')) await expect(clip).toHaveAttribute('tabindex', '0')
     }
+  },
+}
+
+export const SettingsOneMembersTable = {
+  ...page('/members'),
+  name: 'One Members table',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const read = async () => {
+      const table = within(await c.findByRole('table', { name: 'Members' }))
+      const legan = table.getByRole('link', { name: /^Legan/ }).closest('tr')
+      return {
+        headers: table.getAllByRole('columnheader').map(h => h.textContent.trim()).filter(Boolean),
+        groups: [...canvasElement.querySelectorAll('.list-head')].map(g => g.textContent.replace(/\d+/g, '').trim()),
+        legan: within(legan).getByText('Agent') && 'Agent',
+        filter: c.getByRole('button', { name: /^Filter by role/ }).getAttribute('aria-label') ?? c.getByRole('button', { name: /^Filter by role/ }).textContent,
+        application: c.queryAllByText(/Application/).length,
+      }
+    }
+    const sidebar = await read()
+    await expect(sidebar.groups).toContain('Agents')
+    await expect(sidebar.application).toBe(0)
+    navigate('/settings/members')
+    await c.findByRole('heading', { level: 1, name: 'Members' })
+    await expect(await read()).toEqual(sidebar)
   },
 }

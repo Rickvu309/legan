@@ -6,7 +6,8 @@
 .dp-tabs .tab { flex: 0 1 auto; min-width: 32px; max-width: 200px; height: 26px; padding-inline: var(--space-2) var(--space-2-5); border-radius: var(--r-item); gap: var(--space-1-5); }
 .dp-tabs .tab > .ico { flex: none; }
 .dp-tabs .tab:last-child { flex: none; }
-.dp-tab-name { min-width: 0; overflow: hidden; white-space: nowrap; }
+.dp-tab-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: clip; }
+.dp-tab-name[data-overflow] { mask-image: linear-gradient(to right, currentColor calc(100% - var(--space-4)), transparent); }
 .dp-tabs .dp-tab-busy { flex: none; color: var(--accent); }
 .dp-acts { display: flex; flex: none; align-items: center; gap: var(--space-0-5); margin-left: var(--space-1); }
 .dp-body { display: flex; flex-direction: column; overflow: hidden; }

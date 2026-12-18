@@ -47,7 +47,7 @@ test('documents first: the reply carries the Word export and the other result fi
   assert.equal(s.platform.mail.sent.length, 1)
   assert.deepEqual(names(s), ['ghi-chu.txt', 'Báo cáo rà soát hợp đồng.docx'])
   assert.ok(isZip(s.platform.mail.sent[0]?.attachments?.[1]?.content))
-  assert.equal(s.platform.mail.sent[0]?.text, 'Đã rà soát.')
+  assert.equal(s.platform.mail.sent[0]?.text, 'Đã rà soát.\n\nAttached: ghi-chu.txt, Báo cáo rà soát hợp đồng.docx.')
 })
 
 test('channels first: the reply waits for documents, then carries the export, and is sent once', async t => {
@@ -151,7 +151,7 @@ test('a run that edits the report and makes a deck replies with the Word file an
   assert.deepEqual(names(s), ['ghi-chu.txt', 'Báo cáo rà soát hợp đồng.docx', 'Kế hoạch thuê nhà.pptx'])
   assert.ok(isZip(s.platform.mail.sent[0]?.attachments?.[1]?.content))
   assert.ok(isZip(s.platform.mail.sent[0]?.attachments?.[2]?.content))
-  assert.equal(s.platform.mail.sent[0]?.text, 'Đã sửa báo cáo và làm slide.')
+  assert.equal(s.platform.mail.sent[0]?.text, 'Đã sửa báo cáo và làm slide.\n\nAttached: ghi-chu.txt, Báo cáo rà soát hợp đồng.docx, Kế hoạch thuê nhà.pptx.')
 
   await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.settled.channels', `${second.id}:again`, { runId: second.id, accountId }))
   await s.platform.outbox.drain()
@@ -170,5 +170,5 @@ test('when the report was edited while Legan worked, the reply keeps report.md, 
   await drainUntilSent(s)
 
   assert.deepEqual(names(s), ['report.md', 'Kế hoạch thuê nhà.pptx'])
-  assert.equal(s.platform.mail.sent[0]?.text, 'Bản hai.\n\nThe document was edited while Legan worked, so Legan’s version was not applied. Its working file is attached, and the work item has both versions.')
+  assert.equal(s.platform.mail.sent[0]?.text, 'Bản hai.\n\nThe document was edited while Legan worked, so Legan’s version was not applied. Its working file is attached, and the work item has both versions.\n\nAttached: report.md, Kế hoạch thuê nhà.pptx.')
 })

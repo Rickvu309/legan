@@ -144,6 +144,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   const row = i => ({
     ...i,
     status: i.done ? 'done' : i.status,
+    statusLabel: i.done ? null : i.statusLabel,
     subtitle: hidden.includes('summary') ? undefined : i.subtitle,
     icon: hidden.includes('where') ? null : i.icon,
     iconLabel: ICON_LABEL[i.icon],

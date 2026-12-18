@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { HttpError, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
@@ -13,17 +14,23 @@ export const SETTINGS_ID = 'computer'
 const CLOSED = new Set(['done', 'canceled', 'duplicate'])
 const SETTLED = new Set(['done', 'failed', 'stopped', 'waiting_input'])
 const WORKING = new Set(['queued', 'running', 'stopping', 'waiting_input'])
+export const REPEAT_WINDOW_MS: number = 10 * 60_000
 const AGENTS: readonly Agent[] = ['claude', 'codex']
 
 export type Joined = 'reply' | 'newest'
 
-export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; notes: string[] }
+export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; notes: string[] }
 
 type Deps = { platform: Platform; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Pick<Queue, 'finishInbound'>; channels: Channels; onSettledLate: (accountId: AccountId, runId: string) => Promise<void> }
 
 type Message = Standard<unknown>
 
 type Attached = { fileId: string; name: string; path: string }
+
+const fingerprintOf = (m: Message): string =>
+  createHash('sha256')
+    .update(JSON.stringify([m.subject ?? '', m.text.trim(), m.attachments.map(a => [a.name, a.body.byteLength])]))
+    .digest('hex')
 
 export function newestInChat(db: Platform['db'], records: Pick<WorkspaceHandle, 'issue'>, work: Pick<RunsHandle, 'latestForIssue'>) {
   return async function newest(accountId: AccountId, channel: string, chatId: number | null): Promise<NewestItem | null> {
@@ -110,11 +117,12 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     throw new Error('Could not find a free work item id.')
   }
 
-  async function addMessage(claim: InboundClaim, m: Message, itemId: string, attached: Attached[]) {
+  async function addMessage(claim: InboundClaim, m: Message, itemId: string, attached: Attached[], run: RunView | null, busy: boolean) {
+    const placed = run ? { session: run.sessionId, run: run.id } : busy ? { unsent: true as const } : {}
     await records.addActivity(claim.accountId, origin, {
       mutationId: `${claim.mutationId}:activity`,
       id: `act-${claim.id}`,
-      entry: { issue: itemId, kind: 'comment', who: null, text: m.text, at: claim.receivedAt.toISOString(), replies: [], attach: attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name })), source: { kind: m.channel, from: m.from, name: m.name } },
+      entry: { issue: itemId, kind: 'comment', who: null, text: m.text, at: claim.receivedAt.toISOString(), replies: [], attach: attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name })), ...placed, source: { kind: m.channel, from: m.from, name: m.name } },
     })
   }
 
@@ -173,10 +181,38 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     return { run, busy: false, blockedBy: null }
   }
 
+  async function repeatOf(claim: InboundClaim, m: Message): Promise<string | null> {
+    const fingerprint = fingerprintOf(m)
+    await db.query('update channels_inbound set sender = $2, fingerprint = $3 where id = $1', [claim.id, m.from, fingerprint])
+    const { rows } = await db.query<{ work_item_id: string }>(
+      `select work_item_id from channels_inbound
+       where account_id = $1 and channel = $2 and sender = $3 and fingerprint = $4 and status = 'processed' and id <> $5 and coalesce(outcome->>'repeat', 'false') <> 'true'
+         and received_at >= $6 and received_at <= $7
+       order by received_at desc limit 1`,
+      [claim.accountId, claim.channel, m.from, fingerprint, claim.id, new Date(claim.receivedAt.getTime() - REPEAT_WINDOW_MS), claim.receivedAt],
+    )
+    const first = rows[0]?.work_item_id
+    if (!first || !(await liveIssue(claim.accountId, first))) return null
+    const latest = await work.latestForIssue(claim.accountId, first)
+    return latest?.state === 'waiting_input' ? null : first
+  }
+
+  async function finishRepeat(claim: InboundClaim, itemId: string) {
+    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: null, busy: false, created: false, repeat: true, notes: [] }
+    await db.tx(async tx => {
+      await tx.query('update channels_inbound set outcome = $2 where id = $1', [claim.id, JSON.stringify(notice)])
+      await platform.outbox.add(tx, NOTICE_TOPIC, claim.id, notice)
+    })
+    if (!(await queue.finishInbound(claim, itemId))) log.warn('channels.claim_lost', { inboundId: claim.id })
+    log.info('channels.repeat', { inboundId: claim.id, workItemId: itemId, accountId: claim.accountId })
+  }
+
   return async function processClaim(claim: InboundClaim): Promise<void> {
     const { adapter, descriptor } = channels.of(claim.channel)
     const { message: m, notes } = await adapter.read(claim)
     const columns = adapter.columns(m.thread)
+    const repeat = await repeatOf(claim, m)
+    if (repeat) return finishRepeat(claim, repeat)
     let itemId = claim.continuesItemId && (await liveIssue(claim.accountId, claim.continuesItemId)) ? claim.continuesItemId : null
     let joined: Joined | null = itemId ? 'reply' : null
     let instead: string | null = null
@@ -189,12 +225,12 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     const created = !itemId
     const attached = await storeAttachments(claim, m)
     if (!itemId) itemId = await createItem(claim, m, descriptor, attached)
-    else await addMessage(claim, m, itemId, attached)
     const item = itemId
     const save = (tx: Tx, busy: boolean) => saveThread(tx, claim.accountId, item, m.channel, columns, busy ? [claim.id] : [], claim.receivedAt)
     const title = (await records.issue(claim.accountId, itemId))?.title ?? itemId
     await db.tx(tx => save(tx, false))
     const { run, busy, blockedBy } = await startWork(claim, m, itemId, created, title, attached)
+    if (!created) await addMessage(claim, m, itemId, attached, run, busy)
     if (run && !created) await linkMessage(claim, run)
     const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, notes }
     await db.tx(async tx => {
