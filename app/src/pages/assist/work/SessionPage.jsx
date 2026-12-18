@@ -11,6 +11,7 @@ import { SessionActivities, SessionBadge, SessionDocument, SessionFiles, Session
 import { itemFor } from '../workList.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markUnread } from './triage.js'
+import { useDraft } from '../drafts.js'
 import './session-page.css'
 
 function IssueWidget({ issue }) {
@@ -40,7 +41,7 @@ export function SessionPage({ session }) {
   const toggle = useRef(null)
   const [compact, setCompact] = useState(false)
   const [requested, setRequested] = useState(null)
-  const [text, setText] = useState('')
+  const [text, setText] = useDraft(`session:${session.id}`)
   const computer = useStore(s => s.computer) ?? {}
   const side = requested ?? false
   const run = latestRun(session)

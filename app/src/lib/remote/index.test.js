@@ -136,6 +136,31 @@ test('a failed sign-out keeps the person in the app and says so', async () => {
   result.client.stop()
 })
 
+function memoryStorage(entries = {}) {
+  const map = new Map(Object.entries(entries))
+  return {
+    get length() { return map.size },
+    key: i => [...map.keys()][i] ?? null,
+    getItem: k => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: k => map.delete(k),
+  }
+}
+
+test('drafts typed before a reload come back for the same account, and Log out removes them', async () => {
+  fresh()
+  const storage = memoryStorage({ 'legan.drafts.acct_1': JSON.stringify({ composerDrafts: { 'comment:ENG-1': 'Ship it' } }) })
+  const server = backend()
+  const left = []
+  await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path), storage })
+  assert.deepEqual(getState().composerDrafts, { 'comment:ENG-1': 'Ship it' })
+  update(s => ({ composerDrafts: { ...s.composerDrafts, work: 'Plan the launch' } }))
+  assert.deepEqual(JSON.parse(storage.getItem('legan.drafts.acct_1')).composerDrafts, { 'comment:ENG-1': 'Ship it', work: 'Plan the launch' })
+  assert.equal(await signOut(), true)
+  assert.equal(storage.getItem('legan.drafts.acct_1'), null)
+  assert.deepEqual(left, [LOGIN])
+})
+
 function at(path) {
   const url = new URL(path, 'https://legan.app')
   const where = { pathname: url.pathname, search: url.search, hash: url.hash }
