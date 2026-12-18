@@ -335,6 +335,17 @@ play: async ({ canvasElement }) => {
 }
 ```
 
+#### `stories/overlay-visible-waits` (error)
+
+**Why:** menus, popovers, dialogs and toasts enter with an animation that starts at opacity 0. `toBeVisible` fails when any ancestor's computed opacity is exactly 0, so a check made the moment overlay content appears passes or fails with frame timing: under load, the first frame of the animation can land between the part appearing and the check. The rule flags `expect(await screen.findBy…(…)).toBeVisible()` in any story, including `scripts/flows/`. Content found through `screen` lives in an overlay; wait for it to be visible instead.
+
+```jsx
+// Bad
+await expect(await screen.findByText('No results')).toBeVisible()
+// Good
+await waitFor(() => expect(screen.getByText('No results')).toBeVisible())
+```
+
 #### `harness/exception-registry` (error)
 
 The `EXCEPTIONS` registry is checked too. An entry with a field missing, a bad date, an unknown rule, or a date in the past is an error. An entry that matches nothing is a warning: remove it.

@@ -407,6 +407,17 @@ rule('stories/accessible-queries', 'warning', 'play tests query like a user: by 
   }
 })
 
+const flowsDir = join(APP, 'scripts', 'flows')
+const storyFiles = [...all, ...(existsSync(flowsDir) ? walk(flowsDir) : [])].filter(f => f.endsWith('.stories.jsx'))
+rule('stories/overlay-visible-waits', 'error', 'a play test waits for overlay content to be visible. Menus, popovers, dialogs and toasts fade in from opacity 0, and under load a check made the moment the part appears can land on that first frame.', report => {
+  for (const f of storyFiles) {
+    const code = stripJsComments(read(f))
+    for (const m of code.matchAll(/expect\(\s*await\s+screen\.find(\w+)\((?:[^()\n]|\([^()\n]*\))*\)\s*\)\s*\.toBeVisible\(\)/g)) {
+      report(f, lineAt(code, m.index), `expect(await screen.find${m[1]}(…)).toBeVisible() checks once; use await waitFor(() => expect(screen.get${m[1]}(…)).toBeVisible())`)
+    }
+  }
+})
+
 const args = process.argv.slice(2)
 const strict = args.includes('--strict'), json = args.includes('--json')
 const only = args.flatMap((a, i) => a === '--rule' ? [args[i + 1]] : a.startsWith('--rule=') ? [a.slice(7)] : [])
