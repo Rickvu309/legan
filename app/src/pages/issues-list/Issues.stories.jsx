@@ -97,6 +97,17 @@ export const NoOneTabBars = {
     }
   },
 }
+export const InitiativeProjectsProgress = {
+  ...page('/initiative/q1-growth'),
+  name: 'Initiative projects, progress column',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const table = await c.findByRole('table', { name: 'Projects' })
+    const heads = within(table).getAllByRole('columnheader').map(h => h.textContent.trim())
+    await expect(heads).toContain('Progress')
+    await expect(heads).not.toContain('Status')
+  },
+}
 export const Issue = { ...page('/issue/MKT-1'), name: 'Issue detail' }
 
 export const IssueReactions = {
