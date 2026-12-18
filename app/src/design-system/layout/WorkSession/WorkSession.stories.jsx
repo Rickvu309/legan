@@ -16,6 +16,7 @@ export default {
   argTypes: {
     title: { control: 'text', description: 'What the session is about.' },
     subtitle: { control: 'text', description: 'The latest step or the outcome.' },
+    done: { control: 'boolean', description: 'The person marked it done. With no state mark or unread dot, the lead slot shows a faint check, so a done child kept under an open parent reads as done.' },
     status: { control: 'inline-radio', options: ['idle', 'running', 'stopping', 'waiting', 'needs-review', 'done', 'failed'], description: 'Current state of the run, shown in the lead slot, which every row keeps so titles never move. Running shows the dotted spinner; stopping holds it still; waiting, queued until a computer can take it, a hollow ring; needs-review a filled yellow dot; failed a red dot.' },
     unread: { control: 'boolean', description: 'Legan said something the person hasn’t opened yet. Brightens the title and status line, and shows the Inbox’s 6px unread dot when no state mark takes the slot.' },
     icon: { control: 'inline-radio', options: ['server', 'documents'], description: 'Where the session runs, right-aligned.' },
@@ -212,6 +213,7 @@ function WorkSidebar() {
   const setDone = (id, done) => setRows(all => all.map(r => r.id === id ? { ...r, done } : r))
   const decorate = ({ group, parent, done, issue, ...r }) => ({
     ...r,
+    done,
     onClick: () => setActive(r.id),
     badge: issue && <StatusIcon status={issue} size={14} />,
     badgeLabel: issue && (issue === 'done' ? 'Issue done' : 'Issue in progress'),
@@ -263,6 +265,8 @@ export const Sidebar = {
     const child = c.getByRole('button', { name: /^Count last month’s bounces/ })
     await expect(child.closest('.wsess-tree')).toBe(parent.closest('.wsess-tree'))
     await expect(parent.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await expect(lead(child.closest('.wsess-item')).firstElementChild).toHaveClass('wsess-done')
+    await expect(lead(parent.closest('.wsess-item')).firstElementChild).not.toHaveClass('wsess-done')
     const edge = c.getByRole('separator', { name: 'Resize Done panel' })
     edge.focus()
     await userEvent.keyboard('{ArrowUp}')
@@ -359,7 +363,7 @@ export const LeadSlotStates = {
       seen.push(mark.getAttribute('class').replace(' fade-in', ''))
       if (!mark.classList.contains('wsess-item-kind')) await expect(mark).toHaveClass('fade-in')
     }
-    await expect(seen).toEqual(['wsess-spinner', 'wsess-dot is-input', 'wsess-dot is-failed', 'wsess-dot is-waiting', 'wsess-dot is-unread', 'wsess-done'])
+    await expect(seen).toEqual(['wsess-spinner', 'wsess-dot is-input', 'wsess-dot is-failed', 'wsess-dot is-waiting', 'wsess-dot is-unread', 'wsess-item-kind'])
     const unreadRow = c.getByText('Split recipients by plan').closest('.wsess-item')
     await expect(lead(unreadRow).firstElementChild).toHaveClass('wsess-dot is-unread')
     await expect(getComputedStyle(lead(unreadRow).firstElementChild).width).toBe('6px')

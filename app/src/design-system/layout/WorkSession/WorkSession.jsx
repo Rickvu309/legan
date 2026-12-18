@@ -25,8 +25,8 @@ export function WorkSpinner({ label = 'Working', className = '' }) {
 
 const MARK_KIND = { running: 'working', stopping: 'stopping', waiting: 'waiting', lost: 'waiting', 'needs-review': 'input', failed: 'failed' }
 
-function LeadMark({ status, unread, faded, icon }) {
-  const kind = faded ? null : MARK_KIND[status] ?? (unread ? 'unread' : status === 'done' ? 'done' : null)
+function LeadMark({ status, unread, done, faded, icon }) {
+  const kind = faded ? null : MARK_KIND[status] ?? (unread ? 'unread' : done ? 'done' : null)
   const spins = kind === 'working' || kind === 'stopping'
   const shape = spins ? 'spinner' : kind ?? 'none'
   const arrived = useArrived([shape])
@@ -57,7 +57,7 @@ function Guides({ depth, guides = [], last, branch }) {
 }
 
 export function WorkSessionItem({
-  title, subtitle, status = 'idle', unread = false, icon, iconLabel, badge, badgeLabel, action, menu, preview, time, faded = false, pinned = false,
+  title, subtitle, status = 'idle', unread = false, done = false, icon, iconLabel, badge, badgeLabel, action, menu, preview, time, faded = false, pinned = false,
   active = false, href, onClick, depth = 0, guides, last = false, expanded, onToggle, flipKey, className = '',
 }) {
   const Link = href != null ? 'a' : 'button'
@@ -72,7 +72,7 @@ export function WorkSessionItem({
       <Guides depth={depth} guides={guides} last={last} branch={expanded === true} />
       <div className="wsess-item-box">
         <div className="wsess-item-line">
-          <LeadMark status={status} unread={unread} faded={faded} icon={icon} />
+          <LeadMark status={status} unread={unread} done={done} faded={faded} icon={icon} />
           <Link className="wsess-item-link" {...(href != null ? { href } : { type: 'button' })} aria-current={active && !faded ? 'page' : undefined} onClick={onClick}>
             <span className="wsess-item-title text-fade">{title}</span>
             {said && <span className="sr-only">, {said}</span>}
