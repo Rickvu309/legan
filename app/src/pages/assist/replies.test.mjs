@@ -19,11 +19,12 @@ function reset(text) {
 const fakeApi = answer => ({ runs: { answer } })
 const rejecting = fakeApi(async () => { throw Object.assign(new Error('Legan can’t be reached.'), { network: true }) })
 
-test('a reply the server rejects keeps its text in the draft and reads Not sent', async () => {
+test('a reply the server rejects keeps its text in the bubble, not the draft, and reads Not sent', async () => {
   reset('Move it to Jan 19')
   const sent = await sendReply(ID, { requestId: 'req_1', text: 'Move it to Jan 19' }, () => rejecting.runs.answer('run_1', { requestId: 'req_1', text: 'Move it to Jan 19' }))
   assert.equal(sent, false)
-  assert.equal(draft(), 'Move it to Jan 19')
+  assert.equal(draft(), undefined)
+  assert.equal(reply().text, 'Move it to Jan 19')
   assert.equal(reply().state, 'failed')
   assert.equal(replyInFlight(session(), reply()), false)
 })
@@ -50,12 +51,17 @@ test('text typed while the reply was sending stays in the composer', async () =>
   assert.equal(draft(), 'Keep Jan 15, and tell Lan')
 })
 
-test('a failed reply puts its text back when the composer was emptied', async () => {
+test('a failed reply leaves the emptied composer empty and keeps what was typed since', async () => {
   reset('Keep Jan 15')
   const done = sendReply(ID, { requestId: 'req_4', text: 'Keep Jan 15' }, () => rejecting.runs.answer())
   saveDraft(KEY, '')
   await done
-  assert.equal(draft(), 'Keep Jan 15')
+  assert.equal(draft(), undefined)
+  reset('Keep Jan 15')
+  const again = sendReply(ID, { requestId: 'req_5', text: 'Keep Jan 15' }, () => rejecting.runs.answer())
+  saveDraft(KEY, 'Ask Lan first')
+  await again
+  assert.equal(draft(), 'Ask Lan first')
 })
 
 test('Try again sends the same request id', async () => {
@@ -99,7 +105,7 @@ test('a quoted reply clears the draft against the typed text and shows the quote
   assert.deepEqual(reply().quote, QUOTE)
 })
 
-test('a failed quoted reply puts back only the typed text, keeps its quote, and Try again resends both', async () => {
+test('a failed quoted reply leaves the composer empty, keeps its quote, and Try again resends both', async () => {
   reset('Make this shorter')
   let fail = true
   const calls = []
@@ -107,7 +113,8 @@ test('a failed quoted reply puts back only the typed text, keeps its quote, and 
   const done = sendReply(ID, { requestId: 'req_q2', text: 'Make this shorter', quote: QUOTE }, call)
   saveDraft(KEY, '')
   assert.equal(await done, false)
-  assert.equal(draft(), 'Make this shorter')
+  assert.equal(draft(), undefined)
+  assert.equal(reply().text, 'Make this shorter')
   assert.deepEqual(reply().quote, QUOTE)
   fail = false
   assert.equal(await retryReply(ID), true)

@@ -122,9 +122,9 @@ export function SessionActivities({ session: stored, skipFirstPrompt = false, sh
         const ending = run && seenLive.current.has(run.id)
         return (
           <div key={key ?? keyOf(run)} className="ses-seg">
-            {prompts.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} />)}
+            {prompts.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} />)}
             {!run
-              ? <RunWork items={[]} live reply={activities[0].reply} onRetry={retry} />
+              ? activities[0].reply !== 'failed' && <RunWork items={[]} live reply={activities[0].reply} />
               : running
               ? <RunWork items={work} run={run} live fresh={fresh} waiting={waiting} computer={computer} onStop={() => stopWork(session.id)} after={after} />
               : (
@@ -183,7 +183,7 @@ function Waiting({ waiting, onStop }) {
   )
 }
 
-const REPLY_STATUS = { sending: 'Sending…', sent: 'Sending…', failed: 'Not sent' }
+const REPLY_STATUS = { sending: 'Sending…', sent: 'Sending…' }
 
 function useRunComputer(run) {
   return useStore(s => {
@@ -215,7 +215,7 @@ function useStatusExit(live) {
   return { box, status }
 }
 
-function RunWork({ items = [], run = null, live = false, fresh = () => '', waiting = null, computer = null, onStop, reply = null, onRetry, fold = null, after = [] }) {
+function RunWork({ items = [], run = null, live = false, fresh = () => '', waiting = null, computer = null, onStop, reply = null, fold = null, after = [] }) {
   const exit = useStatusExit(live)
   const active = live ? items.filter(a => a.type === 'action' && a.action.state === 'active') : []
   const parts = []
@@ -240,17 +240,25 @@ function RunWork({ items = [], run = null, live = false, fresh = () => '', waiti
       {live && waiting && <Waiting waiting={waiting} onStop={onStop} />}
       {live && !waiting && (
         <div ref={exit.status} className="ses-status">
-          <Shimmer still={!line.moving} detail={line.detail} className={reply === 'failed' ? 'is-failed' : run?.state === 'stopping' ? 'is-stopping' : ''}>{line.text}</Shimmer>
-          {reply === 'failed' && <Button size="sm" variant="ghost" className="ses-retry" onClick={onRetry}>Try again</Button>}
+          <Shimmer still={!line.moving} detail={line.detail} className={run?.state === 'stopping' ? 'is-stopping' : ''}>{line.text}</Shimmer>
         </div>
       )}
     </div>
   )
 }
 
-function Activity({ a, answered = false, className = '' }) {
+function Activity({ a, answered = false, className = '', onRetry }) {
   switch (a.type) {
-    case 'prompt': return <div className={'ses-prompt ' + className}><PromptBubble text={a.body} files={a.files} connection={a.connection} /></div>
+    case 'prompt': return (
+      <div className={'ses-prompt ' + className}>
+        <PromptBubble text={a.body} files={a.files} connection={a.connection} mark={a.reply === 'failed' && <Icon name="alertCircle" size={16} className="ses-prompt-alert" />} />
+        {a.reply && (
+          <div className="ses-prompt-note" aria-live="polite">
+            {a.reply === 'failed' && <><span>Not sent.</span><Button size="sm" variant="ghost" onClick={onRetry}>Try again</Button></>}
+          </div>
+        )}
+      </div>
+    )
     case 'thought': return <div className={'ses-thought ' + className}><Markdown text={a.body} breaks /></div>
     case 'response': return a.signal === 'stop'
       ? <p className={'ses-note ' + className}>{a.body}</p>

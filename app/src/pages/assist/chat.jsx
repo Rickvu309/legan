@@ -201,10 +201,11 @@ export function MsgActions({ items, align = 'start' }) {
   )
 }
 
-export function PromptBubble({ text, files = [], connection }) {
+export function PromptBubble({ text, files = [], connection, mark = null }) {
   const name = useStore(s => s.connections.find(c => c.id === connection)?.name)
   return (
     <div className="as-bubble">
+      {mark}
       <QuotedText text={text} />
       {name && <span className="as-attached"><Icon name="connection" />{name}</span>}
       {files.map(file => <span className="as-attached" key={file}><Icon name="attach" />{file}</span>)}
