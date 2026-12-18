@@ -6,6 +6,7 @@ import {
   ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, htmlToBlocks, inlineRule, linkAt, markdownToBlocks,
   marksAt, normalizeHref, parseInline, safeHref, setMark, sliceRuns, textOf, toHtml, withRuns, withText,
 } from './richText.js'
+import { openLink } from './links.js'
 import './editorIcons.js'
 import './Editor.css'
 
@@ -205,14 +206,14 @@ function TableBlock({ b, onChange, onRemove, readOnly }) {
   )
 }
 
-function LinkBlock({ b, onRemove, readOnly }) {
+function LinkBlock({ b, onRemove, readOnly, onOpenPage }) {
   const issues = useStore(s => s.issues)
   const documents = useStore(s => s.documents)
   if (b.type === 'issue') {
     const i = issues.find(x => x.id === b.ref)
     return (
       <div data-block={b.id} className="ws-linkblock ed-node">
-        <a href={hrefTo('/issue/' + b.ref)}><Icon name="issue" />{i && <StatusIcon status={i.status} />}<span className="wx-id">{b.ref}</span><span>{i?.title || 'Issue'}</span></a>
+        <a href={hrefTo('/issue/' + b.ref)} onClick={openLink('/issue/' + b.ref, onOpenPage)}><Icon name="issue" />{i && <StatusIcon status={i.status} />}<span className="wx-id">{b.ref}</span><span>{i?.title || 'Issue'}</span></a>
         {!readOnly && <button aria-label="Remove link" onClick={onRemove}><Icon name="close" /></button>}
       </div>
     )
@@ -220,7 +221,7 @@ function LinkBlock({ b, onRemove, readOnly }) {
   const d = documents.find(x => x.id === b.ref)
   return (
     <div data-block={b.id} className="ws-linkblock ed-node">
-      <a href={hrefTo('/document/' + b.ref)}><Icon name="docRow" /><span>{d?.title || 'Document'}</span></a>
+      <a href={hrefTo('/document/' + b.ref)} onClick={openLink('/document/' + b.ref, onOpenPage)}><Icon name="docRow" /><span>{d?.title || 'Document'}</span></a>
       {!readOnly && <button aria-label="Remove link" onClick={onRemove}><Icon name="close" /></button>}
     </div>
   )
@@ -248,7 +249,7 @@ function LinkField({ at, onApply, onClose }) {
   )
 }
 
-export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 'Type / for commands' }) {
+export function Editor({ initial, onChange, onAskLegan, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands' }) {
   const [blocks, setBlocks] = useState(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState(null)
   const [picker, setPicker] = useState(null)
@@ -506,7 +507,7 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
     e.preventDefault()
     const href = safeHref(a.getAttribute('href'))
     if (!href) return
-    if (href.startsWith('#/')) navigate(href.slice(1))
+    if (href.startsWith('#/')) onOpenPage(href.slice(1))
     else if (href.startsWith('#')) location.hash = href
     else window.open(href, '_blank', 'noopener,noreferrer')
   }
@@ -525,7 +526,7 @@ export function Editor({ initial, onChange, onAskLegan, readOnly, placeholder = 
     const common = { b, reg, readOnly, on }
     switch (b.type) {
       case 'table': return <TableBlock key={b.id} b={b} readOnly={readOnly} onChange={nb => replace(b.id, nb)} onRemove={() => remove(b.id)} />
-      case 'issue': case 'doc': return <LinkBlock key={b.id} b={b} readOnly={readOnly} onRemove={() => remove(b.id)} />
+      case 'issue': case 'doc': return <LinkBlock key={b.id} b={b} readOnly={readOnly} onOpenPage={onOpenPage} onRemove={() => remove(b.id)} />
       case 'code': return <CodeBlock key={b.id} {...common} onRemove={() => remove(b.id)} />
       case 'h': return <Editable key={b.id} {...common} label="Heading" ph="Heading"
         className={`wx-h wx-h${levelOf(b)} ed-head` + (levelOf(b) === 2 ? ' type-editor-heading' : '')} />

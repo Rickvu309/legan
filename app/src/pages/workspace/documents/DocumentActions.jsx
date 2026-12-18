@@ -33,13 +33,13 @@ export const documentIds = () => {
   return [...documents.map(d => d.id), ...deletedDocuments.map(entry => entry.doc.id)]
 }
 
-export function addDocumentPage(parentId) {
+export function addDocumentPage(parentId, open = navigate) {
   const { documents, session: { me } } = getState()
   const src = documents.find(d => d.id === parentId)
   const nid = slug('untitled', documentIds())
   const body = [{ id: uid('b'), type: 'p', text: '' }]
   insert('documents', { id: nid, title: 'Untitled', owner: me, pinned: false, visibility: src?.visibility || 'Restricted', parent: parentId, team: src?.team, project: src?.project, draft: true, body, ...firstRevision(me, cloneBlocks(body), timeNow()), ...touch() }, true)
-  navigate('/document/' + nid)
+  open('/document/' + nid)
 }
 
 export function duplicateDocument(id) {
