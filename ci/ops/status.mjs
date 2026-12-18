@@ -1,0 +1,39 @@
+import { parseArgs } from 'node:util'
+import { DEFAULT_SITE } from './release/platform.mjs'
+import { describePart, readState, repositoryRoot } from './release/state.mjs'
+
+export const summary = 'Show the commit the site and the backend run, how far behind origin/main each is, and its ci state. Read-only.'
+const USAGE = 'Usage: node ci/ops.mjs status [--site-url <origin>] [--json]'
+
+export async function run(argv, io) {
+  let values
+  try {
+    ({ values } = parseArgs({ args: argv, options: { 'site-url': { type: 'string', default: DEFAULT_SITE }, json: { type: 'boolean' } } }))
+  } catch {
+    io.err(USAGE)
+    return 2
+  }
+  const root = repositoryRoot(io.cwd)
+  if (!root) {
+    io.err('Run this inside a checkout of rickvu309/legan.')
+    return 2
+  }
+  let state
+  try {
+    state = await readState({ root, env: io.env, site: values['site-url'] })
+  } catch (error) {
+    io.err(`Could not read origin/main: ${error.stderr?.trim() || error.message}`)
+    return 2
+  }
+  const due = ['site', 'backend'].filter(part => state[part].needs)
+  if (values.json) {
+    io.out(JSON.stringify({ ...state, due }))
+  } else {
+    io.out(`origin/main  ${state.main.slice(0, 7)}, ${state.ci.text}`)
+    io.out(`site         ${describePart(state.site)}`)
+    io.out(`backend      ${describePart(state.backend)}`)
+    io.out(due.length ? `To deploy: ${due.join(' and ')}. Preview with node ci/ops.mjs deploy --dry-run.` : 'Nothing to deploy: the site and the backend serve everything on origin/main that they run.')
+  }
+  if (state.ci.setup) return 2
+  return due.length ? 1 : 0
+}

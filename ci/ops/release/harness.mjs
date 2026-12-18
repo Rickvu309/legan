@@ -1,0 +1,166 @@
+import { execFileSync } from 'node:child_process'
+import { once } from 'node:events'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { delimiter, dirname, join } from 'node:path'
+
+const FAKE = String.raw`#!/usr/bin/env node
+const { appendFileSync, readFileSync } = require('node:fs')
+const { execFileSync } = require('node:child_process')
+const { join, basename } = require('node:path')
+const name = basename(process.argv[1])
+const args = process.argv.slice(2)
+const config = JSON.parse(readFileSync(join(__dirname, 'fake.json'), 'utf8'))
+appendFileSync(config.log, JSON.stringify({ name, args, cwd: process.cwd() }) + '\n')
+const control = (path, body) => fetch(config.control + path, { method: 'POST', body: JSON.stringify(body ?? {}) })
+const finish = code => process.exit(code)
+async function main() {
+  if (name === 'gh') {
+    process.stdout.write(JSON.stringify(config.ci ? [{ status: 'completed', conclusion: config.ci }] : []))
+    return finish(0)
+  }
+  if (name === 'npx') {
+    process.stdout.write(config.wrangler ? 'You are logged in with an OAuth Token.\n' : 'You are not authenticated. Please run wrangler login.\n')
+    return finish(0)
+  }
+  if (name === 'npm') {
+    if (args.join(' ') === '--prefix site run deploy') {
+      if (config.siteDeployFails) return finish(1)
+      const git = (...a) => execFileSync('git', a, { cwd: process.cwd(), encoding: 'utf8' }).trim()
+      const runner = config.staleManifest ? '0.0.0' : JSON.parse(readFileSync('runner/package.json', 'utf8')).version
+      await control('/site', { commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '', runner })
+    }
+    return finish(0)
+  }
+  if (name === 'railway') {
+    if (args[0] === 'whoami') return finish(config.railway ? 0 : 1)
+    if (args[0] === 'variable') {
+      await control('/variable', { value: args[2].split('=')[1] })
+      return finish(0)
+    }
+    if (args[0] === 'up') {
+      await control('/up')
+      return finish(0)
+    }
+    if (args[0] === 'restart') {
+      await control('/restart')
+      if (config.restartExits !== undefined) return finish(config.restartExits)
+      setInterval(() => {}, 1000)
+      return
+    }
+  }
+  finish(9)
+}
+main()
+`
+
+async function listen(handler) {
+  const server = createServer(handler)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return { origin: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(resolve => server.close(resolve)) }
+}
+
+const body = req => new Promise(resolve => {
+  let text = ''
+  req.on('data', chunk => { text += chunk })
+  req.on('end', () => resolve(text ? JSON.parse(text) : {}))
+})
+
+export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null } = {}) {
+  const state = { site, backend, runner: null, pending: null, downUntil: 0, controls: [], writes: [] }
+  const send = (res, status, json) => {
+    res.writeHead(status, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(json))
+  }
+  const healthy = () => state.backend && Date.now() >= state.downUntil
+  const health = res => healthy() ? send(res, 200, { ok: true, version: state.backend, db: 'ok' }) : send(res, 503, { error: { code: 'unavailable' } })
+  const siteServer = await listen(async (req, res) => {
+    const path = new URL(req.url, 'http://site').pathname
+    if (path.startsWith('/__control/')) {
+      const what = path.slice('/__control/'.length)
+      const json = await body(req)
+      state.controls.push(what)
+      if (what === 'variable') state.pending = json.value
+      if (what === 'up') setTimeout(() => { state.backend = state.pending }, upDelayMs)
+      if (what === 'site') {
+        state.runner = json.runner
+        state.site = { commit: json.commit, dirty: json.dirty }
+      }
+      if (what === 'restart') setTimeout(() => {
+        state.downUntil = Date.now() + restartDownMs
+        if (restartVersion) setTimeout(() => { state.backend = restartVersion }, restartDownMs / 2)
+      }, 100)
+      return send(res, 200, {})
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') state.writes.push(`${req.method} ${path}`)
+    if (path === '/version.json') return state.site ? send(res, 200, state.site) : send(res, 404, {})
+    if (path === '/api/health') return health(res)
+    if (path === '/runner/manifest.json') return state.runner ? send(res, 200, { version: state.runner }) : send(res, 404, {})
+    if (path === '/api/edge-probe') return send(res, 403, { error: { code: 'origin_refused' } })
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+    res.end('<!doctype html><title>Legan</title>')
+  })
+  const backendServer = await listen((req, res) => {
+    const path = new URL(req.url, 'http://backend').pathname
+    if (path === '/api/health') return health(res)
+    send(res, 404, { error: { code: 'not_found' } })
+  })
+  return { state, site: siteServer.origin, backend: backendServer.origin, close: () => Promise.all([siteServer.close(), backendServer.close()]) }
+}
+
+export function makeRepo({ backendOrigin }) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-ops-repo-'))
+  const origin = join(dir, 'origin.git')
+  const work = join(dir, 'work')
+  const git = (...args) => execFileSync('git', args, { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  execFileSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', origin])
+  execFileSync('git', ['clone', '--quiet', origin, work], { stdio: 'ignore' })
+  git('config', 'user.email', 'ops@example.invalid')
+  git('config', 'user.name', 'ops test')
+  git('config', 'commit.gpgsign', 'false')
+  const commit = (files, message = 'change') => {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(work, path)), { recursive: true })
+      writeFileSync(join(work, path), text)
+    }
+    git('add', '-A')
+    git('commit', '--quiet', '-m', message)
+    git('push', '--quiet', 'origin', 'HEAD:main')
+    return git('rev-parse', 'HEAD')
+  }
+  const first = commit({
+    'site/package.json': JSON.stringify({ scripts: { deploy: 'npm run check && npx --yes wrangler@4.173.1 deploy' } }),
+    'site/wrangler.jsonc': JSON.stringify({ vars: { BACKEND_ORIGIN: backendOrigin } }),
+    'server/src/main.ts': 'export {}\n',
+    'server/src/modules/files/migrations/001_files.sql': 'create table files (id text);\n',
+    'app/src/App.jsx': 'export {}\n',
+    'runner/cli.mjs': 'export {}\n',
+    'runner/package.json': JSON.stringify({ version: '0.2.2' }),
+    'docs/notes.md': 'notes\n',
+  }, 'first')
+  return { dir, work, git, commit, first, remove: () => rmSync(dir, { recursive: true, force: true }) }
+}
+
+export function fakeTools(platform, { ci = 'success', railway = true, wrangler = true, ...rest } = {}) {
+  const bin = mkdtempSync(join(tmpdir(), 'legan-ops-bin-'))
+  const log = join(bin, 'calls.jsonl')
+  writeFileSync(log, '')
+  writeFileSync(join(bin, 'fake.json'), JSON.stringify({ log, control: platform.site + '/__control', ci, railway, wrangler, ...rest }))
+  for (const name of ['railway', 'npx', 'npm', 'gh']) {
+    writeFileSync(join(bin, name), FAKE)
+    chmodSync(join(bin, name), 0o755)
+  }
+  const gitDir = dirname(execFileSync('which', ['git'], { encoding: 'utf8' }).trim())
+  return {
+    env: { PATH: [bin, dirname(process.execPath), gitDir, '/usr/bin', '/bin'].join(delimiter), HOME: bin, GIT_CONFIG_NOSYSTEM: '1' },
+    calls: () => readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)),
+    remove: () => rmSync(bin, { recursive: true, force: true }),
+  }
+}
+
+export function collect(cwd, env) {
+  const lines = []
+  return { lines, text: () => lines.join('\n'), io: { out: line => lines.push(line), err: line => lines.push(line), env, cwd } }
+}

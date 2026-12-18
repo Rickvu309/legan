@@ -22,7 +22,7 @@ Many agents work on Legan at once. Every change lands through a pull request, an
 6. Rebase only when GitHub reports a conflict, not because `main` moved. Then run `git rebase origin/main`, resolve the conflict, rerun the `node ci/run.mjs changed` preflight (or `node ci/run.mjs changed --full` if you need heavy browser checks locally) and push with `git push --force-with-lease`.
 7. Never push to `main`. Every push to `main` runs all lanes, and a red run opens a "main is red" issue. Fixing or reverting that comes before any other work.
 
-Deployment stays manual. Run `npm run deploy` in `app/` from a clean checkout of a green `main` to publish Storybook to https://design.legan.app. Run `npm ci --prefix app && npm ci --prefix site && npm --prefix site run deploy` from the repository root the same way to publish the landing page, sign-in and the app at https://legan.app/<workspace>. The backend deploys to Railway with the commands in [docs/LEGAN-DEPLOY.md](docs/LEGAN-DEPLOY.md), and only the lead runs them. The demo app and offline HTML exports stay local.
+Deployment stays manual. Run `npm run deploy` in `app/` from a clean checkout of a green `main` to publish Storybook to https://design.legan.app. The site (the landing page, sign-in and the app at https://legan.app/<workspace>) and the backend on Railway deploy with `node ci/ops.mjs deploy`, and only the lead runs it. `node ci/ops.mjs status` shows what is live. [docs/LEGAN-DEPLOY.md](docs/LEGAN-DEPLOY.md) explains both and keeps the manual steps. The demo app and offline HTML exports stay local.
 
 ## Checks
 
