@@ -237,6 +237,25 @@ export const WorkNoCheckOnBrokenRuns = {
   },
 }
 
+export const WorkEndedRunsShowEndedMarks = {
+  ...page('/workbench/email', { setup: () => update(s => ({ agentSessions: [...s.agentSessions, ...BROKEN.map(([id, title, change]) => endedAs(id, title, change)(s))] })) }),
+  name: 'Work, a failed, lost or interrupted row shows an ended mark, never a dashed or turning one',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    const markOf = async title => (await nav.findByRole('link', { name: new RegExp('^' + title) })).closest('.wsess-item').querySelector('.wsess-item-lead').firstElementChild
+    const ended = { 'Rebuild the settings page': 'wsess-dot is-failed', 'Sort the vendor invoices': 'wsess-dot is-failed', 'Check the renewal dates': 'wsess-item-kind' }
+    for (const [title, mark] of Object.entries(ended)) {
+      const shown = await markOf(title)
+      await expect(shown.getAttribute('class').replace(' fade-in', '')).toBe(mark)
+      await expect(shown.getAnimations({ subtree: true })).toEqual([])
+    }
+    await expect(nav.getByRole('link', { name: /^Sort the vendor invoices/ })).toHaveAccessibleName(/Lost contact/)
+    await expect(nav.getByRole('link', { name: /^Rebuild the settings page/ })).toHaveAccessibleName(/Failed/)
+    await expect(canvasElement.querySelector('.wsess-lost')).toBeNull()
+    await expect((await markOf('Check the 248 active recipients')).getAttribute('class')).toMatch(/wsess-spinner/)
+  },
+}
+
 export const WorkRunningFoldCount = {
   ...page('/workbench/email', { setup: () => update(s => ({ workView: { ...s.workView, collapseRunning: true } })) }),
   name: 'Work, the Running fold says how many chats are running',
