@@ -247,7 +247,7 @@ function HeldMail({ senders }) {
         : (
           <SettingsCard flush>
             {rows.map(row => (
-              <SettingsRow key={row.id} label={row.subject} description={<>{row.sender}<MetaGap />{d.when(row.at)}<MetaGap />{row.reason}</>}>
+              <SettingsRow key={row.id} label={row.subjectMissing ? <span className="ch-muted">{row.subject}</span> : row.subject} description={<>{row.sender}<MetaGap />{d.when(row.at)}<MetaGap />{row.reason}</>}>
                 {row.canAllow && <Button size="sm" loading={busy === row.id} disabled={busy !== null} onClick={() => void allow(row)}>Allow this sender</Button>}
                 {row.senderStatus && <Val>{row.senderStatus}</Val>}
               </SettingsRow>

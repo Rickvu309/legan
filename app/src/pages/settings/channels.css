@@ -8,3 +8,4 @@
   .ch-add .pinput { width: 100%; }
 }
 .ch-held-empty { padding-inline: var(--space-4); }
+.ch-muted { color: var(--muted); }

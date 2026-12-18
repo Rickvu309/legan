@@ -39,6 +39,7 @@ export function heldRows(held, senders = []) {
       address,
       sender: mail.from?.name || address || 'Unknown sender',
       subject: mail.subject || 'No subject',
+      subjectMissing: !mail.subject,
       reason: HELD_REASON[mail.reason] ?? 'Not accepted',
       canAllow: stranger && !status,
       senderStatus: stranger && status ? SENDER_STATUS[status] ?? 'Waiting for confirmation' : null,
