@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { processes, run } from './runners.mjs'
+import { processes } from '../verify/core/homes.mjs'
+import { run } from './runners.mjs'
 
 const TOKEN = 'planted-device-token'
 
@@ -54,6 +55,16 @@ function setup(t) {
 async function until(check) {
   for (let i = 0; i < 40 && !(await check()); i++) await new Promise(r => setTimeout(r, 50))
 }
+
+test('a runner started with only its environment pointing at the home is live, as runner down sees it', async t => {
+  const s = setup(t)
+  const h = s.home('env-home')
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', env: { PATH: process.env.PATH, HOME: h, LEGAN_HOME: join(h, '.legan') } })
+  s.children.push(child)
+  await until(async () => (await processes()).some(p => p.pid === child.pid))
+  assert.equal(await run(['list', '--root', s.root], s.io), 0)
+  assert.match(s.text(), new RegExp(`live +env-home +.*pid ${child.pid}`))
+})
 
 test('runners list shows each throwaway home, its state, size and computer, never the token', async t => {
   const s = setup(t)
