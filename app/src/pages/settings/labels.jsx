@@ -80,7 +80,7 @@ function GroupDialog({ close, group }) {
   return (
     <FormDialog onClose={close} width={420} title={group ? 'Rename group' : 'New group'} className="s-dlg"
       disabled={!name.trim()} onSubmit={submit} submitLabel={group ? 'Save' : 'Create group'}>
-      <Field label="Group name" required description="Choose a group in a label’s edit dialog to keep related labels together.">
+      <Field label="Group name" required>
         <Input autoFocus value={name} placeholder="Group name" onChange={e => setName(e.target.value)} />
       </Field>
     </FormDialog>
