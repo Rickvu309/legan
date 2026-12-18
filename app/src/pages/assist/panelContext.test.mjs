@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { contextKind, panelWork, suggestionsFor } from './panelContext.js'
+import { contextKind, documentSession, panelWork, suggestionsFor } from './panelContext.js'
 
 test('work started from the panel on an issue belongs to that issue', () => {
   const input = panelWork({ prompt: 'Summarize this issue.', issue: 'ACC-10', project: 'q1', sources: ['ACC-10', 'doc-1'] })
@@ -33,4 +33,16 @@ test('the item on screen picks at most three suggestions, and none elsewhere', (
   }
   assert.deepEqual(suggestionsFor({}), [])
   assert.notDeepEqual(suggestionsFor({ document: 'd', documentKind: 'deck' }), suggestionsFor({ document: 'd' }))
+})
+
+test('a document opens on the latest conversation that made or changed it', () => {
+  const sessions = [
+    { id: 'old', document: 'doc-1', documents: ['doc-1'], createdAt: '2026-12-10T09:00:00.000Z', activities: [{ at: '2026-12-10T09:05:00.000Z' }] },
+    { id: 'other', document: 'doc-2', documents: ['doc-2'], createdAt: '2026-12-18T09:00:00.000Z', activities: [{ at: '2026-12-18T09:05:00.000Z' }] },
+    { id: 'changed', document: 'doc-3', documents: ['doc-3', 'doc-1'], createdAt: '2026-12-12T09:00:00.000Z', activities: [{ at: '2026-12-12T09:05:00.000Z' }] },
+    { id: 'gone', document: 'doc-1', documents: ['doc-1'], archivedAt: '2026-12-17T00:00:00.000Z', createdAt: '2026-12-16T09:00:00.000Z', activities: [{ at: '2026-12-16T09:05:00.000Z' }] },
+  ]
+  assert.equal(documentSession(sessions, 'doc-1')?.id, 'changed')
+  assert.equal(documentSession(sessions, 'doc-9'), null)
+  assert.equal(documentSession(sessions, null), null)
 })

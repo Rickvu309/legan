@@ -45,3 +45,11 @@ export function panelWork({ prompt, issue = null, document = null, project = nul
     files: (files ?? []).filter(f => f?.fileId),
   }
 }
+
+const lastAt = session => session.activities?.at(-1)?.at ?? session.createdAt ?? ''
+
+export function documentSession(sessions, documentId) {
+  if (!documentId) return null
+  const about = sessions.filter(s => !s.archivedAt && (s.document === documentId || s.documents?.includes(documentId)))
+  return about.sort((a, b) => lastAt(b).localeCompare(lastAt(a)))[0] ?? null
+}

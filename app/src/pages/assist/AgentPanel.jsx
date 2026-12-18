@@ -16,7 +16,7 @@ import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { available } from '../../lib/available.js'
 import { QuoteChip, removeQuoteOnBackspace } from './QuotedText.jsx'
 import { askedText, withQuote } from './quote.js'
-import { panelWork, suggestionsFor } from './panelContext.js'
+import { documentSession, panelWork, suggestionsFor } from './panelContext.js'
 import { panelHistory } from './panelHistory.js'
 
 export function contextIssue(context, strict) {
@@ -61,7 +61,7 @@ export function openAgentPanel(prompt, context) {
     toast('Share this issue with Legan first')
     return
   }
-  const session = item && !match('/workbench/:id', getRoute().path) ? sessionOfIssue(state, item.id)?.id : undefined
+  const session = match('/workbench/:id', getRoute().path) ? undefined : documentSession(state.agentSessions, doc?.id)?.id ?? (item ? sessionOfIssue(state, item.id)?.id : undefined)
   showChat({
     session,
     prompt: available('localRunner') || !unread(context) ? prompt : undefined, send: context?.type === 'compose',

@@ -506,3 +506,33 @@ export const AgentOnDocumentOfWorkItem = {
     expect(getState().issues.length).toBe(issues)
   },
 }
+
+const reportSession = () => update(s => ({
+  agentSessions: [{
+    id: 'ses-report', issue: null, document: 'brand-voice', documents: ['brand-voice'], project: null, title: 'Brand voice report', creator: s.session.me,
+    createdAt: '2026-12-18T09:40:00.000Z', seenAt: '2026-12-18T09:41:00.000Z', agent: 'claude', sessionId: 'ses-report', plan: null, folder: 'work-report',
+    runs: [{ id: 'run-report-1', state: 'done', startedAt: '2026-12-18T09:40:00.000Z', endedAt: '2026-12-18T09:41:00.000Z', agent: 'claude', model: 'sonnet' }],
+    activities: [
+      { id: 'run-report-1-ask', runId: 'run-report-1', at: '2026-12-18T09:40:00.000Z', type: 'prompt', body: 'Write our brand voice guide.' },
+      { id: 'run-report-1-end', runId: 'run-report-1', at: '2026-12-18T09:41:00.000Z', type: 'response', body: 'The guide is ready in **Brand voice guide**.' },
+    ],
+  }, ...s.agentSessions],
+}))
+
+export const AgentOnDocumentOpensItsConversation = {
+  ...page('/document/brand-voice', { setup: () => { reportSession(); return '/document/brand-voice' } }),
+  name: 'Agent on a document a conversation made opens that conversation, and a reply stays in it',
+  play: async () => {
+    const sessions = getState().agentSessions.length
+    const chats = getState().runs.filter(r => r.kind === 'chat').length
+    const root = await openPanel()
+    await waitFor(() => expect(within(root).getByRole('button', { name: 'Brand voice report, chat history' })).toBeInTheDocument())
+    expect(within(root).queryByRole('group', { name: 'Suggestions' })).toBeNull()
+    const box = within(root).getByRole('textbox')
+    expect(box).toHaveAttribute('placeholder', 'Reply to Legan…')
+    await userEvent.type(box, 'Add one line about tone in emails{Enter}')
+    await waitFor(() => expect(getState().agentSessions.find(s => s.id === 'ses-report').activities.some(a => a.type === 'prompt' && a.body.includes('tone in emails'))).toBe(true))
+    expect(getState().agentSessions.length).toBe(sessions)
+    expect(getState().runs.filter(r => r.kind === 'chat').length).toBe(chats)
+  },
+}
