@@ -25,7 +25,7 @@ export function WorkSpinner({ label = 'Working', className = '' }) {
 
 const MARK_KIND = { running: 'working', stopping: 'stopping', waiting: 'waiting', lost: 'failed', 'needs-review': 'input', failed: 'failed' }
 
-function LeadMark({ status, unread, done, faded, icon }) {
+export function LeadMark({ status, unread, done, faded, icon }) {
   const kind = faded ? null : MARK_KIND[status] ?? (unread ? 'unread' : done ? 'done' : null)
   const spins = kind === 'working' || kind === 'stopping'
   const shape = spins ? 'spinner' : kind ?? 'none'

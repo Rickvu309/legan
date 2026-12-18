@@ -35,6 +35,13 @@ export function sessionState(session) {
 
 const stateLabel = session => STATE_LABEL[sessionState(session)]
 
+export const SESSION_MARK = { pending: 'idle', active: 'running', awaitingInput: 'needs-review', complete: 'done', error: 'failed', stopping: 'stopping', stopped: 'stopped', interrupted: 'stopped', lost: 'lost', stale: 'idle' }
+
+export function sessionMark(session) {
+  const state = sessionState(session)
+  return isLive(latestRun(session)) && state !== 'stopping' ? 'running' : SESSION_MARK[state]
+}
+
 export function isUnread(session) {
   const last = session.activities.at(-1)
   if (!last || last.type === 'prompt' || isLive(latestRun(session))) return false
