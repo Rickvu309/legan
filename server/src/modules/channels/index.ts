@@ -9,7 +9,7 @@ import { workspace } from '../workspace/index.ts'
 import { createAccounts, type ChannelState, type EmailSender } from './accounts.ts'
 import { startChannels, type Registry } from './channel.ts'
 import { openRawEmail } from './email/adapter.ts'
-import { createProcessor, NOTICE_TOPIC, openInChat, type Notice } from './process.ts'
+import { createProcessor, newestInChat, NOTICE_TOPIC, type Notice } from './process.ts'
 import { createQueue, type InboundClaim, type SentMessage } from './queue.ts'
 import { CHANNELS } from './registry.ts'
 import { createReplies, type RunWaiting } from './reply.ts'
@@ -44,7 +44,7 @@ const senderBody = z.object({ address: z.string().max(320) })
 const botBody = z.object({ token: z.string().max(200) })
 
 const SAY: Record<Say['what'], string> = {
-  linked: 'Linked. Send a message here and Legan makes it a task. Reply to a Legan message to continue that task, or start with /new for a new one.',
+  linked: 'Linked. Send a message here and Legan makes it a new task. While Legan works on a task or waits for your answer, your next messages add to it. To add to an earlier task, reply to a Legan message about it. To start a new task at any time, begin with /new.',
   unlinked: 'This bot is not linked to Legan yet. If it is yours, open Settings in Legan and press the Start link there.',
   private: 'This bot is private. It only works for the person who connected it to Legan.',
   armed: 'Send your request in the next message and Legan starts a new task.',
@@ -66,7 +66,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     const work = use(runs)
     const c = platform.config.channels
     const kit = createSendKit(platform, stored, queue)
-    const kinds = startChannels(registry, { platform, lookup: signedIn, bots, stored, records, kit, latestOpenInChat: openInChat(platform.db, records) })
+    const kinds = startChannels(registry, { platform, lookup: signedIn, bots, stored, records, kit, newestInChat: newestInChat(platform.db, records, work) })
     const sender = createSender(kinds)
     const replies = createReplies({ platform, records, work, sender, channels: kinds, docs: use(documents), stored })
     const settleLater = (accountId: AccountId, runId: string) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId }))

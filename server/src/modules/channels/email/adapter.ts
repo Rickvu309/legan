@@ -2,7 +2,7 @@ import type { Readable } from 'node:stream'
 import PostalMime from 'postal-mime'
 import { HttpError, MAX_MAIL_ATTACHMENT_BYTES, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
 import { readCapped } from '../body.ts'
-import { defineChannel, NO_THREAD, type Attachment, type ChannelDeps, type Descriptor, type Outgoing } from '../channel.ts'
+import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Descriptor, type Outgoing } from '../channel.ts'
 import { sha256 } from '../crypto.ts'
 import { replySubject, stripQuoted } from '../text.ts'
 import { checkSignature, MAX_SIGNED_BYTES } from './email.ts'
@@ -74,7 +74,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
         }
       },
 
-      continues: async () => null,
+      continues: async () => NEW_REQUEST,
 
       columns: a => ({ ...NO_THREAD, emailTo: a.to, emailSubject: a.subject, emailLastMessageId: a.lastMessageId, emailReferences: a.references }),
       address: row => ({ to: row.emailTo, subject: row.emailSubject, lastMessageId: row.emailLastMessageId, references: row.emailReferences }),
