@@ -31,6 +31,7 @@
 .ws-vh-says { flex: 1; min-width: 0; font-size: var(--text-sm); line-height: 18px; color: var(--body); text-wrap: pretty; }
 .ws-vh-gone { color: var(--caption); }
 .ws-vh-doc { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 9px 24px 84px; outline: none; }
+[data-focus=key] .ws-vh-doc:focus-visible { outline-offset: -1px; }
 .ws-vh-title { margin-bottom: 18px; color: var(--heading); }
 .ws-vh-b { position: relative; max-width: 690px; margin-top: 8px; }
 .ws-vh-b:has(> h2) { margin-top: 20px; }
@@ -47,6 +48,9 @@
 .ws-vh-b.is-added :is(h2, p) { color: var(--accent-text); }
 .ws-vh-b.is-removed { background: var(--row-highlight); }
 .ws-vh-b.is-removed :is(h2, p) { color: var(--caption); text-decoration: line-through; }
+.ws-vh .dr { max-width: 690px; }
+.ws-vh .dr-slide[data-removed] { padding: var(--space-2) var(--space-3); margin-inline: calc(-1 * var(--space-3)); border-radius: 4px; background: var(--row-highlight); }
+.ws-vh .dr-slide[data-removed] :is(.dr-title, .dr-text, .dr-bullets, .dr-colhead, .dr-table) { color: var(--caption); text-decoration: line-through; }
 .ws-vh-item { display: flex; gap: 12px; align-items: baseline; }
 .ws-vh-dot { flex: none; width: 5px; height: 5px; margin: 0 0 2px 8px; border-radius: 50%; background: var(--heading); align-self: center; }
 .ws-vh-num { flex: none; min-width: 18px; color: var(--heading); }
@@ -68,8 +72,9 @@
 .ws-vh-rev { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 8px; border-radius: 6px; text-align: left; }
 .ws-vh-rev:hover { background: var(--hover-row); }
 .ws-vh-rev[aria-selected=true] { background: var(--pressed); }
-.ws-vh-when { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-size: var(--text-xs); line-height: 15px; color: var(--muted); }
+.ws-vh-when { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-variant-numeric: tabular-nums; font-size: var(--text-xs); line-height: 15px; color: var(--muted); }
 .ws-vh-when b { font-weight: var(--weight-medium); color: var(--heading); }
+.ws-vh-when > * { white-space: nowrap; }
 .ws-vh-when i { padding: 1px 6px; border-radius: 3px; font-style: normal; font-weight: var(--weight-medium); color: var(--heading); background: var(--pressed); box-shadow: inset 0 0 0 1px var(--key-edge); }
 .ws-vh-who { display: flex; align-items: flex-start; gap: 8px; min-width: 0; font-size: var(--text-sm); line-height: 18px; color: var(--heading); }
 .ws-vh-who > :first-child { flex: none; display: inline-flex; }

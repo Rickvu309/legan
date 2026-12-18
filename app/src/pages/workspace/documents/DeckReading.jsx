@@ -6,7 +6,7 @@ import { Bullets } from './SlideView.jsx'
 import './DeckReading.css'
 import './deckIcons.js'
 
-export function DeckReading({ slides, onChange, onOpenSlide, onAsk, changed, marksArrived = false }) {
+export function DeckReading({ slides, onChange, onOpenSlide, onAsk, changed, removed, marksArrived = false }) {
   const editable = !!onChange
   const root = useRef(null)
   const added = useRef(null)
@@ -24,7 +24,8 @@ export function DeckReading({ slides, onChange, onOpenSlide, onAsk, changed, mar
     <div className={'dr' + (marksArrived && changed?.size ? ' dr-marks-new' : '')} ref={root}>
       {slides.length === 0 && <p className="dr-blank">This deck has no slides.</p>}
       {slides.map((slide, i) => (
-        <SlideSection key={slide.id} slide={slide} number={i + 1} changed={!!changed?.has(slide.id)} onOpen={onOpenSlide} onAsk={onAsk}
+        <SlideSection key={slide.id} slide={slide} number={i + 1 - slides.slice(0, i).filter(s => removed?.has(s.id)).length}
+          changed={!!changed?.has(slide.id)} removed={!!removed?.has(slide.id)} onOpen={onOpenSlide} onAsk={onAsk}
           set={editable ? changes => onChange(withSlide(slides, slide.id, changes)) : undefined} />
       ))}
       {editable && <div className="dr-add"><Button kind="ghost" size="sm" icon="plus" onClick={add}>Add slide</Button></div>}
@@ -32,11 +33,11 @@ export function DeckReading({ slides, onChange, onOpenSlide, onAsk, changed, mar
   )
 }
 
-function SlideSection({ slide, number, changed, onOpen, onAsk, set }) {
-  const name = `Slide ${number}`
+function SlideSection({ slide, number, changed, removed, onOpen, onAsk, set }) {
+  const name = removed ? 'Removed slide' : `Slide ${number}`
   const Body = BODIES[slide.layout] || ActionText
   return (
-    <section className="dr-slide" data-slide={slide.id} data-changed={changed || undefined}>
+    <section className="dr-slide" data-slide={slide.id} data-changed={changed || undefined} data-removed={removed || undefined}>
       <div className="dr-meta">
         {onOpen
           ? <Tooltip label="Open in Layout"><Button kind="ghost" size="sm" className="dr-num" aria-label={`Open slide ${number} in Layout`}
