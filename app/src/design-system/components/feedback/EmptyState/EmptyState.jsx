@@ -1,4 +1,4 @@
-import { Kbd } from '../../data-display/Kbd/Kbd.jsx'
+import { Keys } from '../../data-display/Kbd/Kbd.jsx'
 import { EmptyIllustration, EMPTY_ILLUSTRATIONS } from './EmptyIllustrations.jsx'
 import './EmptyState.css'
 
@@ -48,9 +48,5 @@ export function EmptyState({ illustration, variant, title, text, action, seconda
 }
 
 export function EmptyChord({ keys, kind = 'on-accent', variant }) {
-  return (
-    <span className="empty-chord">
-      {keys.map((key, i) => <span key={i} className="empty-chord-step">{i > 0 && <span className="empty-chord-then">then</span>}<Kbd kind={variant ?? kind}>{key}</Kbd></span>)}
-    </span>
-  )
+  return <Keys keys={keys.join(' then ')} kind={variant ?? kind} />
 }

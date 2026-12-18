@@ -1,6 +1,7 @@
 import { expect, within } from 'storybook/test'
 import { Kbd, Keys } from './Kbd.jsx'
 import { Inline } from '../../primitives/Stack/Stack.jsx'
+import { EmptyChord } from '../../feedback/EmptyState/EmptyState.jsx'
 
 export default {
   title: 'Atoms/Data display/Shortcut',
@@ -67,5 +68,50 @@ export const ModElsewhere = {
     await expect(c.getAllByText('Ctrl')).toHaveLength(3)
     await expect(c.queryByText('Mod')).not.toBeInTheDocument()
     await expect(c.queryByText('then')).not.toBeInTheDocument()
+  },
+}
+
+const Spellings = () => <Inline gap={5} wrap><Keys keys="Alt F" /><Keys keys="⌥ F" /><Keys keys="Option F" kind="plain" /><Keys keys="Shift K" /><Keys keys="Ctrl K" /></Inline>
+
+export const ModifiersOnMac = {
+  name: 'Modifiers on a Mac',
+  beforeEach: onPlatform('MacIntel'),
+  render: Spellings,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getAllByText('⌥')).toHaveLength(3)
+    await expect(c.getAllByText('⇧')).toHaveLength(1)
+    await expect(c.getAllByText('⌃')).toHaveLength(1)
+    for (const name of ['Alt', 'Option', 'Shift', 'Ctrl']) await expect(c.queryByText(name)).not.toBeInTheDocument()
+  },
+}
+
+export const ModifiersElsewhere = {
+  name: 'Modifiers on Windows and Linux',
+  beforeEach: onPlatform('Win32'),
+  render: Spellings,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getAllByText('Alt')).toHaveLength(3)
+    await expect(c.getAllByText('Shift')).toHaveLength(1)
+    await expect(c.getAllByText('Ctrl')).toHaveLength(1)
+    for (const glyph of ['⌥', '⇧', '⌃', 'Option']) await expect(c.queryByText(glyph)).not.toBeInTheDocument()
+  },
+}
+
+const separators = canvasElement => within(canvasElement).getAllByText('then').map(then => then.className)
+
+export const OneSeparator = {
+  name: 'One separator',
+  render: () => (
+    <Inline gap={5} wrap>
+      <Keys keys="N then D" />
+      <span style={{ display: 'inline-flex', padding: 'var(--space-2)', background: 'var(--accent)', color: 'var(--on-accent)', borderRadius: 'var(--r-md)' }}>
+        <EmptyChord keys={['N', 'D']} />
+      </span>
+    </Inline>
+  ),
+  play: async ({ canvasElement }) => {
+    await expect(separators(canvasElement)).toEqual(['keys-then', 'keys-then'])
   },
 }

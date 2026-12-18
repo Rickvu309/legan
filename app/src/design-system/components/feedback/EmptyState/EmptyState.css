@@ -33,9 +33,6 @@
 .empty-inline .empty-caption { margin: 0; font-size: var(--text-sm); font-weight: var(--weight-regular); line-height: 18px; color: var(--muted); }
 .empty-inline .empty-caption-second { flex-basis: 100%; order: 2; color: var(--caption); }
 .empty-inline-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.empty-chord { display: inline-flex; align-items: center; gap: var(--space-1); }
-.empty-chord-step { display: inline-flex; align-items: center; gap: var(--space-1); }
-.empty-chord-then { font-size: var(--text-2xs); font-weight: var(--weight-normal); line-height: normal; }
 .empty-illus { --empty-illus-1: var(--body); --empty-illus-3: color-mix(in srgb, var(--muted) 45%, var(--field)); --empty-illus-4: var(--field); display: block; flex: none; overflow: visible; color: var(--muted); }
 .empty-illus-f { fill: var(--panel); }
 .empty-illus-s1 { stroke: var(--empty-illus-1); }
@@ -46,3 +43,4 @@
 .empty-illus-k2 { fill: currentColor; }
 .empty-illus-k3 { fill: var(--empty-illus-3); }
 .empty-illus-k4 { fill: var(--empty-illus-4); }
+.empty-chord { display: inline-flex; align-items: center; gap: var(--space-1); }

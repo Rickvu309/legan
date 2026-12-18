@@ -1,7 +1,9 @@
 import './Kbd.css'
 
 const onMac = () => typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform)
-export const keyLabel = key => (key === 'Mod' ? (onMac() ? '⌘' : 'Ctrl') : key)
+const MAC = { Mod: '⌘', Cmd: '⌘', Command: '⌘', Meta: '⌘', Ctrl: '⌃', Control: '⌃', Alt: '⌥', Option: '⌥', Shift: '⇧' }
+const OTHER = { Mod: 'Ctrl', Cmd: 'Ctrl', Command: 'Ctrl', Meta: 'Ctrl', '⌘': 'Ctrl', Control: 'Ctrl', '⌃': 'Ctrl', Option: 'Alt', '⌥': 'Alt', '⇧': 'Shift' }
+export const keyLabel = key => (typeof key === 'string' && (onMac() ? MAC : OTHER)[key]) || key
 
 export const Kbd = ({ children, kind = '', variant, ...props }) => <kbd className={'kbd ' + (variant ?? kind)} {...props}>{keyLabel(children)}</kbd>
 
