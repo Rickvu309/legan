@@ -7,6 +7,7 @@ import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
 import { browserError, waitForPreview } from './story-probe.mjs'
 import { narrow, readSelection, report } from './story-selection.mjs'
 import { resolveRoles, readTable } from './linear-roles.mjs'
+import { settleVisuals } from './settle.mjs'
 
 const { values: { shard: shardArg, concurrency: concurrencyArg }, positionals } = parseArgs({
   options: { shard: { type: 'string' }, concurrency: { type: 'string', default: defaultTabs } },
@@ -89,14 +90,6 @@ async function openTab() {
     return r.result.value
   }
   return { page, evaluate, takeErrors: () => errors.splice(0) }
-}
-
-async function settleVisuals() {
-  await document.fonts.ready
-  const transitions = document.getAnimations().filter(animation =>
-    animation.playState === 'running' && animation.effect.getComputedTiming().endTime <= 500)
-  await Promise.allSettled(transitions.map(animation => animation.finished))
-  await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
 }
 
 async function saveFailure(tab, id) {
@@ -335,7 +328,8 @@ async function checkStory(tab, s) {
   if (res.timeout) r.problems.push(['render', 'storyRendered never fired'])
   if (r.section === 'Pages' && !res.error) {
     try {
-      await tab.evaluate(`(${settleVisuals})()`)
+      const unsettled = await tab.evaluate(`(${settleVisuals})()`)
+      if (unsettled) throw new Error(unsettled)
       const p = await tab.evaluate(`${parity}(${JSON.stringify(s.id)})`)
       if (s.id === 'pages--marketing-board') {
         const measured = { board: spec.measured.board, overlays: spec.measured.overlays }

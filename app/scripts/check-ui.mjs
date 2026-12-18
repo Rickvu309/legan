@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
+import { settleVisuals } from './settle.mjs'
 
 const { values: { concurrency: concurrencyArg }, positionals } = parseArgs({
   options: { concurrency: { type: 'string', default: defaultTabs } },
@@ -130,7 +131,7 @@ async function launchChrome() {
           })
           if (!ready) await new Promise(r => setTimeout(r, 20))
         }
-        if (ready && !exception) await tab.eval(`(${settleVisuals})()`)
+        const unsettled = ready && !exception ? await tab.eval(`(${settleVisuals})()`) : ''
         if (exception) {
           at = null
           throw new Error(route + ' failed to render. ' + exception)
@@ -138,6 +139,10 @@ async function launchChrome() {
         if (!ready) {
           at = null
           throw new Error(route + ' left the application empty')
+        }
+        if (unsettled) {
+          at = null
+          throw new Error(route + ' never settled. ' + unsettled)
         }
       },
       async capture(clip) {
@@ -173,22 +178,6 @@ async function launchChrome() {
       await stop()
     },
   }
-}
-
-async function settleVisuals() {
-  let changed = true
-  const observer = new MutationObserver(() => { changed = true })
-  observer.observe(document.documentElement, { childList: true, subtree: true })
-  const deadline = Date.now() + 5000
-  while (changed && Date.now() < deadline) {
-    changed = false
-    await document.fonts.ready
-    const transitions = document.getAnimations().filter(animation =>
-      animation.playState === 'running' && animation.effect.getComputedTiming().endTime <= 500)
-    await Promise.allSettled(transitions.map(animation => animation.finished))
-    await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
-  }
-  observer.disconnect()
 }
 
 const probe = cleanup => `(cleanup => {
