@@ -51,8 +51,6 @@
 [data-focus=key] .as-issue.is-set .as-issue-pick:focus-visible { outline: none; }
 .as-issue-clear.icon-btn { flex: none; color: var(--caption); }
 .as-issue-clear.icon-btn:hover { color: var(--heading); }
-.as-issue-menu .as-issue-key { display: inline-flex; flex-direction: column; vertical-align: baseline; }
-.as-issue-menu .as-issue-key::after { content: var(--issue-key-sizer, none); display: block; height: 0; overflow: hidden; visibility: hidden; white-space: pre; }
 .as-issue-menu .as-issue-name { color: inherit; }
 .as-issue-project { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .as-issue-tip-project { color: var(--muted); }

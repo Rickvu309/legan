@@ -28,7 +28,7 @@ function sections(state, value, query) {
   const row = i => ({
     id: i.id, searchText: `${issueTitle(i)} ${projectOf(i) ?? ''}`.toLowerCase(), radio: true, checked: i.id === value,
     iconNode: <StatusIcon status={i.status} />,
-    label: <><span className="as-issue-key" style={keys}>{i.id}</span> <span className="as-issue-name">{i.title}</span></>,
+    label: <><IssueRow.Key id={i.id} column={keys} /><span className="as-issue-name">{i.title}</span></>,
     trail: projectOf(i) && <span className="as-issue-project">{projectOf(i)}</span>,
   })
   if (query) {

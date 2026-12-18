@@ -44,3 +44,5 @@ button.issue-due:hover .date { color: var(--heading); }
 @container issue-row (max-width: 285px) {
   .issue-row .issue-key { display: none; }
 }
+.issue-key-col { display: inline-flex; flex-direction: column; flex: none; margin-right: var(--space-2); color: var(--muted); font-feature-settings: var(--features-id); letter-spacing: var(--tracking-id); white-space: nowrap; vertical-align: baseline; }
+.issue-key-col::after { content: var(--issue-key-sizer, none); display: block; height: 0; overflow: hidden; visibility: hidden; white-space: pre; }
