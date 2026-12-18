@@ -5,6 +5,7 @@ import { page, pageParameters } from '../StoryPage.jsx'
 import { receiveMessage } from './triageActions.js'
 import { getState } from '../../lib/store.js'
 import { navigate } from '../../lib/router.js'
+import { listedView, setFilters } from './model.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 
 export default {
@@ -340,10 +341,28 @@ export const SavedViewEdited = {
     await expect(await c.findByText('Unsaved changes')).toBeVisible()
     await expect(c.getByRole('button', { name: 'Reset' })).toBeVisible()
     await expect(c.getByRole('button', { name: 'Save as new view' })).toBeVisible()
-    await userEvent.click(c.getByRole('button', { name: 'Save' }))
+    await userEvent.click(c.getByRole('button', { name: 'Save view' }))
     await waitFor(() => expect(c.queryByText('Unsaved changes')).not.toBeInTheDocument())
+    await expect(c.queryByRole('button', { name: /^Save/ })).toBeNull()
     await expect(urgentRecord().prefs.view).toBe('board')
     await expect(getState().issuesList.prefs['view:urgent-work']).toBeUndefined()
+  },
+}
+
+export const SavedViewChanged = {
+  ...page('/views', { setup: () => {
+    const path = urgentView()
+    update(s => ({ issuesList: { ...s.issuesList, filters: { ...s.issuesList?.filters, 'view:urgent-work': [{ field: 'priority', values: ['urgent', 'none'] }] } } }))
+    return path
+  } }),
+  name: 'Saved view with a changed filter',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('button', { name: 'Save view' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Save as new view' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Reset' })).toBeVisible()
+    await expect(c.queryByRole('tablist')).toBeNull()
+    await expect(c.queryByText('No matching issues')).toBeNull()
   },
 }
 
@@ -352,7 +371,7 @@ export const SavedViewReset = {
   name: 'Saved view reset',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await c.findByRole('button', { name: 'Save as new view' })
+    await c.findByRole('button', { name: 'Display options' })
     update(s => ({ issuesList: { ...s.issuesList, filters: { ...s.issuesList.filters, 'view:urgent-work': [{ field: 'priority', values: ['urgent', 'high'] }] } } }))
     await expect(await c.findByText('Unsaved changes')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Reset' }))
@@ -361,3 +380,40 @@ export const SavedViewReset = {
   },
 }
 
+
+export const SavedViewFrame = {
+  ...page('/views'),
+  name: 'Saved views use the list frame',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const views = getState().orgViews.filter(v => v.kind === 'issues')
+    await expect(views.length).toBeGreaterThan(0)
+    for (const view of views) {
+      canvasElement.querySelector('.collection-tools')?.setAttribute('data-checked', '')
+      navigate('/view/' + view.id)
+      const tools = await waitFor(() => {
+        const found = canvasElement.querySelector('.collection-tools:not([data-checked])')
+        expect(found).not.toBeNull()
+        return within(found)
+      })
+      await expect(tools.getByRole('button', { name: /^Filter/ })).toBeVisible()
+      await expect(tools.getByRole('button', { name: 'Display options' })).toBeVisible()
+      await expect(c.getByRole('button', { name: 'Clear all' })).toBeVisible()
+      await expect(c.queryByRole('button', { name: /^Save/ }), view.id).toBeNull()
+      await expect(c.queryByRole('tablist'), view.id).toBeNull()
+      await expect(c.getByText('Shared with ' + view.shared)).toBeVisible()
+    }
+    const last = views.at(-1)
+    setFilters('view:' + last.id, cur => [...cur, { field: 'text', values: ['no issue has this'] }])
+    await c.findByText('No matching issues')
+    await expect(c.queryAllByRole('button', { name: /^Clear/ })).toHaveLength(1)
+    const spec = listedView(last, getState().session?.me).spec
+    await expect(spec.length).toBeGreaterThan(0)
+    setFilters('view:' + last.id, spec)
+    await waitFor(() => expect(c.queryByText('No matching issues')).toBeNull())
+    await expect(c.queryByRole('button', { name: /^Save/ })).toBeNull()
+    setFilters('view:' + last.id, spec.slice(1))
+    await expect(await c.findByRole('button', { name: 'Save view' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Save as new view' })).toBeVisible()
+  },
+}

@@ -4,7 +4,7 @@ import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection,
 import { navigate, hrefTo } from '../../lib/router.js'
 import { useStore, update, insert, uid } from '../../lib/store.js'
 import { IssuesPage } from '../issues-list/IssuesPage.jsx'
-import { useReviewIndex, filterLabel } from '../issues-list/model.js'
+import { useReviewIndex, filterLabel, listedView } from '../issues-list/model.js'
 import { viewChoices, matchingRows } from './viewRules.js'
 import { Who, useMe } from './common.jsx'
 import { actions } from '../../shell/actions.js'
@@ -180,6 +180,7 @@ export function ViewPage({ params, query }) {
     const list = view.kind === 'projects' ? projects : issues
     return matchingRows(list, view.rules, me.id, issue => index.get(issue.id)?.states.has('waiting'))
   }, [view, issues, projects, me, index])
+  const listView = useMemo(() => listedView(view, me.id), [view, me.id])
 
   if (!view) {
     return (
@@ -191,6 +192,7 @@ export function ViewPage({ params, query }) {
     )
   }
   const actions = <>
+    {available('members') && view.shared && <span className="il-shared">Shared with {view.shared}</span>}
     <IconButton icon="star" label={view.favorite ? 'Remove from favorites' : 'Add to favorites'} pressed={view.favorite} className="oicon-btn-star" onClick={() => toggleFav(view)} />
     <IconButton ref={menu.ref} icon="more" label="View options" pressed={menu.open} onClick={menu.toggle} />
     {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[
@@ -198,8 +200,8 @@ export function ViewPage({ params, query }) {
       { id: 'del', label: 'Delete view', icon: 'trash', danger: true, onSelect: () => { removeView(view); navigate(viewsPath(view.kind)) } },
     ]} />}
   </>
-  if (view.spec) return <IssuesPage key={view.id} mode={view.team ? 'team' : 'my'} params={{ id: view.team }}
-    query={query} savedView={view} viewActions={actions} />
+  if (listView) return <IssuesPage key={view.id} mode={listView.team ? 'team' : view.rules ? 'workspace' : 'my'} params={{ id: listView.team }}
+    query={query} savedView={listView} viewActions={actions} />
 
   const grouped = view.rules.includes('group:owner')
   const owner = row => (view.kind === 'projects' ? row.lead : row.assignee) || 'none'
@@ -217,7 +219,7 @@ export function ViewPage({ params, query }) {
     <Panel className="oview-detail"
       title={<Crumbs items={[{ label: 'Views', to: viewsPath(view.kind) }, { label: view.name }]} />}
       actions={actions}
-      toolbar={<>{view.filters.map(f => <Chip key={f}>{f}</Chip>)}{available('members') && <span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12, lineHeight: '28px' }}>Shared with {view.shared}</span>}</>}>
+      toolbar={<>{view.filters.map(f => <Chip key={f}>{f}</Chip>)}</>}>
       {rows.length === 0 ? (
         <EmptyState title={view.kind === 'projects' ? 'No projects match this view' : 'No issues match this view'}
           text={view.kind === 'projects' ? 'Projects that fit its filters show up here as they change.' : 'Issues that fit its filters show up here as they change.'} />
