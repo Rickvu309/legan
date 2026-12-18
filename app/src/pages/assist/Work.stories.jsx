@@ -264,3 +264,33 @@ export const WorkLongTwinKeepsNumber = {
     await expect(within(group).getByRole('button', { name: new RegExp('^' + LONG + '\\s\\(2\\)') })).toBe(head)
   },
 }
+
+export const WorkNewGroupArrives = {
+  ...page('/workbench/email'),
+  name: 'Work, the first chat in a project brings its group in with the row motion',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    await expect(nav.queryByRole('group', { name: 'Q1 webinar' })).toBeNull()
+    const calls = []
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (frames, options) { calls.push({ el: this, frames, options }); return animate.call(this, frames, options) }
+    try {
+      const id = startWork({ prompt: 'Draft the webinar invite', project: 'q1-webinar' })
+      navigate('/workbench/' + id)
+      await nav.findByRole('group', { name: 'Q1 webinar' })
+    } finally {
+      Element.prototype.animate = animate
+    }
+    const group = nav.getByRole('group', { name: 'Q1 webinar' })
+    const reveals = calls.filter(c => c.el === group && c.frames.some(f => f.clipPath))
+    await expect(reveals).toHaveLength(1)
+    await expect(reveals[0].options.duration).toBe(ms(token('--duration-shift')))
+    await expect(numbers(reveals[0].options.easing)).toEqual(numbers(token('--ease-list-shift')))
+    const old = nav.getByRole('group', { name: 'Q1 launch' })
+    await expect(calls.filter(c => c.el === old && c.frames.some(f => f.clipPath))).toHaveLength(0)
+    navigate('/workbench/email')
+    await waitFor(() => expect(within(canvasElement).getByText('Revision 2 is ready for Lan’s review.')).toBeVisible())
+    const moving = canvasElement.ownerDocument.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
+    await Promise.all(moving.map(a => a.finished.catch(() => {})))
+  },
+}
