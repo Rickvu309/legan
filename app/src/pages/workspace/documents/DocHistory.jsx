@@ -75,7 +75,7 @@ export function ChangeSteps({ total, at, onGo }) {
   )
 }
 
-function HistoryView({ doc, deck, entries, highlight, setHighlight, pane, bar, head }) {
+function HistoryView({ doc, deck, entries, highlight, setHighlight, pane, bar, head, label }) {
   const toggleId = useId()
   const [at, setAt] = useState(0)
   const total = highlight ? changeCount(entries) : 0
@@ -93,7 +93,7 @@ function HistoryView({ doc, deck, entries, highlight, setHighlight, pane, bar, h
   return (
     <div className="ws-vh-main">
       {head}
-      <div className="ws-vh-doc" ref={pane} tabIndex={-1}>
+      <div className="ws-vh-doc" ref={pane} tabIndex={0} role="region" aria-label={label}>
         <h1 className="ws-vh-title type-title">{doc.title}</h1>
         {bar.state ?? (deck ? <DeckPreview entries={entries} highlight={highlight} /> : entries.map((entry, i) => {
           if (entry.kind !== 'same' && highlight) change++
@@ -294,7 +294,7 @@ export function DocHistory({ doc, readOnly, onClose }) {
   return (
     <HistoryDialog doc={doc} onClose={onClose} initialFocus={chosen}>
       <div className="ws-vh-body">
-        <HistoryView doc={doc} deck={deck} entries={entries} highlight={highlight} setHighlight={setHighlight} pane={pane}
+        <HistoryView doc={doc} deck={deck} label={`Version ${rev.n}`} entries={entries} highlight={highlight} setHighlight={setHighlight} pane={pane}
           head={head} bar={{ state, restore: restoreButton }} />
         {rail}
       </div>

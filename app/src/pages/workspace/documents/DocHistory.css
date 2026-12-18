@@ -31,6 +31,7 @@
 .ws-vh-says { flex: 1; min-width: 0; font-size: var(--text-sm); line-height: 18px; color: var(--body); text-wrap: pretty; }
 .ws-vh-gone { color: var(--caption); }
 .ws-vh-doc { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 9px 24px 84px; outline: none; }
+[data-focus=key] .ws-vh-doc:focus-visible { outline-offset: -1px; }
 .ws-vh-title { margin-bottom: 18px; color: var(--heading); }
 .ws-vh-b { position: relative; max-width: 690px; margin-top: 8px; }
 .ws-vh-b:has(> h2) { margin-top: 20px; }
