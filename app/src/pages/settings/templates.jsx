@@ -116,16 +116,16 @@ export function Templates() {
         onRowClick={t => navigate('/settings/templates/' + t.id)}
         groups={groups.map(([label, id, rows]) => ({ label, id, rows }))}
         columns={[
-          { key: 'name', label: 'Name', width: 360, render: t => (
+          { key: 'name', label: 'Name', render: t => (
             <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}>
               <Icon name={t.type === 'draft' ? 'file' : 'issue'} /><span>{t.name}</span>
             </a>
           ) },
-          { key: 'team', label: 'Team', width: 200, render: t => teamName(t.team) },
-          { key: 'owner', label: 'Owner', width: 240, render: t => (
+          { key: 'team', label: 'Team', width: 120, render: t => teamName(t.team) },
+          { key: 'owner', label: 'Owner', width: 150, render: t => (
             <span className="s-cell-person"><Avatar id={t.owner} size={18} /><span>{nameOf(t.owner)}</span></span>
           ) },
-          { key: 'updated', label: 'Updated', render: t => whenText(t.updated, { day: true }) },
+          { key: 'updated', label: 'Updated', width: 90, render: t => whenText(t.updated, { day: true }) },
         ]} />}
       <DocumentTemplateTable />
     </Page>

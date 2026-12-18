@@ -31,12 +31,12 @@ export function DocumentTemplateTable() {
       onRowClick={t => navigate('/settings/templates/' + t.id)}
       groups={[{ label: 'Document templates', id: 'document', rows: templates, keepEmpty: true }]}
       columns={[
-        { key: 'name', label: 'Name', width: 360, render: t => (
+        { key: 'name', label: 'Name', render: t => (
           <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}><Icon name="template" /><span>{t.name}</span></a>
         ) },
-        { key: 'standard', label: 'Standard', width: 200, render: t => t.standard || 'House style' },
-        { key: 'page', label: 'Page', width: 240, render: pageOf },
-        { key: 'fields', label: 'Fields', render: fieldCount },
+        { key: 'standard', label: 'Standard', width: 120, render: t => t.standard || 'House style' },
+        { key: 'page', label: 'Page', width: 150, render: pageOf },
+        { key: 'fields', label: 'Fields', width: 72, render: fieldCount },
       ]}
       empty="No document templates. Create one for letters and memos your team sends often." />
   )

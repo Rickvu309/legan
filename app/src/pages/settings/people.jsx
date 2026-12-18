@@ -103,17 +103,17 @@ export function Members() {
           { id: 'agents', label: 'Agents', rows: showAgent ? [agentRow] : [] },
         ]}
         columns={[
-          { key: 'name', label: 'Name', width: 400, render: p => (
+          { key: 'name', label: 'Name', render: p => (
             <a className="s-cell-title" href={hrefTo(memberPath(p))}>
               {p.id === 'legan' ? <LeganLogo size={24} /> : <Avatar person={p} size={24} />}
               <span>{p.name}<small>{p.username ?? p.email.split('@')[0]}</small></span>
             </a>
           ) },
-          { key: 'email', label: 'Email', width: 225 },
-          { key: 'role', label: 'Role', width: 112, render: p => p.role === 'Admin' ? <Badge tone="accent" className="s-role">Admin</Badge> : p.role },
-          { key: 'teams', label: 'Teams', width: 85, render: p => plural(p.teamCount ?? teamCount(p.id), 'team') },
-          { key: 'joined', label: 'Joined', width: 90, render: p => joinedOf(p) },
-          available('presence') && { key: 'lastSeen', label: 'Last seen', render: p => p.online ? <span><span className="s-online" />Online</span> : p.lastSeen },
+          { key: 'email', label: 'Email', width: 180 },
+          { key: 'role', label: 'Role', width: 76, render: p => p.role === 'Admin' ? <Badge tone="accent" className="s-role">Admin</Badge> : p.role },
+          { key: 'teams', label: 'Teams', width: 72, render: p => plural(p.teamCount ?? teamCount(p.id), 'team') },
+          { key: 'joined', label: 'Joined', width: 80, render: p => joinedOf(p) },
+          available('presence') && { key: 'lastSeen', label: 'Last seen', width: 96, render: p => p.online ? <span><span className="s-online" />Online</span> : p.lastSeen },
         ].filter(Boolean)} />}
       {available('billing') && <div className="s-note">{people.length} of {seats} seats used</div>}
     </Page>
@@ -299,17 +299,17 @@ export function Teams() {
         sort={{ key: 'name', dir: dir === 1 ? 'asc' : 'desc' }} onSort={sort => setDir(sort.dir === 'asc' ? 1 : -1)}
         groups={groups.map(([label, rows]) => ({ id: label, label, rows }))}
         columns={[
-          { key: 'name', label: 'Name', width: 344, sortable: true, render: t => (
+          { key: 'name', label: 'Name', sortable: true, render: t => (
             <a className="s-cell-title" href={hrefTo('/settings/teams/' + t.id)}>
               <Icon name={TEAM_ICON[t.id] || 'teamClient'} /><span>{t.name}</span>
               <span className="s-team-key">{t.key}</span>
             </a>
           ) },
-          { key: 'description', label: 'Description', width: 286, render: t => <span className="s-cell-desc">{t.description}</span> },
-          available('members') && { key: 'visibility', label: 'Visibility', width: 120, render: t => metaOf(t, issues).visibility },
-          { key: 'members', label: 'Members', width: 92, render: t => t.members.length },
-          { key: 'issues', label: 'Issues', width: 82, render: t => metaOf(t, issues).issues },
-          { key: 'created', label: 'Created', render: t => metaOf(t, issues).created },
+          { key: 'description', label: 'Description', width: 180, render: t => <span className="s-cell-desc">{t.description}</span> },
+          available('members') && { key: 'visibility', label: 'Visibility', width: 96, render: t => metaOf(t, issues).visibility },
+          { key: 'members', label: 'Members', width: 72, render: t => t.members.length },
+          { key: 'issues', label: 'Issues', width: 60, render: t => metaOf(t, issues).issues },
+          { key: 'created', label: 'Created', width: 84, render: t => metaOf(t, issues).created },
         ].filter(Boolean)} />}
       <div className="s-note">{available('members') && 'Private teams are visible only to their members. '}Agents read a team’s items only when linked to the work.</div>
     </Page>

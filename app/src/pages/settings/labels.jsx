@@ -124,16 +124,16 @@ export function Labels() {
     { id: 'delete', label: 'Delete label', icon: 'trash', danger: true, onSelect: () => del(l) },
   ]
   const columns = [
-    { key: 'name', label: 'Name', width: 300, sortable: true, render: label => (
+    { key: 'name', label: 'Name', sortable: true, render: label => (
       <button type="button" className="s-cell-title" onClick={() => edit(label)}>
         <span className="s-label-dot" style={{ background: label.color }} />
         <span>{label.name}</span>
       </button>
     ) },
-    { key: 'description', label: 'Description', width: 400, render: l => <span className="s-cell-desc">{meta[l.id]?.description}</span> },
-    { key: 'issues', label: 'Issues', width: 100, render: l => usageOf(l, meta, issues) },
-    { key: 'applied', label: 'Last applied', width: 130, render: l => meta[l.id]?.applied ?? 'Never' },
-    { key: 'created', label: 'Created', render: l => whenText(meta[l.id]?.created ?? 'Jan 15', { day: true }) },
+    { key: 'description', label: 'Description', width: 200, render: l => <span className="s-cell-desc">{meta[l.id]?.description}</span> },
+    { key: 'issues', label: 'Issues', width: 64, render: l => usageOf(l, meta, issues) },
+    { key: 'applied', label: 'Last applied', width: 96, render: l => meta[l.id]?.applied ?? 'Never' },
+    { key: 'created', label: 'Created', width: 84, render: l => whenText(meta[l.id]?.created ?? 'Jan 15', { day: true }) },
   ]
   const ungrouped = sorted.filter(l => !l.group || !groups.some(g => g.id === l.group))
 
