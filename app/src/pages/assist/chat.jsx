@@ -424,8 +424,8 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = fal
           onKeyDown={e => {
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
             e.preventDefault()
-            if (!busy) { if (!sending) onSend() }
-            else if (ready) setHeld(true)
+            if (busy) { if (ready) setHeld(true) }
+            else if (!sending) onSend()
           }} />
         <div className="as-reply-foot">
           <div className="as-reply-held" id={heldId} role="status">

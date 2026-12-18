@@ -116,7 +116,7 @@ export function SessionActivities({ session: stored, skipFirstPrompt = false, sh
               ? <RunWork items={[]} live reply={activities[0].reply} onRetry={retry} />
               : live && run === last
               ? <RunWork items={work} run={run} live fresh={fresh} waiting={waiting} onStop={() => stopWork(session.id)} />
-              : run && work.length > 0 && (
+              : work.length > 0 && (
                 <WorkedFor seconds={runSeconds(run)} stopped={run.state === 'stopped'} className={known.current.ended.has(run.id) ? '' : 'ses-new'}>
                   <RunWork items={work} run={run} />
                 </WorkedFor>
