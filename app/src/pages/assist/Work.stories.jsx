@@ -74,3 +74,18 @@ export const WorkSending = {
     await expect(within(row).queryByRole('button', { name: 'Mark as done' })).toBeNull()
   },
 }
+
+export const WorkSameNameProjects = {
+  ...page('/workbench/email', {
+    setup: () => update(s => ({
+      projects: [...s.projects, { id: 'q1-launch-fin', name: 'Q1 launch', team: 'fin', status: 'active' }],
+      agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, project: 'q1-launch-fin' } : x),
+    })),
+  }),
+  name: 'Work, two projects with the same name show their team',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    await expect(await nav.findByRole('group', { name: 'Q1 launch, MKT' })).toHaveTextContent('MKT')
+    await expect(nav.getByRole('group', { name: 'Q1 launch, FIN' })).toHaveTextContent('FIN')
+  },
+}
