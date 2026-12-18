@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { Hono } from 'hono'
 import type { AccountId, Env, Module } from '../../platform/index.ts'
@@ -218,4 +219,83 @@ test('the identity handle gives other modules the account with its own workspace
   assert.equal(seen[1]?.account?.workspace, null)
   assert.equal(seen[2]?.account, null)
   assert.deepEqual((await session(b.headers)).workspace, null)
+})
+
+const migrations = new URL('./migrations/', import.meta.url)
+const releaseReserved = readFileSync(new URL('003_reserved_addresses.sql', migrations), 'utf8')
+const holders = async (slugs: string[]) =>
+  (await platform.db.query<{ slug: string }>(`select slug from identity_slugs where slug = any($1) order by slug`, [slugs])).rows.map(row => row.slug)
+
+test('a first workspace named like a page is refused as reserved, with a free suggestion that works', async () => {
+  for (const [name, expected] of [['Settings', 'settings2'], ['Inbox', 'inbox2'], ['Design', 'design2']] as const) {
+    const person = await signIn()
+    const res = await create(person.headers, { name })
+    const body = (await res.json()) as Refusal
+    assert.equal(res.status, 400, name)
+    assert.equal(body.error.code, 'slug_reserved', name)
+    assert.equal(body.error.suggestion, expected, name)
+    assert.equal(body.error.message, `legan.app/${name.toLowerCase()} is reserved. Try legan.app/${expected}.`)
+    assert.ok(!rules.reserved.includes(expected))
+    assert.equal((await session(person.headers)).workspace, null)
+    assert.equal((await create(person.headers, { name, slug: expected })).status, 201, name)
+  }
+})
+
+test('a rename to a reserved address is refused like a taken one, and a normal rename still works', async () => {
+  const person = await signIn()
+  assert.equal((await create(person.headers, { name: 'Renamer Co' })).status, 201)
+  for (const slug of ['settings', 'issues', 'team', 'www']) {
+    const res = await change(person.headers, { slug })
+    const body = (await res.json()) as Refusal
+    assert.equal(res.status, 400, slug)
+    assert.equal(body.error.code, 'slug_reserved', slug)
+    assert.match(body.error.suggestion ?? '', new RegExp(`^${slug}\\d+$`))
+    assert.ok(!rules.reserved.includes(body.error.suggestion ?? ''))
+  }
+  assert.equal((await session(person.headers)).workspace?.slug, 'renamerco')
+  assert.equal((await change(person.headers, { slug: 'renamer-two' })).status, 200)
+  assert.equal((await session(person.headers)).workspace?.slug, 'renamer-two')
+})
+
+test('the release migration frees old reserved addresses and moves a workspace off a reserved one, twice over', async () => {
+  const current = await signIn()
+  const old = await signIn()
+  const neighbour = await signIn()
+  assert.equal((await create(current.headers, { name: 'Held Library' })).status, 201)
+  assert.equal((await create(old.headers, { name: 'Held Reviews' })).status, 201)
+  assert.equal((await create(neighbour.headers, { name: 'Library Two', slug: 'library2' })).status, 201)
+  await platform.db.query(`update identity_workspaces set slug = 'library' where account_id = $1`, [current.accountId])
+  await platform.db.query(`insert into identity_slugs (slug, account_id, created_at) values ('library', $1, now()), ('reviews', $2, now())`, [current.accountId, old.accountId])
+  assert.deepEqual(await holders(['library', 'reviews']), ['library', 'reviews'])
+
+  await platform.db.query(releaseReserved)
+  await platform.db.query(releaseReserved)
+
+  assert.deepEqual(await holders(['library', 'reviews']), [])
+  assert.deepEqual((await session(current.headers)).workspace, { slug: 'library3', name: 'Held Library' })
+  assert.deepEqual((await session(old.headers)).workspace, { slug: 'heldreviews', name: 'Held Reviews' })
+  assert.deepEqual((await session(neighbour.headers)).workspace, { slug: 'library2', name: 'Library Two' })
+  assert.deepEqual(await holders(['heldlibrary', 'library3']), ['heldlibrary', 'library3'])
+
+  const back = await change(old.headers, { slug: 'reviews' })
+  assert.equal(back.status, 400)
+  assert.equal(((await back.json()) as Refusal).error.code, 'slug_reserved')
+  const stranger = await signIn()
+  const refused = await create(stranger.headers, { name: 'Library' })
+  const suggestion = ((await refused.json()) as Refusal).error.suggestion ?? ''
+  assert.equal(suggestion, 'library4')
+  assert.equal((await create(stranger.headers, { name: 'Library', slug: suggestion })).status, 201)
+  assert.equal((await change(current.headers, { slug: 'heldlibrary' })).status, 200)
+})
+
+test('every reserved word is released by an identity migration, so adding a word means adding a migration', () => {
+  const released = new Set<string>()
+  for (const file of readdirSync(migrations).toSorted()) {
+    const sql = readFileSync(new URL(file, migrations), 'utf8')
+    for (const call of sql.matchAll(/select identity_release_reserved\(array\[([^\]]*)\]\)/g)) {
+      for (const word of call[1]?.matchAll(/'([^']+)'/g) ?? []) released.add(word[1] ?? '')
+    }
+  }
+  const missing = rules.reserved.filter(word => !released.has(word))
+  assert.deepEqual(missing, [], `add server/src/modules/identity/migrations/NNN_reserve_<word>.sql with select identity_release_reserved(array[${missing.map(w => `'${w}'`).join(', ')}]);`)
 })
