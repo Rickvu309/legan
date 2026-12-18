@@ -35,6 +35,7 @@ const ROWS = [
   { name: 'ci', match: p => p.startsWith('ci/'), selects: everything },
   { name: 'Storybook config', match: p => p.startsWith('app/.storybook/'), selects: appEverything },
   { name: 'docs', match: p => p.endsWith('.md') && !p.startsWith('app/src/'), selects: nothing },
+  { name: 'agent skills', match: p => p.startsWith('.agents/') || p.startsWith('.claude/'), selects: { lanes: ['static'], stories: null } },
   { name: 'lint config', match: p => p === 'app/oxlint.config.ts' || p === 'app/lint/outtrue-baseline.json', selects: { lanes: ['static'], stories: null } },
   {
     name: 'pack config',
