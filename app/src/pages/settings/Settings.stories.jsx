@@ -224,7 +224,7 @@ export const SettingsNavFooter = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const nav = await c.findByRole('navigation', { name: 'Settings sections' })
-    const help = c.getByRole('button', { name: 'Help and changelog' })
+    const help = c.getByRole('button', { name: 'Help' })
     const fade = parseFloat(getComputedStyle(nav, '::after').height)
     await expect(fade).toBeGreaterThan(0)
     await expect(help.getBoundingClientRect().top).toBeGreaterThanOrEqual(nav.getBoundingClientRect().bottom)
