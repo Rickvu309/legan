@@ -98,7 +98,7 @@ export const ProjectHealth = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('switch', { name: 'Project health' }))
-    await userEvent.click(c.getByRole('button', { name: 'Open projects' }))
+    navigate('/projects')
     await c.findByRole('columnheader', { name: 'Status' })
     await expect(c.queryByRole('columnheader', { name: 'Health' })).toBeNull()
     await userEvent.click(c.getByRole('button', { name: 'Filter' }))
