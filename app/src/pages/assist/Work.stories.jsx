@@ -30,7 +30,7 @@ export const Automations = page('/automations')
 export const AutomationDetail = { ...page('/automation/weekly-launch-digest'), name: 'Automation detail' }
 
 const sidebar = async canvasElement => within(await within(canvasElement).findByRole('navigation', { name: 'Chats' }))
-const doneHead = canvasElement => within(within(canvasElement).getByRole('region', { name: 'Done' })).getByRole('button', { name: 'Done' })
+const doneHead = canvasElement => within(within(canvasElement).getByRole('region', { name: 'Done' })).getByRole('button', { name: /^Done\b/ })
 
 export const WorkMarkDoneUndo = {
   ...page('/workbench/email'),
@@ -164,5 +164,34 @@ export const WorkPinnedRow = {
     const other = nav.getByRole('link', { name: /^Tighten the Q1 launch brief/ })
     await expect(other.closest('.wsess-item').querySelector('.wsess-item-pin')).toBeNull()
     await expect(other).not.toHaveAccessibleName(/Pinned/)
+  },
+}
+
+export const WorkFoldCounts = {
+  ...page('/workbench/email'),
+  name: 'Work, the Done fold says how many chats it holds',
+  play: async ({ canvasElement }) => {
+    await sidebar(canvasElement)
+    const done = within(canvasElement).getByRole('region', { name: 'Done' })
+    const real = done.querySelectorAll('.wsess-item:not(.faded) .wsess-item-link').length
+    await expect(real).toBeGreaterThan(0)
+    const head = doneHead(canvasElement)
+    await expect(head.getAttribute('aria-expanded')).toBe('true')
+    await expect(within(done).getByRole('button', { name: new RegExp('^Done ?, ' + real + '$') })).toBe(head)
+    await expect(head.querySelector('.wsess-fold-count')).toHaveTextContent(String(real))
+  },
+}
+
+export const WorkRunningFoldCount = {
+  ...page('/workbench/email', { setup: () => update(s => ({ workView: { ...s.workView, collapseRunning: true } })) }),
+  name: 'Work, the Running fold says how many chats are running',
+  play: async ({ canvasElement }) => {
+    await sidebar(canvasElement)
+    const running = within(canvasElement).getByRole('region', { name: 'Running' })
+    const head = within(running).getByRole('button', { name: /^Running\b/ })
+    await userEvent.click(head)
+    const real = running.querySelectorAll('.wsess-item:not(.faded) .wsess-item-link').length
+    await expect(real).toBeGreaterThan(0)
+    await expect(within(running).getByRole('button', { name: new RegExp('^Running ?, ' + real + '$') })).toBe(head)
   },
 }
