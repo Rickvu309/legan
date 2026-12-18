@@ -23,6 +23,8 @@ export const GRAMMAR = [
   ['press <keys>', 'press keys such as Enter, Escape, Mod+Enter'],
   ['upload <file>[, <file>] [to <label>]', 'set files on the last file input on the page, or on the file input with that aria-label'],
   ['find <role> <name>', 'wait until that control is on screen'],
+  ['find-no <role> <name>', 'wait until no such control is on screen, and name it when one stays'],
+  ['in <role> <name>: <step>', 'run a click, find, find-no, fill, value or mark step inside that region only, such as in complementary Legan agent: click button Reply'],
   ['see <text>', 'wait until the page text holds it'],
   ['see-no <text>', 'wait until the page text no longer holds it; see no <text> is the same'],
   ['url <text>', 'wait until the address holds it'],
@@ -44,11 +46,13 @@ export const GRAMMAR = [
 
 export const LOCAL_ONLY = ['sign-in', 'connect-computer', 'stop-computer', 'telegram-start', 'telegram', 'email']
 
-export const stepHelp = () => `Steps:\n${GRAMMAR.map(([form, what]) => `  ${form.padEnd(38)} ${what}`).join('\n')}\n\nNames match in full: click button Save does not match a button named Save version, and the failure names it.\nThere are no time waits. Wait for what a person would see.`
+export const stepHelp = () => `Steps:\n${GRAMMAR.map(([form, what]) => `  ${form.padEnd(38)} ${what}`).join('\n')}\n\nNames match in full: click button Save does not match a button named Save version, and the failure names it.\nWhile a modal dialog is open, a control step looks in the topmost one first, and outside it only at controls nothing covers. A step that matches more than one control says how many and which it took.\nThere are no time waits. Wait for what a person would see.`
 
 const NO_WAIT = 'there are no time waits; wait for what you expect instead: see <text>, find <role> <name>, url <text>, server <collection> has <words>, or wait run settled'
 
 export class StepError extends Error {}
+
+const SCOPED = ['click', 'find', 'find-no', 'fill', 'value', 'mark']
 
 const refuse = message => {
   throw new StepError(message)
@@ -99,6 +103,15 @@ const PARSERS = {
   },
   click: rest => control('click', rest),
   find: rest => control('find', rest),
+  'find-no': rest => control('find-no', rest),
+  in: rest => {
+    const colon = rest.indexOf(': ')
+    if (colon < 0) refuse(`"in ${rest}" reads as in <role> <name>: <step>, such as in dialog Create team: click button Create team`)
+    const scope = control('in', rest.slice(0, colon).trim())
+    const { said, ...inner } = parseStep(rest.slice(colon + 2))
+    if (!SCOPED.includes(inner.verb)) refuse(`"in ${rest}" scopes ${SCOPED.join(', ')} steps, not ${inner.verb}`)
+    return { ...inner, scope }
+  },
   fill: rest => {
     const [target, text] = valued('fill', rest, 'textbox Email address = me@example.com', { empty: true })
     return { ...control('fill', target), text }
