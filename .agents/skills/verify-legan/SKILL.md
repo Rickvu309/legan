@@ -47,7 +47,7 @@ A step is a few words. `node ci/verify.mjs drive --help` lists them all. All ste
 - `drawn` waits until the page's main region shows content, then fails on any uncaught error or `console.error` since the page loaded, and on the app's "Page not found" page, naming the route. Put it after every `go` whose page must draw. `go` alone passes on a wrong route.
 - `server <collection> has <words>` and `server <collection> has no <words>` wait for the server copy, read with the page's own session. It is the second view inside the drive: `server computers has Verify computer`.
 - `shot <name>` saves a picture and an ARIA snapshot. `shot <name> of dialog Add computer` crops to that control, and `of heading Computers and button Actions for Verify computer` crops around both. Pictures are 2x. `mark <role> <name> = <note>` puts a numbered callout on a control for the next shot.
-- `upload <file>`, `downloads` then `see-download docx`, `connect-computer`, `email <subject> = <text>`, `telegram-start <link name>`, `telegram <text>` reach the runner and the channel stand-ins.
+- `upload <file>` (or `upload <file> to <label>` for the file input with that aria-label), `downloads` then `see-download docx`, `connect-computer`, `email <subject> = <text>`, `telegram-start <link name>`, `telegram <text>` reach the runner and the channel stand-ins.
 
 A failed step prints what it looked for, the closest controls on screen, and a picture, then exits 1. Read the picture before you change the step.
 
