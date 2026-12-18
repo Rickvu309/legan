@@ -106,13 +106,14 @@ const cards = () => [...document.getElementsByClassName('toast')].filter(card =>
 
 export const OneColumn = {
   name: 'One column, newest of each kind',
-  parameters: { controls: { disable: true }, docs: { description: { story: 'Toasts share one width in one column. A newer toast replaces the older one of its kind, which is its tone unless it passes replaceKey.' } } },
+  parameters: { controls: { disable: true }, docs: { description: { story: 'Toasts share one width in one column. A newer toast replaces older plain toasts of its tone, and any toast with the same replaceKey. A toast that offers an action, such as Undo, stays until it times out or is dismissed.' } } },
   render: function Column() {
     return (
       <Stack align="center">
         <Button onClick={() => toast('CL-18 declined')}>Decline</Button>
         <Button onClick={() => toast('CL-17 accepted into Northwind Holdings compliance', { action: 'View' })}>Accept</Button>
         <Button onClick={() => toast('Could not reach the server.', { tone: 'error' })}>Fail</Button>
+        <Button onClick={() => toast('MKT-94 created')}>Create</Button>
       </Stack>
     )
   },
@@ -127,6 +128,9 @@ export const OneColumn = {
     const [first, second] = cards().map(card => card.getBoundingClientRect())
     await expect(Math.abs(first.width - second.width)).toBeLessThanOrEqual(0.5)
     await expect(Math.abs(first.right - second.right)).toBeLessThanOrEqual(0.5)
+    await userEvent.click(c.getByRole('button', { name: 'Create' }))
+    await expect(await screen.findByText('MKT-94 created')).toBeInTheDocument()
+    await expect(screen.getByRole('button', { name: 'View' })).toBeInTheDocument()
   },
 }
 

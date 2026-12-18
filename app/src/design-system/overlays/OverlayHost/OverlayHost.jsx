@@ -67,8 +67,8 @@ function Host({ children }) {
     toast: (message, { action, onAction, replaceKey, tone = 'success', duration = action || tone === 'error' ? 8000 : 4000 } = {}) => {
       const id = ++nextId.current
       const trigger = returnTarget()
-      const kind = replaceKey ?? tone
-      setToasts(items => [...items.filter(item => item.kind !== kind), { id, message, action, onAction, kind, tone, duration, trigger }])
+      const replaces = item => (replaceKey != null && item.replaceKey === replaceKey) || (item.replaceKey == null && !item.action && item.tone === tone)
+      setToasts(items => [...items.filter(item => !replaces(item)), { id, message, action, onAction, replaceKey, tone, duration, trigger }])
     },
   }), [])
   const [hover, setHover] = useState(false)
