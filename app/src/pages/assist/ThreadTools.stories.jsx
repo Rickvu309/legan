@@ -38,8 +38,15 @@ export const ManyToolSteps = {
     expect(getComputedStyle(list).overscrollBehaviorY).toBe('contain')
     expect(list.querySelector('.as-tool')).toHaveAttribute('title', 'Read recipients-1.csv  rows 1 to 248 of the launch list, with every column the import keeps')
     expect(list.querySelectorAll('.as-tool:not(.more)')).toHaveLength(50)
-    await userEvent.click(within(list).getByRole('button', { name: 'Show 150 more' }))
+    const more = within(list).getByRole('button', { name: 'Show 150 more' })
+    const range = canvasElement.ownerDocument.createRange()
+    range.selectNodeContents(more)
+    const row = list.querySelectorAll('.as-tool:not(.more) .as-tool-name')[49]
+    expect(Math.abs(range.getBoundingClientRect().left - row.getBoundingClientRect().left)).toBeLessThan(0.5)
+    more.focus()
+    await userEvent.keyboard('{Enter}')
     expect(list.querySelectorAll('.as-tool:not(.more)')).toHaveLength(200)
+    expect(canvasElement.ownerDocument.activeElement).toBe(list)
   },
 }
 
