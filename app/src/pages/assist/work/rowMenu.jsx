@@ -14,8 +14,7 @@ import {
 export const openRename = id => {
   const x = itemOf(getState(), id)
   if (!x) return
-  const heading = kindOf(getState(), id) === 'chat' ? 'Rename chat' : 'Rename session'
-  openDialog(close => <RenameChat heading={heading} title={itemFor(getState(), id)?.title ?? x.title} onSave={v => rename(id, v)} close={close} />)
+  openDialog(close => <RenameChat heading="Rename chat" title={itemFor(getState(), id)?.title ?? x.title} onSave={v => rename(id, v)} close={close} />)
 }
 
 const SNOOZES = [['hour', 'For an hour', 'Snoozed for an hour'], ['tomorrow', 'Until tomorrow', 'Snoozed until tomorrow'], ['week', 'Until next week', 'Snoozed until next week']]
