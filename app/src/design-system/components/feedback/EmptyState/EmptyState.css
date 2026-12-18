@@ -7,6 +7,9 @@
 .empty-acts > .btn { max-width: 100%; height: auto; min-height: var(--control-md); white-space: normal; text-align: start; }
 .empty-after { align-self: stretch; min-width: min(320px, 100%); margin-top: var(--space-7); }
 .empty-art { display: flex; line-height: 0; }
+.empty-plain .empty-col { align-items: center; text-align: center; text-wrap: balance; }
+.empty-plain .empty-acts { justify-content: center; }
+.empty-plain .empty-acts > .btn { text-align: center; }
 .empty-feature .empty-col { width: 340px; min-width: 0; max-width: 100%; }
 .empty-feature .empty-art { height: 80px; align-items: flex-end; margin-bottom: var(--space-6); }
 .empty-feature .empty-text { text-wrap: pretty; }

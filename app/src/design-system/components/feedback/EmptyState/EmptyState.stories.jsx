@@ -3,8 +3,6 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { EmptyState, EmptyChord } from './EmptyState.jsx'
 import { EmptyIllustration, EMPTY_ILLUSTRATIONS } from './EmptyIllustrations.jsx'
 import { Button } from '../../actions/Button/Button.jsx'
-import { Kbd } from '../../data-display/Kbd/Kbd.jsx'
-import { Icon } from '../../../icons/Icon.jsx'
 import { useHotkey } from '../../../hooks/useHotkey.js'
 
 function Fill({ actions = [], ...props }) {
@@ -12,18 +10,17 @@ function Fill({ actions = [], ...props }) {
   const empty = !created.length
   const add = name => setCreated(list => [...list, name])
   const shortcuts = actions.filter(a => a.hotkey || a.chord)
+  const labelled = actions.filter(a => a.label)
   return (
     <>
       {shortcuts.map((a, i) => <Shortcut key={i} keys={a.hotkey ?? a.chord.join(' ').toLowerCase()} enabled={empty} run={() => add(a.created)} />)}
       {empty ? (
-        <EmptyState {...props}>
-          {actions.filter(a => a.label).map((a, i) => (
-            <Button key={a.label} kind={i ? 'secondary' : 'primary'} onClick={() => add(a.created)}
-              aria-keyshortcuts={a.chord?.length === 1 ? a.chord[0] : undefined}>
-              {a.label}{a.chord && <EmptyChord keys={a.chord} kind={i ? '' : 'on-accent'} />}
-            </Button>
-          ))}
-        </EmptyState>
+        <EmptyState {...props} action={labelled[0] && (
+          <Button kind="primary" onClick={() => add(labelled[0].created)}
+            aria-keyshortcuts={labelled[0].chord?.length === 1 ? labelled[0].chord[0] : undefined}>
+            {labelled[0].label}{labelled[0].chord && <EmptyChord keys={labelled[0].chord} />}
+          </Button>
+        )} />
       ) : (
         <div style={{ display: 'grid', gap: 'var(--space-3)', justifyItems: 'start', maxWidth: 360, margin: '0 auto', padding: 'var(--space-10) var(--space-4)' }}>
           <ul aria-label="Created" style={{ alignSelf: 'stretch', margin: 0, padding: 'var(--space-1) 0', listStyle: 'none', borderRadius: 'var(--r-card)', boxShadow: 'inset 0 0 0 .7px var(--rule)' }}>
@@ -60,6 +57,19 @@ async function expectFits(canvasElement) {
   }
 }
 
+const parts = canvasElement => [...canvasElement.querySelector('[data-frame]').querySelectorAll('.empty-art, h2, p, .btn')].map(el => el.getBoundingClientRect())
+
+async function expectOneAxis(canvasElement) {
+  const frame = canvasElement.querySelector('[data-frame]').getBoundingClientRect()
+  const axis = frame.left + frame.width / 2
+  for (const r of parts(canvasElement)) await expect(Math.abs(r.left + r.width / 2 - axis)).toBeLessThanOrEqual(1)
+}
+
+async function expectOneEdge(canvasElement) {
+  const [first, ...rest] = parts(canvasElement)
+  for (const r of rest) await expect(Math.abs(r.left - first.left)).toBeLessThanOrEqual(1)
+}
+
 export default {
   title: 'Molecules/Feedback/Empty state',
   id: 'components-feedback-empty-state',
@@ -68,18 +78,19 @@ export default {
     illustration: 'issues',
     variant: 'feature',
     title: 'Active issues',
-    text: 'Issues in Todo or In Progress show up here. This team has none right now.',
+    text: 'Issues in Todo or In Progress show up here.',
   },
   argTypes: {
     illustration: { control: 'select', options: [undefined, ...Object.keys(EMPTY_ILLUSTRATIONS)], description: 'A drawing name, or any node. Without one the block is text only.', table: { type: { summary: 'string | ReactNode' } } },
     variant: { control: 'inline-radio', options: ['feature', 'compact', 'inline'], description: 'feature: drawing, title, body and actions, for a full page. compact: a caption centered in its pane, with or without a drawing. inline: one quiet muted line inside a section, never a drawing.' },
     title: { description: 'Two to four words. In compact and inline, the caption.' },
-    text: { description: 'What fills the page and how. One or two sentences.' },
-    secondaryText: { control: false, description: 'A second paragraph, like a shortcut tip with inline keys.' },
-    children: { control: false, description: 'Actions: one primary, at most one secondary. Each one must do something. In inline, small secondary buttons after the line.' },
-    after: { control: false, description: 'Content below the actions, like recent searches.' },
+    text: { description: 'One muted line, under about 60 characters, that says what fills this place.' },
+    action: { control: false, description: 'One button that fills it. In inline, a small secondary button after the line.', table: { type: { summary: 'ReactNode' } } },
+    secondaryText: { control: false, table: { disable: true } },
+    children: { control: false, table: { disable: true } },
+    after: { control: false, table: { disable: true } },
   },
-  parameters: { layout: 'fullscreen', docs: { description: { component: 'One empty state for every page. Size it to the space: feature (drawing, title, body, actions) for a full page; compact (a centered caption, drawing optional) for a pane or side panel; inline (one muted line, no drawing) for a section inside a page, a menu or a popover. Without an illustration or variant it is text only, as Linear\'s not-found pages are; Linear never draws an icon tile. In these stories each action creates a record, and its shortcut does the same.' } } },
+  parameters: { layout: 'fullscreen', docs: { description: { component: 'One empty state for every page: a drawing, a title, one muted line and at most one button. Size it to the space: feature (drawing, title, line, button on one left edge) for a full page; text only (centred on one axis) for a not-found page or a page column; compact (a centered caption, drawing optional) for a pane or side panel; inline (one muted line, no drawing) for a section inside a page, a menu or a popover. Without an illustration or variant it is text only, and it never draws an icon tile. In these stories each action creates a record, and its shortcut does the same.' } } },
   decorators: [frame()],
 }
 
@@ -92,6 +103,7 @@ export const ActiveIssues = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(c.getByRole('img', { name: 'Issue status discs' })).toBeInTheDocument()
+    await expectOneEdge(canvasElement)
     await userEvent.click(c.getByRole('button', { name: /Create new issue/ }))
     await expect(c.getByRole('listitem')).toHaveTextContent('Untitled issue')
     await userEvent.click(c.getByRole('button', { name: 'Show empty state' }))
@@ -106,7 +118,7 @@ export const Initiatives = {
   args: {
     illustration: 'initiatives',
     title: 'Initiatives',
-    text: 'Initiatives group the projects behind one firm-wide goal, so you can follow their progress together.',
+    text: 'Group the projects behind one firm-wide goal.',
   },
   render: args => <Fill {...args} actions={[{ label: 'Create new initiative', chord: ['N', 'I'], created: 'Untitled initiative' }]} />,
   play: async ({ canvasElement }) => {
@@ -121,8 +133,7 @@ export const Views = {
   args: {
     illustration: 'views',
     title: 'Views',
-    text: 'Save a set of filters as a view to see only the issues you need. Share it or add it to favorites.',
-    secondaryText: <>To save the view you are on, click <Icon name="views" size={14} /> or press <span style={{ whiteSpace: 'nowrap' }}><Kbd>Alt</Kbd><Kbd>V</Kbd>.</span></>,
+    text: 'Save a set of filters to see only the issues you need.',
   },
   render: args => <Fill {...args} actions={[{ label: 'Create new view', created: 'Untitled view' }, { hotkey: 'alt+v', created: 'Saved view' }]} />,
   play: async ({ canvasElement }) => {
@@ -160,9 +171,7 @@ function Section({ heading, empty, action, created }) {
           {rows.map((r, i) => <li key={i} style={{ fontSize: 'var(--text-sm)', lineHeight: '24px', color: 'var(--heading)' }}>{r}</li>)}
         </ul>
       ) : (
-        <EmptyState variant="inline" {...empty}>
-          {action && <Button size="sm" onClick={() => setRows([created])}>{action}</Button>}
-        </EmptyState>
+        <EmptyState variant="inline" {...empty} action={action && <Button size="sm" onClick={() => setRows([created])}>{action}</Button>} />
       )}
     </section>
   )
@@ -203,7 +212,7 @@ export const WorkEmpty = {
   args: {
     illustration: 'work',
     title: 'Work',
-    text: 'Give Legan a task. It drafts, checks sources and asks before anything leaves the workspace.',
+    text: 'Give Legan a task, and it asks before anything is sent.',
   },
   render: args => <Fill {...args} actions={[{ label: 'Start new work', chord: ['W'], created: 'Untitled task' }]} />,
 }
@@ -212,7 +221,7 @@ export const Projects = {
   args: {
     illustration: 'projects',
     title: 'Projects',
-    text: 'A project collects the issues and documents behind one outcome, like a client launch.',
+    text: 'Collect the issues and documents behind one outcome.',
   },
   render: args => <Fill {...args} actions={[{ label: 'Create new project', chord: ['N', 'P'], created: 'Untitled project' }]} />,
 }
@@ -221,34 +230,48 @@ export const Documents = {
   args: {
     illustration: 'documents',
     title: 'Documents',
-    text: 'Write briefs, notes and client letters next to your work. Legan reads linked documents when it drafts.',
+    text: 'Write briefs, notes and client letters next to your work.',
   },
   render: args => <Fill {...args} actions={[{ label: 'Create new document', chord: ['N', 'D'], created: 'Untitled document' }]} />,
 }
 
 export const TextOnly = {
-  name: 'Text only in a page section',
-  args: { illustration: undefined, variant: undefined, title: 'No issues yet', text: 'Add a task or client request. Legan drafts the first step.' },
-  render: args => <Fill {...args} actions={[...issueActions, { label: 'Ask Legan', created: 'Draft from Legan' }]} />,
+  name: 'Text only in a page column',
+  args: { illustration: undefined, variant: undefined, title: 'No issue templates yet', text: 'Start each repeat task from the same fields.' },
+  render: args => <Fill {...args} actions={[{ label: 'New issue template', created: 'Untitled template' }]} />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(c.getByRole('heading', { name: 'No issues yet' })).toBeInTheDocument()
-    await userEvent.click(c.getByRole('button', { name: 'Ask Legan' }))
-    await expect(c.getByRole('listitem')).toHaveTextContent('Draft from Legan')
+    await expect(c.getByRole('heading', { name: 'No issue templates yet' })).toBeInTheDocument()
+    await expect(c.getAllByRole('button')).toHaveLength(1)
+    await expectOneAxis(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'New issue template' }))
+    await expect(c.getByRole('listitem')).toHaveTextContent('Untitled template')
     await userEvent.click(c.getByRole('button', { name: 'Show empty state' }))
+  },
+}
+
+export const NotFound = {
+  name: 'Text only, no action',
+  args: { illustration: undefined, variant: undefined, title: 'Page not found', text: 'This page was moved or never existed.' },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).queryByRole('button')).toBeNull()
+    await expectOneAxis(canvasElement)
   },
 }
 
 export const LongContentNarrow = {
   name: 'Long content at 320px',
   args: {
+    illustration: undefined,
+    variant: undefined,
     title: 'No matches for “Northwind Holdings quarterly compliance review”',
-    text: 'No issue links to https://clients.northwind.example/engagements/2026-q4-compliance-review yet. Create one from the link, or ask Legan to find related work.',
+    text: 'Nothing links to https://clients.northwind.example/engagements/2026-q4-compliance-review yet.',
   },
   decorators: [frame(320)],
-  render: args => <Fill {...args} actions={[{ label: 'Create issue from this link', chord: ['C'], created: 'Northwind compliance review' }, { label: 'Ask Legan to find related work', created: 'Search by Legan' }]} />,
+  render: args => <Fill {...args} actions={[{ label: 'Create issue from this link', chord: ['C'], created: 'Northwind compliance review' }]} />,
   play: async ({ canvasElement }) => {
     await expectFits(canvasElement)
+    await expectOneAxis(canvasElement)
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: /Create issue from this link/ }))
     await expect(c.getByRole('listitem')).toHaveTextContent('Northwind compliance review')
