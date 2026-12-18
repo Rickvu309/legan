@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession } from '../../lib/agent/agentSession.js'
-import { workList } from './workList.js'
+import { holdOrder, workList } from './workList.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
 const LATER = '2026-12-16T10:00:00.000Z'
@@ -128,4 +128,29 @@ test('a run queued for a known reason says what it waits for, without a spinner;
   assert.deepEqual([by.none.status, by.none.subtitle, by.none.live], ['waiting', 'Waiting for a computer', true])
   assert.deepEqual([by.ready.status, by.ready.subtitle], ['waiting', 'Waiting for Claude Code to be ready'])
   assert.deepEqual([by.later.status, by.later.subtitle], ['running', 'Starting…'])
+})
+
+test('Activity order moves a row for a prompt, an answer, a question or an end, never for a step or a thought', () => {
+  const step = (s, minutes, type) => addActivity(s, { id: s.id + type + minutes, runId: s.id + '-r', at: at(minutes), type, body: 'x', action: { tool: 'Read', state: 'active' } })
+  const older = running('older', { createdAt: at(-30) })
+  const newer = addActivity(base('newer', { createdAt: at(-20) }), { id: 'np', at: at(-10), type: 'prompt', body: 'Hi' })
+  const order = sessions => ids(workList({ sessions }).loose)
+  assert.deepEqual(order([older, newer]), ['newer', 'older'])
+  assert.deepEqual(order([step(step(older, 5, 'action'), 6, 'thought'), newer]), ['newer', 'older'])
+  assert.deepEqual(order([step(older, 5, 'response'), newer]), ['older', 'newer'])
+  assert.deepEqual(order([step(older, 5, 'elicitation'), newer]), ['older', 'newer'])
+  assert.deepEqual(order([applyEvent(older, 'older-r', { type: 'done', text: 'Done.' }, at(5)), newer]), ['older', 'newer'])
+})
+
+test('a held order keeps rows and groups where they were shown; new rows take their place and gone rows leave', () => {
+  const two = [{ id: 'q1', name: 'Q1 launch' }, { id: 'q2', name: 'Q2 plan' }]
+  const prompted = (id, minutes, fields) => addActivity(base(id, fields), { id: id + '-p', at: at(minutes), type: 'prompt', body: 'Hi' })
+  const shown = workList({ projects: two, sessions: [prompted('a', 3, { project: 'q1' }), prompted('b', 2, { project: 'q2' }), prompted('c', 1, { project: 'q2' })] })
+  assert.deepEqual(shown.groups.map(g => [g.id, ids(g.items)]), [['q1', ['a']], ['q2', ['b', 'c']]])
+  const fresh = workList({ projects: two, sessions: [prompted('a', 3, { project: 'q1' }), prompted('c', 9, { project: 'q2' }), prompted('d', 8, { project: 'q2' }), prompted('e', 4)] })
+  assert.deepEqual(fresh.groups.map(g => [g.id, ids(g.items)]), [['q2', ['c', 'd']], ['q1', ['a']]])
+  const held = holdOrder(fresh, shown)
+  assert.deepEqual(held.groups.map(g => [g.id, ids(g.items)]), [['q1', ['a']], ['q2', ['c', 'd']]])
+  assert.deepEqual(ids(held.loose), ['e'])
+  assert.deepEqual(holdOrder(fresh, fresh), fresh)
 })

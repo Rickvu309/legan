@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   DisplayPopover, EmptyIllustration, EmptyState, Icon, IconButton, Input, Menu, Popover, Sidebar, StatusIcon, WorkSessionFold, WorkSessionGroup,
   WorkSessionTip, WorkSessionTree, statusLabel, useHotkey, usePopover,
@@ -9,7 +9,7 @@ import { ago } from '../../../lib/triage.js'
 import { isUnread } from '../../../lib/agent/agentSession.js'
 import { available } from '../../../lib/available.js'
 import { COMPUTER_LINK, markSeen } from '../sessions.js'
-import { workList } from '../workList.js'
+import { holdOrder, workList } from '../workList.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markCompletedIssuesDone, markDone, snooze, unarchive } from './triage.js'
 import { WorkPreview } from './WorkPreview.jsx'
@@ -42,6 +42,24 @@ function rowAction(item, archived) {
   return { icon: 'check', label: 'Mark as done', onClick: () => markDone(item.id) }
 }
 
+function useSteadyOrder(list) {
+  const inside = useRef({ pointer: false, focus: false })
+  const shown = useRef(list)
+  const [held, setHeld] = useState(false)
+  const steady = useMemo(() => held ? holdOrder(list, shown.current) : list, [list, held])
+  useLayoutEffect(() => { shown.current = steady }, [steady])
+  const enter = part => { inside.current[part] = true; setHeld(true) }
+  const leave = part => {
+    inside.current[part] = false
+    setTimeout(() => { if (!inside.current.pointer && !inside.current.focus) setHeld(false) })
+  }
+  const watch = {
+    onPointerEnter: () => enter('pointer'), onPointerLeave: () => leave('pointer'),
+    onFocus: () => enter('focus'), onBlur: () => leave('focus'),
+  }
+  return [steady, watch]
+}
+
 const holds = (items, id) => items.some(function has(i) { return i.id === id || i.children.some(has) })
 
 export function WorkSidebar({ runs: chats, selectedId }) {
@@ -67,10 +85,11 @@ export function WorkSidebar({ runs: chats, selectedId }) {
   const more = usePopover()
   useHotkey('mod+f', () => setFinding(true))
   useHotkey('shift+r', () => openRename(selectedId), { enabled: !!selectedId })
-  const list = useMemo(
+  const fresh = useMemo(
     () => workList({ sessions, chats, projects, issues, agentRuns, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
     [sessions, chats, projects, issues, agentRuns, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
   )
+  const [list, watch] = useSteadyOrder(fresh)
   const unread = sessions.filter(isUnread)
   const inDone = holds(list.done, selectedId)
   const inRunning = holds(list.running, selectedId)
@@ -161,7 +180,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
             { id: 'archive', label: 'Open archive', icon: 'asArchive', onSelect: () => setArchived(true) },
           ]} />
       )}
-      <nav className="as-sessions scroll-fade" aria-label={archived ? 'Archive' : 'Chats'}>
+      <nav className="as-sessions scroll-fade" aria-label={archived ? 'Archive' : 'Chats'} {...watch}>
         {list.groups.map(g => (
           <WorkSessionGroup key={g.id} label={g.name} open={!closed.includes(g.id)} onToggle={open => setGroup(g.id, open)}
             action={{ icon: 'compose', label: 'New chat in ' + g.name, onClick: () => newIn(g.id) }} menu={groupMenu(g)}>
