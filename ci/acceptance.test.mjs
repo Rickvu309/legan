@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { parseCli, readCookie } from './acceptance.mjs'
+import { parseCli, readCookie, refuseOnlineComputers } from './acceptance.mjs'
 
 test('local mode is the default, with haiku and a real agent', () => {
   assert.deepEqual(parseCli([]), { mode: 'local', out: null, model: 'haiku', standIn: false, quick: false, claude: null })
@@ -41,4 +41,13 @@ test('the cookie file may hold the cookie pair, a Cookie header or the bare toke
   assert.equal(readCookie(file('b', 'Cookie: theme=dark; __Host-legan_session=abc123; other=1')), '__Host-legan_session=abc123')
   assert.equal(readCookie(file('c', '# signed in by the lead\nabc123')), '__Host-legan_session=abc123')
   assert.throws(() => readCookie(file('d', '  \n')), /empty/)
+})
+
+test('live mode refuses to start while the account already has a computer online', () => {
+  assert.equal(refuseOnlineComputers([]), null)
+  assert.equal(refuseOnlineComputers([{ id: 'mach_1', status: 'offline' }]), null)
+  const refusal = refuseOnlineComputers([{ id: 'mach_1', status: 'online' }, { id: 'mach_2', status: 'offline' }])
+  assert.match(refusal, /^This account already has 1 computer online\./)
+  assert.match(refusal, /steps c1, g4 and g5 fail/)
+  assert.match(refuseOnlineComputers([{ status: 'online' }, { status: 'online' }]), /already has 2 computers online/)
 })
