@@ -230,10 +230,11 @@ function IssueFields({ f }) {
           <button className="ni-chip on" aria-expanded={pop?.kind === 'team'} onClick={e => open('team', e)}><Icon name={team?.icon || 'isCTeam'} />{team?.key}</button>
           <button className="ni-chip on" onClick={e => open('status', e)}><StatusIcon status={d.status} />{statusName(d.status)}</button>
           <button className={'ni-chip' + (d.priority === 'none' ? '' : ' on')} onClick={e => open('priority', e)}>
-            {d.priority === 'none' ? <Icon name="isCPriority" /> : <PriorityIcon priority={d.priority} />}<span className="ni-chip-label">{d.priority === 'none' ? 'Priority' : priorityName(d.priority)}</span>
+            {d.priority === 'none' ? <Icon name="isCPriority" /> : <PriorityIcon priority={d.priority} />}{d.priority !== 'none' && <span className="sr-only">Priority: </span>}<span className="ni-chip-label">{d.priority === 'none' ? 'Priority' : priorityName(d.priority)}</span>
           </button>
           <button className={'ni-chip' + (assignee || delegated ? ' on' : '')} onClick={e => open('assignee', e)}>
-            {assignee ? <Avatar person={assignee} size={14} /> : delegated ? <LeganLogo size={14} /> : <Icon name="isCAssignee" />}
+            {(assignee || delegated) && <span className="sr-only">Assignee: </span>}
+            {assignee ? <span aria-hidden="true"><Avatar person={assignee} size={14} /></span> : delegated ? <LeganLogo size={14} /> : <Icon name="isCAssignee" />}
             <span className="ni-chip-label">{assignee ? assignee.name : delegated ? 'Legan' : 'Assignee'}</span>
             {assignee && delegated && <LeganLogo size={14} />}
           </button>
@@ -241,6 +242,7 @@ function IssueFields({ f }) {
           <span className="ni-chip-tail">
           <button className={'ni-chip' + (labelObjs.length ? ' on' : '')} onClick={e => open('labels', e)}>
             {labelObjs.length ? <span className="is-label-dot" style={{ background: labelObjs[0].color }} /> : <Icon name="isCLabels" />}
+            {labelObjs.length > 0 && <span className="sr-only">Labels: </span>}
             <span className="ni-chip-label">{labelObjs.length === 0 ? 'Labels' : labelObjs.length === 1 ? labelObjs[0].name : `${labelObjs.length} labels`}</span>
           </button>
           {dueLabel && <button className="ni-chip on" onClick={e => open('due', e)}><Icon name="calendar" />{dueLabel}</button>}
