@@ -276,24 +276,18 @@ function failedStepChat() {
   return '/workbench/' + chatId
 }
 
-export const FailedCountHugsSummary = {
+export const FailedStepListedFirst = {
   ...page('/workbench', { setup: failedStepChat }),
-  name: 'Thread: the failed count follows the tool summary with no gap before its comma',
+  name: 'Thread: a failed step is listed first and marked',
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument
     await userEvent.click(await within(doc.body).findByRole('button', { name: /Worked for/ }))
-    let failed = null
-    await waitFor(() => {
-      failed = doc.querySelector('.as-tools-fold .as-tools-failed')
-      expect(failed).not.toBeNull()
-    })
-    expect(failed.textContent).toBe(', 1 failed')
-    const summary = failed.previousSibling
-    expect(summary.nodeType).toBe(3)
-    const range = doc.createRange()
-    range.selectNodeContents(summary)
-    const gap = failed.getClientRects()[0].left - range.getBoundingClientRect().right
-    expect(Math.abs(gap)).toBeLessThan(1)
+    const list = await waitFor(() => within(doc.body).getByRole('list', { name: 'Tool steps' }))
+    const rows = within(list).getAllByRole('listitem')
+    await waitFor(() => expect(rows[0]).toBeVisible())
+    expect(rows.map(r => r.textContent)).toEqual(['Read recipients-2.csvFailed', 'Read recipients-1.csv'])
+    expect(rows[0]).toHaveClass('is-failed')
+    expect(doc.querySelector('.as-worked .as-tools-fold')).toBeNull()
   },
 }
 

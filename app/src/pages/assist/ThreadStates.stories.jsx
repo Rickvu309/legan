@@ -1,4 +1,5 @@
-import { userEvent, waitFor, within } from 'storybook/test'
+import { useEffect } from 'react'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { newRun, patchRun } from './runs.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { Markdown } from './Markdown.jsx'
@@ -54,12 +55,52 @@ export const ToolsOpen = {
     await threadReady(canvasElement)
     const worked = body(canvasElement).queryByRole('button', { name: /Worked for/ })
     if (worked) await userEvent.click(worked)
-    await settle(() => canvasElement.ownerDocument.querySelector('.as-tools-fold .as-fold-head'))
-    const tools = canvasElement.ownerDocument.querySelector('.as-tools-fold .as-fold-head')
-    if (tools) await userEvent.click(tools)
     await settle(() => canvasElement.ownerDocument.querySelector('.as-tools'))
     canvasElement.ownerDocument.querySelector('.as-tools')?.lastElementChild?.scrollIntoView({ block: 'end' })
   },
+}
+
+export const WorkedForOpensSteps = {
+  ...page('/workbench', { setup: answered }),
+  name: 'Worked for opens straight to its steps, failed first',
+  play: async ({ canvasElement }) => {
+    const c = body(canvasElement)
+    const worked = await c.findByRole('button', { name: /^Worked for/ })
+    await userEvent.click(worked)
+    const fold = worked.closest('.as-worked')
+    const list = await waitFor(() => within(fold).getByRole('list', { name: 'Tool steps' }))
+    await waitFor(() => expect(list).toBeVisible())
+    await expect(fold.querySelectorAll('.as-fold-head')).toHaveLength(1)
+    const [first, second] = within(list).getAllByRole('listitem')
+    await expect(first).toHaveTextContent('Read recipients-4.csv')
+    await expect(within(first).getByText('Failed')).toBeVisible()
+    await expect(second).not.toHaveTextContent('Failed')
+    const name = first.querySelector('.as-tool-name')
+    const detail = first.querySelector('.as-tool-detail')
+    await expect(getComputedStyle(detail).fontFamily).toBe(getComputedStyle(name).fontFamily)
+    await expect(getComputedStyle(detail).fontSize).toBe(getComputedStyle(name).fontSize)
+  },
+}
+
+function OpenWorkedFor({ children }) {
+  useEffect(() => {
+    let stop = false
+    const look = () => {
+      if (stop) return
+      const head = [...document.querySelectorAll('.as-worked > .as-fold-head[aria-expanded="false"]')].at(-1)
+      if (head) head.click()
+      else setTimeout(look, 50)
+    }
+    look()
+    return () => { stop = true }
+  }, [])
+  return children
+}
+
+export const WorkedForOpenStill = {
+  ...page('/workbench', { setup: answered }),
+  name: 'Worked for open, failed step first, still',
+  decorators: [Story => <OpenWorkedFor><Story /></OpenWorkedFor>],
 }
 
 export const CopyPressed = {
