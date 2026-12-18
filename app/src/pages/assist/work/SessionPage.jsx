@@ -1,7 +1,7 @@
 import { useDisplayPeople } from '../../../lib/presentation.js'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { ActionMenu, Avatar, Icon, IconButton, Panel, PriorityIcon, SplitView, StatusIcon, WorkSpinner, priorityLabel, statusLabel, useHotkey } from '../../../design-system'
-import { hrefTo } from '../../../lib/router.js'
+import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.js'
 import { getState, useStore } from '../../../lib/store.js'
 import { LatestPill, ReplyPill, stampOf, useFollow } from '../chat.jsx'
 import { AGENT_NAME, isLive, latestRun } from '../../../lib/agent/agentSession.js'
@@ -9,7 +9,8 @@ import { followUp, markSeen, setSessionModel, stopWork } from '../sessions.js'
 import { AGENTS, AGENT_IDS, modelOf, workTarget } from '../../../lib/agent/computer.js'
 import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useWaiting } from '../SessionView.jsx'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.js'
-import { DETAILS, DocumentPane } from './DocumentPane.jsx'
+import { DocumentPane } from './DocumentPane.jsx'
+import { DETAILS, paneHref, paneOf } from './paneQuery.js'
 import { itemFor, sessionName } from '../workList.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markUnread } from './triage.js'
@@ -55,33 +56,35 @@ function SessionDetails({ session, issue, run }) {
   )
 }
 
-const CLOSED = { open: false, tab: null, expanded: false }
-
 function usePane(session, docs) {
-  const [pane, setPane] = useState(CLOSED)
+  const { query } = useRoute()
   const closed = useRef(false)
   const known = useRef(null)
   known.current ??= new Set(sessionDocumentIds(session))
+  const ids = docs.map(d => d.id)
+  const { open, tab, expanded } = paneOf(query, ids)
+  const write = next => {
+    const route = getRoute()
+    navigate(paneHref(route, { open, tab, expanded, ...next }), { replace: true })
+  }
   useEffect(() => {
     const fresh = docs.filter(d => !known.current.has(d.id))
     if (!fresh.length) return
     for (const d of fresh) known.current.add(d.id)
     if (closed.current || document.visibilityState !== 'visible') return
-    setPane(p => ({ ...p, open: true, tab: fresh.at(-1).id }))
-  }, [docs])
-  const ids = docs.map(d => d.id)
-  const tab = pane.tab === DETAILS || ids.includes(pane.tab) ? pane.tab : ids.at(-1) ?? DETAILS
+    write({ open: true, tab: fresh.at(-1).id })
+  }, [docs]) // eslint-disable-line react-hooks/exhaustive-deps
   return {
-    open: pane.open,
+    open,
     tab,
-    expanded: pane.open && pane.expanded,
-    document: pane.open && tab !== DETAILS ? tab : null,
-    show: (next = tab) => setPane(p => ({ ...p, open: true, tab: next })),
-    setTab: next => setPane(p => ({ ...p, tab: next })),
-    setExpanded: expanded => setPane(p => ({ ...p, expanded })),
+    expanded,
+    document: open && tab !== DETAILS ? tab : null,
+    show: (next = tab) => write({ open: true, tab: next }),
+    setTab: next => write({ tab: next }),
+    setExpanded: next => write({ expanded: next }),
     close: () => {
       closed.current = true
-      setPane(p => ({ ...p, open: false, expanded: false }))
+      write({ open: false, expanded: false })
     },
   }
 }

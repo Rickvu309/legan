@@ -5,8 +5,8 @@ import { getState, useStore } from '../../../lib/store.js'
 import { documentRun } from '../../../lib/agent/agentSession.js'
 import { DocumentSurface, documentMenuItems, useSurfaceView } from '../../workspace/documents/index.js'
 import './document-pane.css'
+import { DETAILS } from './paneQuery.js'
 
-export const DETAILS = 'details'
 
 function useWidth(ref) {
   const [width, setWidth] = useState(null)
