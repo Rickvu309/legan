@@ -99,6 +99,37 @@ export const ListExit = {
   },
 }
 
+function ScrolledExitList() {
+  const [rows, setRows] = useState(ROWS)
+  const list = useRef(null)
+  useFlip(list, [rows.map(r => r.id).join(',')], { exit: true })
+  return (
+    <section className="mlab-proof" aria-label="List exit after a scroll">
+      <Button size="sm" onClick={() => setRows(r => r.filter((_, i) => i !== 1))}>Remove second row</Button>
+      <div ref={list} className="mlab-flip-list" role="list" aria-label="Rows" style={{ maxHeight: 96, overflow: 'auto' }}>
+        {rows.map(r => <div key={r.id} role="listitem" data-flip-key={r.id} className="mlab-flip-row"><code>{r.id}</code><span>{r.title}</span></div>)}
+      </div>
+    </section>
+  )
+}
+
+export const ListExitAfterScroll = {
+  render: () => <ScrolledExitList />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const list = c.getByRole('list', { name: 'Rows' })
+    const [first, second, third] = c.getAllByRole('listitem')
+    const step = third.getBoundingClientRect().top - second.getBoundingClientRect().top
+    list.scrollTop = 12
+    await expect(list.scrollTop).toBeGreaterThan(0)
+    await userEvent.click(c.getByRole('button', { name: 'Remove second row' }))
+    const shifts = el => el.getAnimations().filter(a => a.id === 'legan-flip')
+    await expect(shifts(first)).toEqual([])
+    const [shift] = shifts(third)
+    await expect(shift.effect.getKeyframes()[0].transform).toBe(`translate(0px, ${step}px)`)
+  },
+}
+
 function Fly() {
   const button = useRef(null)
   const bubble = useRef(null)

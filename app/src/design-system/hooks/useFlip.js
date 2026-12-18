@@ -46,21 +46,29 @@ export function useFlip(containerRef, deps, {
     const root = containerRef.current
     if (!root) return
     const nodes = [...root.querySelectorAll(selector)].filter(el => !el.classList.contains('exit-ghost'))
+    const base = root.getBoundingClientRect()
+    const at = (x, y) => ({ x: x - base.left + root.scrollLeft, y: y - base.top + root.scrollTop })
+    const live = ({ pos, size }) => ({ left: pos.x + base.left - root.scrollLeft, top: pos.y + base.top - root.scrollTop, width: size.width, height: size.height, bottom: pos.y + base.top - root.scrollTop + size.height })
     const next = new Map()
     for (const el of nodes) {
       const key = el.getAttribute('data-flip-key')
-      if (key) next.set(key, { el, rect: el.getBoundingClientRect() })
+      if (!key) continue
+      const r = el.getBoundingClientRect()
+      next.set(key, { el, pos: at(r.left, r.top), size: { width: r.width, height: r.height } })
     }
 
     const canAnimate = !reduced() && !(skipOnKey && isViaKey()) && prev.current.size > 0
     if (canAnimate && typeof Element !== 'undefined' && Element.prototype.animate) {
       if (exit) {
         for (const [key, old] of prev.current) {
-          if (next.has(key) || old.el.isConnected || !inViewport(old.rect)) continue
-          exitGhost(old.el, EXIT_FRAMES, DURATION.base, { easing: EASE.quadOut, place: placeAt(root, old.rect) })
+          const was = live(old)
+          if (next.has(key) || old.el.isConnected || !inViewport(was)) continue
+          exitGhost(old.el, EXIT_FRAMES, DURATION.base, { easing: EASE.quadOut, place: placeAt(root, was) })
         }
       }
-      for (const [key, { el, rect }] of next) {
+      for (const [key, item] of next) {
+        const { el } = item
+        const rect = live(item)
         const old = prev.current.get(key)
         if (!old) {
           if (insertAnimation && inViewport(rect)) {
@@ -71,9 +79,9 @@ export function useFlip(containerRef, deps, {
           }
           continue
         }
-        const dx = old.rect.left - rect.left
-        const dy = old.rect.top - rect.top
-        if ((Math.abs(dx) < 1 && Math.abs(dy) < 1) || (!inViewport(rect) && !inViewport(old.rect))) continue
+        const dx = old.pos.x - item.pos.x
+        const dy = old.pos.y - item.pos.y
+        if ((Math.abs(dx) < 1 && Math.abs(dy) < 1) || (!inViewport(rect) && !inViewport(live(old)))) continue
         for (const a of el.getAnimations?.() || []) {
           if (a.id === SHIFT_ID) a.cancel()
         }
