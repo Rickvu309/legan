@@ -126,6 +126,23 @@ export const InitiativeHealthOnce = {
     await waitFor(() => expect(canvasElement.querySelector('.ws-latest .wx-hl')).not.toBeNull())
   },
 }
+export const InsightsPicks = {
+  ...page('/team/mkt/issues'),
+  name: 'Insights, every pick shows its value',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Insights' }))
+    const panel = await c.findByRole('complementary', { name: 'Insights' })
+    const labels = [...panel.querySelectorAll('.il-pick .sel-label')]
+    await expect(labels.length).toBe(3)
+    for (const label of labels) {
+      await expect(label.clientWidth).toBeGreaterThan(0)
+      await expect(label.scrollWidth, label.textContent).toBeLessThanOrEqual(label.clientWidth)
+    }
+    await userEvent.click(c.getByRole('button', { name: 'Insights' }))
+    await waitFor(() => expect(c.queryByRole('complementary', { name: 'Insights' })).toBeNull())
+  },
+}
 export const Issue = { ...page('/issue/MKT-1'), name: 'Issue detail' }
 
 export const IssueReactions = {
