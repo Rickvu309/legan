@@ -356,7 +356,7 @@ export const PointAskSameName = {
     const editor = (await c.findByText(/Revenue grew 12%/, { selector: '[data-block]' })).closest('.ws-editor')
     select(block(editor, /Revenue grew/), 'Revenue grew 12% in March')
     await userEvent.click(await within(editor).findByRole('button', { name: 'Ask Legan' }))
-    const panel = within(await screen.findByRole('complementary', { name: 'Legan agent' }))
+    const panel = within(await screen.findByRole('complementary', { name: 'Agent' }))
     await chipShows(panel, 'Selected text')
     const asking = panel.getByRole('group', { name: 'Asking about' })
     const sources = panel.getByRole('group', { name: 'Chat sources' })
@@ -388,7 +388,7 @@ const PointAskSameNameStillBase = {
   ...page('/documents', { setup: sameName }),
   name: 'Point and ask, the quote and the document on one row',
   play: async () => {
-    const panel = within(await screen.findByRole('complementary', { name: 'Legan agent' }, { timeout: 5000 }))
+    const panel = within(await screen.findByRole('complementary', { name: 'Agent' }, { timeout: 5000 }))
     await chipShows(panel, 'Selected text')
     await settled()
   },
