@@ -294,3 +294,31 @@ export const WorkNewGroupArrives = {
     await Promise.all(moving.map(a => a.finished.catch(() => {})))
   },
 }
+
+export const WorkOpenGroupNoDoubleShift = {
+  ...page('/workbench/email'),
+  name: 'Work, opening a group reveals its rows without a second shift',
+  play: async ({ canvasElement }) => {
+    const nav = await sidebar(canvasElement)
+    const group = nav.getByRole('group', { name: 'Q1 launch' })
+    const head = within(group).getByRole('button', { name: /^Q1 launch/ })
+    await userEvent.click(head)
+    await waitFor(() => expect(head).toHaveAttribute('aria-expanded', 'false'))
+    const settle = () => Promise.all(canvasElement.ownerDocument.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})))
+    await settle()
+    const calls = []
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (frames, options) { calls.push({ el: this, frames }); return animate.call(this, frames, options) }
+    try {
+      await userEvent.click(head)
+      await waitFor(() => expect(head).toHaveAttribute('aria-expanded', 'true'))
+      await settle()
+    } finally {
+      Element.prototype.animate = animate
+    }
+    const rows = [...group.querySelectorAll('.wsess-item')]
+    await expect(rows.length).toBeGreaterThan(0)
+    const shifted = calls.filter(c => rows.includes(c.el) && c.frames.some(f => f.transform))
+    await expect(shifted.map(c => c.el.textContent.slice(0, 30))).toEqual([])
+  },
+}
