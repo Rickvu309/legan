@@ -1,5 +1,5 @@
 import type { AccountId, FileId, Platform } from '../../platform/index.ts'
-import { FILE_FOR, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
+import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
@@ -10,7 +10,7 @@ import { readThread } from './store.ts'
 
 export const DOCUMENT_WAIT_ATTEMPTS = 6
 
-const WORKING_FILES = new Set(Object.values(FILE_FOR))
+const WORKING_FILES = new Set(READ_BACK_FILES)
 
 type QueuedCause = NonNullable<RunView['queuedCause']>
 export type RunWaiting = { runId: RunView['id']; accountId: AccountId; cause: QueuedCause }

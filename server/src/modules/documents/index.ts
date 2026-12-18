@@ -11,7 +11,7 @@ import type { ExportedFile } from './files.ts'
 import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
 import { VERSIONS_COLLECTION } from './versions.ts'
 
-export { FILE_FOR, type AgentOutcome } from './agent.ts'
+export { READ_BACK_FILES, type AgentOutcome } from './agent.ts'
 export type { ExportedFile }
 
 export type DocumentsHandle = {
