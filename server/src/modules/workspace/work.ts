@@ -69,42 +69,47 @@ export const issueCreated = (write: Write<{ issue: NewIssue }>): Mutation => {
 export const issueDocumentSet = (write: Write<{ document: string }>): Mutation =>
   ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { document: write.document } })
 
-export type RunOutcome = 'queued' | 'working' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'lost'
+export type RunOutcome = 'queued' | 'working' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'lost'
 
-export type RunNotice = { outcome: RunOutcome; session: string; issue: string | null; run: string; at: string }
+export type RunNotice = { outcome: RunOutcome; session: string; issue: string | null; run: string; at: string; computer?: string | null; detail?: string | null }
 
-type NoticeRule = { line: string } & ({ adds: string } | { rewrites: 'read' | 'unread' })
+type NoticeRule = { line: (notice: RunNotice) => string; adds?: string; rewrites?: 'read' | 'unread' }
+
+const said = (line: string) => () => line
 
 const NOTICES: Record<RunOutcome, NoticeRule> = {
-  queued: { line: 'Waiting to start', rewrites: 'read' },
-  working: { line: 'Legan is working on this', rewrites: 'read' },
-  waiting_input: { line: 'Legan needs your input', adds: 'agentInput' },
-  done: { line: 'Legan finished working on this', adds: 'draftReady' },
-  failed: { line: 'Legan couldn’t finish', adds: 'agentInput' },
-  stopped: { line: 'You stopped Legan', rewrites: 'read' },
-  lost: { line: 'Legan lost contact with the computer', rewrites: 'unread' },
+  queued: { line: said('Waiting to start'), rewrites: 'read' },
+  working: { line: said('Legan is working on this'), rewrites: 'read' },
+  waiting_input: { line: said('Legan needs your input'), adds: 'agentInput' },
+  done: { line: said('Legan finished working on this'), adds: 'draftReady' },
+  failed: { line: said('Legan couldn’t finish'), adds: 'agentInput' },
+  stopped: { line: said('You stopped Legan'), rewrites: 'read' },
+  interrupted: { line: said('Legan stopped before finishing'), adds: 'agentInput', rewrites: 'unread' },
+  lost: { line: n => `Legan lost contact with ${n.computer ? `“${n.computer}”` : 'the computer'}`, adds: 'agentInput', rewrites: 'unread' },
 }
 
-export const noticeRewrites = (outcome: RunOutcome): boolean => 'rewrites' in NOTICES[outcome]
+export const noticeRewrites = (outcome: RunOutcome): boolean => NOTICES[outcome].rewrites !== undefined
+
+export const noticeAdds = (outcome: RunOutcome): boolean => NOTICES[outcome].adds !== undefined
 
 const objectOf = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
 
 export const noticeRewritten = (write: Write<{ notice: RunNotice }>): Mutation => {
   const rule = NOTICES[write.notice.outcome]
-  const unread = 'rewrites' in rule && rule.rewrites === 'unread'
+  const unread = rule.rewrites === 'unread'
   return {
     mutationId: write.mutationId,
     collection: INBOX_COLLECTION,
     id: write.id,
     op: 'patch',
-    data: { run: write.notice.run, outcome: write.notice.outcome, line: rule.line, read: !unread, ...(unread && { at: write.notice.at }) },
+    data: { run: write.notice.run, outcome: write.notice.outcome, line: rule.line(write.notice), detail: write.notice.detail ?? null, read: !unread, ...(unread && { at: write.notice.at }) },
   }
 }
 
 export const noticeWanted = (settings: Record<string, unknown> | null, outcome: RunOutcome): boolean => {
-  const rule = NOTICES[outcome]
-  return !('adds' in rule) || objectOf(objectOf(settings?.['value'])?.['notifications'])?.[rule.adds] !== false
+  const setting = NOTICES[outcome].adds
+  return !setting || objectOf(objectOf(settings?.['value'])?.['notifications'])?.[setting] !== false
 }
 
 export const noticeAdded = (write: Write<{ notice: RunNotice }>): Mutation => ({
@@ -119,7 +124,8 @@ export const noticeAdded = (write: Write<{ notice: RunNotice }>): Mutation => ({
     who: 'legan',
     kind: 'agent',
     outcome: write.notice.outcome,
-    line: NOTICES[write.notice.outcome].line,
+    line: NOTICES[write.notice.outcome].line(write.notice),
+    detail: write.notice.detail ?? null,
     at: write.notice.at,
     read: false,
     archived: false,

@@ -5,7 +5,7 @@ import { applyBatch, inTx } from './mutate.ts'
 import { readChanges, readList, readOne, readSnapshot } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
-import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, issueCreated, issueDocumentSet, issueOf, noticeAdded, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
+import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, issueCreated, issueDocumentSet, issueOf, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
 export { WorkspaceError } from './mutate.ts'
 export { LIMITS as WORKSPACE_LIMITS } from './limits.ts'
@@ -118,7 +118,8 @@ export const workspace: Module<WorkspaceHandle> = {
       async notify(accountId, origin, write, options = {}) {
         if (noticeRewrites(write.notice.outcome)) {
           const row = await readOne(options.tx ?? platform.db, accountId, INBOX_COLLECTION, write.id)
-          return row?.data ? own(accountId, origin, noticeRewritten(write), options) : null
+          if (row?.data) return own(accountId, origin, noticeRewritten(write), options)
+          if (!noticeAdds(write.notice.outcome)) return null
         }
         const settings = await readOne(options.tx ?? platform.db, accountId, SETTINGS_RECORD.collection, SETTINGS_RECORD.id)
         if (!noticeWanted(settings?.data ?? null, write.notice.outcome)) return null
