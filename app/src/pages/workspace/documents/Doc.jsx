@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { copyWithToast, Textarea, Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, Menu, Popover, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system'
+import { ActionMenu, copyWithToast, Textarea, Avatar, Button, EmptyState, Icon, IconButton, StatusIcon, Popover, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system'
 import { getRoute, hrefTo, navigate, onRoute } from '../../../lib/router.js'
 import { getState, patch, insert, update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
@@ -157,7 +157,7 @@ export function DocPage({ params, query, documentId }) {
   const pending = useRef(null)
   const timer = useRef(0)
   const first = useRef(null)
-  const more = usePopover()
+  const more = useRef(null)
   const share = usePopover()
   const docRoot = useRef(null)
   const position = useRef(null)
@@ -249,7 +249,7 @@ export function DocPage({ params, query, documentId }) {
     navigate(`/document/${id}?v=history`, { replace: true })
   }
   const closeHistory = () => navigate('/document/' + id, { replace: true })
-  const actionItems = useDocumentActions(() => ({ doc: getState().documents.find(d => d.id === idRef.current), anchor: more.ref.current }), undefined, {
+  const actionItems = useDocumentActions(() => ({ doc: getState().documents.find(d => d.id === idRef.current), anchor: more.current }), undefined, {
     flush,
     place: changes => ensureAndPatch(changes),
     addPage: () => addPage(),
@@ -333,8 +333,7 @@ export function DocPage({ params, query, documentId }) {
     <Crumbs items={crumbs} after={
       <span className="ws-crumb-acts">
         <IconButton icon="star" label={doc?.starred ? 'Remove from favorites' : 'Favorite document'} keys="⌥ F" pressed={!!doc?.starred} disabled={!doc} onClick={() => patch('documents', id, { starred: !doc.starred })} />
-        <IconButton ref={more.ref} icon="more" label="Document options" aria-expanded={more.open} onClick={more.toggle} />
-        {more.open && <Menu anchor={more.anchor} onClose={more.close} items={moreItems} width={224} />}
+        <ActionMenu ref={more} label="Document options" size="md" align="start" width={224} items={moreItems} />
         {actionItems.reminder}
       </span>
     } />

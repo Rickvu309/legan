@@ -3,8 +3,8 @@ import { useStore, update } from '../../lib/store.js'
 import { available } from '../../lib/available.js'
 import { reconnectGmail as connectMailbox } from '../reviews/model.js'
 import { navigate, hrefTo } from '../../lib/router.js'
-import { Input, SettingsSection, SettingsCard, SettingsRow, Button, EmptyState, Icon, LeganLogo, Dialog, Menu, usePopover, openDialog, toast } from '../../design-system'
-import { Page, Go, Val, MetaGap, logAudit, me } from './kit.jsx'
+import { Input, SettingsSection, SettingsCard, SettingsRow, Button, EmptyState, Icon, LeganLogo, Menu, usePopover, toast } from '../../design-system'
+import { Page, Go, Val, MetaGap, confirmDialog, logAudit, me } from './kit.jsx'
 import { ChannelsStatus, goChannel, useChannelCards } from './channelPages.jsx'
 
 const ICONS = { gmail: 'mail', drive: 'docRow', calendar: 'calendar' }
@@ -129,21 +129,22 @@ export function Connections() {
   )
 }
 
-function DisconnectGmail({ close, account }) {
+function DisconnectGmailBody({ account }) {
   const draft = useStore(s => s.reviews.find(r => r.owner === s.session.me && r.status === 'recovered'))
-  return (
-    <Dialog onClose={close} width={520} title="Disconnect Gmail?" className="s-dlg"
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="danger" onClick={() => { close(); disconnect({ id: 'gmail', name: 'Gmail' }) }}>Disconnect</Button></>}>
-      <div className="dialog-body">
-        Legan will lose access to {account}. Drafting and sending through this mailbox will pause.
-        {draft && <div className="item">
-          <Icon name="file" />
-          <div><div className="a">{draft.id} {draft.title}</div><div className="b">Your draft will stay saved.</div></div>
-        </div>}
-      </div>
-    </Dialog>
-  )
+  return <>
+    Legan will lose access to {account}. Drafting and sending through this mailbox will pause.
+    {draft && <div className="item">
+      <Icon name="file" />
+      <div><div className="a">{draft.id} {draft.title}</div><div className="b">Your draft will stay saved.</div></div>
+    </div>}
+  </>
 }
+
+const disconnectGmail = account => confirmDialog({
+  title: 'Disconnect Gmail?', confirm: 'Disconnect', danger: true,
+  body: <DisconnectGmailBody account={account} />,
+  onConfirm: () => disconnect({ id: 'gmail', name: 'Gmail' }),
+})
 
 export function Gmail() {
   const g = useStore(s => s.connections.find(c => c.id === 'gmail'))
@@ -193,7 +194,7 @@ export function Gmail() {
         <SettingsCard flush>
           {connected ? (
             <SettingsRow label="Disconnect Gmail" description="Drafts stay saved. Sending pauses until you reconnect.">
-              <Button onClick={() => openDialog(close => <DisconnectGmail close={close} account={g.account} />)}>Disconnect</Button>
+              <Button onClick={() => disconnectGmail(g.account)}>Disconnect</Button>
             </SettingsRow>
           ) : (
             <SettingsRow label={needs ? 'Sign in to Gmail' : 'Connect Gmail'} description="Drafts stay saved while sending is paused.">

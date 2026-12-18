@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Composer, Icon, IconButton, LeganLogo, Menu, Panel, Select, toast, usePopover } from '../../../design-system'
+import { ActionMenu, Button, Composer, Icon, LeganLogo, Menu, Panel, Select, toast, usePopover } from '../../../design-system'
 import { remoteMode } from '../../../lib/mode.js'
 import { navigate } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
@@ -62,7 +62,6 @@ export function NewSession({ issue: linked = null }) {
   const issue = found && agentIssue(workspace, found) ? found : null
   const uploads = useWorkFiles()
   const { tools, selected } = useSources(sources, setSources, { onFiles: remote ? uploads.add : undefined })
-  const more = usePopover()
   const models = usePopover()
   useEffect(() => { if (initial) update({ workDraft: null }) }, [initial])
   const wrap = useRef(null)
@@ -120,18 +119,15 @@ export function NewSession({ issue: linked = null }) {
     <Button kind="ghost" size="sm" icon="server" aria-pressed={chosen ? code : undefined} onClick={chosen ? () => setMode('action') : addComputer}>
       <span>{chosen?.name ?? 'No computer'}</span>
     </Button>
-    <IconButton ref={more.ref} icon="more" size="sm" label="More destinations" aria-haspopup="menu" aria-expanded={more.open} pressed={more.open} onClick={more.toggle} />
-    {more.open && (
-      <Menu anchor={more.anchor} onClose={more.close} width={null}
-        items={[
+    <ActionMenu label="More destinations" align="start" width={null}
+      items={() => [
           computers.length > 0 && { header: 'Computers' },
           ...computers.map(c => ({
             id: c.id, label: c.name, icon: 'server', radio: true, switch: true, checked: c.id === chosen?.id,
             trail: c.status === 'online' ? undefined : 'Offline', onSelect: () => pick(c),
           })),
-          { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: addComputer },
-        ].filter(Boolean)} />
-    )}
+        { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: addComputer },
+      ].filter(Boolean)} />
   </>
 
   const modelPicker = <>

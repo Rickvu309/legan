@@ -33,6 +33,7 @@ Discovery and check options
   --source                      show: print component source file
   --category <cat>              tokens: filter by token category (surface, text, spacing, radius...)
   --changed --strict            audit: check git diff files, or fail on warnings too
+  --quiet                       audit: list errors only; the summary still counts warnings
   --no-build                    check: reuse existing app/storybook-static build
   --storybook-dir <path>        check: test against a prebuilt Storybook directory
 
@@ -60,7 +61,7 @@ const commands = {
   icons: {},
   routes: {},
   recipe: {},
-  audit: { changed: boolean, strict: boolean },
+  audit: { changed: boolean, strict: boolean, quiet: boolean },
   check: { 'no-build': boolean, 'storybook-dir': string },
 }
 const globals = { root: string, json: boolean, help: { ...boolean, short: 'h' }, version: { ...boolean, short: 'v' } }
@@ -219,7 +220,7 @@ async function main() {
     }
     case 'audit': {
       const result = await audit(app, args, { changed: !!values.changed, strict: !!values.strict })
-      print(result, formatAudit(result))
+      print(result, formatAudit(values.quiet ? { ...result, findings: result.findings.filter(f => f.severity === 'error') } : result))
       if (!result.passed) process.exitCode = 1
       return
     }

@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, useEffect, useRef } from 'react'
+import { cloneElement, isValidElement, useCallback, useEffect, useRef } from 'react'
 import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
 import { Menu } from '../Menu/Menu.jsx'
 import { usePopover } from '../Popover/Popover.jsx'
@@ -8,9 +8,17 @@ const stop = event => event.stopPropagation()
 
 export function ActionMenu({
   items, label = 'More actions', icon = 'more', size = 'sm', align = 'end', side, width = 200,
-  search, placeholder, onOpenChange, children, ...trigger
+  search, placeholder, onOpenChange, children, ref, ...trigger
 }) {
   const pop = usePopover()
+  const forwarded = useRef(ref)
+  forwarded.current = ref
+  const attach = useCallback(node => {
+    pop.ref.current = node
+    const target = forwarded.current
+    if (typeof target === 'function') target(node)
+    else if (target) target.current = node
+  }, [pop.ref])
   const report = useRef(onOpenChange)
   report.current = onOpenChange
   const reported = useRef(pop.open)
@@ -24,7 +32,7 @@ export function ActionMenu({
     event?.stopPropagation()
     pop.toggle()
   }
-  const props = { ref: pop.ref, 'aria-haspopup': 'menu', 'aria-expanded': pop.open, onClick: toggle }
+  const props = { ref: attach, 'aria-haspopup': 'menu', 'aria-expanded': pop.open, onClick: toggle }
 
   let control
   if (typeof children === 'function') {
