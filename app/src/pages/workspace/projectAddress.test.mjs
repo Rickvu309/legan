@@ -7,7 +7,7 @@ test('a Vietnamese project name folds its marks into a readable address', () => 
   assert.equal(slug('Thẩm định Công ty Đông Á'), 'tham-dinh-cong-ty-dong-a')
   assert.equal(slug('Đề án ở Huế'), 'de-an-o-hue')
   assert.equal(slug('Rà soát hợp đồng thuê', ['ra-soat-hop-dong-thue']), 'ra-soat-hop-dong-thue-2')
-  assert.equal(slug('—'), 'item')
+  assert.equal(slug('?!'), 'item')
 })
 
 test('the project address folds marks the same way the workspace address does', () => {
