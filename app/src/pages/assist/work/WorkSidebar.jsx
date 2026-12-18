@@ -208,7 +208,7 @@ export function WorkSidebar({ runs: chats, selectedId }) {
       )}
       <nav className="as-sessions scroll-fade" aria-label={archived ? 'Archive' : 'Chats'} {...watch}>
         {list.groups.map(g => (
-          <WorkSessionGroup key={g.id} label={g.name} open={!closed.includes(g.id)} onToggle={open => setGroup(g.id, open)}
+          <WorkSessionGroup key={g.id} label={g.name} hint={g.hint} open={!closed.includes(g.id)} onToggle={open => setGroup(g.id, open)}
             action={{ icon: 'compose', label: 'New chat in ' + projectLabel(g.name, g.hint), onClick: () => newIn(g.id) }} menu={groupMenu(g)}>
             {tree(g.items)}
           </WorkSessionGroup>
