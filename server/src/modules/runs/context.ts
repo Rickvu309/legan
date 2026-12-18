@@ -18,10 +18,18 @@ export type Context = {
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
 const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const NAME_MAX = 120
+const EXT_MAX = 16
+
 export function safeName(name: string): string {
   const base = name.normalize('NFC').split(/[\\/]/).at(-1) ?? ''
-  const clean = base.replace(/[\p{Cc}<>:"|?*]/gu, '').replace(/^[.\s]+/, '').trim().slice(0, 120)
-  return clean || 'file'
+  const clean = base.replace(/[\p{Cc}<>:"|?*]/gu, '').replace(/^[.\s]+/, '').trim()
+  const chars = [...clean]
+  if (chars.length <= NAME_MAX) return clean || 'file'
+  const dot = clean.lastIndexOf('.')
+  const ext = dot > 0 && clean.length - dot <= EXT_MAX ? clean.slice(dot) : ''
+  const stem = Array.from(clean.slice(0, clean.length - ext.length)).slice(0, NAME_MAX - [...ext].length).join('').trimEnd()
+  return stem + ext
 }
 
 export function inputPath(name: string, taken: Set<string>): string {
