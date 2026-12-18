@@ -6,11 +6,14 @@ import { parseArgs } from 'node:util'
 import { checkedRun } from '../checked.mjs'
 import { failingLines } from '../failing-lines.mjs'
 import { checkTitle } from '../title.mjs'
+import { newerInArea } from './land/areas.mjs'
 
-export const summary = 'Check, push and open the PR with auto-merge; --status [--wait] follows its checks'
+export const summary = 'Check, push, open the PR, update it when main moves in its area, and merge it; --status reads it'
 
-const USAGE = 'Usage: node ci/dev.mjs land [--title "type(scope): subject"] [--body-file <file>] [--checked <run>] | land --status [--wait] [--pr <n>] [--json]'
+const USAGE = 'Usage: node ci/dev.mjs land [--title "type(scope): subject"] [--body-file <file>] [--checked <run>] [--no-wait] | land --status [--wait] [--pr <n>] [--json]'
 const POLL_MS = 20000
+export const MAX_UPDATES = 5
+const MAX_REFUSALS = 3
 
 class Stop extends Error {
   constructor(code, line) {
@@ -48,7 +51,7 @@ const branchOf = git => {
 }
 
 const openPull = (gh, branch) => {
-  const r = gh('pr', 'list', '--head', branch, '--state', 'open', '--json', 'number,url,title', '--limit', '1')
+  const r = gh('pr', 'list', '--head', branch, '--state', 'open', '--json', 'number,url,title,autoMergeRequest', '--limit', '1')
   if (!r.ok) throw new Stop(2, `Could not list pull requests: ${firstLine(r.stderr)}`)
   return JSON.parse(r.stdout || '[]')[0] ?? null
 }
@@ -123,7 +126,7 @@ async function land(values, io) {
   if (!pushed.ok) {
     const behind = /rejected|non-fast-forward|fetch first/.test(pushed.stderr)
     throw new Stop(1, behind
-      ? `Push refused: origin/${branch} has commits this branch lacks. land never force-pushes. Rebase, then push with git push --force-with-lease yourself.`
+      ? `Push refused: origin/${branch} has commits this branch lacks. If land updated the branch on GitHub, run git pull --no-rebase origin ${branch}; otherwise rebase and push with git push --force-with-lease yourself. land never force-pushes.`
       : `Push failed: ${firstLine(pushed.stderr)}`)
   }
   io.out(`push    ${/Everything up-to-date/.test(pushed.stderr) ? 'origin already had this commit' : `pushed ${git('rev-parse', '--short', 'HEAD').stdout.trim()}`}`)
@@ -135,13 +138,80 @@ async function land(values, io) {
     if (!edit.ok) throw new Stop(1, `Pushed, but the ${[title && 'title', bodyFile && 'body'].filter(Boolean).join(' and ')} did not update: ${firstLine(edit.stderr)}`)
     io.out(`pr      updated the ${[title && 'title', bodyFile && 'body'].filter(Boolean).join(' and ')} of #${pull.number}`)
   }
-  const merge = gh('pr', 'merge', String(target.number), '--auto', '--squash')
-  if (!merge.ok) throw new Stop(1, `Pushed, but auto-merge is not on: ${firstLine(merge.stderr)}. ${target.url}`)
-  io.out('merge   auto-merge (squash) is on')
-  return { code: 0, line: `${pull ? 'Updated' : 'Opened'} ${target.url}. GitHub merges it when ci is green. Follow it: node ci/dev.mjs land --status --wait` }
+  if (pull?.autoMergeRequest) {
+    const off = gh('pr', 'merge', String(target.number), '--disable-auto')
+    if (!off.ok) throw new Stop(1, `Could not turn GitHub auto-merge off: ${firstLine(off.stderr)}. ${target.url}`)
+    io.out('merge   turned GitHub auto-merge off: land merges only on a base that holds main\'s newer commits in its area')
+  }
+  if (values['no-wait']) return { code: 0, line: `${pull ? 'Updated' : 'Opened'} ${target.url}. Run node ci/dev.mjs land again to follow and merge it.` }
+  return follow(io, { git, gh }, target.number)
 }
 
-const FIELDS = 'number,url,title,state,mergeStateStatus,autoMergeRequest,statusCheckRollup'
+const FOLLOW_FIELDS = 'number,url,title,state,headRefName,headRefOid,mergeStateStatus,statusCheckRollup'
+
+async function follow(io, { git, gh }, number) {
+  const poll = Number(io.env.LEGAN_LAND_POLL_MS ?? POLL_MS)
+  const read = (...args) => git(...args).stdout.trim()
+  let updates = 0
+  let refusals = 0
+  let last = ''
+  const lost = new Set()
+  const say = line => {
+    if (line !== last) io.out(line)
+    last = line
+  }
+  for (;;) {
+    const viewed = gh('pr', 'view', String(number), '--json', FOLLOW_FIELDS)
+    if (!viewed.ok) throw new Stop(1, `gh pr view failed: ${firstLine(viewed.stderr)}`)
+    const pull = JSON.parse(viewed.stdout)
+    if (pull.state === 'MERGED') return { code: 0, line: `Merged #${number}.` }
+    if (pull.state === 'CLOSED') return { code: 1, line: `#${number} was closed without merging.` }
+    if (pull.mergeStateStatus === 'DIRTY') return { code: 1, line: 'It conflicts with main. Run git fetch origin && git rebase origin/main, resolve, then git push --force-with-lease and land again.' }
+    const fetched = git('fetch', '-q', 'origin', `+refs/heads/main:refs/remotes/origin/main`, `+refs/heads/${pull.headRefName}:refs/remotes/origin/${pull.headRefName}`)
+    if (!fetched.ok) throw new Stop(2, `git fetch failed: ${firstLine(fetched.stderr)}`)
+    const head = read('rev-parse', `refs/remotes/origin/${pull.headRefName}`)
+    if (head !== pull.headRefOid) {
+      say(`wait    GitHub does not show ${head.slice(0, 7)} as the head yet`)
+      await sleep(poll)
+      continue
+    }
+    const main = read('rev-parse', 'refs/remotes/origin/main')
+    const newer = newerInArea(read, { base: read('merge-base', main, head), main, head })
+    if (newer.length) {
+      for (const c of newer) lost.add(c.pull ? `#${c.pull}` : c.sha.slice(0, 7))
+      if (updates >= MAX_UPDATES) return { code: 1, line: `Stopped after ${MAX_UPDATES} updates: main kept moving in this PR's area, last through ${[...lost].join(', ')}. Run node ci/dev.mjs land again when main is quieter.` }
+      updates += 1
+      const [first] = newer
+      io.out(`update  main gained ${first.sha.slice(0, 7)} ${first.subject}${newer.length > 1 ? ` and ${newer.length - 1} more` : ''} in ${first.lanes.join(', ')}; updating the branch so CI tests the merged result (${updates}/${MAX_UPDATES})`)
+      const updated = gh('api', '-X', 'PUT', `repos/{owner}/{repo}/pulls/${number}/update-branch`, '-f', `expected_head_sha=${head}`, '--silent')
+      if (!updated.ok) throw new Stop(1, `GitHub could not update the branch: ${firstLine(updated.stderr)}. Rebase on origin/main, push with git push --force-with-lease, and land again.`)
+      await sleep(poll)
+      continue
+    }
+    const checks = checksOf(pull.statusCheckRollup)
+    if (checks.some(c => c.state === 'fail')) {
+      report(io, {}, pull, checks, null, failuresOf(gh, checks))
+      return { code: 1, line: `Red: ${checks.filter(c => c.state === 'fail').map(c => c.name).join(', ')}. Fix it, commit, and run node ci/dev.mjs land again.` }
+    }
+    const waiting = checks.filter(c => c.state === 'wait').length
+    if (waiting || !checks.length) {
+      say(`wait    ${checks.filter(c => c.state === 'pass').length} passed, ${waiting} running on ${head.slice(0, 7)}`)
+      await sleep(poll)
+      continue
+    }
+    const merged = gh('pr', 'merge', String(number), '--squash', '--match-head-commit', head)
+    if (merged.ok) {
+      io.out(`merge   squashed ${head.slice(0, 7)}: green, and its base holds every newer commit on main in its area`)
+      return { code: 0, line: `Merged #${number}.` }
+    }
+    refusals += 1
+    if (refusals >= MAX_REFUSALS) return { code: 1, line: `GitHub refused the merge ${MAX_REFUSALS} times: ${firstLine(merged.stderr)}` }
+    io.out(`merge   refused (${firstLine(merged.stderr)}); checking main again`)
+    await sleep(poll)
+  }
+}
+
+const FIELDS = 'number,url,title,state,mergeStateStatus,statusCheckRollup'
 
 const checkState = c => {
   if (c.__typename === 'StatusContext') return { name: c.context, state: { SUCCESS: 'pass', FAILURE: 'fail', ERROR: 'fail' }[c.state] ?? 'wait', url: c.targetUrl }
@@ -181,8 +251,7 @@ function verdictOf(pull, checks) {
   if (count('fail')) return { code: 1, done: true, line: `Red: ${checks.filter(c => c.state === 'fail').map(c => c.name).join(', ')}. Fix it, commit, and run node ci/dev.mjs land again.` }
   if (pull.mergeStateStatus === 'DIRTY') return { code: 1, done: true, line: 'It conflicts with main. Run git fetch origin && git rebase origin/main, resolve, then git push --force-with-lease.' }
   if (count('wait') || !checks.length) return { code: 0, done: false, line: `Waiting on ${count('wait') || 'the'} check${count('wait') === 1 ? '' : 's'}. Follow it: node ci/dev.mjs land --status --wait` }
-  if (!pull.autoMergeRequest) return { code: 1, done: true, line: 'Every check passed, but auto-merge is off. Run node ci/dev.mjs land to turn it on.' }
-  return { code: 0, done: false, line: 'Every check passed. GitHub is merging it.' }
+  return { code: 1, done: true, line: 'Every check passed. Run node ci/dev.mjs land to update it if main moved in its area, and merge it.' }
 }
 
 function report(io, values, pull, checks, verdict, failures) {
@@ -228,7 +297,7 @@ export async function run(argv, io) {
   try {
     values = parseArgs({
       args: argv,
-      options: { title: { type: 'string' }, 'body-file': { type: 'string' }, checked: { type: 'string' }, status: { type: 'boolean' }, wait: { type: 'boolean' }, pr: { type: 'string' }, json: { type: 'boolean' } },
+      options: { title: { type: 'string' }, 'body-file': { type: 'string' }, checked: { type: 'string' }, 'no-wait': { type: 'boolean' }, status: { type: 'boolean' }, wait: { type: 'boolean' }, pr: { type: 'string' }, json: { type: 'boolean' } },
     }).values
   } catch (e) {
     io.err(`${e.message}\n${USAGE}`)

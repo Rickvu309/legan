@@ -24,6 +24,7 @@ if (at === -1) { process.stderr.write('fake gh has no rule for: ' + joined + '\\
 const rule = rules[at]
 if (rule.once) fs.writeFileSync(usedFile, JSON.stringify([...used, at]))
 if (rule.stdoutFile) process.stdout.write(fs.readFileSync(rule.stdoutFile, 'utf8'))
+if (rule.run) process.stdout.write(require('node:child_process').execSync(rule.run, { encoding: 'utf8', shell: '/bin/sh' }))
 process.stdout.write(rule.stdout ?? '')
 process.stderr.write(rule.stderr ?? '')
 process.exit(rule.status ?? 0)
@@ -46,7 +47,7 @@ process.exit(Number(process.env.STUB_RUN_EXIT ?? 0))
 `
 
 let count = 0
-function setup({ rules = [], subject = 'feat(ci): land a pull request with one command' } = {}) {
+function setup({ rules = [], subject = 'feat(ci): land a pull request with one command', file = 'thing.txt' } = {}) {
   const dir = join(scratch, String(++count))
   const remote = join(dir, 'remote.git')
   const work = join(dir, 'work')
@@ -65,7 +66,8 @@ function setup({ rules = [], subject = 'feat(ci): land a pull request with one c
   git('commit', '-q', '-m', 'start')
   git('push', '-q', '-u', 'origin', 'main')
   git('switch', '-q', '-c', 'feat/land')
-  writeFileSync(join(work, 'thing.txt'), 'one\n')
+  mkdirSync(join(work, file, '..'), { recursive: true })
+  writeFileSync(join(work, file), 'one\n')
   git('add', '-A')
   git('commit', '-q', '-m', subject)
   writeFileSync(join(bin, 'gh'), FAKE_GH)
@@ -81,7 +83,8 @@ function setup({ rules = [], subject = 'feat(ci): land a pull request with one c
     STUB_RUN_LOG: join(dir, 'run.log'),
     LEGAN_LAND_POLL_MS: '1',
   }
-  const land = async (argv, extra = {}) => {
+  const land = async (argv, extra = {}, { follow = false } = {}) => {
+    if (!follow && !argv.includes('--status')) argv = [...argv, '--no-wait']
     const lines = []
     const io = { out: l => lines.push(l), err: l => lines.push(l), env: { ...env, ...extra }, cwd: work }
     const code = await run(argv, io)
@@ -92,7 +95,7 @@ function setup({ rules = [], subject = 'feat(ci): land a pull request with one c
   const changedRuns = () => ran().filter(line => !line.startsWith('pr-body '))
   const bodyChecks = () => ran().filter(line => line.startsWith('pr-body '))
   const remoteHead = branch => spawnSync('git', ['rev-parse', '--verify', '-q', `refs/heads/${branch}`], { cwd: remote, encoding: 'utf8' }).stdout.trim()
-  return { dir, work, git, land, ghCalls, changedRuns, bodyChecks, remoteHead, body: join(dir, 'body.md') }
+  return { dir, remote, work, git, land, ghCalls, changedRuns, bodyChecks, remoteHead, body: join(dir, 'body.md'), rulesFile }
 }
 
 const NO_PR = { args: 'pr list', stdout: '[]' }
@@ -153,7 +156,7 @@ test('land needs a body file for a new pull request', async () => {
   assert.match(r.text, /--body-file/)
 })
 
-test('land runs changed, pushes with upstream, opens the PR from the body file and turns on squash auto-merge', async () => {
+test('land runs changed, pushes with upstream and opens the PR from the body file, with no admin merge', async () => {
   const s = setup({ rules: [NO_PR, OPENED, MERGE] })
   const r = await s.land(['--body-file', s.body])
   assert.equal(r.code, 0, r.text)
@@ -162,9 +165,8 @@ test('land runs changed, pushes with upstream, opens the PR from the body file a
   assert.equal(s.git('rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/feat/land')
   const calls = s.ghCalls()
   assert.deepEqual(calls[1], ['pr', 'create', '--base', 'main', '--head', 'feat/land', '--title', 'feat(ci): land a pull request with one command', '--body-file', s.body])
-  assert.deepEqual(calls[2], ['pr', 'merge', '7', '--auto', '--squash'])
-  assert.ok(calls.flat().every(a => a !== '--admin'))
-  assert.match(r.lines.at(-1), /^Opened https:\/\/github\.com\/o\/r\/pull\/7\. .*land --status --wait$/)
+  assert.ok(calls.flat().every(a => a !== '--admin' && a !== '--auto'))
+  assert.equal(r.lines.at(-1), 'Opened https://github.com/o/r/pull/7. Run node ci/dev.mjs land again to follow and merge it.')
 })
 
 test('a second land on the same branch pushes and reports without opening a second PR', async () => {
@@ -297,7 +299,7 @@ test('--status keeps the newest run of a check that ran twice', async () => {
   const old = { ...check('server', 'FAILURE', 1), startedAt: '2026-12-18T09:00:00Z' }
   const s = setup({ rules: [view('OPEN', [old, check('server', 'SUCCESS', 2)])] })
   const r = await s.land(['--status'])
-  assert.equal(r.code, 0)
+  assert.equal(r.code, 1)
   assert.match(r.text, /pass {2}server/)
   assert.doesNotMatch(r.text, /fail/)
 })
@@ -306,7 +308,6 @@ test('--status --wait follows until merged and exits 0', async () => {
   const s = setup({
     rules: [
       { ...view('OPEN', [check('server', null, 1, 'IN_PROGRESS')]), once: true },
-      { ...view('OPEN', [check('server', 'SUCCESS', 1)]), once: true },
       view('MERGED', [check('server', 'SUCCESS', 1)]),
     ],
   })
@@ -329,11 +330,11 @@ test('--status --wait stops at the first red check and exits 1', async () => {
   assert.ok(r.lines.includes('      - / at 320px: layout shift 0.0015 on load'))
 })
 
-test('--status says when every check passed but auto-merge is off, and when it conflicts', async () => {
-  const off = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 1)], { autoMergeRequest: null })] })
-  const r = await off.land(['--status'])
+test('--status says when every check passed and land should merge it, and when it conflicts', async () => {
+  const green = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 1)])] })
+  const r = await green.land(['--status'])
   assert.equal(r.code, 1)
-  assert.match(r.lines.at(-1), /auto-merge is off/)
+  assert.match(r.lines.at(-1), /^Every check passed\. Run node ci\/dev\.mjs land to update it if main moved in its area, and merge it\.$/)
   const dirty = setup({ rules: [view('OPEN', [check('ci', 'SUCCESS', 1)], { mergeStateStatus: 'DIRTY' })] })
   const d = await dirty.land(['--status'])
   assert.equal(d.code, 1)
@@ -368,10 +369,116 @@ test('the dispatcher lists its commands with their summary and refuses an unknow
   const dev = join(import.meta.dirname, '../dev.mjs')
   const help = spawnSync(process.execPath, [dev, '--help'], { encoding: 'utf8' })
   assert.equal(help.status, 0)
-  assert.match(help.stdout, /^ {2}land {5}Check, push and open the PR/m)
+  assert.match(help.stdout, /^ {2}land {5}Check, push, open the PR, update it when main moves in its area, and merge it/m)
   assert.doesNotMatch(help.stdout, /test/)
   assert.equal(spawnSync(process.execPath, [dev], { encoding: 'utf8' }).status, 0)
   const unknown = spawnSync(process.execPath, [dev, 'nope'], { encoding: 'utf8' })
   assert.equal(unknown.status, 2)
   assert.match(unknown.stderr, /unknown command nope/)
+})
+
+const GITHUB_VIEW = `import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+const [remote, state] = process.argv.slice(2)
+const head = execFileSync('git', ['--git-dir', remote, 'rev-parse', 'refs/heads/feat/land'], { encoding: 'utf8' }).trim()
+console.log(JSON.stringify({ number: 7, url: 'https://github.com/o/r/pull/7', title: 't', state: existsSync(state) ? 'MERGED' : 'OPEN', headRefName: 'feat/land', headRefOid: head, mergeStateStatus: 'CLEAN', statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: '2026-12-18T10:00:00Z', detailsUrl: 'https://github.com/o/r/actions/runs/1/job/1' }] }))
+`
+
+const GITHUB_UPDATE = `#!/bin/sh
+set -e
+remote=$1
+rival=$2
+tmp=$(mktemp -d)
+git clone -q "$remote" "$tmp/c"
+cd "$tmp/c"
+git -c user.email=g@example.com -c user.name=GitHub checkout -q feat/land
+git -c user.email=g@example.com -c user.name=GitHub merge -q --no-edit origin/main
+git push -q origin feat/land
+if [ -n "$rival" ]; then
+  git checkout -q main
+  mkdir -p app/src/pages/work
+  date +%s%N > app/src/pages/work/Rival.jsx
+  git add -A
+  git -c user.email=r@example.com -c user.name=Rival commit -q -m "feat(app): a rival change ($rival)"
+  git push -q origin main
+fi
+rm -rf "$tmp"
+`
+
+function onGitHub(s, { rival = '' } = {}) {
+  const view = join(s.dir, 'view.mjs')
+  const update = join(s.dir, 'update.sh')
+  const merged = join(s.dir, 'merged')
+  writeFileSync(view, GITHUB_VIEW)
+  writeFileSync(update, GITHUB_UPDATE)
+  writeFileSync(s.rulesFile, JSON.stringify([
+    { args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't' }]) },
+    { args: 'pr view 7', run: `node ${view} ${s.remote} ${merged}` },
+    { args: 'api -X PUT repos/{owner}/{repo}/pulls/7/update-branch', run: `sh ${update} ${s.remote} '${rival}'` },
+    { args: 'pr merge 7 --squash --match-head-commit', run: `touch ${merged}` },
+  ]))
+  s.git('push', '-q', 'origin', 'HEAD:refs/heads/feat/land')
+}
+
+function mainGains(s, file, subject) {
+  const other = join(s.dir, `main-${Math.random().toString(36).slice(2)}`)
+  execFileSync('git', ['clone', '-q', s.remote, other])
+  mkdirSync(join(other, file, '..'), { recursive: true })
+  writeFileSync(join(other, file), `${subject}\n`)
+  const git = (...args) => execFileSync('git', ['-c', 'user.email=m@example.com', '-c', 'user.name=Main', ...args], { cwd: other, stdio: 'pipe' })
+  git('add', '-A')
+  git('commit', '-q', '-m', subject)
+  git('push', '-q', 'origin', 'main')
+  return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: other, encoding: 'utf8' }).trim()
+}
+
+const mergeCall = s => s.ghCalls().find(c => c[0] === 'pr' && c[1] === 'merge')
+
+test('when main gains a commit in the same area, land updates the branch and merges only the updated head', async () => {
+  const s = setup({ file: 'app/src/pages/home/Home.jsx', subject: 'fix(app): draw Work home from the workspace' })
+  onGitHub(s)
+  const first = s.git('rev-parse', 'HEAD')
+  const rival = mainGains(s, 'app/src/pages/work/Work.jsx', 'perf(app): drop the workspace constant (#125)')
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  const updates = r.lines.filter(l => l.startsWith('update  '))
+  assert.equal(updates.length, 1)
+  assert.match(updates[0], new RegExp(`^update {2}main gained ${rival.slice(0, 7)} perf\\(app\\): drop the workspace constant \\(#125\\) in static, .*\\(1/5\\)$`))
+  const head = s.remoteHead('feat/land')
+  assert.notEqual(head, first)
+  assert.equal(execFileSync('git', ['--git-dir', s.remote, 'merge-base', '--is-ancestor', rival, head]).length, 0)
+  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', head])
+  assert.equal(r.lines.at(-1), 'Merged #7.')
+})
+
+test('a commit on main in another area never holds the PR back', async () => {
+  const s = setup({ file: 'app/src/pages/home/Home.jsx', subject: 'fix(app): draw Work home from the workspace' })
+  onGitHub(s)
+  const first = s.git('rev-parse', 'HEAD')
+  mainGains(s, 'server/src/modules/runs/stop.ts', 'fix(runs): keep the last event (#300)')
+  mainGains(s, 'docs/NOTES.md', 'docs(repo): a note (#301)')
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(!r.lines.some(l => l.startsWith('update  ')))
+  assert.ok(!s.ghCalls().some(c => c.includes('PUT')))
+  assert.deepEqual(mergeCall(s), ['pr', 'merge', '7', '--squash', '--match-head-commit', first])
+})
+
+test('land stops after five updates and names the PR it kept losing to', async () => {
+  const s = setup({ file: 'app/src/pages/home/Home.jsx', subject: 'fix(app): draw Work home from the workspace' })
+  onGitHub(s, { rival: '#200' })
+  mainGains(s, 'app/src/pages/work/Work.jsx', 'feat(app): a first rival change (#199)')
+  const r = await s.land([], {}, { follow: true })
+  assert.equal(r.code, 1)
+  assert.equal(r.lines.filter(l => l.startsWith('update  ')).length, 5)
+  assert.match(r.text, /Stopped after 5 updates: main kept moving in this PR's area, last through #199, #200\./)
+  assert.equal(mergeCall(s), undefined)
+})
+
+test('land turns GitHub auto-merge off, so GitHub never merges a head that missed a same-area commit', async () => {
+  const s = setup({ rules: [{ args: 'pr list', stdout: JSON.stringify([{ number: 7, url: 'https://github.com/o/r/pull/7', title: 't', autoMergeRequest: { mergeMethod: 'SQUASH' } }]) }, { args: 'pr merge 7 --disable-auto', stdout: '' }] })
+  const r = await s.land([])
+  assert.equal(r.code, 0, r.text)
+  assert.deepEqual(s.ghCalls().at(-1), ['pr', 'merge', '7', '--disable-auto'])
+  assert.match(r.text, /turned GitHub auto-merge off/)
 })
