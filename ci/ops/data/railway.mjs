@@ -1,0 +1,41 @@
+import { spawn } from 'node:child_process'
+
+export class SetupError extends Error {}
+
+export const MINUTE = 60_000
+
+export function railway(args, { env, timeoutMs }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('railway', args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    let stdout = ''
+    let stderr = ''
+    let timedOut = false
+    child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk })
+    child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk })
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill('SIGKILL')
+    }, timeoutMs)
+    child.on('error', error => {
+      clearTimeout(timer)
+      if (error.code === 'ENOENT') reject(new SetupError('The railway CLI is not on PATH. Install it and sign in as docs/LEGAN-DEPLOY.md says under Tools.'))
+      else reject(error)
+    })
+    child.on('close', code => {
+      clearTimeout(timer)
+      resolve({ code, stdout, stderr, timedOut })
+    })
+  })
+}
+
+export const remoteScript = (script, args = []) =>
+  `echo ${Buffer.from(script).toString('base64')} | base64 -d | sh${args.length ? ` -s -- ${args.join(' ')}` : ''}`
+
+export const sshArgs = (service, script, args) => ['ssh', '--service', service, '--', remoteScript(script, args)]
+
+export const downloadArgs = (volume, remote, local) => ['volume', 'files', '--volume', volume, 'download', remote, local]
+
+export function failure(what, result, minutes) {
+  if (result.timedOut) return `${what} did not finish within ${minutes} minutes`
+  return `${what} exited with ${result.code}`
+}
