@@ -165,7 +165,10 @@
 .rp-draft .ico { color: var(--muted); margin-right: 2px; }
 .rp-draft a:hover { text-decoration: underline; }
 .iss-side .iss-build, .iss-side .iss-run-off { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); margin-bottom: var(--space-5); }
-.iss-build .proplist-row { margin-left: var(--space-0-5); }
+.iss-tools .iss-build { display: flex; align-items: center; gap: var(--space-1); }
+.iss-model.btn { max-width: 100%; justify-content: flex-start; }
+.iss-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--body); }
+.iss-model:hover .iss-model-name, .iss-model[aria-expanded=true] .iss-model-name { color: var(--heading); }
 .iss-run-off { display: inline-flex; }
 .iss-side > .btn { margin-bottom: var(--space-5); }
 .iss-page[data-inline] .iss-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
