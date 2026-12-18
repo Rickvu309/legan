@@ -220,7 +220,7 @@ export const ExpandHoldsPane = {
   args: { id: 'story-hold' },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const held = canvasElement.querySelector('[data-split-hold]')
+    const held = within(c.getByRole('complementary', { name: 'Document' })).getByRole('heading', { level: 1, name: 'Spring menu plan' }).closest('[data-split-hold]')
     const before = held.getBoundingClientRect()
     await userEvent.click(c.getByRole('button', { name: 'Expand' }))
     await expect(root(canvasElement).dataset.moving).toBe('true')
