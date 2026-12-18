@@ -94,6 +94,20 @@ test('files carried less than a day ago stay, older ones the live pages no longe
   assert.equal(record['/assets/app/live-b6666666.js'], new Date(NOW).toISOString())
 })
 
+test('each release records the commits that served before it, newest first, so a rollback can name the previous one', async () => {
+  const earlier = { commit: 'c'.repeat(40), replaced: '2026-12-17T09:00:00.000Z' }
+  const live = folder(release('a', { '/version.json': JSON.stringify({ commit: 'a'.repeat(40), history: [earlier, { bogus: 1 }] }) }))
+  const next = folder(release('b'))
+  const { history } = await carry({ from: 'https://legan.app', dist: next, now: NOW, fetch: throughWorker(live) })
+  const written = JSON.parse(readFileSync(join(next, 'version.json'), 'utf8')).history
+  assert.deepEqual(written, [{ commit: 'a'.repeat(40), replaced: new Date(NOW).toISOString() }, earlier])
+  assert.deepEqual(history, written)
+  const same = folder({ ...release('b'), '/version.json': JSON.stringify({ commit: 'a'.repeat(40), dirty: false }) })
+  assert.deepEqual((await carry({ from: 'https://legan.app', dist: same, now: NOW, fetch: throughWorker(live) })).history, [earlier])
+  const long = folder(release('a', { '/version.json': JSON.stringify({ commit: 'a'.repeat(40), history: Array.from({ length: 30 }, () => earlier) }) }))
+  assert.equal((await carry({ from: 'https://legan.app', dist: folder(release('b')), now: NOW, fetch: throughWorker(long) })).history.length, 20)
+})
+
 test('a live release that cannot be reached stops the carry with an error the deploy reports', async () => {
   const next = folder(release('b'))
   await assert.rejects(carry({ from: 'https://legan.app', dist: next, now: NOW, fetch: async () => { throw new TypeError('fetch failed') } }), /fetch failed/)

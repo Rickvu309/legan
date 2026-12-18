@@ -29,10 +29,25 @@ async function main() {
     return finish(0)
   }
   if (name === 'npx') {
+    if (args.at(-1) === 'deploy') {
+      if (config.wranglerDeployFails) return finish(1)
+      const version = JSON.parse(readFileSync('dist/version.json', 'utf8'))
+      const runner = JSON.parse(readFileSync('../runner/package.json', 'utf8')).version
+      await control('/site', { commit: version.commit, dirty: version.dirty, history: version.history ?? [], runner })
+      return finish(0)
+    }
     process.stdout.write(config.wrangler ? 'You are logged in with an OAuth Token.\n' : 'You are not authenticated. Please run wrangler login.\n')
     return finish(0)
   }
   if (name === 'npm') {
+    if (args.join(' ') === '--prefix site run build') {
+      if (config.siteBuildFails) return finish(1)
+      const { mkdirSync, writeFileSync } = require('node:fs')
+      const git = (...a) => execFileSync('git', a, { cwd: process.cwd(), encoding: 'utf8' }).trim()
+      mkdirSync('site/dist', { recursive: true })
+      writeFileSync('site/dist/version.json', JSON.stringify({ commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '' }))
+      return finish(0)
+    }
     if (args.join(' ') === '--prefix site run deploy') {
       if (config.siteDeployFails) return finish(1)
       const git = (...a) => execFileSync('git', a, { cwd: process.cwd(), encoding: 'utf8' }).trim()
@@ -49,8 +64,22 @@ async function main() {
       return finish(0)
     }
     if (args[0] === 'up') {
-      await control('/up')
+      if (config.upFails) return finish(1)
+      await control('/up', { message: args[args.indexOf('--message') + 1], cwd: process.cwd() })
       return finish(0)
+    }
+    if (args[0] === 'deployment' && args[1] === 'list') {
+      if (config.railwayListFails) return finish(1)
+      const res = await fetch(config.control + '/deployments')
+      process.stdout.write(await res.text())
+      return finish(0)
+    }
+    if (args[0] === 'api') {
+      const id = args[args.indexOf('--var') + 1].split('=')[1]
+      const res = await control(args[1].includes('deploymentRollback') ? '/rollback' : '/deployment', { id })
+      const answer = await res.json()
+      process.stdout.write(JSON.stringify(answer, null, 2))
+      return finish(answer.errors ? 1 : 0)
     }
     if (args[0] === 'restart') {
       await control('/restart')
@@ -78,7 +107,19 @@ const body = req => new Promise(resolve => {
 })
 
 export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null } = {}) {
-  const state = { site, backend, runner: null, pending: null, downUntil: 0, controls: [], writes: [] }
+  const state = { site, backend, siteHistory: [], deployments: [], runner: null, pending: null, downUntil: 0, controls: [], writes: [] }
+  let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
+  const addDeployment = (commit, meta = { message: commit }) => {
+    for (const d of state.deployments) if (d.status === 'SUCCESS') d.status = 'REMOVED'
+    const deployment = { id: `dep-${state.deployments.length + 1}`, status: 'SUCCESS', createdAt: new Date(clock += 60_000).toISOString(), meta, canRollback: true }
+    state.deployments.unshift(deployment)
+    return deployment
+  }
+  const seed = commits => {
+    state.deployments = []
+    for (const commit of commits) addDeployment(commit)
+    state.backend = commits.at(-1)
+  }
   const send = (res, status, json) => {
     res.writeHead(status, { 'content-type': 'application/json' })
     res.end(JSON.stringify(json))
@@ -90,10 +131,30 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     if (path.startsWith('/__control/')) {
       const what = path.slice('/__control/'.length)
       const json = await body(req)
-      state.controls.push(what)
+      if (what !== 'deployments' && what !== 'deployment') state.controls.push(what)
       if (what === 'variable') state.pending = json.value
-      if (what === 'up') setTimeout(() => { state.backend = state.pending }, upDelayMs)
+      if (what === 'up') setTimeout(() => {
+        state.backend = state.pending
+        addDeployment(state.pending, { message: json.message })
+      }, upDelayMs)
+      if (what === 'deployments') return send(res, 200, state.deployments.map(({ canRollback, ...d }) => d))
+      if (what === 'deployment') {
+        const d = state.deployments.find(d => d.id === json.id)
+        return send(res, 200, d ? { data: { deployment: { id: d.id, status: d.status, canRollback: d.canRollback, projectId: '47929477-d4e1-42a9-98ef-73442ccab8e7' } } } : { data: null, errors: [{ message: 'Deployment not found' }] })
+      }
+      if (what === 'rollback') {
+        const d = state.deployments.find(d => d.id === json.id)
+        if (!d?.canRollback) return send(res, 200, { data: null, errors: [{ message: 'Deployment cannot be rolled back' }] })
+        const commit = d.meta.message
+        setTimeout(() => {
+          addDeployment(commit, d.meta)
+          state.backend = commit
+        }, upDelayMs)
+        return send(res, 200, { data: { deploymentRollback: true } })
+      }
       if (what === 'site') {
+        const previous = state.site?.commit
+        state.siteHistory = json.history ?? (previous && previous !== json.commit ? [{ commit: previous, replaced: new Date().toISOString() }, ...state.siteHistory] : state.siteHistory)
         state.runner = json.runner
         state.site = { commit: json.commit, dirty: json.dirty }
       }
@@ -104,7 +165,7 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
       return send(res, 200, {})
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') state.writes.push(`${req.method} ${path}`)
-    if (path === '/version.json') return state.site ? send(res, 200, state.site) : send(res, 404, {})
+    if (path === '/version.json') return state.site ? send(res, 200, { ...state.site, history: state.siteHistory }) : send(res, 404, {})
     if (path === '/api/health') return health(res)
     if (path === '/runner/manifest.json') return state.runner ? send(res, 200, { version: state.runner }) : send(res, 404, {})
     if (path === '/api/edge-probe') return send(res, 403, { error: { code: 'origin_refused' } })
@@ -116,7 +177,7 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     if (path === '/api/health') return health(res)
     send(res, 404, { error: { code: 'not_found' } })
   })
-  return { state, site: siteServer.origin, backend: backendServer.origin, close: () => Promise.all([siteServer.close(), backendServer.close()]) }
+  return { state, seed, site: siteServer.origin, backend: backendServer.origin, close: () => Promise.all([siteServer.close(), backendServer.close()]) }
 }
 
 export function makeRepo({ backendOrigin }) {

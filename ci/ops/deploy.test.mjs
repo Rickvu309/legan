@@ -5,7 +5,7 @@ import test from 'node:test'
 import { run } from './deploy.mjs'
 import { collect, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
 
-const MUTATING = c => (c.name === 'railway' && c.args[0] !== 'whoami') || (c.name === 'npm') || (c.name === 'npx' && c.args.at(-1) !== 'whoami')
+const MUTATING = c => (c.name === 'railway' && c.args[0] !== 'whoami' && c.args[0] !== 'deployment') || (c.name === 'npm') || (c.name === 'npx' && c.args.at(-1) !== 'whoami')
 const NOW = Date.UTC(2026, 11, 18, 12, 0, 0)
 
 async function setup(t, { tools = {}, platform: platformOptions = {} } = {}) {
@@ -38,7 +38,7 @@ test('a dry run prints the plan, Worker first when the runner changed, and chang
   ])
   assert.match(text, /^Dry run: nothing was changed\.$/m)
   assert.deepEqual(fakes.calls().filter(MUTATING), [])
-  assert.deepEqual(fakes.calls().map(c => `${c.name} ${c.args.at(-1)}`).sort(), ['gh headSha,status,conclusion', 'gh status,conclusion', 'npx whoami', 'railway whoami'])
+  assert.deepEqual(fakes.calls().map(c => `${c.name} ${c.args.at(-1)}`).sort(), ['gh headSha,status,conclusion', 'gh status,conclusion', 'npx whoami', 'railway --json', 'railway whoami'])
   assert.deepEqual(platform.state.controls, [])
   assert.deepEqual(platform.state.writes, [])
   assert.equal(platform.state.backend, repo.first)
@@ -90,7 +90,8 @@ test('a Worker that serves an old runner manifest stops the deploy before the ba
   assert.equal(code, 1)
   assert.match(text, /^failed {2}the site serves runner 0\.2\.3: not within 0s$/m)
   assert.match(text, /^Deploy failed at the site\./m)
-  assert.equal(fakes.calls().some(c => c.name === 'railway' && c.args[0] !== 'whoami'), false)
+  assert.equal(fakes.calls().some(MUTATING), true)
+  assert.equal(fakes.calls().filter(MUTATING).some(c => c.name === 'railway'), false)
   assert.equal(platform.state.backend, repo.first)
 })
 
@@ -274,12 +275,12 @@ test('--commit never rolls a part back: it refuses when asked for that part, and
   platform.state.backend = tip
   let { code, text } = await at(green, '--commit', green, '--backend')
   assert.equal(code, 1)
-  assert.match(text, new RegExp(`^refuse {2}the backend already runs ${tip.slice(0, 7)}, newer than ${green.slice(0, 7)}: deploy never rolls back\\. node ci/ops\\.mjs rollback will \\(not built yet\\)`, 'm'))
+  assert.match(text, new RegExp(`^refuse {2}the backend already runs ${tip.slice(0, 7)}, newer than ${green.slice(0, 7)}: deploy never rolls back\\. Roll back with node ci/ops\\.mjs rollback --to ${green} --backend$`, 'm'))
   assert.deepEqual(fakes.calls().filter(MUTATING), [])
   ;({ code, text } = await at(green, '--commit', green))
   assert.equal(code, 0, text)
   assert.match(text, new RegExp(`^backend {6}${tip.slice(0, 7)}, newer than ${green.slice(0, 7)}$`, 'm'))
-  assert.equal(fakes.calls().some(c => c.name === 'railway' && c.args[0] !== 'whoami'), false)
+  assert.equal(fakes.calls().filter(MUTATING).some(c => c.name === 'railway'), false)
   assert.equal(platform.state.backend, tip)
   assert.deepEqual(platform.state.site, { commit: green, dirty: false })
 })
