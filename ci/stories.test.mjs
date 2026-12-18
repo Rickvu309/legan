@@ -269,6 +269,7 @@ test('run.mjs changed --json drops a story lane with nothing to check and sizes 
     mkdirSync(join(root, 'ci'))
     for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs']) cpSync(join(import.meta.dirname, file), join(root, 'ci', file))
     cpSync(join(import.meta.dirname, 'remote'), join(root, 'ci/remote'), { recursive: true })
+    cpSync(join(import.meta.dirname, 'proof'), join(root, 'ci/proof'), { recursive: true })
     mkdirSync(join(root, 'app/scripts'), { recursive: true })
     cpSync(join(import.meta.dirname, '../app/scripts/heavy-slot.mjs'), join(root, 'app/scripts/heavy-slot.mjs'))
     git('init', '-q')

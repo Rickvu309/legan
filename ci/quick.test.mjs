@@ -83,6 +83,7 @@ test('--install installs a missing package before the lane, and skips it while i
   mkdirSync(bin)
   for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
   cpSync(join(import.meta.dirname, 'remote'), join(dir, 'ci/remote'), { recursive: true })
+  cpSync(join(import.meta.dirname, 'proof'), join(dir, 'ci/proof'), { recursive: true })
   mkdirSync(join(dir, 'app/scripts'), { recursive: true })
   cpSync(join(import.meta.dirname, '../app/scripts/heavy-slot.mjs'), join(dir, 'app/scripts/heavy-slot.mjs'))
   writeFileSync(join(dir, 'server/package-lock.json'), '{"v":1}')
