@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
-export async function fakeBackend({ holdMs = 25000, leaseMs = 60000 } = {}) {
+export async function fakeBackend({ holdMs = 25000, leaseMs = 60000, transferMs = 0 } = {}) {
   const codes = new Map()
   const tokens = new Map()
   const machines = new Map()
@@ -13,6 +13,17 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000 } = {}) {
   const drops = []
   const log = []
   const listeners = new Set()
+  const transfers = { input: { now: 0, peak: 0 }, artifact: { now: 0, peak: 0 } }
+  const busy = async (kind, work) => {
+    const count = transfers[kind]
+    count.peak = Math.max(count.peak, ++count.now)
+    try {
+      await new Promise(ok => setTimeout(ok, transferMs))
+      return await work()
+    } finally {
+      count.now--
+    }
+  }
   let ids = 0
   const id = prefix => `${prefix}_${String(++ids).padStart(4, '0')}`
 
@@ -102,9 +113,11 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000 } = {}) {
 
     if (route === 'GET /api/runner/runs/:/inputs/:') {
       const input = run.spec.inputs.find(i => i.fileId === parts[5])
-      if (!input) return send(res, 404, error('not_found', 'No such input.'))
-      res.writeHead(200, { 'content-type': 'application/octet-stream' })
-      return res.end(files.get(input.fileId).bytes)
+      if (!input || !files.has(input.fileId)) return send(res, 404, error('not_found', 'No such input.'))
+      return busy('input', () => {
+        res.writeHead(200, { 'content-type': 'application/octet-stream' })
+        res.end(files.get(input.fileId).bytes)
+      })
     }
 
     if (route === 'POST /api/runner/runs/:/artifacts') {
@@ -112,6 +125,7 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000 } = {}) {
       if (form.get('leaseToken') !== run.leaseToken || run.status === 'lost') return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
       const path = form.get('path')
       const bytes = Buffer.from(await form.get('file').arrayBuffer())
+      await busy('artifact', () => {})
       const key = `${run.id}:${path}:${createHash('sha256').update(bytes).digest('hex')}`
       if (!artifacts.has(key)) {
         const fileId = id('fil')
@@ -145,7 +159,7 @@ export async function fakeBackend({ holdMs = 25000, leaseMs = 60000 } = {}) {
   }
 
   return {
-    url, log, machines, runs, files,
+    url, log, machines, runs, files, transfers,
     pairingCode() {
       const code = randomBytes(4).toString('hex').toUpperCase()
       codes.set(code, { used: false })

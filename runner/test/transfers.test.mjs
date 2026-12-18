@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { inOrder } from '../files.mjs'
+import { sleep } from './harness.mjs'
+
+function tracked() {
+  const count = { now: 0, peak: 0, started: [] }
+  const work = async (ms, index) => {
+    count.started.push(index)
+    count.peak = Math.max(count.peak, ++count.now)
+    await sleep(Math.abs(ms))
+    count.now--
+    if (ms < 0) throw new Error(`item ${index} broke`)
+    return `item ${index}`
+  }
+  return { count, work }
+}
+
+test('runs at most the limit at once and gives results in the order of the items', async () => {
+  const { count, work } = tracked()
+  const delays = [60, 10, 40, 5, 30, 20, 50, 15, 25, 35]
+  assert.deepEqual(await inOrder(delays, 4, work), delays.map((_, i) => `item ${i}`))
+  assert.equal(count.peak, 4)
+  assert.deepEqual(await inOrder([], 4, work), [])
+})
+
+test('a failure stops new work, waits for what is running, and throws the earliest failure', async () => {
+  const { count, work } = tracked()
+  const failing = async (ms, index) => work(index === 3 || index === 1 ? -Math.abs(ms) : ms, index)
+  await assert.rejects(inOrder([30, 20, 10, 5, 40, 40, 40, 40], 4, async (ms, index) => {
+    try {
+      return await failing(ms, index)
+    } catch (error) {
+      await sleep(index === 1 ? 20 : 0)
+      throw error
+    }
+  }), /item 1 broke/)
+  assert.equal(count.now, 0)
+  assert.ok(count.started.length < 8, 'nothing new started after the first failure')
+})
+
+test('an aborted signal stops starting new work', async () => {
+  const { count, work } = tracked()
+  const stop = new AbortController()
+  const results = await inOrder([20, 20, 20, 20, 20, 20], 2, async (ms, index) => {
+    if (index === 1) stop.abort()
+    return work(ms, index)
+  }, stop.signal)
+  assert.deepEqual(count.started, [0, 1])
+  assert.deepEqual(results.slice(0, 2), ['item 0', 'item 1'])
+})
