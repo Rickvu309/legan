@@ -3,7 +3,7 @@ import { pageLink } from '../../lib/pageLink.js'
 import { copyWithToast, Menu, FormDialog, Field, Input, toast, IssueRow, Chip, Inline, Text, Toggle, Button } from '../../design-system'
 import { navigate } from '../../lib/router.js'
 import { insert, uid, useStore } from '../../lib/store.js'
-import { filterLabel, valueLabel, FILTER_FIELDS } from './model.js'
+import { filterLabel, filterSentences, valueLabel } from './model.js'
 import { useStatusMenu, usePriorityMenu, useAssigneeMenu, useDueMenu, useLabelsMenu, useProjectMenu } from '../issue/menus.jsx'
 import { stamped } from '../../lib/when.js'
 import { available } from '../../lib/available.js'
@@ -117,10 +117,7 @@ export function SaveViewDialog({ close, scopeLabel, teamId, teamName, filters, c
   const save = () => {
     const nm = name.trim() || initial
     const id = uid('view')
-    const strings = filters.map(f => {
-      const field = f.field === 'text' ? 'Text' : FILTER_FIELDS.find(x => x.id === f.field)?.label
-      return `${field} ${f.not ? 'is not' : 'is'} ${f.values.map(v => valueLabel(f.field, v, state)).join(' or ')}`
-    })
+    const strings = filterSentences(filters, state)
     insert('savedViews', {
       id, name: nm, kind: 'issues', team: teamId || null, filters: strings, spec: filters, tab,
       prefs,

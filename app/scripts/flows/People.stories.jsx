@@ -72,7 +72,7 @@ export const InviteLongAddress = {
     const dialog = within(await screen.findByRole('dialog', { name: 'Invite people' }))
     const email = 'customer-experience.operations@example.com'
     await userEvent.type(dialog.getByRole('textbox', { name: 'Email addresses' }), email + '{Enter}')
-    await expect(dialog.getByRole('button', { name: 'Remove ' + email })).toBeVisible()
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Remove ' + email })).toBeVisible())
     await userEvent.click(dialog.getByRole('checkbox', { name: 'Finance' }))
     await expect(dialog.getByRole('checkbox', { name: 'Finance' })).toBeChecked()
   },

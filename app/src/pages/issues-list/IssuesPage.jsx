@@ -7,12 +7,14 @@ import { useStore, update, getState } from '../../lib/store.js'
 import { available } from '../../lib/available.js'
 import { actions } from '../../shell/actions.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
+import { stamped } from '../../lib/when.js'
 import './icons.js'
 import './issues-list.css'
 import {
   useReviewIndex, groupDefaults, moveToGroup, defaultPrefs, setPrefs, setFilters, applyFilters, myIssuesFor, teamIssuesFor, visibleIssues, listedIssues, treeRows, groupIssues, valueLabel,
-  lastActivity, activityGroups, FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS,
+  lastActivity, activityGroups, filterSentences, FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS,
 } from './model.js'
+import { keptFilters, overrideOf, viewChanges, withOverride } from './viewChanges.js'
 import { PROP_MENUS } from '../issue/menus.jsx'
 import { detachIssue } from '../issue/lifecycle.js'
 import { dueISO } from '../issue/lib.js'
@@ -275,6 +277,24 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
     const row = tools.getBoundingClientRect(), top = button.getBoundingClientRect().top - 8
     return { left: row.left, right: row.right + 7, top, bottom: top, width: row.width + 7, height: 0, contains: node => tools.contains(node) }
   }
+  const edited = useMemo(() => !!savedView && viewChanges(savedView, defaultPrefs(scope), list).any, [savedView, scope, list])
+  const swapOverride = (next, record) => update(s => ({
+    issuesList: withOverride(s.issuesList, scope, next),
+    ...(record ? { savedViews: s.savedViews.map(v => v.id === savedView.id ? record(v) : v) } : {}),
+  }))
+  const saveToView = () => {
+    const kept = overrideOf(getState().issuesList, scope)
+    const before = getState().savedViews.find(v => v.id === savedView.id)
+    if (!before) return
+    const spec = keptFilters(filters)
+    swapOverride({}, v => ({ ...v, spec, filters: filterSentences(spec, ctx), prefs, count: listed.length, updated: stamped('Jan 13') }))
+    toast('View saved', { action: 'Undo', onAction: () => swapOverride(kept, () => before) })
+  }
+  const resetView = () => {
+    const kept = overrideOf(getState().issuesList, scope)
+    swapOverride({})
+    toast('View reset', { action: 'Undo', onAction: () => swapOverride(kept) })
+  }
   const saveView = () => openDialog(close => (
     <SaveViewDialog close={close} teamId={teamId} teamName={team?.name} filters={filters} count={listed.length} state={ctx} prefs={{ ...prefs, view }} tab={tab} />
   ))
@@ -482,7 +502,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
       after={<Tooltip label={fav ? 'Remove from favorites' : 'Add to favorites'}><button className={'il-star' + (fav ? ' on' : '')} aria-label={fav ? 'Remove favorite' : 'Add favorite'} aria-pressed={!!fav} onClick={toggleTeamFav}><Icon name="star" /></button></Tooltip>} />
   )
 
-  const filterStrip = filters.length > 0 && (
+  const filterStrip = (filters.length > 0 || edited) && (
     <div className="il-strip">
       <FilterBar filters={barFilters} availableFilters={availableFilters} onClear={clearFilters}
         onAdd={chooseFilter} onText={filterText} onEdit={toggleFilter}
@@ -490,7 +510,10 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }) {
         onToggleOperator={(field, op) => setFilters(scope, cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f))} />
       <span className="spacer" />
       {count > 0 && <span className="il-strip-count">{count} {count === 1 ? 'issue' : 'issues'}</span>}
+      {edited && <span className="il-strip-count">Unsaved changes</span>}
+      {edited && <Button kind="ghost" onClick={resetView}>Reset</Button>}
       <Button onClick={saveView}>{savedView ? 'Save as new view' : 'Save view'}</Button>
+      {edited && <Button onClick={saveToView}>Save</Button>}
     </div>
   )
   const selection = (

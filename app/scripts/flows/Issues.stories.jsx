@@ -102,7 +102,7 @@ export const AssignIssuePrefillsAssignee = {
     const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
     const assignee = dialog.getByRole('button', { name: /Lan Nguyen/ })
     await waitFor(() => expect(assignee).toBeVisible())
-    await expect(dialog.getByRole('button', { name: 'Create issue' })).toBeVisible()
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Create issue' })).toBeVisible())
   },
 }
 

@@ -1,18 +1,20 @@
 import { useDisplayPeople } from '../../../lib/presentation.js'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ActionMenu, Avatar, Icon, IconButton, Panel, PriorityIcon, StatusIcon, WorkSpinner, priorityLabel, statusLabel, useHotkey } from '../../../design-system'
 import { hrefTo } from '../../../lib/router.js'
 import { getState, useStore } from '../../../lib/store.js'
 import { LatestPill, ReplyPill, stampOf, useFollow } from '../chat.jsx'
 import { AGENT_NAME, isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { followUp, markSeen, setSessionModel, stopWork } from '../sessions.js'
-import { AGENTS, AGENT_IDS, modelOf } from '../../../lib/agent/computer.js'
+import { AGENTS, AGENT_IDS, modelOf, workTarget } from '../../../lib/agent/computer.js'
 import { SessionActivities, SessionBadge, SessionDocument, SessionFiles, SessionPlan, SessionSources, useWaiting } from '../SessionView.jsx'
 import { itemFor, sessionName } from '../workList.js'
 import { openRename, workItemMenu } from './rowMenu.jsx'
 import { markUnread } from './triage.js'
 import { useDraft } from '../drafts.js'
 import './session-page.css'
+
+const NO_COMPUTER = {}
 
 function IssueWidget({ issue }) {
   const people = useDisplayPeople()
@@ -42,9 +44,12 @@ export function SessionPage({ session }) {
   const [compact, setCompact] = useState(false)
   const [requested, setRequested] = useState(null)
   const [text, setText] = useDraft(`session:${session.id}`)
-  const computer = useStore(s => s.computer) ?? {}
+  const computer = useStore(s => s.computer) ?? NO_COMPUTER
+  const listed = useStore(s => s.computers)
+  const { target, agentIds } = useMemo(() => workTarget(computer, listed), [computer, listed])
   const side = requested ?? false
   const run = latestRun(session)
+  const record = useStore(s => s.agentRuns?.find(r => r.id === run?.id))
   const live = isLive(run)
   const waiting = useWaiting(session)
   const note = run?.state === 'stopping' ? 'Stopping…' : null
@@ -71,15 +76,15 @@ export function SessionPage({ session }) {
     setText('')
     follow.toEnd()
   }
-  const agent = run?.agent ?? session.agent ?? computer.agent ?? AGENT_IDS[0]
+  const agent = run?.agent ?? session.agent ?? [computer.agent].find(id => agentIds.includes(id)) ?? agentIds[0] ?? AGENT_IDS[0]
   const options = AGENTS[agent].models
-  const ran = run?.model && options.find(m => run.model === m.value || run.model.includes(m.value))?.value
-  const model = {
-    value: session.model ?? ran ?? modelOf(computer, agent).value,
+  const known = value => value && (options.find(m => m.value === value) ?? options.find(m => value.includes(m.value)))?.value
+  const model = agentIds.includes(agent) ? {
+    value: session.model ?? known(run?.model) ?? known(record?.requestedModel) ?? known(modelOf(target, agent).value),
     placeholder: 'Default',
     options: options.map(m => ({ value: m.value, label: m.label.replace(/^Claude /, '') })),
     onChange: value => setSessionModel(session.id, value),
-  }
+  } : undefined
   const stamp = stampOf(session.createdAt ?? session.activities[0]?.at)
   const title = (
     <span className="as-sess-title">

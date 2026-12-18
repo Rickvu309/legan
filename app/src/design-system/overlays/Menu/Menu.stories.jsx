@@ -223,7 +223,7 @@ function ComputerPicker({ onSelect }) {
       {p.open && <Menu anchor={p.anchor} onClose={p.close} width={null} label="Computers" items={[
         { header: 'Computers' },
         ...COMPUTERS.map(c => ({
-          id: c.id, label: c.name, icon: 'server', radio: true, switch: true, checked: c.id === chosen, trail: c.offline ? 'Offline' : undefined,
+          id: c.id, label: c.name, icon: 'server', radio: true, checked: c.id === chosen, trail: c.offline ? 'Offline' : undefined,
           onSelect: () => { setChosen(c.id); onSelect(c.id) },
         })),
         { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: () => onSelect('add') },
@@ -232,9 +232,10 @@ function ComputerPicker({ onSelect }) {
   )
 }
 
-export const Switches = {
+export const SingleChoice = {
+  name: 'Single choice',
   render: args => <ComputerPicker {...args} />,
-  parameters: { docs: { description: { story: 'A row with `switch` shows a switch instead of a check, as in Linear’s destination menu. Add `radio` when only one row can be on.' } } },
+  parameters: { docs: { description: { story: 'Rows with `radio` are one choice: picking a row moves the check to it. Keep `switch` for a row that turns its own setting on or off, never for picking one of several.' } } },
   play: async ({ canvasElement, args }) => {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Studio Mac' }))
     const menu = within(await screen.findByRole('menu', { name: 'Computers' }))

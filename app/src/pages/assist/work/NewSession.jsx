@@ -14,7 +14,7 @@ import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { IssueField } from './IssueField.jsx'
 import { waitingOf } from '../waiting.js'
 import { useDraft } from '../drafts.js'
-import { AGENTS, AGENT_IDS, AGENT_STATE, agentOf, chosenComputer, computersOf, isEnabled, modelOf, recordAgents, setComputer } from '../../../lib/agent/computer.js'
+import { AGENTS, AGENT_IDS, modelOf, setComputer, workTarget } from '../../../lib/agent/computer.js'
 import { useLocalComputer } from '../../../lib/agent/computerLive.js'
 import './home.css'
 import { available } from '../../../lib/available.js'
@@ -22,6 +22,7 @@ import { available } from '../../../lib/available.js'
 const MODES = [{ id: 'chat', label: 'Chat', icon: 'asChat' }, { id: 'action', label: 'Code', icon: 'asTerminal' }]
 const short = label => label.replace(/^Claude /, '')
 const NO_COMPUTER = {}
+const NO_PICK = {}
 
 export function NewSession({ issue: linked = null }) {
   useLocalComputer()
@@ -41,16 +42,14 @@ export function NewSession({ issue: linked = null }) {
   const projects = useMemo(() => allProjects.filter(p => canAssign(workspace, p.team)), [allProjects, workspace])
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
-  const { synced, list: computers } = useMemo(() => computersOf({ computers: listed, computer }), [listed, computer])
-  const chosen = chosenComputer(computer, computers)
-  const target = synced ? { ...computer, status: chosen?.status ?? 'not_connected', agents: recordAgents(chosen) } : computer
+  const { synced, list: computers, chosen, target, agentIds } = useMemo(() => workTarget(computer, listed), [listed, computer])
   const handoff = useStore(s => s.workDraft)
   const [initial] = useState(handoff)
   const chatModel = useStore(s => s.agentModel) || MODELS[0]
   const [mode, setMode] = useState('chat')
   const [text, setText] = useDraft('work')
-  const [agent, setAgent] = useState(null)
-  const [model, setModel] = useState(null)
+  const picked = useStore(s => s.workView?.runWith) ?? NO_PICK
+  const { agent = null, model = null } = picked
   const [project, setProject] = useState(initial?.project || null)
   const [issueId, setIssueId] = useState(initial?.issue || linked || null)
   const [linkedSeen, setLinkedSeen] = useState(linked)
@@ -79,16 +78,10 @@ export function NewSession({ issue: linked = null }) {
     if ((id ?? null) !== (linked ?? null)) navigate(id ? '/workbench?issue=' + encodeURIComponent(id) : '/workbench', { replace: true })
     if (id) requestAnimationFrame(() => wrap.current?.querySelector('textarea')?.focus())
   }
-  const online = target.status === 'online'
-  const runsWith = agent ?? computer.agent ?? AGENT_IDS[0]
+  const runsWith = [agent, computer.agent].find(id => agentIds.includes(id)) ?? agentIds[0] ?? computer.agent ?? AGENT_IDS[0]
   const runs = AGENTS[runsWith].models.find(m => m.value === model) ?? modelOf(target, runsWith)
-  const offered = AGENTS[runsWith].models.some(m => m.value === runs.value)
-  const note = id => {
-    if (!isEnabled(computer, id)) return 'Off'
-    const state = agentOf(target, id).state
-    return online && state !== 'ready' ? AGENT_STATE[state]?.label : undefined
-  }
-  const runWith = (id, value = null) => { setAgent(id); setModel(value); setMode('action') }
+  const offered = agentIds.includes(runsWith) && AGENTS[runsWith].models.some(m => m.value === runs.value)
+  const runWith = (id, value = null) => { update(s => ({ workView: { ...s.workView, runWith: { agent: id, model: value } } })); setMode('action') }
   const pick = c => { if (synced) setComputer({ machine: c.id }); setMode('action') }
   const addComputer = () => synced && actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK)
 
@@ -115,11 +108,11 @@ export function NewSession({ issue: linked = null }) {
     }
     const p = workspace.projects.find(x => x.id === workProject)
     const id = code
-      ? startWork({ prompt: t, issue: issue?.id, project: workProject, agent: existing ? undefined : agent ?? undefined, sources, files: initial?.files, connection: initial?.connection })
+      ? startWork({ prompt: t, issue: issue?.id, project: workProject, agent: existing || !agentIds.includes(agent) ? undefined : agent, sources, files: initial?.files, connection: initial?.connection })
       : newRun({ prompt: t, team: issue?.team || p?.team || initial?.team, project: workProject, sources, issue: issue?.id, files: initial?.files, connection: initial?.connection })
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
-    if (code && model && !existing) setSessionModel(id, model)
+    if (code && model && agent === runsWith && !existing) setSessionModel(id, model)
     if (!code) patchRun(id, { model: chatModel })
     opened(id, background)
   }
@@ -132,7 +125,7 @@ export function NewSession({ issue: linked = null }) {
       items={() => [
           computers.length > 0 && { header: 'Computers' },
           ...computers.map(c => ({
-            id: c.id, label: c.name, icon: 'server', radio: true, switch: true, checked: c.id === chosen?.id,
+            id: c.id, label: c.name, icon: 'server', radio: true, checked: c.id === chosen?.id,
             trail: c.status === 'online' ? undefined : 'Offline', onSelect: () => pick(c),
           })),
         { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: addComputer },
@@ -148,8 +141,8 @@ export function NewSession({ issue: linked = null }) {
     </Button>
     {models.open && (
       <Menu anchor={models.anchor} onClose={models.close} width={240} label="Model"
-        items={AGENT_IDS.flatMap(id => [
-          { header: note(id) ? <span className="as-model-head">{AGENTS[id].label}<span>{note(id)}</span></span> : AGENTS[id].label },
+        items={agentIds.flatMap(id => [
+          { header: AGENTS[id].label },
           ...AGENTS[id].models.map(m => ({
             id: `${id}-${m.value}`, label: short(m.label), radio: true, checked: runsWith === id && runs.value === m.value,
             onSelect: () => runWith(id, m.value),
@@ -173,7 +166,7 @@ export function NewSession({ issue: linked = null }) {
           submitLabel={busy ? 'Open session' : existing ? 'Continue session' : code ? 'Start coding' : 'Start chat'}
           footerLeft={<>
             <IssueField state={workspace} issue={issue} onChange={pickIssue} />
-            {(code || remote) && !existing && modelPicker}
+            {(code || remote) && !existing && agentIds.length > 0 && modelPicker}
             {!issue && (
               <Select variant="ghost" size="sm" ariaLabel="Project" placeholder="Project" value={project ?? 'none'} search={projects.length > 6}
                 options={[{ value: 'none', label: 'Project', icon: 'asCube' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'asCube' }))]}

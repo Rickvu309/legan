@@ -84,9 +84,13 @@ test('page and shell code is held to the design-craft rules', () => {
       'export const B = () => <a href="#/inbox">Inbox</a>',
     ].join('\n'))
     writeFileSync(join(root, 'src', 'pages', 'Planted.stories.jsx'), [
-      "import { expect, screen } from 'storybook/test'",
+      "import { expect, screen, within } from 'storybook/test'",
       "export default { title: 'Planted' }",
       "export const A = { play: async () => { await expect(await screen.findByText('No results')).toBeVisible() } }",
+      "export const B = { play: async () => {",
+      "  const menu = within(await screen.findByRole('menu'))",
+      "  await expect(menu.getByText('Claude Code')).toBeVisible()",
+      "} }",
     ].join('\n'))
     let out = ''
     try { execFileSync(process.execPath, [join(APP, 'scripts', 'check-harness.mjs'), '--root', root, '--json'], { encoding: 'utf8' }) } catch (e) { out = e.stdout }
@@ -99,6 +103,7 @@ test('page and shell code is held to the design-craft rules', () => {
       'src/shell/Planted.jsx:2 routing/no-raw-hash-links',
       'src/shell/Planted.jsx:3 routing/no-raw-hash-links',
       'src/pages/Planted.stories.jsx:3 stories/overlay-visible-waits',
+      'src/pages/Planted.stories.jsx:6 stories/overlay-visible-waits',
     ]) assert.ok(found.includes(expected), `${expected} not reported; got ${found.join(', ')}`)
   } finally {
     rmSync(root, { recursive: true, force: true })
