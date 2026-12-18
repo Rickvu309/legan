@@ -416,20 +416,22 @@ export function ProjectTable({ projects }) {
   const [dateFor, setDateFor] = useState(null)
   const lastClick = useRef({ x: 0, y: 0 })
   const ctx = { people, teams, labels, initiatives }
+  const wrapRef = useRef(null)
+  const narrow = useNarrow(wrapRef, 640)
   const rowMenu = p => projectRowMenu(p, ctx, {
     onDate: kind => setDateFor({ kind, id: p.id, anchor: noAnchor(lastClick.current.x, lastClick.current.y) }),
     onDelete: () => deleteProject(p.id),
   })
   const columns = [
     { key: 'name', label: 'Name', render: p => <span className="ws-lname" data-project={p.id}><Icon name="project" size={16} className="ws-pjicon" color={projectColor(p)} /><b>{p.name}</b></span> },
-    { key: 'health', label: 'Health', width: 136, render: p => <HealthBadge health={healthId(p.health)} /> },
+    { key: 'health', label: 'Health', width: narrow ? 64 : 136, render: p => <HealthBadge health={healthId(p.health)} showLabel={!narrow} /> },
     { key: 'lead', label: 'Lead', width: 60, render: p => (p.lead ? <Avatar id={p.lead} size={18} /> : null) },
     { key: 'target', label: 'Target date', width: 93, render: p => <span className="ws-ldate">{p.target || ''}</span> },
     { key: 'progress', label: 'Progress', width: 133, render: p => <StatusCell p={p} /> },
   ]
   const p = dateFor && projects.find(x => x.id === dateFor.id)
   return (
-    <div className="ws-ptable-wrap" onContextMenuCapture={e => { lastClick.current = { x: e.clientX, y: e.clientY } }}>
+    <div ref={wrapRef} className="ws-ptable-wrap" onContextMenuCapture={e => { lastClick.current = { x: e.clientX, y: e.clientY } }}>
       <DataTable label="Projects" className="ws-dtable ws-ptable" columns={columns} rows={projects} onRowClick={x => navigate('/project/' + x.id)} rowActions={rowMenu} />
       {p && <StoryDatePopover anchor={dateFor.anchor} label={dateFor.kind === 'start' ? 'Start date' : 'Target date'} onClose={() => setDateFor(null)} value={p[dateFor.kind]}
         onChange={v => setProject(p.id, { [dateFor.kind]: v })} />}

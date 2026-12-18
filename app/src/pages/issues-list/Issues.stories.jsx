@@ -544,3 +544,18 @@ export const OneViewDialog = {
     await waitFor(() => expect(savedNamed('Urgent')).toMatchObject({ kind: 'issues', team: 'mkt', spec: [{ field: 'priority', values: ['urgent'] }] }))
   },
 }
+export const InitiativeProjectsNarrow = {
+  ...page('/initiative/q1-growth'),
+  name: 'Initiative projects, names keep their room when narrow',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const table = await c.findByRole('table', { name: 'Projects' })
+    table.closest('section').style.width = '560px'
+    await waitFor(() => {
+      const names = [...table.querySelectorAll('.ws-lname b')]
+      expect(names.length).toBeGreaterThan(0)
+      for (const name of names) expect(name.scrollWidth, name.textContent).toBeLessThanOrEqual(name.clientWidth)
+    })
+    await expect(within(table).getAllByRole('img', { name: 'Health: On track' }).length).toBeGreaterThan(0)
+  },
+}
