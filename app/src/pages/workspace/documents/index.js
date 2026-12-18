@@ -6,3 +6,6 @@ export { NoDocuments, RecentDocuments, useDocumentView, useHomeDocuments } from 
 export { recentlyEdited, updatedDay } from "./documentDates.js"
 export { canEditDocument, canLinkFromHome, documentRole, documentsForTab } from "./documentState.js"
 export { createBlankDocument, openNew } from "./documentWork.js"
+export { documentMenuItems } from "./documentMenu.js"
+export { documentRun } from "./documentRun.js"
+export { useSurfaceView } from "./documentView.js"

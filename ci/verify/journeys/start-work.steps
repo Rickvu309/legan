@@ -17,6 +17,10 @@ url /workbench/
 wait run settled
 see Wrote report.md
 shot run-done
+find complementary Document pane
+find tab ~Summary
+find radio Reading
+shot pane-opened
 server new agentRuns has "state":"done"
 server new documents has Summary
 go /documents

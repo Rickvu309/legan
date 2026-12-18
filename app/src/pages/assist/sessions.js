@@ -209,7 +209,7 @@ function startRemote({ issue, ask, project, document, agent, model, sources, fil
   return id
 }
 
-function followUpRemote(session, text) {
+function followUpRemote(session, text, documentId = session.document ?? null) {
   const run = latestRun(session)
   if (isLive(run)) return false
   if (run?.state === 'waiting_input' && text) {
@@ -219,10 +219,10 @@ function followUpRemote(session, text) {
   const s = getState()
   const ranOn = run && s.agentRuns?.find(r => r.id === run.id)?.machine
   const computer = computersOf(s).list.find(c => c.id === ranOn && c.status === 'online') ?? workComputer(s)
-  if (!text && !session.issue && !session.document) return false
+  if (!text && !session.issue && !documentId) return false
   if (computer?.status !== 'online') return canStartWork()
   queue(session.id, {
-    requestId: newRequestId(), sessionId: session.id, issueId: session.issue ?? null, documentId: session.document ?? null,
+    requestId: newRequestId(), sessionId: session.id, issueId: session.issue ?? null, documentId,
     projectId: session.project ?? null, message: text || null, agent: run?.agent ?? session.agent ?? 'claude', model: session.model ?? run?.model ?? null, machineId: computer.id,
   })
   return true
@@ -255,14 +255,14 @@ export function startWork({ issue: issueId = null, prompt, project = null, docum
   return session.id
 }
 
-export function followUp(id, text) {
+export function followUp(id, text, { documentId } = {}) {
   const session = sessionById(getState(), id)
   if (!session && !available('localRunner') && getState().pendingWork?.[id]?.error && text.trim()) {
     retryStart(id, text.trim())
     return true
   }
   if (!session || !text.trim()) return false
-  if (!available('localRunner')) return followUpRemote(session, text.trim())
+  if (!available('localRunner')) return followUpRemote(session, text.trim(), documentId ?? session.document ?? null)
   if (isLive(latestRun(session))) return false
   begin(id, { ask: text.trim() })
   return true

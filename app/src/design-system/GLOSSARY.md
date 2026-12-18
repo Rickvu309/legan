@@ -120,6 +120,14 @@ The template that arranges a Panel header, Toolbar, filters, results and optiona
 
 The template that puts a form and its submit and cancel actions in a Dialog. The caller supplies the fields, validation and save action.
 
+**Split view**:
+The template that puts a main column and a Pane side by side, each in its own Panel. The main column keeps its width; the Pane takes the rest.
+_Avoid_: Split pane, artifact sidebar, two-column layout
+
+**Pane**:
+The right side of a Split view, resized by dragging the edge between the two. Expanded, it fills the Split view and hides the main column; below 804px it covers the main column.
+_Avoid_: Drawer, side panel, artifact sidebar, Sidebar (that is the left nav column)
+
 **Rail**:
 The narrow icon column on the far left for switching between Home, Inbox, Work, Reviews and Search.
 _Avoid_: Navbar, dock, icon bar

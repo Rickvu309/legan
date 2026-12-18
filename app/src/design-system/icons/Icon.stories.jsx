@@ -15,3 +15,7 @@ export default {
 export const Playground = {}
 export const OriginalSize = { args: { size: undefined, name: 'calendar' } }
 export const InheritedColor = { args: { name: 'plus' }, decorators: [Story => <span style={{ color: 'var(--accent)' }}><Story /></span>] }
+export const ExpandAndCollapse = {
+  name: 'Expand and Collapse',
+  render: () => <span style={{ display: 'inline-flex', gap: 'var(--space-3)' }}><Icon name="expand" size={16} /><Icon name="collapse" size={16} /></span>,
+}

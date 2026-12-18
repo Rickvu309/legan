@@ -54,6 +54,12 @@ function Window({ part }) {
         <rect x="100" y="26" width="38" height="52" rx="3" fill="var(--panel)" />
         {[33, 42, 51].map(y => <rect key={y} x="105" y={y} width="24" height="3" rx="1.5" fill="var(--status)" />)}
       </>}
+      {part === 'SplitView' && <>
+        <rect x="5" y="25" width="56" height="54" rx="3" fill="var(--panel)" />
+        {[32, 40, 48].map((y, i) => <rect key={y} x="10" y={y} width={[40, 34, 44][i]} height="3" rx="1.5" fill="var(--status)" />)}
+        <rect x="65" y="25" width="74" height="54" rx="3" fill="var(--panel)" />
+        {[31, 39, 45, 51, 57].map((y, i) => <rect key={y} x="71" y={y} width={[38, 60, 54, 60, 42][i]} height={i ? 3 : 4} rx="1.5" fill={i ? 'var(--field)' : 'var(--caption)'} />)}
+      </>}
       {['Collection', 'DataTable'].includes(part) && [32, 45, 58, 71].map((y, i) => (
         <g key={y}>
           {part === 'Collection' ? <circle cx="12" cy={y} r="3" fill={colors[i]} /> : <rect x="8" y={y - 2} width="14" height="4" rx="2" />}
@@ -152,6 +158,7 @@ const samples = {
   FormDialog: <Sheet padding={2}><Inline>New team</Inline><Input placeholder="Name" readOnly size="sm" /></Sheet>,
   Frame: <Window part="Frame" />,
   DetailView: <Window part="DetailView" />,
+  SplitView: <Window part="SplitView" />,
 }
 
 export function ComponentSample({ name }) {
