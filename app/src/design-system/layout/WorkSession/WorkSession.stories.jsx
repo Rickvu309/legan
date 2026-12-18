@@ -460,3 +460,25 @@ export const PinnedRow = {
     await waitFor(() => expect(getComputedStyle(pin).opacity).toBe('0'))
   },
 }
+
+export const LongGroupName = {
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ width: 240, padding: 8, background: 'var(--shell)' }}>
+      <WorkSessionGroup label="Quarterly planning for the northern region partner accounts" hint="3" action={{ icon: 'plus', label: 'New chat in this project', onClick: fn() }}>
+        <WorkSessionItem title="Draft the partner letter" subtitle="Ready to review" />
+      </WorkSessionGroup>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const label = c.getByText('Quarterly planning for the northern region partner accounts')
+    const button = c.getByRole('button', { name: 'New chat in this project' })
+    const before = label.getBoundingClientRect().right
+    button.focus()
+    await waitFor(() => expect(getComputedStyle(button.parentElement).opacity).toBe('1'))
+    await expect(label.getBoundingClientRect().right).toBe(before)
+    await expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
+    await expect(label.parentElement.lastElementChild.getBoundingClientRect().right).toBeLessThan(button.getBoundingClientRect().left)
+  },
+}

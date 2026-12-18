@@ -76,7 +76,7 @@
 .wsess-group-row { position: relative; display: flex; align-items: center; }
 .wsess-group-action { display: flex; position: absolute; right: 2px; opacity: 0; transition: opacity var(--speed-highlight-out); }
 .wsess-group-row:is(:hover, :focus-within) .wsess-group-action { opacity: 1; transition-duration: var(--speed-highlight-in); }
-.wsess-group-head { display: flex; align-items: center; gap: var(--space-1-5); width: 100%; height: 28px; padding: 0 9px 0 var(--space-2); border-radius: var(--r-item); color: var(--muted); font-size: var(--text-sm); font-weight: var(--weight-medium); text-align: left; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+.wsess-group-head { display: flex; align-items: center; gap: var(--space-1-5); width: 100%; height: 28px; padding: 0 32px 0 var(--space-2); border-radius: var(--r-item); color: var(--muted); font-size: var(--text-sm); font-weight: var(--weight-medium); text-align: left; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .wsess-group-head:hover { background: var(--hover-row); color: var(--body); transition-duration: var(--speed-highlight-in); }
 .wsess-group-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; }
 .wsess-group-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
