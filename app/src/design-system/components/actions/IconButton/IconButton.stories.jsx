@@ -5,6 +5,7 @@ import { useHotkey } from '../../../hooks/useHotkey.js'
 import { IssueList } from '../../../docs/IssueList.jsx'
 import { Inline, Stack } from '../../primitives/Stack/Stack.jsx'
 import { Text } from '../../primitives/Text/Text.jsx'
+import { Button } from '../Button/Button.jsx'
 import { IconButton } from './IconButton.jsx'
 
 function ToggleButton({ onClick, keys, ...args }) {
@@ -47,6 +48,8 @@ export default {
     size: { control: 'inline-radio', options: ['sm', 'md', 'lg'], description: '24, 28 (default) or 32px.' },
     tone: { control: false, table: { type: { summary: "'inherit'" } }, description: 'inherit rests in the color of the part that holds it, such as a tinted group head; hover and open still read as heading.' },
     pressed: { control: 'boolean', description: 'Toggle state (aria-pressed).' },
+    count: { control: 'number', description: 'A small count on the corner, such as active filters. Shows 99+ above 99, never moves the layout, and is spoken in the name: "Filter, 3 active".' },
+    countLabel: { control: 'text', description: 'The word spoken after the count. Defaults to "active".' },
     onClick: { description: 'Called on click.' },
     className: { table: { disable: true } }, children: { table: { disable: true } },
   },
@@ -90,4 +93,53 @@ export const Kinds = {
 export const Pressed = {
   args: { icon: 'star', label: 'Favorite', pressed: true, keys: '' },
   parameters: { favorite: true },
+}
+
+function FilterCount({ start = 0 }) {
+  const [count, setCount] = useState(start)
+  return (
+    <Inline gap={2}>
+      <IconButton icon="filter" label="Filter" count={count} onClick={() => setCount(0)} />
+      <IconButton kind="secondary" icon="filter" label="Filter" count={count} />
+      <Button onClick={() => setCount(count + 1)}>Add one</Button>
+      <Button onClick={() => setCount(120)}>Add many</Button>
+    </Inline>
+  )
+}
+
+const box = el => { const r = el.getBoundingClientRect(); return [r.left, r.top, el.offsetWidth, el.offsetHeight].map(Math.round) }
+const height = el => el.offsetHeight
+
+export const Count = {
+  render: () => <FilterCount />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const button = c.getAllByRole('button', { name: 'Filter' })[0]
+    const rest = box(button)
+    await userEvent.click(c.getByRole('button', { name: 'Add one' }))
+    const one = c.getAllByRole('button', { name: 'Filter, 1 active' })[0]
+    await expect(one).toBe(button)
+    await expect(box(button)).toEqual(rest)
+    const small = within(button).getByText('1')
+    await expect(small).toHaveAttribute('aria-hidden', 'true')
+    const smallHeight = height(small)
+    await userEvent.click(c.getByRole('button', { name: 'Add many' }))
+    await expect(c.getAllByRole('button', { name: 'Filter, 120 active' })[0]).toBe(button)
+    const many = within(button).getByText('99+')
+    await expect(height(many)).toBe(smallHeight)
+    await expect(box(button)).toEqual(rest)
+    await userEvent.click(button)
+    await expect(c.getAllByRole('button', { name: 'Filter' })[0]).toBe(button)
+    await expect(within(button).queryByText('99+')).toBeNull()
+    await expect(box(button)).toEqual(rest)
+  },
+}
+export const CountAtRest = {
+  render: () => (
+    <Stack gap={2}>
+      <FilterCount start={1} />
+      <FilterCount start={3} />
+      <FilterCount start={120} />
+    </Stack>
+  ),
 }
