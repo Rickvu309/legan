@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deckTemplates } from './deckTemplates.js'
-import { changeLayout, isDirty, newDeckDoc, restoredTo, slidesKey, withVersion } from './deckSlides.js'
+import { changeLayout, isDirty, newDeckDoc, numericColumns, restoredTo, slidesKey, withCell, withColumn, withHeading, withSlide, withVersion } from './deckSlides.js'
 
 let n = 0
 const newId = () => 'slide-' + ++n
@@ -55,4 +55,24 @@ test('a deck made for the signed-in app keeps no versions on the record', () => 
   const deck = newDeckDoc({ id: 'deck-3', template: storyline(), me: 'mv', at: at(0), newId, history: false })
   assert.equal('versions' in deck, false)
   assert.equal(isDirty(deck), false)
+})
+
+test('an edit changes one slide and leaves the list, the others and the input as they were', () => {
+  const slides = [{ id: 'a', title: 'One', notes: '' }, { id: 'b', title: 'Two', notes: '' }]
+  const next = withSlide(slides, 'b', { notes: 'Say the number first' })
+  assert.deepEqual(next.map(s => s.id), ['a', 'b'])
+  assert.equal(next[0], slides[0])
+  assert.deepEqual(next[1], { id: 'b', title: 'Two', notes: 'Say the number first' })
+  assert.equal(slides[1].notes, '')
+  assert.deepEqual(withSlide(slides, 'missing', { title: 'x' }), slides)
+})
+
+test('column and table edits write one column, cell or heading', () => {
+  const columns = [{ heading: 'Build', text: 'Slow' }, { heading: 'Buy', text: 'Fast' }]
+  assert.deepEqual(withColumn(columns, 1, { text: 'Fast\nCostly' }), [columns[0], { heading: 'Buy', text: 'Fast\nCostly' }])
+  const table = { columns: ['Metric', 'Plan'], rows: [['Revenue', '120'], ['EBITDA', '']] }
+  assert.deepEqual(withCell(table, 1, 1, '18'), { columns: ['Metric', 'Plan'], rows: [['Revenue', '120'], ['EBITDA', '18']] })
+  assert.deepEqual(withHeading(table, 1, 'Target'), { columns: ['Metric', 'Target'], rows: table.rows })
+  assert.deepEqual(table.rows[1], ['EBITDA', ''])
+  assert.deepEqual(numericColumns(table), [false, true])
 })
