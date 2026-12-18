@@ -95,6 +95,7 @@ export function SessionActivities({ session, skipFirstPrompt = false, showReques
   const known = useRef(null)
   known.current ??= { activities: new Set(session.activities.map(a => a.id)), ended: new Set(session.runs.filter(r => !isLive(r)).map(r => r.id)) }
   const fresh = id => known.current.activities.has(id) ? '' : 'ses-new'
+  const openRun = openDocument && segments.findLast(({ run }) => run && made.byRun.get(run.id)?.some(item => item.id === openDocument))?.run.id
   return (
     <div className="ses-thread">
       {request && <Request {...request} />}
@@ -113,14 +114,14 @@ export function SessionActivities({ session, skipFirstPrompt = false, showReques
                   <RunWork items={work} run={run} />
                 </WorkedFor>
               )}
-            {made.byRun.get(run.id)?.map(item => <DocumentTurn key={item.id} item={item} open={item.id === openDocument} onOpen={onOpenDocument} />)}
+            {made.byRun.get(run.id)?.map(item => <DocumentTurn key={item.id} item={item} open={run.id === openRun && item.id === openDocument} onOpen={onOpenDocument} />)}
             {ended.map(a => <Activity key={a.id} a={a} answered={a !== session.activities.at(-1)} className={fresh(a.id)} />)}
           </div>
         )
       })}
       {made.loose.length > 0 && (
         <div className="ses-seg">
-          {made.loose.map(item => <DocumentTurn key={item.id} item={item} open={item.id === openDocument} onOpen={onOpenDocument} />)}
+          {made.loose.map(item => <DocumentTurn key={item.id} item={item} open={!openRun && item.id === openDocument} onOpen={onOpenDocument} />)}
         </div>
       )}
     </div>

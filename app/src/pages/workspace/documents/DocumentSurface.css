@@ -63,6 +63,7 @@ button.ws-doc-meta:hover, button.ws-doc-meta[aria-expanded=true] { background: v
   .ws-doc { padding-inline: 46px 24px; }
 }
 @container (max-width: 560px) {
+  .ds-tools .dk-save-state { display: none; }
   .ws-doc-col { padding-top: 32px; }
   .ws-doc-titlerow { flex-direction: column; gap: var(--space-2); }
   .ws-doc-titlerow .ws-doc-title { flex: none; }
