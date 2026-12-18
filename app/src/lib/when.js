@@ -15,10 +15,11 @@ function dayPart(at, now) {
 }
 const clock = at => `${at.getHours() % 12 || 12}:${String(at.getMinutes()).padStart(2, '0')} ${at.getHours() < 12 ? 'AM' : 'PM'}`
 
-export function whenText(value, { day = false, now = new Date() } = {}) {
+export function whenText(value, { day = false, short = false, now = new Date() } = {}) {
   const text = value == null ? '' : String(value)
   if (!ISO.test(text)) return day ? text.replace(/, \d{1,2}:\d\d\s?[AP]M$/i, '') : text
   const at = new Date(text)
+  if (short) return startOf(at) === startOf(now) ? clock(at) : dayPart(at, now)
   return day ? dayPart(at, now) : `${dayPart(at, now)}, ${clock(at)}`
 }
 
