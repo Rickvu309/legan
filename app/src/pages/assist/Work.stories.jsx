@@ -206,7 +206,7 @@ export const WorkNewChatInView = {
       return { agentSessions: [...s.agentSessions, ...MANY.map((id, i) => ({ ...email, id, title: 'Older chat ' + (i + 1), project: null, parent: null, doneAt: null, createdAt: old, activities: [], runs: [] }))] }
     }),
   }),
-  name: 'Work, a new chat started with the list scrolled down shows its row',
+  name: 'Work, a new chat started with the list scrolled down shows its row clear of the edge fade',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
     await nav.findByRole('link', { name: /^Older chat 30\b/ })
@@ -217,10 +217,21 @@ export const WorkNewChatInView = {
     const id = startWork({ prompt: 'Count the weekly stock', project: 'q1-launch' })
     navigate('/workbench/' + id)
     const row = (await nav.findByRole('link', { name: /^Count the weekly stock/ })).closest('.wsess-item')
+    const fade = side => parseFloat(getComputedStyle(list, side).height)
+    await expect(fade('::after')).toBeGreaterThan(0)
     await waitFor(() => {
       const box = row.getBoundingClientRect(), view = list.getBoundingClientRect()
-      expect(box.top).toBeGreaterThanOrEqual(view.top - 1)
-      expect(box.bottom).toBeLessThanOrEqual(view.bottom + 1)
+      expect(box.top).toBeGreaterThanOrEqual(view.top + fade('::before') - 1)
+      expect(box.bottom).toBeLessThanOrEqual(view.bottom - fade('::after') + 1)
+    })
+    list.scrollTop = 0
+    const last = [...list.querySelectorAll('.wsess-item:not(.faded) .wsess-item-link')].at(-1)
+    await expect(last.getBoundingClientRect().top).toBeGreaterThan(list.getBoundingClientRect().bottom)
+    navigate('/workbench/' + last.getAttribute('href').split('/workbench/')[1])
+    await waitFor(() => {
+      const box = last.closest('.wsess-item').getBoundingClientRect(), view = list.getBoundingClientRect()
+      expect(box.bottom).toBeLessThanOrEqual(view.bottom - fade('::after') + 1)
+      expect(box.top).toBeGreaterThanOrEqual(view.top)
     })
     navigate('/workbench/email')
     await waitFor(() => expect(within(canvasElement).getByText('Revision 2 is ready for Lan’s review.')).toBeVisible())
