@@ -4,12 +4,15 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { checkout, json } from './checkout.js'
 
-test('generated features work together in the real shell and Storybook', t => {
+test('all 6 generated templates work together in the real shell and Storybook', t => {
   const { root, app, pages } = checkout(t)
   const examples = [
     ['qa-collection', '--item', 'report', '--title', 'Quarterly operations and customer enablement reports', '--route', '/reports/q2'],
     ['qa-issues', '--template', 'issues'],
     ['qa-settings', '--template', 'settings', '--icon', 'bell'],
+    ['qa-table', '--template', 'table'],
+    ['qa-detail', '--template', 'detail'],
+    ['qa-board', '--template', 'board'],
   ]
   for (const args of examples) json(root, 'create', ...args)
   appendFileSync(join(pages, 'qa-collection/Feature.stories.jsx'), `

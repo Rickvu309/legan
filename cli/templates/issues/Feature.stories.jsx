@@ -17,7 +17,7 @@ export const Page = {
     await userEvent.click(closed)
     await expect(closed).toHaveAttribute('aria-selected', 'true')
     const [issue] = await main.findAllByRole('link')
-    await expect(issue).toHaveAttribute('href', expect.stringMatching(/^#\/issue\//))
+    await expect(issue).toHaveAttribute('href', expect.stringMatching(/\/issue\//))
     await userEvent.keyboard('{ArrowLeft}')
     await expect(main.getByRole('tab', { name: /^Open/ })).toHaveAttribute('aria-selected', 'true')
   },

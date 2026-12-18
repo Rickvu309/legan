@@ -7,6 +7,8 @@ import test from 'node:test'
 import { planFeature, writeFeature } from '../create.js'
 import { checkout, fails, json, repo, run } from './checkout.js'
 
+const ALL_TEMPLATES = ['collection', 'issues', 'settings', 'table', 'detail', 'board']
+
 test('help and version work outside Legan, invalid commands exit nonzero', () => {
   assert.match(run(tmpdir(), '--help').stdout, /LeganDsCli/)
   assert.match(run(tmpdir(), '-v').stdout, /^\d+\.\d+\.\d+/)
@@ -20,29 +22,171 @@ test('help and version work outside Legan, invalid commands exit nonzero', () =>
   fails(repo, /Unexpected argument/, 'icons', 'one', 'two')
 })
 
-test('discovers the real Storybook examples and public exports from a nested folder', () => {
+test('discovers all 140 public exports, CSS utilities, intents and rich show metadata', async () => {
   const cwd = join(repo, 'app/src/pages')
   const templates = json(cwd, 'list', '--layer', 'Templates')
   assert.ok(templates.some(part => part.exports.includes('Collection')))
   assert.ok(templates.every(part => part.layer === 'Templates'))
-  const part = json(cwd, 'show', 'AvatarStack')
-  assert.ok(part.exports.includes('Avatar'))
-  assert.match(part.docs, /^https:\/\/design\.legan\.app\/\?path=\/docs\/.+--docs$/)
-  assert.match(part.code, /from '\.\.\/\.\.\/design-system'/)
-  assert.equal(run(cwd, 'show', 'AvatarStack', '--code').stdout.trim(), part.code)
+
+  const allParts = json(cwd, 'list')
+  const indexed = new Set(allParts.flatMap(p => p.exports))
+  const { inspectModule } = await import(join(repo, 'app/scripts/atomic-design.mjs'))
+  const entry = inspectModule(readFileSync(join(repo, 'app/src/design-system/index.js'), 'utf8'))
+  const publicExports = entry.reexports.flatMap(r => r.names)
+  for (const name of publicExports) {
+    assert.ok(indexed.has(name), `Missing public export ${name} from legan-ds list`)
+  }
+  for (const cls of ['.type-title', '.type-reading', '.type-section', '.type-caption', '.type-id', '.spacer', '.sr-only', '.halo']) {
+    assert.ok(indexed.has(cls), `Missing CSS utility ${cls} from legan-ds list`)
+  }
+
+  assert.ok(json(cwd, 'list', '--layer', 'hooks').some(p => p.exports.includes('useHotkey')))
+  assert.ok(json(cwd, 'list', '--layer', 'utilities').some(p => p.exports.includes('DesignSystemProvider')))
+  assert.ok(json(cwd, 'list', '--for', 'kanban').some(p => p.exports.includes('Board')))
+  assert.ok(json(cwd, 'list', '--for', 'modal').some(p => p.exports.includes('FormDialog')))
+  assert.ok(json(cwd, 'list', '--for', 'bulk').some(p => p.exports.includes('SelectionBar')))
+  assert.ok(json(cwd, 'list', '--for', 'inspector').some(p => p.exports.includes('PropertyList')))
+  assert.ok(json(cwd, 'list', '--for', 'hotkey').some(p => p.exports.includes('useHotkey')))
+  assert.ok(json(cwd, 'list', '--for', 'loading').some(p => p.exports.includes('Skeleton')))
+
+  const button = json(cwd, 'show', 'Button')
+  assert.equal(button.importLine, "import { Button } from '../../design-system'")
+  assert.ok(button.description.length > 0)
+  assert.ok(button.props.some(p => p.name === 'kind' && p.default === '"secondary"' && p.options?.includes('primary')))
+  assert.ok(button.stories.includes('Playground') && button.stories.includes('Primary'))
+  assert.ok(button.uses.length > 0 && button.usedBy.length > 0)
+  assert.ok(button.usages.length > 0 && button.usages[0].file.startsWith('src/pages/'))
+  assert.match(run(cwd, 'show', 'Button', '--props').stdout, /kind/)
+  assert.match(run(cwd, 'show', 'Button', '--usages').stdout, /src\/pages\//)
+  assert.match(run(cwd, 'show', 'Button', '--source').stdout, /export const Button/)
+
+  const avatar = json(cwd, 'show', 'AvatarStack')
+  assert.ok(avatar.exports.includes('Avatar'))
+  assert.match(avatar.docs, /^https:\/\/design\.legan\.app\/\?path=\/docs\/.+--docs$/)
+  assert.match(avatar.code, /from '\.\.\/\.\.\/design-system'/)
+  assert.equal(run(cwd, 'show', 'AvatarStack', '--code').stdout.trim(), avatar.code)
+
+  const hotkey = json(cwd, 'show', 'useHotkey')
+  assert.equal(hotkey.layer, 'Hooks')
+  assert.ok(hotkey.source.includes('useHotkey'))
+
+  const typo = json(cwd, 'show', '.type-title')
+  assert.equal(typo.layer, 'Utilities')
+
   fails(cwd, /Unknown part/, 'show', 'MissingPart')
   fails(cwd, /--layer/, 'list', '--layer', 'invalid')
 })
 
-test('reads token values, icon names, literal routes and parameterized routes', () => {
+test('reads semantic tokens with reverse value lookup, semantic icons and routes', () => {
   const roles = json(repo, 'tokens', 'accent')
   const accent = roles.find(token => token.name === '--accent')
-  assert.ok(accent.light && accent.dark)
-  assert.ok(json(repo, 'tokens', 'text').some(token => token.name === '--text-sm' && token.value))
-  assert.ok(json(repo, 'icons', 'BELL').includes('bell'))
+  assert.ok(accent.light && accent.dark && accent.category === 'accent' && accent.role)
+  assert.ok(json(repo, 'tokens', 'text').some(token => token.name === '--text-sm' && token.value === '13px'))
+  assert.ok(json(repo, 'tokens', '13px').some(token => token.name === '--text-sm'))
+  const fortyFour = json(repo, 'tokens', '44px')
+  assert.ok(fortyFour.some(token => token.name === '--space-11' && token.value === '44px'))
+  assert.ok(fortyFour.some(token => token.name === '--row-height' && token.resolved === '44px'))
+  assert.ok(json(repo, 'tokens', '#288164').some(token => token.name === '--accent'))
+  const radii = json(repo, 'tokens', '--category', 'radius')
+  assert.ok(radii.length > 0 && radii.every(token => token.category === 'radius'))
+  const motion = json(repo, 'tokens', '--category', 'motion')
+  assert.ok(motion.length > 0 && motion.every(token => token.category === 'motion'))
+  fails(repo, /--category/, 'tokens', '--category', 'bogus')
+
+  assert.ok(json(repo, 'icons', 'BELL').some(icon => icon.name === 'bell'))
+  assert.ok(json(repo, 'icons', 'delete').some(icon => icon.name === 'trash'))
+  assert.ok(json(repo, 'icons', 'add').some(icon => icon.name === 'plus'))
+  const editIcons = json(repo, 'icons', 'edit').map(i => i.name)
+  assert.ok(editIcons.includes('pencil') && editIcons.includes('compose'))
+  assert.ok(json(repo, 'icons', 'settings').some(icon => icon.name === 'railSettings'))
+  assert.ok(json(repo, 'icons', 'x').some(icon => icon.name === 'close'))
+  assert.ok(json(repo, 'icons', 'search').some(icon => icon.name === 'search'))
+
   const routes = json(repo, 'routes')
   assert.ok(routes.some(r => r.path === '/team/:id' && r.area === 'org'))
   assert.ok(routes.some(r => r.path === '/issues' && r.area === 'issues-list'))
+})
+
+test('provides 10 golden recipes using only real design system exports', async () => {
+  const list = json(repo, 'recipe')
+  assert.equal(list.length, 10)
+  const names = list.map(r => r.name)
+  for (const expected of [
+    'filterable-list', 'detail-inspector', 'popover-menu', 'form-dialog', 'confirm-delete',
+    'keyboard-list-nav', 'bulk-selection', 'settings-form', 'data-table', 'dual-board-list',
+  ]) {
+    assert.ok(names.includes(expected), `Missing recipe ${expected}`)
+  }
+  const { inspectModule } = await import(join(repo, 'app/scripts/atomic-design.mjs'))
+  const entry = inspectModule(readFileSync(join(repo, 'app/src/design-system/index.js'), 'utf8'))
+  const exported = new Set(entry.reexports.flatMap(r => r.names))
+  for (const { name } of list) {
+    const recipe = json(repo, 'recipe', name)
+    assert.ok(recipe.code && recipe.shortcuts.length > 0 && recipe.layoutRules.length > 0 && recipe.states.length > 0)
+    for (const sym of recipe.imports) {
+      assert.ok(exported.has(sym), `Recipe ${name} references unknown export ${sym}`)
+    }
+    assert.doesNotMatch(recipe.code, /[\u2014\u00b7]/u)
+  }
+  fails(repo, /Unknown recipe/, 'recipe', 'does-not-exist')
+})
+
+test('audit catches every craft violation and exits nonzero on errors or strict warnings', t => {
+  const { root, pages } = checkout(t)
+  const dir = join(pages, 'qa-audit-target')
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'styles.css'), [
+    '.qa-box {',
+    '  padding: 12px;',
+    '  font-size: 13px;',
+    '  border-radius: 6px;',
+    '  transition: opacity 500ms ease;',
+    '}',
+    '.qa-box:hover { background: #eeeeee; }',
+    '.qa-box:focus { outline: 2px solid var(--accent); }',
+  ].join('\n') + '\n')
+  writeFileSync(join(dir, 'index.jsx'), [
+    "import { Button, IconButton, PrefixInput, Select } from '../../design-system'",
+    "import { insert } from '../../lib/store.js'",
+    'export const routes = [{ path: "/qa-audit", Component: QaAuditPage }]',
+    'export function QaAuditPage({ items }) {',
+    '  const add = () => insert("items", { id: "1" })',
+    '  return (',
+    '    <div style={{ padding: 16, fontSize: 14, borderRadius: 8, maxWidth: 680, color: "#111111" }}>',
+    '      <a href={"#/issue/" + items[0]?.id}>Open</a>',
+    '      <Button variant="primary" onClick={add}>Add</Button>',
+    '      <IconButton variant="ghost" icon="plus" label="Add" />',
+    '      <Select aria-label="Status" options={[]} />',
+    '      <PrefixInput ariaLabel="Search" />',
+    '      <table><tbody>{items.map(i => <tr key={i.id}><td><button>{i.name}</button></td></tr>)}</tbody></table>',
+    '    </div>',
+    '  )',
+    '}',
+  ].join('\n') + '\n')
+
+  const res = run(root, 'audit', 'qa-audit-target', '--json')
+  assert.equal(res.status, 1)
+  const report = JSON.parse(res.stdout)
+  assert.equal(report.passed, false)
+  const rules = new Set(report.findings.map(f => f.rule))
+  for (const expected of [
+    'css/raw-spacing', 'css/raw-font-size', 'css/raw-radius',
+    'css/bare-focus-outline', 'css/raw-hover-color', 'css/motion-duration-cap',
+    'routing/raw-hash-link', 'ds/raw-primitive', 'ds/prop-trap', 'ds/inline-style', 'craft/missing-states',
+  ]) {
+    assert.ok(rules.has(expected), `Expected audit to flag ${expected}, got: ${[...rules].join(', ')}`)
+  }
+  const propTraps = report.findings.filter(f => f.rule === 'ds/prop-trap')
+  assert.equal(propTraps.length, 4)
+  assert.ok(report.findings.some(f => f.rule === 'css/raw-spacing' && f.fix.includes('var(--space-3)')))
+  assert.ok(report.findings.some(f => f.rule === 'css/raw-radius' && f.fix.includes('var(--r-md)')))
+  assert.ok(report.findings.some(f => f.rule === 'routing/raw-hash-link' && f.fix.includes('hrefTo')))
+
+  writeFileSync(join(dir, 'warn-only.css'), '.qa-warn { gap: 8px; }\n')
+  const warnRes = run(root, 'audit', join(dir, 'warn-only.css'), '--json')
+  assert.equal(warnRes.status, 0)
+  const strictRes = run(root, 'audit', join(dir, 'warn-only.css'), '--strict', '--json')
+  assert.equal(strictRes.status, 1)
 })
 
 test('dry run previews the exact output, including safe JSX and a custom route', t => {
@@ -124,10 +268,12 @@ test('a racing creator keeps its files and an interrupted write leaves no partia
   assert.equal(existsSync(join(pages, 'partial-write')), false)
 })
 
-test('all generated pages pass strict checks and a broken import fails the command', t => {
+test('all 6 generated templates pass strict checks, audit with score 100 and pack boundaries', t => {
   const { root, app, pages } = checkout(t)
-  for (const template of ['collection', 'settings', 'issues']) {
+  const slugs = []
+  for (const template of ALL_TEMPLATES) {
     const slug = 'qa-' + template
+    slugs.push(slug)
     const result = json(root, 'create', slug, '--template', template)
     assert.equal(result.template, template)
     assert.equal(result.feature.to, '/' + slug)
@@ -137,6 +283,13 @@ test('all generated pages pass strict checks and a broken import fails the comma
   assert.equal(boundaries.status, 0, boundaries.stdout + boundaries.stderr)
   assert.match(boundaries.stdout, / 0 new violations, 0 stale todos/)
   assert.deepEqual(json(root, 'check').checks, ['Tokens', 'Icons', 'Design system'])
+
+  const auditResult = json(root, 'audit', ...slugs, '--strict')
+  assert.equal(auditResult.passed, true, JSON.stringify(auditResult.findings, null, 2))
+  assert.equal(auditResult.score, 100)
+  assert.equal(auditResult.summary.total, 0)
+
+  fails(root, /No Storybook build/, 'check', 'qa-collection', '--no-build')
   fails(root, /No feature metadata/, 'check', 'missing')
   const path = join(pages, 'qa-issues', 'index.jsx')
   writeFileSync(path, "import { Button } from '../../design-system/components/actions/Button/Button.jsx'\n")
