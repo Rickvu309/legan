@@ -55,3 +55,27 @@ export const issueCreated = (write: Write<{ issue: NewIssue }>): Mutation =>
 
 export const issueDocumentSet = (write: Write<{ document: string }>): Mutation =>
   ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { document: write.document } })
+
+export type Issue = {
+  id: string
+  title: string | null
+  status: string | null
+  team: string | null
+  project: string | null
+  assignee: string | null
+  creator: string | null
+  document: string | null
+}
+
+const text = (value: unknown) => (typeof value === 'string' ? value : null)
+
+export const issueOf = (id: string, data: Record<string, unknown>): Issue => ({
+  id,
+  title: text(data['title']),
+  status: text(data['status']),
+  team: text(data['team']),
+  project: text(data['project']),
+  assignee: text(data['assignee']),
+  creator: text(data['creator']),
+  document: text(data['document']),
+})

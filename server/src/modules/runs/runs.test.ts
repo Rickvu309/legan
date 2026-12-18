@@ -492,3 +492,20 @@ test('the prompt rules provider learns the run id before the run is saved, and t
   assert.equal(other?.id, plain.id)
   assert.deepEqual(other?.inputs, [])
 })
+
+const session = (id: string, issue: string, createdAt: string, list: unknown[]) =>
+  ({ mutationId: `runs:test:${id}`, collection: 'agentSessions', id, op: 'put' as const, data: { issue, createdAt, runs: list } })
+
+test('latestForIssue names the conversation of a work item whose last run started latest, with that run and its state', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  await s.records.mutate(accountId, 'server:runs', [
+    session('ses-old', 'ISS-1', '2026-01-01T00:00:00.000Z', [{ id: 'run-a', state: 'done', startedAt: '2026-01-01T00:00:00.000Z' }]),
+    session('ses-new', 'ISS-1', '2026-01-02T00:00:00.000Z', [{ id: 'run-b', state: 'done', startedAt: '2026-01-02T00:00:00.000Z' }, { id: 'run-c', state: 'waiting_input', startedAt: '2026-01-03T00:00:00.000Z' }]),
+    session('ses-empty', 'ISS-2', '2026-01-04T00:00:00.000Z', []),
+    session('ses-other', 'ISS-3', '2026-01-05T00:00:00.000Z', [{ id: 'run-d', state: 'running', startedAt: '2026-01-05T00:00:00.000Z' }]),
+  ])
+  assert.deepEqual(await s.runs.latestForIssue(accountId, 'ISS-1'), { sessionId: 'ses-new', runId: 'run-c', state: 'waiting_input' })
+  assert.deepEqual(await s.runs.latestForIssue(accountId, 'ISS-2'), { sessionId: 'ses-empty', runId: null, state: null })
+  assert.equal(await s.runs.latestForIssue(accountId, 'ISS-9'), null)
+})

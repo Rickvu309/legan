@@ -29,6 +29,8 @@ export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled,
 
 export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; projectId: string | null }
 
+export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
+
 export type AnswerInput = { text: string; requestId?: string | null }
 export type RerunInput = { requestId?: string | null; agent?: Agent; model?: string | null }
 
@@ -43,6 +45,7 @@ export type RunsHandle = {
   promptRules(provider: PromptRules): void
   session(accountId: AccountId, sessionId: string): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: { tx?: Tx }): Promise<void>
+  latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
 }
 
 const SWEEP_EVERY_MS = 1000
@@ -231,6 +234,18 @@ export const runs: Module<RunsHandle> = {
       await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document: documentId } }], options)
     }
 
+    const latestForIssue = async (accountId: AccountId, issueId: string): Promise<LatestRun | null> => {
+      const sessions = (await records.list(accountId, SESSIONS_COLLECTION)).filter(s => s.data && !s.deleted && s.data['issue'] === issueId)
+      let best: (LatestRun & { at: string }) | null = null
+      for (const s of sessions) {
+        const runList = Array.isArray(s.data?.['runs']) ? (s.data['runs'] as Array<{ id?: string; state?: string; startedAt?: string }>) : []
+        const last = runList.at(-1)
+        const at = last?.startedAt ?? String(s.data?.['createdAt'] ?? '')
+        if (!best || at > best.at) best = { sessionId: s.id, runId: last?.id ?? null, state: last?.state ?? null, at }
+      }
+      return best && { sessionId: best.sessionId, runId: best.runId, state: best.state }
+    }
+
     const handle: RunsHandle = {
       start,
       answer,
@@ -241,6 +256,7 @@ export const runs: Module<RunsHandle> = {
       sweep,
       session,
       linkDocument,
+      latestForIssue,
       promptRules(provider) {
         if (rules.provider) throw new Error('runs already has a prompt rules provider')
         rules.provider = provider

@@ -2,14 +2,28 @@ import { buffer } from 'node:stream/consumers'
 import { type AccountId, type MachineId, type OutboxMessage, type Platform, type RunId, type Tx } from '../../platform/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, PromptRules, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
-import { ISSUES_COLLECTION, WORKSPACE_LIMITS, type ActivityEntry, type WorkspaceHandle } from '../workspace/index.ts'
+import { ACTIVITY_COLLECTION, WORKSPACE_LIMITS, type ActivityEntry, type Issue, type WorkspaceHandle } from '../workspace/index.ts'
 import { ConvertError, readReport, writeReport } from './convert.ts'
 import { deckFromJson, deckToJson } from './deckJson.ts'
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
-import type { DocumentKind, VersionContent, VersionSummary } from './versions.ts'
+import { VERSIONS_COLLECTION, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
 
 export const SETTLED_TOPIC = 'runs.settled.documents'
+
+const outcomeActivityId = (runId: string) => `act-${runId}-document`
+
+export type AgentOutcome = { document: string | null; applied: boolean }
+
+export async function agentOutcome(records: WorkspaceHandle, accountId: AccountId, runId: string): Promise<AgentOutcome | null> {
+  const taken = await records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId))
+  if (!taken) return null
+  const document = taken.data?.['document']
+  if (typeof document !== 'string') return { document: null, applied: false }
+  const version = taken.data?.['version']
+  const versions = await records.list(accountId, VERSIONS_COLLECTION)
+  return { document, applied: versions.some(v => v.data?.['document'] === document && v.data['n'] === version && v.data['applied'] === true) }
+}
 
 const CONTENT_BUDGET = WORKSPACE_LIMITS.recordBytes - 100_000
 
@@ -204,7 +218,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!run.issueId) return
     await records.addActivity(accountId, 'server:documents', {
       mutationId: `documents:${run.id}:activity`,
-      id: `act-${run.id}-document`,
+      id: outcomeActivityId(run.id),
       entry: { issue: run.issueId, kind: 'comment', who: AGENT, text, at: clock.now().toISOString(), replies: [], attach: [], session: run.sessionId, run: run.id, ...extra },
     }, { tx })
   }
@@ -221,20 +235,14 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { outcome: 'invalid', document, problems: problems.map(p => p.message) }
   }
 
-  type Issue = { id: string; data: Record<string, unknown> }
-
-  const liveIssue = async (accountId: AccountId, issueId: string | null): Promise<Issue | null> => {
-    if (!issueId) return null
-    const record = await records.get(accountId, ISSUES_COLLECTION, issueId)
-    return record?.data && !record.deleted ? { id: issueId, data: record.data } : null
-  }
+  const liveIssue = async (accountId: AccountId, issueId: string | null): Promise<Issue | null> => (issueId ? records.issue(accountId, issueId) : null)
 
   const liveDoc = async (accountId: AccountId, id: unknown): Promise<DocState | null> =>
     typeof id === 'string' && id ? docState(await records.get(accountId, DOCUMENTS_COLLECTION, id)) : null
 
   const link = async (tx: Tx, accountId: AccountId, run: RunView, documentId: string) => {
     const issue = await liveIssue(accountId, run.issueId)
-    if (issue && !(await liveDoc(accountId, issue.data['document']))) {
+    if (issue && !(await liveDoc(accountId, issue.document))) {
       await records.setIssueDocument(accountId, 'server:documents', { mutationId: `documents:${run.id}:link`, id: issue.id, document: documentId }, { tx })
     }
     await runs.linkDocument(accountId, run.sessionId, documentId, { tx })
@@ -285,7 +293,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!kind || !file) return { outcome: 'ignored', why: 'no_file' }
     const read = await readResult(accountId, file.fileId, kind, null)
     const session = issue ? null : await runs.session(accountId, run.sessionId)
-    const projectId = issue ? (issue.data['project'] ?? null) : run.projectId ?? session?.projectId ?? null
+    const projectId = issue ? issue.project : run.projectId ?? session?.projectId ?? null
     const project = !issue && typeof projectId === 'string' ? await records.get(accountId, 'projects', projectId) : null
     const documentId = `${kind === 'deck' ? 'deck' : 'doc'}-${run.id}`
     return store.locked(accountId, documentId, async tx => {
@@ -294,11 +302,11 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       let result: Outcome
       if (!read.ok) result = await invalid(tx, accountId, run, kind, null, null, read.problems)
       else {
-        const named = issue ? (typeof issue.data['title'] === 'string' ? issue.data['title'].trim() : '') : session?.title ?? ''
+        const named = issue ? (issue.title?.trim() ?? '') : session?.title ?? ''
         const title = firstTitle(read.content) || named || (kind === 'deck' ? 'Untitled deck' : 'Untitled')
         const content = withoutTitle(read.content, title)
-        const owner = (typeof issue?.data['assignee'] === 'string' && issue.data['assignee']) || (typeof issue?.data['creator'] === 'string' && issue.data['creator']) || null
-        const team = issue ? (issue.data['team'] ?? null) : project?.data && !project.deleted ? (project.data['team'] ?? null) : null
+        const owner = issue?.assignee || issue?.creator || null
+        const team = issue ? issue.team : project?.data && !project.deleted ? (project.data['team'] ?? null) : null
         const place = { issue: issue?.id ?? null, project: projectId, team }
         const at = clock.now().toISOString()
         const data = kind === 'deck'
@@ -325,7 +333,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       return doc ? { holder: 'request', doc } : null
     }
     const issue = await liveIssue(accountId, run.issueId)
-    const own = await liveDoc(accountId, issue?.data['document'])
+    const own = await liveDoc(accountId, issue?.document)
     if (own) return { holder: 'issue', doc: own }
     const kept = await liveDoc(accountId, (await runs.session(accountId, run.sessionId))?.documentId)
     if (kept) return { holder: 'session', doc: kept }

@@ -90,8 +90,7 @@ export function createProcessor({ platform, records, stored, work, queue, bots, 
   const origin = 'server:channels'
 
   async function liveIssue(accountId: AccountId, id: string): Promise<boolean> {
-    const record = await records.get(accountId, 'issues', id)
-    return Boolean(record && !record.deleted && record.data)
+    return (await records.issue(accountId, id)) !== null
   }
 
   async function latestOpenForChat(accountId: AccountId, chatId: number | null): Promise<string | null> {
@@ -101,8 +100,8 @@ export function createProcessor({ platform, records, stored, work, queue, bots, 
       [accountId, chatId],
     )
     for (const { work_item_id: id } of rows) {
-      const record = await records.get(accountId, 'issues', id)
-      if (record?.data && !record.deleted && !CLOSED.has(String(record.data['status']))) return id
+      const issue = await records.issue(accountId, id)
+      if (issue && !CLOSED.has(String(issue.status))) return id
     }
     return null
   }
@@ -157,8 +156,8 @@ export function createProcessor({ platform, records, stored, work, queue, bots, 
     const { rows } = await db.query<{ planned_item_id: string | null }>('select planned_item_id from channels_inbound where id = $1', [claim.id])
     const planned = rows[0]?.planned_item_id
     if (planned) {
-      const record = await records.get(claim.accountId, 'issues', planned)
-      return { id: planned, team: typeof record?.data?.['team'] === 'string' ? record.data['team'] : (await allocate(claim.accountId)).team }
+      const issue = await records.issue(claim.accountId, planned)
+      return { id: planned, team: issue?.team ?? (await allocate(claim.accountId)).team }
     }
     const next = await allocate(claim.accountId)
     await db.query('update channels_inbound set planned_item_id = $2 where id = $1 and planned_item_id is null', [claim.id, next.id])
@@ -215,18 +214,6 @@ export function createProcessor({ platform, records, stored, work, queue, bots, 
     return { agent, model }
   }
 
-  async function latestRun(accountId: AccountId, itemId: string): Promise<{ sessionId: string; runId: string | null; state: string | null } | null> {
-    const sessions = (await records.list(accountId, 'agentSessions')).filter(s => s.data && !s.deleted && s.data['issue'] === itemId)
-    let best: { sessionId: string; runId: string | null; state: string | null; at: string } | null = null
-    for (const session of sessions) {
-      const runList = Array.isArray(session.data?.['runs']) ? (session.data['runs'] as Array<{ id?: string; state?: string; startedAt?: string }>) : []
-      const last = runList.at(-1)
-      const at = last?.startedAt ?? String(session.data?.['createdAt'] ?? '')
-      if (!best || at > best.at) best = { sessionId: session.id, runId: last?.id ?? null, state: last?.state ?? null, at }
-    }
-    return best
-  }
-
   async function startWork(claim: InboundClaim, m: Message, itemId: string, created: boolean, title: string, attached: Attached[]): Promise<{ run: RunView | null; busy: boolean }> {
     const requestId = `channels:${claim.id}`
     const done = await db.query<{ run_id: string }>('select run_id from channels_runs where inbound_id = $1', [claim.id])
@@ -236,7 +223,7 @@ export function createProcessor({ platform, records, stored, work, queue, bots, 
       if (run && SETTLED.has(run.state)) await onSettledLate(claim.accountId, run.id)
       return { run, busy: false }
     }
-    const latest = await latestRun(claim.accountId, itemId)
+    const latest = await work.latestForIssue(claim.accountId, itemId)
     const { agent, model } = await agentFor(claim.accountId)
     let run: RunView | null = null
     try {
@@ -278,8 +265,7 @@ export function createProcessor({ platform, records, stored, work, queue, bots, 
     const attached = await storeAttachments(claim, notes)
     if (!itemId) itemId = await createItem(claim, m, attached)
     else await addMessage(claim, m, itemId, attached)
-    const issue = await records.get(claim.accountId, 'issues', itemId)
-    const title = typeof issue?.data?.['title'] === 'string' ? issue.data['title'] : itemId
+    const title = (await records.issue(claim.accountId, itemId))?.title ?? itemId
     await db.tx(tx => saveThread(tx, claim, m, itemId, false))
     const { run, busy } = await startWork(claim, m, itemId, created, title, attached)
     if (run && !created) await linkMessage(claim, run)
