@@ -14,11 +14,11 @@ import './WorkSession.css'
 const SESSION_LABEL = { running: 'Working', stopping: 'Stopping', waiting: 'Waiting', 'needs-review': 'Needs input', failed: 'Failed', done: 'Done', stopped: 'Stopped', lost: 'Lost contact' }
 const INDENT = 21
 
-const DOTS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [3, 1], [0, 2], [1, 2], [2, 2], [3, 2], [1, 3], [2, 3]]
 export function WorkSpinner({ label = 'Working', className = '' }) {
   return (
-    <svg className={'wsess-spinner ' + className} width="14" height="14" viewBox="0 0 14 14" {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
-      {DOTS.map(([x, y]) => <circle key={x + '-' + y} cx={1.45 + x * 3.7} cy={1.45 + y * 3.7} r=".95" style={{ '--wave': x + y }} />)}
+    <svg className={'wsess-spinner ' + className} width="14" height="14" viewBox="0 0 16 16" {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
+      <circle className="wsess-spinner-track" cx="8" cy="8" r="6" />
+      <path className="wsess-spinner-arc" d="M8 2a6 6 0 0 1 6 6" />
     </svg>
   )
 }

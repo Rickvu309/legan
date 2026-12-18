@@ -569,6 +569,41 @@ export const StoppingHoldsTheSpinner = {
   },
 }
 
+const colourOf = token => {
+  const probe = document.createElement('span')
+  probe.style.color = 'var(' + token + ')'
+  document.body.append(probe)
+  const colour = getComputedStyle(probe).color
+  probe.remove()
+  return colour
+}
+
+export const MarksDifferAtAGlance = {
+  name: 'Lead slot, running, needs you and waiting differ at a glance',
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
+      <WorkSessionItem title="Q1 launch email" subtitle="Drafting the audience list" status="running" />
+      <WorkSessionItem title="Tighten the Q1 launch brief" subtitle="Keep Jan 15, or move to Jan 19?" status="needs-review" />
+      <WorkSessionItem title="Invoice reminders" subtitle="Waiting for a computer" status="waiting" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const markOf = name => lead(c.getByRole('button', { name }).closest('.wsess-item')).firstElementChild
+    const spinner = markOf(/^Q1 launch email/)
+    await expect(spinner).toHaveClass('wsess-spinner')
+    await expect(spinner.getElementsByTagName('circle').length).toBe(1)
+    await expect(spinner.getElementsByClassName('wsess-spinner-arc').length).toBe(1)
+    const input = getComputedStyle(markOf(/^Tighten the Q1 launch brief/))
+    await expect(input.backgroundColor).toBe(colourOf('--pending'))
+    const waiting = getComputedStyle(markOf(/^Invoice reminders/))
+    await expect(waiting.backgroundColor).toBe('rgba(0, 0, 0, 0)')
+    await expect(waiting.boxShadow).toContain(colourOf('--muted'))
+    await expect(waiting.boxShadow).not.toContain(colourOf('--pending'))
+  },
+}
+
 export const RunningAndStopping = {
   parameters: { controls: { disable: true } },
   render: () => (
