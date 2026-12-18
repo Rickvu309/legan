@@ -114,7 +114,7 @@ function AddSlideButton({ onAdd }) {
   )
 }
 
-export function DeckBody({ doc, readOnly, selected, onSelect, head }) {
+export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head }) {
   const slides = doc.slides
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
   const slide = slides[index]
@@ -180,6 +180,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, head }) {
             </Button>}
           {layout.open && <Menu anchor={layout.anchor} onClose={layout.close} width={220} label="Layout" items={layoutItems(slide, setLayout)} />}
           <span className="spacer" />
+          {onAsk && <Button kind="ghost" size="sm" icon="agent" aria-label={`Ask Legan about slide ${index + 1}`} onClick={() => onAsk(slide.id)}>Ask Legan</Button>}
           {!readOnly && <IconButton icon="copy" size="sm" label="Duplicate slide" keys="⌘ D" onClick={() => duplicate(slide.id)} />}
           {!readOnly && <IconButton icon="trash" size="sm" label="Delete slide" disabled={slides.length === 1} onClick={() => remove(slide.id)} />}
         </div>

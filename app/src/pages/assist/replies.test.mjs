@@ -86,6 +86,40 @@ test('the server prompt with the same request id takes over the bubble', () => {
   assert.equal(replyWaiting(session(), pending), true)
 })
 
+const QUOTE = { label: 'Sales by month', text: 'Revenue grew 12%.' }
+
+test('a quoted reply clears the draft against the typed text and shows the quote in its bubble', async () => {
+  reset('Make this shorter')
+  const sent = []
+  const done = sendReply(ID, { requestId: 'req_q1', text: 'Make this shorter', quote: QUOTE }, () => { sent.push(reply()); return Promise.resolve({}) })
+  const [segment] = withReply([], reply())
+  assert.equal(segment.activities[0].body, '> **Sales by month**\n> Revenue grew 12%.\n\nMake this shorter')
+  assert.equal(await done, true)
+  assert.equal(draft(), undefined)
+  assert.deepEqual(reply().quote, QUOTE)
+})
+
+test('a failed quoted reply puts back only the typed text, keeps its quote, and Try again resends both', async () => {
+  reset('Make this shorter')
+  let fail = true
+  const calls = []
+  const call = () => { calls.push('req_q2'); return fail ? Promise.reject(new Error('down')) : Promise.resolve({}) }
+  const done = sendReply(ID, { requestId: 'req_q2', text: 'Make this shorter', quote: QUOTE }, call)
+  saveDraft(KEY, '')
+  assert.equal(await done, false)
+  assert.equal(draft(), 'Make this shorter')
+  assert.deepEqual(reply().quote, QUOTE)
+  fail = false
+  assert.equal(await retryReply(ID), true)
+  assert.deepEqual(reply().quote, QUOTE)
+  assert.deepEqual(calls, ['req_q2', 'req_q2'])
+})
+
+test('a reply with no quote shows its text as typed', () => {
+  const [segment] = withReply([], { requestId: 'req_q3', text: '> not a quote card', at: '2026-12-18T10:00:00Z', state: 'sending' })
+  assert.equal(segment.activities[0].body, '> not a quote card')
+})
+
 const here = new URL('./', import.meta.url)
 const source = file => readFileSync(new URL(file, here), 'utf8')
 

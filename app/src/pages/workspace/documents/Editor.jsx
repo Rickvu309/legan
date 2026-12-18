@@ -7,6 +7,7 @@ import {
   marksAt, normalizeHref, parseInline, safeHref, setMark, sliceRuns, textOf, toHtml, withRuns, withText,
 } from './richText.js'
 import { openLink } from './links.js'
+import { AskSelection } from './AskSelection.jsx'
 import './editorIcons.js'
 import './Editor.css'
 
@@ -249,7 +250,8 @@ function LinkField({ at, onApply, onClose }) {
   )
 }
 
-export function Editor({ initial, incoming, onChange, onAskLegan, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands' }) {
+export function Editor({ initial, incoming, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands' }) {
+  const root = useRef(null)
   const [blocks, setBlocks] = useState(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState(null)
   const [picker, setPicker] = useState(null)
@@ -570,8 +572,9 @@ export function Editor({ initial, incoming, onChange, onAskLegan, onOpenPage = n
   }
 
   return (
-    <div className="ws-editor" onClick={onClick}>
+    <div ref={root} className="ws-editor" onClick={onClick}>
       {blocks.map(render)}
+      {onAskAbout && <AskSelection root={root} onAsk={picked => onAskAbout({ ...picked, blocks })} />}
       {!readOnly && <div className="ws-editor-tail" onMouseDown={e => { e.preventDefault(); const last = [...blocks].reverse().find(x => TEXTUAL.includes(x.type)); if (last && last === blocks[blocks.length - 1] && !last.text) placeCaret(refs.current[last.id], 'end'); else { const nb = newBlock(); commit([...blocks, nb]); focus(nb.id, 'start') } }} />}
       {slash && slashItems.length > 0 && (
         <div className="ws-slash" style={{ top: slashTop() }} role="listbox" aria-label="Insert">

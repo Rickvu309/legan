@@ -9,6 +9,7 @@ import { useSources } from './Sources.jsx'
 import { toolSummary } from './toolSummary.js'
 import { duration, stampOf, useMinute } from './time.js'
 import { Markdown } from './Markdown.jsx'
+import { QuotedText } from './QuotedText.jsx'
 import { pageLink } from '../../lib/pageLink.js'
 import { available } from '../../lib/available.js'
 
@@ -187,7 +188,7 @@ export function PromptBubble({ text, files = [], connection }) {
   const name = useStore(s => s.connections.find(c => c.id === connection)?.name)
   return (
     <div className="as-bubble">
-      {text}
+      <QuotedText text={text} />
       {name && <span className="as-attached"><Icon name="connection" />{name}</span>}
       {files.map(file => <span className="as-attached" key={file}><Icon name="attach" />{file}</span>)}
     </div>

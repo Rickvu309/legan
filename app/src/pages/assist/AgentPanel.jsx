@@ -14,6 +14,8 @@ import { SessionActivities, SessionFiles, SessionMenu, useSessionOrPending } fro
 import { sessionName } from './workList.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { available } from '../../lib/available.js'
+import { QuoteChip, removeQuoteOnBackspace } from './QuotedText.jsx'
+import { withQuote } from './quote.js'
 
 export function contextIssue(context, strict) {
   const s = getState()
@@ -36,7 +38,12 @@ export function contextIssue(context, strict) {
 const unread = context => !!(context?.team || context?.kind || ['initiative', 'team', 'workspace'].includes(context?.type))
 
 export function openAgentPanel(prompt, context) {
-  if (getState().agentPanel && !prompt) return closeAgentPanel()
+  const open = getState().agentPanel
+  if (open && context?.quote && open.path === getRoute().path) {
+    update({ agentPanel: { ...open, quote: context.quote, quoteKey: uid('quote') } })
+    return true
+  }
+  if (open && !prompt) return closeAgentPanel()
   const issue = context?.type || context?.team ? null : contextIssue(context, true)
   const state = getState()
   const item = state.issues.find(i => i.id === issue)
@@ -55,7 +62,7 @@ export function openAgentPanel(prompt, context) {
     prompt: available('localRunner') || !unread(context) ? prompt : undefined, send: context?.type === 'compose',
     title: context?.title, issue, project, team, document: doc ? doc.id : undefined,
     sources: doc ? [doc.id] : context?.sources || [],
-    files: context?.files, connection: context?.connection,
+    files: context?.files, connection: context?.connection, quote: context?.quote ?? null, quoteKey: context?.quote ? uid('quote') : undefined,
   })
   return true
 }
@@ -149,6 +156,15 @@ function PanelBody({ st }) {
   }, (live, busy) => patchRun(chatId.current, { live, busy }))
   const input = useRef(null)
   const foot = useRef(null)
+  const quote = st.quote ?? null
+  const asked = quote && { label: quote.label, text: quote.text }
+  const setQuote = next => update(s => ({ agentPanel: s.agentPanel && { ...s.agentPanel, quote: next } }))
+  const quoteKey = useRef(st.quoteKey)
+  useEffect(() => {
+    if (st.quoteKey === quoteKey.current) return
+    quoteKey.current = st.quoteKey
+    input.current?.focus({ preventScroll: true })
+  }, [st.quoteKey])
   useToastClearance(foot)
   const historyMenu = usePopover()
   const started = !!chat || !!session
@@ -215,13 +231,14 @@ function PanelBody({ st }) {
 
   const startSession = q => {
     if (session) {
-      followUp(session.id, q)
+      if (followUp(session.id, q, { quote: asked }) && asked) setQuote(null)
       return
     }
     if (!canStartWork()) return
-    const id = startWork({ prompt: q, project: context.project ?? null, document: st.document ?? null, sources: [...new Set([context.issue, ...sources].filter(id => id && id !== st.document))], files: (context.files ?? []).filter(f => f?.fileId) })
+    const id = startWork({ prompt: withQuote(asked, q), project: context.project ?? null, document: st.document ?? null, sources: [...new Set([context.issue, ...sources].filter(id => id && id !== st.document))], files: (context.files ?? []).filter(f => f?.fileId) })
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
+    if (asked) setQuote(null)
     setSessionId(id)
   }
   const send = () => {
@@ -230,7 +247,8 @@ function PanelBody({ st }) {
     if (remote) return startSession(q)
     if (conv.busy) return
     setText('')
-    conv.send(q, context)
+    if (asked) setQuote(null)
+    conv.send(withQuote(asked, q), context)
   }
 
   return (
@@ -257,7 +275,8 @@ function PanelBody({ st }) {
         )}
         {chat && <Thread messages={messages} stream={conv.stream} onTask={(t, i) => { if (startTask(t, i, chat)) closeAgentPanel() }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
       </div>
-      <div ref={foot} className="ap-foot">
+      <div ref={foot} className="ap-foot" onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
+        <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
         <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
           onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
           placeholder={session ? 'Reply to Legan…' : 'Ask Legan…'}

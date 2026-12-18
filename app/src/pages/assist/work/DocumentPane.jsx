@@ -31,15 +31,15 @@ function TabName({ doc }) {
   )
 }
 
-function PaneDocument({ doc, width, surface, history, onHistory, onAskLegan }) {
+function PaneDocument({ doc, width, surface, history, onHistory, onAskLegan, onAskAbout }) {
   const [view, chooseView] = useSurfaceView(doc, { width })
   return (
     <DocumentSurface ref={surface} id={doc.id} view={view} onViewChange={chooseView} history={history} onHistoryChange={onHistory}
-      ask={false} onAskLegan={onAskLegan} onOpenPage={navigate} />
+      ask={false} onAskLegan={onAskLegan} onAskAbout={onAskAbout} onOpenPage={navigate} />
   )
 }
 
-export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, narrow, onAskLegan, details }) {
+export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, narrow, onAskLegan, onAskAbout, details }) {
   const panelId = useId()
   const body = useRef(null)
   const surface = useRef(null)
@@ -92,7 +92,7 @@ export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, na
       <div ref={body} role="tabpanel" id={panelId} aria-labelledby={`${panelId}-${tab}`} className="dp-panel" data-split-hold>
         {doc
           ? <PaneDocument key={doc.id} doc={doc} width={width} surface={surface} history={history === doc.id}
-            onHistory={open => setHistory(open ? doc.id : null)} onAskLegan={onAskLegan} />
+            onHistory={open => setHistory(open ? doc.id : null)} onAskLegan={onAskLegan} onAskAbout={onAskAbout} />
           : details}
       </div>
     </Panel>
