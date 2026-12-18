@@ -201,9 +201,10 @@ export function DocHistory({ doc, readOnly, onClose }) {
   const moveSelection = e => {
     if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return
     e.preventDefault()
+    const list = e.currentTarget
     const i = versions.indexOf(rev) + (e.key === 'ArrowDown' ? 1 : -1)
     if (versions[i]) setSelected(versions[i].n)
-    requestAnimationFrame(() => e.currentTarget.querySelector('[aria-selected=true]')?.focus())
+    requestAnimationFrame(() => list.querySelector('[aria-selected=true]')?.focus())
   }
   const restoreButton = !readOnly && <>
     <i />
