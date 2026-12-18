@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession } from '../../lib/agent/agentSession.js'
-import { holdOrder, visibleIds, workList } from './workList.js'
+import { holdOrder, projectHints, visibleIds, workList } from './workList.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
 const LATER = '2026-12-16T10:00:00.000Z'
@@ -163,4 +163,16 @@ test('keyboard order walks the rows a person sees, top to bottom: open groups, l
   const list = workList({ projects: two, sessions, collapseRunning: true })
   assert.deepEqual(visibleIds(list), ['a', 'a1', 'b', 'c', 'd'])
   assert.deepEqual(visibleIds(list, { closedGroups: ['q1'], runningOpen: true, doneOpen: false }), ['b', 'c', 'r'])
+})
+
+test('projects that share a name are told apart by team, then by date; a unique name gets no hint', () => {
+  const teams = [{ id: 'mkt', key: 'MKT' }, { id: 'fin', key: 'FIN' }]
+  const named = [
+    { id: 'w1', name: 'Website', team: 'mkt' }, { id: 'w2', name: ' website ', team: 'fin' }, { id: 'solo', name: 'Q1 launch', team: 'mkt' },
+  ]
+  const sessions = named.map(p => asking('s-' + p.id, { project: p.id }))
+  const list = workList({ projects: named, teams, sessions })
+  assert.deepEqual(Object.fromEntries(list.groups.map(g => [g.id, g.hint])), { w1: 'MKT', w2: 'FIN', solo: null })
+  const twins = [{ id: 'a', name: 'Website', team: 'mkt', target: 'Jan 15' }, { id: 'b', name: 'Website', team: 'mkt', createdAt: '2026-03-02T10:00:00.000Z' }]
+  assert.deepEqual([...projectHints(twins, teams)], [['a', 'MKT, Jan 15'], ['b', 'MKT, Mar 2']])
 })
