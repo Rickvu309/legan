@@ -1,0 +1,8 @@
+@property --scroll-fade-inset { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --scroll-fade-end { syntax: '<length>'; inherits: false; initial-value: 0px; }
+.scroll-fade { container-type: scroll-state; }
+.scroll-fade::before, .scroll-fade::after { --scroll-fade-inset: inherit; --scroll-fade-end: inherit; content: ""; position: sticky; z-index: 1; display: block; flex: none; pointer-events: none; opacity: 0; transition: opacity var(--speed-highlight-out) var(--ease-quad-out); }
+.scroll-fade::before { top: var(--scroll-fade-inset); height: var(--space-2); margin-bottom: calc(var(--space-2) * -1); background: linear-gradient(var(--scroll-fade-bg, var(--shell)), transparent); }
+.scroll-fade::after { bottom: 0; height: var(--scroll-fade-end); margin-top: calc(var(--scroll-fade-end) * -1); background: linear-gradient(transparent, var(--scroll-fade-bg, var(--shell))); }
+@container scroll-state(scrollable: top) { .scroll-fade::before { opacity: 1; } }
+@container scroll-state(scrollable: bottom) { .scroll-fade::after { opacity: 1; } }
