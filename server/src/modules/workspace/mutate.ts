@@ -81,22 +81,45 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
   return { data: next }
 }
 
-async function remembered(q: Queryable, accountId: AccountId, mutationId: string): Promise<Outcome | null> {
-  const { rows } = await q.query<{ status: Outcome['status']; reason: RefusalReason | null; seq: string | null; collection: string; id: string; data: Data | null; rev: string | null; op: string | null }>(
-    `select m.status, m.reason, m.seq, m.collection, m.id, c.data, c.rev, c.op
-     from workspace_mutations m left join workspace_changes c on c.seq = m.seq
-     where m.account_id = $1 and m.mutation_id = $2`,
-    [accountId, mutationId],
-  )
-  const row = rows[0]
-  if (!row) return null
-  if (row.status === 'refused') return refused(row.reason as RefusalReason)
-  if (row.status === 'applied') {
-    return { status: 'applied', seq: Number(row.seq), record: { collection: row.collection, id: row.id, data: row.data, rev: Number(row.rev), deleted: row.op === 'delete' } }
-  }
-  const current = await q.query<Row>('select data, rev, deleted from workspace_records where account_id = $1 and collection = $2 and id = $3', [accountId, row.collection, row.id])
-  return { status: 'conflict', record: current.rows[0] ? toRecord(row.collection, row.id, current.rows[0]) : null }
+type RememberedRow = {
+  mutation_id: string
+  status: Outcome['status']
+  reason: RefusalReason | null
+  seq: string | null
+  collection: string
+  id: string
+  data: Data | null
+  rev: string | null
+  op: string | null
 }
+
+type PendingMutationRow = {
+  mutationId: string
+  collection: string
+  id: string
+  status: Outcome['status']
+  reason: RefusalReason | null
+  seq: number | null
+}
+
+type PendingChange = {
+  collection: string
+  id: string
+  op: Mutation['op']
+  data: string | null
+  rev: number
+  mutationId: string
+  appliedResult: Extract<MutationResult, { status: 'applied' }>
+  mutationRow: PendingMutationRow
+  duplicates: Array<Extract<Outcome, { status: 'applied' }>>
+}
+
+type BatchEntry =
+  | { kind: 'applied'; pending: PendingChange }
+  | { kind: 'conflict'; collection: string; id: string }
+  | { kind: 'refused'; outcome: Outcome }
+
+const recordKey = (collection: string, id: string) => `${collection}\0${id}`
 
 function validate(m: Mutation): RefusalReason | null {
   if (m.op !== 'put' && m.op !== 'patch' && m.op !== 'delete') return 'invalid_mutation'
@@ -147,49 +170,219 @@ export async function applyBatch(
 ): Promise<MutationResult[]> {
   checkBatch(origin, mutations, rules, writer)
   await lockAccount(tx, accountId)
-  const results: MutationResult[] = []
-  let notify = false
+  if (mutations.length === 0) return []
+
+  const uniqueMutationIds = [...new Set(mutations.map(m => m.mutationId))]
+  const existingRes = await tx.query<RememberedRow>(
+    `select m.mutation_id, m.status, m.reason, m.seq, m.collection, m.id, c.data, c.rev, c.op
+     from workspace_mutations m
+     left join workspace_changes c on c.seq = m.seq
+     where m.account_id = $1 and m.mutation_id = any($2::text[])`,
+    [accountId, uniqueMutationIds],
+  )
+  const existing = new Map(existingRes.rows.map(row => [row.mutation_id, row]))
+
+  const recordKeys = new Map<string, { collection: string; id: string }>()
   for (const m of mutations) {
-    const first = await remembered(tx, accountId, m.mutationId)
-    if (first) {
+    const prev = existing.get(m.mutationId)
+    if (prev) {
+      if (prev.status === 'conflict') recordKeys.set(recordKey(prev.collection, prev.id), { collection: prev.collection, id: prev.id })
+      continue
+    }
+    if (validate(m) === null) recordKeys.set(recordKey(m.collection, m.id), { collection: m.collection, id: m.id })
+  }
+
+  const recordMap = new Map<string, Row>()
+  if (recordKeys.size > 0) {
+    const pairs = [...recordKeys.values()]
+    const fetched = await tx.query<Row & { collection: string; id: string }>(
+      `select r.collection, r.id, r.data, r.rev, r.deleted
+       from workspace_records r
+       join unnest($2::text[], $3::text[]) as k(collection, id)
+         on r.collection = k.collection and r.id = k.id
+       where r.account_id = $1
+       for update`,
+      [accountId, pairs.map(p => p.collection), pairs.map(p => p.id)],
+    )
+    for (const row of fetched.rows) {
+      recordMap.set(recordKey(row.collection, row.id), { data: row.data, rev: row.rev, deleted: row.deleted })
+    }
+  }
+
+  const inBatch = new Map<string, BatchEntry>()
+  const dirtyRecords = new Map<string, { collection: string; id: string; data: string | null; rev: number; deleted: boolean }>()
+  const pendingChanges: PendingChange[] = []
+  const pendingMutations: PendingMutationRow[] = []
+  const results: MutationResult[] = []
+
+  const currentConflict = (collection: string, id: string): Outcome => {
+    const row = recordMap.get(recordKey(collection, id))
+    return { status: 'conflict', record: row ? toRecord(collection, id, row) : null }
+  }
+
+  for (const m of mutations) {
+    const fromDb = existing.get(m.mutationId)
+    if (fromDb) {
+      let first: Outcome
+      if (fromDb.status === 'refused') first = refused(fromDb.reason as RefusalReason)
+      else if (fromDb.status === 'applied') {
+        first = {
+          status: 'applied',
+          seq: Number(fromDb.seq),
+          record: { collection: fromDb.collection, id: fromDb.id, data: fromDb.data, rev: Number(fromDb.rev), deleted: fromDb.op === 'delete' },
+        }
+      } else {
+        first = currentConflict(fromDb.collection, fromDb.id)
+      }
       results.push({ mutationId: m.mutationId, status: 'duplicate', first })
       continue
     }
-    const outcome = await applyOne(tx, clock, rules, accountId, origin, m)
-    if (outcome.status === 'applied') notify = true
-    await tx.query(
-      `insert into workspace_mutations (account_id, mutation_id, collection, id, status, reason, seq, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [accountId, m.mutationId, String(m.collection).slice(0, 64), String(m.id).slice(0, 128), outcome.status, outcome.status === 'refused' ? outcome.reason : null, outcome.status === 'applied' ? outcome.seq : null, clock.now()],
-    )
-    results.push({ mutationId: m.mutationId, ...outcome })
-  }
-  if (notify) await tx.query('select pg_notify($1, $2)', [CHANNEL, accountId])
-  return results
-}
 
-async function applyOne(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, origin: Origin, m: Mutation): Promise<Outcome> {
-  const invalid = validate(m)
-  if (invalid) return refused(invalid)
-  const { rows } = await tx.query<Row>(
-    'select data, rev, deleted from workspace_records where account_id = $1 and collection = $2 and id = $3 for update',
-    [accountId, m.collection, m.id],
-  )
-  const decision = decide(m, origin, rows[0] ?? null, rules.get(m.collection))
-  if ('outcome' in decision) return decision.outcome
-  const deleted = m.op === 'delete'
-  const rev = Number(rows[0]?.rev ?? 0) + 1
-  const data = decision.data === null ? null : JSON.stringify(decision.data)
-  await tx.query(
-    `insert into workspace_records (account_id, collection, id, data, rev, deleted) values ($1, $2, $3, $4, $5, $6)
-     on conflict (account_id, collection, id) do update set data = excluded.data, rev = excluded.rev, deleted = excluded.deleted`,
-    [accountId, m.collection, m.id, data, rev, deleted],
-  )
-  const change = await tx.query<{ seq: string }>(
-    `insert into workspace_changes (account_id, collection, id, op, data, rev, origin, mutation_id, created_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning seq`,
-    [accountId, m.collection, m.id, m.op, data, rev, origin, m.mutationId, clock.now()],
-  )
-  return { status: 'applied', seq: Number(change.rows[0]?.seq), record: { collection: m.collection, id: m.id, data: decision.data, rev, deleted } }
+    const fromBatch = inBatch.get(m.mutationId)
+    if (fromBatch) {
+      if (fromBatch.kind === 'applied') {
+        const dupFirst: Extract<Outcome, { status: 'applied' }> = { status: 'applied', seq: 0, record: fromBatch.pending.appliedResult.record }
+        fromBatch.pending.duplicates.push(dupFirst)
+        results.push({ mutationId: m.mutationId, status: 'duplicate', first: dupFirst })
+      } else if (fromBatch.kind === 'conflict') {
+        results.push({ mutationId: m.mutationId, status: 'duplicate', first: currentConflict(fromBatch.collection, fromBatch.id) })
+      } else {
+        results.push({ mutationId: m.mutationId, status: 'duplicate', first: fromBatch.outcome })
+      }
+      continue
+    }
+
+    const invalid = validate(m)
+    if (invalid) {
+      const outcome = refused(invalid)
+      inBatch.set(m.mutationId, { kind: 'refused', outcome })
+      pendingMutations.push({
+        mutationId: m.mutationId,
+        collection: String(m.collection).slice(0, 64),
+        id: String(m.id).slice(0, 128),
+        status: outcome.status,
+        reason: outcome.status === 'refused' ? outcome.reason : null,
+        seq: null,
+      })
+      results.push({ mutationId: m.mutationId, ...outcome })
+      continue
+    }
+
+    const key = recordKey(m.collection, m.id)
+    const current = recordMap.get(key) ?? null
+    const decision = decide(m, origin, current, rules.get(m.collection))
+    if ('outcome' in decision) {
+      const outcome = decision.outcome
+      if (outcome.status === 'conflict') inBatch.set(m.mutationId, { kind: 'conflict', collection: m.collection, id: m.id })
+      else inBatch.set(m.mutationId, { kind: 'refused', outcome })
+      pendingMutations.push({
+        mutationId: m.mutationId,
+        collection: String(m.collection).slice(0, 64),
+        id: String(m.id).slice(0, 128),
+        status: outcome.status,
+        reason: outcome.status === 'refused' ? outcome.reason : null,
+        seq: null,
+      })
+      results.push({ mutationId: m.mutationId, ...outcome })
+      continue
+    }
+
+    const deleted = m.op === 'delete'
+    const rev = Number(current?.rev ?? 0) + 1
+    const serialized = decision.data === null ? null : JSON.stringify(decision.data)
+    recordMap.set(key, { data: decision.data, rev: String(rev), deleted })
+    dirtyRecords.set(key, { collection: m.collection, id: m.id, data: serialized, rev, deleted })
+    const appliedResult: Extract<MutationResult, { status: 'applied' }> = {
+      mutationId: m.mutationId,
+      status: 'applied',
+      seq: 0,
+      record: { collection: m.collection, id: m.id, data: decision.data, rev, deleted },
+    }
+    const mutationRow: PendingMutationRow = {
+      mutationId: m.mutationId,
+      collection: String(m.collection).slice(0, 64),
+      id: String(m.id).slice(0, 128),
+      status: 'applied',
+      reason: null,
+      seq: null,
+    }
+    const pending: PendingChange = {
+      collection: m.collection,
+      id: m.id,
+      op: m.op,
+      data: serialized,
+      rev,
+      mutationId: m.mutationId,
+      appliedResult,
+      mutationRow,
+      duplicates: [],
+    }
+    pendingChanges.push(pending)
+    pendingMutations.push(mutationRow)
+    inBatch.set(m.mutationId, { kind: 'applied', pending })
+    results.push(appliedResult)
+  }
+
+  const now = clock.now()
+  if (dirtyRecords.size > 0) {
+    const list = [...dirtyRecords.values()]
+    await tx.query(
+      `insert into workspace_records (account_id, collection, id, data, rev, deleted)
+       select $1, u.collection, u.id, u.data, u.rev, u.deleted
+       from unnest($2::text[], $3::text[], $4::jsonb[], $5::bigint[], $6::boolean[]) as u(collection, id, data, rev, deleted)
+       on conflict (account_id, collection, id) do update
+         set data = excluded.data, rev = excluded.rev, deleted = excluded.deleted`,
+      [accountId, list.map(r => r.collection), list.map(r => r.id), list.map(r => r.data), list.map(r => r.rev), list.map(r => r.deleted)],
+    )
+  }
+  if (pendingChanges.length > 0) {
+    const insertedChanges = await tx.query<{ seq: string }>(
+      `insert into workspace_changes (account_id, collection, id, op, data, rev, origin, mutation_id, created_at)
+       select $1, u.collection, u.id, u.op, u.data, u.rev, $8, u.mutation_id, $9
+       from unnest($2::text[], $3::text[], $4::text[], $5::jsonb[], $6::bigint[], $7::text[]) with ordinality as u(collection, id, op, data, rev, mutation_id, ord)
+       order by u.ord
+       returning seq`,
+      [
+        accountId,
+        pendingChanges.map(c => c.collection),
+        pendingChanges.map(c => c.id),
+        pendingChanges.map(c => c.op),
+        pendingChanges.map(c => c.data),
+        pendingChanges.map(c => c.rev),
+        pendingChanges.map(c => c.mutationId),
+        origin,
+        now,
+      ],
+    )
+    for (let i = 0; i < pendingChanges.length; i++) {
+      const seq = Number(insertedChanges.rows[i]?.seq)
+      const entry = pendingChanges[i]
+      if (!entry) continue
+      entry.appliedResult.seq = seq
+      entry.mutationRow.seq = seq
+      for (const dup of entry.duplicates) dup.seq = seq
+    }
+  }
+  if (pendingMutations.length > 0) {
+    await tx.query(
+      `insert into workspace_mutations (account_id, mutation_id, collection, id, status, reason, seq, created_at)
+       select $1, u.mutation_id, u.collection, u.id, u.status, u.reason, u.seq, $8
+       from unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::bigint[]) as u(mutation_id, collection, id, status, reason, seq)
+       on conflict (account_id, mutation_id) do nothing`,
+      [
+        accountId,
+        pendingMutations.map(m => m.mutationId),
+        pendingMutations.map(m => m.collection),
+        pendingMutations.map(m => m.id),
+        pendingMutations.map(m => m.status),
+        pendingMutations.map(m => m.reason),
+        pendingMutations.map(m => m.seq),
+        now,
+      ],
+    )
+  }
+  if (pendingChanges.length > 0) await tx.query('select pg_notify($1, $2)', [CHANNEL, accountId])
+  return results
 }
 
 export async function inTx<T>(db: Db, tx: Tx | undefined, fn: (tx: Tx) => Promise<T>): Promise<T> {

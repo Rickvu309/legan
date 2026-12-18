@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import EmbeddedPostgres from 'embedded-postgres'
@@ -30,13 +31,47 @@ export type TestPlatform = Platform & {
   close(): Promise<void>
 }
 
-type Server = { url: (database: string) => string; admin: pg.Pool; stop: () => Promise<void> }
+type Server = { url: (database: string) => string; admin: pg.Pool; templates: Map<string, Promise<string>>; stop: () => Promise<void> }
 
 let server: Promise<Server> | null = null
 let open = 0
 let stopTimer: NodeJS.Timeout | undefined
 
+function sharedServer(): Server | null {
+  const rawUrl = process.env['LEGAN_TEST_PG_URL']?.trim()
+  const host = process.env['LEGAN_TEST_PG_HOST']?.trim()
+  if (!rawUrl && !host) return null
+  let url: (database: string) => string
+  if (rawUrl) {
+    url = (database: string) => {
+      const parsed = new URL(rawUrl)
+      parsed.pathname = `/${database}`
+      return parsed.href
+    }
+  } else {
+    const target = host as string
+    const port = process.env['LEGAN_TEST_PG_PORT']?.trim() || '5432'
+    const user = encodeURIComponent(process.env['LEGAN_TEST_PG_USER'] ?? 'legan')
+    const password = encodeURIComponent(process.env['LEGAN_TEST_PG_PASSWORD'] ?? 'legan')
+    url = target.startsWith('/')
+      ? (database: string) => `postgres://${user}:${password}@/${database}?host=${encodeURIComponent(target)}&port=${port}`
+      : (database: string) => `postgres://${user}:${password}@${target}:${port}/${database}`
+  }
+  const admin = new pg.Pool({ connectionString: url('postgres'), max: 2 })
+  admin.on('error', () => {})
+  return {
+    url,
+    admin,
+    templates: new Map(),
+    stop: async () => {
+      await admin.end()
+    },
+  }
+}
+
 async function boot(): Promise<Server> {
+  const shared = sharedServer()
+  if (shared) return shared
   const dir = mkdtempSync(join(tmpdir(), 'legan-pg-'))
   const postgres = new EmbeddedPostgres({
     databaseDir: dir,
@@ -44,7 +79,13 @@ async function boot(): Promise<Server> {
     user: 'legan',
     password: 'legan',
     persistent: false,
-    postgresFlags: ['-c', 'listen_addresses=', '-c', `unix_socket_directories=${dir}`],
+    postgresFlags: [
+      '-c', 'listen_addresses=',
+      '-c', `unix_socket_directories=${dir}`,
+      '-c', 'fsync=off',
+      '-c', 'synchronous_commit=off',
+      '-c', 'full_page_writes=off',
+    ],
     onLog: () => {},
   })
   await postgres.initialise()
@@ -55,12 +96,71 @@ async function boot(): Promise<Server> {
   return {
     url,
     admin,
+    templates: new Map(),
     stop: async () => {
       await admin.end()
       await postgres.stop()
       rmSync(dir, { recursive: true, force: true })
     },
   }
+}
+
+async function createDatabase(admin: pg.Pool, database: string, template?: string): Promise<void> {
+  const clause = template ? ` template ${template}` : ''
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      await admin.query(`create database ${database}${clause}`)
+      return
+    } catch (error) {
+      if ((error as { code?: string })?.code === '55006' && attempt < 4) {
+        await new Promise(resolve => setTimeout(resolve, 25))
+        continue
+      }
+      throw error
+    }
+  }
+}
+
+const MIGRATION_FILE = /^\d{3}_[a-z0-9_]+\.sql$/
+
+function migrationFingerprint(modules: readonly Module[]): string | null {
+  const names = new Set(['platform'])
+  const parts: string[] = []
+  for (const mod of modules) {
+    if (names.has(mod.name)) return null
+    names.add(mod.name)
+    let files: string[]
+    try {
+      files = readdirSync(mod.migrations).filter(name => !name.startsWith('.')).toSorted()
+    } catch {
+      return null
+    }
+    if (files.some(name => !MIGRATION_FILE.test(name))) return null
+    if (files.length > 0) parts.push(`${mod.name}\0${mod.migrations.href}\0${files.join(',')}`)
+  }
+  return createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16)
+}
+
+function getTemplate(s: Server, fingerprint: string, modules: readonly Module[]): Promise<string> {
+  const cached = s.templates.get(fingerprint)
+  if (cached) return cached
+  const building = (async () => {
+    const name = `tpl_${process.pid}_${fingerprint}_${Math.random().toString(36).slice(2, 6)}`
+    await createDatabase(s.admin, name)
+    const log = createLog({ level: 'error', write: () => {} })
+    const db = createDb(new Secret(s.url(name)), log, { max: 2 })
+    try {
+      await migrate(db, modules)
+    } finally {
+      await db.close()
+    }
+    return name
+  })().catch(error => {
+    s.templates.delete(fingerprint)
+    throw error
+  })
+  s.templates.set(fingerprint, building)
+  return building
 }
 
 function release() {
@@ -75,7 +175,7 @@ function release() {
 
 export type TestPlatformOptions = { database?: string; start?: Date; edgeSecret?: string; channels?: Partial<Config['channels']> }
 
-export async function testPlatform(options: TestPlatformOptions = {}): Promise<TestPlatform> {
+async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
   clearTimeout(stopTimer)
   server ??= boot()
@@ -90,7 +190,7 @@ export async function testPlatform(options: TestPlatformOptions = {}): Promise<T
   const database = options.database ?? `test_${process.pid}_${Math.random().toString(36).slice(2, 10)}`
   if (!options.database) {
     try {
-      await s.admin.query(`create database ${database}`)
+      await createDatabase(s.admin, database, template)
     } catch (error) {
       release()
       throw error
@@ -151,7 +251,37 @@ export async function testPlatform(options: TestPlatformOptions = {}): Promise<T
   }
 }
 
+export async function testPlatform(options: TestPlatformOptions = {}): Promise<TestPlatform> {
+  return openPlatform(options)
+}
+
 export async function testApp(modules: readonly Module[], options: TestPlatformOptions = {}): Promise<{ app: Hono<Env>; platform: TestPlatform }> {
+  const fingerprint = !options.database ? migrationFingerprint(modules) : null
+  if (fingerprint) {
+    open++
+    clearTimeout(stopTimer)
+    server ??= boot()
+    let template: string
+    try {
+      const s = await server
+      template = await getTemplate(s, fingerprint, modules)
+    } catch (error) {
+      release()
+      throw error
+    }
+    let platform: TestPlatform
+    try {
+      platform = await openPlatform(options, template)
+    } finally {
+      release()
+    }
+    try {
+      return { app: createApp(modules, platform), platform }
+    } catch (error) {
+      await platform.close()
+      throw error
+    }
+  }
   const platform = await testPlatform(options)
   try {
     await migrate(platform.db, modules)

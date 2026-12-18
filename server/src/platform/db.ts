@@ -20,8 +20,18 @@ async function run<R extends Row>(client: pg.Pool | pg.PoolClient, sql: string, 
   return { rows: result.rows, rowCount: result.rowCount ?? 0 }
 }
 
+const DEFAULT_POOL_MAX = 20
+const MIN_POOL_MAX = 1
+const MAX_POOL_MAX = 200
+
+function resolvePoolMax(explicit: number | undefined): number {
+  const raw = explicit ?? (process.env['LEGAN_PG_POOL_MAX']?.trim() ? Number(process.env['LEGAN_PG_POOL_MAX']) : DEFAULT_POOL_MAX)
+  if (!Number.isFinite(raw)) return DEFAULT_POOL_MAX
+  return Math.min(MAX_POOL_MAX, Math.max(MIN_POOL_MAX, Math.trunc(raw)))
+}
+
 export function createDb(url: Secret<string>, log: Log, options: { max?: number } = {}): Db {
-  const pool = new pg.Pool({ connectionString: url.reveal(), max: options.max ?? 10, connectionTimeoutMillis: 3000 })
+  const pool = new pg.Pool({ connectionString: url.reveal(), max: resolvePoolMax(options.max), connectionTimeoutMillis: 3000 })
   pool.on('error', error => log.warn('db.idle_client_error', { error: error.message }))
 
   const listeners = new Set<() => Promise<void>>()

@@ -2,7 +2,7 @@ import { buffer } from 'node:stream/consumers'
 import { pipeline, Readable, Transform } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { HttpError, newId, parseId, type AccountId, type FileId, type Platform, type Row } from '../../platform/index.ts'
-import { EXTRACT_LIMITS, extract } from './extract.ts'
+import { EXTRACT_LIMITS, extract, needsBytes } from './extract.ts'
 import { cleanName, detect, type FileKind, type TextLine, type TextStatus } from './text.ts'
 
 export const MAX_FILE_BYTES: number = 50 * 1024 * 1024
@@ -78,10 +78,10 @@ export function fileStore(platform: Platform): FileFunctions {
 
   const find = (accountId: AccountId, fileId: FileId) => one(`select ${COLUMNS} from files_files where account_id = $1 and id = $2`, [accountId, fileId])
 
-  async function extractAndSave(row: FileRow): Promise<FileRow> {
+  async function extractAndSave(row: FileRow, localBytes?: Uint8Array): Promise<FileRow> {
     let result
     try {
-      const bytes = await buffer(files.open(storeKey(row)))
+      const bytes = !needsBytes(row.kind) ? new Uint8Array(0) : localBytes ?? (await buffer(files.open(storeKey(row))))
       result = await extract(row.kind, bytes)
     } catch (error) {
       result = { status: 'failed' as const, lines: [], truncated: false, reason: error instanceof Error ? error.message.slice(0, 200) : 'unknown' }
@@ -130,18 +130,42 @@ export function fileStore(platform: Platform): FileFunctions {
     const name = cleanName(input.name)
     const id = newId('file')
     const target = storeKey({ account_id: accountId, id })
-    let head = Buffer.alloc(0)
-    let size = 0
-    const limit = new Transform({
-      transform(chunk: Buffer, _encoding, done) {
-        size += chunk.length
-        if (size > MAX_FILE_BYTES) return done(new HttpError(413, 'file_too_large', 'The file is larger than 50 MB.'))
-        if (head.length < HEAD_BYTES) head = Buffer.concat([head, chunk.subarray(0, HEAD_BYTES - head.length)])
-        done(null, chunk)
-      },
-    })
-    const body = input.body instanceof Readable ? input.body : Readable.from([Buffer.from(input.body.buffer, input.body.byteOffset, input.body.byteLength)])
-    const stored = await files.put(target, pipeline(body, limit, () => {}))
+    let head: Uint8Array = Buffer.alloc(0)
+    let localBytes: Uint8Array | undefined
+    let stored
+    if (input.body instanceof Readable) {
+      let headBuf = Buffer.alloc(0)
+      let size = 0
+      let chunks: Buffer[] | null = []
+      let decided = false
+      const limit = new Transform({
+        transform(chunk: Buffer, _encoding, done) {
+          size += chunk.length
+          if (size > MAX_FILE_BYTES) {
+            chunks = null
+            return done(new HttpError(413, 'file_too_large', 'The file is larger than 50 MB.'))
+          }
+          if (headBuf.length < HEAD_BYTES) {
+            headBuf = Buffer.concat([headBuf, chunk.subarray(0, HEAD_BYTES - headBuf.length)])
+            if (headBuf.length >= HEAD_BYTES && !decided) {
+              decided = true
+              if (!needsBytes(detect(headBuf, name).kind)) chunks = null
+            }
+          }
+          if (chunks) chunks.push(chunk)
+          done(null, chunk)
+        },
+      })
+      stored = await files.put(target, pipeline(input.body, limit, () => {}))
+      head = headBuf
+      if (chunks) localBytes = Buffer.concat(chunks)
+    } else {
+      if (input.body.byteLength > MAX_FILE_BYTES) throw new HttpError(413, 'file_too_large', 'The file is larger than 50 MB.')
+      const raw = Buffer.from(input.body.buffer, input.body.byteOffset, input.body.byteLength)
+      head = raw.subarray(0, HEAD_BYTES)
+      localBytes = raw
+      stored = await files.put(target, raw)
+    }
     const refuse = async (status: number, code: string, message: string): Promise<never> => {
       await files.remove(target)
       throw new HttpError(status, code, message)
@@ -161,7 +185,7 @@ export function fileStore(platform: Platform): FileFunctions {
       if (!first) throw new Error('A file with this idempotency key vanished')
       return first
     }
-    return toMeta(await extractAndSave(row))
+    return toMeta(await extractAndSave(row, localBytes))
   }
 
   async function meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null> {

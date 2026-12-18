@@ -26,6 +26,8 @@ const DAY = 24 * HOUR
 const SIGN_IN_TTL = 10 * MINUTE
 const SESSION_TTL = 30 * DAY
 const SESSION_EXTEND_AFTER = HOUR
+const SESSION_CACHE_MS = 5_000
+const MAX_SESSION_CACHE = 10_000
 const MAX_CODE_TRIES = 5
 const COOKIE = 'legan_session'
 const EMAIL_LIMITS = [
@@ -188,6 +190,19 @@ export async function testSignIn(app: Hono<Env>, testPlatform: TestPlatform, add
 
 function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono<Env>): void } {
   const { db, clock, log, mail, config } = platform
+  type CachedSession = { accountId: AccountId; expiresAt: number; extendedAt: number; cachedAt: number }
+  const sessionCache = new Map<string, CachedSession>()
+
+  const rememberSession = (key: string, entry: CachedSession) => {
+    if (sessionCache.size >= MAX_SESSION_CACHE && !sessionCache.has(key)) sessionCache.clear()
+    sessionCache.set(key, entry)
+  }
+
+  const dropAccountSessions = (accountId: AccountId) => {
+    for (const [key, entry] of sessionCache) {
+      if (entry.accountId === accountId) sessionCache.delete(key)
+    }
+  }
 
   async function cleanUp(now: Date) {
     await db.query(`delete from identity_sign_ins where id in (select id from identity_sign_ins where created_at < $1 limit 500)`, [new Date(now.getTime() - DAY)])
@@ -288,18 +303,61 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
     const token = readSessionToken(c)
     if (!token) throw unauthenticated()
     const now = clock.now()
+    const nowMs = now.getTime()
     const hash = sha256(token)
-    const row = (await db.query<{ account_id: AccountId; extended_at: Date }>(`select account_id, extended_at from identity_sessions where token_hash = $1 and expires_at > $2`, [hash, now])).rows[0]
-    if (!row) throw unauthenticated()
-    if (now.getTime() - row.extended_at.getTime() >= SESSION_EXTEND_AFTER) {
-      await db.query(`update identity_sessions set expires_at = $2, extended_at = $3 where token_hash = $1`, [hash, new Date(now.getTime() + SESSION_TTL), now])
+    const key = hash.toString('hex')
+    const cached = sessionCache.get(key)
+    if (cached && nowMs >= cached.cachedAt && nowMs - cached.cachedAt < SESSION_CACHE_MS && nowMs < cached.expiresAt && nowMs - cached.extendedAt < SESSION_EXTEND_AFTER) {
+      return cached.accountId
+    }
+    const row = (await db.query<{ account_id: AccountId; expires_at: Date; extended_at: Date }>(`select account_id, expires_at, extended_at from identity_sessions where token_hash = $1 and expires_at > $2`, [hash, now])).rows[0]
+    if (!row) {
+      sessionCache.delete(key)
+      throw unauthenticated()
+    }
+    let expiresAt = row.expires_at.getTime()
+    let extendedAt = row.extended_at.getTime()
+    if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
+      expiresAt = nowMs + SESSION_TTL
+      extendedAt = nowMs
+      await db.query(`update identity_sessions set expires_at = $2, extended_at = $3 where token_hash = $1`, [hash, new Date(expiresAt), now])
       setSessionCookie(c, token)
     }
+    rememberSession(key, { accountId: row.account_id, expiresAt, extendedAt, cachedAt: nowMs })
     return row.account_id
   }
 
   async function session(c: Context<Env>) {
-    const account = await accountById(await requireAccount(c))
+    const token = readSessionToken(c)
+    if (!token) throw unauthenticated()
+    const now = clock.now()
+    const nowMs = now.getTime()
+    const hash = sha256(token)
+    const key = hash.toString('hex')
+    const row = (
+      await db.query<AccountRow & { expires_at: Date; extended_at: Date }>(
+        `select a.id, a.email, w.slug, w.name, s.expires_at, s.extended_at
+         from identity_sessions s
+         join identity_accounts a on a.id = s.account_id
+         left join identity_workspaces w on w.account_id = a.id
+         where s.token_hash = $1 and s.expires_at > $2`,
+        [hash, now],
+      )
+    ).rows[0]
+    if (!row) {
+      sessionCache.delete(key)
+      throw unauthenticated()
+    }
+    let expiresAt = row.expires_at.getTime()
+    let extendedAt = row.extended_at.getTime()
+    if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
+      expiresAt = nowMs + SESSION_TTL
+      extendedAt = nowMs
+      await db.query(`update identity_sessions set expires_at = $2, extended_at = $3 where token_hash = $1`, [hash, new Date(expiresAt), now])
+      setSessionCookie(c, token)
+    }
+    rememberSession(key, { accountId: row.id, expiresAt, extendedAt, cachedAt: nowMs })
+    const account = toAccount(row)
     if (!account) throw unauthenticated()
     return c.json(sessionBody(account))
   }
@@ -326,7 +384,10 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       log.info('identity.workspace_refused', { accountId, reason: outcome.refusal.code })
       return refuse(c, outcome.refusal)
     }
-    if (outcome.created) log.info('identity.workspace_created', { accountId })
+    if (outcome.created) {
+      dropAccountSessions(accountId)
+      log.info('identity.workspace_created', { accountId })
+    }
     const account = await accountById(accountId)
     if (!account) throw unauthenticated()
     return c.json(sessionBody(account), outcome.created ? 201 : 200)
@@ -351,6 +412,7 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
       log.info('identity.workspace_refused', { accountId, reason: refusal.code })
       return refuse(c, refusal)
     }
+    dropAccountSessions(accountId)
     log.info('identity.workspace_changed', { accountId, slug: body.slug !== undefined, name: body.name !== undefined })
     const account = await accountById(accountId)
     if (!account) throw unauthenticated()
@@ -359,7 +421,11 @@ function createIdentity(platform: Platform): IdentityHandle & { routes(app: Hono
 
   async function signOut(c: Context<Env>) {
     const token = readSessionToken(c)
-    if (token) await db.query(`delete from identity_sessions where token_hash = $1`, [sha256(token)])
+    if (token) {
+      const hash = sha256(token)
+      sessionCache.delete(hash.toString('hex'))
+      await db.query(`delete from identity_sessions where token_hash = $1`, [hash])
+    }
     deleteCookie(c, COOKIE, { prefix: 'host', httpOnly: true, secure: true, sameSite: 'Lax', path: '/' })
     return c.body(null, 204)
   }

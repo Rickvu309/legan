@@ -379,3 +379,35 @@ test('issue reads a live work item as typed fields, with null for a missing or m
   assert.equal(await ws.issue(a, 'ISS-2'), null)
   assert.equal(await ws.issue(a, 'ISS-3'), null)
 })
+
+test('intra-batch sequential mutations on the same record and intra-batch duplicate mutationIds behave identically', async () => {
+  const a = account()
+  const mPut = put('issues', 'same', { title: 'v1', count: 1 })
+  const mPatch = patch('issues', 'same', { count: 2 }, { baseRev: 1 })
+  const mConflict = patch('issues', 'same', { count: 99 }, { baseRev: 1 })
+  const mRefused = patch('issues', 'missing', { count: 1 })
+  const mDel = del('issues', 'same', { baseRev: 2 })
+  const mRevive = put('issues', 'same', { title: 'v2' })
+  const results = await ws.mutate(a, 'browser', [mPut, mPatch, mPatch, mConflict, mConflict, mRefused, mRefused, mDel, mRevive])
+  assert.deepEqual(statuses(results), ['applied', 'applied', 'duplicate', 'conflict', 'duplicate', 'refused:not_found', 'duplicate', 'applied', 'applied'])
+
+  const r1 = results[1]
+  const r2 = results[2]
+  assert.ok(r1?.status === 'applied' && r2?.status === 'duplicate' && r2.first.status === 'applied')
+  assert.equal(r2.first.seq, r1.seq)
+  assert.deepEqual(r2.first.record, r1.record)
+
+  const r3 = results[3]
+  const r4 = results[4]
+  assert.ok(r3?.status === 'conflict' && r4?.status === 'duplicate' && r4.first.status === 'conflict')
+  assert.equal(r4.first.record?.rev, 2)
+
+  const r8 = results[8]
+  assert.ok(r8?.status === 'applied' && r8.record.rev === 4 && r8.record.deleted === false)
+  assert.deepEqual(r8.record.data, { title: 'v2' })
+
+  const snap = await ws.snapshot(a)
+  assert.deepEqual(snap.records.map(r => [r.id, r.rev, r.data]), [['same', 4, { title: 'v2' }]])
+  const changes = await changesAll(ws, a)
+  assert.deepEqual(changes.map(c => [c.op, c.rev, c.deleted]), [['put', 1, false], ['patch', 2, false], ['delete', 3, true], ['put', 4, false]])
+})

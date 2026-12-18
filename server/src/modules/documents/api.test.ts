@@ -761,3 +761,26 @@ test('a conversation later tied to a work item keeps one document: a work item w
   assert.equal((await sessionOf(s, browser.accountId, 'ses-tie'))['document'], 'doc-41')
   assert.deepEqual(await liveDocuments(s, browser.accountId), ['doc-41', id].toSorted())
 })
+
+test('versions store content_sha256 for fast matching and still match legacy rows with null content_sha256', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-hash', { title: 'Báo cáo', body: BODY })
+  const first = await s.save(browser, 'doc-hash', { requestId: 'h1', baseRev: 1, body: TAB_A, newVersion: true })
+  assert.equal(first.status, 'saved')
+  const hashed = await s.platform.db.query<{ content_sha256: string | null }>(
+    'select content_sha256 from documents_versions where account_id = $1 and document_id = $2 and n = $3',
+    [browser.accountId, 'doc-hash', first.version.n],
+  )
+  assert.match(hashed.rows[0]?.content_sha256 ?? '', /^[0-9a-f]{64}$/)
+
+  const noop = await s.save(browser, 'doc-hash', { requestId: 'h2', baseRev: first.rev, body: TAB_A })
+  assert.deepEqual([noop.status, noop.rev, noop.version.n], ['saved', first.rev, first.version.n])
+
+  await s.platform.db.query(
+    'update documents_versions set content_sha256 = null where account_id = $1 and document_id = $2 and n = $3',
+    [browser.accountId, 'doc-hash', first.version.n],
+  )
+  const legacyNoop = await s.save(browser, 'doc-hash', { requestId: 'h3', baseRev: first.rev, body: TAB_A })
+  assert.deepEqual([legacyNoop.status, legacyNoop.rev, legacyNoop.version.n], ['saved', first.rev, first.version.n])
+})

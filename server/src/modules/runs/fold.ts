@@ -26,30 +26,40 @@ function planOf(value: unknown): PlanItem[] | null {
 export const STOPPED_BODY = 'Stopped before finishing.'
 
 export function foldRun(runId: string, state: string, endedAt: string | null, events: readonly StoredEvent[]): Folded {
-  let activities: Activity[] = []
+  const activities: Activity[] = []
+  const indexById = new Map<string, number>()
   let plan: PlanItem[] | null | undefined
   let ended = false
+  const push = (item: Activity) => {
+    indexById.set(item.id, activities.length)
+    activities.push(item)
+  }
   const close = (to: 'done' | 'failed') => {
-    activities = activities.map(a => (a.action?.state === 'active' ? { ...a, action: { ...a.action, state: to } } : a))
+    for (let i = 0; i < activities.length; i++) {
+      const a = activities[i]
+      if (a?.action?.state === 'active') activities[i] = { ...a, action: { ...a.action, state: to } }
+    }
   }
   const end = { id: `${runId}-end`, runId }
   for (const event of events) {
     const { data, at } = event
     if (event.type === 'step') {
       const id = `${runId}:${str(data['id'])}`
-      if (!activities.some(a => a.id === id)) {
-        activities.push({ id, runId, at, type: 'action', action: { tool: str(data['tool']), label: str(data['label']), detail: str(data['detail']), state: 'active' } })
+      if (!indexById.has(id)) {
+        push({ id, runId, at, type: 'action', action: { tool: str(data['tool']), label: str(data['label']), detail: str(data['detail']), state: 'active' } })
       }
     } else if (event.type === 'stepDone') {
       const id = `${runId}:${str(data['id'])}`
-      const label = str(data['label'])
-      const detail = str(data['detail'])
-      activities = activities.map(a =>
-        a.id === id && a.action ? { ...a, action: { ...a.action, state: data['ok'] ? 'done' : 'failed', ...(label && { label }), ...(detail && { detail }) } } : a,
-      )
+      const idx = indexById.get(id)
+      const existing = idx === undefined ? undefined : activities[idx]
+      if (idx !== undefined && existing?.action) {
+        const label = str(data['label'])
+        const detail = str(data['detail'])
+        activities[idx] = { ...existing, action: { ...existing.action, state: data['ok'] ? 'done' : 'failed', ...(label && { label }), ...(detail && { detail }) } }
+      }
     } else if (event.type === 'text') {
       const text = str(data['text'])
-      if (text.trim()) activities.push({ id: `${runId}:t${event.seq}`, runId, at, type: 'thought', body: text })
+      if (text.trim()) push({ id: `${runId}:t${event.seq}`, runId, at, type: 'thought', body: text })
     } else if (event.type === 'plan') {
       plan = planOf(data['items'])
     } else if (event.type === 'done') {
@@ -57,26 +67,32 @@ export function foldRun(runId: string, state: string, endedAt: string | null, ev
       close('done')
       const body = str(data['text']).trim() ? str(data['text']) : 'Done.'
       const last = activities.at(-1)
-      if (last?.type === 'thought' && last.body?.trim() === body.trim()) activities[activities.length - 1] = { ...last, ...end, type: 'response', at }
-      else activities.push({ ...end, at, type: 'response', body })
+      if (last?.type === 'thought' && last.body?.trim() === body.trim()) {
+        indexById.delete(last.id)
+        const replaced: Activity = { ...last, ...end, type: 'response', at }
+        activities[activities.length - 1] = replaced
+        indexById.set(replaced.id, activities.length - 1)
+      } else {
+        push({ ...end, at, type: 'response', body })
+      }
     } else if (event.type === 'question') {
       ended = true
       close('done')
-      activities.push({ ...end, at, type: 'elicitation', body: str(data['text']) })
+      push({ ...end, at, type: 'elicitation', body: str(data['text']) })
     } else if (event.type === 'failed') {
       ended = true
       close('failed')
       const reason = str(data['reason'])
-      activities.push({ ...end, at, type: 'error', body: str(data['error']) || 'The run failed.', ...(reason && { reason }) })
+      push({ ...end, at, type: 'error', body: str(data['error']) || 'The run failed.', ...(reason && { reason }) })
     } else if (event.type === 'stopped') {
       ended = true
       close('failed')
-      activities.push({ ...end, at, type: 'response', signal: 'stop', body: STOPPED_BODY })
+      push({ ...end, at, type: 'response', signal: 'stop', body: STOPPED_BODY })
     }
   }
   if (!ended && state === 'stopped') {
     close('failed')
-    activities.push({ ...end, at: endedAt ?? events.at(-1)?.at ?? '', type: 'response', signal: 'stop', body: STOPPED_BODY })
+    push({ ...end, at: endedAt ?? events.at(-1)?.at ?? '', type: 'response', signal: 'stop', body: STOPPED_BODY })
   }
   return { activities, plan }
 }
