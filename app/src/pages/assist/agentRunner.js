@@ -1,6 +1,9 @@
 import { TERMINAL, addRun, applyEvent, folderOf, isLive, latestRun, nextPrompt, sessionFor } from '../../lib/agent/agentSession.js'
 
-export function createRunner({ transport, read, write, request = () => '', model = () => null, settled = () => {} }) {
+export const STOP_FAILED = 'Legan couldn’t stop this run. Try again.'
+const showStopFailed = () => import('../../design-system/index.js').then(ds => ds.toast(STOP_FAILED))
+
+export function createRunner({ transport, read, write, request = () => '', model = () => null, settled = () => {}, stopFailed = showStopFailed }) {
   const starting = new Set()
   const watching = new Set()
   const change = (sessionId, fn) => write(sessions => sessions.map(s => s.id === sessionId ? fn(s) : s))
@@ -43,8 +46,13 @@ export function createRunner({ transport, read, write, request = () => '', model
   async function stop(sessionId) {
     const run = latestRun(read().find(s => s.id === sessionId) ?? { runs: [] })
     if (!isLive(run)) return
-    if (watching.has(run.id)) return transport.stop(run.id)
-    await transport.stop(run.id).catch(() => {})
+    try {
+      await transport.stop(run.id)
+    } catch {
+      stopFailed(sessionId, run.id)
+      return
+    }
+    if (watching.has(run.id)) return
     change(sessionId, s => applyEvent(s, run.id, { type: 'stopped' }, now()))
     settled(sessionId, run.id)
   }
