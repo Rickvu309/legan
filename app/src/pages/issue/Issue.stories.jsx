@@ -291,7 +291,8 @@ const startedSources = issueId => {
   const s = getState()
   const session = s.agentSessions.find(x => x.issue === issueId)
   const pending = Object.values(s.pendingWork ?? {}).find(p => p?.input?.issueId === issueId)
-  return session?.sources ?? pending?.input?.sources ?? null
+  if (session) return session.sources ?? []
+  return pending?.input?.sources ?? null
 }
 const expectWorkSources = async issueId => {
   await waitFor(() => expect(startedSources(issueId)).not.toBeNull())
