@@ -73,12 +73,23 @@ export type ChannelDeps = {
   stored: FilesHandle
   records: WorkspaceHandle
   kit: SendKit
-  latestOpenInChat(accountId: AccountId, channel: string, chatId: number | null): Promise<string | null>
+  newestInChat(accountId: AccountId, channel: string, chatId: number | null): Promise<NewestItem | null>
+}
+
+export type NewestItem = { id: string; working: boolean }
+
+export type Placement = { continues: string | null; instead: string | null }
+
+export const NEW_REQUEST: Placement = { continues: null, instead: null }
+
+export function placeByNewest(newest: NewestItem | null): Placement {
+  if (newest?.working) return { continues: newest.id, instead: null }
+  return { continues: null, instead: newest?.id ?? null }
 }
 
 export type Adapter<P, A> = {
   read(claim: Claim<P>): Promise<{ message: Standard<A>; notes: string[] }>
-  continues(claim: Claim<P>, message: Standard<A>): Promise<string | null>
+  continues(claim: Claim<P>, message: Standard<A>): Promise<Placement>
   columns(address: A): ThreadColumns
   address(columns: ThreadColumns): A
   send(key: string, thread: Thread<A>, outgoing: Outgoing): Promise<SendResult>

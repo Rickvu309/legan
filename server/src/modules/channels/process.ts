@@ -2,7 +2,7 @@ import { HttpError, type AccountId, type Platform, type Tx } from '../../platfor
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import type { Channels, Descriptor, Standard } from './channel.ts'
+import type { Channels, Descriptor, NewestItem, Standard } from './channel.ts'
 import type { Queue, InboundClaim } from './queue.ts'
 import { recentThreadsInChat, saveThread } from './store.ts'
 import { inputPaths, titleFrom } from './text.ts'
@@ -12,9 +12,12 @@ export const SETTINGS_COLLECTION = 'settings'
 export const SETTINGS_ID = 'computer'
 const CLOSED = new Set(['done', 'canceled', 'duplicate'])
 const SETTLED = new Set(['done', 'failed', 'stopped', 'waiting_input'])
+const WORKING = new Set(['queued', 'running', 'stopping', 'waiting_input'])
 const AGENTS: readonly Agent[] = ['claude', 'codex']
 
-export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; notes: string[] }
+export type Joined = 'reply' | 'newest'
+
+export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; notes: string[] }
 
 type Deps = { platform: Platform; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Pick<Queue, 'finishInbound'>; channels: Channels; onSettledLate: (accountId: AccountId, runId: string) => Promise<void> }
 
@@ -22,12 +25,15 @@ type Message = Standard<unknown>
 
 type Attached = { fileId: string; name: string; path: string }
 
-export function openInChat(db: Platform['db'], records: Pick<WorkspaceHandle, 'issue'>) {
-  return async function latestOpenInChat(accountId: AccountId, channel: string, chatId: number | null): Promise<string | null> {
+export function newestInChat(db: Platform['db'], records: Pick<WorkspaceHandle, 'issue'>, work: Pick<RunsHandle, 'latestForIssue'>) {
+  return async function newest(accountId: AccountId, channel: string, chatId: number | null): Promise<NewestItem | null> {
     if (chatId === null) return null
     for (const id of await recentThreadsInChat(db, accountId, channel, chatId)) {
       const issue = await records.issue(accountId, id)
-      if (issue && !CLOSED.has(String(issue.status))) return id
+      if (!issue) continue
+      if (CLOSED.has(String(issue.status))) return { id, working: false }
+      const latest = await work.latestForIssue(accountId, id)
+      return { id, working: WORKING.has(String(latest?.state)) }
     }
     return null
   }
@@ -172,7 +178,14 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     const { message: m, notes } = await adapter.read(claim)
     const columns = adapter.columns(m.thread)
     let itemId = claim.continuesItemId && (await liveIssue(claim.accountId, claim.continuesItemId)) ? claim.continuesItemId : null
-    if (!itemId) itemId = await adapter.continues(claim, m)
+    let joined: Joined | null = itemId ? 'reply' : null
+    let instead: string | null = null
+    if (!itemId) {
+      const placed = await adapter.continues(claim, m)
+      itemId = placed.continues
+      instead = placed.instead
+      if (itemId) joined = 'newest'
+    }
     const created = !itemId
     const attached = await storeAttachments(claim, m)
     if (!itemId) itemId = await createItem(claim, m, descriptor, attached)
@@ -183,7 +196,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     await db.tx(tx => save(tx, false))
     const { run, busy, blockedBy } = await startWork(claim, m, itemId, created, title, attached)
     if (run && !created) await linkMessage(claim, run)
-    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, notes }
+    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, notes }
     await db.tx(async tx => {
       if (busy) await save(tx, true)
       await tx.query('update channels_inbound set outcome = $2 where id = $1', [claim.id, JSON.stringify(notice)])

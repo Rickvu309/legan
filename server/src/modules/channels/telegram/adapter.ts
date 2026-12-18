@@ -1,6 +1,6 @@
 import { HttpError, type FileId } from '../../../platform/index.ts'
 import { readCapped } from '../body.ts'
-import { defineChannel, NO_THREAD, type Attachment, type ChannelDeps, type Descriptor, type SendResult } from '../channel.ts'
+import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Attachment, type ChannelDeps, type Descriptor, type SendResult } from '../channel.ts'
 import { matchesHash } from '../crypto.ts'
 import { chunks, TELEGRAM_CAPTION_LIMIT } from '../text.ts'
 import { receiveTelegram, type TelegramPayload } from './receive.ts'
@@ -15,7 +15,7 @@ type TelegramPart = { kind: 'text'; text: string } | { kind: 'file'; fileId: Fil
 
 export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
   descriptor: TELEGRAM,
-  adapter({ id, platform, bots, kit, stored, latestOpenInChat }: ChannelDeps) {
+  adapter({ id, platform, bots, kit, stored, newestInChat }: ChannelDeps) {
     const { db, log } = platform
 
     return {
@@ -52,7 +52,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         }
       },
 
-      continues: (claim, message) => (claim.kind === 'new' ? Promise.resolve(null) : latestOpenInChat(claim.accountId, id, message.thread.chatId)),
+      continues: async (claim, message) => (claim.kind === 'new' ? NEW_REQUEST : placeByNewest(await newestInChat(claim.accountId, id, message.thread.chatId))),
 
       columns: a => ({ ...NO_THREAD, chatId: a.chatId, personMessageId: a.personMessageId }),
       address: row => ({ chatId: row.chatId, personMessageId: row.personMessageId }),

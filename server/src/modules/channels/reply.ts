@@ -142,16 +142,17 @@ export function createReplies({ platform, records, work, sender, channels, docs,
     const line = untilItStarts(run)
     const told = line && run && (await tellWaitingOnce(n.accountId, run.id, key)) ? line : null
     const notes = n.notes.length ? `\n\n${n.notes.join('\n')}` : ''
+    const instead = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.' : n.instead ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : ''
     let text: string | null = null
     if (n.busy) {
       if (!t.confirmsEveryMessage) return
       const blocking = n.blockedBy ? await work.get(n.accountId, n.blockedBy as RunView['id']) : null
       text = blocking?.state === 'queued'
-        ? `Your message is saved on ${item}, which has not started yet. When its current request is done, reply again and Legan will act on this message.${notes}`
-        : `Legan is still working on ${item}. Your message is saved on it. When the current work finishes, reply again and Legan will act on it.${notes}`
+        ? `Your message is saved on ${item}, which has not started yet. When its current request is done, reply again and Legan will act on this message.${instead}${notes}`
+        : `Legan is still working on ${item}. Your message is saved on it. When the current work finishes, reply again and Legan will act on it.${instead}${notes}`
     } else if (t.confirmsEveryMessage) {
-      if (line) text = `Got it. ${n.created ? `Saved as work item ${item}.` : `Added to ${item}.`}${told ? ` ${told}` : ''}${notes}`
-      else text = `${n.created ? `Got it. Legan is working on this as ${item}.` : `Got it. Added to ${item}.`}${notes}`
+      if (line) text = `Got it. ${n.created ? `This is a new task, ${item}.` : `Added to ${item}.`}${told ? ` ${told}` : ''}${instead}${notes}`
+      else text = `${n.created ? `Got it. This is a new task, ${item}, and Legan is working on it.` : `Got it. Added to ${item}.`}${instead}${notes}`
     } else if (told || notes) {
       text = `${n.created ? `Legan saved your request as work item ${item}.` : `Legan added your message to ${item}.`}${told ? ` ${told}` : ''}${notes}`
     }
