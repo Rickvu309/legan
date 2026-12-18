@@ -153,9 +153,47 @@ export const CompareWithCurrent = {
     await waitFor(() => expect(d.getByText(says)).toBeVisible())
     await expect(d.getByRole('button', { name: 'Restore version' })).toHaveAccessibleDescription(says)
     await expect(marked('removed')).toEqual([TAB_LINE])
+  },
+}
+
+function addTwoWays() {
+  const me = getState().session.me
+  const goal = { id: 'c-h', type: 'h', text: 'Where the kiosk stands' }
+  const now = [goal, { id: 'c-1', type: 'p', text: 'Send the launch email.' }]
+  const legan = [...now, { id: 'c-2', type: 'p', text: LEGAN_LINE }]
+  const tab = [...legan, { id: 'c-3', type: 'p', text: TAB_LINE }]
+  update(s => ({
+    documents: [{
+      id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Marketing', revision: 4,
+      revisions: [
+        { n: 4, who: me, date: 'Jan 15, 2027', time: '8:16 PM', reason: 'conflict', applied: false, body: tab },
+        { n: 3, who: 'legan', date: 'Jan 15, 2027', time: '8:12 PM', reason: 'agent_not_applied', applied: false, body: legan },
+        { n: 2, who: me, date: 'Jan 15, 2027', time: '8:10 PM', body: now },
+        { n: 1, who: me, date: 'Jan 15, 2027', time: '8:06 PM', body: [goal] },
+      ],
+      updated: 'Jan 15', group: 'week', touched: Date.now(),
+    }, ...s.documents],
+  }))
+}
+
+export const CompareTwoWays = {
+  ...page(`/document/${ID}?v=history`, { setup: addTwoWays }),
+  name: 'Compare with current or the version before',
+  play: async () => {
+    const d = within(await dialog())
+    const says = 'Restoring version 4 brings back 2 blocks.'
+    await waitFor(() => expect(d.getByText(says)).toBeVisible())
+    const switcher = d.getByRole('radiogroup', { name: 'Compare with' })
+    await expect(d.getByText('Compare with')).toBeVisible()
+    await expect(within(switcher).getByRole('radio', { name: 'Current text' })).toHaveAttribute('aria-checked', 'true')
+    await expect(marked('added')).toEqual([LEGAN_LINE, TAB_LINE])
     const middle = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 }
-    const line = d.getByText(says)
-    await expect(Math.abs(middle(line) - middle(switcher))).toBeLessThanOrEqual(1)
+    await expect(Math.abs(middle(d.getByText(says)) - middle(switcher))).toBeLessThanOrEqual(1)
+    await userEvent.click(within(switcher).getByRole('radio', { name: 'Version 3' }))
+    await waitFor(() => expect(d.getByText('What version 4 changed from version 3.')).toBeVisible())
+    await expect(marked('added')).toEqual([TAB_LINE])
+    await userEvent.click(within(switcher).getByRole('radio', { name: 'Current text' }))
+    await waitFor(() => expect(d.getByText(says)).toBeVisible())
   },
 }
 
