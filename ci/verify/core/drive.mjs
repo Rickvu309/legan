@@ -1,8 +1,11 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { randomBytes } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join, relative, sep } from 'node:path'
 import { openBrowser } from './browser.mjs'
 import { createDriver } from './driver.mjs'
-import { evidenceDir, evidenceRoot, ownsPid, readAccount, readState, saveAccount } from './runs.mjs'
+import { startEvidence } from './evidence.mjs'
+import { evidenceDir, evidenceRoot, ownsPid, readAccount, readState, saveAccount, scratchDir } from './runs.mjs'
 
 export function newDriveDir(root) {
   mkdirSync(root, { recursive: true })
@@ -45,12 +48,16 @@ export function liveTarget({ site, cookieFile, slug }) {
   }
 }
 
+export const downloadsFor = (target, dir) => (target.run
+  ? join(scratchDir(target.run), 'downloads', relative(target.root, dir).split(sep).join('-'))
+  : join(tmpdir(), 'legan-verify-downloads', `live-${randomBytes(4).toString('hex')}`))
+
 export async function withDriver(target, { dir, timeout = 8000, note }, use) {
   const page = await openBrowser()
   const { account } = target
   try {
     if (account.session) await page.setSession(target.site, account.session)
-    const driver = createDriver({ page, site: target.site, dir, account, control: target.control, live: target.live, saveAccount: target.save, timeout, note: note ?? (line => appendFileSync(join(dir, '..', 'proof.md'), `- ${line}\n`)) })
+    const driver = createDriver({ page, site: target.site, dir, downloads: downloadsFor(target, dir), account, control: target.control, live: target.live, saveAccount: target.save, timeout, note: note ?? (line => appendFileSync(join(dir, '..', 'proof.md'), `- ${line}\n`)) })
     return await use({ page, driver })
   } finally {
     if (!target.live && account.session) target.save({ ...account, session: (await page.session(target.site).catch(() => null)) ?? account.session })
@@ -60,7 +67,8 @@ export async function withDriver(target, { dir, timeout = 8000, note }, use) {
 
 const unique = list => [...new Set(list)]
 
-export async function driveSteps(target, steps, { dir, timeout, note, say = () => {} }) {
+export async function driveSteps(target, steps, { dir, timeout, note, say = () => {}, base = null }) {
+  const evidence = await startEvidence(dir, { run: target.run, site: target.site, live: target.live, base, account: target.account })
   return withDriver(target, { dir, timeout, note }, async ({ page, driver }) => {
     const results = []
     for (const [index, step] of steps.entries()) {
@@ -81,6 +89,7 @@ export async function driveSteps(target, steps, { dir, timeout, note, say = () =
       }
     }
     writeFileSync(join(dir, 'steps.json'), JSON.stringify(results, null, 2) + '\n')
+    await evidence.finish(results, { planned: steps.map(step => step.said) })
     const passed = results.length === steps.length && results.every(r => r.ok)
     return { passed, results, dir }
   })

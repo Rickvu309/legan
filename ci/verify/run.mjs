@@ -5,7 +5,8 @@ import { parseArgs } from 'node:util'
 import { EXPECTS, TERMINAL, checkHistory, loadHistory, saveHistory } from './core/history.mjs'
 import { agentStarts, knownRunners } from './core/runners.mjs'
 import { processesUnder } from './core/homes.mjs'
-import { evidenceDir, evidenceRoot } from './core/runs.mjs'
+import { startEvidence } from './core/evidence.mjs'
+import { evidenceDir, evidenceRoot, readAccount } from './core/runs.mjs'
 import { client, target as resolveTarget } from './core/session.mjs'
 import { proof } from './core/stack-control.mjs'
 
@@ -154,6 +155,7 @@ export async function run(argv, io) {
     step(`started ${id} in session ${sessionId}${runner ? ` on ${runner.name}` : ''}`)
     const dir = join(t.live ? join(evidenceRoot, `live-${new Date().toISOString().slice(0, 10)}`) : evidenceDir(t.run), 'runs', id)
     mkdirSync(dir, { recursive: true })
+    const evidence = await startEvidence(dir, { run: t.run, site: t.site, live: t.live, kind: 'run', account: t.live ? {} : readAccount(t.run) })
     const facts = {}
     if (values.nemesis) {
       for (const end = Date.now() + 30_000; ; await sleep(250)) {
@@ -203,6 +205,7 @@ export async function run(argv, io) {
     saveHistory(dir, events, summaryOf)
     const checks = checkHistory(events, summaryOf)
     writeFileSync(join(dir, 'checks.json'), JSON.stringify(checks, null, 2) + '\n')
+    await evidence.finish(checks.map(c => ({ step: c.name, ok: c.ok, ms: 0, ...(c.detail ? { error: c.detail } : {}) })))
     if (!t.live) proof(t.run, `- run ${id}${values.nemesis ? ` with nemesis ${values.nemesis}` : ''}: ${checks.every(c => c.ok) ? 'passed' : 'failed'} (${summaryOf.state}, ${events.length} events), ${dir}`)
     return report(io, values, checks, { run: id, state: summaryOf.state, events: events.length, history: join(dir, 'history.jsonl') })
   } catch (error) {
