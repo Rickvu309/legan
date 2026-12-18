@@ -128,10 +128,22 @@ export const data = state => {
 
 const PUBLIC_MAIL = ['gmail.com', 'outlook.com', 'hotmail.com', 'yahoo.com', 'icloud.com']
 
+const STARTER_LABELS = {
+  email: 'Messages to write, send or answer',
+  brief: 'Background and source material for a piece of work',
+  audience: 'Who a piece of work is for',
+  invoice: 'Invoices, payments and receipts',
+  report: 'Regular reports and summaries',
+  meeting: 'Meetings, notes and follow-ups',
+  event: 'Events, webinars and visits',
+  budget: 'Spending plans and approvals',
+}
+
 export function fresh(state, info = {}) {
   const [local = '', domain = ''] = (info.email || '').split('@')
   const labelMeta = {}
-  for (const id of Object.keys(SEED_LABEL_META)) labelMeta[id] = { ...SEED_LABEL_META[id], issues: 0, seedCount: 0, applied: 'Never' }
+  const starter = !available('demoCalendar') && { created: new Date().toISOString() }
+  for (const id of Object.keys(SEED_LABEL_META)) labelMeta[id] = { ...SEED_LABEL_META[id], issues: 0, seedCount: 0, applied: 'Never', ...(starter && { ...starter, description: STARTER_LABELS[id] }) }
   const base = data({ ...state, issues: [] })
   const realClock = !available('demoCalendar')
   const joined = realClock ? new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'Today'
