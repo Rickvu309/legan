@@ -84,6 +84,12 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const TERMINAL = ['done', 'failed', 'stopped', 'waiting_input', 'lost']
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PID|CLAUDE_AGENT_SDK_|CLAUDE_EFFORT|LEGAN_)/.test(k)))
 
+export function refuseOnlineComputers(computers) {
+  const online = computers.filter(computer => computer.status === 'online').length
+  if (!online) return null
+  return `This account already has ${online} computer${online === 1 ? '' : 's'} online. The run pairs its own computer, and a second runner on the same account makes steps c1, g4 and g5 fail. Stop the other runner or remove that computer in Settings, Computers, then run again.`
+}
+
 function browser(server, origin, cookie = '') {
   const jar = { cookie }
   const fetchAs = async (url, init = {}) => {
@@ -268,6 +274,14 @@ async function main() {
     return 64
   }
   const local = options.mode === 'local'
+  if (!local) {
+    const computers = await browser(options.site, options.site, readCookie(options.cookieFile)).api.machines.list().catch(() => [])
+    const refusal = refuseOnlineComputers(computers)
+    if (refusal) {
+      console.error(refusal)
+      return 2
+    }
+  }
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
   const outDir = resolve(options.out ?? join('acceptance-out', stamp))
   mkdirSync(outDir, { recursive: true })
