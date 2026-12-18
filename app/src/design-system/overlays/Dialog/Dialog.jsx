@@ -6,7 +6,7 @@ import { useExit } from '../exit.js'
 import { returnTarget, useLayer } from '../layers.js'
 import './Dialog.css'
 
-export function Dialog({ onClose, width = 540, title, children, footer, className = '', top, label, initialFocus }) {
+export function Dialog({ onClose, width = 540, title, children, footer, className = '', top, label, initialFocus, role = 'dialog', describedBy, onKeyDown }) {
   const ref = useRef(null)
   const id = useId()
   const instant = useInstant()
@@ -16,8 +16,8 @@ export function Dialog({ onClose, width = 540, title, children, footer, classNam
 
   return createPortal(
     <div ref={scrim} className="scrim" data-instant={instant || undefined} onMouseDown={e => { if (e.target === e.currentTarget) onClose?.() }}>
-      <div ref={ref} className={'dialog ' + className} tabIndex={-1} role="dialog" aria-modal="true"
-        aria-label={label} aria-labelledby={!label && title != null ? id : undefined}
+      <div ref={ref} className={'dialog ' + className} tabIndex={-1} role={role} aria-modal="true"
+        aria-label={label} aria-describedby={describedBy} onKeyDown={onKeyDown} aria-labelledby={!label && title != null ? id : undefined}
         style={{ width, '--dialog-offset': typeof top === 'number' ? top + 'px' : top }}>
         {title != null && (
           <div className="dialog-head">

@@ -108,6 +108,9 @@ const PART_SUMMARIES = {
   'Frame': 'Top-level application shell with rail, sidebar and main panel.',
   'Collection': 'Standard list, table or board page template with header, tabs, search, tools and footer.',
   'FormDialog': 'Validated modal form dialog with Cancel and primary submit actions.',
+  'DetailView': 'Two-column detail page with a 610px reading column and a 363px inspector that folds behind a toggle in narrow containers.',
+  'ActionMenu': 'More button with its Menu: aria-haspopup, aria-expanded, focus return and click isolation inside clickable rows.',
+  'ConfirmDialog': 'Confirmation dialog and confirmDialog helper: Enter confirms, Escape cancels, danger focuses Cancel, async onConfirm shows pending.',
   'Rail': 'Primary vertical workspace icon navigation rail.',
   'Panel': 'Main content surface with header bar, toolbar and scrollable body.',
   'Row': '44px interactive list row with checkbox selection, leading glyph and trailing metadata.',
@@ -140,10 +143,13 @@ const PART_SUMMARIES = {
 
 const INTENTS = [
   { keywords: ['kanban', 'board', 'columns', 'cards', 'swimlane'], exports: ['Board', 'BoardColumn', 'BoardCard', 'BoardHiddenRail'] },
-  { keywords: ['modal', 'dialog', 'popup', 'confirm', 'prompt', 'form'], exports: ['Dialog', 'FormDialog'] },
-  { keywords: ['dropdown', 'menu', 'context', 'options', 'picker', 'combobox', 'select'], exports: ['Menu', 'ContextMenu', 'Select', 'Popover', 'FilterMenu', 'DisplayPopover', 'DatePopover'] },
+  { keywords: ['modal', 'dialog', 'popup', 'confirm', 'prompt', 'form'], exports: ['Dialog', 'FormDialog', 'ConfirmDialog', 'confirmDialog'] },
+  { keywords: ['confirm', 'confirmation', 'delete', 'destructive', 'remove', 'archive', 'discard', 'areyousure'], exports: ['ConfirmDialog', 'confirmDialog'] },
+  { keywords: ['more', 'kebab', 'overflow', 'ellipsis', 'rowactions', 'actionmenu', 'actions'], exports: ['ActionMenu'] },
+  { keywords: ['detail', 'record', 'twocolumn', 'reading', 'inspector'], exports: ['DetailView'] },
+  { keywords: ['dropdown', 'menu', 'context', 'options', 'picker', 'combobox', 'select'], exports: ['Menu', 'ActionMenu', 'ContextMenu', 'Select', 'Popover', 'FilterMenu', 'DisplayPopover', 'DatePopover'] },
   { keywords: ['bulk', 'multiselect', 'batch', 'selection'], exports: ['SelectionBar', 'Checkbox'] },
-  { keywords: ['inspector', 'properties', 'metadata', 'details', 'attributes'], exports: ['PropertyList', 'PropertySection', 'PropertyRow'] },
+  { keywords: ['inspector', 'properties', 'metadata', 'details', 'attributes'], exports: ['DetailView', 'PropertyList', 'PropertySection', 'PropertyRow'] },
   { keywords: ['drawer', 'sidebar', 'nav', 'navigation', 'rail'], exports: ['Sidebar', 'Rail', 'Frame'] },
   { keywords: ['toast', 'notification', 'snackbar', 'alert', 'notice', 'warning', 'feedback'], exports: ['OverlayHost', 'toast', 'copyWithToast', 'Banner', 'Callout'] },
   { keywords: ['loading', 'spinner', 'shimmer', 'placeholder', 'pending', 'async', 'skeleton'], exports: ['Skeleton', 'SkeletonRow', 'SkeletonCard', 'Spinner', 'useDelayedPending'] },
@@ -580,6 +586,18 @@ export async function readFullCatalog(app, readParts) {
 
   items.push(...parseCssClasses(ds))
   return items
+}
+
+export function intentScore(part, intent) {
+  const needle = normalize(intent)
+  if (!needle) return 0
+  const names = new Set(part.exports.map(normalize))
+  let score = 0
+  for (const group of INTENTS) {
+    if (!group.exports.some(exp => names.has(normalize(exp)))) continue
+    score += group.keywords.filter(kw => needle.includes(normalize(kw)) || normalize(kw).includes(needle)).length
+  }
+  return score
 }
 
 export function matchesIntent(part, intent) {

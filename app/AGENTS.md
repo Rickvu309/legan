@@ -37,6 +37,11 @@ changed for the session, and each screen looks like its design.
   - `node cli show <Part> --props` prints the props table; `show <Part>` also gives the import, stories, product usages and example, and `--code` prints only code you can paste.
   - `node cli tokens [query]` finds semantic tokens by name, role, value (`tokens 13px`) or `--category`. `node cli icons [query]` finds shared icon names. `node cli routes [query]` finds paths and the area that owns each.
   - `node cli recipe [name]` shows copy-ready compositions for common Linear patterns. Start from one before you compose parts by hand.
+- Reach for these before you compose parts by hand. `node cli audit` warns when a page rebuilds one of them:
+  - `DetailView` for a record page: a 610px reading column with `header`, children and `footer`, and a 363px `inspector` that folds behind a toggle when its container is under 900px wide.
+  - `ActionMenu` for a more button with its menu (`items`, `label`, optional custom trigger as `children`). It sets `aria-haspopup` and `aria-expanded`, returns focus to the trigger and keeps its clicks out of a clickable row.
+  - `confirmDialog({ title, body, confirm, danger, onConfirm })` before an action that is hard to undo. It resolves to `true` or `false`, Enter confirms, Escape cancels, `danger` starts focus on Cancel, and a promise from `onConfirm` keeps the dialog open with a pending button.
+  - `FormDialog` for a form in a dialog and `Collection` for a list, table or board page.
   - `node cli audit <files>` or `node cli audit --changed` runs the design-craft static checks in about a second; add `--strict` to fail on warnings too.
   - `node cli create <slug>` writes a new page area with its store data and stories (`--template collection|issues|settings|table|detail|board`, try `--dry-run` first). `node cli check [slug...]` runs the design checks and browser tests for those areas.
   - Add `--json` to any command when a script reads the output.

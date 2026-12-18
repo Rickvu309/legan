@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { DataTable, SettingsPage, SettingsRow, IconButton, Icon, Button, Menu, Dialog, PrefixInput, usePopover, openDialog, toast } from '../../design-system'
+import { ActionMenu, DataTable, SettingsPage, SettingsRow, Icon, Button, Menu, PrefixInput, confirmDialog as confirmWithDesignSystem, usePopover, toast } from '../../design-system'
 import { update, getState } from '../../lib/store.js'
 import { hrefTo } from '../../lib/router.js'
 
@@ -108,30 +108,12 @@ export function SettingsTable({ className = '', ...props }) {
   return <DataTable minWidth={1068} showActions stackOnNarrow className={'s-table ' + className} {...props} />
 }
 
-export function RowMenu({ items, label = 'More actions' }) {
-  const p = usePopover()
-  return (
-    <>
-      <IconButton ref={p.ref} icon="more" size="sm" className="more" label={label} aria-haspopup="menu" aria-expanded={p.open} onClick={e => { e.stopPropagation(); p.toggle() }} />
-      {p.open && <span style={{ display: 'contents' }} onClick={e => e.stopPropagation()}><Menu anchor={p.anchor} onClose={p.close} align="end" items={items} width={200} /></span>}
-    </>
-  )
-}
+export const RowMenu = props => <ActionMenu className="more" {...props} />
 
 export function Bar({ value, full }) {
   return <div className={'s-bar' + (full ? ' full' : '')}><i style={{ width: Math.max(0, Math.min(100, value)) + '%' }} /></div>
 }
 
-export function confirmDialog({ title, body, confirm = 'Confirm', danger, onConfirm, width = 520 }) {
-  openDialog(close => (
-    <Dialog onClose={close} width={width} title={title} className="s-dlg"
-      footer={<>
-        <Button kind="ghost" onClick={close}>Cancel</Button>
-        <Button kind={danger ? 'danger' : 'primary'} onClick={() => { close(); onConfirm?.() }}>{confirm}</Button>
-      </>}>
-      <div className="dialog-body" style={{ paddingTop: 15 }}>{body}</div>
-    </Dialog>
-  ))
-}
+export const confirmDialog = options => confirmWithDesignSystem({ width: 520, className: 's-dlg', ...options })
 
 export { toast, Fragment }

@@ -22,7 +22,7 @@ test('help and version work outside Legan, invalid commands exit nonzero', () =>
   fails(repo, /Unexpected argument/, 'icons', 'one', 'two')
 })
 
-test('discovers all 140 public exports, CSS utilities, intents and rich show metadata', async () => {
+test('discovers all 144 public exports, CSS utilities, intents and rich show metadata', async () => {
   const cwd = join(repo, 'app/src/pages')
   const templates = json(cwd, 'list', '--layer', 'Templates')
   assert.ok(templates.some(part => part.exports.includes('Collection')))
@@ -48,6 +48,13 @@ test('discovers all 140 public exports, CSS utilities, intents and rich show met
   assert.ok(json(cwd, 'list', '--for', 'inspector').some(p => p.exports.includes('PropertyList')))
   assert.ok(json(cwd, 'list', '--for', 'hotkey').some(p => p.exports.includes('useHotkey')))
   assert.ok(json(cwd, 'list', '--for', 'loading').some(p => p.exports.includes('Skeleton')))
+  assert.ok(json(cwd, 'list', '--for', 'confirm delete')[0].exports.includes('confirmDialog'))
+  assert.ok(json(cwd, 'list', '--for', 'more menu')[0].exports.includes('ActionMenu'))
+  assert.ok(json(cwd, 'list', '--for', 'detail page inspector')[0].exports.includes('DetailView'))
+  for (const name of ['DetailView', 'ActionMenu', 'ConfirmDialog']) {
+    const part = json(cwd, 'show', name)
+    assert.ok(part.description.length > 0 && part.stories.includes('Playground'), name + ' needs a description and a Playground')
+  }
 
   const button = json(cwd, 'show', 'Button')
   assert.equal(button.importLine, "import { Button } from '../../design-system'")
@@ -190,6 +197,58 @@ test('audit catches every craft violation and exits nonzero on errors or strict 
   assert.equal(warnRes.status, 0)
   const strictRes = run(root, 'audit', join(dir, 'warn-only.css'), '--strict', '--json')
   assert.equal(strictRes.status, 1)
+})
+
+test('audit points hand-rolled more menus and confirmations to ActionMenu and confirmDialog', t => {
+  const { root, pages } = checkout(t)
+  const dir = join(pages, 'qa-hand-rolled')
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'Rolled.jsx'), [
+    "import { Button, Dialog, IconButton, Menu, openDialog, usePopover } from '../../design-system'",
+    'export function RowActions({ items }) {',
+    '  const p = usePopover()',
+    '  return (',
+    '    <>',
+    '      <IconButton ref={p.ref} icon="more" label="More actions" aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle} />',
+    '      {p.open && <Menu anchor={p.anchor} onClose={p.close} items={items} />}',
+    '    </>',
+    '  )',
+    '}',
+    'export function confirmRemove(onConfirm, danger) {',
+    '  openDialog(close => (',
+    '    <Dialog title="Remove?" onClose={close} footer={<>',
+    '      <Button kind="ghost" onClick={close}>Cancel</Button>',
+    "      <Button kind={danger ? 'danger' : 'primary'} onClick={() => { close(); onConfirm() }}>Remove</Button>",
+    '    </>}>Gone for good.</Dialog>',
+    '  ))',
+    '}',
+  ].join('\n') + '\n')
+  writeFileSync(join(dir, 'Fine.jsx'), [
+    "import { ActionMenu, Button, Dialog, IconButton, confirmDialog } from '../../design-system'",
+    'export function Fine({ items, close, save, id }) {',
+    '  return (',
+    '    <>',
+    '      <ActionMenu items={items} label="More actions" />',
+    '      <IconButton icon="more" label="Open details" onClick={close} />',
+    '      <Dialog title="Rename" onClose={close} footer={<>',
+    '        <Button kind="ghost" onClick={close}>Cancel</Button>',
+    '        <Button form={id} type="submit" kind="primary">Save</Button>',
+    '      </>}>Name</Dialog>',
+    '      <Button onClick={() => confirmDialog({ title: "Remove?", onConfirm: save })}>Remove</Button>',
+    '    </>',
+    '  )',
+    '}',
+  ].join('\n') + '\n')
+
+  const rolled = json(root, 'audit', join(dir, 'Rolled.jsx'))
+  const found = rolled.findings.map(f => f.rule)
+  assert.deepEqual(found.filter(rule => rule.startsWith('craft/hand-rolled')).sort(), ['craft/hand-rolled-confirm', 'craft/hand-rolled-menu'])
+  assert.ok(rolled.findings.some(f => f.rule === 'craft/hand-rolled-menu' && f.fix.includes('ActionMenu')))
+  assert.ok(rolled.findings.some(f => f.rule === 'craft/hand-rolled-confirm' && f.fix.includes('confirmDialog')))
+  assert.equal(run(root, 'audit', join(dir, 'Rolled.jsx'), '--strict', '--json').status, 1)
+
+  const fine = json(root, 'audit', join(dir, 'Fine.jsx'))
+  assert.deepEqual(fine.findings.filter(f => f.rule.startsWith('craft/hand-rolled')), [])
 })
 
 test('dry run previews the exact output, including safe JSX and a custom route', t => {

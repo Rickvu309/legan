@@ -34,3 +34,17 @@ export const Fresh = {
     await expect(await main.findByRole('heading', { level: 1 })).toBeVisible()
   },
 }
+
+export const Delete = {
+  ...page(feature.to),
+  name: 'Delete with confirmation',
+  play: async ({ canvasElement }) => {
+    const main = within(await within(canvasElement).findByRole('main'))
+    await userEvent.click(await main.findByRole('button', { name: 'Brief actions' }))
+    await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /Delete brief/ }))
+    const dialog = within(await screen.findByRole('alertdialog'))
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete brief' }))
+    await expect(await main.findByRole('button', { name: 'Create brief' })).toBeVisible()
+  },
+}

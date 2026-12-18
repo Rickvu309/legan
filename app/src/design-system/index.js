@@ -60,6 +60,7 @@ export { LeganLogo } from './components/brand/LeganLogo/LeganLogo.jsx'
 export { Frame } from './templates/Frame/Frame.jsx'
 export { Collection } from './templates/Collection/Collection.jsx'
 export { FormDialog } from './templates/FormDialog/FormDialog.jsx'
+export { DetailView } from './templates/DetailView/DetailView.jsx'
 
 export { Rail } from './layout/Rail/Rail.jsx'
 export { Panel, Crumbs } from './layout/Panel/Panel.jsx'
@@ -79,8 +80,10 @@ export { Timeline, TimelineRow, TimelineBar, MilestoneMarker } from './layout/Ti
 
 export { Popover, usePopover, place } from './overlays/Popover/Popover.jsx'
 export { Menu } from './overlays/Menu/Menu.jsx'
+export { ActionMenu } from './overlays/ActionMenu/ActionMenu.jsx'
 export { ContextMenu } from './overlays/ContextMenu/ContextMenu.jsx'
 export { Dialog } from './overlays/Dialog/Dialog.jsx'
+export { ConfirmDialog, confirmDialog } from './overlays/ConfirmDialog/ConfirmDialog.jsx'
 export { OverlayHost, openDialog, closeDialog, toast, copyWithToast, useOverlay } from './overlays/OverlayHost/OverlayHost.jsx'
 export { Tooltip } from './overlays/Tooltip/Tooltip.jsx'
 export { HoverCard } from './overlays/HoverCard/HoverCard.jsx'
