@@ -237,7 +237,7 @@ export const ChatKeepsContextInWork = {
     await expect((await sources()).getByText('Brand voice guide')).toBeVisible()
     await waitFor(() => expect(screen.getByText('plan.txt')).toBeVisible())
     await userEvent.click(screen.getByRole('link', { name: 'Open in Work' }))
-    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Legan agent' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
     await expect((await sources()).getByText('Brand voice guide')).toBeVisible()
     await waitFor(() => expect(screen.getByText('plan.txt')).toBeVisible())
   },
@@ -269,6 +269,6 @@ export const ChatTitleStaysClickable = {
   play: async ({ canvasElement }) => {
     const dialog = await compose(canvasElement, 'Chat')
     await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Summarize this' })).toBeVisible())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Summarize this, chat history' })).toBeVisible())
   },
 }

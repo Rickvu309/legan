@@ -25,7 +25,7 @@ export const GRAMMAR = [
   ['upload <file>[, <file>] [to <label>]', 'set files on the last file input on the page, or on the file input with that aria-label'],
   ['find <role> <name>', 'wait until that control is on screen'],
   ['find-no <role> <name>', 'wait until no such control is on screen, and name it when one stays'],
-  ['in <role> <name>: <step>', 'run a click, find, find-no, fill, value or mark step inside that region only, such as in complementary Legan agent: click button Reply'],
+  ['in <role> <name>: <step>', 'run a click, find, find-no, fill, value or mark step inside that region only, such as in complementary Agent: click button Reply'],
   ['see <text>', 'wait until the page text holds it'],
   ['see-no <text>', 'wait until the page text no longer holds it; see no <text> is the same'],
   ['url <text>', 'wait until the address holds it'],

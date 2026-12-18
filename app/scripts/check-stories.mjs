@@ -184,12 +184,6 @@ async function checkNarrowPreview(id, inventory) {
         }
       }
     }
-    const link = document.querySelector('.ap-open')
-    if (link) {
-      const range = document.createRange()
-      range.selectNodeContents(link.firstChild)
-      if (range.getClientRects().length !== 1) return 'Agent drawer action wrapped'
-    }
   }
   if (id === 'foundations-layout--spacing') {
     const samples = [...document.querySelectorAll('.spec-bar')]
