@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { main } from '../verify.mjs'
+import { downloadsFor } from './core/drive.mjs'
 import { maskPath, readEvidence, renderProof, startEvidence } from './core/evidence.mjs'
 import { scanLine } from './core/evidence-check.mjs'
 import { MARKER } from './core/evidence-post.mjs'
@@ -180,13 +181,13 @@ test('an older drive folder with only steps.json still shows, and --check says i
 
 test('a before folder renders as two columns with the verdict first and pictures paired by name', async () => {
   const dir = join(scratch, 'pair', '01-drive')
-  await writeDrive(join(dir, 'before'), { base: 'HEAD~1' })
-  await writeDrive(dir, { results: passing, planned: [], base: 'HEAD~1' })
+  await writeDrive(join(dir, 'before'), { base: 'HEAD' })
+  await writeDrive(dir, { results: passing, planned: [], base: 'HEAD' })
   const model = readEvidence(dir)
   const proof = renderProof(model)
   const lines = proof.split('\n')
   assert.match(lines[0], /^\*\*Passed\.\*\* 2 of 2 steps passed/)
-  assert.match(lines[2], /^\| Before, `HEAD~1` at `[0-9a-f]{7}` \| After, `[0-9a-f]{7}` \|$/)
+  assert.match(lines[2], /^\| Before, `HEAD` at `[0-9a-f]{7}` \| After, `[0-9a-f]{7}` \|$/)
   assert.equal(lines[4], '| failed, 2 of 4 steps passed, 1 not run | passed, 2 of 2 steps passed |')
   assert.equal(lines[5], '| ![Before: home](before/01-home.png) | ![After: home](01-home.png) |')
   assert.equal(lines[6], '| ![Before: failed-step-3](before/failed-step-3.png) | no picture |')
@@ -269,4 +270,40 @@ test('evidence explains a missing folder and a bad PR number', async () => {
   const bad = capture(gh.env)
   assert.equal(await main(['evidence', good, '--pr', 'abc'], bad.io), 1)
   assert.match(bad.lines.err[0], /--pr takes a pull request number/)
+})
+
+test('--check --copy-to copies the folders that pass and refuses the rest', async () => {
+  const root = join(scratch, 'verify-out')
+  cpSync(good, join(root, 'v-cccccc', '01-drive'), { recursive: true })
+  cpSync(good, join(root, 'v-cccccc', '02-drive'), { recursive: true })
+  writeFileSync(join(root, 'v-cccccc', '02-drive', 'note.md'), 'the code is 246810\n')
+  cpSync(good, join(root, 'v-cccccc', 'runs', 'run-1'), { recursive: true })
+  const out = join(scratch, 'verify-evidence')
+  const { lines, io } = capture()
+  assert.equal(await main(['evidence', root, '--check', '--copy-to', out], io), 1)
+  assert.match(lines.out.join('\n'), /FAIL verify-out\/v-cccccc\/02-drive: note\.md:1 holds a six-digit code/)
+  assert.equal(lines.out.join('\n').includes('246810'), false)
+  assert.match(lines.out.at(-1), /^copied 2 evidence folders to .*; refused 1 that failed the check$/)
+  assert.deepEqual(readdirSync(join(out, 'verify-out', 'v-cccccc')).sort(), ['01-drive', 'runs'])
+  assert.equal(existsSync(join(out, 'verify-out', 'v-cccccc', 'runs', 'run-1', 'report.json')), true)
+  assert.equal(await main(['evidence', root, '--copy-to', out], capture().io), 2)
+})
+
+test('a compare.json from drive --base puts its verdict above everything', async () => {
+  const dir = join(scratch, 'compared', '01-drive')
+  await writeDrive(join(dir, 'before'), { base: 'HEAD' })
+  await writeDrive(dir, { results: passing, planned: [], base: 'HEAD' })
+  writeFileSync(join(dir, 'compare.json'), JSON.stringify({ ok: true, verdict: 'fixed by this change', fixed: ['click button Save'], broke: [], rows: [], pairs: [] }))
+  const proof = renderProof(readEvidence(dir)).split('\n')
+  assert.equal(proof[0], '**Fixed by this change.** 1 step fails on the base and passes here: `click button Save`.')
+  assert.match(proof[2], /^\*\*Passed\.\*\* 2 of 2 steps passed/)
+  writeFileSync(join(dir, 'compare.json'), JSON.stringify({ ok: true, verdict: 'no difference', fixed: [], broke: [], rows: [], pairs: [] }))
+  assert.match(renderProof(readEvidence(dir)), /^\*\*No difference\.\*\*/)
+})
+
+test('a drive keeps its downloads in the run scratch folder, outside the evidence', () => {
+  const target = { run: 'v-dddddd', root: join(scratch, 'v-dddddd') }
+  const into = downloadsFor(target, join(target.root, '03-drive', 'before'))
+  assert.match(into, /legan-verify-scratch\/v-dddddd\/downloads\/03-drive-before$/)
+  assert.doesNotMatch(downloadsFor({ run: null, root: target.root }, join(target.root, '01-drive')), /v-dddddd/)
 })

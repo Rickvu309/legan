@@ -136,7 +136,7 @@ export const isEvidenceFolder = dir => existsSync(join(dir, 'report.json')) || e
 export function evidenceFolders(dir) {
   if (isEvidenceFolder(dir)) return [dir]
   if (!existsSync(dir) || !statSync(dir).isDirectory()) return []
-  return readdirSync(dir).sort().map(name => join(dir, name)).filter(path => statSync(path).isDirectory() && isEvidenceFolder(path))
+  return readdirSync(dir).sort().map(name => join(dir, name)).filter(path => statSync(path).isDirectory()).flatMap(evidenceFolders)
 }
 
 export function readEvidence(dir) {
@@ -146,7 +146,7 @@ export function readEvidence(dir) {
   if (!report && !legacy) throw new Error(`${dir} holds neither report.json nor steps.json`)
   const steps = report ? stepsFromReport(report) : legacy.map(normalizeStep)
   const before = existsSync(join(dir, 'before')) && isEvidenceFolder(join(dir, 'before')) ? readEvidence(join(dir, 'before')) : null
-  return { dir, name: basename(dir), meta, report, steps, before, legacy: !report }
+  return { dir, name: basename(dir), meta, report, steps, before, compare: readJson(join(dir, 'compare.json')), legacy: !report }
 }
 
 const short = sha => (!sha ? 'unknown' : /^[0-9a-f]{40}$/.test(sha) ? sha.slice(0, 7) : String(sha))
@@ -213,11 +213,22 @@ export function picturesOf(model) {
   return all.filter(file => existsSync(file))
 }
 
+function compareLead(compare) {
+  const steps = list => list.map(step => `\`${cell(step)}\``).join(', ')
+  const lines = []
+  if (compare.verdict === 'fixed by this change') lines.push(`**Fixed by this change.** ${compare.fixed.length} step${compare.fixed.length === 1 ? ' fails' : 's fail'} on the base and pass${compare.fixed.length === 1 ? 'es' : ''} here: ${steps(compare.fixed)}.`)
+  else if (compare.verdict === 'no difference') lines.push('**No difference.** Every step does the same on the base and on this change, so these steps prove no fix.')
+  else lines.push(`**The change fails.** Not every step passes on this change.`)
+  if (compare.broke?.length) lines.push('', `Broke: ${steps(compare.broke)} pass${compare.broke.length === 1 ? 'es' : ''} on the base and fail${compare.broke.length === 1 ? 's' : ''} here.`)
+  return lines
+}
+
 export function renderProof(model, { image = (file, dir) => (dir === model.dir ? file : `before/${file}`), heading = null } = {}) {
   const after = verdictOf(model.steps)
   const lines = []
   if (heading) lines.push(heading, '')
   const verdict = after.verdict === 'passed' ? '**Passed.**' : after.verdict === 'failed' ? '**Failed.**' : '**Undecided.**'
+  if (model.compare) lines.push(...compareLead(model.compare), '')
   lines.push(`${verdict} ${after.passed} of ${after.total} steps passed${after.failed ? `, ${after.failed} failed` : ''}${after.skipped ? `, ${after.skipped} not run` : ''}${after.undecided ? `, ${after.undecided} with no result` : ''}. ${whereLine(model.meta)}`)
   if (model.before) {
     const base = model.before.meta?.base ?? model.meta?.base
@@ -242,6 +253,10 @@ export function renderProof(model, { image = (file, dir) => (dir === model.dir ?
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'
 }
 
+export function writeProof(dir) {
+  writeFileSync(join(dir, 'proof.md'), renderProof(readEvidence(dir)))
+}
+
 export function writeFolder(dir, { meta, steps, network }) {
   const before = readJson(join(dir, 'before', 'report.json'))
   const baseline = before ? { reportId: before.reportId, ...(meta.base?.commit ? { commit: meta.base.commit } : {}) } : null
@@ -260,11 +275,11 @@ export async function startEvidence(dir, { run = null, site = null, live = false
   const started = new Date().toISOString()
   const before = await served(origin)
   const commit = git(['rev-parse', 'HEAD'])
-  const tree = {
-    commit: state?.commit && commit?.startsWith(state.commit) ? commit : (state?.commit ?? commit),
-    branch: git(['branch', '--show-current']) || null,
-    dirty: (git(['status', '--porcelain', '--untracked-files=no']) ?? '') !== '',
-  }
+  const tree = state?.ref
+    ? { commit: state.ref, branch: null, dirty: false }
+    : state?.commit && !commit?.startsWith(state.commit)
+      ? { commit: git(['rev-parse', state.commit]) ?? state.commit, branch: null, dirty: null }
+      : { commit, branch: git(['branch', '--show-current']) || null, dirty: (git(['status', '--porcelain', '--untracked-files=no']) ?? '') !== '' }
   const baseInfo = base ? { ref: String(base), commit: git(['rev-parse', String(base)]) } : null
   const standIns = fakes ?? (live ? [] : ['mail', 'telegram', 'inbound-mail', ...(state?.agent === 'claude' ? [] : ['agent'])])
   return {

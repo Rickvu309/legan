@@ -44,7 +44,7 @@ Write plainly, like one person talking to another. Name the thing before you exp
       },
       {
         "claim": "The server lists the run as done",
-        "evidence": [{ "ref": "~/tmp/legan-verify/v-1a2b3c/01-drive/steps.json", "source": "Observed", "verdict": "passed" }]
+        "evidence": [{ "ref": "~/tmp/legan-verify/v-1a2b3c/01-drive/proof.md", "source": "Observed", "verdict": "passed" }]
       }
     ]
   }

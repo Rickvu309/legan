@@ -2,6 +2,15 @@
 
 One verify run leaves one folder that a reviewer can trust without running it again. `ci/verify/core/evidence.mjs` writes it, `node ci/verify.mjs evidence` checks it, shows it and posts it. A command that proves something calls the writer, never its own copy.
 
+These commands write it today:
+
+- `drive` writes one `NN-drive/` folder, through `driveSteps` in `ci/verify/core/drive.mjs`. That covers every steps journey too.
+- `drive --base` writes the base side to `NN-drive/before/`, then `compare.json`, and renders `proof.md` again with the compare verdict first.
+- `journey <run> <file.mjs>` records each `kit.step` and `kit.shot` as a step. A throw outside a step is one failed step.
+- `run` writes `runs/<id>/` with `kind: run`, one step per history check, beside `history.jsonl`, `run.json` and `checks.json`.
+
+Downloads go to the run's scratch folder, `downloads/<NN-drive>`, and `stack down` deletes them with it. Evidence never holds file contents.
+
 ## Writing one
 
 ```js
@@ -25,7 +34,8 @@ const { verdict } = await evidence.finish(results, { planned, network })
 | --- | --- |
 | `meta.json` | `format` (`legan-evidence/1`), `kind`, `run`, `where` (`local` or `live`), `site`, `tree` (commit, branch, dirty), `base` (ref and commit) or null, `served.before` and `served.after` (site commit, backend version, health status), `account` (alias and workspace slug), `fakes`, `started`, `finished`, `machine` (Node, platform, load, cores) |
 | `report.json` | [CTRF](https://ctrf.io) 0.3.0: one test per step with `name`, `status`, `duration`, `message` when it failed or did not run, the step's pictures as `attachments`, and `baseline` naming the `before` report |
-| `proof.md` | The page a person reads in a minute: the verdict first, then the steps, the pictures, and where it ran |
+| `proof.md` | The page a person reads in a minute: the verdict first (the compare verdict when there is a `compare.json`), then the steps, the pictures, and where it ran |
+| `compare.json` | Written by `drive --base`: the verdict, the steps the change fixed or broke, and one row per step on each side |
 | `network.jsonl` | One API call per line: method, path with ids masked, status, and time when known. No body, header, cookie or query string |
 | `NN-name.png` and `NN-name.aria.txt` | A picture and the ARIA snapshot taken with it |
 | `before/` | The same layout for the run on the base commit |
@@ -43,6 +53,10 @@ The run folder above it keeps the stack's own `proof.md` log. Drive folders writ
 The test aliases are addresses at `.test`, `.example`, `.invalid` and `.localhost` domains, at `example.com`, `example.net` and `example.org`, and at `in.legan.app`, the inbound task address. Sign-in on a local stack uses `owner-<hex>@verify-legan.test`.
 
 `--check` prints the file and the line and what kind of secret is there. It never prints the secret.
+
+## Uploading it from CI
+
+When the `journeys` lane fails, CI runs `node ci/verify.mjs evidence verify-out --check --copy-to verify-evidence` and uploads only `verify-evidence` as the `journeys-evidence` artifact. A folder that fails the check is named in the log by file and line and stays behind.
 
 ## Posting it
 

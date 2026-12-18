@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { LOCAL_ONLY, nearest } from './steps.mjs'
@@ -7,7 +8,7 @@ export const APP_READY = '!!document.querySelector("#root .rail-ws")'
 export const SETTLED_RUN = ['done', 'failed', 'stopped', 'waiting_input']
 const NAMED_ROLES = ['button', 'link', 'textbox', 'menuitem', 'tab', 'combobox', 'checkbox', 'switch', 'radio', 'option', 'heading', 'dialog', 'menuitemradio', 'menuitemcheckbox', 'listbox', 'searchbox']
 
-export function createDriver({ page, site, dir, account, control, live, saveAccount, note = () => {}, timeout = 8000 }) {
+export function createDriver({ page, site, dir, downloads, account, control, live, saveAccount, note = () => {}, timeout = 8000 }) {
   let shotCount = 0
   let marks = []
   let downloadDir = null
@@ -178,7 +179,7 @@ export function createDriver({ page, site, dir, account, control, live, saveAcco
       }
       case 'mark': marks.push({ id: await onScreen(step.role, step.name), note: step.note }); return
       case 'shot': return { shot: await shot(step.name, step.targets) }
-      case 'downloads': downloadDir = join(dir, 'downloads'); await page.allowDownloads(downloadDir); return { into: downloadDir }
+      case 'downloads': downloadDir = downloads ?? join(tmpdir(), 'legan-verify-downloads', randomBytes(4).toString('hex')); await page.allowDownloads(downloadDir); return { into: downloadDir }
       case 'see-download': {
         if (!downloadDir) throw new Error('run the downloads step first')
         let found

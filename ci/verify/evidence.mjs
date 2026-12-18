@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { cpSync, existsSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { evidenceFolders, readEvidence, renderProof, verdictOf } from './core/evidence.mjs'
 import { checkEvidence, describe } from './core/evidence-check.mjs'
@@ -12,6 +12,7 @@ export const summary = 'check an evidence folder for a verdict, provenance and s
 const USAGE = `Usage:
   node ci/verify.mjs evidence <dir|run>... [--json]          print each folder's proof, old drive folders too
   node ci/verify.mjs evidence <dir|run>... --check [--json]  exit 1 when meta is missing, a step has no result, or a file holds a secret
+  node ci/verify.mjs evidence <dir|run>... --check --copy-to <out>  copy each folder that passes into <out>, refuse the rest
   node ci/verify.mjs evidence <dir|run>... --pr <n>          check, then post the proof as one comment on PR n and print its URL
 
 A folder is one drive (NN-drive, with meta.json, report.json and proof.md) or a run folder that holds drives.
@@ -29,7 +30,7 @@ const where = (arg, cwd) => {
 export async function run(argv, io) {
   let parsed
   try {
-    parsed = parseArgs({ args: argv, allowPositionals: true, options: { check: { type: 'boolean' }, pr: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean' } } })
+    parsed = parseArgs({ args: argv, allowPositionals: true, options: { check: { type: 'boolean' }, 'copy-to': { type: 'string' }, pr: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean' } } })
   } catch (error) {
     io.err(`${error.message}\n\n${USAGE}`)
     return 2
@@ -48,6 +49,32 @@ export async function run(argv, io) {
   if (missing) {
     io.err(`no folder at ${missing}`)
     return 2
+  }
+
+  if (values['copy-to'] !== undefined) {
+    if (!values.check || values.pr !== undefined) {
+      io.err('--copy-to goes with --check, not with --pr')
+      return 2
+    }
+    const out = resolve(io.cwd, values['copy-to'])
+    let refused = 0
+    let copied = 0
+    for (const dir of dirs) {
+      for (const folder of evidenceFolders(dir)) {
+        const { problems } = checkEvidence(folder)
+        const name = relative(dirname(dir), folder)
+        if (problems.length) {
+          refused++
+          for (const p of problems) io.out(`FAIL ${name}: ${describe(p)}`)
+          continue
+        }
+        cpSync(folder, join(out, name), { recursive: true })
+        copied++
+        io.out(`copy ${name}: the steps ${verdictOf(readEvidence(folder).steps).verdict}`)
+      }
+    }
+    io.out(`copied ${copied} evidence folder${copied === 1 ? '' : 's'} to ${out}${refused ? `; refused ${refused} that failed the check` : ''}`)
+    return refused ? 1 : 0
   }
 
   if (values.check || values.pr !== undefined) {

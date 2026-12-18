@@ -77,7 +77,16 @@ node ci/verify.mjs drive <run> --base "sign-in" "go /settings/billing" "url /iss
 
 ## Evidence
 
-Each run keeps `~/tmp/legan-verify/<run>/`. Each drive adds a numbered folder (`NN-drive/`) with its pictures, `.aria.txt` snapshots, `.notes.md` for marked shots, downloads, and `steps.json` with every step's address, API calls with status, console errors and failed requests. A `--base` drive adds `before/` (the same layout for the base) and `compare.json`, which pairs the pictures each `shot` step took on both sides. It prints the `node ci/proof.mjs` line that puts those pairs in the PR body's Before / after table. `proof.md` lists each drive with its result. Quote the run id, the drive folder and what each picture shows in your PR.
+Each run keeps `~/tmp/legan-verify/<run>/`, and each drive adds one evidence folder, `NN-drive/`, in the format of [ci/verify/EVIDENCE.md](../../../ci/verify/EVIDENCE.md). It holds `proof.md` (the verdict first, the steps, the pictures, where it ran), `meta.json` (commit, account alias, stand-ins, what the site served before and after), a CTRF `report.json`, `network.jsonl`, `steps.json`, and the pictures with their `.aria.txt` snapshots and `.notes.md` for marked shots. A `--base` drive adds `before/` in the same layout and `compare.json`, and its `proof.md` opens with the compare verdict and a Before | After table. `run` writes the same files under `runs/<id>/`. Downloads stay in the run's scratch folder, never in the evidence. The run's own `proof.md` lists each drive with its result.
+
+Put a folder on the PR with two commands:
+
+```sh
+node ci/verify.mjs evidence <run>/<NN-drive> --check
+node ci/verify.mjs evidence <run>/<NN-drive> --pr <n>
+```
+
+`--check` exits 1 and names the file and line when a step has no result, the folder does not say where it ran, or a file holds a cookie, a code, a token or a real address. `--pr` posts nothing until the check passes. It posts one comment, edits that comment on the next post, prints its URL and prints a **Proof:** line for the body.
 
 - Drive the person's path: the composer, the menu, the dialog. A call to an internal route proves the route, not the feature.
 - Capture the action and the result, with one `shot` before and one after.
