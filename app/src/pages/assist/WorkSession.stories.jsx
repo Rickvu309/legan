@@ -1041,6 +1041,10 @@ export const SessionDocumentWorkingStill = docStory('Session document while Lega
   await expect(text).not.toBeUndefined()
   await expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth)
   await expect(line.getAttribute('title') ?? text.closest('[title]')?.getAttribute('title')).toBe(LEGAN_WORKING)
+  await expect(within(line).queryByRole('button', { name: 'Stop' })).toBeNull()
+  await expect(within(line).getByRole('button', { name: 'Edit anyway' })).toHaveClass('secondary')
+  const tools = line.parentElement
+  await expect(line.getBoundingClientRect().top).toBeGreaterThanOrEqual(tools.querySelector('[role=radiogroup]').getBoundingClientRect().bottom)
 }, { query: '?pane=doc-run-1' })
 
 export const SessionPaneExpanded = docStory('Session pane, expanded', {}, async ({ canvasElement }) => {

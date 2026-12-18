@@ -101,9 +101,11 @@ function WorkingText() {
   )
 }
 
-function useRunLock(id) {
+function useRunLock(id, { stop }) {
   const working = useStore(s => documentRun(s, id))
   const runId = working ? latestRun(working).id : null
+  const session = useRef(null)
+  if (working) session.current = working.id
   const [unlocked, setUnlocked] = useState(null)
   const locked = !!runId && unlocked !== runId
   const leaving = useLeaving(locked)
@@ -120,8 +122,8 @@ function useRunLock(id) {
     <div className="ds-working" role="status" data-leaving={leaving ? '' : undefined} inert={leaving ? true : undefined}>
       <span className="ds-working-mark" aria-hidden="true"><WorkSpinner /></span>
       <WorkingText />
-      {actions.stopWork && <Button size="sm" onClick={() => actions.stopWork(working.id)}>Stop</Button>}
-      <Button size="sm" kind="ghost" onClick={editAnyway}>Edit anyway</Button>
+      {stop && actions.stopWork && <Button size="sm" onClick={() => actions.stopWork(session.current)}>Stop</Button>}
+      <Button size="sm" onClick={editAnyway}>Edit anyway</Button>
     </div>
   )
   return { locked, line, busy: locked || leaving }
@@ -391,7 +393,7 @@ export function DocumentSurface(props) {
   return <Surface key={shown.current.key} {...props} />
 }
 
-function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onAskAbout, onOpenPage, newDocument, ref, children = ArrangeSurface }) {
+function Surface({ id, view: asked, onViewChange, history = false, onHistoryChange, mode = 'edit', ask = true, onAskLegan, onAskAbout, onOpenPage, newDocument, stopInReply = false, ref, children = ArrangeSurface }) {
   const doc = useStore(s => (id ? s.documents.find(d => d.id === id) : undefined))
   const me = useStore(s => s.session.me)
   const preferences = useStore(s => s.settings.features?.documents)
@@ -402,7 +404,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const deck = isDeck(doc)
   const view = VIEWS.includes(asked) ? asked : defaultViewOf(doc)
   const claim = useEditClaim(doc ? id : null, mode === 'edit' && role !== 'Can view')
-  const lock = useRunLock(doc ? id : null)
+  const lock = useRunLock(doc ? id : null, { stop: !stopInReply })
   const readOnly = !claim.editing || lock.locked
   const editing = useBodyEditing({ id, doc, newDocument })
   const marks = useRunMarks(doc, lock.busy)
@@ -488,7 +490,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     })
   }
 
-  const runLine = lock.busy ? lock.line : <><div className="spacer" />{marks.group}</>
+  const runLine = <><div className="spacer" />{!lock.busy && marks.group}</>
 
   if (deck) {
     const deckToolbar = (
@@ -498,8 +500,9 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
         {runLine}
         <DeckSaveControls doc={doc} readOnly={readOnly || lock.busy} onOpenHistory={() => onHistoryChange?.(true)} />
         <IconButton icon="clock" kind="secondary" label="Version history" onClick={() => onHistoryChange?.(true)} />
-        {!lock.busy && <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>}
-        {!lock.busy && askButton}
+        <Button kind="primary" icon="dkPresent" onClick={() => setPresenting(true)}>Present</Button>
+        {askButton}
+        {lock.line}
       </>
     )
     const presenter = presenting && <Presenter slides={doc.slides} start={Math.max(0, doc.slides.findIndex(s => s.id === slide))} onClose={() => setPresenting(false)} />
@@ -550,7 +553,8 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       {note}
       {runLine}
       {doc && view === 'layout' && <div className="dl-slot" ref={controls} />}
-      {!lock.busy && askButton}
+      {askButton}
+      {lock.line}
     </>
   )
   const historyDialog = showHistory && !deck && (!available('localDocuments') || !!doc.revisions?.length)
@@ -586,7 +590,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             <div className="ws-doc-titlerow">
               <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled" aria-label="Title" readOnly={readOnly} autoFocus={!id}
                 onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); first.current?.querySelector('[contenteditable]')?.focus() } }} />
-              {!readOnly && onOpenPage && <Button kind="ghost" icon="plus" className="ws-addpage" onClick={() => editing.addPage(onOpenPage)}>Add page</Button>}
+              {claim.editing && onOpenPage && <Button kind="ghost" icon="plus" className="ws-addpage" disabled={lock.locked} onClick={() => editing.addPage(onOpenPage)}>Add page</Button>}
             </div>
             <div className="ws-doc-metarow">
               {doc ? <DocMeta doc={doc} readOnly={readOnly} issue={issue} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />

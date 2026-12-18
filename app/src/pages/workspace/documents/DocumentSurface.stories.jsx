@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../../lib/store.js'
 import { Button } from '../../../design-system'
+import { actions } from '../../../shell/actions.js'
 import { pageParameters } from '../../StoryPage.jsx'
 import { DocPage, DocumentSurface } from './index.js'
 import { withVersion } from './deckSlides.js'
@@ -35,13 +36,39 @@ function addFieldNotes(id = 'field-notes') {
   }, ...s.documents] }))
 }
 
-function Start({ setup, children }) {
+function Start({ setup, bare, children }) {
   useState(() => {
     reset()
     update(s => ({ session: { ...s.session, signedIn: true } }))
     setup?.()
   })
-  return <div style={{ display: 'flex', gap: 16, padding: 24, background: 'var(--shell)', minHeight: '100dvh', boxSizing: 'border-box' }}>{children}</div>
+  return <div style={{ display: 'flex', gap: 16, padding: bare ? 0 : 24, background: 'var(--shell)', minHeight: '100dvh', boxSizing: 'border-box' }}>{children}</div>
+}
+
+const runOn = (id, session) => update(s => ({ agentSessions: [{ id: session, title: 'Update the notes', document: id, runs: [{ id: session + '-run', state: 'running', startedAt: '2027-01-16T09:00:00.000Z' }], activities: [] }, ...s.agentSessions] }))
+const endRun = session => update(s => ({ agentSessions: s.agentSessions.map(x => x.id !== session ? x : { ...x, runs: x.runs.map(r => ({ ...r, state: 'done', endedAt: '2027-01-16T09:04:00.000Z' })) }) }))
+
+function OnPage({ id, setup }) {
+  return (
+    <Start bare setup={setup}>
+      <div className="story-page" style={{ display: 'flex', flex: 1, height: '100dvh' }}><DocPage documentId={id} params={{ id }} query={{}} /></div>
+    </Start>
+  )
+}
+
+const settle = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+
+async function atWidth(canvasElement, width, check) {
+  const page = canvasElement.querySelector('.story-page')
+  const was = page.style.flex
+  page.style.flex = '0 0 ' + width + 'px'
+  await settle()
+  try {
+    await check()
+  } finally {
+    page.style.flex = was
+  }
+  await settle()
 }
 
 function Surface({ id, view: first, mode, onAskAbout }) {
@@ -549,19 +576,23 @@ export const DeckReviewOpen = {
 }
 
 const NARROW = 'notes-narrow-working'
+async function expectWorkingStrip(line, names = ['Stop', 'Edit anyway']) {
+  const tools = line.parentElement
+  const views = tools.querySelector('[role=radiogroup]')
+  const width = tools.clientWidth - parseFloat(getComputedStyle(tools).paddingLeft) - parseFloat(getComputedStyle(tools).paddingRight)
+  await expect(Math.abs(line.getBoundingClientRect().width - width)).toBeLessThanOrEqual(1)
+  if (views) await expect(line.getBoundingClientRect().top).toBeGreaterThanOrEqual(views.getBoundingClientRect().bottom)
+  const buttons = within(line).getAllByRole('button')
+  await expect(buttons.map(b => b.textContent)).toEqual(names)
+  for (const button of buttons) await expect(button).toHaveClass('secondary')
+}
+
 const shownText = line => [...line.querySelectorAll('.ds-working-text > span')].find(el => getComputedStyle(el).visibility !== 'hidden')
 
 export const WorkingLineAt320 = {
   name: 'Working line on the document page at 320px',
-  render: () => (
-    <Start setup={() => {
-      addFieldNotes(NARROW)
-      update(s => ({ agentSessions: [{ id: 'narrow-session', title: 'Update the notes', document: NARROW, runs: [{ id: 'run-narrow-1', state: 'running', startedAt: '2027-01-16T09:00:00.000Z' }], activities: [] }, ...s.agentSessions] }))
-    }}>
-      <div style={{ display: 'flex', width: 320, height: 640 }}><DocPage documentId={NARROW} params={{ id: NARROW }} query={{}} /></div>
-    </Start>
-  ),
-  play: async ({ canvasElement }) => {
+  render: () => <OnPage id={NARROW} setup={() => { addFieldNotes(NARROW); runOn(NARROW, 'narrow-session') }} />,
+  play: ({ canvasElement }) => atWidth(canvasElement, 320, async () => {
     const line = await waitFor(() => {
       const found = canvasElement.querySelector('.ds-working')
       expect(found).not.toBeNull()
@@ -573,19 +604,13 @@ export const WorkingLineAt320 = {
     const text = shownText(line)
     await expect(text).toHaveTextContent(/^Legan is working$/)
     await expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth)
-  },
+    await expectWorkingStrip(line)
+  }),
 }
 
 export const WorkingLineWide = {
   name: 'Working line where the full sentence fits',
-  render: () => (
-    <Start setup={() => {
-      addFieldNotes('notes-wide-working')
-      update(s => ({ agentSessions: [{ id: 'wide-session', title: 'Update the notes', document: 'notes-wide-working', runs: [{ id: 'run-wide-1', state: 'running', startedAt: '2027-01-16T09:00:00.000Z' }], activities: [] }, ...s.agentSessions] }))
-    }}>
-      <div style={{ display: 'flex', flex: 1, maxWidth: 1100, height: 640 }}><DocPage documentId="notes-wide-working" params={{ id: 'notes-wide-working' }} query={{}} /></div>
-    </Start>
-  ),
+  render: () => <OnPage id="notes-wide-working" setup={() => { addFieldNotes('notes-wide-working'); runOn('notes-wide-working', 'wide-session') }} />,
   play: async ({ canvasElement }) => {
     const line = await waitFor(() => {
       const found = canvasElement.querySelector('.ds-working')
@@ -595,5 +620,66 @@ export const WorkingLineWide = {
     const text = shownText(line)
     await expect(text).toHaveTextContent(/^Legan is working on this\. Changes show when it finishes\.$/)
     await expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth)
+    await expectWorkingStrip(line)
+  },
+}
+
+const stripOf = root => root.querySelector('.ds-working:not([data-leaving])')
+
+async function holdsPlace(canvasElement, id) {
+  const c = within(canvasElement)
+  const firstBlock = await c.findByText(NOTES[0][0])
+  const scroller = firstBlock.closest('.panel-body, .ds-body')
+  const pass = async (session, block) => {
+    const top = () => block.getBoundingClientRect().top
+    const before = top()
+    runOn(id, session)
+    const strip = await waitFor(() => {
+      const found = stripOf(canvasElement)
+      expect(found).not.toBeNull()
+      return found
+    })
+    await expect(Math.abs(top() - before)).toBeLessThanOrEqual(1)
+    if (scroller.scrollTop === 0) await expect(strip.getBoundingClientRect().bottom).toBeLessThanOrEqual(canvasElement.querySelector('.ws-doc-title').getBoundingClientRect().top)
+    endRun(session)
+    await waitFor(() => expect(canvasElement.querySelector('.ds-working')).toBeNull())
+    await expect(Math.abs(top() - before)).toBeLessThanOrEqual(1)
+  }
+  await expect(scroller.scrollTop).toBe(0)
+  await pass(id + '-first', firstBlock)
+  const middle = c.getByText(NOTES[3][1])
+  middle.scrollIntoView({ block: 'center' })
+  await waitFor(() => expect(scroller.scrollTop).toBeGreaterThan(0))
+  await pass(id + '-second', middle)
+}
+
+export const WorkingStripHoldsPlaceAt320 = {
+  name: 'Working strip leaves the page in place at 320px',
+  render: () => <OnPage id="notes-hold-narrow" setup={() => addFieldNotes('notes-hold-narrow')} />,
+  play: ({ canvasElement }) => atWidth(canvasElement, 320, () => holdsPlace(canvasElement, 'notes-hold-narrow')),
+}
+
+export const WorkingStripHoldsPlaceWide = {
+  name: 'Working strip leaves the page in place when wide',
+  render: () => <OnPage id="notes-hold-wide" setup={() => addFieldNotes('notes-hold-wide')} />,
+  play: ({ canvasElement }) => holdsPlace(canvasElement, 'notes-hold-wide'),
+}
+
+export const WorkingStopOnThePage = {
+  name: 'Stop on the document page while Legan works',
+  beforeEach: () => {
+    const was = actions.stopWork
+    actions.stopWork = fn()
+    return () => { actions.stopWork = was }
+  },
+  render: () => <OnPage id="notes-stop-page" setup={() => { addFieldNotes('notes-stop-page'); runOn('notes-stop-page', 'stop-page-session') }} />,
+  play: async ({ canvasElement }) => {
+    const strip = await waitFor(() => {
+      const found = stripOf(canvasElement)
+      expect(found).not.toBeNull()
+      return found
+    })
+    await userEvent.click(within(strip).getByRole('button', { name: 'Stop' }))
+    await expect(actions.stopWork).toHaveBeenCalledWith('stop-page-session')
   },
 }
