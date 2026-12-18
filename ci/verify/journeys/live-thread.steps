@@ -8,7 +8,7 @@ see Claude Code is ready
 click button Done
 go /workbench
 drawn
-click textbox Ask Legan…
+click textbox Message Legan
 type [stand-in:slow] Count the stock slowly
 press Enter
 url /workbench/
