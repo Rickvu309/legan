@@ -95,6 +95,8 @@ export function NewSession({ issue: linked = null }) {
   const addComputer = () => synced && actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK)
   const destinations = useRef(null)
   const reason = sendReason({ busy, waiting, issue, remote, chosen, computers, files: uploads.files })
+  const [loadReason] = useState(reason?.text)
+  const arrive = reason && reason.text !== loadReason ? 'fade-in' : undefined
   const blocked = !!reason?.blocked
   const onReason = reason?.action === 'choose' ? () => destinations.current?.click() : addComputer
 
@@ -185,8 +187,8 @@ export function NewSession({ issue: linked = null }) {
         <WorkFiles files={uploads.files} onRemove={uploads.remove}>{chips || undefined}</WorkFiles>
         <div className="as-hero-reason" role="status">
           {reason && <>
-            <span>{reason.text}</span>
-            {reason.action && <Button size="sm" variant="ghost" onClick={onReason}>{REASON_ACTIONS[reason.action]}</Button>}
+            <span className={arrive}>{reason.text}</span>
+            {reason.action && <Button size="sm" variant="ghost" className={arrive} onClick={onReason}>{REASON_ACTIONS[reason.action]}</Button>}
           </>}
         </div>
       </div>

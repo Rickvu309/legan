@@ -402,8 +402,8 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
         <div className="as-reply-foot">
           <div className="as-reply-held" role="status">
             {held && <>
-              <span>Legan is still working.</span>
-              <Button size="sm" variant="ghost" aria-label="Stop Legan" onMouseDown={keepFocus} onClick={thenType(onStop)}>Stop</Button>
+              <span className="fade-in">Legan is still working.</span>
+              <Button size="sm" variant="ghost" className="fade-in" aria-label="Stop Legan" onMouseDown={keepFocus} onClick={thenType(onStop)}>Stop</Button>
             </>}
           </div>
           {model && (

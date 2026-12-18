@@ -196,7 +196,7 @@ export const WorkHomeFollowUpWhileWorking = {
     const before = boxOf(pill)
     await userEvent.keyboard('{Enter}')
     const line = await c.findByText('Legan is still working.')
-    await expect(line).toBeVisible()
+    await waitFor(() => expect(line).toBeVisible())
     await expect(boxOf(pill)).toEqual(before)
     await expect(line.closest('[role=status]')).toHaveClass('as-reply-held')
     await expect(reply).toHaveValue('Use Appearance')
@@ -238,11 +238,12 @@ export const WorkSessionFollowUpWhileRunning = {
     await userEvent.type(reply, 'Use Appearance')
     const before = boxOf(pill)
     await userEvent.keyboard('{Enter}')
-    await expect(await c.findByText('Legan is still working.')).toBeVisible()
+    await waitFor(() => expect(c.getByText('Legan is still working.')).toBeVisible())
+    await expect(getComputedStyle(c.getByText('Legan is still working.')).animationName).toBe('fade')
     await expect(boxOf(pill)).toEqual(before)
     await expect(reply).toHaveValue('Use Appearance')
     await expect(reply).toBeEnabled()
-    await expect(c.getByRole('button', { name: 'Stop Legan' })).toBeVisible()
+    await waitFor(() => expect(c.getByRole('button', { name: 'Stop Legan' })).toBeVisible())
   },
 }
 
@@ -279,6 +280,7 @@ export const WorkHomeIssueBusy = {
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
     const line = c.getByText('Legan is working on MKT-84. Open it to follow along.')
     await expect(line.closest('[role=status]')).toHaveClass('as-hero-reason')
+    await expect(getComputedStyle(line).animationName).toBe('fade')
     const input = c.getByRole('textbox', { name: 'Draft a follow-up for MKT-84' })
     await userEvent.type(input, 'Use the March list too{Enter}')
     await expect(input).toHaveValue('Use the March list too')
@@ -314,6 +316,7 @@ export const WorkHomeReasonBelowChips = {
     update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, issue: 'MKT-84' } : x) }))
     const line = await c.findByText('Legan is working on MKT-84. Open it to follow along.')
     await expect(chips.getBoundingClientRect().top).toBe(top)
+    await expect(getComputedStyle(line).animationName).toBe('fade')
     await expect(chips.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   },
 }
