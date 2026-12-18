@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore, update, getState } from '../../lib/store.js'
 import { availableTeam } from '../../lib/teamState.js'
 import { available } from '../../lib/available.js'
+import { stamped, whenText } from '../../lib/when.js'
 import { parseCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.js'
 import { navigate } from '../../lib/router.js'
 import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, EmptyState, Dialog, openDialog, toast } from '../../design-system'
@@ -10,7 +11,6 @@ import { Page, Bar, MetaGap, download, csvCell, nameOf, logAudit, me } from './k
 const FIELDS = ['Title', 'Description', 'Owner', 'Team', 'Due date', 'Priority', 'Skip column']
 const FINISHED = 'Jan 15, 2027, 9:14 AM ICT'
 const STARTED = 'Jan 15, 2027, 9:12 AM'
-const stamp = demo => available('demoCalendar') ? demo : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date())
 
 const MISSING = [[17, 'Confirm arrival date'], [29, 'Share meeting notes'], [54, 'Review Lotus proposal'], [112, 'Get client sign-off'], [190, 'Update contact list'], [203, 'Send monthly report']]
 
@@ -42,7 +42,7 @@ export function ImportWorker() {
       const issues = importedIssues(state, pending, job.startedBy)
       update({
         issues: [...issues, ...state.issues],
-        importJob: { ...result, created: issues.length, status: 'done', finished: stamp(FINISHED) },
+        importJob: { ...result, created: issues.length, status: 'done', finished: stamped(FINISHED) },
       })
       logAudit(job.startedBy, `Imported ${issues.length} issues from ${job.file}`)
       toast('Import complete', { action: 'View results', onAction: () => navigate('/settings/import/results') })
@@ -95,7 +95,7 @@ export function ImportPage() {
     <Page title="Import" sub={`Bring issues and documents into ${getState().workspace.name}. Imported items stay private until shared.`}>
       {job && (
         <SettingsSection className="s-section" title={running ? 'Import in progress' : 'Last import'}>
-          <Meta>{job.file}<MetaGap />{running ? 'Started' : 'Imported'} by {nameOf(job.startedBy)}<MetaGap />{job.started}</Meta>
+          <Meta>{job.file}<MetaGap />{running ? 'Started' : 'Imported'} by {nameOf(job.startedBy)}<MetaGap />{whenText(job.started)}</Meta>
           <SettingsCard flush>
             <div className="s-steps">
               <Step icon="statusDone" title={`Uploaded ${job.file}`} sub={`${job.rows} rows`} />
@@ -178,7 +178,7 @@ function MapDraft({ draft }) {
     const m = me()
     update({
       importJob: {
-        file: draft.file, startedBy: m.id, started: stamp(STARTED), finished: total ? null : stamp(FINISHED), team: destination,
+        file: draft.file, startedBy: m.id, started: stamped(STARTED), finished: total ? null : stamped(FINISHED), team: destination,
         rows: draft.rows.length, total, created: 0, processed: 0, pending: ready,
         status: total ? 'running' : 'done', columns: FIELDS.filter(f => f !== 'Skip column' && map.includes(f)), skipped,
       },
@@ -258,7 +258,7 @@ export function ImportResults() {
     toast('Downloaded skipped-rows.csv')
   }
   return (
-    <Page title={done ? 'Import complete' : 'Import in progress'} sub={<>{job.file}<MetaGap />{done ? job.finished : job.started}</>}>
+    <Page title={done ? 'Import complete' : 'Import in progress'} sub={<>{job.file}<MetaGap />{whenText(done ? job.finished : job.started)}</>}>
       <div style={{ marginTop: 44.4, display: 'flex', flexDirection: 'column', gap: 14, padding: '0 16px' }}>
         <div className="s-result">
           <Icon name={done ? 'statusDone' : 'statusInProgress'} style={{ marginTop: 1 }} />

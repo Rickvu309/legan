@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useStore, update, insert, remove, uid } from '../../lib/store.js'
 import { available } from '../../lib/available.js'
 import { navigate, hrefTo } from '../../lib/router.js'
+import { stamped, whenText } from '../../lib/when.js'
 import { Input, Button, Icon, Avatar, EmptyState, Menu, usePopover, toast } from '../../design-system'
 import { Page, SettingsTable, confirmDialog, me, nameOf, MetaGap } from './kit.jsx'
 import { DocumentTemplateTable, EditDocumentTemplate } from './documentTemplates.jsx'
@@ -82,7 +83,7 @@ export function Templates() {
   const newMenu = usePopover()
   const teamName = id => teams.find(t => t.id === id)?.name ?? 'No team'
 
-  const dup = t => { insert('templates', { ...t, id: uid('tpl'), name: t.name + ' copy', owner: me().id, updated: 'Jan 15' }); toast('Template duplicated') }
+  const dup = t => { insert('templates', { ...t, id: uid('tpl'), name: t.name + ' copy', owner: me().id, updated: stamped('Jan 15') }); toast('Template duplicated') }
   const del = t => confirmDialog({ title: `Delete “${t.name}”?`, confirm: 'Delete template', danger: true, body: 'Issues and drafts already made from it stay as they are.', onConfirm: () => { remove('templates', t.id); toast('Template deleted') } })
   const menu = t => [
     { id: 'edit', label: 'Edit template', icon: 'edit', onSelect: () => navigate('/settings/templates/' + t.id) },
@@ -124,7 +125,7 @@ export function Templates() {
           { key: 'owner', label: 'Owner', width: 240, render: t => (
             <span className="s-cell-person"><Avatar id={t.owner} size={18} /><span>{nameOf(t.owner)}</span></span>
           ) },
-          { key: 'updated', label: 'Updated' },
+          { key: 'updated', label: 'Updated', render: t => whenText(t.updated, { day: true }) },
         ]} />}
       <DocumentTemplateTable />
     </Page>
@@ -160,7 +161,7 @@ function EditWorkTemplate({ id, type }) {
   const teamName = teams.find(t => t.id === team)?.name ?? 'Team'
   const save = () => {
     if (!name.trim()) { setErr('Enter a template name'); return }
-    const rec = { name: name.trim(), subject, body, team, updated: 'Jan 15' }
+    const rec = { name: name.trim(), subject, body, team, updated: stamped('Jan 15') }
     if (isNew) insert('templates', { id: uid('tpl'), type: tType, owner: ownerId, ...rec })
     else update(s => ({ templates: s.templates.map(t => t.id === id ? { ...t, ...rec } : t) }))
     toast(isNew ? 'Template created' : 'Template saved')
