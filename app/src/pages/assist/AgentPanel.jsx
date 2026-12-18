@@ -214,7 +214,7 @@ function PanelBody({ st }) {
       return
     }
     if (!canStartWork()) return
-    const id = startWork({ prompt: q, project: context.project ?? null, document: st.document ?? null, sources: [...new Set([context.issue, ...sources].filter(id => id && id !== st.document))] })
+    const id = startWork({ prompt: q, project: context.project ?? null, document: st.document ?? null, sources: [...new Set([context.issue, ...sources].filter(id => id && id !== st.document))], files: (context.files ?? []).filter(f => f?.fileId) })
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
     setSessionId(id)
