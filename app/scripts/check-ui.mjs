@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { defaultTabs, findChrome } from './chrome.mjs'
+import { chromeForCheck, defaultTabs } from './chrome.mjs'
 
 const { values: { concurrency: concurrencyArg }, positionals } = parseArgs({
   options: { concurrency: { type: 'string', default: defaultTabs } },
@@ -38,7 +38,7 @@ const COMMAND_TIMEOUT = 30000
 
 async function launchChrome() {
   const userDir = join(process.env.TMPDIR || '/tmp', `legan-check-ui-${process.pid}`)
-  const chrome = spawn(findChrome(), [
+  const chrome = spawn(await chromeForCheck(), [
     '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--hide-scrollbars',
     '--window-size=1440,900', '--user-data-dir=' + userDir, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] })
