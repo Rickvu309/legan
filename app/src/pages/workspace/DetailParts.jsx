@@ -20,14 +20,14 @@ export function Editable({ value, onChange, className, placeholder, multiline, l
   )
 }
 
-export function LatestCard({ u, onOpen }) {
+export function LatestCard({ u, onOpen, health = true }) {
   const people = useDisplayPeople()
   const who = people.find(p => p.id === u.who)
   return (
     // oxlint-disable-next-line outtrue/no-rebuilt-primitives
     <button type="button" className="ws-latest" onClick={onOpen}>
       <span className="sr-only">Open updates </span>
-      <header><Avatar person={who} id={u.who} size={20} /><b>{who?.name}</b><span>{whenText(u.date, { day: true })}</span><span className="wx-hl"><Health value={u.health} gap={8} /></span></header>
+      <header><Avatar person={who} id={u.who} size={20} /><b>{who?.name}</b><span>{whenText(u.date, { day: true })}</span>{health && <span className="wx-hl"><Health value={u.health} gap={8} /></span>}</header>
       <div className="wx-body">{u.lines.map((l, i) => <p key={i}>{l}</p>)}</div>
     </button>
   )
