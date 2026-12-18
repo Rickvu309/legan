@@ -4,36 +4,14 @@ import { getState, update, uid } from '../../lib/store.js'
 import { available } from '../../lib/available.js'
 import { api, newRequestId } from '../../lib/remote/index.js'
 import { extractText } from './extract.js'
+import { KINDS, fileNote, kindOf } from '../../lib/files/files.js'
 
-const KB = 1024
-const MB = 1024 * KB
+const MB = 1024 * 1024
 export const MAX_BYTES = 50 * MB
-
-export const KINDS = {
-  docx: { label: 'Word document', icon: 'file' },
-  pdf: { label: 'PDF', icon: 'file' },
-  xlsx: { label: 'Spreadsheet', icon: 'wsSheet' },
-  pptx: { label: 'Presentation', icon: 'wsSlides' },
-  md: { label: 'Markdown', icon: 'file' },
-  txt: { label: 'Text', icon: 'file' },
-  img: { label: 'Image', icon: 'wsImage' },
-}
-const EXTENSIONS = {
-  docx: 'docx', doc: 'docx', pdf: 'pdf', xlsx: 'xlsx', xls: 'xlsx', csv: 'xlsx', pptx: 'pptx', ppt: 'pptx',
-  md: 'md', txt: 'txt', png: 'img', jpg: 'img', jpeg: 'img', webp: 'img',
-}
-export const ACCEPT = Object.keys(EXTENSIONS).map(ext => '.' + ext).join(',')
-export const kindOf = name => EXTENSIONS[name.split('.').pop()?.toLowerCase()] ?? null
 
 export const UNSUPPORTED = 'This file type isn’t supported'
 export const TOO_LARGE = 'Larger than 50 MB'
 export const EMPTY_FILE = 'This file is empty'
-
-export function formatSize(bytes) {
-  if (bytes < KB) return bytes + ' B'
-  if (bytes < MB) return Math.round(bytes / KB) + ' KB'
-  return (bytes / MB).toFixed(1).replace(/\.0$/, '') + ' MB'
-}
 
 const pad = n => String(n).padStart(2, '0')
 const today = () => {
@@ -123,12 +101,13 @@ function send({ id, project, name, kind, source }) {
   api().files.upload(source, { idempotencyKey: id, signal: controller.signal, onProgress: ({ loaded, total }) => changeUpload(id, { progress: total ? loaded / total : 0 }) }).then(
     ref => {
       if (!getState().projectUploads.some(u => u.id === id)) return
-      const file = { id: ref.id, fileId: ref.id, name: ref.name || name, kind, size: ref.size ?? source.size, addedAt: today(), addedBy: getState().session.me, usedByLegan: true, text: ref.text?.status ?? 'ok' }
+      const file = { id: ref.id, fileId: ref.id, name: ref.name || name, kind, size: ref.size ?? source.size, addedAt: today(), addedBy: getState().session.me, usedByLegan: true, text: ref.text?.status ?? 'ok', lineCount: ref.text?.lineCount ?? null, truncated: !!ref.text?.truncated }
       update(s => ({
         projectUploads: s.projectUploads.filter(u => u.id !== id),
         projects: s.projects.map(p => p.id !== project ? p : { ...p, files: [file, ...filesOf(p).filter(f => f.id !== file.id)] }),
       }))
-      toast(`Added ${file.name}`, { replaceKey: 'project-file-upload' })
+      const note = fileNote(file)
+      toast(note ? `Added ${file.name}. ${note.text}` : `Added ${file.name}`, { replaceKey: 'project-file-upload' })
     },
     error => {
       if (error?.name === 'AbortError') return

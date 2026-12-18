@@ -1,0 +1,9 @@
+metadata:
+  purpose: A stored file as a person sees it, its kind, what Legan can read of it, its preview and its row.
+layer: platform
+public: [files.js, FileView.jsx]
+dependencies:
+  - app/src/design-system#runtime
+  - app/src/lib
+  - app/src/lib/remote
+max_public_names: 12
