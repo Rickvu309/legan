@@ -1,7 +1,8 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { processesUnder } from './homes.mjs'
 import { evidenceDir, ownsPid, readState, repo, runsHere, scratchDir, statePath } from './runs.mjs'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -35,11 +36,6 @@ export async function stackUp({ port, build = true, claude = null, limitMs = 240
   }
 }
 
-export function processesIn(folder) {
-  const table = execFileSync('ps', ['-eo', 'pid=,command='], { encoding: 'utf8' })
-  return table.split('\n').map(line => line.trim().match(/^(\d+) (.*)$/)).filter(m => m && m[2].includes(folder) && Number(m[1]) !== process.pid).map(m => Number(m[1]))
-}
-
 export async function stackDown(run) {
   const state = readState(run)
   if (ownsPid(state.pid, run)) {
@@ -47,10 +43,10 @@ export async function stackDown(run) {
     for (let i = 0; i < 80 && ownsPid(state.pid, run); i++) await sleep(250)
     if (ownsPid(state.pid, run)) process.kill(state.pid, 'SIGKILL')
   }
-  let left = processesIn(scratchDir(run))
+  let left = processesUnder(scratchDir(run))
   for (let i = 0; i < 40 && left.length; i++) {
     await sleep(250)
-    left = processesIn(scratchDir(run))
+    left = processesUnder(scratchDir(run))
   }
   for (const pid of left) {
     try {

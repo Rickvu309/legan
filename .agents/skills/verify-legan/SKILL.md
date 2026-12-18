@@ -61,7 +61,7 @@ Each run keeps `~/tmp/legan-verify/<run>/`. Each drive adds a numbered folder wi
 - Drive the person's path: the composer, the menu, the dialog. A call to an internal route proves the route, not the feature.
 - Capture the action and the result, with one `shot` before and one after.
 - Prove each change of data through a second view. `node $V records <run> <collection> [field,...]` prints ids and chosen fields from the server copy, such as `records <run> agentRuns` or `records <run> computers name,status`. `node $V mail <run>` and `node $V telegram <run>` show what left through the stand-ins. A screen that looks right while the server disagrees is a failure.
-- Claim nothing a stand-in fakes. Mail is written to a file, Telegram's API is a local server, inbound email is signed here as the Worker would sign it, and the agent is the stand-in unless you passed `--claude`. The real installer (`curl … | bash`) is not run; `connect-computer` pairs the repo's runner with the code the dialog shows.
+- Claim nothing a stand-in fakes. Mail is written to a file, Telegram's API is a local server, inbound email is signed here as the Worker would sign it, and the agent is the stand-in unless you passed `--claude`. `connect-computer` pairs the repo's runner with the code the dialog shows; only `node ci/verify.mjs runner up <run> --install` runs the real installer (`curl … | bash`).
 
 ## Cleanup
 

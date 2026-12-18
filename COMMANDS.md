@@ -15,6 +15,13 @@ Every tool under `ci/`. `node ci/<tool>.mjs` with no command lists its commands.
 | `node ci/verify.mjs stack up` | Starts a whole local Legan from an empty data folder: Postgres, the server, the built app behind the site Worker, mail and Telegram stand-ins. Prints the run id once a person could sign in | Every agent proving a change |
 | `node ci/verify.mjs stack down <run>` | Stops what that run started and keeps its evidence folder | Every agent, after every run |
 | `node ci/verify.mjs stack list` | Lists this checkout's runs and whether they are up | Every agent |
+| `node ci/verify.mjs session new <run> --out <file>` | Signs in a fresh account on a local run with the code from its captured mail, writes the session to a mode-600 file and makes it the run's account. Never prints the cookie or the code | Every agent |
+| `node ci/verify.mjs session check --site <origin> --cookie-file <file>` | Prints the account alias and workspace slug a session file signs in as | Lead on legan.app, any agent locally |
+| `node ci/verify.mjs runner up <run>` | Pairs a throwaway computer named `verify-<id>` in its own HOME, with the repo's runner or with `--install` the real one-line installer. Refuses while the account has another computer online | Every agent; the lead with `--site --cookie-file` |
+| `node ci/verify.mjs runner down <id>` | Stops, uninstalls and deletes a throwaway computer, then proves no process, no home and no computer with its name is left | Whoever ran `runner up` |
+| `node ci/verify.mjs runner list` | Lists the throwaway runners on this machine and whether each is alive | Every agent |
+| `node ci/verify.mjs run <run> "<message>"` | Starts a run through the API, follows it, saves `history.jsonl` and checks sequence numbers, final state, files and one agent start. `--nemesis restart-server\|kill-runner` on a local run | Every agent; the lead with `--site --cookie-file` |
+| `node ci/verify.mjs run check <history.jsonl>` | Checks a saved run history again | Anyone |
 | `node ci/verify.mjs doctor [<run>]` | Says whether this machine can run a stack, and whether a run is worth driving | Every agent, before each drive |
 | `node .agents/skills/verify-legan/bin/verify-legan.mjs drive <run> <step>...` | Drives the real screens by role and name and keeps pictures, ARIA snapshots and the API calls. With `--site --cookie-file --slug` it drives legan.app | Every agent locally; only the lead on legan.app |
 | `node .agents/skills/show-legan/bin/show-legan.mjs <tree.json>` | Checks a decision or result page and draws it as Markdown and a picture | Every agent showing a plan or a result |
