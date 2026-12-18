@@ -144,7 +144,7 @@ export function SessionPage({ session }) {
       onAskLegan={() => reply.current?.focus()} details={<SessionDetails session={session} issue={issue} run={run} />} />
   ))
   return (
-    <SplitView id="work-session" label="document pane" className="as-session" expanded={pane.expanded} pane={drawPane}>
+    <SplitView id="work-session" label={docs.length ? 'document pane' : 'session details'} className="as-session" expanded={pane.expanded} pane={drawPane}>
       <Panel className={'as-sess' + (pane.open ? ' is-split' : '')} title={title} bodyClassName="as-sess-body"
         actions={<IconButton ref={toggle} icon="asSideRight" label={paneLabel} aria-expanded={pane.open} pressed={pane.open} onClick={() => (pane.open ? closePane() : pane.show())} />}>
         <div ref={follow.ref} className="as-sess-scroll">

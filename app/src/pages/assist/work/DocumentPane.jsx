@@ -88,7 +88,7 @@ export function DocumentPane({ docs, tab, onTab, expanded, onExpand, onClose, na
     </span>
   )
   return (
-    <Panel as="aside" className="as-art dp" aria-label="Document pane" title={title} actions={actions} bodyClassName="dp-body">
+    <Panel as="aside" className="as-art dp" aria-label={docs.length ? 'Document pane' : 'Session details'} title={title} actions={actions} bodyClassName="dp-body">
       <div ref={body} role="tabpanel" id={panelId} aria-labelledby={`${panelId}-${tab}`} className="dp-panel" data-split-hold>
         {doc
           ? <PaneDocument key={doc.id} doc={doc} width={width} surface={surface} history={history === doc.id}
