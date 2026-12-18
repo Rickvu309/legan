@@ -70,12 +70,35 @@ test('each broken setup fails its own check with the reason', async t => {
   })
 })
 
+test('--site-version checks the commit the Worker was built from', async t => {
+  await t.test('the stamped commit passes', async t => {
+    const { site } = await setup(t, { site: { stamp: { commit: VERSION, dirty: false } } })
+    const results = await smoke({ site, siteVersion: VERSION })
+    assert.deepEqual(results.map(r => [r.name, r.ok]), [['landing', true], ['site version', true], ['site health', true], ['site edge secret', true]])
+  })
+  await t.test('another commit, a dirty build or no stamp fails with the reason', async t => {
+    const other = await setup(t, { site: { stamp: { commit: 'f'.repeat(40), dirty: false } } })
+    assert.match(failures(await smoke({ site: other.site, siteVersion: VERSION }))['site version'], /expected site commit 0123.*, got f{40}/)
+    const dirty = await setup(t, { site: { stamp: { commit: VERSION, dirty: true } } })
+    assert.match(failures(await smoke({ site: dirty.site, siteVersion: VERSION }))['site version'], /uncommitted changes/)
+    const none = await setup(t)
+    assert.match(failures(await smoke({ site: none.site, siteVersion: VERSION }))['site version'], /expected 200 with a commit .* got 404/)
+  })
+  await t.test('without the flag the stamp is not read', async t => {
+    const { site } = await setup(t)
+    assert.equal((await smoke({ site })).some(r => r.name === 'site version'), false)
+  })
+})
+
 test('the command prints one line per check and exits 1 on a failure, 2 on bad arguments', async t => {
   const { site, backend } = await setup(t)
   const run = args => promisify(execFile)(process.execPath, [join(import.meta.dirname, 'smoke.mjs'), ...args]).then(r => ({ code: 0, ...r }), e => e)
   const ok = await run([site, '--backend', backend, '--version', VERSION])
   assert.equal(ok.code, 0)
   assert.match(ok.stdout, /All 5 checks passed\./)
+  const stamped = await run([site, '--site-version', VERSION])
+  assert.equal(stamped.code, 1)
+  assert.match(stamped.stdout, /^fail {2}site version {6}expected 200 with a commit/m)
   const bad = await run([site, '--version', 'nope'])
   assert.equal(bad.code, 1)
   assert.match(bad.stdout, /^fail {2}site health {7}expected version nope/m)

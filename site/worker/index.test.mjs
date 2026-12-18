@@ -409,3 +409,19 @@ test('anything else under /runner, a missing runner file, or a write is a plain 
     assets.missing.delete('/runner/9.9.9/cli.mjs')
   }
 })
+
+test('/version.json serves the commit the build stamped and is never cached', async () => {
+  const stamped = { commit: 'c'.repeat(40), dirty: false }
+  const versioned = { async fetch(input) { return new URL(input).pathname === '/version.json' ? Response.json(stamped) : new Response('missing', { status: 404 }) } }
+  const res = await worker.fetch(new Request('https://legan.app/version.json', { headers: { cookie: '__Host-legan_session=s' } }), { ASSETS: versioned, BACKEND_ORIGIN: '' })
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('cache-control'), 'no-store')
+  assert.equal(res.headers.get('content-type'), 'application/json; charset=utf-8')
+  assert.deepEqual(await res.json(), stamped)
+
+  assets.missing.add('/version.json')
+  const missing = await worker.fetch(new Request('https://legan.app/version.json'), env(''))
+  assets.missing.delete('/version.json')
+  assert.equal(missing.status, 404)
+  assert.equal(missing.headers.get('cache-control'), 'no-store')
+})

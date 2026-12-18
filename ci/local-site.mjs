@@ -5,11 +5,16 @@ import worker from '../site/worker/index.js'
 
 const LANDING = '<!doctype html><title>Legan</title>'
 
-export async function startSite({ backendOrigin = '', edgeSecret = '' } = {}) {
+export async function startSite({ backendOrigin = '', edgeSecret = '', stamp = null } = {}) {
   const env = {
     BACKEND_ORIGIN: backendOrigin,
     EDGE_SECRET: edgeSecret,
-    ASSETS: { fetch: async () => new Response(LANDING, { headers: { 'content-type': 'text/html; charset=utf-8' } }) },
+    ASSETS: {
+      fetch: async input => {
+        if (new URL(input instanceof Request ? input.url : input).pathname !== '/version.json') return new Response(LANDING, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+        return stamp ? Response.json(stamp) : new Response('Not found', { status: 404 })
+      },
+    },
   }
   const server = createServer(async (req, res) => {
     try {
