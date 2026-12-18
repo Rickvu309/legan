@@ -9,11 +9,13 @@ const worker = main.default
 const assets = {
   seen: [],
   missing: new Set(),
+  bodies: new Map(),
   async fetch(input) {
     const url = new URL(input instanceof Request ? input.url : input)
     this.seen.push(url.pathname)
     if (this.missing.has(url.pathname)) return new Response('missing', { status: 404 })
-    return new Response('asset ' + url.pathname, { headers: { 'content-type': 'text/html' } })
+    const body = this.bodies.get(url.pathname) ?? ('asset ' + url.pathname)
+    return new Response(body, { headers: { 'content-type': 'text/html' } })
   },
 }
 
@@ -21,6 +23,7 @@ const realFetch = globalThis.fetch
 let upstream
 beforeEach(() => {
   assets.seen = []
+  assets.bodies.clear()
   upstream = []
   globalThis.fetch = async (target, init) => {
     upstream.push({ url: String(target), init, body: init.body ? await new Response(init.body).text() : null })
@@ -117,12 +120,12 @@ function backendSays(answer) {
 const ACME = { account: { id: 'acct_1', email: 'lan@acme.vn' }, workspace: { slug: 'acme', name: 'Acme' } }
 const NEW = { account: { id: 'acct_2', email: 'new@acme.vn' }, workspace: null }
 
-test('a signed-out visitor at / gets the landing page with no backend call, private and revalidated', async () => {
+test('a signed-out visitor at / gets the landing page with no backend call, edge-cached and varying on cookie', async () => {
   for (const req of [new Request('https://legan.app/'), new Request('https://legan.app/', { headers: { cookie: 'legan_session=x; other=1' } })]) {
     const res = await worker.fetch(req, env(API))
     assert.equal(res.status, 200)
     assert.equal(await res.text(), 'asset /')
-    assert.equal(res.headers.get('cache-control'), 'private, no-cache')
+    assert.equal(res.headers.get('cache-control'), 'public, max-age=300, stale-while-revalidate=86400')
     assert.equal(res.headers.get('vary'), 'cookie')
   }
   assert.equal(upstream.length, 0)
@@ -180,12 +183,18 @@ test('a backend that is down, slow, refusing or odd never breaks / or /login', a
       const res = await worker.fetch(signedIn(path), env(API))
       assert.equal(res.status, 200, `${path} with ${String(answer)}`)
       assert.equal(await res.text(), page)
+      if (path === '/') {
+        assert.equal(res.headers.get('cache-control'), 'private, no-cache')
+        assert.equal(res.headers.get('vary'), 'cookie')
+      }
     }
     assert.ok(Date.now() - started < 4000, 'a hanging backend is cut off')
   }
   backendSays(ACME)
   const unset = await worker.fetch(signedIn('/'), env(''))
   assert.equal(await unset.text(), 'asset /')
+  assert.equal(unset.headers.get('cache-control'), 'private, no-cache')
+  assert.equal(unset.headers.get('vary'), 'cookie')
 })
 
 test('the sign-in page is never cached', async () => {
@@ -258,8 +267,54 @@ test('/<workspace> and anything under it serve the app page with no backend call
   assert.equal(upstream.length, 0)
 })
 
+test('app shell responses attach Link preload headers for scripts, styles and primary font', async () => {
+  assets.bodies.set('/assets/app/', [
+    '<!doctype html><html><head>',
+    '<script type="module" crossorigin src="/assets/app/index-CQYqdrw0.js"></script>',
+    '<link rel="modulepreload" crossorigin href="/assets/app/live-DCNjeeLd.js">',
+    '<link rel="stylesheet" crossorigin href="/assets/app/live-BDiZV1WL.css">',
+    '<link rel="stylesheet" crossorigin href="/assets/app/index-BqTx5_aD.css">',
+    '<link rel="preload" href="/assets/app/InterVariable-DiVDrmQJ.woff2" as="font" type="font/woff2" crossorigin>',
+    '<link rel="stylesheet" href="/outside.css">',
+    '</head><body><div id="root"></div></body></html>',
+  ].join('\n'))
+  const res = await worker.fetch(new Request('https://legan.app/acme/projects'), env(API))
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('link'), [
+    '</assets/app/index-CQYqdrw0.js>; rel=modulepreload; crossorigin',
+    '</assets/app/live-DCNjeeLd.js>; rel=modulepreload; crossorigin',
+    '</assets/app/live-BDiZV1WL.css>; rel=preload; as=style; crossorigin',
+    '</assets/app/index-BqTx5_aD.css>; rel=preload; as=style; crossorigin',
+    '</assets/app/InterVariable-DiVDrmQJ.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin',
+  ].join(', '))
+
+  assets.bodies.set('/assets/app/login', [
+    '<!doctype html><html><head>',
+    '<script type="module" crossorigin src="/assets/app/login-XVX1LpdN.js"></script>',
+    '<link rel="stylesheet" crossorigin href="/assets/app/live-BDiZV1WL.css">',
+    '<link rel="preload" href="/assets/app/InterVariable-DiVDrmQJ.woff2" as="font" type="font/woff2" crossorigin>',
+    '</head><body><div id="root"></div></body></html>',
+  ].join('\n'))
+  const loginRes = await worker.fetch(new Request('https://legan.app/login'), env(API))
+  assert.equal(loginRes.status, 200)
+  assert.equal(loginRes.headers.get('link'), [
+    '</assets/app/login-XVX1LpdN.js>; rel=modulepreload; crossorigin',
+    '</assets/app/live-BDiZV1WL.css>; rel=preload; as=style; crossorigin',
+    '</assets/app/InterVariable-DiVDrmQJ.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin',
+  ].join(', '))
+
+  assets.missing.add('/assets/app/')
+  try {
+    const missing = await worker.fetch(new Request('https://legan.app/acme'), env(API))
+    assert.equal(missing.status, 404)
+    assert.equal(missing.headers.get('link'), null)
+  } finally {
+    assets.missing.delete('/assets/app/')
+  }
+})
+
 test('reserved words, files and odd first segments are never a workspace', async () => {
-  for (const path of ['/install', '/runner', '/runner/0.2.0', '/install.sh', '/install.ps1', '/runner/manifest.json', '/pricing', '/about/team', '/admin', '/legan', '/www', '/status', '/fonts/Inter.woff2', '/favicon.svg', '/og.png', '/landing.1x2y3z45.js', '/documentWord.1x2y3z45.js', '/canopy.webp', '/light.webp', '/shade.webp', '/limestone.webp', '/fern.webp', '/timber.webp', '/robots.txt', '/sitemap.xml', '/.well-known/security.txt', '/_next/x', '/ab', '/' + 'x'.repeat(33), '/-acme', '/Acme', '/login.js', '/loginx/../x', '/404']) {
+  for (const path of ['/install', '/runner', '/runner/0.2.0', '/install.sh', '/install.ps1', '/runner/manifest.json', '/pricing', '/about/team', '/admin', '/legan', '/www', '/status', '/fonts/Inter.woff2', '/favicon.svg', '/og.png', '/landing.1x2y3z45.js', '/documentWord.1x2y3z45.js', '/canopy.webp', '/canopy.0123456789.webp', '/light.webp', '/shade.webp', '/limestone.webp', '/fern.webp', '/timber.webp', '/robots.txt', '/sitemap.xml', '/.well-known/security.txt', '/_next/x', '/ab', '/' + 'x'.repeat(33), '/-acme', '/Acme', '/login.js', '/loginx/../x', '/404']) {
     assets.seen = []
     const res = await worker.fetch(new Request('https://legan.app' + path), env(API))
     assert.notDeepEqual(assets.seen, ['/assets/app/'], path)
