@@ -1,33 +1,53 @@
-import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { appendFileSync, existsSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { LANES, PAGES_STORIES, changes } from './changes.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
-const MODES = ['changed', 'all', 'static', 'ui', 'stories', 'stories:all', 'stories:pages', 'a11y', 'parity', 'cli', 'server', 'site', 'image', 'install', 'windows', 'storybook']
-const OWN_PACKAGE = { server: 'server', site: 'site', image: '.railway', install: 'runner', windows: 'runner' }
+const MODES = [
+  'changed', 'preflight', 'all', 'static', 'ui',
+  'stories', 'stories:all', 'stories:pages', 'a11y', 'parity',
+  'cli-unit', 'cli:unit', 'cli:stories', 'cli',
+  'server', 'site', 'image', 'install', 'windows', 'storybook',
+]
+const OWN_PACKAGE = { server: 'server', 'server:static': 'server', site: 'site', image: '.railway', install: 'runner', windows: 'runner' }
+const PARALLEL_LANES = new Set(['static', 'server:static'])
+const STORYBOOK = ['stories', 'a11y', 'parity']
+
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--no-build]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--no-build] [--full]`)
   process.exit(2)
 }
+
 let args
 try {
-  args = parseArgs({ options: { json: { type: 'boolean' }, shard: { type: 'string' }, 'no-build': { type: 'boolean' } }, allowPositionals: true })
+  args = parseArgs({
+    options: {
+      json: { type: 'boolean' },
+      shard: { type: 'string' },
+      'no-build': { type: 'boolean' },
+      full: { type: 'boolean' },
+    },
+    allowPositionals: true,
+  })
 } catch {
   usage()
 }
-const { values: { json, shard, 'no-build': noBuild }, positionals: [mode, ...extra] } = args
+
+const { values: { json, shard, 'no-build': noBuild, full }, positionals: [mode, ...extra] } = args
 const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (extra.length || !MODES.includes(mode)) usage()
 if (shard !== undefined && !(mode.startsWith('stories') && k >= 1 && k <= n)) usage()
 if (noBuild && mode === 'storybook') usage()
+if (full && mode !== 'changed') usage()
 
 const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 const list = out => out.split('\0').filter(Boolean)
+
 let selection, header
-if (mode === 'changed') {
+if (mode === 'changed' || mode === 'preflight') {
   try {
     const base = git('merge-base', 'origin/main', 'HEAD').trim()
     const paths = [...new Set([
@@ -45,6 +65,10 @@ if (mode === 'changed') {
   selection = { lanes: LANES, stories: 'all' }
 } else if (mode.startsWith('stories')) {
   selection = { lanes: ['stories'], stories: mode === 'stories:pages' ? 'pages' : 'all' }
+} else if (mode === 'cli:unit') {
+  selection = { lanes: ['cli-unit'], stories: null }
+} else if (mode === 'cli:stories') {
+  selection = { lanes: ['cli'], stories: null }
 } else {
   selection = { lanes: mode === 'storybook' ? [] : [mode], stories: null }
 }
@@ -54,21 +78,57 @@ if (json) {
   console.log(JSON.stringify({ lanes, stories }))
   process.exit(0)
 }
-const STORYBOOK = ['stories', 'a11y', 'parity']
-const build = mode === 'storybook' || (!noBuild && lanes.some(l => STORYBOOK.includes(l)))
-const runs = new Set([...lanes, build && 'storybook', (mode === 'changed' || mode === 'all') && 'comments'])
-const order = ['comments', 'static', 'ui', 'cli', 'server', 'site', 'image', 'install', 'windows', 'storybook', 'stories', 'a11y', 'parity'].filter(name => runs.has(name))
+
+const preflight = mode === 'preflight' || (mode === 'changed' && !full && !process.env.CI)
+let order
+let ciOnly = []
+if (preflight) {
+  const runs = new Set([
+    'comments',
+    lanes.includes('static') && 'static',
+    (lanes.includes('cli-unit') || lanes.includes('cli')) && 'cli-unit',
+    lanes.includes('server') && 'server:static',
+  ])
+  order = ['comments', 'static', 'cli-unit', 'server:static'].filter(name => runs.has(name))
+  ciOnly = [
+    lanes.includes('ui') && 'ui',
+    lanes.some(l => STORYBOOK.includes(l)) && 'storybook',
+    lanes.includes('stories') && `stories:${stories}`,
+    lanes.includes('a11y') && 'a11y',
+    lanes.includes('parity') && 'parity',
+    lanes.includes('cli') && 'cli:stories',
+    lanes.includes('server') && 'server (full tests)',
+    lanes.includes('site') && 'site',
+    lanes.includes('image') && 'image',
+    lanes.includes('install') && 'install',
+    lanes.includes('windows') && 'windows',
+  ].filter(Boolean)
+} else if (mode === 'cli:stories') {
+  order = ['cli:stories']
+} else {
+  const build = mode === 'storybook' || (!noBuild && lanes.some(l => STORYBOOK.includes(l)))
+  const runs = new Set([...lanes, build && 'storybook', (mode === 'changed' || mode === 'all') && 'comments'])
+  order = [
+    'comments', 'static', 'ui', 'cli-unit', 'cli', 'server', 'site',
+    'image', 'install', 'windows', 'storybook', 'stories', 'a11y', 'parity',
+  ].filter(name => runs.has(name))
+}
+
 const label = lane => lane === 'stories' ? `stories:${stories}${shard ? ` ${shard}` : ''}` : lane
 if (header) console.log(header)
 if (reason) console.log(`Runs everything: ${reason}`)
 if (mode === 'storybook') console.log('Builds Storybook into app/storybook-static.')
 else console.log(lanes.length ? `Lanes: ${lanes.map(label).join(', ')}` : 'No lanes for this change.')
+if (preflight && ciOnly.length) {
+  console.log(`Preflight: ${order.join(', ')}`)
+}
+
 const hasSite = existsSync(join(root, 'site/package.json'))
 const hasRunner = existsSync(join(root, 'runner/package.json'))
 const hasDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status === 0
 const installs = [
   order.some(name => !OWN_PACKAGE[name] || name === 'site') && 'app',
-  order.includes('server') && 'server',
+  (order.includes('server') || order.includes('server:static')) && 'server',
   order.includes('server') && existsSync(join(root, 'runner/package-lock.json')) && 'runner',
   order.includes('site') && existsSync(join(root, 'site/package-lock.json')) && 'site',
   order.includes('image') && '.railway',
@@ -77,45 +137,105 @@ if (installs.length) {
   console.log(`Install first: ${installs.map(dir => `npm ci --prefix ${dir}`).join(' && ')}`)
   process.exit(1)
 }
-if (noBuild && lanes.some(l => STORYBOOK.includes(l)) && !existsSync(join(app, 'storybook-static/index.json'))) {
+if (!preflight && noBuild && lanes.some(l => STORYBOOK.includes(l)) && !existsSync(join(app, 'storybook-static/index.json'))) {
   console.log('No Storybook build at app/storybook-static. Run node ci/run.mjs storybook first.')
   process.exit(1)
 }
 
-const inApp = cmd => ({ cmd, cwd: app })
-const atRoot = cmd => ({ cmd, cwd: root })
+const inApp = (name, cmd) => ({ name, cmd, cwd: app })
+const atRoot = (name, cmd) => ({ name, cmd, cwd: root })
 const STEPS = {
-  comments: [atRoot('node ci/comments.mjs')],
+  comments: [atRoot('comments', 'node ci/comments.mjs')],
   static: [
-    inApp('npm run -s check:tokens'), inApp('npm run -s check:icons'), inApp('npm run -s check:harness'),
-    inApp('npm run -s check:boundaries'), inApp('npm run -s lint'),
-    inApp('npm run -s test:contracts'), atRoot('node --test ci/*.test.mjs ci/ops/*.test.mjs'),
+    inApp('check:tokens', 'npm run -s check:tokens'),
+    inApp('check:icons', 'npm run -s check:icons'),
+    inApp('check:harness', 'npm run -s check:harness'),
+    inApp('check:boundaries', 'npm run -s check:boundaries'),
+    inApp('lint', 'npm run -s lint'),
+    inApp('test:contracts', 'npm run -s test:contracts'),
+    atRoot('ci:tests', 'node --test ci/*.test.mjs ci/ops/*.test.mjs'),
   ],
-  ui: [inApp('npm run -s check:ui')],
-  cli: [atRoot('npm --prefix cli test'), atRoot('npm --prefix cli run test:stories')],
-  server: [atRoot('npm --prefix server run -s check'), ...(hasRunner ? [atRoot('npm --prefix runner test')] : [])],
-  site: [atRoot('node runner/install/release-check.mjs'), atRoot('npm --prefix site run check')],
-  image: [atRoot('npm --prefix .railway run -s typecheck'), atRoot('node ci/image.mjs')],
-  install: [atRoot('node runner/install/check.mjs')],
-  windows: [atRoot('npm --prefix runner test'), atRoot('node runner/install/check-windows.mjs')],
-  storybook: [inApp('LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
-  stories: [inApp(`node scripts/check-stories.mjs storybook-static --narrow${stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
-  a11y: [inApp('npm run -s check:a11y')],
-  parity: [inApp('npm run -s check:parity')],
+  ui: [inApp('check:ui', 'npm run -s check:ui')],
+  'cli-unit': [atRoot('cli:unit', 'npm --prefix cli test')],
+  'cli:stories': [atRoot('cli:stories', 'npm --prefix cli run test:stories')],
+  cli: [
+    atRoot('cli:unit', 'npm --prefix cli test'),
+    atRoot('cli:stories', 'npm --prefix cli run test:stories'),
+  ],
+  'server:static': [
+    atRoot('server:typecheck', 'npm --prefix server run -s typecheck'),
+    atRoot('server:lint', 'npm --prefix server run -s lint'),
+    atRoot('server:boundaries', 'npm --prefix server run -s check:boundaries'),
+  ],
+  server: [
+    atRoot('server:check', 'npm --prefix server run -s check'),
+    ...(hasRunner ? [atRoot('runner:test', 'npm --prefix runner test')] : []),
+  ],
+  site: [
+    atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
+    atRoot('site:check', 'npm --prefix site run check'),
+  ],
+  image: [
+    atRoot('railway:typecheck', 'npm --prefix .railway run -s typecheck'),
+    atRoot('image:check', 'node ci/image.mjs'),
+  ],
+  install: [atRoot('install:check', 'node runner/install/check.mjs')],
+  windows: [
+    atRoot('runner:test', 'npm --prefix runner test'),
+    atRoot('windows:check', 'node runner/install/check-windows.mjs'),
+  ],
+  storybook: [inApp('storybook:build', 'LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
+  stories: [inApp('stories', `node scripts/check-stories.mjs storybook-static --narrow${stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
+  a11y: [inApp('check:a11y', 'npm run -s check:a11y')],
+  parity: [inApp('check:parity', 'npm run -s check:parity')],
 }
 const env = { ...process.env, PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH }
+const formatSecs = ms => `${(ms / 1000).toFixed(1)}s`
+const tailLines = process.env.CI ? 200 : 40
 
-function runSteps(steps) {
-  for (const { cmd, cwd } of steps) {
-    const r = spawnSync(`${cmd} 2>&1`, { cwd, env, shell: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 2 ** 28 })
-    if (r.status !== 0) return { cmd, output: r.stdout || r.error?.message || `exited with ${r.status ?? r.signal}` }
-  }
+function runOne({ name, cmd, cwd }) {
+  const start = performance.now()
+  return new Promise(resolveStep => {
+    const child = spawn(`${cmd} 2>&1`, { cwd, env, shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const chunks = []
+    child.stdout.on('data', chunk => chunks.push(chunk))
+    child.stderr.on('data', chunk => chunks.push(chunk))
+    child.on('error', err => {
+      resolveStep({ name, cmd, ok: false, ms: performance.now() - start, output: err.message })
+    })
+    child.on('close', (code, signal) => {
+      const output = Buffer.concat(chunks).toString('utf8')
+      resolveStep({
+        name,
+        cmd,
+        ok: code === 0,
+        ms: performance.now() - start,
+        output: output || `exited with ${code ?? signal}`,
+      })
+    })
+  })
 }
 
+async function runSteps(lane, steps) {
+  if (PARALLEL_LANES.has(lane)) {
+    return Promise.all(steps.map(runOne))
+  }
+  const results = []
+  for (const step of steps) {
+    const result = await runOne(step)
+    results.push(result)
+    if (!result.ok) break
+  }
+  return results
+}
+
+const tagWidth = Math.max(9, ...order.map(name => name.length))
+const recorded = []
 let failed = false
 let built = true
+
 for (const name of order) {
-  const tag = name.padEnd(9)
+  const tag = name.padEnd(tagWidth)
   if (STORYBOOK.includes(name) && !built) {
     console.log(`fail  ${tag}  not run, the Storybook build failed`)
     failed = true
@@ -137,17 +257,40 @@ for (const name of order) {
     console.log(`pass  ${tag}  nothing to check: site/package.json does not exist yet`)
     continue
   }
+  const laneSteps = name === 'cli' && order.includes('cli-unit') ? STEPS['cli:stories'] : STEPS[name]
   const start = performance.now()
-  const failure = runSteps(STEPS[name])
-  const secs = ((performance.now() - start) / 1000).toFixed(1)
-  if (!failure) {
-    console.log(`pass  ${tag}  ${secs}s`)
+  const results = await runSteps(name, laneSteps)
+  const elapsed = formatSecs(performance.now() - start)
+  for (const r of results) recorded.push({ lane: name, ...r })
+  const failures = results.filter(r => !r.ok)
+  const breakdown = results.length > 1
+    ? `  (${[...results].sort((a, b) => b.ms - a.ms).map(r => `${r.name} ${formatSecs(r.ms)}`).join(', ')})`
+    : ''
+  if (!failures.length) {
+    console.log(`pass  ${tag}  ${elapsed}${breakdown}`)
     continue
   }
-  console.log(`fail  ${tag}  ${secs}s  ${failure.cmd}`)
-  console.log(failure.output.trimEnd().split('\n').slice(-40).map(l => '    ' + l).join('\n'))
+  console.log(`fail  ${tag}  ${elapsed}  ${failures.map(f => f.cmd).join('; ')}`)
+  for (const failure of failures) {
+    if (failures.length > 1) console.log(`  step ${failure.name} (${formatSecs(failure.ms)}): ${failure.cmd}`)
+    console.log(failure.output.trimEnd().split('\n').slice(-tailLines).map(l => '    ' + l).join('\n'))
+  }
   failed = true
   if (name === 'storybook') built = false
+}
+
+if (process.env.GITHUB_STEP_SUMMARY && recorded.length) {
+  const rows = [...recorded]
+    .sort((a, b) => b.ms - a.ms)
+    .map(r => `| \`${r.lane === r.name ? r.name : `${r.lane} / ${r.name}`}\` | ${r.ok ? 'pass' : 'fail'} | ${formatSecs(r.ms)} |`)
+  appendFileSync(
+    process.env.GITHUB_STEP_SUMMARY,
+    `\n### Step timings\n\n| Step | Status | Duration |\n| --- | --- | --- |\n${rows.join('\n')}\n`,
+  )
+}
+
+if (preflight && ciOnly.length) {
+  console.log(`CI will run on push: ${ciOnly.join(', ')}. Pass --full to run every selected lane locally.`)
 }
 
 const skipped = LANES.flatMap(l => {
@@ -155,6 +298,10 @@ const skipped = LANES.flatMap(l => {
   if (l !== 'stories') return []
   return stories === 'pages' ? ['stories:all'] : shard ? ['stories:all other shards'] : []
 })
-const lead = mode === 'changed' ? 'Skipped for this change' : 'Not run here'
-console.log(skipped.length ? `${lead}: ${skipped.join(', ')}. Main runs every lane after merge.` : 'Every lane ran.')
+const lead = mode === 'changed' || mode === 'preflight' ? 'Skipped for this change' : 'Not run here'
+if (skipped.length) {
+  console.log(`${lead}: ${skipped.join(', ')}. Main runs every lane after merge.`)
+} else if (!preflight || !ciOnly.length) {
+  console.log('Every lane ran.')
+}
 process.exit(failed ? 1 : 0)

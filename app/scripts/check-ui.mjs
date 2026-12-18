@@ -75,8 +75,13 @@ async function createCdpDriver() {
     async close() {
       try { await Promise.race([send('Browser.close'), new Promise(r => setTimeout(r, 2000))]) } catch {}
       try { ws.close() } catch {}
-      if (chrome.exitCode === null) chrome.kill('SIGTERM')
-      rmSync(userDir, { recursive: true, force: true })
+      if (chrome.exitCode == null && chrome.signalCode == null) {
+        chrome.kill('SIGTERM')
+        const timer = setTimeout(() => chrome.kill('SIGKILL'), 1500)
+        await new Promise(ok => chrome.once('exit', ok))
+        clearTimeout(timer)
+      }
+      rmSync(userDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     },
   }
 }
