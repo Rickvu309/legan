@@ -813,6 +813,8 @@ test('a lost run ends its history with one lost-contact block at the time contac
   assert.equal((back.find(a => a['type'] === 'action')?.['action'] as { state: string } | undefined)?.state, 'active')
   await s.report(token, run.id, spec.leaseToken, [{ seq: 5, type: 'done', text: 'Xong.' }])
   assert.deepEqual((await activities()).at(-1)?.['type'], 'response')
+})
+
 test('a conversation whose first outcome is lost contact gets one unread Inbox row that names the computer and opens the thread', async () => {
   const s = await setup()
   const accountId = newAccount()
@@ -848,11 +850,18 @@ test('a run that ends stopped when the person did not ask gets an unread Inbox r
   await s.report(token, run.id, spec.leaseToken, [{ seq: 1, type: 'stopped' }])
   const row = await s.record(accountId, 'inbox', 'ses-unasked')
   assert.deepEqual([row?.['run'], row?.['outcome'], row?.['line'], row?.['read']], [run.id, 'interrupted', 'Legan stopped before finishing', false])
+  const sessionRun = async (sessionId: string, id: string) =>
+    ((await s.record(accountId, 'agentSessions', sessionId))?.['runs'] as Array<Record<string, unknown>> | undefined)?.find(r => r['id'] === id)
+  assert.equal((await sessionRun('ses-unasked', run.id))?.['interrupted'], true)
+  assert.equal((await s.record(accountId, 'agentRuns', run.id))?.['interrupted'], true)
+  assert.equal((await s.runs.get(accountId, run.id))?.interrupted, true)
 
   await s.runs.stop(accountId, asked.id)
   await s.report(token, asked.id, askedSpec.leaseToken, [{ seq: 1, type: 'stopped' }])
   assert.equal((await s.runs.get(accountId, asked.id))?.state, 'stopped')
   assert.equal(await s.record(accountId, 'inbox', 'ses-asked'), null)
+  assert.equal('interrupted' in ((await sessionRun('ses-asked', asked.id)) ?? {}), false)
+  assert.equal((await s.record(accountId, 'agentRuns', asked.id))?.['interrupted'], false)
 })
 
 test('a failed run’s Inbox row carries one clean line of why: no stack trace, no folder of the person’s computer, no secret', async () => {
