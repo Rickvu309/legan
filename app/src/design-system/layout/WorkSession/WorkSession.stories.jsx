@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useArrived } from '../../hooks/useArrived.js'
 import { useArgs } from 'storybook/preview-api'
 import { Button, Stack, StatusIcon, Text } from '../../index.js'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
@@ -502,5 +503,33 @@ export const DoneFoldWithCount = {
     await expect(body.scrollHeight).toBeGreaterThan(body.clientHeight)
     await waitFor(() => expect(getComputedStyle(body, '::after').opacity).toBe('1'))
     await expect(getComputedStyle(body, '::before').opacity).toBe('0')
+  },
+}
+
+export const GroupArrives = {
+  parameters: { controls: { disable: true } },
+  render: function Arrives() {
+    const [groups, setGroups] = useState(['Q1 launch'])
+    const arrived = useArrived(groups)
+    return (
+      <div style={{ width: 244, padding: '0 12px', background: 'var(--shell)' }}>
+        <Button size="sm" onClick={() => setGroups(['Q2 planning', ...groups])}>Start a chat in Q2 planning</Button>
+        {groups.map(g => (
+          <WorkSessionGroup key={g} label={g} flipKey={g} arriving={arrived(g)}>
+            <WorkSessionTree items={[{ id: g + '-chat', title: 'First chat in ' + g, subtitle: 'Reading the brief', status: 'running' }]} />
+          </WorkSessionGroup>
+        ))}
+      </div>
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expectNoEntranceOnLoad(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Start a chat in Q2 planning' }))
+    const fresh = c.getByRole('group', { name: 'Q2 planning' })
+    await expectMotion(fresh, { property: 'clip-path', duration: '--duration-shift', easing: '--ease-list-shift' })
+    await expect(fresh.getAnimations().filter(a => a.id === 'legan-flip-in').map(a => a.effect.getTiming().duration).sort()).toEqual([220, 250])
+    const old = c.getByRole('group', { name: 'Q1 launch' })
+    await expect(old.getAnimations().filter(a => a.id === 'legan-flip-in')).toEqual([])
   },
 }
