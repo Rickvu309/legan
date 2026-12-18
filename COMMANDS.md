@@ -12,3 +12,9 @@ Every tool under `ci/`. `node ci/<tool>.mjs` with no command lists its commands.
 | `node ci/ops.mjs runners sweep --root <folder>` | Uninstalls and deletes dead throwaway runners, asks before live ones, and names the computers to remove in Legan | Lead |
 | `node ci/checks.mjs` | Runs the repository rule checks in `ci/checks/`: merged migrations, destructive migrations, config variables, quoted commands. `node ci/run.mjs changed` runs it | Every agent, through `node ci/run.mjs changed`, and CI |
 | `node ci/title.mjs "<title>"` | Checks a PR title against `type(scope): subject` and the types and scopes it lists | The `title` CI job, the `land` command of `ci/dev.mjs`, any agent before opening a PR |
+| `node ci/verify.mjs stack up` | Starts a whole local Legan from an empty data folder: Postgres, the server, the built app behind the site Worker, mail and Telegram stand-ins. Prints the run id once a person could sign in | Every agent proving a change |
+| `node ci/verify.mjs stack down <run>` | Stops what that run started and keeps its evidence folder | Every agent, after every run |
+| `node ci/verify.mjs stack list` | Lists this checkout's runs and whether they are up | Every agent |
+| `node ci/verify.mjs doctor [<run>]` | Says whether this machine can run a stack, and whether a run is worth driving | Every agent, before each drive |
+| `node .agents/skills/verify-legan/bin/verify-legan.mjs drive <run> <step>...` | Drives the real screens by role and name and keeps pictures, ARIA snapshots and the API calls. With `--site --cookie-file --slug` it drives legan.app | Every agent locally; only the lead on legan.app |
+| `node .agents/skills/show-legan/bin/show-legan.mjs <tree.json>` | Checks a decision or result page and draws it as Markdown and a picture | Every agent showing a plan or a result |

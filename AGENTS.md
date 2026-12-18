@@ -6,6 +6,10 @@ The backend lives in `server/`. Read the [backend guide](server/AGENTS.md) befor
 
 Comments are banned in every file. Name things so the code reads without one, and put the reason for a change in its commit message. `node ci/comments.mjs` enforces this, and `node ci/run.mjs changed` and CI run it.
 
+## Proving a change
+
+Before you hand over a change a person sees, the API answers or the runner does, prove it with the [verify-legan](.agents/skills/verify-legan/SKILL.md) skill. It starts a local Legan with `node ci/verify.mjs stack up` and drives its real screens. Show a plan, a choice or a finished result with the [show-legan](.agents/skills/show-legan/SKILL.md) skill. [COMMANDS.md](COMMANDS.md) lists every command.
+
 ## Landing a change
 
 Many agents work on Legan at once. Every change lands through a pull request, and the `ci` check decides when it merges.

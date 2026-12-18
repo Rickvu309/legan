@@ -35,6 +35,7 @@ test('each row selects its lanes', () => {
     ['ci/changes.mjs', everything], ['ci/changes.rule.md', everything], ['ci/run.mjs', everything],
     ['docs/README.md', nothing], ['README.md', nothing], ['cli/README.md', nothing], ['app/AGENTS.md', nothing],
     ['.github/pull_request_template.md', nothing],
+    ['.agents/skills/verify-legan/SKILL.md', nothing], ['.agents/skills/show-legan/bin/tree.mjs', staticOnly], ['.claude/skills/verify-legan', staticOnly],
     ['app/oxlint.config.ts', staticOnly], ['app/lint/outtrue-baseline.json', staticOnly],
     ['packwerk.yml', { lanes: ['static', 'cli-unit', 'server'], stories: null }], ['app/src/pack.yml', packs], ['app/src/design-system/pack.yml', packs],
     ['app/src/pages/org/pack_todo.yml', packs], ['app/src/lib/pack_todo.yml', packs],
