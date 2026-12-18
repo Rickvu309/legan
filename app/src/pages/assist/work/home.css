@@ -65,3 +65,7 @@
 @container work-prompt (max-width: 519px) {
   .as-hero-composer .composer-foot { align-items: flex-end; }
 }
+.as-hero-composer .composer-card { position: relative; }
+.as-hero-composer .composer-card::after { content: "Drop files to add them"; position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; border-radius: inherit; background: var(--accent-tint); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--accent-text); opacity: 0; pointer-events: none; transition: opacity var(--speed-highlight-out) var(--ease-quad-out); }
+.as-hero-col[data-drop] .composer-card { border-color: var(--accent); }
+.as-hero-col[data-drop] .composer-card::after { opacity: 1; transition-duration: var(--duration-fast); }
