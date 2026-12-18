@@ -1,0 +1,138 @@
+import { HttpError, type FileId } from '../../../platform/index.ts'
+import { readCapped } from '../body.ts'
+import { defineChannel, NO_THREAD, type Attachment, type ChannelDeps, type Descriptor, type SendResult } from '../channel.ts'
+import { matchesHash } from '../crypto.ts'
+import { chunks, TELEGRAM_CAPTION_LIMIT } from '../text.ts'
+import { receiveTelegram, type TelegramPayload } from './receive.ts'
+import { TELEGRAM_UPLOAD_LIMIT, TelegramError } from './telegram-api.ts'
+import { MAX_UPDATE_BYTES, parseUpdate } from './telegram.ts'
+
+export const TELEGRAM: Descriptor = { label: 'Telegram', noun: 'a Telegram message', via: 'on Telegram' }
+
+export type TelegramAddress = { chatId: number | null; personMessageId: number | null }
+
+type TelegramPart = { kind: 'text'; text: string } | { kind: 'file'; fileId: FileId; name: string; caption: string }
+
+export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
+  descriptor: TELEGRAM,
+  adapter({ id, platform, bots, kit, stored, latestOpenInChat }: ChannelDeps) {
+    const { db, log } = platform
+
+    return {
+      confirmsEveryMessage: true,
+
+      async read(claim) {
+        const t = claim.payload
+        const m = t.message
+        const notes: string[] = []
+        const attachments: Attachment[] = []
+        const doc = m?.kind === 'document' ? m.file : null
+        const bot = doc ? await bots.own(claim.accountId) : null
+        const api = bot && bot.botId === t.botId ? bot.api : null
+        if (doc && api) {
+          if ((doc.size ?? 0) > 20 * 1024 * 1024) notes.push(`${doc.name ?? 'The file'} is over 20 MB, which Telegram does not let bots download. Send it by email or upload it in Legan.`)
+          else {
+            const info = await api.getFile(doc.fileId)
+            const body = await api.download(info.path)
+            attachments.push({ name: doc.name ?? info.path.split('/').at(-1) ?? 'file', body, key: `channels:${claim.id}:file` })
+          }
+        }
+        return {
+          notes,
+          message: {
+            channel: id,
+            from: t.username ? `@${t.username}` : `telegram:${t.userId ?? ''}`,
+            name: t.username ?? null,
+            text: m && (m.kind === 'new' || m.kind === 'text' || m.kind === 'reply' || m.kind === 'document') ? m.text : '',
+            subject: null,
+            at: claim.receivedAt,
+            attachments,
+            thread: { chatId: t.chatId, personMessageId: t.messageId },
+          },
+        }
+      },
+
+      continues: (claim, message) => (claim.kind === 'new' ? Promise.resolve(null) : latestOpenInChat(claim.accountId, id, message.thread.chatId)),
+
+      columns: a => ({ ...NO_THREAD, chatId: a.chatId, personMessageId: a.personMessageId }),
+      address: row => ({ chatId: row.chatId, personMessageId: row.personMessageId }),
+
+      async send(key, thread, outgoing) {
+        const bot = await bots.own(thread.accountId)
+        const chatId = thread.address.chatId
+        if (!bot || chatId === null || bot.chatId !== chatId) {
+          log.warn('channels.telegram_reply_unconfigured', { workItemId: thread.workItemId })
+          return 'skipped'
+        }
+        const { fit, left } = await kit.fitFiles(thread.accountId, outgoing.files, TELEGRAM_UPLOAD_LIMIT, true)
+        const parts: TelegramPart[] = [
+          ...chunks(outgoing.text + kit.tooLarge(left)).map(text => ({ kind: 'text' as const, text })),
+          ...fit.map(file => ({ kind: 'file' as const, fileId: file.fileId, name: file.name, caption: file.name.slice(0, TELEGRAM_CAPTION_LIMIT) })),
+        ]
+        let result: SendResult = 'sent'
+        for (const [index, part] of parts.entries()) {
+          const partKey = `${key}:${index}`
+          const { status } = await kit.intent(partKey, thread, part)
+          if (status === 'sent') continue
+          if (status === 'sending') {
+            log.warn('channels.telegram_send_unknown', { workItemId: thread.workItemId, part: index })
+            result = 'unknown'
+            continue
+          }
+          try {
+            let messageId: number
+            if (part.kind === 'text') messageId = await bot.api.sendMessage(chatId, part.text, thread.address.personMessageId)
+            else {
+              const opened = await stored.open(thread.accountId, part.fileId)
+              if (!opened) {
+                await kit.sent(partKey)
+                continue
+              }
+              messageId = await bot.api.sendDocument(chatId, { name: part.name, bytes: await kit.bytesOf(opened.stream) }, part.caption, thread.address.personMessageId)
+            }
+            await kit.recordSent(thread.accountId, { channel: id, workItemId: thread.workItemId, botId: bot.botId, chatId, telegramMessageId: messageId })
+            await kit.sent(partKey)
+          } catch (error) {
+            if (!(error instanceof TelegramError) || !error.definite) {
+              log.warn('channels.telegram_send_unknown', { workItemId: thread.workItemId, part: index, error: error instanceof Error ? error.message : String(error) })
+              result = 'unknown'
+              continue
+            }
+            await db.query('delete from channels_sends where key = $1', [partKey])
+            if (error.status === null || error.status === 429) throw error
+            log.warn('channels.telegram_send_refused', { workItemId: thread.workItemId, part: index, status: error.status })
+            return 'skipped'
+          }
+        }
+        log.info('channels.telegram_sent', { workItemId: thread.workItemId, parts: parts.length })
+        return result
+      },
+
+      routes(app) {
+        app.post(`/channels/${id}/hook/:hookId`, async ctx => {
+          const hook = await bots.byHook(ctx.req.param('hookId'))
+          if (!hook) throw new HttpError(404, 'not_found', 'Nothing is here.')
+          if (!matchesHash(ctx.req.header('x-telegram-bot-api-secret-token'), hook.secretHash)) {
+            ctx.get('log').warn('channels.telegram_refused', { botId: hook.botId })
+            throw new HttpError(401, 'secret_refused', 'The webhook secret does not match.')
+          }
+          const body = await readCapped(ctx.req.raw, MAX_UPDATE_BYTES)
+          let json: unknown = null
+          try {
+            json = body ? JSON.parse(Buffer.from(body).toString('utf8')) : null
+          } catch {
+            json = null
+          }
+          const update = parseUpdate(json)
+          if (!update) {
+            ctx.get('log').warn('channels.telegram_unreadable', { botId: hook.botId, bytes: body?.byteLength ?? null })
+            return ctx.json({ ok: true })
+          }
+          const result = await receiveTelegram(platform, hook, update)
+          ctx.get('log').info('channels.telegram_received', { botId: hook.botId, stored: result.stored, status: result.status, reason: result.reason })
+          return ctx.json({ ok: true, duplicate: !result.stored, status: result.status, reason: result.reason })
+        })
+      },
+    }
+  },
+})

@@ -3,19 +3,10 @@ import { FILE_FOR, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { Channels, Outgoing, Thread } from './channel.ts'
 import type { Notice } from './process.ts'
-import type { Outgoing, Sender, Thread } from './send.ts'
-
-type ThreadRow = {
-  channel: 'email' | 'telegram'
-  chat_id: string | null
-  person_message_id: string | null
-  email_to: string | null
-  email_subject: string | null
-  email_last_message_id: string | null
-  email_references: string[]
-  busy_inbound: string[]
-}
+import type { Sender } from './send.ts'
+import { readThread } from './store.ts'
 
 export const DOCUMENT_WAIT_ATTEMPTS = 6
 
@@ -55,9 +46,9 @@ function compose(run: RunView, item: string, busy: boolean, result: { files: Rep
   return { text: `Legan could not finish ${item}${why}\n\nReply to this message to try again, or open ${item} in Legan.${later}`, files: [] }
 }
 
-export type ReplyDeps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; sender: Sender; docs: DocumentsHandle; stored: FilesHandle }
+export type ReplyDeps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; sender: Sender; channels: Channels; docs: DocumentsHandle; stored: FilesHandle }
 
-export function createReplies({ platform, records, work, sender, docs, stored }: ReplyDeps) {
+export function createReplies({ platform, records, work, sender, channels, docs, stored }: ReplyDeps) {
   const { db, log } = platform
 
   async function tellWaitingOnce(accountId: AccountId, runId: string, key: string): Promise<boolean> {
@@ -90,25 +81,11 @@ export function createReplies({ platform, records, work, sender, docs, stored }:
     return { files: [...others, { fileId: file.id, name: exported.fileName }], note: '' }
   }
 
-  async function thread(accountId: AccountId, workItemId: string): Promise<(Thread & { busy: string[] }) | null> {
-    const { rows } = await db.query<ThreadRow>(
-      'select channel, chat_id, person_message_id, email_to, email_subject, email_last_message_id, email_references, busy_inbound from channels_threads where account_id = $1 and work_item_id = $2',
-      [accountId, workItemId],
-    )
-    const row = rows[0]
+  async function thread(accountId: AccountId, workItemId: string): Promise<(Thread<unknown> & { busy: string[]; confirmsEveryMessage: boolean }) | null> {
+    const row = await readThread(db, accountId, workItemId)
     if (!row) return null
-    return {
-      accountId,
-      workItemId,
-      channel: row.channel,
-      chatId: row.chat_id === null ? null : Number(row.chat_id),
-      personMessageId: row.person_message_id === null ? null : Number(row.person_message_id),
-      emailTo: row.email_to,
-      emailSubject: row.email_subject,
-      emailLastMessageId: row.email_last_message_id,
-      emailReferences: row.email_references,
-      busy: row.busy_inbound,
-    }
+    const { adapter } = channels.of(row.channel)
+    return { accountId, workItemId, channel: row.channel, address: adapter.address(row.columns), busy: row.busy, confirmsEveryMessage: adapter.confirmsEveryMessage }
   }
 
   async function label(accountId: AccountId, workItemId: string): Promise<string> {
@@ -141,12 +118,12 @@ export function createReplies({ platform, records, work, sender, docs, stored }:
     const notes = n.notes.length ? `\n\n${n.notes.join('\n')}` : ''
     let text: string | null = null
     if (n.busy) {
-      if (t.channel === 'email') return
+      if (!t.confirmsEveryMessage) return
       const blocking = n.blockedBy ? await work.get(n.accountId, n.blockedBy as RunView['id']) : null
       text = blocking?.state === 'queued'
         ? `Your message is saved on ${item}, which has not started yet. When its current request is done, reply again and Legan will act on this message.${notes}`
         : `Legan is still working on ${item}. Your message is saved on it. When the current work finishes, reply again and Legan will act on it.${notes}`
-    } else if (t.channel === 'telegram') {
+    } else if (t.confirmsEveryMessage) {
       if (line) text = `Got it. ${n.created ? `Saved as work item ${item}.` : `Added to ${item}.`}${told ? ` ${told}` : ''}${notes}`
       else text = `${n.created ? `Got it. Legan is working on this as ${item}.` : `Got it. Added to ${item}.`}${notes}`
     } else if (told || notes) {

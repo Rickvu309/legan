@@ -1,0 +1,149 @@
+import type { Readable } from 'node:stream'
+import PostalMime from 'postal-mime'
+import { HttpError, MAX_MAIL_ATTACHMENT_BYTES, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
+import { readCapped } from '../body.ts'
+import { defineChannel, NO_THREAD, type Attachment, type ChannelDeps, type Descriptor, type Outgoing } from '../channel.ts'
+import { sha256 } from '../crypto.ts'
+import { replySubject, stripQuoted } from '../text.ts'
+import { checkSignature, MAX_SIGNED_BYTES } from './email.ts'
+import { receiveEmail, type EmailPayload } from './receive.ts'
+
+export const EMAIL: Descriptor = { label: 'Email', noun: 'an email', via: 'by email' }
+
+export type EmailAddress = { to: string | null; subject: string | null; lastMessageId: string | null; references: string[] }
+
+type EmailOut = { to: string; subject: string; text: string; messageId: string; inReplyTo: string | null; references: string[]; replyTo: string; files: Outgoing['files'] }
+
+const MAX_ATTACHMENTS = 20
+const MAIL_RAW_BUDGET = Math.floor((MAX_MAIL_ATTACHMENT_BYTES / 4) * 3) - 1024 * 1024
+const MAX_REFERENCES = 20
+
+export async function openRawEmail(platform: Platform, channel: string, accountId: AccountId, inboundId: InboundId): Promise<Readable> {
+  const { rows } = await platform.db.query<{ raw_file_key: string }>(
+    'select raw_file_key from channels_inbound where id = $1 and account_id = $2 and channel = $3 and raw_file_key is not null',
+    [inboundId, accountId, channel],
+  )
+  const key = rows[0]?.raw_file_key
+  if (!key) throw new HttpError(404, 'not_found', 'Nothing is here.')
+  return platform.files.open(key)
+}
+
+export const email = defineChannel<EmailPayload, EmailAddress>({
+  descriptor: EMAIL,
+  adapter({ id, platform, lookup, kit, stored }: ChannelDeps) {
+    const c = platform.config.channels
+    const { db, log } = platform
+
+    return {
+      confirmsEveryMessage: false,
+
+      async read(claim) {
+        const parsed = claim.payload.parsed
+        const raw = parsed?.text ?? ''
+        const quoted = claim.kind === 'reply' || (parsed?.inReplyTo.length ?? 0) > 0
+        const from = parsed?.from?.address ?? ''
+        const notes: string[] = []
+        const attachments: Attachment[] = []
+        if (parsed?.attachments.length) {
+          const bytes = await kit.bytesOf(await openRawEmail(platform, id, claim.accountId, claim.id))
+          const mail = await PostalMime.parse(bytes, { attachmentEncoding: 'arraybuffer' })
+          const kept = mail.attachments.filter(a => !(a.disposition === 'inline' && a.contentId && !a.filename))
+          for (const [index, attachment] of kept.slice(0, MAX_ATTACHMENTS).entries()) {
+            const body = typeof attachment.content === 'string' ? Buffer.from(attachment.content) : new Uint8Array(attachment.content)
+            attachments.push({ name: attachment.filename || `attachment-${index + 1}`, body, key: `channels:${claim.id}:${index}` })
+          }
+          if (kept.length > MAX_ATTACHMENTS) notes.push(`Only the first ${MAX_ATTACHMENTS} attachments were kept.`)
+        }
+        return {
+          notes,
+          message: {
+            channel: id,
+            from,
+            name: parsed?.from?.name || null,
+            text: quoted ? stripQuoted(raw) : raw.trim(),
+            subject: parsed?.subject ?? null,
+            at: claim.receivedAt,
+            attachments,
+            thread: {
+              to: from,
+              subject: parsed?.subject ?? null,
+              lastMessageId: parsed?.messageId ?? null,
+              references: [...(parsed?.references ?? []), ...(parsed?.messageId ? [parsed.messageId] : [])],
+            },
+          },
+        }
+      },
+
+      continues: async () => null,
+
+      columns: a => ({ ...NO_THREAD, emailTo: a.to, emailSubject: a.subject, emailLastMessageId: a.lastMessageId, emailReferences: a.references }),
+      address: row => ({ to: row.emailTo, subject: row.emailSubject, lastMessageId: row.emailLastMessageId, references: row.emailReferences }),
+
+      async send(key, thread, outgoing) {
+        const to = thread.address.to
+        if (!c.taskEmailFrom || !to) {
+          log.warn('channels.email_reply_unconfigured', { workItemId: thread.workItemId })
+          return 'skipped'
+        }
+        const { fit, left } = await kit.fitFiles(thread.accountId, outgoing.files, MAIL_RAW_BUDGET, false)
+        const first: EmailOut = {
+          to,
+          subject: replySubject(thread.address.subject),
+          text: outgoing.text + kit.tooLarge(left),
+          messageId: `<legan.${sha256(key).slice(0, 32)}@${c.taskEmailDomain}>`,
+          inReplyTo: thread.address.lastMessageId,
+          references: [...thread.address.references].slice(-MAX_REFERENCES),
+          replyTo: await kit.replyAddress(thread.accountId, thread.workItemId),
+          files: fit,
+        }
+        const { status, payload } = await kit.intent(key, thread, first)
+        if (status === 'sent') return 'sent'
+        const attachments = []
+        for (const file of payload.files) {
+          const opened = await stored.open(thread.accountId, file.fileId)
+          if (opened) attachments.push({ filename: file.name, content: await kit.bytesOf(opened.stream), contentType: opened.meta.contentType })
+        }
+        await platform.mail.send({
+          to: payload.to,
+          from: c.taskEmailFrom,
+          subject: payload.subject,
+          text: payload.text,
+          replyTo: payload.replyTo,
+          headers: {
+            'Message-ID': payload.messageId,
+            ...(payload.inReplyTo ? { 'In-Reply-To': payload.inReplyTo } : {}),
+            ...(payload.references.length ? { References: payload.references.join(' ') } : {}),
+          },
+          attachments,
+          idempotencyKey: key,
+        })
+        await kit.recordSent(thread.accountId, { channel: id, workItemId: thread.workItemId, emailMessageId: payload.messageId })
+        await db.query(
+          `update channels_threads set email_references = case when email_references @> $3::jsonb then email_references else email_references || $3::jsonb end
+           where account_id = $1 and work_item_id = $2`,
+          [thread.accountId, thread.workItemId, JSON.stringify([payload.messageId])],
+        )
+        await kit.sent(key)
+        log.info('channels.email_sent', { workItemId: thread.workItemId, files: payload.files.length })
+        return 'sent'
+      },
+
+      routes(app) {
+        app.post(`/channels/${id}/inbound`, async ctx => {
+          const secret = c.emailSecret
+          if (!secret) throw new HttpError(404, 'not_found', 'Nothing is here.')
+          const body = await readCapped(ctx.req.raw, MAX_SIGNED_BYTES)
+          if (!body) throw new HttpError(413, 'too_large', 'The message is larger than Legan accepts.')
+          const check = checkSignature(secret.reveal(), name => ctx.req.header(name), body, platform.clock.now().getTime())
+          if (!check.ok) {
+            ctx.get('log').warn('channels.email_refused', { reason: check.reason })
+            throw new HttpError(401, 'signature_refused', 'The request is not signed by the Legan email Worker.')
+          }
+          const result = await receiveEmail(platform, lookup, check.envelope, body)
+          ctx.get('log').info('channels.email_received', { stored: result.stored, status: result.status, reason: result.reason })
+          return ctx.json({ ok: true, duplicate: !result.stored, status: result.status, reason: result.reason }, result.stored ? 202 : 200)
+        })
+      },
+    }
+  },
+})
