@@ -1,5 +1,5 @@
 import { DERIVED, MIRRORS, STRICT, SYNCED } from './keys.js'
-import { assemble, changes, keyOf, project, rk, same } from './records.js'
+import { assemble, backfill, changes, keyOf, project, rk, same } from './records.js'
 
 const BATCH = 100
 const MAX_BACKOFF = 30_000
@@ -400,7 +400,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (!(key in fresh)) continue
       const kept = MIRRORS[key] && byKey.has(key) ? valueOf(key) : undefined
       for (const [k, entry] of project(key, kept ?? fresh[key])) {
-        if (server.has(k) || pendingByRk.has(k)) continue
+        if (pendingByRk.has(k)) continue
+        if (server.has(k)) {
+          const fill = backfill(key, server.get(k), entry.data)
+          if (fill) enqueue(key, { op: 'patch', collection: entry.collection, id: entry.id, data: fill }, { quiet: true })
+          continue
+        }
         enqueue(key, { op: 'put', collection: entry.collection, id: entry.id, data: JSON.parse(JSON.stringify(entry.data)) }, { quiet: true, baseRev: 0 })
       }
     }
