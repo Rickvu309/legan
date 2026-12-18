@@ -335,3 +335,28 @@ export const SettingsOneMembersTable = {
     await expect(await read()).toEqual(sidebar)
   },
 }
+
+export const SettingsTemplateKinds = {
+  ...page('/settings/templates'),
+  name: 'Templates, one kind at a time',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const kinds = within(await c.findByRole('radiogroup', { name: 'Template kind' }))
+    await expect(c.getAllByRole('table')).toHaveLength(1)
+    await userEvent.click(kinds.getByRole('radio', { name: 'Document' }))
+    await expect(c.getAllByRole('table')).toHaveLength(1)
+    await expect(c.getByRole('columnheader', { name: 'Standard' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'New template' }))
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Document template' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+  },
+}
+export const SettingsTemplateKindsEmpty = {
+  ...page('/settings/templates', { fresh: true }),
+  name: 'Templates, none of a kind',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('radiogroup', { name: 'Template kind' })
+    await expect(c.getAllByRole('button', { name: /template/i })).toHaveLength(1)
+  },
+}
