@@ -2,7 +2,7 @@ import { firstLine, isLive, isUnread, latestRun, sessionState, statusLine } from
 import { waitingOf } from './waiting.js'
 import { askedText } from './quote.js'
 
-export const MARK = { pending: 'idle', active: 'running', awaitingInput: 'needs-review', complete: 'done', error: 'failed', stopping: 'stopping', stopped: 'stopped', stale: 'idle' }
+export const MARK = { pending: 'idle', active: 'running', awaitingInput: 'needs-review', complete: 'done', error: 'failed', stopping: 'stopping', stopped: 'stopped', interrupted: 'stopped', lost: 'lost', stale: 'idle' }
 const SPAN = { '12h': 12 * 3600e3, '1d': 24 * 3600e3, '1w': 7 * 24 * 3600e3 }
 
 const after = (a, b) => !!a && (!b || a > b)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession } from '../../lib/agent/agentSession.js'
-import { chatCount, holdOrder, projectLabel, projectNames, sessionName, visibleIds, workList } from './workList.js'
+import { MARK, chatCount, holdOrder, projectLabel, projectNames, sessionName, visibleIds, workList } from './workList.js'
 import { withQuote } from './quote.js'
 
 const NOW = '2026-12-16T09:00:00.000Z'
@@ -312,4 +312,10 @@ test('work started with a quoted part is named by the message, not the quote hea
   assert.deepEqual(pending.loose.map(i => i.title), ['Make this shorter'])
   const chats = workList({ sessions: [], chats: [{ id: 'run-q', kind: 'chat', title: 'Make this shorter', messages: [{ id: 'm1', role: 'user', text: asked }], createdAt: NOW }], show: 'chat' })
   assert.deepEqual([...chats.loose, ...Object.values(chats.groups ?? {}).flat()].map(i => i.subtitle).filter(Boolean), ['Make this shorter'])
+})
+
+test('a run that lost its computer gets its own mark, and one interrupted without Stop takes the stopped mark', () => {
+  assert.equal(MARK.lost, 'lost')
+  assert.equal(MARK.interrupted, 'stopped')
+  assert.equal(MARK.stale, 'idle')
 })

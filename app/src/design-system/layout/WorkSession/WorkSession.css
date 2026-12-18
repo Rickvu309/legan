@@ -64,6 +64,8 @@
 .wsess-dot.is-waiting { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .wsess-done { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--wsess-faint); }
 .wsess-done .ico { max-width: 14px; max-height: 14px; }
+.wsess-lost { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--pending); }
+.wsess-lost .ico { max-width: 12px; max-height: 12px; }
 .wsess-dot.is-unread { width: 6px; height: 6px; background: var(--accent); }
 .wsess-spinner { display: block; overflow: visible; color: var(--muted); }
 .wsess-spinner-track, .wsess-spinner-arc { fill: none; stroke: currentColor; stroke-width: 1.75; }

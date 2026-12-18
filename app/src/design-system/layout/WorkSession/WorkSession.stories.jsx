@@ -586,6 +586,8 @@ export const MarksDifferAtAGlance = {
       <WorkSessionItem title="Q1 launch email" subtitle="Drafting the audience list" status="running" />
       <WorkSessionItem title="Tighten the Q1 launch brief" subtitle="Keep Jan 15, or move to Jan 19?" status="needs-review" />
       <WorkSessionItem title="Invoice reminders" subtitle="Waiting for a computer" status="waiting" />
+      <WorkSessionItem title="Renewal notice" subtitle="The computer dropped out" status="lost" icon="server" />
+      <WorkSessionItem title="Vendor list cleanup" subtitle="Stopped before the end" status="stopped" icon="server" />
     </div>
   ),
   play: async ({ canvasElement }) => {
@@ -593,14 +595,18 @@ export const MarksDifferAtAGlance = {
     const markOf = name => lead(c.getByRole('button', { name }).closest('.wsess-item')).firstElementChild
     const spinner = markOf(/^Q1 launch email/)
     await expect(spinner).toHaveClass('wsess-spinner')
-    await expect(spinner.getElementsByTagName('circle').length).toBe(1)
-    await expect(spinner.getElementsByClassName('wsess-spinner-arc').length).toBe(1)
+    await expect([...spinner.children].map(shape => shape.getAttribute('class'))).toEqual(['wsess-spinner-track', 'wsess-spinner-arc'])
     const input = getComputedStyle(markOf(/^Tighten the Q1 launch brief/))
     await expect(input.backgroundColor).toBe(colourOf('--pending'))
     const waiting = getComputedStyle(markOf(/^Invoice reminders/))
     await expect(waiting.backgroundColor).toBe('rgba(0, 0, 0, 0)')
     await expect(waiting.boxShadow).toContain(colourOf('--muted'))
     await expect(waiting.boxShadow).not.toContain(colourOf('--pending'))
+    const lost = markOf(/^Renewal notice/)
+    await expect(lost).toHaveClass('wsess-lost')
+    await expect(getComputedStyle(lost).color).toBe(colourOf('--pending'))
+    await expect(c.getByRole('button', { name: /^Renewal notice/ })).toHaveAccessibleName(/, Lost contact$/)
+    await expect(markOf(/^Vendor list cleanup/)).toHaveClass('wsess-item-kind')
   },
 }
 
