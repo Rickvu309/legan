@@ -305,13 +305,13 @@ export const SidebarPreviewBeside = {
   render: () => <WorkSidebar />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const list = c.getByRole('navigation', { name: 'Work sessions' })
     const row = c.getByRole('button', { name: /^Compare the two NDA templates/ })
+    const box = row.closest('.wsess-item')
     await userEvent.hover(row)
     const card = await within(document.body).findByRole('tooltip', {}, { timeout: 1500 })
     await expect(card).toHaveTextContent('The 2025 template adds a three-year term')
     await expect(getComputedStyle(card).pointerEvents).toBe('none')
-    await expect(card.getBoundingClientRect().left).toBeGreaterThanOrEqual(list.getBoundingClientRect().right)
+    await expect(card.getBoundingClientRect().left).toBeGreaterThanOrEqual(box.getBoundingClientRect().right)
     await userEvent.unhover(row)
   },
 }
