@@ -56,9 +56,11 @@
 .wsess-caret-btn:hover { color: var(--muted); }
 .wsess-caret { transition: transform var(--duration-base) var(--ease-out); }
 .wsess-caret.open { transform: rotate(90deg); }
-.wsess-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.wsess-dot { width: 8px; height: 8px; border-radius: 50%; }
+.wsess-dot.is-input { background: var(--pending); }
 .wsess-dot.is-failed { background: var(--error); }
 .wsess-dot.is-waiting { background: transparent; box-shadow: inset 0 0 0 1.5px var(--pending); }
+.wsess-dot.is-unread { width: 6px; height: 6px; background: var(--accent); }
 .wsess-spinner { display: block; overflow: visible; color: var(--muted); }
 .wsess-spinner circle { fill: currentColor; opacity: .35; animation: wsess-wave 1.2s ease-in-out infinite; animation-delay: calc(var(--wave) * 120ms - 1.2s); }
 @keyframes wsess-wave { 0%, 100% { opacity: .3; } 40% { opacity: 1; } }
@@ -74,7 +76,7 @@
 .wsess-group-row { position: relative; display: flex; align-items: center; }
 .wsess-group-action { display: flex; position: absolute; right: 2px; opacity: 0; transition: opacity var(--speed-highlight-out); }
 .wsess-group-row:is(:hover, :focus-within) .wsess-group-action { opacity: 1; transition-duration: var(--speed-highlight-in); }
-.wsess-group-head { display: flex; align-items: center; gap: var(--space-1-5); width: 100%; height: 28px; padding: 0 9px; border-radius: var(--r-item); color: var(--muted); font-size: var(--text-sm); font-weight: var(--weight-medium); text-align: left; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+.wsess-group-head { display: flex; align-items: center; gap: var(--space-1-5); width: 100%; height: 28px; padding: 0 9px 0 var(--space-2); border-radius: var(--r-item); color: var(--muted); font-size: var(--text-sm); font-weight: var(--weight-medium); text-align: left; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .wsess-group-head:hover { background: var(--hover-row); color: var(--body); transition-duration: var(--speed-highlight-in); }
 .wsess-group-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; }
 .wsess-group-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

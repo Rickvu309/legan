@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useArrived } from '../../hooks/useArrived.js'
 import { Icon } from '../../icons/Icon.jsx'
 import { Button } from '../../components/actions/Button/Button.jsx'
 import { IconButton } from '../../components/actions/IconButton/IconButton.jsx'
@@ -21,12 +23,18 @@ export function WorkSpinner({ label = 'Working', className = '' }) {
   )
 }
 
-function leadMark(status) {
-  if (status === 'running') return <WorkSpinner />
-  if (status === 'failed') return <span className="wsess-dot is-failed" />
-  if (status === 'waiting') return <span className="wsess-dot is-waiting" />
-  if (status === 'needs-review') return <span className="wsess-dot" />
-  return null
+const MARK_KIND = { running: 'working', waiting: 'waiting', lost: 'waiting', 'needs-review': 'input', failed: 'failed' }
+
+function LeadMark({ status, unread, faded }) {
+  const kind = faded ? null : MARK_KIND[status] ?? (unread ? 'unread' : null)
+  const arrived = useArrived([kind ?? 'none'])
+  const enter = arrived(kind ?? 'none') ? ' fade-in' : ''
+  return (
+    <span className="wsess-item-lead">
+      {kind === 'working' ? <WorkSpinner key={kind} className={enter.trim()} />
+        : kind && <span key={kind} className={'wsess-dot is-' + kind + enter} />}
+    </span>
+  )
 }
 
 function Guides({ depth, guides = [], last, branch }) {
@@ -49,7 +57,6 @@ export function WorkSessionItem({
   active = false, href, onClick, depth = 0, guides, last = false, expanded, onToggle, flipKey, className = '',
 }) {
   const Link = href != null ? 'a' : 'button'
-  const lead = !faded && leadMark(status)
   const said = [SESSION_LABEL[status], unread && 'Unread', badgeLabel, iconLabel].filter(Boolean).join(', ')
   const [firstLine] = useState(subtitle)
   const single = faded || !(subtitle || time)
@@ -59,7 +66,7 @@ export function WorkSessionItem({
       <Guides depth={depth} guides={guides} last={last} branch={expanded === true} />
       <div className="wsess-item-box">
         <div className="wsess-item-line">
-          {lead && <span className="wsess-item-lead">{lead}</span>}
+          <LeadMark status={status} unread={unread} faded={faded} />
           <Link className="wsess-item-link" {...(href != null ? { href } : { type: 'button' })} aria-current={active && !faded ? 'page' : undefined} onClick={onClick}>
             <span className="wsess-item-title text-fade">{title}</span>
             {said && <span className="sr-only">, {said}</span>}
