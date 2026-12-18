@@ -3,6 +3,7 @@ export type StoredEvent = { seq: number; type: string; at: string; data: Record<
 export type Activity = {
   id: string
   runId?: string
+  requestId?: string
   at: string
   type: 'prompt' | 'thought' | 'action' | 'elicitation' | 'response' | 'error'
   body?: string
@@ -68,10 +69,7 @@ export function foldRun(runId: string, state: string, endedAt: string | null, ev
       const body = str(data['text']).trim() ? str(data['text']) : 'Done.'
       const last = activities.at(-1)
       if (last?.type === 'thought' && last.body?.trim() === body.trim()) {
-        indexById.delete(last.id)
-        const replaced: Activity = { ...last, ...end, type: 'response', at }
-        activities[activities.length - 1] = replaced
-        indexById.set(replaced.id, activities.length - 1)
+        activities[activities.length - 1] = { ...last, runId, type: 'response', at }
       } else {
         push({ ...end, at, type: 'response', body })
       }
