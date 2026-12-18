@@ -9,6 +9,7 @@ import { IssuePage } from '../issue/IssuePage.jsx'
 import { updateInbox } from './runs.js'
 import { passesFilters } from './match.js'
 import { sessionName } from './workList.js'
+import { markSeen } from './sessions.js'
 import { SessionPage } from './work/SessionPage.jsx'
 import { whenText } from '../../lib/when.js'
 import { SNOOZES, isSnoozed, nextWake, wakeTime } from '../../lib/inbox.js'
@@ -94,6 +95,7 @@ export function Inbox({ params }) {
     if (document.activeElement?.matches('.in-row')) row?.focus({ preventScroll: true })
     row?.scrollIntoView({ block: 'nearest' })
     if (!selected.read) updateInbox(l => l.map(n => n.id === selected.id ? { ...n, read: true } : n))
+    if (selected.session) markSeen(selected.session)
   }, [selected?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = n => navigate(n ? '/inbox/' + n.id : '/inbox', { replace: true })
