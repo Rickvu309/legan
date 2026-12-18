@@ -5,11 +5,11 @@ import { applyBatch, inTx } from './mutate.ts'
 import { readChanges, readList, readOne, readSnapshot } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
-import { ACTIVITY_COLLECTION, ISSUES_COLLECTION, activityAdded, activityLinked, issueCreated, issueDocumentSet, type ActivityEntry, type NewIssue, type Write } from './work.ts'
+import { ACTIVITY_COLLECTION, ISSUES_COLLECTION, activityAdded, activityLinked, issueCreated, issueDocumentSet, issueOf, type ActivityEntry, type Issue, type NewIssue, type Write } from './work.ts'
 
 export { WorkspaceError } from './mutate.ts'
 export { LIMITS as WORKSPACE_LIMITS } from './limits.ts'
-export { ACTIVITY_COLLECTION, ISSUES_COLLECTION, type ActivityEntry } from './work.ts'
+export { ACTIVITY_COLLECTION, type ActivityEntry, type Issue } from './work.ts'
 
 type ServerOrigin = `server:${string}`
 
@@ -69,6 +69,7 @@ export type WorkspaceHandle = {
   changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   policy(collection: string, rules: Policy): void
+  issue(accountId: AccountId, id: string): Promise<Issue | null>
   addActivity(accountId: AccountId, origin: ServerOrigin, write: Write<{ entry: ActivityEntry }>, options?: Options): Promise<MutationResult>
   linkActivity(accountId: AccountId, origin: ServerOrigin, write: Write<{ session: string; run: string }>, options?: Options): Promise<MutationResult>
   createIssue(accountId: AccountId, origin: ServerOrigin, write: Write<{ issue: NewIssue }>, options?: Options): Promise<MutationResult>
@@ -103,6 +104,10 @@ export const workspace: Module<WorkspaceHandle> = {
       policy(collection, policy) {
         if (rules.has(collection)) throw new Error(`The workspace collection ${collection} already has a policy.`)
         rules.set(collection, { owner: policy.owner, serverOwned: policy.serverOwned === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? [])] })
+      },
+      async issue(accountId, id) {
+        const record = await readOne(platform.db, accountId, ISSUES_COLLECTION, id)
+        return record?.data ? issueOf(id, record.data) : null
       },
       addActivity: (accountId, origin, write, options) => own(accountId, origin, activityAdded(write), options),
       linkActivity: (accountId, origin, write, options) => own(accountId, origin, activityLinked(write), options),

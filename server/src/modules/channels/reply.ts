@@ -1,8 +1,8 @@
 import type { AccountId, FileId, Platform } from '../../platform/index.ts'
-import { FILE_FOR, VERSIONS_COLLECTION, type DocumentsHandle } from '../documents/index.ts'
+import { FILE_FOR, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { RunsHandle, RunView } from '../runs/index.ts'
-import { ACTIVITY_COLLECTION, type WorkspaceHandle } from '../workspace/index.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Notice } from './process.ts'
 import type { Outgoing, Sender, Thread } from './send.ts'
 
@@ -44,25 +44,20 @@ export type ReplyDeps = { platform: Platform; records: WorkspaceHandle; work: Ru
 export function createReplies({ platform, records, work, sender, docs, stored }: ReplyDeps) {
   const { db, log } = platform
 
-  async function appliedVersion(accountId: AccountId, documentId: string, n: unknown): Promise<boolean> {
-    const versions = await records.list(accountId, VERSIONS_COLLECTION)
-    return versions.some(v => !v.deleted && v.data?.['document'] === documentId && v.data['n'] === n && v.data['applied'] === true)
-  }
-
   async function resultFiles(accountId: AccountId, run: RunView, attempt: number): Promise<{ files: ReplyFile[]; note: string } | null> {
     const working = run.files.filter(f => WORKING_FILES.has(f.path))
     if (!working.length || !run.issueId) return null
     const others = run.files.filter(f => !WORKING_FILES.has(f.path)).map(fileOf)
     const raw = { files: run.files.map(fileOf), note: '' }
-    const taken = await records.get(accountId, ACTIVITY_COLLECTION, `act-${run.id}-document`)
-    if (!taken || taken.deleted) {
+    const taken = await docs.agentOutcome(accountId, run.id)
+    if (!taken) {
       if (attempt < DOCUMENT_WAIT_ATTEMPTS) throw new Error(`documents has not taken run ${run.id} yet`)
       log.warn('channels.document_not_ready', { runId: run.id, accountId })
       return { ...raw, note: '\n\nThe Word or PowerPoint file was not ready, so Legan’s working file is attached instead. Open the work item in Legan for the document.' }
     }
-    const documentId = taken.data?.['document']
-    if (typeof documentId !== 'string') return raw
-    if (!(await appliedVersion(accountId, documentId, taken.data?.['version']))) {
+    const documentId = taken.document
+    if (documentId === null) return raw
+    if (!taken.applied) {
       return { ...raw, note: '\n\nThe document was edited while Legan worked, so Legan’s version was not applied. Its working file is attached, and the work item has both versions.' }
     }
     const exported = await docs.exportFor(accountId, documentId)
@@ -93,8 +88,7 @@ export function createReplies({ platform, records, work, sender, docs, stored }:
   }
 
   async function label(accountId: AccountId, workItemId: string): Promise<string> {
-    const issue = await records.get(accountId, 'issues', workItemId)
-    const title = typeof issue?.data?.['title'] === 'string' ? issue.data['title'] : ''
+    const title = (await records.issue(accountId, workItemId))?.title ?? ''
     return title ? `${workItemId} (${short(title, 60)})` : workItemId
   }
 

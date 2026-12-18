@@ -5,18 +5,18 @@ import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
-import { SETTLED_TOPIC, createAgentWork } from './agent.ts'
+import { SETTLED_TOPIC, agentOutcome, createAgentWork, type AgentOutcome } from './agent.ts'
 import { contentDisposition, createExporter } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
 import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
 import { VERSIONS_COLLECTION } from './versions.ts'
 
-export { FILE_FOR } from './agent.ts'
-export { VERSIONS_COLLECTION } from './versions.ts'
+export { FILE_FOR, type AgentOutcome } from './agent.ts'
 export type { ExportedFile }
 
 export type DocumentsHandle = {
   exportFor(accountId: AccountId, documentId: string): Promise<ExportedFile | null>
+  agentOutcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
 }
 
 const MAX_SAVE_BODY = 2_000_000
@@ -70,7 +70,7 @@ export const documents: Module<DocumentsHandle> = {
     platform.outbox.on(SETTLED_TOPIC, work.onSettled)
     agentRuns.promptRules(work.promptRules)
 
-    const handle: DocumentsHandle = { exportFor }
+    const handle: DocumentsHandle = { exportFor, agentOutcome: (accountId, runId) => agentOutcome(records, accountId, runId) }
 
     return {
       ...handle,
