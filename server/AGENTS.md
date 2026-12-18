@@ -9,7 +9,7 @@ Run these commands from `server/`. Tests start a real Postgres through `embedded
 - `npm ci`: installs the dependencies once.
 - `npm run check`: runs everything CI runs here: `tsc`, oxlint over `server/` and `runner/`, ts-packwerk boundaries, then every test.
 - `node --test 'src/modules/runs/**/*.test.ts'`: runs one module's tests. `node --test src/platform/outbox.test.ts` runs one file.
-- `DATABASE_URL=postgres://... SITE_ORIGIN=http://localhost:5173 npm start`: serves on `HOST` (default `0.0.0.0`) and `PORT` (default 8787). `npm run migrate` only applies migrations. The variables are in `src/platform/config.ts`. When you add one, add its name to `variables.ignore` in `.railway/railway.ts` and to the table in [docs/LEGAN-DEPLOY.md](../docs/LEGAN-DEPLOY.md).
+- `DATABASE_URL=postgres://... SITE_ORIGIN=http://localhost:5173 npm start`: serves on `HOST` (default `0.0.0.0`) and `PORT` (default 8787). `npm run migrate` only applies migrations. The variables are in `src/platform/config.ts`. When you add one, add its name to `variables.ignore` in `.railway/railway.ts` and to the table in [docs/LEGAN-DEPLOY.md](../docs/LEGAN-DEPLOY.md). `node ci/checks.mjs` fails until all three agree.
 - `Dockerfile` builds the deployed image. The `image` CI lane (`node ci/run.mjs image`, Docker required) builds it and checks it against Postgres.
 
 ## Layout
@@ -23,7 +23,7 @@ Run these commands from `server/`. Tests start a real Postgres through `embedded
 Work inside `src/modules/<name>/` only. You never edit `modules.ts`, `main.ts` or the platform to add a route or a table.
 
 - Routes: return `routes(app)` from `start`. The `app` is already mounted under `/api`, so `app.post('/auth/start', ...)` serves `POST /api/auth/start`. Parse every body and query with zod. Throw `new HttpError(status, 'snake_code', 'A sentence for people.')` for a refusal. Never use 502 or 504: Cloudflare replaces those from an origin with its own HTML page, so the browser never sees the code. Use 503. `HttpError` throws on both.
-- Tables: add `migrations/NNN_name.sql`, numbered from `001`. Prefix each table with the module name (`runs_events`), and list it under `owns_tables` in the module's `pack.yml`. Never edit a migration that has merged. Add a new file.
+- Tables: add `migrations/NNN_name.sql`, numbered from `001`. Prefix each table with the module name (`runs_events`), and list it under `owns_tables` in the module's `pack.yml`. Never edit a migration that has merged. Add a new file numbered after the last one. Drop or rename a table or column only after a release that no longer reads it, and mark the decision with a `Destructive-migration: <path>` line in a commit message. `node ci/checks.mjs` enforces all three.
 - Functions for later modules: type the export as `Module<RunsHandle>` and return them from `start`. A later module gets them with `start(platform, use) { const runs = use(runsModule) }`. First add the earlier module (`server/src/modules/runs`) to your module's `pack.yml` `dependencies`.
 - Side effects after a write: call `platform.outbox.add(tx, topic, key, payload)` inside the `db.tx`. Register `platform.outbox.on(topic, handler)` in `start`. Delivery is at least once, so a handler must be safe to run twice.
 - Cross-process wake-ups: `db.listen(channel, onNotify)`, and `select pg_notify(channel, payload)` in the writer's transaction. `onNotify(null)` means notifications may have been missed: re-read from your cursor.

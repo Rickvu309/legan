@@ -10,3 +10,4 @@ Every tool under `ci/`. `node ci/<tool>.mjs` with no command lists its commands.
 | `node ci/ops.mjs drill` | Restores the newest dump into a scratch database and the newest files copy into a scratch folder, and checks both | Lead |
 | `node ci/ops.mjs runners list --root <folder>` | Lists throwaway runner homes under a folder, live or dead, with their size | Lead |
 | `node ci/ops.mjs runners sweep --root <folder>` | Uninstalls and deletes dead throwaway runners, asks before live ones, and names the computers to remove in Legan | Lead |
+| `node ci/checks.mjs` | Runs the repository rule checks in `ci/checks/`: merged migrations, destructive migrations, config variables, quoted commands. `node ci/run.mjs changed` runs it | Every agent, through `node ci/run.mjs changed`, and CI |

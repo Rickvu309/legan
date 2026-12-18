@@ -145,7 +145,7 @@ if (!preflight && noBuild && lanes.some(l => STORYBOOK.includes(l)) && !existsSy
 const inApp = (name, cmd) => ({ name, cmd, cwd: app })
 const atRoot = (name, cmd) => ({ name, cmd, cwd: root })
 const STEPS = {
-  comments: [atRoot('comments', 'node ci/comments.mjs')],
+  comments: [atRoot('comments', 'node ci/comments.mjs'), atRoot('checks', 'node ci/checks.mjs')],
   static: [
     inApp('check:tokens', 'npm run -s check:tokens'),
     inApp('check:icons', 'npm run -s check:icons'),
@@ -153,7 +153,7 @@ const STEPS = {
     inApp('check:boundaries', 'npm run -s check:boundaries'),
     inApp('lint', 'npm run -s lint'),
     inApp('test:contracts', 'npm run -s test:contracts'),
-    atRoot('ci:tests', 'node --test ci/*.test.mjs ci/ops/*.test.mjs'),
+    atRoot('ci:tests', 'node --test ci/*.test.mjs ci/ops/*.test.mjs ci/checks/*.test.mjs'),
   ],
   ui: [inApp('check:ui', 'npm run -s check:ui')],
   'cli-unit': [atRoot('cli:unit', 'npm --prefix cli test')],
