@@ -30,7 +30,7 @@ const REASON = {
   chosen_removed: 'The computer chosen for this work was removed. Stop this run and start it again on another computer.',
 }
 
-function codeSession({ live = false, stopping = false, stopped = false, runs = 1, withDocument = false, waiting = null, issue = null } = {}) {
+function codeSession({ live = false, starting = false, stopping = false, stopped = false, failed = false, lost = false, interrupted = false, runs = 1, withDocument = false, waiting = null, issue = null } = {}) {
   const id = 'story-theme'
   const first = 'run-story-1'
   const activities = [
@@ -50,8 +50,10 @@ function codeSession({ live = false, stopping = false, stopped = false, runs = 1
   for (let i = 2; i <= runs; i++) {
     const run = `run-story-${i}`
     const last = i === runs
-    const state = last && waiting ? 'queued' : last && live ? 'running' : last && stopping ? 'stopping' : last && stopped ? 'stopped' : 'done'
-    list.push({ id: run, state, startedAt: ago(30 - i), ...(state !== 'running' && state !== 'stopping' && { endedAt: ago(29 - i) }), agent: 'claude', model: 'sonnet' })
+    const state = last && (waiting || starting) ? 'queued' : last && live ? 'running' : last && stopping ? 'stopping' : last && (stopped || interrupted) ? 'stopped' : last && failed ? 'failed' : last && lost ? 'lost' : 'done'
+    const claimedAt = ago(30 - i)
+    const lostAt = new Date(Date.parse(claimedAt) + 42000).toISOString()
+    list.push({ id: run, state, startedAt: claimedAt, claimedAt, ...(state === 'lost' ? { lostAt } : state !== 'running' && state !== 'stopping' && { endedAt: ago(29 - i) }), ...(last && interrupted && { interrupted: true }), agent: 'claude', model: 'sonnet' })
     activities.push({ id: run + '-ask', runId: run, at: ago(30 - i), type: 'prompt', body: i === 2 ? 'Use the word Appearance for the section, like the rest of settings.' : `Check the toggle again, pass ${i}.` })
     if (state === 'queued') continue
     activities.push(
@@ -60,6 +62,8 @@ function codeSession({ live = false, stopping = false, stopped = false, runs = 1
       step(run, 2, 'Edited settings/Preferences.jsx', '', last && (live || stopping) ? 'active' : 'done'),
     )
     if (state === 'done') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', body: 'The section is called **Appearance** now, as on the other settings pages.' })
+    if (state === 'lost') activities.push({ id: run + '-end', runId: run, at: lostAt, type: 'error', signal: 'lost', computer: 'Bàn làm việc', title: 'Lost contact with “Bàn làm việc”', body: 'Legan stopped hearing from this computer. It may have done part of the work.' })
+    if (state === 'failed') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'error', body: 'The settings page could not be built.' })
     if (state === 'stopped') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', signal: 'stop', body: 'Stopped before finishing.' })
   }
   update(s => ({
@@ -102,6 +106,7 @@ const holdStop = behave => () => {
 }
 const thread = canvasElement => canvasElement.querySelector('.as-sess-scroll')
 const sidebarRow = async (c, title) => (await c.findByRole('link', { name: new RegExp('^' + title) })).closest('.wsess-item')
+const issueCard = async (c, doing) => (await c.findByText(doing, { selector: '.ses-state' })).closest('.ses-card')
 const STOP_FAILED = 'Legan couldn’t stop this run. Try again.'
 
 export const SessionRunning = {
@@ -237,6 +242,59 @@ export const SessionRunningThenDone = {
   },
 }
 export const SessionStopped = { ...page('/workbench', { setup: () => codeSession({ runs: 2, stopped: true }) }), name: 'Session stopped' }
+export const SessionFailed = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: true }) }),
+  name: 'Session failed',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const row = await sidebarRow(c, 'Add a dark theme toggle')
+    await waitFor(() => expect(row).toHaveClass('is-failed'))
+    await expect(row).toHaveTextContent('The settings page could not be built.')
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('The settings page could not be built.')).toBeVisible())
+  },
+}
+
+export const SessionLost = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true }) }),
+  name: 'Session lost contact',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const row = await sidebarRow(c, 'Add a dark theme toggle')
+    await waitFor(() => expect(row).toHaveTextContent('Lost contact'))
+    await expect(row).not.toHaveTextContent('Stale')
+    await expect(row).not.toHaveTextContent('Legan stopped hearing')
+    await waitFor(() => expect(within(thread(canvasElement)).getByText('Worked for 42 seconds')).toBeVisible())
+  },
+}
+
+export const SessionInterrupted = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, interrupted: true }) }),
+  name: 'Session stopped before finishing',
+  play: async ({ canvasElement }) => {
+    const row = await sidebarRow(within(canvasElement), 'Add a dark theme toggle')
+    await waitFor(() => expect(row).toHaveTextContent('Stopped before finishing'))
+  },
+}
+
+export const IssueSessionInterrupted = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, interrupted: true, issue: 'MKT-84' }) }),
+  name: 'Issue session stopped before finishing',
+  play: async ({ canvasElement }) => {
+    const card = await issueCard(within(canvasElement), 'stopped before finishing')
+    await expect(within(card).queryByText('was stopped')).toBeNull()
+  },
+}
+
+export const IssueSessionLost = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, issue: 'MKT-84' }) }),
+  name: 'Issue session lost contact',
+  play: async ({ canvasElement }) => {
+    const card = await issueCard(within(canvasElement), 'lost contact')
+    await expect(within(card).queryByText(/stopped responding|stale/i)).toBeNull()
+    await expect(within(card).getByText('Lost contact with “Bàn làm việc”')).toBeVisible()
+  },
+}
+
 export const SessionNeedsInput = { ...page('/workbench/brief'), name: 'Session needs input' }
 
 const REPLY = 'Move the send to Jan 19 with the webinar.'
@@ -446,7 +504,7 @@ export const SessionHostedStart = {
       agentRuns: s.agentRuns.map(r => (r.id === START.run ? { ...r, state: 'running', machine: START.machine } : r)),
       agentSessions: s.agentSessions.map(x => (x.id === START.id ? { ...x, runs: x.runs.map(r => ({ ...r, state: 'running', claimedAt: ago(0) })) } : x)),
     }))
-    await waitFor(() => expect(status).toHaveTextContent('Thinking…'))
+    await waitFor(() => expect(status).toHaveTextContent('Working…'))
     await expect(status).not.toHaveClass('is-still')
     await expect(within(segment).getByRole('status')).toBe(status)
     await new Promise(ok => setTimeout(ok, 400))
@@ -556,10 +614,36 @@ export const IssueSessionWaiting = {
     const c = within(canvasElement)
     const card = (await c.findByText('is waiting for a computer to come online')).closest('.ses-card')
     const inside = within(card)
-    await expect(inside.getByText('Waiting for a computer to come online', { selector: '.callout-title' })).toBeVisible()
+    await expect(inside.getAllByText(/waiting for a computer to come online/i)).toHaveLength(1)
+    await expect(card.querySelector('.callout-title')).toBeNull()
+    await expect(inside.getByText(REASON.all_offline)).toBeVisible()
     await expect(inside.getByRole('button', { name: /^Open / })).toBeVisible()
-    await expect(inside.getByRole('textbox')).toHaveAttribute('placeholder', 'Legan is waiting for a computer to come online…')
+    await expect(inside.getByRole('textbox')).toHaveAttribute('placeholder', 'Reply to Legan…')
     await expect(inside.queryByText('Starting…')).toBeNull()
+  },
+}
+
+export const IssueSessionStarting = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, starting: true, issue: 'MKT-84' }) }),
+  name: 'Issue session starting',
+  play: async ({ canvasElement }) => {
+    const card = await issueCard(within(canvasElement), 'is starting')
+    const inside = within(card)
+    await expect(inside.getAllByText(/starting/i)).toHaveLength(1)
+    await expect(card.querySelector('.ses-status')).toBeNull()
+    await expect(inside.getByRole('textbox')).toHaveAttribute('placeholder', 'Reply to Legan…')
+  },
+}
+
+export const IssueSessionWorking = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, issue: 'MKT-84' }) }),
+  name: 'Issue session working',
+  play: async ({ canvasElement }) => {
+    const card = await issueCard(within(canvasElement), 'is working')
+    const inside = within(card)
+    await waitFor(() => expect(inside.getByRole('status')).toHaveTextContent('Edited settings/Preferences.jsx'))
+    await expect(inside.getAllByText(/working|thinking/i)).toHaveLength(1)
+    await expect(inside.getByRole('textbox')).toHaveAttribute('placeholder', 'Reply to Legan…')
   },
 }
 

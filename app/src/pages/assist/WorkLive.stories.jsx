@@ -57,7 +57,7 @@ export const SessionLiveHosted = {
   name: 'Session live hosted',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await canvas.findByText('Thinking…')
+    await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
     const asked = (await canvas.findByText(prompt.body)).closest('.ses-prompt')
 
     server.push({ type: 'started' }, { type: 'text', text: 'Reading the brief.' })
@@ -83,6 +83,6 @@ export const SessionLiveHosted = {
       server.stored('done')
       await waitFor(() => expect(canvasElement.querySelector('.ses-response')).toHaveTextContent('The total is 42.'))
     })
-    await waitFor(() => expect(canvas.queryByText('Thinking…')).toBeNull())
+    await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toBeNull())
   },
 }

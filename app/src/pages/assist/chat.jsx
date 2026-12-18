@@ -12,6 +12,7 @@ import { Markdown } from './Markdown.jsx'
 import { QuotedText } from './QuotedText.jsx'
 import { pageLink } from '../../lib/pageLink.js'
 import { available } from '../../lib/available.js'
+import { stateLine } from '../../lib/agent/agentSession.js'
 
 const CITE_ICON = { issue: 'issues', project: 'project', doc: 'docLink' }
 
@@ -93,8 +94,8 @@ export function useConversation(messages, commit, onStatus) {
     const reply = answer(getState(), t, context)
     const id = uid('m')
     pending.current = { id, reply, steps: stepsFor(t, reply), started: Date.now() }
-    setStream({ id, label: 'Thinking…' })
-    statusRef.current?.('Working…', true)
+    setStream({ id, label: stateLine('active') })
+    statusRef.current?.(stateLine('active'), true)
     timer.current = setTimeout(() => settle(), THINKING_MS)
   }, [settle])
 
@@ -438,7 +439,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = fal
     setPressedStop(false)
   }
   const halting = busy && (stopping || pressedStop)
-  const stopLabel = halting ? 'Stopping…' : 'Stop responding'
+  const stopLabel = halting ? stateLine('stopping') : 'Stop responding'
   const stop = () => {
     if (halting) return
     setPressedStop(true)
