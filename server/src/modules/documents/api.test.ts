@@ -85,7 +85,7 @@ async function setup() {
       assert.equal(res.status, 200)
       return res.text()
     }
-    const finish = async (spec: RunSpec, result: Record<string, string>) => {
+    const finish = async (spec: RunSpec, result: Record<string, string>, settle = true) => {
       const fileIds: string[] = []
       for (const [path, text] of Object.entries(result)) {
         const form = new FormData()
@@ -102,7 +102,7 @@ async function setup() {
         body: JSON.stringify({ leaseToken: spec.leaseToken, events: [{ seq: 1, type: 'done', text: 'Xong.', files: fileIds }] }),
       })
       assert.equal(res.status, 200)
-      await platform.outbox.drain()
+      if (settle) await platform.outbox.drain()
     }
     return { claim, input, finish }
   }
@@ -927,4 +927,41 @@ test('other documents of the work item go to reference/ under safe distinct name
   assert.equal(await runner.input(spec, 'reference/Biên bản.md'), 'Nội dung 5.\n')
   assert.match(headOf(spec), /\n1 older document of this work item was left out of reference\/ to keep the folder small\.\n/)
   assert.match(headOf(spec), /This work item has no deck yet\./)
+})
+
+test('a finished run says it is still saving its results until its document is made and linked, so no screen shows it done with nothing to open', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const run = await startWork(s, browser, { sessionId: 'ses-saving', title: 'Báo cáo', message: 'Viết báo cáo' })
+  const summary = async () => ((await sessionOf(s, browser.accountId, 'ses-saving'))['runs'] as Array<Record<string, unknown>>).find(r => r['id'] === run.id)
+  const record = async () => (await s.records.get(browser.accountId, 'agentRuns', run.id))?.data ?? {}
+  await runner.finish(await runner.claim(), { 'report.md': '# Báo cáo\n\nNội dung.\n' }, false)
+  assert.deepEqual([(await record())['state'], (await record())['saving'], (await summary())?.['saving']], ['done', true, true])
+  assert.equal((await s.runs.get(browser.accountId, run.id))?.saving, true)
+  assert.equal((await sessionOf(s, browser.accountId, 'ses-saving'))['document'], null)
+
+  await s.platform.outbox.drain()
+  assert.equal((await sessionOf(s, browser.accountId, 'ses-saving'))['document'], `doc-${run.id}`)
+  assert.deepEqual([(await record())['saving'], 'saving' in ((await summary()) ?? {})], [false, false])
+
+  const plain = await startWork(s, browser, { sessionId: 'ses-plain-answer', title: 'Hỏi', message: 'Trả lời ngắn' })
+  const spec = await runner.claim()
+  await runner.finish(spec, {}, false)
+  assert.equal((await s.runs.get(browser.accountId, plain.id))?.saving, false)
+})
+
+test('a run whose results are never confirmed stops saying it is saving after five minutes', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const run = await startWork(s, browser, { sessionId: 'ses-stuck', title: 'Báo cáo', message: 'Viết báo cáo' })
+  await runner.finish(await runner.claim(), { 'notes.txt': 'x' }, false)
+  assert.equal((await s.runs.get(browser.accountId, run.id))?.saving, true)
+  s.platform.clock.advance(5 * 60_000 - 1000)
+  for (let i = 0; i < 5; i++) await s.runs.sweep()
+  assert.equal((await s.runs.get(browser.accountId, run.id))?.saving, true)
+  s.platform.clock.advance(2000)
+  for (let i = 0; i < 5; i++) await s.runs.sweep()
+  assert.equal((await s.runs.get(browser.accountId, run.id))?.saving, false)
 })

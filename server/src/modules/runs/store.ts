@@ -50,6 +50,7 @@ export type RunView = {
   claimedAt: string | null
   lostAt: string | null
   endedAt: string | null
+  saving: boolean
 }
 
 export type RunEvent = { seq: number; type: string; at: string } & Record<string, unknown>
@@ -113,6 +114,7 @@ type RunRow = {
   created_at: Date
   claimed_at: Date | null
   ended_at: Date | null
+  saving_since: Date | null
 }
 
 export const RUNS_COLLECTION = 'agentRuns'
@@ -126,6 +128,7 @@ export type RunWaiting = { runId: RunId; accountId: AccountId; cause: QueuedCaus
 export const LEASE_MS = 60_000
 export const SHOW_EVERY_MS = 1000
 const REDELIVER_AFTER_MS = 20_000
+const SAVING_GIVE_UP_MS = 5 * 60_000
 const STOP_RESEND_MS = 10_000
 const CLAIM_BATCH = 5
 const EVENTS_PAGE = 500
@@ -221,6 +224,7 @@ function view(row: RunRow): RunView {
     claimedAt: iso(row.claimed_at),
     lostAt: lostAt(row),
     endedAt: iso(row.ended_at),
+    saving: row.saving_since !== null,
   }
 }
 
@@ -266,10 +270,11 @@ function recordData(row: RunRow): Record<string, unknown> {
     claimedAt: v.claimedAt,
     lostAt: v.lostAt,
     endedAt: v.endedAt,
+    saving: v.saving,
   }
 }
 
-type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number; interrupted?: true; agentDurationMs?: number }
+type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; costUsd?: number; durationMs?: number; interrupted?: true; agentDurationMs?: number; saving?: true }
 
 function sessionRun(row: RunRow): SessionRun {
   const v = view(row)
@@ -290,16 +295,17 @@ function sessionRun(row: RunRow): SessionRun {
     ...(v.durationMs !== null && { durationMs: v.durationMs }),
     ...(v.interrupted && { interrupted: true as const }),
     ...(v.agentDurationMs !== null && { agentDurationMs: v.agentDurationMs }),
+    ...(v.saving && { saving: true as const }),
   }
 }
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at`
+  question, result_text, error, reason, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at',
+  'question', 'result_text', 'error', 'reason', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since',
 ] as const
 
 function toEvent(row: { seq: number; type: string; data: Record<string, unknown>; created_at: Date }): StoredEvent {
@@ -415,6 +421,8 @@ export type Store = {
   sweepLeases(): Promise<number>
   sweepCounters(): Promise<number>
   sweepReasons(): Promise<number>
+  sweepSaving(): Promise<number>
+  kept(accountId: AccountId, runId: RunId): Promise<void>
 }
 
 const READ_AS_TEXT: ReadonlySet<FileKind> = new Set(['docx', 'pptx', 'xlsx', 'pdf'])
@@ -424,7 +432,7 @@ function textLine(line: TextLine): string {
   return where ? `[${where}] ${line.text}` : line.text
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { provider: PromptRules | null }): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { provider: PromptRules | null; keeper: boolean }): Store {
   const { db, clock } = platform
   const logFor = (row: Pick<RunRow, 'id' | 'account_id' | 'claimed_by'>): Log =>
     platform.log.child({ runId: row.id, accountId: row.account_id, ...(row.claimed_by && { machineId: row.claimed_by }) })
@@ -789,6 +797,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         row.last_seq = fresh.at(-1)?.seq ?? row.last_seq
       }
       if (!ended) row.lease_expires_at = new Date(now.getTime() + LEASE_MS)
+      if (ended && row.state === 'done' && rules.keeper && row.result_files.length) row.saving_since = now
       if (ended) await settle(tx, row)
       else if (before === 'lost') {
         await show(tx, row, true)
@@ -876,6 +885,29 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     )
   }
 
+  async function kept(accountId: AccountId, runId: RunId): Promise<void> {
+    await db.tx(async tx => {
+      const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 for update`, [accountId, runId])
+      if (!row?.saving_since) return
+      const waited = clock.now().getTime() - row.saving_since.getTime()
+      row.saving_since = null
+      await show(tx, row, true)
+      logFor(row).info('runs.results_kept', { waitedMs: waited })
+    })
+  }
+
+  async function sweepSaving(): Promise<number> {
+    return sweepOne(
+      `select ${COLUMNS} from runs_runs where saving_since <= $1 order by saving_since limit 1 for update skip locked`,
+      [new Date(clock.now().getTime() - SAVING_GIVE_UP_MS)],
+      async (tx, row) => {
+        row.saving_since = null
+        await show(tx, row, true)
+        logFor(row).warn('runs.results_not_kept', { files: row.result_files.length })
+      },
+    )
+  }
+
   async function sweepReasons(): Promise<number> {
     const { rows } = await db.query<{ account_id: AccountId }>(`select distinct account_id from runs_runs where state = 'queued'`)
     let count = 0
@@ -919,5 +951,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     sweepLeases,
     sweepCounters,
     sweepReasons,
+    sweepSaving,
+    kept,
   }
 }
