@@ -66,6 +66,39 @@ A step is a few words. `node ci/verify.mjs drive --help` lists them all. All ste
 
 A failed step prints what it looked for, the closest controls on screen, and a picture, then exits 1. Read the picture before you change the step.
 
+## Motion
+
+A still cannot show motion. Film it when your change adds, removes or retimes a transition or animation, or must keep something from moving.
+
+```
+film <name> [of <role> <name> [and <role> <name>]] [reduced]: <step>
+moved <role> <name> = <property> [<duration> [<easing>]]
+still <role> <name>
+steady <role> <name>
+```
+
+- `film` runs one `click`, `press`, `fill`, `type`, `go`, `open`, `reload` or `in … :` step with every animation it starts held at time 0, then seeks them to 8 points from 0 to the end of the longest one. It writes `NN-name.png`, a strip of frames labelled `before`, `0ms` … `after`, and `NN-name.json` with each animated element's properties, duration, delay, easing, start and end boxes, and which ancestors or siblings changed layout. Reduced motion is off for the film; `reduced` films with it on. `of` crops like `shot`.
+- `moved` passes when something on or inside the control animated that property with that duration and easing. A `--token` resolves from the page. `still` passes when nothing there animated or moved from script. `steady` passes when its box moved at most 1px in every frame. All three read the latest film.
+
+The Display options popover opening, proved on CI and put on a PR:
+
+```sh
+node ci/dev.mjs remote drive "sign-in" "go /inbox" "drawn" \
+  "film display-options of dialog Display options: click button Display options" \
+  "moved dialog Display options = opacity 160ms --ease-out" \
+  "press Escape" "film calm of dialog Display options reduced: click button Display options" \
+  "still dialog Display options"
+node ci/proof.mjs .legan/remote/<run id>/remote-drive/evidence/verify-out/<run>/01-drive/01-display-options.png --pr <n>
+```
+
+`proof.mjs` prints the image line to paste into the body.
+
+What a film cannot see:
+
+- Motion driven by JavaScript (`requestAnimationFrame` loops, timers, smooth scrolling) is not held. The film names an element whose inline style took 4 or more values, or that scrolled 4 or more times, and `moved` fails on it as not seekable. Script motion that does neither goes unnoticed.
+- Frames are sampled states in virtual time. They prove values and geometry, not smoothness or dropped frames. Never claim either from a strip.
+- Motion past 1000ms is cut, and the JSON says so. An exit ghost is a clone, so `moved` does not match it to the closed control.
+
 ## Journeys
 
 The steps worth keeping are files in `ci/verify/journeys/`, one step per line: `sign-in`, `pages-draw`, `connect-computer`, `start-work`, `documents` and `hidden-pages`. Each starts with `sign-in`, so it runs alone and on a fresh account. `pages-draw` opens every signed-in page and runs `drawn` on each.
