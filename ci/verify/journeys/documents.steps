@@ -99,3 +99,14 @@ click button Version history
 find listbox Versions
 see-no Not applied
 shot deck-history
+go /documents
+drawn
+click button New document
+click menuitem Legal memo
+url /document/
+drawn
+see I. Tóm tắt
+see IV. Khuyến nghị
+server documents has I. Tóm tắt
+server documentTemplates has I. Tóm tắt
+shot legal-memo

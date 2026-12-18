@@ -197,6 +197,37 @@ test('start loads the snapshot into synced keys only, and makes the defaults exa
   assert.deepEqual(two.client.unresolvedConflicts(), [])
 })
 
+test('a built-in document template the server holds without an outline gets it back, and an edited outline is kept', async () => {
+  const outline = [{ id: 'bk1', type: 'h', text: 'I. Tóm tắt' }, { id: 'bk2', type: 'p', text: '' }]
+  const builtIn = [
+    { id: 'legal-memo', name: 'Legal memo', blocks: outline },
+    { id: 'consulting-memo', name: 'Consulting memo', blocks: outline },
+    { id: 'cong-van', name: 'Công văn', blocks: outline },
+  ]
+  const server = fakeServer()
+  server.mutate([
+    { mutationId: 'old-1', op: 'put', collection: 'documentTemplates', id: 'legal-memo', data: { id: 'legal-memo', name: 'Our legal memo' } },
+    { mutationId: 'old-2', op: 'put', collection: 'documentTemplates', id: 'consulting-memo', data: { id: 'consulting-memo', name: 'Consulting memo', blocks: [{ id: 'x', type: 'p', text: 'Mine' }] } },
+    { mutationId: 'old-3', op: 'put', collection: 'documentTemplates', id: 'cong-van', data: { id: 'cong-van', name: 'Công văn' } },
+    { mutationId: 'old-4', op: 'delete', collection: 'documentTemplates', id: 'cong-van' },
+  ])
+  const { client, store } = open(server, fakeStore(base()), { defaults: () => ({ documentTemplates: builtIn }) })
+  await client.start()
+  await settled(client)
+
+  const byId = Object.fromEntries(store.getState().documentTemplates.map(t => [t.id, t]))
+  assert.deepEqual(byId['legal-memo'], { id: 'legal-memo', name: 'Our legal memo', blocks: outline })
+  assert.deepEqual(byId['consulting-memo'].blocks, [{ id: 'x', type: 'p', text: 'Mine' }])
+  assert.equal(byId['cong-van'], undefined)
+  const patches = () => server.calls.mutations.flat().filter(m => m.collection === 'documentTemplates' && m.op === 'patch')
+  assert.deepEqual(patches().map(m => [m.id, Object.keys(m.data)]), [['legal-memo', ['blocks']]])
+
+  const again = open(server, fakeStore(base()), { defaults: () => ({ documentTemplates: builtIn }) })
+  await again.client.start()
+  await settled(again.client)
+  assert.equal(patches().length, 1)
+})
+
 test('a cached snapshot fills the store before the server answers, then the server copy replaces it', async () => {
   const server = fakeServer()
   server.mutate([{ mutationId: 'seed-1', op: 'put', collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Fresh' } }])
