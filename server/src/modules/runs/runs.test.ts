@@ -564,7 +564,7 @@ test('latestForIssue names the conversation of a work item whose last run starte
 
 const inboxChanges = async (s: Setup, accountId: AccountId) => (await s.changes(accountId)).filter(c => c.collection === 'inbox')
 
-test('a run that finishes, fails or asks writes one unread Inbox row for its conversation, and a later run of that conversation brings the row back', async () => {
+test('a run that finishes, fails or asks writes one unread Inbox row for its conversation, and a later run of that conversation says it is working, then brings the row back', async () => {
   const s = await setup()
   const accountId = newAccount()
   const { token } = await s.pair(accountId)
@@ -579,12 +579,14 @@ test('a run that finishes, fails or asks writes one unread Inbox row for its con
   const [read] = await s.records.mutate(accountId, 'browser', [{ mutationId: 'b-read', collection: 'inbox', id: 'ses-inbox', op: 'patch', data: { read: true, snoozed: 'Tomorrow' } }])
   assert.equal(read?.status, 'applied')
   const answer = await s.runs.answer(accountId, run.id, { text: '2025', requestId: 'ans-inbox' })
+  const working = await s.record(accountId, 'inbox', 'ses-inbox')
+  assert.deepEqual([working?.['run'], working?.['outcome'], working?.['line'], working?.['read'], working?.['at']], [answer.id, 'working', 'Legan is working on this', true, asked?.['at']])
   const [next] = await s.claim(token)
   if (!next) throw new Error('nothing claimed')
   await s.report(token, answer.id, next.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Xong.' }])
   const done = await s.record(accountId, 'inbox', 'ses-inbox')
   assert.deepEqual([done?.['run'], done?.['outcome'], done?.['line'], done?.['read'], done?.['snoozed']], [answer.id, 'done', 'Legan finished working on this', false, null])
-  assert.equal((await inboxChanges(s, accountId)).filter(c => c.origin === 'server:runs').length, 2)
+  assert.equal((await inboxChanges(s, accountId)).filter(c => c.origin === 'server:runs').length, 3)
 
   const chat = await s.start(accountId, { sessionId: 'ses-chat' })
   const [third] = await s.claim(token)
@@ -592,6 +594,12 @@ test('a run that finishes, fails or asks writes one unread Inbox row for its con
   await s.report(token, chat.id, third.leaseToken, [{ seq: 1, type: 'failed', error: 'The agent stopped.' }])
   const failed = await s.record(accountId, 'inbox', 'ses-chat')
   assert.deepEqual([failed?.['issue'], failed?.['session'], failed?.['line']], [null, 'ses-chat', 'Legan couldn’t finish'])
+
+  const again = await s.runs.rerun(accountId, chat.id, { requestId: 'rerun-inbox' })
+  assert.equal((await s.record(accountId, 'inbox', 'ses-chat'))?.['line'], 'Legan is working on this')
+  await s.runs.stop(accountId, again.id)
+  const stopped = await s.record(accountId, 'inbox', 'ses-chat')
+  assert.deepEqual([stopped?.['run'], stopped?.['outcome'], stopped?.['line'], stopped?.['read']], [again.id, 'stopped', 'You stopped Legan', true])
 })
 
 test('a stopped run writes no Inbox row, and a switch turned off in Settings › Notifications means no row for that kind', async () => {
