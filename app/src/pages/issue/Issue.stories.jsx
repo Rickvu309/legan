@@ -423,5 +423,34 @@ export const IssueOneFile = {
     const row = await fileRow('broken.docx')
     expect(row.hasAttribute('aria-label')).toBe(false)
     await expect(row).toHaveAccessibleName(`broken.docx ${fileSubtitle(ISSUE_FILES[1])}`)
+
+const issueRecord = id => getState().issues.find(i => i.id === id)
+const withHaikuRun = () => update(s => ({ agentSessions: [{
+  id: 'ses-haiku', issue: 'MKT-82', document: null, project: 'q1-launch', title: 'Review the launch FAQ', creator: s.session.me, createdAt: '2026-12-16T09:00:00.000Z',
+  agent: 'claude', sessionId: null, plan: null, activities: [], folder: 'MKT-82-haiku',
+  runs: [{ id: 'run-haiku', state: 'done', agent: 'claude', model: 'haiku', startedAt: '2026-12-16T09:00:05.000Z', endedAt: '2026-12-16T09:04:00.000Z' }],
+}, ...s.agentSessions] }))
+
+export const BuildPickIsKept = {
+  ...page('/issue/MKT-82'),
+  name: 'A Build model pick is kept on the work item',
+  play: async () => {
+    const models = await openMenuOf('Build model: Claude Opus')
+    await userEvent.click(models.getByRole('menuitemradio', { name: 'Claude Haiku' }))
+    await waitFor(() => expect(issueRecord('MKT-82').build).toEqual(expect.objectContaining({ agent: 'claude', model: 'haiku' })))
+    expect(getState().buildPicks).toBeUndefined()
+    expect(await screen.findByRole('button', { name: 'Build model: Claude Haiku' })).toBeInTheDocument()
+  },
+}
+
+export const BuildChipShowsRunModel = {
+  ...page('/issue/MKT-82', { setup: withHaikuRun }),
+  name: 'The Build model chip shows the model the last run used',
+  play: async () => {
+    expect(await screen.findByRole('button', { name: 'Build model: Claude Haiku' })).toBeInTheDocument()
+    const models = await openMenuOf('Build model: Claude Haiku')
+    await userEvent.click(models.getByRole('menuitemradio', { name: 'Claude Sonnet' }))
+    expect(await screen.findByRole('button', { name: 'Build model: Claude Sonnet' })).toBeInTheDocument()
+    await waitFor(() => expect(getState().agentSessions.find(x => x.id === 'ses-haiku').model).toBe('sonnet'))
   },
 }
