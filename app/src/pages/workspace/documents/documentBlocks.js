@@ -61,11 +61,6 @@ export function diffHunks(oldBlocks, newBlocks) {
   })
 }
 
-export function isEmptyDoc(doc, template) {
-  const outline = template?.blocks || []
-  return !doc.blocks.some(b => b.rows || (b.text?.trim() && !outline.some(o => o.type === b.type && o.text === b.text)))
-}
-
 export function titleFromPrompt(prompt) {
   const first = String(prompt || '').trim().split(/(?<=[.!?])\s|\n/)[0].replace(/[.!?]+$/, '').trim()
   const cut = first.length > 80 ? first.slice(0, 80).replace(/\s+\S*$/, '') + '…' : first
