@@ -25,7 +25,7 @@ import { PickButton } from '../kit/pick.jsx'
 import { editClaims } from './editClaims.js'
 import { openLink } from './links.js'
 import { slideReference, textReference } from './askAbout.js'
-import { useRunReview } from './RunReview.jsx'
+import { bringIntoView, useRunReview } from './RunReview.jsx'
 import { changesText } from './runChanges.js'
 import { markReviewed, useReviewRequest, useRunChanges } from './runReview.js'
 import './DocumentSurface.css'
@@ -395,6 +395,13 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
       if (refocus) requestAnimationFrame(() => host?.querySelector('[role=radiogroup] [aria-checked=true]')?.focus())
     },
   })
+  const revealed = useRef(false)
+  useEffect(() => {
+    if (!marks.arrived || !marks.marked?.size || revealed.current) return
+    revealed.current = true
+    const first = reviewCol.current?.querySelector('[data-changed]')
+    if (first) bringIntoView(first)
+  }, [marks.arrived, marks.marked])
   const touched = () => { marks.editing(); if (review.active) review.editing() }
   const onTitle = v => { touched(); editing.onTitle(v) }
   const onBody = body => { touched(); editing.onBody(body) }
