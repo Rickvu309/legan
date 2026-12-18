@@ -16,7 +16,7 @@ import { actions } from '../../shell/actions.js'
 import { canAssign } from '../assist/access.js'
 import { COMPUTER_LINK, canStartWork, sessionById, sessionOfIssue, startWork } from '../assist/sessions.js'
 import { useRunTarget } from './runTarget.js'
-import { AGENTS, setDefaultAgent } from '../../lib/agent/computer.js'
+import { AGENTS, setDefaultAgent, setModel } from '../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../lib/agent/agentSession.js'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState } from '../assist/SessionView.jsx'
 import { Markdown } from '../assist/Markdown.jsx'
@@ -213,22 +213,15 @@ function IssueView({ issue, headerActions, as }) {
     toast('Legan can now read ' + id)
   }}>Share with Legan</Button> : (
     <div className="iss-build">
-      <SplitButton variant="secondary" icon="isCode" className="iss-run" onClick={() => run('build')} menuLabel="Choose build agent" menuWidth={246}
+      <SplitButton variant="secondary" icon="isCode" className="iss-run" onClick={() => run('build')} menuLabel="More build actions" menuWidth={246}
         menuItems={[
-          ...(runTarget.agentIds.length ? [
-            { header: runTarget.name ?? 'This computer' },
-            ...runTarget.agentIds.map(a => ({ id: a, label: AGENTS[a].label, icon: 'isCode', checked: buildAgent === a, onSelect: () => setDefaultAgent(a) })),
-            { separator: true },
-          ] : []),
           { id: 'plan', label: 'Plan the steps', icon: 'sparkle', onSelect: () => run('plan') },
           { id: 'draft', label: 'Draft an email', icon: 'mail', onSelect: () => run('draft') },
           { separator: true },
           { id: 'work', label: 'Open in Work', icon: 'arrowRight', onSelect: () => run('work') },
           { id: 'prompt', label: 'Copy as prompt', icon: 'copy', onSelect: () => run('prompt') },
         ]}>Build</SplitButton>
-      {!inline && computer && (
-        <PropertyRow icon="sparkle" label="Build model" onClick={() => navigate(COMPUTER_LINK)}>{runTarget.model(buildAgent).label}</PropertyRow>
-      )}
+      <BuildModel runTarget={runTarget} agent={buildAgent} />
     </div>
   )
   const properties = (
@@ -441,6 +434,36 @@ function withSessions(feed, sessions) {
   return sessions.filter(x => !known.has(x.id)).reduce((list, x) => placeByTime(list, {
     id: 'session-' + x.id, kind: 'session', who: 'legan', session: x.id, at: x.createdAt ?? x.runs?.[0]?.startedAt ?? null,
   }), feed)
+}
+
+const shortModel = label => label.replace(/^Claude /, '')
+
+function BuildModel({ runTarget, agent }) {
+  const menu = usePopover()
+  const ready = runTarget.agentIds.includes(agent)
+  const model = runTarget.model(agent)
+  const offered = ready && AGENTS[agent].models.some(m => m.value === model.value)
+  const name = !ready ? 'No agent ready' : offered ? model.label : `${AGENTS[agent].label} default`
+  const items = runTarget.agentIds.length ? runTarget.agentIds.flatMap(id => [
+    { header: AGENTS[id].label },
+    ...AGENTS[id].models.map(m => ({
+      id: `${id}-${m.value}`, label: m.label, radio: true, checked: offered && agent === id && model.value === m.value,
+      onSelect: () => { setDefaultAgent(id); setModel(id, m.value) },
+    })),
+  ]) : [
+    { header: 'No agent ready on a computer' },
+    { id: 'computers', label: 'Set up a computer…', icon: 'arrowRight', onSelect: () => navigate(COMPUTER_LINK) },
+  ]
+  return (
+    <>
+      <Button ref={menu.ref} kind="ghost" size="sm" icon="sparkle" className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
+        aria-label={`Build model: ${name}`} onClick={menu.toggle}>
+        <span className="iss-model-name">{!ready ? name : offered ? shortModel(model.label) : AGENTS[agent].label}</span>
+        <Icon name="chevronDown" className="iss-model-caret" />
+      </Button>
+      {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="start" width={240} label="Build model" items={items} />}
+    </>
+  )
 }
 
 const NO_SESSIONS = []

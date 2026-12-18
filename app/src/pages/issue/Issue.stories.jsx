@@ -1,5 +1,6 @@
-import { expect, screen, waitFor, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { update } from '../../lib/store.js'
+import { emptyComputer } from '../../lib/agent/computer.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 
@@ -132,5 +133,53 @@ export const IssueFromChannels = {
     before(created, card)
     before(card, followUp)
     expect(screen.getAllByRole('article', { name: 'Comment by Legan' })).toHaveLength(1)
+  },
+}
+
+const openMenuOf = async name => {
+  await userEvent.click(await screen.findByRole('button', { name }))
+  const menu = await screen.findByRole('menu')
+  await waitFor(() => expect(menu).toBeVisible())
+  return within(menu)
+}
+
+export const BuildModelPicker = {
+  ...page('/issue/MKT-1'),
+  name: 'Build model picker',
+  play: async () => {
+    const chip = await screen.findByRole('button', { name: 'Build model: Claude Opus' })
+    expect(chip).toHaveAttribute('aria-haspopup', 'menu')
+    expect(chip).toHaveTextContent('Opus')
+    const models = await openMenuOf('Build model: Claude Opus')
+    expect(models.getByRole('menuitemradio', { name: 'Claude Opus' })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(models.getByRole('menuitemradio', { name: 'GPT-5 Codex' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Build model: GPT-5 Codex' })).toBeInTheDocument())
+    const actions = await openMenuOf('More build actions')
+    expect(actions.queryByRole('menuitemradio')).toBeNull()
+    expect(actions.queryByRole('menuitemcheckbox')).toBeNull()
+    expect(actions.getByRole('menuitem', { name: 'Plan the steps' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const BuildModelPickerDark = { ...page('/issue/MKT-1'), name: 'Build model picker, dark', globals: { theme: 'dark' } }
+
+export const BuildModelNoAgent = {
+  ...page('/issue/MKT-1', { setup: () => update({ computer: emptyComputer() }) }),
+  name: 'Build model with no agent ready',
+  play: async () => {
+    const models = await openMenuOf('Build model: No agent ready')
+    expect(models.getByRole('menuitem', { name: 'Set up a computer…' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const BuildModelWithAgentOpen = {
+  ...page('/issue/MKT-1'),
+  name: 'Build model beside Build with the agent panel open',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Agent' }))
+    const chip = await screen.findByRole('button', { name: 'Build model: Claude Opus' })
+    expect(chip.closest('.iss-tools')).not.toBeNull()
   },
 }
