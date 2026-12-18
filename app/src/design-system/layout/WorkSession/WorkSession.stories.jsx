@@ -465,7 +465,7 @@ export const LongGroupName = {
   parameters: { controls: { disable: true } },
   render: () => (
     <div style={{ width: 240, padding: 8, background: 'var(--shell)' }}>
-      <WorkSessionGroup label="Quarterly planning for the northern region partner accounts" hint="3" action={{ icon: 'plus', label: 'New chat in this project', onClick: fn() }}>
+      <WorkSessionGroup label="Quarterly planning for the northern region partner accounts" hint="Jan 8" action={{ icon: 'plus', label: 'New chat in this project', onClick: fn() }}>
         <WorkSessionItem title="Draft the partner letter" subtitle="Ready to review" />
       </WorkSessionGroup>
     </div>
