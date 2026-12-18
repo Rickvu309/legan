@@ -4,7 +4,7 @@ import { getRoute, navigate } from '../../lib/router.js'
 import { emptyComputer } from '../../lib/agent/computer.js'
 import { assemble } from '../../lib/remote/testing/records.js'
 import { page, pageParameters } from '../StoryPage.jsx'
-import { icons } from '../../design-system/icons/icons.js'
+import { icons } from '../../design-system'
 
 const drawing = el => el.getElementsByTagName('svg')[0].innerHTML
 const ring = el => el.getElementsByTagName('circle')[0]?.outerHTML
