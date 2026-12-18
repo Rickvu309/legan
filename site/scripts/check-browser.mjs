@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Readable } from 'node:stream'
-import { findChrome } from '../../app/scripts/chrome.mjs'
+import { chromeForCheck } from '../../app/scripts/chrome.mjs'
 import worker from '../worker/index.js'
 
 const site = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -669,7 +669,7 @@ async function axe(where) {
 
 async function launch() {
   const userDataDir = mkdtempSync(join(tmpdir(), 'legan-site-'))
-  const proc = spawn(findChrome(), ['--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`, 'about:blank'], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const proc = spawn(await chromeForCheck(), ['--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`, 'about:blank'], { stdio: ['ignore', 'pipe', 'pipe'] })
   const wsUrl = await new Promise((ok, bad) => {
     let buf = ''
     const onData = d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) ok(m[1]) }

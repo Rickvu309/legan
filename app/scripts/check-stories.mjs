@@ -5,8 +5,9 @@ import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { parseArgs } from 'node:util'
-import { defaultTabs, findChrome } from './chrome.mjs'
+import { chromeForCheck, defaultTabs } from './chrome.mjs'
 import { browserError, waitForPreview } from './story-probe.mjs'
+import { narrow as narrowTo, readSelection, report } from './story-selection.mjs'
 
 const { values: { only, theme, a11y, capture, narrow, browse, shard: shardArg, list, concurrency: concurrencyArg }, positionals } = parseArgs({
   options: {
@@ -26,18 +27,24 @@ const root = resolve(positionals[0] || 'storybook-static')
 const { viewport, measured: { typography } } = JSON.parse(await readFile(new URL('./linear-spec.json', import.meta.url), 'utf8'))
 const scale = capture ? typography.reference.scale : 1
 const index = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'))
-const selected = Object.values(index.entries).filter(entry => {
+const selection = readSelection()
+const candidates = Object.values(index.entries).filter(entry => {
   if (filter) return filter.test(entry.id)
   if (!a11y) return true
   if (entry.type === 'docs') return entry.id === 'introduction-overview--docs'
   return entry.id.endsWith('--playground') || (entry.title.startsWith('Pages/') && entry.title !== 'Pages/Workflows') || entry.title.startsWith('Foundations/')
 })
-if (!selected.length) throw new Error('No matching entries in ' + root)
+if (!candidates.length) throw new Error('No matching entries in ' + root)
+const selected = narrowTo(candidates, selection)
 const entries = shard
   ? selected.sort((a, b) => a.id < b.id ? -1 : 1).filter((_, i) => i % shard[1] === shard[0] - 1)
   : selected
+if (!list && !capture) {
+  report({ lane: a11y ? 'a11y' : 'stories', shard: shardArg, ran: entries.length, picked: selected.length, total: candidates.length, selection })
+}
 if (!entries.length) {
-  await new Promise(ok => process.stderr.write(`Shard ${shardArg} is empty: ${selected.length} selected for ${shard[1]} shards\n`, ok))
+  const empty = shard ? `Shard ${shardArg} is empty: ${selected.length} selected for ${shard[1]} shards` : 'No entry is selected, so nothing to check'
+  await new Promise(ok => process.stderr.write(empty + '\n', ok))
   process.exit(0)
 }
 const stories = entries.filter(e => e.type === 'story')
@@ -320,7 +327,7 @@ async function checkAccessibility() {
 
 async function launchCdp() {
   const userDataDir = mkdtempSync(join(tmpdir(), 'legan-stories-'))
-  const proc = spawn(findChrome(), [
+  const proc = spawn(await chromeForCheck(), [
     '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0',
     ...(capture ? [
       `--force-device-scale-factor=${scale}`, '--disable-lcd-text', '--force-color-profile=srgb',

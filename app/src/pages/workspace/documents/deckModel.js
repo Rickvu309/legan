@@ -1,4 +1,4 @@
-import { remoteMode } from '../../../lib/mode.js'
+import { available } from '../../../lib/available.js'
 import { getState, uid, update } from '../../../lib/store.js'
 import { whenText } from './calendar.js'
 import { coverTitle, newDeckDoc, restoredTo, slideFrom, slidesKey, versionsOf, withVersion } from './deckSlides.js'
@@ -9,7 +9,7 @@ export const makeSlide = (fields = {}) => slideFrom(fields, uid('slide'))
 export const cloneSlides = slides => slides.map(s => ({ ...structuredClone(s), id: uid('slide') }))
 
 export function nowIso() {
-  if (remoteMode()) return new Date().toISOString()
+  if (!available('demoCalendar')) return new Date().toISOString()
   const d = new Date()
   const pad = n => String(n).padStart(2, '0')
   return `2026-12-16T${pad(d.getHours())}:${pad(d.getMinutes())}:00`
@@ -22,7 +22,7 @@ export function formatTime(iso) {
 }
 export function formatWhen(iso) {
   if (!iso) return ''
-  if (remoteMode()) return Date.parse(iso) ? whenText(Date.parse(iso), Date.now()) : ''
+  if (!available('demoCalendar')) return Date.parse(iso) ? whenText(Date.parse(iso), Date.now()) : ''
   if (iso.startsWith('2026-12-16')) return 'Today, ' + formatTime(iso)
   if (iso.startsWith('2026-12-15')) return 'Yesterday, ' + formatTime(iso)
   return `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${Number(iso.slice(8, 10))}`
@@ -40,7 +40,7 @@ export function writeDeck(id, changes) {
 export function setSlides(id, slides) {
   const deck = getDeck(id)
   const title = deck?.autoTitle ? { title: coverTitle(slides) || 'Untitled deck' } : {}
-  writeDeck(id, { slides, ...title, updatedAt: nowIso(), ...(remoteMode() ? {} : { updatedBy: getState().session.me }) })
+  writeDeck(id, { slides, ...title, updatedAt: nowIso(), ...(available('localDocuments') ? { updatedBy: getState().session.me } : {}) })
 }
 
 export function saveVersion(id, note, by = getState().session.me) {
@@ -59,7 +59,7 @@ export function restoreVersion(id, n) {
 export function createDeck({ title, template, place = {}, at = nowIso() }) {
   const state = getState()
   const tpl = state.deckTemplates.find(t => t.id === template) || state.deckTemplates[0]
-  const deck = newDeckDoc({ id: uid('deck'), template: tpl, title, me: state.session.me, at, place, newId: () => uid('slide'), history: !remoteMode() })
+  const deck = newDeckDoc({ id: uid('deck'), template: tpl, title, me: state.session.me, at, place, newId: () => uid('slide'), history: available('localDocuments') })
   update(s => ({ documents: [deck, ...s.documents] }))
   return deck.id
 }
@@ -69,7 +69,7 @@ export function duplicateDeck(deck, { id, title, place = {} }) {
   const slides = cloneSlides(deck.slides)
   const copy = {
     ...deck, ...place, id, title, autoTitle: false, owner: me, pinned: false, issue: undefined, slides, updatedAt: nowIso(), updatedBy: me,
-    versions: remoteMode() ? undefined : [{ n: 1, at: nowIso(), by: me, note: 'Duplicated from ' + deck.title, slides }],
+    versions: available('localDocuments') ? [{ n: 1, at: nowIso(), by: me, note: 'Duplicated from ' + deck.title, slides }] : undefined,
   }
   update(s => ({ documents: [copy, ...s.documents] }))
   return id

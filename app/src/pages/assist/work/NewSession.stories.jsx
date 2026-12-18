@@ -6,6 +6,7 @@ import { demoState } from '../../../lib/agent/computer.js'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.js'
 import { stopWork } from '../sessions.js'
 import { page, pageParameters } from '../../StoryPage.jsx'
+import { api } from '../../../lib/remote/index.js'
 
 export default {
   title: 'Pages/Work home',
@@ -240,20 +241,18 @@ export const WorkHomeNoComputerSend = {
   },
 }
 
-const realFetch = globalThis.fetch
 let codes = 0
-const pairingFetch = (url, init) => {
-  if (!String(url).endsWith('/api/machines/pairing')) return realFetch(url, init)
+const pairingCode = async () => {
   codes += 1
   const code = `ABCD234${codes % 10}`
-  const answer = { code, expiresAt: new Date(Date.now() + 600_000).toISOString(), commands: { unix: `curl -fsSL https://legan.app/install.sh | LEGAN_CODE=${code} bash`, windows: `$env:LEGAN_CODE='${code}'; irm https://legan.app/install.ps1 | iex` } }
-  return Promise.resolve(new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } }))
+  return { code, expiresAt: new Date(Date.now() + 600_000).toISOString(), commands: { unix: `curl -fsSL https://legan.app/install.sh | LEGAN_CODE=${code} bash`, windows: `$env:LEGAN_CODE='${code}'; irm https://legan.app/install.ps1 | iex` } }
 }
 function WithPairing({ Story }) {
   useEffect(() => {
-    const before = globalThis.fetch
-    globalThis.fetch = pairingFetch
-    return () => { globalThis.fetch = before }
+    const machines = api().machines
+    const before = machines.pairingCode
+    machines.pairingCode = pairingCode
+    return () => { machines.pairingCode = before }
   }, [])
   return <Story />
 }

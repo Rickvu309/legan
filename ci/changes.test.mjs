@@ -8,8 +8,8 @@ import { PAGES_STORIES, changes } from './changes.mjs'
 
 const everything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'image', 'journeys'], stories: 'all' }
 const appEverything = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'all' }
-const appShell = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'pages' }
-const app = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'site', 'journeys'], stories: 'pages' }
+const appAffected = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'affected' }
+const app = { lanes: ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'site', 'journeys'], stories: 'affected' }
 const server = { lanes: ['server', 'image', 'journeys'], stories: null }
 const runner = { lanes: ['server', 'site', 'journeys', 'install', 'windows'], stories: null }
 const image = { lanes: ['image'], stories: null }
@@ -40,14 +40,15 @@ test('each row selects its lanes', () => {
     ['packwerk.yml', { lanes: ['static', 'cli-unit', 'server'], stories: null }], ['app/src/pack.yml', packs], ['app/src/design-system/pack.yml', packs],
     ['app/src/pages/org/pack_todo.yml', packs], ['app/src/lib/pack_todo.yml', packs],
     ['cli/check.js', cli],
-    ['app/src/design-system/index.js', appEverything],
-    ['app/src/data/seed.js', appEverything],
+    ['app/src/design-system/index.js', appAffected],
+    ['app/src/data/seed.js', appAffected],
     ['app/vite.config.js', appEverything],
     ['app/.storybook/preview.jsx', appEverything],
-    ['app/src/shell/Shell.jsx', appShell],
+    ['app/src/shell/Shell.jsx', appAffected],
     ['app/src/pages/org/Views.jsx', app], ['app/src/lib/store.js', app], ['app/src/App.jsx', app],
-    ['app/index.html', appEverything], ['app/login.html', appEverything], ['app/src/areas.js', appEverything],
-    ['app/src/auth/SignIn.jsx', appEverything], ['app/scripts/check-ui.mjs', appEverything],
+    ['app/index.html', appAffected], ['app/login.html', appAffected], ['app/src/areas.js', appAffected],
+    ['app/src/auth/Auth.jsx', appAffected], ['app/scripts/flows/Home.stories.jsx', appAffected],
+    ['app/scripts/check-ui.mjs', appEverything], ['app/scripts/check-stories.mjs', appEverything],
     ['server/src/main.ts', server], ['server/src/modules/runs/migrations/001_runs.sql', server], ['server/Dockerfile', server], ['runner/src/poll.ts', runner],
     ['.railway/railway.ts', image], ['.railway/package.json', image], ['.railway/pg-backup.sh', image],
     ['site/src/worker.ts', site],
@@ -133,9 +134,10 @@ test('an empty diff runs nothing', () => {
 
 test('a change runs the union of its paths, in canonical lane order', () => {
   assertSelects(['docs/a.md', 'cli/check.js'], cli)
-  assertSelects(['cli/check.js', 'app/src/pages/org/Views.jsx'], appShell)
-  assertSelects(['app/src/pages/org/Views.jsx', 'cli/check.js'], appShell)
-  assertSelects(['app/src/pages/org/Views.jsx', 'app/src/design-system/index.js'], appEverything)
+  assertSelects(['cli/check.js', 'app/src/pages/org/Views.jsx'], appAffected)
+  assertSelects(['app/src/pages/org/Views.jsx', 'cli/check.js'], appAffected)
+  assertSelects(['app/src/pages/org/Views.jsx', 'app/src/design-system/index.js'], appAffected)
+  assertSelects(['app/src/pages/org/Views.jsx', 'app/vite.config.js'], appEverything)
 })
 
 test('the pages story scope keeps every docs page, since docs link to page stories', () => {
@@ -156,14 +158,20 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
   const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env: envWithoutGitHookVars, encoding: 'utf8' }).trim()
   try {
     mkdirSync(join(dir, 'ci/checks'), { recursive: true })
-    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
-    mkdirSync(join(dir, 'app'))
+    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    mkdirSync(join(dir, 'app/scripts'), { recursive: true })
+    cpSync(join(import.meta.dirname, '../app/scripts/heavy-slot.mjs'), join(dir, 'app/scripts/heavy-slot.mjs'))
     symlinkSync(join(import.meta.dirname, '../app/node_modules'), join(dir, 'app/node_modules'))
     writeFileSync(join(dir, '.gitignore'), 'node_modules\n')
     git('init', '-q')
     git('add', '.')
     git('commit', '-qm', 'ci')
-    assert.equal(run('--json'), '{"lanes":["static","ui","stories","a11y","parity","cli-unit","cli","server","site","image","journeys"],"stories":"all"}')
+    const first = JSON.parse(run('--json'))
+    assert.deepEqual(first.lanes, ['static', 'ui', 'stories', 'a11y', 'parity', 'cli-unit', 'cli', 'server', 'site', 'image', 'journeys'])
+    assert.equal(first.stories, 'all')
+    assert.deepEqual(first.shards, { stories: [1, 2, 3, 4, 5, 6], a11y: [1, 2, 3], parity: [1, 2, 3] })
+    assert.equal(first.selection.all, true)
+    assert.match(first.selection.reason, /^could not read the diff/)
 
     git('update-ref', 'refs/remotes/origin/main', 'HEAD')
     mkdirSync(join(dir, 'docs'))
@@ -183,10 +191,10 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
 
     mkdirSync(join(dir, 'cli'))
     writeFileSync(join(dir, 'cli/x.js'), '')
-    assert.equal(run('--json'), '{"lanes":["cli-unit","cli"],"stories":null}')
+    assert.equal(run('--json'), '{"lanes":["cli-unit","cli"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"selection":null}')
     mkdirSync(join(dir, 'server'))
     writeFileSync(join(dir, 'server/package-lock.json'), '{}')
-    assert.equal(run('--json'), '{"lanes":["cli-unit","cli","server","image","journeys"],"stories":null}')
+    assert.equal(run('--json'), '{"lanes":["cli-unit","cli","server","image","journeys"],"stories":null,"shards":{"stories":[1],"a11y":[1],"parity":[1]},"selection":null}')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -205,7 +213,7 @@ test('run.mjs parses its arguments before it runs anything', () => {
     [['server', '--json'], '{"lanes":["server"],"stories":null}'],
     [['site', '--json'], '{"lanes":["site"],"stories":null}'],
     [['image', '--json'], '{"lanes":["image"],"stories":null}'],
-    [['all', '--json'], '{"lanes":["static","ui","stories","a11y","parity","cli-unit","cli","server","site","image","journeys"],"stories":"all"}'],
+    [['all', '--json'], '{"lanes":["static","ui","stories","a11y","parity","cli-unit","cli","server","site","image","journeys"],"stories":"all","shards":{"stories":[1,2,3,4,5,6],"a11y":[1,2,3],"parity":[1,2,3]},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"}}'],
   ]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout.trim()], [0, want], args.join(' '))

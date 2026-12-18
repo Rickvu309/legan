@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActionMenu, Button, Composer, Icon, LeganLogo, Menu, Panel, Select, toast, usePopover } from '../../../design-system'
-import { remoteMode } from '../../../lib/mode.js'
 import { navigate } from '../../../lib/router.js'
 import { update, useStore } from '../../../lib/store.js'
 import { actions } from '../../../shell/actions.js'
@@ -17,6 +16,7 @@ import { useDraft } from '../drafts.js'
 import { AGENTS, AGENT_IDS, AGENT_STATE, agentOf, chosenComputer, computersOf, isEnabled, modelOf, recordAgents, setComputer } from '../../../lib/agent/computer.js'
 import { useLocalComputer } from '../../../lib/agent/computerLive.js'
 import './home.css'
+import { available } from '../../../lib/available.js'
 
 const MODES = [{ id: 'chat', label: 'Chat', icon: 'asChat' }, { id: 'action', label: 'Code', icon: 'asTerminal' }]
 const short = label => label.replace(/^Claude /, '')
@@ -58,7 +58,7 @@ export function NewSession({ issue: linked = null }) {
     setIssueId(linked)
   }
   const [sources, setSources] = useState(initial?.sources || [])
-  const remote = remoteMode()
+  const remote = !available('localRunner')
   const found = issueId && workspace.issues.find(i => i.id === issueId)
   const issue = found && agentIssue(workspace, found) ? found : null
   const uploads = useWorkFiles()

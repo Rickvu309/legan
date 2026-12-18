@@ -8,7 +8,7 @@ import {
   sendTestMessage, sendToTriage, setChannel, startTelegramLink, useDates, verifyTelegramCode,
 } from './channels.js'
 import { triageTeam } from '../../lib/triage.js'
-import { remoteMode } from '../../lib/mode.js'
+import { available } from '../../lib/available.js'
 import { ChannelsStatus as RemoteChannelsStatus, RemoteEmail, RemoteTelegram, useRemoteChannelCards } from './remoteChannelPages.jsx'
 import './channels.css'
 
@@ -237,9 +237,10 @@ function useDemoChannelCards() {
   return Object.keys(channels).map(kind => channelCard(kind, channels[kind], teams))
 }
 
-export const Email = remoteMode() ? RemoteEmail : DemoEmail
-export const Telegram = remoteMode() ? RemoteTelegram : DemoTelegram
-export const useChannelCards = remoteMode() ? useRemoteChannelCards : useDemoChannelCards
-export const ChannelsStatus = remoteMode() ? RemoteChannelsStatus : () => null
+const demo = available('localChannels')
+export const Email = demo ? DemoEmail : RemoteEmail
+export const Telegram = demo ? DemoTelegram : RemoteTelegram
+export const useChannelCards = demo ? useDemoChannelCards : useRemoteChannelCards
+export const ChannelsStatus = demo ? () => null : RemoteChannelsStatus
 
 export const goChannel = kind => navigate(CHANNELS[kind].route)
