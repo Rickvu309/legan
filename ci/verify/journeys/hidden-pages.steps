@@ -41,9 +41,23 @@ url /issues
 go /settings/teams/ver
 find link ~Email intake
 see-no Private teams are hidden
+see-no Accessible to all workspace members
 go /settings/templates
 find button New template
 see-no New draft template
+go /settings/templates/new?type=issue
+drawn
+fill textbox Name = Journey template
+find-no button Insert field
+see-no Fields are filled in
+click button Save template
+url /settings/templates
+click button More for Journey template
+click menuitem Delete template
+find alertdialog ~Journey template
+see Issues already made from it
+see-no drafts already made
+press Escape
 go /settings/teams/ver
 find link ~Email intake
 see Lands here
@@ -132,3 +146,11 @@ find menuitem Status
 see-no Prepared by
 see-no Review state
 press Escape
+click button Team menu
+find menuitem Hide from sidebar
+find-no menuitem Leave team
+press Escape
+go /teams
+drawn
+see Joined
+find-no button ~membership in
