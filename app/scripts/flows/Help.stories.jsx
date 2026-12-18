@@ -14,7 +14,7 @@ const onlyHelp = async list => {
 export const RailHelpHoldsHelpOnly = {
   ...page('/workspace'),
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Help and changelog' }))
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Help' }))
     const menu = await screen.findByRole('menu')
     await waitFor(() => expect(menu).toBeVisible())
     await onlyHelp(menu)
@@ -24,7 +24,7 @@ export const RailHelpHoldsHelpOnly = {
 export const HelpCommandHoldsHelpOnly = {
   ...page('/workspace'),
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('button', { name: 'Help and changelog' })
+    await within(canvasElement).findByRole('button', { name: 'Help' })
     await userEvent.keyboard('?')
     const list = await screen.findByRole('listbox')
     await waitFor(() => expect(list).toBeVisible())

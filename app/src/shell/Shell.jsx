@@ -44,7 +44,7 @@ export function WorkspaceFrame({ area, children, sidebar }) {
     })),
     footer: [
       { id: 'agent', label: label('Legan agent'), glyph: <LeganLogo size={18} />, href: hrefTo('/agent') },
-      { id: 'help', label: label('Help and changelog'), glyph: <Icon name="help" />, ref: help.ref, expanded: help.open, onClick: help.toggle },
+      { id: 'help', label: label('Help'), glyph: <Icon name="help" />, ref: help.ref, expanded: help.open, onClick: help.toggle },
     ],
   }
   return (
