@@ -22,7 +22,7 @@ const SLASH = [
   { id: 'li', label: 'Bulleted list', icon: 'edBullets', to: { type: 'li' } },
   { id: 'ol', label: 'Numbered list', icon: 'edNumbers', to: { type: 'ol' } },
   { id: 'checklist', label: 'Checklist', icon: 'checkSel', to: { type: 'check' } },
-  { id: 'quote', label: 'Quote', icon: 'edQuote', to: { type: 'quote' } },
+  { id: 'quote', label: 'Quote', icon: 'quote', to: { type: 'quote' } },
   { id: 'code', label: 'Code block', icon: 'edCode', to: { type: 'code' } },
   { id: 'callout', label: 'Callout', icon: 'edCallout', to: { type: 'callout' } },
   { id: 'table', label: 'Table', icon: 'iTable' },

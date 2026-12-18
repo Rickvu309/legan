@@ -1,4 +1,4 @@
-import { ResourceLink } from '../../design-system'
+import { Icon, ResourceLink } from '../../design-system'
 import { splitQuote } from './quote.js'
 import './quoted-text.css'
 
@@ -23,7 +23,7 @@ export function QuoteChip({ quote, onRemove }) {
       <span className="sr-only" role="status">{quote ? `Asking about ${quote.label}` : ''}</span>
       {quote && (
         <div key={quote.label + quote.text} className="as-sources fade-in" role="group" aria-label="Asking about">
-          <ResourceLink title={quote.label} icon={<span className="as-quote-mark">❝</span>} onRemove={onRemove} />
+          <ResourceLink title={quote.label} icon={<Icon name="quote" />} onRemove={onRemove} />
         </div>
       )}
     </>

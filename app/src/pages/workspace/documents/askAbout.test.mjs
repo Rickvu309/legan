@@ -22,9 +22,14 @@ test('an empty heading is skipped for the one above it', () => {
   assert.equal(sectionOf(BLOCKS, 'd'), 'Sales by month')
 })
 
-test('text above every heading takes the document title, then a plain name', () => {
-  assert.deepEqual(textReference({ blocks: BLOCKS, blockId: 'a', text: 'Intro', title: 'Q3 plan' }), { label: 'Q3 plan', text: 'Intro' })
+test('text above every heading is named Selected text, never the document title the attached document already shows', () => {
+  assert.deepEqual(textReference({ blocks: BLOCKS, blockId: 'a', text: 'Intro', title: 'Q3 plan' }), { label: 'Selected text', text: 'Intro' })
   assert.deepEqual(textReference({ blocks: BLOCKS, blockId: 'a', text: 'Intro', title: '' }), { label: 'Selected text', text: 'Intro' })
+})
+
+test('a heading that repeats the document title does not name the quote', () => {
+  assert.deepEqual(textReference({ blocks: BLOCKS, blockId: 'b', text: 'Plan text', title: ' plan ' }), { label: 'Selected text', text: 'Plan text' })
+  assert.deepEqual(textReference({ blocks: BLOCKS, blockId: 'c', text: 'March', title: 'Plan' }), { label: 'Sales by month', text: 'March' })
 })
 
 test('a selection of only spaces asks about nothing', () => {

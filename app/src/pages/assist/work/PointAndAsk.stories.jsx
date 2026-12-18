@@ -161,6 +161,18 @@ export const PointAskPaneText = workStory('Point and ask, text in the pane', {},
   await landSent(c, message, 'Sales by month')
 })
 
+export const PointAskFirstLine = workStory('Point and ask, the button stays off the next line', {}, async () => {
+  const { p, editor } = await paneEditor()
+  const range = select(block(editor, /A short report/), 'A short report')
+  const ask = await p.findByRole('button', { name: 'Ask Legan' })
+  await waitFor(() => expect(ask).toBeVisible())
+  const button = ask.getBoundingClientRect()
+  const next = block(editor, 'Audience').getBoundingClientRect()
+  await expect(button.bottom).toBeLessThanOrEqual(range.getBoundingClientRect().top)
+  await expect(button.bottom <= next.top || button.top >= next.bottom).toBe(true)
+  await settled()
+})
+
 const until = async find => {
   for (let i = 0; i < 400; i++) {
     const found = find()
@@ -330,6 +342,58 @@ export const PointAskRemoveChip = workStory('Point and ask, removing the referen
   await expect(server.calls[0].message).toBe('Plain question')
   await settled()
 })
+
+const sameName = () => {
+  askSession()
+  update(s => ({ documents: s.documents.map(d => d.id === 'doc-ask-1' ? { ...d, title: 'Sales by month' } : d) }))
+  return '/document/doc-ask-1'
+}
+export const PointAskSameName = {
+  ...page('/documents', { setup: sameName }),
+  name: 'Point and ask, a quote under a heading that repeats the title',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const editor = (await c.findByText(/Revenue grew 12%/, { selector: '[data-block]' })).closest('.ws-editor')
+    select(block(editor, /Revenue grew/), 'Revenue grew 12% in March')
+    await userEvent.click(await within(editor).findByRole('button', { name: 'Ask Legan' }))
+    const panel = within(await screen.findByRole('complementary', { name: 'Legan agent' }))
+    await chipShows(panel, 'Selected text')
+    const asking = panel.getByRole('group', { name: 'Asking about' })
+    const sources = panel.getByRole('group', { name: 'Chat sources' })
+    await expect(sources).toHaveTextContent('Sales by month')
+    await expect(asking).not.toHaveTextContent('Sales by month')
+    const chip = group => group.querySelector('.reslink').getBoundingClientRect()
+    await expect(Math.abs(chip(asking).top - chip(sources).top)).toBeLessThan(1)
+    await expect(chip(asking).right).toBeLessThanOrEqual(chip(sources).left)
+    await settled()
+  },
+}
+
+async function selectFirstLine() {
+  const field = await until(() => document.querySelector('[data-block="ask-p0"]'))
+  if (!field) return null
+  await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+  select(field, 'A short report')
+  return until(() => field.closest('.ws-editor').querySelector('.ed-ask button'))
+}
+
+const PointAskFirstLineStillBase = workStory('Point and ask, the button above a first line', {}, async () => {
+  const p = await paneOf()
+  await waitFor(() => expect(p.getByRole('button', { name: 'Ask Legan' })).toBeVisible(), { timeout: 5000 })
+  await settled()
+})
+export const PointAskFirstLineStill = scripted(PointAskFirstLineStillBase, selectFirstLine)
+
+const PointAskSameNameStillBase = {
+  ...page('/documents', { setup: sameName }),
+  name: 'Point and ask, the quote and the document on one row',
+  play: async () => {
+    const panel = within(await screen.findByRole('complementary', { name: 'Legan agent' }, { timeout: 5000 }))
+    await chipShows(panel, 'Selected text')
+    await settled()
+  },
+}
+export const PointAskSameNameStill = scripted(PointAskSameNameStillBase, async () => (await selectRevenue())?.click())
 
 export const PointAskFullPage = {
   ...page('/documents', { setup: () => { askSession(); return '/document/doc-ask-1' } }),
