@@ -7,7 +7,8 @@ import { canAgentRead } from '../../lib/issueFields.js'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.jsx'
 import { newRun, patchRun } from './runs.js'
 import { MODELS } from './data.js'
-import { saveDraft } from './drafts.js'
+import { saveDraft, useDraft } from './drafts.js'
+import { replyDraftKey, useReplySending } from './replies.js'
 import { canStartWork, followUp, startWork, stopWork } from './sessions.js'
 import { SessionActivities, SessionFiles, SessionMenu, useSessionOrPending } from './SessionView.jsx'
 import { sessionName } from './workList.js'
@@ -120,9 +121,11 @@ function PanelBody({ st }) {
   const chatId = useRef(st.chatId)
   const chat = runs.find(r => r.id === chatId.current)
   const [draft, setDraft] = useState({ text: '', sources: st.sources || [] })
-  const text = chat ? chat.draft || '' : draft.text
+  const [sessionId, setSessionId] = useState(null)
+  const [reply, setReply] = useDraft(replyDraftKey(sessionId))
+  const text = chat ? chat.draft || '' : sessionId ? reply : draft.text
   const sources = chat?.sources || draft.sources
-  const setText = text => chat ? patchRun(chat.id, { draft: text }) : setDraft(d => ({ ...d, text }))
+  const setText = text => chat ? patchRun(chat.id, { draft: text }) : sessionId ? setReply(text) : setDraft(d => ({ ...d, text }))
   const setSources = sources => chat ? patchRun(chat.id, { sources }) : setDraft(d => ({ ...d, sources }))
   const context = {
     sources, issue: issue?.id, team: chat?.team || st.team || issue?.team,
@@ -134,9 +137,9 @@ function PanelBody({ st }) {
   const defaultModel = useStore(s => s.agentModel)
   const model = chat?.model || defaultModel || MODELS[0]
   const remote = !available('localRunner')
-  const [sessionId, setSessionId] = useState(null)
   const session = useSessionOrPending(sessionId)
   const live = !!session && isLive(latestRun(session))
+  const sending = useReplySending(session)
   const conv = useConversation(messages, next => {
     if (!chatId.current) {
       const prompt = next[0].text
@@ -212,7 +215,7 @@ function PanelBody({ st }) {
 
   const startSession = q => {
     if (session) {
-      if (followUp(session.id, q)) setText('')
+      followUp(session.id, q)
       return
     }
     if (!canStartWork()) return
@@ -256,7 +259,7 @@ function PanelBody({ st }) {
       </div>
       <div ref={foot} className="ap-foot">
         <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
-          onStop={session ? () => stopWork(session.id) : conv.stop} busy={session ? live : conv.busy}
+          onStop={session ? () => stopWork(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending}
           placeholder={session ? 'Reply to Legan…' : 'Ask Legan…'}
           sources={session ? undefined : sources} onSourcesChange={session ? undefined : setSources} />
       </div>

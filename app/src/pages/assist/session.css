@@ -30,6 +30,11 @@
 .ses-note { font-size: var(--text-sm); line-height: 20px; color: var(--muted); }
 .ses-seg .as-shimmer { font-size: var(--text-sm); line-height: 20px; }
 .as-shimmer.ses-live-tool { white-space: pre; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.ses-status { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.ses-status > .as-shimmer { min-width: 0; }
+.as-shimmer.is-still { animation: none; background: none; color: var(--caption); }
+.as-shimmer.is-still.is-failed { color: var(--error-text); }
+.ses-status .ses-retry { margin-block: -8px; }
 .ses-new { animation: enter var(--duration-slow) var(--ease-quart-out); }
 .ses-seg .as-worked { margin: 0; }
 .ses-callout .callout-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }

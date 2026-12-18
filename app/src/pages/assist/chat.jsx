@@ -388,7 +388,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
   )
 }
 
-export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, model }) {
+export function ReplyPill({ value, onChange, onSend, onStop, busy, sending = false, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, model }) {
   const picker = useSources(sources, onSourcesChange ?? (() => {}))
   const { tools, selected } = onSourcesChange ? picker : {}
   const ready = value.trim().length > 0
@@ -424,8 +424,8 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
           onKeyDown={e => {
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
             e.preventDefault()
-            if (!busy) onSend()
-            else if (ready) setHeld(true)
+            if (busy) { if (ready) setHeld(true) }
+            else if (!sending) onSend()
           }} />
         <div className="as-reply-foot">
           <div className="as-reply-held" id={heldId} role="status">
@@ -441,7 +441,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy, placeholder =
           {tools}
           {busy
             ? <Tooltip label="Stop responding"><button key="stop" type="button" className={circle} aria-label="Stop responding" onMouseDown={keepFocus} onClick={thenType(onStop)}><Icon name="asStop" /></button></Tooltip>
-            : <Tooltip label="Send" keys="↵"><button key="send" type="button" className={circle + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready} onMouseDown={keepFocus} onClick={thenType(onSend)}><Icon name="asUp" /></button></Tooltip>}
+            : <Tooltip label="Send" keys="↵"><button key="send" type="button" className={circle + (ready && !sending ? ' ready' : '')} aria-label="Send" disabled={!ready} aria-disabled={sending || undefined} onMouseDown={keepFocus} onClick={thenType(sending ? null : onSend)}><Icon name="asUp" /></button></Tooltip>}
         </div>
       </div>
     </>
