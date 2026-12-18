@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { reduced } from '../foundations/motion.js'
 
 let viaKey = false
 export const isViaKey = () => viaKey
@@ -12,5 +13,4 @@ if (typeof document !== 'undefined') {
   document.addEventListener('pointerdown', () => { mark(false); delete document.documentElement.dataset.focus }, true)
 }
 export const useInstant = () => useState(() => viaKey)[0]
-export const EASE_OUT = 'cubic-bezier(.23, 1, .32, 1)'
-export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+export { reduced }

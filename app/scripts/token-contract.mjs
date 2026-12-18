@@ -85,3 +85,17 @@ export function checkContrast(css, pairs = textSurfaces, minimum = MIN_TEXT_CONT
   }
   return { count, problems }
 }
+
+const kebab = key => key.replace(/[A-Z]/g, c => '-' + c.toLowerCase())
+
+export function checkMotionMirror(css, { DURATION, EASE }) {
+  const { shared } = readThemes(css)
+  const problems = []
+  const expect = (token, value) => {
+    if (!shared.has(token)) problems.push(`motion.js names ${token}, which tokens.css does not define`)
+    else if (shared.get(token) !== value) problems.push(`motion.js has ${token} = ${value}, tokens.css has ${shared.get(token)}`)
+  }
+  for (const [key, ms] of Object.entries(DURATION)) expect('--duration-' + kebab(key), ms + 'ms')
+  for (const [key, curve] of Object.entries(EASE)) expect('--ease-' + kebab(key), curve)
+  return problems
+}

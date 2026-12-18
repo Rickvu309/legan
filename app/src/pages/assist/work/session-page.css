@@ -21,7 +21,7 @@
 .as-sess-title { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; }
 .as-sess-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--muted); }
 .panel.as-sess > .panel-head { border-bottom: 0; }
-.as-sess-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 500; color: var(--body); animation: as-enter var(--duration-slow) var(--ease-quart-out); }
+.as-sess-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 500; color: var(--body); animation: enter var(--duration-slow) var(--ease-quart-out); }
 .as-sess-body { display: flex; flex-direction: column; overflow: hidden; }
 .as-sess-scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px 20px 0; overflow-anchor: none; }
 .as-sess-col { width: 821px; max-width: 100%; margin: 0 auto; }
@@ -30,7 +30,7 @@
 .as-sess.split .as-sess-col.foot { width: 570px; padding: 6px 20px 12px; }
 .as-widget-link { display: block; }
 .as-widget-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-.as-widget { position: relative; display: block; width: 448px; max-width: 100%; padding: 12px; border-radius: 12px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule), var(--shadow-control); transition: background var(--duration-base); animation: as-enter var(--duration-slow) var(--ease-quart-out); }
+.as-widget { position: relative; display: block; width: 448px; max-width: 100%; padding: 12px; border-radius: 12px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule), var(--shadow-control); transition: background var(--duration-base); animation: enter var(--duration-slow) var(--ease-quart-out); }
 .as-widget:hover { background: var(--hover-raised); }
 .as-widget-id { font-size: 12px; font-weight: 500; color: var(--muted); }
 .as-widget-title { margin-top: 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--body); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

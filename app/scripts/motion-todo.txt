@@ -1,10 +1,10 @@
 css/enter-needs-exit | src/design-system/overlays/CommandMenu/CommandMenu.css | .cmdm { animation }
 css/enter-needs-exit | src/design-system/overlays/HoverCard/HoverCard.css | .hcard { animation }
 css/enter-needs-exit | src/design-system/overlays/SelectionBar/SelectionBar.css | .selbar { animation }
-css/entrance-on-arrival | src/pages/assist/assist.css | .as-msg { animation: as-enter var(--duration-slow) var(--ease-quart-out) }
-css/entrance-on-arrival | src/pages/assist/session.css | .as-ses-col > .ses-files { animation: as-enter var(--duration-slow) var(--ease-quart-out) }
-css/entrance-on-arrival | src/pages/assist/work/session-page.css | .as-sess-name { animation: as-enter var(--duration-slow) var(--ease-quart-out) }
-css/entrance-on-arrival | src/pages/assist/work/session-page.css | .as-widget { animation: as-enter var(--duration-slow) var(--ease-quart-out) }
+css/entrance-on-arrival | src/pages/assist/assist.css | .as-msg { animation: enter var(--duration-slow) var(--ease-quart-out) }
+css/entrance-on-arrival | src/pages/assist/session.css | .as-ses-col > .ses-files { animation: enter var(--duration-slow) var(--ease-quart-out) }
+css/entrance-on-arrival | src/pages/assist/work/session-page.css | .as-sess-name { animation: enter var(--duration-slow) var(--ease-quart-out) }
+css/entrance-on-arrival | src/pages/assist/work/session-page.css | .as-widget { animation: enter var(--duration-slow) var(--ease-quart-out) }
 css/entrance-on-arrival | src/pages/issue/issue.css | .fp { animation: fade .15s ease }
 css/highlight-in-zero | src/design-system/components/data-display/CodeBlock/CodeBlock.css | .btn.cblock-copy { transition: opacity var(--duration-fast), background var(--duration-fast), color var(--duration-fast), transform var(--duration-base) var(--ease-out) }
 css/highlight-in-zero | src/design-system/components/data-display/CodeBlock/CodeBlock.css | .btn.cblock-copy:hover { no var(--speed-highlight-in) }
@@ -12,7 +12,6 @@ css/highlight-in-zero | src/design-system/components/data-display/HealthBadge/He
 css/highlight-in-zero | src/design-system/components/data-display/HealthBadge/HealthBadge.css | .hbadge.interactive:hover { no var(--speed-highlight-in) }
 css/highlight-in-zero | src/design-system/components/data-display/RelationChip/RelationChip.css | .relchip-remove { transition: opacity .12s, background .12s, color .12s }
 css/highlight-in-zero | src/design-system/components/data-display/RelationChip/RelationChip.css | .relchip-remove:hover { no var(--speed-highlight-in) }
-css/highlight-in-zero | src/design-system/components/data-display/ResourceLink/ResourceLink.css | .reslink-remove { transition: opacity .12s, background .12s, color .12s }
 css/highlight-in-zero | src/design-system/components/data-display/ResourceLink/ResourceLink.css | .reslink-remove:hover { no var(--speed-highlight-in) }
 css/highlight-in-zero | src/design-system/components/feedback/Banner/Banner.css | .banner-action { transition: background .12s, transform .16s var(--ease-out) }
 css/highlight-in-zero | src/design-system/components/feedback/Banner/Banner.css | .banner-action:hover { no var(--speed-highlight-in) }
@@ -67,14 +66,11 @@ css/highlight-in-zero | src/pages/workspace/ws.css | .ws-firstupd button { trans
 css/highlight-in-zero | src/pages/workspace/ws.css | .ws-firstupd button:hover { no var(--speed-highlight-in) }
 css/highlight-in-zero | src/pages/workspace/ws.css | .ws-ptile2 { transition: background .12s ease }
 css/highlight-in-zero | src/pages/workspace/ws.css | .ws-ptile2:hover { no var(--speed-highlight-in) }
-css/motion-explicit-easing | src/design-system/components/data-display/Chip/Chip.css | .chip { transition: background .12s, color .12s, transform .16s var(--ease-out) }
 css/motion-explicit-easing | src/design-system/components/data-display/CodeBlock/CodeBlock.css | .btn.cblock-copy { transition: opacity var(--duration-fast), background var(--duration-fast), color var(--duration-fast), transform var(--duration-base) var(--ease-out) }
 css/motion-explicit-easing | src/design-system/components/data-display/HealthBadge/HealthBadge.css | .hbadge.interactive { transition: background .12s, color .12s, transform .16s var(--ease-out) }
 css/motion-explicit-easing | src/design-system/components/data-display/MentionChip/MentionChip.css | .mchip { transition: background .12s, transform .16s var(--ease-out) }
 css/motion-explicit-easing | src/design-system/components/data-display/RelationChip/RelationChip.css | .relchip-main { transition: background .12s, color .12s }
 css/motion-explicit-easing | src/design-system/components/data-display/RelationChip/RelationChip.css | .relchip-remove { transition: opacity .12s, background .12s, color .12s }
-css/motion-explicit-easing | src/design-system/components/data-display/ResourceLink/ResourceLink.css | .reslink { transition: background .12s }
-css/motion-explicit-easing | src/design-system/components/data-display/ResourceLink/ResourceLink.css | .reslink-remove { transition: opacity .12s, background .12s, color .12s }
 css/motion-explicit-easing | src/design-system/components/feedback/Banner/Banner.css | .banner-action { transition: background .12s, transform .16s var(--ease-out) }
 css/motion-explicit-easing | src/design-system/components/forms/PrefixInput/PrefixInput.css | .pinput-clear { transition: background .12s, color .12s }
 css/motion-explicit-easing | src/design-system/foundations/utilities.css | .halo::before { transition: background .12s ease }
@@ -122,16 +118,10 @@ css/motion-explicit-easing | src/pages/workspace/documents/Editor.css | .ed-tabl
 css/motion-explicit-easing | src/pages/workspace/ws.css | .ws-firstupd button { transition: background .12s ease }
 css/motion-explicit-easing | src/pages/workspace/ws.css | .ws-psec-add { transition: opacity .12s ease }
 css/motion-explicit-easing | src/pages/workspace/ws.css | .ws-ptile2 { transition: background .12s ease }
-css/motion-token-only | src/design-system/components/data-display/Chip/Chip.css | .chip { transition: background .12s, color .12s, transform .16s var(--ease-out) }
 css/motion-token-only | src/design-system/components/data-display/HealthBadge/HealthBadge.css | .hbadge.interactive { transition: background .12s, color .12s, transform .16s var(--ease-out) }
 css/motion-token-only | src/design-system/components/data-display/MentionChip/MentionChip.css | .mchip { transition: background .12s, transform .16s var(--ease-out) }
 css/motion-token-only | src/design-system/components/data-display/RelationChip/RelationChip.css | .relchip-main { transition: background .12s, color .12s }
 css/motion-token-only | src/design-system/components/data-display/RelationChip/RelationChip.css | .relchip-remove { transition: opacity .12s, background .12s, color .12s }
-css/motion-token-only | src/design-system/components/data-display/ResourceLink/ResourceLink.css | .reslink { transition: background .12s }
-css/motion-token-only | src/design-system/components/data-display/ResourceLink/ResourceLink.css | .reslink-remove { transition: opacity .12s, background .12s, color .12s }
-css/motion-token-only | src/design-system/components/disclosure/Collapse/Collapse.css | .chev { transition: transform .22s var(--ease-out) }
-css/motion-token-only | src/design-system/components/disclosure/Collapse/Collapse.css | .collapse { transition: grid-template-rows .22s var(--ease-out), opacity .18s var(--ease-out) }
-css/motion-token-only | src/design-system/components/disclosure/Collapse/Collapse.css | .collapse[data-open] > div { animation: unclip 0s .22s forwards }
 css/motion-token-only | src/design-system/components/feedback/Banner/Banner.css | .banner-action { transition: background .12s, transform .16s var(--ease-out) }
 css/motion-token-only | src/design-system/components/feedback/Skeleton/Skeleton.css | .skel-row:nth-child(3n + 2) .skel, .skel-card:nth-child(3n + 2) .skel { animation-delay: .15s }
 css/motion-token-only | src/design-system/components/feedback/Skeleton/Skeleton.css | .skel-row:nth-child(3n + 3) .skel, .skel-card:nth-child(3n + 3) .skel { animation-delay: .3s }
@@ -177,7 +167,7 @@ css/motion-token-only | src/design-system/overlays/SelectionBar/SelectionBar.css
 css/motion-token-only | src/design-system/overlays/ShortcutSheet/ShortcutSheet.css | .shsheet-panel { animation: shsheet-in .2s var(--ease-out) }
 css/motion-token-only | src/design-system/overlays/Tooltip/Tooltip.css | .tooltip { animation: tip .125s var(--ease-out) }
 css/motion-token-only | src/pages/assist/assist.css | .as-shimmer { animation: as-reveal 300ms linear }
-css/motion-token-only | src/pages/assist/assist.css | .as-shimmer { animation: as-reveal 300ms linear, as-sweep 2.4s steps(54) infinite }
+css/motion-token-only | src/pages/assist/assist.css | .as-shimmer { animation: as-reveal 300ms linear, shimmer-sweep 2.4s steps(54) infinite }
 css/motion-token-only | src/pages/assist/assist.css | .as-suggest { transition: background var(--duration-base), transform .16s var(--ease-out) }
 css/motion-token-only | src/pages/issue/issue.css | .cm-tools { transition: opacity .12s }
 css/motion-token-only | src/pages/issue/issue.css | .fp { animation: fade .15s ease }
@@ -199,30 +189,19 @@ css/motion-token-only | src/pages/workspace/ws.css | .ws-ptile2 { transition: ba
 css/motion-token-only | src/pages/workspace/ws.css | .ws-upload-bar i { transition: width .15s linear }
 css/no-duplicate-keyframes | src/design-system/layout/WorkSession/WorkSession.css | @keyframes wsess-spin
 css/no-duplicate-keyframes | src/design-system/layout/WorkSession/WorkSession.css | @keyframes wsess-sub-in
-css/no-layout-transition | src/design-system/components/disclosure/Collapse/Collapse.css | .collapse { transition: grid-template-rows .22s var(--ease-out), opacity .18s var(--ease-out) }
+css/no-layout-transition | src/design-system/components/disclosure/Collapse/Collapse.css | .collapse { transition: grid-template-rows var(--duration-shift) var(--ease-out), opacity var(--duration-medium) var(--ease-out) }
 css/no-layout-transition | src/design-system/components/navigation/SegmentedControl/SegmentedControl.css | .segment-thumb.moving { transition: transform var(--duration-medium) var(--ease-out), width var(--duration-medium) var(--ease-out) }
 css/no-layout-transition | src/design-system/layout/Sidebar/Sidebar.css | .side { transition: margin-left var(--duration-spring) var(--ease-spring), width var(--duration-spring) var(--ease-spring) }
 css/no-layout-transition | src/pages/settings/settings.css | .s-bar i { transition: width .3s var(--ease-out) }
 css/no-layout-transition | src/pages/workspace/ws.css | .ws-bar i { transition: width .3s var(--ease-out) }
 css/no-layout-transition | src/pages/workspace/ws.css | .ws-upload-bar i { transition: width .15s linear }
-css/no-unused-keyframes | src/design-system/foundations/motion.css | @keyframes blur-reveal
-css/no-unused-keyframes | src/design-system/foundations/motion.css | @keyframes highlight-flash
-css/no-unused-keyframes | src/design-system/foundations/motion.css | @keyframes pulse-ring
-css/no-unused-keyframes | src/design-system/foundations/motion.css | @keyframes row-insert
 css/shimmer-owner | src/design-system/layout/WorkSession/WorkSession.css | .wsess-preview-state.working { background-clip: text; animation }
 css/shimmer-owner | src/pages/assist/assist.css | .as-shimmer { background-clip: text; animation }
 css/shimmer-owner | src/pages/assist/session.css | .ses-state[data-state=active] { background-clip: text; animation }
 js/motion-token-only | src/design-system/components/forms/FilterBar/FilterBar.jsx | useFlip(barRef, [filters.map(f => f.id).join(',')], { duration: 200 })
-js/motion-token-only | src/design-system/hooks/useFlip.js | easing = 'cubic-bezier(.165, .84, .44, 1)',
-js/motion-token-only | src/design-system/hooks/useFlip.js | el.animate([{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0)' }], { duration: 300, easing: 'cubic-bezier(.28, .48, .04, 1)' })
-js/motion-token-only | src/design-system/hooks/useFlip.js | el.animate([{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0)' }], { duration: 300, easing: 'cubic-bezier(.28, .48, .04, 1)' })
-js/motion-token-only | src/design-system/hooks/useFlip.js | el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250, delay: 75, easing: 'ease-out', fill: 'backwards' })
-js/motion-token-only | src/design-system/hooks/useFlip.js | export function useFlip(containerRef, deps, {
 js/motion-token-only | src/design-system/layout/Sidebar/Sidebar.jsx | const exit = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]], ['.side-peek', [{ transform: 'translateX(0)' }, { transform: 'translateX(-12px)' }]]], 160)
 js/motion-token-only | src/design-system/overlays/Dialog/Dialog.jsx | const scrim = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]], ['.dialog', [{ transform: 'scale(1)' }, { transform: 'scale(.97)' }]]], 150)
 js/motion-token-only | src/design-system/overlays/Popover/Popover.jsx | const ref = useExit([[null, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.97)' }]]], 120)
-js/motion-token-only | src/design-system/overlays/exit.js | export function exitGhost(el, parts, duration = 140) {
-js/motion-token-only | src/design-system/overlays/modality.js | export const EASE_OUT = 'cubic-bezier(.23, 1, .32, 1)'
 js/motion-token-only | src/pages/issue/FilePreview.jsx | const exitRef = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]]], 150)
 js/motion-token-only | src/pages/issues-list/Board.jsx | el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.77, 0, .175, 1)' })
 js/motion-token-only | src/pages/issues-list/Board.jsx | el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.77, 0, .175, 1)' })

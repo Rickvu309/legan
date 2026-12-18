@@ -22,16 +22,17 @@
 .mlab-racers[data-done] .mlab-runner { transform: none; }
 .mlab-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--body); box-shadow: var(--shadow-knob); }
 .mlab-durations { display: flex; flex-direction: column; gap: 2px; }
-.mlab-duration { display: grid; grid-template-columns: 140px 1fr 180px; align-items: center; gap: 16px; padding: 6px 8px; margin: 0 -8px; border-radius: var(--r-item); text-align: left; transition: background-color .15s cubic-bezier(.25, .46, .45, .94); }
+.mlab-duration { display: grid; grid-template-columns: 140px 1fr 180px; align-items: center; gap: 16px; padding: 6px 8px; margin: 0 -8px; border-radius: var(--r-item); text-align: left; transition: background-color var(--speed-highlight-out) var(--ease-quad-out); }
+.mlab-duration:hover { transition-duration: var(--speed-highlight-in); }
 .mlab-duration:hover { background: var(--hover-row); }
 .mlab-duration-name { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .mlab-duration-name strong { display: inline-block; width: 44px; font-weight: var(--weight-medium); color: var(--heading); }
 .mlab-duration small { font-size: var(--text-xs); color: var(--caption); }
 .mlab-bar { height: 8px; border-radius: var(--r-pill); background: var(--row-highlight); overflow: hidden; }
-.mlab-fill { display: block; height: 100%; border-radius: inherit; background: var(--body); transform: scaleX(0); transform-origin: left; transition-property: none; transition-timing-function: cubic-bezier(.25, .46, .45, .94); }
+.mlab-fill { display: block; height: 100%; border-radius: inherit; background: var(--body); transform: scaleX(0); transform-origin: left; transition-property: none; transition-timing-function: var(--ease-quad-out); }
 .mlab-duration[data-on] .mlab-fill { transform: scaleX(1); transition-property: transform; }
 .mlab-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 12px; }
-.mlab-card { display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-card); background: var(--panel); box-shadow: inset 0 0 0 .5px var(--hairline); text-align: left; transition: box-shadow .15s cubic-bezier(.25, .46, .45, .94); }
+.mlab-card { display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-card); background: var(--panel); box-shadow: inset 0 0 0 .5px var(--hairline); text-align: left; transition: box-shadow var(--duration-base) var(--ease-quad-out); }
 .mlab-card:hover { box-shadow: inset 0 0 0 .5px var(--hairline), var(--shadow-control); }
 .mlab-stage { display: grid; place-items: center; height: 110px; }
 .mlab-card-meta { display: flex; flex-direction: column; gap: 1px; padding: 10px 12px; border-top: .5px solid var(--separator); background: var(--raised); }
@@ -39,32 +40,14 @@
 .mlab-card-meta small { font-size: var(--text-xs); color: var(--muted); }
 
 .mlab-demo-card { width: 96px; height: 56px; border-radius: var(--r-menu); background: var(--raised); box-shadow: var(--shadow-menu); }
-.mlab-demo-tip { padding: 4px 8px; border-radius: var(--r-md); background: var(--ink); color: var(--panel); font-size: var(--text-xs); }
+.mlab-stage > .mlab-demo-surface { position: relative; display: flex; flex-direction: column; gap: var(--space-1-5); width: 120px; min-width: 0; max-height: none; margin: 0; padding: var(--space-2-5); overflow: hidden; }
+.mlab-stage > .tooltip { position: relative; }
 .mlab-demo-text { font-size: var(--text-sm); font-weight: var(--weight-medium); }
-.mlab-demo-pulse { position: relative; display: grid; place-items: center; width: 40px; height: 40px; }
-.mlab-demo-pulse > .mlab-k-pulse { position: absolute; inset: 0; border-radius: 50%; background: var(--selected); box-shadow: inset 0 0 0 1px var(--selected); }
-.mlab-demo-core { position: relative; width: 14px; height: 14px; border-radius: 50%; background: var(--body); }
-.mlab-demo-row { width: 172px; border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); overflow: hidden; }
-.mlab-demo-row-in { display: block; padding: 7px 10px; font-size: var(--text-xs); color: var(--body); white-space: nowrap; }
-.mlab-demo-collapse { display: grid; width: 140px; grid-template-rows: 1fr; }
-.mlab-demo-collapse > span { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: hidden; padding: 10px; border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); animation: mlab-unclip 0s .22s forwards; }
+.mlab-demo-collapse { display: flex; align-items: flex-start; gap: var(--space-1-5); width: 160px; color: var(--muted); }
+.mlab-demo-collapse > .collapse { flex: 1; }
+.mlab-demo-lines { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); }
 .mlab-demo-line { display: block; height: 6px; border-radius: var(--r-xs); background: var(--rule); }
 .mlab-demo-line.short { width: 60%; }
-
-.mlab-k-pop { animation: pop 150ms cubic-bezier(.23, 1, .32, 1); }
-.mlab-k-zoom { animation: zoom 200ms cubic-bezier(.16, 1, .3, 1); }
-.mlab-k-rise { animation: rise 200ms cubic-bezier(.23, 1, .32, 1); }
-.mlab-k-tip { animation: tip 125ms cubic-bezier(.23, 1, .32, 1); }
-.mlab-k-shimmer { background: linear-gradient(90deg, var(--caption) 0%, var(--caption) 40%, var(--heading) 50%, var(--caption) 60%, var(--caption) 100%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: mlab-shimmer 1.6s linear infinite; }
-.mlab-k-pulse { animation: mlab-pulse 3.2s cubic-bezier(.23, 1, .32, 1) infinite; }
-.mlab-k-flash { animation: mlab-flash 1s cubic-bezier(.25, .46, .45, .94); }
-.mlab-k-collapse { animation: mlab-collapse 220ms cubic-bezier(.23, 1, .32, 1); }
-
-@keyframes mlab-shimmer { from { background-position: 200% center; } to { background-position: -200% center; } }
-@keyframes mlab-pulse { 0% { opacity: 0; transform: scale(.8); } 70% { opacity: 1; } 100% { opacity: 0; transform: scale(1); } }
-@keyframes mlab-flash { from { background: color-mix(in srgb, var(--body) 12%, var(--raised)); } }
-@keyframes mlab-collapse { from { grid-template-rows: 0fr; opacity: 0; } }
-@keyframes mlab-unclip { to { overflow: visible; } }
 .mlab-pk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .mlab-pk-log { display: flex; align-items: center; gap: var(--space-1-5); min-height: var(--control-md); font-size: var(--text-xs); color: var(--muted); }
 .mlab-tech-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -76,6 +59,15 @@
 .mlab-flip-list { display: flex; flex-direction: column; gap: 2px; }
 .mlab-flip-row { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--hairline); font-size: var(--text-xs); color: var(--heading); transition: background var(--speed-highlight-out) var(--ease-quad-out); }
 .mlab-flip-row:hover { background: var(--row-highlight); transition-duration: var(--speed-highlight-in); }
+.mlab-proof { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); width: min(360px, 100%); }
+.mlab-proof .mlab-flip-list { align-self: stretch; }
+.mlab-notes { display: flex; flex-direction: column; gap: 2px; align-self: stretch; }
+.mlab-hl-row { display: flex; align-items: center; height: var(--row-height); padding: 0 var(--space-2-5); border-radius: var(--r-item); font-size: var(--text-sm); color: var(--body); }
+.mlab-hl-row[data-active] { background: var(--hover-row); color: var(--heading); }
+.mlab-fly-stage { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-8); align-self: stretch; min-height: 160px; }
+.mlab-fly-bubble { align-self: flex-end; padding: var(--space-1-5) var(--space-2-5); border-radius: var(--r-panel); background: var(--panel); box-shadow: inset 0 0 0 .5px var(--hairline); font-size: var(--text-sm); color: var(--heading); }
+.mlab-chips { display: flex; width: min(240px, 100%); overflow-x: auto; padding-block: var(--space-1); --scroll-fade-bg: var(--shell); }
+.mlab-chips > .chip + .chip { margin-left: var(--space-1-5); }
 
 @container motion-lab (max-width: 680px) {
   .mlab-tech-grid { grid-template-columns: minmax(0, 1fr); }

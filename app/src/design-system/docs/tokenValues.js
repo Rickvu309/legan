@@ -32,6 +32,7 @@ export const curves = [
   ['--ease-in-out', 'Drop a board card'],
   ['--ease-drawer', 'Panels and drawers'],
   ['--ease-spring-gentle', 'Sheets'],
+  ['--ease-spring', 'Sidebar width'],
 ]
 
 export const durations = [
@@ -41,8 +42,10 @@ export const durations = [
   ['--speed-highlight-out', 'Fade the highlight when the pointer leaves'],
   ['--duration-base', 'Buttons, rows, borders and fills'],
   ['--duration-medium', 'Popovers, cards and sliding pills'],
+  ['--duration-shift', 'Folds, group collapse and reorders'],
   ['--duration-slow', 'Dialogs, toasts and drops'],
   ['--duration-drawer', 'Sidebars and drawers'],
+  ['--duration-spring', 'Sidebar width'],
 ]
 
 export const curveNames = curves.map(([token]) => token)

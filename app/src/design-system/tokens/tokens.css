@@ -7,6 +7,7 @@
   --text-sm: 13px;
   --text-md: 14px;
   --text-lg: 15px;
+  --text-md-lg: 17px;
   --text-editor-heading: 19px;
   --text-xl: 20px;
   --text-2xl: 24px;
@@ -86,9 +87,11 @@
   --duration-fast: 100ms;
   --duration-base: 150ms;
   --duration-medium: 200ms;
+  --duration-shift: 220ms;
   --duration-slow: 250ms;
   --duration-drawer: 320ms;
   --duration-spring: 350ms;
+  --shimmer-duration: 2400ms;
   --paper: #FFFFFF;
   --paper-ink: #202124;
   --paper-caption: #62666D;

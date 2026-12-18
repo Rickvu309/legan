@@ -1,11 +1,15 @@
 import { Button } from '../components/actions/Button/Button.jsx'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Spinner } from '../components/feedback/Spinner/Spinner.jsx'
 import { Menu } from '../overlays/Menu/Menu.jsx'
 import { usePopover } from '../overlays/Popover/Popover.jsx'
 import { isViaKey, reduced } from '../overlays/modality.js'
 import { SegmentedControl } from '../components/navigation/SegmentedControl/SegmentedControl.jsx'
 import { useFlip } from '../hooks/useFlip.js'
+import { Collapse } from '../components/disclosure/Collapse/Collapse.jsx'
+import { Icon } from '../icons/Icon.jsx'
+import '../overlays/Dialog/Dialog.css'
+import '../overlays/Tooltip/Tooltip.css'
 import { useDelayedPending } from '../hooks/useDelayedPending.js'
 import { curves, durations, curveNames, durationNames, useTokenValues } from '../docs/tokenValues.js'
 import './MotionLab.css'
@@ -13,14 +17,14 @@ import './MotionLab.css'
 const scale = durations.filter(([token]) => token.startsWith('--duration-'))
 
 export const PATTERNS = [
-  { name: 'Pop', use: 'Popover, menu', cls: 'mlab-k-pop', timing: '150ms ease-out' },
-  { name: 'Zoom', use: 'Dialog', cls: 'mlab-k-zoom', timing: '200ms ease-expo-out' },
-  { name: 'Rise', use: 'Toast', cls: 'mlab-k-rise', timing: '200ms ease-out' },
-  { name: 'Tip', use: 'Tooltip', cls: 'mlab-k-tip', timing: '125ms ease-out' },
-  { name: 'Shimmer', use: 'Loading text', cls: 'mlab-k-shimmer', timing: '1.6s linear, loops' },
-  { name: 'Pulse', use: 'Agent and Work activity', cls: 'mlab-k-pulse', timing: '3.2s ease-out, loops' },
-  { name: 'Highlight flash', use: 'New or focused row', cls: 'mlab-k-flash', timing: '1s ease-quad-out' },
-  { name: 'Collapse', use: 'Disclosure, then unclip', cls: 'mlab-k-collapse', timing: '220ms ease-out' },
+  { name: 'Pop', use: 'Popover and menu', demo: 'popover' },
+  { name: 'Zoom', use: 'Dialog', demo: 'dialog' },
+  { name: 'Tip', use: 'Tooltip', demo: 'tooltip' },
+  { name: 'Enter', use: 'An item that arrived after the view opened', demo: 'arrived' },
+  { name: 'Fade in', use: 'A part that appears in place', demo: 'fade-in' },
+  { name: 'Pop in', use: 'A small mark that appears', demo: 'pop-in' },
+  { name: 'Shimmer', use: 'Live status text', demo: 'shimmer' },
+  { name: 'Collapse', use: 'Disclosure, then unclip', demo: 'collapse' },
 ]
 
 function CurvePlot({ value }) {
@@ -100,28 +104,63 @@ export function DurationScale() {
   )
 }
 
-function PatternDemo({ cls }) {
-  if (cls === 'mlab-k-shimmer') return <span className={'mlab-demo-text ' + cls}>Legan is thinking…</span>
-  if (cls === 'mlab-k-pulse') return <span className="mlab-demo-pulse"><span className={cls} /><span className="mlab-demo-core" /></span>
-  if (cls === 'mlab-k-flash') return <span className="mlab-demo-row"><span className={'mlab-demo-row-in ' + cls}>MKT-12 Client memo</span></span>
-  if (cls === 'mlab-k-collapse') return <span className={'mlab-demo-collapse ' + cls}><span><span className="mlab-demo-line" /><span className="mlab-demo-line short" /></span></span>
-  if (cls === 'mlab-k-tip') return <span className={'mlab-demo-tip ' + cls}>Copy link</span>
-  return <span className={'mlab-demo-card ' + cls} />
+function timingOf(el, curves) {
+  const cs = getComputedStyle(el)
+  const first = list => list.split(/,(?![^(]*\))/)[0].trim()
+  const animated = first(cs.animationName) !== 'none'
+  const seconds = parseFloat(first(animated ? cs.animationDuration : cs.transitionDuration))
+  const easing = first(animated ? cs.animationTimingFunction : cs.transitionTimingFunction)
+  const numbers = s => (s.match(/-?\d*\.?\d+/g) || []).map(Number).join()
+  const token = Object.keys(curves).find(name => curves[name] && numbers(curves[name]) === numbers(easing) && curves[name].split('(')[0] === easing.split('(')[0])
+  const loops = animated && first(cs.animationIterationCount) === 'infinite'
+  return Math.round(seconds * 1000) + 'ms ' + (token || easing) + (loops ? ', loops' : '')
+}
+
+function CollapseDemo({ timed }) {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => requestAnimationFrame(() => setOpen(true)))
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  return (
+    <span className="mlab-demo-collapse" ref={el => timed(el?.querySelector('.collapse'))}>
+      <Icon name="chevronDown" className={'chev' + (open ? '' : ' shut')} />
+      <Collapse open={open}><span className="mlab-demo-lines"><span className="mlab-demo-line" /><span className="mlab-demo-line short" /></span></Collapse>
+    </span>
+  )
+}
+
+function PatternDemo({ demo, timed }) {
+  if (demo === 'collapse') return <CollapseDemo timed={timed} />
+  if (demo === 'shimmer') return <span ref={timed} className="mlab-demo-text shimmer-text">Legan is thinking…</span>
+  if (demo === 'tooltip') return <span ref={timed} className="tooltip">Copy link</span>
+  if (demo === 'popover' || demo === 'dialog') return <span ref={timed} className={demo + ' mlab-demo-surface'}><span className="mlab-demo-line" /><span className="mlab-demo-line short" /></span>
+  return <span ref={timed} className={'mlab-demo-card ' + demo} />
+}
+
+function PatternCard({ pattern, curves }) {
+  const [plays, setPlays] = useState(0)
+  const [timing, setTiming] = useState('')
+  const target = useRef(null)
+  useLayoutEffect(() => {
+    if (target.current) setTiming(timingOf(target.current, curves))
+  }, [curves])
+  return (
+    <button className="mlab-card" data-plays={plays} onClick={() => setPlays(n => n + 1)}>
+      <span className="sr-only">Replay </span>
+      <span className="mlab-stage" aria-hidden="true"><PatternDemo key={plays} demo={pattern.demo} timed={el => { if (el) target.current = el }} /></span>
+      <span className="mlab-card-meta"><strong>{pattern.name}</strong><small>{pattern.use}</small><code>{timing}</code></span>
+    </button>
+  )
 }
 
 export function KeyframeCards() {
-  const [plays, setPlays] = useState({})
+  const curves = useTokenValues(curveNames)
   return (
     <section className="mlab-section" aria-label="Keyframe patterns">
       <header className="mlab-head"><h3>Keyframes</h3></header>
       <div className="mlab-cards">
-        {PATTERNS.map(p => (
-          <button key={p.name} className="mlab-card" data-plays={plays[p.name] || 0} onClick={() => setPlays(s => ({ ...s, [p.name]: (s[p.name] || 0) + 1 }))}>
-            <span className="sr-only">Replay </span>
-            <span className="mlab-stage" aria-hidden="true"><PatternDemo key={plays[p.name] || 0} cls={p.cls} /></span>
-            <span className="mlab-card-meta"><strong>{p.name}</strong><small>{p.use}</small><code>{p.timing}</code></span>
-          </button>
-        ))}
+        {PATTERNS.map(p => <PatternCard key={p.name} pattern={p} curves={curves} />)}
       </div>
     </section>
   )
@@ -147,7 +186,7 @@ export function PointerVsKeyboard() {
             }))} />
         )}
         <output className="mlab-pk-log">
-          {menu.open ? source + (source === 'Keyboard' || reduced() ? ', instant' : ', 160ms') : choice + ' view'}
+          {menu.open ? source + (source === 'Keyboard' || reduced() ? ', instant' : ', animated') : choice + ' view'}
         </output>
       </div>
     </section>
@@ -164,7 +203,7 @@ export function LinearTechniques() {
   ])
   const seq = useRef(95)
   const listRef = useRef(null)
-  useFlip(listRef, [rows.map(r => r.id).join(',')], { duration: 300, easing: 'cubic-bezier(.28, .48, .04, 1)', insertAnimation: true })
+  useFlip(listRef, [rows.map(r => r.id).join(',')], { insertAnimation: true, exit: true })
 
   const [busy, setBusy] = useState(false)
   const [elapsed, setElapsed] = useState(null)
@@ -185,6 +224,7 @@ export function LinearTechniques() {
     setRows(r => [{ id: `MKT-${n}`, title: `Draft newsletter ${n}` }, ...r.slice(0, 4)])
   }
   const shuffleRows = () => setRows(r => [...r.slice(1), r[0]])
+  const removeRow = () => setRows(r => r.filter((_, i) => i !== 1))
 
   return (
     <section className="mlab-section" aria-label="Component motion">
@@ -196,6 +236,7 @@ export function LinearTechniques() {
             <div className="mlab-tech-acts">
               <Button size="sm" onClick={insertRow}>Insert row</Button>
               <Button size="sm" onClick={shuffleRows}>Move first to last</Button>
+              <Button size="sm" onClick={removeRow} disabled={rows.length < 2}>Remove second</Button>
             </div>
           </div>
           <div ref={listRef} className="mlab-flip-list">

@@ -2,3 +2,7 @@
 .menu-item.active .ico { color: var(--heading); }
 :is(button, a, [role=button], [role=menuitem]):not(.primary, .danger, .on-fill):active .ico { color: var(--ink); }
 .icon-btn:active { color: var(--ink); }
+.hl { transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
+.hl:is(:hover, :active, [data-active]) { transition-duration: var(--speed-highlight-in); }
+.hl-fade { transition: opacity var(--speed-highlight-out) var(--ease-quad-out); }
+.hl-fade:is(:hover, :active, [data-active]) { transition-duration: var(--speed-highlight-in); }

@@ -1,9 +1,7 @@
 .grow { flex: 1; min-width: 0; }
 kbd { font-family: inherit; }
-@keyframes as-enter { from { opacity: 0; transform: translateY(6px); } }
 @keyframes as-pop { from { opacity: 0; transform: scale(.8); filter: blur(2px); } }
 @keyframes as-reveal { 0%, 50% { opacity: 0; } 100% { opacity: 1; } }
-@keyframes as-sweep { 0% { background-position: 100% 0; } 75%, 100% { background-position: 0 0; } }
 @keyframes as-blink { 50% { opacity: .2; } }
 .as-list { display: flex; flex-direction: column; gap: 4px; padding-top: 2px; }
 .as-row-main { flex: 1; min-width: 0; }
@@ -71,7 +69,7 @@ kbd { font-family: inherit; }
 .popover.as-attach { max-height: 340px; }
 .as-thread { display: flex; flex-direction: column; gap: 16px; padding-bottom: 24px; }
 .as-stamp { padding: 6px 0; text-align: center; font-size: 13px; line-height: 19px; font-weight: 500; color: var(--caption); font-variant-numeric: tabular-nums; }
-.as-msg { animation: as-enter var(--duration-slow) var(--ease-quart-out); }
+.as-msg { animation: enter var(--duration-slow) var(--ease-quart-out); }
 .as-msg.user { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .as-attached { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-1); font: var(--type-caption); color: var(--muted); overflow-wrap: anywhere; }
 .as-attached .ico { flex: none; }
@@ -85,7 +83,7 @@ kbd { font-family: inherit; }
 .as-msg:hover .as-msg-acts, .as-msg-acts:focus-within { opacity: 1; }
 .as-msg-acts .icon-btn { color: var(--muted); }
 @media (hover: none) { .as-msg-acts { opacity: 1; } }
-.as-shimmer { width: fit-content; font-size: 15px; line-height: 24px; font-weight: 450; color: transparent; background: linear-gradient(90deg, var(--caption) 40%, var(--heading) 50%, var(--caption) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: as-reveal 300ms linear, as-sweep 2.4s steps(54) infinite; }
+.as-shimmer { width: fit-content; font-size: 15px; line-height: 24px; font-weight: 450; color: transparent; background: linear-gradient(90deg, var(--caption) 40%, var(--heading) 50%, var(--caption) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: as-reveal 300ms linear, shimmer-sweep 2.4s steps(54) infinite; }
 .as-caret { display: inline-block; width: 2px; height: 15px; margin-left: 1px; background: var(--accent); vertical-align: -2px; animation: as-blink .8s infinite; }
 .as-fold { width: 100%; }
 .as-fold-head { display: inline-flex; align-items: center; gap: 6px; margin: 0 -8px; padding: 0 8px; border-radius: 4px; font-size: 15px; line-height: 24px; font-weight: 450; color: var(--muted); transition: background var(--duration-base), color var(--duration-base); }
