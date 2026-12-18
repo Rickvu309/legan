@@ -5,7 +5,7 @@ import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.t
 import type { Computer, MachinesHandle, PollRequest, RunnerCommand, RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { readContext, type RunFile } from './context.ts'
-import { foldRun, withRunActivities, type Activity, type LostContact, type PlanItem, type StoredEvent } from './fold.ts'
+import { foldRun, inLeganWords, withRunActivities, type Activity, type LostContact, type PlanItem, type StoredEvent } from './fold.ts'
 import { buildPrompt } from './prompt.ts'
 import { shortReason } from './reason.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
@@ -771,7 +771,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         log.info('runs.report_refused', { state: row.state })
         throw leaseLost()
       }
-      const fresh = events.filter(e => e.seq > row.last_seq)
+      const named = events.some(e => e.type === 'failed') ? await computerName(row) : null
+      const fresh = events.filter(e => e.seq > row.last_seq).map(e => inLeganWords(e, named))
       if (fresh.length && fresh[0]?.seq !== row.last_seq + 1) throw new HttpError(422, 'events_gap', `The next event must have seq ${row.last_seq + 1}.`)
       if (FINAL.has(row.state)) {
         if (fresh.length) throw leaseLost()
