@@ -4,6 +4,7 @@ import { actions } from '../../shell/actions.js'
 import { page, pageParameters } from '../StoryPage.jsx'
 import { receiveMessage } from './triageActions.js'
 import { getState } from '../../lib/store.js'
+import { assemble } from '../../lib/remote/testing/records.js'
 
 export default {
   title: 'Pages/Issues',
@@ -75,6 +76,44 @@ const twoRequests = () => { emailRequest(); telegramRequest() }
 export const TriageView = { ...page('/team/cl/triage', { setup: twoRequests }), name: 'Triage' }
 export const TriageEmpty = { ...page('/issues', { fresh: true, setup: () => `/team/${getState().teams[0].id}/triage` }), name: 'Triage, empty' }
 export const IssueInTriage = { ...page('/issues', { setup: () => '/issue/' + emailRequest().id }), name: 'Issue in Triage' }
+
+const memo = { kind: 'memo', from: 'kim@example.com', name: 'Kim Bell' }
+function memoRequest() {
+  const at = new Date().toISOString()
+  const records = [
+    {
+      collection: 'issues', id: 'CL-90', data: {
+        team: 'cl', title: 'Draft the offsite agenda', description: 'Two days, keep the mornings free.', status: 'triage', priority: 'none', assignee: null, creator: null,
+        labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null, parent: null, subscribed: true, createdAt: at, source: { ...memo, message: 'in_story_memo', at },
+      },
+    },
+    { collection: 'activity', id: 'act-in_story_memo', data: { issue: 'CL-90', kind: 'event', who: null, text: 'created the issue from a Memo message', at, attach: [], source: memo } },
+    { collection: 'activity', id: 'act-in_story_memo_2', data: { issue: 'CL-90', kind: 'comment', who: null, text: 'Add a dinner on day one.', at, replies: [], attach: [], source: memo } },
+  ]
+  const synced = key => assemble(key, records.filter(r => r.collection === key), undefined)
+  update(s => ({ issues: [...synced('issues'), ...s.issues], activity: { ...s.activity, ...synced('activity') } }))
+}
+
+export const TriageUnknownChannel = {
+  ...page('/team/cl/triage', { setup: memoRequest }),
+  name: 'Triage, request from a channel this build does not know',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const list = await c.findByRole('list', { name: 'Triage' })
+    const row = within(list).getAllByRole('listitem')[0]
+    await expect(row).toHaveTextContent('Memo from Kim Bell')
+    await userEvent.click(c.getByRole('button', { name: 'Filter' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Source' }))
+    await expect(await screen.findByRole('menuitemcheckbox', { name: 'Memo' })).toBeVisible()
+    await userEvent.keyboard('{Escape}{Escape}')
+    await userEvent.click(within(row).getByRole('button', { name: /Draft the offsite agenda/ }))
+    await expect(await c.findByRole('group', { name: 'Source' })).toHaveTextContent('Memo from Kim Bell (kim@example.com)')
+    const created = (await c.findByText('created the issue from a Memo message')).closest('li')
+    await expect(within(created).getByText('Kim Bell')).toBeInTheDocument()
+    const later = c.getByRole('article', { name: 'Comment by Kim Bell' })
+    await expect(within(later).getByText('on Memo')).toBeInTheDocument()
+  },
+}
 
 export const AcceptFromTriage = {
   ...page('/settings/connections/email', { fresh: true }),
