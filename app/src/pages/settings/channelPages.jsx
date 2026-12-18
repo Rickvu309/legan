@@ -32,7 +32,7 @@ function Requests({ kind, ch, children }) {
           <Icon name="sChev" />
         </SettingsRow>
         <SettingsRow label="Send a test message"
-          description={sent ? <>Arrived as {sent}. <a href={hrefTo('/issue/' + sent)}>Open it</a></> : `This demo has no ${kind === 'email' ? 'mail server' : 'Telegram bot'}, so a sample request arrives as if you sent it.`}>
+          description={sent ? <>Arrived as {sent}. <a href={hrefTo('/issue/' + sent)}>Open it</a></> : `This demo has no ${CHANNELS[kind].demoMissing}, so a sample request arrives as if you sent it.`}>
           <Button onClick={() => setSent(sendTestMessage(kind)?.id ?? null)}>Send test message</Button>
         </SettingsRow>
       </SettingsCard>
@@ -74,9 +74,9 @@ function AddSenderDialog({ close }) {
 
 const openAddSender = () => openDialog(close => <AddSenderDialog close={close} />)
 
-function Held() {
+function Held({ kind }) {
   const messages = useStore(s => s.channelMessages)
-  const held = useMemo(() => messages.filter(m => m.channel === 'email' && m.routing === 'held'), [messages])
+  const held = useMemo(() => messages.filter(m => m.channel === kind && m.routing === 'held'), [messages, kind])
   const d = useDates()
   if (!held.length) return null
   return (
@@ -133,7 +133,7 @@ function DemoEmail() {
             </SettingsCard>
           )}
         </SettingsSection>
-        <Held />
+        <Held kind="email" />
         <Rules kind="email" />
         <SettingsSection className="s-section" title="Connection">
           <SettingsCard flush>
@@ -228,7 +228,7 @@ const channelCard = (kind, ch, teams) => ({
   kind, ...CHANNELS[kind], connected: ch.status === 'connected',
   description: ch.status === 'connected'
     ? `Requests go to ${triageTeam(ch, teams)?.name || 'no team'} Triage`
-    : kind === 'email' ? 'Forward requests by email. They land in Triage.' : 'Send requests from Telegram. They land in Triage.',
+    : CHANNELS[kind].offer,
 })
 
 function useDemoChannelCards() {

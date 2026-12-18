@@ -361,6 +361,24 @@ rule('routing/no-raw-hash-links', 'error', "Links go through the router so they 
   }
 })
 
+const SOURCE_OWNER = join(SRC, 'lib', 'triage.js')
+rule('channels/source-lookup', 'error', 'A request’s channel is data. Its label, icon, noun and via come from sourceOf(kind) in src/lib/triage.js, which also reads right for a channel this build does not know. Code elsewhere never compares a kind or channel to a channel id, and never indexes SOURCES.', report => {
+  const owner = stripJsComments(read(SOURCE_OWNER))
+  const known = [...objectAt(owner, owner.search(/\bSOURCES\s*=/)).matchAll(/^\s*['"]?([a-z][a-z0-9-]*)['"]?\s*:\s*\{/gm)].map(m => m[1])
+  if (!known.length) { report(SOURCE_OWNER, 0, 'no SOURCES descriptors found; keep the channel descriptors in const SOURCES = { kind: { label, icon, noun, via } }'); return }
+  const id = `(['"\`])(${known.join('|')})\\1`
+  const subject = String.raw`(?:(?<![\w$.])(?:kind|channel)|\bsource\??\.kind|\??\.channel)\b`
+  const compare = new RegExp(`${subject}\\s*[!=]==?\\s*${id}|${id}\\s*[!=]==?\\s*${subject}`, 'g')
+  const second = new RegExp(`(?<![\\w$.])['"]?(${known.join('|')})['"]?\\s*:\\s*\\{[^{}]*?\\b(label|icon|noun|via)\\s*:`, 'g')
+  const fix = 'read the words from sourceOf(kind) in src/lib/triage.js (label, icon, noun, via); per-channel setup goes in a table keyed by kind'
+  for (const f of appCode.filter(f => f !== SOURCE_OWNER && !/\.(?:stories|test)\.jsx?$/.test(f))) {
+    const code = stripJsComments(read(f))
+    for (const m of code.matchAll(compare)) report(f, lineAt(code, m.index), `${m[0].replace(/\s+/g, ' ')} picks behaviour or words by channel id; ${fix}`)
+    for (const m of code.matchAll(second)) report(f, lineAt(code, m.index), `${m[1]}: { ${m[2]}: … } is a second channel descriptor map; ${fix}`)
+    for (const m of code.matchAll(/\bSOURCES\s*(?:\?\.)?\[/g)) report(f, lineAt(code, m.index), `SOURCES[…] renders nothing for a channel this build does not know; ${fix}`)
+  }
+})
+
 const objectAt = (code, from) => { const i = code.indexOf('{', from); if (i < 0) return ''; let depth = 0; for (let j = i; j < code.length; j++) { if (code[j] === '{') depth++; else if (code[j] === '}' && !--depth) return code.slice(i, j + 1) } return code.slice(i) }
 rule('stories/csf3-structure', 'error', 'Every part story file is CSF3: a default export with a title, and a Playground story with every prop on controls.', report => {
   for (const f of stories) {

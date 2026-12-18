@@ -22,7 +22,7 @@ import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState } fro
 import { Markdown } from '../assist/Markdown.jsx'
 import { canAgentRead } from '../../lib/issueFields.js'
 import { feedTime, placeByTime } from '../../lib/feed.js'
-import { SOURCES } from '../../lib/triage.js'
+import { sourceOf } from '../../lib/triage.js'
 import { api } from '../../lib/remote/index.js'
 import { useUploads } from '../../lib/uploads/uploads.js'
 import { AgentButton } from '../../shell/AgentButton.jsx'
@@ -606,9 +606,9 @@ function Event({ a }) {
 }
 
 function sentBy(c) {
-  const src = !c.who && c.source && SOURCES[c.source.kind]
-  if (!src) return null
-  return { sender: c.source.name || c.source.from || src.label, icon: src.icon, action: c.source.kind === 'telegram' ? 'on Telegram' : 'by email' }
+  if (c.who || !c.source) return null
+  const src = sourceOf(c.source.kind)
+  return { sender: c.source.name || c.source.from || src.label, icon: src.icon, action: src.via }
 }
 
 function Comment({ c, issueId, onReply, session: thread }) {
