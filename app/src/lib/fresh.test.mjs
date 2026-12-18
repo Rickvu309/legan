@@ -2,12 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fresh, seed } from '../data/seed.js'
 
-const info = { name: 'Linh Tran', workspace: 'Tran Advisory', email: 'linh@tranadvisory.vn' }
+const info = { name: 'Linh Tran', workspace: 'Tran Advisory', email: 'linh@tranadvisory.example' }
 
 test('a signed-in workspace starts without the demo owner\'s title, presence or local time', () => {
   const [me] = fresh(seed(), { ...info, signedIn: true }).people
   assert.equal(me.name, 'Linh Tran')
-  assert.equal(me.email, 'linh@tranadvisory.vn')
+  assert.equal(me.email, 'linh@tranadvisory.example')
   assert.deepEqual([me.title, me.online, me.lastSeen, me.localTime], ['', false, '', ''])
 })
 

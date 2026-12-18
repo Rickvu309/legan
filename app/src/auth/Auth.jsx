@@ -7,7 +7,7 @@ import { createDemoBackend } from './demo.js'
 import { useLiveSignIn } from './live.js'
 
 const GOOGLE_WAIT = 800
-const GOOGLE_EMAIL = 'quan@minhcorp.vn'
+const GOOGLE_EMAIL = 'tuan@kestrel.example'
 
 const demo = createDemoBackend()
 

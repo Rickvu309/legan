@@ -15,29 +15,29 @@ export default {
 
 const noop = () => {}
 const handlers = { onEmailChange: noop, onSubmit: noop, onCodeChange: noop, onResend: noop, onChangeEmail: noop, onNameChange: noop, onSlugChange: noop }
-const defaults = { email: {}, code: { email: 'linh@tranadvisory.vn' }, workspace: { address: 'tranadvisory' }, link: {} }
+const defaults = { email: {}, code: { email: 'linh@tranadvisory.example' }, workspace: { address: 'tranadvisory' }, link: {} }
 const dark = { globals: { theme: 'dark' } }
 const screen = (step, props, name) => ({ name, render: () => <AuthFlow step={step} home="/" props={{ ...handlers, ...defaults[step], ...props }} /> })
 
 export const LogInEmail = screen('email', {}, 'Email')
 export const LogInEmailDark = { ...LogInEmail, ...dark, name: 'Email, dark' }
-export const LogInEmailTyped = screen('email', { email: 'linh@tranadvisory.vn' }, 'Email typed')
+export const LogInEmailTyped = screen('email', { email: 'linh@tranadvisory.example' }, 'Email typed')
 export const LogInEmailTypedDark = { ...LogInEmailTyped, ...dark, name: 'Email typed, dark' }
 export const LogInEmailMissing = screen('email', { error: COPY.emailMissing }, 'Email missing')
 export const LogInEmailMissingDark = { ...LogInEmailMissing, ...dark, name: 'Email missing, dark' }
 export const LogInEmailInvalid = screen('email', { email: 'linh@tranadvisory', error: COPY.emailInvalid }, 'Email invalid')
 export const LogInEmailInvalidDark = { ...LogInEmailInvalid, ...dark, name: 'Email invalid, dark' }
-export const LogInEmailSending = screen('email', { email: 'linh@tranadvisory.vn', busy: true }, 'Email sending')
+export const LogInEmailSending = screen('email', { email: 'linh@tranadvisory.example', busy: true }, 'Email sending')
 export const LogInEmailSendingDark = { ...LogInEmailSending, ...dark, name: 'Email sending, dark' }
-export const LogInEmailRateLimited = screen('email', { email: 'linh@tranadvisory.vn', error: startMessage({ code: 'auth_rate_limited', retryAfter: 42 }) }, 'Email rate limited')
+export const LogInEmailRateLimited = screen('email', { email: 'linh@tranadvisory.example', error: startMessage({ code: 'auth_rate_limited', retryAfter: 42 }) }, 'Email rate limited')
 export const LogInEmailRateLimitedDark = { ...LogInEmailRateLimited, ...dark, name: 'Email rate limited, dark' }
-export const LogInEmailMailFailed = screen('email', { email: 'linh@tranadvisory.vn', error: startMessage({ code: 'mail_failed' }) }, 'Email mail failed')
+export const LogInEmailMailFailed = screen('email', { email: 'linh@tranadvisory.example', error: startMessage({ code: 'mail_failed' }) }, 'Email mail failed')
 export const LogInEmailMailFailedDark = { ...LogInEmailMailFailed, ...dark, name: 'Email mail failed, dark' }
-export const LogInEmailUnreachable = screen('email', { email: 'linh@tranadvisory.vn', error: UNREACHABLE }, 'Email unreachable')
+export const LogInEmailUnreachable = screen('email', { email: 'linh@tranadvisory.example', error: UNREACHABLE }, 'Email unreachable')
 export const LogInEmailUnreachableDark = { ...LogInEmailUnreachable, ...dark, name: 'Email unreachable, dark' }
 export const LogInEmailLinkUsed = screen('email', { error: COPY.linkUsed }, 'Email link used')
 export const LogInEmailLinkUsedDark = { ...LogInEmailLinkUsed, ...dark, name: 'Email link used, dark' }
-export const LogInEmailSessionExpired = screen('email', { email: 'linh@tranadvisory.vn', error: COPY.sessionExpired }, 'Email session expired')
+export const LogInEmailSessionExpired = screen('email', { email: 'linh@tranadvisory.example', error: COPY.sessionExpired }, 'Email session expired')
 export const LogInEmailSessionExpiredDark = { ...LogInEmailSessionExpired, ...dark, name: 'Email session expired, dark' }
 export const LogInCode = screen('code', { wait: 60 }, 'Code')
 export const LogInCodeDark = { ...LogInCode, ...dark, name: 'Code, dark' }
@@ -71,13 +71,13 @@ export const LogInWorkspaceNameTooLong = screen('workspace', { name: 'Tran Advis
 export const LogInWorkspaceNameTooLongDark = { ...LogInWorkspaceNameTooLong, ...dark, name: 'Workspace name too long, dark' }
 export const LogInWorkspaceCreating = screen('workspace', { name: 'Tran Advisory', address: 'tranadvisory', busy: true }, 'Workspace creating')
 export const LogInWorkspaceCreatingDark = { ...LogInWorkspaceCreating, ...dark, name: 'Workspace creating, dark' }
-export const LogInWorkspaceTaken = screen('workspace', { name: 'Minh Corp', address: 'minhcorp', editing: true, slug: 'minhcorp2', slugError: 'legan.app/minhcorp is taken.' }, 'Workspace taken')
+export const LogInWorkspaceTaken = screen('workspace', { name: 'Kestrel Co', address: 'kestrelco', editing: true, slug: 'kestrelco2', slugError: 'legan.app/kestrelco is taken.' }, 'Workspace taken')
 export const LogInWorkspaceTakenDark = { ...LogInWorkspaceTaken, ...dark, name: 'Workspace taken, dark' }
 export const LogInWorkspaceReserved = screen('workspace', { name: 'Login', address: 'login', editing: true, slug: 'login2', slugError: 'legan.app/login is reserved.' }, 'Workspace reserved')
 export const LogInWorkspaceReservedDark = { ...LogInWorkspaceReserved, ...dark, name: 'Workspace reserved, dark' }
-export const LogInWorkspaceAddressShape = screen('workspace', { name: 'Minh Corp', address: 'minhcorp', editing: true, slug: '-minh', slugError: COPY.slugShape }, 'Workspace address shape')
+export const LogInWorkspaceAddressShape = screen('workspace', { name: 'Kestrel Co', address: 'kestrelco', editing: true, slug: '-kestrel', slugError: COPY.slugShape }, 'Workspace address shape')
 export const LogInWorkspaceAddressShapeDark = { ...LogInWorkspaceAddressShape, ...dark, name: 'Workspace address shape, dark' }
-export const LogInWorkspaceAddressEdited = screen('workspace', { name: 'Minh Corp', address: 'minhcorp', editing: true, slug: 'minh-corp-hanoi' }, 'Workspace address edited')
+export const LogInWorkspaceAddressEdited = screen('workspace', { name: 'Kestrel Co', address: 'kestrelco', editing: true, slug: 'kestrel-co-hanoi' }, 'Workspace address edited')
 export const LogInWorkspaceAddressEditedDark = { ...LogInWorkspaceAddressEdited, ...dark, name: 'Workspace address edited, dark' }
 export const LogInLink = screen('link', {}, 'Link')
 export const LogInLinkDark = { ...LogInLink, ...dark, name: 'Link, dark' }
@@ -102,7 +102,7 @@ export const LogInDemoReturning = {
     await userEvent.keyboard('{Enter}')
     await expect(await c.findByText(COPY.emailMissing)).toBeVisible()
     await expect(email).toHaveAttribute('aria-invalid', 'true')
-    await userEvent.type(email, 'linh@tranadvisory.vn{Enter}')
+    await userEvent.type(email, 'linh@tranadvisory.example{Enter}')
     const code = await c.findByRole('textbox', { name: 'Sign-in code' }, { timeout: 3000 })
     await waitFor(() => expect(code).toHaveFocus())
     await expect(code).toHaveAttribute('autocomplete', 'one-time-code')
@@ -119,17 +119,17 @@ export const LogInDemoNewAccount = {
   render: () => <DemoPage path="/signup" />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.type(await c.findByRole('textbox', { name: 'Email address' }), 'ada@minhcorp.vn{Enter}')
+    await userEvent.type(await c.findByRole('textbox', { name: 'Email address' }), 'ada@kestrel.example{Enter}')
     await c.findByRole('textbox', { name: 'Sign-in code' }, { timeout: 3000 })
     await userEvent.click(c.getByRole('button', { name: 'Use code' }))
     const name = await c.findByRole('textbox', { name: 'Workspace name' }, { timeout: 3000 })
     await waitFor(() => expect(name).toHaveFocus())
-    await userEvent.type(name, 'Minh Corp')
-    await expect(c.getByText('legan.app/minhcorp')).toBeVisible()
+    await userEvent.type(name, 'Kestrel Co')
+    await expect(c.getByText('legan.app/kestrelco')).toBeVisible()
     await userEvent.keyboard('{Enter}')
     const address = await c.findByRole('textbox', { name: 'Workspace address' }, { timeout: 3000 })
-    await waitFor(() => expect(address).toHaveValue('minhcorp2'))
-    await expect(c.getByText('legan.app/minhcorp is taken.')).toBeVisible()
+    await waitFor(() => expect(address).toHaveValue('kestrelco2'))
+    await expect(c.getByText('legan.app/kestrelco is taken.')).toBeVisible()
     await expect(address).toHaveFocus()
   },
 }
