@@ -5,7 +5,7 @@ import { useStore } from '../../lib/store.js'
 
 const PER_KIND = 30
 
-export const cutRow = (id, shown, total) => total > shown ? [{ id, label: `Showing ${shown} of ${total}. Keep typing to narrow.`, disabled: true }] : []
+export const cutRow = (id, shown, total) => total > shown ? [{ id, label: `Showing ${shown} of ${total}. Type to narrow.`, disabled: true }] : []
 
 export function useSources(ids, onChange, { onFiles } = {}) {
   const settings = useStore(s => s.settings)
