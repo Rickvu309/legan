@@ -345,6 +345,8 @@ export const LeadSlotStates = {
       await userEvent.click(c.getByRole('button', { name: 'Next state' }))
       await expect(row()).toHaveClass('is-' + status)
       await expect(title().getBoundingClientRect().left).toBe(left)
+      const sub = c.getByText('Revision 2 is ready')
+      await expect(Math.abs(sub.getBoundingClientRect().left - left)).toBeLessThanOrEqual(0.5)
       const mark = lead(row()).firstElementChild
       seen.push(mark ? mark.getAttribute('class').replace(' fade-in', '') : 'empty')
       if (mark) await expect(mark).toHaveClass('fade-in')
