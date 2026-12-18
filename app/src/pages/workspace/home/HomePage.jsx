@@ -82,6 +82,7 @@ export function HomePage({ team, tab, options, description, details, automations
   const me = useStore(s => s.session.me)
   const docs = useMemo(() => documentsForTab({ documents: all, projects, me }, team ? 'team' : 'workspace', team?.id),
     [all, projects, me, team?.id])
+  const latest = useMemo(() => team ? docs : documentsForTab({ documents: all, projects, me }, 'recent'), [team, docs, all, projects, me])
   const { tools, filters, list } = useHomeDocuments(docs, team, tab === 'documents')
   const results = useTabScroll(tab)
   const name = (team || workspace).name
@@ -93,7 +94,7 @@ export function HomePage({ team, tab, options, description, details, automations
   }
   const create = () => actions.newDocument()
   const [home, setHome] = useDocumentView(team ? 'home:team:' + team.id : 'home:workspace', { recentHidden: false })
-  const recentHidden = home.recentHidden && docs.length > 0
+  const recentHidden = home.recentHidden && latest.length > 0
   const restore = recentHidden ? [{ id: 'show-recent', icon: 'docRow', label: 'Show recently updated', onSelect: () => setHome({ recentHidden: false }) }] : []
   const resources = homeResources({ workspace, team, documents: docs, create, restore })
   const mark = size => team ? <Icon name={team.icon} size={size} /> : <WorkspaceAvatar label={workspace.initials} size={size} />
@@ -126,11 +127,11 @@ export function HomePage({ team, tab, options, description, details, automations
           {resources.groups}
           {!recentHidden && (
             <HomeSection title="Recently updated" actions={<>
-              {docs.length > 0 && <Button kind="ghost" href={hrefTo(routes.documents)}>View all</Button>}
-              {docs.length > 0 && <IconButton icon="plus" label="New document" onClick={create} />}
-              {docs.length > 0 && <SectionMenu onHide={() => setHome({ recentHidden: true })} />}
+              {latest.length > 0 && <Button kind="ghost" href={hrefTo(team ? routes.documents : '/documents')}>View all</Button>}
+              {latest.length > 0 && <IconButton icon="plus" label="New document" onClick={create} />}
+              {latest.length > 0 && <SectionMenu onHide={() => setHome({ recentHidden: true })} />}
             </>}>
-              {docs.length ? <RecentDocuments documents={docs} team={team} />
+              {latest.length ? <RecentDocuments documents={latest} team={team} />
                 : <EmptyState variant="inline" title="Documents show here as people edit them" />}
             </HomeSection>
           )}
