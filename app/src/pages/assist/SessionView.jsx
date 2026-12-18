@@ -7,7 +7,7 @@ import { useStore } from '../../lib/store.js'
 import { sourceOf } from '../../lib/triage.js'
 import { agentDocument, agentIssue } from './access.js'
 import { AGENT_NAME, DOING, isLive, latestRun, runSeconds, sessionState, stateLabel, thread } from '../../lib/agent/agentSession.js'
-import { COMPUTERS_LABEL, computersOf } from '../../lib/agent/computer.js'
+import { COMPUTERS_LABEL, computersOf, modelName } from '../../lib/agent/computer.js'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.js'
 import { waitingOf } from './waiting.js'
 import { useDraft } from './drafts.js'
@@ -45,7 +45,7 @@ export function SessionBadge({ session }) {
 export function sessionMenuItems(session) {
   const run = latestRun(session)
   const answer = session.activities.findLast(a => a.type === 'response' && !a.signal)
-  const agent = run && [AGENT_NAME[run.agent], run.model].filter(Boolean).join(', ')
+  const agent = run && [AGENT_NAME[run.agent], modelName(run.model)].filter(Boolean).join(', ')
   return [
     agent && { header: agent },
     isLive(run)

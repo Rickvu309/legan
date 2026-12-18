@@ -630,6 +630,8 @@ export const SessionPaneDetailsOnly = {
     await expect(p.getAllByRole('tab')).toHaveLength(1)
     await expect(p.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
     await waitFor(() => expect(p.getByText('Claude Code')).toBeVisible())
+    await waitFor(() => expect(p.getByText('Claude Sonnet')).toBeVisible())
+    await expect(p.queryByText('sonnet')).toBeNull()
     await expect(p.queryByRole('button', { name: 'Open as page' })).toBeNull()
   },
 }

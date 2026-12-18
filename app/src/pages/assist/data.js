@@ -1,4 +1,6 @@
-export const MODELS = ['Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Haiku 5.5']
+import { AGENTS } from '../../lib/agent/computer.js'
+
+export const MODELS = AGENTS.claude.models.map(m => m.label)
 
 export { unreadCount } from '../../lib/inbox.js'
 

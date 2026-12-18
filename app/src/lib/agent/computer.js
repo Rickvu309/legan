@@ -23,20 +23,29 @@ export const AGENTS = {
   claude: {
     label: 'Claude Code', version: '2.1.4', min: '2.0', install: 'npm install -g @anthropic-ai/claude-code', command: 'claude', signIn: 'claude',
     models: [
-      { value: 'opus', label: 'Claude Opus', description: 'Best for drafting and review' },
-      { value: 'sonnet', label: 'Claude Sonnet', description: 'Faster, uses less of your plan' },
-      { value: 'haiku', label: 'Claude Haiku', description: 'Quick lookups and summaries' },
+      { value: 'opus', short: 'Opus', label: 'Claude Opus', description: 'Best for drafting and review' },
+      { value: 'sonnet', short: 'Sonnet', label: 'Claude Sonnet', description: 'Faster, uses less of your plan' },
+      { value: 'haiku', short: 'Haiku', label: 'Claude Haiku', description: 'Quick lookups and summaries' },
     ],
   },
   codex: {
     label: 'Codex', version: '0.71.0', min: '0.60', install: 'npm install -g @openai/codex', command: 'codex', signIn: 'codex login',
     models: [
-      { value: 'gpt-5-codex', label: 'GPT-5 Codex', description: 'Best for drafting and review' },
-      { value: 'gpt-5-codex-mini', label: 'GPT-5 Codex mini', description: 'Faster, uses less of your plan' },
+      { value: 'gpt-5-codex', short: 'GPT-5 Codex', label: 'GPT-5 Codex', description: 'Best for drafting and review' },
+      { value: 'gpt-5-codex-mini', short: 'GPT-5 Codex mini', label: 'GPT-5 Codex mini', description: 'Faster, uses less of your plan' },
     ],
   },
 }
 export const AGENT_IDS = ['claude', 'codex']
+const EVERY_MODEL = AGENT_IDS.flatMap(id => AGENTS[id].models)
+const LONGEST_FIRST = [...EVERY_MODEL].sort((a, b) => b.value.length - a.value.length)
+function modelEntry(value) {
+  if (!value) return null
+  const v = String(value).toLowerCase()
+  return EVERY_MODEL.find(m => m.value === v || m.label.toLowerCase() === v) ?? LONGEST_FIRST.find(m => v.includes(m.value)) ?? null
+}
+export const modelName = value => modelEntry(value)?.label ?? null
+export const modelShortName = value => modelEntry(value)?.short ?? null
 export const agentOf = (c, id) => c.agents?.[id] ?? { version: null, state: 'unknown' }
 export function modelOf(c, id) {
   const value = c.models?.[id] ?? agentOf(c, id).model
