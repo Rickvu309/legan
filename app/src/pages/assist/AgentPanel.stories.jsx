@@ -310,10 +310,10 @@ export const AgentPanelTeamNoSuggestions = {
 const contextChip = root => within(root).findByRole('group', { name: 'Context' })
 
 export const AgentPanelContextChip = {
-  ...page(PATH),
+  ...page(PATH, { setup: openWith(PATH, { issue: ISSUE }) }),
   name: 'Agent panel names the issue on screen as the first chip',
   play: async () => {
-    const root = await openPanel()
+    const root = await panel()
     const issue = getState().issues.find(i => i.id === ISSUE)
     const chips = await contextChip(root)
     expect(chips).toHaveTextContent(ISSUE + ' ' + issue.title)
