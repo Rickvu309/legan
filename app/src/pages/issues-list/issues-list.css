@@ -97,4 +97,4 @@
 .il-hidden { width: 176px; padding-top: 6px; padding-right: 8px; }
 .il-hidden-note.il-board-foot { flex: none; height: 40px; }
 .popover.il-disp { padding: 0; }
-.il-row .issue-note:has(> .il-needs-input) { display: inline-flex; align-items: center; }
+.il-row .issue-note:has(> .il-needs-input) { order: -1; display: inline-flex; align-items: center; margin: 0 var(--space-2) 0 0; }

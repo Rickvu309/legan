@@ -113,7 +113,7 @@ export const IssueListRow = memo(function IssueListRow({ issue, depth, props, se
       progress={progress}
       labels={props.labels ? myLabels : NO_KIDS} draft={props.labels && issue.draft}
       project={props.project ? shownProject?.name : undefined} reviewers={props.reviewer ? issue.reviewers?.map(r => r.person) : undefined}
-      assignee={props.owner ? issue.assignee ?? null : undefined} due={props.due && !note && !asking ? issue.due ?? null : undefined} note={asking ? <NeedsInput /> : note}
+      assignee={props.owner ? issue.assignee ?? null : undefined} due={props.due && !note ? issue.due ?? null : undefined} note={asking ? <NeedsInput /> : note}
       onOpen={e => onClick(e, issue)} onSelect={(_, e) => onCheck(e, issue)}
       onContextMenu={e => onContext(e, issue)} onMouseEnter={() => onHover(issue.id)}
       onProperty={(key, anchor) => onProp(key, anchor, issue)} />

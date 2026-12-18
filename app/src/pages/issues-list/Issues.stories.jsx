@@ -383,6 +383,9 @@ export const NeedsInputEverywhere = {
       const others = items().filter(el => el.dataset.id !== 'MKT-84')
       await expect(others.length, path).toBeGreaterThan(0)
       for (const el of others) await expect(within(el).queryByText(STATE_LABEL.awaitingInput), path + ' ' + el.dataset.id).toBeNull()
+      const owner = el => el.querySelector('.issue-owner')?.getBoundingClientRect().right
+      const column = others.map(owner).find(Boolean)
+      if (owner(asked) && column) await expect(Math.abs(owner(asked) - column), path + ' owner column').toBeLessThanOrEqual(1)
     }
   },
 }
