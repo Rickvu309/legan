@@ -266,6 +266,16 @@ export const WorkHomeIssueBusy = {
   },
 }
 
+export const WorkHomeNoProjects = {
+  ...page('/workbench', { fresh: true }),
+  name: 'Work home, no projects',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    await expect(c.getByRole('textbox', { name: 'Ask Legan…' })).toBeVisible()
+    await expect(c.queryByRole('button', { name: /^Project/ })).toBeNull()
+  },
+}
+
 export const WorkHomeComputer = {
   ...page('/workbench'),
   name: 'Work home, this computer',
@@ -293,9 +303,9 @@ export const WorkHomeDestinations = {
     await expect(menu.queryByText('Code runs with')).toBeNull()
     await waitFor(() => expect(menu.getByRole('menuitem', { name: 'Add computer…' })).toBeVisible())
     await userEvent.click(menu.getByRole('menuitemradio', { name: 'Quân’s MacBook Pro' }))
-    await expect(c.getByRole('radio', { name: 'Code' })).toBeChecked()
-    await expect(c.getByRole('button', { name: 'Quân’s MacBook Pro' })).toHaveAttribute('aria-pressed', 'true')
-    await expect(c.getByRole('button', { name: 'Model: Claude Opus' })).toBeVisible()
+    await expect(c.getByRole('radio', { name: 'Chat' })).toBeChecked()
+    await expect(c.getByRole('button', { name: 'Quân’s MacBook Pro' })).toHaveAttribute('aria-pressed', 'false')
+    await expect(c.getByRole('button', { name: 'Start chat' })).toBeInTheDocument()
   },
 }
 
@@ -324,8 +334,8 @@ export const WorkHomeComputers = {
     await expect(offline).toHaveTextContent('Offline')
     await expect(offline).toHaveAttribute('aria-checked', 'false')
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}')
-    await expect(c.getByRole('button', { name: 'ThinkPad' })).toHaveAttribute('aria-pressed', 'true')
-    await expect(c.getByRole('radio', { name: 'Code' })).toBeChecked()
+    await expect(c.getByRole('button', { name: 'ThinkPad' })).toHaveAttribute('aria-pressed', 'false')
+    await expect(c.getByRole('radio', { name: 'Chat' })).toBeChecked()
     await expect(getState().computer.machine).toBe('mach_thinkpad')
   },
 }

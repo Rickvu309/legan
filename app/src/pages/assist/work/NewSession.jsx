@@ -86,8 +86,8 @@ export function NewSession({ issue: linked = null }) {
   const runsWith = [agent, computer.agent].find(id => agentIds.includes(id)) ?? agentIds[0] ?? computer.agent ?? AGENT_IDS[0]
   const runs = AGENTS[runsWith].models.find(m => m.value === model) ?? modelOf(target, runsWith)
   const offered = agentIds.includes(runsWith) && AGENTS[runsWith].models.some(m => m.value === runs.value)
-  const runWith = (id, value = null) => { update(s => ({ workView: { ...s.workView, runWith: { agent: id, model: value } } })); setMode('action') }
-  const pick = c => { if (synced) setComputer({ machine: c.id }); setMode('action') }
+  const runWith = (id, value = null) => { update(s => ({ workView: { ...s.workView, runWith: { agent: id, model: value } } })) }
+  const pick = c => { if (synced) setComputer({ machine: c.id }) }
   const addComputer = () => synced && actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK)
 
   const opened = (id, background) => {
@@ -172,7 +172,7 @@ export function NewSession({ issue: linked = null }) {
           footerLeft={<>
             <IssueField state={workspace} issue={issue} onChange={pickIssue} />
             {(code || remote) && !existing && agentIds.length > 0 && modelPicker}
-            {!issue && (
+            {!issue && projects.length > 0 && (
               <Select variant="ghost" size="sm" ariaLabel="Project" placeholder="Project" value={project ?? 'none'} search={projects.length > 6}
                 options={[{ value: 'none', label: 'Project', icon: 'asCube' }, ...projects.map(p => ({ value: p.id, label: p.name, icon: 'asCube' }))]}
                 onChange={v => setProject(v === 'none' ? null : v)} width={200} />
