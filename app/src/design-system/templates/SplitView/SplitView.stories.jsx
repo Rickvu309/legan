@@ -51,7 +51,7 @@ function Document({ narrow, expanded, onExpand, onClose }) {
         {!narrow && <Button variant="ghost" size="sm" onClick={onExpand}>{expanded ? 'Collapse' : 'Expand'}</Button>}
         {!narrow && <Button variant="ghost" size="sm" onClick={onClose}>Close</Button>}
       </>}>
-      <div style={{ maxWidth: 640, margin: '0 auto', padding: '24px 28px' }}>
+      <div data-split-hold><div style={{ maxWidth: 640, margin: '0 auto', padding: '24px 28px' }}>
         <Text as="h1" variant="title" tone="heading">Spring menu plan</Text>
         {SECTIONS.map(([heading, body]) => (
           <section key={heading} style={{ marginTop: 20 }}>
@@ -59,7 +59,7 @@ function Document({ narrow, expanded, onExpand, onClose }) {
             <Text as="p" variant="reading">{body}</Text>
           </section>
         ))}
-      </div>
+      </div></div>
     </Panel>
   )
 }
@@ -107,7 +107,7 @@ export default {
     minMain: { control: false, table: { type: { summary: 'number' }, defaultValue: { summary: '420' } }, description: 'Narrowest main column.' },
     minPane: { control: false, table: { type: { summary: 'number' }, defaultValue: { summary: '420' } }, description: 'Narrowest Pane; the main column stops growing at this point.' },
     narrowBelow: { control: false, table: { type: { summary: 'number' }, defaultValue: { summary: '804' } }, description: 'Below this width of its own the Pane covers the main column.' },
-    pane: { control: false, table: { type: { summary: 'ReactNode | ({ narrow, expanded }) => ReactNode' } }, description: 'The Pane, usually a Panel as="aside". A function gets narrow to show Back to chat. Leave it out to show the main column alone.' },
+    pane: { control: false, table: { type: { summary: 'ReactNode | ({ narrow, expanded }) => ReactNode' } }, description: 'The Pane, usually a Panel as="aside". A function gets narrow to show Back to chat. Leave it out to show the main column alone. Mark the part that should not reflow with data-split-hold: it keeps its width and right edge while Expand, Collapse or reset runs, then settles once.' },
     children: { control: false, table: { type: { summary: 'ReactNode' } }, description: 'The main column, usually a Panel.' },
   },
   parameters: { layout: 'fullscreen', docs: { description: { component: 'A main column and a Pane side by side. The main column keeps its width (570px to start) and the Pane takes the rest. Drag the edge between them, or focus it and use the arrow keys (Shift for bigger steps), Home and End; double-click to reset. The width is remembered per id and clamped so the main column stays at least 420px and the Pane at least 420px. Expanded, the Pane fills and the main column slides away under it. Below 804px the Pane covers the main column.' } } },
@@ -214,6 +214,23 @@ export const ExpandKeepsThread = {
 
 const pane = canvasElement => within(canvasElement).queryByRole('complementary', { name: 'Document', hidden: true })?.closest('.split-pane') ?? null
 const root = canvasElement => within(canvasElement).getByRole('main', { hidden: true }).closest('.split')
+
+export const ExpandHoldsPane = {
+  name: 'Expand holds the pane content until it settles',
+  args: { id: 'story-hold' },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const held = canvasElement.querySelector('[data-split-hold]')
+    const before = held.getBoundingClientRect()
+    await userEvent.click(c.getByRole('button', { name: 'Expand' }))
+    await expect(root(canvasElement).dataset.moving).toBe('true')
+    await expect(Math.abs(parseFloat(held.style.width) - before.width)).toBeLessThan(1)
+    await expect(Math.abs(held.getBoundingClientRect().right - before.right)).toBeLessThan(1)
+    await waitFor(() => expect(root(canvasElement).dataset.moving).toBeUndefined())
+    await expect(held.style.width).toBe('')
+    await waitFor(() => expect(held.getBoundingClientRect().width).toBeGreaterThan(before.width))
+  },
+}
 
 export const CloseExit = {
   name: 'Close plays its exit',

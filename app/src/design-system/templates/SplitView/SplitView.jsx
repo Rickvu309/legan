@@ -55,6 +55,12 @@ function Split({
     return () => clearTimeout(timer)
   }, [motion])
   const glide = () => { if (!reducedMotion()) setMotion(current => ({ ...current, moving: true })) }
+  useLayoutEffect(() => {
+    if (!motion.moving) return undefined
+    const held = [...(paneRef.current?.querySelectorAll('[data-split-hold]') ?? [])]
+    for (const el of held) el.style.width = el.offsetWidth + 'px'
+    return () => { for (const el of held) el.style.removeProperty('width') }
+  }, [motion.moving])
 
   const drawn = useRef(null)
   if (open) drawn.current = typeof pane === 'function' ? pane({ narrow, expanded: mode === 'expanded' }) : pane
