@@ -7,7 +7,7 @@ import { patch, useStore } from '../../../lib/store.js'
 import { daysSinceDate, timeNow, todayLong } from './documentDates.js'
 import { cloneBlocks, touch } from './DocumentActions.jsx'
 import { blockText, changeCount, diffBlocks, restoreEffect } from './docDiff.js'
-import { changedSentence, historyRow, localVersions, optionLabel, restoreSentence } from './historyRows.js'
+import { changedSentence, historyRow, localVersions, restoreSentence } from './historyRows.js'
 import { dayText, timeText } from './calendar.js'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.js'
 import { authorOf, contentOf, newestApplied, refusalText } from './versionHistory.js'
@@ -240,11 +240,13 @@ export function DocHistory({ doc, readOnly, onClose }) {
             return (
               // oxlint-disable-next-line outtrue/no-rebuilt-primitives
               <button key={r.n} role="option" aria-selected={r.n === rev.n} tabIndex={r.n === rev.n ? 0 : -1}
-                ref={r.n === rev.n ? chosen : undefined} aria-label={optionLabel(row, [day, time].filter(Boolean).join(' '), r.n === current)}
-                className="ws-vh-rev" onClick={() => setSelected(r.n)}>
-                <span className="ws-vh-when"><b>{row.title}</b>{time && <span>{time}</span>}{r.n === current && <i>Current</i>}</span>
-                {row.who && <span className="ws-vh-who"><Avatar id={r.author} size={18} /><span>{row.who}</span></span>}
-                {row.note && <span className="ws-vh-note">{row.note}</span>}
+                ref={r.n === rev.n ? chosen : undefined} className="ws-vh-rev" onClick={() => setSelected(r.n)}>
+                <span className="ws-vh-when">
+                  <b>{row.title}</b><span className="sr-only">, {day} </span>{time && <span>{time}</span>}
+                  {r.n === current && <><span className="sr-only">, </span><i>Current</i></>}
+                </span>
+                {row.who && <span className="ws-vh-who"><span aria-hidden="true"><Avatar id={r.author} size={18} /></span><span className="sr-only">, </span><span>{row.who}</span></span>}
+                {row.note && <span className="ws-vh-note"><span className="sr-only">, </span>{row.note}</span>}
               </button>
             )
           })}

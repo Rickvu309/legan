@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { authorName, changedSentence, historyRow, localVersions, optionLabel, restoreSentence, versionNote } from './historyRows.js'
+import { authorName, changedSentence, historyRow, localVersions, restoreSentence, versionNote } from './historyRows.js'
 
 const people = { ln: 'Lan Nguyen' }
 const ctx = { me: 'mv', nameOf: id => people[id] }
@@ -51,9 +51,3 @@ test('restore says in words what it takes out, brings back and rewrites, and say
   assert.equal(changedSentence(1), 'Version 1 is the first version.')
 })
 
-test('an option reads as one sentence: number, when, who, why and whether it is current, with no initials or repeats', () => {
-  assert.equal(optionLabel(historyRow(v(2), ctx), 'Dec 18 8:09 PM'), 'Version 2, Dec 18 8:09 PM, you')
-  assert.equal(optionLabel(historyRow(v(3, { author: 'legan', reason: 'agent' }), ctx), 'Dec 18 8:10 PM', true), 'Version 3, Dec 18 8:10 PM, Legan, current')
-  assert.equal(optionLabel(historyRow(v(8, { reason: 'conflict' }), ctx), 'Dec 18 8:12 PM'), 'Version 8, Dec 18 8:12 PM, you, not applied, edited elsewhere')
-  assert.equal(optionLabel(historyRow(v(4, { author: null }), ctx), 'Jan 8'), 'Version 4, Jan 8')
-})

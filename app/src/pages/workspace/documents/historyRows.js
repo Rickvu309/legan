@@ -43,8 +43,3 @@ export function restoreSentence(n, { takesOut, bringsBack, rewrites }) {
 
 export const changedSentence = (n, previous) => previous ? `What version ${n} changed from version ${previous}.` : `Version ${n} is the first version.`
 
-export function optionLabel(row, when, current) {
-  const who = row.who === 'You' ? 'you' : row.who
-  const note = row.note && row.note[0].toLowerCase() + row.note.slice(1)
-  return [row.title, when, who, note, current && 'current'].filter(Boolean).join(', ')
-}
