@@ -4,6 +4,7 @@ import { documentRole, documentTeam } from '../workspace/documents/documentState
 import { statusLabel } from '../../design-system'
 import { available, hiddenPath } from '../../lib/available.js'
 import { sessionDocumentIds } from './sessionDocuments.js'
+import { askedText } from './quote.js'
 export const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd')
 export const tokens = q => norm(q).split(/[^a-z0-9-]+/).filter(Boolean)
 
@@ -104,6 +105,16 @@ function entries(state) {
       type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team, context: place || firstLine(d.body), excerpt: !place,
       lead: d.owner, creator: d.owner, updated: minutesSince(d.updated, d.touched || d.updatedAt), created: null,
       hay: [d.title, teamName(state, team), project?.name], lines: [...bodyLines(d.body), ...slideLines(d.slides)],
+    })
+  }
+  for (const r of hiddenPath('/workbench') ? [] : state.runs ?? []) {
+    const asked = (r.messages ?? []).filter(m => m.role === 'user' && typeof m.text === 'string' && m.text.trim()).map(m => askedText(m.text))
+    const title = r.title || asked[0] || ''
+    if (!title) continue
+    out.push({
+      type: 'chats', id: r.id, to: '/workbench/' + r.id, title, team: null,
+      lead: null, creator: null, updated: minutesSince(null, r.updatedAt ?? r.createdAt), created: minutesSince(null, r.createdAt),
+      hay: [title], lines: asked,
     })
   }
   for (const c of hiddenPath('/workbench') ? [] : state.agentSessions ?? []) {

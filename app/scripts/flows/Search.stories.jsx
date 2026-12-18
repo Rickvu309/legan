@@ -103,3 +103,14 @@ export const SearchFindsWorkChatsWithoutMarks = {
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/workbench/stock-chat'))
   },
 }
+
+export const SearchFindsAChatByWhatWasAsked = {
+  ...page('/search?q=kiem%20ke%20kho', {
+    setup: () => update(s => ({ runs: [{ id: 'ask-stock', kind: 'chat', title: 'Cần hỏi', createdAt: new Date().toISOString(), messages: [{ role: 'user', text: 'Kiểm kê kho Long An vào cuối tháng này' }, { role: 'assistant', text: 'Kho Long An đã kiểm kê xong.' }] }, ...(s.runs ?? [])] })),
+  }),
+  play: async ({ canvasElement }) => {
+    const row = await waitFor(() => { const found = hitRow(canvasElement, 'Cần hỏi'); expect(found).toBeTruthy(); return found })
+    await expect(row.querySelector('.as-s-kind').textContent).toBe('Chat')
+    await expect(row.querySelector('.as-s-match').textContent).toBe('Kiểm kê kho Long An vào cuối tháng này')
+  },
+}
