@@ -156,3 +156,29 @@ export const PressCloses = {
     await userEvent.unhover(second)
   },
 }
+
+const at = (el, type, dx = 0) => {
+  const r = el.getBoundingClientRect()
+  el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'mouse', clientX: r.left + 8 + dx, clientY: r.top + 8 }))
+}
+const pause = ms => new Promise(done => setTimeout(done, ms))
+
+export const StillPointerOpensNothing = {
+  name: 'A trigger that moves under a still pointer opens nothing',
+  render: Playground.render,
+  play: async ({ canvasElement, args }) => {
+    const btn = within(canvasElement).getByRole('link', { name: 'MKT-1' })
+    const body = within(document.body)
+    at(btn, 'pointerover')
+    at(btn, 'pointerenter')
+    await pause(args.openDelay * 5)
+    await expect(body.queryByRole('tooltip')).not.toBeInTheDocument()
+    const start = performance.now()
+    at(btn, 'pointermove', 1)
+    await expect(await body.findByRole('tooltip')).toHaveTextContent('Draft the Q1 launch email')
+    await expect(performance.now() - start).toBeGreaterThanOrEqual(args.openDelay)
+    at(btn, 'pointerout')
+    at(btn, 'pointerleave')
+    await waitFor(() => expect(body.queryByRole('tooltip')).not.toBeInTheDocument())
+  },
+}
